@@ -168,14 +168,6 @@ func assertErrorClass(t *testing.T, rec *httptest.ResponseRecorder, status int, 
 	return body
 }
 
-func TestClampLimitMirrorsSketchVectors(t *testing.T) {
-	for _, test := range []struct{ in, want int }{{0, 100}, {25, 25}, {1000, 500}, {-2, 100}} {
-		if got := clampLimit(test.in); got != test.want {
-			t.Errorf("clampLimit(%d) = %d, want %d", test.in, got, test.want)
-		}
-	}
-}
-
 func TestReadRoutesAndPayloadGate(t *testing.T) {
 	d := newHandlerDaemon(t)
 	genesis := seedGenesisEmbedded(t, d, "reads")

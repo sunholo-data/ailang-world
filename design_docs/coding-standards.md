@@ -49,7 +49,7 @@ inventory, with line share a secondary column
 
 ### S3 ledger — language split & kernel size (dated; drift must be visible)
 
-Measured per attended review (repro: `wc -l` over `world/*.ail`, `design_docs/**/*.ail`,
+Measured per attended review (repro: `bash scripts/semantic_share.sh`, or by hand `wc -l` over `world/*.ail`, `design_docs/**/*.ail`,
 non-test vs test `.go` under `host/ cmd/`). The ratified architecture (DESIGN §19 q1) expects a
 small `.ail` semantic core over a Go host, with the `.ail` share GROWING as: the MCP projection
 registry (.ail `@route` modules), policies, domain transitions, and clause-7 extension packages

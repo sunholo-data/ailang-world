@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -384,9 +385,9 @@ func validatePublishOrigin(what, raw string, allowLoopback bool) error {
 	if strings.HasSuffix(raw, "/") {
 		return &PublishRefusalError{Why: what + " must not end in a slash: " + raw}
 	}
-	loopback := isLoopbackHost(parsed.Hostname())
+	host := parsed.Hostname()
 	switch {
-	case allowLoopback && !loopback:
+	case allowLoopback && !isLoopbackHost(host):
 		return &PublishRefusalError{Why: fmt.Sprintf(
 			"the loopback-only test constructor refuses non-loopback %s %q", what, raw)}
 	case allowLoopback:
@@ -395,18 +396,32 @@ func validatePublishOrigin(what, raw string, allowLoopback bool) error {
 		}
 	case parsed.Scheme != "https":
 		return &PublishRefusalError{Why: what + " must be https for a live origin: " + raw}
-	case loopback:
+	case refusedAsLoopback(host):
 		return &PublishRefusalError{Why: "the production constructor refuses a loopback " + what + ": " + raw}
 	}
 	return nil
 }
 
+// isLoopbackHost is the Z3-proven worlddapi.ail law: exactly 127.0.0.1, ::1 or
+// localhost. The loopback-only test constructor admits only these, so it can never
+// reach a host a DNS name or another address could redirect. TestLoopbackLawSketchRows
+// replays the sketch's rows through it (row 275 S1: before, this copy also accepted
+// any "127." prefix, including DNS names such as 127.example.com).
 func isLoopbackHost(host string) bool {
-	switch host {
-	case "127.0.0.1", "::1", "localhost":
+	return host == "127.0.0.1" || host == "::1" || host == "localhost"
+}
+
+// refusedAsLoopback is the production constructor's refusal, deliberately WIDER than
+// the law: localhost and every IP literal the net package calls loopback (all of
+// 127.0.0.0/8, ::1 in any spelling, IPv4-mapped forms). Parsing an IP is a decoder, so
+// it stays Go (coding-standards S2); a DNS name that merely starts with "127." is not
+// an address and is not refused here.
+func refusedAsLoopback(host string) bool {
+	if host == "localhost" {
 		return true
 	}
-	return strings.HasPrefix(host, "127.")
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Execute performs one publish attempt.

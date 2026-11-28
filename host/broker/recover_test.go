@@ -674,22 +674,3 @@ func TestRecoverEffectPagesWithKeysetCursorAndKeepsFindingShapesSeparate(t *test
 		t.Fatalf("last effect finding = %#v, saw receipt %v", last, probe.sawEffect[tailID])
 	}
 }
-
-func TestRecoveryConsumerContractMirrorsSketch(t *testing.T) {
-	if mayReportNotStarted(true) || !mayReportNotStarted(false) {
-		t.Fatal("mayReportNotStarted does not mirror the authoritative sketch")
-	}
-	for _, row := range []struct {
-		indeterminate, reconciled, want bool
-	}{
-		{false, false, true},
-		{false, true, true},
-		{true, false, false},
-		{true, true, true},
-	} {
-		if got := retryAllowed(row.indeterminate, row.reconciled); got != row.want {
-			t.Fatalf("retryAllowed(%v,%v)=%v, want %v",
-				row.indeterminate, row.reconciled, got, row.want)
-		}
-	}
-}

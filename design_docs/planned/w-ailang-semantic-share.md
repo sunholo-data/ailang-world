@@ -227,15 +227,17 @@ Reading:
 
 Sprints, each ≤ 1,400 changed lines, in order.
 
-- **S1: measure and bind what exists (no new law).**
+- **S1: measure and bind what exists (no new law). BUILT attended 2026-11-28; see §11.**
   - `scripts/semantic_share.sh`: the ledger repro, emitting JSON (line split plus law coverage
     against a checked-in law inventory, `design_docs/semantic-laws.json`, seeded from §4.1). The
     iteration record cites it.
   - Fix D1: the broker's `isLoopbackHost` follows the proven law, with a drift test parsing
     `worlddapi.ail`. If accepting `127.0.0.0/8` is wanted, change the law and prove it first.
   - Convert D2's hand-copied tests to parse the sketch. Add drift tests for D3 and D4.
-  - Collapse D5 to one renderer of `approval.Admit` verdicts.
   - Mark or retire D6's predecessor sketches.
+- **S1b: what S1 left (§11.3).** Collapse D5 to one renderer of `approval.Admit` verdicts; a named
+  `conflictBody` renderer bound to `worlddapi.ail`; tests rows for `world/transitions.ail` (a
+  kernel floor raise) so `plan.go` can be bound (D4).
   - The "where is its `.ail` law?" question is already in S3 (landed with this filing, D-WORLD-127).
 - **S2: the pin (per D-WORLD-126).** Move gate-primary and the teaching prompt to the ruled
   release: re-verify the replay goldens, swap `AILANG_BIN` in CI and the verify scripts, add the
@@ -311,3 +313,59 @@ failure is upstream's own and is not re-filed here.
 | V8 | Audit (§4) | Go AST classifier plus hand reading; ±30% |
 | V9 | D1 divergence | `git grep -n -A8 'func isLoopbackHost'` |
 | V10 | Operator state literals | `git grep -oE "SET state *= *'[a-z_]+'" -- 'host/store/operator_*.go'` |
+
+## §11 S1 result (attended 2026-11-28, D-WORLD-128 as amended)
+
+Iteration 451 took row 243 V4 S9d on a base from before PR #719, and the daily-OS regroom
+(D-WORLD-130 = A) then set the loop track without row 275. Mark: *"yes please look after this"*,
+so S1 ran on the attended track. S1b and S2–S5 follow the D-WORLD-130 loop track.
+
+### §11.1 What landed
+
+- **The inventory and its check.** `design_docs/semantic-laws.json` lists every binding (an
+  `.ail` source, the laws a Go drift test replays from it, and that test), the laws Go applies that
+  no test reads (`unbound`), the law-shaped Go with no source yet (`go_only`, with its sprint),
+  and the role of every sketch and kernel file. `scripts/semantic_share.sh --check` fails when the
+  inventory and the tree disagree, including a mirrored sketch growing a law the inventory does not
+  name. Without `--check` it prints the line split and the counts. Both run in CI, with
+  `scripts/test_semantic_share.sh` (a pristine control plus eight single-edit arms). This is the
+  measurement D-WORLD-127 asked for, not yet the ratchet.
+- **One parser for sketch rows.** `host/sketchtest` (from row 274 M1) now reads records and
+  constructor literals as arguments, and `Pick` lets each package replay only the laws it applies.
+- **D1 fixed.** The broker's `isLoopbackHost` is now exactly the `worlddapi.ail` law, which the
+  loopback-only test constructor uses. Production's refusal is a separate, deliberately wider
+  `refusedAsLoopback`: localhost and every loopback IP literal by `net.ParseIP` (all of
+  127.0.0.0/8, `::1` in any spelling, IPv4-mapped forms). Before, one prefix check served both:
+  the test constructor accepted `http://127.example.com`, and production refused DNS names that
+  merely start `127.`. `worlddapi.ail` gained the rows `localhost`, `127.0.0.2` and
+  `127.example.com`, because its rows could not tell the two rules apart (a prefix-rule mutant
+  passed them). `TestPublishOriginLoopbackSplit` pins both rules.
+- **D2 fixed.** `effectbroker`'s `TestSketchRows` (31 rows, 8 laws), the daemon's `worlddapi`
+  tables (now also `withinCommitBytes` through `maxCommitBytes`, 13 rows) and the broker's
+  `storejournal` checks now read their sketches. A one-row sketch edit turns each red with the
+  sketch line (measured on `effectbroker`).
+- **D3 fixed.** All nine `storejournal` laws are bound. The broker replays
+  `mayReportNotStarted`, `retryAllowed` and the new `effectDispatchLawful`, which now guards
+  `handler.Execute`. The store names the other six where it already enforced them:
+  `writableRefText` in `validateRefText` (same error as before), `receiptState`/`isIndeterminate`
+  in both receipt readers, `journalSeqNext` in `nextJournalSeqTx` (it now also refuses a wrapped
+  sequence), `outcomeMatchesIntent` in both outcome appends, and `unboundCommitField` (the
+  eight-field `intentBindsCommit`) in `bindCommitIntentTx` with the same field names in its
+  errors. Behaviour is otherwise unchanged.
+- **D6 recorded.** The four predecessor sketches carry `role: history` in the inventory; the files
+  are untouched.
+
+### §11.2 Numbers after S1 (`scripts/semantic_share.sh`)
+
+96 bound laws, 2 unbound, 16 Go-only groups (S3: 1, S4: 9, S5: 6). The line split moved only by
+this sprint's own tests: like-for-like share 3.0%, all unique `.ail` 6.9%. No coverage percentage
+is printed: a bound law is one predicate and a Go-only group is several rules, so a ratio would
+overstate coverage. The direction that matters is the two non-bound counts falling to zero.
+
+### §11.3 Left for S1b
+
+- D5 (three renderings of `approval.Admit`'s verdicts) changes text on three operator surfaces
+  and gets its own review.
+- `conflictBody` is rendered inline in the conflict handler.
+- `world/transitions.ail` has no tests rows, so `plan.go` (D4) has nothing to replay; adding rows
+  is a kernel floor raise (six files, per `scripts/verify_ail.sh`).
