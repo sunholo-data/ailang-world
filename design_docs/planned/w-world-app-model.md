@@ -1,6 +1,6 @@
-# w-world-app-model (queue row 276): how applications work in World OS — r0
+# w-world-app-model (queue row 276): how applications work in World OS — r1
 
-**Status:** r0, **attended 2026-11-28**. It is the model that ties rows 274 (apps), 151 (agent
+**Status:** r1, **attended 2026-11-28**. r1 adds §10–§13 (agents as app users, chaining, ports, native Mac apps, MCP/A2A apps) after Mark reviewed the mockup ([World OS — how applications work](https://claude.ai/artifact/RHC927gEEgqjFcfz4vaMKU), private to Mark until shared), and records D-WORLD-136 (row 151 moves up). It is the model that ties rows 274 (apps), 151 (agent
 views), 188 (the surface and World.app) and 215/216 (native programs) together, and it asks
 four rulings (§8). It is not quorum-reviewed. The loop's pick-time designer re-measures §2 and
 runs the quorum as usual. Nothing here waives a gate.
@@ -13,7 +13,14 @@ runs the quorum as usual. Nothing here waives a gate.
 > may have also used"*
 
 Earlier the same day, on why World.app exists: native programs can't be launched from a browser
-(§5).
+(§5). After the mockup:
+
+> *"I assume agents will also be able to work with the applicaitons and chain together actions,
+> work with mutltple both native and made for ailang world - I can see ports of traitonal apps
+> being made that better suppor tailang world. and I see the A2UI suddently gets a lot more
+> important in the episodes"* … *"so as I hear it we will be abel to run apps Im using now on my
+> mac - like terminals/herdr? word, ableton, blender, firefox? … I guess a lot of them will be
+> offering mcp or a2a in future and we can just slot right in?"*
 
 ## §1 The model in one picture
 
@@ -156,6 +163,13 @@ Daily OS v1 (D-WORLD-130) needs only step 1. Steps 2–4 make apps feel like app
 - **D-WORLD-134 (quit):** Quit closes the face and lands on the episode card at What happened;
   the episode keeps running if it is working; **Stop app** is separate and explicit. **A:** as
   written. **B:** Quit also stops the episode. **Recommendation:** A. **Default:** A.
+- **D-WORLD-136 (row 151 moves up): RESOLVED 2026-11-28 = A** (Mark: *"yes do both"*). Row 151,
+  the A2UI renderer and validator, moves into the loop track right after row 274 M2, ahead of rows
+  272/273, so the order is launch → renderer → app mode.
+- **D-WORLD-137 (connectors, §14):** file a design row for MCP/A2A connectors: a granted,
+  recorded effect calling one allowlisted external tool or skill, replayed from its recorded
+  response, results CLAIMED until checked, after the network-effect groundwork. **A:** file it
+  (design first, after row 276). **B:** not yet. **Recommendation:** A. **Default:** B.
 - **D-WORLD-135 (native programs):** un-park rows 215 (open in program, desktop only, behind a
   `Desktop.Open` grant and your approval) and 216 (your edits as steps), positioned after the
   outputs card (N2d/N4a) on the attended track. **A:** yes. **B:** keep them parked post-1.x.
@@ -167,3 +181,74 @@ Daily OS v1 (D-WORLD-130) needs only step 1. Steps 2–4 make apps feel like app
 - No app-drawn approvals. Authority stays World's (rows 201, 243).
 - No app store. Distribution is the registry (row 274 M1b).
 - No device access for agents on macOS (D-WORLD-123).
+
+## §10 Agents use apps through their operations, not their pixels
+
+An app's transitions are World tools: the registry serves them over MCP, filtered by the
+session's grants (rows 107/108, DESIGN §11.1: "the AI's UI is the typed API itself"). So:
+
+- **You** use an app through its face (§3), and **an agent** uses the same app by calling its
+  operations. Both land in the same episode log, attributed to who acted.
+- An agent never clicks a face. A face's `action-button` and an agent's tool call produce the
+  same typed proposal, checked against the same grants.
+- **A2UI becomes the UI layer for every World app**, not only an agent's optional explainer.
+  That is why row 151 (the renderer and validator) moves up (D-WORLD-136, §8). Its flexibility
+  is composition, a closed catalog plus named templates (row 151 §2a). It deliberately cannot
+  run code, which is what lets World validate, version, replay and protect every face.
+  Growing the catalog stays a reviewed decision (D-WORLD-133 is the first).
+
+## §11 Chaining applications
+
+- **Within one episode:** an agent whose grants span several apps' operations calls them in
+  sequence (convert, then summarise, then publish). Every hop is a log entry, and `why` walks
+  across the chain.
+- **Across episodes:** one app's checked outputs (274 M3) become the next app's inputs. This is
+  row 188's "change from here" and outputs as typed objects: Unix pipes, with provenance.
+- **With native programs:** a headless command-line tool joins a chain through an exec profile
+  (ffmpeg, Godot's headless export; row 145 lifts the 9 s cap). A program *you* open joins it
+  through your recorded edits (row 216).
+
+## §12 Ports: traditional apps made World-native
+
+A port wraps an existing tool so World can govern it. It needs:
+1. its operations as **typed transitions** (agents can call them, and World checks them);
+2. an **A2UI face** (people can use it);
+3. an **`app.json`** declaring grants, checks and outputs.
+
+It then gains everything in §6 without writing any of it. The first port is `docparse-convert`.
+Obvious next ones are AILANG Parse, email-parse and daneel's tools, which are already AILANG.
+
+## §13 The Mac apps you use today, case by case
+
+World never replaces macOS. You can always run any app as you do now; the question is what
+World can record, govern and let agents do.
+
+| App | You, through World | An agent | When |
+|---|---|---|---|
+| **Terminal / herdr** | herdr's World plugin already launches World agents in panes (rows 217–227). The live agent tab (row 206) is what lets World *replace* herdr for agent work | agents already work through World's tools, not a raw shell | herdr plugin: today. Live tab: row 206, after row 222 |
+| **Word** | open an output `.docx` in Word from World.app (row 215); your save becomes a recorded step (216) | no GUI driving. A port could wrap document operations (AILANG Parse already reads and writes `.docx`) | 215/216 if un-parked (D-WORLD-135) |
+| **Ableton** | open a project from World.app (215); your save is recorded (216) | none planned: no command-line mode, and it needs audio devices (row 210) | 215/216; devices, Linux first |
+| **Blender** | open `.blend` outputs (215, mockup board "Native program") | headless scripts need the GPU, which macOS's sandbox denies (measured, D-WORLD-123). Linux path rows 210/214 | 215/216; agents: Linux |
+| **Firefox** | browsing is the human network effect (row 208, parked): each grant recorded, downloads landing as outputs with their source | agents get no network by design. Narrow network effects are rows 146/162 | 208 parked |
+
+## §14 Apps that speak MCP or A2A: slot in, as recorded effects
+
+World is protocol-native (DESIGN §3.7). It already *serves* MCP and A2A, and an external app
+that *offers* an MCP server or an A2A agent can slot in, with one honest boundary:
+
+- **How:** a **connector**, a granted effect that calls one allowlisted MCP tool or A2A skill
+  on a named server (for example `Mcp.Call` with server, tool and budget, scoped per app). Each
+  call is recorded, request and response. Replay uses the recorded response, exactly as World
+  replays `Model.Infer`.
+- **The boundary:** World verifies *that* the call happened, with what and what came back. It
+  cannot verify *what the external app did inside*, because that code runs outside World's
+  sandbox. So a connector is an effect, like a model call, not a verified transition. Its
+  results render as CLAIMED until a check backs them (row 151's rule).
+- **Network:** an external server is a network destination, so connectors depend on World's
+  network-as-a-granted-effect work (rows 146/162/208), and none exists for agents today.
+- **The payoff:** the moment an app publishes an MCP server, a World app can use it under
+  grants, with every call in the trace. No port needed. A port (§12) is still better when you
+  want World's guarantees to reach inside the app.
+
+D-WORLD-137 (§8) asks whether to file the connector as a design row.
+
