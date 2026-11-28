@@ -1,6 +1,6 @@
 # w-world-app-model (queue row 276): how applications work in World OS — r1
 
-**Status:** r1, **attended 2026-11-28**. r1 adds §10–§13 (agents as app users, chaining, ports, native Mac apps, MCP/A2A apps) after Mark reviewed the mockup ([World OS — how applications work](https://claude.ai/artifact/RHC927gEEgqjFcfz4vaMKU), private to Mark until shared), and records D-WORLD-136 (row 151 moves up). It is the model that ties rows 274 (apps), 151 (agent
+**Status:** r1, **ADOPTED attended 2026-11-28** (Mark: *"a on all"*: D-WORLD-132, 133, 134, 135 and 137 = A; 136 = A earlier). r1 adds §10–§13 (agents as app users, chaining, ports, native Mac apps, MCP/A2A apps) after Mark reviewed the mockup ([World OS — how applications work](https://claude.ai/artifact/RHC927gEEgqjFcfz4vaMKU), private to Mark until shared), and records D-WORLD-136 (row 151 moves up). It is the model that ties rows 274 (apps), 151 (agent
 views), 188 (the surface and World.app) and 215/216 (native programs) together, and it asks
 four rulings (§8). It is not quorum-reviewed. The loop's pick-time designer re-measures §2 and
 runs the quorum as usual. Nothing here waives a gate.
