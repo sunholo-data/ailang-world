@@ -20,3 +20,9 @@ coverage.txt
 
 # Python bytecode (scripts/floor harness tests)
 __pycache__/
+
+# World.app (row 188 N3): cargo output and the assembled bundle are never committed
+/desktop/target/
+/desktop/build/
+/desktop/gen/
+/desktop/icons/icon.png
