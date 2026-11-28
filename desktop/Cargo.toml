@@ -1,0 +1,20 @@
+[package]
+name = "world-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "World.app: a native window onto the World surface served by the local ailang-worldd (row 188 N3)"
+publish = false
+
+[[bin]]
+name = "World"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+strip = true
+lto = true
