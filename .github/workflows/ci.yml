@@ -384,6 +384,17 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/queue_census.sh --doc design_docs/world-mission.md --control-closed 1 --control-open 79
 
+      # Row 275 S1 (D-WORLD-127 = A): the law inventory must match the tree — every bound
+      # law's drift test reads its .ail source, every mirrored sketch law with rows is
+      # inventoried, every Go-only law names a function that exists. Not a ratchet yet.
+      - name: Semantic-share instrument suite
+        timeout-minutes: 2
+        run: bash scripts/test_semantic_share.sh
+
+      - name: Law inventory matches the tree (semantic share)
+        timeout-minutes: 2
+        run: bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh
+
       - name: Gate-0 self-notice instrument suite
         timeout-minutes: 2
         run: bash scripts/test_gate0_self_notices.sh

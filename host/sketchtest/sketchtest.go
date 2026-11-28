@@ -2,9 +2,11 @@
 // test can replay each row through the Go mirror of the same law (coding-standards S3,
 // D-WORLD-127: a law's drift test PARSES its .ail source, it does not restate rows).
 //
-// It parses the literal subset scalar laws use: ints, strings (with \" and \\ escapes),
-// booleans and tuples. Sketches whose rows hold records or lists keep their own richer
-// parser (host/broker/execargs_drift_test.go). It is a test helper: callers pass their
+// It parses the literal subset scalar and record laws use: ints, strings (with \" and \\
+// escapes), booleans, tuples, records ({ field: value, ... }) and constructors (Name or
+// Name(args)); records and constructors are argument values only.
+// Sketches whose rows hold lists keep their own richer parser
+// (host/broker/execargs_drift_test.go). It is a test helper: callers pass their
 // testing.TB, and every parse failure is fatal.
 package sketchtest
 
@@ -79,6 +81,22 @@ func Parse(tb testing.TB, src string) map[string][]Row {
 	return out
 }
 
+// Pick returns the named laws only, for a sketch whose laws have Go mirrors in more than
+// one package: each package replays the laws it applies, and every name must be one the
+// sketch carries rows for (a renamed or deleted law reds the caller).
+func Pick(tb testing.TB, laws map[string][]Row, names ...string) map[string][]Row {
+	tb.Helper()
+	out := make(map[string][]Row, len(names))
+	for _, n := range names {
+		rows, ok := laws[n]
+		if !ok {
+			tb.Fatalf("sketch carries no rows for law %s", n)
+		}
+		out[n] = rows
+	}
+	return out
+}
+
 // Replay requires the sketch's laws-with-tests and the mirrors to be the same set, runs
 // every row through its mirror, requires each law to have at least two distinct expected
 // values (so a constant mirror cannot pass), and requires at least minRows rows in all
@@ -103,6 +121,9 @@ func Replay(tb testing.TB, laws map[string][]Row, mirrors map[string]Mirror, min
 		distinct := map[any]bool{}
 		for _, row := range laws[name] {
 			total++
+			if row.Want == nil || !reflect.TypeOf(row.Want).Comparable() {
+				tb.Fatalf("sketch line %d %s: expected value %T is not a scalar; records are argument values only", row.Line, name, row.Want)
+			}
 			if got := mirrors[name](tb, row.Args); got != row.Want {
 				tb.Errorf("sketch line %d %s%v: Go mirror = %#v, sketch expects %#v", row.Line, name, row.Args, got, row.Want)
 			}
@@ -146,6 +167,28 @@ func Bool(tb testing.TB, a []any, i int) bool {
 	return v
 }
 
+// Rec reads argument i as a record, keyed by field name.
+func Rec(tb testing.TB, a []any, i int) map[string]any {
+	tb.Helper()
+	v, ok := at(tb, a, i).(map[string]any)
+	if !ok {
+		tb.Fatalf("arg %d is %T, want a record", i, a[i])
+	}
+	return v
+}
+
+// Field reads one field of a record with its expected type (int64, string or bool),
+// failing if the field is absent or of another type.
+func Field[T int64 | string | bool](tb testing.TB, rec map[string]any, name string) T {
+	tb.Helper()
+	v, ok := rec[name].(T)
+	if !ok {
+		var zero T
+		tb.Fatalf("record field %s is %T, want %T", name, rec[name], zero)
+	}
+	return v
+}
+
 func at(tb testing.TB, a []any, i int) any {
 	tb.Helper()
 	if i >= len(a) {
@@ -155,6 +198,22 @@ func at(tb testing.TB, a []any, i int) any {
 }
 
 type tuple []any
+
+// Ctor is a constructor literal in a row, such as NotFound("x") or a bare Empty.
+type Ctor struct {
+	Name string
+	Args []any
+}
+
+// Con reads argument i as a constructor literal.
+func Con(tb testing.TB, a []any, i int) Ctor {
+	tb.Helper()
+	v, ok := at(tb, a, i).(Ctor)
+	if !ok {
+		tb.Fatalf("arg %d is %T, want a constructor", i, a[i])
+	}
+	return v
+}
 
 type parser struct {
 	src      string
@@ -235,6 +294,33 @@ func (p *parser) value() any {
 			return tup[0]
 		}
 		return tup
+	case c == '{':
+		p.pos++
+		p.depth++
+		rec := map[string]any{}
+		p.seq('}', func() {
+			p.skip()
+			start := p.pos
+			for p.pos < len(p.src) && (p.src[p.pos] == '_' || (p.src[p.pos] >= 'a' && p.src[p.pos] <= 'z') ||
+				(p.src[p.pos] >= 'A' && p.src[p.pos] <= 'Z') || (p.pos > start && p.src[p.pos] >= '0' && p.src[p.pos] <= '9')) {
+				p.pos++
+			}
+			name := p.src[start:p.pos]
+			if name == "" {
+				p.fail("want a record field name")
+			}
+			p.skip()
+			if p.pos >= len(p.src) || p.src[p.pos] != ':' {
+				p.fail("want ':' after record field %s", name)
+			}
+			p.pos++
+			if _, dup := rec[name]; dup {
+				p.fail("record field %s repeated", name)
+			}
+			rec[name] = p.value()
+		})
+		p.depth--
+		return rec
 	case c == '"':
 		p.pos++
 		var b strings.Builder
@@ -269,6 +355,20 @@ func (p *parser) value() any {
 			p.fail("bad int %q", p.src[start:p.pos])
 		}
 		return n
+	case c >= 'A' && c <= 'Z':
+		start := p.pos
+		for p.pos < len(p.src) && (p.src[p.pos] == '_' || (p.src[p.pos] >= 'a' && p.src[p.pos] <= 'z') ||
+			(p.src[p.pos] >= 'A' && p.src[p.pos] <= 'Z') || (p.src[p.pos] >= '0' && p.src[p.pos] <= '9')) {
+			p.pos++
+		}
+		con := Ctor{Name: p.src[start:p.pos]}
+		if p.pos < len(p.src) && p.src[p.pos] == '(' {
+			p.pos++
+			p.depth++
+			p.seq(')', func() { con.Args = append(con.Args, p.value()) })
+			p.depth--
+		}
+		return con
 	case strings.HasPrefix(p.src[p.pos:], "true"):
 		p.pos += 4
 		return true

@@ -260,7 +260,7 @@ func (s *Session) invoke(
 	} else {
 		effectID, ordinal, err = s.store.AppendNextEffectIntent(ctx, s.episodeID, intent)
 	}
-	if err != nil {
+	if !effectDispatchLawful(true, err == nil) {
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: append effect intent: %w", err)
 	}
 	s.debitGrant(grantIndex, decision.Remaining)

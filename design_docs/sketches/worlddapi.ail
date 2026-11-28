@@ -25,8 +25,11 @@ ensures { result == (host == "127.0.0.1" || host == "::1" || host == "localhost"
 tests [
   ("127.0.0.1", true),
   ("::1", true),
+  ("localhost", true),
   ("0.0.0.0", false),
-  ("example.com", false)
+  ("example.com", false),
+  ("127.0.0.2", false),
+  ("127.example.com", false)
 ]
 {
   host == "127.0.0.1" || host == "::1" || host == "localhost"

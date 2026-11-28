@@ -577,6 +577,10 @@ func verifyObject(o Object) error {
 }
 
 func validateRefText(op, field, text string) error {
+	if !writableRefText(text) {
+		_, err := hashref.Parse(text) // the empty text's own parse error, so the refusal reads as before
+		return &InvalidRefError{Op: op, Field: field, Text: text, Err: err}
+	}
 	if _, err := hashref.Parse(text); err != nil {
 		return &InvalidRefError{Op: op, Field: field, Text: text, Err: err}
 	}
@@ -1304,23 +1308,18 @@ func bindCommitIntentTx(ctx context.Context, tx *sql.Tx, c Commit) (JournalInten
 	if err != nil {
 		return JournalIntent{}, false, fmt.Errorf("store: decode commit intent: %w", err)
 	}
-	fields := []struct {
-		name, want, got string
-	}{
-		{"InvocationID", intent.InvocationID, c.InvocationID},
-		{"WorldRef", intent.WorldRef.String(), c.NextWorld.Ref.String()},
-		{"EntryHash", intent.EntryHash.String(), c.Entry.EntryHash.String()},
-		{"ObservedHead", intent.ObservedHead.String(), c.ObservedHead.String()},
-		{"PrevEntryHash", intent.PrevEntryHash.String(), c.Entry.Header.PrevEntryHash.String()},
-		{"TransitionFn", intent.TransitionFn.String(), c.Entry.Header.TransitionFn.String()},
-		{"TransitionRef", intent.TransitionRef.String(), c.Entry.TransitionRef.String()},
-		{"Interpreter", intent.Interpreter.String(), c.Entry.Header.Interpreter.String()},
+	planned := [8]string{
+		intent.InvocationID, intent.WorldRef.String(), intent.EntryHash.String(), intent.ObservedHead.String(),
+		intent.PrevEntryHash.String(), intent.TransitionFn.String(), intent.TransitionRef.String(), intent.Interpreter.String(),
 	}
-	for _, field := range fields {
-		if field.want != field.got {
-			return JournalIntent{}, false, &InvocationMismatchError{
-				ID: c.InvocationID, Field: field.name, Want: field.want, Got: field.got,
-			}
+	committed := [8]string{
+		c.InvocationID, c.NextWorld.Ref.String(), c.Entry.EntryHash.String(), c.ObservedHead.String(),
+		c.Entry.Header.PrevEntryHash.String(), c.Entry.Header.TransitionFn.String(), c.Entry.TransitionRef.String(),
+		c.Entry.Header.Interpreter.String(),
+	}
+	if i := unboundCommitField(planned, committed); i >= 0 {
+		return JournalIntent{}, false, &InvocationMismatchError{
+			ID: c.InvocationID, Field: commitBindingFields[i], Want: planned[i], Got: committed[i],
 		}
 	}
 	_, resolved, err := journalRowFor(ctx, tx, c.InvocationID, "outcome")

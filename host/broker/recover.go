@@ -66,13 +66,22 @@ type recoveryStore interface {
 
 // These consumer rules mirror the SD.C contract. The authoritative law is
 // design_docs/sketches/storejournal.ail; these functions are its broker-side
-// application, not an independent definition.
+// application, not an independent definition. TestStoreJournalBrokerLaws replays the
+// sketch's rows through them.
 func mayReportNotStarted(hasIntent bool) bool {
 	return !hasIntent
 }
 
 func retryAllowed(indeterminate, reconciled bool) bool {
 	return !indeterminate || reconciled
+}
+
+// effectDispatchLawful is storejournal.ail LAW 5: dispatching is lawful only when
+// nothing was dispatched or the effect intent is already durable. The broker asks it
+// before every handler.Execute (broker.go), with intentDurable = the intent append
+// succeeded, so a failed append can never be followed by a dispatch.
+func effectDispatchLawful(dispatched, intentDurable bool) bool {
+	return !dispatched || intentDurable
 }
 
 // Recover scans durable pending commit and effect intents and surfaces every

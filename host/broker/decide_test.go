@@ -1,103 +1,89 @@
 package broker
 
 import (
-	"fmt"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/hashref"
+	"github.com/sunholo-data/ailang-world/host/sketchtest"
 )
 
+// TestSketchRows binds decide.go and record.go to design_docs/sketches/effectbroker.ail:
+// it READS the sketch and replays every inline tests row of every law through the Go
+// mirror of the same name (coding-standards S3, D-WORLD-127). Before row 275 S1 the rows
+// were restated here by hand, so editing a sketch row turned nothing red.
 func TestSketchRows(t *testing.T) {
-	capability := func(effect, scope string, expiresAt, budget int64) Capability {
-		return Capability{Effect: effect, Scope: scope, ExpiresAt: expiresAt, Budget: budget}
-	}
-	request := func(effect, scope string, cost, now int64) EffectRequest {
-		return EffectRequest{Effect: effect, Scope: scope, Cost: cost, Now: now}
-	}
-	boolRows := []struct {
-		name string
-		line int
-		got  bool
-		want bool
-	}{
-		{"effectNameMatches/1", 47, effectNameMatches(capability("FS.Read", "/p", 10, 1), "FS.Read"), true},
-		{"effectNameMatches/2", 48, effectNameMatches(capability("FS.Read", "/p", 10, 1), "FS.Write"), false},
-		{"scopeMatches/1", 58, scopeMatches(capability("e", "/project/src", 10, 1), "/project/src"), true},
-		{"scopeMatches/2", 59, scopeMatches(capability("e", "/project/src", 10, 1), "/project"), false},
-		{"capabilityLive/1", 70, capabilityLive(capability("e", "s", 10, 1), 9), true},
-		{"capabilityLive/2", 71, capabilityLive(capability("e", "s", 10, 1), 10), false},
-		{"capabilityLive/3", 72, capabilityLive(capability("e", "s", 10, 1), -1), false},
-		{"withinEffectBudget/1", 83, withinEffectBudget(5, 5), true},
-		{"withinEffectBudget/2", 84, withinEffectBudget(5, 0), true},
-		{"withinEffectBudget/3", 85, withinEffectBudget(5, 6), false},
-		{"withinEffectBudget/4", 86, withinEffectBudget(-1, 0), false},
-		{"withinEffectBudget/5", 87, withinEffectBudget(5, -1), false},
-		{"effectAllowed/1", 122, effectAllowed(capability("FS.Read", "/p", 10, 5), request("FS.Read", "/p", 2, 3)), true},
-		{"effectAllowed/2", 124, effectAllowed(capability("FS.Read", "/p", 10, 5), request("FS.Read", "/p", 2, 10)), false},
-	}
-	for _, row := range boolRows {
-		t.Run(fmt.Sprintf("line_%d_%s", row.line, row.name), func(t *testing.T) {
-			if row.got != row.want {
-				t.Fatalf("sketch line %d: got %v, want %v", row.line, row.got, row.want)
-			}
-		})
-	}
+	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "effectbroker.ail"), "sketches/effectbroker")
+	n := sketchtest.Replay(t, laws, effectBrokerMirrors, 31)
+	t.Logf("evaluated %d sketch rows over %d laws", n, len(laws))
+}
 
-	debitRows := []struct {
-		line         int
-		budget, cost int64
-		want         int64
-	}{{102, 5, 2, 3}, {103, 5, 5, 0}, {104, 5, 0, 5}}
-	for _, row := range debitRows {
-		t.Run(fmt.Sprintf("line_%d_debit", row.line), func(t *testing.T) {
-			if got := debit(row.budget, row.cost); got != row.want {
-				t.Fatalf("sketch line %d: got %d, want %d", row.line, got, row.want)
-			}
-		})
-	}
+// effectBrokerMirrors maps each effectbroker.ail law to its Go mirror. decideLabel is the
+// sketch's text projection of decide, so its mirror is Decide's Label.
+var effectBrokerMirrors = map[string]sketchtest.Mirror{
+	"effectNameMatches": func(tb testing.TB, a []any) any {
+		return effectNameMatches(sketchCapability(tb, a, 0), sketchtest.Str(tb, a, 1))
+	},
+	"scopeMatches": func(tb testing.TB, a []any) any {
+		return scopeMatches(sketchCapability(tb, a, 0), sketchtest.Str(tb, a, 1))
+	},
+	"capabilityLive": func(tb testing.TB, a []any) any {
+		return capabilityLive(sketchCapability(tb, a, 0), sketchtest.Int(tb, a, 1))
+	},
+	"withinEffectBudget": func(tb testing.TB, a []any) any {
+		return withinEffectBudget(sketchtest.Int(tb, a, 0), sketchtest.Int(tb, a, 1))
+	},
+	"debit": func(tb testing.TB, a []any) any { return debit(sketchtest.Int(tb, a, 0), sketchtest.Int(tb, a, 1)) },
+	"effectAllowed": func(tb testing.TB, a []any) any {
+		return effectAllowed(sketchCapability(tb, a, 0), sketchRequest(tb, a, 1))
+	},
+	"decideLabel": func(tb testing.TB, a []any) any {
+		return Decide(sketchCapability(tb, a, 0), sketchRequest(tb, a, 1)).Label
+	},
+	"recordConsistent": func(tb testing.TB, a []any) any { return RecordConsistent(sketchRecord(tb, a, 0)) },
+}
 
-	decisionRows := []struct {
-		line int
-		c    Capability
-		r    EffectRequest
-		want string
-	}{
-		{225, capability("FS.Read", "/p", 10, 5), request("FS.Read", "/p", 2, 3), "allowed:3"},
-		{227, capability("FS.Read", "/p", 10, 5), request("Git.Commit", "/p", 2, 3), "denied:effect-name"},
-		{229, capability("FS.Read", "/p", 10, 5), request("FS.Read", "/q", 2, 3), "denied:scope"},
-		{231, capability("FS.Read", "/p", 10, 5), request("FS.Read", "/p", 2, 10), "denied:expired"},
-		{233, capability("FS.Read", "/p", 10, 5), request("FS.Read", "/p", 6, 3), "denied:budget"},
+func sketchCapability(tb testing.TB, a []any, i int) Capability {
+	tb.Helper()
+	c := sketchtest.Rec(tb, a, i)
+	return Capability{
+		Effect: sketchtest.Field[string](tb, c, "effect"), Scope: sketchtest.Field[string](tb, c, "scope"),
+		ExpiresAt: sketchtest.Field[int64](tb, c, "expiresAt"), Budget: sketchtest.Field[int64](tb, c, "budget"),
 	}
-	for _, row := range decisionRows {
-		t.Run(fmt.Sprintf("line_%d_decideLabel", row.line), func(t *testing.T) {
-			if got := Decide(row.c, row.r).Label; got != row.want {
-				t.Fatalf("sketch line %d: got %q, want %q", row.line, got, row.want)
-			}
-		})
-	}
+}
 
-	recordRows := []struct {
-		line int
-		rec  EffectRecord
-		want bool
-	}{
-		{175, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 3, Allowed: true, ResultRef: hashref.SumSHA256([]byte("bb"))}, true},
-		{179, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 5, Allowed: true, ResultRef: hashref.SumSHA256([]byte("bb"))}, false},
-		{183, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 3, Allowed: true}, false},
-		{187, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 3, Allowed: true, Failed: true}, true},
-		{191, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 5, Allowed: true, Failed: true}, false},
-		{195, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 3, Allowed: true, Failed: true, ResultRef: hashref.SumSHA256([]byte("bb"))}, false},
-		{199, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 5, Denial: "budget"}, true},
-		{203, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 3, Denial: "budget"}, false},
-		{207, EffectRecord{Cost: 2, BudgetBefore: 5, BudgetAfter: 5, Failed: true, Denial: "budget"}, false},
+func sketchRequest(tb testing.TB, a []any, i int) EffectRequest {
+	tb.Helper()
+	r := sketchtest.Rec(tb, a, i)
+	return EffectRequest{
+		Effect: sketchtest.Field[string](tb, r, "effect"), Scope: sketchtest.Field[string](tb, r, "scope"),
+		Cost: sketchtest.Field[int64](tb, r, "cost"), Now: sketchtest.Field[int64](tb, r, "now"),
 	}
-	for _, row := range recordRows {
-		t.Run(fmt.Sprintf("line_%d_recordConsistent", row.line), func(t *testing.T) {
-			if got := RecordConsistent(row.rec); got != row.want {
-				t.Fatalf("sketch line %d: got %v, want %v", row.line, got, row.want)
-			}
-		})
+}
+
+// sketchRecord maps the sketch's EffectRecord onto the Go record. The sketch's HashRef
+// {algo, digest} becomes a real ref over the digest text when the digest is non-empty and
+// the zero ref when it is empty: the law reads only whether a ref is present.
+func sketchRecord(tb testing.TB, a []any, i int) EffectRecord {
+	tb.Helper()
+	r := sketchtest.Rec(tb, a, i)
+	ref := func(name string) hashref.HashRef {
+		rec, ok := r[name].(map[string]any)
+		if !ok {
+			tb.Fatalf("record field %s is %T, want a HashRef record", name, r[name])
+		}
+		if d := sketchtest.Field[string](tb, rec, "digest"); d != "" {
+			return hashref.SumSHA256([]byte(d))
+		}
+		return hashref.HashRef{}
+	}
+	return EffectRecord{
+		Effect: sketchtest.Field[string](tb, r, "effect"), Scope: sketchtest.Field[string](tb, r, "scope"),
+		Cost: sketchtest.Field[int64](tb, r, "cost"), BudgetBefore: sketchtest.Field[int64](tb, r, "budgetBefore"),
+		BudgetAfter: sketchtest.Field[int64](tb, r, "budgetAfter"), Allowed: sketchtest.Field[bool](tb, r, "allowed"),
+		Failed: sketchtest.Field[bool](tb, r, "failed"), Denial: sketchtest.Field[string](tb, r, "denial"),
+		RequestRef: ref("requestRef"), ResultRef: ref("resultRef"),
 	}
 }
 

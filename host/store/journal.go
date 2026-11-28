@@ -74,7 +74,60 @@ const (
 	ReceiptNotStarted    ReceiptState = "not-started"
 	ReceiptIndeterminate ReceiptState = "indeterminate"
 	ReceiptResolved      ReceiptState = "resolved"
+	// receiptCorrupt names the impossible arm, an outcome with no intent. It is never
+	// returned as a state: GetReceipt and GetEffectReceipt surface it as an integrity error.
+	receiptCorrupt ReceiptState = "corrupt"
 )
+
+// The storejournal laws the store applies. design_docs/sketches/storejournal.ail is the
+// authority; these are its store-side mirrors, and TestStoreJournalSketchLaws replays the
+// sketch's rows through each (row 275 S1). The broker applies mayReportNotStarted,
+// retryAllowed and effectDispatchLawful (host/broker/recover.go).
+
+// writableRefText is LAW 1, the write-validity floor: no ref column is written as "".
+// validateRefText checks it before the stricter hashref.Parse.
+func writableRefText(s string) bool { return s != "" }
+
+// isIndeterminate is LAW 2a: a durable intent with no durable outcome.
+func isIndeterminate(hasIntent, hasOutcome bool) bool { return hasIntent && !hasOutcome }
+
+// journalSeqNext is LAW 4: journal sequence numbers are gapless and start at 1.
+func journalSeqNext(prevSeq, seq int64) bool { return seq == prevSeq+1 && seq >= 1 }
+
+// outcomeMatchesIntent is LAW 6, the identity half of outcome binding.
+func outcomeMatchesIntent(intentID, outcomeID string) bool { return intentID == outcomeID }
+
+// commitBindingFields is LAW 7's frozen field order (intentBindsCommit): an outcome-free
+// Commit may apply only when all eight match the durable intent's planned fields.
+var commitBindingFields = [8]string{
+	"InvocationID", "WorldRef", "EntryHash", "ObservedHead",
+	"PrevEntryHash", "TransitionFn", "TransitionRef", "Interpreter",
+}
+
+// unboundCommitField is LAW 7: it returns the index into commitBindingFields of the first
+// field whose intent and commit texts differ, or -1 when the intent binds the commit.
+func unboundCommitField(intent, commit [8]string) int {
+	for i := range intent {
+		if intent[i] != commit[i] {
+			return i
+		}
+	}
+	return -1
+}
+
+// receiptState is the canonical receipt-state projection over the two durable facts.
+func receiptState(hasIntent, hasOutcome bool) ReceiptState {
+	switch {
+	case hasIntent && hasOutcome:
+		return ReceiptResolved
+	case isIndeterminate(hasIntent, hasOutcome):
+		return ReceiptIndeterminate
+	case hasOutcome:
+		return receiptCorrupt
+	default:
+		return ReceiptNotStarted
+	}
+}
 
 // Receipt reports the durable state and, when present, its payload references.
 type Receipt struct {
@@ -391,9 +444,13 @@ func effectInvocationShape(id string) bool {
 // nextJournalSeqTx assigns max(seq)+1 inside the transaction. This is gapless
 // because the ratified cross-process single-writer lock makes the writer unique.
 func nextJournalSeqTx(tx *sql.Tx) (int64, error) {
-	var seq int64
-	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM journal`).Scan(&seq); err != nil {
+	var prev int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM journal`).Scan(&prev); err != nil {
 		return 0, fmt.Errorf("store: next journal seq: %w", err)
+	}
+	seq := prev + 1
+	if !journalSeqNext(prev, seq) {
+		return 0, fmt.Errorf("store: next journal seq: %d after %d breaks the gapless journal law", seq, prev)
 	}
 	return seq, nil
 }
@@ -695,7 +752,7 @@ func (s *Store) AppendOutcome(ctx context.Context, id string, outcome JournalOut
 		return 0, hashref.HashRef{}, err
 	}
 	defer func() { err = notCommitted(ctx, "append outcome", err) }()
-	if id == "" || outcome.InvocationID != id {
+	if id == "" || !outcomeMatchesIntent(id, outcome.InvocationID) {
 		return 0, hashref.HashRef{}, &InvocationMismatchError{
 			ID: id, Field: "InvocationID", Want: id, Got: outcome.InvocationID,
 		}
@@ -757,7 +814,7 @@ func (s *Store) AppendEffectOutcome(ctx context.Context, id string, outcome Effe
 		return 0, hashref.HashRef{}, err
 	}
 	defer func() { err = notCommitted(ctx, "append effect outcome", err) }()
-	if !effectInvocationShape(id) || outcome.InvocationID != id {
+	if !effectInvocationShape(id) || !outcomeMatchesIntent(id, outcome.InvocationID) {
 		return 0, hashref.HashRef{}, &InvocationMismatchError{
 			ID: id, Field: "InvocationID", Want: id, Got: outcome.InvocationID,
 		}
@@ -874,10 +931,11 @@ func (s *Store) GetReceipt(ctx context.Context, id string) (Receipt, bool, error
 	if err != nil {
 		return Receipt{}, false, err
 	}
-	if !hasIntent && hasOutcome {
+	state := receiptState(hasIntent, hasOutcome)
+	if state == receiptCorrupt {
 		return Receipt{}, false, &InvocationMismatchError{ID: id, Field: "Intent", Want: "durable", Got: "missing"}
 	}
-	if !hasIntent {
+	if state == ReceiptNotStarted {
 		return Receipt{InvocationID: id, State: ReceiptNotStarted}, false, nil
 	}
 	intent, err := decodeJournalIntent(intentRow.obj.Payload)
@@ -886,7 +944,7 @@ func (s *Store) GetReceipt(ctx context.Context, id string) (Receipt, bool, error
 	}
 	receipt := Receipt{InvocationID: id, State: ReceiptIndeterminate, IntentSeq: intentRow.seq,
 		IntentRef: intentRow.ref, Intent: &intent}
-	if !hasOutcome {
+	if state == ReceiptIndeterminate {
 		return receipt, true, nil
 	}
 	outcome, err := decodeJournalOutcome(outcomeRow.obj.Payload)
@@ -894,7 +952,7 @@ func (s *Store) GetReceipt(ctx context.Context, id string) (Receipt, bool, error
 		return Receipt{}, false, fmt.Errorf("store: decode outcome: %w", err)
 	}
 	receipt.State, receipt.OutcomeSeq, receipt.OutcomeRef, receipt.Outcome =
-		ReceiptResolved, outcomeRow.seq, outcomeRow.ref, &outcome
+		state, outcomeRow.seq, outcomeRow.ref, &outcome
 	return receipt, true, nil
 }
 
@@ -919,12 +977,13 @@ func (s *Store) GetEffectReceipt(ctx context.Context, id string) (Receipt, bool,
 	if err != nil {
 		return Receipt{}, false, err
 	}
-	if !hasIntent && hasOutcome {
+	state := receiptState(hasIntent, hasOutcome)
+	if state == receiptCorrupt {
 		return Receipt{}, false, &InvocationMismatchError{
 			ID: id, Field: "Intent", Want: "durable", Got: "missing",
 		}
 	}
-	if !hasIntent {
+	if state == ReceiptNotStarted {
 		return Receipt{InvocationID: id, State: ReceiptNotStarted}, false, nil
 	}
 	if intentRow.obj.SemanticID != EffectIntentV1 {
@@ -940,7 +999,7 @@ func (s *Store) GetEffectReceipt(ctx context.Context, id string) (Receipt, bool,
 		InvocationID: id, State: ReceiptIndeterminate, IntentSeq: intentRow.seq,
 		IntentRef: intentRow.ref, EffectIntent: &intent,
 	}
-	if !hasOutcome {
+	if state == ReceiptIndeterminate {
 		return receipt, true, nil
 	}
 	if outcomeRow.obj.SemanticID != EffectOutcomeV1 {
@@ -953,7 +1012,7 @@ func (s *Store) GetEffectReceipt(ctx context.Context, id string) (Receipt, bool,
 		return Receipt{}, false, fmt.Errorf("store: decode effect outcome: %w", err)
 	}
 	receipt.State, receipt.OutcomeSeq, receipt.OutcomeRef, receipt.EffectOutcome =
-		ReceiptResolved, outcomeRow.seq, outcomeRow.ref, &outcome
+		state, outcomeRow.seq, outcomeRow.ref, &outcome
 	return receipt, true, nil
 }
 

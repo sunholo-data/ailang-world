@@ -44,3 +44,67 @@ export func noTests(n: int) -> int ! {} { n }
 		t.Fatalf("replayed %d rows, want 4", n)
 	}
 }
+
+func TestParseReadsRecordArguments(t *testing.T) {
+	src := `module x/r
+
+export func live(c: Cap, now: int) -> bool ! {}
+tests [
+  (({ effect: "FS.Read", ref: { algo: "sha256", digest: "aa" }, expiresAt: 10 }, 9), true),
+  (({ effect: "e", ref: { algo: "sha256", digest: "" }, expiresAt: 10 },
+    10), false)
+]
+{ now < c.expiresAt }
+`
+	laws := Parse(t, src)
+	rows := laws["live"]
+	if len(rows) != 2 || rows[1].Line != 6 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	c := Rec(t, rows[0].Args, 0)
+	if Field[string](t, c, "effect") != "FS.Read" || Field[int64](t, c, "expiresAt") != 10 {
+		t.Fatalf("record = %+v", c)
+	}
+	if ref, ok := c["ref"].(map[string]any); !ok || ref["digest"] != "aa" {
+		t.Fatalf("nested record = %+v", c["ref"])
+	}
+	n := Replay(t, laws, map[string]Mirror{
+		"live": func(tb testing.TB, a []any) any {
+			return Int(tb, a, 1) < Field[int64](tb, Rec(tb, a, 0), "expiresAt")
+		},
+	}, 2)
+	if n != 2 {
+		t.Fatalf("replayed %d rows, want 2", n)
+	}
+}
+
+func TestPickSelectsNamedLaws(t *testing.T) {
+	laws := map[string][]Row{"a": {{Want: true}}, "b": {{Want: false}}}
+	got := Pick(t, laws, "b")
+	if len(got) != 1 || len(got["b"]) != 1 {
+		t.Fatalf("Pick = %+v", got)
+	}
+}
+
+func TestParseReadsConstructorArguments(t *testing.T) {
+	src := `module x/c
+
+export func status(e: ApiError) -> int ! {}
+tests [
+  ((NotFound("no such object")), 404),
+  ((CommitUncertain(1)), 503),
+  ((Empty), 204)
+]
+{ 0 }
+`
+	rows := Parse(t, src)["status"]
+	if len(rows) != 3 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if c := Con(t, rows[0].Args, 0); c.Name != "NotFound" || len(c.Args) != 1 || c.Args[0] != "no such object" {
+		t.Fatalf("row 1 = %+v", c)
+	}
+	if c := Con(t, rows[2].Args, 0); c.Name != "Empty" || c.Args != nil || rows[2].Want != int64(204) {
+		t.Fatalf("row 3 = %+v", rows[2])
+	}
+}

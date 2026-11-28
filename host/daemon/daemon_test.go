@@ -26,6 +26,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/registry"
+	"github.com/sunholo-data/ailang-world/host/sketchtest"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
@@ -94,45 +95,37 @@ func seedHead(t *testing.T, s *store.Store) store.World {
 // Decision 4 — local-first is structural, not advisory
 // ---------------------------------------------------------------------------
 
-// TestIsLoopbackHostMirrorsSketchPredicate replays the frozen sketch's OWN test
-// vectors (design_docs/sketches/worlddapi.ail, isLoopbackHost — Z3-proven with
-// `ensures { result == (host == "127.0.0.1" || host == "::1" || host ==
-// "localhost") }`) against the Go mirror, plus the refusal arm the design doc
-// names explicitly. BOTH arms are asserted: a predicate that always returned
-// false would pass an accept-only table, and one that always returned true would
-// pass a refuse-only table.
-func TestIsLoopbackHostMirrorsSketchPredicate(t *testing.T) {
-	cases := []struct {
-		host string
-		want bool
-	}{
-		// Accepted arm. "127.0.0.1" and "::1" are the sketch's own true vectors.
-		{"127.0.0.1", true},
-		{"::1", true},
-		{"localhost", true},
-		// Refused arm. "0.0.0.0" and "example.com" are the sketch's own false
-		// vectors; 192.168.1.10 is the design doc's LAN-exposure case.
-		{"0.0.0.0", false},
-		{"example.com", false},
-		{"192.168.1.10", false},
-		{"", false},
-	}
-	sawTrue, sawFalse := false, false
-	for _, c := range cases {
-		if got := isLoopbackHost(c.host); got != c.want {
-			t.Errorf("isLoopbackHost(%q) = %v, want %v (drift from the Z3-proven sketch predicate)",
-				c.host, got, c.want)
-		}
-		if c.want {
-			sawTrue = true
-		} else {
-			sawFalse = true
+// TestWorlddAPISketchLaws replays design_docs/sketches/worlddapi.ail's own rows for the
+// laws host/daemon mirrors (isLoopbackHost — Z3-proven `ensures { result == (host ==
+// "127.0.0.1" || host == "::1" || host == "localhost") }` — clampLimit, and
+// withinCommitBytes through maxCommitBytes). It READS the
+// sketch (row 275 S1, D-WORLD-127): before, these tables restated the rows by hand, so a
+// sketch edit turned nothing red. Replay requires two distinct expected values per law,
+// so a constant predicate cannot pass. The broker mirrors isLoopbackHost too
+// (host/broker/sketch_laws_test.go); httpStatus is bound by sketchHTTPStatusVectors.
+func TestWorlddAPISketchLaws(t *testing.T) {
+	laws := sketchtest.Pick(t, sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "worlddapi.ail"),
+		"sketches/worlddapi"), "isLoopbackHost", "clampLimit", "withinCommitBytes")
+	n := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
+		"isLoopbackHost": func(tb testing.TB, a []any) any { return isLoopbackHost(sketchtest.Str(tb, a, 0)) },
+		"clampLimit":     func(tb testing.TB, a []any) any { return int64(clampLimit(int(sketchtest.Int(tb, a, 0)))) },
+		// The daemon applies withinCommitBytes as http.MaxBytesReader at maxCommitBytes, so
+		// the sketch's boundary rows pin the constant itself.
+		"withinCommitBytes": func(tb testing.TB, a []any) any {
+			n := sketchtest.Int(tb, a, 0)
+			return n >= 0 && n <= maxCommitBytes
+		},
+	}, 13)
+	t.Logf("evaluated %d worlddapi rows", n)
+	// Beyond the sketch's rows: the design doc's LAN-exposure case and the empty host stay
+	// refused, and a negative page size takes the default.
+	for _, host := range []string{"192.168.1.10", ""} {
+		if isLoopbackHost(host) {
+			t.Errorf("isLoopbackHost(%q) = true", host)
 		}
 	}
-	// Non-vacuity: the table must genuinely exercise both arms.
-	if !sawTrue || !sawFalse {
-		t.Fatalf("table is one-sided (sawTrue=%v sawFalse=%v); a constant predicate would pass it",
-			sawTrue, sawFalse)
+	if got := clampLimit(-2); got != 100 {
+		t.Errorf("clampLimit(-2) = %d, want 100", got)
 	}
 }
 
