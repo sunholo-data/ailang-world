@@ -2255,9 +2255,17 @@ registry (row 274 M1b, `design_docs/planned/w-app-registry.md`). The head
 the registry owns. Only `world-publish apps` writes it, and only at a terminal: it refuses CI
 environments, needs a controlling terminal, and asks you to type a phrase that names this write.
 
+Publishing writes the store, and only one process may write it. If the World service is
+running against that store, stop it first and start it again after. `world-publish` otherwise
+refuses with "the world writer lock is held by the World service". Check `service status` first:
+stopping the service interrupts any episode running through it.
+
 ```bash
+ailang-worldd service status
+ailang-worldd service stop
 go build -o /tmp/world-publish ./cmd/world-publish
 /tmp/world-publish apps --store ~/.ailang/world/world.db --manifest docs/examples/apps/docparse-convert.json
+ailang-worldd service start
 ```
 
 It checks the manifest against the law first (as `app check` does), and the file must be named
@@ -2269,5 +2277,10 @@ app, so that it can no longer be launched (its history stays in the registry's p
 ```bash
 /tmp/world-publish apps --store ~/.ailang/world/world.db --retire docparse-convert
 ```
+
+The retire also needs the service stopped. A service installed before row 274 M1 (check with
+`ailang-worldd app --help`) has no `app` verbs and no `/surface/apps.json`. Use a freshly built
+`ailang-worldd` for `app list`, and `ailang-worldd service upgrade` to give the running service
+the app routes.
 
 If another write lands while you are typing, nothing is written. Run the command again.
