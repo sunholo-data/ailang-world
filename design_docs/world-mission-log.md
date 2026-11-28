@@ -9,54 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 431 — 2026-11-25 — row 243 V4 sprint 5 LANDED (PR #657, merge `ab520385`): terminal provision exclusion on `session new` and signed `approve`, a shared read-only preset-start read seam, and the S4c exact-artifact confirm replay; atomic mint split to S5b; nothing dispatches; 743 lines; judge sonnet PASS 86 [PRODUCT]
-
-**Pick:** row 243 V4 sprint 5, the Next named by record 430.
-- **Re-measured at pick** (`origin/dev` `cd06d950`): no V4 S5 plan, branch, PR or worktree (`git log origin/dev --grep S5` shows only V3 S5); product diff `fa3ad190..cd06d950` empty; quorum reader rc 0 (r2 `…T10-24-51Z` PROCEED 3/3, `absent_reviewers` = `[]`); design unchanged since `8dc91744`; ledger valid, 0 OPEN of 107. Carried premises re-measured: `provisionEpisode(` at `approve.go:398`/`session_new.go:649` without `terminalEpisodeLock`; `grep -c operator-episode docs/QUICKSTART.md` = 0.
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. Row 243 serves D-WORLD-94 and moves no clause; it is the only loop-routable build row.
-- Claim sent to `controlplane` before routing.
-
-**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. 0 allowlisted directives on #635 (8 comments). Step 6a rc 0 (0 crash, 0 transcript notices on #635/#574; `-prev` watermark absent → single-watermark read). No unread message addressed to `mission-world` as a directive (global unread: iteration 430's own report, fleet iteration 137, the AILANG v0.61.0 release note).
-
-**Gate 1:** local `dev` `af7a610c` 22 behind `origin/dev` `cd06d950` — read state from origin; did not touch the main checkout (Mark's untracked drafts). Base `cd06d950…@2026-11-24T23:17:50Z` (a first `mission-base.sh record` ran from the driver clone's CWD and recorded an ailang SHA; re-run from the World clone — the known CWD trap). Skill drift 0 of 28 file copies. Dev check-runs 3/3 green.
-
-**Planner** (`codex:gpt-6.2-sol`, workspace-write, background, 90-min cap, ~31 min (23:20 → 23:51 UTC), **397,781 tok**; resolver `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`, `derive-planner-lane.sh` same; probe rc 0 from the sprint worktree). Plan `w-world-address-bar-verbs-v4s5-sprint-plan.md` + JSON committed `6967f0c2`. It took design §8's named S5 split point by measurement: the compiled read seam is 743, design §8 allots 510 raw (689 calibrated) to atomic mint and recovery, and 743 + 689 = 1,432 > the 1,400 cap before the resolver and drain gates — so S5 = M1 163 / M2 730 / M3 743 (`git diff -M --numstat cd06d950 HEAD -- cmd host docs app`) and **S5b** carries the atomic minted-start proof. **79/79 named mutant kills** (the iteration-429 retro rule held a second time); 77 whole-package CLI rows UNMEASURED IN SANDBOX. Premises found false (§1.4): F2 — S4b judge finding 2 was incomplete: `service runner cancel` exists for unstarted actions, but nothing resolves an owned uncertain row, and status can report ready while that row keeps its owner; F4 — no paired-process consumer or drain exists; F5 — the replay early-return reads only the digest; F6 — the read seam exposes existing terminal preflight only, signed-input comparison is S5b.
-- **Controller round trip** (`ctl_roundtrip.sh M1 M2 M3`) on a fresh `git archive cd06d950`: every `diff -r` vs `st-M*` rc 0.
-- **False-green (5) pre-check:** the two new `os.WriteFile` calls write a fake agent under `t.TempDir()` and fixture files under the test's own session/task paths.
-
-**Executor** (`codex:gpt-6.2-sol`, 45-min cap, 3 min, **64,797 tok**; resolver `recipe codex:gpt-6.2-sol declared:provider-pin`). M1→M3 each `ACCEPT_OK` (PASS 23/78/106, 0 FAIL, 0 SKIP); snapshots byte-equal to the planner's stages (7/8/10 files); `commit_ms.sh` re-ran each acceptance outside the sandbox → `613b6989` (163), `113ce3b5` (730), `2ddfb651` (743); committed tree = `st-M3`.
-
-**Gates** on `2ddfb651` (plan §6, outside the sandbox, 1,267 s): **every leg rc 0** — `pkg-cmd-ailang-worldd` 235 s, `race-cmd-ailang-worldd` 363 s, store/authority race, inventories, routes, scope, callers, `verify_go` (plain) 535 s. Observation of the real LaunchAgents, `~/.ailang-world` and the launchctl count: identical before and after. This time the judge was told to wait on the sweep's `ALL_DONE` marker before running Go, so no load-only red appeared (iteration 430's retro instance 1).
-
-**Evaluator r1** (Agent `sonnet`, foreground, ~44 min, 98,591 tok; resolver `agent-tool sonnet declared:alias-pin`; own worktree `.wt-world-iter431-row243-v4s5-eval`; directive posed questions — provisioning-path completeness and ordering, what `approve` consumes before refusal, the seam's parity and read-onlyness, replay ordering, the S5/S5b split, Linux portability — without controller verdicts): **PASS 86**, 0 blocking (correctness 26/30, tests 24/30, security 18/20, standards 9/10, scope 9/10). It ran 20 of its own mutants (must-die `J-LOCK-DISABLE` killed by `TestOperatorProvisionEpisodeExclusion`, must-live `J-NEUTRAL-CTX` survived) and re-measured 17 of the plan's sandbox-unmeasured rows, all killed behaviourally; per-milestone non-vacuity held (M1 lock fallback, M3 byte check, M2 terminal-path breaks). Non-blocking findings: (1) `session mint` still mints without the lock — **controller-reproduced** (`session.go` opens the store and calls `authority.Mint(mintCtx, st, *episode, …)` ~`:299`; 0 `terminalEpisodeLock` hits in `session.go`); latent while nothing can own an episode, carried to S5b/S6; (2) the parity tests partly compare the new code with itself — the unchanged pre-existing preset tests are the real regression check, and two mutants survive the whole package (`J-PRINT-AGENT` blanks the printed `agent:` line, `J-DOUBLE-OVERRIDE-APPEND` duplicates persisted overrides); (3) no test reads the QUICKSTART sidecar sentence (`J-QUICKSTART-b`); (4) the replay mutants die only in `host/authority`, as the plan discloses.
-
-**Gate 3b:** PR #657 head `2ddfb651` attempt 1 **2/3** — `go race gate` failed on row 267's signature only: `FAIL host/daemon 480.105s` running `TestEpisodePolicyProtectedRebased/basename`, `host/verifygate` 464.0 s and `host/broker` 413.2 s in the same run (slow runner); `git diff --stat cd06d950 2ddfb651 -- host/daemon` empty; the sprint's own `cmd/ailang-worldd` race 309 s ok. `gh run rerun 45520125603 --failed` → attempt 2 **3/3 success**. `origin/dev` unmoved; PR `MERGEABLE CLEAN`; merged `--match-head-commit 2ddfb651` → `ab520385`; merge CI 3/3 success. **LANDED.**
-
-**Routing evidence:** base=cd06d9500ec2d34e975d7566f8bbdb14b1529527@2026-11-24T23:17:50Z (Gate 1; sprint worktree created from the same SHA). Gate 4 base=ab520385a5f95b1a4d448121ce610b9f346e2883@2026-11-25T01:11:03Z (drift = this merge only).
-- Controller `claude:claude-opus-5-5` (tok: not reported) · designer not spawned (plan-only fire on a reviewed design; rotation pointer unchanged) · planner `codex:gpt-6.2-sol` (397,781 tok) · executor `codex:gpt-6.2-sol` (64,797 tok) · evaluator Agent `sonnet` (98,591 tok). **Every required role spawned; none failed to spawn.**
-- The run prompt asked for the Agent tool for every role "exactly as the skill's routing table specifies"; the resolver named the cross-provider codex recipe for planner and executor (the Agent tool is not a valid path for a `recipe` role), so those ran under the codex recipe and the evaluator used the Agent tool. No role ran inline; every code change was authored by the executor and judged by the evaluator.
-- Judge independence: **cross-vendor** (OpenAI planner + executor, Anthropic judge).
-- Metered: **$0.00** (no quorum, no metered lane).
-
-**Progress:** 1.0 clauses 1–7 MET; goal unmoved. Row 243 V4: S1, S2, S2b, S3, S4, S4b, S5 landed. Every terminal provisioning path except `session mint` now refuses an operator-owned episode; the read stage of an operator start exists and is shared with the terminal; confirm replay is exact. S5b (atomic minted start) is next.
-
-**Ruled out:**
-- **Treating the PR's race red as the sprint's:** row 267's exact signature (8-minute `host/daemon` package timeout, slow runner by the same run's verifygate/broker times), 0 changed lines in `host/daemon`, the sprint's own package race green in the same job, rerun green.
-- **A round 2 for the three survivors:** each is a test gap on output the design does not make an authority gate (a printed line, a duplicated override record, a doc sentence); carried to S5b rather than an unplanned round.
-- **A round 2 for `session mint`:** design §2.2 and the S5 plan name `provisionEpisode` callers; `session mint` adds no worktree and nothing can own an episode until a runner consumer lands, so it joins S5b/S6's pre-dispatch gates.
-- **Building atomic mint in this sprint:** measured over the cap (1,432 > 1,400) before the resolver and drain; design §8 names S5 as the split point.
-
-**Retro:**
-- **The planner retro rule held again** (79/79 named kills; 0 blocking). Instance 2 of the rule working; keep it.
-- **Sequencing the judge behind the gate sweep worked** (iteration 430's retro, instance 1): no load-only red in `verify_go` this time.
-- **Row 267 hits sprint PRs whose changes exclude `host/daemon`** (instances 2 and 5, #651 and #657; five instances in ~9 h of run creation): every rerun costs ~13 min of CI wall time. It stays a rule-(d) hygiene row; the count is the signal for Mark.
-
-**Next:** V4 S5b planner — design §5.3's atomic minted-start rows per the S5 plan's Appendix C (signed revalidation, complete collision checks, atomic mint, token/task/MCP file recovery, attended resolver before any new uncertain outcome, paired-process lock consumer/drain), carrying `session mint`'s lock gap, the judge's three survivors, S3b and J-OWN-UID.
-
-**Gate 5 bookkeeping:** rotation not due (#635 opened 2026-11-23T07:34Z; next 2026-11-30). Weekly external-issue sweep not due (424 ran it for this week). Idle fingerprint NOT recorded (this fire picked and landed). Harness share last 20: 0/20 (20 tagged). Last 3 landings (431, 430, 429) move no clause; no clause is UNMET → no DRIFT line. Log not rotated (21 entries, under the ~40 threshold); index regenerated.
-
-**Record judge** (Agent `sonnet`, ~1.5 min, 74,050 tok): **FAIL** on two facts in the first draft (`53b08d0f`), both in my row 267 text — "five instances in about thirty hours" (the span is ~9 h: run 45425824922 created 2026-11-24T15:28Z, run 45520125603 2026-11-25T00:42Z) and "instance 5 the first on a sprint whose package list excludes `host/daemon`" (PR #651, instance 2, also changed only `cmd/ailang-worldd`, `host/store` and docs). Both corrected in the follow-up commit, plus the dashboard's "lock gap closed" scoped to `session new`/`approve` and row 267's `TestWorkspacePackageCache*` sentence scoped to instances 1–3 (it was already inaccurate for instance 4).
-
 ## 432 — 2026-11-25 — row 243 V4 sprint 5b LANDED (PR #659, merge `5d3b0581`): the terminal `session mint` takes the per-episode lock, an atomic operator mint (sealed runner-recheck proof; start, credential and observed receipt in one transaction) with no production caller, and the attended resolver `service runner reconcile-mint`; worktree, files and the paired-process consumer split to S5c; nothing dispatches; 1,400 lines; judge sonnet PASS 84 [PRODUCT]
 
 **Pick:** row 243 V4 sprint 5b, the Next named by record 431.
@@ -1482,3 +1434,72 @@ The planner must re-measure `world-iter441/plan-scratch/M4.patch` on `a50b0d72` 
 - The 1,800 cap extension (M1 fit at 1,399).
 
 **Next:** row 243 **V4 S9d** — a TEST-ONLY milestone that kills the 41 named survivors and judge-450 e12. Use a table-driven route-worker test with one perturbation before the claim (expect no claim and zero checks or outcomes) and one between the claim and the first check (expect refusal before the check, which needs a post-claim hook). Add the compiled Appendix P M2 `finish-status` mirror. Re-run the named set outside on the planner's stage under the process fix below. **S10 must not start until S9d lands.** D-WORLD-122 before S11.
+
+## 451 — 2026-11-28 — row 243 V4 sprint 9d LANDED (PR #722, merge `abedb3b9`): THE S10 PRECONDITION IS MET — a test-only M1 kills 39 of the 41 S9c named survivors plus judge-450 e12 and proves the other 3 equivalent by double mutants; M2 applies the compiled read-only `service runner finish-status` mirror; 908 lines; judge sonnet PASS 88, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S9d, the record-450 Next (judge-450's hard precondition for S10).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 116 rows at pick, 1 OPEN (D-WORLD-122, default B, fakes). D-WORLD-129 was resolved by an attended session before this fire; D-WORLD-130/131 (daily OS v1 regroom) were filed and resolved A by attended sessions DURING it — row 243 V4 stays first, row 274 follows it.
+- **Verified at `db8601b0`:** `git diff --stat 9b11c617 db8601b0 -- cmd host docs app` empty; S9c's compiled Appendix P M2 extracted (122 lines) and `/usr/bin/patch -p1 -E --dry-run` rc 0, no offset/fuzz/reject.
+
+**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- 0 allowlisted directives on #635 (39 comments; LEGACY watermark).
+- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window: the four fires iterations 446–450 reported plus `world-1795875747-15818` (iteration 450's own fire, a whole-file fallback; key names in the private controlplane notice only). None for this fire's predecessor gap.
+- No rotation (#635 created 2026-11-23; next Monday 2026-11-30).
+
+**Gate 1:** local `dev` `9a40fe68` behind `origin/dev` `db8601b0`; read from origin. Skill drift: all 14 skill files byte-identical to origin (resolved symlink). Dev CI at `db8601b0`: race and verify `success`, host gate pending (docs-only merge). Open own-account PR #715 attributed to the attended row-274 session (not this loop's), left alone.
+
+**Routing evidence:**
+- Resolver followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc). Codex probe rc 0.
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes. The REQUIRED judge ran on the Agent tool (`sonnet`, foreground). No role failed to spawn.
+- Token use: controller `claude-opus-5-5` (session; tok: not reported) · planner `codex:gpt-6.2-sol` 648,115 · executor `codex:gpt-6.2-sol` 45,554 · evaluator Agent `sonnet` 122,321.
+- Judge independence: cross-vendor (Anthropic sonnet vs OpenAI codex author). Metered: $0.00.
+- Worktrees via `mission-worktree.sh` (sprint, base, judge `eval/world-iter451-r1`, merge-check, record).
+
+**Baseline** (pristine `db8601b0`, outside the sandbox, isolated `AILANG_STATE_DIR`, during the planner): store/authority/agentrun plain+race, verifygate, verbs, broker, surfacepage plain+race, checkrun/worktree race 0; cmd-plain 12 (the 11 row-271 e2e + load-sensitive `TestOperatorWorktreeWindow`, under load ~28); daemon-plain 4; daemon-race 5.
+
+**Planner** (~70 min, rc 0):
+- M1 test-only, 750 lines (`operator_finish_route_test.go` +610/−3, `operator_finish_tree_test.go` +36, `surface_operator_finish_test.go` +101); M2 158 (S9c's compiled mirror + its route-test assertions); zero production hooks — the post-claim perturbation uses the existing verified-claim and worker seams.
+- §7 executed verbatim (`APPLY_ACCEPT_SNAPSHOT_OK M1/M2`, `FINAL_APPLY_RC 0`); controller round trip `diff -r` rc 0 for cmd, host and docs at both stages.
+- The 41 survivors' `path/old/new/occurrence/package` byte-identical to iteration 450's `mutants.json` (controller-checked); only a `required_subtest` was added, which makes a kill stricter.
+- It found one premise false: a wrong-store request answers 503 `RunnerUnavailable` (removing the check exposes the store's 400), and the row pins the observed behaviour.
+
+**Outside legs on the planner's stage BEFORE the executor (iteration-450 process fix, first use):**
+- M1 focused: `ACCEPT_OK M1 outside` / `outside-race` / `outside-1777`; `RACE_BUDGET cmd min=9.53s cap=15s`, `daemon 0.49s cap=12s` (one reading each). Named, 166 ids (1,936 s): **137 KILLED, 4 EQUIVALENT-PROVEN, 5 SURVIVED — all declared `live` controls (e25, j35, m1-sibling-{completed-launch, finish-preset-name, cas-heartbeat-owner}), 20 M2 skips.** Of the 41 + e12: 39 KILLED, 3 EQUIVALENT-PROVEN.
+- M2 focused: accept legs OK; `RACE_BUDGET cmd 2.22s`, `daemon 0.44s`; named 20/20 `s9d-cli-*` KILLED.
+- M2 chrome: `TestOperatorStartWalkthroughInChrome` PASS (3.15 s).
+- Guard sweeps (whole verifygate + broker): red once on `host/broker TestAilangRunCapsOnTheToolBinary` (M1 stage) and once on `host/verifygate TestMissionConfigDefaultFlowIntegration` (chrome leg), clean on the M2 focused run — both on the load-sensitive list, neither package depends on an S9d file.
+
+**Executor** (~5 min): `FINAL_APPLY_RC 0`; snapshots 3/0/3 and 6/0/6, manifests verified, `cmp`-equal 3/3 and 6/6 to the stages (controller re-checked).
+
+**Commit gates (no sweep beside them):** **M1 `5925552f`** (NUMSTAT 750; non-test production diff empty) and **M2 `688c11e5`** (NUMSTAT 908), each on `ACCEPT_OK … outside` + `COMMIT_GUARDS_OK`, first attempt.
+
+**Controller sweep** on `688c11e5` (judge worktree bytes): pristine skip-11 cmd race base-extra (360 s), then whole `gates.sh … M2 outside` (2,200 s): every compare OK except `compare-broker-plain NEW FAIL SET` = `TestAilangRunCapsOnTheToolBinary` → `GATE_RESULT issue=1`. Attributed load-sensitive (3 of 6 guard/whole runs this iteration; PASS alone 2/2 in the judge's re-runs; on the charter's load-sensitive list). Whole cmd race 350.9 s, daemon race 477.1 s (judge's reading).
+
+**Judge** (Agent `sonnet`, ~61 min): **PASS 88** (28/26/18/9/7), 0 blocking.
+- Hand-applied 40 survivor ids (not via `mutate.py`): all killed in the row that targets the branch, on a refusal assertion; the S10-precondition set fully covered.
+- The 3 equivalences: each sibling guard refuses the same input at the same or an earlier boundary; doubles fail their required subtest; siblings alone survive.
+- Non-vacuity: weakening single state legs left every credited mutant dying (each is double-guarded by class and state); a discriminating claim-then-refuse mutant is caught only by the state assertion, so the "no claim / unchanged row" leg is load-bearing. Counter, effect-trace and bare-HEAD legs not individually discriminated.
+- M1 test-only confirmed; 4 existing lines removed, all strengthened. Census unchanged with a firing control. QUICKSTART command run exactly as printed.
+- Race: cmd +3.8 s for both M1 and M2 (minimum readings 10.78 s / 10.81 s — the planner's "M2 lower than M1" was noise), daemon +0.4 s.
+- Own M2 mutants 12: 8 killed, 2 live controls lived, **2 real survivors: x10** (finish-status's read-only credentials open → read-write) and **x4** (raw lookup error instead of the "missing" error). **May S10 start? Yes**, carrying x10.
+- Controller reproduced x10 first-party (the M2 open at `operator_finish_runner.go:361` → `OpenCredentials`: `TestOperatorFinishRouteWorker` ok 7.2 s) and found the pre-existing S9c open at `:152` survives the same way; tree restored byte-identical.
+
+**Gate 3b:**
+- Attended merges #718–#724 moved `dev` `db8601b0` → `dc3977db` mid-iteration (row 274 M1b-2/3, row 188 N3 desktop shell, QUICKSTART §22, the D-WORLD-130/131 regroom). Overlap with S9d: `docs/QUICKSTART.md` only, auto-merged; `mergeable` → `MERGEABLE CLEAN`.
+- Controller merge-check on a scratch merge of `dc3977db` + `688c11e5`: build, vet, full test-compile, and the finish/commit/QUICKSTART/app tests in cmd and daemon — all rc 0.
+- PR #722 CI 3/3 on `688c11e5` → re-read `MERGEABLE CLEAN`, `origin/dev` unmoved → merged `--match-head-commit` → **`abedb3b9`**. merge CI 3/3 at attempt 2 (run 46193220734; attempt 1 red on `host/broker TestSeedRestartIgnoresASurvivingOldCopy/survivor` only — a charter-listed load-sensitive test in a package S9d does not touch, green on the parent `dc3977db` and 5/5 locally on the identical merge tree; `rerun --failed` → all three jobs success) → **LANDED**.
+
+**Found:**
+- **The 450 process fix worked on first use.** Running the named set outside on the planner's stage before the executor turned the planner's 41 `PENDING-OUTSIDE` rows into measured verdicts before anything was committed; the judge then spent its time on independent re-application and non-vacuity instead of discovering survivors.
+- Controller error, corrected: the plan's §7 requires the executor to start at base with the plan files untracked; the controller committed them first (`d182027b`), then reset its own sprint branch to base before the executor ran, and re-committed the plan afterwards (`6eebc17b`).
+- `TestAilangRunCapsOnTheToolBinary` was red in 3 of 6 broker runs on this loaded rig (load 8–32). It is already on the load-sensitive list; noting the rate.
+
+**Progress:** 1.0: clauses 1–7 MET; goal unmoved. Row 243 V4's no-terminal local finish now has every runner/route/status re-check pinned by a behavioural test, and a second read surface (`service runner finish-status`). S10 (the first remote effect) is unblocked.
+
+**Ruled out:**
+- Treating the 5 named-run `SURVIVED` lines as survivors: all five are declared `live` controls (must-live by design).
+- Attributing the broker/verifygate guard reds to S9d: neither package imports an S9d file, the tests are on the load-sensitive list, and both passed on re-run and in both commit gates.
+- A rebase before merge: `MERGEABLE CLEAN` plus a green local merge-check; merge CI is the certifying run.
+
+**Next:** row 243 **V4 S10** — the linked V3 card, proof and pre-dispatch fence (the first remote-effect slice). Carry judge-451 x10 (assert read-only mode on both finish-runner credential opens) and x4, and judge-447 C-09/C-10/C-10b/C-01/C-02. D-WORLD-122 now reads RESOLVED A (`V4_PRESET_FILE=~/.ailang-world/presets/worldd.json`, attended, PR #725 merged during this fire); `mission_ledger_provenance.sh --id D-WORLD-122` returned rc 2 (`creation addition unavailable`) — an instrument failure, not a verdict — so nothing here acted on it; re-run provenance before S11's E5 probe. Row 274 follows row 243 V4 (D-WORLD-130 = A).
