@@ -1,24 +1,24 @@
-# World mission dashboard — iteration 454 (2026-11-29)
+# World mission dashboard — iteration 455 (2026-11-29)
 
-- **Done this fire:** **row 243 V4 S10c LANDED** (PR #733, merge `0c1e09e3`), outcome B. The judge gave **PASS 86** with 0 blocking findings. PR CI passed 3/3 at attempt 1. Merge CI passed 3/3 at attempt 1.
-  - **What it did:** after a key confirms the linked PR card, the runner reads the decision back using only the bytes it froze itself. It then re-checks the worktree (remote, branch, HEAD, title, body). Finally it durably reserves the push, once. Nothing is pushed yet.
-  - **Carried findings closed:** a failed link can no longer leave an unlinked card behind. The Protected field and the schema-9 store path are now pinned by tests.
-  - **What changed for you:** the action status and QUICKSTART print the verified state after a key confirms. The push itself, the label and the PR come in S11.
-  - **Size:** 735 lines (M1 88, M2 647 more).
-- **Why only part of S10c:** the Chrome second gesture needs a finish flow in the browser harness. It is only useful on top of this read-back, so it moves to **S10d** (about 330 lines).
+- **Done this fire:** **row 243 V4 S10d LANDED** (PR #738, merge `ebc24f84`), outcome B. The judge gave **PASS 89** with 0 blocking findings. PR CI passed 3/3 at attempt 2, after a known flaky broker test. Merge CI passed 3/3 at attempt 1.
+  - **What it did:** if the PR confirmation card expires before the runner reads it back, the action now ends as expired. The commit is kept, the episode is freed, and the status says to review the finish again. Before this, the action waited forever and still promised a read-back.
+  - **What changed for you:** the action card now links straight to the PR confirmation page, but only while that card is live and unanswered.
+  - **Size:** 585 lines (M1 412, M2 173 more).
+- **Why only part of S10d:** the Chrome second gesture needs the finish rig joined to the passkey browser harness, measured at least 3 times per stage. It moves to **S10e** (about 300 lines). This is the third move (S10c → S10d → S10e), so S10e is scoped to the Chrome walkthrough first.
 - **Open carries:**
-  - If a key confirms but the runner misses the card's 10-minute window, the action stays waiting and the status still promises a read-back. The commit is kept and nothing remote happens. S10d should fix the status and add a re-review path.
+  - Two small test gaps from the judge (J56, J49). Neither is a product defect.
+  - "Review the finish again" after an expiry is not yet exercised end to end.
   - S11 must re-check expiry and the worktree at the moment it pushes.
-- **DECISIONS FOR MARK:** none open (0 OPEN rows of 124).
-- **Next loop work:** row 243 **V4 S10d**, then S11. Row 274 follows row 243 V4.
+- **DECISIONS FOR MARK:** none open (0 OPEN rows of 125; D-WORLD-138 was recorded by an attended session this afternoon).
+- **Next loop work:** row 243 **V4 S10e**, then S11. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (degraded: codex over its daily ration):**
-  - Planner: Agent `opus`, 432k tokens, about 69 minutes.
+  - Planner: Agent `opus`, 435k tokens, about 80 minutes.
   - Executor: `claude-haiku-5-5`, one apply run.
-  - Judge: Agent `sonnet`, 138k tokens, about 16 minutes.
+  - Judge: Agent `sonnet`, 108k tokens, about 28 minutes.
   - All three are Anthropic, so judge independence is model-level only (flagged). Metered spend: $0.00.
 - **Process notes:**
-  - The judging round was short, so the controller re-ran six mutants against it. Five were killed and one is equivalent by a schema CHECK.
-  - A new load-sensitive broker test turned up and was attributed before the retry.
-  - The branch was pushed before its secret scan. The scan run straight afterwards was clean.
+  - Three attended PRs merged mid-iteration (#735, #736, #737). None overlapped, and a scratch merge was green before landing.
+  - The controller re-ran three mutants against the judge: two killed, and one reproduced a judge-reported gap.
+  - Locally, the daemon race package took 847 s against a 900 s bound (CI: 413 s). Watch it.
 - **Bookkeeping thread:** #635 (next rotation Monday 2026-11-30 07:00 local).

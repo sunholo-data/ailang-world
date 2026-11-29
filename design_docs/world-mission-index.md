@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 455 | 2026-11-29 | row 243 V4 sprint 10d LANDED (PR #738, merge `ebc24f84`), outcome B: an expired linked finish card expires its action (judge-454 N1), the action card confirm link... |
 | 454 | 2026-11-29 | row 243 V4 sprint 10c LANDED (PR #733, merge `0c1e09e3`), outcome B: the runner reads back the confirmed linked V3 card with its own bytes, runs the F6 fence and writes a local push reservation; judge PASS 86... |
 | 453 | 2026-11-29 | row 243 V4 sprint 10b LANDED (PR #731, merge `fb2d1a1c`), outcome B, round 2: runner issuance of the linked V3 finish card and its restart windows across a new runner process; judge FAIL 66 → PASS 86... |
 | 452 | 2026-11-29 | row 243 V4 sprint 10 LANDED (PR #729, merge `3b9bc360`), outcome B: the linked-card gate is live on every V3 confirmation and the frozen linked V3 finish card record lands with no producti... |
