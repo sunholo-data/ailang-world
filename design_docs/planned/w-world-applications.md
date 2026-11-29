@@ -173,7 +173,7 @@ adds nothing that would run a program unsandboxed to cover the Mac (D-WORLD-123)
 | **M1b** | Install through a registry identity: a `world/app-registry/v1` head (name, version, `app.json` digest, the descriptor ids the app's package publishes), written by an attended `world-publish apps` verb and read by M1's verbs in place of the local catalog. Nothing in World groups descriptors by package today, so this needs its own short design | loop or attended |
 | **M2** | Launch from an app: template + repo profile → resolved preset → row 243 V4's start path; "from an app" in the start flow | loop, after row 243 V4 |
 | **M3** | Episode report v1: `schema`, `app`, `outputs[]` with check results at `finish` | loop |
-| **M4** | The first app, per D-WORLD-124 (recommended: `docparse-convert`), with an attended exit run: install, launch from the surface, finish, outputs checked in the report | loop + attended exit run |
+| **M4** | The first app, per D-WORLD-124 (recommended: `docparse-convert`), with an attended exit run: install, launch from the surface, finish, outputs checked in the report. A first hand-launched run on 2026-11-29 (§12) fixed F1/F2; F4 (a narrow docparse entry plus the package snapshot, [`w-app-docparse-convert-runs`](w-app-docparse-convert-runs.md)) and F5 (row 145) gate the exit run | loop + attended exit run |
 | **Upstream** | After M1 is ratified: ask `sunholo-data/ailang` for `ailang init world-app` scaffolding the ratified manifest | message to the ailang inbox |
 
 The queue position stays NEXT after row 272, as filed. r1 removes the external-program slice,
@@ -247,3 +247,23 @@ landed work, and M2 depends on row 243 V4. Moving the row up is Mark's call.
 6. **`NarrowGrants` exists now** (same effect and scope, budget 1 to the template's), so M2 can
    build launch on a tested law.
 
+
+## §12 The first run (attended 2026-11-29)
+
+App `docparse-convert` v1, published on the operator's store, ran as a real headless episode
+(`docparse-demo`, claude, docparse base `2a602f0c`). The preset was built by hand from the app's
+template, which is the step M2 automates. **Checks were left out**, because of finding 5. The
+run gave 2 calls (`workspace-list`, `workspace-search`), 2 `Workspace.Read` decisions allowed, 0
+refusals by the plan or handler, and 0 writes. The agent then stopped and reported why, without
+working around World. What the run found:
+
+| # | Finding | Kind | Disposition |
+|---|---|---|---|
+| F1 | `ailang-run` was pre-approved only when the session held `Ailang.Run`, `Ailang.RunEnv` **and** `Ailang.RunNet`. A headless session holding only `Ailang.Run` stalled on a permission prompt nobody could answer | World bug | **FIXED** in PR #735 (`3b06f1b9`). The launch pre-approves on the tool's access requirement through `broker.Allows`, as the daemon serves it |
+| F2 | A start review left open past the TTL minted an already-expired session (reviewed 22:14, confirmed about 13 h later), and launch then refused it (F9) | World bug | **FIXED** in PR #735: the clock starts at the operator's `y` |
+| F3 | The agent asked for `Ailang.RunEnv` so docparse could read `DOCPARSE_OUTPUT_DIR` | app manifest | **Not needed** (measured, [`w-app-docparse-convert-runs`](w-app-docparse-convert-runs.md) §1). A narrow entry takes the output directory as an argument and runs on IO and FS. v1's grants stay |
+| F4 | docparse's `main` declares `{IO, FS, AI, Env, Net, Clock}`, and World's run policy refuses any entry whose declared effects exceed its caps (`policy_violation`, `missing_from_policy: [AI, Clock, Net]`). The run's `HOME` also has no registry packages | design | [`w-app-docparse-convert-runs`](w-app-docparse-convert-runs.md): a narrow docparse entry, plus the package snapshot World already supports (`serve --workspace-package-cache`), plus that flag on `service install`. Measured working on the current tool pin v0.54.15 in 0.17 s. It gates M4's exit run |
+| F5 | The app's check (`ailang test`, 900 s) cannot run in the exec sandbox's 9 s, and §11.3 forbids an unsandboxed app check | known | Row 145, after M2. M3's report shows the check as not run, never as passed |
+
+M2 should keep F2's lesson: the template-to-preset step resolves at launch and has no clock of
+its own.
