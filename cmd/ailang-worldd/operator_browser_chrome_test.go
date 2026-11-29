@@ -180,6 +180,13 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
 		wait(fmt.Sprintf(`(() => { const e=document.getElementById('addr'); e.focus(); e.value=%q; return document.activeElement===e; })()`, line))
 		key("Enter")
 	}
+	// settle holds a condition across a fixed observation window, so a delayed
+	// automatic action shows as a changed page or a new count.
+	settle := func(js string) {
+		t.Helper()
+		wait(`(window.__settled=false, setTimeout(() => { window.__settled=true }, 1000), true)`)
+		wait(`window.__settled===true && (` + js + `)`)
+	}
 	counts := func(want [4]int) {
 		t.Helper()
 		var got [4]int
@@ -242,8 +249,15 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
 	counts([4]int{1, 0, 0, 1})
 	open("/surface")
 	wait(`document.activeElement?.id==='operator-request' && document.getElementById('operator-request').textContent==='Reconnect' && document.getElementById('operator-task').readOnly`)
+	// judge-447 C-09: nothing but the operator's tap may act on a reloaded draft.
+	settle(`document.activeElement?.id==='operator-request' && document.getElementById('operator-request').textContent==='Reconnect' &&
+   location.pathname==='/surface' && document.getElementById('operator-request-info').textContent===''`)
+	counts([4]int{1, 0, 0, 1})
 	tap("operator-request")
 	wait(`document.activeElement?.id==='operator-title' && document.getElementById('operator-key')?.disabled===false && !document.getElementById('operator-controls').hidden`)
+	// judge-447 C-10/C-10b: the reopened card neither signs nor asks the passkey without a tap.
+	settle(`document.activeElement?.id==='operator-title' && document.getElementById('operator-answer').textContent==='' &&
+   !document.getElementById('operator-key').disabled && !document.getElementById('operator-sign').disabled && !(window.__gets||[]).length`)
 	counts([4]int{1, 0, 0, 1})
 	ctx := activationTestContext(t)
 	ro, err := store.OpenCredentialsReadOnly(c.Credentials)
@@ -385,5 +399,30 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
 	}
 	tap("operator-back")
 	wait(`location.pathname==='/surface' && !location.search && !location.hash && Boolean(document.getElementById('addr'))`)
+	// judge-447 C-01/C-02 execute the served app.js in Chrome: its pure part is exported when
+	// module exists. A review keeps only its own Enter's liveness, and a Reconnect stores the
+	// reviewed draft body rather than a later panel's.
+	wait(`(window.module={exports:{}}, document.head.append(Object.assign(document.createElement('script'),
+   {src: '/surface/app.js', onload: () => { window.__pure=window.module.exports; }})), true)`)
+	wait(`Boolean(window.__pure?.goWith && window.__pure?.operatorRequestControl)`)
+	wait(`(() => {
+  const W=window.__pure, argv=['ailang-worldd','episode','start','ep','--preset','p','--launch','--headless'];
+  let first, live;
+  const fx=(ask, review) => ({ask, out() {}, address() {}, act: {review, say() {}, retry() {}, clear() {}, panel() {}, assign() {}}});
+  window.__c01=undefined;
+  W.goWith('one', fx(async () => ({review: {argv, catalogueGeneration: 1, body: 'b'}}), (p, current) => { first=current; live=current(); }))
+    .then(() => W.goWith('two', fx(async () => ({say: 'newer'}), () => {})))
+    .then(() => { window.__c01 = live===true && typeof first==='function' && first()===false; });
+  const request={argv, operationId: 'a'.repeat(32), catalogueGeneration: 1, task: 'x'}, writes=[];
+  const storage={getItem: () => JSON.stringify({body: 'reviewed body', request}), setItem: (k, v) => writes.push([k, v]), removeItem() {}};
+  window.__c02=undefined;
+  W.operatorRequestControl({argv, catalogueGeneration: 1, body: 'later panel body'}, {storage, current: () => true, random: b => b,
+    timeout: () => undefined, fetch: async () => { throw Error('fixture offline'); }}).submit('x').then(r => {
+    window.__c02 = writes.length===1 && writes[0][0]==='world.operator-request.v1' && JSON.parse(writes[0][1]).body==='reviewed body' &&
+      /Reconnect/.test(r.error);
+  });
+  return true;
+ })()`)
+	wait(`window.__c01===true && window.__c02===true`)
 	b.do(t, nil, "tab", map[string]any{})
 }

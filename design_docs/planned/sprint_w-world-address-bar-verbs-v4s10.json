@@ -1,0 +1,350 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s10",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s10-sprint-plan.md",
+ "previous_sprint": "abedb3b9",
+ "base_commit": "3f75717b33c1330d744ff830320d79e962476897",
+ "queue_row": 243,
+ "iteration": 452,
+ "phase": "sprint-plan",
+ "sprint_number": "10",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "cut": {
+  "cap_loc": 1400,
+  "outcome": "B",
+  "selected_loc": 592,
+  "unfiltered_product": 592,
+  "measure": "git diff -M --numstat 3f75717b33c1330d744ff830320d79e962476897 HEAD -- cmd host docs app",
+  "deferred": "S10b runner issuance, restart windows, own-bytes read-back, pre-dispatch F6 fence, Chrome V3 second gesture (not compiled; plan \u00a78)",
+  "reason": "S10b rests on four base facts the design leaves open (plan \u00a71.5 1-4); issuance without its restart recovery would cut a recovery gate"
+ },
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Carried pins: judge-451 x10/x4, judge-447 C-01/C-02/C-09/C-10/C-10b (test-only)",
+   "expected_cumulative_numstat": 73,
+   "increment": 73,
+   "added": 73,
+   "deleted": 0,
+   "files": [
+    "cmd/ailang-worldd/operator_browser_chrome_test.go",
+    "cmd/ailang-worldd/operator_finish_route_test.go"
+   ],
+   "accept_parts": [
+    "TestOperatorFinishRouteWorker",
+    "TestOperatorStartWalkthroughInChrome",
+    "TestOperatorFakePresetEligibility"
+   ],
+   "expected_snapshot": {
+    "status": 2,
+    "deleted": 0,
+    "manifest": 2
+   },
+   "production_lines": 0
+  },
+  {
+   "id": "M2",
+   "title": "Frozen V3 card record (LinkOperatorFinishCard, OperatorFinishCard) and the linked-card gate (daemon C8b + store consume)",
+   "expected_cumulative_numstat": 592,
+   "increment": 519,
+   "added": 591,
+   "deleted": 1,
+   "files": [
+    "host/daemon/surface_confirm.go",
+    "host/daemon/surface_operator_card_test.go",
+    "host/store/operator_finish_card.go",
+    "host/store/operator_finish_card_test.go",
+    "host/store/verb_requests.go"
+   ],
+   "accept_parts": [
+    "TestOperatorFinishCardLink",
+    "TestOperatorFinishLinkedCard",
+    "TestOperatorFinishLinkedCardSchema9"
+   ],
+   "expected_snapshot": {
+    "status": 7,
+    "deleted": 0,
+    "manifest": 7
+   },
+   "production_lines": {
+    "added": 152,
+    "deleted": 1
+   },
+   "activation": "OperatorCardLive/operatorCardLive active on every V3 confirmation; LinkOperatorFinishCard/OperatorFinishCard have no production caller until S10b issuance"
+  }
+ ],
+ "deferred_milestones": [
+  {
+   "id": "S10b",
+   "rows": [
+    "TestOperatorFinishCardWriteRefusal",
+    "TestOperatorFinishCardRestart",
+    "TestOperatorFinishCardRefusal",
+    "TestOperatorFinishRejectReuse",
+    "TestOperatorFinishOwnBytes",
+    "TestOperatorFinishPreDispatchFence",
+    "Chrome V3 second gesture with expiry"
+   ],
+   "compiled": false,
+   "size": "PENDING"
+  }
+ ],
+ "design_measured_at": "3f75717b33c1330d744ff830320d79e962476897",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter452-row243-v4s10",
+ "branch": "sprint/world-iter452-row243-v4s10",
+ "sprint": "S10",
+ "estimate_loc": 592,
+ "executor_form": "Extract verbatim \u00a77 bash apply and use /usr/bin/patch -p1 -E only",
+ "authority": [
+  "D-WORLD-119 = A",
+  "D-WORLD-120 = A",
+  "D-WORLD-122 = A (attended; fake presets only here)"
+ ],
+ "behaviour": "M1 behavioural pins for carried findings. M2 durable frozen-card record plus a linked-card authority gate before any world decision and inside the consume transaction; standalone V3 unchanged.",
+ "scope": {
+  "in": [
+   "M1 tests",
+   "M2 store record/read-back and linked-card gate"
+  ],
+  "out": [
+   "V3 issuance by the runner (PutVerbRequest stays 1)",
+   "push, label, PR, finish record, detach, revoke",
+   "schema change, .ail, subprocess or context root"
+  ]
+ },
+ "expected_snapshots": {
+  "M1": {
+   "path": "$STATE/snap/M1",
+   "status": 2,
+   "deleted": 0,
+   "manifest": 2
+  },
+  "M2": {
+   "path": "$STATE/snap/M2",
+   "status": 7,
+   "deleted": 0,
+   "manifest": 7
+  }
+ },
+ "production_caller_census": {
+  "RequestOperatorAction": [
+   1,
+   1
+  ],
+  "JudgeOperatorAction": [
+   1,
+   1
+  ],
+  "store.ConfirmOperatorAction": [
+   1,
+   1
+  ],
+  "ClaimOperatorAction": [
+   2,
+   2
+  ],
+  "runEpisodeFinishWithPrep": [
+   1,
+   1
+  ],
+  "private local Git commit": [
+   1,
+   1
+  ],
+  "attended Git commit": [
+   1,
+   1
+  ],
+  "worktree.Push": [
+   1,
+   1
+  ],
+  "dispatch Push": [
+   1,
+   1
+  ],
+  "CreateLabel": [
+   1,
+   1
+  ],
+  "ViewPR": [
+   1,
+   1
+  ],
+  "CreatePR": [
+   1,
+   1
+  ],
+  "PutVerbRequest": [
+   1,
+   1
+  ],
+  "ConsumeVerbRequest": [
+   1,
+   1
+  ],
+  "LinkOperatorFinishCard": [
+   0,
+   0
+  ],
+  "OperatorFinishCard": [
+   0,
+   0
+  ],
+  "OperatorCardLive": [
+   0,
+   1
+  ],
+  "operatorCardLive": [
+   0,
+   2
+  ],
+  "production test hooks added": [
+   0,
+   0
+  ]
+ },
+ "verification": {
+  "base": "$STATE/base",
+  "base_done": "$STATE/baseline.done",
+  "gates": "$S/gates.sh",
+  "outside": "$S/outside.sh",
+  "named": "$S/named-mutants.sh",
+  "named_mutant_ids": "$S/named-mutant-ids.txt",
+  "ledgers": {
+   "M1": "$S/named-M1/ledger",
+   "M2": "$S/named-M2/ledger"
+  },
+  "race_added_min": {
+   "cmd/ailang-worldd": {
+    "M1": 0.03,
+    "M2": 0.0,
+    "cap": 15,
+    "M1_second_set": 0.41,
+    "M2_second_set": 0.0
+   },
+   "host/daemon": {
+    "M2": 1.48,
+    "cap": 12,
+    "M2_second_set": 1.39
+   }
+  },
+  "chrome": "TestOperatorStartWalkthroughInChrome PASS 4.94 s (M1), 4.89 s (M2)",
+  "pending": [
+   "go test -count=1 ./host/pins/ on the committed worktree (needs git ls-files)"
+  ],
+  "whole": {
+   "M2": "all compares OK (cmd-plain 11=base, daemon plain/race 3=base, store/surfacepage/verifygate/broker 0, cmd race 0 vs skip-11 base-extra); cmd race 392.7 s, daemon race 526.3 s <= 900 s",
+   "M1": "all compares OK except host/broker TestAilangRunCapsOnTheToolBinary (load-sensitive; broker bytes identical to base; PASS alone 2/2); cmd race 381.2 s, daemon race 497.9 s"
+  },
+  "named_ledger": {
+   "M1": "x10-status, x10-catalogue, x10-consume, x4, C-01, C-02, C-09, C-10, C-10b KILLED; x9-live, C-live-copy survive (must-live)",
+   "M2": "42 KILLED, 1 EQUIVALENT-PROVEN (triple-s10-link-commit-decode), 2 equivalence singles survive, 1 sibling killed at its own row, 3 must-live survive; UNEXPECTED 0"
+  }
+ },
+ "existing_tests_edited": [
+  "TestOperatorFinishRouteWorker",
+  "TestOperatorStartWalkthroughInChrome"
+ ],
+ "existing_tests_deleted": [],
+ "new_files": [
+  "host/daemon/surface_operator_card_test.go",
+  "host/store/operator_finish_card.go",
+  "host/store/operator_finish_card_test.go"
+ ],
+ "existing_production_edited": [
+  "host/daemon/surface_confirm.go",
+  "host/store/verb_requests.go"
+ ],
+ "planner_decisions": [
+  "Outcome B: land the authority fence and frozen-card record before the effect; S10b owns issuance with its restart recovery",
+  "Pin x10 behaviourally with a held writer lock (a read-write open contends), not by AST",
+  "Identify linkage by the permanent v3-card step, so a once-linked card never becomes standalone",
+  "Execute the served app.js in Chrome to pin C-01/C-02; settle windows pin C-09/C-10/C-10b"
+ ],
+ "design_premises_found_false": [
+  "Runner auth probe discards the label lookup the V3 scope needs (operator_finish_auth.go:81-91 vs episode_finish.go:422-430)",
+  "Two canonical finish argv orderings exist (host/approval/operator_action.go:95-110 vs episode_finish_surface.go:51-69)",
+  "NextOperatorFinish never revisits a committed action (host/store/operator_finish.go:84-92); issuance needs a new selector",
+  "Judge-447 C-02 is unobservable on the served page (app.js:3541-3542); killed at the exported-function level in Chrome"
+ ],
+ "mutants": {
+  "named_ids": 49,
+  "ids": [
+   "x10-status",
+   "x10-catalogue",
+   "x4",
+   "x9-live",
+   "x10-consume",
+   "s10-link-owner-empty",
+   "s10-link-sha-grammar",
+   "s10-link-clock-behind",
+   "s10-link-expiry",
+   "s10-link-select-digest",
+   "s10-link-select-generation",
+   "s10-link-select-owner",
+   "s10-link-select-kind",
+   "s10-link-select-state",
+   "s10-link-select-v3",
+   "s10-link-grammar",
+   "s10-link-commit-state",
+   "s10-link-commit-sha",
+   "s10-link-commit-decode",
+   "s10-link-insert",
+   "s10-link-update-state",
+   "s10-link-generation",
+   "s10-card-read-state",
+   "s10-card-read-identity",
+   "s10-card-read-owner",
+   "s10-card-read-generation",
+   "s10-card-read-request",
+   "s10-live-state",
+   "s10-live-v3",
+   "s10-live-owner",
+   "s10-live-linked",
+   "s10-live-count",
+   "s10-live-version",
+   "s10-consume-version",
+   "s10-consume-call",
+   "s10-c8b-call",
+   "s10-c8b-store-error",
+   "s10-c8b-class",
+   "s10-consume-refusal-map",
+   "s10-c8b-live",
+   "s10-link-commit-decode-sibling-state",
+   "triple-s10-link-commit-decode",
+   "s10-link-commit-decode-sibling-sha",
+   "C-01",
+   "C-02",
+   "C-09",
+   "C-10",
+   "C-10b",
+   "C-live-copy"
+  ]
+ },
+ "roundtrip": {
+  "result": "FINAL_APPLY_RC 0",
+  "receipt": "$S/section7.raw",
+  "stages": [
+   "M1",
+   "M2"
+  ],
+  "diff": {
+   "M1": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   },
+   "M2": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ }
+}

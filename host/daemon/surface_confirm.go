@@ -90,7 +90,7 @@ func (d *Daemon) consumeRefusal(w http.ResponseWriter, r *http.Request, row stor
 	case errors.Is(err, store.ErrVerbRequestSuperseded):
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+row.RequestID+" was superseded by a newer finish of "+row.EpisodeID)
 	case errors.Is(err, store.ErrVerbRequestConsumed), errors.Is(err, store.ErrVerbRequestUnknown), errors.Is(err, store.ErrVerbRequestExpired),
-		errors.Is(err, store.ErrVerbRequestClockBehind), errors.Is(err, store.ErrVerbRequestDigestChanged):
+		errors.Is(err, store.ErrVerbRequestClockBehind), errors.Is(err, store.ErrVerbRequestDigestChanged), errors.Is(err, store.ErrOperatorCardUnlinked):
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+row.RequestID+" changed while it was confirmed: "+err.Error())
 	case isApproverRace(err), isCounterRefusal(err):
 		writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "the key changed since it was judged: "+err.Error())
@@ -154,6 +154,14 @@ func (d *Daemon) handleSurfaceConfirm(w http.ResponseWriter, r *http.Request, o 
 	}
 	if reason := confirmAdmission(row, now); reason != "" { // C8
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", reason)
+		return
+	}
+	if err := ro.OperatorCardLive(ctx, id); err != nil { // C8b: a runner's linked card, before any decision
+		if errors.Is(err, store.ErrOperatorCardUnlinked) {
+			writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+" belongs to a World app finish that no longer awaits it; open the finish action for its state")
+		} else {
+			d.confirmStoreError(w, r, err)
+		}
 		return
 	}
 	if body.Digest != row.Digest { // C9

@@ -661,6 +661,22 @@ func (p finishRechecks) catalogue(t *testing.T) {
 	t.Helper()
 	f := p.f
 	ctx := activationTestContext(t)
+	// The catalogue is read while other runner writes may hold the writer
+	// lock, so it must use a read-only handle (judge-451 x10, S9c open).
+	t.Run("catalogue/beside-writer", func(t *testing.T) {
+		if _, ok := f.env.finishCatalogue(ctx, f.c, f.src)[p.start.Episode]; !ok {
+			t.Fatal("fixture finish never entered the runner catalogue")
+		}
+		writer, err := store.OpenCredentials(f.creds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer writer.Close()
+		before := p.state(t)
+		if _, ok := f.env.finishCatalogue(ctx, f.c, f.src)[p.start.Episode]; !ok || before != p.state(t) {
+			t.Fatal("finish catalogue needed the credentials writer or changed state")
+		}
+	})
 	t.Run("catalogue/approval-size", func(t *testing.T) {
 		report := *p.report
 		t.Cleanup(func() {
@@ -1013,6 +1029,24 @@ func (p finishRechecks) cli(t *testing.T, row store.OperatorActionRow, j store.O
 	check := fmt.Sprintf("check %q: passed\n", j.Checks[0].Name)
 	commit := fmt.Sprintf("local commit %s retained; PR confirmation has not been issued\n", j.Commit.SHA)
 	t.Run("cli/printed-command", func(t *testing.T) { call(t, f.env, args(row.ID), exitOK, line+check+commit, "") })
+	// A held writer lock refuses every read-write open, so this read must be
+	// served by a read-only handle (judge-451 x10).
+	t.Run("cli/beside-writer", func(t *testing.T) {
+		writer, err := store.OpenCredentials(f.creds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer writer.Close()
+		call(t, f.env, args(row.ID), exitOK, line+check+commit, "")
+	})
+	// A lookup failure other than not-found keeps the redacted missing class
+	// (judge-451 x4).
+	t.Run("cli/lookup-error", func(t *testing.T) {
+		const update = "UPDATE operator_actions SET generation=? WHERE id=?"
+		p.exec(t, update, "not-a-generation", row.ID)
+		t.Cleanup(func() { p.exec(t, update, row.Generation, row.ID) })
+		call(t, f.env, args(row.ID), exitUsage, "", store.ErrOperatorMissing.Error())
+	})
 	t.Run("cli/help", func(t *testing.T) {
 		before := p.state(t)
 		var out, errOut syncBuffer
