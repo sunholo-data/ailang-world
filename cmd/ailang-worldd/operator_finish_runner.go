@@ -212,7 +212,7 @@ func (e serviceEnv) consumeFinish(ctx context.Context, c runnerConfig, h store.O
 			return errOperatorFinishTerminal
 		}
 	}
-	if err := prepareOperatorFinish(ctx, c, m.Remote.URL); err != nil {
+	if _, err := prepareOperatorFinish(ctx, c, m.Remote.URL); err != nil {
 		return err
 	}
 

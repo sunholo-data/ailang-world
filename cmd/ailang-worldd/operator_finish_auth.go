@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -78,21 +79,32 @@ func planOperatorFinishAuth(c runnerConfig, remote string) (operatorFinishAuth, 
 	return operatorFinishAuth{gh, git, repo, remote, c.Home, socket, strings.Join(dirs, ":"), helper}, nil
 }
 
-func (a operatorFinishAuth) prepare(ctx context.Context) error {
+// prepare is the runner's readiness probe. It also returns the label
+// observation the V3 scope needs (CreateLabel: !hasLabel), read from the same
+// pinned label lookup: an exact "ailang-world" name in gh's JSON list.
+func (a operatorFinishAuth) prepare(ctx context.Context) (bool, error) {
 	env := []string{"HOME=" + a.Home, "PATH=" + a.Path, "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"}
 	gh := func(args ...string) (string, bool) {
 		r, err := checkrun.RunIsolated(ctx, append([]string{a.GH}, args...), a.Home, 10*time.Second, env)
 		return strings.TrimSpace(r.Stdout), err == nil && r.ExitCode == 0
 	}
 	if _, ok := gh("auth", "status", "--hostname", "github.com"); !ok {
-		return operatorGitHubAuth(3)
+		return false, operatorGitHubAuth(3)
 	}
-	if _, ok := gh("label", "list", "-R", a.Repo, "--search", "ailang-world", "--json", "name"); !ok {
-		return operatorGitHubAuth(4)
+	listed, ok := gh("label", "list", "-R", a.Repo, "--search", "ailang-world", "--json", "name")
+	var labels []struct {
+		Name string `json:"name"`
+	}
+	if !ok || json.Unmarshal([]byte(listed), &labels) != nil || labels == nil {
+		return false, operatorGitHubAuth(4)
+	}
+	hasLabel := false
+	for _, label := range labels {
+		hasLabel = hasLabel || label.Name == "ailang-world"
 	}
 	permission, ok := gh("repo", "view", a.Repo, "--json", "viewerPermission", "--jq", ".viewerPermission")
 	if !ok || (permission != "WRITE" && permission != "MAINTAIN" && permission != "ADMIN") {
-		return operatorGitHubAuth(5)
+		return false, operatorGitHubAuth(5)
 	}
 
 	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
@@ -103,7 +115,7 @@ func (a operatorFinishAuth) prepare(ctx context.Context) error {
 		if a.Socket != "" {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", a.Socket)
 			if err != nil {
-				return operatorGitHubAuth(6)
+				return false, operatorGitHubAuth(6)
 			}
 			conn.Close()
 			env = append(env, "SSH_AUTH_SOCK="+a.Socket)
@@ -114,15 +126,15 @@ func (a operatorFinishAuth) prepare(ctx context.Context) error {
 	fields := strings.Fields(out)
 	if err != nil || len(fields) != 5 || fields[0] != "ref:" || !strings.HasPrefix(fields[1], "refs/heads/") ||
 		fields[2] != "HEAD" || !operatorFinishSHA.MatchString(fields[3]) || fields[4] != "HEAD" {
-		return operatorGitHubAuth(6)
+		return false, operatorGitHubAuth(6)
 	}
-	return nil
+	return hasLabel, nil
 }
 
-func prepareOperatorFinish(ctx context.Context, c runnerConfig, remote string) error {
+func prepareOperatorFinish(ctx context.Context, c runnerConfig, remote string) (bool, error) {
 	a, err := planOperatorFinishAuth(c, remote)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return a.prepare(ctx)
 }

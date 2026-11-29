@@ -86,6 +86,10 @@ func TestOperatorFinishCardLink(t *testing.T) {
 		}, nil, ErrBadVerbRequest},
 		{"expired", "runner", func(_ *OperatorCAS, card *OperatorFinishCard, now *int64) { *now = card.ExpiresAt }, nil, ErrOperatorInput},
 		{"clock-behind", "runner", func(_ *OperatorCAS, card *OperatorFinishCard, now *int64) { *now = card.CreatedAt - 1 }, nil, ErrOperatorInput},
+		// judge-452 j06: a confirmed action has no owner (schema CHECK), so owner=? refuses it too.
+		{"confirmed", "runner", nil, func(t *testing.T, c *Credentials) {
+			operatorExec(t, c, `UPDATE operator_actions SET state = 'confirmed', owner = NULL`)
+		}, ErrOperatorConflict},
 		{"already-linked", "runner", nil, func(t *testing.T, c *Credentials) {
 			operatorExec(t, c, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`)
 		}, ErrOperatorConflict},
@@ -237,5 +241,68 @@ func TestOperatorFinishLinkedCardSchema9(t *testing.T) {
 	if err := c.ConsumeVerbRequest(ctx, r.RequestID, r.Digest, kdUse, "ssh:mark-ssh", []byte("sig"), vrDecision, 1100); err != nil ||
 		vrGet(t, c, r.RequestID).Outcome != VerbOutcomeApproved {
 		t.Fatalf("schema-9 standalone consume: %v", err)
+	}
+}
+
+// S10 plan §1.5 premise 3: NextOperatorFinish never revisits a committed action, so the V3
+// hand-off has its own bounded selector. It returns only the owner's action that still needs a
+// card, or whose fresh frozen card has no V3 row; every other row is ErrOperatorMissing.
+func TestNextOperatorFinishCard(t *testing.T) {
+	ctx := testCtx(t)
+	for _, tc := range []struct {
+		name, owner string
+		link, put   bool
+		update      string
+		at          func(OperatorFinishCard) int64
+		selected    bool
+	}{
+		{"committed", "runner", false, false, ``, nil, true},
+		{"other-owner", "other", false, false, ``, nil, false},
+		{"commit-reserved", "runner", false, false, `UPDATE operator_action_steps SET phase = 'reserved', receipt = NULL WHERE kind = 'commit'`, nil, false},
+		{"commit-failed", "runner", false, false, `UPDATE operator_action_steps SET receipt = '{"state":"commit-failed"}' WHERE kind = 'commit'`, nil, false},
+		{"uncertain", "runner", false, false, `UPDATE operator_actions SET state = 'uncertain'`, nil, false},
+		{"start-kind", "runner", false, false, `UPDATE operator_actions SET kind = 'start'`, nil, false},
+		{"card-unlinked", "runner", true, false, `UPDATE operator_actions SET state = 'running', v3_id = NULL`, nil, false},
+		{"awaiting-row-absent", "runner", true, false, ``, nil, true},
+		{"awaiting-row-present", "runner", true, true, ``, nil, false},
+		{"awaiting-expired", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		{"awaiting-other-owner", "other", true, false, `UPDATE operator_actions SET owner = 'other'`, nil, false},
+		{"awaiting-relinked", "runner", true, false, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`, nil, false},
+		{"awaiting-row-consumed", "runner", true, true, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, false},
+		{"awaiting-competitor", "runner", true, false, ``, nil, false},
+		{"awaiting-consumed-competitor", "runner", true, false, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, cas, card := cardFixture(t)
+			if _, err := c.NextOperatorFinish(ctx, card.CreatedAt); !errors.Is(err, ErrOperatorMissing) {
+				t.Fatalf("NextOperatorFinish revisited a committed action: %v", err)
+			}
+			if tc.link {
+				if err := c.LinkOperatorFinishCard(ctx, cas, "runner", card, card.CreatedAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.put {
+				vrPut(t, c, card.Row("w1"), card.CreatedAt)
+			}
+			if strings.Contains(tc.name, "competitor") {
+				vrPut(t, c, vrRow(t, 2, "w1", 1600), 1600)
+			}
+			if tc.update != "" {
+				operatorExec(t, c, tc.update)
+			}
+			now := card.CreatedAt
+			if tc.at != nil {
+				now = tc.at(card)
+			}
+			before := cardState(t, c)
+			row, err := c.NextOperatorFinishCard(ctx, tc.owner, now)
+			if cardState(t, c) != before {
+				t.Fatal("the selector wrote")
+			}
+			if tc.selected && (err != nil || row.ID != cas.ID || row.Owner != tc.owner) || !tc.selected && !errors.Is(err, ErrOperatorMissing) {
+				t.Fatalf("selector: %+v %v, selected=%v", row, err, tc.selected)
+			}
+		})
 	}
 }

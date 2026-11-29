@@ -136,3 +136,25 @@ func (c *Credentials) OperatorCardLive(ctx context.Context, id string) error {
 	}
 	return operatorCardLive(ctx, c.db, id)
 }
+
+// NextOperatorFinishCard is the runner's bounded selector for the V3 hand-off
+// (S10 plan §1.5 premise 3), which NextOperatorFinish never revisits: owner's
+// finish action with an observed local commit and no frozen card yet, or its
+// awaiting action whose fresh frozen card has no V3 row and no pending
+// competitor for the episode (design §3.3: a re-put would supersede it).
+func (c *Credentials) NextOperatorFinishCard(ctx context.Context, owner string, now int64) (OperatorActionRow, error) {
+	if err := c.operatorAccess(ctx); err != nil {
+		return OperatorActionRow{}, err
+	}
+	return scanOperatorAction(c.db.QueryRowContext(ctx, `SELECT `+operatorColumns+` FROM operator_actions
+		WHERE kind='finish' AND owner=? AND (state IN ('claimed','running')
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='commit'
+			AND json_extract(s.receipt,'$.state')='local-commit-done')
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card')
+		OR state='awaiting-pr-confirmation'
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
+			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND json_extract(s.receipt,'$.expiresAt')>?)
+		AND NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
+			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL))
+		ORDER BY created_at,id LIMIT 1`, owner, now))
+}

@@ -117,9 +117,24 @@ func TestOperatorFinishLinkedCard(t *testing.T) {
 			return signed, err
 		}
 		before := a.credState()
+		decisions, _ := decideRig{a}.decisions()
 		got := a.confirm(cfID, confirmSSH(t, apSigner, approval.VerbNamespace, row))
 		if got.Code != http.StatusConflict || !strings.Contains(got.Body.String(), "no longer awaits it") || a.credState() != before {
 			t.Fatalf("consume-time linked card: HTTP %d %s", got.Code, got.Body.String())
+		}
+		// judge-452 residual (design §9 RV2, surface_confirm.go C14/C15): the cancel landed after
+		// C14, so the world store holds exactly one approval decision for the scope, which no V3
+		// row names (credState above: the row stays pending with no decision_ref). It is inert: a
+		// runner reads a decision only through its consumed row's decision_ref. A retry is refused
+		// at C8b before any decision, so the orphan stays one.
+		if n, _ := (decideRig{a}).decisions(); n != decisions+1 {
+			t.Fatalf("C14-then-cancel recorded %d world decisions, want exactly one", n-decisions)
+		}
+		after := a.confirmState()
+		judgeVerbSSH = authority.JudgeVerbSSH
+		retry := a.confirm(cfID, confirmSSH(t, apSigner, approval.VerbNamespace, row))
+		if retry.Code != http.StatusConflict || !strings.Contains(retry.Body.String(), "no longer awaits it") || a.confirmState() != after {
+			t.Fatalf("retry after C14-then-cancel: HTTP %d %s", retry.Code, retry.Body.String())
 		}
 	})
 }
