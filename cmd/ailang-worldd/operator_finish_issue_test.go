@@ -1,0 +1,328 @@
+package main
+
+// Row 243 V4 S10b M2 (design §4.3 F1 step 3, §3.3 finish body and PR prompt, §5.4
+// TestOperatorFinishCardWriteRefusal and TestOperatorFinishCardRestart): the runner issues the
+// linked V3 card for the route's own committed action. Every refusal keeps the commit, the eight-
+// part state and the V3 table; the card is linked before its row is put, and a lost row is re-put
+// from the frozen bytes only, while fresh.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/store"
+)
+
+// cardRows is the V3 and link witness beside p.state: the action's state, generation and v3_id,
+// every v3-card step and every verb_requests row.
+func (p finishRechecks) cardRows(t *testing.T) string {
+	t.Helper()
+	ctx, stop := p.f.env.operatorContext(activationTestBudget)
+	defer stop()
+	var out string
+	if err := p.f.worktreeStartRig.db.QueryRowContext(ctx, `SELECT
+  (SELECT group_concat(state||generation||quote(v3_id), ';') FROM operator_actions WHERE kind='finish') || '|' ||
+  coalesce((SELECT group_concat(identity||hex(receipt), ';') FROM operator_action_steps WHERE kind='v3-card'), '') || '|' ||
+  coalesce((SELECT group_concat(request_id||hex(request)||challenge||expires_at||quote(outcome), ';') FROM verb_requests), '')`).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.OperatorFinishJournal, reason func() string) {
+	t.Helper()
+	f := p.f
+	ctx := activationTestContext(t)
+	// Undo recovery's commit-failed probe: the committed action of the local hand-off.
+	original, _ := json.Marshal(j.Commit)
+	p.exec(t, "UPDATE operator_action_steps SET phase='observed',version=?,receipt=? WHERE action_id=? AND kind='commit'",
+		j.CommitKey.Version, original, row.ID)
+	draws := 0
+	f.env.terminal.random = func(b []byte) error {
+		draws++
+		for i := range b {
+			b[i] = byte(draws*16 + i)
+		}
+		return nil
+	}
+	refuse := func(name string, want error, text string, setup func() func()) {
+		t.Helper()
+		t.Run("card/"+name, func(t *testing.T) {
+			undo := setup()
+			before, rows := p.state(t), p.cardRows(t)
+			err := p.run()
+			after, afterRows := p.state(t), p.cardRows(t)
+			undo()
+			if !errors.Is(err, want) || !strings.Contains(fmt.Sprint(err), text) || after != before || afterRows != rows {
+				t.Fatalf("%s: %v, want %v with the commit, link and V3 rows unchanged", name, err, want)
+			}
+		})
+	}
+	nothing := func() func() { return func() {} }
+	refuse("too-large", errOperatorFinishCard, "at most 131072", func() func() {
+		// Each of the body's capped sections fills with bytes JSON spells as six: the 60,000-byte
+		// body passes V9 and its canonical request exceeds MaxVerbRequestBytes (V10).
+		saved, calls := p.report.Writes.Written, p.report.CallsByTool
+		p.report.Writes.Written, p.report.CallsByTool = nil, map[string]int{}
+		for i := 0; i < 200; i++ {
+			name := fmt.Sprintf("%03d-", i) + strings.Repeat("\x01", 200)
+			p.report.Writes.Written = append(p.report.Writes.Written, daemon.ReportWrite{Path: name, Op: "write", Count: 1})
+			p.report.CallsByTool[name] = 1
+		}
+		return func() { p.report.Writes.Written, p.report.CallsByTool = saved, calls }
+	})
+	entropy := func(fail int) func() func() {
+		return func() func() {
+			saved, calls := f.env.terminal.random, 0
+			f.env.terminal.random = func(b []byte) error {
+				if calls++; calls == fail {
+					return errors.New("fixture entropy failure")
+				}
+				return saved(b)
+			}
+			if fail == 0 {
+				f.env.terminal.random = nil
+			}
+			return func() { f.env.terminal.random = saved }
+		}
+	}
+	refuse("entropy-id", errOperatorFinishCard, "no randomness", entropy(1))
+	refuse("entropy-challenge", errOperatorFinishCard, "no randomness", entropy(2))
+	refuse("entropy-absent", errOperatorFinishCard, "no randomness", entropy(0))
+	refuse("busy-store", errOperatorFinishCard, "writer", func() func() {
+		held, err := store.OpenCredentials(f.creds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = held.Close() }
+	})
+	refuse("episode-busy", store.ErrOperatorConflict, "", func() func() {
+		held, err := store.OpenOperatorEpisodeLock(f.creds, row.Episode)
+		if err != nil {
+			t.Fatalf("could not hold the episode turn: %v", err)
+		}
+		return func() { _ = held.Close() }
+	})
+	refuse("episode-lock-unsafe", store.ErrOperatorConflict, "unsafe episode lock", func() func() {
+		path := store.OperatorEpisodeLockPath(f.creds, row.Episode)
+		if err := os.Chmod(path, 0644); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := os.Chmod(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	refuse("manifest-remote", approval.ErrNotVerified, "", func() func() {
+		saved := f.c.FinishRemotes
+		f.c.FinishRemotes = nil
+		return func() { f.c.FinishRemotes = saved }
+	})
+	refuse("github-tools", operatorGitHubAuth(2), "", func() func() {
+		gh := filepath.Join(f.c.ToolDirs[0], "gh")
+		saved := f.c.Executables[gh]
+		delete(f.c.Executables, gh)
+		return func() { f.c.Executables[gh] = saved }
+	})
+	refuse("forged-approver", approval.ErrNotVerified, "", func() func() {
+		p.exec(t, "UPDATE operator_actions SET approved_by='ssh:forged' WHERE id=?", row.ID)
+		return func() { p.exec(t, "UPDATE operator_actions SET approved_by=? WHERE id=?", row.ApprovedBy, row.ID) }
+	})
+	refuse("replaced-runner", store.ErrOperatorRunner, "", func() func() {
+		p.exec(t, "UPDATE operator_runner_state SET owner='replaced'")
+		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
+	})
+	refuse("heartbeat-unreadable", store.ErrOperatorRunner, "", func() func() {
+		var seen int64
+		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT seen_at FROM operator_runner_state").Scan(&seen); err != nil {
+			t.Fatal(err)
+		}
+		p.exec(t, "UPDATE operator_runner_state SET seen_at='unreadable'")
+		return func() { p.exec(t, "UPDATE operator_runner_state SET seen_at=?", seen) }
+	})
+	refuse("github-auth", operatorGitHubAuth(3), "", func() func() {
+		gh := filepath.Join(f.c.ToolDirs[0], "gh")
+		saved := readStartFixtureFile(t, gh)
+		writeFinishTestTool(t, &f.c, f.c.ToolDirs[0], "gh", "exit 7\n")
+		return func() {
+			seedStartFixtureFile(t, gh, saved)
+			f.c.Executables[gh] = serviceFileHash(gh)
+		}
+	})
+	refuse("start-missing", errOperatorFinishUncertain, "", func() func() {
+		p.exec(t, "DELETE FROM episode_starts WHERE episode=?", row.Episode)
+		return func() {
+			p.exec(t, "INSERT INTO episode_starts(episode,start_json) VALUES (?,?)", row.Episode, string(p.startWire))
+		}
+	})
+	refuse("commit-receipt-bad", errOperatorFinishUncertain, "", func() func() {
+		bad, _ := json.Marshal(store.OperatorFinishLocalCommit{State: store.OperatorLocalCommitDone, SHA: "HEAD"})
+		p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='commit'", bad, row.ID)
+		return func() {
+			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='commit'", original, row.ID)
+		}
+	})
+	refuse("start-changed", errOperatorFinishUncertain, "", func() func() {
+		changed := *p.start
+		changed.Base.Branch = "elsewhere"
+		p.setStart(t, &changed)
+		return func() { p.setStart(t, p.start) }
+	})
+	refuse("journal-renamed", errOperatorFinishJournalBody, "", func() func() {
+		renamed, _ := json.Marshal(store.OperatorFinishCheck{Name: "renamed", Result: j.Checks[0].Result, Ref: j.Checks[0].Ref, Entry: j.Checks[0].Entry})
+		passed, _ := json.Marshal(j.Checks[0])
+		p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='checks'", renamed, row.ID)
+		return func() {
+			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='checks'", passed, row.ID)
+		}
+	})
+	refuse("report-unreadable", errOperatorFinishEligibility, "", func() func() {
+		*p.malformed = true
+		return func() { *p.malformed = false }
+	})
+	refuse("report-episode", errOperatorFinishEligibility, "", func() func() {
+		p.report.Episode = "other"
+		return func() { p.report.Episode = row.Episode }
+	})
+	refuse("body-scrub", errOperatorFinishCard, "bearer credential shape", func() func() {
+		saved := p.report.Writes.Written
+		p.report.Writes.Written = append(slices.Clone(saved), daemon.ReportWrite{Path: "bearer fixture", Op: "write", Count: 1})
+		return func() { p.report.Writes.Written = saved }
+	})
+	// busy-store, replaced-runner and heartbeat-unreadable refuse after the freeze (2 draws each)
+	// and entropy-challenge after one draw; none of those draws was ever stored.
+	if draws != 7 {
+		t.Fatalf("refusals drew randomness %d times, want 7", draws)
+	}
+
+	// V3 cap: the link lands and the put is refused, so the action awaits with its frozen card
+	// and no row; the next turn re-puts that card once the table has room (the runner died
+	// before the V3 row insert).
+	// Issue after the preparation proof expired: the commit is durable, so the signed deadline
+	// proves what was approved, and the card carries its own key's expiry (design §4.3 step 4).
+	now := f.now
+	f.now = row.ExpiresAt
+	t.Cleanup(func() { f.now = now })
+	cas := operatorPreparationCAS(row)
+	var fill []string
+	for i := 0; i < store.MaxPendingVerbRequests; i++ {
+		id := fmt.Sprintf("vr-%016x", 0xf000+i)
+		sum := sha256.Sum256([]byte(id))
+		p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
+			id, []byte(id), hex.EncodeToString(sum[:]), strings.Repeat("0", 64), fmt.Sprintf("fill-%02d", i), f.now, f.now+600)
+		fill = append(fill, id)
+	}
+	before := p.state(t)
+	if err := p.run(); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrTooManyPendingVerbRequests) {
+		t.Fatalf("V3 cap: %v", err)
+	}
+	awaiting, err := f.db.OperatorAction(ctx, row.ID, f.now)
+	cas.Generation++
+	frozen, cardErr := f.db.OperatorFinishCard(ctx, cas)
+	if err != nil || cardErr != nil || awaiting.State != "awaiting-pr-confirmation" || awaiting.V3ID != frozen.Request ||
+		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 9 {
+		t.Fatalf("V3 cap lost the awaiting record: %+v %+v %v %v draws=%d", awaiting, frozen, err, cardErr, draws)
+	}
+	if _, ok, err := f.db.VerbRequest(ctx, frozen.Request); ok || err != nil {
+		t.Fatalf("V3 cap stored the card: %v %v", ok, err)
+	}
+	if after := p.state(t); !slices.Equal(after[1:], before[1:]) {
+		t.Fatal("V3 cap changed the commit, refs or remote")
+	}
+	for _, id := range fill {
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", id)
+	}
+	if err := p.run(); err != nil {
+		t.Fatalf("restart did not re-put the frozen card: %v", err)
+	}
+	v3, ok, err := f.db.VerbRequest(ctx, frozen.Request)
+	if err != nil || !ok || !slices.Equal(v3.Request, frozen.Bytes) || v3.Digest != frozen.Digest || v3.Challenge != frozen.Challenge ||
+		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 9 {
+		t.Fatalf("re-put is not the frozen card: %+v %v %v draws=%d", v3, ok, err, draws)
+	}
+
+	// The card is the canonical V3 request of the actual commit and body (§1.5 premises 1-4).
+	t.Run("card/issued", func(t *testing.T) {
+		r, err := approval.DecodeVerb(frozen.Bytes)
+		if err != nil || r.Validate() != nil || frozen.CreatedAt != row.ExpiresAt || frozen.ExpiresAt != frozen.CreatedAt+600 {
+			t.Fatalf("frozen bytes or lifetime: %v %+v", err, frozen)
+		}
+		subject := presetGit(t, f.f.r.f, "-C", f.path(), "log", "-1", "--format=%s", j.Commit.SHA)
+		if r.Title != subject || r.Committer == "" || len(r.Protected) != 0 {
+			t.Fatalf("card title %q, commit subject %q", r.Title, subject)
+		}
+		scope, err := broker.ParseFinishApprovalScope(r.Scope)
+		action, actionErr := approval.DecodeOperatorAction(awaiting.Action)
+		if err != nil || actionErr != nil || scope.SHA != j.Commit.SHA || scope.Head != p.start.Branch || scope.Base != p.start.Base.Branch ||
+			scope.Remote != p.start.Remote.URL || !scope.CreateLabel || scope.Draft == action.Options.Ready || scope.ExpiresAt != frozen.CreatedAt+900 ||
+			scope.BodySHA256 != finishSHA([]byte(r.Body)) || scope.TitleSHA256 != finishSHA([]byte(r.Title)) ||
+			!slices.Equal(r.Argv, operatorFinishVerbArgv(row.Episode, action.Options)) || r.Episode != row.Episode {
+			t.Fatalf("card scope or argv: %+v %+v %v %v", scope, r.Argv, err, actionErr)
+		}
+		checks, _ := operatorFinishBodyChecks(j.Checks, p.start.Checks)
+		body, err := renderReportMarkdown(*p.report, f.c.World, reportAdditions{Checks: checks, Commit: j.Commit.SHA, Finish: true})
+		if err != nil || r.Body != body || !strings.Contains(r.Prompt, "label: ailang-world (will be created)") {
+			t.Fatalf("card body is not the terminal's render of the journal: %v", err)
+		}
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " awaits a key at /surface/confirm/" + frozen.Request
+		if got := reason(); got != "L"+line[1:] {
+			t.Fatalf("action status: %q", got)
+		}
+		// QUICKSTART's printed finish-status line, run exactly as printed (rule 3k).
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, example, found := strings.Cut(string(docs), "<!-- operator-finish-card-fixture -->\n```text\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		printed := strings.NewReplacer("COMMIT-SHA", j.Commit.SHA, "REQUEST-ID", frozen.Request).Replace(example)
+		var out, errOut syncBuffer
+		if rc := runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env); !found || !closed || printed != line ||
+			rc != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") || errOut.String() != "" {
+			t.Fatalf("finish-status lost the issued card: rc=%d %q %q (QUICKSTART %q)", rc, &out, &errOut, example)
+		}
+	})
+	refuse("replay", store.ErrOperatorMissing, "", nothing)
+	refuse("receipt-forged", store.ErrOperatorConflict, "", func() func() {
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		other := frozen
+		other.Request = "vr-00000000000000ff"
+		forged, _ := json.Marshal(other)
+		receipt, _ := json.Marshal(frozen)
+		p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE kind='v3-card'", forged)
+		return func() {
+			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE kind='v3-card'", receipt)
+			p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
+				v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
+		}
+	})
+	refuse("restart-expired", store.ErrOperatorMissing, "", func() func() {
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		at := f.now
+		f.now = frozen.ExpiresAt
+		return func() {
+			f.now = at
+			p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
+				v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
+		}
+	})
+	t.Run("card/restart-absent-row", func(t *testing.T) {
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		if err := p.run(); err != nil {
+			t.Fatalf("absent row: %v", err)
+		}
+		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
+		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 9 {
+			t.Fatalf("absent row was not re-put from the frozen card: %+v %v %v", again, ok, err)
+		}
+	})
+}

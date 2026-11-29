@@ -347,9 +347,6 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		row.V3ID != "" || checks != 1 || outcomes != 1 || len(j.Checks) != 1 || j.Checks[0].Result != "passed" {
 		t.Fatalf("local hand-off: %+v %v head %v, checks %d, outcomes %d", j, err, headErr, checks, outcomes)
 	}
-	if err := run(); !errors.Is(err, store.ErrOperatorMissing) || checks != 1 || outcomes != 1 {
-		t.Fatalf("durable local hand-off replayed: %v", err)
-	}
 	request("GET", status.StatusHref, nil, &status)
 	if row.Owner != f.h.Owner.Nonce || row.Generation == 0 || status.LocalCommit != j.Commit.SHA || len(status.Checks) != 1 ||
 		status.Checks[0].Name != start.Checks[0].Name || status.Checks[0].Result != "passed" ||
@@ -409,6 +406,15 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 			t.Fatalf("CLI mirror lost journal remedy: rc=%d stdout=%q stderr=%q", rc, &out, &errOut)
 		}
 	})
+	// S10b: the next turn issues the linked V3 card and never replays a check or the commit.
+	probe.card(t, row, j, func() string {
+		status.Reason = ""
+		request("GET", status.StatusHref, nil, &status)
+		return status.Reason
+	})
+	if checks != 1 || outcomes != 1 {
+		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", checks, outcomes)
+	}
 }
 
 type finishRechecks struct {

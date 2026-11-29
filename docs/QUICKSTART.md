@@ -2206,6 +2206,21 @@ If the runner shows `finish blocked: github-auth`, repair its approved PATH,
 GitHub login or Git credential helper in the attended runner setup. The start
 flow remains available.
 
+On its next turn the runner issues the pull-request confirmation card for that
+commit: one V3 request linked to the action, frozen before it is stored, valid
+for ten minutes. The action card and `finish-status` then name it:
+
+<!-- operator-finish-card-fixture -->
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID awaits a key at /surface/confirm/REQUEST-ID
+```
+
+The runner does not yet read a confirmation back, push or open the pull
+request; that comes in a later sprint, so the commit is kept either way. If the
+runner restarts before the request is stored, it stores the same frozen request
+again while it is still valid and nothing else holds the episode's turn; it
+never draws a new id or challenge.
+
 ## 22. Check and install an app (row 274 M1)
 
 An app is an extension package with an `app.json` manifest (schema `world/app/v1`). It holds a
