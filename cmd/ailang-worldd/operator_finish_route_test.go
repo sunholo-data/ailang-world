@@ -31,7 +31,11 @@ import (
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
-func TestOperatorFinishRouteWorker(t *testing.T) {
+// newFinishRoute is TestOperatorFinishRouteWorker's rig, moved unchanged (S10e): a stopped fake launch
+// with one approved change, a bare local remote, fake gh and git, the real daemon behind an httptest
+// server, and the fake daemon the runner reaches (check MCP, report, world objects by name only).
+func newFinishRoute(t *testing.T) *finishRoute {
+	t.Helper()
 	f := newOperatorLaunchRigWithRemote(t, fakeLaunchMarker+"exit 0\n", "private-task-fixture-marker", fixtureFinishRemote)
 	if out := f.tick(t); !strings.Contains(out, ": stopped") {
 		t.Fatalf("the fake child never completed: %s", out)
@@ -206,6 +210,39 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	if err := f.env.touchRunner(f.c, &f.h); err != nil {
 		t.Fatal(err)
 	}
+	return &finishRoute{f: f, ctx: ctx, start: start, filename: filename, change: change, repo: repo, bare: bare, remoteHead: remoteHead,
+		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, rep: &rep, checks: &checks, outcomes: &outcomes,
+		activeID: &activeID, statusHref: &statusHref, reportDown: &reportDown, reportMalformed: &reportMalformed,
+		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw}
+}
+
+// finishRoute is newFinishRoute's rig; the pointers are the fake daemon's own state.
+type finishRoute struct {
+	f                           *operatorLaunchRig
+	ctx                         context.Context
+	start                       *store.EpisodeStart
+	filename, change            string
+	repo                        episodeFixture
+	bare, remoteHead, trace     string
+	effectTrace                 string
+	log                         *syncBuffer
+	srv                         *httptest.Server
+	request                     func(method, path string, input any, out any) string
+	rep                         *daemon.EpisodeReport
+	checks, outcomes            *int
+	activeID, statusHref        *string
+	reportDown, reportMalformed *bool
+	reportFetched               *func()
+	objects, objectReads        *[]string
+	proxied                     func(method, path string) bool
+	raw                         []byte
+}
+
+func TestOperatorFinishRouteWorker(t *testing.T) {
+	x := newFinishRoute(t)
+	f, ctx, start, filename, change, repo, bare, remoteHead := x.f, x.ctx, x.start, x.filename, x.change, x.repo, x.bare, x.remoteHead
+	trace, effectTrace, log, request, raw := x.trace, x.effectTrace, x.log, x.request, x.raw
+	checks, outcomes, reportDown := x.checks, x.outcomes, x.reportDown
 	var review struct {
 		Outcome             string
 		Argv                []string
@@ -245,7 +282,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		t.Fatalf("signed route did not leave an unclaimed row: %s %v", row.State, err)
 	}
 
-	activeID, statusHref = row.ID, status.StatusHref
+	*x.activeID, *x.statusHref = row.ID, status.StatusHref
 	run := func() error {
 		turn, stop := f.env.operatorContext(activationTestBudget)
 		defer stop()
@@ -269,7 +306,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		before := serviceFileHash(f.creds)
 		err := run()
 		_, remoteWrite := os.Lstat(trace)
-		if !errors.Is(err, want) || before != serviceFileHash(f.creds) || checks+outcomes != 0 ||
+		if !errors.Is(err, want) || before != serviceFileHash(f.creds) || *checks+*outcomes != 0 ||
 			!errors.Is(remoteWrite, os.ErrNotExist) || finishRefusal(err) != want.Error() {
 			t.Fatalf("%s changed evidence or lost the remedy before claim: %v", name, err)
 		}
@@ -295,9 +332,9 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	f.health.DegradedEpisodes = []string{start.Episode}
 	refuse("degraded health", errOperatorFinishEligibility)
 	f.health = originalHealth
-	reportDown = true
+	*reportDown = true
 	refuse("report unavailable", errOperatorFinishEligibility)
-	reportDown = false
+	*reportDown = false
 	if err := os.Remove(change); err != nil {
 		t.Fatal(err)
 	}
@@ -345,10 +382,10 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	refuse("expired session", errOperatorFinishEligibility)
 	f.exec(t, "UPDATE session_credentials SET expires_at=? WHERE episode_id=?", f.self.ExpiresAt, start.Episode)
 
-	probe := finishRechecks{f: f, start: start, report: &rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
+	probe := finishRechecks{f: f, start: start, report: x.rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
-		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed, fetched: &reportFetched, request: request,
-		objects: &objects, objectReads: &objectReads, proxied: proxied,
+		checks: checks, outcomes: outcomes, malformed: x.reportMalformed, fetched: x.reportFetched, request: request,
+		objects: x.objects, objectReads: x.objectReads, proxied: x.proxied,
 		signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
 	probe.inputs(t)
 	probe.catalogue(t)
@@ -362,8 +399,8 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	j, err := f.db.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(row))
 	head, headErr := worktree.Output(ctx, repo.git, []string{"-C", f.path(), "rev-parse", "HEAD"})
 	if err != nil || headErr != nil || j.Commit.SHA != strings.TrimSpace(head) || j.Commit.State != store.OperatorLocalCommitDone ||
-		row.V3ID != "" || checks != 1 || outcomes != 1 || len(j.Checks) != 1 || j.Checks[0].Result != "passed" {
-		t.Fatalf("local hand-off: %+v %v head %v, checks %d, outcomes %d", j, err, headErr, checks, outcomes)
+		row.V3ID != "" || *checks != 1 || *outcomes != 1 || len(j.Checks) != 1 || j.Checks[0].Result != "passed" {
+		t.Fatalf("local hand-off: %+v %v head %v, checks %d, outcomes %d", j, err, headErr, *checks, *outcomes)
 	}
 	request("GET", status.StatusHref, nil, &status)
 	if row.Owner != f.h.Owner.Nonce || row.Generation == 0 || status.LocalCommit != j.Commit.SHA || len(status.Checks) != 1 ||
@@ -436,8 +473,8 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		request("GET", status.StatusHref, nil, &status)
 		return status.Reason
 	})
-	if checks != 1 || outcomes != 1 {
-		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", checks, outcomes)
+	if *checks != 1 || *outcomes != 1 {
+		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", *checks, *outcomes)
 	}
 }
 

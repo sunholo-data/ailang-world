@@ -2191,6 +2191,7 @@ Use the fake finish preset with its explicit committer and fake GitHub URL.
 The fake Git tools read a bare local repository. With a stopped launch and
 one World-attributed worktree change, enter this fixture command in the bar.
 
+<!-- operator-finish-browser-fixture -->
 ```text
 episode finish ep --preset p
 ```
