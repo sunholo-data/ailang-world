@@ -79,6 +79,11 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 		if err != nil {
 			return err
 		}
+		// S10d (judge-454 N1): a card that expired before its push was reserved is never re-put or
+		// read back; the action expires with it and keeps its commit.
+		if src.clock() >= card.ExpiresAt {
+			return expireFinishCard(e, c, h, cas, row.Owner, card, src.clock())
+		}
 		// The selector chose it for a lost row (re-put) or an approved one (read-back); a row it
 		// cannot read is the read-back's refusal, never a re-put.
 		if _, found, err := ro.VerbRequest(ctx, card.Request); err != nil || found {
@@ -218,4 +223,19 @@ func putFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, cas 
 		return errors.Join(errOperatorFinishCard, err)
 	}
 	return nil
+}
+
+// expireFinishCard is the runner's one expiry transition of an awaiting card (design §3.3, judge-454
+// N1). Like every runner write it first proves this runner's heartbeat is the live one, and the
+// store keeps everything but the action's state, owner and generation.
+func expireFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, cas store.OperatorCAS, owner string,
+	card store.OperatorFinishCard, now int64) error {
+	return runnerWrite(c.Credentials, func(db *store.Credentials) error {
+		write, cancel := e.operatorContext(time.Second)
+		defer cancel()
+		if err := liveRunner(write, db, h); err != nil {
+			return err
+		}
+		return db.ExpireOperatorFinishCard(write, cas, owner, card, now)
+	})
 }

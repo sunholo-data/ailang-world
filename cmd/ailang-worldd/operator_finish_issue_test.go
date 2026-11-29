@@ -416,12 +416,11 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 				v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
 		}
 	})
-	refuse("restart-expired", store.ErrOperatorMissing, "", func() func() {
+	// S10d (judge-454 N1): a card whose row a restart lost is never re-put after its expiry; the
+	// action expires with it and keeps its commit.
+	p.expiry(t, "card/restart-expired", row, j, reason, func() func() {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
-		at := f.now
-		f.now = frozen.ExpiresAt
 		return func() {
-			f.now = at
 			p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
 				v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
 		}

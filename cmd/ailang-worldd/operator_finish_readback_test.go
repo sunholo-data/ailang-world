@@ -86,6 +86,9 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 		return func() { p.exec(t, "DELETE FROM verb_requests WHERE request_id='vr-00000000000000aa'") }
 	})
 
+	// S10d (judge-454 N1): a pending card that expires unconfirmed.
+	p.expiry(t, "readback/expired-pending", row, j, reason, func() func() { return func() {} })
+
 	// The key confirms the linked card through the real daemon route (C8b live), 10 s in.
 	digest, _ := hex.DecodeString(card.Digest)
 	challenge, _ := hex.DecodeString(card.Challenge)
@@ -106,12 +109,47 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	if err := json.Unmarshal(decision.Payload, &decided); err != nil || decided.RequestRef == "" {
 		t.Fatalf("decision object: %v", err)
 	}
+	// judge-454 N4: the runner may read exactly these two world objects, by GET only.
+	*p.objects = []string{"/v1/objects/" + v3.DecisionRef, "/v1/objects/" + decided.RequestRef}
+	t.Run("readback/objects-narrow", func(t *testing.T) {
+		for _, c := range []struct {
+			method, path string
+			want         bool
+		}{{"GET", (*p.objects)[0], true}, {"GET", (*p.objects)[1], true}, {"POST", (*p.objects)[0], false},
+			{"PUT", (*p.objects)[1], false}, {"HEAD", (*p.objects)[0], false}, {"GET", (*p.objects)[0] + "/x", false},
+			{"GET", "/v1/objects/" + card.Digest, false}, {"GET", "/v1/objects/", false}, {"GET", "/v1/objects/by-semantic-id/x", false}} {
+			if p.proxied(c.method, c.path) != c.want {
+				t.Fatalf("object proxy %s %s: want %v", c.method, c.path, c.want)
+			}
+		}
+	})
 	// Item 0 (S10b plan §8): a new runner process reads it back; the action keeps its owner.
 	restart("restarted-runner-4")
 	defer at(card.CreatedAt + 20)()
 
 	// TestOperatorFinishCardRefusal and TestOperatorFinishOwnBytes.
-	refuse("expired", store.ErrOperatorMissing, "", func() func() { return at(card.ExpiresAt) })
+	// S10d (judge-454 N1): a confirmed card that expires before the read-back is never read back or
+	// reserved; the action expires with it, and a runner that is not the live one writes nothing.
+	p.expiry(t, "readback/expired", row, j, reason, func() func() { return func() {} })
+	refuse("expired-live-owner", store.ErrOperatorRunner, "", func() func() {
+		undo := at(card.ExpiresAt)
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", awaiting.Owner)
+		return func() {
+			p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce)
+			undo()
+		}
+	})
+	// S10d: a card the status cannot read is never reported expired.
+	t.Run("readback/status-unreadable-card", func(t *testing.T) {
+		defer at(card.ExpiresAt)()
+		p.exec(t, "UPDATE operator_actions SET v3_id='vr-00000000000000ff' WHERE id=?", row.ID)
+		defer p.exec(t, "UPDATE operator_actions SET v3_id=? WHERE id=?", card.Request, row.ID)
+		var out, errOut syncBuffer
+		rc := runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env)
+		if got := reason(); strings.Contains(got, " expired before ") || rc != exitOK || strings.Contains(out.String(), " expired before ") {
+			t.Fatalf("an unreadable card was reported expired: %q %q", got, &out)
+		}
+	})
 	refuse("wrong-v3-id", store.ErrOperatorMissing, "", func() func() {
 		p.exec(t, "UPDATE operator_actions SET v3_id='vr-00000000000000ff' WHERE id=?", row.ID)
 		return func() { p.exec(t, "UPDATE operator_actions SET v3_id=? WHERE id=?", card.Request, row.ID) }
@@ -236,8 +274,27 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 		}
 		reservedYet = true
 	})
-	// Once its outcome is durable the read-back never runs again.
+	// Once its outcome is durable the read-back never runs again, and (S10d) a reserved push is
+	// never expired by the runner (S11 owns it).
 	refuse("once", store.ErrOperatorMissing, "", func() func() { return at(card.CreatedAt + 30) })
+	t.Run("readback/reserved-not-expired", func(t *testing.T) {
+		defer at(card.ExpiresAt)()
+		before, rows := p.state(t), p.cardRows(t)
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted, and the runner does not push yet"
+		var out, errOut syncBuffer
+		if err := p.run(); !errors.Is(err, store.ErrOperatorMissing) || p.state(t) != before || p.cardRows(t) != rows || reason() != "L"+line[1:] ||
+			runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env) != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") {
+			t.Fatalf("a reserved push expired or lost its verified line: %v %q", err, &out)
+		}
+	})
+	for _, read := range *p.objectReads {
+		if !slices.Contains(*p.objects, read) {
+			t.Fatalf("the runner read an unnamed world object: %s", read)
+		}
+	}
+	if !slices.Contains(*p.objectReads, (*p.objects)[0]) || !slices.Contains(*p.objectReads, (*p.objects)[1]) {
+		t.Fatalf("the read-back did not read its decision and request: %v", *p.objectReads)
+	}
 }
 
 func nullable(s string) any {

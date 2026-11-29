@@ -143,7 +143,8 @@ func (c *Credentials) OperatorCardLive(ctx context.Context, id string) error {
 // awaiting action whose fresh frozen card has no V3 row and no live pending
 // competitor for the episode (design §3.3), or (S10c) an awaiting action whose
 // fresh card's V3 row was approved and whose push is not yet reserved, for the
-// read-back; once reserved it is never selected again. It selects by the action's own
+// read-back; once reserved it is never selected again; or (S10d, judge-454 N1) an awaiting action
+// whose card expired before its push was reserved, for the expiry transition. It selects by the action's own
 // recorded owner, as NextOperatorFinish does: the caller acts on it only while
 // its own heartbeat is the live one (one kernel runner lock), so a previous
 // runner process's action is recovered and a live runner's is never taken.
@@ -162,8 +163,39 @@ func (c *Credentials) NextOperatorFinishCard(ctx context.Context, now int64) (Op
 		AND (NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
 			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?)
 		OR EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id AND v.outcome='approved')
-		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='push')))
-		ORDER BY created_at,id LIMIT 1`, now, now))
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='push'))
+		OR state='awaiting-pr-confirmation'
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
+			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND json_extract(s.receipt,'$.expiresAt')<=?)
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='push'))
+		ORDER BY created_at,id LIMIT 1`, now, now, now))
+}
+
+// ExpireOperatorFinishCard is the awaiting card's expiry transition (design §3.3 "Awaiting PR
+// confirmation ... expires/cancels", "Expired / cancelled: preserve effects and status", judge-454
+// N1): in one CAS update the awaiting finish action at cas, under owner, whose linked card is
+// exactly card, whose card has expired at now and whose push was never reserved, becomes expired
+// at the card's own expiry. Its owner is released, so a fresh finish review may be requested; the
+// commit, the v3-card step, v3_id and the V3 row are kept, and a linked card whose action no
+// longer awaits it is never consumed (operatorCardLive). A reserved push is never expired here.
+func (c *Credentials) ExpireOperatorFinishCard(ctx context.Context, cas OperatorCAS, owner string, card OperatorFinishCard, now int64) error {
+	if err := c.operatorAccess(ctx); err != nil {
+		return err
+	}
+	if owner == "" || now < card.ExpiresAt {
+		return ErrOperatorInput
+	}
+	receipt, err := json.Marshal(card)
+	if err != nil {
+		return err
+	}
+	res, err := c.db.ExecContext(ctx, `UPDATE operator_actions SET state='expired', owner=NULL, terminal_at=?, generation=generation+1
+		WHERE id=? AND digest=? AND generation=? AND owner=? AND kind='finish' AND state='awaiting-pr-confirmation' AND v3_id=?
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
+			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND s.receipt=?)
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps p WHERE p.action_id=operator_actions.id AND p.kind='push')`,
+		card.ExpiresAt, cas.ID, cas.Digest[:], cas.Generation, owner, card.Request, receipt)
+	return operatorChangedOne(res, err)
 }
 
 // ErrVerbRequestCompetitor refuses a runner's linked card while another live

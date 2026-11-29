@@ -275,7 +275,13 @@ func TestNextOperatorFinishCard(t *testing.T) {
 		{"card-unlinked", "runner", true, false, `UPDATE operator_actions SET state = 'running', v3_id = NULL`, nil, false},
 		{"awaiting-row-absent", "runner", true, false, ``, nil, true},
 		{"awaiting-row-present", "runner", true, true, ``, nil, false},
-		{"awaiting-expired", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		// S10d (judge-454 N1): an expired card is offered once more, for its expiry transition only.
+		{"awaiting-expired", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, true},
+		{"awaiting-expired-relinked", "runner", true, false, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		{"awaiting-expired-card-owner", "runner", true, false, `UPDATE operator_action_steps SET owner = 'other' WHERE kind = 'v3-card'`, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		{"awaiting-expired-not-awaiting", "runner", true, false, `UPDATE operator_actions SET state = 'uncertain'`, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		{"awaiting-expired-reserved", "runner", true, false, `INSERT INTO operator_action_steps (kind, identity, action_id, phase, version, owner, created_at)
+			SELECT 'push', 'other', id, 'reserved', 1, owner, 1600 FROM operator_actions`, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
 		{"awaiting-last-second", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt - 1 }, true},
 		{"awaiting-other-owner", "other", true, false, `UPDATE operator_actions SET owner = 'other'`, nil, false},
 		{"awaiting-relinked", "runner", true, false, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`, nil, false},

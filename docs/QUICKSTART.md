@@ -2232,7 +2232,19 @@ the runner prints `the PR confirmation does not verify; the local commit is
 retained` on each turn. If the worktree, remote, title or body changed after the
 review, it prints `finish inputs changed after the PR confirmation (F6); the
 local commit is retained, request fresh review`. Either way it admits nothing.
-A card that expires before the runner admits the push is never read back. If the runner process
+A card that expires before the runner admits the push is never read back or
+re-issued. From its expiry the action card and `finish-status` print:
+
+<!-- operator-finish-expired-fixture -->
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired before the push was admitted; review the finish again for a fresh confirmation
+```
+
+On its next turn the runner marks the action `expired` at the card's own expiry
+and releases the episode, so a fresh `episode finish` review can be requested.
+The commit, the card and its receipts are kept.
+
+If the runner process
 restarts after the commit or before the request is stored, the new runner
 issues the card, or stores the same frozen request again while it is still
 valid; it never draws a new id or challenge. While another request for the
