@@ -27,6 +27,18 @@ binaries: it runs the **tool** pin (`--tool-ailang-bin`, v0.54.15), which no rul
 This app **doesn't need** a pin move. When the tool pin does move, two docparse-side bugs block
 v0.64.1 (§4).
 
+**Correction, r1 (attended 2026-11-29, later the same day): the tool pin does need to move.**
+The entry lives in **`sunholo-data/ailang-parse`** (ailang-parse PR #185), because docparse's
+CLAUDE.md sends parser-facing changes to the public package. ailang-parse 0.61.0 (released
+2026-11-27) uses AILANG 1.0's stdlib names (`readFileBase64`), so at HEAD it **does not compile
+on the tool pin v0.54.15** (`IMP010 'readFileBase64' not exported by 'std/fs'`). V9 below passed
+only because docparse still locks the old 0.60.0 package. On **v0.64.1** the entry converts under
+World's exact base policy: docx, csv, html, md, eml and epub in 0.4–0.6 s each warm; pdf,
+`../escape`, `-x` and a missing file refused, creating nothing (V14). So a real docparse app
+needs the **tool role moved to v0.64.1**, which is the move Mark asked for (*"we need to update
+world run interpreter"*). D-WORLD-126 = A moved only gate-primary and the prompt.
+ailang-parse 0.61.0 also already removes the MOD007 duplicate (§4, row 2).
+
 ## §1 Measurements (attended 2026-11-29, docparse `050132d`, demo file `data/examples/demo_report.docx`)
 
 Every run below used World's real policy, rendered by `broker.RenderRunVariant`, and World's
@@ -48,6 +60,7 @@ checked against their published sha256.
 | V11 | entry arity | `main(input, outDir)` refused: *"v0.2.0 supports 0 or 1"* parameters. One record parameter works |
 | V12 | `ailang-run`'s schema (`packages/se-tools/transitions.json`) | has `args_json` ("passed as --args-json"), so the agent can make V8's call as it stands |
 | V13 | preset repos with a root `ailang.lock` | `docparse`, `ailang-parse` (`daneel`'s locks are under `tools/`) |
+| V14 | `ailang-parse` HEAD (`1096fe8`, 0.61.0) + `convert_local.ail`, base policy, v0.64.1, snapshot of its 5 locked packages | 7 formats converted (0.42–2.24 s); pdf / `../escape` / `-x` / missing file refused, exit 1, nothing created. The same on **v0.54.15**: `IMP010 readFileBase64` (does not compile) |
 
 ## §2 Change 1, in `sunholo-data/docparse`: the narrow offline entry
 
@@ -101,7 +114,7 @@ docparse's code. Every World consumer, and any other policy-run host, gets it th
 | Blocker on v0.64.1 | Where | Route |
 |---|---|---|
 | `readFileBytes` renamed to `readFileBase64` (V4) | `docparse_api/services/convert.ail` (docparse) | docparse fix, same repo as §2 |
-| `readDocxStyles` declared twice, MOD007 (V10) | package `sunholo/ailang_parse@0.60.0` | fix in the package's source and publish 0.60.1. Then docparse's lock moves |
+| `readDocxStyles` declared twice, MOD007 (V10) | package `sunholo/ailang_parse@0.60.0` | **already fixed**: ailang-parse 0.61.0 (2026-11-27) removes it. docparse's lock still pins 0.60.0 |
 | `getArgs` needs `Env` (V3) | AILANG `std/env` | an upstream question for `sunholo-data/ailang`: should reading argv need the same capability as reading the host environment? Not filed. It is Mark's call whether to ask |
 
 ## §5 Sequence
