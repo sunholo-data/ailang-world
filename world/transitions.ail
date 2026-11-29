@@ -67,6 +67,10 @@ ensures {
     && result.logHead.algo == nextLogHead.algo
     && result.logHead.digest == nextLogHead.digest
 }
+tests [
+  (({ revision: 0, stateRoot: { algo: "sha256", digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, logHead: { algo: "sha256", digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }, { algo: "sha256", digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }, { algo: "sha256", digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" }), { revision: 1, stateRoot: { algo: "sha256", digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }, logHead: { algo: "sha256", digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" } }),
+  (({ revision: 41, stateRoot: { algo: "sha256", digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }, logHead: { algo: "sha256", digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" } }, { algo: "sha256", digest: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }, { algo: "sha256", digest: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }), { revision: 42, stateRoot: { algo: "sha256", digest: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }, logHead: { algo: "sha256", digest: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" } })
+]
 {
   { revision: w.revision + 1, stateRoot: outputWorld, logHead: nextLogHead }
 }

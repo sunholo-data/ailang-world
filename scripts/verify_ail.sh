@@ -596,10 +596,10 @@ fi
 # 39 -> 40 move left it announcing 39 while enforcing 40 — a gate misreporting its own
 # result. It is a shell variable now, so the enforcing check and the reported total are
 # ONE number and the banner cannot go stale independently of the pin again.
-EXACT_TOTAL_TESTS=40
+EXACT_TOTAL_TESTS=42
 python3 - "$tmp_test_json" "$EXACT_TOTAL_TESTS" <<'PY' || exit 1
 import json, sys
-REQUIRED_TESTS = {  # logepoch (8) + contracts (6) + types (25)
+REQUIRED_TESTS = {  # logepoch (8) + contracts (6) + types (24) + transitions (2, row 275 S2: plan.go binds them)
     "renderRef_test_1", "renderRef_test_2", "sameRef_test_1", "sameRef_test_2",
     "cacheKey_test_1", "cacheKey_test_2", "servesEntry_test_1", "servesEntry_test_2",
     "proposalMatchesWorld_test_1", "proposalMatchesWorld_test_2",
@@ -615,6 +615,7 @@ REQUIRED_TESTS = {  # logepoch (8) + contracts (6) + types (25)
     "firedCode_test_1", "firedCode_test_2", "firedCode_test_3",
     "escalationCode_test_1", "escalationCode_test_2", "escalationCode_test_3",
     "escalationCode_test_4",
+    "applyRevision_test_1", "applyRevision_test_2",
 }
 EXACT_TOTAL_TESTS = int(sys.argv[2])   # supplied by the shell so the banner cannot drift
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "replace")

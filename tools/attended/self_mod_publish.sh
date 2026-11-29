@@ -1,7 +1,7 @@
 #!/bin/bash
 # Attended helper for SM.D — the irreversible publish of world/core at the version the
 # committed ready-packet golden names (0.1.0 published 2026-09-21; 0.1.1 published
-# 2026-10-02; 0.1.2 is the row-260 candidate). The version is READ from the golden, never
+# 2026-10-02; 0.1.2 was the row-260 candidate, published 2026-11-16; 0.1.3 is the row 275 S2 candidate). The version is READ from the golden, never
 # restated here.
 #
 # WHAT THIS IS NOT: an automation of the publish. Every fence in

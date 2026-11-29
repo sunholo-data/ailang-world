@@ -498,3 +498,28 @@ Verification log (2026-11-29, isolated `AILANG_STATE_DIR`):
 | S2-V7 | Prompt per pin | `ailang prompt` | v0.41.0: 2,580 lines, "AILANG v0.16.6", line 2189 skips recursion and HOFs; v0.64.1: 3,052 lines, "AILANG v0.16.20", line 2625 unrolls a self-recursive helper to depth 3 |
 | S2-V8 | `go.mod` | `go get github.com/sunholo-data/ailang@v0.64.1 && go build ./...`, reverted | builds; `go` 1.26.6 → 1.26.11 |
 
+
+### §11.5.1 D4 bound (separate commit; a local world/core 0.1.3 candidate)
+
+- `world/transitions.ail` `applyRevision` gains two record-valued `tests` rows (revision 0 and
+  41); `packages/world-core` is re-projected with `scripts/build_world_package.sh`. They need
+  v0.64.1: v0.41.0 parses and type-checks them, but `ailang test` refuses a record expectation.
+- `host/sketchtest.Replay` now accepts a record as a law's expected value (compared structurally,
+  distinct records counted by canonical text; lists are still refused).
+- `host/coordinator/plan_law_drift_test.go` replays both rows through `planCommit`. The mirror
+  requires the next world's log head to be the entry `planCommit` appends (the law takes it as an
+  argument). Mutation checks, each red, then restored: state root from the old world, log head
+  from the old world, a changed kernel row.
+- The inventory moves `applyRevision` from `unbound` to `bindings`: **98 bound laws, 0 unbound,
+  16 Go-only groups.** `verify_ail.sh`'s named-test floor is 42 (was 40), with both rows required.
+- **world/core 0.1.3, local only.** The rows change `contentHash` (`sha256:47164148…a38d8`) and
+  the tarball (`sha256:2fa07084…b11d`, 11,401 bytes); both interface hashes are unchanged. The
+  version moved together in `ailang.toml` (release kind `fix`: the registry accepts
+  `security|fix|feature|breaking`, and nothing exported changed), the `## 0.1.3` CHANGELOG
+  section, `verify_world_package.sh` steps 4/7/9, the ready-packet golden, `cmd/world-publish`'s
+  version fence and confirmation phrase, `docs/SELF_MOD_PUBLISH.md` (digests, store name,
+  phrase, `WORLD_COMPILER`), and the two `host/pkgproj` dry-run fixtures, re-captured with their
+  own released binaries (v0.41.0, and v0.54.11 checked against its `.sha256`). **Nothing was
+  published. Publishing 0.1.3 needs Mark**; until then the registry serves 0.1.2, whose bytes
+  the repository no longer reproduces by design (it reproduces them exactly from 0.1.2's tree,
+  §11.5).

@@ -114,7 +114,7 @@ func TestParseDryRunLeadingWhitespaceAndRefusals(t *testing.T) {
 		"no content hash":     regexp.MustCompile(`(?m)^.*Content hash:.*\n`).ReplaceAllString(src, ""),
 		"two tarball hashes":  src + "  Tarball hash: sha256:" + strings.Repeat("a", 64) + "\n",
 		"inline and separate": strings.Replace(readFixture(t, "dryrun_v0.41.0.txt"), "  Content hash:", "  Tarball hash: sha256:"+strings.Repeat("b", 64)+"\n  Content hash:", 1),
-		"short hash no dots":  strings.Replace(src, "Content hash: sha256:359a82fde07d8e9004786448da37ea3fb07cdc256682efc0fa57240df3c4a72c", "Content hash: sha256:359a82fde07d8e900", 1),
+		"short hash no dots":  strings.Replace(src, "Content hash: sha256:47164148e5d56021ac5280a9d7a37c3f67cf783d669c86ea3a41ca20a46a38d8", "Content hash: sha256:47164148e5d56021a", 1),
 	}
 	for name, out := range cases {
 		if out == src {

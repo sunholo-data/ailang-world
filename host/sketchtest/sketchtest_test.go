@@ -108,3 +108,43 @@ tests [
 		t.Fatalf("row 3 = %+v", rows[2])
 	}
 }
+
+// Row 275 S2: a law may return a record (world/transitions.ail applyRevision returns a
+// World), so Replay compares record expectations structurally and counts distinct records.
+func TestReplayComparesRecordExpectations(t *testing.T) {
+	src := `module x/w
+
+export func bump(w: W, s: string) -> W ! {}
+tests [
+  (({ n: 1, s: "a" }, "b"), { n: 2, s: "b" }),
+  (({ n: 7, s: "a" }, "c"), { n: 8, s: "c" })
+]
+{ { n: w.n + 1, s: s } }
+`
+	laws := Parse(t, src)
+	mirror := func(tb testing.TB, a []any) any {
+		return map[string]any{"n": Field[int64](tb, Rec(tb, a, 0), "n") + 1, "s": Str(tb, a, 1)}
+	}
+	if n := Replay(t, laws, map[string]Mirror{"bump": mirror}, 2); n != 2 {
+		t.Fatalf("replayed %d rows, want 2", n)
+	}
+	// Known-negative control: a mirror that drops the increment must disagree with the rows.
+	for _, row := range laws["bump"] {
+		wrong := map[string]any{"n": Field[int64](t, Rec(t, row.Args, 0), "n"), "s": Str(t, row.Args, 1)}
+		if key, _ := wantKey(wrong); key == mustKey(t, row.Want) {
+			t.Fatalf("line %d: a wrong record compares equal to the expectation", row.Line)
+		}
+	}
+	if _, ok := wantKey(map[string]any{"xs": []any{1}}); ok {
+		t.Fatal("a record holding a list must be refused as an expected value")
+	}
+}
+
+func mustKey(t *testing.T, v any) any {
+	t.Helper()
+	k, ok := wantKey(v)
+	if !ok {
+		t.Fatalf("expected value %#v has no key", v)
+	}
+	return k
+}
