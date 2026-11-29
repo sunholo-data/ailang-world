@@ -60,7 +60,7 @@ func TestSurfaceAppsCatalog(t *testing.T) {
 		t.Errorf("broken = %+v, want a parse error", b)
 	}
 	good := byName["docparse-convert"]
-	if !good.Valid || good.Agent != "claude" || good.Mode != "headless" || len(good.Grants) != 4 ||
+	if !good.Valid || good.Agent != "claude" || good.Mode != "headless" || len(good.Grants) != 5 ||
 		len(good.Outputs) != 1 || good.Outputs[0] != "out/**/*.md" || len(good.Checks) != 1 || !strings.HasPrefix(good.Digest, "sha256:") {
 		t.Errorf("docparse-convert = %+v", good)
 	}
