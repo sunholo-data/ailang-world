@@ -65,10 +65,17 @@ func (c *Credentials) OperatorAction(ctx context.Context, id string, now int64) 
 		return OperatorActionRow{}, err
 	}
 	row, err := scanOperatorAction(c.db.QueryRowContext(ctx, `SELECT `+operatorColumns+` FROM operator_actions WHERE id = ?`, id))
-	if (row.State == "requested" || row.State == "confirmed") && row.ExpiresAt <= now {
+	if operatorExpiresLazily(row.State, row.ExpiresAt, now) {
 		row.State, row.TerminalAt = "expired", row.ExpiresAt
 	}
 	return row, err
+}
+
+// operatorExpiresLazily is design_docs/sketches/operatoraction.ail's expiresLazily: only
+// unclaimed work (requested, confirmed) expires by the clock, once expires_at <= now.
+// Bound by TestOperatorActionLifecycleLaw.
+func operatorExpiresLazily(state string, expiresAt, now int64) bool {
+	return (state == "requested" || state == "confirmed") && expiresAt <= now
 }
 
 // OperatorActionForOperation recovers an inert request after a lost response.

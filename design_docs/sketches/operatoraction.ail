@@ -1,0 +1,256 @@
+module sketches/operatoraction
+
+import std/list (foldl)
+
+-- The operator-action lifecycle law (queue row 275 S3; w-ailang-semantic-share §4.1 #1).
+--
+-- An operator action is one row of host/store's `operator_actions` table: an episode start or
+-- finish that a person approves (requested -> confirmed) and the operator runner then performs
+-- (claimed -> running -> a terminal state). Until this sketch the lifecycle lived only as SQL
+-- string literals across host/store/operator_*.go. Go keeps the SQL; this file is the law it
+-- must follow, and host/store/operatoraction_drift_test.go holds the two together:
+--   * every `UPDATE operator_actions SET state ...` site in host/store is extracted from the
+--     Go source and each (kind, from, to) it can perform must be a TRUE row of `allowed`;
+--   * every TRUE row of `allowed` must be performed by some code site;
+--   * `countAllowed` pins how many triples the law allows, so the rows are exhaustive;
+--   * the state, kind, owner, approval and terminal sets equal operator_schema.sql's CHECKs;
+--   * `expiresLazily` is replayed through the Go function OperatorAction projects expiry with,
+--     and the sweep's SQL guard is checked against `isExpirable`.
+--
+-- States are the schema's TEXT values, so the law speaks the store's own vocabulary.
+
+export func isKind(k: string) -> bool ! {}
+ensures { result == (k == "start" || k == "finish") }
+tests [
+  ("start", true),
+  ("finish", true),
+  ("launch", false),
+  ("", false)
+]
+{
+  k == "start" || k == "finish"
+}
+
+export func isState(s: string) -> bool ! {}
+ensures { result == (s == "requested" || s == "confirmed" || s == "claimed" || s == "running" || s == "awaiting-pr-confirmation" || s == "succeeded" || s == "failed" || s == "uncertain" || s == "expired" || s == "cancelled") }
+tests [
+  ("requested", true),
+  ("confirmed", true),
+  ("claimed", true),
+  ("running", true),
+  ("awaiting-pr-confirmation", true),
+  ("succeeded", true),
+  ("failed", true),
+  ("uncertain", true),
+  ("expired", true),
+  ("cancelled", true),
+  ("approved", false),
+  ("", false)
+]
+{
+  s == "requested" || s == "confirmed" || s == "claimed" || s == "running" || s == "awaiting-pr-confirmation" || s == "succeeded" || s == "failed" || s == "uncertain" || s == "expired" || s == "cancelled"
+}
+
+-- A new action is always inserted as requested.
+export func isInitial(s: string) -> bool ! {}
+ensures { result == (s == "requested") }
+tests [
+  ("requested", true),
+  ("confirmed", false),
+  ("claimed", false)
+]
+{
+  s == "requested"
+}
+
+-- Terminal states carry terminal_at and are never left.
+export func isTerminal(s: string) -> bool ! {}
+ensures { result == (s == "succeeded" || s == "failed" || s == "expired" || s == "cancelled") }
+tests [
+  ("succeeded", true),
+  ("failed", true),
+  ("expired", true),
+  ("cancelled", true),
+  ("requested", false),
+  ("confirmed", false),
+  ("claimed", false),
+  ("running", false),
+  ("awaiting-pr-confirmation", false),
+  ("uncertain", false)
+]
+{
+  s == "succeeded" || s == "failed" || s == "expired" || s == "cancelled"
+}
+
+-- Owned states have a runner owner; no other state does.
+export func isOwned(s: string) -> bool ! {}
+ensures { result == (s == "claimed" || s == "running" || s == "awaiting-pr-confirmation" || s == "uncertain") }
+tests [
+  ("claimed", true),
+  ("running", true),
+  ("awaiting-pr-confirmation", true),
+  ("uncertain", true),
+  ("requested", false),
+  ("confirmed", false),
+  ("succeeded", false),
+  ("failed", false),
+  ("expired", false),
+  ("cancelled", false)
+]
+{
+  s == "claimed" || s == "running" || s == "awaiting-pr-confirmation" || s == "uncertain"
+}
+
+-- Approved live states carry approved_by: a person confirmed the action.
+export func isApproved(s: string) -> bool ! {}
+ensures { result == (s == "confirmed" || isOwned(s)) }
+tests [
+  ("confirmed", true),
+  ("claimed", true),
+  ("running", true),
+  ("awaiting-pr-confirmation", true),
+  ("uncertain", true),
+  ("requested", false),
+  ("succeeded", false),
+  ("failed", false),
+  ("expired", false),
+  ("cancelled", false)
+]
+{
+  s == "confirmed" || isOwned(s)
+}
+
+-- Only unclaimed work expires by the clock; owned work ends by an explicit transition.
+export func isExpirable(s: string) -> bool ! {}
+ensures { result == (s == "requested" || s == "confirmed"), !result || !isOwned(s) }
+tests [
+  ("requested", true),
+  ("confirmed", true),
+  ("claimed", false),
+  ("running", false),
+  ("awaiting-pr-confirmation", false),
+  ("uncertain", false),
+  ("expired", false)
+]
+{
+  s == "requested" || s == "confirmed"
+}
+
+-- Lazy expiry: a read at `now` sees an expirable row as expired once expires_at <= now.
+export func expiresLazily(s: string, expiresAt: int, now: int) -> bool ! {}
+ensures { result == (isExpirable(s) && expiresAt <= now), !result || !isOwned(s) }
+tests [
+  (("requested", 100, 100), true),
+  (("confirmed", 100, 101), true),
+  (("requested", 100, 99), false),
+  (("claimed", 100, 200), false),
+  (("running", 100, 200), false),
+  (("expired", 100, 200), false)
+]
+{
+  isExpirable(s) && expiresAt <= now
+}
+
+-- The transition law. A start runs on the runner (claimed -> running -> an outcome, with
+-- uncertain when a crash leaves the effect unknown); a finish waits on its linked V3 card.
+export func allowed(kind: string, from: string, to: string) -> bool ! {}
+ensures {
+  !result || (isKind(kind) && isState(from) && isState(to)),
+  !result || from != to,
+  !result || !isTerminal(from),
+  !result || !isInitial(to),
+  !result || to != "awaiting-pr-confirmation" || kind == "finish",
+  !result || from != "requested" || to == "confirmed" || isTerminal(to),
+  !result || !isOwned(from) || isOwned(to) || isTerminal(to) || to == "confirmed"
+}
+tests [
+  (("start", "requested", "confirmed"), true),
+  (("start", "requested", "expired"), true),
+  (("start", "requested", "cancelled"), true),
+  (("start", "confirmed", "claimed"), true),
+  (("start", "confirmed", "expired"), true),
+  (("start", "confirmed", "cancelled"), true),
+  (("start", "claimed", "running"), true),
+  (("start", "claimed", "confirmed"), true),
+  (("start", "claimed", "failed"), true),
+  (("start", "running", "succeeded"), true),
+  (("start", "running", "failed"), true),
+  (("start", "running", "uncertain"), true),
+  (("start", "uncertain", "failed"), true),
+  (("finish", "requested", "confirmed"), true),
+  (("finish", "requested", "expired"), true),
+  (("finish", "requested", "cancelled"), true),
+  (("finish", "confirmed", "claimed"), true),
+  (("finish", "confirmed", "expired"), true),
+  (("finish", "confirmed", "cancelled"), true),
+  (("finish", "claimed", "awaiting-pr-confirmation"), true),
+  (("finish", "running", "awaiting-pr-confirmation"), true),
+  (("finish", "awaiting-pr-confirmation", "expired"), true),
+  (("start", "requested", "claimed"), false),
+  (("start", "requested", "running"), false),
+  (("start", "confirmed", "running"), false),
+  (("start", "claimed", "awaiting-pr-confirmation"), false),
+  (("start", "running", "confirmed"), false),
+  (("start", "uncertain", "succeeded"), false),
+  (("start", "succeeded", "failed"), false),
+  (("start", "expired", "requested"), false),
+  (("finish", "claimed", "running"), false),
+  (("finish", "awaiting-pr-confirmation", "succeeded"), false),
+  (("finish", "running", "succeeded"), false),
+  (("launch", "requested", "confirmed"), false)
+]
+{
+  let start = kind == "start";
+  let finish = kind == "finish";
+  (from == "requested" && (start || finish) && (to == "confirmed" || to == "expired" || to == "cancelled")) ||
+  (from == "confirmed" && (start || finish) && (to == "claimed" || to == "expired" || to == "cancelled")) ||
+  (from == "claimed" && start && (to == "running" || to == "confirmed" || to == "failed")) ||
+  (from == "running" && start && (to == "succeeded" || to == "failed" || to == "uncertain")) ||
+  (from == "uncertain" && start && to == "failed") ||
+  (finish && (from == "claimed" || from == "running") && to == "awaiting-pr-confirmation") ||
+  (finish && from == "awaiting-pr-confirmation" && to == "expired")
+}
+
+-- One refusal per illegal transition, "" when the law allows it.
+export func refusal(kind: string, from: string, to: string) -> string ! {}
+ensures { (result == "") == allowed(kind, from, to) }
+tests [
+  (("start", "requested", "confirmed"), ""),
+  (("launch", "requested", "confirmed"), "unknown-kind"),
+  (("start", "approved", "confirmed"), "unknown-state"),
+  (("start", "running", "running"), "no-change"),
+  (("start", "succeeded", "failed"), "terminal"),
+  (("start", "claimed", "requested"), "requested-is-initial"),
+  (("start", "running", "awaiting-pr-confirmation"), "finish-only"),
+  (("start", "requested", "claimed"), "approval-required"),
+  (("finish", "claimed", "running"), "illegal"),
+  (("start", "running", "confirmed"), "illegal")
+]
+{
+  if allowed(kind, from, to) then ""
+  else if !isKind(kind) then "unknown-kind"
+  else if !isState(from) || !isState(to) then "unknown-state"
+  else if from == to then "no-change"
+  else if isTerminal(from) then "terminal"
+  else if isInitial(to) then "requested-is-initial"
+  else if to == "awaiting-pr-confirmation" && kind == "start" then "finish-only"
+  else if from == "requested" then "approval-required"
+  else "illegal"
+}
+
+export func allStates() -> [string] ! {} {
+  ["requested", "confirmed", "claimed", "running", "awaiting-pr-confirmation",
+   "succeeded", "failed", "uncertain", "expired", "cancelled"]
+}
+
+-- How many (from, to) pairs the law allows for one kind: the drift test requires exactly this
+-- many TRUE rows of `allowed` per kind, so the rows above enumerate the whole law.
+export func countAllowed(kind: string) -> int ! {}
+tests [
+  ("start", 13),
+  ("finish", 9),
+  ("launch", 0)
+]
+{
+  foldl(\acc f. acc + foldl(\n t. if allowed(kind, f, t) then n + 1 else n, 0, allStates()), 0, allStates())
+}

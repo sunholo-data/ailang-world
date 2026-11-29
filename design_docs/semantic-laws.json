@@ -13,12 +13,12 @@
     {"source": "design_docs/sketches/worlddapi.ail", "laws": ["httpStatus"], "test": "host/daemon/read_deadline_test.go", "func": "TestTimeoutStatusMirrorsSketch", "how": "parses the match arms (sketchHTTPStatusVectors), not the rows"},
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["mayReportNotStarted", "retryAllowed", "effectDispatchLawful"], "test": "host/broker/sketch_laws_test.go", "func": "TestStoreJournalBrokerLaws"},
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["writableRefText", "isIndeterminate", "journalSeqNext", "outcomeMatchesIntent", "intentBindsCommit", "receiptState"], "test": "host/store/storejournal_drift_test.go", "func": "TestStoreJournalSketchLaws"},
-    {"source": "world/transitions.ail", "laws": ["applyRevision"], "test": "host/coordinator/plan_law_drift_test.go", "func": "TestPlanCommitFollowsApplyRevision"}
+    {"source": "world/transitions.ail", "laws": ["applyRevision"], "test": "host/coordinator/plan_law_drift_test.go", "func": "TestPlanCommitFollowsApplyRevision"},
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": "*", "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"}
   ],
   "unbound": [
   ],
   "go_only": [
-    {"id": "operator-action-lifecycle", "go": "host/store/operator_actions.go", "func": null, "what": "requested -> confirmed -> claimed -> running/uncertain -> succeeded/failed/expired/cancelled exists only as SQL state literals across host/store/operator_*.go", "sprint": "S3"},
     {"id": "decision-law", "go": "host/broker/decision_law.go", "func": "DecisionRefusal", "what": "D1-D10 refusal order (also SubjectRefusal, ReservedApprovalScope, DecisionWindowMax)", "sprint": "S4"},
     {"id": "allowance-draw", "go": "host/approval/allowance.go", "func": "AdmitAllowanceDraw", "what": "D-WORLD-96 draw bounds D1-D8 (and StandingAllowance.Validate)", "sprint": "S4"},
     {"id": "admission", "go": "host/approval/admit.go", "func": "Admit", "what": "admission verdict order (and MintMatches)", "sprint": "S4"},
@@ -43,6 +43,7 @@
     {"path": "design_docs/sketches/appmanifest.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/appregistry.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/worlddapi.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/operatoraction.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/logepoch.ail", "role": "history", "note": "predecessor of world/logepoch.ail; proof-only, no Go mirror"},
     {"path": "design_docs/sketches/transitions.ail", "role": "history", "note": "predecessor of world/transitions.ail; proof-only"},
