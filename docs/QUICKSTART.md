@@ -59,6 +59,13 @@ there is no separate `service stop`. It shows the plist diff and the binary chan
 stops the service (10 s drain), keeps `.prev` copies of the binary, plist and `service.json`,
 installs the new files and starts them. If the new service does not serve, it restores the
 `.prev` files, restarts the previous service and exits non-zero. Active sessions refuse it unless `--pause`.
+When the interpreter pin moves to a release the store's epoch registry does not admit yet, add
+`--nominate-candidate <verdict.json> --world-publish <world-publish>` (both absolute). The review
+shows the exact `world-publish epoch nominate --candidate` command; it runs in the stopped window,
+before any new file is written, and is skipped if the registry already admits the release. A
+refused nomination restores the previous service. A written nomination stays (the registry is
+append-only), and the previous interpreter stays admitted. A `--new-epoch` verdict (goldens differ)
+is refused here: that nomination is attended, by hand, with the service stopped.
 Linux service support is a later milestone.
 
 ### Run the operator companion

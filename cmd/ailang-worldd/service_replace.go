@@ -93,7 +93,7 @@ func (e serviceEnv) waitReleased(addr, db string) error {
 // replaceLive stops the proven running service, keeps .prev copies of its binary,
 // plist and record, installs the new files and starts them, all behind the one y
 // install already took. A new service that does not serve is rolled back.
-func (e serviceEnv) replaceLive(live serviceLive, oldPlist, source, plist, record []byte, r serviceRecord, out, errOut io.Writer) int {
+func (e serviceEnv) replaceLive(live serviceLive, nomination *serviceNomination, oldPlist, source, plist, record []byte, r serviceRecord, out, errOut io.Writer) int {
 	lock, err := e.lock()
 	if err != nil {
 		return serviceMessage(errOut, "a service change is in progress", err.Error(), "wait and retry", 1)
@@ -127,14 +127,26 @@ func (e serviceEnv) replaceLive(live serviceLive, oldPlist, source, plist, recor
 	if err := e.waitReleased(r.Address, r.Store); err != nil {
 		return e.restorePrevious(live, hashes, false, "the stopped service did not release its port or store: "+err.Error(), errOut)
 	}
+	// The nomination writes the store, so it runs only now, with the writer lock free,
+	// and before any new file: a refusal leaves the previous service's files intact.
+	nominated := false
+	if nomination != nil {
+		if nominated, err = e.nominate(*nomination, out); err != nil {
+			return e.restorePrevious(live, hashes, false, "the epoch nomination was refused: "+err.Error(), errOut)
+		}
+	}
 	if err = e.atomic(e.paths.Binary, source, 0755); err == nil {
 		err = e.atomic(e.paths.Plist, plist, 0644)
 	}
 	if err == nil {
 		err = e.atomic(e.paths.Record, record, 0600)
 	}
+	note := ""
+	if nominated {
+		note = "; " + nomination.nominatedNote()
+	}
 	if err != nil {
-		return e.restorePrevious(live, hashes, true, "the new service files could not be written: "+err.Error(), errOut)
+		return e.restorePrevious(live, hashes, true, "the new service files could not be written: "+err.Error()+note, errOut)
 	}
 	failed, bootErr, stopErr := e.bootHealthy(r)
 	if failed == "" {
@@ -148,6 +160,7 @@ func (e serviceEnv) replaceLive(live serviceLive, oldPlist, source, plist, recor
 	if tail := serviceTail(e.paths.Log, 20); tail != "" {
 		cause += "; new service log: " + strings.ReplaceAll(tail, "\n", "; ")
 	}
+	cause += note
 	return e.restorePrevious(live, hashes, true, cause, errOut)
 }
 

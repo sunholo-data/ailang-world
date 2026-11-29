@@ -25,6 +25,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/pinfetch"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
 
 const worldServiceLabel = "com.sunholo.ailang-world.worldd"
@@ -43,6 +44,7 @@ const serviceHelp = `usage: ailang-worldd service install|status|upgrade|stop|st
     [--examples-dir DIR] [--surface-index PATH] [--surface-follow PATH]
     [--workspace-package-cache DIR]
     [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace] [--pause]
+    [--nominate-candidate VERDICT --world-publish BIN]
   status [--json] [--verbose]
   runner install|start|stop|status|cancel|reconcile-mint|reconcile-worktree|reconcile-files|uninstall (see service runner --help)
   upgrade [--binary FILE] [--pause]
@@ -52,6 +54,8 @@ Upgrade requires a typed y; --pause permits interruption of active episodes.
 install --replace on a loaded, serving World service stops it (10 s drain), installs
 the new files and restarts it behind that one y; if the new service does not serve,
 the previous files are restored and the previous service restarted. --pause as upgrade.
+--nominate-candidate with --world-publish runs world-publish epoch nominate --candidate
+for the interpreter pin while the service is stopped, unless the store admits it already.
 Uninstall keeps all data, binaries and logs. macOS preview.
 `
 
@@ -105,6 +109,10 @@ type serviceEnv struct {
 	operatorAgentRun      operatorAgentRunner
 	operatorSupervisorCap func(time.Duration) (<-chan time.Time, func())
 	operatorCatalogue     func(runnerConfig) []byte
+
+	// epochRegistry and worldPublish are install's nomination seams (service_nominate.go).
+	epochRegistry func(db string) (transitionreg.EpochRegistry, bool, error)
+	worldPublish  func(bin string, args []string, home string) ([]byte, error)
 }
 
 func realServiceEnv() serviceEnv {
@@ -350,6 +358,8 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	binaryDefault, _ := os.Executable()
 	binary := fs.String("binary", binaryDefault, "source binary")
 	replace := fs.Bool("replace", false, "replace plist")
+	nominateVerdict := fs.String("nominate-candidate", "", "install: the interpreter release's verdict (absolute); nominate it as a candidate while the service is stopped")
+	worldPublish := fs.String("world-publish", "", "install: the world-publish binary that runs the nomination (absolute)")
 	extra := map[string]*string{}
 	for _, name := range serviceInstallPathFlags {
 		extra[name] = fs.String(name, "", "absolute path")
@@ -439,6 +449,10 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 			if err != nil || hashErr != nil || statErr != nil || !st.Mode().IsRegular() || sum != pin.BinarySHA256 {
 				return serviceMessage(errOut, "the "+role.name+" pin is missing or drifted at "+role.dest, "serve archives both pins at startup", "ailang-worldd setup", 1)
 			}
+		}
+		nomination, err := serviceNominationFor(*nominateVerdict, *worldPublish, *db, roles[0])
+		if err != nil {
+			return serviceMessage(errOut, "refusing the epoch nomination", err.Error(), "fix --nominate-candidate/--world-publish, or nominate by hand with the service stopped", 1)
 		}
 		host, port, err := net.SplitHostPort(*bind)
 		ip := net.ParseIP(host)
@@ -557,18 +571,27 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		if live != nil {
 			fmt.Fprint(term, e.replaceReview(*live, r.BinarySHA256, episodes))
 		}
+		if nomination != nil {
+			fmt.Fprint(term, nomination.review())
+		}
 		fmt.Fprintf(term, "Publish transitions with world-publish transitions --store %s …; then commit genesis (QUICKSTART §9).\nProceed? [y/N] ", *db)
 		if strings.TrimSpace(readTermLine(term)) != "y" {
 			return serviceMessage(errOut, "aborted (not confirmed)", "the answer was not y", "run again and type y", 1)
 		}
 		if live != nil {
-			return e.replaceLive(*live, old, source, []byte(plist), record, r, out, errOut)
+			return e.replaceLive(*live, nomination, old, source, []byte(plist), record, r, out, errOut)
 		}
 		lock, err := e.lock()
 		if err != nil {
 			return serviceMessage(errOut, "a service change is in progress", err.Error(), "wait and retry", 1)
 		}
 		defer lock.Close()
+		nominated := false
+		if nomination != nil {
+			if nominated, err = e.nominate(*nomination, out); err != nil {
+				return serviceMessage(errOut, "the epoch nomination was refused", err.Error(), "no service file was written; fix the nomination and retry service install", 2)
+			}
+		}
 		if err = e.atomic(e.paths.Binary, source, 0755); err == nil {
 			err = e.atomic(e.paths.Plist, []byte(plist), 0644)
 		}
@@ -581,6 +604,8 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		code := e.boot(r, errOut)
 		if code == 0 {
 			fmt.Fprintf(out, "World service installed at %s\nexport PATH=%s:$PATH\n", r.Address, filepath.Dir(e.paths.Binary))
+		} else if nominated {
+			fmt.Fprintln(errOut, "  note: "+nomination.nominatedNote())
 		}
 		return code
 	}
