@@ -1503,3 +1503,135 @@ The planner must re-measure `world-iter441/plan-scratch/M4.patch` on `a50b0d72` 
 - A rebase before merge: `MERGEABLE CLEAN` plus a green local merge-check; merge CI is the certifying run.
 
 **Next:** row 243 **V4 S10** — the linked V3 card, proof and pre-dispatch fence (the first remote-effect slice). Carry judge-451 x10 (assert read-only mode on both finish-runner credential opens) and x4, and judge-447 C-09/C-10/C-10b/C-01/C-02. D-WORLD-122 now reads RESOLVED A (`V4_PRESET_FILE=~/.ailang-world/presets/worldd.json`, attended, PR #725 merged during this fire); `mission_ledger_provenance.sh --id D-WORLD-122` returned rc 2 (`creation addition unavailable`) — an instrument failure, not a verdict — so nothing here acted on it; re-run provenance before S11's E5 probe. Row 274 follows row 243 V4 (D-WORLD-130 = A).
+
+## 452 — 2026-11-29 — row 243 V4 sprint 10 LANDED (PR #729, merge `3b9bc360`), outcome B: the linked-card gate is live on every V3 confirmation and the frozen linked V3 finish card record lands with no production caller; the carried judge findings x10, x4 and C-01/C-02/C-09/C-10/C-10b are pinned behaviourally; runner issuance, restart windows, read-back/own bytes, F6 and the Chrome second gesture move to S10b; 592 lines; judge sonnet PASS 88 [PRODUCT]
+
+**Pick:** row 243 V4 S10, the record-451 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 124 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `3f75717b`): no S10 plan, branch, PR or worktree. `git diff --stat abedb3b9 3f75717b -- cmd host docs app` was empty, and `abedb3b9` is an ancestor. Quorum reader rc 0 (r2 PROCEED 3/3).
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- 0 allowlisted directives on #635 (40 comments; LEGACY watermark).
+- Step 6a rc 0: 0 crash notices (control 107:4). The 5 transcript-scan notices in the window are the same five iteration 451 reported (none new). Key names are in the private controlplane notice only.
+- `mission-world` inbox: 0 unread. No rotation (#635 opened 2026-11-23; next Monday 2026-11-30).
+
+**Gate 1:**
+- Local `dev` `9a40fe68` was behind `origin/dev` `3f75717b`, so state was read from origin. The main checkout (Mark's untracked drafts) was not touched.
+- Base `3f75717b…@2026-11-28T22:57:42Z`.
+- Skill drift 0: all 14 files at the resolved symlink target match origin.
+- Dev check-runs 3/3 green.
+- Open own-account PR #727 is the attended row-275 session's; it was left alone.
+
+**Routing evidence:**
+- **Degraded fire.** `MISSION_ROUTING_NOTE`: the codex lane `gpt-6.2-sol` is over its daily ration (probe rc 75) for both planner and executor.
+- Resolver output, followed verbatim:
+  - planner `agent-tool opus fail-closed:env-pin` (`derive-planner-lane.sh` agreed);
+  - executor `recipe claude:claude-haiku-5-5 declared:provider-pin`;
+  - evaluator `agent-tool sonnet declared:alias-pin`;
+  - no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table named the Agent tool for planner and evaluator and the `claude:` CLI recipe for the executor, so the executor ran as a nested `claude-sub -p` via `claude-role` (probe rc 0). **Every required role spawned; none failed to spawn; the REQUIRED judge ran on the Agent tool, foreground.**
+- Token use:
+  - controller `claude-opus-5-5` (session; tok: not reported);
+  - planner Agent `opus`: 420,376 (165 tool calls, ~86 min);
+  - executor `claude:claude-haiku-5-5`: 2 turns, in 6 / out 874 / cache read 64,526 / cache create 1,714;
+  - evaluator Agent `sonnet`: 99,209 (32 tool calls, ~9 min).
+- Judge independence: **model-level only, FLAGGED.** Planner opus, executor haiku and judge sonnet are all Anthropic because the codex lane was out of ration (D-WORLD-48: a different provider is preferred, not required).
+- Metered: **$0.00** (no quorum, no metered lane; the haiku run is subscription OAuth with the API keys stripped).
+- Worktrees came from `mission-worktree.sh`: sprint, base, judge `eval/world-iter452-r1`, merge-check and record.
+
+**Baseline** (pristine `3f75717b`, outside the sandbox, isolated `AILANG_STATE_DIR`, during the planner):
+- 0 failures: store, authority and agentrun plain and race; verifygate; verbs; broker; surfacepage plain and race; checkrun race; worktree race.
+- cmd-plain 11 (the row-271 e2e tests); daemon plain 3; daemon race 3.
+
+**Planner** (Agent `opus`, unsandboxed, foreground). Plan and JSON committed as `ecdb1566` after the executor ran.
+
+Outcome B:
+- S10 = M1 73 (test-only) + M2 519 = **592**, far under the 1,400 cap.
+- The cut was set by evidence, not by lines: four design premises measured false at this base (plan §1.5).
+  - The runner's auth probe runs the label lookup and discards the result (`operator_finish_auth.go:81-91`), but the V3 scope needs it (`episode_finish.go:422-430`).
+  - Two canonical finish argv orderings exist (`host/approval/operator_action.go:95-110` vs `episode_finish_surface.go:51-69`).
+  - `NextOperatorFinish` never revisits a committed action (`host/store/operator_finish.go:84-92`).
+  - C-02 cannot be observed on the served page.
+- Landing issuance without its restart recovery would have cut a recovery gate, so issuance is specified, not compiled, as **S10b** (plan §8).
+
+What S10 lands:
+- **M1** pins x10 by holding the real writer lock, so a read-write open fails. That covers both targeted opens plus the consume-path open.
+- M1 pins x4 with a scan error that is not "not found", C-09/C-10/C-10b with 1 s settle windows, and C-01/C-02 by running the served `app.js` in Chrome.
+- **M2** adds `LinkOperatorFinishCard` and the `OperatorFinishCard` read-back, with no production caller.
+- M2 also adds the **live** gate `ErrOperatorCardUnlinked`: the daemon read before any decision (C8b) and `ConsumeVerbRequest`'s transaction (schema ≥ 10).
+
+Measured by the planner itself (it was unsandboxed, so no row is `PENDING-OUTSIDE`):
+- Named ledger: M1 9 KILLED + 2 must-live. M2 42 KILLED, 1 EQUIVALENT-PROVEN (triple `s10-link-commit-decode`), 3 must-live.
+- Whole compares on the M2 stage: all equal base (`GATE_RESULT issue=0`). Whole race cmd 392.7 s, daemon 526.3 s.
+- Race added (minimum of 3 paired readings): cmd 0.00 s, daemon 1.39 s.
+- Chrome PASS. §7 executed verbatim → `FINAL_APPLY_RC 0`.
+- **Controller round trip** (`ctl_roundtrip.sh M1 M2`) on a fresh `git archive 3f75717b`: `diff -r` rc 0 for cmd, host and docs at both stages.
+- Two `SURVIVED` lines in the M2 ledger are the singles of the triple equivalence, and the `WRONG-ROW` line is its sibling, killed at its own `commit-failed` row. All three are as the plan declares.
+
+**Executor** (`claude-haiku-5-5`, ~1 min): `FINAL_APPLY_RC 0`. Snapshots 2/0/2 and 7/0/7, manifests verified, and every file `cmp`-equal to the planner's stages (checked by the controller).
+
+**Commit gates:**
+- **M1 `e5a81edb`** (NUMSTAT 73; non-test diff empty).
+- **M2 `7d12c827`** (NUMSTAT 592).
+- Each passed `ACCEPT_OK … outside` + `outside-1777` + the Chrome walkthrough + the broker subprocess test; M2 also printed `COMMIT_GUARDS_OK` (whole verifygate + broker). Both first attempt.
+- HEAD files `cmp`-equal to the M2 snapshot.
+
+**Judge** (Agent `sonnet`, ~9 min): **PASS 88** (27/27/18/8/8), 0 blocking.
+- All four premises REAL at the cited lines.
+- The live gate is existing-user safe:
+  - Standalone V3 cards confirm and consume unchanged in every row.
+  - Schema-9 stores are unaffected.
+  - A linked card whose action was cancelled, expired, went uncertain, changed owner or changed `v3_id` is refused 409 at both layers with no state change. A store error returns 500.
+- Carried findings each killed in the targeted row. Its report lists 29 of its own M2 mutants (j01–j28 plus j09b): 26 killed, including the j16 must-die control, and 3 survived (j06, j09, j14), judged equivalent or unreachable. Its chat summary said 25 / 22; the file is the record.
+- Residuals for S10b:
+  - The C14-then-cancel window: the world decision is recorded but the V3 row stays unconsumed, and `cancelled-before-consume` asserts only credentials state.
+  - A delayed click past the 1 s settle window survives (1500 ms).
+  - C-01/C-02 share one conjoined assertion.
+- **May this land? Yes.**
+
+**Controller re-measured the judge** (a 9-minute, 32-call judgement is short for 29 mutants):
+- Its on-disk log disagrees with its report in three places:
+  - j06 "SURVIVED" with the edit **never applied** (`count 0`);
+  - j07 shows `APPLY-FAIL`, but the report credits it KILLED;
+  - j21–j28 left no file.
+- The controller ran its own five mutants on the judge worktree. The unmutated control was rc 0.
+  - j07's intent (owner bind → always true): KILLED at `owner`.
+  - j22 (C8b off): KILLED at `cancelled`.
+  - j28 (guard query error swallowed): KILLED at `store-error`, HTTP 200.
+  - A linked-count mutant (`linked > 1`): KILLED at `cancelled`.
+  - j06 applied properly (`'confirmed'` added to the link state set): **SURVIVED**. A `confirmed` action cannot yet hold an observed commit step, so this is defence in depth and non-blocking; carried to S10b.
+- Tree restored clean. The judge's conclusions hold; its instrument did not.
+
+**Gate 3b:**
+- Attended PR #727 (row 275 S1: law inventory + semantic-share CI check; touches `host/broker` and `host/store/store.go`) merged mid-iteration → `dev` `1d032152`. No file overlap with S10.
+- Controller merge-check on a scratch merge of `1d032152` + `7d12c827`: all rc 0. It covered build, vet, full test-compile, whole `host/store`, focused daemon and cmd, Chrome, both semantic-share steps and `verify_ail.sh`.
+- PR #729 attempt 1 red on `host/broker TestSeedRestartIgnoresASurvivingOldCopy/survivor` only (`exec_seed_test.go:656`).
+  - It is on the charter's load-sensitive list, and it is the same subtest as iteration 451's merge attempt 1.
+  - `exec_seed*.go` is untouched by S10 and by #727, the test passed 5/5 locally on the merge tree, and `1d032152` is green.
+  - `rerun --failed` → attempt 2 **3/3**.
+- `MERGEABLE CLEAN`, `origin/dev` unmoved → merged `--match-head-commit` → **`3b9bc360`**. merge CI 3/3 at attempt 1 (run 46209912391: race, host build + test and ailang-code verify gates all success) → **LANDED.**
+
+**Found:**
+- **An unsandboxed planner closes the 450 process gap by construction.** Every named row was measured on the stage before the executor, with nothing deferred.
+- **The judge's mutation instrument can report a survivor for an edit that never applied.** Its `mut.sh` prints `count 0` and the verdict line in an order that reads as SURVIVED, and transcript-only results leave no ledger. This is instance 1. The fix would be a judge-directive rule: a non-applied edit is INSTRUMENT FAILURE, and every mutant result goes to a file. Recorded here, not yet a process change (one instance).
+- `TestSeedRestartIgnoresASurvivingOldCopy/survivor` has now gone red on GitHub in two consecutive iterations (451 merge attempt 1, 452 PR attempt 1), each time green on rerun. It is already on the load-sensitive list; noting the rate.
+
+**Progress:** 1.0: clauses 1–7 MET; goal unmoved.
+- Row 243 V4's finish now has a durable record for the linked V3 card and a fence on every V3 confirmation.
+- The runner that issues and reads back the card (S10b) is next; then S11, the first remote write.
+
+**Ruled out:**
+- **Landing the runner issuance in S10 to use the cap's headroom:** three premises it depends on are false at this base, and landing it without its restart recovery would cut a gate the design forbids cutting.
+- **Attributing PR CI's broker red to S10 or #727:** no S10 or #727 file in `exec_seed*`, 5/5 locally on the merge tree, parent green, rerun green.
+- **Taking the judge's j06/j07 entries as measured:** re-measured first-party above.
+
+**Next:** row 243 **V4 S10b** (plan §8):
+- runner issuance: the first `LinkOperatorFinishCard` caller, one new `PutVerbRequest` caller;
+- restart windows, with a selector that revisits committed actions;
+- read-back and own bytes;
+- the F6 pre-dispatch fence;
+- the Chrome second gesture.
+
+Settle premises 1–3 with tests first. Carry judge-452's C14-then-cancel residual (assert the world store), the C-01/C-02 split, a continuous settle check and the j06 defence-in-depth note. Re-run D-WORLD-122 provenance before S11's E5 probe. Row 274 follows row 243 V4 (D-WORLD-130 = A).
