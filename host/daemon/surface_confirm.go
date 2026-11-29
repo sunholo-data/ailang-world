@@ -39,26 +39,16 @@ var (
 	consumeVerbRequest = (*store.Credentials).ConsumeVerbRequest
 )
 
-// confirmAdmission is C8: approval.Admit on row at now, "" when admitted.
+// confirmAdmission is C8: approval.Admit on row at now, in approval's one rendering (row 275
+// S1b); "" when admitted.
 func confirmAdmission(row store.VerbRequestRow, now int64) string {
-	stored, _ := hex.DecodeString(row.Digest) // the CHECK holds it to 64 characters; not hex: no bytes hash to it
-	var digest [32]byte
-	copy(digest[:], stored)
-	switch approval.Admit(approval.AdmitInput{Now: now, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, Consumed: row.Outcome != "",
-		StoredDigest: digest, BytesDigest: sha256.Sum256(row.Request)}) {
-	case approval.Admitted:
-		return ""
-	case approval.RefuseConsumed:
-		if row.Outcome == store.VerbOutcomeSuperseded {
-			return "request " + row.RequestID + " was superseded by a newer finish of " + row.EpisodeID
-		}
-		return "request " + row.RequestID + " was already confirmed by " + row.ApprovedBy
-	case approval.RefuseClockBehind:
-		return "the clock is behind request " + row.RequestID + "'s creation time; refusing"
-	case approval.RefuseExpired:
-		return "request " + row.RequestID + " expired; run episode finish again for a new one"
+	used := "was already confirmed by " + row.ApprovedBy
+	if row.Outcome == store.VerbOutcomeSuperseded {
+		used = "was superseded by a newer finish of " + row.EpisodeID
 	}
-	return "request " + row.RequestID + "'s stored bytes do not match its digest; refusing"
+	return approval.AdmissionRefusal(approval.AdmitInput{Now: now, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
+		Consumed: row.Outcome != "", StoredDigest: approval.DigestColumn(row.Digest), BytesDigest: sha256.Sum256(row.Request)},
+		approval.RefusalWords{RequestID: row.RequestID, Used: used, Fix: approval.VerbFix})
 }
 
 // confirmStoreError answers a credentials-store failure: below schema 9 503 Restart, a busy writer

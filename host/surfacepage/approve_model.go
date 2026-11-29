@@ -240,28 +240,16 @@ func lowerHex64(s string) bool {
 	return ok && hex.EncodeToString(b[:]) == s
 }
 
-// AdmissionRefusal is approve's admission (approval.Admit) of r at now, in the CLI's words
-// (cmd/ailang-worldd approveAdmission); "" when r is admitted (R8).
+// AdmissionRefusal is approve's admission (approval.Admit) of r at now, in approval's one
+// rendering, the CLI's (row 275 S1b); "" when r is admitted (R8).
 func AdmissionRefusal(r StoredRequest, now int64) string {
 	if _, err := approval.Decode(r.Request); err != nil {
-		return fmt.Sprintf("request %s is not a canonical mint request (%v); fix: make a new request with episode start --request", r.ID, err)
+		return approval.NotCanonicalRefusal(r.ID, err)
 	}
-	digestRefusal := fmt.Sprintf("request %s's stored bytes do not match its digest; refusing; fix: make a new request with episode start --request", r.ID)
-	stored, _ := hex32(r.Digest) // not 64 hex: the zero array, which no bytes hash to (the digest refusal)
-	switch approval.Admit(approval.AdmitInput{Now: now, CreatedAt: r.Created, ExpiresAt: r.Expires, Consumed: r.Consumed,
-		StoredDigest: stored, BytesDigest: sha256.Sum256(r.Request)}) {
-	case approval.Admitted:
-		return ""
-	case approval.RefuseConsumed:
-		return fmt.Sprintf("request %s was already used at %s by %s (credential %s); fix: make a new request with episode start --request",
-			r.ID, rfc3339(r.ConsumedAt), r.ApprovedBy, r.CredentialID)
-	case approval.RefuseClockBehind:
-		return fmt.Sprintf("the clock is behind request %s's creation time (%s); refusing", r.ID, rfc3339(r.Created))
-	case approval.RefuseExpired:
-		return fmt.Sprintf("request %s expired at %s; fix: make a new request with episode start --request", r.ID, rfc3339(r.Expires))
-	default:
-		return digestRefusal
-	}
+	return approval.AdmissionRefusal(approval.AdmitInput{Now: now, CreatedAt: r.Created, ExpiresAt: r.Expires, Consumed: r.Consumed,
+		StoredDigest: approval.DigestColumn(r.Digest), BytesDigest: sha256.Sum256(r.Request)},
+		approval.RefusalWords{RequestID: r.ID, Used: approval.MintUsed(r.ConsumedAt, r.ApprovedBy, r.CredentialID),
+			UsedFix: approval.MintFix, Fix: approval.MintFix})
 }
 
 func rfc3339(t int64) string { return time.Unix(t, 0).UTC().Format(time.RFC3339) }

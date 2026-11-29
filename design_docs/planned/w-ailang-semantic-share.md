@@ -235,7 +235,7 @@ Sprints, each ≤ 1,400 changed lines, in order.
     `worlddapi.ail`. If accepting `127.0.0.0/8` is wanted, change the law and prove it first.
   - Convert D2's hand-copied tests to parse the sketch. Add drift tests for D3 and D4.
   - Mark or retire D6's predecessor sketches.
-- **S1b: what S1 left (§11.3).** Collapse D5 to one renderer of `approval.Admit` verdicts; a named
+- **S1b: what S1 left (§11.3). BUILT attended 2026-11-29, except D4; see §11.4.** Collapse D5 to one renderer of `approval.Admit` verdicts; a named
   `conflictBody` renderer bound to `worlddapi.ail`; tests rows for `world/transitions.ail` (a
   kernel floor raise) so `plan.go` can be bound (D4).
   - The "where is its `.ail` law?" question is already in S3 (landed with this filing, D-WORLD-127).
@@ -369,3 +369,51 @@ overstate coverage. The direction that matters is the two non-bound counts falli
 - `conflictBody` is rendered inline in the conflict handler.
 - `world/transitions.ail` has no tests rows, so `plan.go` (D4) has nothing to replay; adding rows
   is a kernel floor raise (six files, per `scripts/verify_ail.sh`).
+
+## §11.4 S1b result (attended 2026-11-29)
+
+Mark (2026-11-29): *"lets go"*, so S1b ran attended, ahead of its D-WORLD-130 position.
+
+- **D5 fixed: one renderer.** `host/approval/admit_words.go` holds the only rendering of
+  `approval.Admit`'s verdicts: `AdmissionRefusal(in, words)`, with `DigestColumn` (a digest column
+  that is not 64 hex reads as the zero array, which no bytes hash to) and the request kind's words
+  (`MintFix`/`MintUsed`, `VerbFix`). The approve CLI (`approveAdmission`, `expiredRefusal`), the
+  surface's approve model (`AdmissionRefusal`) and the daemon's key confirmation
+  (`confirmAdmission`, C8) call it. `TestAdmissionRefusalWords` pins every verdict in both
+  vocabularies byte for byte. What changed for an operator:
+  - Mint requests (CLI and surface): the text is unchanged, except that a malformed digest
+    column is now refused in `Admit`'s order. Before, the CLI refused it as a digest mismatch
+    before the consumed, clock and expiry checks, while the surface used `Admit`'s order. A
+    verdict outside `Admit`'s range now reads "unexpected admission verdict" on the surface too,
+    where it was passed off as a digest mismatch.
+  - Verb requests (key confirmation, 409/422 reasons): they now use the mint wording's time and
+    fix. Clock behind: "…'s creation time; refusing" → "…'s creation time (<t>); refusing".
+    Expired: "request <id> expired; run episode finish again for a new one" → "request <id>
+    expired at <t>; fix: run episode finish again for a new request". Digest: "…; refusing" →
+    "…; refusing; fix: run episode finish again for a new request". The consumed and superseded
+    texts are unchanged.
+- **`conflictBody` bound.** `host/daemon/handlers.go` has a named `conflictBody(observed,
+  selected)`, and the daemon's `TestWorlddAPISketchLaws` replays the sketch's rows through it
+  (15 rows). The sketch's one row used the digests `aa`/`bb`, which no `hashref.HashRef` can hold,
+  so it now has two rows with full-width digests (two distinct expected values, as `Replay`
+  requires).
+- **D4 not bound, and why.** Rows for the law `plan.go` transcribes cannot land in the kernel
+  today, for two reasons that the measurement found:
+  1. `world/transitions.ail` and `world/contracts.ail` are projected byte for byte into
+     `world/core`, and **0.1.2 is published** (D-WORLD-117, attended 2026-11-16). Any rows change
+     `contentHash` and `tarballSHA256`, so they need a `world/core` 0.1.3 candidate (version,
+     CHANGELOG section, publisher fence and phrase, golden, `docs/SELF_MOD_PUBLISH.md`), not a
+     six-file floor raise. Re-pinning 0.1.2's golden to new bytes would make the repository
+     contradict the registry.
+  2. The pinned v0.41.0 cannot evaluate a record as a test's expected value: rows on
+     `applyRevision` fail with `failed to evaluate expected: expected literal expression, got
+     *ast.Record`, and pass on v0.64.1. Measured as a probe that was then reverted.
+     `isValidNextWorld` (`world/contracts.ail`, Contract 4, a `bool`) could carry four rows on
+     v0.41.0 (they passed), which would make the drift test check that `planCommit`'s next world
+     satisfies Contract 4, but (1) still applies.
+  So D4 moves to S2. With the pin at v0.64.1, the rows can sit on `applyRevision` itself, and
+  the 0.1.3 candidate can carry them together with whatever S2 changes in the kernel. The
+  inventory entry stays in `unbound`, with its sprint now S2.
+- **Numbers.** `scripts/semantic_share.sh`: 97 bound laws (was 96), 1 unbound (was 2), 16 Go-only
+  groups. Mutation checks: a changed sketch row, swapped heads in Go, a changed sketch body
+  (`ailang test`: 2 failed) and an expiry refusal without its fix each turn their check red.

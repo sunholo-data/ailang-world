@@ -118,41 +118,33 @@ decision is by webauthn:<name>. The daemon judges every artifact.
 `
 
 // approveAdmission is approve's admission of a stored row, before any terminal: the decoded
-// request, or the refusal text ("" on admission).
+// request, or the refusal text ("" on admission), in approval's one rendering (row 275 S1b).
 func approveAdmission(row store.MintRequestRow, now int64) (approval.MintRequest, string) {
 	mr, err := approval.Decode(row.Request)
 	if err != nil {
-		return approval.MintRequest{}, fmt.Sprintf("request %s is not a canonical mint request (%v); fix: make a new request with episode start --request", row.RequestID, err)
+		return approval.MintRequest{}, approval.NotCanonicalRefusal(row.RequestID, err)
 	}
-	digestRefusal := fmt.Sprintf("request %s's stored bytes do not match its digest; refusing; fix: make a new request with episode start --request", row.RequestID)
-	stored, err := hex.DecodeString(row.Digest)
-	if err != nil || len(stored) != 32 {
-		return approval.MintRequest{}, digestRefusal
+	if refusal := approval.AdmissionRefusal(mintAdmitInput(row, now), mintWords(row)); refusal != "" {
+		return approval.MintRequest{}, refusal
 	}
-	verdict := approval.Admit(approval.AdmitInput{Now: now, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
-		Consumed: row.Consumed, StoredDigest: [32]byte(stored), BytesDigest: sha256.Sum256(row.Request)})
-	switch verdict {
-	case approval.Admitted:
-		return mr, ""
-	case approval.RefuseConsumed:
-		return approval.MintRequest{}, fmt.Sprintf("request %s was already used at %s by %s (credential %s); fix: make a new request with episode start --request",
-			row.RequestID, time.Unix(row.ConsumedAt, 0).UTC().Format(time.RFC3339), row.ApprovedBy, row.CredentialID)
-	case approval.RefuseClockBehind:
-		return approval.MintRequest{}, fmt.Sprintf("the clock is behind request %s's creation time (%s); refusing",
-			row.RequestID, time.Unix(row.CreatedAt, 0).UTC().Format(time.RFC3339))
-	case approval.RefuseExpired:
-		return approval.MintRequest{}, expiredRefusal(row)
-	case approval.RefuseDigestMismatch:
-		return approval.MintRequest{}, digestRefusal
-	default:
-		return approval.MintRequest{}, fmt.Sprintf("request %s: unexpected admission verdict %s", row.RequestID, verdict)
-	}
+	return mr, ""
+}
+
+// mintAdmitInput is row's admission input at now.
+func mintAdmitInput(row store.MintRequestRow, now int64) approval.AdmitInput {
+	return approval.AdmitInput{Now: now, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, Consumed: row.Consumed,
+		StoredDigest: approval.DigestColumn(row.Digest), BytesDigest: sha256.Sum256(row.Request)}
+}
+
+// mintWords is what a refusal of row names.
+func mintWords(row store.MintRequestRow) approval.RefusalWords {
+	return approval.RefusalWords{RequestID: row.RequestID, Used: approval.MintUsed(row.ConsumedAt, row.ApprovedBy, row.CredentialID),
+		UsedFix: approval.MintFix, Fix: approval.MintFix}
 }
 
 // expiredRefusal is the refusal of a request that expired before it was approved.
 func expiredRefusal(row store.MintRequestRow) string {
-	return fmt.Sprintf("request %s expired at %s; fix: make a new request with episode start --request",
-		row.RequestID, time.Unix(row.ExpiresAt, 0).UTC().Format(time.RFC3339))
+	return approval.VerdictRefusal(approval.RefuseExpired, mintAdmitInput(row, row.ExpiresAt), mintWords(row))
 }
 
 // runApprove is `ailang-worldd approve <request-id>` and `approve --list` (row 201 §2.6). Every
