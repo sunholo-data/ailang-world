@@ -2212,14 +2212,16 @@ for ten minutes. The action card and `finish-status` then name it:
 
 <!-- operator-finish-card-fixture -->
 ```text
-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID awaits a key at /surface/confirm/REQUEST-ID
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID issued at /surface/confirm/REQUEST-ID; the runner does not read it back yet
 ```
 
 The runner does not yet read a confirmation back, push or open the pull
-request; that comes in a later sprint, so the commit is kept either way. If the
-runner restarts before the request is stored, it stores the same frozen request
-again while it is still valid and nothing else holds the episode's turn; it
-never draws a new id or challenge.
+request; that comes in a later sprint, so the commit is kept either way and the
+line above stays the same after a key confirms the card. If the runner process
+restarts after the commit or before the request is stored, the new runner
+issues the card, or stores the same frozen request again while it is still
+valid; it never draws a new id or challenge. While another request for the
+episode is pending, the runner waits rather than replace it.
 
 ## 22. Check and install an app (row 274 M1)
 

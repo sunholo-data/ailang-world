@@ -57,12 +57,15 @@ func operatorFinishBodyChecks(journal []store.OperatorFinishCheck, pinned []stor
 	return out, nil
 }
 
-// issueFinishCard is consumeFinish's turn when no finish needs local work: the owner's committed
-// action gets its frozen V3 card, or its awaiting card gets the V3 row a restart lost. It returns
-// store.ErrOperatorMissing when neither exists, as NextOperatorFinish does.
+// issueFinishCard is consumeFinish's turn when no finish needs local work: a committed action gets
+// its frozen V3 card, or an awaiting card gets the V3 row a restart lost. It returns
+// store.ErrOperatorMissing when neither exists, as NextOperatorFinish does. The action may belong
+// to a previous runner process: every write first proves this runner's heartbeat is the live one
+// (one kernel runner lock, operator_runner.go), and the effect keeps the action's recorded owner,
+// as consumeFinish's observation and start recovery do, so a live runner's action is never taken.
 func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store.OperatorHeartbeat, src operatorStartSource,
 	ro *store.Credentials) error {
-	row, err := ro.NextOperatorFinishCard(ctx, h.Owner.Nonce, src.clock())
+	row, err := ro.NextOperatorFinishCard(ctx, src.clock())
 	if err != nil {
 		return err
 	}
@@ -76,7 +79,7 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 		if err != nil {
 			return err
 		}
-		return putFinishCard(e, c, card, row.Episode, src.clock())
+		return putFinishCard(e, c, h, card, row.Episode, src.clock())
 	}
 	auth, err := planOperatorFinishAuth(c, m.Remote.URL)
 	if err != nil {
@@ -106,16 +109,24 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	err = runnerWrite(c.Credentials, func(db *store.Credentials) error {
 		write, cancel := e.operatorContext(time.Second)
 		defer cancel()
-		live, err := db.OperatorHeartbeat(write)
-		if err != nil || live.Owner != h.Owner {
-			return store.ErrOperatorRunner
+		if err := liveRunner(write, db, h); err != nil {
+			return err
 		}
 		return db.LinkOperatorFinishCard(write, cas, row.Owner, card, src.clock())
 	})
 	if err != nil {
 		return errors.Join(errOperatorFinishCard, err)
 	}
-	return putFinishCard(e, c, card, row.Episode, src.clock())
+	return putFinishCard(e, c, h, card, row.Episode, src.clock())
+}
+
+// liveRunner refuses unless this runner's heartbeat is the live one in the store it writes.
+func liveRunner(ctx context.Context, db *store.Credentials, h store.OperatorHeartbeat) error {
+	live, err := db.OperatorHeartbeat(ctx)
+	if err != nil || live.Owner != h.Owner {
+		return store.ErrOperatorRunner
+	}
+	return nil
 }
 
 // freezeFinishCard builds the canonical V3 request from the actual commit and body (§1.5
@@ -168,11 +179,15 @@ func (e serviceEnv) freezeFinishCard(ctx context.Context, c runnerConfig, ro *st
 }
 
 // putFinishCard is the runner's one V3 put: the row is the frozen card's own bytes, id,
-// challenge and expiry, both on issuance and when a restart finds the row absent.
-func putFinishCard(e serviceEnv, c runnerConfig, card store.OperatorFinishCard, episode string, now int64) error {
+// challenge and expiry, both on issuance and when a restart finds the row absent. The store
+// refuses it while the action no longer awaits the card or another live request is pending.
+func putFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, card store.OperatorFinishCard, episode string, now int64) error {
 	err := runnerWrite(c.Credentials, func(db *store.Credentials) error {
 		write, cancel := e.operatorContext(time.Second)
 		defer cancel()
+		if err := liveRunner(write, db, h); err != nil {
+			return err
+		}
 		return db.PutVerbRequest(write, card.Row(episode), now)
 	})
 	if err != nil {

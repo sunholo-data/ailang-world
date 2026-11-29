@@ -56,6 +56,14 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		}
 		return nil
 	}
+	// judge-453 B1: the local commit was the previous runner process's. Each restart below is a new
+	// process: a new nonce in the live heartbeat. The action keeps its recorded (claim) owner.
+	claimOwner := row.Owner
+	restart := func(nonce string) {
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", nonce)
+		f.h.Owner.Nonce = nonce
+	}
+	restart("restarted-runner-1")
 	refuse := func(name string, want error, text string, setup func() func()) {
 		t.Helper()
 		t.Run("card/"+name, func(t *testing.T) {
@@ -140,6 +148,11 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		p.exec(t, "UPDATE operator_actions SET approved_by='ssh:forged' WHERE id=?", row.ID)
 		return func() { p.exec(t, "UPDATE operator_actions SET approved_by=? WHERE id=?", row.ApprovedBy, row.ID) }
 	})
+	// Never take a live runner's action: here the claim's own process holds the live heartbeat.
+	refuse("live-claim-owner", store.ErrOperatorRunner, "", func() func() {
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
+		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
+	})
 	refuse("replaced-runner", store.ErrOperatorRunner, "", func() func() {
 		p.exec(t, "UPDATE operator_runner_state SET owner='replaced'")
 		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
@@ -201,27 +214,47 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		p.report.Writes.Written = append(slices.Clone(saved), daemon.ReportWrite{Path: "bearer fixture", Op: "write", Count: 1})
 		return func() { p.report.Writes.Written = saved }
 	})
-	// busy-store, replaced-runner and heartbeat-unreadable refuse after the freeze (2 draws each)
-	// and entropy-challenge after one draw; none of those draws was ever stored.
-	if draws != 7 {
-		t.Fatalf("refusals drew randomness %d times, want 7", draws)
+	// busy-store, live-claim-owner, replaced-runner and heartbeat-unreadable refuse after the
+	// freeze (2 draws each) and entropy-challenge after one draw; none was ever stored.
+	if draws != 9 {
+		t.Fatalf("refusals drew randomness %d times, want 9", draws)
 	}
 
-	// V3 cap: the link lands and the put is refused, so the action awaits with its frozen card
-	// and no row; the next turn re-puts that card once the table has room (the runner died
-	// before the V3 row insert).
 	// Issue after the preparation proof expired: the commit is durable, so the signed deadline
 	// proves what was approved, and the card carries its own key's expiry (design §4.3 step 4).
 	now := f.now
 	f.now = row.ExpiresAt
 	t.Cleanup(func() { f.now = now })
 	cas := operatorPreparationCAS(row)
+
+	// judge-453 N1: another live request for the episode is pending. The link lands and the put is
+	// refused in its own transaction, so the competitor is not superseded; the action awaits with
+	// its frozen card and no row.
+	const competitor = "vr-000000000000c0de"
+	insertV3 := func(id, ep string, created, expires int64) {
+		sum := sha256.Sum256([]byte(id))
+		p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
+			id, []byte(id), hex.EncodeToString(sum[:]), strings.Repeat("0", 64), ep, created, expires)
+	}
+	outcome := func(id string) string {
+		var got string
+		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT coalesce(outcome,'pending') FROM verb_requests WHERE request_id=?", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	insertV3(competitor, row.Episode, f.now, f.now+600)
+	if err := p.run(); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrVerbRequestCompetitor) || outcome(competitor) != "pending" || draws != 11 {
+		t.Fatalf("first issuance beside a pending request: %v, competitor %s, draws %d", err, outcome(competitor), draws)
+	}
+	p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", competitor)
+
+	// V3 cap: the next turn's re-put is refused, so the action still awaits with its frozen card
+	// and no row; the turn after re-puts that card once the table has room.
 	var fill []string
 	for i := 0; i < store.MaxPendingVerbRequests; i++ {
 		id := fmt.Sprintf("vr-%016x", 0xf000+i)
-		sum := sha256.Sum256([]byte(id))
-		p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
-			id, []byte(id), hex.EncodeToString(sum[:]), strings.Repeat("0", 64), fmt.Sprintf("fill-%02d", i), f.now, f.now+600)
+		insertV3(id, fmt.Sprintf("fill-%02d", i), f.now, f.now+600)
 		fill = append(fill, id)
 	}
 	before := p.state(t)
@@ -232,7 +265,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	cas.Generation++
 	frozen, cardErr := f.db.OperatorFinishCard(ctx, cas)
 	if err != nil || cardErr != nil || awaiting.State != "awaiting-pr-confirmation" || awaiting.V3ID != frozen.Request ||
-		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 9 {
+		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 11 {
 		t.Fatalf("V3 cap lost the awaiting record: %+v %+v %v %v draws=%d", awaiting, frozen, err, cardErr, draws)
 	}
 	if _, ok, err := f.db.VerbRequest(ctx, frozen.Request); ok || err != nil {
@@ -249,7 +282,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	}
 	v3, ok, err := f.db.VerbRequest(ctx, frozen.Request)
 	if err != nil || !ok || !slices.Equal(v3.Request, frozen.Bytes) || v3.Digest != frozen.Digest || v3.Challenge != frozen.Challenge ||
-		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 9 {
+		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 11 {
 		t.Fatalf("re-put is not the frozen card: %+v %v %v draws=%d", v3, ok, err, draws)
 	}
 
@@ -276,7 +309,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		if err != nil || r.Body != body || !strings.Contains(r.Prompt, "label: ailang-world (will be created)") {
 			t.Fatalf("card body is not the terminal's render of the journal: %v", err)
 		}
-		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " awaits a key at /surface/confirm/" + frozen.Request
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " issued at /surface/confirm/" + frozen.Request + "; the runner does not read it back yet"
 		if got := reason(); got != "L"+line[1:] {
 			t.Fatalf("action status: %q", got)
 		}
@@ -292,6 +325,32 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		}
 	})
 	refuse("replay", store.ErrOperatorMissing, "", nothing)
+	// judge-453 B1 window 2 and the put's own clock: a new process re-puts the absent row from the
+	// frozen card at its current time, so a competitor that has since expired is superseded.
+	t.Run("card/restart-expired-competitor", func(t *testing.T) {
+		at := f.now
+		f.now = frozen.CreatedAt + 60
+		defer func() { f.now = at }()
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		insertV3("vr-000000000000c0df", row.Episode, frozen.CreatedAt-10, frozen.CreatedAt+30)
+		restart("restarted-runner-2")
+		if err := p.run(); err != nil {
+			t.Fatalf("a new runner did not re-put the frozen card: %v", err)
+		}
+		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
+		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || outcome("vr-000000000000c0df") != "superseded" {
+			t.Fatalf("re-put after restart: %+v %v %v, expired competitor %s", again, ok, err, outcome("vr-000000000000c0df"))
+		}
+	})
+	refuse("live-owner-not-stolen", store.ErrOperatorRunner, "", func() func() {
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
+		return func() {
+			p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce)
+			insertRow := "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)"
+			p.exec(t, insertRow, v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
+		}
+	})
 	refuse("receipt-forged", store.ErrOperatorConflict, "", func() func() {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
 		other := frozen
@@ -317,11 +376,12 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	})
 	t.Run("card/restart-absent-row", func(t *testing.T) {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+		restart("restarted-runner-3")
 		if err := p.run(); err != nil {
 			t.Fatalf("absent row: %v", err)
 		}
 		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
-		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 9 {
+		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 11 {
 			t.Fatalf("absent row was not re-put from the frozen card: %+v %v %v", again, ok, err)
 		}
 	})

@@ -245,8 +245,9 @@ func TestOperatorFinishLinkedCardSchema9(t *testing.T) {
 }
 
 // S10 plan §1.5 premise 3: NextOperatorFinish never revisits a committed action, so the V3
-// hand-off has its own bounded selector. It returns only the owner's action that still needs a
-// card, or whose fresh frozen card has no V3 row; every other row is ErrOperatorMissing.
+// hand-off has its own bounded selector. It returns an action that still needs a card, or whose
+// fresh frozen card has no V3 row, whatever runner process owns it (judge-453 B1: the caller
+// proves its own heartbeat is live before any write); every other row is ErrOperatorMissing.
 func TestNextOperatorFinishCard(t *testing.T) {
 	ctx := testCtx(t)
 	for _, tc := range []struct {
@@ -257,7 +258,8 @@ func TestNextOperatorFinishCard(t *testing.T) {
 		selected    bool
 	}{
 		{"committed", "runner", false, false, ``, nil, true},
-		{"other-owner", "other", false, false, ``, nil, false},
+		{"previous-owner", "previous", false, false, `UPDATE operator_actions SET owner = 'previous'`, nil, true},
+		{"older-first", "runner", false, false, ``, nil, true},
 		{"commit-reserved", "runner", false, false, `UPDATE operator_action_steps SET phase = 'reserved', receipt = NULL WHERE kind = 'commit'`, nil, false},
 		{"commit-failed", "runner", false, false, `UPDATE operator_action_steps SET receipt = '{"state":"commit-failed"}' WHERE kind = 'commit'`, nil, false},
 		{"uncertain", "runner", false, false, `UPDATE operator_actions SET state = 'uncertain'`, nil, false},
@@ -266,14 +268,19 @@ func TestNextOperatorFinishCard(t *testing.T) {
 		{"awaiting-row-absent", "runner", true, false, ``, nil, true},
 		{"awaiting-row-present", "runner", true, true, ``, nil, false},
 		{"awaiting-expired", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
+		{"awaiting-last-second", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt - 1 }, true},
 		{"awaiting-other-owner", "other", true, false, `UPDATE operator_actions SET owner = 'other'`, nil, false},
 		{"awaiting-relinked", "runner", true, false, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`, nil, false},
 		{"awaiting-row-consumed", "runner", true, true, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, false},
 		{"awaiting-competitor", "runner", true, false, ``, nil, false},
 		{"awaiting-consumed-competitor", "runner", true, false, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, true},
+		{"awaiting-expired-competitor", "runner", true, false, `UPDATE verb_requests SET created_at = 1500, expires_at = 1590`, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, cas, card := cardFixture(t)
+			if tc.name == "older-first" {
+				cas = olderCommittedFinish(t, c)
+			}
 			if _, err := c.NextOperatorFinish(ctx, card.CreatedAt); !errors.Is(err, ErrOperatorMissing) {
 				t.Fatalf("NextOperatorFinish revisited a committed action: %v", err)
 			}
@@ -296,12 +303,110 @@ func TestNextOperatorFinishCard(t *testing.T) {
 				now = tc.at(card)
 			}
 			before := cardState(t, c)
-			row, err := c.NextOperatorFinishCard(ctx, tc.owner, now)
+			row, err := c.NextOperatorFinishCard(ctx, now)
 			if cardState(t, c) != before {
 				t.Fatal("the selector wrote")
 			}
 			if tc.selected && (err != nil || row.ID != cas.ID || row.Owner != tc.owner) || !tc.selected && !errors.Is(err, ErrOperatorMissing) {
 				t.Fatalf("selector: %+v %v, selected=%v", row, err, tc.selected)
+			}
+		})
+	}
+}
+
+// olderCommittedFinish adds a second claimed finish (episode w2) that sorts before cardFixture's
+// (same created_at, lower id), with its own observed local commit: the selector returns it first.
+func olderCommittedFinish(t *testing.T, c *Credentials) OperatorCAS {
+	t.Helper()
+	ctx := testCtx(t)
+	// Same creation second as cardFixture's action: the id breaks the tie, and oa-0… sorts first.
+	row := putOperator(t, c, operatorRequest(t, c, 0, "w2", "finish"), 1000)
+	operatorExec(t, c, `UPDATE operator_actions SET state = 'confirmed', approved_by = 'ssh:fixture', artifact = action WHERE id = ?`, row.ID)
+	cas := OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
+	if err := c.ClaimOperatorAction(ctx, cas, OperatorOwner{Nonce: "runner", Generation: 7}, 1590); err != nil {
+		t.Fatal(err)
+	}
+	cas.Generation++
+	key := OperatorStepKey{Action: cas, Owner: "runner", Kind: "commit", Identity: row.ID + ":" + strings.Repeat("f", 40), Version: 1}
+	if err := c.ReserveOperatorStep(ctx, key, 1590); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ObserveOperatorStep(ctx, key, []byte(`{"state":"local-commit-done","sha":"`+strings.Repeat("d", 40)+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	return cas
+}
+
+// judge-453 N1/N2: PutVerbRequest refuses a runner's linked card, in its own transaction, while
+// the linked action no longer awaits it or another live request for the episode is pending, so
+// neither first issuance nor a restart re-put supersedes a competitor. A competitor that has
+// expired, and every standalone request, keep S3's supersede.
+var errGuardRead = errors.New("the guard's own read fails")
+
+func TestPutLinkedVerbRequest(t *testing.T) {
+	ctx := testCtx(t)
+	for _, tc := range []struct {
+		name, competitor, update string
+		want                     error
+	}{
+		{"linked", "", ``, nil},
+		{"live-competitor", "pending", ``, ErrVerbRequestCompetitor},
+		{"expired-competitor", "expired", ``, nil},
+		{"consumed-competitor", "consumed", ``, nil},
+		{"other-episode", "elsewhere", ``, nil},
+		{"unlinked-action", "", `UPDATE operator_actions SET state = 'cancelled', owner = NULL, terminal_at = 1595`, ErrOperatorCardUnlinked},
+		{"store-error", "", `ALTER TABLE operator_action_steps RENAME COLUMN identity TO renamed_identity`, errGuardRead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, cas, card := cardFixture(t)
+			if err := c.LinkOperatorFinishCard(ctx, cas, "runner", card, card.CreatedAt); err != nil {
+				t.Fatal(err)
+			}
+			other := vrRow(t, 2, "w1", 1500)
+			switch tc.competitor {
+			case "pending":
+				vrPut(t, c, other, 1500)
+			case "expired":
+				vrPut(t, c, other, 1500)
+				operatorExec(t, c, `UPDATE verb_requests SET expires_at = ? WHERE request_id = ?`, card.CreatedAt, other.RequestID)
+			case "consumed":
+				vrPut(t, c, other, 1500)
+				operatorExec(t, c, `UPDATE verb_requests SET consumed_at = 1550, outcome = 'superseded' WHERE request_id = ?`, other.RequestID)
+			case "elsewhere":
+				vrPut(t, c, vrRow(t, 2, "w2", 1500), 1500)
+			}
+			if tc.update != "" {
+				operatorExec(t, c, tc.update)
+			}
+			if tc.want == errGuardRead {
+				err := c.PutVerbRequest(ctx, card.Row("w1"), card.CreatedAt)
+				if _, ok, _ := c.VerbRequest(ctx, card.Request); err == nil || ok {
+					t.Fatalf("a failed guard read still put the card: %v", err)
+				}
+				return
+			}
+			before := cardState(t, c)
+			err := c.PutVerbRequest(ctx, card.Row("w1"), card.CreatedAt)
+			if !errors.Is(err, tc.want) || tc.want != nil && cardState(t, c) != before {
+				t.Fatalf("linked put: %v, want %v without a write", err, tc.want)
+			}
+			if tc.want == nil && !bytes.Equal(vrGet(t, c, card.Request).Request, card.Bytes) {
+				t.Fatal("linked card was not stored")
+			}
+			if tc.competitor == "pending" && vrGet(t, c, other.RequestID).Outcome != "" {
+				t.Fatal("a live competitor was superseded")
+			}
+			if tc.competitor == "expired" && vrGet(t, c, other.RequestID).Outcome != VerbOutcomeSuperseded {
+				t.Fatal("an expired competitor kept its pending row")
+			}
+			standalone := vrRow(t, 3, "w1", 1500)
+			standalone.RequestID = "vr-00000000000000aa"
+			if tc.name == "live-competitor" {
+				// The control: a standalone request still supersedes the episode's pending one.
+				vrPut(t, c, standalone, 1595)
+				if vrGet(t, c, other.RequestID).Outcome != VerbOutcomeSuperseded {
+					t.Fatal("standalone put stopped superseding")
+				}
 			}
 		})
 	}
