@@ -23,13 +23,14 @@ func TestEmbeddedManifestMatchesCanonical(t *testing.T) {
 	}
 }
 
-// Today's pins, restated independently of the manifest: the four v0.41.0
-// roles of row 139 M1, the tool role on v0.54.15 since D7's tool half, and
-// v0.52.1 (the tool from row 135 M0) kept as retired history with its assets.
+// Today's pins, restated independently of the manifest: the four roles row 139
+// M1 put on v0.41.0, all on v0.64.1 since row 275 S2 (D-WORLD-126 amended A -> C),
+// the tool role on v0.54.15 since D7's tool half, and v0.41.0 and v0.52.1 (the
+// tool from row 135 M0) kept as retired history with their assets.
 func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	m := Current()
-	for role, want := range map[string]string{RoleInterpreter: "v0.41.0", RoleProof: "v0.41.0",
-		RoleFrozenCompiler: "v0.41.0", RoleGatePrimary: "v0.41.0", RoleTool: "v0.54.15"} {
+	for role, want := range map[string]string{RoleInterpreter: "v0.64.1", RoleProof: "v0.64.1",
+		RoleFrozenCompiler: "v0.64.1", RoleGatePrimary: "v0.64.1", RoleTool: "v0.54.15"} {
 		if got := ReleaseFor(role).Release; got != want {
 			t.Errorf("role %s held by %s, want %s", role, got, want)
 		}
@@ -41,11 +42,11 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		retired = append(retired, r.Release)
 	}
-	if strings.Join(observed, " ") != "v0.41.0 v0.33.0 v0.30.0 v0.60.4" {
+	if strings.Join(observed, " ") != "v0.41.0 v0.64.1 v0.33.0 v0.30.0 v0.60.4" {
 		t.Errorf("observed releases %v", observed)
 	}
-	if strings.Join(retired, " ") != "v0.52.1" {
-		t.Errorf("retired releases %v, want [v0.52.1] (D7: the old tool stays in the manifest for history)", retired)
+	if strings.Join(retired, " ") != "v0.41.0 v0.52.1" {
+		t.Errorf("retired releases %v, want [v0.41.0 v0.52.1] (D7 and row 275 S2: superseded binaries stay in the manifest for history)", retired)
 	}
 	if got := VersionLine(RoleTool); got != "AILANG v0.54.15" {
 		t.Errorf("tool version line %q", got)
@@ -55,7 +56,8 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	}
 	// The pre-M1 digests (cmd/ailang-worldd/pins.go at c9ff55e), restated, and
 	// the v0.54.15 digests the operator measured from the published release
-	// and checked against its .sha256 files (row 139 D7, 2026-10-17).
+	// and checked against its .sha256 files (row 139 D7, 2026-10-17), and the
+	// v0.64.1 digests measured the same way (row 275 S2, 2026-11-29).
 	want := map[string][2]string{
 		"v0.41.0 darwin/arm64":  {"b08f3cdea137222ea8df71c53d1a1353ef7c942fd2a307de5d7a17b8fb598e0b", "1a67b0146858450182f48082299956ea5b08cdf30131979b188b339fcedb5b9f"},
 		"v0.41.0 linux/amd64":   {"fa0045dee577942f91f045b2e52d324d34db6087d31802bdabeb4b30a26faa56", "8e7a275da6f26c38127352518ce7cdf855375dadff49547216ed90790ed25fb5"},
@@ -63,6 +65,8 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 		"v0.52.1 linux/amd64":   {"c682c30f629ca2305f5b09c49ee2b9d43bf73beb68b095b51e19fc31a46f883f", "97dcd4a51bd4197ef22be05fa0bff7b24591b1c7a2a6a2250413abfbc3070f30"},
 		"v0.54.15 darwin/arm64": {"710945da1baee47fea61bb2eeb9f2018a90c491fa2c6591d5f8dd7ce4e281382", "d821dad0d6e906604182a8b5bb29d60e57c872395ba11ad9e8a7f34e440ac043"},
 		"v0.54.15 linux/amd64":  {"877316981bdbf108dacacafc733720333e718a912e0d215564baa37c4cac4945", "db0f9dac038fbc99212c2d3effc30d1e8a98496c6a481384c1c21a8091ddd63c"},
+		"v0.64.1 darwin/arm64":  {"18ab6a938582689d8cd432793e12188c201d61c3b08c3969f1728aefcfd95f53", "67c2d9b602f8bc73358a69b1d02b56c32800fd4bf7610d2a960f59001949488b"},
+		"v0.64.1 linux/amd64":   {"f6fc21b471238bc2e7ea62535830e006d3455156485512d3dc6bea96c716cbca", "d3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d"},
 	}
 	n := 0
 	for _, r := range m.Releases {
@@ -181,8 +185,8 @@ func TestParseRefusesMalformedManifests(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		names = append(names, r.Release)
 	}
-	if strings.Join(names, " ") != "v0.52.1 v0.33.0" {
-		t.Fatalf("control: retired holders %v, want [v0.52.1 v0.33.0]", names)
+	if strings.Join(names, " ") != "v0.41.0 v0.52.1 v0.33.0" {
+		t.Fatalf("control: retired holders %v, want [v0.41.0 v0.52.1 v0.33.0]", names)
 	}
 }
 

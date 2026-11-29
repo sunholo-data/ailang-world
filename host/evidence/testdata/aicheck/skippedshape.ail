@@ -1,13 +1,13 @@
 module fixtures/skippedshape
 
--- Scratch fixture (row 26 design evidence): ensures calls a sibling user
--- function that is not SMT-encodable in this context — the cacheKey shape
--- recorded in world/logepoch.ail. ai-check SKIPS the contract and exits 0.
-export func renderRef(algo: string, digest: string) -> string { "${algo}:${digest}" }
-
-export func usesSibling(algo: string, digest: string) -> string ! {}
-ensures { result == renderRef(algo, digest) }
-tests [ (("sha256", "aa"), "sha256:aa") ]
+-- Scratch fixture (row 26 design evidence): a contract ai-check SKIPS rather than
+-- proves. Until row 275 S2 the shape was an ensures calling a sibling user function
+-- (the cacheKey shape in world/logepoch.ail), which v0.41.0 could not encode;
+-- AILANG v0.64.1 verifies that shape, so the fixture now uses a builtin v0.64.1 still
+-- cannot encode (bitwise XOR: "uses an unencodable builtin: bitwiseXor_Int").
+export func usesSibling(a: int, b: int) -> int ! {}
+ensures { result == (a ^ b) }
+tests [ ((6, 3), 5) ]
 {
-  renderRef(algo, digest)
+  a ^ b
 }

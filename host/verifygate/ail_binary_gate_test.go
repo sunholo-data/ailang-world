@@ -56,7 +56,7 @@ func requirePinned(t *testing.T) {
 	// The REPLAY goldens keep their own v0.30.0 pin and deliberately did not move
 	// — a different artifact with a different reason to be frozen.
 	out, err := exec.Command(pinned, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.41.0") {
+	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.64.1") {
 		t.Fatalf("pinned delegate %q unavailable or wrong (never skip): err=%v output=%q", pinned, err, out)
 	}
 }
@@ -500,7 +500,7 @@ func TestReleaseChangeNotice(t *testing.T) {
 		version string
 	}{
 		{"ArmCILatest", "AILANG v0.33.0"}, // upstream releases/latest — CI's legs 1-2
-		{"ArmLocalPin", "AILANG v0.41.0"}, // the documented local pin — CLAUDE.md
+		{"ArmLocalPin", "AILANG v0.64.1"}, // the documented local pin — CLAUDE.md (row 275 S2)
 	}
 	quietCounts := map[string]int{}
 	for _, arm := range quiet {

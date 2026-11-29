@@ -19,7 +19,7 @@ func pinnedAilang(t *testing.T) string {
 		t.Fatal("AILANG_BIN unset: never skip")
 	}
 	out, err := exec.Command(bin, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.41.0") {
+	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.64.1") {
 		t.Fatalf("pinned binary unusable: %v %q", err, out)
 	}
 	return bin
@@ -65,7 +65,13 @@ func TestInterfaceV2MovesWhenAnExportedADTGainsAConstructor(t *testing.T) {
 	}
 	dir := copyPackage(t)
 	editTypes(t, dir, func(s string) string {
-		return strings.Replace(s, "  | ProofReceipt(HashRef)\n", "  | ProofReceipt(HashRef)\n  | ProbeArm(HashRef)\n", 1)
+		s = strings.Replace(s, "  | ProofReceipt(HashRef)\n", "  | ProofReceipt(HashRef)\n  | ProbeArm(HashRef)\n", 1)
+		// AILANG v0.64.1 refuses a non-exhaustive match (TC_MATCH_002), so the new
+		// constructor also gets an arm in gradeOf's ensures and body (row 275 S2).
+		if n := strings.Count(s, "ProofReceipt(_) => CLAIMED"); n != 2 {
+			t.Fatalf("instrument failure: %d gradeOf arms for ProofReceipt, want 2", n)
+		}
+		return strings.ReplaceAll(s, "ProofReceipt(_) => CLAIMED", "ProofReceipt(_) => CLAIMED,\n  ProbeArm(_) => CLAIMED")
 	})
 	got, err := QueryInterface(boundedTestContext(t), dir, worldCore, bin)
 	if err != nil {

@@ -87,7 +87,7 @@ Keep these sidecars in place across stop and uninstall. Independent opens need
 the same file to coordinate access to the episode.
 Run the checked example with a fake supervisor and disposable stores:
 ```sh
-AILANG_BIN=$HOME/.pinned-ailang/ailang go test ./cmd/ailang-worldd -run '^(TestOperatorServiceWriteScope|TestOperatorServiceUpgrade|TestOperatorOldBuildTerminalDrain)$' -count=1 -v
+AILANG_BIN=$HOME/.pinned-ailang/v0.64.1/ailang go test ./cmd/ailang-worldd -run '^(TestOperatorServiceWriteScope|TestOperatorServiceUpgrade|TestOperatorOldBuildTerminalDrain)$' -count=1 -v
 ```
 
 For an owned start with a committed mint and a missing token, use the
@@ -101,7 +101,7 @@ Review the credential hash and type `y` to revoke that one orphaned
 credential. The start and worktree remain. A matching, unexpired private
 token is retained for file reconciliation with the episode owner still
 held. A conflicting file or later effect reservation keeps the owner in
-place. Run the disposable example with `AILANG_BIN=$HOME/.pinned-ailang/ailang go test ./cmd/ailang-worldd -run '^TestOperatorMintRecovery/revocation$' -count=1 -v`.
+place. Run the disposable example with `AILANG_BIN=$HOME/.pinned-ailang/v0.64.1/ailang go test ./cmd/ailang-worldd -run '^TestOperatorMintRecovery/revocation$' -count=1 -v`.
 
 For an owned start with an unresolved worktree reservation, run the attended
 disposition with its action ID. The disposable example uses this ID.
@@ -112,7 +112,7 @@ ailang-worldd service runner reconcile-worktree oa-0123456789abcdef0123456789abc
 
 Review whether Git evidence is absent or retained, then type `y` to stop the
 action and release its owner. Any worktree, branch or files stay in place.
-Run the disposable example with `AILANG_BIN=$HOME/.pinned-ailang/ailang go test ./cmd/ailang-worldd -run '^TestOperatorWorktreeWindow$' -count=1 -v`.
+Run the disposable example with `AILANG_BIN=$HOME/.pinned-ailang/v0.64.1/ailang go test ./cmd/ailang-worldd -run '^TestOperatorWorktreeWindow$' -count=1 -v`.
 
 For an interrupted file reservation, review the output of this command. Type `y` to stop when the entire signed set is absent or exact. Keep the action reserved when any file remains uncertain. The command preserves the credential, worktree and all files.
 
@@ -140,7 +140,7 @@ without its digest requires a fresh attended review. Try the command with a fake
 a disposable workspace using the following test.
 
 ```sh
-AILANG_BIN="$HOME/.pinned-ailang/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 WORLD_EXEC_NODE=/opt/homebrew/bin/node WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang" go test ./cmd/ailang-worldd -run '^TestOperatorAttendedStartDisposition$' -count=1 -v
+AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 WORLD_EXEC_NODE=/opt/homebrew/bin/node WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang" go test ./cmd/ailang-worldd -run '^TestOperatorAttendedStartDisposition$' -count=1 -v
 ```
 
 ## Run your agents through World
@@ -212,7 +212,7 @@ naming the epoch, the release and the store). Its `--candidate` form is headless
 - `--store`: the world database, the same file the daemon serves with `serve --db`.
 - `--manifest`: the transition descriptors to publish. Its paths are repo-relative, so run it
   from the repo root.
-- `--ailang-bin`: the `.ail` interpreter pin, `$PIN` (AILANG v0.41.0).
+- `--ailang-bin`: the `.ail` interpreter pin, `$PIN` (AILANG v0.64.1).
 
 At the prompt, type the line it shows exactly: `publish 12 transitions to /tmp/se-world/world.db`
 (the manifest's descriptor count and your `--store`). On success it prints
@@ -261,12 +261,12 @@ refuses too, and names the variable.
 
 ## 1. Build and start
 
-`PIN` is the `.ail` interpreter pin, **AILANG v0.41.0**. It runs every transition plan and its
+`PIN` is the `.ail` interpreter pin, **AILANG v0.64.1**. It runs every transition plan and its
 content hash is in every log entry. Unset `AILANG_REGISTRY_API_KEY` first: with it in the
 environment, the daemon refuses to start.
 
 ```bash
-export PIN=$HOME/.pinned-ailang/ailang
+export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
 $PIN --version
 unset AILANG_REGISTRY_API_KEY
 go build -o /tmp/ailang-worldd ./cmd/ailang-worldd
@@ -702,7 +702,7 @@ The three end-to-end breaks measured in M5b (2026-10-02) are fixed:
 - `examples-search` reads the corpus named by `serve --examples-dir`. That corpus is not built into
   the binary.
 
-Pick two binaries. `PIN` is the `.ail` interpreter pin (AILANG v0.41.0) and runs every plan.
+Pick two binaries. `PIN` is the `.ail` interpreter pin (AILANG v0.64.1) and runs every plan.
 `TOOL` is the tool binary, which must be exactly AILANG v0.54.15; startup refuses any other
 release. `ailang-worldd setup` installs both at the paths below, each verified against the
 digests compiled into the CLI, and `ailang-worldd doctor` checks them (and the TTY fences, the
@@ -710,7 +710,7 @@ port, the store and the workspace) without changing anything. Build both CLIs fr
 root:
 
 ```bash
-export PIN=$HOME/.pinned-ailang/ailang
+export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
 export TOOL=$HOME/.pinned-ailang-tools/v0.54.15/ailang
 $PIN --version && $TOOL --version
 go build -o /tmp/ailang-worldd ./cmd/ailang-worldd
@@ -1573,7 +1573,7 @@ stays in the temporary directory. This is the same genesis/commit wire recipe
 as §2, with every file placed under `REHEARSAL` and both payloads constructed here.
 
 ```bash
-export PIN=$HOME/.pinned-ailang/ailang
+export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
 export REHEARSAL=$(mktemp -d)
 unset AILANG_REGISTRY_API_KEY
 go build -o "$REHEARSAL/ailang-worldd" ./cmd/ailang-worldd
@@ -1664,7 +1664,7 @@ control. Chrome is optional for ordinary tests/CI; a configured invalid path fai
 **Check the grade validator wiring** (disposable store, port 7645, from the repository root):
 
 ```bash
-export PIN=$HOME/.pinned-ailang/ailang
+export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
 GRADE=$(mktemp -d)
 go build -o "$GRADE/ailang-worldd" ./cmd/ailang-worldd
 head -c 32 /dev/urandom > "$GRADE/proof.key"
@@ -1702,11 +1702,11 @@ prepared shell, is in section 13 below.
 
 Run from the repository root. Create a disposable worktree explicitly; the seed
 never runs a hidden git operation. Keep the store, session, key and manifest outside
-the worktree. The capsule/proof interpreter is v0.41.0; workspace tools use the
+the worktree. The capsule/proof interpreter is v0.64.1; workspace tools use the
 separate v0.54.15 tool pin. These pins are not interchangeable.
 
 ```bash
-export PIN=$HOME/.pinned-ailang/ailang
+export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
 export TOOLPIN=$HOME/.pinned-ailang-tools/v0.54.15/ailang
 export DEMO_DIR=$(mktemp -d /tmp/world-demo-release.XXXXXX)
 export DEMO_WS=$DEMO_DIR/workspaces
@@ -2113,7 +2113,7 @@ Check the paired headless runner with `ailang-worldd service runner status`.
    The home summary counts them from that read. Run this fake example with loopback:
 
 ```sh
-AILANG_BIN="$HOME/.pinned-ailang/ailang" go test -count=1 ./host/daemon/ -run '^TestOperatorAdmissionHTTP$'
+AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" go test -count=1 ./host/daemon/ -run '^TestOperatorAdmissionHTTP$'
 ```
 
 For a missing definitive launch receipt, run `ailang-worldd service runner
@@ -2154,7 +2154,7 @@ temporary stores and the runner absent. The fixture constructs both payloads
 for the exact bytes shown on the card and verifies one counter advance on replay.
 
 ```sh
-AILANG_BIN="$HOME/.pinned-ailang/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 \
+AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 \
 WORLD_EXEC_NODE=/opt/homebrew/bin/node \
 WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang" \
 go test -count=1 ./host/daemon/ -run '^TestOperatorConfirmHTTP$'

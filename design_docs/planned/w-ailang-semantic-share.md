@@ -173,7 +173,7 @@ consts, embedded assets) was not split.
 
 ## §5 The pin
 
-### §5.1 State
+### §5.1 State (as of 2026-11-28; S2 moved every role but tool to v0.64.1, see §11.5)
 
 | Role (`pins/ailang-releases.json`) | Release |
 |---|---|
@@ -239,9 +239,11 @@ Sprints, each ≤ 1,400 changed lines, in order.
   `conflictBody` renderer bound to `worlddapi.ail`; tests rows for `world/transitions.ail` (a
   kernel floor raise) so `plan.go` can be bound (D4).
   - The "where is its `.ail` law?" question is already in S3 (landed with this filing, D-WORLD-127).
-- **S2: the pin (per D-WORLD-126).** Move gate-primary and the teaching prompt to the ruled
-  release: re-verify the replay goldens, swap `AILANG_BIN` in CI and the verify scripts, add the
-  release row with digests. The other roles follow at v1.0.0.
+- **S2: the pin (per D-WORLD-126, amended A → C on 2026-11-29). BUILT attended 2026-11-29; see
+  §11.5.** Move gate-primary and the teaching prompt to the ruled release: re-verify the replay
+  goldens, swap `AILANG_BIN` in CI and the verify scripts, add the release row with digests. As
+  amended, interpreter, proof and frozen-compiler move with it; the tool role moves on its own
+  branch (`feat/tool-pin-v0.64.1`). D4 rides on S2 as a separate commit (§11.5).
 - **S3: the operator-action lifecycle law** (§4.1 #1): `design_docs/sketches/operatoraction.ail`
   with the states, the allowed transitions, expiry and the refusal per illegal transition, with
   contracts. A drift test extracts every `SET state` transition from `host/store/operator_*.go` and
@@ -268,6 +270,10 @@ where a law fits its fragment (no list-pattern recursion).
   - **C:** move every role to v0.64.1 now.
   - **Recommendation:** A. v1.0.0's date is unknown and its release build is failing.
   - **RESOLVED A** (Mark, attended 2026-11-28).
+  - **AMENDED A → C** (Mark, attended 2026-11-29): *"we are moving to 0.64.1 as that is right
+    before the 1.0.0 release candidate"*; asked whether every role moves now, he chose "All
+    roles → 0.64.1". S2 moved interpreter, proof, frozen-compiler and gate-primary; tool moves
+    on a parallel branch.
 - **D-WORLD-127: how is S3 enforced?**
   - **A:** the measurement script plus the inventory, cited in every iteration record, and the
     "where is its `.ail` law?" question scored by the evaluator; the CI ratchet after S5.
@@ -417,3 +423,78 @@ Mark (2026-11-29): *"lets go"*, so S1b ran attended, ahead of its D-WORLD-130 po
 - **Numbers.** `scripts/semantic_share.sh`: 97 bound laws (was 96), 1 unbound (was 2), 16 Go-only
   groups. Mutation checks: a changed sketch row, swapped heads in Go, a changed sketch body
   (`ailang test`: 2 failed) and an expiry refusal without its fix each turn their check red.
+
+## §11.5 S2 result (attended 2026-11-29; D-WORLD-126 amended A → C)
+
+Mark (2026-11-29): *"keep going with the ailang code"*, so S2 ran attended, ahead of its
+D-WORLD-130 position. Midway he widened the ruling: *"we are moving to 0.64.1 as that is right
+before the 1.0.0 release candidate"*, then "All roles → 0.64.1" (D-WORLD-126 = C). Upstream at
+the time: v1.0.0 unreleased, v0.64.1 (`f43d12e`) the latest release, ailang#2494 open. The tool
+role moves on a parallel branch (`feat/tool-pin-v0.64.1`), so this sprint leaves it, its CI step
+and the floor grader alone.
+
+- **The pins.** `pins/ailang-releases.json` (and its embedded copy) gains v0.64.1 holding
+  interpreter, proof, frozen-compiler, gate-primary and observed. v0.41.0 becomes retired (and
+  stays observed, since older checkouts resolve it). Digests, measured from the published release
+  and checked against its `.sha256` files:
+
+  | Platform | Tarball sha256 | Binary sha256 |
+  |---|---|---|
+  | darwin/arm64 | `18ab6a938582689d8cd432793e12188c201d61c3b08c3969f1728aefcfd95f53` | `67c2d9b602f8bc73358a69b1d02b56c32800fd4bf7610d2a960f59001949488b` |
+  | linux/amd64 | `f6fc21b471238bc2e7ea62535830e006d3455156485512d3dc6bea96c716cbca` | `d3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d` |
+
+  Every pinned literal moved with it: CI's world-package and `AILANG_BIN` installs,
+  `verify_go.sh`, `verify_world_package.sh` (version and per-platform binary digests), the
+  ready-packet golden's `compilerVersion`, `test_kernel_contracts.py`, `tools/attended/se_smoke.sh`'s
+  `PIN`, QUICKSTART's interpreter lines, and the fixture generator `regen.sh`. On the rig the
+  binary is at `~/.pinned-ailang/v0.64.1/ailang`.
+- **The frozen compiler reproduces `world/core@0.1.2`.** Re-projected on v0.64.1, the package
+  gives the published values byte for byte: `contentHash` `sha256:359a82fd…4a72c`, `interfaceHash`
+  `sha256:d16cc882…b4083`, `interfaceHashV2` `sha256:ifacev2:b25fe031…8d8`, `tarballSHA256`
+  `sha256:be02038e…5004`, `tarballBytes` 11030. Only the golden's `compilerVersion` moved.
+- **The interpreter passes the Go suites.** Swapping `AILANG_BIN` alone first reddened 79 tests
+  in 9 packages. Most were pin asserts that now read v0.64.1. Five real language changes showed
+  up, each fixed in the tests that measure them, never by weakening a check:
+  1. **MOD010 now prints on every run**, cached or not, so it no longer witnesses a compile. The
+     capsule warmth tests (`host/capsule`, `host/coordinator`) now poison the template's
+     entry-module core: a run that reads the template says `CACHE_INVALID`, recompiles and still
+     succeeds, on both releases. A missing core fails the witness, so a hollow template is still
+     caught, and the cross-source arm poisons the *other* tool's template.
+  2. **Contracts that call a sibling user function now verify.** The `skippedshape` ai-check
+     fixture used that shape; it now uses bitwise XOR, which v0.64.1 still skips.
+  3. **String interpolation in `ensures` is now SKIPPED, not an encoding ERROR.** The `encerror`
+     and `mixed` fixtures now use the one measured v0.64.1 error: an unbounded recursive count
+     over `[string]` (`solver_unknown`, ailang#2494). All seven fixtures were regenerated with
+     `regen.sh` on v0.64.1.
+  4. **A non-exhaustive match is a compile error** (`TC_MATCH_002`). `pkgproj`'s interface-v2
+     test adds a constructor, so it now adds the matching arms in `gradeOf` too.
+  5. **`pure` on a function with an effect row is refused** (found by the tool branch). No
+     tracked `.ail` declares `pure`, and every tracked `.ail` gives the same `ailang check`
+     result on both releases.
+- **Not moved, and why.**
+  - `go.mod`'s `github.com/sunholo-data/ailang v0.47.2` (`serveapi/protocol`). Measured:
+    `go get …@v0.64.1` builds clean, but raises the module's `go` directive from 1.26.6 to
+    1.26.11 and bumps `x/sys` and `x/text`, which moves the toolchain pin gates. That is its own
+    step.
+  - The tool role, its CI step, the floor grader and the tool text in the docs: the parallel
+    branch's.
+  - Historical comments and the pkgproj dry-run parser fixtures (`dryrun_v0.41.0.txt`), which
+    describe old shapes on purpose.
+- **The live service is unchanged.** It still runs `--ailang-bin ~/.pinned-ailang/ailang`
+  (v0.41.0). The cutover, one for both branches, needs `--ailang-bin
+  ~/.pinned-ailang/v0.64.1/ailang`. `serve` replays existing log entries by each entry's recorded
+  interpreter digest, and v0.41.0 stays in the manifest as retired, so history still resolves.
+
+Verification log (2026-11-29, isolated `AILANG_STATE_DIR`):
+
+| # | Claim | How measured | Result |
+|---|---|---|---|
+| S2-V1 | Digests | `shasum -a 256` of both tarballs and extracted binaries vs the release's `.sha256` | match |
+| S2-V2 | Contracts identical | §10 V3 rerun: `ailang verify --json` per module (`world/` 4, `design_docs/sketches/` 12, `packages/se-tools/se_tools/` 12) and `--package packages/world-core`, on each binary | 190 verified, 0 inconclusive/skipped/errors/counterexamples on both; identical per file (29 reports) |
+| S2-V3 | `verify_ail.sh` | `AILANG_BIN` = `WORLD_PKG_AILANG_BIN` = v0.64.1 | PASS: 16 required identities, 40 named tests, 594 se-tools named tests, package gate 9/9 |
+| S2-V4 | Frozen compiler | `verify_world_package.sh`'s step-7 helper (`pkgproj.CrossCheck`, `CreateTarball`, `QueryInterface`) on each binary | identical contentHash, interfaceHash, interfaceHashV2, tarballSHA256, tarballBytes |
+| S2-V5 | Replay goldens | `go test -count=1 -v ./host/replay/` on v0.64.1; control with `AILANG_BIN` unset | 15/15 PASS; control 13 SKIP, as on 2026-09-22 |
+| S2-V6 | Go suites | `go test ./...` with `AILANG_BIN` = `WORLD_PKG_AILANG_BIN` = v0.64.1, tool v0.54.15 | only reds that fail identically on pristine `origin/dev` with v0.41.0 (see the PR) |
+| S2-V7 | Prompt per pin | `ailang prompt` | v0.41.0: 2,580 lines, "AILANG v0.16.6", line 2189 skips recursion and HOFs; v0.64.1: 3,052 lines, "AILANG v0.16.20", line 2625 unrolls a self-recursive helper to depth 3 |
+| S2-V8 | `go.mod` | `go get github.com/sunholo-data/ailang@v0.64.1 && go build ./...`, reverted | builds; `go` 1.26.6 → 1.26.11 |
+

@@ -113,7 +113,7 @@ func TestMarketingChromeSixShots(t *testing.T) {
 			}
 		}
 	}
-	for bin, release := range map[string]string{interp: "v0.41.0", tool: daemon.ToolBinaryRelease} {
+	for bin, release := range map[string]string{interp: "v0.64.1", tool: daemon.ToolBinaryRelease} {
 		if out := marketingChromeCommand(t, 60*time.Second, bin, "--version"); !strings.Contains(out, release) {
 			t.Fatalf("%s must report %s: %s", bin, release, out)
 		}

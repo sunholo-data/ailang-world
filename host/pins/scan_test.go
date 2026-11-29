@@ -156,7 +156,7 @@ var allowedSites = map[string][]site{
 		{role: RoleFrozenCompiler, n: 2, why: "step 9 compiler version assert and its error message"},
 	},
 	"scripts/verify_go.sh": {
-		{role: RoleGatePrimary, n: 4, why: "AILANG_BIN exact-token assert, its hint and its error message (which names the release twice)"},
+		{role: RoleGatePrimary, n: 5, why: "AILANG_BIN exact-token assert, its hint (release and example path) and its error message (which names the release twice)"},
 	},
 	"scripts/verify_ail.sh": {
 		{release: "v0.30.0", n: 2, why: "release-verdict instrument control tokens (any released token works; this one is an observed release)"},

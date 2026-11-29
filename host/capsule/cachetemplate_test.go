@@ -46,7 +46,7 @@ func (b *syncBuf) String() string {
 
 // templateRig is the real interpreter archived, plus the workspace-exec
 // se-tools source (module se_tools/exec, whose header differs from the staging
-// path, so a COLD run prints the MOD010 warning and a warm one does not).
+// path; see the warmth witnesses below).
 type templateRig struct {
 	t      *testing.T
 	a      *archive.Archive
@@ -115,9 +115,38 @@ func (r *templateRig) run(runner *Runner) Result {
 	return res
 }
 
-// warmth is the deterministic witness (P-M4): the interpreter warns MOD010 on
-// stderr only when it COMPILES a module whose header is not the staging path.
-func compiled(res Result) bool { return bytes.Contains(res.Stderr, []byte("MOD010")) }
+// The warmth witnesses (P-M4). Until row 275 S2 the interpreter warned MOD010
+// on stderr only when it COMPILED the entry module, so MOD010 was the witness.
+// AILANG v0.64.1 warns MOD010 on every run, cached or not (measured
+// 2026-11-29), so the witnesses now come from the cache itself, which both
+// releases read the same way: a corrupt artifact makes the interpreter print
+// CACHE_INVALID for that module, recompile it and still succeed.
+//
+// poisonTemplate corrupts the entry module's compiled core in the template, so
+// a run that copies the template in, and reads it, says CACHE_INVALID. A run
+// that compiles from scratch never sees the poisoned bytes.
+func (r *templateRig) poisonTemplate() {
+	r.t.Helper()
+	cores, err := filepath.Glob(filepath.Join(r.a.CapsuleTemplateDir(r.ref, r.source), "compile", "modules", "host__capsule__main*", "core.gob"))
+	if err != nil || len(cores) == 0 {
+		r.t.Fatalf("instrument: template has no compiled entry module core to poison (glob %v, err %v)", cores, err)
+	}
+	for _, c := range cores {
+		if err := os.WriteFile(c, []byte("poisoned by the warmth witness"), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+// readTemplate is the warm witness: the run read the template's poisoned core.
+func readTemplate(res Result) bool { return bytes.Contains(res.Stderr, []byte("CACHE_INVALID")) }
+
+// templateHasEntryCore is the cold witness: a run that promoted a template
+// compiled the entry module, because only a compile writes its core.
+func (r *templateRig) templateHasEntryCore() bool {
+	cores, err := filepath.Glob(filepath.Join(r.a.CapsuleTemplateDir(r.ref, r.source), "compile", "modules", "host__capsule__main*", "core.gob"))
+	return err == nil && len(cores) > 0
+}
 
 // digestTree fingerprints a directory by (path, size, sha256, mtime).
 func digestTree(t *testing.T, dir string) string {
@@ -165,8 +194,8 @@ func TestCapsuleTemplateIsCopiedNotShared(t *testing.T) {
 	}
 	before := digestTree(t, dir)
 	res := r.run(New(r.a, Config{Log: &syncBuf{}}))
-	if !compiled(res) {
-		t.Fatalf("premise: the incomplete template did not force a recompile (stderr %q)", res.Stderr)
+	if !readTemplate(res) {
+		t.Fatalf("premise: the incomplete template did not force a recompile (the interpreter says CACHE_INVALID for the missing entry module; stderr %q)", res.Stderr)
 	}
 	if after := digestTree(t, dir); after != before {
 		t.Fatalf("a run changed the template.\nbefore:\n%s\nafter:\n%s", before, after)
@@ -182,19 +211,20 @@ func TestCapsuleColdRunIsLabelled(t *testing.T) {
 	var log syncBuf
 	runner := New(r.a, Config{Log: &log})
 
-	if res := r.run(runner); !compiled(res) {
-		t.Fatalf("premise: a run with no template did not compile (stderr %q)", res.Stderr)
+	if res := r.run(runner); readTemplate(res) {
+		t.Fatalf("premise: a run with no template read a cache (stderr %q)", res.Stderr)
 	}
 	lines := strings.Split(strings.TrimSuffix(log.String(), "\n"), "\n")
 	if len(lines) != 1 || !coldLine.MatchString(lines[0]) || runner.ColdRuns() != 1 {
 		t.Fatalf("after one cold run: log %q, ColdRuns %d; want exactly one matching line and 1", log.String(), runner.ColdRuns())
 	}
-	if !r.a.CapsuleTemplateReady(r.ref, r.source) {
-		t.Fatal("the successful cold run did not promote a template")
+	if !r.a.CapsuleTemplateReady(r.ref, r.source) || !r.templateHasEntryCore() {
+		t.Fatal("the successful cold run did not promote a template holding the compiled entry module")
 	}
 
-	if res := r.run(runner); compiled(res) {
-		t.Fatalf("the run after promotion still compiled (stderr %q)", res.Stderr)
+	r.poisonTemplate()
+	if res := r.run(runner); !readTemplate(res) {
+		t.Fatalf("the run after promotion did not read the template (stderr %q)", res.Stderr)
 	}
 	if got := log.String(); strings.Count(got, "\n") != 1 || runner.ColdRuns() != 1 {
 		t.Fatalf("the warm run was logged or counted: log %q, ColdRuns %d", got, runner.ColdRuns())
@@ -208,7 +238,7 @@ func median(ds []time.Duration) time.Duration {
 }
 
 // AC3.4 (MUT-NOTEMPLATE), r2: warm runs do not compile. The deterministic
-// MOD010 witness is the gate; the timings are logged as evidence only. The
+// template-read witness is the gate; the timings are logged as evidence only. The
 // original median-warm < median-cold/2 assertion was removed (judge B1): the
 // ratio is machine-dependent (CI linux -race 0.53-0.63, idle mac 0.35) because
 // fixed per-run costs (100 MB verify, copy-in) do not scale with compile cost.
@@ -221,14 +251,15 @@ func TestCapsuleWarmRunsDoNotCompile(t *testing.T) {
 		start := time.Now()
 		c := r.run(runner)
 		cold = append(cold, time.Since(start))
-		if !compiled(c) {
-			t.Fatalf("cold run %d did not compile (stderr %q)", i, c.Stderr)
+		if readTemplate(c) || !r.templateHasEntryCore() {
+			t.Fatalf("cold run %d read a cache or promoted no compiled entry module (stderr %q)", i, c.Stderr)
 		}
+		r.poisonTemplate()
 		start = time.Now() // the cold run's lazy promotion made this one warm
 		w := r.run(runner)
 		warm = append(warm, time.Since(start))
-		if compiled(w) {
-			t.Fatalf("warm run %d compiled (stderr %q): the template was not copied in", i, w.Stderr)
+		if !readTemplate(w) {
+			t.Fatalf("warm run %d did not read the template (stderr %q): it was not copied in", i, w.Stderr)
 		}
 	}
 	mc, mw := median(cold), median(warm)
@@ -250,11 +281,12 @@ func TestPinnedInterpreterHonoursCacheDir(t *testing.T) {
 		t.Fatalf("%s = (%v, %v), want the manifest `check` wrote under %s", manifest, info, err, archive.CacheDirEnv)
 	}
 	runner := New(r.a, Config{Log: &syncBuf{}})
-	if res := r.run(runner); compiled(res) {
-		t.Fatalf("a run from the check-built template compiled (stderr %q)", res.Stderr)
+	r.poisonTemplate()
+	if res := r.run(runner); !readTemplate(res) {
+		t.Fatalf("a run from the check-built template did not read it (stderr %q)", res.Stderr)
 	}
 	r.dropTemplate()
-	if res := r.run(runner); !compiled(res) {
-		t.Fatalf("a cold run did not warn MOD010 (stderr %q): the warmth witness is gone", res.Stderr)
+	if res := r.run(runner); readTemplate(res) {
+		t.Fatalf("a cold run read a cache (stderr %q): the warmth witness cannot discriminate", res.Stderr)
 	}
 }

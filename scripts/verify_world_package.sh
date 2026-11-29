@@ -24,14 +24,15 @@ readonly SMOKE="$PACKAGE_DIR/_smoke.ail"
 # by downloading the published tarball (its own published .sha256 verified `OK` as the control).
 compiler_sha_for_platform() {
   case "$(uname -s)/$(uname -m)" in
-    # v0.41.0 (commit 24ee108). Moved from v0.30.0 on 2026-09-21: the registry
+    # v0.64.1 (commit f43d12e) since 2026-11-29 (row 275 S2): world/core@0.1.2 re-projects
+    # byte-identically on it. Before that, v0.41.0 (commit 24ee108), moved from v0.30.0 on 2026-09-21: the registry
     # grew publish quality gates after this package froze in July, and v0.30.0's
     # tarball builder does not include CHANGELOG.md — measured, 9156 bytes vs
     # 9785 for the same tree — so PUB001 could never be satisfied through it
     # however the file was authored. Both SHAs are over the BINARY extracted
     # from the signed release asset, whose own sha256 was verified first.
-    Darwin/arm64) printf '%s' '1a67b0146858450182f48082299956ea5b08cdf30131979b188b339fcedb5b9f' ;;
-    Linux/x86_64) printf '%s' '8e7a275da6f26c38127352518ce7cdf855375dadff49547216ed90790ed25fb5' ;;
+    Darwin/arm64) printf '%s' '67c2d9b602f8bc73358a69b1d02b56c32800fd4bf7610d2a960f59001949488b' ;;
+    Linux/x86_64) printf '%s' 'd3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d' ;;
     *) return 1 ;;
   esac
 }
@@ -277,14 +278,14 @@ printf '   ✓ tar contains exactly %s allowlisted entries\n' "$entry_count"
 
 printf '%s\n' '── World package step 9/9: canonical ready-packet golden'
 compiler_version="$($AILANG_BIN --version | sed -n '1p')"
-[ "$compiler_version" = 'AILANG v0.41.0' ] || { printf '✗ wrong compiler version: %s\n' "$compiler_version" >&2; exit 1; }
+[ "$compiler_version" = 'AILANG v0.64.1' ] || { printf '✗ wrong compiler version: %s\n' "$compiler_version" >&2; exit 1; }
 measured_compiler_sha="$(python3 - "$AILANG_BIN" <<'PY'
 import hashlib, sys
 with open(sys.argv[1], "rb") as f: print(hashlib.sha256(f.read()).hexdigest())
 PY
 )"
 expected_compiler_sha="$(compiler_sha_for_platform)" || {
-  printf '✗ no pinned v0.41.0 SHA-256 recorded for platform %s/%s — refusing to pass an unpinned compiler\n' "$(uname -s)" "$(uname -m)" >&2; exit 1; }
+  printf '✗ no pinned v0.64.1 SHA-256 recorded for platform %s/%s — refusing to pass an unpinned compiler\n' "$(uname -s)" "$(uname -m)" >&2; exit 1; }
 [ -n "$expected_compiler_sha" ] || { printf '%s\n' '✗ platform SHA table returned empty' >&2; exit 1; }
 [ "$measured_compiler_sha" = "$expected_compiler_sha" ] || { printf '✗ compiler SHA-256 mismatch on %s/%s: measured=%s expected=%s (binary=%s)\n' "$(uname -s)" "$(uname -m)" "$measured_compiler_sha" "$expected_compiler_sha" "$AILANG_BIN" >&2; exit 1; }
 printf '   ✓ compiler pinned by exact bytes: %s on %s/%s\n' "$compiler_version" "$(uname -s)" "$(uname -m)"

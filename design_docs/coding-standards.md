@@ -73,7 +73,11 @@ claiming "this compiles" without a checked artifact is a defect.
 ## S5 — AILANG fluency protocol (before writing a line of `.ail`)
 
 The M1 gap was discoverability, not capability. Before authoring or reviewing AILANG:
-1. Load the language reference: the `ailang-docs` MCP server (`.mcp.json`) or `ailang prompt`.
+1. Load the language reference: `ailang prompt` from the pinned binary
+   (`~/.pinned-ailang/v0.64.1/ailang` since row 275 S2; it verifies what you write) or the
+   `ailang-docs` MCP server (`.mcp.json`, which serves *current* docs and may describe features
+   the pin lacks). The old pin's prompt (v0.41.0, `~/.pinned-ailang/ailang`) still says recursive
+   and higher-order functions are skipped; v0.64.1 verifies bounded recursion and list HOFs.
 2. Explore before inventing: `ailang builtins list` / stdlib search — check what exists before
    writing helpers.
 3. **Verify every syntax claim against the pinned released binary** (`ailang check` /

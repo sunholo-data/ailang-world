@@ -21,7 +21,10 @@ AILANG. It is built by an autonomous mission loop with human ratification gates.
 - **Verify gate**: `./scripts/verify_ail.sh` (ai-check on every `.ail`) + `go build ./... &&
   go test ./...` — CI runs both; nothing lands red.
 - **Pinned binary**: validate `.ail` against the pinned released `ailang` (see the current
-  sprint doc's Verification Log), never a `-dirty` dev build, never from memory.
+  sprint doc's Verification Log), never a `-dirty` dev build, never from memory. Since row 275
+  S2 that is AILANG v0.64.1 at `~/.pinned-ailang/v0.64.1/ailang` (pass it as `AILANG_BIN` and
+  `WORLD_PKG_AILANG_BIN`; brief from its `ailang prompt`). Roles and digests:
+  `pins/ailang-releases.json`.
 - **Frozen core**: never modify `tools/launchd/*` (shared driver) or copy skills into this repo;
   language gaps route to `sunholo-data/ailang` as issues + an `ailang messages send
   mission-control` note — no local workarounds, no vendored forks. The driver is FLEET-owned

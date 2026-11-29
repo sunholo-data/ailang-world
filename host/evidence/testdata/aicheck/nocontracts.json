@@ -6,9 +6,21 @@
     "errors": []
   },
   "verify": {
+    "evidence_schema": "ailang.verification-evidence/v1",
+    "numeric_model": {
+      "float_sort": "Real",
+      "int_sort": "Int",
+      "runtime_equivalence": "not_established",
+      "int_overflow": "reported",
+      "float_nan": "operations_checked"
+    },
+    "runtime_contracts": "not_measured",
+    "outcome": "no_obligations",
+    "obligations": 0,
     "available": true,
     "verified": 0,
     "counterexample": 0,
+    "inconclusive": 0,
     "skipped": 0,
     "errors": 0,
     "results": []

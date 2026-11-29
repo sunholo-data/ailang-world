@@ -6,22 +6,35 @@
     "errors": []
   },
   "verify": {
+    "evidence_schema": "ailang.verification-evidence/v1",
+    "numeric_model": {
+      "float_sort": "Real",
+      "int_sort": "Int",
+      "runtime_equivalence": "not_established",
+      "int_overflow": "reported",
+      "float_nan": "operations_checked"
+    },
+    "runtime_contracts": "not_measured",
+    "outcome": "unproved",
+    "obligations": 1,
     "available": true,
     "verified": 0,
     "counterexample": 0,
+    "inconclusive": 0,
     "skipped": 1,
     "errors": 0,
     "results": [
       {
+        "reason_code": "unsupported_encoding",
         "function": "usesSibling",
         "status": "skipped",
-        "reason": "SMT declaration closure could not resolve a required sort (cannot encode function body: unresolvable SMT declaration types: calls user function \"renderRef\" that is not SMT-encodable in this context)",
+        "reason": "Function \"usesSibling\" uses an unencodable builtin: bitwiseXor_Int",
         "rejections": [
           {
             "Code": "UNENCODABLE_TYPE",
-            "Message": "cannot encode function body: unresolvable SMT declaration types: calls user function \"renderRef\" that is not SMT-encodable in this context",
+            "Message": "Function \"usesSibling\" uses an unencodable builtin: bitwiseXor_Int",
             "Location": "",
-            "Hint": "The function uses a type shape whose required SMT sorts cannot be declared"
+            "Hint": "Z3 has no SMT-LIB encoding for bitwiseXor_Int. Either remove its use, refactor to use a supported builtin, or narrow the function's contracts."
           }
         ]
       }
