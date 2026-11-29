@@ -106,7 +106,7 @@ view. **Stop app** is a separate, explicit action that finishes or abandons the 
 
 | Kind | Example | Runs as | Face | Needs |
 |---|---|---|---|---|
-| **World app** | `docparse-convert` | an episode from a published `app.json` | its A2UI view in app mode | 274 M2, 151, this doc |
+| **World app** | `docparse-convert` | its **actions**, typed transitions run in an episode from a published `app.json`. An agent joins only when the app asks for one (§15) | its A2UI view in app mode | 274 M2, 151, this doc |
 | **Agent view** | a sprint plan with live steps | part of any episode | a tab in the card (row 151) | 151 |
 | **Native program** | open an output in Blender or an editor | your Mac, outside World | the program's own window; your save becomes a recorded step | World.app (done), 215, 216 |
 
@@ -251,4 +251,64 @@ that *offers* an MCP server or an A2A agent can slot in, with one honest boundar
   want World's guarantees to reach inside the app.
 
 D-WORLD-137 (§8) asks whether to file the connector as a design row.
+
+## §15 The pattern: agents build apps, apps run deterministically, and apps build on apps
+
+Mark, attended 2026-11-29: *"the pattern here is that ai agents are using world to help make
+applications that are useful but those will likely most of the time be deterministic
+applications made in ailang and other languages - and then those applications are available to
+humans and ai agents downstream - and we can build on top of those to make further applications
+and capabilities and customisations on top - this is the exciting area. and ailang world is the
+way we can trace and track that progress more easily, maintaining branches and states"*.
+
+```
+agents build an app in an episode ──► the app is published (registry revision)
+        ▲                                   │
+        │                                   ▼
+a new app builds on it ◄── people and agents use its actions (each one a log entry)
+```
+
+**1. An agent is how an app is made, not how it runs.** Most apps are deterministic programs,
+and running one through a model costs tokens, time and repeatability for nothing. The first
+run measured this: the agent spent 22 s on two calls, while the conversion itself takes 0.17 s
+([`w-app-docparse-convert-runs`](w-app-docparse-convert-runs.md) §1). So an app's operations
+are **actions**: typed transitions World dispatches itself, as A2A `tasks/send` already does
+through the bounded coordinator (row 106). A face's button and an agent's tool call propose
+the same action (§10). An app may still ask for an agent when a task needs judgement, but the
+agent is optional.
+
+**2. AILANG apps get the strongest guarantees.** An AILANG action's entry declares its effects
+and its argument record in its type. So World can:
+- check the effect row against the app's grants **at publish**, not at run time (the first run
+  hit this at run time: `policy_violation`, docparse `main`);
+- derive the face's input form from the argument record;
+- check the pure parts' Z3 contracts;
+- replay the action from the log.
+
+**Apps in other languages** (Go, Python, a CLI) run through an exec profile. Their effects are
+the sandbox's limits, not a proven type, and their results are as good as their checks. Both
+kinds are recorded the same way. The difference shows on the face, as row 151's CLAIMED rule
+does for connectors (§14).
+
+**3. Building on top.** An action may call another published app's action by name and
+version. The dependency is pinned to that app's registry revision, so an upgrade is a new
+revision someone publishes, never a silent change underneath. A customisation is a new app
+that pins a base app and narrows or extends it. An agent builds it in an episode branch, like
+any other change.
+
+**4. World is the record of how each app came to be.** Every version an agent builds lives in
+an episode: a worktree branch, its commits, its checks and its judge. Publishing makes it a
+registry revision. Missing today: the registry revision doesn't name the episode and commit
+that produced it. That link is what lets `why` answer *"which agent built docparse-convert v3,
+from what, and what changed"*, and it belongs to row 274 M2.
+
+**What this changes.**
+- The manifest gains `actions[]`: entry path, argument record, and the declared effect row's
+  digest. `agent` becomes optional (a manifest law edit, row 274 M2).
+- Launching an app with no agent is the default for deterministic apps (274 M2).
+- App mode's buttons dispatch actions (276).
+- An action body runs on the tool binary as one `Ailang.Run` effect, until the interpreter pin
+  moves (D-WORLD-126: v1.0.0). docparse's narrow entry is the first action body.
+
+D-WORLD-138 records the ruling.
 

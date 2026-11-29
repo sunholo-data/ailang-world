@@ -112,7 +112,7 @@ docparse's code. Every World consumer, and any other policy-run host, gets it th
 | S2 | World PR: `service install --workspace-package-cache` (§3) | attended or loop |
 | S3 | Build the snapshot (union of the two locks); `service install --replace …` | operator, attended `y` (lined up in herdr) |
 | S4 | Re-run `docparse-demo`. The app's task names `docparse_api/convert_local.ail` and `args_json` `{"input": "<file>", "outDir": "out"}` | attended `y` |
-| S5 | M2 (row 274): the manifest names the entry and its argument record, so the face and the launch pass them, not the task text. This is a manifest law edit, designed with M2 | loop |
+| S5 | M2 (row 274): `convert` becomes the app's first **action** ([`w-world-app-model`](w-world-app-model.md) §15, D-WORLD-138). The manifest names the entry and its argument record, and World dispatches it with no agent. The face and the launch pass the record, not task text. This is a manifest law edit, designed with M2 | loop |
 
 **S4 acceptance.** `out/demo_report.docx.md` is in the worktree, and the report shows one
 `ailang-run` allowed under `Ailang.Run`, with no Env and no refusals. `why` on the run entry
