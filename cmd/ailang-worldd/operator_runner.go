@@ -96,7 +96,7 @@ func runOperatorRunner(args []string, errOut io.Writer, e serviceEnv) int {
 		ctx, cancel := e.operatorContext(30 * time.Second)
 		h.Readiness = "both"
 		for _, remote := range c.FinishRemotes {
-			if err := prepareOperatorFinish(ctx, c, remote); err != nil {
+			if _, err := prepareOperatorFinish(ctx, c, remote); err != nil {
 				fmt.Fprintln(errOut, err)
 				h.Readiness = "start"
 				break

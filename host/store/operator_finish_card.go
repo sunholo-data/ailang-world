@@ -136,3 +136,54 @@ func (c *Credentials) OperatorCardLive(ctx context.Context, id string) error {
 	}
 	return operatorCardLive(ctx, c.db, id)
 }
+
+// NextOperatorFinishCard is the runner's bounded selector for the V3 hand-off
+// (S10 plan §1.5 premise 3), which NextOperatorFinish never revisits: an owned
+// finish action with an observed local commit and no frozen card yet, or an
+// awaiting action whose fresh frozen card has no V3 row and no live pending
+// competitor for the episode (design §3.3). It selects by the action's own
+// recorded owner, as NextOperatorFinish does: the caller acts on it only while
+// its own heartbeat is the live one (one kernel runner lock), so a previous
+// runner process's action is recovered and a live runner's is never taken.
+func (c *Credentials) NextOperatorFinishCard(ctx context.Context, now int64) (OperatorActionRow, error) {
+	if err := c.operatorAccess(ctx); err != nil {
+		return OperatorActionRow{}, err
+	}
+	return scanOperatorAction(c.db.QueryRowContext(ctx, `SELECT `+operatorColumns+` FROM operator_actions
+		WHERE kind='finish' AND (state IN ('claimed','running')
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='commit'
+			AND json_extract(s.receipt,'$.state')='local-commit-done')
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card')
+		OR state='awaiting-pr-confirmation'
+		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
+			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND json_extract(s.receipt,'$.expiresAt')>?)
+		AND NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
+			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?))
+		ORDER BY created_at,id LIMIT 1`, now, now))
+}
+
+// ErrVerbRequestCompetitor refuses a runner's linked card while another live
+// request for the episode is pending: S3 would supersede it (design §3.3).
+var ErrVerbRequestCompetitor = errors.New("store: another verb request for the episode is pending; a linked card does not supersede it")
+
+// linkedCardPut is PutVerbRequest's guard for a card a finish runner froze, in
+// the put's own transaction: the linked action must still await it under the
+// owner that froze it, and no other live request for the episode may be
+// pending, so the runner's put never supersedes a competitor (design §3.3).
+// A standalone request has no v3-card step and passes unchanged.
+func linkedCardPut(ctx context.Context, tx *sql.Tx, row VerbRequestRow, now int64) error {
+	var linked, competing int
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM operator_action_steps WHERE kind='v3-card' AND identity=?),
+		(SELECT count(*) FROM verb_requests WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?)`,
+		row.RequestID, row.EpisodeID, now).Scan(&linked, &competing)
+	if err != nil || linked == 0 {
+		return err
+	}
+	if err := operatorCardLive(ctx, tx, row.RequestID); err != nil {
+		return err
+	}
+	if competing != 0 {
+		return ErrVerbRequestCompetitor
+	}
+	return nil
+}

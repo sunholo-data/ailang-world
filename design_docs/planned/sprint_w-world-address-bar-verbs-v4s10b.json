@@ -1,0 +1,708 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s10b",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s10b-sprint-plan.md",
+ "previous_sprint": "3b9bc360",
+ "base_commit": "6401807821bd70c656afd5c13f9fab5862901c08",
+ "queue_row": 243,
+ "iteration": 453,
+ "phase": "sprint-plan",
+ "sprint_number": "10b",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "cut": {
+  "cap_loc": 1400,
+  "outcome": "B",
+  "selected_loc": 1117,
+  "measure": "git diff -M --numstat 6401807821bd70c656afd5c13f9fab5862901c08 HEAD -- cmd host docs app",
+  "deferred": "S10c: read-back with the runner's own bytes, F6 pre-dispatch fence, Chrome V3 second gesture (plan section 8)",
+  "why": "Read-back and F6 are the admission of S11's first remote write and have no durable consumer at this base; the Chrome second gesture needs a browser finish flow and a confirm link on the action card."
+ },
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Premises 1-4 settled with tests first (label observation, canonical V3 argv, NextOperatorFinishCard selector, journal body adapter) and judge-452 residuals (C14-then-cancel world store, C-01/C-02 split, continuous settle, j06 equivalence)",
+   "expected_cumulative_numstat": 401,
+   "increment": 401,
+   "added": 363,
+   "deleted": 38,
+   "files": [
+    "cmd/ailang-worldd/operator_browser_chrome_test.go",
+    "cmd/ailang-worldd/operator_finish_auth.go",
+    "cmd/ailang-worldd/operator_finish_auth_test.go",
+    "cmd/ailang-worldd/operator_finish_card.go",
+    "cmd/ailang-worldd/operator_finish_card_test.go",
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_runner.go",
+    "cmd/ailang-worldd/operator_finish_runner_test.go",
+    "cmd/ailang-worldd/operator_runner.go",
+    "cmd/ailang-worldd/operator_service.go",
+    "host/daemon/surface_operator_card_test.go",
+    "host/store/operator_finish_card.go",
+    "host/store/operator_finish_card_test.go"
+   ]
+  },
+  {
+   "id": "M2",
+   "title": "Runner issuance of the linked V3 card (first LinkOperatorFinishCard caller, one new PutVerbRequest caller) with its restart windows, write refusals, status line and QUICKSTART walkthrough",
+   "expected_cumulative_numstat": 901,
+   "increment": 508,
+   "added": 859,
+   "deleted": 42,
+   "files": [
+    "cmd/ailang-worldd/operator_browser_chrome_test.go",
+    "cmd/ailang-worldd/operator_finish_auth.go",
+    "cmd/ailang-worldd/operator_finish_auth_test.go",
+    "cmd/ailang-worldd/operator_finish_card.go",
+    "cmd/ailang-worldd/operator_finish_card_test.go",
+    "cmd/ailang-worldd/operator_finish_issue_test.go",
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_runner.go",
+    "cmd/ailang-worldd/operator_finish_runner_test.go",
+    "cmd/ailang-worldd/operator_runner.go",
+    "cmd/ailang-worldd/operator_service.go",
+    "docs/QUICKSTART.md",
+    "host/daemon/surface_operator_card_test.go",
+    "host/daemon/surface_operator_read.go",
+    "host/store/operator_finish_card.go",
+    "host/store/operator_finish_card_test.go"
+   ]
+  },
+  {
+   "id": "M3",
+   "base": "1a3143983ef1fc3a35996b45125de631830d0be6",
+   "title": "Round 2: restart recovery by a new runner process (selector by recorded owner, live-heartbeat check on link and put), the linked-card put guard in PutVerbRequest's transaction (no supersede of a live competitor), truthful issued-card status, judge-453 survivors killed",
+   "expected_cumulative_numstat": 1117,
+   "increment": 304,
+   "added": 1075,
+   "deleted": 42,
+   "files": [
+    "cmd/ailang-worldd/operator_browser_chrome_test.go",
+    "cmd/ailang-worldd/operator_finish_auth.go",
+    "cmd/ailang-worldd/operator_finish_auth_test.go",
+    "cmd/ailang-worldd/operator_finish_card.go",
+    "cmd/ailang-worldd/operator_finish_card_test.go",
+    "cmd/ailang-worldd/operator_finish_issue_test.go",
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_runner.go",
+    "cmd/ailang-worldd/operator_finish_runner_test.go",
+    "cmd/ailang-worldd/operator_runner.go",
+    "cmd/ailang-worldd/operator_service.go",
+    "docs/QUICKSTART.md",
+    "host/daemon/surface_operator_card_test.go",
+    "host/daemon/surface_operator_read.go",
+    "host/store/operator_finish_card.go",
+    "host/store/operator_finish_card_test.go",
+    "host/store/verb_requests.go"
+   ]
+  }
+ ],
+ "deferred_milestones": [
+  {
+   "id": "S10c",
+   "rows": [
+    "TestOperatorFinishCardRefusal",
+    "TestOperatorFinishRejectReuse",
+    "TestOperatorFinishOwnBytes",
+    "TestOperatorFinishPreDispatchFence",
+    "Chrome V3 second gesture with expiry"
+   ],
+   "compiled": false,
+   "size_estimate": 560
+  }
+ ],
+ "design_measured_at": "6401807821bd70c656afd5c13f9fab5862901c08",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter453-row243-v4s10b",
+ "branch": "sprint/world-iter453-row243-v4s10b",
+ "sprint": "S10b",
+ "estimate_loc": 1117,
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "authority": [
+  "D-WORLD-119 = A",
+  "D-WORLD-120 = A",
+  "D-WORLD-122 = A (attended; fake presets only here)"
+ ],
+ "scope": {
+  "in": [
+   "M1 premise tests, label observation, argv, selector, body adapter, carried residuals",
+   "M2 issuance, restart re-put, write refusals, status/CLI line, QUICKSTART"
+  ],
+  "out": [
+   "runner read-back, F6, Chrome second gesture (S10c)",
+   "push, label, PR, finish record, detach, revoke (S11)",
+   "schema change, .ail, subprocess site or context root"
+  ]
+ },
+ "expected_snapshots": {
+  "M1": {
+   "path": "$STATE/snap/M1",
+   "status": 13,
+   "deleted": 0,
+   "manifest": 13
+  },
+  "M2": {
+   "path": "$STATE/snap/M2",
+   "status": 16,
+   "deleted": 0,
+   "manifest": 16
+  },
+  "M3": {
+   "path": "$STATE/snap/M3",
+   "status": 17,
+   "deleted": 0,
+   "manifest": 17
+  }
+ },
+ "production_caller_census": {
+  "PutVerbRequest": [
+   1,
+   1,
+   2
+  ],
+  "ConsumeVerbRequest": [
+   1,
+   1,
+   1
+  ],
+  "LinkOperatorFinishCard": [
+   0,
+   0,
+   1
+  ],
+  "OperatorFinishCard read-back": [
+   0,
+   0,
+   1
+  ],
+  "NextOperatorFinishCard": [
+   0,
+   0,
+   1
+  ],
+  "OperatorCardLive": [
+   1,
+   1,
+   1
+  ],
+  "operatorCardLive": [
+   2,
+   2,
+   2,
+   3
+  ],
+  "prepare(ctx)": [
+   1,
+   1,
+   2
+  ],
+  "label list exec argv sites": [
+   2,
+   2,
+   2
+  ],
+  "worktree.Push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch Push/CreateLabel/ViewPR/CreatePR": [
+   1,
+   1,
+   1
+  ],
+  "finish record": [
+   1,
+   1,
+   1
+  ],
+  "finishDetach": [
+   2,
+   2,
+   2
+  ],
+  "revoke()": [
+   2,
+   2,
+   2
+  ],
+  "finishReusableApproval": [
+   1,
+   1,
+   1
+  ],
+  "production test hooks added": [
+   0,
+   0,
+   0
+  ],
+  "subprocess and context-root sites": [
+   90,
+   90,
+   90
+  ],
+  "columns": "base, M1, M2 (and M3 where a fourth value is given; every other row equals M2 at M3)"
+ },
+ "existing_tests_edited": [
+  "TestOperatorFinishAuth",
+  "TestOperatorFinishToolPins",
+  "TestOperatorFinishReadiness",
+  "TestOperatorFinishRouteWorker",
+  "TestOperatorStartWalkthroughInChrome",
+  "TestOperatorFinishLinkedCard (host/daemon)",
+  "TestOperatorFinishCardLink (host/store)"
+ ],
+ "existing_tests_deleted": [],
+ "new_files": [
+  "cmd/ailang-worldd/operator_finish_card.go",
+  "cmd/ailang-worldd/operator_finish_card_test.go",
+  "cmd/ailang-worldd/operator_finish_issue_test.go"
+ ],
+ "existing_production_edited": [
+  "cmd/ailang-worldd/operator_finish_auth.go",
+  "cmd/ailang-worldd/operator_finish_runner.go",
+  "cmd/ailang-worldd/operator_runner.go",
+  "cmd/ailang-worldd/operator_service.go",
+  "host/store/operator_finish_card.go",
+  "host/daemon/surface_operator_read.go"
+ ],
+ "carried_findings": {
+  "C14-then-cancel": "accepted per design section 9 RV1/RV2: inert (no V3 row names the decision; readers go through the consumed row's decision_ref), bounded to one (retry refused at C8b), asserted on the world store; mutant s10b-c14-retry KILLED",
+  "C-01/C-02": "split into two named reads; each Chrome mutant KILLED only with its own assertion text",
+  "continuous-settle": "20 ms polling for 2 s on one document; C-09-late and C-10-late (1500 ms) and C-09-transient (reverting) KILLED",
+  "j06": "EQUIVALENT-PROVEN by double-j06 (j06 + j06-sibling-owner) at the new confirmed row"
+ },
+ "mutants": {
+  "named_ids": 100,
+  "ids": [
+   "s10b-label-ok",
+   "s10b-label-decode",
+   "s10b-label-nil",
+   "s10b-label-exact",
+   "s10b-label-or",
+   "s10b-label-return",
+   "s10b-argv-order",
+   "s10b-argv-ready",
+   "s10b-argv-surface",
+   "s10b-body-len",
+   "s10b-body-name",
+   "s10b-body-unsandboxed",
+   "s10b-body-result",
+   "s10b-body-passed",
+   "s10b-sel-owner",
+   "s10b-sel-kind",
+   "s10b-sel-state",
+   "s10b-sel-commit-state",
+   "s10b-sel-no-card",
+   "s10b-sel-awaiting-identity",
+   "s10b-sel-awaiting-owner",
+   "s10b-sel-expiry",
+   "s10b-sel-row",
+   "s10b-sel-competitor",
+   "s10b-sel-competitor-pending",
+   "s10b-sel-awaiting",
+   "j06",
+   "j06-sibling-owner",
+   "double-j06",
+   "s10b-c14-retry",
+   "C-01",
+   "C-02",
+   "C-09",
+   "C-09-late",
+   "C-09-transient",
+   "C-10",
+   "C-10-late",
+   "C-10b",
+   "C-live-copy",
+   "s10b-issue-branch",
+   "s10b-issue-select-err",
+   "s10b-issue-manifest",
+   "s10b-issue-reput",
+   "s10b-issue-reput-err",
+   "s10b-issue-auth-plan",
+   "s10b-issue-prepare",
+   "s10b-issue-lock-busy",
+   "s10b-issue-lock-err",
+   "s10b-issue-verify",
+   "s10b-issue-verify-deadline",
+   "s10b-issue-heartbeat",
+   "s10b-issue-heartbeat-err",
+   "s10b-issue-link-err",
+   "s10b-freeze-journal",
+   "s10b-freeze-start-err",
+   "s10b-freeze-start",
+   "s10b-freeze-checks",
+   "s10b-freeze-report",
+   "s10b-freeze-report-episode",
+   "s10b-freeze-render",
+   "s10b-freeze-verb",
+   "s10b-freeze-random-nil",
+   "s10b-freeze-random-id",
+   "s10b-freeze-random-challenge",
+   "s10b-freeze-title",
+   "s10b-freeze-label",
+   "s10b-freeze-draft",
+   "s10b-freeze-scope-expiry",
+   "s10b-freeze-body-commit",
+   "s10b-freeze-argv",
+   "s10b-freeze-created",
+   "s10b-freeze-lifetime",
+   "s10b-put-episode",
+   "s10b-put-err",
+   "s10b-status-cli",
+   "s10b-status-daemon",
+   "s10b-issue-live",
+   "m3-own-nonce-only",
+   "m3-select-err",
+   "m3-reput-live",
+   "m3-link-live",
+   "m3-link-err",
+   "m3-put-now",
+   "m3-sel-kind",
+   "m3-sel-last-second",
+   "m3-sel-order",
+   "m3-sel-competitor",
+   "m3-sel-competitor-pending",
+   "m3-sel-competitor-live",
+   "m3-guard-call",
+   "m3-guard-err",
+   "m3-guard-linked",
+   "m3-guard-live",
+   "m3-guard-competitor",
+   "m3-guard-expiry",
+   "m3-guard-consumed",
+   "m3-guard-episode",
+   "m3-guard-cmd",
+   "m3-status-cli",
+   "m3-live"
+  ],
+  "ledger_M1": {
+   "s10b-issue-branch": "SKIPPED",
+   "s10b-issue-select-err": "SKIPPED",
+   "s10b-issue-manifest": "SKIPPED",
+   "s10b-issue-reput": "SKIPPED",
+   "s10b-issue-reput-err": "SKIPPED",
+   "s10b-issue-auth-plan": "SKIPPED",
+   "s10b-issue-prepare": "SKIPPED",
+   "s10b-issue-lock-busy": "SKIPPED",
+   "s10b-issue-lock-err": "SKIPPED",
+   "s10b-issue-verify": "SKIPPED",
+   "s10b-issue-verify-deadline": "SKIPPED",
+   "s10b-issue-heartbeat": "SKIPPED",
+   "s10b-issue-heartbeat-err": "SKIPPED",
+   "s10b-issue-link-err": "SKIPPED",
+   "s10b-freeze-journal": "SKIPPED",
+   "s10b-freeze-start-err": "SKIPPED",
+   "s10b-freeze-start": "SKIPPED",
+   "s10b-freeze-checks": "SKIPPED",
+   "s10b-freeze-report": "SKIPPED",
+   "s10b-freeze-report-episode": "SKIPPED",
+   "s10b-freeze-render": "SKIPPED",
+   "s10b-freeze-verb": "SKIPPED",
+   "s10b-freeze-random-nil": "SKIPPED",
+   "s10b-freeze-random-id": "SKIPPED",
+   "s10b-freeze-random-challenge": "SKIPPED",
+   "s10b-freeze-title": "SKIPPED",
+   "s10b-freeze-label": "SKIPPED",
+   "s10b-freeze-draft": "SKIPPED",
+   "s10b-freeze-scope-expiry": "SKIPPED",
+   "s10b-freeze-body-commit": "SKIPPED",
+   "s10b-freeze-argv": "SKIPPED",
+   "s10b-freeze-created": "SKIPPED",
+   "s10b-freeze-lifetime": "SKIPPED",
+   "s10b-put-episode": "SKIPPED",
+   "s10b-put-err": "SKIPPED",
+   "s10b-status-cli": "SKIPPED",
+   "s10b-status-daemon": "SKIPPED",
+   "s10b-issue-live": "SKIPPED",
+   "s10b-label-ok": "KILLED",
+   "s10b-label-decode": "KILLED",
+   "s10b-label-nil": "KILLED",
+   "s10b-label-exact": "KILLED",
+   "s10b-label-or": "KILLED",
+   "s10b-label-return": "KILLED",
+   "s10b-argv-order": "KILLED",
+   "s10b-argv-ready": "KILLED",
+   "s10b-argv-surface": "KILLED",
+   "s10b-body-len": "KILLED",
+   "s10b-body-name": "KILLED",
+   "s10b-body-unsandboxed": "KILLED",
+   "s10b-body-result": "KILLED",
+   "s10b-body-passed": "KILLED",
+   "s10b-sel-owner": "KILLED",
+   "s10b-sel-kind": "KILLED",
+   "s10b-sel-state": "KILLED",
+   "s10b-sel-commit-state": "KILLED",
+   "s10b-sel-no-card": "KILLED",
+   "s10b-sel-awaiting-identity": "KILLED",
+   "s10b-sel-awaiting-owner": "KILLED",
+   "s10b-sel-expiry": "KILLED",
+   "s10b-sel-row": "KILLED",
+   "s10b-sel-competitor": "KILLED",
+   "s10b-sel-competitor-pending": "KILLED",
+   "s10b-sel-awaiting": "KILLED",
+   "j06": "SURVIVED",
+   "j06-sibling-owner": "WRONG-ROW",
+   "double-j06": "EQUIVALENT-PROVEN",
+   "s10b-c14-retry": "KILLED",
+   "C-01": "KILLED",
+   "C-02": "KILLED",
+   "C-09": "KILLED",
+   "C-09-late": "KILLED",
+   "C-09-transient": "KILLED",
+   "C-10": "KILLED",
+   "C-10-late": "KILLED",
+   "C-10b": "KILLED",
+   "C-live-copy": "SURVIVED(must-live)"
+  },
+  "ledger_M2": {
+   "s10b-label-ok": "KILLED",
+   "s10b-label-decode": "KILLED",
+   "s10b-label-nil": "KILLED",
+   "s10b-label-exact": "KILLED",
+   "s10b-label-or": "KILLED",
+   "s10b-label-return": "KILLED",
+   "s10b-argv-order": "KILLED",
+   "s10b-argv-ready": "KILLED",
+   "s10b-argv-surface": "KILLED",
+   "s10b-body-len": "KILLED",
+   "s10b-body-name": "KILLED",
+   "s10b-body-unsandboxed": "KILLED",
+   "s10b-body-result": "KILLED",
+   "s10b-body-passed": "KILLED",
+   "s10b-sel-owner": "KILLED",
+   "s10b-sel-kind": "KILLED",
+   "s10b-sel-state": "KILLED",
+   "s10b-sel-commit-state": "KILLED",
+   "s10b-sel-no-card": "KILLED",
+   "s10b-sel-awaiting-identity": "KILLED",
+   "s10b-sel-awaiting-owner": "KILLED",
+   "s10b-sel-expiry": "KILLED",
+   "s10b-sel-row": "KILLED",
+   "s10b-sel-competitor": "KILLED",
+   "s10b-sel-competitor-pending": "KILLED",
+   "s10b-sel-awaiting": "KILLED",
+   "j06": "SURVIVED",
+   "j06-sibling-owner": "WRONG-ROW",
+   "double-j06": "EQUIVALENT-PROVEN",
+   "s10b-c14-retry": "KILLED",
+   "C-01": "KILLED",
+   "C-02": "KILLED",
+   "C-09": "KILLED",
+   "C-09-late": "KILLED",
+   "C-09-transient": "KILLED",
+   "C-10": "KILLED",
+   "C-10-late": "KILLED",
+   "C-10b": "KILLED",
+   "C-live-copy": "SURVIVED(must-live)",
+   "s10b-issue-branch": "KILLED",
+   "s10b-issue-select-err": "KILLED",
+   "s10b-issue-manifest": "KILLED",
+   "s10b-issue-reput": "KILLED",
+   "s10b-issue-reput-err": "KILLED",
+   "s10b-issue-auth-plan": "KILLED",
+   "s10b-issue-prepare": "KILLED",
+   "s10b-issue-lock-busy": "KILLED",
+   "s10b-issue-lock-err": "KILLED",
+   "s10b-issue-verify": "KILLED",
+   "s10b-issue-verify-deadline": "KILLED",
+   "s10b-issue-heartbeat": "KILLED",
+   "s10b-issue-heartbeat-err": "KILLED",
+   "s10b-issue-link-err": "KILLED",
+   "s10b-freeze-journal": "KILLED",
+   "s10b-freeze-start-err": "KILLED",
+   "s10b-freeze-start": "KILLED",
+   "s10b-freeze-checks": "KILLED",
+   "s10b-freeze-report": "KILLED",
+   "s10b-freeze-report-episode": "KILLED",
+   "s10b-freeze-render": "KILLED",
+   "s10b-freeze-verb": "KILLED",
+   "s10b-freeze-random-nil": "KILLED",
+   "s10b-freeze-random-id": "KILLED",
+   "s10b-freeze-random-challenge": "KILLED",
+   "s10b-freeze-title": "KILLED",
+   "s10b-freeze-label": "KILLED",
+   "s10b-freeze-draft": "KILLED",
+   "s10b-freeze-scope-expiry": "KILLED",
+   "s10b-freeze-body-commit": "KILLED",
+   "s10b-freeze-argv": "KILLED",
+   "s10b-freeze-created": "KILLED",
+   "s10b-freeze-lifetime": "KILLED",
+   "s10b-put-episode": "KILLED",
+   "s10b-put-err": "KILLED",
+   "s10b-status-cli": "KILLED",
+   "s10b-status-daemon": "KILLED",
+   "s10b-issue-live": "SURVIVED(must-live)"
+  }
+ },
+ "verification": {
+  "base": "$STATE/base",
+  "base_done": "ALL_DONE for 6401807821bd70c656afd5c13f9fab5862901c08",
+  "gates": "$S/gates.sh",
+  "outside": "$S/outside.sh",
+  "named": "$S/named-mutants.sh",
+  "named_mutant_ids": "$S/named-mutant-ids.txt",
+  "ledgers": {
+   "M1": "$S/final-ledger-M1",
+   "M2": "$S/final-ledger-M2"
+  },
+  "race_added_min": {
+   "M1": {
+    "cmd/ailang-worldd": 1.32,
+    "host/daemon": 0.0,
+    "readings_cmd": [
+     18.32,
+     2.13,
+     1.32
+    ],
+    "readings_daemon": [
+     0.12,
+     0.94,
+     0.0
+    ]
+   },
+   "M2": {
+    "cmd/ailang-worldd": 3.65,
+    "host/daemon": 0.05,
+    "readings_cmd": [
+     4.63,
+     3.92,
+     3.65
+    ],
+    "readings_daemon": [
+     0.11,
+     0.22,
+     0.05
+    ]
+   }
+  },
+  "race_caps": {
+   "cmd/ailang-worldd": 15,
+   "host/daemon": 12
+  },
+  "whole_race_seconds": {
+   "cmd-race": [
+    542.8,
+    536.6
+   ],
+   "daemon-race": [
+    655.2,
+    670.9
+   ],
+   "columns": "M1, M2"
+  },
+  "chrome": {
+   "test": "TestOperatorStartWalkthroughInChrome",
+   "base_s": [
+    5.02,
+    6.07
+   ],
+   "stage_s": [
+    7.36,
+    8.62
+   ],
+   "added_min_s": 2.34
+  },
+  "whole_compare": {
+   "M1": "all equal base except host/daemon TestSeToolsRunBenchmarkTasksEndToEnd (charter load-sensitive list)",
+   "M2": "all equal base except host/daemon TestSeToolsPackageCacheResolvesRegistryImports (8 s ailang-run timeout under load; passed alone 3/3)"
+  },
+  "semantic_share": {
+   "worktree_base": "rc 0, --check rc 0",
+   "stage": "no changed file named in design_docs/semantic-laws.json",
+   "pending": "./scripts/semantic_share.sh --check && ./scripts/test_semantic_share.sh on the committed M2 worktree (commit-guards.sh)"
+  },
+  "pending": [
+   "go test -count=1 ./host/pins/ on the committed worktree",
+   "./scripts/semantic_share.sh --check && ./scripts/test_semantic_share.sh on the committed worktree"
+  ]
+ },
+ "design_premises_settled": {
+  "label lookup": "prepare returns (hasLabel, error) from its one gh label list call; TestOperatorFinishAuth label rows",
+  "canonical argv": "operatorFinishVerbArgv = canonicalFinishArgv (fs.Visit order); TestOperatorFinishVerbArgv",
+  "selector": "NextOperatorFinishCard; TestNextOperatorFinishCard (15 rows)",
+  "body adapter": "operatorFinishBodyChecks with terminal parity; TestOperatorFinishBodyChecks"
+ },
+ "design_premises_found_false": [
+  "The reviewed commit message is title + frozen paragraph + trailer (operator_finish_manifest.go:61-62), so the PR title is the text before the first blank line, not m.Commit.Message",
+  "PutVerbRequest supersedes the episode's pending request (verb_requests.go:136), so a restart re-put must also require no pending competitor (design 3.3)"
+ ],
+ "planner_decisions": [
+  "Outcome B: S10b = premises + issuance with restart windows; read-back, F6 and the Chrome second gesture move to S10c and are best planned with S11's push reservation",
+  "Issuance on the runner's next turn through consumeFinish, so the existing local-finish turn is unchanged",
+  "Re-put only from the frozen OperatorFinishCard through the same PutVerbRequest call site; never a new id or challenge",
+  "Issue after prep expiry under the signed deadline (min(now, ExpiresAt-1)), as the observation path does",
+  "C14-then-cancel accepted per design 9 RV1/RV2 and asserted on the world store, bounded to one by the C8b retry"
+ ],
+ "roundtrip": {
+  "result": "FINAL_APPLY_RC 0",
+  "receipt": "$S/section7.raw",
+  "stages": [
+   "M1",
+   "M2"
+  ],
+  "diff": {
+   "M1": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   },
+   "M2": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ },
+ "round": 2,
+ "round2": {
+  "judge_round1": {
+   "verdict": "FAIL",
+   "score": 66,
+   "report": "$STATE/evaluator-r1.md",
+   "ledger": "$STATE/judge/mutants.ledger"
+  },
+  "blocking": {
+   "B1": "fixed: NextOperatorFinishCard selects by the action's recorded owner; liveRunner proves this runner's heartbeat is live inside the link and put writers; the effect keeps the recorded owner (no adoption, consistent with operatorCardLive's owner check, start recovery and consumeFinish's observation path)"
+  },
+  "non_blocking": {
+   "N1": "decided: the runner never supersedes a live competitor (design 3.3); TestPutLinkedVerbRequest/live-competitor and the cmd first-issuance competitor step",
+   "N2": "closed: linkedCardPut runs inside PutVerbRequest's transaction before S3, through the same single call site",
+   "N3": "status made truthful: 'issued at /surface/confirm/<id>; the runner does not read it back yet'; read-back stays S10c",
+   "N4": "ExpiresAt-1 (awaiting-last-second), ordering (older-first), put timestamp (card/restart-expired-competitor) killed; Protected field argued equivalent (empty at every issuance, operator_finish_runner.go:279, operator_finish_local.go:92-93)",
+   "found": "selector treated an expired unconsumed competitor as live; now only expires_at > now competes (awaiting-expired-competitor)"
+  },
+  "retired_mutants": [
+   "s10b-sel-owner -> m3-own-nonce-only (the owner filter is gone by design: B1)",
+   "s10b-sel-kind -> m3-sel-kind",
+   "s10b-sel-competitor -> m3-sel-competitor",
+   "s10b-sel-competitor-pending -> m3-sel-competitor-pending",
+   "s10b-issue-select-err -> m3-select-err",
+   "s10b-issue-link-err -> m3-link-err"
+  ],
+  "ledger_M3": {
+   "path": "$S/final-ledger-M3",
+   "counts": {
+    "KILLED": 87,
+    "SURVIVED": 2,
+    "WRONG-ROW": 1,
+    "EQUIVALENT-PROVEN": 1,
+    "SURVIVED(must-live)": 3
+   }
+  },
+  "apply_r2": {
+   "result": "FINAL_APPLY_RC 0",
+   "receipt": "$S/section7-r2.raw",
+   "roundtrip": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ }
+}

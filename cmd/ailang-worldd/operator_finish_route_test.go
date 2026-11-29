@@ -51,7 +51,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	effectTrace := filepath.Join(f.home, "git-effect-trace")
 	tools := f.c.ToolDirs[0]
 	f.c.FinishRemotes = []string{fixtureFinishRemote}
-	writeFinishTestTool(t, &f.c, tools, "gh", "case \"$1 $2\" in 'auth status'|'label list') ;; 'repo view') printf 'WRITE\\n';; *) touch "+shellQuote(trace)+"; exit 96;; esac\n")
+	writeFinishTestTool(t, &f.c, tools, "gh", "case \"$1 $2\" in 'auth status') ;; 'label list') printf '[]\\n';; 'repo view') printf 'WRITE\\n';; *) touch "+shellQuote(trace)+"; exit 96;; esac\n")
 	writeFinishTestTool(t, &f.c, tools, "git", "for arg; do case \"$arg\" in push|fetch|clone|pull|send-pack|fetch-pack|receive-pack|upload-pack|remote|submodule) touch "+shellQuote(trace)+"; exit 96;; esac; done\n"+
 		"case \" $* \" in *' ls-remote '*) exec "+shellQuote(repo.git)+" --git-dir=/dev/null ls-remote --symref -- "+shellQuote(bare)+" HEAD;; esac\n"+
 		"for arg; do case \"$arg\" in commit-tree|update-ref|read-tree) printf '%s\\n' \"$arg\" >> "+shellQuote(effectTrace)+";; esac; done\n"+
@@ -347,9 +347,6 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		row.V3ID != "" || checks != 1 || outcomes != 1 || len(j.Checks) != 1 || j.Checks[0].Result != "passed" {
 		t.Fatalf("local hand-off: %+v %v head %v, checks %d, outcomes %d", j, err, headErr, checks, outcomes)
 	}
-	if err := run(); !errors.Is(err, store.ErrOperatorMissing) || checks != 1 || outcomes != 1 {
-		t.Fatalf("durable local hand-off replayed: %v", err)
-	}
 	request("GET", status.StatusHref, nil, &status)
 	if row.Owner != f.h.Owner.Nonce || row.Generation == 0 || status.LocalCommit != j.Commit.SHA || len(status.Checks) != 1 ||
 		status.Checks[0].Name != start.Checks[0].Name || status.Checks[0].Result != "passed" ||
@@ -409,6 +406,15 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 			t.Fatalf("CLI mirror lost journal remedy: rc=%d stdout=%q stderr=%q", rc, &out, &errOut)
 		}
 	})
+	// S10b: the next turn issues the linked V3 card and never replays a check or the commit.
+	probe.card(t, row, j, func() string {
+		status.Reason = ""
+		request("GET", status.StatusHref, nil, &status)
+		return status.Reason
+	})
+	if checks != 1 || outcomes != 1 {
+		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", checks, outcomes)
+	}
 }
 
 type finishRechecks struct {

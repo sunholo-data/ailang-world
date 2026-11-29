@@ -34,7 +34,7 @@ func TestOperatorFinishReadiness(t *testing.T) {
 			trace := filepath.Join(tools, "trace")
 			c := runnerConfig{Home: path, Credentials: work.manifest.Store, UID: os.Getuid(), ToolDirs: []string{tools},
 				Executables: make(map[string]string), FinishRemotes: []string{work.manifest.Remote.URL}}
-			writeFinishTestTool(t, &c, tools, "gh", "case \"$1\" in auth|label) ;; repo) printf 'WRITE\\n';; *) exit 83;; esac\n")
+			writeFinishTestTool(t, &c, tools, "gh", "case \"$1\" in auth) ;; label) printf '[]\\n';; repo) printf 'WRITE\\n';; *) exit 83;; esac\n")
 			writeFinishTestTool(t, &c, tools, "git", "printf 'remote-read\\n' >> "+shellQuote(trace)+"\nexit 1\n")
 			before := serviceFileHash(work.manifest.Store)
 			ctx := activationTestContext(t)

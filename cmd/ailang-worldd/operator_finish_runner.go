@@ -184,6 +184,9 @@ func (e serviceEnv) consumeFinish(ctx context.Context, c runnerConfig, h store.O
 	}
 	defer ro.Close()
 	row, err := ro.NextOperatorFinish(ctx, src.clock())
+	if errors.Is(err, store.ErrOperatorMissing) {
+		return e.issueFinishCard(ctx, c, h, src, ro)
+	}
 	if err != nil {
 		return err
 	}
@@ -212,7 +215,7 @@ func (e serviceEnv) consumeFinish(ctx context.Context, c runnerConfig, h store.O
 			return errOperatorFinishTerminal
 		}
 	}
-	if err := prepareOperatorFinish(ctx, c, m.Remote.URL); err != nil {
+	if _, err := prepareOperatorFinish(ctx, c, m.Remote.URL); err != nil {
 		return err
 	}
 
@@ -380,7 +383,9 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 	if j.OpenCheck || j.CommitPhase == "reserved" {
 		fmt.Fprintln(out, errOperatorFinishUncertain)
 	}
-	if j.Commit.State == store.OperatorLocalCommitDone {
+	if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
+		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner does not read it back yet")
+	} else if j.Commit.State == store.OperatorLocalCommitDone {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation has not been issued")
 	} else if j.Commit.State == "commit-failed" {
 		fmt.Fprintln(out, errOperatorCommitFailed)

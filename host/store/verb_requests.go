@@ -133,6 +133,11 @@ func (c *Credentials) PutVerbRequest(ctx context.Context, row VerbRequestRow, no
 		return fmt.Errorf("store: put verb request: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if c.version >= 10 { // S2b: a runner's linked card is put only while its action awaits it, never over a live competitor
+		if err := linkedCardPut(ctx, tx, row, now); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE verb_requests SET consumed_at = ?, outcome = 'superseded' WHERE episode_id = ? AND consumed_at IS NULL`, now, row.EpisodeID); err != nil { // S3
 		return fmt.Errorf("store: put verb request: supersede: %w", err)
 	}

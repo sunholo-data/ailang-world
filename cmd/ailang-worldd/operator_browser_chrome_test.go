@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,12 +181,31 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
 		wait(fmt.Sprintf(`(() => { const e=document.getElementById('addr'); e.focus(); e.value=%q; return document.activeElement===e; })()`, line))
 		key("Enter")
 	}
-	// settle holds a condition across a fixed observation window, so a delayed
-	// automatic action shows as a changed page or a new count.
-	settle := func(js string) {
+	// settle holds a condition continuously, polled every 20 ms across a 2 s window on one
+	// document (judge-452 rec. 6), so a delayed automatic action up to 2 s, even one that
+	// reverts, shows as a broken settle; counts() then shows any durable effect.
+	settle := func(name, js string) {
 		t.Helper()
-		wait(`(window.__settled=false, setTimeout(() => { window.__settled=true }, 1000), true)`)
-		wait(`window.__settled===true && (` + js + `)`)
+		var page, said string
+		b.do(t, &page, "waitFor", map[string]any{"expression": `String(performance.timeOrigin)`, "ms": 10000})
+		b.do(t, &said, "waitFor", map[string]any{"expression": `(() => {
+  if (String(performance.timeOrigin) !== ` + strconv.Quote(page) + `) return 'navigated';
+  if (!window.__settle) {
+    const s = {start: Date.now(), broken: '', done: false};
+    window.__settle = s;
+    const tick = () => { if (!s.broken && !(` + js + `)) s.broken = 'changed after ' + (Date.now() - s.start) + ' ms'; };
+    tick();
+    const timer = setInterval(tick, 20);
+    setTimeout(() => { clearInterval(timer); tick(); s.done = true; }, 2000);
+  }
+  const s = window.__settle;
+  if (!s.done) return false;
+  window.__settle = undefined;
+  return s.broken || 'held';
+ })()`, "ms": 10000})
+		if said != "held" {
+			t.Fatalf("settle %s: %s", name, said)
+		}
 	}
 	counts := func(want [4]int) {
 		t.Helper()
@@ -250,13 +270,13 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
 	open("/surface")
 	wait(`document.activeElement?.id==='operator-request' && document.getElementById('operator-request').textContent==='Reconnect' && document.getElementById('operator-task').readOnly`)
 	// judge-447 C-09: nothing but the operator's tap may act on a reloaded draft.
-	settle(`document.activeElement?.id==='operator-request' && document.getElementById('operator-request').textContent==='Reconnect' &&
+	settle("reload", `document.activeElement?.id==='operator-request' && document.getElementById('operator-request').textContent==='Reconnect' &&
    location.pathname==='/surface' && document.getElementById('operator-request-info').textContent===''`)
 	counts([4]int{1, 0, 0, 1})
 	tap("operator-request")
 	wait(`document.activeElement?.id==='operator-title' && document.getElementById('operator-key')?.disabled===false && !document.getElementById('operator-controls').hidden`)
 	// judge-447 C-10/C-10b: the reopened card neither signs nor asks the passkey without a tap.
-	settle(`document.activeElement?.id==='operator-title' && document.getElementById('operator-answer').textContent==='' &&
+	settle("card", `document.activeElement?.id==='operator-title' && document.getElementById('operator-answer').textContent==='' &&
    !document.getElementById('operator-key').disabled && !document.getElementById('operator-sign').disabled && !(window.__gets||[]).length`)
 	counts([4]int{1, 0, 0, 1})
 	ctx := activationTestContext(t)
@@ -423,6 +443,15 @@ func TestOperatorStartWalkthroughInChrome(t *testing.T) {
   });
   return true;
  })()`)
-	wait(`window.__c01===true && window.__c02===true`)
+	// judge-452 rec. 5: each pin is read on its own, so a failure names its own assertion.
+	var c01, c02 string
+	b.do(t, &c01, "waitFor", map[string]any{"expression": `window.__c01 !== undefined && String(window.__c01)`, "ms": 10000})
+	if c01 != "true" {
+		t.Fatalf("C-01: a review kept its liveness after a newer Enter (%s)", c01)
+	}
+	b.do(t, &c02, "waitFor", map[string]any{"expression": `window.__c02 !== undefined && String(window.__c02)`, "ms": 10000})
+	if c02 != "true" {
+		t.Fatalf("C-02: Reconnect stored a body other than the reviewed draft's (%s)", c02)
+	}
 	b.do(t, nil, "tab", map[string]any{})
 }

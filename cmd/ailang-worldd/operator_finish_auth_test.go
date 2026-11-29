@@ -50,21 +50,33 @@ func TestOperatorFinishAuth(t *testing.T) {
 	for _, tc := range []struct {
 		name, remote, ghFailure, permission, gitResult string
 		step                                           operatorGitHubAuth
+		labels                                         string // the label lookup's stdout; "" is []
+		has                                            bool
 	}{
-		{"missing-unpinned-tool", fixtureFinishRemote, "", "WRITE", "", 2},
-		{"login", fixtureFinishRemote, "auth", "WRITE", "", 3},
-		{"label-read", fixtureFinishRemote, "label", "WRITE", "", 4},
-		{"repo-read", fixtureFinishRemote, "repo", "WRITE", "", 5},
-		{"permission", fixtureFinishRemote, "", "READ", "", 5},
-		{"https-helper", fixtureFinishRemote, "", "WRITE", "exit 1", 6},
-		{"ssh-read", "git@github.com:fixture/approved.git", "", "WRITE", "exit 1", 6},
-		{"empty", fixtureFinishRemote, "", "WRITE", "exit 0", 6},
-		{"write", fixtureFinishRemote, "", "WRITE", "", 0},
-		{"maintain", fixtureFinishRemote, "", "MAINTAIN", "", 0},
-		{"keychain", fixtureFinishRemote, "", "WRITE", "", 0},
-		{"admin", "ssh://git@github.com/fixture/approved.git", "", "ADMIN", "", 0},
+		{"missing-unpinned-tool", fixtureFinishRemote, "", "WRITE", "", 2, "", false},
+		{"login", fixtureFinishRemote, "auth", "WRITE", "", 3, "", false},
+		{"label-read", fixtureFinishRemote, "label", "WRITE", "", 4, "", false},
+		{"repo-read", fixtureFinishRemote, "repo", "WRITE", "", 5, "", false},
+		{"permission", fixtureFinishRemote, "", "READ", "", 5, "", false},
+		{"https-helper", fixtureFinishRemote, "", "WRITE", "exit 1", 6, "", false},
+		{"ssh-read", "git@github.com:fixture/approved.git", "", "WRITE", "exit 1", 6, "", false},
+		{"empty", fixtureFinishRemote, "", "WRITE", "exit 0", 6, "", false},
+		{"write", fixtureFinishRemote, "", "WRITE", "", 0, "", false},
+		{"maintain", fixtureFinishRemote, "", "MAINTAIN", "", 0, "", false},
+		{"keychain", fixtureFinishRemote, "", "WRITE", "", 0, "", false},
+		{"admin", "ssh://git@github.com/fixture/approved.git", "", "ADMIN", "", 0, "", false},
+		// S10 plan §1.5 premise 1: the same pinned lookup returns the V3 scope's label observation.
+		{"label-present", fixtureFinishRemote, "", "WRITE", "", 0, `[{"name":"ailang-world"},{"name":"other"}]`, true},
+		{"label-near-miss", fixtureFinishRemote, "", "WRITE", "", 0, `[{"name":"ailang-world-old"},{"name":"Ailang-World"}]`, false},
+		{"label-malformed", fixtureFinishRemote, "", "WRITE", "", 4, `[{"name":`, false},
+		{"label-null", fixtureFinishRemote, "", "WRITE", "", 4, `null`, false},
+		{"label-wrong-type", fixtureFinishRemote, "", "WRITE", "", 4, `[{"name":1}]`, false},
+		{"label-empty", fixtureFinishRemote, "", "WRITE", "", 4, ` `, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.labels == "" {
+				tc.labels = "[]"
+			}
 			tools := filepath.Join(dir, tc.name)
 			if err := os.Mkdir(tools, 0700); err != nil {
 				t.Fatal(err)
@@ -83,8 +95,9 @@ case "$*" in
 esac
 printf '%%s ' "$1" >> %s
 if [ "$1" = repo ]; then printf '%%s\n' %s; fi
+if [ "$1" = label ]; then printf '%%s\n' %s; fi
 [ "$1" != %s ]
-`, shellQuote(trace), shellQuote(trace), shellQuote(tc.permission), shellQuote(tc.ghFailure)))
+`, shellQuote(trace), shellQuote(trace), shellQuote(tc.permission), shellQuote(tc.labels), shellQuote(tc.ghFailure)))
 			if tc.name == "keychain" {
 				c.FinishHTTPSHelper = "osxkeychain"
 				writeFinishTestTool(t, &c, tools, "git-credential-osxkeychain", "exit 1\n")
@@ -113,7 +126,10 @@ printf 'git ' >> %s
 			if tc.step == 2 {
 				delete(c.Executables, filepath.Join(tools, "gh"))
 			}
-			err := prepareOperatorFinish(boundedTestContext(t), c, tc.remote)
+			has, err := prepareOperatorFinish(boundedTestContext(t), c, tc.remote)
+			if has != tc.has {
+				t.Fatalf("label observation %v, want %v", has, tc.has)
+			}
 			if tc.step == 0 && err != nil || tc.step != 0 && (!errors.Is(err, tc.step) || !strings.Contains(err.Error(), "blocked: github-auth")) {
 				t.Fatalf("want readiness %d, got %v", tc.step, err)
 			}
@@ -180,7 +196,7 @@ func TestOperatorFinishToolPins(t *testing.T) {
 			if err := f.env.checkRunnerConfig(f.config); err != nil {
 				t.Fatalf("finish-only gh must leave start available: %v", err)
 			}
-			if err := prepareOperatorFinish(boundedTestContext(t), f.config, fixtureFinishRemote); !errors.Is(err, operatorGitHubAuth(2)) {
+			if _, err := prepareOperatorFinish(boundedTestContext(t), f.config, fixtureFinishRemote); !errors.Is(err, operatorGitHubAuth(2)) {
 				t.Fatalf("changed readiness executable was accepted: %v", err)
 			}
 		} else if err := f.env.checkRunnerConfig(f.config); err == nil || !strings.Contains(err.Error(), "executable changed") {

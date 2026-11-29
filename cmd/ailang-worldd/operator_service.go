@@ -352,7 +352,7 @@ func runServiceRunner(args []string, out, errOut io.Writer, e serviceEnv) int {
 			}
 			ctx, done := e.operatorContext(30 * time.Second)
 			for _, remote := range c.FinishRemotes {
-				if err := prepareOperatorFinish(ctx, c, remote); err != nil {
+				if _, err := prepareOperatorFinish(ctx, c, remote); err != nil {
 					fmt.Fprintln(out, err)
 					break
 				}

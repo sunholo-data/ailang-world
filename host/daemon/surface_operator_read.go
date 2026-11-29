@@ -138,6 +138,9 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 		case j.Commit.State == store.OperatorLocalCommitDone:
 			status.LocalCommit = j.Commit.SHA
 			status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation has not been issued"
+			if row.State == "awaiting-pr-confirmation" {
+				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " issued at /surface/confirm/" + row.V3ID + "; the runner does not read it back yet"
+			}
 		case j.OpenCheck || j.CommitPhase == "reserved":
 			status.Reason = "Finish outcome uncertain; inspect durable receipts"
 		case j.Commit.State == "commit-failed":
