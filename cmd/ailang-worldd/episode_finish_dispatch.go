@@ -69,6 +69,12 @@ func (p *productionFinishDispatch) RemoteHead(ctx context.Context, git, wt, remo
 	if err != nil {
 		return "", err
 	}
+	return finishRemoteRef(out, branch)
+}
+
+// finishRemoteRef parses one exact `git ls-remote --heads` read of refs/heads/<branch>: "" when the
+// branch is absent. The terminal dispatch and (S11) the operator runner's push share it.
+func finishRemoteRef(out, branch string) (string, error) {
 	fields := strings.Fields(out)
 	if len(fields) == 0 {
 		return "", nil
