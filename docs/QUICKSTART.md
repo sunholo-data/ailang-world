@@ -2242,11 +2242,28 @@ admits the push. The action card and `finish-status` then print:
 
 <!-- operator-finish-readback-fixture -->
 ```text
-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted, and the runner does not push yet
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted until the card expires
 ```
 
-The runner does not push or open the pull request yet; that comes in a later
-sprint, so the commit is kept either way. If the confirmation does not verify,
+On the turn after that the runner pushes the commit. Under the episode lock it
+reads the approved branch on the remote first, checks the worktree again (F6),
+records that it is dispatching before the card's own expiry, pushes exactly the
+approved commit without force and records the receipt. The action card and
+`finish-status` then print:
+
+<!-- operator-finish-pushed-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; the runner does not open the pull request yet
+```
+
+If the branch already exists on the remote at another commit, the runner prints
+`the approved branch already exists on the remote at another commit; the local
+commit is retained and nothing was pushed`. If a push was dispatched and its
+outcome was lost, the next turn only reads the remote branch: the approved
+commit there is recorded as the push; anything else prints `the push was
+dispatched and its outcome is not proven; the local commit is retained and the
+runner never pushes it again`. The runner does not label or open the pull
+request yet, so the commit is kept either way. If the confirmation does not verify,
 the runner prints `the PR confirmation does not verify; the local commit is
 retained` on each turn. If the worktree, remote, title or body changed after the
 review, it prints `finish inputs changed after the PR confirmation (F6); the
@@ -2275,7 +2292,7 @@ the link is gone:
 
 <!-- operator-finish-browser-verified-fixture -->
 ```text
-Local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted, and the runner does not push yet
+Local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted until the card expires
 ```
 
 If you choose **Refresh status** at or after the card's expiry instead, the link is gone and the

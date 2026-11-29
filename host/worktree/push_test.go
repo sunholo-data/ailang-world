@@ -56,3 +56,48 @@ func TestPushLocalNeverForces(t *testing.T) {
 		}
 	}
 }
+
+// Row 243 V4 S11 M1: the operator runner's push is Push with leading config and RunIsolated's
+// scrubbed environment: the config is applied, the push is still non-force, and the same
+// destination validation refuses before any Git runs.
+func TestPushIsolatedAppliesConfigAndNeverForces(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	repo, remote := filepath.Join(root, "repo"), filepath.Join(root, "remote.git")
+	query := func(args ...string) string {
+		t.Helper()
+		out, err := Output(ctx, git, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	query("init", "-q", repo)
+	query("init", "--bare", "-q", remote)
+	query("-C", repo, "config", "user.name", "Fixture")
+	query("-C", repo, "config", "user.email", "fixture@example.invalid")
+	query("-C", repo, "commit", "--allow-empty", "-qm", "base")
+	base := query("-C", repo, "rev-parse", "HEAD")
+	query("-C", repo, "commit", "--allow-empty", "-qm", "tip")
+	tip := query("-C", repo, "rev-parse", "HEAD")
+	env := []string{"HOME=" + root, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	if err := PushIsolated(ctx, git, []string{"-c", "protocol.file.allow=never"}, env, repo, remote, tip, "world/ep1"); err == nil {
+		t.Fatal("the leading config was not applied")
+	}
+	if err := PushIsolated(ctx, git, nil, env, repo, remote, tip, "world/ep1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := PushIsolated(ctx, git, nil, env, repo, remote, base, "world/ep1"); err == nil ||
+		query("--git-dir", remote, "rev-parse", "refs/heads/world/ep1") != tip {
+		t.Fatal("a non-fast-forward isolated push moved the remote")
+	}
+	for _, branch := range []string{"+main", "-f", "a:b"} {
+		if err := PushIsolated(ctx, git, nil, env, repo, remote, tip, branch); err == nil || !strings.Contains(err.Error(), "invalid push destination") {
+			t.Fatalf("accepted unsafe branch %q: %v", branch, err)
+		}
+	}
+}

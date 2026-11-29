@@ -392,8 +392,10 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 	}
 	if j.Commit.State == store.OperatorLocalCommitDone && expired {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "expired before the push was admitted; review the finish again for a fresh confirmation")
+	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
+		fmt.Fprintln(out, "local commit", j.Commit.SHA, "pushed to", j.Pushed.Ref+"; PR confirmation", row.V3ID, "verified; the runner does not open the pull request yet")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
-		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "verified; the push is admitted, and the runner does not push yet")
+		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "verified; the push is admitted until the card expires")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner reads it back after a key confirms it")
 	} else if j.Commit.State == store.OperatorLocalCommitDone {
@@ -412,7 +414,7 @@ func (e serviceEnv) runFinishTurn(c runnerConfig, h *store.OperatorHeartbeat, sr
 	defer cancel()
 	reply := make(chan error, 1)
 	look := *h
-	go func() { reply <- e.consumeFinish(ctx, c, look, src) }()
+	go func() { reply <- e.finishTurn(ctx, c, look, src) }()
 	for {
 		select {
 		case err := <-reply:

@@ -1,0 +1,200 @@
+package main
+
+// Row 243 V4 S11 M1 (design §3.3 Git push, §4.3 F1 steps 4-5, §6 TOCTOU, crash/double runner,
+// judge-454 N2): after the read-back reserved the push, the runner's own turn (runFinishTurn) reads
+// the exact remote ref, re-runs F6, records the dispatch write-ahead before the card's expiry, pushes
+// exactly card.SHA non-force to the route rig's bare remote and records the receipt. Every refusal
+// writes nothing: the bare remote's refs, the fake git push log, the eight-part state and the card,
+// V3 and push rows are byte-identical before and after.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/store"
+)
+
+func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.OperatorFinishJournal, reason func() string) {
+	t.Helper()
+	f := p.f
+	repo := f.f.r.f
+	ctx := activationTestContext(t)
+	awaiting, err := f.db.OperatorAction(ctx, row.ID, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.db.OperatorFinishCard(ctx, operatorPreparationCAS(awaiting))
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := p.start.Branch
+	pushLog := filepath.Join(f.home, "git-push-log")
+	race := filepath.Join(f.home, "push-race")
+	other := presetGit(t, repo, "--git-dir="+p.bare, "commit-tree", "-m", "not an ancestor", presetGit(t, repo, "--git-dir="+p.bare, "rev-parse", "HEAD^{tree}"))
+	// The fake git maps the approved remote to the bare repository for exact ref reads and pushes,
+	// logs each push's argv, and (push-race) moves the ref after the runner's read.
+	writeFinishTestTool(t, &f.c, f.c.ToolDirs[0], "git", "for arg; do case \"$arg\" in fetch|clone|pull|send-pack|fetch-pack|receive-pack|upload-pack|remote|submodule) touch "+shellQuote(p.trace)+"; exit 96;; esac; done\n"+
+		"case \" $* \" in *' ls-remote --symref '*) exec "+shellQuote(repo.git)+" --git-dir=/dev/null ls-remote --symref -- "+shellQuote(p.bare)+" HEAD;;\n"+
+		"*' ls-remote --heads '*|*' push '*)\n"+
+		"  case \" $* \" in *' push '*) printf '%s\\n' \"$*\" >> "+shellQuote(pushLog)+"; if [ -e "+shellQuote(race)+" ]; then "+shellQuote(repo.git)+" --git-dir="+shellQuote(p.bare)+" update-ref refs/heads/"+branch+" "+other+"; fi;; esac\n"+
+		"  n=$#; for a; do [ \"$a\" = "+shellQuote(fixtureFinishRemote)+" ] && a="+shellQuote(p.bare)+"; set -- \"$@\" \"$a\"; done; shift \"$n\"; exec "+shellQuote(repo.git)+" \"$@\";;\n"+
+		"esac\n"+
+		"for arg; do case \"$arg\" in commit-tree|update-ref|read-tree) printf '%s\\n' \"$arg\" >> "+shellQuote(p.effectTrace)+";; esac; done\n"+
+		"exec "+shellQuote(repo.git)+" \"$@\"\n")
+	// The installed runner record pins the new fake git, as newFinishRoute's does.
+	paths := f.env.runnerPaths()
+	config, err := json.Marshal(f.c)
+	if err != nil || f.env.atomic(paths.Record, config, 0600) != nil || f.env.atomic(paths.Plist, []byte(runnerPlist(paths, f.c, config)), 0600) != nil {
+		t.Fatal(err)
+	}
+	turn := func() error { return f.env.runFinishTurn(f.c, &f.h, f.src, nil, nil) }
+	refs := func() string {
+		return presetGit(t, repo, "--git-dir="+p.bare, "for-each-ref", "--format=%(refname) %(objectname)") + "\n"
+	}
+	// The rig's bare remote is a clone taken after the start, so it holds the episode branch at the
+	// base; the approved remote has no such branch until the push.
+	presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch)
+	pushes := func() string {
+		raw, err := os.ReadFile(pushLog)
+		if errors.Is(err, os.ErrNotExist) {
+			return ""
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	at := func(now int64) func() {
+		saved := f.now
+		f.now = now
+		return func() { f.now = saved }
+	}
+	setRef := func(sha string) func() {
+		presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "refs/heads/"+branch, sha)
+		return func() { presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch) }
+	}
+	dispatched := func() func() {
+		p.exec(t, "UPDATE operator_action_steps SET version=2 WHERE kind='push'")
+		return func() { p.exec(t, "UPDATE operator_action_steps SET version=1 WHERE kind='push'") }
+	}
+	verified := "Local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
+	refuse := func(name string, want error, setup func() func()) {
+		t.Helper()
+		t.Run("push/"+name, func(t *testing.T) {
+			undo := setup()
+			defer undo()
+			before, rows, remote, log := p.state(t), p.cardRows(t), refs(), pushes()
+			err := turn()
+			if !errors.Is(err, want) || p.state(t) != before || p.cardRows(t) != rows || refs() != remote || pushes() != log ||
+				want != store.ErrOperatorMissing && finishRefusal(err) != want.Error() || reason() != verified {
+				t.Fatalf("%s: %v, want %v with no remote write and nothing recorded (%q)", name, err, want, reason())
+			}
+		})
+	}
+	fresh := func() func() { return at(card.CreatedAt + 30) }
+	// A reserved push's own deadline: an expired card is never selected for dispatch.
+	refuse("expired", store.ErrOperatorMissing, func() func() { return at(card.ExpiresAt) })
+	// The card expires while F6 reads the report: the write-ahead dispatch refuses (N2).
+	refuse("expires-at-dispatch", errOperatorFinishApproval, func() func() {
+		undo := fresh()
+		*p.fetched = func() { f.now = card.ExpiresAt }
+		return func() { *p.fetched = nil; undo() }
+	})
+	// The approved branch exists on the remote at another commit (here the base, an ancestor).
+	refuse("remote-moved", errOperatorFinishRemoteMoved, func() func() {
+		undo, unset := fresh(), setRef(p.start.Base.SHA)
+		return func() { unset(); undo() }
+	})
+	// F6 at dispatch: the worktree's remote changed after the confirmation.
+	refuse("pre-dispatch-fence", errOperatorFinishPreDispatch, func() func() {
+		undo := fresh()
+		presetGit(t, repo, "remote", "set-url", p.start.Remote.Name, "https://github.com/fixture/changed.git")
+		return func() { presetGit(t, repo, "remote", "set-url", p.start.Remote.Name, p.start.Remote.URL); undo() }
+	})
+	// A crash after the write-ahead record and before the push left: no proof, never dispatched again.
+	refuse("dispatched-unproven", errOperatorFinishPushUncertain, func() func() {
+		undo, restore := fresh(), dispatched()
+		return func() { restore(); undo() }
+	})
+	t.Run("push/race-rejected", func(t *testing.T) {
+		defer fresh()()
+		seedStartFixtureFile(t, race, nil)
+		defer os.Remove(race)
+		rows := p.cardRows(t)
+		err := turn()
+		if !errors.Is(err, errOperatorFinishPushUncertain) || finishRefusal(err) != errOperatorFinishPushUncertain.Error() ||
+			!strings.Contains(refs(), "refs/heads/"+branch+" "+other+"\n") ||
+			strings.Count(pushes(), "\n") != 1 || p.cardRows(t) != strings.Replace(rows, "reserved1", "reserved2", 1) {
+			t.Fatalf("a push rejected after the remote moved: %v, refs %q, pushes %q", err, refs(), pushes())
+		}
+		os.Remove(race)
+		// The next turn only reads the ref: no second dispatch.
+		after, log := p.cardRows(t), pushes()
+		if err := turn(); !errors.Is(err, errOperatorFinishPushUncertain) || pushes() != log || p.cardRows(t) != after {
+			t.Fatalf("a second dispatch after an unproven push: %v %q", err, pushes())
+		}
+		presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch)
+		p.exec(t, "UPDATE operator_action_steps SET version=1 WHERE kind='push'")
+		if err := os.Remove(pushLog); err != nil || p.cardRows(t) != rows {
+			t.Fatal(err)
+		}
+	})
+	t.Run("push/lost-response-reconciled", func(t *testing.T) {
+		defer fresh()()
+		restore := dispatched()
+		presetGit(t, repo, "push", "-q", p.bare, card.SHA+":refs/heads/"+branch) // the dispatch landed; its reply was lost
+		err := turn()
+		reconciled, jErr := f.db.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(awaiting))
+		if err != nil || jErr != nil || pushes() != "" || reconciled.PushPhase != "observed" || reconciled.Pushed != (store.OperatorFinishPushed{
+			State: "pushed", Remote: fixtureFinishRemote, Ref: "refs/heads/" + branch, SHA: card.SHA}) {
+			t.Fatalf("a lost push response was not reconciled read-only: %v %v %+v %q", err, jErr, reconciled, pushes())
+		}
+		_ = restore // the observation replaced the dispatched step; put the admitted one back
+		p.exec(t, "UPDATE operator_action_steps SET phase='reserved', version=1, receipt=NULL WHERE kind='push'")
+		presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch)
+	})
+	t.Run("push/once", func(t *testing.T) {
+		defer fresh()()
+		before := p.state(t)
+		if err := turn(); err != nil {
+			t.Fatalf("the reserved push did not run: %v", err)
+		}
+		want := "push " + fixtureFinishRemote + " " + card.SHA + ":refs/heads/" + branch + "\n"
+		if log := pushes(); strings.Count(log, "\n") != 1 || !strings.HasSuffix(log, " "+want) || strings.Contains(log, "-f") ||
+			!strings.Contains(refs(), "refs/heads/"+branch+" "+card.SHA+"\n") {
+			t.Fatalf("push argv %q, remote %q", log, refs())
+		}
+		pushed, err := f.db.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(awaiting))
+		if err != nil || pushed.PushPhase != "observed" || pushed.PushKey.Version != 3 || pushed.Pushed != (store.OperatorFinishPushed{
+			State: "pushed", Remote: fixtureFinishRemote, Ref: "refs/heads/" + branch, SHA: card.SHA}) || pushed.Commit != j.Commit {
+			t.Fatalf("push receipt: %+v %v", pushed, err)
+		}
+		if now := p.state(t); now[0] == before[0] || now[1] != before[1] || now[2] != before[2] || now[5] != before[5] {
+			t.Fatal("the push changed the world, the local ref or the effect trace, or recorded nothing")
+		}
+		line := "local commit " + j.Commit.SHA + " pushed to refs/heads/" + branch + "; PR confirmation " + card.Request + " verified; the runner does not open the pull request yet"
+		if got := reason(); got != "L"+line[1:] {
+			t.Fatalf("action status after the push: %q", got)
+		}
+		// QUICKSTART's printed line after the push, run exactly as printed (rule 3k).
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, example, found := strings.Cut(string(docs), "<!-- operator-finish-pushed-fixture -->\n```text\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		printed := strings.NewReplacer("COMMIT-SHA", j.Commit.SHA, "REQUEST-ID", card.Request, "BRANCH", branch).Replace(example)
+		var out, errOut syncBuffer
+		if rc := runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env); !found || !closed || printed != line ||
+			rc != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") || errOut.String() != "" {
+			t.Fatalf("finish-status lost the push: rc=%d %q %q (QUICKSTART %q)", rc, &out, &errOut, example)
+		}
+		// A second turn never dispatches again.
+		rows, log, remote := p.cardRows(t), pushes(), refs()
+		if err := turn(); !errors.Is(err, store.ErrOperatorMissing) || p.cardRows(t) != rows || pushes() != log || refs() != remote {
+			t.Fatalf("a second push turn: %v", fmt.Sprint(err))
+		}
+	})
+}

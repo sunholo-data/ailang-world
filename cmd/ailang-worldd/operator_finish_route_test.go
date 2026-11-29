@@ -480,6 +480,12 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		request("GET", status.StatusHref, nil, &status)
 		return status.Reason
 	})
+	// S11: the runner's next turn pushes exactly the approved commit to the bare remote, once.
+	probe.push(t, row, j, func() string {
+		status.Reason = ""
+		request("GET", status.StatusHref, nil, &status)
+		return status.Reason
+	})
 	if *checks != 1 || *outcomes != 1 {
 		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", *checks, *outcomes)
 	}

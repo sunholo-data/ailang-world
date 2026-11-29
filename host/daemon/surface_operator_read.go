@@ -157,7 +157,10 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " issued at /surface/confirm/" + row.V3ID + "; the runner reads it back after a key confirms it"
 			}
 			if row.State == "awaiting-pr-confirmation" && j.Push != "" {
-				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted, and the runner does not push yet"
+				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted until the card expires"
+			}
+			if row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
+				status.Reason = "Local commit " + j.Commit.SHA + " pushed to " + j.Pushed.Ref + "; PR confirmation " + row.V3ID + " verified; the runner does not open the pull request yet"
 			}
 			if expired {
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " expired before the push was admitted; review the finish again for a fresh confirmation"

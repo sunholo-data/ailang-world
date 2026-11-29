@@ -31,6 +31,9 @@ type OperatorFinishJournal struct {
 	CommitPhase string
 	OpenCheck   bool
 	Push        string // S10c: the reserved push's identity, request@decision, once a read-back verified the card
+	PushKey     OperatorStepKey
+	PushPhase   string               // S11: reserved (version 1 admitted, 2 dispatched) or observed
+	Pushed      OperatorFinishPushed // S11: the observed push receipt
 }
 
 // ReadOperatorFinishJournal projects only typed check and commit receipts.
@@ -69,7 +72,11 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 			}
 			out.CommitKey, out.CommitPhase = key, phase
 		case key.Kind == "push":
-			out.Push = key.Identity
+			if phase == "observed" && (json.Unmarshal(raw, &out.Pushed) != nil ||
+				out.Pushed.State != OperatorFinishPushDone || !operatorLocalOID.MatchString(out.Pushed.SHA)) {
+				return OperatorFinishJournal{}, ErrOperatorConflict
+			}
+			out.Push, out.PushKey, out.PushPhase = key.Identity, key, phase
 		case phase == "reserved":
 			out.OpenCheck = true
 		default:

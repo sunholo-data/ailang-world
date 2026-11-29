@@ -107,21 +107,11 @@ func (a operatorFinishAuth) prepare(ctx context.Context) (bool, error) {
 		return false, operatorGitHubAuth(5)
 	}
 
-	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	args := []string{"--git-dir=/dev/null", "-c", "credential.interactive=never", "-c", "credential.helper="}
-	if strings.HasPrefix(a.Remote, "https://") {
-		args = append(args, "-c", "credential.helper="+a.Helper)
-	} else {
-		if a.Socket != "" {
-			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", a.Socket)
-			if err != nil {
-				return false, operatorGitHubAuth(6)
-			}
-			conn.Close()
-			env = append(env, "SSH_AUTH_SOCK="+a.Socket)
-		}
-		args = append(args, "-c", "core.sshCommand=/usr/bin/ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes")
+	config, env, err := a.remoteBoundary(ctx)
+	if err != nil {
+		return false, err
 	}
+	args := append([]string{"--git-dir=/dev/null"}, config...)
 	out, err := worktree.RunIsolated(ctx, a.Git, append(args, "ls-remote", "--symref", "--", a.Remote, "HEAD"), env, nil)
 	fields := strings.Fields(out)
 	if err != nil || len(fields) != 5 || fields[0] != "ref:" || !strings.HasPrefix(fields[1], "refs/heads/") ||
@@ -129,6 +119,27 @@ func (a operatorFinishAuth) prepare(ctx context.Context) (bool, error) {
 		return false, operatorGitHubAuth(6)
 	}
 	return hasLabel, nil
+}
+
+// remoteBoundary is the runner's noninteractive Git credential boundary (design §11 E2): the
+// leading -c options and the scrubbed environment of every remote Git call, readiness's
+// ls-remote and (S11) the finish push and its exact remote-ref reads.
+func (a operatorFinishAuth) remoteBoundary(ctx context.Context) ([]string, []string, error) {
+	env := []string{"HOME=" + a.Home, "PATH=" + a.Path, "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	args := []string{"-c", "credential.interactive=never", "-c", "credential.helper="}
+	if strings.HasPrefix(a.Remote, "https://") {
+		return append(args, "-c", "credential.helper="+a.Helper), env, nil
+	}
+	if a.Socket != "" {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", a.Socket)
+		if err != nil {
+			return nil, nil, operatorGitHubAuth(6)
+		}
+		conn.Close()
+		env = append(env, "SSH_AUTH_SOCK="+a.Socket)
+	}
+	return append(args, "-c", "core.sshCommand=/usr/bin/ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes"), env, nil
 }
 
 func prepareOperatorFinish(ctx context.Context, c runnerConfig, remote string) (bool, error) {

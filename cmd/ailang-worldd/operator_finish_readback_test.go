@@ -290,7 +290,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 		if now := p.state(t); !slices.Equal(now[1:], before[1:]) {
 			t.Fatal("the read-back changed the commit, refs, remote or effect trace")
 		}
-		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted, and the runner does not push yet"
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
 		if got := reason(); got != "L"+line[1:] {
 			t.Fatalf("action status: %q", got)
 		}
@@ -312,7 +312,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	t.Run("readback/reserved-not-expired", func(t *testing.T) {
 		defer at(card.ExpiresAt)()
 		before, rows := p.state(t), p.cardRows(t)
-		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted, and the runner does not push yet"
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
 		var out, errOut syncBuffer
 		if err := p.run(); !errors.Is(err, store.ErrOperatorMissing) || p.state(t) != before || p.cardRows(t) != rows || reason() != "L"+line[1:] ||
 			runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env) != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") {
