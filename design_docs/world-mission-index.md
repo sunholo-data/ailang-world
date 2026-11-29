@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 457 | 2026-11-29 | row 243 V4 sprint 11 LANDED (PR #748, merge `04ad1e5`), outcome B: the runner pushes exactly card.SHA (write-ahead, non-force, read-only reconcile); expired line reworded; label/PR/record to S11b... |
 | 456 | 2026-11-29 | row 243 V4 sprint 10e LANDED (PR #746, merge `7abc656`), outcome A: the live-Chrome second gesture (confirm link, V3 card by key, verified line), expiry row, C-01, QUICKSTART... |
 | 455 | 2026-11-29 | row 243 V4 sprint 10d LANDED (PR #738, merge `ebc24f84`), outcome B: an expired linked finish card expires its action (judge-454 N1), the action card confirm link... |
 | 454 | 2026-11-29 | row 243 V4 sprint 10c LANDED (PR #733, merge `0c1e09e3`), outcome B: the runner reads back the confirmed linked V3 card with its own bytes, runs the F6 fence and writes a local push reservation; judge PASS 86... |
