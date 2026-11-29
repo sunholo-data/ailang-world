@@ -75,6 +75,15 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	}
 	cas := operatorPreparationCAS(row)
 	if row.State == "awaiting-pr-confirmation" {
+		card, err := ro.OperatorFinishCard(ctx, cas)
+		if err != nil {
+			return err
+		}
+		// The selector chose it for a lost row (re-put) or an approved one (read-back); a row it
+		// cannot read is the read-back's refusal, never a re-put.
+		if _, found, err := ro.VerbRequest(ctx, card.Request); err != nil || found {
+			return e.readBackFinishCard(ctx, c, h, src, ro, row, m, cas, card)
+		}
 		return putFinishCard(e, c, h, cas, row.Episode, src.clock())
 	}
 	auth, err := planOperatorFinishAuth(c, m.Remote.URL)
@@ -126,30 +135,41 @@ func liveRunner(ctx context.Context, db *store.Credentials, h store.OperatorHear
 	return nil
 }
 
+// finishCardBody is the PR body of the actual commit (§1.5 premise 4) from the journal, the
+// episode start and the live report: freezeFinishCard freezes it, and F6 recomputes it.
+func finishCardBody(ctx context.Context, c runnerConfig, ro *store.Credentials, row store.OperatorActionRow,
+	m store.OperatorFinishReview) (store.OperatorFinishJournal, *store.EpisodeStart, string, error) {
+	// The selector and LinkOperatorFinishCard both require the observed local-commit-done SHA.
+	j, err := ro.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(row))
+	if err != nil {
+		return j, nil, "", errOperatorFinishUncertain
+	}
+	start, err := ro.EpisodeStart(ctx, m.Episode)
+	if err != nil || start == nil || start.Remote != m.Remote || start.Base != m.Base {
+		return j, nil, "", errOperatorFinishUncertain
+	}
+	checks, err := operatorFinishBodyChecks(j.Checks, m.Checks)
+	if err != nil {
+		return j, nil, "", err
+	}
+	_, rep, err := fetchReport(ctx, finishClient(c.Address), m.Episode)
+	if err != nil || rep.Episode != m.Episode {
+		return j, nil, "", errOperatorFinishEligibility
+	}
+	body, err := renderReportMarkdown(rep, c.World, reportAdditions{Checks: checks, Commit: j.Commit.SHA,
+		Unattributed: m.Unattributed, Protected: m.Protected, Finish: true})
+	return j, start, body, err
+}
+
 // freezeFinishCard builds the canonical V3 request from the actual commit and body (§1.5
 // premises 1, 2 and 4) and draws its id and challenge. Nothing is written.
 func (e serviceEnv) freezeFinishCard(ctx context.Context, c runnerConfig, ro *store.Credentials, row store.OperatorActionRow,
 	a approval.OperatorAction, m store.OperatorFinishReview, repo string, hasLabel bool, now int64) (store.OperatorFinishCard, error) {
 	var card store.OperatorFinishCard
-	// The selector and LinkOperatorFinishCard both require the observed local-commit-done SHA.
-	j, err := ro.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(row))
-	if err != nil {
-		return card, errOperatorFinishUncertain
-	}
-	start, err := ro.EpisodeStart(ctx, m.Episode)
-	if err != nil || start == nil || start.Remote != m.Remote || start.Base != m.Base {
-		return card, errOperatorFinishUncertain
-	}
-	checks, err := operatorFinishBodyChecks(j.Checks, m.Checks)
-	if err != nil {
+	j, start, body, err := finishCardBody(ctx, c, ro, row, m)
+	if errors.Is(err, errOperatorFinishUncertain) || errors.Is(err, errOperatorFinishJournalBody) {
 		return card, err
 	}
-	_, rep, err := fetchReport(ctx, finishClient(c.Address), m.Episode)
-	if err != nil || rep.Episode != m.Episode {
-		return card, errors.Join(errOperatorFinishCard, errOperatorFinishEligibility)
-	}
-	body, err := renderReportMarkdown(rep, c.World, reportAdditions{Checks: checks, Commit: j.Commit.SHA,
-		Unattributed: m.Unattributed, Protected: m.Protected, Finish: true})
 	if err != nil {
 		return card, errors.Join(errOperatorFinishCard, err)
 	}

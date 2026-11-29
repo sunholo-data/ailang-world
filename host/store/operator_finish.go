@@ -30,6 +30,7 @@ type OperatorFinishJournal struct {
 	CommitKey   OperatorStepKey
 	CommitPhase string
 	OpenCheck   bool
+	Push        string // S10c: the reserved push's identity, request@decision, once a read-back verified the card
 }
 
 // ReadOperatorFinishJournal projects only typed check and commit receipts.
@@ -41,7 +42,7 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 	}
 	rows, err := c.db.QueryContext(ctx, `SELECT s.kind,s.identity,s.phase,s.version,s.owner,s.receipt
 		FROM operator_action_steps s JOIN operator_actions a ON a.id=s.action_id
-		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit')
+		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit','push')
 		ORDER BY s.rowid`, action.ID, action.Generation, action.Digest[:])
 	if err != nil {
 		return out, err
@@ -67,6 +68,8 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 				}
 			}
 			out.CommitKey, out.CommitPhase = key, phase
+		case key.Kind == "push":
+			out.Push = key.Identity
 		case phase == "reserved":
 			out.OpenCheck = true
 		default:

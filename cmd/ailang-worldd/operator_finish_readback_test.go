@@ -1,0 +1,248 @@
+package main
+
+// Row 243 V4 S10c (design §4.3 F1 step 4, §5.4 TestOperatorFinishCardRefusal,
+// TestOperatorFinishRejectReuse, TestOperatorFinishOwnBytes and TestOperatorFinishPreDispatchFence):
+// a key confirms the runner's linked card on the real daemon route; a new runner process reads it
+// back with the frozen card's own bytes, runs F6 under the episode lock and reserves the push once.
+// Every refusal keeps the commit, the eight-part state, the link and V3 rows and writes no
+// reservation; nothing pushes, labels, opens a PR or records.
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/store"
+)
+
+func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j store.OperatorFinishJournal, reason func() string) {
+	t.Helper()
+	f := p.f
+	ctx := activationTestContext(t)
+	awaiting, err := f.db.OperatorAction(ctx, row.ID, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.db.OperatorFinishCard(ctx, operatorPreparationCAS(awaiting))
+	r, decodeErr := approval.DecodeVerb(card.Bytes)
+	if err != nil || decodeErr != nil || awaiting.State != "awaiting-pr-confirmation" {
+		t.Fatalf("no awaiting card to confirm: %v %v %s", err, decodeErr, awaiting.State)
+	}
+	restart := func(nonce string) {
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", nonce)
+		f.h.Owner.Nonce = nonce
+	}
+	at := func(now int64) func() {
+		saved := f.now
+		f.now = now
+		return func() { f.now = saved }
+	}
+	reservedYet := false
+	refuse := func(name string, want error, text string, setup func() func()) {
+		t.Helper()
+		t.Run("readback/"+name, func(t *testing.T) {
+			undo := setup()
+			before, rows := p.state(t), p.cardRows(t)
+			err := p.run()
+			after, afterRows := p.state(t), p.cardRows(t)
+			undo()
+			if !errors.Is(err, want) || !strings.Contains(fmt.Sprint(err), text) || after != before || afterRows != rows ||
+				strings.Contains(afterRows, "@sha256:") != reservedYet ||
+				(want == errOperatorFinishApproval || want == errOperatorFinishPreDispatch) && finishRefusal(err) != want.Error() {
+				t.Fatalf("%s: %v, want %v (%q) with nothing written", name, err, want, text)
+			}
+		})
+	}
+	v3sql := func(set string, args ...any) func() func() {
+		return func() func() {
+			v, _, err := f.db.VerbRequest(ctx, card.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.exec(t, "UPDATE verb_requests SET "+set+" WHERE request_id=?", append(args, card.Request)...)
+			return func() {
+				p.exec(t, `UPDATE verb_requests SET digest=?, challenge=?, expires_at=?, created_at=?, approved_by=?, decision_ref=?,
+					consumed_at=nullif(?,0), outcome=nullif(?,'') WHERE request_id=?`, v.Digest, v.Challenge, v.ExpiresAt, v.CreatedAt,
+					nullable(v.ApprovedBy), nullable(v.DecisionRef), v.ConsumedAt, v.Outcome, card.Request)
+			}
+		}
+	}
+
+	// Before a key confirms it: a pending, superseded or other request is never read back.
+	refuse("pending", store.ErrOperatorMissing, "", func() func() { return func() {} })
+	refuse("superseded", store.ErrOperatorMissing, "", v3sql("consumed_at=?, outcome='superseded'", card.CreatedAt+5))
+	// TestOperatorFinishRejectReuse: another request's approval for the episode is not this card's.
+	refuse("other-approval", store.ErrOperatorMissing, "", func() func() {
+		p.exec(t, `INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at, consumed_at, outcome,
+			approved_by, artifact, decision_ref) SELECT 'vr-00000000000000aa', request, digest, challenge, episode_id, created_at, expires_at, ?,
+			'approved', 'ssh:finish-operator-fixture', x'01', 'sha256:'||hex(randomblob(32)) FROM verb_requests WHERE request_id=?`, card.CreatedAt+5, card.Request)
+		return func() { p.exec(t, "DELETE FROM verb_requests WHERE request_id='vr-00000000000000aa'") }
+	})
+
+	// The key confirms the linked card through the real daemon route (C8b live), 10 s in.
+	digest, _ := hex.DecodeString(card.Digest)
+	challenge, _ := hex.DecodeString(card.Challenge)
+	message, err := approval.VerbMessage([32]byte(digest), [32]byte(challenge), card.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo := at(card.CreatedAt + 10)
+	p.request("POST", "/surface/confirm/"+card.Request, map[string]any{"v": 1, "digest": card.Digest, "sshsig": string(p.signVerb(message))}, nil)
+	undo()
+	v3, ok, err := f.db.VerbRequest(ctx, card.Request)
+	if err != nil || !ok || v3.Outcome != store.VerbOutcomeApproved || v3.ApprovedBy != awaiting.ApprovedBy {
+		t.Fatalf("the daemon did not approve the linked card: %+v %v %v", v3, ok, err)
+	}
+	var decision struct{ Payload []byte }
+	p.request("GET", "/v1/objects/"+v3.DecisionRef+"?payload=true", nil, &decision)
+	var decided struct{ RequestRef string }
+	if err := json.Unmarshal(decision.Payload, &decided); err != nil || decided.RequestRef == "" {
+		t.Fatalf("decision object: %v", err)
+	}
+	// Item 0 (S10b plan §8): a new runner process reads it back; the action keeps its owner.
+	restart("restarted-runner-4")
+	defer at(card.CreatedAt + 20)()
+
+	// TestOperatorFinishCardRefusal and TestOperatorFinishOwnBytes.
+	refuse("expired", store.ErrOperatorMissing, "", func() func() { return at(card.ExpiresAt) })
+	refuse("wrong-v3-id", store.ErrOperatorMissing, "", func() func() {
+		p.exec(t, "UPDATE operator_actions SET v3_id='vr-00000000000000ff' WHERE id=?", row.ID)
+		return func() { p.exec(t, "UPDATE operator_actions SET v3_id=? WHERE id=?", card.Request, row.ID) }
+	})
+	refuse("failed-read", errOperatorFinishApproval, "", v3sql("expires_at='unreadable'"))
+	refuse("wrong-digest", errOperatorFinishApproval, "is not the one this finish made", v3sql("digest=?", strings.Repeat("0", 64)))
+	refuse("wrong-challenge", errOperatorFinishApproval, "is not the one this finish made", v3sql("challenge=?", strings.Repeat("1", 64)))
+	refuse("wrong-expiry", errOperatorFinishApproval, "is not the one this finish made", v3sql("expires_at=expires_at+1"))
+	refuse("wrong-key", errOperatorFinishApproval, "the row says ssh:other-fixture", v3sql("approved_by='ssh:other-fixture'"))
+	refuse("revoked-key", errOperatorFinishApproval, "", func() func() {
+		p.exec(t, "UPDATE approvers SET revoked_at=? WHERE name='finish-operator-fixture'", card.CreatedAt+15)
+		return func() { p.exec(t, "UPDATE approvers SET revoked_at=NULL WHERE name='finish-operator-fixture'") }
+	})
+	refuse("decision-not-approval", errOperatorFinishApproval, "not a finish approval decision", v3sql("decision_ref=?", decided.RequestRef))
+	refuse("live-owner", store.ErrOperatorRunner, "", func() func() {
+		p.exec(t, "UPDATE operator_runner_state SET owner=?", awaiting.Owner)
+		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
+	})
+	refuse("episode-busy", store.ErrOperatorConflict, "", func() func() {
+		held, err := store.OpenOperatorEpisodeLock(f.creds, row.Episode)
+		if err != nil {
+			t.Fatalf("could not hold the episode turn: %v", err)
+		}
+		return func() { _ = held.Close() }
+	})
+	refuse("episode-lock-unsafe", store.ErrOperatorConflict, "unsafe episode lock", func() func() {
+		path := store.OperatorEpisodeLockPath(f.creds, row.Episode)
+		if err := os.Chmod(path, 0644); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := os.Chmod(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	// TestOperatorFinishPreDispatchFence: each final comparison, then a fresh review.
+	git := func(args ...string) string {
+		return presetGit(t, f.f.r.f, append([]string{"-C", f.path()}, args...)...)
+	}
+	branch := "refs/heads/" + p.start.Branch
+	refuse("f6-remote", errOperatorFinishPreDispatch, "", func() func() {
+		git("remote", "set-url", p.start.Remote.Name, "https://github.com/fixture/changed.git")
+		return func() { git("remote", "set-url", p.start.Remote.Name, p.start.Remote.URL) }
+	})
+	refuse("f6-branch", errOperatorFinishPreDispatch, "", func() func() {
+		git("update-ref", "refs/heads/f6-other", card.SHA)
+		git("symbolic-ref", "HEAD", "refs/heads/f6-other")
+		return func() {
+			git("symbolic-ref", "HEAD", branch)
+			git("update-ref", "-d", "refs/heads/f6-other")
+		}
+	})
+	commit := func(subject string) func() func() {
+		return func() func() {
+			git("-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "-q", "--allow-empty", "--no-verify", "-m", subject)
+			return func() { git("update-ref", branch, card.SHA) }
+		}
+	}
+	refuse("f6-head-same-title", errOperatorFinishPreDispatch, "", commit(r.Title))
+	refuse("f6-head-new-title", errOperatorFinishPreDispatch, "", commit("another subject"))
+	refuse("f6-body", errOperatorFinishPreDispatch, "", func() func() {
+		saved := p.report.Writes.Written
+		p.report.Writes.Written = append(slices.Clone(saved), daemon.ReportWrite{Path: "late-change.txt", Op: "write", Count: 1})
+		return func() { p.report.Writes.Written = saved }
+	})
+	refuse("f6-report", errOperatorFinishPreDispatch, "", func() func() {
+		*p.malformed = true
+		return func() { *p.malformed = false }
+	})
+	// A concurrent writer moves the action between F6 and the reservation: the CAS refuses.
+	t.Run("readback/stale-generation", func(t *testing.T) {
+		before, rows := p.state(t), p.cardRows(t)
+		var generation int64
+		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT generation FROM operator_actions WHERE id=?", row.ID).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		*p.fetched = func() {
+			*p.fetched = nil
+			p.exec(t, "UPDATE operator_actions SET generation=generation+1 WHERE id=?", row.ID)
+		}
+		err := p.run()
+		*p.fetched = nil
+		p.exec(t, "UPDATE operator_actions SET generation=? WHERE id=?", generation, row.ID)
+		if after := p.state(t); !errors.Is(err, errOperatorFinishApproval) || !errors.Is(err, store.ErrOperatorConflict) ||
+			!slices.Equal(after[1:], before[1:]) || p.cardRows(t) != rows {
+			t.Fatalf("stale generation: %v", err)
+		}
+	})
+
+	// The last second of the card: the approval is 589 s old and the reservation lands, once.
+	t.Run("readback/reserved", func(t *testing.T) {
+		defer at(card.ExpiresAt - 1)()
+		before := p.state(t)
+		if err := p.run(); err != nil {
+			t.Fatalf("verified read-back did not reserve the push: %v", err)
+		}
+		after, err := f.db.OperatorAction(ctx, row.ID, f.now)
+		reserved, journalErr := f.db.ReadOperatorFinishJournal(ctx, operatorPreparationCAS(after))
+		again, _, v3Err := f.db.VerbRequest(ctx, card.Request)
+		if err != nil || journalErr != nil || v3Err != nil || after.State != "awaiting-pr-confirmation" || after.Owner != awaiting.Owner ||
+			after.Generation != awaiting.Generation+1 || after.V3ID != card.Request || reserved.Push != card.Request+"@"+v3.DecisionRef ||
+			reserved.Commit != j.Commit || !slices.Equal(again.Request, card.Bytes) || again.Outcome != store.VerbOutcomeApproved {
+			t.Fatalf("push reservation: %+v %+v %v %v %v", after, reserved, err, journalErr, v3Err)
+		}
+		if now := p.state(t); !slices.Equal(now[1:], before[1:]) {
+			t.Fatal("the read-back changed the commit, refs, remote or effect trace")
+		}
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted, and the runner does not push yet"
+		if got := reason(); got != "L"+line[1:] {
+			t.Fatalf("action status: %q", got)
+		}
+		// QUICKSTART's printed finish-status line after a key confirms, run exactly as printed (rule 3k).
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, example, found := strings.Cut(string(docs), "<!-- operator-finish-readback-fixture -->\n```text\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		printed := strings.NewReplacer("COMMIT-SHA", j.Commit.SHA, "REQUEST-ID", card.Request).Replace(example)
+		var out, errOut syncBuffer
+		if rc := runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env); !found || !closed || printed != line ||
+			rc != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") || errOut.String() != "" {
+			t.Fatalf("finish-status lost the verified card: rc=%d %q %q (QUICKSTART %q)", rc, &out, &errOut, example)
+		}
+		reservedYet = true
+	})
+	// Once its outcome is durable the read-back never runs again.
+	refuse("once", store.ErrOperatorMissing, "", func() func() { return at(card.CreatedAt + 30) })
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

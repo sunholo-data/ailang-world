@@ -25,7 +25,7 @@ import (
 )
 
 // cardRows is the V3 and link witness beside p.state: the action's state, generation and v3_id,
-// every v3-card step and every verb_requests row.
+// every v3-card step, every verb_requests row and (S10c) every push reservation.
 func (p finishRechecks) cardRows(t *testing.T) string {
 	t.Helper()
 	ctx, stop := p.f.env.operatorContext(activationTestBudget)
@@ -34,7 +34,8 @@ func (p finishRechecks) cardRows(t *testing.T) string {
 	if err := p.f.worktreeStartRig.db.QueryRowContext(ctx, `SELECT
   (SELECT group_concat(state||generation||quote(v3_id), ';') FROM operator_actions WHERE kind='finish') || '|' ||
   coalesce((SELECT group_concat(identity||hex(receipt), ';') FROM operator_action_steps WHERE kind='v3-card'), '') || '|' ||
-  coalesce((SELECT group_concat(request_id||hex(request)||challenge||expires_at||quote(outcome), ';') FROM verb_requests), '')`).Scan(&out); err != nil {
+  coalesce((SELECT group_concat(request_id||hex(request)||challenge||expires_at||quote(outcome), ';') FROM verb_requests), '') || '|' ||
+  coalesce((SELECT group_concat(identity||phase||version||quote(owner), ';') FROM operator_action_steps WHERE kind='push'), '')`).Scan(&out); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -360,7 +361,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		if err != nil || r.Body != body || !strings.Contains(r.Prompt, "label: ailang-world (will be created)") {
 			t.Fatalf("card body is not the terminal's render of the journal: %v", err)
 		}
-		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " issued at /surface/confirm/" + frozen.Request + "; the runner does not read it back yet"
+		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " issued at /surface/confirm/" + frozen.Request + "; the runner reads it back after a key confirms it"
 		if got := reason(); got != "L"+line[1:] {
 			t.Fatalf("action status: %q", got)
 		}

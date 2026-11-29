@@ -141,7 +141,9 @@ func (c *Credentials) OperatorCardLive(ctx context.Context, id string) error {
 // (S10 plan §1.5 premise 3), which NextOperatorFinish never revisits: an owned
 // finish action with an observed local commit and no frozen card yet, or an
 // awaiting action whose fresh frozen card has no V3 row and no live pending
-// competitor for the episode (design §3.3). It selects by the action's own
+// competitor for the episode (design §3.3), or (S10c) an awaiting action whose
+// fresh card's V3 row was approved and whose push is not yet reserved, for the
+// read-back; once reserved it is never selected again. It selects by the action's own
 // recorded owner, as NextOperatorFinish does: the caller acts on it only while
 // its own heartbeat is the live one (one kernel runner lock), so a previous
 // runner process's action is recovered and a live runner's is never taken.
@@ -157,8 +159,10 @@ func (c *Credentials) NextOperatorFinishCard(ctx context.Context, now int64) (Op
 		OR state='awaiting-pr-confirmation'
 		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
 			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND json_extract(s.receipt,'$.expiresAt')>?)
-		AND NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
-			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?))
+		AND (NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
+			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?)
+		OR EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id AND v.outcome='approved')
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='push')))
 		ORDER BY created_at,id LIMIT 1`, now, now))
 }
 
@@ -186,4 +190,55 @@ func linkedCardPut(ctx context.Context, tx *sql.Tx, row VerbRequestRow, now int6
 		return ErrVerbRequestCompetitor
 	}
 	return nil
+}
+
+// ReserveOperatorFinishPush is a verified read-back's durable outcome (design
+// §4.3 F1 steps 4 and 6, §3.3 Git push): in one transaction the awaiting
+// finish action at cas, under owner, whose linked card is exactly card and
+// whose V3 row holds card's own bytes approved by approvedBy with decision,
+// gets its one reserved push step, keyed by the request and decision, and
+// its generation advances. The write admission deadline is the card's own
+// signed expiry; the frozen scope's +900 s is not one (S10b plan §8 item 0).
+// Nothing is pushed: the reservation admits the first remote write.
+func (c *Credentials) ReserveOperatorFinishPush(ctx context.Context, cas OperatorCAS, owner string, card OperatorFinishCard,
+	approvedBy, decision string, now int64) error {
+	if err := c.operatorAccess(ctx); err != nil {
+		return err
+	}
+	if owner == "" || approvedBy == "" || decision == "" || now < card.CreatedAt || now >= card.ExpiresAt {
+		return ErrOperatorInput
+	}
+	receipt, err := json.Marshal(card)
+	if err != nil {
+		return err
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var admitted int
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM operator_actions a
+		JOIN operator_action_steps s ON s.action_id=a.id AND s.kind='v3-card' AND s.identity=a.v3_id AND s.owner=a.owner AND s.receipt=?
+		JOIN verb_requests v ON v.request_id=a.v3_id AND v.request=? AND v.digest=? AND v.challenge=? AND v.expires_at=?
+			AND v.outcome='approved' AND v.approved_by=? AND v.decision_ref=?
+		WHERE a.id=? AND a.digest=? AND a.generation=? AND a.owner=? AND a.kind='finish' AND a.state='awaiting-pr-confirmation'
+		AND NOT EXISTS (SELECT 1 FROM operator_action_steps p WHERE p.action_id=a.id AND p.kind='push')`,
+		receipt, card.Bytes, card.Digest, card.Challenge, card.ExpiresAt, approvedBy, decision,
+		cas.ID, cas.Digest[:], cas.Generation, owner).Scan(&admitted)
+	if err != nil {
+		return err
+	}
+	if admitted != 1 {
+		return ErrOperatorConflict
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO operator_action_steps (kind, identity, action_id, phase, version, owner, created_at)
+		VALUES ('push', ?, ?, 'reserved', 1, ?, ?)`, card.Request+"@"+decision, cas.ID, owner, now); err != nil {
+		return fmt.Errorf("%w: %v", ErrOperatorConflict, err)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE operator_actions SET generation=generation+1 WHERE id=? AND generation=?`, cas.ID, cas.Generation)
+	if err := operatorChangedOne(res, err); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
