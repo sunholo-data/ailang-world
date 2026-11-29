@@ -1705,3 +1705,69 @@ Settle premises 1–3 with tests first. Carry judge-452's C14-then-cancel residu
 - **Taking the 4-minute round-2 verdict as measured:** re-measured with three controller mutants above.
 
 **Next:** row 243 **V4 S10c** (plan §8): read-back with the runner's own bytes (`pollVerbRequest`, `authority.RecheckVerb`, `readBackFinishDecision` through `OperatorFinishCard`), the F6 pre-dispatch fence, and the linked card in Chrome as a second key gesture; plan items 1–2 with S11's push reservation. Carry `m3-link-err` (a link-only failure row, or require the link receipt before the put), the untested Protected field, and the judge's UNMEASURED schema-9 and second-process items. Re-run D-WORLD-122 provenance before S11's E5 probe. Row 274 follows row 243 V4 (D-WORLD-130 = A).
+
+## 454 — 2026-11-29 — row 243 V4 sprint 10c LANDED (PR #733, merge `0c1e09e3`), outcome B: the runner reads back the confirmed linked V3 finish card with its own frozen bytes, runs the F6 pre-dispatch fence and writes one durable local push reservation (no remote effect); judge-453's carried findings closed (`m3-link-err` killed, Protected pinned, schema-9 put pinned); the Chrome second gesture moves to S10d; 735 lines; judge sonnet PASS 86 [PRODUCT]
+
+**Pick:** row 243 V4 S10c, the record-453 Next and the head of the D-WORLD-130 loop track (243 V4 → 274 M1b-3 → …).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 124 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `d32a3bf9`): no S10c plan, branch, PR or worktree; `git diff --stat fb2d1a1c d32a3bf9 -- cmd host docs app` empty. Design r1 quorum r2 PROCEED 3/3 stands (the S10b plan §8 is the scope).
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- 0 allowlisted directives on #635 (43 comments; LEGACY watermark).
+- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, the same five iterations 451–453 reported (fires `world-1795730668-41608`, `world-1795769251-75944`, `world-1795786215-30397`, `world-1795842267-52962`, `world-1795875747-15818`); key names are in the private controlplane notice only.
+- `mission-world` inbox: 0 unread. No rotation (#635 opened 2026-11-23; next Monday 2026-11-30).
+
+**Gate 1:**
+- The main checkout `dev` was 2 behind `origin/dev`; fast-forwarded with `merge --ff-only` after confirming none of the four untracked paths exists in origin (they are untouched). Base `d32a3bf9…@2026-11-29T07:27:50Z`.
+- Skill drift 0: all 14 files at the resolved symlink target match origin.
+- Dev check-runs on `d32a3bf9`: verify gate success, the other two pending at read (the record merge). No open own-account PR.
+
+**Routing evidence:**
+- **Degraded fire.** `MISSION_ROUTING_NOTE`: codex `gpt-6.2-sol` over its daily ration (probe rc 75) for planner and executor.
+- Resolver output, followed verbatim: planner `agent-tool opus fail-closed:env-pin` (`derive-planner-lane.sh` agreed); executor `recipe claude:claude-haiku-5-5 declared:provider-pin` (probe rc 0, `ok`); evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies": planner and evaluator ran on the Agent tool (foreground), the executor as the table's `claude:` CLI recipe via `claude-role`. **Every required role spawned; none failed to spawn; the REQUIRED judge ran.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner Agent `opus` 431,981 (173 tool calls, ~69 min); executor `claude:claude-haiku-5-5` 3 turns, in 6 / out 1,428 / cache read 75,325 / cache create 21,044; evaluator Agent `sonnet` 138,060 (47 calls, ~16 min).
+- Judge independence: **model-level only, FLAGGED** (opus planner, haiku executor, sonnet judge, all Anthropic; D-WORLD-48 prefers, does not require, a different provider).
+- Metered: **$0.00** (no quorum, no metered lane; the haiku run is subscription OAuth with the API keys stripped).
+- Worktrees from `mission-worktree.sh`: sprint, base, judge `eval/world-iter454-r1`, record.
+
+**Baseline** (pristine `d32a3bf9`, outside the sandbox, isolated `AILANG_STATE_DIR`): 0 failures in store, authority and agentrun plain and race, verifygate (306 s), verbs, broker (265 s), surfacepage plain and race, checkrun race, worktree race; cmd-plain 11 (row-271 e2e); daemon plain 3; daemon race 4 (the three SeTools reds plus load-sensitive `TestSeToolsRunBenchmarkTasksEndToEnd`).
+
+**Planner** (Agent `opus`, unsandboxed, foreground, ~69 min) → plan `eb353bda`, **outcome B**:
+- **Durable outcome decided first: (i) the push reservation.** Schema 10 already admits a `push` step in phase `reserved` with no receipt (`host/store/operator_schema.sql:49-61`), so no migration; the existing `ReserveOperatorStep` cannot serve because it requires `state IN ('claimed','running') AND expires_at > now` (`host/store/operator_steps.go:36`) — both verified first-party by the controller.
+- **M1** (88): `putFinishCard` reads the link receipt back and puts that receipt's row (`m3-link-err` KILLED by the new `card/link-conflict`, a link-only failure forced by a concurrent generation move); `card/protected-freeze` pins Protected in prompt and body; `TestOperatorFinishLinkedCardSchema9` pins the standalone supersede on a real schema-9 store (`s10c-guard-v9` KILLED). A real second runner process stays UNMEASURED, with its bound stated (plan §1.5).
+- **M2** (657; 735 cumulative): `issueFinishCard` → `readBackFinishCard` (`pollVerbRequest` with a `verbOwn` built only from `OperatorFinishCard` → `authority.RecheckVerb` → `readBackFinishDecision` over the card's own scope) → `finishPreDispatchFence` (remote, branch, HEAD = card SHA, subject = title, recomputed body) under the episode lock → `ReserveOperatorFinishPush` (one transaction: the awaiting action at its CAS under its recorded owner, the frozen `v3-card` receipt, the V3 row's own bytes/digest/challenge/expiry approved by the named key with the named decision; one `push` step `<request>@<decision>`; generation +1; admitted only while `now < card.ExpiresAt`). The selector stops offering the card once reserved (`readback/once`). The journal projection shows `push`; `finishRefusal` names the two new classes; status and QUICKSTART print the verified line.
+- **Premise found false:** "read-back must accept an approval whose recorded scope (+900 s) is older than the card" — the card lives 600 s (`host/approval/verb.go:25`) and the scope +900 s from the same freeze clock (`cmd/ailang-worldd/episode_finish.go:429`), so the scope always outlives the card (controller-verified at both lines; judge confirmed, including the re-put path).
+- Census (base → M2, positive control `injected=1`): `ReserveOperatorFinishPush`, `readBackFinishCard`, `finishPreDispatchFence` 0→1; `pollVerbRequest` 1→2; `readBackFinishDecision` 1→2; `OperatorFinishCard` 1→2; `liveRunner` 2→3; `PutVerbRequest` 2, `finishReusableApproval` 1, `authority.RecheckVerb` 1 and every push/label/PR/record/detach/revoke seam unchanged; subprocess and context-root sites 90, identical list.
+- Its ledger: 69 ids — 55 KILLED, 5 EQUIVALENT-PROVEN multis (7 single halves survive alone, as required), 2 must-live, 0 instrument failures on the final run. Race added (min of 3): cmd +0.00 s, daemon +0.00 s. Chrome: M2 changes no browser input (6/8 stage vs 7/8 base passes; every failure the same pre-finish load-dependent step at `operator_browser_chrome_test.go:224`). §7 executed verbatim → `FINAL_APPLY_RC 0`. **Controller round trip** on a fresh `git archive d32a3bf9`: `diff -r` rc 0 for cmd, host and docs at both stages.
+
+**Executor** (`claude-haiku-5-5`): `FINAL_APPLY_RC 0`; snapshots 4/0/4 and 13/0/13, manifests ok, every file `cmp`-equal to the stages. **M1 `a4528e9a`** (NUMSTAT 88) on `ACCEPT_OK … outside` + `outside-1777` + the broker subprocess test. **M2 `48efbb48`** (735): attempt 1 **refused** on `COMMIT_GUARDS NEW FAIL SET: host/broker TestPublisherErrorRedactsTheSecretAndKeepsTheMarker` — the fake validator saw a stray `GET /` with no key beside the expected POST (`registry_publish_test.go:1533`); attributed before retrying: the test passes 3/3 alone on the M2 tree and 2/2 on base, and the extra request is a loopback interleaving, not a store behaviour (broker imports `host/store`, but S10c adds only a writer and a journal kind). Attempt 2, unchanged: `ACCEPT_OK` outside/1777, `COMMIT_GUARDS_OK` (semantic_share 10/10). HEAD files `cmp`-equal to the snapshot. PR #733 CI 3/3 on `48efbb48`.
+
+**Judge** (Agent `sonnet`, ~16 min): **PASS 86** (26/26/18/8/8), 0 blocking.
+- Own bytes: served-row digest, challenge and expiry substitutions each KILLED in their named rows; `revoked-key` pins the current-key recheck; `finishReusableApproval` stays 1.
+- F6: remote, branch, HEAD and body each killed by their own row; F6 removed entirely killed; title not independently killable (equivalent: HEAD = card SHA pins the subject).
+- Carried findings hand-applied: `m3-link-err` KILLED (incl. `card/link-conflict`), Protected dropped from prompt and body each KILLED, schema-9 boundary KILLED; the second-process UNMEASURED bound judged honest.
+- Premise confirmed; `readback/reserved` restarts with a new nonce and reserves in the card's last second; owner-rewrite mutant dies.
+- Its ledger: 63 lines, 45 KILLED, 12 SURVIVED (equivalent/redundant plus 2 must-live), 6 INSTRUMENT-FAILURE (compile errors, each redone as a compiling variant). Non-vacuity: generation assertion load-bearing; M2 read-back stubbed (M1 kept) fails >13 named rows. Race added 0.7–2.3 s on the route worker. numstat M1 88, M2 735.
+- Non-blocking carries: **N1** a confirmed card that expires before read-back leaves the action `awaiting-pr-confirmation` with no re-review step and a status line that still promises a read-back (commit kept, fails closed); **N2** a reserved push has no deadline of its own — S11 must re-check the card expiry and re-run F6 at dispatch and push the exact `card.SHA`; **N3** F6 title equivalent; **N4** `TestOperatorFinishRouteWorker` lets read-only `GET /v1/objects/*` reach the real daemon (narrow relaxation); **N5** `gofmt -l` flags `host/daemon/surface_conversation.go` (not in this diff).
+
+**Controller re-measured the judge** (on the judge worktree, unmutated controls rc 0): reservation once-guard dropped → KILLED `reserved`; reservation expiry check removed and made `>` → each KILLED `expired`; F6 HEAD compare neutered → KILLED `f6-head-*`; F6 body compare off → KILLED `f6-body`; `v.outcome='approved'` dropped from the reservation WHERE → SURVIVED, **equivalent** by the schema CHECK `(outcome IS 'approved') = (approved_by IS NOT NULL AND … decision_ref IS NOT NULL)` (`host/store/credentials_schema.sql:132`); one first attempt was an INSTRUMENT-FAILURE (anchor matched twice), re-anchored. Tree restored clean. N1 reproduced by reading: pre-existing class (an expired unconfirmed S10b card was already never re-put); S10c adds the confirmed-but-late case; carried, not blocking.
+
+**Gate 3b:** PR #733 on `48efbb48` CI 3/3 at attempt 1 → `MERGEABLE CLEAN`, `origin/dev` `d32a3bf9` unmoved → merged `--match-head-commit` → **`0c1e09e3`**. merge CI 3/3 at attempt 1 (run 46246847248: race, host build + test and ailang-code verify gates all success) → **LANDED.**
+
+**Found:**
+- **The durable-outcome question fit in the plan's §1.5 with evidence**: no migration was needed because schema 10 already reserved the step kind — measuring the schema before choosing (ii) saved a table rebuild.
+- **A new load-sensitive broker test**: `TestPublisherErrorRedactsTheSecretAndKeepsTheMarker` reds when a stray loopback `GET /` reaches its fake validator during a whole-package run. Instance 1; recorded for the charter's load-sensitive list.
+- **Controller slip, recorded:** the sprint branch was pushed before the Public-publish secret scan; the scan run immediately after on the exact pushed files was clean (15 files, hits 0, control ok). The PR body was scanned before publishing.
+
+**Progress:** 1.0: clauses 1–7 MET; goal unmoved. Row 243 V4's no-terminal finish now verifies the confirmed PR card with its own bytes, fences the worktree and durably admits the first remote write; S10d (Chrome) then S11 (the push, label, PR and record) remain.
+
+**Ruled out:**
+- **Option (ii), a new receipt step:** needs a schema-11 table rebuild for a receipt the design does not name, while schema 10 already holds the push reservation slot.
+- **Reusing `ReserveOperatorStep`:** it requires an unexpired preparation proof and a claimed/running action; an awaiting action has normally outlived it.
+- **Retrying the M2 commit gate blind:** attributed first (alone 3/3 on M2, 2/2 on base).
+- **Taking the 16-minute judge round as measured:** re-measured with six controller mutants above.
+
+**Next:** row 243 **V4 S10d** (plan §8, ≈ 330): the `confirmHref` status field and the action card's confirm link (asset hashes and CSP re-pinned), the live-Chrome finish flow with the V3 card as the second key gesture and its expiry row, judge-447 C-01's on-page form, QUICKSTART run as printed. Carry judge-454 N1 (a confirmed card that expires before read-back: truthful status and a re-review path) and N4; S11 must carry N2 (re-check card expiry and F6 at dispatch, push exactly `card.SHA`) and the UNMEASURED second runner process. Re-run D-WORLD-122 provenance before S11's E5 probe. Row 274 follows row 243 V4 (D-WORLD-130 = A).

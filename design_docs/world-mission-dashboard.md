@@ -1,18 +1,24 @@
-# World mission dashboard — iteration 453 (2026-11-29)
+# World mission dashboard — iteration 454 (2026-11-29)
 
-- **Done this fire:** **row 243 V4 S10b LANDED** (PR #731, merge `fb2d1a1c`), outcome B, after one judge round-trip. The judge first gave **FAIL 66**, then **PASS 86** with 0 blocking findings on the fix. PR CI passed 3/3 at attempt 1. Merge CI passed 3/3 at attempt 1.
-  - **What it did:** after a World-app finish makes its local commit, the runner now creates the linked PR-confirmation card itself. It does that once, and it recovers if the runner is restarted. It never cancels another pending request for the same episode.
-  - **What the judge caught:** in round 1 the restart recovery only worked inside one runner process, because the runner looked for its own per-start identity. After a real restart, nothing would have issued or re-stored the card. It failed safe, but did not do what it claimed. Round 2 fixed it, and the tests now restart with a new identity.
-  - **What changed for you:** the action status and QUICKSTART now name the issued card ("issued at /surface/confirm/…; the runner does not read it back yet"). Confirming it does nothing further until S10c.
-  - **Size:** 1,117 lines (M1 401, M2 500, M3 216 more after the round-2 fix).
-- **Why only part of S10b:** reading the confirmation back and the pre-dispatch fence only matter in front of the first remote write (S11), so they move to **S10c**. The Chrome second gesture moves with them.
+- **Done this fire:** **row 243 V4 S10c LANDED** (PR #733, merge `0c1e09e3`), outcome B. The judge gave **PASS 86** with 0 blocking findings. PR CI passed 3/3 at attempt 1. Merge CI passed 3/3 at attempt 1.
+  - **What it did:** after a key confirms the linked PR card, the runner reads the decision back using only the bytes it froze itself. It then re-checks the worktree (remote, branch, HEAD, title, body). Finally it durably reserves the push, once. Nothing is pushed yet.
+  - **Carried findings closed:** a failed link can no longer leave an unlinked card behind. The Protected field and the schema-9 store path are now pinned by tests.
+  - **What changed for you:** the action status and QUICKSTART print the verified state after a key confirms. The push itself, the label and the PR come in S11.
+  - **Size:** 735 lines (M1 88, M2 647 more).
+- **Why only part of S10c:** the Chrome second gesture needs a finish flow in the browser harness. It is only useful on top of this read-back, so it moves to **S10d** (about 330 lines).
+- **Open carries:**
+  - If a key confirms but the runner misses the card's 10-minute window, the action stays waiting and the status still promises a read-back. The commit is kept and nothing remote happens. S10d should fix the status and add a re-review path.
+  - S11 must re-check expiry and the worktree at the moment it pushes.
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 124).
-- **Next loop work:** row 243 **V4 S10c**: read-back with the runner's own bytes, the pre-dispatch fence and the Chrome second gesture, planned with S11's push reservation. Then S11. Row 274 follows row 243 V4.
+- **Next loop work:** row 243 **V4 S10d**, then S11. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (degraded: codex over its daily ration):**
-  - Planner: Agent `opus`, 485k + 104k tokens (two rounds).
-  - Executor: `claude-haiku-5-5`, two apply runs.
-  - Judge: Agent `sonnet`, 171k + 26k tokens (two rounds).
+  - Planner: Agent `opus`, 432k tokens, about 69 minutes.
+  - Executor: `claude-haiku-5-5`, one apply run.
+  - Judge: Agent `sonnet`, 138k tokens, about 16 minutes.
   - All three are Anthropic, so judge independence is model-level only (flagged). Metered spend: $0.00.
-- **Process note:** the round-2 judgement took only 4 minutes, so the controller re-ran three mutants against it; all were killed in the rows the judge named.
+- **Process notes:**
+  - The judging round was short, so the controller re-ran six mutants against it. Five were killed and one is equivalent by a schema CHECK.
+  - A new load-sensitive broker test turned up and was attributed before the retry.
+  - The branch was pushed before its secret scan. The scan run straight afterwards was clean.
 - **Bookkeeping thread:** #635 (next rotation Monday 2026-11-30 07:00 local).
