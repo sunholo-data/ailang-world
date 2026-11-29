@@ -35,7 +35,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 	branch := p.start.Branch
 	pushLog := filepath.Join(f.home, "git-push-log")
 	race := filepath.Join(f.home, "push-race")
-	other := presetGit(t, repo, "--git-dir="+p.bare, "commit-tree", "-m", "not an ancestor", presetGit(t, repo, "--git-dir="+p.bare, "rev-parse", "HEAD^{tree}"))
+	other := presetGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "--git-dir="+p.bare, "commit-tree", "-m", "not an ancestor", presetGit(t, repo, "--git-dir="+p.bare, "rev-parse", "HEAD^{tree}"))
 	// The fake git maps the approved remote to the bare repository for exact ref reads and pushes,
 	// logs each push's argv, and (push-race) moves the ref after the runner's read.
 	writeFinishTestTool(t, &f.c, f.c.ToolDirs[0], "git", "for arg; do case \"$arg\" in fetch|clone|pull|send-pack|fetch-pack|receive-pack|upload-pack|remote|submodule) touch "+shellQuote(p.trace)+"; exit 96;; esac; done\n"+
