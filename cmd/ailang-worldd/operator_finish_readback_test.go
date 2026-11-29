@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -125,6 +126,31 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 			if p.proxied(c.method, c.path) != c.want {
 				t.Fatalf("object proxy %s %s: want %v", c.method, c.path, c.want)
 			}
+		}
+	})
+	// S10e (judge-455 J56): the narrowing holds at the fake daemon's use site too. With only the
+	// decision named, a GET of the request object reaches the default arm's refusal, unread.
+	t.Run("readback/objects-use-site", func(t *testing.T) {
+		named, reads := *p.objects, len(*p.objectReads)
+		*p.objects, *p.capture, *p.refused = named[:1], true, nil
+		defer func() { *p.objects, *p.capture, *p.refused = named, false, nil }()
+		c := finishClient("")
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			req, err := http.NewRequest(method, c.base+named[1], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := c.http.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("%s %s through the fake daemon: %d, want the default arm's refusal", method, named[1], res.StatusCode)
+			}
+		}
+		if want := []string{"GET " + named[1], "POST " + named[1]}; !slices.Equal(*p.refused, want) || len(*p.objectReads) != reads {
+			t.Fatalf("refused %v, want %v; object reads %v", *p.refused, want, *p.objectReads)
 		}
 	})
 	// S10d: a consumed card has no confirm link.

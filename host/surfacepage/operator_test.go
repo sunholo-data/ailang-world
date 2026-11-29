@@ -165,7 +165,7 @@ assert.equal(statusFor({...s,confirmHref:v},p).confirmHref,v);
 assert.equal(statusFor(s,p).confirmHref,'');
 for (const bad of [v+'x','x'+v,v+'\n','x\n'+v,v+'\nx',v.toUpperCase(),'/surface/confirm/vr-0123456789ABCDEF',v.slice(0,-1),v+'0',
   '/surface/confirm/vr-0123456789abcdeg','/surface/confirm/xr-0123456789abcdef','/surface/confirm/0123456789abcdef','/surface/confirm/vr-',
-  v+'?x',v+'#x',v+'/','//localhost'+v,'https://localhost:7644'+v,'http://user@localhost'+v,'/surface/confirm/../confirm/vr-0123456789abcdef',
+  v+'?x',v+'#x',v+'/','/'+v,'//localhost'+v,'https://localhost:7644'+v,'http://user@localhost'+v,'/surface/confirm/../confirm/vr-0123456789abcdef',
   '/surface/confirmations/vr-0123456789abcdef',p+'/confirm',h,{toString:()=>v},[v],1,null])
   assert.equal(statusFor({...s,confirmHref:bad},p).confirmHref,'',JSON.stringify(bad));
 for (const episode of ['A', '_a', '-a', 'a_b', '', 'a'.repeat(65), 'a\n','!a','!\na']) assert.equal(statusFor({...s,episode},p),null);
