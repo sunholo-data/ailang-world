@@ -6,21 +6,53 @@
     "errors": []
   },
   "verify": {
+    "evidence_schema": "ailang.verification-evidence/v1",
+    "numeric_model": {
+      "float_sort": "Real",
+      "int_sort": "Int",
+      "runtime_equivalence": "not_established",
+      "int_overflow": "reported",
+      "float_nan": "operations_checked"
+    },
+    "runtime_contracts": "not_measured",
+    "outcome": "error",
+    "obligations": 2,
     "available": true,
     "verified": 1,
     "counterexample": 0,
+    "inconclusive": 0,
     "skipped": 0,
     "errors": 1,
     "results": [
       {
         "function": "good",
         "status": "verified",
-        "duration": 6576125
+        "duration": 4540583,
+        "caveats": [
+          {
+            "kind": "int_overflow",
+            "detail": "an int + - * may leave the int64 range for some inputs (runtime int wraps at 64 bits); bound the inputs in requires, or run with --int-model=int64 to make this a violation",
+            "model": [
+              {
+                "name": "x",
+                "sort": "Int",
+                "value": "9223372036854775807"
+              },
+              {
+                "name": "result",
+                "sort": "Int",
+                "value": "9223372036854775808"
+              }
+            ]
+          }
+        ]
       },
       {
-        "function": "showInt",
-        "status": "error",
-        "reason": "encoding error: cannot encode ensures clause: let value: unsupported application: $builtin.show([x])"
+        "reason_code": "solver_unknown",
+        "function": "countAllowed",
+        "status": "unknown",
+        "duration": 7148708,
+        "bounded_depth": 2
       }
     ]
   }

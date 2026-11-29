@@ -9,7 +9,8 @@
 # `t.Skip()` silently when neither binary env var is set (pinnedBinary), so a bare
 # `go test` would report `ok` with the load-bearing replay assertions never
 # running — the exact silent-skip class the mission forbids. This gate FAILS
-# LOUDLY if AILANG_BIN is unset OR the binary it names does not report v0.41.0 —
+# LOUDLY if AILANG_BIN is unset OR the binary it names does not report v0.64.1 (every
+# role moved there on 2026-11-29, row 275 S2) —
 # ONE pin, tracking current AILANG — turning a would-be false-green into a red local
 # gate that mirrors CI (where the go-verify job exports it before invoking this script).
 # Locally, the operator exports AILANG_BIN=$HOME/.pinned-ailang/ailang (moved off /tmp
@@ -242,7 +243,7 @@ fi
 
 if [ -z "${AILANG_BIN:-}" ]; then
   echo "✗ AILANG_BIN is unset — host/replay and host/verifygate tests would t.Skip() silently and this gate would be false-green." >&2
-  echo "  Export the pinned released v0.41.0 binary, e.g. AILANG_BIN=$HOME/.pinned-ailang/ailang" >&2
+  echo "  Export the pinned released v0.64.1 binary, e.g. AILANG_BIN=$HOME/.pinned-ailang/v0.64.1/ailang" >&2
   exit 1
 fi
 
@@ -264,8 +265,8 @@ ver="$("$AILANG_BIN" --version 2>/dev/null)" || {
 # tightening this cannot red CI. The world-package / verifygate pin moved v0.30.0→v0.41.0 on
 # 2026-09-21 (7a262c3, "with the world package").
 ver_tok="$(printf '%s\n' "$ver" | head -1 | awk '{print $2}')"
-if [ "$ver_tok" != 'v0.41.0' ]; then
-  echo "✗ AILANG_BIN=$AILANG_BIN does not report exactly v0.41.0 (got: ${ver_tok:-<none>}) — the world-package / verifygate pin moved to v0.41.0 on 2026-09-21." >&2
+if [ "$ver_tok" != 'v0.64.1' ]; then
+  echo "✗ AILANG_BIN=$AILANG_BIN does not report exactly v0.64.1 (got: ${ver_tok:-<none>}) — the world-package / verifygate pin moved to v0.64.1 on 2026-11-29." >&2
   echo "  A -dirty or -N-g<sha> suffix is a REJECTION, not a match: dev builds are forbidden by CLAUDE.md." >&2
   exit 1
 fi

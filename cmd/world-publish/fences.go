@@ -64,7 +64,7 @@ const (
 // layer that defeats automation is the controlling-terminal check in tty.go.
 // Stating that here is deliberate: an operator who believes this phrase is the
 // security boundary will eventually route around the one that is.
-const attendedPhrase = "publish world/core@0.1.2 irreversibly"
+const attendedPhrase = "publish world/core@0.1.3 irreversibly"
 
 // frozenPackageVersion is the ONE version this command may publish. The scope
 // grammar already makes an approval for 0.1.0 unable to authorize 0.1.1; this
@@ -74,8 +74,11 @@ const attendedPhrase = "publish world/core@0.1.2 irreversibly"
 // host/broker/testdata/metadata_world_core_0.1.0.json and is never rewritten.
 // Moved 0.1.1 -> 0.1.2 by row 260 (contracts type-check under AILANG v0.60.4;
 // adds Eq on two exported enums, no exported signature change). 0.1.1 is
-// PUBLISHED (2026-10-02) and immutable.
-const frozenPackageVersion = "0.1.2"
+// PUBLISHED (2026-10-02) and immutable. Moved 0.1.2 -> 0.1.3 by row 275 S2
+// (inline test rows on applyRevision, no exported signature change); 0.1.2 is
+// PUBLISHED (2026-11-16) and immutable. 0.1.3 is a LOCAL candidate: publishing
+// it needs Mark.
+const frozenPackageVersion = "0.1.3"
 
 // frozenCompilerVersion is the pinned compiler the ready packet was projected
 // with. It is stated here INDEPENDENTLY of the golden so the comparison in

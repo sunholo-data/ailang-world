@@ -6,28 +6,41 @@
     "errors": []
   },
   "verify": {
+    "evidence_schema": "ailang.verification-evidence/v1",
+    "numeric_model": {
+      "float_sort": "Real",
+      "int_sort": "Int",
+      "runtime_equivalence": "not_established",
+      "int_overflow": "reported",
+      "float_nan": "operations_checked"
+    },
+    "runtime_contracts": "not_measured",
+    "outcome": "counterexample",
+    "obligations": 1,
     "available": true,
     "verified": 0,
     "counterexample": 1,
+    "inconclusive": 0,
     "skipped": 0,
     "errors": 0,
     "results": [
       {
+        "reason_code": "counterexample",
         "function": "notTwice",
         "status": "counterexample",
         "model": [
           {
-            "name": "$p_x",
+            "name": "x",
             "sort": "Int",
             "value": "0"
           },
           {
             "name": "result",
             "sort": "Int",
-            "value": "(+ (* 2 $p_x) 1)"
+            "value": "1"
           }
         ],
-        "duration": 5819583
+        "duration": 4646250
       }
     ]
   }

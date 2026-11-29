@@ -1,12 +1,18 @@
 module fixtures/encerror
 
--- Scratch fixture (row 26 design evidence): interpolation in ensures is
--- unencodable (world/logepoch.ail records the same class on v0.41.0).
-export func showInt(x: int) -> string ! {}
-ensures { result == "v${x}" }
-tests [
-  ((1), "v1")
-]
+-- Scratch fixture (row 26 design evidence): a contract ai-check reports as a
+-- verify ERROR. Until row 275 S2 the shape was string interpolation in ensures,
+-- an encoding error on v0.41.0; AILANG v0.64.1 SKIPS that shape instead, so the
+-- fixture now uses the one measured v0.64.1 error class: an unbounded recursive
+-- count over [string] returns solver_unknown (ERROR), where the [int] analogue
+-- is INCONCLUSIVE (sunholo-data/ailang#2494). If upstream fixes #2494, the
+-- revalidation test reds on the next pin move, as it should.
+export func countAllowed(xs: [string]) -> int ! {}
+ensures { result >= 0 }
+tests [ ((["ok", "no", "ok"]), 2) ]
 {
-  "v${x}"
+  match xs {
+    [] => 0,
+    x :: rest => (if x == "ok" then 1 else 0) + countAllowed(rest)
+  }
 }

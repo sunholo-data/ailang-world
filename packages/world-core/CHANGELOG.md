@@ -1,5 +1,18 @@
 # Changelog — world/core
 
+## 0.1.3 — 2026-11-29
+
+**Test-only release: `applyRevision` carries inline test rows.** No exported signature, contract
+or function body changed, so both interface hashes are unchanged from 0.1.2.
+
+- `world/transitions.ail` `applyRevision` gains two record-valued `tests` rows (a world at
+  revision 0 and at revision 41). World's Go transcription of the law (`host/coordinator/plan.go`
+  `planCommit`) replays them in a drift test, so the Go and the law cannot drift apart.
+- Record-valued test expectations need AILANG v0.64.1 (v0.41.0 cannot evaluate them); World's
+  pins moved there on 2026-11-29 (row 275 S2).
+
+Contracts: **16 verified, 0 refuted**. Effects: still **none**.
+
 ## 0.1.2 — 2026-11-16
 
 **Compiler-compatibility release: the kernel's contracts type-check under AILANG v0.60.4**, which

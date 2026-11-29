@@ -1,10 +1,10 @@
-Publishing world/core@0.1.2...
-→ quality world/core@0.1.2 (-)
+Publishing world/core@0.1.3...
+→ quality world/core@0.1.3 (-)
   compile:   ✓ 5 files
-  contracts: ✓ 16/16 verified, 0 refuted, 3 uncontracted exports (0.1s)
+  contracts: ✓ 16/16 verified, 0 refuted, 3 uncontracted exports (0.2s)
   interface: ✓ v2 b25fe03155db… (53 signatures)
   effects:   max []  rank_max -  ceiling_declared true
-  release:   kind feature  changelog_section true
+  release:   kind fix  changelog_section true
   docs:      AGENT.md false  ai_summary true
   style:     19 exported funcs, 19 pure (100%)
   tests:     [attested] 0 files, 0 passed, 0 failed — no *_test.ail files; inline test blocks are not yet discovered in package mode (m-package-test-discovery)
@@ -16,8 +16,8 @@ Publishing world/core@0.1.2...
 
 ✓ no gates
 
-  Tarball: 11030 bytes (sha256:be02038ea1e5dd77d...)
-  Content hash: sha256:359a82fde07d8e900...
+  Tarball: 11401 bytes (sha256:2fa070843bebb57f3...)
+  Content hash: sha256:47164148e5d56021a...
   Interface hash: sha256:d16cc88270ff4c4ea...
   Exports: [world/types world/contracts world/transitions world/logepoch]
   Effects: []

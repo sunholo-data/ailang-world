@@ -7,17 +7,21 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/capsule"
 )
 
-// runFull is run with stderr: the interpreter warns MOD010 on stderr only when
-// it COMPILES a module whose header differs from the staging path, which every
-// se-tools source does (module se_tools/*). That warning is the deterministic
-// warmth witness (P-M4); output equality alone cannot see a stale template
-// (P-M3: the interpreter silently recompiles).
+// runFull is run with stderr, which carries the warmth witness (P-M4); output
+// equality alone cannot see a stale template (P-M3: the interpreter silently
+// recompiles). Until row 275 S2 the witness was MOD010, which the interpreter
+// printed only when it COMPILED a module whose header differs from the staging
+// path. AILANG v0.64.1 prints MOD010 on every run, so the witness is now the
+// cache's own: a poisoned entry-module core in the template makes a run that
+// reads the template say CACHE_INVALID (and recompile it, still succeeding),
+// on both releases.
 func (r *seToolsRig) runFull(e seToolsEntry, input string) capsule.Result {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -44,7 +48,24 @@ func (r *seToolsRig) buildTemplate(e seToolsEntry) {
 	}
 }
 
-func compiledStderr(res capsule.Result) bool { return bytes.Contains(res.Stderr, []byte("MOD010")) }
+func readTemplate(res capsule.Result) bool {
+	return bytes.Contains(res.Stderr, []byte("CACHE_INVALID"))
+}
+
+// poisonTemplate corrupts e's template entry-module core; it fails when the
+// template holds none, so a hollow template is caught here too.
+func (r *seToolsRig) poisonTemplate(e seToolsEntry) {
+	r.t.Helper()
+	cores, err := filepath.Glob(filepath.Join(r.arch.CapsuleTemplateDir(r.interp, r.source(e)), "compile", "modules", "host__capsule__main*", "core.gob"))
+	if err != nil || len(cores) == 0 {
+		r.t.Fatalf("%s: template holds no compiled entry module core (glob %v, err %v)", e.ID, cores, err)
+	}
+	for _, c := range cores {
+		if err := os.WriteFile(c, []byte("poisoned by the warmth witness"), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
 
 // AC3.3 (MUT-STALE-KEY): per se-tools phase, a run from the publication-built
 // template emits the same bytes as a cold run AND does not recompile; a cold
@@ -69,18 +90,19 @@ func TestCapsuleWarmEqualsColdForSeTools(t *testing.T) {
 			rig.dropTemplate(e)
 			coldBefore := rig.runner.ColdRuns()
 			cold := rig.runFull(e, p.input)
-			if !compiledStderr(cold) || rig.runner.ColdRuns() != coldBefore+1 {
-				t.Fatalf("cold arm: MOD010=%v ColdRuns %d -> %d; want a compiling run counted cold", compiledStderr(cold), coldBefore, rig.runner.ColdRuns())
+			if readTemplate(cold) || rig.runner.ColdRuns() != coldBefore+1 {
+				t.Fatalf("cold arm: read a cache=%v ColdRuns %d -> %d; want an uncached run counted cold", readTemplate(cold), coldBefore, rig.runner.ColdRuns())
 			}
 			// The cold run lazily promoted its own cache. Drop it so the warm
 			// arm runs from the PUBLICATION-built template, not the run-promoted
 			// one (judge N2: otherwise a hollow check-built template is invisible).
 			rig.dropTemplate(e)
 			rig.buildTemplate(e)
+			rig.poisonTemplate(e)
 			coldBefore = rig.runner.ColdRuns()
 			warm := rig.runFull(e, p.input)
-			if compiledStderr(warm) || rig.runner.ColdRuns() != coldBefore {
-				t.Fatalf("warm arm: MOD010=%v ColdRuns %d -> %d (stderr %q); want a template-served run", compiledStderr(warm), coldBefore, rig.runner.ColdRuns(), warm.Stderr)
+			if !readTemplate(warm) || rig.runner.ColdRuns() != coldBefore {
+				t.Fatalf("warm arm: read the template=%v ColdRuns %d -> %d (stderr %q); want a template-served run", readTemplate(warm), coldBefore, rig.runner.ColdRuns(), warm.Stderr)
 			}
 			if !bytes.Equal(warm.Stdout, cold.Stdout) {
 				t.Fatalf("warm stdout differs from cold:\nwarm %s\ncold %s", warm.Stdout, cold.Stdout)
@@ -94,9 +116,17 @@ func TestCapsuleWarmEqualsColdForSeTools(t *testing.T) {
 		rig.dropTemplate(exec)
 		rig.buildTemplate(read)
 		rig.buildTemplate(exec)
+		// Poison only read's template: a key that ignored the source would serve
+		// it to workspace-exec, which would then say CACHE_INVALID.
+		rig.poisonTemplate(read)
 		res := rig.runFull(exec, planInput(`{"command":"test","args":["-run=X"]}`))
-		if compiledStderr(res) {
-			t.Fatalf("workspace-exec compiled although its own template was built (stderr %q): the template key ignores the source", res.Stderr)
+		if readTemplate(res) {
+			t.Fatalf("workspace-exec read ailang-read's poisoned template (stderr %q): the template key ignores the source", res.Stderr)
+		}
+		// Positive control: workspace-exec does read its own template.
+		rig.poisonTemplate(exec)
+		if res := rig.runFull(exec, planInput(`{"command":"test","args":["-run=X"]}`)); !readTemplate(res) {
+			t.Fatalf("workspace-exec did not read its own template (stderr %q): the arm above cannot discriminate", res.Stderr)
 		}
 	})
 }

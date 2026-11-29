@@ -4,13 +4,15 @@
 //
 // It parses the literal subset scalar and record laws use: ints, strings (with \" and \\
 // escapes), booleans, tuples, records ({ field: value, ... }) and constructors (Name or
-// Name(args)); records and constructors are argument values only.
+// Name(args)); constructors are argument values only, and a record may also be a law's
+// expected value (row 275 S2: world/transitions.ail applyRevision returns a World).
 // Sketches whose rows hold lists keep their own richer parser
 // (host/broker/execargs_drift_test.go). It is a test helper: callers pass their
 // testing.TB, and every parse failure is fatal.
 package sketchtest
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"regexp"
@@ -121,13 +123,14 @@ func Replay(tb testing.TB, laws map[string][]Row, mirrors map[string]Mirror, min
 		distinct := map[any]bool{}
 		for _, row := range laws[name] {
 			total++
-			if row.Want == nil || !reflect.TypeOf(row.Want).Comparable() {
-				tb.Fatalf("sketch line %d %s: expected value %T is not a scalar; records are argument values only", row.Line, name, row.Want)
+			key, ok := wantKey(row.Want)
+			if !ok {
+				tb.Fatalf("sketch line %d %s: expected value %T is neither a scalar nor a record", row.Line, name, row.Want)
 			}
-			if got := mirrors[name](tb, row.Args); got != row.Want {
+			if got := mirrors[name](tb, row.Args); !reflect.DeepEqual(got, row.Want) {
 				tb.Errorf("sketch line %d %s%v: Go mirror = %#v, sketch expects %#v", row.Line, name, row.Args, got, row.Want)
 			}
-			distinct[row.Want] = true
+			distinct[key] = true
 		}
 		if len(distinct) < 2 {
 			tb.Errorf("sketch law %s has %d distinct expected value(s); it needs at least 2", name, len(distinct))
@@ -137,6 +140,25 @@ func Replay(tb testing.TB, laws map[string][]Row, mirrors map[string]Mirror, min
 		tb.Fatalf("parsed %d sketch rows; expected at least %d", total, minRows)
 	}
 	return total
+}
+
+// wantKey is an expected value's identity for the distinct-values floor: the value itself
+// for a scalar, and its canonical text for a record (fmt prints map keys sorted, and a
+// record's fields are scalars or records). Anything else is refused.
+func wantKey(v any) (any, bool) {
+	switch w := v.(type) {
+	case nil:
+		return nil, false
+	case map[string]any:
+		for _, f := range w {
+			if _, ok := wantKey(f); !ok {
+				return nil, false
+			}
+		}
+		return fmt.Sprintf("%v", w), true
+	default:
+		return v, reflect.TypeOf(v).Comparable()
+	}
 }
 
 // Int, Str and Bool read argument i of a row with its expected type.

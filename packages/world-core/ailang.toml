@@ -1,6 +1,6 @@
 [package]
 name = "world/core"
-version = "0.1.2"
+version = "0.1.3"
 edition = "1"
 ailang = ">=0.30.0"
 module_prefix = "world"
@@ -10,8 +10,10 @@ description = "AILANG World's pure semantic core"
 # release this is. 0.1.0 was the first publish, so `feature`; 0.1.1 keeps `feature`
 # (D-WORLD-41: five added proven contracts are a capability; no exported signature changed).
 # 0.1.2 keeps `feature` (row 260: adds `Eq` on two exported enums; no signature changed).
+# 0.1.3 is `fix` (row 275 S2: adds inline test rows on applyRevision only; nothing exported,
+# no contract and no law changed).
 [release]
-kind = "feature"
+kind = "fix"
 
 [metadata]
 # PUB021 wants a GitHub tree URL: without one, no agent serves the pkg:world/core
