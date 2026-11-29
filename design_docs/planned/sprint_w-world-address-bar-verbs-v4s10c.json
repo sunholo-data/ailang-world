@@ -1,0 +1,451 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s10c",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s10c-sprint-plan.md",
+ "previous_sprint": "fb2d1a1c",
+ "base_commit": "d32a3bf96647c206f91250048ec957af2a822baa",
+ "queue_row": 243,
+ "iteration": 454,
+ "phase": "sprint-plan",
+ "sprint_number": "10c",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "cut": {
+  "cap_loc": 1400,
+  "outcome": "B",
+  "selected_loc": 735,
+  "measure": "git diff -M --numstat d32a3bf96647c206f91250048ec957af2a822baa HEAD -- cmd host docs app",
+  "deferred": "S10d: the linked card in Chrome as the second key gesture on the one stable action URL, with expiry (plan section 8)",
+  "why": "Carried findings, then read-back + F6 + the durable push reservation together (a read-back with no consumer is not admissible); the Chrome gesture needs a finish flow in the live-Chrome harness and a card.js confirm link, the riskiest piece, and is independently useful only over M2"
+ },
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Carried findings: m3-link-err (put reads and puts the link receipt; card/link-conflict), Protected (card/protected-freeze), schema-9 put through the guard",
+   "expected_cumulative_numstat": 88,
+   "increment": 88,
+   "files": 4
+  },
+  {
+   "id": "M2",
+   "title": "Read-back with the card's own bytes (pollVerbRequest, RecheckVerb, readBackFinishDecision), F6 pre-dispatch fence, and the durable push reservation (ReserveOperatorFinishPush), once",
+   "expected_cumulative_numstat": 735,
+   "increment": 657,
+   "files": 13
+  }
+ ],
+ "deferred_milestones": [
+  {
+   "id": "S10d",
+   "rows": [
+    "confirmHref status field and card.js confirm link (asset hashes, CSP)",
+    "Chrome V3 second gesture on the one stable action URL, with expiry",
+    "judge-447 C-01 on-page form for a finish review",
+    "QUICKSTART second-gesture walkthrough run as printed"
+   ],
+   "compiled": false,
+   "size_estimate": 330
+  }
+ ],
+ "design_measured_at": "d32a3bf96647c206f91250048ec957af2a822baa",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter454-row243-v4s10c",
+ "branch": "sprint/world-iter454-row243-v4s10c",
+ "sprint": "S10c",
+ "estimate_loc": 735,
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "authority": [
+  "D-WORLD-119 = A",
+  "D-WORLD-120 = A",
+  "D-WORLD-122 = A (attended; fake presets only here)"
+ ],
+ "scope": {
+  "in": [
+   "M1 carried findings: m3-link-err, Protected, schema-9 put, second-process disposition",
+   "M2 read-back with own bytes, F6, the push reservation, status/CLI lines, QUICKSTART"
+  ],
+  "out": [
+   "Chrome second gesture and card confirm link (S10d)",
+   "push, label, PR, finish record, detach, revoke (S11)",
+   "schema change or migration",
+   "any .ail change"
+  ]
+ },
+ "durable_outcome": {
+  "choice": "i",
+  "writer": "store.ReserveOperatorFinishPush",
+  "evidence": [
+   "operator_schema.sql:49-50 step kind 'push' exists; :53 phase reserved/observed; :61 reserved carries no receipt",
+   "option ii needs a kind CHECK change = table rebuild (schema 11) + parity tests",
+   "ReserveOperatorStep requires claimed/running and unexpired prep (operator_steps.go:36); an awaiting action's prep has expired; design 4.3 step 4"
+  ],
+  "identity": "<request id>@<decision ref>",
+  "deadline": "card.ExpiresAt (earlier than the scope's +900 s)",
+  "state": "stays awaiting-pr-confirmation; generation +1"
+ },
+ "expected_snapshots": {
+  "M1": {
+   "path": "$STATE/snap/M1",
+   "status": 4,
+   "deleted": 0,
+   "manifest": 4
+  },
+  "M2": {
+   "path": "$STATE/snap/M2",
+   "status": 13,
+   "deleted": 0,
+   "manifest": 13
+  }
+ },
+ "production_caller_census": {
+  "request": [
+   1,
+   1,
+   1
+  ],
+  "judge": [
+   1,
+   1,
+   1
+  ],
+  "store-confirm": [
+   1,
+   1,
+   1
+  ],
+  "claim": [
+   2,
+   2,
+   2
+  ],
+  "private-entry": [
+   1,
+   1,
+   1
+  ],
+  "local-commit": [
+   1,
+   1,
+   1
+  ],
+  "attended-commit": [
+   1,
+   1,
+   1
+  ],
+  "worktree-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-label": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-view-pr": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-create-pr": [
+   1,
+   1,
+   1
+  ],
+  "finish-record": [
+   1,
+   1,
+   1
+  ],
+  "finish-detach": [
+   2,
+   2,
+   2
+  ],
+  "finish-revoke": [
+   2,
+   2,
+   2
+  ],
+  "v3-put": [
+   2,
+   2,
+   2
+  ],
+  "v3-consume": [
+   1,
+   1,
+   1
+  ],
+  "card-live-read": [
+   1,
+   1,
+   1
+  ],
+  "card-live-guard": [
+   3,
+   3,
+   3
+  ],
+  "card-link": [
+   1,
+   1,
+   1
+  ],
+  "card-read": [
+   1,
+   1,
+   2
+  ],
+  "card-select": [
+   1,
+   1,
+   1
+  ],
+  "finish-select": [
+   1,
+   1,
+   1
+  ],
+  "label-probe-site": [
+   2,
+   2,
+   2
+  ],
+  "auth-prepare": [
+   2,
+   2,
+   2
+  ],
+  "reusable-approval": [
+   1,
+   1,
+   1
+  ],
+  "poll-verb": [
+   1,
+   1,
+   2
+  ],
+  "recheck-verb": [
+   1,
+   1,
+   1
+  ],
+  "decision-read-back": [
+   1,
+   1,
+   2
+  ],
+  "live-runner": [
+   2,
+   2,
+   3
+  ],
+  "push-reservation": [
+   0,
+   0,
+   1
+  ],
+  "read-back-turn": [
+   0,
+   0,
+   1
+  ],
+  "pre-dispatch-fence": [
+   0,
+   0,
+   1
+  ]
+ },
+ "existing_tests_edited": [
+  "TestOperatorFinishRouteWorker (route_test: report hook, objects GET proxy, readBack call; issue_test: cardRows + push witness, card/issued wording)",
+  "TestOperatorFinishLinkedCardSchema9 (host/store)"
+ ],
+ "existing_tests_deleted": [],
+ "new_files": [
+  "cmd/ailang-worldd/operator_finish_readback.go",
+  "cmd/ailang-worldd/operator_finish_readback_test.go",
+  "host/store/operator_finish_push_test.go"
+ ],
+ "existing_production_edited": [
+  "cmd/ailang-worldd/operator_finish_card.go",
+  "cmd/ailang-worldd/operator_finish_runner.go",
+  "cmd/ailang-worldd/operator_runner.go",
+  "host/store/operator_finish_card.go",
+  "host/store/operator_finish.go",
+  "host/daemon/surface_operator_read.go"
+ ],
+ "carried_findings": {
+  "m3-link-err": "KILLED at TestOperatorFinishRouteWorker/card/link-conflict (link-only failure via a concurrent generation bump during the freeze's report fetch); putFinishCard now reads and puts the link receipt; s10c-put-read-err-m1 KILLED (M1), s10c-put-read-err EQUIVALENT alone on M2 with double-link-err-put-read EQUIVALENT-PROVEN",
+  "Protected": "card/protected-freeze: s10c-protected-prompt and s10c-protected-body KILLED",
+  "schema-9 put": "TestOperatorFinishLinkedCardSchema9 two puts on schema 9, standalone S3 supersede pinned; s10c-guard-v9 KILLED",
+  "second runner process": "UNMEASURED by a real second OS process; writers refuse on the heartbeat row (cross-process by construction), pinned by replaced-runner, live-claim-owner, live-owner-not-stolen, readback/live-owner; kernel lock is flock on an open file description, pinned by TestOperatorRunnerKernelLock; residual: liveRunner read vs write TOCTOU in one writer turn (S11 candidate)",
+  "item 0": "readback/reserved at ExpiresAt-1 after a confirmation at CreatedAt+10 under restarted-runner-4, owner kept; premise about scope older than card found false (card 600 s, scope 900 s)"
+ },
+ "mutants": {
+  "named_ids": 69,
+  "ids": [
+   "m3-link-err",
+   "s10c-put-read-err-m1",
+   "s10c-put-read-err",
+   "double-link-err-put-read",
+   "s10c-link-gen",
+   "s10c-put-order-live",
+   "s10c-protected-prompt",
+   "s10c-protected-body",
+   "s10c-guard-v9",
+   "s10c-sel-approved",
+   "s10c-sel-approved-cmd",
+   "s10c-sel-push",
+   "s10c-sel-push-cmd",
+   "s10c-res-receipt",
+   "s10c-res-bytes",
+   "s10c-res-digest",
+   "s10c-res-challenge",
+   "s10c-res-expiry",
+   "s10c-res-approver",
+   "s10c-res-decision",
+   "s10c-res-owner",
+   "s10c-res-state",
+   "s10c-res-card-owner",
+   "s10c-res-push-exists",
+   "s10c-res-deadline",
+   "s10c-res-before",
+   "s10c-res-no-approver",
+   "s10c-res-no-decision",
+   "s10c-res-gen-select",
+   "s10c-res-digest-cas",
+   "s10c-res-gen-update",
+   "double-res-gen",
+   "s10c-res-outcome",
+   "double-res-outcome",
+   "s10c-res-advance",
+   "s10c-res-identity",
+   "s10c-journal-push",
+   "s10c-journal-kinds",
+   "s10c-dispatch-found",
+   "s10c-dispatch-reput",
+   "s10c-own-expiry",
+   "s10c-own-swap",
+   "s10c-own-id",
+   "s10c-poll-err",
+   "s10c-outcome",
+   "double-poll-err-outcome",
+   "s10c-poll-refusal",
+   "s10c-poll-refusal-key",
+   "s10c-decision",
+   "s10c-decision-scope",
+   "s10c-lock-busy",
+   "s10c-lock-err",
+   "s10c-live-reserve",
+   "s10c-reserve-err",
+   "s10c-fence-call",
+   "s10c-f6-body-err",
+   "s10c-f6-config",
+   "s10c-f6-branch",
+   "s10c-f6-head",
+   "s10c-f6-title",
+   "double-f6-head-title",
+   "s10c-f6-body",
+   "s10c-refusal-f6",
+   "s10c-refusal-approval",
+   "s10c-status-cli",
+   "s10c-status-cli-cond",
+   "s10c-status-daemon",
+   "s10c-status-daemon-cond",
+   "s10c-status-issued"
+  ],
+  "final": {
+   "KILLED": 55,
+   "EQUIVALENT-PROVEN": 5,
+   "SURVIVED (equivalent half)": 7,
+   "must-live": 2,
+   "INSTRUMENT-FAILURE": 0
+  },
+  "ledgers": {
+   "M1": "$S/final-ledger-M1",
+   "M2": "$S/final-ledger-M2",
+   "M2-rerun": "$S/final-M2-rerun/ledger"
+  }
+ },
+ "verification": {
+  "base": "$STATE/base",
+  "base_done": "ALL_DONE for d32a3bf96647c206f91250048ec957af2a822baa",
+  "gates": "$S/gates.sh",
+  "outside": "$S/outside.sh",
+  "named": "$S/named-mutants.sh",
+  "named_mutant_ids": "$S/named-mutant-ids.txt",
+  "race": {
+   "cmd_added_min_s": 0.0,
+   "daemon_added_min_s": 0.0,
+   "cmd_readings_M2": [
+    0.0,
+    0.15,
+    2.16
+   ],
+   "daemon_readings_M2": [
+    0.0,
+    0.05,
+    0.2
+   ],
+   "cmd_readings_M1": [
+    1.03,
+    1.82,
+    0.0
+   ],
+   "daemon_readings_M1": [
+    0.34,
+    0.93,
+    0.0
+   ]
+  },
+  "chrome": "st-M2 6/8 PASS, base 7/8 PASS; every failure (stage and base) at the first bar step line 224 under load; PENDING quiet-rig rerun",
+  "semantic_share": "rc 0 on st-M2; test_semantic_share 10 passed 0 failed",
+  "pending": [
+   "/bin/bash $S/outside.sh $S/st-M2 M2 whole",
+   "/bin/bash $S/outside.sh $S/st-M2 M2 chrome (quiet rig)"
+  ]
+ },
+ "design_premises_found_false": [
+  "S10b plan section 8 item 0 / judge-453 N3: the recorded scope (+900 s) is never older than the card; the card lives 600 s (approval.VerbRequestLifetime, host/approval/verb.go:25) and the scope 900 s from the same freeze clock",
+  "ReadOperatorFinishJournal projected only checks and commit (host/store/operator_finish.go:44): a push reservation was invisible to status",
+  "finishRefusal (operator_runner.go:187) printed a generic line for every new class"
+ ],
+ "planner_decisions": [
+  "Durable outcome (i): push reservation, no migration",
+  "Write admission deadline is the card's own expiry",
+  "The action stays awaiting-pr-confirmation; the selector offers an approved card until its push is reserved",
+  "F6 reads git through the existing operatorFinishGit site; no new subprocess or context root",
+  "Outcome B: Chrome second gesture is S10d"
+ ],
+ "roundtrip": {
+  "result": "FINAL_APPLY_RC 0",
+  "receipt": "$S/section7.raw",
+  "stages": [
+   "M1",
+   "M2"
+  ],
+  "diff": {
+   "M1": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   },
+   "M2": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ }
+}

@@ -114,15 +114,24 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	checks, outcomes := 0, 0
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
+	var reportFetched func() // S10c: a concurrent writer while the runner reads the report
 	original := finishClient
 	t.Cleanup(func() { finishClient = original })
 	finishClient = func(string) *client {
 		return memoryDaemon(func(w http.ResponseWriter, r *http.Request) {
+			// S10c: the read-back's world decision, read from the real daemon (read-only).
+			if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/objects/") {
+				fmt.Fprint(w, request("GET", r.URL.RequestURI(), nil, nil))
+				return
+			}
 			switch r.URL.Path {
 			case "/v1/episodes/" + start.Episode + "/report":
 				if reportDown {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					return
+				}
+				if reportFetched != nil {
+					reportFetched()
 				}
 				if reportMalformed {
 					raw, _ := json.Marshal(rep)
@@ -331,7 +340,8 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 
 	probe := finishRechecks{f: f, start: start, report: &rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
-		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed}
+		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed, fetched: &reportFetched, request: request,
+		signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
 	probe.inputs(t)
 	probe.catalogue(t)
 	probe.claim(t, raw)
@@ -412,6 +422,12 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		request("GET", status.StatusHref, nil, &status)
 		return status.Reason
 	})
+	// S10c: a key confirms the card on the real daemon; the runner reads it back and reserves the push.
+	probe.readBack(t, row, j, func() string {
+		status.Reason = ""
+		request("GET", status.StatusHref, nil, &status)
+		return status.Reason
+	})
 	if checks != 1 || outcomes != 1 {
 		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", checks, outcomes)
 	}
@@ -428,6 +444,9 @@ type finishRechecks struct {
 	startWire                        []byte
 	checks, outcomes                 *int
 	malformed                        *bool
+	fetched                          *func()
+	request                          func(method, path string, input any, out any) string
+	signVerb                         func([]byte) []byte
 }
 
 // Observe the entire credentials store (including action generations, passkey

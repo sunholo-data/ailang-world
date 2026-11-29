@@ -242,6 +242,14 @@ func TestOperatorFinishLinkedCardSchema9(t *testing.T) {
 		vrGet(t, c, r.RequestID).Outcome != VerbOutcomeApproved {
 		t.Fatalf("schema-9 standalone consume: %v", err)
 	}
+	// S10c (judge-453): PutVerbRequest's linked-card guard is schema 10's. A schema-9 put skips it
+	// and keeps V3's standalone S3: a newer request supersedes the episode's pending one.
+	older, newer := vrRow(t, 2, "w1", 1200), vrRow(t, 3, "w1", 1300)
+	vrPut(t, c, older, 1200)
+	vrPut(t, c, newer, 1300)
+	if got := vrGet(t, c, older.RequestID); got.Outcome != VerbOutcomeSuperseded || vrGet(t, c, newer.RequestID).Outcome != "" {
+		t.Fatalf("schema-9 put is not standalone: %+v", got)
+	}
 }
 
 // S10 plan §1.5 premise 3: NextOperatorFinish never revisits a committed action, so the V3

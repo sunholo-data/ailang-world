@@ -2212,12 +2212,27 @@ for ten minutes. The action card and `finish-status` then name it:
 
 <!-- operator-finish-card-fixture -->
 ```text
-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID issued at /surface/confirm/REQUEST-ID; the runner does not read it back yet
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID issued at /surface/confirm/REQUEST-ID; the runner reads it back after a key confirms it
 ```
 
-The runner does not yet read a confirmation back, push or open the pull
-request; that comes in a later sprint, so the commit is kept either way and the
-line above stays the same after a key confirms the card. If the runner process
+Confirm the card with the enrolled key at that path before it expires. On its
+next turn the runner reads the confirmation back with its own frozen request
+(never the stored row's values), checks that the worktree is still on the
+approved branch and commit with the approved remote, title and body, and
+admits the push. The action card and `finish-status` then print:
+
+<!-- operator-finish-readback-fixture -->
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted, and the runner does not push yet
+```
+
+The runner does not push or open the pull request yet; that comes in a later
+sprint, so the commit is kept either way. If the confirmation does not verify,
+the runner prints `the PR confirmation does not verify; the local commit is
+retained` on each turn. If the worktree, remote, title or body changed after the
+review, it prints `finish inputs changed after the PR confirmation (F6); the
+local commit is retained, request fresh review`. Either way it admits nothing.
+A card that expires before the runner admits the push is never read back. If the runner process
 restarts after the commit or before the request is stored, the new runner
 issues the card, or stores the same frozen request again while it is still
 valid; it never draws a new id or challenge. While another request for the
