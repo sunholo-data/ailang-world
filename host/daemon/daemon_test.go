@@ -105,7 +105,7 @@ func seedHead(t *testing.T, s *store.Store) store.World {
 // (host/broker/sketch_laws_test.go); httpStatus is bound by sketchHTTPStatusVectors.
 func TestWorlddAPISketchLaws(t *testing.T) {
 	laws := sketchtest.Pick(t, sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "worlddapi.ail"),
-		"sketches/worlddapi"), "isLoopbackHost", "clampLimit", "withinCommitBytes")
+		"sketches/worlddapi"), "isLoopbackHost", "clampLimit", "withinCommitBytes", "conflictBody")
 	n := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"isLoopbackHost": func(tb testing.TB, a []any) any { return isLoopbackHost(sketchtest.Str(tb, a, 0)) },
 		"clampLimit":     func(tb testing.TB, a []any) any { return int64(clampLimit(int(sketchtest.Int(tb, a, 0)))) },
@@ -115,7 +115,10 @@ func TestWorlddAPISketchLaws(t *testing.T) {
 			n := sketchtest.Int(tb, a, 0)
 			return n >= 0 && n <= maxCommitBytes
 		},
-	}, 13)
+		"conflictBody": func(tb testing.TB, a []any) any {
+			return conflictBody(sketchRef(tb, sketchtest.Rec(tb, a, 0)), sketchRef(tb, sketchtest.Rec(tb, a, 1)))
+		},
+	}, 15)
 	t.Logf("evaluated %d worlddapi rows", n)
 	// Beyond the sketch's rows: the design doc's LAN-exposure case and the empty host stay
 	// refused, and a negative page size takes the default.
@@ -127,6 +130,16 @@ func TestWorlddAPISketchLaws(t *testing.T) {
 	if got := clampLimit(-2); got != 100 {
 		t.Errorf("clampLimit(-2) = %d, want 100", got)
 	}
+}
+
+// sketchRef is a sketch row's { algo, digest } record as a validated HashRef.
+func sketchRef(tb testing.TB, rec map[string]any) hashref.HashRef {
+	tb.Helper()
+	ref, err := hashref.New(sketchtest.Field[string](tb, rec, "algo"), sketchtest.Field[string](tb, rec, "digest"))
+	if err != nil {
+		tb.Fatalf("sketch HashRef %v: %v", rec, err)
+	}
+	return ref
 }
 
 // TestNewRefusesNonLoopbackBind proves the refusal is enforced at the lifecycle

@@ -180,10 +180,17 @@ func (d *Daemon) writeInternalError(w http.ResponseWriter, r *http.Request, err 
 	writeAPIError(w, "Internal", internalErrorMessage, http.StatusInternalServerError)
 }
 
+// conflictBody is the 409 message naming both heads, so the caller can re-plan against the
+// selected one: design_docs/sketches/worlddapi.ail conflictBody, whose rows
+// TestWorlddAPISketchLaws replays through it.
+func conflictBody(observed, selected hashref.HashRef) string {
+	return "conflict: observed " + observed.String() + " selected " + selected.String()
+}
+
 func writeConflict(w http.ResponseWriter, conflict *store.ConflictError) {
 	writeJSON(w, http.StatusConflict, APIError{Error: APIErrorDetail{
 		Class:        "HeadConflict",
-		Message:      fmt.Sprintf("conflict: observed %s selected %s", conflict.ObservedHead, conflict.SelectedHead),
+		Message:      conflictBody(conflict.ObservedHead, conflict.SelectedHead),
 		ObservedHead: conflict.ObservedHead.String(),
 		SelectedHead: conflict.SelectedHead.String(),
 	}})

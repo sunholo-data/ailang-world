@@ -131,10 +131,16 @@ tests [
 
 -- A 409 conflict body carries both heads so the caller can re-plan against
 -- the selected head (the store's compare-and-append contract, M1 Decision 4).
+-- Full-width digests: host/daemon's conflictBody takes validated hashref.HashRef
+-- values, and its drift test (TestWorlddAPISketchLaws) replays these rows.
 export func conflictBody(observed: HashRef, selected: HashRef) -> string ! {}
 tests [
-  ((({ algo: "sha256", digest: "aa" }), ({ algo: "sha256", digest: "bb" })),
-   "conflict: observed sha256:aa selected sha256:bb")
+  ((({ algo: "sha256", digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+    ({ algo: "sha256", digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" })),
+   "conflict: observed sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa selected sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+  ((({ algo: "sha256", digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }),
+    ({ algo: "sha256", digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })),
+   "conflict: observed sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc selected sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 ]
 {
   "conflict: observed ${renderRef(observed)} selected ${renderRef(selected)}"
