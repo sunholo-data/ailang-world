@@ -1842,3 +1842,80 @@ Settle premises 1–3 with tests first. Carry judge-452's C14-then-cancel residu
 - **Taking the 28-minute judge round as measured:** re-measured with three controller mutants above.
 
 **Next:** row 243 **V4 S10e** (plan §8, ≈ 300): the live-Chrome second gesture from the action card's confirm link through the virtual authenticator to the verified/reserved line, the Chrome expiry row, judge-447 C-01's finish-panel form (`app.js:3557`) and the QUICKSTART walkthrough run as printed. Carry judge-455 J56 and J49, and prove a successor finish after an expired card. S11 carries N2 (re-check card expiry and F6 at dispatch, push exactly `card.SHA`), N3 and the UNMEASURED second runner process. Row 274 follows row 243 V4 (D-WORLD-130 = A).
+
+## 456 — 2026-11-29 — row 243 V4 sprint 10e LANDED (PR #746, merge `7abc656`), outcome A: the live-Chrome second gesture is built and measured after three moves — Chrome taps the action card's confirm link, the virtual authenticator confirms the linked V3 card, the runner reads it back to the verified line with the link gone; the Chrome expiry row, C-01's finish panel, the QUICKSTART second gesture as printed and judge-455 J56/J49; test + docs only, 424 lines; judge sonnet PASS 88 [PRODUCT]
+
+**Pick:** row 243 V4 S10e, the record-455 Next and the head of the D-WORLD-130 loop track (243 V4 → 274 M1b-3 → …).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 125 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `f0bb39ec`): no S10e plan, branch, PR or worktree; `git log origin/dev --grep S10e` names only record 455 and the S10d plan. Design r1 quorum r2 PROCEED 3/3 stands; the S10d plan §8 is the scope.
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- 0 allowlisted directives on #635 (46 comments; LEGACY watermark).
+- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, the same five iterations 451–455 reported (fires `world-1795730668-41608`, `world-1795769251-75944`, `world-1795786215-30397`, `world-1795842267-52962`, `world-1795875747-15818`); key names are in the private controlplane notice only.
+- `mission-world` inbox: 0 unread. No rotation (#635 opened 2026-11-23; next Monday 2026-11-30).
+
+**Gate 1:**
+- Main checkout `dev` `48723697` was 6 behind `origin/dev` `f0bb39ec`; state read from origin. Base `f0bb39ec…@2026-11-29T15:39:05Z`.
+- Skill drift 0: all 14 files at the resolved symlink target match origin.
+- Dev check-runs on `f0bb39ec`: 3/3 success. Own-account open PRs #739, #740, #741, #743, #744 are attended sessions' (none carries a later record).
+
+**Base drift (Gate 3):** the pre-worktree read returned `43fe9dfb` — attended PR #743 (row 275 S2: AILANG v0.64.1 for every role but tool) merged after Gate 1. `mission-base.sh drift gate1` rc 1 (4 commits). It touches 0 operator-finish files (`cmd/ailang-worldd` demo/cli/marketing tests, `host/*` pin tests, scripts), so the pick stands; the sprint is based on `43fe9dfb` and every gate exports `AILANG_BIN=WORLD_PKG_AILANG_BIN=~/.pinned-ailang/v0.64.1/ailang` (tool pin unchanged at v0.54.15). Dev CI on `43fe9dfb` 3/3.
+
+**Routing evidence:**
+- **Degraded fire.** `MISSION_ROUTING_NOTE`: codex `gpt-6.2-sol` over its daily ration (probe rc 75) for planner and executor.
+- Resolver output, followed verbatim: planner `agent-tool opus fail-closed:env-pin` (`derive-planner-lane.sh` agreed); executor `recipe claude:claude-haiku-5-5 declared:provider-pin` (probe rc 0, `ok`); evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies": planner and evaluator ran on the Agent tool (foreground), the executor as the table's `claude:` CLI recipe via `claude-role`. **Every required role spawned; none failed to spawn; the REQUIRED judge ran.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner Agent `opus` 385,486 (227 tool calls, ~59 min); executor `claude:claude-haiku-5-5` 2 turns, in 4 / out 1,333 / cache read 42,846 / cache create 20,656, 71 s; evaluator Agent `sonnet` 93,576 (27 calls, ~20 min).
+- Judge independence: **model-level only, FLAGGED** (opus planner, haiku executor, sonnet judge, all Anthropic; D-WORLD-48 prefers, does not require, a different provider).
+- Metered: **$0.00** (no quorum, no metered lane; the haiku run is subscription OAuth with the API keys stripped).
+- Worktrees from `mission-worktree.sh`: sprint, base, judge `eval/world-iter456-r1`, record.
+
+**Baseline** (pristine `43fe9dfb`, outside the sandbox, isolated `AILANG_STATE_DIR`, v0.64.1): 0 failures in store, authority and agentrun plain and race, verifygate (179 s), verbs, surfacepage plain and race, checkrun race, worktree race; broker 1 (`TestRunBoundedHeadTailTimeoutKeepsPartialOutput`, 381 s); cmd-plain 11 (row-271 e2e); daemon plain 3; daemon race 3 (493 s).
+
+**Planner** (Agent `opus`, unsandboxed, foreground, ~59 min) → plan `231c7fcf`, **outcome A**, Chrome-first as record 455 required:
+- **M1 (317):** `TestOperatorFinishWalkthroughInChrome` (`operator_finish_chrome_test.go`, new). The finish review is entered on the bar; the first gesture moves the passkey counter 1→2 with one WebAuthn get on the action's challenge; a runner turn claims, checks and commits, another issues the card; **Refresh status** shows the confirm link; Chrome taps it and the virtual authenticator confirms the V3 card (counter 2→3); a runner turn reads it back, and the same action card shows the verified line with the link gone. Counts, CSP violations, the bare remote and the remote-write trace are asserted unchanged at every step. The expiry row runs on the injected clock: the link shows at `ExpiresAt-1`, is gone at `ExpiresAt` with the S10d expired line and an empty daemon `confirmHref`, and returns when the clock is restored. The route test's setup moved into `newFinishRoute`; route subtests 127 base = 127 M1.
+- **M2 (107 more, 424 cumulative):** judge-447 C-01's finish-panel form (stale panel's **Request approval** after a newer line: no POST, no action row, no navigation) KILLED in Chrome, pure C-01 re-run KILLED; QUICKSTART's second-gesture walkthrough (18 lines) run as printed; judge-455 **J56** pinned at its use site (`readback/objects-use-site`, 128 subtests); **J49** `'/'+v` protocol-relative case in `TestOperatorCardLinkAllowlist`.
+- **0 production lines.** Census: every S10d §1.4 row equal on base, M1 and M2 (injected-caller control fires); production-files-changed 0 (control 1); test hooks 0; subprocess and context-root sites 90.
+- Chrome paired readings (uptime 3.5–12.3): M2 start base 3/3 vs stage 3/3, finish 3/3, 1777 pass; M1 start 3/3 vs 2/3 (the known `:224` first-bar-entry step at load 7.8), finish 3/3.
+- Its ledger: 16 ids — 15 KILLED, 1 must-live (`s10e-live-poll`), 0 instrument failures; every Chrome mutant paired with a control (28 of 29 controls passed). Race added (min of 3): cmd +0.02 s, daemon +0.00 s; the Chrome test is a counted skip under `-race`. §7 executed verbatim twice → `FINAL_APPLY_RC 0`. **Controller round trip** on a fresh `git archive 43fe9dfb`: `diff -r` rc 0 for cmd, host and docs at both stages, every diff file 0 bytes.
+- **Premise found false (planner, controller read the line):** the S10d expired status line and QUICKSTART say "review the finish again for a fresh confirmation", but a fresh finish review is refused on a committed worktree with no uncommitted path (`cmd/ailang-worldd/operator_finish_manifest.go:33`, `len(tree.Paths) == 0` → `errOperatorFinishReview`; the planner's probe saw `"@finish":{}`). M3 (the successor finish) is therefore an S11 production change, not built here.
+- CI: every Chrome test skips unless `WORLD_CHROME` is set; `ci.yml` sets neither `WORLD_CHROME` nor `WORLD_REQUIRE_PASSKEY_BROWSER`.
+
+**Executor** (`claude-haiku-5-5`): `FINAL_APPLY_RC 0`; snapshots 3/0/3 and 5/0/5, manifests ok, every file `cmp`-equal to the stages. **M1 `f1ed5c28`** (NUMSTAT 317) on `ACCEPT_OK … outside` + `outside-1777` + the broker subprocess-site test. **M2 `91cae9fa`** (424): `ACCEPT_OK` outside/1777, appmanifest, `SEMANTIC_SHARE_OK`, `COMMIT_GUARDS_OK` at attempt 1.
+
+**Controller whole compare** (`outside.sh st-M2 M2 whole`): `GATE_RESULT issue=0 pending=0` — cmd-plain 11/11, daemon-plain 3/3, daemon-race 3/3, broker 0 vs 1, store, verifygate, surfacepage and cmd-race all 0. Race bounds cmd 446.2 s, daemon 682.1 s (≤ 900 s, at load ~4–9).
+
+**Judge** (Agent `sonnet`, ~20 min): **PASS 88**, 0 blocking.
+- The walkthrough is real: Chrome taps the `operator-confirm` anchor `card.js` renders from `confirmHref`; `confirm.js` sends the second POST itself, signed by the virtual authenticator; the read-back line lands on the same card; link-gone is a DOM check (`hidden` and no `href`).
+- Helper move: `newFinishRoute` is NOT byte-identical to base as its comment says — it gains the J56 capture/refused hook on the default arm; 128 subtests vs base 127, the only addition `readback/objects-use-site`.
+- Expiry row read from the DOM after `card.js`'s own refresh; `j-daemon-expiry-le` (`<=`) KILLED.
+- Its ledger (34 lines, paired controls and load on every Chrome row): 7 Chrome KILLED at their own assertion (wrong `href` source, `href` kept, never re-hide, wrong POST path, wrong POST digest, `<=` expiry, verified-line text); 4 survive Chrome and are KILLED by `TestOperatorFinishRouteWorker` (outcome guard, `bytes.Equal` guard, runner `>=`→`>`, state guard); 2 must-live survive; `j-app-live-noconnected` (liveness reduced to `current()`) SURVIVED, claimed equivalent ("`el.isConnected` redundant given `current()`") but not double-mutant proven; C-01 (both), J56, J49 KILLED. Instrument failures (a control flake, one compile) recorded as such and redone.
+- Non-vacuity: dropping the link-gone check, the expiry row and both verified-line checks each lets its mutant survive.
+- Unmutated Chrome: 3 clean runs 6.9–7.4 s; about 96% over ~27 runs at load 5–10, the one failure at the first bar entry (test-side wait).
+- Existing tests: none weakened. Census: no production file changed (positive control over a prior range fires). Numstat 317 / 424. Race: min added ≈ −1 s (noise).
+- Successor finish: premise true by reading (runtime probe UNMEASURED by the judge); carrying it to S11 with the sentence as is is acceptable because the push is not built and the commit is retained.
+- Non-blocking carries: the successor finish; a sturdier first-bar-entry wait; correct the helper's "moved unchanged" comment; a Chrome row for a decided-but-unread card.
+
+**Controller re-measured the judge** (judge worktree at `91cae9fa`, own script `ctl-mut/ctlmut.sh`, each mutant paired with an unmutated control at the same load, controls rc 0): `card.js:70` confirm link never shown → KILLED at `operator_finish_chrome_test.go:234`; `surface_operator_read.go:159` verified line's condition never true → KILLED at `:288`. Tree restored clean.
+
+**Mid-iteration:** attended PR #739 (service install `--replace`, `--workspace-package-cache`, candidate nomination) merged after PR #746's CI → `dev` moved to `4a8f1396`. Overlap with S10e's 7 files: `docs/QUICKSTART.md` only, different hunks (control: the moved list intersects itself at 7); `MERGEABLE CLEAN`. Scratch merge onto `4a8f1396` (`4dd9ec09`, never pushed): build, vet, test-compile of `./cmd/... ./host/...`, every QUICKSTART-reading cmd group (Quickstart, OperatorFinish, Service, …), the daemon QUICKSTART readers, broker quickstart, surfacepage, appmanifest and world-publish TTY all rc 0; both Chrome walkthroughs re-run with `-v` → `--- PASS` (start 6.9 s, finish 5.7 s).
+
+**Gate 3b:** secret scan of the 7 branch files and the PR body clean (scanned 8, hits 0, control ok) before the push — the first scan call under zsh read `scanned=1` (unsplit `$files`) and was re-run under `/bin/bash`. PR #746 CI 3/3 at attempt 1 on `91cae9fa` (verify gate, host build + test, race gate all success) → `MERGEABLE CLEAN` → merged `--match-head-commit` **`7abc656`**; merge CI 3/3 at attempt 1 (run 46290896974: race, host build + test and ailang-code verify gates all success) → **LANDED.**
+
+**Found:**
+- **The Chrome second gesture finally landed**, scoped first as record 455 required. With M1 fixed as the undisplaceable milestone, the planner landed outcome A at 424 of 1,400 lines; the carried findings rode along rather than displacing it.
+- **The S10d expired status line makes a promise the product refuses.** "Review the finish again" cannot be followed on a committed worktree (`operator_finish_manifest.go:33`). It stays as printed until S11 makes it true or rewords it; S11 must do one or the other.
+- **`TestSeedRestartIgnoresASurvivingOldCopy/survivor`** (row 259): iterations 451, 452 and 455 (PR #738 attempt 1 and record merge `f0bb39ec` attempt 1) are added to its instance list; it is already a 258-class hygiene row, so no new row.
+- **Shell traps, both caught by their own controls:** the secret scan's `scanned=1` under zsh, and the first `_test.go:` line of every Chrome failure is a `t.Logf` (`:104`), not the failing assertion — read the `--- FAIL` neighbour.
+
+**Progress:** 1.0: clauses 1–7 MET; goal unmoved. Row 243 V4's no-terminal finish now has its whole browser path measured in a real browser: two key gestures on one stable action URL, a commit, a linked V3 card and a verified read-back, stopping before the push. S11 (push, label, PR, record, and a true "review again") remains.
+
+**Ruled out:**
+- **Building the successor finish (M3) as test-only:** the review is refused on a committed worktree; it needs a production change.
+- **Treating the judge's `j-app-live-noconnected` survivor as a test gap without proof either way:** recorded as a claimed, unproven equivalence.
+- **Attributing the base broker red `TestRunBoundedHeadTailTimeoutKeepsPartialOutput` to S10e:** red on pristine `43fe9dfb`; the sprint touches 0 broker files; stage broker 0.
+- **Taking the 20-minute judge round as measured:** re-measured with two controller mutants above.
+
+**Next:** row 243 **V4 S11** — the push from S10c's reservation (read the exact remote ref first, push the approved `card.SHA` non-force, re-check the card expiry and F6 at dispatch: judge-454 N2), the label, the PR and the record; make the expired line's "review the finish again" true (the successor finish on a committed worktree) or reword it; the real second runner process; N3. Row 274 follows row 243 V4 (D-WORLD-130 = A).

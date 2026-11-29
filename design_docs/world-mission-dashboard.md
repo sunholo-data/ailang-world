@@ -1,24 +1,20 @@
-# World mission dashboard — iteration 455 (2026-11-29)
+# World mission dashboard — iteration 456 (2026-11-29)
 
-- **Done this fire:** **row 243 V4 S10d LANDED** (PR #738, merge `ebc24f84`), outcome B. The judge gave **PASS 89** with 0 blocking findings. PR CI passed 3/3 at attempt 2, after a known flaky broker test. Merge CI passed 3/3 at attempt 1.
-  - **What it did:** if the PR confirmation card expires before the runner reads it back, the action now ends as expired. The commit is kept, the episode is freed, and the status says to review the finish again. Before this, the action waited forever and still promised a read-back.
-  - **What changed for you:** the action card now links straight to the PR confirmation page, but only while that card is live and unanswered.
-  - **Size:** 585 lines (M1 412, M2 173 more).
-- **Why only part of S10d:** the Chrome second gesture needs the finish rig joined to the passkey browser harness, measured at least 3 times per stage. It moves to **S10e** (about 300 lines). This is the third move (S10c → S10d → S10e), so S10e is scoped to the Chrome walkthrough first.
-- **Open carries:**
-  - Two small test gaps from the judge (J56, J49). Neither is a product defect.
-  - "Review the finish again" after an expiry is not yet exercised end to end.
-  - S11 must re-check expiry and the worktree at the moment it pushes.
-- **DECISIONS FOR MARK:** none open (0 OPEN rows of 125; D-WORLD-138 was recorded by an attended session this afternoon).
-- **Next loop work:** row 243 **V4 S10e**, then S11. Row 274 follows row 243 V4.
+- **Done this fire:** **row 243 V4 S10e LANDED** (PR #746, merge `7abc656`), outcome A. The judge gave **PASS 88** with 0 blocking findings. Merge CI passed 3/3 at attempt 1.
+  - **What it did:** the second key gesture now works in a real browser, end to end. In Chrome you enter the finish, confirm with your key, and the runner commits and issues the PR card. You tap **Confirm the pull request with your key** on the action card and confirm with your key again. The same card then reads "verified; the push is admitted", and the link is gone.
+  - It also checks, in Chrome, that the link disappears when the card expires. QUICKSTART now prints this walkthrough, and the test runs it exactly as printed.
+  - **Size:** 424 lines, tests and docs only. No production code changed.
+- **Found:** after an expired card, the status says "review the finish again", but World refuses a new finish review on an already-committed worktree. S11 must make that work or change the wording.
+- **Open carries for S11:** the push, label, PR and record; that "review again" fix; a sturdier wait on the walkthrough's first step (about 1 run in 25 is slow under load); a Chrome row for a card that was decided but not yet read back.
+- **DECISIONS FOR MARK:** none open (0 OPEN rows of 125).
+- **Next loop work:** row 243 **V4 S11**. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (degraded: codex over its daily ration):**
-  - Planner: Agent `opus`, 435k tokens, about 80 minutes.
+  - Planner: Agent `opus`, 385k tokens, about 59 minutes.
   - Executor: `claude-haiku-5-5`, one apply run.
-  - Judge: Agent `sonnet`, 108k tokens, about 28 minutes.
+  - Judge: Agent `sonnet`, 94k tokens, about 20 minutes.
   - All three are Anthropic, so judge independence is model-level only (flagged). Metered spend: $0.00.
 - **Process notes:**
-  - Three attended PRs merged mid-iteration (#735, #736, #737). None overlapped, and a scratch merge was green before landing.
-  - The controller re-ran three mutants against the judge: two killed, and one reproduced a judge-reported gap.
-  - Locally, the daemon race package took 847 s against a 900 s bound (CI: 413 s). Watch it.
+  - PR #743 (AILANG v0.64.1 for every role but tool) merged between Gate 1 and the sprint worktrees. The sprint was based after it, and every gate ran against v0.64.1.
+  - The controller re-ran two of its own mutants against the walkthrough. Both were killed at the right step.
 - **Bookkeeping thread:** #635 (next rotation Monday 2026-11-30 07:00 local).
