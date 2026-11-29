@@ -70,22 +70,26 @@ with tempfile.TemporaryDirectory(prefix='kernel-contracts-', dir=SCRATCH) as td:
         run(base, module, fn, 'counterexample')
         restore(path)
     probes = [
-        ('logepoch', 'renderRef', 'string', 'result == "${r.algo}:${r.digest}"', 'error'),
+        ('logepoch', 'renderRef', 'string', 'result == "${r.algo}:${r.digest}"', 'skipped'),
         ('logepoch', 'cacheKey', 'string', 'result == "${h.transitionFn.algo}:${h.transitionFn.digest}@${h.interpreter.algo}:${h.interpreter.digest}"', 'skipped'),
-        ('transitions', 'commit', 'CommitResult', 'match result { Applied(next, t) => v.accepted && w.stateRoot == p.inputWorld && p.proposalHash == v.proposalHash && next.revision == w.revision + 1 && next.stateRoot == outputWorld && next.logHead == nextLogHead && t.proposalHash == p.proposalHash && t.inputWorld == p.inputWorld && t.outputWorld == outputWorld && t.transitionFn == p.transitionFn, Denied(reason) => not(v.accepted && w.stateRoot == p.inputWorld && p.proposalHash == v.proposalHash) }', 'skipped'),
+        ('transitions', 'commit', 'CommitResult', 'match result { Applied(next, t) => v.accepted && w.stateRoot.algo == p.inputWorld.algo && w.stateRoot.digest == p.inputWorld.digest && p.proposalHash.algo == v.proposalHash.algo && p.proposalHash.digest == v.proposalHash.digest && next.revision == w.revision + 1 && next.stateRoot.algo == outputWorld.algo && next.stateRoot.digest == outputWorld.digest && next.logHead.algo == nextLogHead.algo && next.logHead.digest == nextLogHead.digest && t.proposalHash.algo == p.proposalHash.algo && t.proposalHash.digest == p.proposalHash.digest && t.inputWorld.algo == p.inputWorld.algo && t.inputWorld.digest == p.inputWorld.digest && t.outputWorld.algo == outputWorld.algo && t.outputWorld.digest == outputWorld.digest && t.transitionFn.algo == p.transitionFn.algo && t.transitionFn.digest == p.transitionFn.digest, Denied(reason) => not(v.accepted && w.stateRoot.algo == p.inputWorld.algo && w.stateRoot.digest == p.inputWorld.digest && p.proposalHash.algo == v.proposalHash.algo && p.proposalHash.digest == v.proposalHash.digest) }', 'verified'),
     ]
     for module, fn, typ, law, verdict in probes:
         path = base / 'world' / (module + '.ail'); original = path.read_text()
         for expr in [law, 'false']:
             spec = '\n' + ('requires { w.revision >= 0 }\n' if fn == 'commit' else '') + 'ensures { ' + expr + ' }\n'
             path.write_text(re.sub(r'(export func '+fn+r'\([\s\S]*?\) -> '+typ+')', r'\1 ! {}'+spec, original, count=1))
-            run(base, module, fn, 'counterexample' if fn == 'renderRef' and expr == 'false' else verdict)
+            # AILANG v0.64.1 (row 275 S2): `ensures { false }` encodes for all three, so it
+            # is refuted; interpolation is skipped, not an error; and commit's full law,
+            # restated field-wise (HashRef has no Eq), now VERIFIES (it was uncontractable
+            # on v0.41.0) — a candidate for a real kernel contract, not added here.
+            run(base, module, fn, 'counterexample' if expr == 'false' else verdict)
         restore(path)
     path = base / 'world/logepoch.ail'; original = path.read_text()
     path.write_text(original.replace('module world/logepoch', 'module world/logepoch\nimport std/string (concat)').replace(
         'export func renderRef(r: HashRef) -> string',
         'export func renderRef(r: HashRef) -> string ! {}\nensures { result == concat([r.algo, ":", r.digest]) }'))
-    run(base, 'logepoch', 'renderRef', 'error')
+    run(base, 'logepoch', 'renderRef', 'skipped')
     restore(path)
     shutil.copytree(ROOT / 'packages/world-core', base / 'package')
     def quality():
