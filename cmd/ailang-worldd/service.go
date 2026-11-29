@@ -28,11 +28,20 @@ import (
 )
 
 const worldServiceLabel = "com.sunholo.ailang-world.worldd"
+
+// serviceInstallPathFlags are the absolute-path serve flags install passes through to the
+// plist verbatim, when set. workspace-package-cache is the read-only registry-package
+// snapshot (QUICKSTART §11) a confined run needs to resolve its lock's packages: without
+// it, a project with registry imports cannot run under the installed service (row 274,
+// w-app-docparse-convert-runs §3).
+var serviceInstallPathFlags = []string{"exec-sandbox", "exec-profiles-dir", "exec-node", "examples-dir", "surface-index", "surface-follow", "workspace-package-cache"}
+
 const serviceHelp = `usage: ailang-worldd service install|status|upgrade|stop|start|uninstall [flags]
   install [--bind 127.0.0.1:7644] [--db PATH] [--credentials-db PATH]
     [--workspace-root DIR] [--interpreter-dir DIR] [--tools-dir DIR]
     [--exec-sandbox DIR] [--exec-profiles-dir DIR] [--exec-node PATH]
     [--examples-dir DIR] [--surface-index PATH] [--surface-follow PATH]
+    [--workspace-package-cache DIR]
     [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace]
   status [--json] [--verbose]
   runner install|start|stop|status|cancel|reconcile-mint|reconcile-worktree|reconcile-files|uninstall (see service runner --help)
@@ -323,7 +332,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	binary := fs.String("binary", binaryDefault, "source binary")
 	replace := fs.Bool("replace", false, "replace plist")
 	extra := map[string]*string{}
-	for _, name := range []string{"exec-sandbox", "exec-profiles-dir", "exec-node", "examples-dir", "surface-index", "surface-follow"} {
+	for _, name := range serviceInstallPathFlags {
 		extra[name] = fs.String(name, "", "absolute path")
 	}
 	// --surface-origin is forwarded to serve unchanged, with serve's own grammar check, so a
@@ -456,7 +465,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 			return serviceMessage(errOut, "invalid source binary", *binary, "choose a regular binary file", 1)
 		}
 		argv := []string{e.paths.Binary, "serve", "--db", *db, "--credentials-db", *creds, "--bind", *bind, "--ailang-bin", roles[0].dest, "--workspace-root", *root, "--tool-ailang-bin", roles[1].dest}
-		for _, name := range []string{"exec-sandbox", "exec-profiles-dir", "exec-node", "examples-dir", "surface-index", "surface-follow"} {
+		for _, name := range serviceInstallPathFlags {
 			if *extra[name] != "" {
 				if !filepath.IsAbs(*extra[name]) {
 					return serviceMessage(errOut, "relative --"+name, "all service paths must be absolute", "supply an absolute path", 1)

@@ -462,3 +462,26 @@ func TestHomeServiceEditedNonLoopbackRefused(t *testing.T) {
 		t.Fatal("edited non-loopback plist started")
 	}
 }
+
+// Row 274 (w-app-docparse-convert-runs §3): install passes --workspace-package-cache to the
+// plist's serve argv, and refuses a relative one as it refuses every other service path.
+func TestHomeServiceInstallPassesThePackageCache(t *testing.T) {
+	f := newServiceFixture(t)
+	snap := filepath.Join(t.TempDir(), "pkgs")
+	if code, msg := f.run(append(append([]string(nil), f.args...), "--workspace-package-cache", snap)...); code != 0 {
+		t.Fatalf("%d %s", code, msg)
+	}
+	b, _ := os.ReadFile(f.env.paths.Plist)
+	if want := "<string>--workspace-package-cache</string>\n<string>" + snap + "</string>"; !strings.Contains(string(b), want) {
+		t.Fatalf("plist lacks %q:\n%s", want, b)
+	}
+
+	g := newServiceFixture(t)
+	code, msg := g.run(append(append([]string(nil), g.args...), "--workspace-package-cache", "pkgs")...)
+	if code != 1 || !strings.Contains(msg, "relative --workspace-package-cache") {
+		t.Fatalf("a relative package cache: %d %s", code, msg)
+	}
+	if _, err := os.Stat(g.env.paths.Plist); err == nil {
+		t.Fatal("a refused install wrote the plist")
+	}
+}
