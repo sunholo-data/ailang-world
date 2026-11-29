@@ -123,7 +123,8 @@ func newFinishRoute(t *testing.T) *finishRoute {
 	// S10d (judge-454 N4): only a GET of the exact world objects the read-back names (the linked
 	// card's decision and its request) is read from the real daemon; every other method or object
 	// path still reaches the default arm's failure. objectReads records each proxied read.
-	var objects, objectReads []string
+	var objects, objectReads, refused []string
+	capture := false // S10e (judge-455 J56): a row asks the default arm to record, not fail
 	proxied := func(method, path string) bool { return method == http.MethodGet && slices.Contains(objects, path) }
 	original := finishClient
 	t.Cleanup(func() { finishClient = original })
@@ -193,7 +194,11 @@ func newFinishRoute(t *testing.T) *finishRoute {
 				outcomes++
 				_ = json.NewEncoder(w).Encode(map[string]string{"selectedHead": commit.NextWorld.Ref})
 			default:
-				t.Errorf("unexpected remote, V3 or finish-record operation: %s %s", r.Method, r.URL.Path)
+				if capture {
+					refused = append(refused, r.Method+" "+r.URL.Path)
+				} else {
+					t.Errorf("unexpected remote, V3 or finish-record operation: %s %s", r.Method, r.URL.Path)
+				}
 				w.WriteHeader(http.StatusBadRequest)
 			}
 		})
@@ -213,29 +218,31 @@ func newFinishRoute(t *testing.T) *finishRoute {
 	return &finishRoute{f: f, ctx: ctx, start: start, filename: filename, change: change, repo: repo, bare: bare, remoteHead: remoteHead,
 		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, rep: &rep, checks: &checks, outcomes: &outcomes,
 		activeID: &activeID, statusHref: &statusHref, reportDown: &reportDown, reportMalformed: &reportMalformed,
-		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw}
+		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw,
+		capture: &capture, refused: &refused}
 }
 
 // finishRoute is newFinishRoute's rig; the pointers are the fake daemon's own state.
 type finishRoute struct {
-	f                           *operatorLaunchRig
-	ctx                         context.Context
-	start                       *store.EpisodeStart
-	filename, change            string
-	repo                        episodeFixture
-	bare, remoteHead, trace     string
-	effectTrace                 string
-	log                         *syncBuffer
-	srv                         *httptest.Server
-	request                     func(method, path string, input any, out any) string
-	rep                         *daemon.EpisodeReport
-	checks, outcomes            *int
-	activeID, statusHref        *string
-	reportDown, reportMalformed *bool
-	reportFetched               *func()
-	objects, objectReads        *[]string
-	proxied                     func(method, path string) bool
-	raw                         []byte
+	f                             *operatorLaunchRig
+	ctx                           context.Context
+	start                         *store.EpisodeStart
+	filename, change              string
+	repo                          episodeFixture
+	bare, remoteHead, trace       string
+	effectTrace                   string
+	log                           *syncBuffer
+	srv                           *httptest.Server
+	request                       func(method, path string, input any, out any) string
+	rep                           *daemon.EpisodeReport
+	checks, outcomes              *int
+	activeID, statusHref          *string
+	reportDown, reportMalformed   *bool
+	reportFetched                 *func()
+	objects, objectReads, refused *[]string
+	proxied                       func(method, path string) bool
+	raw                           []byte
+	capture                       *bool
 }
 
 func TestOperatorFinishRouteWorker(t *testing.T) {
@@ -385,7 +392,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	probe := finishRechecks{f: f, start: start, report: x.rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
 		checks: checks, outcomes: outcomes, malformed: x.reportMalformed, fetched: x.reportFetched, request: request,
-		objects: x.objects, objectReads: x.objectReads, proxied: x.proxied,
+		objects: x.objects, objectReads: x.objectReads, proxied: x.proxied, capture: x.capture, refused: x.refused,
 		signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
 	probe.inputs(t)
 	probe.catalogue(t)
@@ -492,6 +499,8 @@ type finishRechecks struct {
 	fetched                          *func()
 	objects, objectReads             *[]string
 	proxied                          func(method, path string) bool
+	capture                          *bool
+	refused                          *[]string
 	request                          func(method, path string, input any, out any) string
 	signVerb                         func([]byte) []byte
 }

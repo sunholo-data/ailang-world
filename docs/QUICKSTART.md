@@ -2248,6 +2248,24 @@ On its next turn the runner marks the action `expired` at the card's own expiry
 and releases the episode, so a fresh `episode finish` review can be requested.
 The commit, the card and its receipts are kept.
 
+In the browser, both key gestures happen on World pages. `TestOperatorFinishWalkthroughInChrome`
+runs this walkthrough on the fixture with a virtual passkey and the runner's turns. Enter the line
+above in the bar and choose **Request approval**. On the action card, choose **Confirm with
+passkey**; that is the first key gesture. After the runner commits and issues the card, choose
+**Refresh status**. The action card shows the issued line and the **Confirm the pull request with
+your key** link. Choose the link. On the confirmation card that opens, choose **Approve with your
+passkey**; that is the second key gesture. The card shows **Approval recorded**. Reopen the action
+card after the runner's next turn and choose **Refresh status**. The card prints the following, and
+the link is gone:
+
+<!-- operator-finish-browser-verified-fixture -->
+```text
+Local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; the push is admitted, and the runner does not push yet
+```
+
+If you choose **Refresh status** at or after the card's expiry instead, the link is gone and the
+action card prints the expired line above.
+
 If the runner process
 restarts after the commit or before the request is stored, the new runner
 issues the card, or stores the same frozen request again while it is still

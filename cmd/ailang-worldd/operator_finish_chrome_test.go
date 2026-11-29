@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,25 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 	if !present || !lineOK || line != "episode finish "+start.Episode+" --preset "+start.Preset.Name {
 		t.Fatalf("QUICKSTART's finish line %q is not the fixture's", line)
 	}
+	// S10e: the second gesture's walkthrough, its controls by the names QUICKSTART prints, and the
+	// verified line as printed (only COMMIT-SHA and REQUEST-ID substituted).
+	walk, printed, walkOK := strings.Cut(string(doc), "<!-- operator-finish-browser-verified-fixture -->\n```text\n")
+	printed, _, printedOK := strings.Cut(printed, "\n```")
+	walk = strings.Join(strings.Fields(walk[max(0, strings.LastIndex(walk, "In the browser, both key gestures")):]), " ")
+	names := map[string]string{"Request approval": "operator-request", "Confirm with passkey": "operator-key",
+		"Refresh status": "operator-refresh", "Confirm the pull request with your key": "operator-confirm", "Approve with your passkey": "go"}
+	for name := range names {
+		if !strings.Contains(walk, "**"+name+"**") {
+			t.Fatalf("QUICKSTART's browser finish does not name %q", name)
+		}
+	}
+	if !walkOK || !printedOK || !strings.Contains(walk, "TestOperatorFinishWalkthroughInChrome") || !strings.Contains(walk, "**Approval recorded**") {
+		t.Fatal("QUICKSTART lost the browser finish walkthrough")
+	}
+	named := func(name string) {
+		t.Helper()
+		wait(fmt.Sprintf(`document.getElementById(%q)?.textContent===%q`, names[name], name))
+	}
 
 	// The review exists on the real daemon before the browser asks for it. The first review on a
 	// freshly built test binary took longer than one browser step on this rig (> 10 s, once > 30 s,
@@ -103,7 +123,31 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 		t.Fatalf("the finish review never showed in the browser: %v\n%s", err, page)
 	}
 	counts([4]int{0, 0, 0, 1})
-	// The review's request and the durable card: the first key gesture.
+	// judge-447 C-01, the on-page finish-panel form: a newer Enter that only says leaves the finish
+	// panel on the page (it has no task field), and its stale Request approval posts nothing.
+	enter("c01-nowhere")
+	wait(`document.getElementById('hmsg').textContent!=='' && document.querySelector('#verb .verb-head')?.textContent==='Review ` + start.Episode + `' &&
+   Boolean(document.getElementById('operator-request')) && location.pathname==='/surface'`)
+	var page, said string
+	b.do(t, &page, "waitFor", map[string]any{"expression": `(window.__c01at=Date.now(), String(performance.timeOrigin))`})
+	tap("operator-request")
+	// Read 1.5 s after the tap on the same document; a navigation is reported, never waited out.
+	b.do(t, &said, "waitFor", map[string]any{"expression": `(() => {
+  if (String(performance.timeOrigin) !== ` + strconv.Quote(page) + ` || window.__c01at === undefined) return 'navigated to ' + location.pathname;
+  if (Date.now() - window.__c01at < 1500) return false;
+  return JSON.stringify({posts: window.__posts, path: location.pathname, draft: sessionStorage.getItem('world.operator-request.v1')});
+ })()`, "ms": 10000})
+	if said != `{"posts":0,"path":"/surface","draft":null}` {
+		t.Fatalf("C-01: a stale finish panel acted after a newer Enter: %s", said)
+	}
+	counts([4]int{0, 0, 0, 1})
+
+	// The review again, its request, and the durable card: the first key gesture.
+	wait(`(document.getElementById('verb').dataset.stale='c01', true)`)
+	enter(line)
+	b.do(t, nil, "waitFor", map[string]any{"ms": 30000, "expression": `!document.getElementById('verb')?.dataset.stale &&
+   document.getElementById('operator-request')?.textContent==='Request approval' && document.querySelector('#verb .verb-head')?.textContent==='Review ` + start.Episode + `'`})
+	named("Request approval")
 	tap("operator-request")
 	wait(`location.pathname.startsWith('/surface/operator-actions/oa-') && document.getElementById('operator-key')?.disabled===false &&
    !document.getElementById('operator-key').hidden && document.getElementById('operator-state').textContent==='requested'`)
@@ -120,6 +164,7 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 	b.do(t, &path, "waitFor", map[string]any{"expression": `location.pathname`})
 	id := strings.TrimPrefix(path, "/surface/operator-actions/")
 	*x.activeID, *x.statusHref = id, path+"/status.json"
+	named("Confirm with passkey")
 	tap("operator-key")
 	wait(`document.getElementById('operator-answer')?.textContent==='Confirmed by webauthn:fixture-sol'`)
 	counts([4]int{1, 0, 0, 2})
@@ -172,6 +217,7 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 	// The card's confirm link, read on the action card in Chrome after Refresh status.
 	refreshed := func(link bool, reason string) {
 		t.Helper()
+		named("Refresh status")
 		tap("operator-refresh")
 		js := `document.getElementById('operator-progress').textContent.includes(` + fmt.Sprintf("%q", reason) + `) && document.getElementById('operator-confirm').hidden===false && document.getElementById('operator-confirm').getAttribute('href')===` + fmt.Sprintf("%q", confirmPath)
 		if !link {
@@ -204,8 +250,10 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 
 	// The second key gesture: the link tapped, the V3 card confirmed by the virtual authenticator.
 	b.do(t, nil, "waitFor", map[string]any{"expression": `(window.__gets=[], true)`})
+	named("Confirm the pull request with your key")
 	tap("operator-confirm")
 	wait(`location.pathname===` + fmt.Sprintf("%q", confirmPath) + ` && document.body.dataset.state === 'ready' && !document.getElementById('go').hidden`)
+	named("Approve with your passkey")
 	tap("go")
 	var v confirmView
 	b.do(t, &v, "waitFor", map[string]any{"ms": 30000, "expression": `document.body.dataset.state === 'closed' && { state: document.body.dataset.state,
@@ -234,7 +282,7 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 		t.Fatalf("read-back turn: %v", err)
 	}
 	counts([4]int{1, 1, 1, 3})
-	verified := "Local commit " + card.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted, and the runner does not push yet"
+	verified := strings.NewReplacer("COMMIT-SHA", card.SHA, "REQUEST-ID", card.Request).Replace(printed)
 	open(path)
 	wait(`document.getElementById('operator-state')?.textContent==='awaiting-pr-confirmation'`)
 	refreshed(false, verified)
