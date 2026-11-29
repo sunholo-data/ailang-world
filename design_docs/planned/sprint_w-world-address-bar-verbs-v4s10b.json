@@ -13,7 +13,7 @@
  "cut": {
   "cap_loc": 1400,
   "outcome": "B",
-  "selected_loc": 901,
+  "selected_loc": 1117,
   "measure": "git diff -M --numstat 6401807821bd70c656afd5c13f9fab5862901c08 HEAD -- cmd host docs app",
   "deferred": "S10c: read-back with the runner's own bytes, F6 pre-dispatch fence, Chrome V3 second gesture (plan section 8)",
   "why": "Read-back and F6 are the admission of S11's first remote write and have no durable consumer at this base; the Chrome second gesture needs a browser finish flow and a confirm link on the action card."
@@ -67,6 +67,34 @@
     "host/store/operator_finish_card.go",
     "host/store/operator_finish_card_test.go"
    ]
+  },
+  {
+   "id": "M3",
+   "base": "1a3143983ef1fc3a35996b45125de631830d0be6",
+   "title": "Round 2: restart recovery by a new runner process (selector by recorded owner, live-heartbeat check on link and put), the linked-card put guard in PutVerbRequest's transaction (no supersede of a live competitor), truthful issued-card status, judge-453 survivors killed",
+   "expected_cumulative_numstat": 1117,
+   "increment": 304,
+   "added": 1075,
+   "deleted": 42,
+   "files": [
+    "cmd/ailang-worldd/operator_browser_chrome_test.go",
+    "cmd/ailang-worldd/operator_finish_auth.go",
+    "cmd/ailang-worldd/operator_finish_auth_test.go",
+    "cmd/ailang-worldd/operator_finish_card.go",
+    "cmd/ailang-worldd/operator_finish_card_test.go",
+    "cmd/ailang-worldd/operator_finish_issue_test.go",
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_runner.go",
+    "cmd/ailang-worldd/operator_finish_runner_test.go",
+    "cmd/ailang-worldd/operator_runner.go",
+    "cmd/ailang-worldd/operator_service.go",
+    "docs/QUICKSTART.md",
+    "host/daemon/surface_operator_card_test.go",
+    "host/daemon/surface_operator_read.go",
+    "host/store/operator_finish_card.go",
+    "host/store/operator_finish_card_test.go",
+    "host/store/verb_requests.go"
+   ]
   }
  ],
  "deferred_milestones": [
@@ -87,7 +115,7 @@
  "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter453-row243-v4s10b",
  "branch": "sprint/world-iter453-row243-v4s10b",
  "sprint": "S10b",
- "estimate_loc": 901,
+ "estimate_loc": 1117,
  "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
  "authority": [
   "D-WORLD-119 = A",
@@ -117,6 +145,12 @@
    "status": 16,
    "deleted": 0,
    "manifest": 16
+  },
+  "M3": {
+   "path": "$STATE/snap/M3",
+   "status": 17,
+   "deleted": 0,
+   "manifest": 17
   }
  },
  "production_caller_census": {
@@ -153,7 +187,8 @@
   "operatorCardLive": [
    2,
    2,
-   2
+   2,
+   3
   ],
   "prepare(ctx)": [
    1,
@@ -205,7 +240,7 @@
    90,
    90
   ],
-  "columns": "base, M1, M2"
+  "columns": "base, M1, M2 (and M3 where a fourth value is given; every other row equals M2 at M3)"
  },
  "existing_tests_edited": [
   "TestOperatorFinishAuth",
@@ -237,7 +272,7 @@
   "j06": "EQUIVALENT-PROVEN by double-j06 (j06 + j06-sibling-owner) at the new confirmed row"
  },
  "mutants": {
-  "named_ids": 77,
+  "named_ids": 100,
   "ids": [
    "s10b-label-ok",
    "s10b-label-decode",
@@ -315,7 +350,30 @@
    "s10b-put-err",
    "s10b-status-cli",
    "s10b-status-daemon",
-   "s10b-issue-live"
+   "s10b-issue-live",
+   "m3-own-nonce-only",
+   "m3-select-err",
+   "m3-reput-live",
+   "m3-link-live",
+   "m3-link-err",
+   "m3-put-now",
+   "m3-sel-kind",
+   "m3-sel-last-second",
+   "m3-sel-order",
+   "m3-sel-competitor",
+   "m3-sel-competitor-pending",
+   "m3-sel-competitor-live",
+   "m3-guard-call",
+   "m3-guard-err",
+   "m3-guard-linked",
+   "m3-guard-live",
+   "m3-guard-competitor",
+   "m3-guard-expiry",
+   "m3-guard-consumed",
+   "m3-guard-episode",
+   "m3-guard-cmd",
+   "m3-status-cli",
+   "m3-live"
   ],
   "ledger_M1": {
    "s10b-issue-branch": "SKIPPED",
@@ -591,6 +649,54 @@
     "unfiltered": "ok"
    },
    "M2": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ },
+ "round": 2,
+ "round2": {
+  "judge_round1": {
+   "verdict": "FAIL",
+   "score": 66,
+   "report": "$STATE/evaluator-r1.md",
+   "ledger": "$STATE/judge/mutants.ledger"
+  },
+  "blocking": {
+   "B1": "fixed: NextOperatorFinishCard selects by the action's recorded owner; liveRunner proves this runner's heartbeat is live inside the link and put writers; the effect keeps the recorded owner (no adoption, consistent with operatorCardLive's owner check, start recovery and consumeFinish's observation path)"
+  },
+  "non_blocking": {
+   "N1": "decided: the runner never supersedes a live competitor (design 3.3); TestPutLinkedVerbRequest/live-competitor and the cmd first-issuance competitor step",
+   "N2": "closed: linkedCardPut runs inside PutVerbRequest's transaction before S3, through the same single call site",
+   "N3": "status made truthful: 'issued at /surface/confirm/<id>; the runner does not read it back yet'; read-back stays S10c",
+   "N4": "ExpiresAt-1 (awaiting-last-second), ordering (older-first), put timestamp (card/restart-expired-competitor) killed; Protected field argued equivalent (empty at every issuance, operator_finish_runner.go:279, operator_finish_local.go:92-93)",
+   "found": "selector treated an expired unconsumed competitor as live; now only expires_at > now competes (awaiting-expired-competitor)"
+  },
+  "retired_mutants": [
+   "s10b-sel-owner -> m3-own-nonce-only (the owner filter is gone by design: B1)",
+   "s10b-sel-kind -> m3-sel-kind",
+   "s10b-sel-competitor -> m3-sel-competitor",
+   "s10b-sel-competitor-pending -> m3-sel-competitor-pending",
+   "s10b-issue-select-err -> m3-select-err",
+   "s10b-issue-link-err -> m3-link-err"
+  ],
+  "ledger_M3": {
+   "path": "$S/final-ledger-M3",
+   "counts": {
+    "KILLED": 87,
+    "SURVIVED": 2,
+    "WRONG-ROW": 1,
+    "EQUIVALENT-PROVEN": 1,
+    "SURVIVED(must-live)": 3
+   }
+  },
+  "apply_r2": {
+   "result": "FINAL_APPLY_RC 0",
+   "receipt": "$S/section7-r2.raw",
+   "roundtrip": {
     "cmd": "ok",
     "host": "ok",
     "docs": "ok",

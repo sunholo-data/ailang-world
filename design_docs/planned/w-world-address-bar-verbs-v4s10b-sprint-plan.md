@@ -4,7 +4,9 @@
 
 Row 243, iteration 453. Design r1 with its r2 quorum verdict (PROCEED 3/3) stays in force and is not reopened. This plan is the runner half of the durable V3 hand-off named in the S10 plan §8. Every fixture is local: stores from the real migrations under `t.TempDir()`, signatures from the repo's test signers, V3 bytes from `approval.CanonicalVerb` (through the runner's own `finishVerbRequest`), HTTP through the daemon's real mux on an `httptest` server, real `git` on temporary repositories with a bare local remote, a FAKE `gh`, and the existing live-Chrome virtual-authenticator harness. Nothing reaches GitHub, pushes, labels, opens a PR or touches a real store.
 
-**Outcome B.** S10b lands **M1 + M2** (901 changed lines under `cmd host docs app`). The remainder is **S10c** (§8): read-back with the runner's own bytes, the F6 pre-dispatch fence and the linked card in Chrome as a second key gesture.
+**Round 2 (this revision).** The independent judge returned **FAIL 66/100** on M1 + M2 (`$STATE/evaluator-r1.md`). Its one blocker was verified first-party by the controller: the restart windows were bound to the per-process runner nonce (`rand.Text()`, `cmd/ailang-worldd/operator_runner.go:86`), because `NextOperatorFinishCard` filtered `owner=?` with this process's nonce and no store path hands a finish action to a new owner. A real runner restart therefore never issued a committed action's card and never re-put an absent row. The M2 tests modelled a restart with the same nonce, and the QUICKSTART restart sentence was false. M1 (`7092255e`) and M2 (`1a314398`) are committed on the sprint branch, and PR #731 CI is 3/3 on `1a314398`. Round 2 adds one incremental milestone, **M3** (304 lines against `1a314398`; cumulative 1117 from base), described in §R2 below. It fixes the blocker and closes the four non-blocking findings. The round-1 text below is kept as delivered, with its false claims marked.
+
+**Outcome B.** S10b lands **M1 + M2 + M3** (1117 changed lines under `cmd host docs app` after M3; 901 after M2). The remainder is **S10c** (§8): read-back with the runner's own bytes, the F6 pre-dispatch fence and the linked card in Chrome as a second key gesture.
 
 - **M1** (401 lines) settles the four S10 §1.5 premises with tests first and closes judge-452's carried residuals:
   - premise 1: the runner's pinned readiness probe now returns the label observation from its one existing `gh label list` call;
@@ -37,6 +39,7 @@ S10b stops before every remote write. There is no new production caller of `work
 |---|---:|---:|---:|---:|
 | M1 premises + carried residuals | 363 | 38 | 401 | 401 |
 | M2 issuance + restart windows | 859 | 42 | 901 | 508 |
+| M3 (round 2) cross-process recovery + linked-card put guard | 1075 | 42 | 1117 | 304 |
 | S10c (not compiled, §8) | — | — | — | estimate ≈ 560 |
 
 - Measure: `git diff -M --numstat 6401807821bd70c656afd5c13f9fab5862901c08 HEAD -- cmd host docs app`. No renames. M2's increment is its own patch's lines against M1 (508); the cumulative count is base-relative and 8 lower, because M2 rewrites M1's 4-line header comment and one M1 line of the route test.
@@ -79,7 +82,29 @@ S10b stops before every remote write. There is no new production caller of `work
 67	0	host/store/operator_finish_card_test.go
 ````
 
-- Production (non-test) lines, cumulative: 252 changed lines in non-test Go. The rest are tests and the 15-line QUICKSTART addition.
+- Expected after the M3 commit (cumulative, base-relative):
+
+````text numstat-M3
+37	8	cmd/ailang-worldd/operator_browser_chrome_test.go
+22	10	cmd/ailang-worldd/operator_finish_auth.go
+31	15	cmd/ailang-worldd/operator_finish_auth_test.go
+197	0	cmd/ailang-worldd/operator_finish_card.go
+117	0	cmd/ailang-worldd/operator_finish_card_test.go
+388	0	cmd/ailang-worldd/operator_finish_issue_test.go
+10	4	cmd/ailang-worldd/operator_finish_route_test.go
+7	2	cmd/ailang-worldd/operator_finish_runner.go
+1	1	cmd/ailang-worldd/operator_finish_runner_test.go
+1	1	cmd/ailang-worldd/operator_runner.go
+1	1	cmd/ailang-worldd/operator_service.go
+17	0	docs/QUICKSTART.md
+15	0	host/daemon/surface_operator_card_test.go
+3	0	host/daemon/surface_operator_read.go
+51	0	host/store/operator_finish_card.go
+172	0	host/store/operator_finish_card_test.go
+5	0	host/store/verb_requests.go
+````
+
+- Production (non-test) lines, cumulative after M2: 252 changed lines in non-test Go. The rest are tests and the 15-line QUICKSTART addition.
 - Unfiltered sum with the two plan files committed as new files: **5098** (901 product + 3595 plan + 602 JSON lines, all additions).
 
 ### 1.3 Baseline, race budgets and timings
@@ -167,7 +192,7 @@ The controller may commit M1 alone if any M2 gate fails (`PLAN_LAST_MILESTONE=M1
 
 - **M1.** No new command or page. The runner's readiness now also fails closed (step 4, `finish blocked: github-auth`) when `gh label list` prints something other than a JSON list; real `gh` prints `[]` for no match. The surface's behaviour is unchanged; the Chrome walkthrough's two settle windows are now 2 s continuous observations instead of a 1 s end-of-window check.
 - **M2.** After the runner's local commit, its next turn issues the pull-request confirmation card. The action card and `ailang-worldd service runner finish-status ACTION-ID` then print:
-  `local commit <sha> retained; PR confirmation vr-<16 hex> awaits a key at /surface/confirm/vr-<16 hex>`
+  `local commit <sha> retained; PR confirmation vr-<16 hex> awaits a key at /surface/confirm/vr-<16 hex>` (round 1; **M3 changes it** to `… issued at /surface/confirm/vr-<16 hex>; the runner does not read it back yet`, which stays true after a key confirms the card — judge-453 N3)
   - Before issuance they still print "PR confirmation has not been issued".
   - The card is the existing V3 confirm page; S10's linked-card gate already fences it. Confirming it records the decision and consumes the row; the runner does not read it back, push or open a PR until S10c/S11, so the commit is kept either way.
   - A refused issuance prints the runner's existing refusal line on each tick (`finishRefusal`), and nothing changes. The V3 cap is the one refusal after the link: the runner prints "operator finish blocked; inspect action status and durable evidence" while 16 other requests are pending, the action already names its frozen request, and that request's confirm page answers not-found until the next turn after one clears re-puts the same frozen card.
@@ -496,85 +521,108 @@ No shared helper body changed. New helpers: `cardRows` and `finishRechecks.card`
 
 KILLED means the named test failed **at its named subtest** (`--- FAIL: Test/subtest`) on the exact stage, outside the sandbox, on the whole test function; a Chrome kill also needs the mutant's own assertion text. WRONG-ROW is not a kill. `INSTRUMENT-FAILURE` means the edit did not apply or did not change the file's hash. Ledgers: M1 `$S/final-ledger-M1` (= `$S/named-M1-run1/ledger`, one full run of the 39 M1 ids on `st-M1`); M2 `$S/final-ledger-M2` (the full 77-id run `$S/named-M2-run1/ledger` on `st-M2`, with the nine ids re-run after their instrument was corrected taken from `$S/named-M2-rerun/ledger`). The first M2 run reported 7 unexpected lines: four mutants whose edits did not compile (`s10b-issue-lock-busy`, `s10b-issue-heartbeat`, `s10b-issue-heartbeat-err`, `s10b-freeze-title`: an unused import or variable, so NOT-A-MUTANT, never counted), two mis-targeted rows (`s10b-issue-reput`'s kill is the whole-function cap restart, which runs before `card/restart-absent-row`; `s10b-freeze-random-id` moves the challenge to the first draw, so `card/entropy-challenge` is its row) and two kind labels (`j06`, `j06-sibling-owner`). Each was corrected in `mutants.json` and re-run on the same stage bytes; the stage did not change between the runs. Each holds a `ledger` file and one raw log per id.
 
-| Exact id | Source anchor | Named test · required subtest | Kind | M1 stage | M2 stage |
-|---|---|---|---|---|---|
-| `s10b-label-ok` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-read | kill | KILLED | KILLED |
-| `s10b-label-decode` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-wrong-type | kill | KILLED | KILLED |
-| `s10b-label-nil` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-null | kill | KILLED | KILLED |
-| `s10b-label-exact` | `cmd/ailang-worldd/operator_finish_auth.go:103` | `TestOperatorFinishAuth` · label-near-miss | kill | KILLED | KILLED |
-| `s10b-label-or` | `cmd/ailang-worldd/operator_finish_auth.go:103` | `TestOperatorFinishAuth` · label-present | kill | KILLED | KILLED |
-| `s10b-label-return` | `cmd/ailang-worldd/operator_finish_auth.go:131` | `TestOperatorFinishAuth` · write | kill | KILLED | KILLED |
-| `s10b-argv-order` | `cmd/ailang-worldd/operator_finish_card.go:22` | `TestOperatorFinishVerbArgv` · surface | kill | KILLED | KILLED |
-| `s10b-argv-ready` | `cmd/ailang-worldd/operator_finish_card.go:26` | `TestOperatorFinishVerbArgv` · surface-ready | kill | KILLED | KILLED |
-| `s10b-argv-surface` | `cmd/ailang-worldd/operator_finish_card.go:22` | `TestOperatorFinishVerbArgv` · typed | kill | KILLED | KILLED |
-| `s10b-body-len` | `cmd/ailang-worldd/operator_finish_card.go:36` | `TestOperatorFinishBodyChecks` · missing-receipt | kill | KILLED | KILLED |
-| `s10b-body-name` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · renamed | kill | KILLED | KILLED |
-| `s10b-body-unsandboxed` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · unsandboxed-pin | kill | KILLED | KILLED |
-| `s10b-body-result` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · unknown-result | kill | KILLED | KILLED |
-| `s10b-body-passed` | `cmd/ailang-worldd/operator_finish_card.go:44` | `TestOperatorFinishBodyChecks` · (whole function) | kill | KILLED | KILLED |
-| `s10b-sel-owner` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · other-owner | kill | KILLED | KILLED |
-| `s10b-sel-kind` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · start-kind | kill | KILLED | KILLED |
-| `s10b-sel-state` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · uncertain | kill | KILLED | KILLED |
-| `s10b-sel-commit-state` | `host/store/operator_finish_card.go:152` | `TestNextOperatorFinishCard` · commit-failed | kill | KILLED | KILLED |
-| `s10b-sel-no-card` | `host/store/operator_finish_card.go:153` | `TestNextOperatorFinishCard` · card-unlinked | kill | KILLED | KILLED |
-| `s10b-sel-awaiting-identity` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-relinked | kill | KILLED | KILLED |
-| `s10b-sel-awaiting-owner` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-other-owner | kill | KILLED | KILLED |
-| `s10b-sel-expiry` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-expired | kill | KILLED | KILLED |
-| `s10b-sel-row` | `host/store/operator_finish_card.go:157` | `TestNextOperatorFinishCard` · awaiting-row-consumed | kill | KILLED | KILLED |
-| `s10b-sel-competitor` | `host/store/operator_finish_card.go:157` | `TestNextOperatorFinishCard` · awaiting-competitor | kill | KILLED | KILLED |
-| `s10b-sel-competitor-pending` | `host/store/operator_finish_card.go:158` | `TestNextOperatorFinishCard` · awaiting-consumed-competitor | kill | KILLED | KILLED |
-| `s10b-sel-awaiting` | `host/store/operator_finish_card.go:154` | `TestNextOperatorFinishCard` · awaiting-row-absent | kill | KILLED | KILLED |
-| `j06` | `host/store/operator_finish_card.go:56` | `TestOperatorFinishCardLink` · confirmed | equivalent-single | SURVIVED | SURVIVED |
-| `j06-sibling-owner` | `host/store/operator_finish_card.go:55` | `TestOperatorFinishCardLink` · confirmed | sibling | WRONG-ROW | WRONG-ROW |
-| `double-j06` | `host/store/operator_finish_card.go:56` | `TestOperatorFinishCardLink` · confirmed | multi: `j06` + `j06-sibling-owner` | EQUIVALENT-PROVEN | EQUIVALENT-PROVEN |
-| `s10b-c14-retry` | `host/daemon/surface_confirm.go:159` | `TestOperatorFinishLinkedCard` · cancelled-before-consume | kill | KILLED | KILLED |
-| `C-01` | `host/surfacepage/app/app.js:1562` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `C-01:`) | KILLED | KILLED |
-| `C-02` | `host/surfacepage/app/app.js:1476` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `C-02:`) | KILLED | KILLED |
-| `C-09` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED |
-| `C-09-late` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED |
-| `C-09-transient` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED |
-| `C-10` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED |
-| `C-10-late` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED |
-| `C-10b` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED |
-| `C-live-copy` | `host/surfacepage/app/app.js:3551` | `TestOperatorStartWalkthroughInChrome` · (whole function) | live | SURVIVED(must-live) | SURVIVED(must-live) |
-| `s10b-issue-branch` | `cmd/ailang-worldd/operator_finish_runner.go:187` | `TestOperatorFinishRouteWorker` · card/too-large | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-select-err` | `cmd/ailang-worldd/operator_finish_card.go:65` | `TestOperatorFinishRouteWorker` · card/replay | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-manifest` | `cmd/ailang-worldd/operator_finish_card.go:69` | `TestOperatorFinishRouteWorker` · card/manifest-remote | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-reput` | `cmd/ailang-worldd/operator_finish_card.go:74` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-reput-err` | `cmd/ailang-worldd/operator_finish_card.go:75` | `TestOperatorFinishRouteWorker` · card/receipt-forged | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-auth-plan` | `cmd/ailang-worldd/operator_finish_card.go:81` | `TestOperatorFinishRouteWorker` · card/github-tools | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-prepare` | `cmd/ailang-worldd/operator_finish_card.go:85` | `TestOperatorFinishRouteWorker` · card/github-auth | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-lock-busy` | `cmd/ailang-worldd/operator_finish_card.go:90` | `TestOperatorFinishRouteWorker` · card/episode-busy | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-lock-err` | `cmd/ailang-worldd/operator_finish_card.go:93` | `TestOperatorFinishRouteWorker` · card/episode-lock-unsafe | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-verify` | `cmd/ailang-worldd/operator_finish_card.go:99` | `TestOperatorFinishRouteWorker` · card/forged-approver | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-verify-deadline` | `cmd/ailang-worldd/operator_finish_card.go:99` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-heartbeat` | `cmd/ailang-worldd/operator_finish_card.go:110` | `TestOperatorFinishRouteWorker` · card/replaced-runner | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-heartbeat-err` | `cmd/ailang-worldd/operator_finish_card.go:110` | `TestOperatorFinishRouteWorker` · card/heartbeat-unreadable | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-link-err` | `cmd/ailang-worldd/operator_finish_card.go:115` | `TestOperatorFinishRouteWorker` · card/replaced-runner | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-journal` | `cmd/ailang-worldd/operator_finish_card.go:127` | `TestOperatorFinishRouteWorker` · card/commit-receipt-bad | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-start-err` | `cmd/ailang-worldd/operator_finish_card.go:132` | `TestOperatorFinishRouteWorker` · card/start-missing | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-start` | `cmd/ailang-worldd/operator_finish_card.go:132` | `TestOperatorFinishRouteWorker` · card/start-changed | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-checks` | `cmd/ailang-worldd/operator_finish_card.go:135` | `TestOperatorFinishRouteWorker` · card/journal-renamed | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-report` | `cmd/ailang-worldd/operator_finish_card.go:140` | `TestOperatorFinishRouteWorker` · card/report-unreadable | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-report-episode` | `cmd/ailang-worldd/operator_finish_card.go:140` | `TestOperatorFinishRouteWorker` · card/report-episode | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-render` | `cmd/ailang-worldd/operator_finish_card.go:145` | `TestOperatorFinishRouteWorker` · card/body-scrub | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-verb` | `cmd/ailang-worldd/operator_finish_card.go:156` | `TestOperatorFinishRouteWorker` · card/too-large | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-random-nil` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-absent | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-random-id` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-challenge | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-random-challenge` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-challenge | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-title` | `cmd/ailang-worldd/operator_finish_card.go:149` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-label` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-draft` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-scope-expiry` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-body-commit` | `cmd/ailang-worldd/operator_finish_card.go:143` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-argv` | `cmd/ailang-worldd/operator_finish_card.go:154` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-created` | `cmd/ailang-worldd/operator_finish_card.go:166` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-freeze-lifetime` | `cmd/ailang-worldd/operator_finish_card.go:167` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-put-episode` | `cmd/ailang-worldd/operator_finish_card.go:176` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-put-err` | `cmd/ailang-worldd/operator_finish_card.go:178` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-status-cli` | `cmd/ailang-worldd/operator_finish_runner.go:386` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-status-daemon` | `host/daemon/surface_operator_read.go:141` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED |
-| `s10b-issue-live` | `cmd/ailang-worldd/operator_finish_card.go:24` | `TestOperatorFinishRouteWorker` · (whole function) | live | SKIPPED (later milestone) | SURVIVED(must-live) |
+| Exact id | Source anchor | Named test · required subtest | Kind | M1 stage | M2 stage | M3 stage |
+|---|---|---|---|---|---|---|
+| `s10b-label-ok` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-read | kill | KILLED | KILLED | KILLED |
+| `s10b-label-decode` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-wrong-type | kill | KILLED | KILLED | KILLED |
+| `s10b-label-nil` | `cmd/ailang-worldd/operator_finish_auth.go:98` | `TestOperatorFinishAuth` · label-null | kill | KILLED | KILLED | KILLED |
+| `s10b-label-exact` | `cmd/ailang-worldd/operator_finish_auth.go:103` | `TestOperatorFinishAuth` · label-near-miss | kill | KILLED | KILLED | KILLED |
+| `s10b-label-or` | `cmd/ailang-worldd/operator_finish_auth.go:103` | `TestOperatorFinishAuth` · label-present | kill | KILLED | KILLED | KILLED |
+| `s10b-label-return` | `cmd/ailang-worldd/operator_finish_auth.go:131` | `TestOperatorFinishAuth` · write | kill | KILLED | KILLED | KILLED |
+| `s10b-argv-order` | `cmd/ailang-worldd/operator_finish_card.go:22` | `TestOperatorFinishVerbArgv` · surface | kill | KILLED | KILLED | KILLED |
+| `s10b-argv-ready` | `cmd/ailang-worldd/operator_finish_card.go:26` | `TestOperatorFinishVerbArgv` · surface-ready | kill | KILLED | KILLED | KILLED |
+| `s10b-argv-surface` | `cmd/ailang-worldd/operator_finish_card.go:22` | `TestOperatorFinishVerbArgv` · typed | kill | KILLED | KILLED | KILLED |
+| `s10b-body-len` | `cmd/ailang-worldd/operator_finish_card.go:36` | `TestOperatorFinishBodyChecks` · missing-receipt | kill | KILLED | KILLED | KILLED |
+| `s10b-body-name` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · renamed | kill | KILLED | KILLED | KILLED |
+| `s10b-body-unsandboxed` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · unsandboxed-pin | kill | KILLED | KILLED | KILLED |
+| `s10b-body-result` | `cmd/ailang-worldd/operator_finish_card.go:41` | `TestOperatorFinishBodyChecks` · unknown-result | kill | KILLED | KILLED | KILLED |
+| `s10b-body-passed` | `cmd/ailang-worldd/operator_finish_card.go:44` | `TestOperatorFinishBodyChecks` · (whole function) | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-owner` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · other-owner | kill | KILLED | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-sel-kind` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · start-kind | kill | KILLED | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-sel-state` | `host/store/operator_finish_card.go:150` | `TestNextOperatorFinishCard` · uncertain | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-commit-state` | `host/store/operator_finish_card.go:152` | `TestNextOperatorFinishCard` · commit-failed | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-no-card` | `host/store/operator_finish_card.go:153` | `TestNextOperatorFinishCard` · card-unlinked | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-awaiting-identity` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-relinked | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-awaiting-owner` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-other-owner | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-expiry` | `host/store/operator_finish_card.go:156` | `TestNextOperatorFinishCard` · awaiting-expired | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-row` | `host/store/operator_finish_card.go:157` | `TestNextOperatorFinishCard` · awaiting-row-consumed | kill | KILLED | KILLED | KILLED |
+| `s10b-sel-competitor` | `host/store/operator_finish_card.go:157` | `TestNextOperatorFinishCard` · awaiting-competitor | kill | KILLED | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-sel-competitor-pending` | `host/store/operator_finish_card.go:158` | `TestNextOperatorFinishCard` · awaiting-consumed-competitor | kill | KILLED | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-sel-awaiting` | `host/store/operator_finish_card.go:154` | `TestNextOperatorFinishCard` · awaiting-row-absent | kill | KILLED | KILLED | KILLED |
+| `j06` | `host/store/operator_finish_card.go:56` | `TestOperatorFinishCardLink` · confirmed | equivalent-single | SURVIVED | SURVIVED | SURVIVED |
+| `j06-sibling-owner` | `host/store/operator_finish_card.go:55` | `TestOperatorFinishCardLink` · confirmed | sibling | WRONG-ROW | WRONG-ROW | WRONG-ROW |
+| `double-j06` | `host/store/operator_finish_card.go:56` | `TestOperatorFinishCardLink` · confirmed | multi: `j06` + `j06-sibling-owner` | EQUIVALENT-PROVEN | EQUIVALENT-PROVEN | EQUIVALENT-PROVEN |
+| `s10b-c14-retry` | `host/daemon/surface_confirm.go:159` | `TestOperatorFinishLinkedCard` · cancelled-before-consume | kill | KILLED | KILLED | KILLED |
+| `C-01` | `host/surfacepage/app/app.js:1562` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `C-01:`) | KILLED | KILLED | KILLED |
+| `C-02` | `host/surfacepage/app/app.js:1476` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `C-02:`) | KILLED | KILLED | KILLED |
+| `C-09` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED | KILLED |
+| `C-09-late` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED | KILLED |
+| `C-09-transient` | `host/surfacepage/app/app.js:3580` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle reload:`) | KILLED | KILLED | KILLED |
+| `C-10` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED | KILLED |
+| `C-10-late` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED | KILLED |
+| `C-10b` | `host/surfacepage/operator/card.js:102` | `TestOperatorStartWalkthroughInChrome` · (whole function) | kill (own text `settle card:`) | KILLED | KILLED | KILLED |
+| `C-live-copy` | `host/surfacepage/app/app.js:3551` | `TestOperatorStartWalkthroughInChrome` · (whole function) | live | SURVIVED(must-live) | SURVIVED(must-live) | SURVIVED(must-live) |
+| `s10b-issue-branch` | `cmd/ailang-worldd/operator_finish_runner.go:187` | `TestOperatorFinishRouteWorker` · card/too-large | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-select-err` | `cmd/ailang-worldd/operator_finish_card.go:65` | `TestOperatorFinishRouteWorker` · card/replay | kill | SKIPPED (later milestone) | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-issue-manifest` | `cmd/ailang-worldd/operator_finish_card.go:69` | `TestOperatorFinishRouteWorker` · card/manifest-remote | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-reput` | `cmd/ailang-worldd/operator_finish_card.go:74` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-reput-err` | `cmd/ailang-worldd/operator_finish_card.go:75` | `TestOperatorFinishRouteWorker` · card/receipt-forged | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-auth-plan` | `cmd/ailang-worldd/operator_finish_card.go:81` | `TestOperatorFinishRouteWorker` · card/github-tools | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-prepare` | `cmd/ailang-worldd/operator_finish_card.go:85` | `TestOperatorFinishRouteWorker` · card/github-auth | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-lock-busy` | `cmd/ailang-worldd/operator_finish_card.go:90` | `TestOperatorFinishRouteWorker` · card/episode-busy | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-lock-err` | `cmd/ailang-worldd/operator_finish_card.go:93` | `TestOperatorFinishRouteWorker` · card/episode-lock-unsafe | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-verify` | `cmd/ailang-worldd/operator_finish_card.go:99` | `TestOperatorFinishRouteWorker` · card/forged-approver | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-verify-deadline` | `cmd/ailang-worldd/operator_finish_card.go:99` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-heartbeat` | `cmd/ailang-worldd/operator_finish_card.go:110` | `TestOperatorFinishRouteWorker` · card/replaced-runner | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-heartbeat-err` | `cmd/ailang-worldd/operator_finish_card.go:110` | `TestOperatorFinishRouteWorker` · card/heartbeat-unreadable | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-link-err` | `cmd/ailang-worldd/operator_finish_card.go:115` | `TestOperatorFinishRouteWorker` · card/replaced-runner | kill | SKIPPED (later milestone) | KILLED | RETIRED (anchor replaced in M3) |
+| `s10b-freeze-journal` | `cmd/ailang-worldd/operator_finish_card.go:127` | `TestOperatorFinishRouteWorker` · card/commit-receipt-bad | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-start-err` | `cmd/ailang-worldd/operator_finish_card.go:132` | `TestOperatorFinishRouteWorker` · card/start-missing | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-start` | `cmd/ailang-worldd/operator_finish_card.go:132` | `TestOperatorFinishRouteWorker` · card/start-changed | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-checks` | `cmd/ailang-worldd/operator_finish_card.go:135` | `TestOperatorFinishRouteWorker` · card/journal-renamed | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-report` | `cmd/ailang-worldd/operator_finish_card.go:140` | `TestOperatorFinishRouteWorker` · card/report-unreadable | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-report-episode` | `cmd/ailang-worldd/operator_finish_card.go:140` | `TestOperatorFinishRouteWorker` · card/report-episode | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-render` | `cmd/ailang-worldd/operator_finish_card.go:145` | `TestOperatorFinishRouteWorker` · card/body-scrub | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-verb` | `cmd/ailang-worldd/operator_finish_card.go:156` | `TestOperatorFinishRouteWorker` · card/too-large | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-random-nil` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-absent | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-random-id` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-challenge | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-random-challenge` | `cmd/ailang-worldd/operator_finish_card.go:161` | `TestOperatorFinishRouteWorker` · card/entropy-challenge | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-title` | `cmd/ailang-worldd/operator_finish_card.go:149` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-label` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-draft` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-scope-expiry` | `cmd/ailang-worldd/operator_finish_card.go:152` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-body-commit` | `cmd/ailang-worldd/operator_finish_card.go:143` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-argv` | `cmd/ailang-worldd/operator_finish_card.go:154` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-created` | `cmd/ailang-worldd/operator_finish_card.go:166` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-freeze-lifetime` | `cmd/ailang-worldd/operator_finish_card.go:167` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-put-episode` | `cmd/ailang-worldd/operator_finish_card.go:176` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-put-err` | `cmd/ailang-worldd/operator_finish_card.go:178` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-status-cli` | `cmd/ailang-worldd/operator_finish_runner.go:386` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-status-daemon` | `host/daemon/surface_operator_read.go:141` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | KILLED | KILLED |
+| `s10b-issue-live` | `cmd/ailang-worldd/operator_finish_card.go:24` | `TestOperatorFinishRouteWorker` · (whole function) | live | SKIPPED (later milestone) | SURVIVED(must-live) | SURVIVED(must-live) |
+| `m3-own-nonce-only` | `cmd/ailang-worldd/operator_finish_card.go:68` | `TestOperatorFinishRouteWorker` · card/too-large | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-select-err` | `cmd/ailang-worldd/operator_finish_card.go:68` | `TestOperatorFinishRouteWorker` · card/replay | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-reput-live` | `cmd/ailang-worldd/operator_finish_card.go:187` | `TestOperatorFinishRouteWorker` · card/live-owner-not-stolen | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-link-live` | `cmd/ailang-worldd/operator_finish_card.go:111` | `TestOperatorFinishRouteWorker` · card/live-claim-owner | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-link-err` | `cmd/ailang-worldd/operator_finish_card.go:117` | `TestOperatorFinishRouteWorker` · card/replaced-runner | kill | SKIPPED (later milestone) | — | SURVIVED |
+| `m3-put-now` | `cmd/ailang-worldd/operator_finish_card.go:191` | `TestOperatorFinishRouteWorker` · card/restart-expired-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-kind` | `host/store/operator_finish_card.go:153` | `TestNextOperatorFinishCard` · start-kind | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-last-second` | `host/store/operator_finish_card.go:159` | `TestNextOperatorFinishCard` · awaiting-last-second | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-order` | `host/store/operator_finish_card.go:162` | `TestNextOperatorFinishCard` · older-first | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-competitor` | `host/store/operator_finish_card.go:160` | `TestNextOperatorFinishCard` · awaiting-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-competitor-pending` | `host/store/operator_finish_card.go:161` | `TestNextOperatorFinishCard` · awaiting-consumed-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-sel-competitor-live` | `host/store/operator_finish_card.go:161` | `TestNextOperatorFinishCard` · awaiting-expired-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-call` | `host/store/verb_requests.go:136` | `TestPutLinkedVerbRequest` · live-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-err` | `host/store/operator_finish_card.go:179` | `TestPutLinkedVerbRequest` · store-error | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-linked` | `host/store/operator_finish_card.go:179` | `TestPutLinkedVerbRequest` · live-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-live` | `host/store/operator_finish_card.go:182` | `TestPutLinkedVerbRequest` · unlinked-action | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-competitor` | `host/store/operator_finish_card.go:185` | `TestPutLinkedVerbRequest` · live-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-expiry` | `host/store/operator_finish_card.go:177` | `TestPutLinkedVerbRequest` · expired-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-consumed` | `host/store/operator_finish_card.go:177` | `TestPutLinkedVerbRequest` · consumed-competitor | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-episode` | `host/store/operator_finish_card.go:177` | `TestPutLinkedVerbRequest` · other-episode | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-guard-cmd` | `host/store/verb_requests.go:136` | `TestOperatorFinishRouteWorker` · (whole function) | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-status-cli` | `cmd/ailang-worldd/operator_finish_runner.go:387` | `TestOperatorFinishRouteWorker` · card/issued | kill | SKIPPED (later milestone) | — | KILLED |
+| `m3-live` | `host/store/operator_finish_card.go:167` | `TestPutLinkedVerbRequest` · (whole function) | live | SKIPPED (later milestone) | — | SURVIVED(must-live) |
 
 Summary: **M2 stage, 77 ids:** 72 KILLED, 1 EQUIVALENT-PROVEN (`double-j06` = `j06` + `j06-sibling-owner`; `j06` SURVIVED alone at `confirmed`, `j06-sibling-owner` KILLED alone at its own row `owner`, printed WRONG-ROW at `confirmed`), 2 must-live SURVIVED (`C-live-copy`, `s10b-issue-live`), 0 SURVIVED kill mutants, 0 INSTRUMENT-FAILURE, 0 NOT-A-MUTANT, `UNEXPECTED 0`. **M1 stage, 39 ids:** 35 KILLED, the same equivalence triple, 1 must-live; the 38 M2 ids print `SKIPPED (later milestone)`. Every Chrome kill printed its own assertion: `C-01:` / `C-02:` for the split harness, `settle reload: navigated` (C-09, C-09-late at 1500 ms), `settle reload: changed after 714 ms` (C-09-transient, which reverts after 60 ms), `settle card: changed after 331 ms` (C-10), `1511 ms` (C-10-late), `401 ms` (C-10b)
 
@@ -633,6 +681,8 @@ CMD_CHROME_STEM='TestOperatorFakePresetEligibility'
 CMD_CHROME='TestOperatorStartWalkthroughInChrome'
 CLI_GUARDS='TestCLICredentialWriterSites|TestSessionRootBudgets|TestOperatorProductionDeadlines'
 STORE_ADDED='TestNextOperatorFinishCard|TestOperatorFinishCardLink|TestOperatorFinishLinkedCard|TestOperatorFinishLinkedCardSchema9'
+# Round 2 (M3): the linked-card put guard and the PutVerbRequest stem tests.
+STORE_M3='TestPutLinkedVerbRequest|TestCredentialsSchema9VerbRequests|TestConsumeVerbRequest|TestVerbRequestExpiryBoundary'
 STORE_GUARDS='TestProductionContextRoots|TestProductionGoSurface|TestCredentialsMethodsRequireADeadline|TestNoNewDeadlineFreeStoreReads|TestStoreDeadlineGuardDynamic|TestOperatorFinishCompletedLaunch|TestOperatorClaimRace|TestOperatorSchema10|TestOperatorSchema10Constraints|TestOperatorStepGuards|TestPutVerbRequestSupersedes|TestPutVerbRequestGrammarCapPrune|TestVerbRequestsChecks'
 DAEMON_ADDED='TestOperatorFinishLinkedCard'
 DAEMON_STEM='TestOperatorReviewRefusesForgedCatalogue|TestOperatorReplayConflicts|TestOperatorLinksProjection|TestOperatorFinishAdmission|TestConfirmPOSTGuards|TestConfirmPOSTRefusesBeforeAnyWrite|TestConfirmPOSTConfirms|TestConfirmPOSTRefusedAtC15|TestConsumeRefusalOperands'
@@ -649,8 +699,9 @@ TOOLS=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$TOOLS/selectors.sh"
 T=$(cd "$1" && pwd -P) || exit 2
 M=$2 mode=${3:-fast}
-case "$M" in M1|M2) ;; *) exit 2;; esac
+case "$M" in M1|M2|M3) ;; *) exit 2;; esac
 root=${REHEARSAL_ROOT:-"$S"}
+if [ "$M" = M3 ]; then STORE_ADDED="$STORE_ADDED|$STORE_M3"; fi
 BASE_TREE=${ACCEPT_BASE_TREE:-"$TOOLS/base-tree"}
 L=$(mktemp -d "$root/accept.$M.$mode.XXXXXX") || exit 2
 export AILANG_STATE_DIR="$L/state" AILANG_CACHE_DIR="$L/cache"
@@ -742,7 +793,7 @@ TOOLS=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$TOOLS/env.sh"
 T=$(cd "$1" && pwd -P) || exit 2
 M=$2 mode=${3:-local}
-case "$M" in M1|M2) ;; *) exit 2;; esac
+case "$M" in M1|M2|M3) ;; *) exit 2;; esac
 L=$(mktemp -d "$S/gates.$M.XXXXXX") || exit 2
 export AILANG_STATE_DIR=$(mktemp -d "$L/state.XXXX") AILANG_CACHE_DIR=$(mktemp -d "$L/cache.XXXX")
 echo "GATE_LOGS $L"
@@ -784,7 +835,7 @@ TOOLS=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$TOOLS/selectors.sh"
 T=$(cd "$1" && pwd -P) || exit 2
 M=$2 mode=${3:-focused}
-case "$M" in M1|M2) ;; *) exit 2;; esac
+case "$M" in M1|M2|M3) ;; *) exit 2;; esac
 L=$(mktemp -d "$S/outside.$M.$mode.XXXXXX") || exit 2
 echo "OUTSIDE_LOGS $L"
 python3 "$TOOLS/failset.py" --control || exit 2
@@ -877,7 +928,7 @@ echo ALL_DONE
 
 ````bash snapshot.sh
 #!/bin/bash
-# snapshot.sh TREE M1|M2. Cumulative snapshot of every file added or changed since the base export
+# snapshot.sh TREE M1|M2|M3. Cumulative snapshot of every file added or changed since the base export
 # (repo-relative), plus DELETED, STATUS and MANIFEST.sha256. The two plan files and .git are
 # excluded; a milestone with no docs/, app/ or cmd/ change is fine. SNAP_BASE overrides the base
 # export and SNAP_PARENT overrides $STATE/snap (rehearsal). SNAPSHOT_OK <M> last.
@@ -886,7 +937,7 @@ TOOLS=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$TOOLS/env.sh"
 T=$(cd "$1" && pwd -P) || exit 2
 M=$2
-case "$M" in M1|M2) ;; *) exit 2;; esac
+case "$M" in M1|M2|M3) ;; *) exit 2;; esac
 BASE=${SNAP_BASE:-"$TOOLS/base-tree"}
 [ -d "$BASE/cmd" ] || { echo "no base export $BASE"; exit 2; }
 D="${SNAP_PARENT:-$STATE/snap}/$M"
@@ -916,14 +967,14 @@ echo "SNAPSHOT_OK $M"
 
 ````bash callers.sh
 #!/bin/bash
-# BASE_TREE STAGE_TREE M1|M2. Production (non-test Go) caller census, base vs stage, with a firing
+# BASE_TREE STAGE_TREE M1|M2|M3. Production (non-test Go) caller census, base vs stage, with a firing
 # positive control, plus production test-hook lines and the subprocess and context-root site
 # inventory. CALLER_CENSUS_OK last.
 set -u
 B=$(cd "$1" && pwd -P) || exit 2
 H=$(cd "$2" && pwd -P) || exit 2
 M=$3
-case "$M" in M1|M2) ;; *) exit 2;; esac
+case "$M" in M1|M2|M3) ;; *) exit 2;; esac
 all() { (cd "$1" && find cmd host -name '*.go' ! -name '*_test.go' -print0 | xargs -0 grep -E -nH "$2") | grep -vE ':[0-9]+:func |:[0-9]+:[[:space:]]*//' || true; }
 n() { all "$1" "$2" | grep -c . || true; }
 fail=0
@@ -939,6 +990,7 @@ printf 'package x\n\nfunc f() {\n\t_ = db.PutVerbRequest(ctx, row, now)\n}\n' > 
 [ "$(n "$ctl" '\.PutVerbRequest\(')" = 1 ] && echo "CALLER_CENSUS_CONTROL injected=1" || { echo "INSTRUMENT FAILURE: census control"; rm -rf "$ctl"; exit 2; }
 rm -rf "$ctl"
 if [ "$M" = M1 ]; then two=0; one=1; else two=1; one=2; fi
+guard=2; [ "$M" = M3 ] && guard=3 # M3: PutVerbRequest's linked-card put guard repeats operatorCardLive
 row request '\.RequestOperatorAction\(' 1 1
 row judge '\.JudgeOperatorAction\(' 1 1
 row store-confirm 'db\.ConfirmOperatorAction\(|\.ConfirmOperatorAction\(ctx' 1 1
@@ -957,7 +1009,7 @@ row finish-revoke 'revoke\(\)' 2 2
 row v3-put '\.PutVerbRequest\(' 1 "$one"
 row v3-consume '\.ConsumeVerbRequest\b' 1 1
 row card-live-read '\.OperatorCardLive\(' 1 1
-row card-live-guard 'operatorCardLive\(' 2 2
+row card-live-guard 'operatorCardLive\(' 2 "$guard"
 row card-link '\.LinkOperatorFinishCard\(' 0 "$two"
 row card-read '\.OperatorFinishCard\(' 0 "$two"
 row card-select '\.NextOperatorFinishCard\(' 0 "$two"
@@ -1014,7 +1066,7 @@ echo "COMMIT_GUARDS_OK"
 
 ````bash named-mutants.sh
 #!/bin/bash
-# TREE LOGDIR M1|M2 [IDFILE]. Runs every named mutant of milestone <= M on a private copy of TREE.
+# TREE LOGDIR M1|M2|M3 [IDFILE]. Runs every named mutant of milestone <= M on a private copy of TREE.
 # One "<id> KILLED|SURVIVED|EQUIVALENT-PROVEN|SKIPPED|INSTRUMENT-FAILURE|... <test>" line per id,
 # each also appended to LOGDIR/ledger, then UNEXPECTED <n>, MUTANT_TREE_RESTORED and ALL_DONE last.
 set -u
@@ -1022,7 +1074,7 @@ TOOLS=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$TOOLS/env.sh"
 T=$(cd "$1" && pwd -P) || exit 2
 LOG=$2 M=$3 IDS=${4:-"$TOOLS/named-mutant-ids.txt"}
-case "$M" in M1) want='M1';; M2) want='M1|M2';; *) exit 2;; esac
+case "$M" in M1) want='M1';; M2) want='M1|M2';; M3) want='M1|M2|M3';; *) exit 2;; esac
 mkdir -p "$LOG" "$TOOLS/iso" || exit 2
 W=$(mktemp -d "$TOOLS/iso/mutant-tree.XXXXXX") || exit 2
 cp -R "$T/." "$W/" || exit 2
@@ -2127,6 +2179,259 @@ print("TOTAL\t%d\t%d\t%d" % (total[0], total[1], total[0] + total[1]))
   "test": "TestOperatorFinishRouteWorker",
   "subtest": "",
   "kind": "live"
+ },
+ {
+  "id": "m3-own-nonce-only",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "\trow, err := ro.NextOperatorFinishCard(ctx, src.clock())\n\tif err != nil {\n\t\treturn err\n\t}\n",
+  "new": "\trow, err := ro.NextOperatorFinishCard(ctx, src.clock())\n\tif err != nil {\n\t\treturn err\n\t}\n\tif row.Owner != h.Owner.Nonce {\n\t\treturn store.ErrOperatorMissing\n\t}\n",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/too-large",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-select-err",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "\trow, err := ro.NextOperatorFinishCard(ctx, src.clock())\n\tif err != nil {\n\t\treturn err\n\t}\n",
+  "new": "\trow, _ := ro.NextOperatorFinishCard(ctx, src.clock())\n",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/replay",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-reput-live",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "\t\tdefer cancel()\n\t\tif err := liveRunner(write, db, h); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn db.PutVerbRequest(",
+  "new": "\t\tdefer cancel()\n\t\treturn db.PutVerbRequest(",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/live-owner-not-stolen",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-link-live",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "\t\tdefer cancel()\n\t\tif err := liveRunner(write, db, h); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn db.LinkOperatorFinishCard(",
+  "new": "\t\tdefer cancel()\n\t\treturn db.LinkOperatorFinishCard(",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/live-claim-owner",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-link-err",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "\tif err != nil {\n\t\treturn errors.Join(errOperatorFinishCard, err)\n\t}\n\treturn putFinishCard(e, c, h, card, row.Episode, src.clock())\n}",
+  "new": "\treturn putFinishCard(e, c, h, card, row.Episode, src.clock())\n}",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/replaced-runner",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-put-now",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_card.go",
+  "old": "return db.PutVerbRequest(write, card.Row(episode), now)",
+  "new": "return db.PutVerbRequest(write, card.Row(episode), card.CreatedAt)",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/restart-expired-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-kind",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\t\tWHERE kind='finish' AND (state IN ('claimed','running')",
+  "new": "\t\tWHERE (state IN ('claimed','running')",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "start-kind",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-last-second",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "json_extract(s.receipt,'$.expiresAt')>?)",
+  "new": "json_extract(s.receipt,'$.expiresAt')>?+1)",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "awaiting-last-second",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-order",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\t\tORDER BY created_at,id LIMIT 1`, now, now))",
+  "new": "\t\tORDER BY created_at DESC,id DESC LIMIT 1`, now, now))",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "older-first",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-competitor",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\n\t\t\tOR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?))",
+  "new": "\n\t\t\tOR 0*?))",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "awaiting-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-competitor-pending",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?))",
+  "new": "v.episode_id=operator_actions.episode_id AND v.expires_at>?))",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "awaiting-consumed-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-sel-competitor-live",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "AND v.consumed_at IS NULL AND v.expires_at>?))",
+  "new": "AND v.consumed_at IS NULL AND v.expires_at>?*0-1))",
+  "package": "host/store",
+  "test": "TestNextOperatorFinishCard",
+  "subtest": "awaiting-expired-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-call",
+  "milestone": "M3",
+  "path": "host/store/verb_requests.go",
+  "old": "\tif c.version >= 10 { // S2b",
+  "new": "\tif c.version >= 99 { // S2b",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "live-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-err",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\tif err != nil || linked == 0 {\n\t\treturn err\n\t}",
+  "new": "\tif err != nil || linked == 0 {\n\t\treturn nil\n\t}",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "store-error",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-linked",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\tif err != nil || linked == 0 {\n\t\treturn err\n\t}",
+  "new": "\tif err != nil {\n\t\treturn err\n\t}",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "live-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-live",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\tif err := operatorCardLive(ctx, tx, row.RequestID); err != nil {\n\t\treturn err\n\t}\n\tif competing",
+  "new": "\tif competing",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "unlinked-action",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-competitor",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "\tif competing != 0 {",
+  "new": "\tif competing < 0 {",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "live-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-expiry",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?)`",
+  "new": "WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?-600)`",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "expired-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-consumed",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?)`",
+  "new": "WHERE episode_id=? AND expires_at>?)`",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "consumed-competitor",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-episode",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?)`",
+  "new": "WHERE ?<>'' AND consumed_at IS NULL AND expires_at>?)`",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "other-episode",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-guard-cmd",
+  "milestone": "M3",
+  "path": "host/store/verb_requests.go",
+  "old": "\tif c.version >= 10 { // S2b",
+  "new": "\tif c.version >= 99 { // S2b",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-status-cli",
+  "milestone": "M3",
+  "path": "cmd/ailang-worldd/operator_finish_runner.go",
+  "old": "\"issued at /surface/confirm/\"+row.V3ID+\"; the runner does not read it back yet\"",
+  "new": "\"awaits a key at /surface/confirm/\"+row.V3ID",
+  "package": "cmd/ailang-worldd",
+  "test": "TestOperatorFinishRouteWorker",
+  "subtest": "card/issued",
+  "kind": "kill"
+ },
+ {
+  "id": "m3-live",
+  "milestone": "M3",
+  "path": "host/store/operator_finish_card.go",
+  "old": "var ErrVerbRequestCompetitor = errors.New(\"store: another verb request for the episode is pending; a linked card does not supersede it\")",
+  "new": "var ErrVerbRequestCompetitor = errors.New(\"store: another verb request for the episode is pending; a linked card does not supersede it \")",
+  "package": "host/store",
+  "test": "TestPutLinkedVerbRequest",
+  "subtest": "",
+  "kind": "live"
  }
 ]
 ````
@@ -2164,6 +2469,26 @@ host/daemon/surface_operator_card_test.go
 host/daemon/surface_operator_read.go
 host/store/operator_finish_card.go
 host/store/operator_finish_card_test.go
+````
+
+````text changed-M3
+cmd/ailang-worldd/operator_browser_chrome_test.go
+cmd/ailang-worldd/operator_finish_auth.go
+cmd/ailang-worldd/operator_finish_auth_test.go
+cmd/ailang-worldd/operator_finish_card.go
+cmd/ailang-worldd/operator_finish_card_test.go
+cmd/ailang-worldd/operator_finish_issue_test.go
+cmd/ailang-worldd/operator_finish_route_test.go
+cmd/ailang-worldd/operator_finish_runner.go
+cmd/ailang-worldd/operator_finish_runner_test.go
+cmd/ailang-worldd/operator_runner.go
+cmd/ailang-worldd/operator_service.go
+docs/QUICKSTART.md
+host/daemon/surface_operator_card_test.go
+host/daemon/surface_operator_read.go
+host/store/operator_finish_card.go
+host/store/operator_finish_card_test.go
+host/store/verb_requests.go
 ````
 
 ````text named-mutant-ids.txt
@@ -2244,6 +2569,126 @@ s10b-put-err M2
 s10b-status-cli M2
 s10b-status-daemon M2
 s10b-issue-live M2
+m3-own-nonce-only M3
+m3-select-err M3
+m3-reput-live M3
+m3-link-live M3
+m3-link-err M3
+m3-put-now M3
+m3-sel-kind M3
+m3-sel-last-second M3
+m3-sel-order M3
+m3-sel-competitor M3
+m3-sel-competitor-pending M3
+m3-sel-competitor-live M3
+m3-guard-call M3
+m3-guard-err M3
+m3-guard-linked M3
+m3-guard-live M3
+m3-guard-competitor M3
+m3-guard-expiry M3
+m3-guard-consumed M3
+m3-guard-episode M3
+m3-guard-cmd M3
+m3-status-cli M3
+m3-live M3
+````
+
+````text named-mutant-ids-M3.txt
+s10b-label-ok M1
+s10b-label-decode M1
+s10b-label-nil M1
+s10b-label-exact M1
+s10b-label-or M1
+s10b-label-return M1
+s10b-argv-order M1
+s10b-argv-ready M1
+s10b-argv-surface M1
+s10b-body-len M1
+s10b-body-name M1
+s10b-body-unsandboxed M1
+s10b-body-result M1
+s10b-body-passed M1
+s10b-sel-state M1
+s10b-sel-commit-state M1
+s10b-sel-no-card M1
+s10b-sel-awaiting-identity M1
+s10b-sel-awaiting-owner M1
+s10b-sel-expiry M1
+s10b-sel-row M1
+s10b-sel-awaiting M1
+j06 M1
+j06-sibling-owner M1
+double-j06 M1
+s10b-c14-retry M1
+C-01 M1
+C-02 M1
+C-09 M1
+C-09-late M1
+C-09-transient M1
+C-10 M1
+C-10-late M1
+C-10b M1
+C-live-copy M1
+s10b-issue-branch M2
+s10b-issue-manifest M2
+s10b-issue-reput M2
+s10b-issue-reput-err M2
+s10b-issue-auth-plan M2
+s10b-issue-prepare M2
+s10b-issue-lock-busy M2
+s10b-issue-lock-err M2
+s10b-issue-verify M2
+s10b-issue-verify-deadline M2
+s10b-issue-heartbeat M2
+s10b-issue-heartbeat-err M2
+s10b-freeze-journal M2
+s10b-freeze-start-err M2
+s10b-freeze-start M2
+s10b-freeze-checks M2
+s10b-freeze-report M2
+s10b-freeze-report-episode M2
+s10b-freeze-render M2
+s10b-freeze-verb M2
+s10b-freeze-random-nil M2
+s10b-freeze-random-id M2
+s10b-freeze-random-challenge M2
+s10b-freeze-title M2
+s10b-freeze-label M2
+s10b-freeze-draft M2
+s10b-freeze-scope-expiry M2
+s10b-freeze-body-commit M2
+s10b-freeze-argv M2
+s10b-freeze-created M2
+s10b-freeze-lifetime M2
+s10b-put-episode M2
+s10b-put-err M2
+s10b-status-cli M2
+s10b-status-daemon M2
+s10b-issue-live M2
+m3-own-nonce-only M3
+m3-select-err M3
+m3-reput-live M3
+m3-link-live M3
+m3-link-err M3
+m3-put-now M3
+m3-sel-kind M3
+m3-sel-last-second M3
+m3-sel-order M3
+m3-sel-competitor M3
+m3-sel-competitor-pending M3
+m3-sel-competitor-live M3
+m3-guard-call M3
+m3-guard-err M3
+m3-guard-linked M3
+m3-guard-live M3
+m3-guard-competitor M3
+m3-guard-expiry M3
+m3-guard-consumed M3
+m3-guard-episode M3
+m3-guard-cmd M3
+m3-status-cli M3
+m3-live M3
 ````
 
 ## 7. Executor and snapshot contract
@@ -2389,10 +2834,167 @@ echo "FINAL_APPLY_RC 0"
 )
 ````
 
+### 7.2 Round 2 — M3: findings, fix, measurements and the `apply-r2` contract
+
+**The fix (judge-453 B1), and why it fits the design.**
+
+- `NextOperatorFinishCard(ctx, now)` no longer takes an owner. It selects by the action's own recorded owner, exactly as `NextOperatorFinish` already does (`host/store/operator_finish.go:84-92`, owner-agnostic). It is still bounded (`LIMIT 1`, one query) and read-only.
+- Every write the issuance makes first proves that **this** runner's heartbeat is the live one: the new `liveRunner` (`cmd/ailang-worldd/operator_finish_card.go`) runs inside both the link writer and the put writer, so the restart re-put now has the same check the link had. Only one process can be the live runner: it holds the kernel runner lock before it draws its nonce (`operator_runner.go:80-87`), and a new owner may publish the heartbeat only under that lock (`host/store/operator_runner.go:44-45`). So an action whose recorded owner is not the live heartbeat's belongs to a process that is gone, and the live runner recovers it; an action whose owner *is* the live heartbeat's but is not this process (or any action, when this process is not the live runner) is refused with `ErrOperatorRunner`.
+- The effect keeps the action's recorded owner, with no adoption. Link already takes `row.Owner` (the claim owner), and the card's `v3-card` step therefore carries that owner, which is what S10's linked-card gate requires (`operatorCardLive`: `a.owner=s.owner`; its `replaced-owner` row refuses an owner change). This is the existing model for a dead owner's work: start recovery acts on old owners' rows by their recorded owner under the kernel lock (`host/store/operator_start_recovery.go:190-191, 206`), and `consumeFinish`'s observation path verifies and reconciles a reserved commit under `row.Owner` (`cmd/ailang-worldd/operator_finish_runner.go:199-206, 243-252`). Design §3.3 asks for exactly this recovery ("An absent row may be inserted with that same id if still fresh and no competitor"), and §3.2 keeps owner loss distinct from new authority: nothing here creates new authority beyond the card the reviewed commit already earned, and the card itself is the key's new authority.
+- Adoption (rewriting the owner and generation) was rejected: it would make S10's gate refuse every card linked before the restart (`replaced-owner`), or require rewriting an observed `v3-card` step.
+
+**Findings and their killing rows.**
+
+| Finding | Disposition | Killing row(s) and mutant(s) |
+|---|---|---|
+| **B1** restart bound to the process nonce | Fixed as above, for both windows. The route test now restarts the runner (a new nonce in the live heartbeat and in `f.h`) right after the local commit, so every issuance row runs as a new process; it restarts again before each re-put. | Window 1: every `card/*` row from `card/too-large` on (`m3-own-nonce-only` restores the old nonce filter and dies at `card/too-large`). Window 2: `card/restart-expired-competitor` and `card/restart-absent-row` (new nonces `restarted-runner-2`, `-3`). Store: `TestNextOperatorFinishCard/previous-owner`. |
+| B1 live owner never taken | `liveRunner` in both writers. | `card/live-claim-owner` (issuance path: the claim's own process holds the live heartbeat → `ErrOperatorRunner`, nothing written; `m3-link-live`) and `card/live-owner-not-stolen` (re-put path; `m3-reput-live`). `card/replaced-runner` and `card/heartbeat-unreadable` still pin the shared check (`s10b-issue-heartbeat`, `-err`). |
+| **N1** first issuance superseded a pending request | Decided per design §3.3 ("no competitor"): the runner never supersedes another live request for the episode; it waits. | Store: `TestPutLinkedVerbRequest/live-competitor` (the competitor stays pending; a standalone put still supersedes it — the control). Cmd: the first-issuance step before the V3 cap (link lands, put refused with `ErrVerbRequestCompetitor`, competitor still pending, no own row). Mutants `m3-guard-call`, `m3-guard-competitor`, `m3-guard-cmd`. |
+| **N2** re-put race (separate read, then put) | Closed: the competitor test now also runs **inside `PutVerbRequest`'s own transaction**, before S3's supersede, through the same single call site (`linkedCardPut`, schema ≥ 10, linked cards only). The selector's test is now only a filter. The guard also repeats the linked-card liveness check. | `TestPutLinkedVerbRequest` rows `live-competitor`, `expired-competitor`, `consumed-competitor`, `other-episode`, `unlinked-action`, `store-error`; mutants `m3-guard-*`. |
+| Selector, competitor expiry (found while fixing N2) | M2's selector treated an *expired* unconsumed competitor as live, which would have held a re-put for up to a day until the prune. Now only `expires_at > now` competes, in both the selector and the guard. | `TestNextOperatorFinishCard/awaiting-expired-competitor` (`m3-sel-competitor-live`), `TestPutLinkedVerbRequest/expired-competitor` (`m3-guard-expiry`). |
+| **N3** stale "awaits a key" after a confirmation | Made truthful without a read-back: the action status and `finish-status` now say `PR confirmation <id> issued at /surface/confirm/<id>; the runner does not read it back yet`, true before and after a key confirms it. QUICKSTART says so; reading the decision back stays S10c (§8 item 0). | `card/issued` (the printed QUICKSTART line run exactly as printed; `m3-status-cli`, `s10b-status-daemon`). |
+| **N4** selector boundary `ExpiresAt-1` | Killed. | `TestNextOperatorFinishCard/awaiting-last-second` (`m3-sel-last-second`). |
+| N4 ordering | Killed: a second committed finish that sorts first is selected first. | `older-first` (`m3-sel-order`). |
+| N4 put timestamp (`j453-put-now`) | Killed: the re-put after a restart runs at its own clock, so a competitor that expired between the card's creation and now is superseded, not waited on. | `card/restart-expired-competitor` (`m3-put-now`). |
+| N4 Protected field (`j453-body-protected`) | **Equivalent, argued (no double mutant measured).** `m.Protected` is empty at every issuance: the claim refuses a manifest with protected or unattributed paths (`operator_finish_runner.go:279`), the private entry refuses them before any commit (`operator_finish_local.go:92-93`), the selector needs that commit, and the manifest is bound by the signed digest that `verifyOperatorFinishPrep` checks before the freeze (`operator_finish_preflight.go:46-48`). No fixture can reach issuance with a protected path without forging the signed action. | — |
+| N5 redundant per-row witnesses | No change: the judge measured the witnesses as redundant with whole-flow assertions, not vacuous. | — |
+
+**Corrections to the round-1 text above.** §0's M2 bullet and §5.2 said a restart re-puts the frozen card; that held only within one runner process until M3. §3's status line is replaced as noted there. QUICKSTART's restart paragraph is rewritten in M3 and now matches the test.
+
+**Census after M3** (`callers.sh … M3`, control `CALLER_CENSUS_CONTROL injected=1`): every row equals M2's, except `operatorCardLive(` 2 → **3** (the guard inside `PutVerbRequest`). `PutVerbRequest` stays 2 (no new call site), `LinkOperatorFinishCard` 1, `OperatorFinishCard` 1, `NextOperatorFinishCard` 1, push/label/PR/record/detach/revoke unchanged, test hooks 0, subprocess and context-root sites 90, identical.
+
+**M3 named-mutant ledger** (`$S/final-ledger-M3`, from `$S/named-M3-run1/`; every round-1 id whose anchor still exists, re-run on `st-M3`, plus 23 M3 ids). The round-1 ids whose anchor M3 replaced are retired with their successor: `s10b-sel-owner` → m3-own-nonce-only (the owner filter is gone by design: B1), `s10b-sel-kind` → m3-sel-kind, `s10b-sel-competitor` → m3-sel-competitor, `s10b-sel-competitor-pending` → m3-sel-competitor-pending, `s10b-issue-select-err` → m3-select-err, `s10b-issue-link-err` → m3-link-err.
+
+**`st-M3`, 94 ids (`UNEXPECTED 1`, `MUTANT_TREE_RESTORED`, `ALL_DONE`):** 87 KILLED, 1 EQUIVALENT-PROVEN (`double-j06`, with `j06` SURVIVED and `j06-sibling-owner` WRONG-ROW at `confirmed` as in round 1), 3 must-live SURVIVED (`C-live-copy`, `s10b-issue-live`, `m3-live`), 0 INSTRUMENT-FAILURE, 0 NOT-A-MUTANT, and **one survivor, `m3-link-err`**. Of the 23 M3 ids: 21 KILLED, 1 must-live, 1 survivor.
+
+- **`m3-link-err` SURVIVED** (drop the link error return, then put). It is the unexpected line. M3's new `liveRunner` check in the put writer refuses again with the same class whenever the link refused for runner replacement, so `card/replaced-runner` cannot tell the difference. The remaining link refusals happen inside `LinkOperatorFinishCard`'s transaction: the action moved between `verifyOperatorFinishPrep` and the link, or a commit or grammar conflict. No row reaches them without interleaving a second writer. Under such a race the put's guard would see no `v3-card` step and store the card as a standalone request. That is a real residual, not an equivalence. **S10c must add a row**, for example a link conflict forced through an existing store seam, or make `putFinishCard` require the link receipt (`OperatorFinishCard`) before the put. It is reported as a survivor, not hidden.
+
+**Measurements on `st-M3`:**
+
+- `gates.sh st-M3 M3 local` (`$S/gates-M3.out`): scope OK (17 files), gofmt, build, vet, linux-vet, test-compile, pinned `verify_ail.sh` (62 s), semantic-inventory overlap OK, accept-fast OK. **caller-census FAILED on the first run** because `callers.sh` still expected `operatorCardLive(` = 2. That count is now 3 by design (the put guard). The census row was updated (`guard=3` for M3), and the M1, M2 and M3 censuses re-ran `CALLER_CENSUS_OK`.
+- `outside.sh st-M3 M3 focused` (`$S/outside.M3.focused.NrjAfQ`, `OUTSIDE_SKIP_NAMED=1`): `ACCEPT_OK M3 outside`, `ACCEPT_OK M3 outside-race`, `ACCEPT_OK M3 outside-1777`. The broker subprocess-site test passed.
+  - The rig was heavily loaded (load 12–23) by the concurrent ledger, the whole run and the race pairs.
+  - `RACE_BUDGET cmd/ailang-worldd added_min=0.00s cap=15s readings=0.00,4.56,7.85`.
+  - `RACE_BUDGET host/daemon added_min=1.51s cap=12s readings=1.51,2.49,2.66`.
+  - Store race OK in 18 s.
+  - Whole `host/verifygate`: `NEW FAIL SET: host/verifygate TestMissionConfigDefaultFlowIntegration`. Its `valid_ledger` subtest failed with "default-flow fixture timed out" (10 s) at load 17. That test is on the charter's load-sensitive list, judge-453 saw it time out under load and pass alone, and M3 changes no verifygate input. **PENDING — controller to measure:** `go test -count=1 -timeout 20m -run '^TestMissionConfigDefaultFlowIntegration$' ./host/verifygate/` on a quiet rig.
+- `outside.sh st-M3 M3 chrome` (`$S/outside.M3.chrome.azTFxW`): `--- PASS: TestOperatorStartWalkthroughInChrome (9.02s)` at load 20. M3 changes no Chrome input. The leg's own verifygate and broker legs were stopped at the controller's request: **PENDING — controller to measure:** `/bin/bash $S/outside.sh $S/st-M3 M3 chrome`.
+- `outside.sh st-M3 M3 whole` (`$S/outside.M3.whole.akhP2M`), stopped at the controller's request after these legs:
+  - `cmd-plain` rc=1, 11 fails (= base: the row-271 e2e tests).
+  - `daemon-plain` rc=1, 4 fails: the three charter SeTools reds plus `TestSeToolsRunBenchmarkTasksEndToEnd`, which is load-sensitive and was M1's attributed red in round 1.
+  - `daemon-race` rc=1, 4 fails in 893 s: the same four, at load 12–15. That is at the 900 s bound under this load; round 1 measured 655–671 s.
+  - `store-plain` and `store-race` 0 fails; `surfacepage-plain` 0 fails; `base-cmd-race` 0 fails in 898 s.
+  - Not reached: `cmd-race`, `verifygate-plain`, `broker-plain`. **PENDING — controller to measure:** `/bin/bash $S/outside.sh $S/st-M3 M3 whole` on a quiet rig (the M3 commit's CI also races cmd and daemon).
+- Focused M3 tests alone: `TestOperatorFinishRouteWorker` PASS (8.6 s); whole `host/store` PASS (13.4 s); `TestPutLinkedVerbRequest` (7 rows) and `TestNextOperatorFinishCard` (19 rows) PASS.
+
+**Round-2 executor contract.** The executor runs the `bash apply-r2` fence verbatim from the sprint worktree at `1a314398` (clean `cmd host docs app`; the two plan files modified). It extracts the tool fences into `$STATE/exec-tools-r2`, dry-runs then applies `diff M3` with `/usr/bin/patch -p1 -E` (`APPLY_OK M3`), runs `accept.sh <worktree> M3 fast` (`ACCEPT_OK M3 fast`), writes the cumulative-since-base snapshot `$STATE/snap/M3` against a fresh `64018078` export (`SNAPSHOT_OK M3`; STATUS 17, DELETED 0, MANIFEST 17 (the 16 M2 files plus `host/store/verb_requests.go`)), and ends `FINAL_APPLY_RC 0`. The controller commits with `commit-M3`.
+
+Verbatim `/bin/bash` 3.2 execution of `apply-r2` in rehearsal mode on a fresh `git archive 1a314398` export under `$S/rt-apply-r2` printed:
+
+````text
+APPLY_OK M3
+ACCEPT_OK M3 fast
+SNAPSHOT_FILES M3 status=17 deleted=0 manifest=17
+SNAPSHOT_OK M3
+ROUNDTRIP_DIFF_OK M3 cmd
+ROUNDTRIP_DIFF_OK M3 host
+ROUNDTRIP_DIFF_OK M3 docs
+ROUNDTRIP_ABSENT M3 app
+ROUNDTRIP_DIFF_OK M3 unfiltered
+FINAL_APPLY_RC 0
+````
+
+````bash commit-M3
+export AILANG_BIN="$HOME/.pinned-ailang/ailang" WORLD_REQUIRE_SSH_KEYGEN=1
+export WORLD_EXEC_NODE=/opt/homebrew/bin/node WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang"
+S="$HOME/.ailang/state/world-iter453/plan-scratch"
+/bin/bash "$S/accept.sh" "$PWD" M3 outside &&
+  /bin/bash "$S/accept.sh" "$PWD" M3 outside-1777 &&
+  WORLD_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" WORLD_REQUIRE_PASSKEY_BROWSER=1 \
+    go test -count=1 -timeout 8m -run '^(TestOperatorStartWalkthroughInChrome|TestOperatorFakePresetEligibility)$' ./cmd/ailang-worldd/ &&
+  /bin/bash "$S/commit-guards.sh" "$PWD" "$S/commit-guards-M3-$(date +%s)"
+````
+
+````bash apply-r2
+(
+set -euo pipefail
+export GIT_OPTIONAL_LOCKS=0
+B=6401807821bd70c656afd5c13f9fab5862901c08
+H=1a3143983ef1fc3a35996b45125de631830d0be6
+WT=/Users/voightkampff/dev/sunholo-data/.wt-world-iter453-row243-v4s10b
+STATE="$HOME/.ailang/state/world-iter453"
+S="$STATE/plan-scratch"
+PLAN="$WT/design_docs/planned/w-world-address-bar-verbs-v4s10b-sprint-plan.md"
+MODE=${PLAN_APPLY_MODE:-executor}
+case "$MODE" in
+  rehearsal)
+    R="$S/rt-apply-r2"
+    mkdir "$R"
+    T="$R/export"
+    TOOLS="$R/tools"
+    mkdir "$T" "$TOOLS"
+    git -C "$WT" archive "$H" | tar -x -C "$T"
+    export REHEARSAL_ROOT="$R"
+    SNAPROOT="$R/snap"
+    ;;
+  executor)
+    T="$WT"
+    TOOLS="$STATE/exec-tools-r2"
+    test "$(git -C "$T" rev-parse HEAD)" = "$H"
+    test -z "$(git -C "$T" status --porcelain -- cmd host docs app)"
+    rm -rf "$TOOLS"
+    mkdir -p "$TOOLS"
+    SNAPROOT="$STATE/snap"
+    ;;
+  *) exit 2;;
+esac
+fence() {
+  awk -v label="$1" '$0 == "````" label {p=1; next} p && $0 == "````" {exit} p' "$PLAN" > "$2"
+  test -s "$2"
+}
+for name in accept.sh gates.sh snapshot.sh env.sh selectors.sh callers.sh outside.sh commit-guards.sh named-mutants.sh; do
+  fence "bash $name" "$TOOLS/$name"
+done
+for name in bounded.py failset.py mutate.py mkpatch.py; do
+  fence "python $name" "$TOOLS/$name"
+done
+fence 'json mutants.json' "$TOOLS/mutants.json"
+for name in changed-M1 changed-M2 changed-M3 named-mutant-ids.txt named-mutant-ids-M3.txt; do
+  fence "text $name" "$TOOLS/$name"
+done
+mkdir "$TOOLS/base-tree"
+git -C "$WT" archive "$B" | tar -x -C "$TOOLS/base-tree"
+fence "diff M3" "$TOOLS/M3.patch"
+(cd "$T" && /usr/bin/patch -p1 -E --dry-run < "$TOOLS/M3.patch") > "$TOOLS/M3.dry-run" 2>&1
+if grep -Eiq 'offset|fuzz|FAILED|reject' "$TOOLS/M3.dry-run"; then
+  cat "$TOOLS/M3.dry-run"
+  exit 1
+fi
+(cd "$T" && /usr/bin/patch -p1 -E < "$TOOLS/M3.patch")
+echo "APPLY_OK M3"
+/bin/bash "$TOOLS/accept.sh" "$T" M3 fast
+SNAP_BASE="$TOOLS/base-tree" SNAP_PARENT="$SNAPROOT" /bin/bash "$TOOLS/snapshot.sh" "$T" M3
+if [ "$MODE" = rehearsal ]; then
+  for d in cmd host docs app; do
+    if [ -d "$T/$d" ] || [ -d "$S/st-M3/$d" ]; then
+      diff -r "$T/$d" "$S/st-M3/$d" > "$R/diff-M3-$d"
+      echo "ROUNDTRIP_DIFF_OK M3 $d"
+    else
+      echo "ROUNDTRIP_ABSENT M3 $d"
+    fi
+  done
+  diff -r "$T" "$S/st-M3" > "$R/diff-M3-unfiltered"
+  echo "ROUNDTRIP_DIFF_OK M3 unfiltered"
+fi
+echo "FINAL_APPLY_RC 0"
+)
+````
+
 ## 8. S10c — the remainder (not compiled in this run)
 
 S10c is the runner's read-back and the browser gesture, built only on S10b's linked, put card. Ordered, with estimates from this sprint's measured rates (M2's issuance was 500 lines for ~150 production lines):
 
+0. **Round 2 carries into S10c:** after a key confirms a linked card the action stays `awaiting-pr-confirmation` and nothing consumes the decision until read-back lands; M3 made the status line truthful in that state rather than reading the V3 row (judge-453 N3). S10c's read-back must accept an approval whose recorded scope (+900 s) is older than the card, and must act on an awaiting action whatever runner process linked it, with the same live-heartbeat rule M3 uses (§R2).
 1. **Read-back with own bytes (≈ 260).** On an awaiting action whose linked row is approved: `pollVerbRequest`, `authority.RecheckVerb` and `readBackFinishDecision` with the digest, challenge and expiry from `OperatorFinishCard` (never from the served row), the exact V3 id and key, decision scope and expiry, under the episode lock.
    - Rows `TestOperatorFinishCardRefusal` (missing, superseded, expired, revoked key, failed read), `TestOperatorFinishRejectReuse` (the runner never calls `finishReusableApproval`; census row `reusable-approval` stays 1) and `TestOperatorFinishOwnBytes`.
    - It needs a durable outcome to be useful: either S11's push reservation in the same sprint, or a NEW receipt step (schema 10 has no slot for "approval verified"; adding one is a migration with upgrade parity tests).
@@ -3592,4 +4194,530 @@ Generated last from the compiled, vetted, gofmt-clean, green stages `$S/st-M1` a
  		case j.OpenCheck || j.CommitPhase == "reserved":
  			status.Reason = "Finish outcome uncertain; inspect durable receipts"
  		case j.Commit.State == "commit-failed":
+````
+
+### M3 — round 2: cross-process restart recovery and the linked-card put guard (against `1a314398`)
+
+````diff M3
+--- a/cmd/ailang-worldd/operator_finish_card.go
++++ b/cmd/ailang-worldd/operator_finish_card.go
+@@ -57,12 +57,15 @@
+ 	return out, nil
+ }
+ 
+-// issueFinishCard is consumeFinish's turn when no finish needs local work: the owner's committed
+-// action gets its frozen V3 card, or its awaiting card gets the V3 row a restart lost. It returns
+-// store.ErrOperatorMissing when neither exists, as NextOperatorFinish does.
++// issueFinishCard is consumeFinish's turn when no finish needs local work: a committed action gets
++// its frozen V3 card, or an awaiting card gets the V3 row a restart lost. It returns
++// store.ErrOperatorMissing when neither exists, as NextOperatorFinish does. The action may belong
++// to a previous runner process: every write first proves this runner's heartbeat is the live one
++// (one kernel runner lock, operator_runner.go), and the effect keeps the action's recorded owner,
++// as consumeFinish's observation and start recovery do, so a live runner's action is never taken.
+ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store.OperatorHeartbeat, src operatorStartSource,
+ 	ro *store.Credentials) error {
+-	row, err := ro.NextOperatorFinishCard(ctx, h.Owner.Nonce, src.clock())
++	row, err := ro.NextOperatorFinishCard(ctx, src.clock())
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -76,7 +79,7 @@
+ 		if err != nil {
+ 			return err
+ 		}
+-		return putFinishCard(e, c, card, row.Episode, src.clock())
++		return putFinishCard(e, c, h, card, row.Episode, src.clock())
+ 	}
+ 	auth, err := planOperatorFinishAuth(c, m.Remote.URL)
+ 	if err != nil {
+@@ -106,18 +109,26 @@
+ 	err = runnerWrite(c.Credentials, func(db *store.Credentials) error {
+ 		write, cancel := e.operatorContext(time.Second)
+ 		defer cancel()
+-		live, err := db.OperatorHeartbeat(write)
+-		if err != nil || live.Owner != h.Owner {
+-			return store.ErrOperatorRunner
++		if err := liveRunner(write, db, h); err != nil {
++			return err
+ 		}
+ 		return db.LinkOperatorFinishCard(write, cas, row.Owner, card, src.clock())
+ 	})
+ 	if err != nil {
+ 		return errors.Join(errOperatorFinishCard, err)
+ 	}
+-	return putFinishCard(e, c, card, row.Episode, src.clock())
++	return putFinishCard(e, c, h, card, row.Episode, src.clock())
+ }
+ 
++// liveRunner refuses unless this runner's heartbeat is the live one in the store it writes.
++func liveRunner(ctx context.Context, db *store.Credentials, h store.OperatorHeartbeat) error {
++	live, err := db.OperatorHeartbeat(ctx)
++	if err != nil || live.Owner != h.Owner {
++		return store.ErrOperatorRunner
++	}
++	return nil
++}
++
+ // freezeFinishCard builds the canonical V3 request from the actual commit and body (§1.5
+ // premises 1, 2 and 4) and draws its id and challenge. Nothing is written.
+ func (e serviceEnv) freezeFinishCard(ctx context.Context, c runnerConfig, ro *store.Credentials, row store.OperatorActionRow,
+@@ -168,11 +179,15 @@
+ }
+ 
+ // putFinishCard is the runner's one V3 put: the row is the frozen card's own bytes, id,
+-// challenge and expiry, both on issuance and when a restart finds the row absent.
+-func putFinishCard(e serviceEnv, c runnerConfig, card store.OperatorFinishCard, episode string, now int64) error {
++// challenge and expiry, both on issuance and when a restart finds the row absent. The store
++// refuses it while the action no longer awaits the card or another live request is pending.
++func putFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, card store.OperatorFinishCard, episode string, now int64) error {
+ 	err := runnerWrite(c.Credentials, func(db *store.Credentials) error {
+ 		write, cancel := e.operatorContext(time.Second)
+ 		defer cancel()
++		if err := liveRunner(write, db, h); err != nil {
++			return err
++		}
+ 		return db.PutVerbRequest(write, card.Row(episode), now)
+ 	})
+ 	if err != nil {
+--- a/cmd/ailang-worldd/operator_finish_issue_test.go
++++ b/cmd/ailang-worldd/operator_finish_issue_test.go
+@@ -56,6 +56,14 @@
+ 		}
+ 		return nil
+ 	}
++	// judge-453 B1: the local commit was the previous runner process's. Each restart below is a new
++	// process: a new nonce in the live heartbeat. The action keeps its recorded (claim) owner.
++	claimOwner := row.Owner
++	restart := func(nonce string) {
++		p.exec(t, "UPDATE operator_runner_state SET owner=?", nonce)
++		f.h.Owner.Nonce = nonce
++	}
++	restart("restarted-runner-1")
+ 	refuse := func(name string, want error, text string, setup func() func()) {
+ 		t.Helper()
+ 		t.Run("card/"+name, func(t *testing.T) {
+@@ -140,6 +148,11 @@
+ 		p.exec(t, "UPDATE operator_actions SET approved_by='ssh:forged' WHERE id=?", row.ID)
+ 		return func() { p.exec(t, "UPDATE operator_actions SET approved_by=? WHERE id=?", row.ApprovedBy, row.ID) }
+ 	})
++	// Never take a live runner's action: here the claim's own process holds the live heartbeat.
++	refuse("live-claim-owner", store.ErrOperatorRunner, "", func() func() {
++		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
++		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
++	})
+ 	refuse("replaced-runner", store.ErrOperatorRunner, "", func() func() {
+ 		p.exec(t, "UPDATE operator_runner_state SET owner='replaced'")
+ 		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
+@@ -201,27 +214,47 @@
+ 		p.report.Writes.Written = append(slices.Clone(saved), daemon.ReportWrite{Path: "bearer fixture", Op: "write", Count: 1})
+ 		return func() { p.report.Writes.Written = saved }
+ 	})
+-	// busy-store, replaced-runner and heartbeat-unreadable refuse after the freeze (2 draws each)
+-	// and entropy-challenge after one draw; none of those draws was ever stored.
+-	if draws != 7 {
+-		t.Fatalf("refusals drew randomness %d times, want 7", draws)
++	// busy-store, live-claim-owner, replaced-runner and heartbeat-unreadable refuse after the
++	// freeze (2 draws each) and entropy-challenge after one draw; none was ever stored.
++	if draws != 9 {
++		t.Fatalf("refusals drew randomness %d times, want 9", draws)
+ 	}
+ 
+-	// V3 cap: the link lands and the put is refused, so the action awaits with its frozen card
+-	// and no row; the next turn re-puts that card once the table has room (the runner died
+-	// before the V3 row insert).
+ 	// Issue after the preparation proof expired: the commit is durable, so the signed deadline
+ 	// proves what was approved, and the card carries its own key's expiry (design §4.3 step 4).
+ 	now := f.now
+ 	f.now = row.ExpiresAt
+ 	t.Cleanup(func() { f.now = now })
+ 	cas := operatorPreparationCAS(row)
++
++	// judge-453 N1: another live request for the episode is pending. The link lands and the put is
++	// refused in its own transaction, so the competitor is not superseded; the action awaits with
++	// its frozen card and no row.
++	const competitor = "vr-000000000000c0de"
++	insertV3 := func(id, ep string, created, expires int64) {
++		sum := sha256.Sum256([]byte(id))
++		p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
++			id, []byte(id), hex.EncodeToString(sum[:]), strings.Repeat("0", 64), ep, created, expires)
++	}
++	outcome := func(id string) string {
++		var got string
++		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT coalesce(outcome,'pending') FROM verb_requests WHERE request_id=?", id).Scan(&got); err != nil {
++			t.Fatal(err)
++		}
++		return got
++	}
++	insertV3(competitor, row.Episode, f.now, f.now+600)
++	if err := p.run(); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrVerbRequestCompetitor) || outcome(competitor) != "pending" || draws != 11 {
++		t.Fatalf("first issuance beside a pending request: %v, competitor %s, draws %d", err, outcome(competitor), draws)
++	}
++	p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", competitor)
++
++	// V3 cap: the next turn's re-put is refused, so the action still awaits with its frozen card
++	// and no row; the turn after re-puts that card once the table has room.
+ 	var fill []string
+ 	for i := 0; i < store.MaxPendingVerbRequests; i++ {
+ 		id := fmt.Sprintf("vr-%016x", 0xf000+i)
+-		sum := sha256.Sum256([]byte(id))
+-		p.exec(t, "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
+-			id, []byte(id), hex.EncodeToString(sum[:]), strings.Repeat("0", 64), fmt.Sprintf("fill-%02d", i), f.now, f.now+600)
++		insertV3(id, fmt.Sprintf("fill-%02d", i), f.now, f.now+600)
+ 		fill = append(fill, id)
+ 	}
+ 	before := p.state(t)
+@@ -232,7 +265,7 @@
+ 	cas.Generation++
+ 	frozen, cardErr := f.db.OperatorFinishCard(ctx, cas)
+ 	if err != nil || cardErr != nil || awaiting.State != "awaiting-pr-confirmation" || awaiting.V3ID != frozen.Request ||
+-		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 9 {
++		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 11 {
+ 		t.Fatalf("V3 cap lost the awaiting record: %+v %+v %v %v draws=%d", awaiting, frozen, err, cardErr, draws)
+ 	}
+ 	if _, ok, err := f.db.VerbRequest(ctx, frozen.Request); ok || err != nil {
+@@ -249,7 +282,7 @@
+ 	}
+ 	v3, ok, err := f.db.VerbRequest(ctx, frozen.Request)
+ 	if err != nil || !ok || !slices.Equal(v3.Request, frozen.Bytes) || v3.Digest != frozen.Digest || v3.Challenge != frozen.Challenge ||
+-		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 9 {
++		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 11 {
+ 		t.Fatalf("re-put is not the frozen card: %+v %v %v draws=%d", v3, ok, err, draws)
+ 	}
+ 
+@@ -276,7 +309,7 @@
+ 		if err != nil || r.Body != body || !strings.Contains(r.Prompt, "label: ailang-world (will be created)") {
+ 			t.Fatalf("card body is not the terminal's render of the journal: %v", err)
+ 		}
+-		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " awaits a key at /surface/confirm/" + frozen.Request
++		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + frozen.Request + " issued at /surface/confirm/" + frozen.Request + "; the runner does not read it back yet"
+ 		if got := reason(); got != "L"+line[1:] {
+ 			t.Fatalf("action status: %q", got)
+ 		}
+@@ -292,6 +325,32 @@
+ 		}
+ 	})
+ 	refuse("replay", store.ErrOperatorMissing, "", nothing)
++	// judge-453 B1 window 2 and the put's own clock: a new process re-puts the absent row from the
++	// frozen card at its current time, so a competitor that has since expired is superseded.
++	t.Run("card/restart-expired-competitor", func(t *testing.T) {
++		at := f.now
++		f.now = frozen.CreatedAt + 60
++		defer func() { f.now = at }()
++		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
++		insertV3("vr-000000000000c0df", row.Episode, frozen.CreatedAt-10, frozen.CreatedAt+30)
++		restart("restarted-runner-2")
++		if err := p.run(); err != nil {
++			t.Fatalf("a new runner did not re-put the frozen card: %v", err)
++		}
++		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
++		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || outcome("vr-000000000000c0df") != "superseded" {
++			t.Fatalf("re-put after restart: %+v %v %v, expired competitor %s", again, ok, err, outcome("vr-000000000000c0df"))
++		}
++	})
++	refuse("live-owner-not-stolen", store.ErrOperatorRunner, "", func() func() {
++		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
++		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
++		return func() {
++			p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce)
++			insertRow := "INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?)"
++			p.exec(t, insertRow, v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
++		}
++	})
+ 	refuse("receipt-forged", store.ErrOperatorConflict, "", func() func() {
+ 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
+ 		other := frozen
+@@ -317,11 +376,12 @@
+ 	})
+ 	t.Run("card/restart-absent-row", func(t *testing.T) {
+ 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
++		restart("restarted-runner-3")
+ 		if err := p.run(); err != nil {
+ 			t.Fatalf("absent row: %v", err)
+ 		}
+ 		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
+-		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 9 {
++		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 11 {
+ 			t.Fatalf("absent row was not re-put from the frozen card: %+v %v %v", again, ok, err)
+ 		}
+ 	})
+--- a/cmd/ailang-worldd/operator_finish_runner.go
++++ b/cmd/ailang-worldd/operator_finish_runner.go
+@@ -384,7 +384,7 @@
+ 		fmt.Fprintln(out, errOperatorFinishUncertain)
+ 	}
+ 	if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
+-		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "awaits a key at /surface/confirm/"+row.V3ID)
++		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner does not read it back yet")
+ 	} else if j.Commit.State == store.OperatorLocalCommitDone {
+ 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation has not been issued")
+ 	} else if j.Commit.State == "commit-failed" {
+--- a/docs/QUICKSTART.md
++++ b/docs/QUICKSTART.md
+@@ -2212,14 +2212,16 @@
+ 
+ <!-- operator-finish-card-fixture -->
+ ```text
+-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID awaits a key at /surface/confirm/REQUEST-ID
++local commit COMMIT-SHA retained; PR confirmation REQUEST-ID issued at /surface/confirm/REQUEST-ID; the runner does not read it back yet
+ ```
+ 
+ The runner does not yet read a confirmation back, push or open the pull
+-request; that comes in a later sprint, so the commit is kept either way. If the
+-runner restarts before the request is stored, it stores the same frozen request
+-again while it is still valid and nothing else holds the episode's turn; it
+-never draws a new id or challenge.
++request; that comes in a later sprint, so the commit is kept either way and the
++line above stays the same after a key confirms the card. If the runner process
++restarts after the commit or before the request is stored, the new runner
++issues the card, or stores the same frozen request again while it is still
++valid; it never draws a new id or challenge. While another request for the
++episode is pending, the runner waits rather than replace it.
+ 
+ ## 22. Check and install an app (row 274 M1)
+ 
+--- a/host/daemon/surface_operator_read.go
++++ b/host/daemon/surface_operator_read.go
+@@ -139,7 +139,7 @@
+ 			status.LocalCommit = j.Commit.SHA
+ 			status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation has not been issued"
+ 			if row.State == "awaiting-pr-confirmation" {
+-				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " awaits a key at /surface/confirm/" + row.V3ID
++				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " issued at /surface/confirm/" + row.V3ID + "; the runner does not read it back yet"
+ 			}
+ 		case j.OpenCheck || j.CommitPhase == "reserved":
+ 			status.Reason = "Finish outcome uncertain; inspect durable receipts"
+--- a/host/store/operator_finish_card.go
++++ b/host/store/operator_finish_card.go
+@@ -138,16 +138,19 @@
+ }
+ 
+ // NextOperatorFinishCard is the runner's bounded selector for the V3 hand-off
+-// (S10 plan §1.5 premise 3), which NextOperatorFinish never revisits: owner's
+-// finish action with an observed local commit and no frozen card yet, or its
+-// awaiting action whose fresh frozen card has no V3 row and no pending
+-// competitor for the episode (design §3.3: a re-put would supersede it).
+-func (c *Credentials) NextOperatorFinishCard(ctx context.Context, owner string, now int64) (OperatorActionRow, error) {
++// (S10 plan §1.5 premise 3), which NextOperatorFinish never revisits: an owned
++// finish action with an observed local commit and no frozen card yet, or an
++// awaiting action whose fresh frozen card has no V3 row and no live pending
++// competitor for the episode (design §3.3). It selects by the action's own
++// recorded owner, as NextOperatorFinish does: the caller acts on it only while
++// its own heartbeat is the live one (one kernel runner lock), so a previous
++// runner process's action is recovered and a live runner's is never taken.
++func (c *Credentials) NextOperatorFinishCard(ctx context.Context, now int64) (OperatorActionRow, error) {
+ 	if err := c.operatorAccess(ctx); err != nil {
+ 		return OperatorActionRow{}, err
+ 	}
+ 	return scanOperatorAction(c.db.QueryRowContext(ctx, `SELECT `+operatorColumns+` FROM operator_actions
+-		WHERE kind='finish' AND owner=? AND (state IN ('claimed','running')
++		WHERE kind='finish' AND (state IN ('claimed','running')
+ 		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='commit'
+ 			AND json_extract(s.receipt,'$.state')='local-commit-done')
+ 		AND NOT EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card')
+@@ -155,6 +158,32 @@
+ 		AND EXISTS (SELECT 1 FROM operator_action_steps s WHERE s.action_id=operator_actions.id AND s.kind='v3-card'
+ 			AND s.identity=operator_actions.v3_id AND s.owner=operator_actions.owner AND json_extract(s.receipt,'$.expiresAt')>?)
+ 		AND NOT EXISTS (SELECT 1 FROM verb_requests v WHERE v.request_id=operator_actions.v3_id
+-			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL))
+-		ORDER BY created_at,id LIMIT 1`, owner, now))
++			OR v.episode_id=operator_actions.episode_id AND v.consumed_at IS NULL AND v.expires_at>?))
++		ORDER BY created_at,id LIMIT 1`, now, now))
+ }
++
++// ErrVerbRequestCompetitor refuses a runner's linked card while another live
++// request for the episode is pending: S3 would supersede it (design §3.3).
++var ErrVerbRequestCompetitor = errors.New("store: another verb request for the episode is pending; a linked card does not supersede it")
++
++// linkedCardPut is PutVerbRequest's guard for a card a finish runner froze, in
++// the put's own transaction: the linked action must still await it under the
++// owner that froze it, and no other live request for the episode may be
++// pending, so the runner's put never supersedes a competitor (design §3.3).
++// A standalone request has no v3-card step and passes unchanged.
++func linkedCardPut(ctx context.Context, tx *sql.Tx, row VerbRequestRow, now int64) error {
++	var linked, competing int
++	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM operator_action_steps WHERE kind='v3-card' AND identity=?),
++		(SELECT count(*) FROM verb_requests WHERE episode_id=? AND consumed_at IS NULL AND expires_at>?)`,
++		row.RequestID, row.EpisodeID, now).Scan(&linked, &competing)
++	if err != nil || linked == 0 {
++		return err
++	}
++	if err := operatorCardLive(ctx, tx, row.RequestID); err != nil {
++		return err
++	}
++	if competing != 0 {
++		return ErrVerbRequestCompetitor
++	}
++	return nil
++}
+--- a/host/store/operator_finish_card_test.go
++++ b/host/store/operator_finish_card_test.go
+@@ -245,8 +245,9 @@
+ }
+ 
+ // S10 plan §1.5 premise 3: NextOperatorFinish never revisits a committed action, so the V3
+-// hand-off has its own bounded selector. It returns only the owner's action that still needs a
+-// card, or whose fresh frozen card has no V3 row; every other row is ErrOperatorMissing.
++// hand-off has its own bounded selector. It returns an action that still needs a card, or whose
++// fresh frozen card has no V3 row, whatever runner process owns it (judge-453 B1: the caller
++// proves its own heartbeat is live before any write); every other row is ErrOperatorMissing.
+ func TestNextOperatorFinishCard(t *testing.T) {
+ 	ctx := testCtx(t)
+ 	for _, tc := range []struct {
+@@ -257,7 +258,8 @@
+ 		selected    bool
+ 	}{
+ 		{"committed", "runner", false, false, ``, nil, true},
+-		{"other-owner", "other", false, false, ``, nil, false},
++		{"previous-owner", "previous", false, false, `UPDATE operator_actions SET owner = 'previous'`, nil, true},
++		{"older-first", "runner", false, false, ``, nil, true},
+ 		{"commit-reserved", "runner", false, false, `UPDATE operator_action_steps SET phase = 'reserved', receipt = NULL WHERE kind = 'commit'`, nil, false},
+ 		{"commit-failed", "runner", false, false, `UPDATE operator_action_steps SET receipt = '{"state":"commit-failed"}' WHERE kind = 'commit'`, nil, false},
+ 		{"uncertain", "runner", false, false, `UPDATE operator_actions SET state = 'uncertain'`, nil, false},
+@@ -266,14 +268,19 @@
+ 		{"awaiting-row-absent", "runner", true, false, ``, nil, true},
+ 		{"awaiting-row-present", "runner", true, true, ``, nil, false},
+ 		{"awaiting-expired", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt }, false},
++		{"awaiting-last-second", "runner", true, false, ``, func(card OperatorFinishCard) int64 { return card.ExpiresAt - 1 }, true},
+ 		{"awaiting-other-owner", "other", true, false, `UPDATE operator_actions SET owner = 'other'`, nil, false},
+ 		{"awaiting-relinked", "runner", true, false, `UPDATE operator_actions SET v3_id = 'vr-00000000000000ff'`, nil, false},
+ 		{"awaiting-row-consumed", "runner", true, true, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, false},
+ 		{"awaiting-competitor", "runner", true, false, ``, nil, false},
+ 		{"awaiting-consumed-competitor", "runner", true, false, `UPDATE verb_requests SET consumed_at = 1600, outcome = 'superseded'`, nil, true},
++		{"awaiting-expired-competitor", "runner", true, false, `UPDATE verb_requests SET created_at = 1500, expires_at = 1590`, nil, true},
+ 	} {
+ 		t.Run(tc.name, func(t *testing.T) {
+ 			c, cas, card := cardFixture(t)
++			if tc.name == "older-first" {
++				cas = olderCommittedFinish(t, c)
++			}
+ 			if _, err := c.NextOperatorFinish(ctx, card.CreatedAt); !errors.Is(err, ErrOperatorMissing) {
+ 				t.Fatalf("NextOperatorFinish revisited a committed action: %v", err)
+ 			}
+@@ -296,7 +303,7 @@
+ 				now = tc.at(card)
+ 			}
+ 			before := cardState(t, c)
+-			row, err := c.NextOperatorFinishCard(ctx, tc.owner, now)
++			row, err := c.NextOperatorFinishCard(ctx, now)
+ 			if cardState(t, c) != before {
+ 				t.Fatal("the selector wrote")
+ 			}
+@@ -304,5 +311,103 @@
+ 				t.Fatalf("selector: %+v %v, selected=%v", row, err, tc.selected)
+ 			}
+ 		})
++	}
++}
++
++// olderCommittedFinish adds a second claimed finish (episode w2) that sorts before cardFixture's
++// (same created_at, lower id), with its own observed local commit: the selector returns it first.
++func olderCommittedFinish(t *testing.T, c *Credentials) OperatorCAS {
++	t.Helper()
++	ctx := testCtx(t)
++	// Same creation second as cardFixture's action: the id breaks the tie, and oa-0… sorts first.
++	row := putOperator(t, c, operatorRequest(t, c, 0, "w2", "finish"), 1000)
++	operatorExec(t, c, `UPDATE operator_actions SET state = 'confirmed', approved_by = 'ssh:fixture', artifact = action WHERE id = ?`, row.ID)
++	cas := OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
++	if err := c.ClaimOperatorAction(ctx, cas, OperatorOwner{Nonce: "runner", Generation: 7}, 1590); err != nil {
++		t.Fatal(err)
+ 	}
++	cas.Generation++
++	key := OperatorStepKey{Action: cas, Owner: "runner", Kind: "commit", Identity: row.ID + ":" + strings.Repeat("f", 40), Version: 1}
++	if err := c.ReserveOperatorStep(ctx, key, 1590); err != nil {
++		t.Fatal(err)
++	}
++	if err := c.ObserveOperatorStep(ctx, key, []byte(`{"state":"local-commit-done","sha":"`+strings.Repeat("d", 40)+`"}`)); err != nil {
++		t.Fatal(err)
++	}
++	return cas
+ }
++
++// judge-453 N1/N2: PutVerbRequest refuses a runner's linked card, in its own transaction, while
++// the linked action no longer awaits it or another live request for the episode is pending, so
++// neither first issuance nor a restart re-put supersedes a competitor. A competitor that has
++// expired, and every standalone request, keep S3's supersede.
++var errGuardRead = errors.New("the guard's own read fails")
++
++func TestPutLinkedVerbRequest(t *testing.T) {
++	ctx := testCtx(t)
++	for _, tc := range []struct {
++		name, competitor, update string
++		want                     error
++	}{
++		{"linked", "", ``, nil},
++		{"live-competitor", "pending", ``, ErrVerbRequestCompetitor},
++		{"expired-competitor", "expired", ``, nil},
++		{"consumed-competitor", "consumed", ``, nil},
++		{"other-episode", "elsewhere", ``, nil},
++		{"unlinked-action", "", `UPDATE operator_actions SET state = 'cancelled', owner = NULL, terminal_at = 1595`, ErrOperatorCardUnlinked},
++		{"store-error", "", `ALTER TABLE operator_action_steps RENAME COLUMN identity TO renamed_identity`, errGuardRead},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			c, cas, card := cardFixture(t)
++			if err := c.LinkOperatorFinishCard(ctx, cas, "runner", card, card.CreatedAt); err != nil {
++				t.Fatal(err)
++			}
++			other := vrRow(t, 2, "w1", 1500)
++			switch tc.competitor {
++			case "pending":
++				vrPut(t, c, other, 1500)
++			case "expired":
++				vrPut(t, c, other, 1500)
++				operatorExec(t, c, `UPDATE verb_requests SET expires_at = ? WHERE request_id = ?`, card.CreatedAt, other.RequestID)
++			case "consumed":
++				vrPut(t, c, other, 1500)
++				operatorExec(t, c, `UPDATE verb_requests SET consumed_at = 1550, outcome = 'superseded' WHERE request_id = ?`, other.RequestID)
++			case "elsewhere":
++				vrPut(t, c, vrRow(t, 2, "w2", 1500), 1500)
++			}
++			if tc.update != "" {
++				operatorExec(t, c, tc.update)
++			}
++			if tc.want == errGuardRead {
++				err := c.PutVerbRequest(ctx, card.Row("w1"), card.CreatedAt)
++				if _, ok, _ := c.VerbRequest(ctx, card.Request); err == nil || ok {
++					t.Fatalf("a failed guard read still put the card: %v", err)
++				}
++				return
++			}
++			before := cardState(t, c)
++			err := c.PutVerbRequest(ctx, card.Row("w1"), card.CreatedAt)
++			if !errors.Is(err, tc.want) || tc.want != nil && cardState(t, c) != before {
++				t.Fatalf("linked put: %v, want %v without a write", err, tc.want)
++			}
++			if tc.want == nil && !bytes.Equal(vrGet(t, c, card.Request).Request, card.Bytes) {
++				t.Fatal("linked card was not stored")
++			}
++			if tc.competitor == "pending" && vrGet(t, c, other.RequestID).Outcome != "" {
++				t.Fatal("a live competitor was superseded")
++			}
++			if tc.competitor == "expired" && vrGet(t, c, other.RequestID).Outcome != VerbOutcomeSuperseded {
++				t.Fatal("an expired competitor kept its pending row")
++			}
++			standalone := vrRow(t, 3, "w1", 1500)
++			standalone.RequestID = "vr-00000000000000aa"
++			if tc.name == "live-competitor" {
++				// The control: a standalone request still supersedes the episode's pending one.
++				vrPut(t, c, standalone, 1595)
++				if vrGet(t, c, other.RequestID).Outcome != VerbOutcomeSuperseded {
++					t.Fatal("standalone put stopped superseding")
++				}
++			}
++		})
++	}
++}
+--- a/host/store/verb_requests.go
++++ b/host/store/verb_requests.go
+@@ -133,6 +133,11 @@
+ 		return fmt.Errorf("store: put verb request: begin: %w", err)
+ 	}
+ 	defer func() { _ = tx.Rollback() }()
++	if c.version >= 10 { // S2b: a runner's linked card is put only while its action awaits it, never over a live competitor
++		if err := linkedCardPut(ctx, tx, row, now); err != nil {
++			return err
++		}
++	}
+ 	if _, err := tx.ExecContext(ctx, `UPDATE verb_requests SET consumed_at = ?, outcome = 'superseded' WHERE episode_id = ? AND consumed_at IS NULL`, now, row.EpisodeID); err != nil { // S3
+ 		return fmt.Errorf("store: put verb request: supersede: %w", err)
+ 	}
 ````
