@@ -33,6 +33,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -127,26 +128,33 @@ const defaultEpisodeAddr = daemon.DefaultBind
 // worldMCPServer is the MCP server name every launch uses (arms.py MCP_SERVER).
 const worldMCPServer = "world"
 
-// worldToolEffects are the se-tools transitions and the effects each
-// declares, in packages/se-tools/transitions.json order; a session sees a
-// tool only when it holds a grant for each (QUICKSTART §9).
-// TestEpisodeToolEffectsMatchTheManifest re-derives it from the manifest.
-var worldToolEffects = []struct {
-	tool    string
-	effects []string
+// worldToolAccess are the se-tools transitions and the ACCESS requirement each
+// declares (packages/se-tools/transitions.json `access`), in manifest order. A launch
+// pre-approves (--allowedTools) exactly the tools the daemon will serve the session:
+// the daemon admits a tool by broker.Allows on its access requirement
+// (host/transitionreg Request.Allowed), and allowedTools asks that same question with
+// that same function, the broker law in sketches/effectbroker.ail. A tool's other
+// declared effects (ailang-run's Ailang.RunEnv and Ailang.RunNet) are per-call options
+// the broker gates on each call. Requiring them here used to keep ailang-run out of a
+// headless run whose session held only Ailang.Run, so the agent's first call stalled on a
+// permission prompt nobody could answer (the row 274 docparse-convert demo, 2026-11-29).
+// TestEpisodeToolEffectsMatchTheManifest re-derives the table from the manifest.
+var worldToolAccess = []struct {
+	tool   string
+	access broker.Requirement
 }{
-	{"ailang-read", []string{broker.EffectWorkspaceRead}},
-	{"ailang-write", []string{broker.EffectWorkspaceWrite}},
-	{"ailang-edit", []string{broker.EffectWorkspaceWrite}},
-	{"ailang-delete", []string{broker.EffectWorkspaceDelete}},
-	{"ailang-check", []string{broker.EffectAilangCheck}},
-	{"ailang-run", []string{broker.EffectAilangRun, broker.EffectAilangRunEnv, broker.EffectAilangRunNet}},
-	{"builtins-search", []string{broker.EffectAilangDiscover}},
-	{"examples-search", []string{broker.EffectAilangDiscover}},
-	{"ailang-cli", []string{broker.EffectAilangCLI}},
-	{"workspace-exec", []string{broker.EffectWorkspaceExec}},
-	{"workspace-search", []string{broker.EffectWorkspaceRead}},
-	{"workspace-list", []string{broker.EffectWorkspaceRead}},
+	{"ailang-read", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "worktree"}},
+	{"ailang-write", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"}},
+	{"ailang-edit", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"}},
+	{"ailang-delete", broker.Requirement{Effect: broker.EffectWorkspaceDelete, Scope: "worktree"}},
+	{"ailang-check", broker.Requirement{Effect: broker.EffectAilangCheck, Scope: "worktree"}},
+	{"ailang-run", broker.Requirement{Effect: broker.EffectAilangRun, Scope: "worktree"}},
+	{"builtins-search", broker.Requirement{Effect: broker.EffectAilangDiscover, Scope: "worktree"}},
+	{"examples-search", broker.Requirement{Effect: broker.EffectAilangDiscover, Scope: "worktree"}},
+	{"ailang-cli", broker.Requirement{Effect: broker.EffectAilangCLI, Scope: "worktree"}},
+	{"workspace-exec", broker.Requirement{Effect: broker.EffectWorkspaceExec, Scope: "worktree"}},
+	{"workspace-search", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "worktree"}},
+	{"workspace-list", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "worktree"}},
 }
 
 // Test seams: this binary's build identity, and the /v1/health fetch.
@@ -602,20 +610,22 @@ type launchInfo struct {
 	grants                      []broker.Capability
 }
 
-// allowedTools are the mcp__world__<tool> names whose every declared effect
-// the session holds a grant for.
+// allowedTools are the mcp__world__<tool> names the daemon will serve a session
+// holding grants: broker.Allows on each tool's access requirement (effect name, scope,
+// budget), as host/transitionreg Request.Allowed decides (see worldToolAccess). Expiry is
+// not this function's question: the grants come from the preset or the start record and
+// carry no expiry, and launch refuses a dead session separately (F9). So each grant is
+// judged live here.
 func allowedTools(grants []broker.Capability) []string {
-	held := map[string]bool{}
-	for _, g := range grants {
-		held[g.Effect] = true
+	live := make([]broker.Capability, len(grants))
+	for i, g := range grants {
+		g.ExpiresAt = math.MaxInt64
+		live[i] = g
 	}
+	snap := broker.NewCapabilitySnapshot(live, 0)
 	var out []string
-	for _, t := range worldToolEffects {
-		ok := true
-		for _, e := range t.effects {
-			ok = ok && held[e]
-		}
-		if ok {
+	for _, t := range worldToolAccess {
+		if broker.Allows(snap, t.access).Allowed {
 			out = append(out, "mcp__"+worldMCPServer+"__"+t.tool)
 		}
 	}
