@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 453 | 2026-11-29 | row 243 V4 sprint 10b LANDED (PR #731, merge `fb2d1a1c`), outcome B, round 2: runner issuance of the linked V3 finish card and its restart windows across a new runner process; judge FAIL 66 → PASS 86... |
 | 452 | 2026-11-29 | row 243 V4 sprint 10 LANDED (PR #729, merge `3b9bc360`), outcome B: the linked-card gate is live on every V3 confirmation and the frozen linked V3 finish card record lands with no producti... |
 | 451 | 2026-11-28 | row 243 V4 sprint 9d LANDED (PR #722, merge `abedb3b9`): THE S10 PRECONDITION IS MET — a test-only M1 kills 39 of the 41 S9c named survivors plus j... |
 | 450 | 2026-11-28 | row 243 V4 sprint 9c LANDED (PR #716, merge `9b11c617`), outcome B: THE NO-TERMINAL LOCAL FINISH IS SWITCHED ON — bar review → Request approval → s... |
