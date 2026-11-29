@@ -58,7 +58,7 @@ The phone layout at 390x844, showing the selected world and a readable timeline.
 - The packet, graph and provenance images are tall (1440x3700, 1440x2100 and 1440x3000) so that the required content is in the image rather than below the fold.
 - The provenance claim is narrowed to the stored invocation record with its leading fields legible. The complete reference set is in the accompanying `why` JSON.
 - Cosmetic risks are disclosed and not fixed here: vertical scrollbars in the headless shots, a horizontal scrollbar and clipped fields in provenance, phone overflow with a clipped title, and truncated graph labels.
-- Two capture pins are involved and they are not interchangeable: the capsule and proof interpreter is v0.41.0, and the workspace tools use the separate v0.54.15 tool pin.
+- Two capture pins are involved and they are not interchangeable: the capsule and proof interpreter is v0.41.0, and the workspace tools use the separate tool pin (v0.54.15 when these captures were taken; v0.64.1 since 2026-11-29).
 - Byte equality is claimed only between the two passes over one frozen store. Fresh seeds differ, so a new seed produces a new capture rather than a repeat of these images.
 
 ## Reproduce them

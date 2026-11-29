@@ -33,7 +33,8 @@
         {"role": "proof", "since": "2026-11-29", "evidence": "row 275 S2: the demo proof checker (cmd/ailang-worldd/demo_proof.go); world/logepoch.ail's sameRef and servesEntry verify on it"},
         {"role": "frozen-compiler", "since": "2026-11-29", "evidence": "row 275 S2: world/core@0.1.2 re-projected on v0.64.1 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (scripts/world_package_ready_packet.golden.json; only compilerVersion moved)"},
         {"role": "gate-primary", "since": "2026-11-29", "evidence": "row 275 S2: all 190 contracts verify identically on v0.41.0 and v0.64.1 (29 modules, ailang verify --json); the replay goldens reproduce byte-exact; CI AILANG_BIN and WORLD_PKG_AILANG_BIN (ci.yml, scripts/verify_go.sh, scripts/verify_world_package.sh)"},
-        {"role": "observed", "since": "2026-11-29", "evidence": "upstream releases/latest on CI PATH from 2026-11-26 (the ailang-verify job's legs 1-2) and the local pin from 2026-11-29 (row 275 S2)"}
+        {"role": "observed", "since": "2026-11-29", "evidence": "upstream releases/latest on CI PATH from 2026-11-26 (the ailang-verify job's legs 1-2) and the local pin from 2026-11-29 (row 275 S2)"},
+        {"role": "tool", "since": "2026-11-29", "evidence": "attended 2026-11-29 (Mark: \"we need to update world run interpreter\"; \"lets move the tool pin now\"): ailang-parse 0.61.0 uses AILANG 1.0 stdlib names and does not compile on v0.54.15; D4 compatibility gate (go test -p 1 ./host/broker ./host/daemon ./host/projection ./cmd/ailang-worldd ./host/pins with WORLD_TOOL_AILANG_BIN on v0.64.1) found no confinement change (a Net run still reaches only its allowlisted host:port; the other loopback port saw no request) and three fixture or message differences, fixed: pure refused on a function with an effect row, LDR006 (a package must declare the registry packages it imports), and DisallowedHost now quotes the host; the 14 tests still red are red identically on pristine origin/dev with v0.54.15 (pre-existing, not this move); the tool role only: interpreter, proof, frozen-compiler and gate-primary stay on v0.41.0 for row 275 S2; digests checked against the release's .sha256 files"}
       ],
       "assets": {
         "darwin/arm64": {
@@ -53,7 +54,7 @@
       "version": "AILANG v0.54.15",
       "commit": "0384450",
       "roles": [
-        {"role": "tool", "since": "2026-10-17", "evidence": "row 139 D7 tool half: carries World's upstream fixes ailang#1872 (read ranges), #1873 (fs_deny_write follows in-root symlinks, refuses multi-link files), #1874 (** is doublestar), #1875 (delete op), verified by the operator on the published binary; D4 compatibility gate (go test -p 1 ./host/broker ./host/daemon ./host/projection ./cmd/ailang-worldd ./host/pins with WORLD_TOOL_AILANG_BIN on v0.54.15) found no World regression; digests checked against the release's .sha256 files"}
+        {"role": "retired", "since": "2026-11-29", "evidence": "the tool binary from 2026-10-17 (row 139 D7) until the tool role moved to v0.64.1 (attended 2026-11-29, Mark: \"we need to update world run interpreter\"; ailang-parse 0.61.0 uses AILANG 1.0 stdlib names and does not compile on v0.54.15); kept for history: stores archive it and replay resolves it by digest"}
       ],
       "assets": {
         "darwin/arm64": {

@@ -12,7 +12,7 @@ type SendAction = { to: string, body: string }
 
 -- sanitizeBody is the declassify gate.
 -- Input: <email>-tainted raw text. Output: <sanitized> constant.
-export pure func sanitizeBody(rawBody: string<email>) -> string<sanitized> ! {Declassify}
+export func sanitizeBody(rawBody: string<email>) -> string<sanitized> ! {Declassify}
 ensures { result == "[sanitized]" }
 {
   "[sanitized]"
@@ -28,7 +28,7 @@ ensures { result == endsWith(addr, "@company.com") }
 -- safeForward: declassify the body before placing it on the wire.
 -- Z3 verifies that result.body is the constant "[sanitized]" — the raw
 -- email body provably never reaches the recipient.
-export pure func safeForward(rawBody: string<email>, recipient: string) -> SendAction ! {Declassify}
+export func safeForward(rawBody: string<email>, recipient: string) -> SendAction ! {Declassify}
 requires { endsWith(recipient, "@company.com") }
 ensures  { endsWith(result.to, "@company.com"), result.body == "[sanitized]" }
 {

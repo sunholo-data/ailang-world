@@ -361,11 +361,11 @@ const (
 		"    Ok(resp) => println(show(resp.status)),\n    Err(e) => println(\"ERR ${show(e)}\")\n  }\n}\n"
 	progDecl = "module decl\n\nimport std/string (endsWith)\nimport std/io (println)\n\n" +
 		"type SendAction = { to: string, body: string }\n\n" +
-		"export pure func sanitizeBody(rawBody: string<email>) -> string<sanitized> ! {Declassify}\n" +
+		"export func sanitizeBody(rawBody: string<email>) -> string<sanitized> ! {Declassify}\n" +
 		"ensures { result == \"[sanitized]\" }\n{\n  \"[sanitized]\"\n}\n\n" +
 		"export pure func isInternal(addr: string) -> bool ! {}\nensures { result == endsWith(addr, \"@company.com\") }\n" +
 		"{\n  endsWith(addr, \"@company.com\")\n}\n\n" +
-		"export pure func safeForward(rawBody: string<email>, recipient: string) -> SendAction ! {Declassify}\n" +
+		"export func safeForward(rawBody: string<email>, recipient: string) -> SendAction ! {Declassify}\n" +
 		"requires { endsWith(recipient, \"@company.com\") }\n" +
 		"ensures  { endsWith(result.to, \"@company.com\"), result.body == \"[sanitized]\" }\n" +
 		"{\n  { to: recipient, body: sanitizeBody(rawBody) }\n}\n\n" +
@@ -537,12 +537,14 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 		}
 	}
 	port := f.named.port(t)
+	// v0.64.1 quotes the refused host (DisallowedHost("127.0.0.1")); v0.54.15 did not. The
+	// refusal itself is unchanged: the second port still sees no request (below).
 	for _, tc := range []struct{ url, want string }{
-		{f.second.srv.URL + "/", "DisallowedHost(127.0.0.1)"},
-		{"http://127.0.0.1:7644/v1/health", "DisallowedHost(127.0.0.1)"},
-		{"http://localhost:" + port + "/", "DisallowedHost(localhost)"},
-		{"http://[::1]:" + port + "/", "DisallowedHost(::1)"},
-		{"http://127.0.0.2:" + port + "/", "DisallowedHost(127.0.0.2)"},
+		{f.second.srv.URL + "/", `DisallowedHost("127.0.0.1")`},
+		{"http://127.0.0.1:7644/v1/health", `DisallowedHost("127.0.0.1")`},
+		{"http://localhost:" + port + "/", `DisallowedHost("localhost")`},
+		{"http://[::1]:" + port + "/", `DisallowedHost("::1")`},
+		{"http://127.0.0.2:" + port + "/", `DisallowedHost("127.0.0.2")`},
 		{"http://" + f.named.hostPort() + "/redirect", "E_NET_DOMAIN_BLOCKED"},
 	} {
 		u, _ := json.Marshal(tc.url)

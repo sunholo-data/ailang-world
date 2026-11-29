@@ -42,7 +42,7 @@ World uses two AILANG releases for two different jobs. Both are checked by versi
 | Name in the docs | Release | Used for | Passed as |
 |---|---|---|---|
 | `PIN` | **AILANG v0.41.0** (commit `24ee108`) | The interpreter that runs every transition (plan and finish phases), type-checks transition sources at publish time, and builds/verifies `world/core` | `serve --ailang-bin`, `world-publish transitions --ailang-bin` |
-| `TOOL` | **AILANG v0.54.15** (commit `0384450`) | The binary the coding tools run inside the episode worktree (`policy-tool` and `run --policy`) | `serve --tool-ailang-bin` |
+| `TOOL` | **AILANG v0.64.1** (commit `f43d12e`) | The binary the coding tools run inside the episode worktree (`policy-tool` and `run --policy`) | `serve --tool-ailang-bin` |
 
 **Why two pins.**
 
@@ -54,8 +54,9 @@ World uses two AILANG releases for two different jobs. Both are checked by versi
   behaviour**. The tool confinement (sandbox, `.git` protection including the macOS `.GIT`
   case-fold fix that landed in v0.50.1, `--chdir`, `--args-json`) and the four `run`
   outcome shapes were measured on v0.51.0, re-proved on v0.52.1 (the pin from row 135 M0) and
-  carried to exactly v0.54.15 (the pin since row 139, the release with World's upstream fixes
-  ailang#1872–#1875). The daemon refuses any other release for
+  carried to v0.54.15 (row 139, the release with World's upstream fixes ailang#1872–#1875) and
+  then to exactly v0.64.1 (the pin since 2026-11-29, whose AILANG 1.0 stdlib names current
+  packages need). The daemon refuses any other release for
   `--tool-ailang-bin`: a different binary changes the measured facts, and World never widens to
   an unmeasured one (residual R-SE-8).
 
@@ -87,7 +88,7 @@ Release assets are named `<os>.<arch>.ailang.tar.gz`, each with a `.sha256` file
 `linux.x64`; the tool binary was measured with `darwin.arm64`). For example, on Apple silicon:
 
 ```bash
-mkdir -p ~/.pinned-ailang ~/.pinned-ailang-tools/v0.54.15
+mkdir -p ~/.pinned-ailang ~/.pinned-ailang-tools/v0.64.1
 cd "$(mktemp -d)"
 
 base=https://github.com/sunholo-data/ailang/releases/download/v0.41.0
@@ -96,18 +97,18 @@ curl -fsSL -o pin.tar.gz.sha256 "$base/darwin.arm64.ailang.tar.gz.sha256"
 echo "$(cut -d' ' -f1 pin.tar.gz.sha256)  pin.tar.gz" | shasum -a 256 -c -
 tar -xzf pin.tar.gz -C ~/.pinned-ailang ailang
 
-base=https://github.com/sunholo-data/ailang/releases/download/v0.54.15
+base=https://github.com/sunholo-data/ailang/releases/download/v0.64.1
 curl -fsSL -o tool.tar.gz "$base/darwin.arm64.ailang.tar.gz"
 curl -fsSL -o tool.tar.gz.sha256 "$base/darwin.arm64.ailang.tar.gz.sha256"
 echo "$(cut -d' ' -f1 tool.tar.gz.sha256)  tool.tar.gz" | shasum -a 256 -c -
-tar -xzf tool.tar.gz -C ~/.pinned-ailang-tools/v0.54.15 ailang
+tar -xzf tool.tar.gz -C ~/.pinned-ailang-tools/v0.64.1 ailang
 
 export PIN=$HOME/.pinned-ailang/ailang
-export TOOL=$HOME/.pinned-ailang-tools/v0.54.15/ailang
+export TOOL=$HOME/.pinned-ailang-tools/v0.64.1/ailang
 $PIN --version && $TOOL --version
 ```
 
-The first line of each `--version` must read `AILANG v0.41.0` and `AILANG v0.54.15`.
+The first line of each `--version` must read `AILANG v0.41.0` and `AILANG v0.64.1`.
 
 :::warning Keep the pins out of `/tmp`
 macOS clears `/tmp` on reboot. Older runbooks used `/tmp/ailang-v0300/ailang` (v0.30.0, the

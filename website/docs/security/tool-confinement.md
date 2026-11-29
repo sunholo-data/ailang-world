@@ -11,9 +11,12 @@ the tenth, `workspace-exec`, runs operator-profiled commands under the srt sandb
 covered in [its own section](#workspace-exec-operator-profiled-commands-under-srt).
 
 Every AILANG-tool fact on this page was measured first-party on the AILANG **v0.51.0** tool binary,
-re-proved on **v0.52.1** (Verification Log §13, V69–V80), and carried to **v0.54.15**, the only
-release the daemon now accepts for `--tool-ailang-bin`, by row 139's compatibility gate (the
-real-binary matrix tests run on it with no World regression). Each fact is cited by its Verification
+re-proved on **v0.52.1** (Verification Log §13, V69–V80), carried to **v0.54.15** by row 139's compatibility gate, and to **v0.64.1**, the only release
+the daemon now accepts for `--tool-ailang-bin`, by the same gate on 2026-11-29 (the real-binary
+matrix tests run on it, with no confinement change: a Net run still reaches only its allowlisted
+`host:port`. The three differences it surfaced are in fixtures and messages: `pure` is refused on a
+function with an effect row, a package must declare every registry package it imports (LDR006),
+and a refused host is now quoted, `DisallowedHost("127.0.0.1")`). Each fact is cited by its Verification
 Log row (`V…`) in `design_docs/planned/w-software-engineering-domain.md`. Most are also
 regression tests that run against the real binary (the AC4.1 matrix).
 
