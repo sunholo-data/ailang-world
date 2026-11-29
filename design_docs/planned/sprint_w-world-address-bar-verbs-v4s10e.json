@@ -1,0 +1,372 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s10e",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s10e-sprint-plan.md",
+ "previous_sprint": "ebc24f84",
+ "base_commit": "43fe9dfb5fb07a244ec572f0db911b7669bd3dbd",
+ "queue_row": 243,
+ "iteration": 456,
+ "phase": "sprint-plan",
+ "sprint_number": "10e",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "design_measured_at": "43fe9dfb5fb07a244ec572f0db911b7669bd3dbd",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter456-row243-v4s10e",
+ "branch": "sprint/world-iter456-row243-v4s10e",
+ "sprint": "S10e",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "scope": {
+  "in": [
+   "M1: TestOperatorFinishWalkthroughInChrome on newFinishRoute (the route-worker rig moved byte-identically into a helper; same 127 route subtests base vs stage): finish line from QUICKSTART on the bar, Request approval, first key gesture (passkey), runner turns claim/check/commit and card issue, Refresh status shows the issued line and the confirm link, Chrome expiry row (last second shown, ExpiresAt gone with the expired line, restored), the link tapped, the V3 card confirmed by the virtual authenticator (second gesture), the runner's read-back to the verified line with the link gone; counts, CSP, __gets, bare remote and remote-write trace unchanged",
+   "M2: judge-447 C-01 on-page finish-panel form (stale Request approval after a newer Enter that only says: no POST, no action row, no navigation, no draft); QUICKSTART browser walkthrough of both gestures run exactly as printed; judge-455 J56 (readback/objects-use-site pins the fake daemon's proxied() use site); judge-455 J49 ('/'+v protocol-relative case in TestOperatorCardLinkAllowlist)"
+  ],
+  "out": [
+   "M3 successor finish after an expired card (needs a production change: operator_finish_manifest.go:33)",
+   "judge-454 N2",
+   "the real second runner process",
+   "judge-454 N3",
+   "push, label, PR and finish record"
+  ]
+ },
+ "test_and_docs_only": true,
+ "existing_tests_deleted": [],
+ "new_files": [
+  "cmd/ailang-worldd/operator_finish_chrome_test.go"
+ ],
+ "existing_production_edited": [],
+ "existing_tests_edited": [
+  "TestOperatorFinishRouteWorker: setup moved byte-identically into newFinishRoute (M1); default-arm capture for J56 (M2); same 127 subtests base vs M1, 128 at M2",
+  "readBack: readback/objects-use-site (M2, J56)",
+  "TestOperatorCardLinkAllowlist: '/'+v refusal (M2, J49)",
+  "docs/QUICKSTART.md: operator-finish-browser-fixture marker (M1); browser walkthrough and operator-finish-browser-verified-fixture (M2)"
+ ],
+ "design_premises_found_false": [
+  "S10d expired status line / design 3.3-4.3: 'review the finish again for a fresh confirmation' is not reachable on the committed worktree at this base: operatorFinishInputs.frozen refuses when the worktree has no uncommitted path (cmd/ailang-worldd/operator_finish_manifest.go:33) and finishCatalogue drops the episode (operator_finish_runner.go:170-174); measured: runner catalogue '@finish':{} and 'finish inputs changed; request fresh review' ($S/m3probe.raw)",
+  "directive: TestOperatorFinishRouteWorker 'subtest list' -- the route test's hand-off phases are not subtests; measured as the 127 === RUN names plus the top-level PASS",
+  "directive: 'the second gesture's POST target' lives in confirm.js:306 (/surface/confirm/<id>), not card.js; card.js:89 is the first gesture's"
+ ],
+ "carried_to_S11": [
+  "successor finish after an expired card (production change)",
+  "judge-454 N2",
+  "real second runner process",
+  "judge-454 N3",
+  "push, label, PR, finish record"
+ ],
+ "cut": {
+  "cap_loc": 1400,
+  "outcome": "A",
+  "selected_loc": 424,
+  "measure": "git diff -M --numstat 43fe9dfb5fb07a244ec572f0db911b7669bd3dbd HEAD -- cmd host docs app",
+  "deferred": "M3 (successor finish) specified for S11 per its own clause: needs a production change (operator_finish_manifest.go:33); M1 and M2 land whole"
+ },
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Chrome second gesture + Chrome expiry row (TestOperatorFinishWalkthroughInChrome on newFinishRoute)",
+   "expected_cumulative_numstat": 317,
+   "increment": 317,
+   "files": 3
+  },
+  {
+   "id": "M2",
+   "title": "judge-447 C-01 finish-panel form, QUICKSTART browser walkthrough run as printed, judge-455 J56 and J49",
+   "expected_cumulative_numstat": 424,
+   "increment": 151,
+   "files": 5
+  }
+ ],
+ "deferred_milestones": [
+  {
+   "id": "M3",
+   "to": "S11",
+   "why": "production change in operatorFinishInputs.frozen and the local-commit step (operator_finish_manifest.go:33)"
+  }
+ ],
+ "estimate_loc": 424,
+ "expected_snapshots": {
+  "M1": {
+   "path": "$STATE/snap/M1",
+   "status": 3,
+   "deleted": 0,
+   "manifest": 3
+  },
+  "M2": {
+   "path": "$STATE/snap/M2",
+   "status": 5,
+   "deleted": 0,
+   "manifest": 5
+  }
+ },
+ "c01": "on-page finish-panel form KILLED in Chrome (s10e-c01-live, app.js:3557); pure C-01 (app.js:1562) KILLED on the stage by TestOperatorStartWalkthroughInChrome and the new walkthrough",
+ "j56": "KILLED by TestOperatorFinishRouteWorker/readback/objects-use-site (s10e-j56-use-site, operator_finish_route_test.go:134)",
+ "j49": "KILLED by TestOperatorCardLinkAllowlist (s10e-j49-protocol-relative, card.js:7)",
+ "ci": "Chrome tests skipped in CI (WORLD_CHROME and WORLD_REQUIRE_PASSKEY_BROWSER unset); the new test is a counted skip in 0.00 s under -race",
+ "verification": {
+  "base": "$STATE/base",
+  "gates": "$S/gates.sh",
+  "outside": "$S/outside.sh",
+  "named": "$S/named-mutants.sh",
+  "named_mutant_ids": "$S/named-mutant-ids.txt",
+  "pending": [
+   "/bin/bash $S/outside.sh $S/st-M2 M2 whole"
+  ]
+ },
+ "production_caller_census": {
+  "request": [
+   1,
+   1,
+   1
+  ],
+  "judge": [
+   1,
+   1,
+   1
+  ],
+  "store-confirm": [
+   1,
+   1,
+   1
+  ],
+  "claim": [
+   2,
+   2,
+   2
+  ],
+  "private-entry": [
+   1,
+   1,
+   1
+  ],
+  "local-commit": [
+   1,
+   1,
+   1
+  ],
+  "attended-commit": [
+   1,
+   1,
+   1
+  ],
+  "worktree-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-label": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-view-pr": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-create-pr": [
+   1,
+   1,
+   1
+  ],
+  "finish-record": [
+   1,
+   1,
+   1
+  ],
+  "finish-detach": [
+   2,
+   2,
+   2
+  ],
+  "finish-revoke": [
+   2,
+   2,
+   2
+  ],
+  "v3-put": [
+   2,
+   2,
+   2
+  ],
+  "v3-consume": [
+   1,
+   1,
+   1
+  ],
+  "card-live-read": [
+   1,
+   1,
+   1
+  ],
+  "card-live-guard": [
+   3,
+   3,
+   3
+  ],
+  "card-link": [
+   1,
+   1,
+   1
+  ],
+  "card-read": [
+   4,
+   4,
+   4
+  ],
+  "card-select": [
+   1,
+   1,
+   1
+  ],
+  "finish-select": [
+   1,
+   1,
+   1
+  ],
+  "label-probe-site": [
+   2,
+   2,
+   2
+  ],
+  "auth-prepare": [
+   2,
+   2,
+   2
+  ],
+  "reusable-approval": [
+   1,
+   1,
+   1
+  ],
+  "poll-verb": [
+   2,
+   2,
+   2
+  ],
+  "recheck-verb": [
+   1,
+   1,
+   1
+  ],
+  "decision-read-back": [
+   2,
+   2,
+   2
+  ],
+  "live-runner": [
+   4,
+   4,
+   4
+  ],
+  "push-reservation": [
+   1,
+   1,
+   1
+  ],
+  "read-back-turn": [
+   1,
+   1,
+   1
+  ],
+  "pre-dispatch-fence": [
+   1,
+   1,
+   1
+  ],
+  "cancel-unstarted": [
+   1,
+   1,
+   1
+  ],
+  "verb-request-read": [
+   5,
+   5,
+   5
+  ],
+  "card-expiry": [
+   1,
+   1,
+   1
+  ],
+  "expiry-turn": [
+   1,
+   1,
+   1
+  ],
+  "confirm-href-writer": [
+   1,
+   1,
+   1
+  ],
+  "confirm-href-template": [
+   1,
+   1,
+   1
+  ]
+ },
+ "mutants": {
+  "named_ids": 16,
+  "ids": [
+   "s10e-js-link-hidden",
+   "s10e-js-link-shown",
+   "s10e-js-href",
+   "s10e-js-remove",
+   "s10e-js-reason",
+   "s10e-js-first-post",
+   "s10e-confirm-post",
+   "s10e-daemon-link-set",
+   "s10e-daemon-link-fresh",
+   "s10e-daemon-verified-line",
+   "s10e-live-poll",
+   "s10e-c01-live",
+   "s10e-c01-pure-start",
+   "s10e-c01-pure-finish",
+   "s10e-j56-use-site",
+   "s10e-j49-protocol-relative"
+  ],
+  "ledger_M2": {
+   "s10e-js-link-hidden": "KILLED",
+   "s10e-js-link-shown": "KILLED",
+   "s10e-js-href": "KILLED",
+   "s10e-js-remove": "KILLED",
+   "s10e-js-reason": "KILLED",
+   "s10e-js-first-post": "KILLED",
+   "s10e-confirm-post": "KILLED",
+   "s10e-daemon-link-set": "KILLED",
+   "s10e-daemon-link-fresh": "KILLED",
+   "s10e-daemon-verified-line": "KILLED",
+   "s10e-live-poll": "SURVIVED(must-live)",
+   "s10e-c01-live": "KILLED",
+   "s10e-c01-pure-start": "KILLED",
+   "s10e-c01-pure-finish": "KILLED",
+   "s10e-j56-use-site": "KILLED",
+   "s10e-j49-protocol-relative": "KILLED"
+  },
+  "ledger_M1": {
+   "s10e-js-link-hidden": "KILLED",
+   "s10e-js-link-shown": "KILLED",
+   "s10e-js-href": "KILLED",
+   "s10e-js-remove": "KILLED",
+   "s10e-js-reason": "KILLED",
+   "s10e-js-first-post": "KILLED",
+   "s10e-confirm-post": "KILLED",
+   "s10e-daemon-link-set": "KILLED",
+   "s10e-daemon-link-fresh": "KILLED",
+   "s10e-daemon-verified-line": "KILLED",
+   "s10e-live-poll": "SURVIVED(must-live)",
+   "s10e-c01-live": "SKIPPED",
+   "s10e-c01-pure-start": "SKIPPED",
+   "s10e-c01-pure-finish": "SKIPPED",
+   "s10e-j56-use-site": "SKIPPED",
+   "s10e-j49-protocol-relative": "SKIPPED"
+  },
+  "logs": {
+   "M2": "$S/final-M2",
+   "M1": "$S/final-M1"
+  }
+ }
+}
