@@ -1006,6 +1006,8 @@ func TestSeToolsModuleRootResolvesBareImports(t *testing.T) {
 // changed (locked: sha256:0000…)" (row 139 D7). Without the cache, v0.52.1
 // said "cache not found"; v0.54.15 fails earlier, hashing the dependency it
 // cannot find: "failed to hash registry dependency acme/util at …".
+// v0.64.1 (the tool pin since 2026-11-29) also refuses an import from a registry package the
+// importing package's ailang.toml does not declare (LDR006), so local/proj declares acme/util.
 func TestSeToolsPackageCacheResolvesRegistryImports(t *testing.T) {
 	bin := realToolBin(t)
 	setup := func(t *testing.T, withCache bool) (*Daemon, wsFixture) {
@@ -1019,7 +1021,7 @@ func TestSeToolsPackageCacheResolvesRegistryImports(t *testing.T) {
 		writeFile(t, filepath.Join(tools, "b.ail"), "module b\n\nexport func b() -> string {\n  \"b\"\n}\n")
 		writeFile(t, filepath.Join(tools, "a.ail"), "module a\n\nimport b (b)\nimport pkg/acme/util/greet (greet)\n\n"+
 			"export func a() -> string {\n  \"${b()}${greet()}\"\n}\n")
-		writeFile(t, filepath.Join(tools, "ailang.toml"), "[package]\nname = \"local/proj\"\nversion = \"0.1.0\"\nedition = \"1\"\n")
+		writeFile(t, filepath.Join(tools, "ailang.toml"), "[package]\nname = \"local/proj\"\nversion = \"0.1.0\"\nedition = \"1\"\n\n[dependencies]\n\"acme/util\" = \"0.1.0\"\n")
 		writeLockHashed(t, filepath.Join(tools, "ailang.lock"), map[string]string{"acme/util": util}, lockEntry{"acme/util", "0.1.0", "registry"})
 		writeFile(t, filepath.Join(tools, "t.ail"), "module t\n\nimport pkg/acme/util/greet (greet)\n\n"+
 			"export func hi() -> string tests [((), \"hi\")] {\n  greet()\n}\n")

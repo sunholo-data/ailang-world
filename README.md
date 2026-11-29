@@ -158,9 +158,9 @@ in iteration 312 after the attended D-WORLD-86 ruling.
   `demo seed`.
 - **Two pinned AILANG binaries**: the `.ail` interpreter that runs every transition plan is
   pinned at **v0.41.0** (epoch 1; its hash is in every log entry, so it moves only by a
-  deliberate epoch change); the tool binary the coding tools run is pinned at **v0.54.15** and
-  refused at any other release (D-WORLD-57; v0.52.1 before row 139 moved it, kept in the
-  manifest as a `retired` row). Both are rows of the release manifest
+  deliberate epoch change); the tool binary the coding tools run is pinned at **v0.64.1** and
+  refused at any other release (D-WORLD-57; v0.54.15 from row 139 and v0.52.1 before it, both
+  kept in the manifest as `retired` rows). Both are rows of the release manifest
   [`pins/ailang-releases.json`](pins/ailang-releases.json), compiled into the binaries;
   `world-publish epoch nominate` names a new release in a store's epoch registry, as a candidate
   of the current epoch (headless) or as a new epoch (attended).
@@ -186,7 +186,7 @@ rows 135 (`ailang-run` stdin, argv and per-call capabilities), 138 (the develope
 
 - **The mission loop, toward `v1.0.0` (D-WORLD-81)** — row **150** (marketing capture) is
   in sprint; row 151 (agent-generated projections) follows. Row 156 (protected test paths)
-  is closed: D-WORLD-86 = A dropped M5c/M5d, relying on the v0.54.15 tool pin's alias
+  is closed: D-WORLD-86 = A dropped M5c/M5d, relying on the tool pin's alias
   refusals plus M5e. Row 139, the
   interpreter epoch upgrade path, has M1/M2 landed: the release manifest
   `pins/ailang-releases.json` and `world-publish epoch nominate`.
@@ -321,7 +321,7 @@ live handler.
 Subprocess effects use the capsule floor: a pinned executable, empty
 capabilities, an FS jail, a scrubbed environment, a wall-clock timeout, and an
 output cap. The coding tools add AILANG's own policy layer on top: the archived
-v0.54.15 tool binary runs under a rendered policy that roots every path at the
+v0.64.1 tool binary runs under a rendered policy that roots every path at the
 episode worktree, keeps `.git` and the deny list read-only, and gives no shell
 (measured facts: the site's
 [tool confinement](https://www.sunholo.com/ailang-world/docs/security/tool-confinement)

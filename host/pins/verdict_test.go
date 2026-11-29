@@ -104,9 +104,17 @@ func TestAdmitVerdictReasons(t *testing.T) {
 	if observedOnly == "" {
 		t.Fatal("instrument: the manifest has no asset-less release")
 	}
-	other := ReleaseFor(RoleTool)
-	if other.Release == r.Release {
-		t.Fatal("instrument: tool and interpreter releases coincide")
+	// Another release that carries assets (since 2026-11-29 the tool and the interpreter
+	// share v0.64.1, so a retired binary serves): the verdict names it, not r.
+	var other Release
+	for _, rel := range m.Releases {
+		if rel.Release != r.Release && len(rel.Assets) > 0 {
+			other = rel
+			break
+		}
+	}
+	if other.Release == "" {
+		t.Fatal("instrument: the manifest has no other release with assets")
 	}
 	failing := func(vm map[string]any) {
 		vm["checks"] = []any{map[string]any{"name": "replay_goldens", "pass": false}, map[string]any{"name": "verify_ail", "pass": true}}

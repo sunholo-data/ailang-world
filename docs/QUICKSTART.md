@@ -153,7 +153,7 @@ without its digest requires a fresh attended review. Try the command with a fake
 a disposable workspace using the following test.
 
 ```sh
-AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 WORLD_EXEC_NODE=/opt/homebrew/bin/node WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang" go test ./cmd/ailang-worldd -run '^TestOperatorAttendedStartDisposition$' -count=1 -v
+AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 WORLD_EXEC_NODE=/opt/homebrew/bin/node WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.64.1/ailang" go test ./cmd/ailang-worldd -run '^TestOperatorAttendedStartDisposition$' -count=1 -v
 ```
 
 ## Run your agents through World
@@ -677,10 +677,12 @@ over `/mcp/` and `/a2a/`. This section configures no exec profile, so `workspace
 every call `{"ok":false,"refused":"no exec profile configured: …"}` and runs nothing; §10 turns it
 on.
 Every tool call runs its plan in the pinned interpreter, runs exactly one brokered effect with the
-v0.54.15 tool binary inside the episode's worktree, and commits one log entry. (The M6 smoke ran
+v0.64.1 tool binary inside the episode's worktree, and commits one log entry. (The M6 smoke ran
 on v0.51.0; row 135 M0 moved the tool pin to v0.52.1 after re-proving the confinement matrix,
-`design_docs/planned/w-software-engineering-domain.md` §13, and row 139 D7 moved it to v0.54.15,
-the release carrying World's upstream fixes ailang#1872–#1875.) Its flags are bound
+`design_docs/planned/w-software-engineering-domain.md` §13, row 139 D7 moved it to v0.54.15,
+the release carrying World's upstream fixes ailang#1872–#1875, and the attended move of
+2026-11-29 took it to v0.64.1, whose AILANG 1.0 stdlib names current packages such as
+ailang-parse 0.61.0 need.) Its flags are bound
 to `serve --help` and to the `session new` parser by `TestQuickstartSection9FlagsMatchTheCLI`.
 The `-d` payloads below are run against a test daemon by
 `TestSeToolsQuickstartPayloadsVerbatim`.
@@ -716,7 +718,7 @@ The three end-to-end breaks measured in M5b (2026-10-02) are fixed:
   the binary.
 
 Pick two binaries. `PIN` is the `.ail` interpreter pin (AILANG v0.64.1) and runs every plan.
-`TOOL` is the tool binary, which must be exactly AILANG v0.54.15; startup refuses any other
+`TOOL` is the tool binary, which must be exactly AILANG v0.64.1; startup refuses any other
 release. `ailang-worldd setup` installs both at the paths below, each verified against the
 digests compiled into the CLI, and `ailang-worldd doctor` checks them (and the TTY fences, the
 port, the store and the workspace) without changing anything. Build both CLIs from the repo
@@ -724,7 +726,7 @@ root:
 
 ```bash
 export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
-export TOOL=$HOME/.pinned-ailang-tools/v0.54.15/ailang
+export TOOL=$HOME/.pinned-ailang-tools/v0.64.1/ailang
 $PIN --version && $TOOL --version
 go build -o /tmp/ailang-worldd ./cmd/ailang-worldd
 go build -o /tmp/world-publish ./cmd/world-publish
@@ -1209,7 +1211,7 @@ protected: not checked — <error>
 protected: none declared
 ```
 
-On the v0.54.15 tool pin, `ailang-write` and `ailang-edit` refuse symlink and hard-link
+On the v0.64.1 tool pin (as since v0.54.15; re-run by its compatibility gate), `ailang-write` and `ailang-edit` refuse symlink and hard-link
 aliases upstream. They refuse any multiply-linked file, even unprotected ones.
 World's own alias pre-check is not built. `ailang-run` FS aliases are unmeasured on this pin;
 a write through one is detected at the next exec call. An episode can end without that call.
@@ -1716,11 +1718,11 @@ prepared shell, is in section 13 below.
 Run from the repository root. Create a disposable worktree explicitly; the seed
 never runs a hidden git operation. Keep the store, session, key and manifest outside
 the worktree. The capsule/proof interpreter is v0.64.1; workspace tools use the
-separate v0.54.15 tool pin. These pins are not interchangeable.
+separate v0.64.1 tool pin. These pins are not interchangeable.
 
 ```bash
 export PIN=$HOME/.pinned-ailang/v0.64.1/ailang
-export TOOLPIN=$HOME/.pinned-ailang-tools/v0.54.15/ailang
+export TOOLPIN=$HOME/.pinned-ailang-tools/v0.64.1/ailang
 export DEMO_DIR=$(mktemp -d /tmp/world-demo-release.XXXXXX)
 export DEMO_WS=$DEMO_DIR/workspaces
 export DEMO_BIN=$DEMO_DIR/ailang-worldd
@@ -2169,7 +2171,7 @@ for the exact bytes shown on the card and verifies one counter advance on replay
 ```sh
 AILANG_BIN="$HOME/.pinned-ailang/v0.64.1/ailang" WORLD_REQUIRE_SSH_KEYGEN=1 \
 WORLD_EXEC_NODE=/opt/homebrew/bin/node \
-WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.54.15/ailang" \
+WORLD_TOOL_AILANG_BIN="$HOME/.pinned-ailang-tools/v0.64.1/ailang" \
 go test -count=1 ./host/daemon/ -run '^TestOperatorConfirmHTTP$'
 ```
 
