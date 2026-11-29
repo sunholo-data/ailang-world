@@ -12,6 +12,7 @@
       { "effect": "Workspace.Read", "scope": "worktree", "budget": 2000 },
       { "effect": "Workspace.Write", "scope": "worktree", "budget": 500 },
       { "effect": "Ailang.Run", "scope": "worktree", "budget": 500 },
+      { "effect": "Ailang.RunEnv", "scope": "worktree", "budget": 500 },
       { "effect": "Workspace.Exec", "scope": "worktree", "budget": 100 }
     ],
     "exec_profile": "docparse",
