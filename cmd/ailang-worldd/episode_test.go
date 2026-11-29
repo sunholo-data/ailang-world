@@ -385,8 +385,8 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	if tools := strings.Join(allowedTools(without), ","); strings.Contains(tools, "workspace-exec") || !strings.Contains(tools, "mcp__world__ailang-run") {
 		t.Fatalf("allowed without exec: %s", tools)
 	}
-	if n := len(allowedTools(with)); n != len(worldToolEffects) {
-		t.Fatalf("allowed with every grant: %d tools, want %d", n, len(worldToolEffects))
+	if n := len(allowedTools(with)); n != len(worldToolAccess) {
+		t.Fatalf("allowed with every grant: %d tools, want %d", n, len(worldToolAccess))
 	}
 	// Explicit grants are taken exactly, as session new takes them.
 	only, _ := episodeStartGrants("", []string{"Workspace.Read=worktree:3"}, 50, true)
@@ -395,35 +395,56 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	}
 }
 
-// worldToolEffects is the manifest's (tool, declared effects) table.
+// worldToolAccess is the manifest's (tool, access requirement) table: effect, scope and
+// cost, in manifest order.
 func TestEpisodeToolEffectsMatchTheManifest(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "packages", "se-tools", "transitions.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var manifest []struct {
-		ID              string `json:"id"`
-		DeclaredEffects []struct {
+		ID     string `json:"id"`
+		Access struct {
 			Effect string `json:"effect"`
-		} `json:"declaredEffects"`
+			Scope  string `json:"scope"`
+			Cost   int64  `json:"cost"`
+		} `json:"access"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil || len(manifest) == 0 {
 		t.Fatalf("instrument failure: %v, %d transitions", err, len(manifest))
 	}
-	want := map[string]string{}
+	var want, got []string
 	for _, d := range manifest {
-		var effs []string
-		for _, e := range d.DeclaredEffects {
-			effs = append(effs, e.Effect)
-		}
-		want[d.ID] = strings.Join(effs, ",")
+		want = append(want, fmt.Sprintf("%s=%s/%s/%d", d.ID, d.Access.Effect, d.Access.Scope, d.Access.Cost))
 	}
-	got := map[string]string{}
-	for _, te := range worldToolEffects {
-		got[te.tool] = strings.Join(te.effects, ",")
+	for _, te := range worldToolAccess {
+		got = append(got, fmt.Sprintf("%s=%s/%s/%d", te.tool, te.access.Effect, te.access.Scope, te.access.Cost))
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
+	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("tool table %v\nmanifest   %v", got, want)
+	}
+}
+
+// The row 274 demo regression: a session holding Ailang.Run but not Ailang.RunEnv or
+// Ailang.RunNet (docparse-convert v1's grants) pre-approves ailang-run, as the daemon
+// serves it; the broker still refuses Env and Net per call without their grants. A grant
+// for another scope pre-approves nothing.
+func TestAllowedToolsFollowTheAccessEffect(t *testing.T) {
+	app := []broker.Capability{
+		{Effect: broker.EffectWorkspaceRead, Scope: "worktree", Budget: 2000},
+		{Effect: broker.EffectWorkspaceWrite, Scope: "worktree", Budget: 500},
+		{Effect: broker.EffectAilangRun, Scope: "worktree", Budget: 500},
+		{Effect: broker.EffectWorkspaceExec, Scope: "worktree", Budget: 100},
+	}
+	got := strings.Join(allowedTools(app), ",")
+	want := "mcp__world__ailang-read,mcp__world__ailang-write,mcp__world__ailang-edit,mcp__world__ailang-run," +
+		"mcp__world__workspace-exec,mcp__world__workspace-search,mcp__world__workspace-list"
+	if got != want {
+		t.Fatalf("docparse-convert v1 grants pre-approve\n %s\nwant\n %s", got, want)
+	}
+	other := []broker.Capability{{Effect: broker.EffectAilangRun, Scope: "/tmp", Budget: 5}}
+	if tools := allowedTools(other); len(tools) != 0 {
+		t.Fatalf("a grant for another scope pre-approved %v", tools)
 	}
 }
 
@@ -535,5 +556,54 @@ func TestSessionNewProfileRefusals(t *testing.T) {
 	code := runSessionNew([]string{"ep1", "--db", r.f.db, "--workspace-root", r.f.ws, "--grant", "Workspace.Exec=worktree:5", "--profile", "proj", "--exec-profiles-dir", r.profiles}, &stdout, &stderr, spyEnv(&opened))
 	if code != exitUsage || opened || !strings.Contains(stderr.String(), "revoke it first") {
 		t.Fatalf("re-mint over a live binding: rc %d opened %v %s", code, opened, stderr.String())
+	}
+}
+
+// clockTerm advances the injected clock while the y/N is being read, as a review left
+// open for hours does.
+type clockTerm struct {
+	promptTerm
+	clock *int64
+	wait  int64
+}
+
+func (c *clockTerm) Read(p []byte) (int, error) {
+	*c.clock += c.wait
+	c.wait = 0
+	return c.promptTerm.Read(p)
+}
+
+// The row 274 demo regression (F2): a start review left open longer than the session
+// lifetime mints a session that expires +ttl after the y, not after the review.
+func TestEpisodeStartClockStartsAtTheConfirmation(t *testing.T) {
+	r := newEpisodeRun(t)
+	p := writeTestProfile(t, r.profiles, "proj", "")
+	stubDaemon(t, matchingHealth(t, r.f, r.profiles, p), nil)
+	reviewed := time.Now().Unix()
+	clock := reviewed
+	const waited = 13 * 3600 // the demo: reviewed 22:14, confirmed 11:07 the next day
+	term := &clockTerm{promptTerm: promptTerm{in: strings.NewReader("y\n")}, clock: &clock, wait: waited}
+	env := sessionEnv{openTerminal: func() (io.ReadWriteCloser, error) { return term, nil }, now: func() int64 { return clock }}
+	var stdout, stderr bytes.Buffer
+	code := runEpisodeStart(r.args("ep1", "--profile", "proj", "--ttl", "14400"), &stdout, &stderr, env)
+	if code != exitOK {
+		t.Fatalf("episode start rc %d\nstdout %s\nstderr %s", code, stdout.String(), stderr.String())
+	}
+	rows := r.f.rows(t)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	confirmed := reviewed + waited
+	if got, want := rows[0].ExpiresAt, confirmed+14400; got != want {
+		t.Fatalf("session expires at %d (%+ds from the y), want %d: +ttl from the confirmation, not the review", got, got-confirmed, want)
+	}
+	var grants []broker.Capability
+	if err := json.Unmarshal([]byte(rows[0].GrantsJSON), &grants); err != nil || len(grants) == 0 {
+		t.Fatalf("grants %q: %v", rows[0].GrantsJSON, err)
+	}
+	for _, g := range grants {
+		if g.ExpiresAt != confirmed+14400 {
+			t.Fatalf("grant %s expires at %d, want %d", g.Effect, g.ExpiresAt, confirmed+14400)
+		}
 	}
 }

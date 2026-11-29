@@ -499,6 +499,16 @@ func provisionEpisode(r *mintRequest, held *os.File, stdout, stderr io.Writer, e
 			fmt.Fprintf(stderr, "%saborted (not confirmed). fix: run it again and type y at the prompt\n", prefix)
 			return exitUsage
 		}
+		// The clock starts at the operator's y, not at the review. The prompt shows a
+		// relative expiry (+Ns), and an unbounded y/N can stay open for hours: a review
+		// printed at 22:14 UTC and confirmed at 11:07 UTC the next day minted a session
+		// that had expired at 02:14, and the launch then refused it (F9; the row 274
+		// docparse-convert demo, 2026-11-29). Re-read the clock and set every grant's
+		// expiry from it, so the session lives exactly the +Ns the operator confirmed.
+		now = env.now()
+		for i := range grants {
+			grants[i].ExpiresAt = now + r.ttl
+		}
 	}
 
 	// 4. The credentials writer lock, before the worktree exists.
