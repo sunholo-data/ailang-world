@@ -81,6 +81,7 @@ var operatorCard = template.Must(template.New("operator action").Parse(`<!doctyp
 <p id="operator-answer" role="status" tabindex="-1"></p>
 <button id="operator-refresh" type="button">Refresh status</button>
 {{if .Status.StatusHref}}<p><a href="{{.Status.StatusHref}}">Action status (JSON)</a></p>{{end}}
+<p><a id="operator-confirm" {{if .Status.ConfirmHref}}href="{{.Status.ConfirmHref}}"{{else}}hidden{{end}}>Confirm the pull request with your key</a></p>
 <p><a id="operator-report" {{if .Status.ReportHref}}href="{{.Status.ReportHref}}"{{else}}hidden{{end}}>Episode report</a></p>
 <p><a id="operator-back" href="/surface">Back to World</a></p>
 </body></html>`))
@@ -125,11 +126,25 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			return
 		}
 	}
-	if status.Href != "" && row.Kind == "finish" && row.Owner != "" {
-		j, err := ro.ReadOperatorFinishJournal(ctx, store.OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation})
+	// S10d (judge-454 N1): an expired linked card keeps its commit and its status line.
+	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired") {
+		cas := store.OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
+		j, err := ro.ReadOperatorFinishJournal(ctx, cas)
 		if err != nil {
 			d.operatorError(w, err)
 			return
+		}
+		expired := row.State == "expired"
+		if row.State == "awaiting-pr-confirmation" && j.Push == "" {
+			card, err := ro.OperatorFinishCard(ctx, cas)
+			expired = err == nil && now >= card.ExpiresAt
+			// S10d: the confirm link, only to this action's own fresh, issued and still pending card.
+			if err == nil && now < card.ExpiresAt && store.VerbRequestIDPattern.MatchString(card.Request) {
+				v3, found, err := ro.VerbRequest(ctx, card.Request)
+				if err == nil && found && v3.Outcome == "" && bytes.Equal(v3.Request, card.Bytes) {
+					status.ConfirmHref = "/surface/confirm/" + card.Request
+				}
+			}
 		}
 		for _, check := range j.Checks {
 			status.Checks = append(status.Checks, operatorCheckStatus{Name: check.Name, Result: check.Result})
@@ -143,6 +158,9 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			}
 			if row.State == "awaiting-pr-confirmation" && j.Push != "" {
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted, and the runner does not push yet"
+			}
+			if expired {
+				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " expired before the push was admitted; review the finish again for a fresh confirmation"
 			}
 		case j.OpenCheck || j.CommitPhase == "reserved":
 			status.Reason = "Finish outcome uncertain; inspect durable receipts"

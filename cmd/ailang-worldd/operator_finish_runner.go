@@ -383,7 +383,16 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 	if j.OpenCheck || j.CommitPhase == "reserved" {
 		fmt.Fprintln(out, errOperatorFinishUncertain)
 	}
-	if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
+	// S10d (judge-454 N1): an expired card never promises a read-back, before or after the runner's
+	// expiry transition.
+	expired := row.State == "expired"
+	if row.State == "awaiting-pr-confirmation" && j.Push == "" {
+		card, err := ro.OperatorFinishCard(ctx, operatorPreparationCAS(row))
+		expired = err == nil && e.terminal.now() >= card.ExpiresAt
+	}
+	if j.Commit.State == store.OperatorLocalCommitDone && expired {
+		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "expired before the push was admitted; review the finish again for a fresh confirmation")
+	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "verified; the push is admitted, and the runner does not push yet")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner reads it back after a key confirms it")

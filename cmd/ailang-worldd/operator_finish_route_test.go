@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -115,12 +116,18 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
 	var reportFetched func() // S10c: a concurrent writer while the runner reads the report
+	// S10d (judge-454 N4): only a GET of the exact world objects the read-back names (the linked
+	// card's decision and its request) is read from the real daemon; every other method or object
+	// path still reaches the default arm's failure. objectReads records each proxied read.
+	var objects, objectReads []string
+	proxied := func(method, path string) bool { return method == http.MethodGet && slices.Contains(objects, path) }
 	original := finishClient
 	t.Cleanup(func() { finishClient = original })
 	finishClient = func(string) *client {
 		return memoryDaemon(func(w http.ResponseWriter, r *http.Request) {
 			// S10c: the read-back's world decision, read from the real daemon (read-only).
-			if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/objects/") {
+			if proxied(r.Method, r.URL.Path) {
+				objectReads = append(objectReads, r.URL.Path)
 				fmt.Fprint(w, request("GET", r.URL.RequestURI(), nil, nil))
 				return
 			}
@@ -341,6 +348,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	probe := finishRechecks{f: f, start: start, report: &rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
 		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed, fetched: &reportFetched, request: request,
+		objects: &objects, objectReads: &objectReads, proxied: proxied,
 		signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
 	probe.inputs(t)
 	probe.catalogue(t)
@@ -445,6 +453,8 @@ type finishRechecks struct {
 	checks, outcomes                 *int
 	malformed                        *bool
 	fetched                          *func()
+	objects, objectReads             *[]string
+	proxied                          func(method, path string) bool
 	request                          func(method, path string, input any, out any) string
 	signVerb                         func([]byte) []byte
 }

@@ -86,8 +86,10 @@ func TestOperatorFinishPushReservation(t *testing.T) {
 	}
 	t.Run("admitted-once", func(t *testing.T) {
 		c, cas, card := approved(t)
-		if !selected(t, c, card.ExpiresAt-1) || selected(t, c, card.ExpiresAt) {
-			t.Fatal("the approved card is offered for read-back only while it is fresh")
+		// S10d (judge-454 N1): at its expiry the unreserved card is offered for the expiry
+		// transition (the reservation itself refuses then, row "expired").
+		if !selected(t, c, card.ExpiresAt-1) || !selected(t, c, card.ExpiresAt) {
+			t.Fatal("the approved card is offered for read-back while it is fresh, and for its expiry after")
 		}
 		if err := c.ReserveOperatorFinishPush(ctx, cas, "runner", card, approver, vrDecision, card.ExpiresAt-1); err != nil {
 			t.Fatal(err)
@@ -106,7 +108,7 @@ func TestOperatorFinishPushReservation(t *testing.T) {
 		before := cardState(t, c)
 		cas.Generation++
 		if err := c.ReserveOperatorFinishPush(ctx, cas, "runner", card, approver, vrDecision, card.ExpiresAt-1); !errors.Is(err, ErrOperatorConflict) ||
-			cardState(t, c) != before || selected(t, c, card.CreatedAt+20) {
+			cardState(t, c) != before || selected(t, c, card.CreatedAt+20) || selected(t, c, card.ExpiresAt) {
 			t.Fatalf("a second reservation or read-back: %v", err)
 		}
 	})

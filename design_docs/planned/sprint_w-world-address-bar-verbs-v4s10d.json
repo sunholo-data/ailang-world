@@ -1,0 +1,521 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s10d",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s10d-sprint-plan.md",
+ "previous_sprint": "0c1e09e3",
+ "base_commit": "1d7191eab9d9e847a5bae75285a80f8cff1e482a",
+ "queue_row": 243,
+ "iteration": 455,
+ "phase": "sprint-plan",
+ "sprint_number": "10d",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "design_measured_at": "1d7191eab9d9e847a5bae75285a80f8cff1e482a",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter455-row243-v4s10d",
+ "branch": "sprint/world-iter455-row243-v4s10d",
+ "sprint": "S10d",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "scope": {
+  "in": [
+   "M1 judge-454 N1: the awaiting card's expiry transition (ExpireOperatorFinishCard, one writer), the selector's expiry disjunct, the runner's dispatch, truthful finish-status and action-status lines, QUICKSTART line run as printed",
+   "M1 judge-454 N4: the route test's object proxy narrowed to a GET of the two named world objects, with readback/objects-narrow",
+   "M2 the action card's confirmHref (daemon), the card's #operator-confirm anchor and card.js allowlist/refresh, QUICKSTART link sentence"
+  ],
+  "out": [
+   "Chrome second gesture, Chrome expiry row, judge-447 C-01 on-page finish-panel form, QUICKSTART second-gesture walkthrough (S10e)",
+   "judge-454 N2 (dispatch-time card expiry and F6, push exactly card.SHA), the real second runner process, N3, the push, label, PR, record, detach, revoke (S11)"
+  ]
+ },
+ "n1_design": {
+  "choice": "the action expires with its card; the runner never re-issues",
+  "writer": "store.ExpireOperatorFinishCard (one CAS UPDATE: awaiting-pr-confirmation -> expired, owner NULL, terminal_at = card.ExpiresAt, generation+1), called only by cmd expireFinishCard from issueFinishCard",
+  "evidence": [
+   "host/store/operator_finish_card.go:159-165 selector required expiresAt > now (re-verified)",
+   "host/store/operator_runner.go:75-83 CancelUnstartedOperatorAction takes only requested/confirmed without owner",
+   "cmd/ailang-worldd/operator_finish_runner.go:388 and host/daemon/surface_operator_read.go:141-143 promised a read-back",
+   "design lines 95, 99, 113, 148, 80: awaiting expires/cancels; expired preserves effects; expired requires an explicit fresh review; finish retains the commit",
+   "operator_schema.sql:25-26 expired requires owner NULL and terminal_at, releasing operator_active_episode (:29-30)",
+   "auto_gc.go:346-351 an unmerged HEAD is never collected; commit and v3-card steps are never deleted",
+   "LinkOperatorFinishCard admits only claimed/running with v3_id NULL (operator_finish_card.go:55-56): auto re-issue would need a second writer and is not an explicit review"
+  ],
+  "never_reserve_on_expired": "ReserveOperatorFinishPush refuses now >= card.ExpiresAt (operator_finish_card.go:208); the runner dispatches an expired card to the expiry before any read-back",
+  "reserved_push": "never expired here (selector disjunct and writer require no push step); S11 (N2)"
+ },
+ "n4": "the fake daemon proxies only GET of /v1/objects/<decision> and /v1/objects/<request>; readback/objects-narrow fails for a non-GET or another object path (s10d-n4-method, s10d-n4-path KILLED); every proxied read is one of the two and both are read",
+ "existing_tests_deleted": [],
+ "new_files": [
+  "cmd/ailang-worldd/operator_finish_expiry_test.go",
+  "cmd/ailang-worldd/operator_finish_link_test.go",
+  "host/store/operator_finish_expiry_test.go"
+ ],
+ "existing_production_edited": [
+  "host/store/operator_finish_card.go",
+  "cmd/ailang-worldd/operator_finish_card.go",
+  "cmd/ailang-worldd/operator_finish_runner.go",
+  "host/daemon/surface_operator_read.go",
+  "host/surfacepage/operator/card.js",
+  "docs/QUICKSTART.md"
+ ],
+ "existing_tests_edited": [
+  "TestNextOperatorFinishCard/awaiting-expired (expects the expired card offered for its expiry; four new guard rows)",
+  "TestOperatorFinishPushReservation/admitted-once (offered at ExpiresAt for expiry; never after the reservation)",
+  "TestOperatorFinishRouteWorker card/restart-expired and readback/expired (now the expiry transition rows); object proxy narrowed (N4)",
+  "TestOperatorCardLinkAllowlist, TestOperatorCardStatusDisconnected (confirm-link rows appended)"
+ ],
+ "design_premises_found_false": [
+  "directive: judge-447 C-01 (review liveness () => true) survives -- it is KILLED in Chrome at this base by operator_browser_chrome_test.go:422-451 (measured on base and stage); only its on-page finish-panel form remains (S10e)",
+  "directive: surfacepage asset hashes and CSP to re-pin -- no test pins a card.js or card-page hash; TestOperatorCardAssets follows the embedded bytes; no CSP input changes"
+ ],
+ "carried_to_S11": [
+  "judge-454 N2",
+  "real second runner process",
+  "judge-454 N3",
+  "successor finish on an already committed worktree after an expired card"
+ ],
+ "cut": {
+  "cap_loc": 1400,
+  "outcome": "B",
+  "selected_loc": 585,
+  "measure": "git diff -M --numstat 1d7191eab9d9e847a5bae75285a80f8cff1e482a HEAD -- cmd host docs app",
+  "deferred": "S10e: the live-Chrome finish flow with the linked V3 card as the second key gesture, the Chrome expiry row, judge-447 C-01's on-page finish-panel form, the QUICKSTART second-gesture walkthrough (plan section 8)",
+  "why": "Fits the cap (585 of 1,400) but the Chrome second gesture needs the finish route-worker rig composed with the passkey harness and >=3 paired Chrome readings per stage; it is the riskiest piece for this slot. M1+M2 are independently useful, fully gated and fully mutated.",
+  "unfiltered_with_plan_files": 4207
+ },
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "judge-454 N1 expiry transition (ExpireOperatorFinishCard, selector disjunct, runner dispatch, truthful status lines, QUICKSTART) and N4 (object proxy narrowed)",
+   "expected_cumulative_numstat": 412,
+   "increment": 412,
+   "files": 12
+  },
+  {
+   "id": "M2",
+   "title": "The action card's confirm link: confirmHref (daemon), #operator-confirm anchor, card.js allowlist and refresh, QUICKSTART link sentence",
+   "expected_cumulative_numstat": 585,
+   "increment": 173,
+   "files": 15
+  }
+ ],
+ "deferred_milestones": [
+  {
+   "id": "S10e",
+   "rows": [
+    "TestOperatorFinishWalkthroughInChrome: finish review on the bar, first key gesture, commit and card turns, the card's confirm link, the V3 card confirmed by the virtual authenticator (second gesture), read-back to the verified line",
+    "Chrome expiry row at the card's last second vs ExpiresAt",
+    "judge-447 C-01 on-page finish-panel form (stale Request approval tap; mutant live = () => el.isConnected)",
+    "QUICKSTART second-gesture walkthrough run as printed"
+   ],
+   "compiled": false,
+   "size_estimate_loc": 300
+  }
+ ],
+ "estimate_loc": 585,
+ "expected_snapshots": {
+  "M1": {
+   "path": "$STATE/snap/M1",
+   "status": 12,
+   "deleted": 0,
+   "manifest": 12
+  },
+  "M2": {
+   "path": "$STATE/snap/M2",
+   "status": 15,
+   "deleted": 0,
+   "manifest": 15
+  }
+ },
+ "production_caller_census": {
+  "request": [
+   1,
+   1,
+   1
+  ],
+  "judge": [
+   1,
+   1,
+   1
+  ],
+  "store-confirm": [
+   1,
+   1,
+   1
+  ],
+  "claim": [
+   2,
+   2,
+   2
+  ],
+  "private-entry": [
+   1,
+   1,
+   1
+  ],
+  "local-commit": [
+   1,
+   1,
+   1
+  ],
+  "attended-commit": [
+   1,
+   1,
+   1
+  ],
+  "worktree-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-push": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-label": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-view-pr": [
+   1,
+   1,
+   1
+  ],
+  "dispatch-create-pr": [
+   1,
+   1,
+   1
+  ],
+  "finish-record": [
+   1,
+   1,
+   1
+  ],
+  "finish-detach": [
+   2,
+   2,
+   2
+  ],
+  "finish-revoke": [
+   2,
+   2,
+   2
+  ],
+  "v3-put": [
+   2,
+   2,
+   2
+  ],
+  "v3-consume": [
+   1,
+   1,
+   1
+  ],
+  "card-live-read": [
+   1,
+   1,
+   1
+  ],
+  "card-live-guard": [
+   3,
+   3,
+   3
+  ],
+  "card-link": [
+   1,
+   1,
+   1
+  ],
+  "card-read": [
+   2,
+   4,
+   4
+  ],
+  "card-select": [
+   1,
+   1,
+   1
+  ],
+  "finish-select": [
+   1,
+   1,
+   1
+  ],
+  "label-probe-site": [
+   2,
+   2,
+   2
+  ],
+  "auth-prepare": [
+   2,
+   2,
+   2
+  ],
+  "reusable-approval": [
+   1,
+   1,
+   1
+  ],
+  "poll-verb": [
+   2,
+   2,
+   2
+  ],
+  "recheck-verb": [
+   1,
+   1,
+   1
+  ],
+  "decision-read-back": [
+   2,
+   2,
+   2
+  ],
+  "live-runner": [
+   3,
+   4,
+   4
+  ],
+  "push-reservation": [
+   1,
+   1,
+   1
+  ],
+  "read-back-turn": [
+   1,
+   1,
+   1
+  ],
+  "pre-dispatch-fence": [
+   1,
+   1,
+   1
+  ],
+  "cancel-unstarted": [
+   1,
+   1,
+   1
+  ],
+  "card-expiry": [
+   0,
+   1,
+   1
+  ],
+  "expiry-turn": [
+   0,
+   1,
+   1
+  ],
+  "verb-request-read": [
+   4,
+   4,
+   5
+  ],
+  "confirm-href-writer": [
+   0,
+   0,
+   1
+  ],
+  "confirm-href-template": [
+   0,
+   0,
+   1
+  ],
+  "production-test-hooks": [
+   0,
+   0,
+   0
+  ],
+  "subprocess-and-context-root-sites": [
+   90,
+   90,
+   90
+  ]
+ },
+ "mutants": {
+  "named_ids": 70,
+  "ids": [
+   "s10d-sel-expired",
+   "s10d-sel-expired-cmd",
+   "s10d-sel-boundary",
+   "s10d-sel-link",
+   "s10d-sel-card-owner",
+   "s10d-sel-push",
+   "s10d-sel-push-cmd",
+   "s10d-sel-state",
+   "s10d-exp-fresh",
+   "s10d-exp-boundary",
+   "s10d-exp-no-owner",
+   "s10d-exp-gen",
+   "s10d-exp-digest",
+   "s10d-exp-owner",
+   "s10d-exp-state",
+   "s10d-exp-kind",
+   "s10d-exp-v3id",
+   "s10d-exp-receipt",
+   "s10d-exp-card-owner",
+   "s10d-exp-card-link",
+   "double-exp-v3id-receipt",
+   "double-exp-v3id-link",
+   "s10d-exp-push",
+   "s10d-exp-terminal",
+   "s10d-exp-advance",
+   "s10d-exp-advance-cmd",
+   "s10d-exp-release",
+   "s10d-run-branch",
+   "s10d-run-branch-confirmed",
+   "s10d-run-boundary",
+   "s10d-run-owner",
+   "s10d-run-live",
+   "s10d-cli-state",
+   "s10d-cli-projected",
+   "s10d-cli-push",
+   "s10d-cli-card-err",
+   "s10d-cli-boundary",
+   "s10d-cli-line",
+   "s10d-daemon-read",
+   "s10d-daemon-state",
+   "s10d-daemon-projected",
+   "s10d-daemon-push",
+   "s10d-daemon-card-err",
+   "s10d-daemon-boundary",
+   "s10d-daemon-line",
+   "s10d-n4-method",
+   "s10d-n4-path",
+   "s10d-link-set",
+   "s10d-link-fresh",
+   "s10d-link-boundary",
+   "s10d-link-last-second",
+   "s10d-link-pattern",
+   "s10d-link-card-err",
+   "s10d-link-v3-err",
+   "s10d-link-found",
+   "s10d-link-pending",
+   "s10d-link-pending-consumed",
+   "s10d-link-bytes",
+   "double-link-found-bytes",
+   "double-link-err-bytes",
+   "s10d-tpl-href",
+   "s10d-tpl-hidden",
+   "s10d-js-start",
+   "s10d-js-end",
+   "s10d-js-hex",
+   "s10d-js-typeof",
+   "s10d-js-unfiltered",
+   "s10d-js-hidden",
+   "s10d-js-href",
+   "s10d-js-remove"
+  ],
+  "final_M2": {
+   "KILLED": 60,
+   "EQUIVALENT-PROVEN": 4,
+   "SURVIVED": 4,
+   "SURVIVED(must-live)": 2,
+   "INSTRUMENT-FAILURE": 0
+  },
+  "equivalent_proven": {
+   "double-exp-v3id-receipt": [
+    "s10d-exp-v3id",
+    "s10d-exp-receipt"
+   ],
+   "double-exp-v3id-link": [
+    "s10d-exp-v3id",
+    "s10d-exp-card-link"
+   ],
+   "double-link-found-bytes": [
+    "s10d-link-found",
+    "s10d-link-bytes"
+   ],
+   "double-link-err-bytes": [
+    "s10d-link-v3-err",
+    "s10d-link-found",
+    "s10d-link-bytes"
+   ]
+  },
+  "must_live": [
+   "s10d-exp-kind",
+   "s10d-link-card-err"
+  ],
+  "ledgers": {
+   "M1": "$S/final-M1/ledger",
+   "M2": "$S/final-M2/ledger"
+  }
+ },
+ "c01": "KILLED in Chrome on base and stage by TestOperatorStartWalkthroughInChrome (operator_browser_chrome_test.go:450); on-page finish-panel form deferred to S10e",
+ "chrome": {
+  "paired": "base 2/3, stage 2/3",
+  "failures": "both at operator_browser_chrome_test.go:224 (pre-finish, load-sensitive)",
+  "added_s_by_minima": 0.76,
+  "ci": "skipped (WORLD_CHROME unset)"
+ },
+ "roundtrip": {
+  "result": "FINAL_APPLY_RC 0",
+  "receipt": "$S/section7-final.raw (and the first rehearsal $S/section7-1.raw, same fences)",
+  "stages": [
+   "M1",
+   "M2"
+  ],
+  "diff": {
+   "M1": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   },
+   "M2": {
+    "cmd": "ok",
+    "host": "ok",
+    "docs": "ok",
+    "app": "absent",
+    "unfiltered": "ok"
+   }
+  }
+ },
+ "verification": {
+  "base": "$STATE/base",
+  "gates": "$S/gates.sh",
+  "outside": "$S/outside.sh",
+  "named": "$S/named-mutants.sh",
+  "named_mutant_ids": "$S/named-mutant-ids.txt",
+  "semantic_share": "check rc 0, arms 10 passed 0 failed",
+  "pending": [
+   "/bin/bash $S/outside.sh $S/st-M2 M2 whole"
+  ],
+  "race": {
+   "cmd_added_min_s": 0.08,
+   "daemon_added_min_s": 0.0,
+   "cmd_readings_M2": [
+    32.85,
+    14.48,
+    2.22,
+    0.97,
+    0.08,
+    1.95
+   ],
+   "daemon_readings_M2": [
+    6.76,
+    0.0,
+    0.13,
+    0.0,
+    0.01,
+    2.09
+   ],
+   "cmd_readings_M1": [
+    6.6,
+    4.26,
+    1.7
+   ],
+   "daemon_readings_M1": [
+    6.94,
+    3.34,
+    4.75
+   ],
+   "route_worker_added_by_minima_s": {
+    "M1": 1.66,
+    "M2_first": 7.44,
+    "M2_second": 0.96
+   }
+  }
+ }
+}
