@@ -6,7 +6,9 @@ vision/roadmap?"*). It gathers three things from that day: the demo canvas of ex
 inside World, Mark's stance on computer use, and the outline of his next post (*"The OS after
 files — how we'll work with AI"*, held outside this repo). The gaps it finds are queue rows
 **278–285**, all **PARKED post-1.x, design first**, so the loop does not pick them up until
-Mark un-parks one. The mapping is in §10. It is not quorum-reviewed and waives no gate.
+Mark un-parks one. The mapping is in §10. It is not quorum-reviewed and waives no gate. One
+ruling came out of it the same day: **D-WORLD-139 = A, agents never drive pixels in World**
+(§3).
 
 It builds on [`w-world-app-model`](w-world-app-model.md) (row 276: an application is an
 episode with a face), [`w-world-applications`](w-world-applications.md) (row 274) and
@@ -100,8 +102,9 @@ from CLAIMED to VERIFIED, which is why checks belong in an app's declaration
 The cost is real and should be stated: an app with no typed interface and no headless mode is
 not available to agents in World. The pressure belongs on the app: one that wants agents
 should expose typed operations. Computer use stays a stopgap outside World, never a door into
-it. Today this is a design position ([app model §10](w-world-app-model.md), DESIGN §11.1
-"no pixels"); whether it becomes a charter guardrail is Mark's ruling (§11 Q1).
+it. **Ruled: D-WORLD-139 = A** (Mark, attended 2026-11-29: *"yeah lets add those agents never
+drive pixels"*). It makes a rule of [app model §10](w-world-app-model.md) and DESIGN §11.1
+("no pixels").
 
 **Door depth should cap delegation.** How deeply an app is integrated decides how much World
 can verify, and so how far an agent may be trusted in that app (the rungs of Mark's Decision
@@ -193,10 +196,11 @@ sign-off and a machine's check are recorded as different kinds of evidence on th
 
 ## §7 Positions recorded, and tensions held open
 
-**Positions the thread treats as decided** (ratification is §11 Q1):
+**Positions:**
 
-- The episode is the atom; the prompt is its seed (§2).
-- The pixel door stays shut (§3).
+- The pixel door stays shut (§3). **Ruled, D-WORLD-139 = A.**
+- The episode is the atom; the prompt is its seed (§2). The thread treats this as decided; it
+  is not a ledger ruling (§11 Q1).
 
 **Tensions the design must answer, each with the current lean:**
 
@@ -204,7 +208,7 @@ sign-off and a machine's check are recorded as different kinds of evidence on th
 |---|---|---|
 | **Who checks the checks?** A check can be wrong, weak, or gamed by an agent optimising to pass it. | People verify verifiers: approve a check once, record what each pass compared, spot-check a sample of what it passed. Keep each check simple enough to trust once (a reference comparison, a closed-form equation). | 285 |
 | **Permission fatigue.** Frequent prompts teach people to click yes. | Grant intent with a budget, rarely. Guard against standing grants that widen. | 281 |
-| **Most software has only pixels.** | Hold the line; name the cost (§3). | — |
+| **Most software has only pixels.** | Ruled (D-WORLD-139): hold the line; name the cost (§3). | — |
 | **Who builds the doors?** Typed app interfaces (AppleScript dictionaries, Android intents, App Intents) never became universal. | Agents change the incentive; ports (app model §12) and connectors (row 277) are World's side of it. | 277 |
 | **The trace is also a record of you.** A full ledger can be subpoenaed, leaked or mined. | Where the log lives, who can read it and how long it is kept are design choices, made local-first (DESIGN §3.0). | 283, 204 |
 | **Personal OSes fragment.** | The ledger puts them back together: replayable episodes can be compared (§5 bundles). | 284 |
@@ -269,9 +273,9 @@ agent's trace.
 
 ## §11 Open questions
 
-1. **Ratify the two positions?** "The episode is the atom" and "agents never drive pixels in
-   World" are recorded here as the thread's positions. The second reads like a charter
-   guardrail. Should either be a ledger ruling?
+1. **Ratify "the episode is the atom"?** "Agents never drive pixels in World" is ruled
+   (D-WORLD-139 = A). "The episode is the atom, the prompt its seed" is still only the
+   thread's position. Should it be a ledger ruling too?
 2. **Which grain for a person's network grant** (row 208): per session, per site or per
    request?
 3. **Does door depth cap the rung by law, or only inform it** (row 278)?
