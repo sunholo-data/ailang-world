@@ -42,13 +42,16 @@ const serviceHelp = `usage: ailang-worldd service install|status|upgrade|stop|st
     [--exec-sandbox DIR] [--exec-profiles-dir DIR] [--exec-node PATH]
     [--examples-dir DIR] [--surface-index PATH] [--surface-follow PATH]
     [--workspace-package-cache DIR]
-    [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace]
+    [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace] [--pause]
   status [--json] [--verbose]
   runner install|start|stop|status|cancel|reconcile-mint|reconcile-worktree|reconcile-files|uninstall (see service runner --help)
   upgrade [--binary FILE] [--pause]
 Install, stop and uninstall require a typed y at the controlling terminal.
 Start uses the approved plist; edited plists require confirmation.
 Upgrade requires a typed y; --pause permits interruption of active episodes.
+install --replace on a loaded, serving World service stops it (10 s drain), installs
+the new files and restarts it behind that one y; if the new service does not serve,
+the previous files are restored and the previous service restarted. --pause as upgrade.
 Uninstall keeps all data, binaries and logs. macOS preview.
 `
 
@@ -260,29 +263,45 @@ func (e serviceEnv) rotate() error {
 	}
 	return nil
 }
-func (e serviceEnv) boot(r serviceRecord, w io.Writer) int {
+
+// bootHealthy bootstraps the installed plist and waits for the installed build to
+// answer /v1/health. failed names the stage that failed ("" when the build serves):
+// "logs", "bootstrap" or "health". After a health timeout the job is booted out again
+// and stopErr carries that bootout's error.
+func (e serviceEnv) bootHealthy(r serviceRecord) (failed string, err, stopErr error) {
 	expected := serviceFileHash(e.paths.Binary)
 	if err := e.rotate(); err != nil {
-		return serviceMessage(w, "cannot prepare logs", err.Error(), "check "+e.paths.Log, 2)
+		return "logs", err, nil
 	}
 	if err := e.controller.Bootstrap(e.domain, e.paths.Plist); err != nil {
-		return serviceMessage(w, "could not start World", err.Error(), "inspect "+e.paths.Log+"; service start", 2)
+		return "bootstrap", err, nil
 	}
 	end := time.Now().Add(e.wait)
 	for {
 		h, err := e.health(r.Address)
 		if err == nil && h.Build.ExecutableSHA256 == expected && h.Build.ExecutableSHA256 != "" {
-			return 0
+			return "", nil, nil
 		}
 		if !time.Now().Before(end) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	err := e.controller.Bootout(e.domain, e.label)
+	return "health", errors.New("build did not answer /v1/health within 30 s"), e.controller.Bootout(e.domain, e.label)
+}
+func (e serviceEnv) boot(r serviceRecord, w io.Writer) int {
+	failed, err, stopErr := e.bootHealthy(r)
+	switch failed {
+	case "":
+		return 0
+	case "logs":
+		return serviceMessage(w, "cannot prepare logs", err.Error(), "check "+e.paths.Log, 2)
+	case "bootstrap":
+		return serviceMessage(w, "could not start World", err.Error(), "inspect "+e.paths.Log+"; service start", 2)
+	}
 	fmt.Fprintln(w, serviceTail(e.paths.Log, 20))
-	if err != nil {
-		return serviceMessage(w, "health timed out; stopping the service also failed", err.Error(), "inspect "+e.paths.Log+" and stop the service manually", 3)
+	if stopErr != nil {
+		return serviceMessage(w, "health timed out; stopping the service also failed", stopErr.Error(), "inspect "+e.paths.Log+" and stop the service manually", 3)
 	}
 	return serviceMessage(w, "build did not answer /v1/health within 30 s; service stopped", "installed files were kept", "read "+e.paths.Log+"; fix and run service start", 2)
 }
@@ -320,7 +339,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	fs.SetOutput(errOut)
 	asJSON := fs.Bool("json", false, "JSON status")
 	verbose := fs.Bool("verbose", false, "full supervisor status")
-	pause := fs.Bool("pause", false, "interrupt active episodes during upgrade")
+	pause := fs.Bool("pause", false, "interrupt active episodes during upgrade or install --replace")
 	def := defaultWorldPaths()
 	bind := fs.String("bind", daemon.DefaultBind, "loopback address")
 	db := fs.String("db", def.db, "store")
@@ -357,7 +376,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	}
 	badFlag := false
 	fs.Visit(func(f *flag.Flag) {
-		allowed := verb == "install" && f.Name != "json" && f.Name != "verbose" && f.Name != "pause" ||
+		allowed := verb == "install" && f.Name != "json" && f.Name != "verbose" ||
 			verb == "status" && (f.Name == "json" || f.Name == "verbose") ||
 			verb == "upgrade" && (f.Name == "binary" || f.Name == "pause")
 		if !allowed {
@@ -427,22 +446,48 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		if err != nil || pe != nil || pn < 1 || pn > 65535 || (host != "localhost" && (ip == nil || !ip.IsLoopback())) {
 			return serviceMessage(errOut, "invalid --bind", "only a loopback host and nonzero port are allowed", "use 127.0.0.1:7644", 1)
 		}
-		err = servicePortFree(e, *bind)
-		if err != nil {
-			return serviceMessage(errOut, *bind+" is in use", "another process listens there", "lsof -nP -iTCP:"+port+" -sTCP:LISTEN; stop it or choose --bind another port", 1)
+		// A loaded job is replaced in place only when it is provably this service (its
+		// record, installed file and running build agree). Only then are its port and
+		// writer lock expected; anything else keeps the refusals below.
+		_, printErr := e.controller.Print(e.domain, e.label)
+		var live *serviceLive
+		var liveErr error
+		if printErr == nil {
+			live, liveErr = e.proveLive()
 		}
-		held, err := store.WriterLockHeld(*db)
-		if err != nil || held {
-			return serviceMessage(errOut, "another process holds the writer lock on "+*db, "serve would fail at store-open", "stop that daemon; run doctor", 1)
+		if live == nil || live.record.Address != *bind {
+			if err = servicePortFree(e, *bind); err != nil {
+				return serviceMessage(errOut, *bind+" is in use", "another process listens there", "lsof -nP -iTCP:"+port+" -sTCP:LISTEN; stop it or choose --bind another port", 1)
+			}
+		}
+		if live == nil || live.health.DBPath != *db {
+			held, err := store.WriterLockHeld(*db)
+			if err != nil || held {
+				return serviceMessage(errOut, "another process holds the writer lock on "+*db, "serve would fail at store-open", "stop that daemon; run doctor", 1)
+			}
 		}
 		key, err := e.controller.Getenv("AILANG_REGISTRY_API_KEY")
 		if err != nil || key != "" {
 			return serviceMessage(errOut, "launchd's environment carries AILANG_REGISTRY_API_KEY", "World must not inherit publish authority (or the environment could not be checked)", serviceRegistryKeyFix, 1)
 		}
-		if _, err := e.controller.Print(e.domain, e.label); err == nil {
-			return serviceMessage(errOut, "World service is already loaded", "install cannot replace a loaded job", "service stop first", 1)
-		} else if !errors.Is(err, errServiceNotLoaded) {
-			return serviceMessage(errOut, "cannot verify the service is unloaded", err.Error(), "inspect service status and retry", 1)
+		if printErr == nil && live == nil {
+			why := "install cannot replace a loaded job"
+			if *replace {
+				why = "install --replace replaces a loaded job only when it is provably this service: " + liveErr.Error()
+			}
+			return serviceMessage(errOut, "World service is already loaded", why, "service stop first", 1)
+		} else if printErr != nil && !errors.Is(printErr, errServiceNotLoaded) {
+			return serviceMessage(errOut, "cannot verify the service is unloaded", printErr.Error(), "inspect service status and retry", 1)
+		}
+		if live != nil && !*replace {
+			return serviceMessage(errOut, "World service is already loaded", "install without --replace never stops a running service", "service install --replace (one review stops, replaces and restarts it)", 1)
+		}
+		episodes := ""
+		if live != nil && (live.health.Active.InFlight > 0 || len(live.health.Active.Sessions) > 0) {
+			episodes = serviceActiveText(live.health.Active, e.terminal.now())
+			if !*pause {
+				return serviceMessage(errOut, episodes, "a restart fails their calls for a few seconds", "wait, session revoke --episode <ep>, or service install --replace --pause", 1)
+			}
 		}
 		if err := serviceLockFree(e.paths.Lock); err != nil {
 			return serviceMessage(errOut, "a service change is in progress", err.Error(), "wait and retry", 1)
@@ -454,7 +499,20 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		if oldErr != nil && !errors.Is(oldErr, os.ErrNotExist) {
 			return serviceMessage(errOut, "cannot read plist", oldErr.Error(), "check permissions", 1)
 		}
-		for _, p := range []string{e.paths.Binary, e.paths.Record, e.paths.Lock} {
+		regular := []string{e.paths.Binary, e.paths.Record, e.paths.Lock}
+		if live != nil {
+			if oldErr != nil {
+				return serviceMessage(errOut, "the loaded service's plist is missing", e.paths.Plist, "service stop first", 1)
+			}
+			// Sibling paths must not redirect writes outside the service home.
+			for _, p := range e.replacePrevious() {
+				if err := serviceSafePath(e.paths.Home, p); err != nil {
+					return serviceMessage(errOut, "unsafe service path", err.Error(), "remove symlinks from the home service paths", 1)
+				}
+				regular = append(regular, p)
+			}
+		}
+		for _, p := range regular {
 			if st, err := os.Lstat(p); err == nil && !st.Mode().IsRegular() {
 				return serviceMessage(errOut, "refusing nonregular service file", p, "restore a regular file", 1)
 			}
@@ -478,6 +536,9 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		}
 		plist := renderServicePlist(e.label, e.paths, argv, filepath.Dir(*db))
 		r := serviceRecord{Schema: "world/service/v1", Label: e.label, Plist: e.paths.Plist, PlistSHA256: serviceHash([]byte(plist)), PlistText: plist, Binary: e.paths.Binary, BinarySHA256: serviceHash(source), Address: *bind, Store: *db, Credentials: *creds, Workspace: *root, Log: e.paths.Log, InstalledAt: e.terminal.now(), Upgrades: []serviceUpgrade{}}
+		if live != nil && live.record.BinarySHA256 != r.BinarySHA256 {
+			r.PreviousSHA256 = live.record.BinarySHA256
+		}
 		record, _ := json.MarshalIndent(r, "", "  ")
 		if len(old) > 0 {
 			fmt.Fprint(term, servicePlistDiff(string(old), plist))
@@ -493,9 +554,15 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		if strings.Contains(warnings.String(), "no world head") || strings.Contains(warnings.String(), "does not exist yet") {
 			serviceMessage(term, "warning: the home store has no world head", "tool calls need a genesis world", "commit genesis after publishing transitions (QUICKSTART §9)", 0)
 		}
+		if live != nil {
+			fmt.Fprint(term, e.replaceReview(*live, r.BinarySHA256, episodes))
+		}
 		fmt.Fprintf(term, "Publish transitions with world-publish transitions --store %s …; then commit genesis (QUICKSTART §9).\nProceed? [y/N] ", *db)
 		if strings.TrimSpace(readTermLine(term)) != "y" {
 			return serviceMessage(errOut, "aborted (not confirmed)", "the answer was not y", "run again and type y", 1)
+		}
+		if live != nil {
+			return e.replaceLive(*live, old, source, []byte(plist), record, r, out, errOut)
 		}
 		lock, err := e.lock()
 		if err != nil {

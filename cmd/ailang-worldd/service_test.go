@@ -29,6 +29,7 @@ type fakeServiceController struct {
 	running        string
 	onKick         func() error
 	onBoot         func() error
+	onStop         func()
 	stopErr        error
 	runnerPrintErr error
 }
@@ -55,6 +56,9 @@ func (f *fakeServiceController) Bootout(domain, label string) error {
 	f.stops++
 	if f.stopErr == nil || errors.Is(f.stopErr, errServiceNotLoaded) {
 		f.loaded = false
+		if f.onStop != nil {
+			f.onStop()
+		}
 	}
 	return f.stopErr
 }
@@ -81,6 +85,8 @@ type serviceFixture struct {
 	serving, mismatch bool
 	writes            []string
 	active            daemon.HealthActive
+	// healthDB is the db_path /v1/health reports (the fixture's store by default).
+	healthDB string
 }
 
 func newServiceFixture(t *testing.T) *serviceFixture {
@@ -107,10 +113,11 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 		if f.mismatch {
 			hash = "sha256:other"
 		}
-		b, _ := json.Marshal(daemon.HealthResponse{Status: "ok", Build: daemon.BuildIdentity{ExecutableSHA256: hash}, Active: f.active})
+		b, _ := json.Marshal(daemon.HealthResponse{Status: "ok", Build: daemon.BuildIdentity{ExecutableSHA256: hash}, Active: f.active, DBPath: f.healthDB})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: make(http.Header)}, nil
 	})}
 	f.db = filepath.Join(f.home, "data", "world.db")
+	f.healthDB = f.db
 	root := filepath.Join(f.home, "workspaces")
 	interp := filepath.Join(f.home, "interpreter")
 	tools := filepath.Join(f.home, "tools")
