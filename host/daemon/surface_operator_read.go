@@ -81,6 +81,7 @@ var operatorCard = template.Must(template.New("operator action").Parse(`<!doctyp
 <p id="operator-answer" role="status" tabindex="-1"></p>
 <button id="operator-refresh" type="button">Refresh status</button>
 {{if .Status.StatusHref}}<p><a href="{{.Status.StatusHref}}">Action status (JSON)</a></p>{{end}}
+<p><a id="operator-confirm" {{if .Status.ConfirmHref}}href="{{.Status.ConfirmHref}}"{{else}}hidden{{end}}>Confirm the pull request with your key</a></p>
 <p><a id="operator-report" {{if .Status.ReportHref}}href="{{.Status.ReportHref}}"{{else}}hidden{{end}}>Episode report</a></p>
 <p><a id="operator-back" href="/surface">Back to World</a></p>
 </body></html>`))
@@ -137,6 +138,13 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 		if row.State == "awaiting-pr-confirmation" && j.Push == "" {
 			card, err := ro.OperatorFinishCard(ctx, cas)
 			expired = err == nil && now >= card.ExpiresAt
+			// S10d: the confirm link, only to this action's own fresh, issued and still pending card.
+			if err == nil && now < card.ExpiresAt && store.VerbRequestIDPattern.MatchString(card.Request) {
+				v3, found, err := ro.VerbRequest(ctx, card.Request)
+				if err == nil && found && v3.Outcome == "" && bytes.Equal(v3.Request, card.Bytes) {
+					status.ConfirmHref = "/surface/confirm/" + card.Request
+				}
+			}
 		}
 		for _, check := range j.Checks {
 			status.Checks = append(status.Checks, operatorCheckStatus{Name: check.Name, Result: check.Result})

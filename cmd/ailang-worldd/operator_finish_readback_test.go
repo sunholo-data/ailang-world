@@ -89,6 +89,10 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	// S10d (judge-454 N1): a pending card that expires unconfirmed.
 	p.expiry(t, "readback/expired-pending", row, j, reason, func() func() { return func() {} })
 
+	// S10d: the pending card's confirm link, the operator's second key gesture.
+	nothing := func() func() { return func() {} }
+	p.linkRow(t, "pending", row, func() string { return "/surface/confirm/" + card.Request }, nothing)
+
 	// The key confirms the linked card through the real daemon route (C8b live), 10 s in.
 	digest, _ := hex.DecodeString(card.Digest)
 	challenge, _ := hex.DecodeString(card.Challenge)
@@ -123,6 +127,8 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 			}
 		}
 	})
+	// S10d: a consumed card has no confirm link.
+	p.linkRow(t, "consumed", row, func() string { return "" }, nothing)
 	// Item 0 (S10b plan §8): a new runner process reads it back; the action keeps its owner.
 	restart("restarted-runner-4")
 	defer at(card.CreatedAt + 20)()
@@ -287,6 +293,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 			t.Fatalf("a reserved push expired or lost its verified line: %v %q", err, &out)
 		}
 	})
+	p.linkRow(t, "reserved", row, func() string { return "" }, func() func() { return at(card.CreatedAt + 30) })
 	for _, read := range *p.objectReads {
 		if !slices.Contains(*p.objects, read) {
 			t.Fatalf("the runner read an unnamed world object: %s", read)

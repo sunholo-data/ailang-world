@@ -4,6 +4,7 @@
   const episodeID = /^[a-z0-9][a-z0-9-]{0,63}(?![\s\S])/;
   const hex64 = /^[0-9a-f]{64}(?![\s\S])/;
   const hexBytes = /^(?:[0-9a-f]{2})+(?![\s\S])/;
+  const confirmPath = /^\/surface\/confirm\/vr-[0-9a-f]{16}(?![\s\S])/;
   const pathID = path => typeof path === 'string' ? cardPath.exec(path)?.[1] : undefined;
   const states = new Set(['requested', 'confirmed', 'claimed', 'running', 'awaiting-pr-confirmation',
     'succeeded', 'failed', 'expired', 'cancelled', 'uncertain', 'launched', 'stopped', 'capped', 'spawn-refused']);
@@ -14,7 +15,8 @@
         ![s.terminalAt, s.runnerSeenAt].every(n => n === undefined || Number.isSafeInteger(n)) ||
         (s.reason !== undefined && typeof s.reason !== 'string')) return null;
     const report = '/v1/episodes/' + s.episode + '/report';
-    return { ...s, reportHref: s.reportHref === report ? report : '' };
+    const link = typeof s.confirmHref === 'string' && confirmPath.test(s.confirmHref) ? s.confirmHref : '';
+    return { ...s, reportHref: s.reportHref === report ? report : '', confirmHref: link };
   }
   function ceremonyFor(c, path) {
     return c && c.post === path + '/confirm' && typeof c.digest === 'string' && hex64.test(c.digest) &&
@@ -65,6 +67,9 @@
       $('operator-report').hidden = !s.reportHref;
       if (s.reportHref) $('operator-report').href = s.reportHref;
       else $('operator-report').removeAttribute('href');
+      $('operator-confirm').hidden = !s.confirmHref;
+      if (s.confirmHref) $('operator-confirm').href = s.confirmHref;
+      else $('operator-confirm').removeAttribute('href');
     } catch (_) {
       progress.textContent = 'Disconnected. ' + last + '. Use Refresh status to reconnect.';
     } finally {

@@ -131,6 +131,18 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), context);
   response = {...response,reportHref:{toString:()=>'/v1/episodes/e-1/report'}}; await poll();
   assert.equal(node('operator-report').href,undefined);
   assert.equal(node('operator-report').hidden,true);
+  // S10d: the confirm link to the linked V3 card is shown only for an exact same-origin path.
+  const confirm = '/surface/confirm/vr-0123456789abcdef';
+  response = {...get,kind:'finish',state:'awaiting-pr-confirmation',confirmHref:confirm}; await poll();
+  assert.equal(node('operator-confirm').href,confirm);
+  assert.equal(node('operator-confirm').hidden,false);
+  for (const bad of [undefined, confirm+'x', {toString:()=>confirm}]) {
+    response = {...get,kind:'finish',state:'awaiting-pr-confirmation',confirmHref:bad}; await poll();
+    assert.equal(node('operator-confirm').href,undefined,String(bad));
+    assert.equal(node('operator-confirm').hidden,true,String(bad));
+    response = {...get,kind:'finish',state:'awaiting-pr-confirmation',confirmHref:confirm}; await poll();
+    assert.equal(node('operator-confirm').href,confirm);
+  }
 })().catch(e=>{ console.error(e); process.exitCode=1; });
 `)
 }
@@ -147,6 +159,15 @@ for (const bad of [p+'x','x'+p,p+'\n', 'x\n'+p, p+'\nx',p.toUpperCase(),p+'A',p.
   '//localhost'+p,'https://user@localhost:7644'+p,{toString:()=>p}]) assert.equal(pathID(bad),undefined,JSON.stringify(bad));
 for (const bad of [h+'x','x'+h,h+'\n',h.toUpperCase(),h+'?q',h+'#f','//localhost'+h,'https://localhost:2'+h,
   'http://user@localhost'+h,'/surface/confirm/vr-0123456789abcdef','https://github.com/sunholo-data/ailang-world/pull/604','/v1/episodes/other/report',{toString:()=>h}]) assert.equal(statusFor({...s,reportHref:bad},p).reportHref,'');
+// S10d: the confirm link is exactly /surface/confirm/vr-<16 hex>, a string, same-origin.
+const v = '/surface/confirm/vr-0123456789abcdef';
+assert.equal(statusFor({...s,confirmHref:v},p).confirmHref,v);
+assert.equal(statusFor(s,p).confirmHref,'');
+for (const bad of [v+'x','x'+v,v+'\n','x\n'+v,v+'\nx',v.toUpperCase(),'/surface/confirm/vr-0123456789ABCDEF',v.slice(0,-1),v+'0',
+  '/surface/confirm/vr-0123456789abcdeg','/surface/confirm/xr-0123456789abcdef','/surface/confirm/0123456789abcdef','/surface/confirm/vr-',
+  v+'?x',v+'#x',v+'/','//localhost'+v,'https://localhost:7644'+v,'http://user@localhost'+v,'/surface/confirm/../confirm/vr-0123456789abcdef',
+  '/surface/confirmations/vr-0123456789abcdef',p+'/confirm',h,{toString:()=>v},[v],1,null])
+  assert.equal(statusFor({...s,confirmHref:bad},p).confirmHref,'',JSON.stringify(bad));
 for (const episode of ['A', '_a', '-a', 'a_b', '', 'a'.repeat(65), 'a\n','!a','!\na']) assert.equal(statusFor({...s,episode},p),null);
 for (const [k,v] of Object.entries({v:'1',episode:['e-1'],id:id+'x',href:p+'#',statusHref:{href:p},state:'ok',now:'1',expiresAt:null,createdAt:[],runnerSeenAt:'1',terminalAt:'2',reason:1,kind:'unknown'}))
   assert.equal(statusFor({...s,[k]:v},p),null,k);

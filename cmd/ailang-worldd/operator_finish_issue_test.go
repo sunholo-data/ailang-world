@@ -329,6 +329,14 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	for _, id := range fill {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", id)
 	}
+	// S10d: a linked card that is not stored yet has no confirm link, nor does a standalone
+	// request for the same episode.
+	none := func() string { return "" }
+	p.linkRow(t, "not-issued", row, none, nothing)
+	p.linkRow(t, "standalone", row, none, func() func() {
+		insertV3("vr-000000000000beef", row.Episode, f.now, f.now+600)
+		return func() { p.exec(t, "DELETE FROM verb_requests WHERE request_id='vr-000000000000beef'") }
+	})
 	if err := p.run(); err != nil {
 		t.Fatalf("restart did not re-put the frozen card: %v", err)
 	}
@@ -338,6 +346,55 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		t.Fatalf("re-put is not the frozen card: %+v %v %v draws=%d", v3, ok, err, draws)
 	}
 
+	// S10d: the issued card's confirm link, to its last second; never another action's request, a
+	// malformed id, a changed row or a non-awaiting action.
+	link := func() string { return "/surface/confirm/" + frozen.Request }
+	p.linkRow(t, "issued", row, link, nothing)
+	p.linkRow(t, "last-second", row, link, func() func() {
+		at := f.now
+		f.now = frozen.ExpiresAt - 1
+		return func() { f.now = at }
+	})
+	p.linkRow(t, "expired", row, none, func() func() {
+		at := f.now
+		f.now = frozen.ExpiresAt
+		return func() { f.now = at }
+	})
+	p.linkRow(t, "other-card", row, none, func() func() {
+		p.exec(t, `INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at)
+			SELECT 'vr-00000000000000ab', request, digest, challenge, 'other-episode', created_at, expires_at FROM verb_requests WHERE request_id=?`, frozen.Request)
+		p.exec(t, "UPDATE operator_actions SET v3_id='vr-00000000000000ab' WHERE id=?", row.ID)
+		return func() {
+			p.exec(t, "UPDATE operator_actions SET v3_id=? WHERE id=?", frozen.Request, row.ID)
+			p.exec(t, "DELETE FROM verb_requests WHERE request_id='vr-00000000000000ab'")
+		}
+	})
+	p.linkRow(t, "malformed-id", row, none, func() func() { return p.forgeCardID(t, row, frozen, "vr-0123456789ABCDEF") })
+	p.linkRow(t, "well-formed-id", row, func() string { return "/surface/confirm/vr-0123456789abcdef" }, func() func() {
+		return p.forgeCardID(t, row, frozen, "vr-0123456789abcdef")
+	})
+	p.linkRow(t, "row-bytes", row, none, func() func() {
+		p.exec(t, "UPDATE verb_requests SET request=x'00' WHERE request_id=?", frozen.Request)
+		return func() {
+			p.exec(t, "UPDATE verb_requests SET request=? WHERE request_id=?", frozen.Bytes, frozen.Request)
+		}
+	})
+	p.linkRow(t, "row-superseded", row, none, func() func() {
+		p.exec(t, "UPDATE verb_requests SET consumed_at=?, outcome='superseded' WHERE request_id=?", frozen.CreatedAt+5, frozen.Request)
+		return func() {
+			p.exec(t, "UPDATE verb_requests SET consumed_at=NULL, outcome=NULL WHERE request_id=?", frozen.Request)
+		}
+	})
+	p.linkRow(t, "row-unreadable", row, none, func() func() {
+		p.exec(t, "UPDATE verb_requests SET expires_at='unreadable' WHERE request_id=?", frozen.Request)
+		return func() {
+			p.exec(t, "UPDATE verb_requests SET expires_at=? WHERE request_id=?", frozen.ExpiresAt, frozen.Request)
+		}
+	})
+	p.linkRow(t, "not-awaiting", row, none, func() func() {
+		p.exec(t, "UPDATE operator_actions SET state='uncertain' WHERE id=?", row.ID)
+		return func() { p.exec(t, "UPDATE operator_actions SET state='awaiting-pr-confirmation' WHERE id=?", row.ID) }
+	})
 	// The card is the canonical V3 request of the actual commit and body (§1.5 premises 1-4).
 	t.Run("card/issued", func(t *testing.T) {
 		r, err := approval.DecodeVerb(frozen.Bytes)

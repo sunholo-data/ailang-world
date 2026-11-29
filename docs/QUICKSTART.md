@@ -2215,6 +2215,9 @@ for ten minutes. The action card and `finish-status` then name it:
 local commit COMMIT-SHA retained; PR confirmation REQUEST-ID issued at /surface/confirm/REQUEST-ID; the runner reads it back after a key confirms it
 ```
 
+While that card is fresh and unconfirmed, the action card shows a **Confirm the
+pull request with your key** link to that path; the link disappears once a key
+confirms the card, once the push is admitted and after the card expires.
 Confirm the card with the enrolled key at that path before it expires. On its
 next turn the runner reads the confirmation back with its own frozen request
 (never the stored row's values), checks that the worktree is still on the
