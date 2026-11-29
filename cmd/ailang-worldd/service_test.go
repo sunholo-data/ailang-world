@@ -29,6 +29,7 @@ type fakeServiceController struct {
 	running        string
 	onKick         func() error
 	onBoot         func() error
+	onStop         func()
 	stopErr        error
 	runnerPrintErr error
 }
@@ -55,6 +56,9 @@ func (f *fakeServiceController) Bootout(domain, label string) error {
 	f.stops++
 	if f.stopErr == nil || errors.Is(f.stopErr, errServiceNotLoaded) {
 		f.loaded = false
+		if f.onStop != nil {
+			f.onStop()
+		}
 	}
 	return f.stopErr
 }
@@ -81,6 +85,8 @@ type serviceFixture struct {
 	serving, mismatch bool
 	writes            []string
 	active            daemon.HealthActive
+	// healthDB is the db_path /v1/health reports (the fixture's store by default).
+	healthDB string
 }
 
 func newServiceFixture(t *testing.T) *serviceFixture {
@@ -107,10 +113,11 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 		if f.mismatch {
 			hash = "sha256:other"
 		}
-		b, _ := json.Marshal(daemon.HealthResponse{Status: "ok", Build: daemon.BuildIdentity{ExecutableSHA256: hash}, Active: f.active})
+		b, _ := json.Marshal(daemon.HealthResponse{Status: "ok", Build: daemon.BuildIdentity{ExecutableSHA256: hash}, Active: f.active, DBPath: f.healthDB})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: make(http.Header)}, nil
 	})}
 	f.db = filepath.Join(f.home, "data", "world.db")
+	f.healthDB = f.db
 	root := filepath.Join(f.home, "workspaces")
 	interp := filepath.Join(f.home, "interpreter")
 	tools := filepath.Join(f.home, "tools")
@@ -460,5 +467,28 @@ func TestHomeServiceEditedNonLoopbackRefused(t *testing.T) {
 	}
 	if len(f.writes) != 0 || before != f.ctl.boots {
 		t.Fatal("edited non-loopback plist started")
+	}
+}
+
+// Row 274 (w-app-docparse-convert-runs §3): install passes --workspace-package-cache to the
+// plist's serve argv, and refuses a relative one as it refuses every other service path.
+func TestHomeServiceInstallPassesThePackageCache(t *testing.T) {
+	f := newServiceFixture(t)
+	snap := filepath.Join(t.TempDir(), "pkgs")
+	if code, msg := f.run(append(append([]string(nil), f.args...), "--workspace-package-cache", snap)...); code != 0 {
+		t.Fatalf("%d %s", code, msg)
+	}
+	b, _ := os.ReadFile(f.env.paths.Plist)
+	if want := "<string>--workspace-package-cache</string>\n<string>" + snap + "</string>"; !strings.Contains(string(b), want) {
+		t.Fatalf("plist lacks %q:\n%s", want, b)
+	}
+
+	g := newServiceFixture(t)
+	code, msg := g.run(append(append([]string(nil), g.args...), "--workspace-package-cache", "pkgs")...)
+	if code != 1 || !strings.Contains(msg, "relative --workspace-package-cache") {
+		t.Fatalf("a relative package cache: %d %s", code, msg)
+	}
+	if _, err := os.Stat(g.env.paths.Plist); err == nil {
+		t.Fatal("a refused install wrote the plist")
 	}
 }
