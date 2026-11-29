@@ -1,0 +1,427 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s11",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11-sprint-plan.md",
+ "previous_sprint": "7abc656d",
+ "base_commit": "c0e597a69a3afbe2e3a09ad4a4830e3d12d842b4",
+ "queue_row": 243,
+ "iteration": 457,
+ "phase": "sprint-plan",
+ "sprint_number": "11",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "design_measured_at": "c0e597a69a3afbe2e3a09ad4a4830e3d12d842b4",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter457-row243-v4s11",
+ "branch": "sprint/world-iter457-row243-v4s11",
+ "sprint": "S11",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "outcome": "B",
+ "outcome_reason": "Cut from the bottom only: M3 to the reword (the successor finish needs the finish inputs, the local-commit step and the dedup keys changed, measured: frozen() refuses a committed worktree with errOperatorFinishReview), then M2 (the one terminal ViewPR seam cannot reconcile a PR to design 3.3, and design 4.3 step 6's record-observed admission does not exist at base). M1 lands whole and was built first.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "The push from the S10c reservation: exact remote-ref read, F6 and card expiry at dispatch, write-ahead dispatch record, non-force push of card.SHA, receipt, read-only reconciliation",
+   "changed_lines": 698,
+   "files": 15
+  },
+  {
+   "id": "M3",
+   "title": "The expired line reworded so the product makes no promise it refuses; the successor finish carried to S11b with measured evidence",
+   "changed_lines_cumulative": 734,
+   "increment": 36,
+   "files": 17
+  }
+ ],
+ "cut_to_S11b": [
+  "label",
+  "pull request",
+  "exact PR URL",
+  "uncertain gh reply reconciliation",
+  "finish record (record-observed admission)",
+  "detach",
+  "revoke",
+  "terminal transition of an admitted push whose card expired",
+  "successor finish after an expired card",
+  "real second runner process",
+  "judge-454 N3",
+  "full start-to-PR Chrome pin with lost remote response",
+  "judge-456 non-blocking carries"
+ ],
+ "cap_changed_lines": 1400,
+ "measure": "git diff -M --numstat c0e597a69a3afbe2e3a09ad4a4830e3d12d842b4 HEAD -- cmd host docs app",
+ "schema_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "push_step_versions": {
+  "1": "reserved, admitted (S10c)",
+  "2": "reserved, dispatched (write-ahead, BeginOperatorFinishPush)",
+  "3": "observed, receipt {state:pushed, remote, ref, sha, before}"
+ },
+ "new_remote_write": {
+  "seam": "worktree.PushIsolated",
+  "production_callers": 1,
+  "caller": "pushFinish"
+ },
+ "subprocess_and_context_site_inventory": {
+  "base": 90,
+  "M1": 90,
+  "M3": 90,
+  "identical": true
+ },
+ "executor_markers": [
+  "APPLY_OK M1",
+  "ACCEPT_OK M1 fast",
+  "SNAPSHOT_OK M1",
+  "APPLY_OK M3",
+  "ACCEPT_OK M3 fast",
+  "SNAPSHOT_OK M3",
+  "FINAL_APPLY_RC 0"
+ ],
+ "commit_fences": [
+  "commit-M1",
+  "commit-M3"
+ ],
+ "pending_controller": [
+  "/bin/bash $HOME/.ailang/state/world-iter457/plan-scratch/outside.sh $HOME/.ailang/state/world-iter457/plan-scratch/st-M3 M3 whole"
+ ],
+ "production_caller_census": {
+  "request": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "judge": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "store-confirm": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "claim": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "private-entry": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "local-commit": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "attended-commit": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "worktree-push": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "worktree-push-isolated": {
+   "base": 0,
+   "M1": 1,
+   "M3": 1
+  },
+  "dispatch-push": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "dispatch-label": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "dispatch-view-pr": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "dispatch-create-pr": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "finish-record": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "finish-detach": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "finish-revoke": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "v3-put": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "v3-consume": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "card-live-read": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "card-live-guard": {
+   "base": 3,
+   "M1": 3,
+   "M3": 3
+  },
+  "card-link": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "card-read": {
+   "base": 4,
+   "M1": 5,
+   "M3": 5
+  },
+  "card-select": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "finish-select": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "label-probe-site": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "auth-prepare": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "reusable-approval": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "poll-verb": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "recheck-verb": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "decision-read-back": {
+   "base": 2,
+   "M1": 2,
+   "M3": 2
+  },
+  "live-runner": {
+   "base": 4,
+   "M1": 6,
+   "M3": 6
+  },
+  "push-reservation": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "read-back-turn": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "pre-dispatch-fence": {
+   "base": 1,
+   "M1": 2,
+   "M3": 2
+  },
+  "cancel-unstarted": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "verb-request-read": {
+   "base": 5,
+   "M1": 5,
+   "M3": 5
+  },
+  "card-expiry": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "expiry-turn": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "confirm-href-writer": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "confirm-href-template": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "consume-finish": {
+   "base": 1,
+   "M1": 1,
+   "M3": 1
+  },
+  "finish-turn": {
+   "base": 0,
+   "M1": 1,
+   "M3": 1
+  },
+  "push-turn": {
+   "base": 0,
+   "M1": 1,
+   "M3": 1
+  },
+  "push-select": {
+   "base": 0,
+   "M1": 1,
+   "M3": 1
+  },
+  "push-begin": {
+   "base": 0,
+   "M1": 1,
+   "M3": 1
+  },
+  "push-observe": {
+   "base": 0,
+   "M1": 2,
+   "M3": 2
+  },
+  "step-observe": {
+   "base": 2,
+   "M1": 3,
+   "M3": 3
+  },
+  "remote-boundary": {
+   "base": 0,
+   "M1": 2,
+   "M3": 2
+  },
+  "remote-ref-parse": {
+   "base": 0,
+   "M1": 2,
+   "M3": 2
+  }
+ },
+ "mutants": {
+  "named_ids": 27,
+  "ids": [
+   "s11-begin-expiry",
+   "s11-begin-expiry-store",
+   "s11-select-expiry",
+   "s11-select-expiry-store",
+   "s11-begin-version-store",
+   "s11-begin-owner-store",
+   "s11-no-f6",
+   "s11-skip-remote-moved",
+   "s11-push-head",
+   "s11-force",
+   "s11-force-refspec",
+   "s11-receipt-after-dispatch",
+   "s11-second-dispatch",
+   "s11-reconcile-unproven",
+   "s11-reconcile-inverted",
+   "s11-receipt-sha",
+   "s11-turn-wiring",
+   "s11-refusal-classes",
+   "s11-status-daemon-pushed",
+   "s11-status-cli-pushed",
+   "s11-journal-state",
+   "s11-journal-sha",
+   "s11-isolated-config",
+   "s11-verified-line",
+   "s11-live-begin-budget",
+   "s11m3-cli-expired-line",
+   "s11m3-daemon-expired-line"
+  ],
+  "ledger_M3": {
+   "s11-begin-expiry": "KILLED",
+   "s11-begin-expiry-store": "KILLED",
+   "s11-select-expiry": "KILLED",
+   "s11-select-expiry-store": "KILLED",
+   "s11-begin-version-store": "KILLED",
+   "s11-begin-owner-store": "KILLED",
+   "s11-no-f6": "KILLED",
+   "s11-skip-remote-moved": "KILLED",
+   "s11-push-head": "KILLED",
+   "s11-force": "KILLED",
+   "s11-force-refspec": "KILLED",
+   "s11-receipt-after-dispatch": "KILLED",
+   "s11-second-dispatch": "KILLED",
+   "s11-reconcile-unproven": "KILLED",
+   "s11-reconcile-inverted": "KILLED",
+   "s11-receipt-sha": "KILLED",
+   "s11-turn-wiring": "KILLED",
+   "s11-refusal-classes": "KILLED",
+   "s11-status-daemon-pushed": "KILLED",
+   "s11-status-cli-pushed": "KILLED",
+   "s11-journal-state": "KILLED",
+   "s11-journal-sha": "KILLED",
+   "s11-isolated-config": "KILLED",
+   "s11-verified-line": "KILLED",
+   "s11-live-begin-budget": "SURVIVED(must-live)",
+   "s11m3-cli-expired-line": "KILLED",
+   "s11m3-daemon-expired-line": "KILLED"
+  },
+  "ledger_M1": {
+   "s11-begin-expiry": "KILLED",
+   "s11-begin-expiry-store": "KILLED",
+   "s11-select-expiry": "KILLED",
+   "s11-select-expiry-store": "KILLED",
+   "s11-begin-version-store": "KILLED",
+   "s11-begin-owner-store": "KILLED",
+   "s11-no-f6": "KILLED",
+   "s11-skip-remote-moved": "KILLED",
+   "s11-push-head": "KILLED",
+   "s11-force": "KILLED",
+   "s11-force-refspec": "KILLED",
+   "s11-receipt-after-dispatch": "KILLED",
+   "s11-second-dispatch": "KILLED",
+   "s11-reconcile-unproven": "KILLED",
+   "s11-reconcile-inverted": "KILLED",
+   "s11-receipt-sha": "KILLED",
+   "s11-turn-wiring": "KILLED",
+   "s11-refusal-classes": "KILLED",
+   "s11-status-daemon-pushed": "KILLED",
+   "s11-status-cli-pushed": "KILLED",
+   "s11-journal-state": "KILLED",
+   "s11-journal-sha": "KILLED",
+   "s11-isolated-config": "KILLED",
+   "s11-verified-line": "KILLED",
+   "s11-live-begin-budget": "SURVIVED(must-live)",
+   "s11m3-cli-expired-line": "SKIPPED",
+   "s11m3-daemon-expired-line": "SKIPPED"
+  },
+  "logs": {
+   "M3": "$S/final-M3",
+   "M1": "$S/final-M1"
+  }
+ }
+}
