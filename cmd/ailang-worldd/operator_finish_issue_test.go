@@ -219,6 +219,57 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	if draws != 9 {
 		t.Fatalf("refusals drew randomness %d times, want 9", draws)
 	}
+	// S10c (judge-453 m3-link-err): only the link fails, because a concurrent writer moved the
+	// action while the card was frozen. The put must not run: the V3 table, the action and the
+	// commit are unchanged, so no unlinked standalone card exists.
+	t.Run("card/link-conflict", func(t *testing.T) {
+		saved := draws
+		before, rows := p.state(t), p.cardRows(t)
+		var generation int64
+		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT generation FROM operator_actions WHERE id=?", row.ID).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		*p.fetched = func() {
+			*p.fetched = nil
+			p.exec(t, "UPDATE operator_actions SET generation=generation+1 WHERE id=?", row.ID)
+		}
+		err := p.run()
+		*p.fetched = nil
+		p.exec(t, "UPDATE operator_actions SET generation=? WHERE id=?", generation, row.ID)
+		// The test's own generation writes rewrite the credentials file (state[0]); the action,
+		// step and V3 rows (cardRows) and every other witness must be unchanged.
+		if after := p.state(t); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrOperatorConflict) ||
+			draws != saved+2 || !slices.Equal(after[1:], before[1:]) || p.cardRows(t) != rows {
+			t.Fatalf("link conflict: %v after %d draws", err, draws-saved)
+		}
+		draws = saved
+	})
+	// S10c (judge-453 Protected): a manifest naming a protected path freezes it into the card's
+	// Protected field, prompt and body. No claim admits one (operator_finish_runner.go), so the
+	// freeze is driven directly on the committed action; nothing is written.
+	t.Run("card/protected-freeze", func(t *testing.T) {
+		saved, rows := draws, p.cardRows(t)
+		defer func() { draws = saved }()
+		a, m, _, err := finishManifestForRow(f.c, row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth, err := planOperatorFinishAuth(f.c, m.Remote.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Protected = []string{"protected/fixture.txt"}
+		frozen, err := f.env.freezeFinishCard(ctx, f.c, f.db, row, a, m, auth.Repo, false, f.now)
+		r, decodeErr := approval.DecodeVerb(frozen.Bytes)
+		checks, _ := operatorFinishBodyChecks(j.Checks, p.start.Checks)
+		body, renderErr := renderReportMarkdown(*p.report, f.c.World, reportAdditions{Checks: checks, Commit: j.Commit.SHA,
+			Protected: m.Protected, Finish: true})
+		if err != nil || decodeErr != nil || renderErr != nil || !slices.Equal(r.Protected, m.Protected) || r.Body != body ||
+			!strings.Contains(r.Body, "Protected paths changed: protected/fixture.txt") ||
+			!strings.Contains(r.Prompt, "protected/fixture.txt") || p.cardRows(t) != rows {
+			t.Fatalf("protected freeze: %v %v %v %+v", err, decodeErr, renderErr, r.Protected)
+		}
+	})
 
 	// Issue after the preparation proof expired: the commit is durable, so the signed deadline
 	// proves what was approved, and the card carries its own key's expiry (design §4.3 step 4).

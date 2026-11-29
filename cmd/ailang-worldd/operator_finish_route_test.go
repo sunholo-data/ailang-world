@@ -114,6 +114,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 	checks, outcomes := 0, 0
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
+	var reportFetched func() // S10c: a concurrent writer while the runner reads the report
 	original := finishClient
 	t.Cleanup(func() { finishClient = original })
 	finishClient = func(string) *client {
@@ -123,6 +124,9 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 				if reportDown {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					return
+				}
+				if reportFetched != nil {
+					reportFetched()
 				}
 				if reportMalformed {
 					raw, _ := json.Marshal(rep)
@@ -331,7 +335,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 
 	probe := finishRechecks{f: f, start: start, report: &rep, row: row, sign: func(msg []byte) []byte { return key.Sign(approval.OperatorActionNamespace, msg) },
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
-		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed}
+		checks: &checks, outcomes: &outcomes, malformed: &reportMalformed, fetched: &reportFetched}
 	probe.inputs(t)
 	probe.catalogue(t)
 	probe.claim(t, raw)
@@ -428,6 +432,7 @@ type finishRechecks struct {
 	startWire                        []byte
 	checks, outcomes                 *int
 	malformed                        *bool
+	fetched                          *func()
 }
 
 // Observe the entire credentials store (including action generations, passkey

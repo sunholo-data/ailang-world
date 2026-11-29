@@ -75,11 +75,7 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	}
 	cas := operatorPreparationCAS(row)
 	if row.State == "awaiting-pr-confirmation" {
-		card, err := ro.OperatorFinishCard(ctx, cas)
-		if err != nil {
-			return err
-		}
-		return putFinishCard(e, c, h, card, row.Episode, src.clock())
+		return putFinishCard(e, c, h, cas, row.Episode, src.clock())
 	}
 	auth, err := planOperatorFinishAuth(c, m.Remote.URL)
 	if err != nil {
@@ -117,7 +113,8 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	if err != nil {
 		return errors.Join(errOperatorFinishCard, err)
 	}
-	return putFinishCard(e, c, h, card, row.Episode, src.clock())
+	cas.Generation++ // LinkOperatorFinishCard's CAS: the awaiting action's generation
+	return putFinishCard(e, c, h, cas, row.Episode, src.clock())
 }
 
 // liveRunner refuses unless this runner's heartbeat is the live one in the store it writes.
@@ -179,12 +176,19 @@ func (e serviceEnv) freezeFinishCard(ctx context.Context, c runnerConfig, ro *st
 }
 
 // putFinishCard is the runner's one V3 put: the row is the frozen card's own bytes, id,
-// challenge and expiry, both on issuance and when a restart finds the row absent. The store
-// refuses it while the action no longer awaits the card or another live request is pending.
-func putFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, card store.OperatorFinishCard, episode string, now int64) error {
+// challenge and expiry, both on issuance and when a restart finds the row absent. It puts the
+// link receipt it reads back in the same writer (S10c, judge-453 m3-link-err): only a card the
+// action at cas awaits is ever put, so a link that did not land can never become a standalone
+// card. The store refuses it while the action no longer awaits the card or another live request
+// is pending.
+func putFinishCard(e serviceEnv, c runnerConfig, h store.OperatorHeartbeat, cas store.OperatorCAS, episode string, now int64) error {
 	err := runnerWrite(c.Credentials, func(db *store.Credentials) error {
 		write, cancel := e.operatorContext(time.Second)
 		defer cancel()
+		card, err := db.OperatorFinishCard(write, cas)
+		if err != nil {
+			return err
+		}
 		if err := liveRunner(write, db, h); err != nil {
 			return err
 		}
