@@ -163,7 +163,7 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				status.Reason = "Local commit " + j.Commit.SHA + " pushed to " + j.Pushed.Ref + "; PR confirmation " + row.V3ID + " verified; the runner does not open the pull request yet"
 			}
 			if expired {
-				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " expired before the push was admitted; review the finish again for a fresh confirmation"
+				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
 			}
 		case j.OpenCheck || j.CommitPhase == "reserved":
 			status.Reason = "Finish outcome uncertain; inspect durable receipts"

@@ -239,7 +239,7 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 		t.Fatalf("last second: %+v", s)
 	}
 	at(card.ExpiresAt)
-	expired := "Local commit " + card.SHA + " retained; PR confirmation " + card.Request + " expired before the push was admitted; review the finish again for a fresh confirmation"
+	expired := "Local commit " + card.SHA + " retained; PR confirmation " + card.Request + " expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
 	refreshed(false, expired)
 	if s := status(); s.ConfirmHref != "" || s.Reason != expired {
 		t.Fatalf("expired: %+v", s)

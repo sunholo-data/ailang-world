@@ -2273,12 +2273,14 @@ re-issued. From its expiry the action card and `finish-status` print:
 
 <!-- operator-finish-expired-fixture -->
 ```text
-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired before the push was admitted; review the finish again for a fresh confirmation
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet
 ```
 
 On its next turn the runner marks the action `expired` at the card's own expiry
-and releases the episode, so a fresh `episode finish` review can be requested.
-The commit, the card and its receipts are kept.
+and releases the episode. The commit, the card and its receipts are kept. The
+worktree's change is now committed, and the World app's finish review covers
+only uncommitted changes, so it offers no fresh review for this worktree yet:
+the commit stays local and unpushed.
 
 In the browser, both key gestures happen on World pages. `TestOperatorFinishWalkthroughInChrome`
 runs this walkthrough on the fixture with a virtual passkey and the runner's turns. Enter the line

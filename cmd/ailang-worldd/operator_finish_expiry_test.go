@@ -5,7 +5,8 @@ package main
 // remote approval", judge-454 N1): an awaiting card that expires before the runner admits its push
 // is never re-put, read back or reserved. Before the runner's turn the action card and finish-status
 // already say so; the runner's turn expires the action at the card's own expiry and releases the
-// episode for a fresh review, keeping the commit, the link and the V3 row.
+// episode, keeping the commit, the link and the V3 row. S11 M3: the committed worktree gets no fresh
+// finish review yet, and the expired line says so.
 
 import (
 	"errors"
@@ -42,7 +43,7 @@ func (p finishRechecks) expiry(t *testing.T, name string, row store.OperatorActi
 				awaiting.Owner, awaiting.Generation, row.ID)
 		}()
 		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request +
-			" expired before the push was admitted; review the finish again for a fresh confirmation"
+			" expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
 		status := func(when string) {
 			t.Helper()
 			if got := reason(); got != "L"+line[1:] {
@@ -84,6 +85,23 @@ func (p finishRechecks) expiry(t *testing.T, name string, row store.OperatorActi
 		// offered again.
 		if owner, err := store.ReadOperatorEpisodeOwner(ctx, f.creds, row.Episode); err != nil || owner != "" {
 			t.Fatalf("the expired action still holds the episode: %q %v", owner, err)
+		}
+		// S11 M3: as the expired line says, the finish inputs still pass but the committed worktree
+		// has no uncommitted path, so its review is refused and the catalogue offers none.
+		ro, err := store.OpenCredentialsReadOnly(runnerDB(f.c.Credentials))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ro.Close()
+		in, err := f.env.finishInputs(ctx, f.c, f.src, ro, row.Episode, nil)
+		if err != nil {
+			t.Fatalf("the expired episode's finish inputs: %v", err)
+		}
+		if _, err := in.frozen(ctx); !errors.Is(err, errOperatorFinishReview) {
+			t.Fatalf("a committed worktree's review: %v, want %v", err, errOperatorFinishReview)
+		}
+		if _, offered := f.env.finishCatalogue(ctx, f.c, f.src)[row.Episode]; offered {
+			t.Fatal("the expired line says no fresh review is offered, but the catalogue offers one")
 		}
 		held, heldRows := p.state(t), p.cardRows(t)
 		if err := p.run(); !errors.Is(err, store.ErrOperatorMissing) || p.state(t) != held || p.cardRows(t) != heldRows {
