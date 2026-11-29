@@ -270,6 +270,11 @@ func (c *Credentials) ConsumeVerbRequest(ctx context.Context, id, digest string,
 	case digest != row.Digest || sha256Hex(row.Request) != row.Digest:
 		return fmt.Errorf("%w: %s", ErrVerbRequestDigestChanged, id)
 	}
+	if c.version >= 10 { // a schema-9 store has no finish action to link
+		if err := operatorCardLive(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	if err := useApprover(ctx, tx, use, now); err != nil {
 		return err
 	}
