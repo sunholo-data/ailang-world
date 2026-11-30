@@ -30,17 +30,11 @@ const (
 )
 
 type surfaceTrajectory struct {
-	Schema        string                   `json:"schema"`
-	Episode       string                   `json:"episode"`
-	SourceState   string                   `json:"sourceState"`
-	Harness       trajectoryHarness        `json:"harness"`
-	World         trajectoryWorld          `json:"world"`
-	RawTranscript *trajectoryRawTranscript `json:"rawTranscript,omitempty"`
-}
-
-type trajectoryRawTranscript struct {
-	Filename string `json:"filename"`
-	SHA256   string `json:"sha256"`
+	Schema      string            `json:"schema"`
+	Episode     string            `json:"episode"`
+	SourceState string            `json:"sourceState"`
+	Harness     trajectoryHarness `json:"harness"`
+	World       trajectoryWorld   `json:"world"`
 }
 
 type trajectoryHarness struct {
@@ -113,10 +107,10 @@ func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request)
 		refuse(http.StatusNotFound, "no verified episode for this state")
 		return
 	}
-	harness, raw := d.readTrajectoryHarness(ctx, start, through)
+	harness := d.readTrajectoryHarness(ctx, start, through)
 	result := surfaceTrajectory{Schema: trajectorySchema, Episode: start.Episode, SourceState: selection.Front.ID,
-		Harness: harness, RawTranscript: raw,
-		World: readTrajectoryWorld(ctx, d.intents, d.reads, start.Episode, through),
+		Harness: harness,
+		World:   readTrajectoryWorld(ctx, d.intents, d.reads, start.Episode, through),
 	}
 	d.writeSurfaceJSON(w, r, http.StatusOK, trajectorySchema, result)
 }
@@ -137,43 +131,39 @@ func trajectorySelection(env surface.FollowIndex, selection surfacepage.FollowSt
 
 // readTrajectoryHarness opens only the daemon service's fixed transcript leaf.
 // Decode only event discriminators and timestamps. Native content is private.
-func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.EpisodeStart, through time.Time) (trajectoryHarness, *trajectoryRawTranscript) {
+func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.EpisodeStart, through time.Time) trajectoryHarness {
 	empty := trajectoryHarness{Events: []trajectoryEvent{}}
 	if !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" ||
 		len(start.Launches) == 0 || len(start.Launches) > maxSurfaceUsageLaunches {
-		return empty, nil
+		return empty
 	}
 	last := start.Launches[len(start.Launches)-1]
 	finalDigest, err := hashref.Parse(last.TranscriptSHA256)
 	if err != nil || (last.TranscriptState != "kept" && last.TranscriptState != "scrubbed") {
-		return empty, nil
+		return empty
 	}
 	root := openSurfaceDir(filepath.Join(filepath.Dir(d.cfg.DBPath), "sessions"))
 	if root == nil {
-		return empty, nil
+		return empty
 	}
 	defer root.Close()
 	filename := start.Episode + ".transcript.jsonl"
 	data := readSurfaceFile(root, filename, maxSurfaceUsageBytes)
 	if len(data) == 0 || ctx.Err() != nil || hashref.SumSHA256(data) != finalDigest {
-		return empty, nil
-	}
-	var raw *trajectoryRawTranscript
-	if trajectoryThrough(through, last.EndedAt) {
-		raw = &trajectoryRawTranscript{Filename: filename, SHA256: finalDigest.Digest()}
+		return empty
 	}
 	if !utf8.Valid(data) || (start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy") {
-		return empty, raw
+		return empty
 	}
 	digests := make([]hashref.HashRef, 0, len(start.Launches))
 	for _, launch := range start.Launches {
 		digest, err := hashref.Parse(launch.TranscriptSHA256)
 		if err != nil || launch.TranscriptState != "kept" {
-			return empty, raw
+			return empty
 		}
 		digests = append(digests, digest)
 	}
-	return projectTrajectoryHarness(ctx, start, through, data, digests), raw
+	return projectTrajectoryHarness(ctx, start, through, data, digests)
 }
 
 func trajectoryThrough(through time.Time, ts string) bool {

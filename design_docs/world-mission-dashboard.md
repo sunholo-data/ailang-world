@@ -1,21 +1,18 @@
-# World mission dashboard — iteration 458 (2026-11-30)
+# World mission dashboard — iteration 459 (2026-11-30)
 
-- **Done this fire:** **row 243 V4 S11b LANDED** (PR #750, merge `f253d31`), outcome A. The judge gave **PASS 85** with 0 blocking findings. PR CI 3/3 at attempt 2 (one known flake), merge CI 3/3 at attempt 1.
-  - **What it did:** after the runner has pushed your approved commit, it now adds the `ailang-world` label (only if your card asked for it and the repo lacks it) and opens the pull request, as a draft or ready exactly as you approved.
-  - **Safety:** before each GitHub call it writes down that it is about to make it. If GitHub's reply is lost, it only looks the PR up and never opens a second one. A PR whose repository, branch, base or commit is not the approved one is never accepted as the result.
-  - **Shared lookup:** the terminal `episode finish` and the runner now use one PR lookup that reads the exact head commit and base.
-  - **Test gaps closed:** the five behaviours iteration 457's judge found unpinned (including the cleaned-up environment the push runs with) now each have a test that fails when broken.
-  - **Size:** 1,297 lines.
-- **Not yet:** the finish record, detach and key revoke (S11c). The action card's "PR ready" line says the record and cleanup are still pending.
-- **Found:** running the planner's untested rows outside its sandbox before any commit caught one test fixture that could never pass. The planner fixed it in a 3-minute second round, so nothing landed red.
+- **This fire:** **row 243 V4 S11c built but NOT landed.** The judge gave **FAIL 62**. The work sits on the pushed branch `sprint/world-iter459-row243-v4s11c` (`97981f54`, 1,398 lines). Nothing merged to `dev`.
+  - **What it built:** the runner can now write the finish record for a pull request it has observed. The record and both registry heads go in one database transaction. A PR URL whose owner or repository differs only in letter case is now accepted. The action card tells the truth when the approval expires after the label step.
+  - **Why it did not land:** the change broke one existing rule in the terminal `episode finish`. After a finish was recorded as done, the same approval could be replayed with a "push failed" result and accepted. The base code refuses that. The judge and the controller both reproduced it.
+  - **Test gaps:** 16 of the judge's 26 deliberate code breaks went unnoticed by the tests, including dropping the approver-signature recheck and the stale-runner checks.
+- **Disk:** the Studio's data volume filled to 100% mid-iteration (the Go build cache alone is 220 GB). World deleted only its own old scratch (about 46 GB), and 36 GiB are free now. A fleet ticket is filed.
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 125).
-- **Next loop work:** row 243 **V4 S11c**. Row 274 follows row 243 V4.
+- **Next loop work:** **S11c round 2** on that branch: fix the replay regression, add the missing tests, re-judge, land. Then S11d (detach and key revoke). Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (as configured, undegraded):**
-  - Planner: codex `gpt-6.2-sol`, 562k tokens (about 51 minutes) plus a 119k-token revision.
-  - Executor: codex `gpt-6.2-sol`, 57k tokens.
-  - Judge: Agent `sonnet`, 161k tokens, about 29 minutes. It is a different vendor from the author. Metered spend: $0.00.
+  - Planner: codex `gpt-6.2-sol`, 552k tokens (about 68 minutes) plus a 232k-token revision.
+  - Executor: codex `gpt-6.2-sol`, 65k tokens.
+  - Judge: Agent `sonnet`, 153k tokens, about 35 minutes. It is a different vendor from the author. Metered spend: $0.00.
 - **Process notes:**
-  - PR CI's race job went red once on a known flaky terminal-finish test (row 266, fifth time). It passed 5/5 locally at base and at the sprint head, and the re-run was 3/3 green.
-  - Three planner mutant rows reported "instrument failure" because they named subtests that do not exist. The controller re-ran them; all three are killed at their real rows.
-- **Bookkeeping thread:** #635 (rotation due Monday 2026-11-30 07:00 local).
+  - Running the planner's untested rows outside its sandbox before any commit found two survivors. A 20-minute second planner round showed that both branches were redundant and removed them, and the judge agreed.
+  - The planner's focused test list missed the existing tests of a file it rewrote. Only the judge and the whole-package comparison saw the regression.
+- **Bookkeeping thread:** rotated this fire: #752 (week of 2026-11-30); #635 closed.

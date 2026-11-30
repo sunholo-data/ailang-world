@@ -1,0 +1,204 @@
+{
+  "schema": "ailang.package-metadata/v2",
+  "name": "world/core",
+  "version": "0.1.3",
+  "published_at": "2026-11-30T10:04:26Z",
+  "published_by": "",
+  "content_hash": "sha256:47164148e5d56021ac5280a9d7a37c3f67cf783d669c86ea3a41ca20a46a38d8",
+  "interface_hash": "sha256:d16cc88270ff4c4eaaa583e644d3ea30e2e4b2e36f95fd7108d920046cdb4083",
+  "tarball_hash": "sha256:2fa070843bebb57f3d9ebad22aec62953451f2981bc1fb2ad405c2bb4683b11d",
+  "tarball_size_bytes": 11401,
+  "validation": {
+    "compiles": true,
+    "effects_valid": true,
+    "contracts_verified": 16,
+    "contracts_total": 16,
+    "contracts_skipped": 0,
+    "ailang_version": "AILANG v0.64.1\nCommit: f43d12e\nFull:   f43d12e3ced8f42dc7dfb9311b593dd9e1d4f464\nBuilt:  2026-11-26T17:43:46Z\n\nThe AI-First Programming Language\nCopyright (c) 2025-2026"
+  },
+  "manifest": {
+    "edition": "1",
+    "effects_max": [],
+    "exports": [
+      "world/types",
+      "world/contracts",
+      "world/transitions",
+      "world/logepoch"
+    ],
+    "stability": "",
+    "ai_summary": "AILANG World's pure semantic core: the content-addressed world-graph types, the Z3-proven validity contracts, the pure transition functions and the log-epoch semantics. No effects.",
+    "has_agent_doc": false,
+    "repository": "https://github.com/sunholo-data/ailang-world/tree/dev/packages/world-core",
+    "homepage": "https://ailang.sunholo.com/docs/packages/world/core"
+  },
+  "interface_hash_v2": "sha256:ifacev2:b25fe03155db0c7bf595cf730295b945d6ac64ec415a1998fae8a693d621e8d8",
+  "interface_signatures": [
+    "meta:contracts:v1",
+    "world/contracts:contract:commitAllowed:ensures (result == ((((v.accepted \u0026\u0026 (w.stateRoot.algo == p.inputWorld.algo)) \u0026\u0026 (w.stateRoot.digest == p.inputWorld.digest)) \u0026\u0026 (p.proposalHash.algo == v.proposalHash.algo)) \u0026\u0026 (p.proposalHash.digest == v.proposalHash.digest)))",
+    "world/contracts:contract:commitBoundaryHolds:ensures (result == ((((((not accepted) \u0026\u0026 (receiptCount == 0)) || (accepted \u0026\u0026 (receiptCount == 1))) \u0026\u0026 ((receiptCount == 0) || intentJournaled)) \u0026\u0026 (receiptCount \u003c= 1)) \u0026\u0026 ((not reportedNotCommitted) || outcomeKnown)))",
+    "world/contracts:contract:isValidNextWorld:ensures (result == (((((next.revision == (w.revision + 1)) \u0026\u0026 (next.stateRoot.algo == outputWorld.algo)) \u0026\u0026 (next.stateRoot.digest == outputWorld.digest)) \u0026\u0026 (next.logHead.algo == nextLogHead.algo)) \u0026\u0026 (next.logHead.digest == nextLogHead.digest)))",
+    "world/contracts:contract:proposalMatchesWorld:ensures (result == ((w.stateRoot.algo == p.inputWorld.algo) \u0026\u0026 (w.stateRoot.digest == p.inputWorld.digest)))",
+    "world/contracts:contract:verificationMatchesProposal:ensures (result == ((p.proposalHash.algo == v.proposalHash.algo) \u0026\u0026 (p.proposalHash.digest == v.proposalHash.digest)))",
+    "world/contracts:func:commitAllowed:(World\\,Proposal\\,Verification)-\u003ebool:",
+    "world/contracts:func:commitBoundaryHolds:(bool\\,bool\\,int\\,bool\\,bool\\,bool)-\u003ebool:",
+    "world/contracts:func:isValidNextWorld:(World\\,World\\,HashRef\\,HashRef)-\u003ebool:",
+    "world/contracts:func:proposalMatchesWorld:(World\\,Proposal)-\u003ebool:",
+    "world/contracts:func:verificationMatchesProposal:(Proposal\\,Verification)-\u003ebool:",
+    "world/logepoch:contract:sameRef:ensures (result == ((left.algo == right.algo) \u0026\u0026 (left.digest == right.digest)))",
+    "world/logepoch:contract:servesEntry:ensures (result == (rec.epoch == h.semanticsEpoch))",
+    "world/logepoch:func:cacheKey:(LogHeader)-\u003estring:",
+    "world/logepoch:func:renderRef:(HashRef)-\u003estring:",
+    "world/logepoch:func:sameRef:(HashRef\\,HashRef)-\u003ebool:",
+    "world/logepoch:func:servesEntry:(EpochRecord\\,LogHeader)-\u003ebool:",
+    "world/logepoch:type:EpochRecord/0",
+    "world/logepoch:type:HashRef/0",
+    "world/logepoch:type:LogHeader/0",
+    "world/logepoch:type:ObjectEnvelope/0",
+    "world/transitions:contract:applyRevision:ensures (((((result.revision == (w.revision + 1)) \u0026\u0026 (result.stateRoot.algo == outputWorld.algo)) \u0026\u0026 (result.stateRoot.digest == outputWorld.digest)) \u0026\u0026 (result.logHead.algo == nextLogHead.algo)) \u0026\u0026 (result.logHead.digest == nextLogHead.digest))",
+    "world/transitions:contract:applyRevision:requires (w.revision \u003e= 0)",
+    "world/transitions:contract:plan:ensures (((((((result.inputWorld.algo == w.stateRoot.algo) \u0026\u0026 (result.inputWorld.digest == w.stateRoot.digest)) \u0026\u0026 (result.proposalHash.algo == proposalHash.algo)) \u0026\u0026 (result.proposalHash.digest == proposalHash.digest)) \u0026\u0026 (result.transitionFn.algo == transitionFn.algo)) \u0026\u0026 (result.transitionFn.digest == transitionFn.digest)) \u0026\u0026 (result.goal == goal))",
+    "world/transitions:contract:verify:ensures (((result.proposalHash.algo == p.proposalHash.algo) \u0026\u0026 (result.proposalHash.digest == p.proposalHash.digest)) \u0026\u0026 (result.accepted == ((w.stateRoot.algo == p.inputWorld.algo) \u0026\u0026 (w.stateRoot.digest == p.inputWorld.digest))))",
+    "world/transitions:func:applyRevision:(World\\,HashRef\\,HashRef)-\u003eWorld:",
+    "world/transitions:func:commit:(World\\,Proposal\\,Verification\\,HashRef\\,HashRef)-\u003eCommitResult:",
+    "world/transitions:func:plan:(World\\,HashRef\\,HashRef\\,string)-\u003eProposal:",
+    "world/transitions:func:verify:(World\\,Proposal)-\u003eVerification:",
+    "world/types:contract:gradeOf:ensures (result == (match e { CompilerOutput(_) =\u003e ATTESTED | TestReport(_\\, _) =\u003e TESTED | HumanApproval(_) =\u003e ATTESTED | AiReview(_\\, _) =\u003e CLAIMED | RecordedEffect(_) =\u003e ATTESTED | ProofReceipt(_) =\u003e CLAIMED }))",
+    "world/types:contract:timeoutFiredLegally:ensures (result == (recordedNow \u003e= deadlineAt))",
+    "world/types:contract:timeoutOutcome:ensures (result == (match policy { Cancel =\u003e ResolveRejectedTimeout | EscalateBounded =\u003e (if (escalationsRemaining \u003e 0) then EscalateWithNewDeadline else ResolveRejectedTimeout) | ExecuteIfGranted =\u003e (if independentAuthority then ExecuteUnderPriorAuthority else ResolveRejectedTimeout) }))",
+    "world/types:contract:validDefer:ensures (result == ((newDeadline \u003e now) \u0026\u0026 (escalationsRemaining \u003e 0)))",
+    "world/types:contract:validEscalation:ensures (result == (((oldEscalationsRemaining \u003e 0) \u0026\u0026 (newEscalationsRemaining == (oldEscalationsRemaining - 1))) \u0026\u0026 (newDeadlineAt \u003e recordedNow)))",
+    "world/types:contract:wellFormedSchedule:ensures (result == (((createdAt \u003e= 0) \u0026\u0026 (deadlineAt \u003e createdAt)) \u0026\u0026 (escalationsRemaining \u003e= 0)))",
+    "world/types:ctor:CommitResult:Applied(World\\, Transition)",
+    "world/types:ctor:CommitResult:Denied(string)",
+    "world/types:ctor:Evidence:AiReview(HashRef\\, float)",
+    "world/types:ctor:Evidence:CompilerOutput(HashRef)",
+    "world/types:ctor:Evidence:HumanApproval(HashRef)",
+    "world/types:ctor:Evidence:ProofReceipt(HashRef)",
+    "world/types:ctor:Evidence:RecordedEffect(HashRef)",
+    "world/types:ctor:Evidence:TestReport(HashRef\\, bool)",
+    "world/types:ctor:EvidenceGrade:ATTESTED",
+    "world/types:ctor:EvidenceGrade:CLAIMED",
+    "world/types:ctor:EvidenceGrade:PROVEN",
+    "world/types:ctor:EvidenceGrade:TESTED",
+    "world/types:ctor:TimeoutOutcome:EscalateWithNewDeadline",
+    "world/types:ctor:TimeoutOutcome:ExecuteUnderPriorAuthority",
+    "world/types:ctor:TimeoutOutcome:ResolveRejectedTimeout",
+    "world/types:ctor:TimeoutPolicy:Cancel",
+    "world/types:ctor:TimeoutPolicy:EscalateBounded",
+    "world/types:ctor:TimeoutPolicy:ExecuteIfGranted",
+    "world/types:func:gradeOf:(Evidence)-\u003eEvidenceGrade:",
+    "world/types:func:timeoutFiredLegally:(int\\,int)-\u003ebool:",
+    "world/types:func:timeoutOutcome:(TimeoutPolicy\\,int\\,bool)-\u003eTimeoutOutcome:",
+    "world/types:func:validDefer:(int\\,int\\,int)-\u003ebool:",
+    "world/types:func:validEscalation:(int\\,int\\,int\\,int)-\u003ebool:",
+    "world/types:func:wellFormedSchedule:(int\\,int\\,int)-\u003ebool:",
+    "world/types:type:Capability/0",
+    "world/types:type:CommitResult/0",
+    "world/types:type:DecisionPacket/0",
+    "world/types:type:Evidence/0",
+    "world/types:type:EvidenceGrade/0",
+    "world/types:type:Proposal/0",
+    "world/types:type:RecordedTransition/0",
+    "world/types:type:TimeoutOutcome/0",
+    "world/types:type:TimeoutPolicy/0",
+    "world/types:type:Transition/0",
+    "world/types:type:Verification/0",
+    "world/types:type:World/0"
+  ],
+  "quality": {
+    "schema": "ailang.package-quality/v1",
+    "package": "world/core",
+    "version": "0.1.3",
+    "stability": "",
+    "mode": "server",
+    "compile": {
+      "source": "server",
+      "ok": true,
+      "files": 4
+    },
+    "contracts": {
+      "source": "server",
+      "evidence_schema": "ailang.verification-evidence/v1",
+      "numeric_model": {
+        "float_sort": "Real",
+        "int_sort": "Int",
+        "runtime_equivalence": "not_established",
+        "int_overflow": "reported",
+        "float_nan": "operations_checked"
+      },
+      "runtime_contracts": "not_measured",
+      "reason_counts": {
+        "uncontracted": 3
+      },
+      "verified": 16,
+      "total": 16,
+      "counterexample": 0,
+      "skipped": 0,
+      "errors": 0,
+      "uncontracted_exports": 3,
+      "wall_seconds": 1.709382189
+    },
+    "tests": {
+      "source": "attested",
+      "files": 0,
+      "passed": 0,
+      "failed": 0,
+      "notes": "no *_test.ail files; inline test blocks are not yet discovered in package mode (m-package-test-discovery)"
+    },
+    "smoke": {
+      "source": "attested",
+      "present": true,
+      "passed": true,
+      "seconds": 0.059411667
+    },
+    "interface": {
+      "source": "server",
+      "hash_v1": "sha256:d16cc88270ff4c4eaaa583e644d3ea30e2e4b2e36f95fd7108d920046cdb4083",
+      "hash_v2": "sha256:ifacev2:b25fe03155db0c7bf595cf730295b945d6ac64ec415a1998fae8a693d621e8d8",
+      "signatures": 71
+    },
+    "effects": {
+      "source": "server",
+      "max": [],
+      "ceiling_declared": true
+    },
+    "release": {
+      "source": "server",
+      "kind": "fix",
+      "changelog_section": true,
+      "notes": "**Test-only release: `applyRevision` carries inline test rows.** No exported signature, contract\nor function body changed, so both interface hashes are unchanged from 0.1.2.\n\n- `world/transitions.ail` `applyRevision` gains two record-valued `tests` rows (a world at\n  revision 0 and at revision 41). World's Go transcription of the law (`host/coordinator/plan.go`\n  `planCommit`) replays them in a drift test, so the Go and the law cannot drift apart.\n- Record-valued test expectations need AILANG v0.64.1 (v0.41.0 cannot evaluate them); World's\n  pins moved there on 2026-11-29 (row 275 S2).\n\nContracts: **16 verified, 0 refuted**. Effects: still **none**."
+    },
+    "docs": {
+      "agent_md": false,
+      "ai_summary": true
+    },
+    "style": {
+      "exported_funcs": 19,
+      "pure_exports": 19,
+      "pure_ratio": 1
+    },
+    "gates": [],
+    "badges": [
+      {
+        "code": "PUB011",
+        "level": "warn",
+        "msg": "3 exported function(s) carry no contract"
+      },
+      {
+        "code": "PUB008",
+        "level": "info",
+        "msg": "[metadata] license_url is missing — registry consumers cannot inspect the package license"
+      },
+      {
+        "code": "PUB020",
+        "level": "info",
+        "msg": "no AGENT.md — agents get no usage guidance for this package"
+      },
+      {
+        "code": "PUB012",
+        "level": "info",
+        "msg": "no tests discovered (*_test.ail or inline test blocks)"
+      }
+    ]
+  }
+}

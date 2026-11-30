@@ -778,6 +778,19 @@ than imperative scripting. And because the whole system is one typed world graph
 substrate that manages deployments can host documents, datasets, evaluations — or a game —
 as just another projection.
 
+**Where this leads for people (direction notes, 2026-11-29).** Unix made everything a file,
+an atom people and programs could both read. When the main user of the computer is an agent
+and the person supervises it, the atom is the **episode**: a goal in the person's words, with
+its grants, budgets, declared effects, evidence and accepted changes, replayable because every
+reply is recorded. Permission and trace become the main interface, and files sink a layer.
+Verification moves out of human hands wherever a machine can do it, so speed becomes checked
+iterations and the person governs: they approve a check once and judge what no check can.
+Outside apps join through typed doors (a person's saves, a typed interface, a headless run),
+and never through an agent clicking pixels (§11.1). Verified tools are kept, promoted and
+shared, so work compounds across projects and people. The notes, and the roadmap rows that
+follow from them, are in
+[planned/w-world-os-after-files.md](planned/w-world-os-after-files.md).
+
 The underlying operating system executes bytes.
 **AILANG World executes intent.**
 
@@ -790,4 +803,6 @@ MCP/A2A/A2UI/AG-UI, aitana/platform composability), milestones grounded against 
 `ailang` machinery, type sketches compiler-validated) → v0.3 (adoption & ambition §13 —
 progressive citizenship, the six guarantees, calibration records, the R1–R7 ambition
 ladder; agent constituency statement linked at §12.3; §13.5 trend-extrapolation
-priorities — verification throughput first, kernel performance budget from day 1).*
+priorities — verification throughput first, kernel performance budget from day 1). §20
+gained a direction note on 2026-11-29 (the episode as the atom; apps join through typed
+doors), pointing at `planned/w-world-os-after-files.md`; no version change.*

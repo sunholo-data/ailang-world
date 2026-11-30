@@ -244,13 +244,18 @@ Sprints, each ≤ 1,400 changed lines, in order.
   goldens, swap `AILANG_BIN` in CI and the verify scripts, add the release row with digests. As
   amended, interpreter, proof and frozen-compiler move with it; the tool role moves on its own
   branch (`feat/tool-pin-v0.64.1`). D4 rides on S2 as a separate commit (§11.5).
-- **S3: the operator-action lifecycle law** (§4.1 #1): `design_docs/sketches/operatoraction.ail`
+- **S3: the operator-action lifecycle law** (§4.1 #1). **BUILT attended 2026-11-29; see §11.6.**
+  `design_docs/sketches/operatoraction.ail`
   with the states, the allowed transitions, expiry and the refusal per illegal transition, with
   contracts. A drift test extracts every `SET state` transition from `host/store/operator_*.go` and
   checks it against the law.
 - **S4: the approval laws** (§4.1 #2–#8): one `approvallaw.ail` (or a few) for the decision law,
   allowance draw, admission, operator-action validation, request validation, scope grammar and
   finish confirmation. Drift tests parse it.
+  - **S4a BUILT attended 2026-11-30 (§11.7):** the decision law, finish confirmation, the publish
+    outcome, admission and the mint-row binding, and the allowance draw.
+  - **S4b BUILT attended 2026-11-30 (§11.8):** operator-action validation (O1–O13), mint and verb
+    request validation (V1–V10), and the publish scope grammar.
 - **S5: preset, launch and journal policy** (§4.1 #9–#12). Decide per item whether it is a sketch
   law or belongs in a package (presets are package-shaped).
 - **After S1–S5, the ratchet (per D-WORLD-127).** A CI check that fails when a function in the law
@@ -523,3 +528,207 @@ Verification log (2026-11-29, isolated `AILANG_STATE_DIR`):
   published. Publishing 0.1.3 needs Mark**; until then the registry serves 0.1.2, whose bytes
   the repository no longer reproduces by design (it reproduces them exactly from 0.1.2's tree,
   §11.5).
+
+## §11.6 S3 result (attended 2026-11-29; Mark: "continue")
+
+### §11.6.1 The law
+
+`design_docs/sketches/operatoraction.ail` (`module sketches/operatoraction`) states the
+operator-action lifecycle in the store's own vocabulary: the `operator_actions.state` TEXT values.
+On v0.64.1 all ten contracted laws are VERIFIED (`isKind`, `isState`, `isInitial`, `isTerminal`,
+`isOwned`, `isApproved`, `isExpirable`, `expiresLazily`, `allowed`, `refusal`), and its 109 named
+`tests` rows pass.
+
+- **States:** requested, confirmed, claimed, running, awaiting-pr-confirmation, succeeded, failed,
+  uncertain, expired, cancelled. Initial: requested. Terminal: succeeded, failed, expired,
+  cancelled. Owned: claimed, running, awaiting-pr-confirmation, uncertain. Approved: confirmed
+  plus the owned states.
+- **Transitions (`allowed`, 13 for a start, 9 for a finish):**
+  - either kind: requested → confirmed | expired | cancelled; confirmed → claimed | expired |
+    cancelled;
+  - start: claimed → running | confirmed (a fresh release of an untouched claim) | failed;
+    running → succeeded | failed | uncertain; uncertain → failed;
+  - finish: claimed | running → awaiting-pr-confirmation; awaiting-pr-confirmation → expired.
+- **Expiry:** only requested and confirmed expire by the clock (`isExpirable`), once
+  `expires_at <= now` (`expiresLazily`); owned work ends only by an explicit transition.
+- **Contracts on `allowed`:** never from a terminal state, never into the initial state, never a
+  self-transition, awaiting-pr-confirmation only for a finish, a requested action moves only to
+  confirmed or a terminal state (approval is never skipped), and owned work leaves ownership only
+  to a terminal state or back to confirmed.
+- **`refusal`** names the first reason an illegal transition fails (unknown-kind, unknown-state,
+  no-change, terminal, requested-is-initial, finish-only, approval-required, illegal); its
+  `ensures` ties `""` to `allowed` exactly.
+- **`countAllowed`** counts the allowed pairs per kind by evaluating the law over every state, so
+  the TRUE rows of `allowed` must enumerate the whole law (13 and 9).
+
+### §11.6.2 The binding
+
+`host/store/operatoraction_drift_test.go` `TestOperatorActionLifecycleLaw`:
+
+- parses every non-test Go file in `host/store` (`go/parser`) and extracts each
+  `UPDATE operator_actions` that sets `state`: the target (a literal, the values of a `CASE`, or a
+  bound parameter), the top-level `state` guard (`=`/`IN`, with `EXISTS` subqueries stripped) and
+  the top-level `kind` guard. 13 sites. Six sites keep part of their meaning in Go (a parameter's
+  values, a guard in a helper such as `readOperatorStartRecovery`, or a `SELECT` in the same
+  transaction); `operatorSiteNotes` states it, and each note's claim is checked against the named
+  functions' source text, so a note cannot outlive its code;
+- requires every (kind, from, to) a site can perform to be a TRUE row of `allowed`, every TRUE
+  row to have a site, the TRUE rows per kind to equal `countAllowed`, and every non-empty
+  `refusal` row to be a transition no site performs;
+- requires the law's state, kind, owner, approval and terminal sets to equal the CHECKs in
+  `operator_schema.sql`, the INSERT to start in `isInitial`'s state, and the expiry sweep to guard
+  on `isExpirable` with `expires_at <= ?`;
+- replays `expiresLazily` through `operatorExpiresLazily`, the named function `OperatorAction` now
+  projects lazy expiry with (it was an inline condition).
+
+`scripts/verify_ail.sh` gates the sketch by name: Leg 1 (its ten VERIFIED identities) and a new
+Leg 2f (its 109 named tests, exact). `host/verifygate` gains the two load-bearing arms (a dropped
+`isKind` contract; a flipped `allowed` row).
+
+**Mutation checks**, each red, then restored:
+1. `ConfirmOperatorAction` also confirming from claimed (a finish claimed → confirmed the law
+   forbids);
+2. an `allowed` row flipped to false (`countAllowed` mismatch, and three sites perform a
+   transition the law no longer allows);
+3. `DisposeOperatorWorktree`'s `CASE` ending in succeeded instead of failed;
+4. `RecordOperatorLaunch` no longer assigning `"failed"` (its note's evidence);
+5. `operatorExpiresLazily` using `<` instead of `<=`.
+
+### §11.6.3 What the extraction found
+
+No code site performs a transition the law forbids: the law was written from the code and the
+schema, and both agree with it. Three observations, none a defect today:
+
+- A finish has no path to succeeded or failed yet: it ends only by its card expiring. Row 243 V4
+  is building the rest of finish; when it lands a new transition, this test reds until the law
+  allows it, which is the point.
+- `LinkOperatorFinishCard` admits a finish from claimed or running, but no site moves a finish to
+  running (`ReserveOperatorWorktree` is start-only). The law allows finish running →
+  awaiting-pr-confirmation to match the guard; the branch is unreachable.
+- `DisposeOperatorStartGap` and `LinkOperatorFinishCard` update by id (and CAS) without a `state`
+  guard in the `UPDATE` itself; the guard is the read in the same transaction.
+
+### §11.6.4 Numbers after S3
+
+`scripts/semantic_share.sh`: **109 bound laws (was 98), 0 unbound, 15 Go-only groups (was 16;
+the operator-action lifecycle is bound).** S4 has nine groups, S5 six.
+
+## §11.7 S4a result (attended 2026-11-30; Mark: "merge", continuing the row)
+
+S4 is split in two PRs by the ~1,400-line rule: S4a binds the five decision-order groups, S4b the
+four validation and grammar groups.
+
+### §11.7.1 The laws
+
+`design_docs/sketches/approvallaw.ail` (`module sketches/approvallaw`). Each law is the
+first-failing-fact order of a Go decision over abstract facts that Go reduces its I/O to. On
+v0.64.1 all eight contracted laws are VERIFIED and their 79 named `tests` rows pass.
+
+| Law | Go | What it pins |
+|---|---|---|
+| `decisionWindowMax` | `DecisionWindowMax` | D10's window, min(now + 600, deadline) |
+| `subjectStep` | `SubjectRefusal` | D1–D7 order and HTTP status (`"D5:403"`) |
+| `decisionStep` | `DecisionRefusal` | D1–D10 order and status |
+| `finishConfirmRefusal` | `FinishConfirmRefusal` | F1–F5 |
+| `publishOutcome` | `classifyPublisherResult` | indeterminate / failed-before-dispatch / failed / succeeded |
+| `admitVerdict` | `approval.Admit` | consumed, clock-behind, expired, digest-mismatch, admit |
+| `mintMismatch` | `approval.MintMatches` | the first differing column of the minted row |
+| `allowanceDrawRefusal` | `approval.AdmitAllowanceDraw` | D-WORLD-96 D1–D8, codes per refusal |
+
+Each `ensures` states when the law accepts (exactly the conjunction of its facts) and pins the
+first step (`!refOk` ⇒ `"D1:400"`, `consumed` ⇒ `"consumed"`, a mission-loop caller is never
+admitted, a timeout or `upload failed:` is always indeterminate). The int-overflow caveats
+ai-check reports are the solver's int64 note, not a counterexample.
+
+### §11.7.2 The binding
+
+- `host/broker/approvallaw_drift_test.go` `TestApprovalLawBrokerSketchRows` replays the five
+  broker laws: each row becomes a real `DecisionFacts` (a reserved row carries a publish-shaped
+  scope), a real finish scope and prompt (`FormatFinishApprovalScope`, `FinishPromptText`), or a
+  real publisher output and error (`HandlerTimeoutError`). Two companion tests pin what the
+  abstract facts stand for: every one of the five pre-dispatch markers alone is
+  failed-before-dispatch, and `ReservedApprovalScope` reserves both owners' canonical and
+  near-miss shapes.
+- `host/approval/approvallaw_drift_test.go` `TestApprovalLawSketchRows` replays admission, the
+  mint binding (a real `MintRequest` and `MintFacts` with JSON grants) and the draw (a real
+  allowance encoded exactly as `CanonicalAllowance` does, without validating first, so an
+  allowance that fails its own bounds still has bytes to decode).
+- `scripts/verify_ail.sh` gates the sketch by name: Leg 1 (its eight VERIFIED identities) and a new
+  Leg 2g (its 79 named tests, exact). `host/verifygate` gains the two load-bearing arms (a dropped
+  `decisionWindowMax` contract; an `admitVerdict` row flipped to admit) and counts 32 files / 30
+  modules.
+
+**Mutation checks**, each red, then restored: a `subjectStep` row (D6 → D7); Go D6 deferred past
+D7; F2's `<=` as `<`; the `upload failed:` arm dropped; D10's `<=` as `<`; an allowance row
+(revoked → approver-revoked); the daily cap's `>=` as `>`; admission's expiry `>=` as `>`; the
+mint's created-at upper bound dropped. A law *body* changed with its rows unchanged passes the Go
+tests and is caught by Leg 2g, which runs the bodies.
+
+### §11.7.3 What the binding found
+
+No Go disagrees with its law. Two things worth knowing:
+
+- `AdmitAllowanceDraw`'s D2 arm `!a.ExcludeMissionLoop` is unreachable: `DecodeAllowance` runs
+  `Validate`, which already refuses that allowance with the same error, before the digest is
+  compared. The law states the real order (an allowance that does not exclude the mission loop
+  is refused first, then the digest, then a mission-loop caller). The arm is harmless defence in
+  depth.
+- `StandingAllowance.Validate`'s structural bounds (preset name grammar, paths, ttl 1..43200,
+  max_per_day 1..10, valid_days 1..30) are decode-time facts here, not separate rows; they join
+  the request-validation laws in S4b.
+
+### §11.7.4 Numbers after S4a
+
+`scripts/semantic_share.sh`: **117 bound laws (was 109), 0 unbound, 10 Go-only groups (was 15).**
+S4b has four groups, S5 six.
+
+## §11.8 S4b result (attended 2026-11-30, stacked on S4a)
+
+### §11.8.1 The laws
+
+Four more laws in `design_docs/sketches/approvallaw.ail`, each the first refusal of a Go
+validator over facts set one at a time on an otherwise valid value. All twelve contracted laws of
+the sketch VERIFY on v0.64.1 and its 142 named rows pass.
+
+| Law | Go | Codes |
+|---|---|---|
+| `operatorActionRefusal` | `OperatorAction.Validate` | O1–O13 |
+| `mintRequestRefusal` | `MintRequest.Validate` | schema, string, episode, path, git-reuse, no-grants, grant-empty, negative, half-profile, agent, mcp-config |
+| `verbRequestRefusal` | `VerbRequest.Validate` | V1–V10 |
+| `publishScopeRefusal` | `ParsePublishApprovalScope` | no-mark, two-marks, term-count, assignment, term-order, empty-value, expiry, empty-head |
+
+### §11.8.2 The binding
+
+- `host/approval/approvallaw_drift_test.go` `TestApprovalValidationSketchRows` builds a valid
+  `OperatorAction`, `MintRequest` or `VerbRequest`, breaks exactly the facts a row clears, and reads
+  the validator's refusal back by its sentinel error (or, where one sentinel covers several steps,
+  the step's own sentence prefix).
+- `host/broker/approvallaw_drift_test.go` `TestPublishScopeSketchRows` builds the raw scope a row
+  describes from a canonical one. Term-level defects go into one term, because the parser stops at
+  the first defective term and checks a term's assignment, then its key, then its value; an
+  accepted scope must also round-trip through `FormatPublishApprovalScope`.
+- `scripts/verify_ail.sh` Leg 1 now requires the twelve identities and Leg 2g the 142 rows.
+
+**Mutation checks**, each red, then restored: O12 dropped; O10's task cap `>` as `>=`; the mint's
+ttl bound loosened; `agy` dropped from the mint's agents; V9's body cap `>` as `>=`; the scope's
+empty-head check dropped; a scope row (empty-value → expiry); a mint row (no-grants →
+grant-empty).
+
+### §11.8.3 What the binding found
+
+No validator disagrees with its law. Three things worth knowing:
+
+- `VerbRequest.Validate`'s V2 refuses invalid UTF-8 only; a NUL byte passes it. The mint request,
+  the operator action and the standing allowance all refuse NUL. The law states V2 as it is.
+  Whether a verb request should refuse NUL too is a question for its owner (row 243), not
+  something this binding changes.
+- `ErrAgent`'s text says "agent is not claude or codex", but `agy` is accepted too; the sentence is
+  stale, and the law follows the code.
+- `ParseFinishApprovalScope` is not a separate law here: it is one regular expression plus a
+  canonical re-format, and `finishConfirmRefusal`'s F1 and the reserved-scope test already pin
+  what it accepts.
+
+### §11.8.4 Numbers after S4
+
+`scripts/semantic_share.sh`: **121 bound laws (was 117 after S4a, 109 after S3), 0 unbound, 6
+Go-only groups, all S5.**

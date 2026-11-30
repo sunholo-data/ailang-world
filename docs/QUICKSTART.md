@@ -2080,11 +2080,11 @@ also supply its reported USD cost. Episodes using an external coordinator
 can have World tool calls with zero World-launched runs.
 
 Open **Trajectory** to see retained harness events and committed
-World tool calls. If a private transcript is available, **View raw transcript
-locally** shows its filename and lets you select a copy on your device. The
-browser checks its SHA-256 against the launch record before showing the JSONL.
-The World service returns event metadata. The selected transcript stays in
-your browser. World finish checks show the recorded check names and results.
+World tool calls, projected on the service from the verified transcript; nothing
+needs to be chosen or uploaded. The service returns event metadata only, never the
+transcript's text; `ailang-worldd episode report` names the kept transcript's path
+and SHA-256 for anyone who needs the raw JSONL on the machine itself. World finish
+checks show the recorded check names and results.
 
 To display GitHub CI on a PR node, import its check snapshot on the operator
 machine. Use the repository ID in the follow config and the directory holding

@@ -27,19 +27,13 @@ func TestNodeTrajectoryLoadsLazilyAndVerifiesLocalTranscript(t *testing.T) {
 
 const nodeTrajectoryHarness = `
 const assert = require('node:assert/strict');
-const {webcrypto, createHash} = require('node:crypto');
-const {trajectoryPath, rawReceipt, verifyTranscript, transcriptPages, collapseCalls} = require(process.argv[1]);
+const {trajectoryPath, collapseCalls} = require(process.argv[1]);
 const {mount, clear, refresh: refreshTrajectory} = globalThis.WorldNodeTrajectory;
-const transcript = '{"kind":"<private>"}\r\n' + 'x'.repeat(11975) + '💡'.repeat(200) + '\n';
-const bytes = new TextEncoder().encode(transcript);
-const receipt = {filename:'verified.transcript.jsonl', sha256:createHash('sha256').update(bytes).digest('hex')};
-const file = {name:receipt.filename, size:bytes.length, arrayBuffer:async () => bytes.buffer};
+// An older service may still send a rawTranscript receipt; the page ignores it.
+const receipt = {filename:'verified.transcript.jsonl', sha256:'a'.repeat(64)};
 const config = {id:'world:episode:verified', brane:'world:brane:open', run:{episode:'verified'}};
 const endpoint = '/surface/trajectory.json?brane=world%3Abrane%3Aopen&at=world%3Aepisode%3Averified';
 assert.equal(trajectoryPath(config.brane, config.id), endpoint);
-assert(rawReceipt(receipt, 'verified'));
-assert(!rawReceipt({...receipt, filename:'../../private'}, 'verified'));
-assert(!rawReceipt({...receipt, sha256:'unverified'}, 'verified'));
 
 class Node {
   constructor(tag) {
@@ -71,14 +65,6 @@ function disclosure() {
 }
 
 (async () => {
-  assert.equal(await verifyTranscript(file, receipt, webcrypto), transcript);
-  const pages = transcriptPages(transcript);
-  assert.equal(pages.join(''), transcript);
-  assert(pages.length > 1 && pages.every(page => page.length <= 12000 && !/[\uD800-\uDBFF]$/.test(page)));
-  await assert.rejects(verifyTranscript({...file, name:'wrong.jsonl'}, receipt, webcrypto), /Choose verified/);
-  await assert.rejects(verifyTranscript({...file, size:9*1024*1024}, receipt, webcrypto), /8 MiB/);
-  await assert.rejects(verifyTranscript(file, {...receipt, sha256:'0'.repeat(64)}, webcrypto), /does not match/);
-
   const requests = [];
   const getJSON = (url, signal) => new Promise(resolve => requests.push({url, signal, resolve}));
   const first = disclosure();
@@ -99,21 +85,11 @@ function disclosure() {
   assert.match(refresh.body.text(), /World tool calls.*read_checkpoint.*entry 7/);
   assert.match(refresh.body.text(), /Only the first recorded entries/);
   assert.match(refresh.body.text(), /Harness events.*Turn completed/);
-  assert.match(refresh.body.text(), /~\/.ailang\/world\/sessions\/verified\.transcript\.jsonl/);
-  assert(!refresh.body.text().includes('<private>'), 'raw text must not come from a fetch');
-  if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', {value:webcrypto});
-  const raw = refresh.body.find('details');
-  raw.open = true;
-  raw.fire('toggle');
-  const input = raw.find('input');
-  input.files = [file];
-  await input.fire('change');
-  assert.match(refresh.body.find('pre').textContent, /<private>/, 'local match reveals verbatim text');
-  assert.equal(requests.length, 1, 'raw file selection has no network request');
+  // The local raw-transcript picker is gone: no file input, no raw panel, no session path.
+  assert(!/View raw transcript|Choose transcript|transcript\.jsonl/.test(refresh.body.text()), 'no raw transcript panel');
+  assert(!refresh.body.find('input') && !refresh.body.find('details'), 'no file input or raw disclosure');
   const localRefresh = disclosure();
   mount(localRefresh.front, config, getJSON, true);
-  assert(localRefresh.body.find('details').open, 'raw disclosure survives same-node refresh');
-  assert.equal(localRefresh.body.find('pre').textContent, pages[0]);
 
   // Consecutive ranged reads of the same file collapse into one burst row.
   const collapsed = collapseCalls([
