@@ -74,24 +74,6 @@ func (e serviceEnv) recordFinish(ctx context.Context, c runnerConfig, h store.Op
 	}
 	defer world.Close()
 	episodeHead := "world/episode-finish/" + row.Episode
-	usedHead := "world/episode-finish-used/" + strings.TrimPrefix(record.Approval, "sha256:")
-	readBack := func() (string, error) {
-		ref, found, err := world.GetRegistryHead(ctx, usedHead)
-		if err != nil || !found {
-			return "", err
-		}
-		current, _, err := world.GetRegistryHead(ctx, episodeHead)
-		if err != nil || current != ref {
-			return "", err
-		}
-		obj, found, err := world.GetObject(ctx, ref)
-		var got daemon.EpisodeFinish
-		if err != nil || !found || obj.SemanticID != daemon.EpisodeFinishV1 || json.Unmarshal(obj.Payload, &got) != nil ||
-			!got.MatchesObserved(record) {
-			return "", fmt.Errorf("finish record at a mismatching head; inspect pull request %s", record.PR.URL)
-		}
-		return ref.String(), nil
-	}
 	write := func(receipt store.OperatorFinishRecordReceipt, prior []byte) error {
 		return runnerWrite(c.Credentials, func(db *store.Credentials) error {
 			writeCtx, cancel := e.operatorContext(time.Second)
@@ -130,7 +112,7 @@ func (e serviceEnv) recordFinish(ctx context.Context, c runnerConfig, h store.Op
 	if receipt.Dispatch != evidence {
 		return store.ErrOperatorConflict
 	}
-	ref, err := readBack()
+	ref, err := readOperatorFinishRecord(ctx, world, record)
 	if err != nil {
 		return err
 	}
@@ -143,11 +125,31 @@ func (e serviceEnv) recordFinish(ctx context.Context, c runnerConfig, h store.Op
 		if err := finishOperatorPostAt(ctx, finishClient(c.Address), c.Credentials, row.Episode, input, &output, src.clock()); err != nil {
 			return err
 		}
-		ref, err = readBack()
+		ref, err = readOperatorFinishRecord(ctx, world, record)
 		if err != nil || ref == "" || ref != output.Record {
 			return fmt.Errorf("finish record is unproven; inspect pull request %s: %v", record.PR.URL, err)
 		}
 	}
 	receipt.Ref = ref
 	return write(receipt, step.Receipt)
+}
+
+func readOperatorFinishRecord(ctx context.Context, world *store.Store, record daemon.EpisodeFinish) (string, error) {
+	episodeHead := "world/episode-finish/" + record.Episode
+	usedHead := "world/episode-finish-used/" + strings.TrimPrefix(record.Approval, "sha256:")
+	ref, found, err := world.GetRegistryHead(ctx, usedHead)
+	if err != nil || !found {
+		return "", err
+	}
+	current, _, err := world.GetRegistryHead(ctx, episodeHead)
+	if err != nil || current != ref {
+		return "", err
+	}
+	obj, found, err := world.GetObject(ctx, ref)
+	var got daemon.EpisodeFinish
+	if err != nil || !found || obj.SemanticID != daemon.EpisodeFinishV1 || json.Unmarshal(obj.Payload, &got) != nil ||
+		!got.MatchesObserved(record) {
+		return "", fmt.Errorf("finish record at a mismatching head; inspect pull request %s", record.PR.URL)
+	}
+	return ref.String(), nil
 }

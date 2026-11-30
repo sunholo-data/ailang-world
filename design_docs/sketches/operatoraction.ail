@@ -196,7 +196,7 @@ tests [
   (("start", "succeeded", "failed"), false),
   (("start", "expired", "requested"), false),
   (("finish", "claimed", "running"), false),
-  (("finish", "awaiting-pr-confirmation", "succeeded"), false),
+  (("finish", "awaiting-pr-confirmation", "succeeded"), true),
   (("finish", "running", "succeeded"), false),
   (("launch", "requested", "confirmed"), false)
 ]
@@ -209,7 +209,7 @@ tests [
   (from == "running" && start && (to == "succeeded" || to == "failed" || to == "uncertain")) ||
   (from == "uncertain" && start && to == "failed") ||
   (finish && (from == "claimed" || from == "running") && to == "awaiting-pr-confirmation") ||
-  (finish && from == "awaiting-pr-confirmation" && to == "expired")
+  (finish && from == "awaiting-pr-confirmation" && (to == "expired" || to == "succeeded"))
 }
 
 -- One refusal per illegal transition, "" when the law allows it.
@@ -249,7 +249,7 @@ export func allStates() -> [string] ! {} {
 export func countAllowed(kind: string) -> int ! {}
 tests [
   ("start", 13),
-  ("finish", 9),
+  ("finish", 10),
   ("launch", 0)
 ]
 {
@@ -347,30 +347,32 @@ tests [
 -- OperatorFinishJournal.RemoteStatus: the finish line after a verified push.
 export func finishRemoteLine(sha: string, ref: string, request: string, href: string,
                              prState: string, recorded: bool, prPending: bool, prIdSet: bool,
-                             now: int, expiresAt: int) -> string ! {}
+                             now: int, expiresAt: int, cleaned: bool) -> string ! {}
 tests [
-  (("abc", "refs/heads/world/ep", "vr-1", "https://github.com/o/r/pull/7", "OPEN", false, false, true, 5, 0),
+  (("abc", "refs/heads/world/ep", "vr-1", "https://github.com/o/r/pull/7", "OPEN", false, false, true, 5, 0, false),
    "local commit abc pushed to refs/heads/world/ep; PR confirmation vr-1 verified; pull request https://github.com/o/r/pull/7"),
-  (("abc", "r", "vr-1", "https://github.com/o/r/pull/7", "MERGED", true, false, true, 5, 0),
+  (("abc", "r", "vr-1", "https://github.com/o/r/pull/7", "MERGED", true, false, true, 5, 0, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request https://github.com/o/r/pull/7 (merged); finish recorded"),
-  (("abc", "r", "vr-1", "u", "CLOSED", false, true, true, 5, 0),
+  (("abc", "r", "vr-1", "https://github.com/o/r/pull/7", "MERGED", true, false, true, 5, 0, true),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request https://github.com/o/r/pull/7 (merged); finish recorded; worktree detached and pinned credentials revoked"),
+  (("abc", "r", "vr-1", "u", "CLOSED", false, true, true, 5, 0, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request u (closed)"),
-  (("abc", "r", "vr-1", "", "", false, true, false, 50, 10),
+  (("abc", "r", "vr-1", "", "", false, true, false, 50, 10, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request dispatched; outcome unproven, checking GitHub without another create"),
-  (("abc", "r", "vr-1", "", "", false, false, false, 10, 10),
+  (("abc", "r", "vr-1", "", "", false, false, false, 10, 10, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; PR approval expired before dispatch; the commit and push are retained"),
-  (("abc", "r", "vr-1", "", "", false, false, false, 9, 10),
+  (("abc", "r", "vr-1", "", "", false, false, false, 9, 10, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending"),
-  (("abc", "r", "vr-1", "", "", false, false, false, 99, 0),
+  (("abc", "r", "vr-1", "", "", false, false, false, 99, 0, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending"),
-  (("abc", "r", "vr-1", "", "", false, false, true, 99, 10),
+  (("abc", "r", "vr-1", "", "", false, false, true, 99, 10, false),
    "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending")
 ]
 {
   let line = "local commit ${sha} pushed to ${ref}; PR confirmation ${request} verified; ";
   if href != "" then {
     let state = if prState == "CLOSED" then " (closed)" else if prState == "MERGED" then " (merged)" else "";
-    let rec = if recorded then "; finish recorded" else "";
+    let rec = if recorded then (if cleaned then "; finish recorded; worktree detached and pinned credentials revoked" else "; finish recorded") else "";
     "${line}pull request ${href}${state}${rec}"
   }
   else if prPending then "${line}pull request dispatched; outcome unproven, checking GitHub without another create"

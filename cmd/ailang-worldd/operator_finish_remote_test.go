@@ -170,6 +170,8 @@ esac
 		docs := string(readStartFixtureFile(t, "../../docs/QUICKSTART.md"))
 		fixture := "uncertain"
 		switch {
+		case strings.HasSuffix(suffix, "; worktree detached and pinned credentials revoked"):
+			fixture = "cleaned"
 		case strings.HasSuffix(suffix, "; finish recorded"):
 			fixture = "recorded"
 		case strings.HasPrefix(suffix, "PR approval expired"):
@@ -429,6 +431,10 @@ esac
 	t.Run("pr/record-observed", func(t *testing.T) {
 		p.recordObserved(t, row, card, scope.ExpiresAt, turn, refs, pushes, log, snapshot)
 		status(t, "pull request "+url+"; finish recorded", url)
+	})
+	t.Run("pr/cleanup", func(t *testing.T) {
+		p.finishCleanupRows(t, row, turn, snapshot, log)
+		status(t, "pull request "+url+"; finish recorded; worktree detached and pinned credentials revoked", url)
 	})
 }
 

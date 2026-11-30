@@ -210,7 +210,7 @@ func runEpisodeFinishWith(args []string, stdout, stderr io.Writer, env sessionEn
 	}
 	if mode == "finished" {
 		if branchErr == nil {
-			finishDetach(query, wt, stderr)
+			finishDetach(query, wt, previous, stderr)
 		}
 		fmt.Fprintf(stdout, "episode %s is already finished: %s\n%s\n", ep, rep.Finish.PR.URL, rep.Finish.PR.URL)
 		return revoke()
@@ -490,7 +490,7 @@ func runEpisodeFinishWith(args []string, stdout, stderr io.Writer, env sessionEn
 	}
 	finishStep("record")
 	if outcome == "done" {
-		finishDetach(query, wt, stderr)
+		finishDetach(query, wt, sha, stderr)
 	}
 	if rc := revoke(); rc != exitOK {
 		return rc

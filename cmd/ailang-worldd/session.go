@@ -591,11 +591,40 @@ func revokeEpisodeCredentials(ctx context.Context, st *store.Credentials, episod
 	if len(rows) == 0 {
 		return fmt.Errorf("refusing: episode %s has no session credential: %w", episode, errNoEpisodeCredential)
 	}
+	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if err := authority.Revoke(ctx, st, row.CredentialID); err != nil {
+		ids = append(ids, row.CredentialID)
+	}
+	return revokeSessionIDs(ctx, st, episode, ids, stdout, false)
+}
+
+func revokeSessionIDs(ctx context.Context, st *store.Credentials, episode string, ids []string, stdout io.Writer, verify bool) error {
+	if verify {
+		var present []string
+		for _, id := range ids {
+			row, found, err := st.ResolveSession(ctx, id)
+			if err != nil {
+				return err
+			}
+			if found {
+				if row.EpisodeID != episode {
+					return store.ErrOperatorConflict
+				}
+				present = append(present, id)
+			}
+		}
+		ids = present
+	}
+	for _, id := range ids {
+		if err := authority.Revoke(ctx, st, id); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "revoked session credential %s\n", row.CredentialID)
+		if verify {
+			if _, found, err := st.ResolveSession(ctx, id); err != nil || found {
+				return fmt.Errorf("%w: credential revocation unproven: %v", store.ErrOperatorConflict, err)
+			}
+		}
+		fmt.Fprintf(stdout, "revoked session credential %s\n", id)
 	}
 	return nil
 }

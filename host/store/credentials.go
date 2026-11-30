@@ -630,10 +630,24 @@ func (c *Credentials) ListSessions(ctx context.Context, episodeID string, limit 
 	return listSessions(ctx, c.db, c.version, episodeID, limit)
 }
 
+// ListEpisodeSessions reads one exact episode's complete credential set at
+// the point cleanup freezes its targets. ListSessions retains its CLI cap.
+func (c *Credentials) ListEpisodeSessions(ctx context.Context, episodeID string) ([]SessionRow, error) {
+	if err := requireDeadline(ctx); err != nil {
+		return nil, err
+	}
+	if episodeID == "" {
+		return nil, ErrOperatorInput
+	}
+	return listSessions(ctx, c.db, c.version, episodeID, 0, true)
+}
+
 // listSessions is ListSessions at a schema version; LegacySessions reuses it
 // on a schema-4 world store, whose table has the five version-1 columns.
-func listSessions(ctx context.Context, db *sql.DB, version int, episodeID string, limit int) ([]SessionRow, error) {
-	if limit <= 0 || limit > MaxListSessions {
+func listSessions(ctx context.Context, db *sql.DB, version int, episodeID string, limit int, all ...bool) ([]SessionRow, error) {
+	if len(all) != 0 && all[0] {
+		limit = -1 // SQLite LIMIT -1 returns the complete set.
+	} else if limit <= 0 || limit > MaxListSessions {
 		limit = MaxListSessions
 	}
 	q := sessionColumns(version) + ` FROM session_credentials`

@@ -66,6 +66,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		"  case \" $* \" in *' push '*) printf '%s\\n' \"$*\" >> "+shellQuote(pushLog)+"; if [ -e "+shellQuote(witness+".enabled")+" ]; then "+checkLock+" fi; if [ -e "+shellQuote(race)+" ]; then "+shellQuote(repo.git)+" --git-dir="+shellQuote(p.bare)+" update-ref refs/heads/"+branch+" "+other+"; fi;; esac\n"+
 		"  n=$#; for a; do [ \"$a\" = "+shellQuote(fixtureFinishRemote)+" ] && a="+shellQuote(p.bare)+"; set -- \"$@\" \"$a\"; done; shift \"$n\"; exec "+shellQuote(repo.git)+" \"$@\";;\n"+
 		"esac\n"+
+		"case \" $* \" in *' update-ref --no-deref HEAD '*) if [ -e "+shellQuote(filepath.Join(f.home, "ignore-detach"))+" ]; then exit 0; fi;; esac\n"+
 		"for arg; do case \"$arg\" in commit-tree|update-ref|read-tree) printf '%s\\n' \"$arg\" >> "+shellQuote(p.effectTrace)+";; esac; done\n"+
 		"exec "+shellQuote(repo.git)+" \"$@\"\n")
 	// The installed runner record pins the new fake git, as newFinishRoute's does.

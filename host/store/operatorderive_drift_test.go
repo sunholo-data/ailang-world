@@ -102,17 +102,17 @@ func TestOperatorDerivationLaws(t *testing.T) {
 		},
 		"finishRemoteLine": func(tb testing.TB, a []any) any {
 			j := OperatorFinishJournal{Commit: OperatorFinishLocalCommit{SHA: sketchtest.Str(tb, a, 0)},
-				Pushed: OperatorFinishPushed{Ref: sketchtest.Str(tb, a, 1)},
-				PR:     OperatorFinishPR{State: sketchtest.Str(tb, a, 4), ID: pick(sketchtest.Bool(tb, a, 7), "PR_id", "")},
+				Pushed:    OperatorFinishPushed{Ref: sketchtest.Str(tb, a, 1)},
+				PR:        OperatorFinishPR{State: sketchtest.Str(tb, a, 4), ID: pick(sketchtest.Bool(tb, a, 7), "PR_id", "")},
 				RecordRef: pick(sketchtest.Bool(tb, a, 5), "sha256:rec", ""), PRPending: sketchtest.Bool(tb, a, 6)}
-			return j.RemoteStatus(sketchtest.Str(tb, a, 2), sketchtest.Str(tb, a, 3), sketchtest.Int(tb, a, 8), sketchtest.Int(tb, a, 9))
+			return j.RemoteStatus(sketchtest.Str(tb, a, 2), sketchtest.Str(tb, a, 3), sketchtest.Int(tb, a, 8), sketchtest.Int(tb, a, 9), sketchtest.Bool(tb, a, 10))
 		},
 		"finishPRNumber": func(tb testing.TB, a []any) any {
 			return int64(OperatorFinishPRNumber(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1)))
 		},
 		"mintResolution": func(tb testing.TB, a []any) any {
 			in := OperatorMintInput{Attempt: OperatorMintAttempt{Catalogue: sketchtest.Int(tb, a, 0)},
-				Profile: approval.ProfileRef{Digest: sketchtest.Str(tb, a, 2), Project: sketchtest.Str(tb, a, 3)},
+				Profile:   approval.ProfileRef{Digest: sketchtest.Str(tb, a, 2), Project: sketchtest.Str(tb, a, 3)},
 				TokenPath: sketchtest.Str(tb, a, 4), Start: EpisodeStart{Episode: "ep-1", StartedAt: "2026-11-30T10:00:00Z"}}
 			if err := json.Unmarshal([]byte(sketchtest.Str(tb, a, 1)), &in.Grants); err != nil {
 				tb.Fatalf("grants %q: %v", sketchtest.Str(tb, a, 1), err)

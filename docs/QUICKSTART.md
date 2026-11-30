@@ -2302,6 +2302,18 @@ record, the card and `finish-status` show:
 local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL; finish recorded
 ```
 
+Once the runner has read back the record, it freezes the finished worktree and
+the episode's credential IDs. The card keeps its pull request link during
+cleanup. The runner detaches at the finished commit and verifies that each
+frozen credential is revoked. A conflicting HEAD keeps the action awaiting
+cleanup. A credential resumed after the runner froze the set remains active.
+After cleanup, the action state is `succeeded` and the card and `finish-status` show:
+
+<!-- operator-finish-pr-cleaned-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL; finish recorded; worktree detached and pinned credentials revoked
+```
+
 If the branch already exists on the remote at another commit, the runner prints
 `the approved branch already exists on the remote at another commit; the local
 commit is retained and nothing was pushed`. If a push was dispatched and its

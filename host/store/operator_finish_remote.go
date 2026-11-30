@@ -101,7 +101,7 @@ func (p OperatorFinishPR) Href(repo string) string {
 
 // RemoteStatus projects the durable result shared by the CLI and action card.
 // The caller supplies the pinned repository's validated PR URL if observed.
-func (j OperatorFinishJournal) RemoteStatus(request, href string, now, expiresAt int64) string {
+func (j OperatorFinishJournal) RemoteStatus(request, href string, now, expiresAt int64, cleaned bool) string {
 	line := fmt.Sprintf("local commit %s pushed to %s; PR confirmation %s verified; ", j.Commit.SHA, j.Pushed.Ref, request)
 	switch {
 	case href != "":
@@ -114,6 +114,9 @@ func (j OperatorFinishJournal) RemoteStatus(request, href string, now, expiresAt
 		}
 		if j.RecordRef != "" {
 			line += "; finish recorded"
+			if cleaned {
+				line += "; worktree detached and pinned credentials revoked"
+			}
 		}
 		return line
 	case j.PRPending:

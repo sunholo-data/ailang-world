@@ -130,10 +130,14 @@ func finishReusableApproval(record *daemon.EpisodeFinish, mode string, want brok
 
 // finishDetach uses the existing bounded worktree.Output/runGit boundary.
 // The worktree package is outside this milestone's allowed edit paths.
-func finishDetach(query func(...string) (string, error), wt string, stderr io.Writer) {
-	if _, err := query("-c", "core.hooksPath=/dev/null", "checkout", "--detach"); err != nil {
-		fmt.Fprintf(stderr, "warning: git -C %s checkout --detach: %s\n", wt, strings.ReplaceAll(err.Error(), "\n", " "))
+func finishDetach(query func(...string) (string, error), wt, sha string, stderr io.Writer) error {
+	// Replace HEAD itself at the same OID. Git compares the old OID and does
+	// not check out files or touch the branch, even in a dirty worktree.
+	_, err := query("-c", "core.hooksPath=/dev/null", "update-ref", "--no-deref", "HEAD", sha, sha)
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: git -C %s detach HEAD: %s\n", wt, strings.ReplaceAll(err.Error(), "\n", " "))
 	}
+	return err
 }
 
 func finishStep(step string) {
@@ -145,12 +149,23 @@ func finishStep(step string) {
 // Test seam for a failure after the credentials store has opened successfully.
 var finishRevokeCredentials = revokeEpisodeCredentials
 
-func finishRevoke(ctx context.Context, credentials, ep string, stdout io.Writer) error {
+type finishRevokeTarget struct {
+	ids    []string
+	runner store.OperatorHeartbeat
+}
+
+func finishRevoke(ctx context.Context, credentials, ep string, stdout io.Writer, pinned ...finishRevokeTarget) error {
 	creds, err := store.OpenCredentials(credentials)
 	if err != nil {
 		return err
 	}
 	defer creds.Close()
+	if len(pinned) != 0 {
+		if err := liveRunner(ctx, creds, pinned[0].runner); err != nil {
+			return err
+		}
+		return revokeSessionIDs(ctx, creds, ep, pinned[0].ids, stdout, true)
+	}
 	err = finishRevokeCredentials(ctx, creds, ep, stdout)
 	if errors.Is(err, errNoEpisodeCredential) {
 		fmt.Fprintln(stdout, "session already closed")

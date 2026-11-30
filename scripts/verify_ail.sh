@@ -628,7 +628,7 @@ OPERATORACTION_TESTS = {  # function -> number of named inline tests
     "countAllowed": 3,
     # row 275 follow-up B: the operator derivations
     "runnerAvailable": 11, "launchProcessStatus": 7, "startReviewFound": 6, "finishReviewFound": 7,
-    "finishRemoteLine": 8, "finishPRNumber": 12, "mintResolution": 3, "startActionShape": 2,
+    "finishRemoteLine": 9, "finishPRNumber": 12, "mintResolution": 3, "startActionShape": 2,
     "finishActionShape": 2,
 }
 required = {"%s_test_%d" % (f, i) for f, n in OPERATORACTION_TESTS.items() for i in range(1, n + 1)}
