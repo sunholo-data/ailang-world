@@ -18,18 +18,13 @@
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal", "publishOutcome"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestApprovalLawBrokerSketchRows"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["admitVerdict", "mintMismatch", "allowanceDrawRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalLawSketchRows"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalValidationSketchRows"},
-    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishScopeRefusal"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestPublishScopeSketchRows"}
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishScopeRefusal"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestPublishScopeSketchRows"},
+    {"source": "design_docs/sketches/policylaw.ail", "laws": ["graderCheckRefusal", "graderName", "graderCwd", "graderTimeout", "graderClass", "presetPinFits", "finishCheckRefusal", "launchModeOf", "launchWallSeconds", "sessionGrantsText", "outcomeClass", "outcomeCategory", "entriesFrom", "entriesTo", "outcomeRule"], "test": "cmd/ailang-worldd/policylaw_drift_test.go", "func": "TestPolicyLawSketchRows"},
+    {"source": "design_docs/sketches/policylaw.ail", "laws": ["intentRefusal", "effectIntentRefusal", "effectInvocationShape"], "test": "host/store/policylaw_drift_test.go", "func": "TestJournalIntentPolicyLaws"}
   ],
   "unbound": [
   ],
-  "go_only": [
-    {"id": "preset-checks", "go": "cmd/ailang-worldd/preset.go", "func": "validateGraderChecks", "what": "grader-check defaults and containment (and pinPresetChecks)", "sprint": "S5"},
-    {"id": "finish-checks", "go": "cmd/ailang-worldd/episode_finish.go", "func": "validateFinishChecks", "what": "the lexical half; EvalSymlinks stays Go", "sprint": "S5"},
-    {"id": "launch-mode", "go": "cmd/ailang-worldd/episode_launch.go", "func": "launchMode", "what": "mode precedence and the 3600 s default", "sprint": "S5"},
-    {"id": "session-grants", "go": "cmd/ailang-worldd/session_new.go", "func": "sessionNewGrants", "what": "preset grant merge and override", "sprint": "S5"},
-    {"id": "finish-outcome", "go": "cmd/ailang-worldd/episode_finish.go", "func": "finishOutcome", "what": "check result -> PASS/FAIL class", "sprint": "S5"},
-    {"id": "journal-intent-validation", "go": "host/store/journal.go", "func": "validateIntent", "what": "intent field rules (and validateEffectIntent, effectInvocationShape)", "sprint": "S5"}
-  ],
+  "go_only": [],
   "sources": [
     {"path": "design_docs/sketches/execargs.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/effectbroker.ail", "role": "mirrored"},
@@ -40,6 +35,7 @@
     {"path": "design_docs/sketches/worlddapi.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/operatoraction.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/approvallaw.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/policylaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/logepoch.ail", "role": "history", "note": "predecessor of world/logepoch.ail; proof-only, no Go mirror"},
     {"path": "design_docs/sketches/transitions.ail", "role": "history", "note": "predecessor of world/transitions.ail; proof-only"},

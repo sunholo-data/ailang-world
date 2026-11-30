@@ -1,0 +1,449 @@
+module sketches/policylaw
+
+-- Preset, launch, session and journal policy (queue row 275 S5; w-ailang-semantic-share §4.1
+-- #10-#12). Each law is a decision that was, until this sketch, written only in Go. Go keeps the
+-- I/O and the parts that are not decisions (strict JSON decoding, filepath.Clean, EvalSymlinks,
+-- shell quoting, byte truncation, the float timer guard); these functions are the order and the
+-- defaults. The drift tests replay every row through the Go:
+--   * graderCheckRefusal, graderName, graderCwd, graderTimeout, graderClass, presetPinFits ->
+--     cmd/ailang-worldd/preset.go validateGraderChecks and pinPresetChecks;
+--   * finishCheckRefusal -> cmd/ailang-worldd/episode_finish.go validateFinishChecks (the lexical
+--     half; the symlink half stays Go);
+--   * launchModeOf, launchWallSeconds -> cmd/ailang-worldd/episode_launch.go launchMode;
+--   * sessionGrantsText -> cmd/ailang-worldd/session_new.go sessionNewGrants (with the se-tools
+--     preset's grant set);
+--   * outcomeClass, outcomeCategory, entriesFrom, entriesTo, outcomeRule ->
+--     cmd/ailang-worldd/episode_finish.go finishOutcome;
+--     all bound by cmd/ailang-worldd/policylaw_drift_test.go;
+--   * intentRefusal, effectIntentRefusal, effectInvocationShape -> host/store/journal.go
+--     validateIntent, validateEffectIntent, effectInvocationShape, bound by
+--     host/store/policylaw_drift_test.go.
+--
+-- A refusal is a short code; "" accepts.
+
+import std/string (startsWith, substring, length, split, join, intToStr, stringToInt)
+import std/list (reverse)
+
+-- ── Preset grader checks (validateGraderChecks, pinPresetChecks) ──────────────────────────────
+
+-- The first refusal for one grader entry. argvCount and emptyArg describe the argv as decoded;
+-- nameDup is a name (given or defaulted) already taken by an earlier entry; cwdAbs and
+-- cwdEscapes are the lexical containment facts Go reads with filepath.IsAbs and filepath.Clean.
+export func graderCheckRefusal(argvCount: int, emptyArg: bool, nameDup: bool, cwdAbs: bool,
+                               cwdEscapes: bool) -> string ! {}
+ensures { ((result == "") == (argvCount >= 1 && !emptyArg && !nameDup && !cwdAbs && !cwdEscapes))
+          && ((argvCount < 1 || emptyArg) == (result == "argv")) }
+tests [
+  ((1, false, false, false, false), ""),
+  ((3, false, false, false, false), ""),
+  ((0, false, false, false, false), "argv"),
+  ((2, true, false, false, false), "argv"),
+  ((0, true, true, true, true), "argv"),
+  ((2, false, true, false, false), "duplicate"),
+  ((2, false, true, true, false), "duplicate"),
+  ((2, false, false, true, false), "cwd"),
+  ((2, false, false, false, true), "cwd")
+]
+{
+  if argvCount < 1 || emptyArg then "argv"
+  else if nameDup then "duplicate"
+  else if cwdAbs || cwdEscapes then "cwd"
+  else ""
+}
+
+-- An unnamed grader is named after its program: argv[0] after its last "/".
+export func graderName(name: string, argv0: string) -> string ! {}
+tests [
+  (("unit", "go"), "unit"),
+  (("", "go"), "go"),
+  (("", "./scripts/check.sh"), "check.sh"),
+  (("", "/usr/bin/make"), "make"),
+  (("", "tools/"), "")
+]
+{
+  if name != "" then name
+  else match reverse(split(argv0, "/")) {
+    [] => argv0,
+    last :: _ => last
+  }
+}
+
+export func graderCwd(cwd: string) -> string ! {}
+ensures { (cwd == "" && result == ".") || (cwd != "" && result == cwd) }
+tests [
+  ("", "."),
+  ("backend", "backend"),
+  (".", ".")
+]
+{
+  if cwd == "" then "." else cwd
+}
+
+-- An unset (zero) timeout defaults to 900 seconds.
+export func graderTimeout(timeoutS: int) -> int ! {}
+ensures { (timeoutS == 0 && result == 900) || (timeoutS != 0 && result == timeoutS) }
+tests [
+  (0, 900),
+  (30, 30),
+  (3600, 3600)
+]
+{
+  if timeoutS == 0 then 900 else timeoutS
+}
+
+export func graderClass(unsandboxed: bool) -> string ! {}
+ensures { (unsandboxed && result == "UNSANDBOXED") || (!unsandboxed && result == "sandboxed") }
+tests [
+  (true, "UNSANDBOXED"),
+  (false, "sandboxed")
+]
+{
+  if unsandboxed then "UNSANDBOXED" else "sandboxed"
+}
+
+-- A sandboxed check pins to a profile command only when the command's argv is a prefix of the
+-- check's, the rest of the check's argv fits the command's grammar (execargs.ail's matchArgs),
+-- the check runs at the profile root, and its timeout is positive and within the profile's.
+-- An unsandboxed check is not pinned and always fits.
+export func presetPinFits(unsandboxed: bool, prefixMatched: bool, argsOk: bool, cwdIsRoot: bool,
+                          timeoutS: int, profileTimeoutMs: int) -> bool ! {}
+ensures { result == (unsandboxed || (prefixMatched && argsOk && cwdIsRoot && timeoutS > 0
+                                     && timeoutS * 1000 <= profileTimeoutMs)) }
+tests [
+  ((false, true, true, true, 9, 9000), true),
+  ((false, true, true, true, 900, 9000), false),
+  ((false, true, false, true, 9, 9000), false),
+  ((false, true, true, false, 9, 9000), false),
+  ((false, false, true, true, 9, 9000), false),
+  ((false, true, true, true, 0, 9000), false),
+  ((true, false, false, false, 900, 9000), true)
+]
+{
+  unsandboxed || (prefixMatched && argsOk && cwdIsRoot && timeoutS > 0
+                  && timeoutS * 1000 <= profileTimeoutMs)
+}
+
+-- ── Finish checks (validateFinishChecks, the lexical half) ────────────────────────────────────
+
+-- The first refusal for one check at finish: a non-empty unique name, 1..32 argv items, every
+-- field (name and argv) 1..1024 bytes, a lexically local cwd, 0 < timeout <= 86400, and a pinned
+-- sandbox command unless the check is unsandboxed. fieldMinBytes and fieldMaxBytes are the
+-- shortest and longest field. The cwd's symlink resolution follows in Go.
+export func finishCheckRefusal(nameEmpty: bool, nameDup: bool, argvCount: int, fieldMinBytes: int,
+                               fieldMaxBytes: int, cwdLocal: bool, timeoutS: int,
+                               unsandboxed: bool, execPinned: bool) -> string ! {}
+ensures { (result == "") == (!nameEmpty && !nameDup && argvCount >= 1 && argvCount <= 32
+                             && fieldMinBytes >= 1 && fieldMaxBytes <= 1024 && cwdLocal
+                             && timeoutS > 0 && timeoutS <= 86400 && (unsandboxed || execPinned)) }
+tests [
+  ((false, false, 2, 1, 4, true, 60, false, true), ""),
+  ((false, false, 32, 1, 1024, true, 86400, true, false), ""),
+  ((true, false, 2, 1, 4, true, 60, false, true), "name"),
+  ((false, true, 2, 1, 4, true, 60, false, true), "name"),
+  ((false, false, 0, 1, 1, true, 60, false, true), "argv"),
+  ((false, false, 33, 1, 4, true, 60, false, true), "argv"),
+  ((false, false, 2, 0, 4, true, 60, false, true), "field"),
+  ((false, false, 2, 1, 1025, true, 60, false, true), "field"),
+  ((false, false, 2, 1, 4, false, 60, false, true), "cwd-timeout"),
+  ((false, false, 2, 1, 4, true, 0, false, true), "cwd-timeout"),
+  ((false, false, 2, 1, 4, true, 86401, false, true), "cwd-timeout"),
+  ((false, false, 2, 1, 4, true, 60, false, false), "exec")
+]
+{
+  if nameEmpty || nameDup then "name"
+  else if argvCount < 1 || argvCount > 32 then "argv"
+  else if fieldMinBytes < 1 || fieldMaxBytes > 1024 then "field"
+  else if !cwdLocal || timeoutS <= 0 || timeoutS > 86400 then "cwd-timeout"
+  else if !unsandboxed && !execPinned then "exec"
+  else ""
+}
+
+-- ── Launch mode (launchMode) ──────────────────────────────────────────────────────────────────
+
+-- The flags override the preset; both flags together refuse; with neither, the preset's mode,
+-- else interactive. The preset parser admits only "", interactive and headless.
+export func launchModeOf(presetMode: string, headless: bool, interactive: bool) -> string ! {}
+requires { presetMode == "" || presetMode == "interactive" || presetMode == "headless" }
+ensures { ((result == "conflict") == (headless && interactive))
+          && (!(headless && !interactive) || result == "headless")
+          && (!(interactive && !headless) || result == "interactive")
+          && (headless || interactive || presetMode == "" || result == presetMode)
+          && (headless || interactive || presetMode != "" || result == "interactive") }
+tests [
+  (("", false, false), "interactive"),
+  (("headless", false, false), "headless"),
+  (("interactive", false, false), "interactive"),
+  (("interactive", true, false), "headless"),
+  (("headless", false, true), "interactive"),
+  (("", true, true), "conflict")
+]
+{
+  if headless && interactive then "conflict"
+  else if headless then "headless"
+  else if interactive then "interactive"
+  else if presetMode != "" then presetMode
+  else "interactive"
+}
+
+-- A headless launch's wall cap in seconds: the preset's positive deadline, else 3600. Only a
+-- headless launch has one (0 otherwise). A deadline past what a time.Duration can hold with a
+-- minute to spare refuses (-1). Go's float guard for a deadline below timer resolution has no
+-- integer case and stays Go.
+export func launchWallSeconds(mode: string, presetDeadline: int) -> int ! {}
+ensures { (mode != "headless" && result == 0)
+          || (mode == "headless" && presetDeadline <= 0 && result == 3600)
+          || (mode == "headless" && presetDeadline > 0 && presetDeadline <= 9223371976
+              && result == presetDeadline)
+          || (mode == "headless" && presetDeadline > 9223371976 && result == -1) }
+tests [
+  (("interactive", 120), 0),
+  (("headless", 0), 3600),
+  (("headless", 120), 120),
+  (("headless", 9223371976), 9223371976),
+  (("headless", 9223371977), -1)
+]
+{
+  if mode != "headless" then 0
+  else if presetDeadline <= 0 then 3600
+  else if presetDeadline > 9223371976 then -1
+  else presetDeadline
+}
+
+-- ── Session grants (sessionNewGrants) ─────────────────────────────────────────────────────────
+
+type Grant = {effect: string, scope: string, budget: int}
+
+-- The se-tools preset: ten worktree grants, each with the session's budget.
+func seToolsGrants(budget: int) -> [Grant] {
+  [ {effect: "Workspace.Read", scope: "worktree", budget: budget},
+    {effect: "Workspace.Write", scope: "worktree", budget: budget},
+    {effect: "Ailang.Check", scope: "worktree", budget: budget},
+    {effect: "Ailang.Run", scope: "worktree", budget: budget},
+    {effect: "Ailang.RunEnv", scope: "worktree", budget: budget},
+    {effect: "Ailang.RunNet", scope: "worktree", budget: budget},
+    {effect: "Ailang.Discover", scope: "worktree", budget: budget},
+    {effect: "Ailang.CLI", scope: "worktree", budget: budget},
+    {effect: "Workspace.Exec", scope: "worktree", budget: budget},
+    {effect: "Workspace.Delete", scope: "worktree", budget: budget} ]
+}
+
+func sameKey(a: Grant, b: Grant) -> bool {
+  a.effect == b.effect && a.scope == b.scope
+}
+
+func anyKey(gs: [Grant], e: Grant) -> bool {
+  match gs {
+    [] => false,
+    g :: rest => sameKey(g, e) || anyKey(rest, e)
+  }
+}
+
+func replaceKey(gs: [Grant], e: Grant) -> [Grant] {
+  match gs {
+    [] => [],
+    g :: rest => (if sameKey(g, e) then e else g) :: replaceKey(rest, e)
+  }
+}
+
+func appendGrant(gs: [Grant], e: Grant) -> [Grant] {
+  match gs {
+    [] => [e],
+    g :: rest => g :: appendGrant(rest, e)
+  }
+}
+
+-- Each explicit grant replaces every grant with its effect and scope, else it is appended.
+func mergeGrants(gs: [Grant], extra: [Grant]) -> [Grant] {
+  match extra {
+    [] => gs,
+    e :: rest => mergeGrants(if anyKey(gs, e) then replaceKey(gs, e) else appendGrant(gs, e), rest)
+  }
+}
+
+func renderGrant(g: Grant) -> string {
+  join("", [g.effect, "=", g.scope, ":", intToStr(g.budget)])
+}
+
+func renderGrants(gs: [Grant]) -> [string] {
+  match gs {
+    [] => [],
+    g :: rest => renderGrant(g) :: renderGrants(rest)
+  }
+}
+
+-- The session's grants, rendered "EFFECT=SCOPE:BUDGET" space-separated in order (grantList), or
+-- the refusal: an unknown preset, or no grants at all.
+export func sessionGrantsText(preset: string, budget: int, extra: [Grant]) -> string ! {}
+tests [
+  (("", 5, [{effect: "fs.read", scope: "/tmp/b", budget: 1}]), "fs.read=/tmp/b:1"),
+  (("", 5, []), "no-grants"),
+  (("ops", 5, []), "unknown-preset"),
+  (("", 5, [{effect: "a", scope: "x", budget: 1}, {effect: "a", scope: "x", budget: 2}]), "a=x:2"),
+  (("", 5, [{effect: "a", scope: "x", budget: 1}, {effect: "a", scope: "y", budget: 2}]), "a=x:1 a=y:2"),
+  (("se-tools", 4, []), "Workspace.Read=worktree:4 Workspace.Write=worktree:4 Ailang.Check=worktree:4 Ailang.Run=worktree:4 Ailang.RunEnv=worktree:4 Ailang.RunNet=worktree:4 Ailang.Discover=worktree:4 Ailang.CLI=worktree:4 Workspace.Exec=worktree:4 Workspace.Delete=worktree:4"),
+  (("se-tools", 4, [{effect: "Ailang.Run", scope: "worktree", budget: 9}, {effect: "Model.Infer", scope: "any", budget: 1}]), "Workspace.Read=worktree:4 Workspace.Write=worktree:4 Ailang.Check=worktree:4 Ailang.Run=worktree:9 Ailang.RunEnv=worktree:4 Ailang.RunNet=worktree:4 Ailang.Discover=worktree:4 Ailang.CLI=worktree:4 Workspace.Exec=worktree:4 Workspace.Delete=worktree:4 Model.Infer=any:1")
+]
+{
+  if preset != "" && preset != "se-tools" then "unknown-preset"
+  else match mergeGrants(if preset == "se-tools" then seToolsGrants(budget) else [], extra) {
+    [] => "no-grants",
+    gs => join(" ", renderGrants(gs))
+  }
+}
+
+-- ── Finish outcome (finishOutcome) ────────────────────────────────────────────────────────────
+
+export func outcomeClass(passed: bool) -> string ! {}
+ensures { (passed && result == "PASS") || (!passed && result == "FAIL") }
+tests [
+  (true, "PASS"),
+  (false, "FAIL")
+]
+{
+  if passed then "PASS" else "FAIL"
+}
+
+export func outcomeCategory(passed: bool) -> string ! {}
+ensures { (passed && result == "") || (!passed && result == "grader_failed") }
+tests [
+  (true, ""),
+  (false, "grader_failed")
+]
+{
+  if passed then "" else "grader_failed"
+}
+
+-- The outcome's entry range: from = max(1, first), to = max(from - 1, last).
+export func entriesFrom(first: int) -> int ! {}
+ensures { result >= 1 && result >= first && (result == 1 || result == first) }
+tests [
+  (0, 1),
+  (1, 1),
+  (7, 7)
+]
+{
+  if first >= 1 then first else 1
+}
+
+export func entriesTo(first: int, last: int) -> int ! {}
+ensures { result >= 0 && result >= first - 1 && result >= last
+          && (result == 0 || result == first - 1 || result == last) }
+tests [
+  ((1, 5), 5),
+  ((7, 3), 6),
+  ((0, 0), 0),
+  ((0, -1), 0)
+]
+{
+  let from = if first >= 1 then first else 1;
+  if from - 1 >= last then from - 1 else last
+}
+
+-- The grading rule's sentence, from the shell-quoted argv (quoting stays Go). A cwd other than
+-- "." is named. The 1024-byte truncation stays Go.
+export func outcomeRule(quotedArgv: string, unsandboxed: bool, cwd: string) -> string ! {}
+tests [
+  (("go test ./...", false, "."), "the operator runs go test ./... sandboxed in the episode worktree after the agent stops"),
+  (("make check", true, "."), "the operator runs make check unsandboxed in the episode worktree after the agent stops"),
+  (("go test ./...", false, "backend"), "the operator runs go test ./... sandboxed in the episode worktree (cwd backend) after the agent stops")
+]
+{
+  let where = if unsandboxed then "unsandboxed" else "sandboxed";
+  let at = if cwd != "." then join("", [" (cwd ", cwd, ")"]) else "";
+  join("", ["the operator runs ", quotedArgv, " ", where, " in the episode worktree", at, " after the agent stops"])
+}
+
+-- ── Journal intents (validateIntent, validateEffectIntent, effectInvocationShape) ─────────────
+
+-- A commit intent's first refusal: a non-empty invocation id that the intent repeats, outside
+-- the effect namespace, then the first unset required ref in this order: WorldRef, EntryHash,
+-- PrevEntryHash, TransitionFn, TransitionRef, Interpreter. (ObservedHead is optional.)
+export func intentRefusal(id: string, invocationId: string, isEffectId: bool, worldRef: bool,
+                          entryHash: bool, prevEntryHash: bool, transitionFn: bool,
+                          transitionRef: bool, interpreter: bool) -> string ! {}
+ensures { (result == "") == (id != "" && invocationId == id && !isEffectId && worldRef && entryHash
+                             && prevEntryHash && transitionFn && transitionRef && interpreter) }
+tests [
+  (("inv-1", "inv-1", false, true, true, true, true, true, true), ""),
+  (("", "", false, true, true, true, true, true, true), "empty"),
+  (("inv-1", "inv-2", false, true, true, true, true, true, true), "mismatch"),
+  (("effect:ep:0", "effect:ep:0", true, true, true, true, true, true, true), "effect-namespace"),
+  (("inv-1", "inv-1", false, false, false, false, false, false, false), "ref:WorldRef"),
+  (("inv-1", "inv-1", false, true, false, true, true, true, true), "ref:EntryHash"),
+  (("inv-1", "inv-1", false, true, true, false, true, true, true), "ref:PrevEntryHash"),
+  (("inv-1", "inv-1", false, true, true, true, false, true, true), "ref:TransitionFn"),
+  (("inv-1", "inv-1", false, true, true, true, true, false, true), "ref:TransitionRef"),
+  (("inv-1", "inv-1", false, true, true, true, true, true, false), "ref:Interpreter")
+]
+{
+  if id == "" then "empty"
+  else if invocationId != id then "mismatch"
+  else if isEffectId then "effect-namespace"
+  else if !worldRef then "ref:WorldRef"
+  else if !entryHash then "ref:EntryHash"
+  else if !prevEntryHash then "ref:PrevEntryHash"
+  else if !transitionFn then "ref:TransitionFn"
+  else if !transitionRef then "ref:TransitionRef"
+  else if !interpreter then "ref:Interpreter"
+  else ""
+}
+
+-- An effect intent's first refusal. The store mints the invocation id and the ordinal, so the
+-- caller must leave both unset; the episode must match; effect and scope must be non-empty; the
+-- request ref must be set.
+export func effectIntentRefusal(episodeId: string, invocationId: string, intentEpisode: string,
+                                ordinal: int, effect: string, scope: string,
+                                requestRefSet: bool) -> string ! {}
+ensures { (result == "") == (episodeId != "" && invocationId == "" && intentEpisode == episodeId
+                             && ordinal == 0 && effect != "" && scope != "" && requestRefSet) }
+tests [
+  (("ep", "", "ep", 0, "Model.Infer", "any", true), ""),
+  (("", "", "", 0, "Model.Infer", "any", true), "episode-empty"),
+  (("ep", "effect:ep:0", "ep", 0, "Model.Infer", "any", true), "invocation-preset"),
+  (("ep", "", "other", 0, "Model.Infer", "any", true), "episode-mismatch"),
+  (("ep", "", "ep", 3, "Model.Infer", "any", true), "ordinal-preset"),
+  (("ep", "", "ep", 0, "", "any", true), "effect-empty"),
+  (("ep", "", "ep", 0, "Model.Infer", "", true), "scope-empty"),
+  (("ep", "", "ep", 0, "Model.Infer", "any", false), "ref:RequestRef")
+]
+{
+  if episodeId == "" then "episode-empty"
+  else if invocationId != "" then "invocation-preset"
+  else if intentEpisode != episodeId then "episode-mismatch"
+  else if ordinal != 0 then "ordinal-preset"
+  else if effect == "" then "effect-empty"
+  else if scope == "" then "scope-empty"
+  else if !requestRefSet then "ref:RequestRef"
+  else ""
+}
+
+-- An effect invocation id is "effect:<episode>:<ordinal>" with a non-empty episode (which may
+-- itself hold colons) and a canonical non-negative decimal ordinal, i.e. exactly what
+-- EffectInvocationID would mint.
+export func effectInvocationShape(id: string) -> bool ! {}
+tests [
+  ("effect:ep:0", true),
+  ("effect:ep:12", true),
+  ("effect:a:b:3", true),
+  ("effect::3", false),
+  ("effect:ep:", false),
+  ("effect:ep:01", false),
+  ("effect:ep:-1", false),
+  ("effect:ep:+1", false),
+  ("effect:ep:x", false),
+  ("effect:ep", false),
+  ("intent:ep:1", false),
+  ("effect:ep:99999999999999999999", false)
+]
+{
+  if !startsWith(id, "effect:") then false
+  else match reverse(split(substring(id, 7, length(id)), ":")) {
+    [] => false,
+    [_] => false,
+    suffix :: initRev =>
+      join(":", reverse(initRev)) != "" && (match stringToInt(suffix) {
+        Some(n) => n >= 0 && intToStr(n) == suffix,
+        None => false
+      })
+  }
+}

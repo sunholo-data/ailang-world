@@ -155,8 +155,9 @@ command -v python3 >/dev/null 2>&1 || {
 # contracted sketch can neither mask a required identity nor perturb the total. Sketches carry EMPTY
 # required sets except design_docs/sketches/effectplan.ail, design_docs/sketches/execargs.ail,
 # design_docs/sketches/decisionpacket.ail, design_docs/sketches/appmanifest.ail,
-# design_docs/sketches/appregistry.ail, design_docs/sketches/operatoraction.ail and
-# design_docs/sketches/approvallaw.ail, whose law proofs are gated by name.
+# design_docs/sketches/appregistry.ail, design_docs/sketches/operatoraction.ail,
+# design_docs/sketches/approvallaw.ail and design_docs/sketches/policylaw.ail, whose law proofs
+# are gated by name.
 # The packages/se-tools transitions (row 134 M5) are likewise outside world/: their contracts are
 # gated by name per module, and they never count toward the world/ total (the S8 floor).
 GATE_LEG_TIMEOUT_S=120   # wall-clock cap per ai-check module leg (Standing Rule 6, V26)
@@ -183,6 +184,7 @@ LEG1_MODULES=(
   design_docs/sketches/execargs.ail
   design_docs/sketches/logepoch.ail
   design_docs/sketches/operatoraction.ail
+  design_docs/sketches/policylaw.ail
   design_docs/sketches/storejournal.ail
   design_docs/sketches/transitions.ail
   design_docs/sketches/worlddapi.ail
@@ -378,6 +380,15 @@ REQUIRED_VERIFIED = {
         "decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal",
         "publishOutcome", "admitVerdict", "mintMismatch", "allowanceDrawRefusal",
         "operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal", "publishScopeRefusal"},
+    # Preset, launch, session and journal policy (queue row 275 S5): Go mirrors in
+    # cmd/ailang-worldd (preset.go, episode_finish.go, episode_launch.go) and host/store
+    # (journal.go), bound by cmd/ailang-worldd/policylaw_drift_test.go and
+    # host/store/policylaw_drift_test.go. graderName, sessionGrantsText, outcomeRule and
+    # effectInvocationShape carry no contract (string and list builders) and are gated by Leg 2h.
+    "design_docs/sketches/policylaw.ail": {
+        "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
+        "finishCheckRefusal", "launchModeOf", "launchWallSeconds", "outcomeClass",
+        "outcomeCategory", "entriesFrom", "entriesTo", "intentRefusal", "effectIntentRefusal"},
     "design_docs/sketches/decisionpacket.ail": {
         "policyCode", "scheduleWellFormed", "mintable", "mintedScheduleWellFormed",
         "producerFieldsOk", "sameRef", "packetRefusal", "samePair", "lifecycleOk"},
@@ -679,6 +690,51 @@ if len(tests) != len(required):
     sys.stderr.write("✗ approval law sketch test leg: expected exactly %d named tests[], got %d\n"
                      % (len(required), len(tests))); sys.exit(1)
 print("   ✓ all %d approval law sketch named tests pass" % len(required))
+PY
+
+# ── Leg 2h — the policy-law sketch's named inline tests (queue row 275 S5) ──
+# The drift tests in cmd/ailang-worldd and host/store replay these rows through the Go; this leg
+# runs the sketch's own AILANG bodies against every row with the pinned binary. Exact name set,
+# as in Leg 2c. Run from design_docs/.
+echo "── Leg 2h: policy law sketch named inline tests"
+( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/policylaw.ail )
+rc=$?
+if [ "$rc" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sketches/policylaw.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+# other exit codes advisory — the JSON parse below is authoritative
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+POLICYLAW_TESTS = {  # function -> number of named inline tests
+    "graderCheckRefusal": 9, "graderName": 5, "graderCwd": 3, "graderTimeout": 3, "graderClass": 2,
+    "presetPinFits": 7, "finishCheckRefusal": 12, "launchModeOf": 6, "launchWallSeconds": 5,
+    "sessionGrantsText": 7, "outcomeClass": 2, "outcomeCategory": 2, "entriesFrom": 3,
+    "entriesTo": 4, "outcomeRule": 3, "intentRefusal": 10, "effectIntentRefusal": 8,
+    "effectInvocationShape": 12,
+}
+required = {"%s_test_%d" % (f, i) for f, n in POLICYLAW_TESTS.items() for i in range(1, n + 1)}
+raw = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
+i = raw.find("{")
+if i < 0:
+    sys.stderr.write("✗ policy law sketch test leg: no JSON object in output\n"); sys.exit(1)
+try:
+    d = json.loads(raw[i:])
+except Exception as e:
+    sys.stderr.write("✗ policy law sketch test leg: could not parse test JSON (%s)\n" % e); sys.exit(1)
+tests = d.get("tests", [])
+by_name = {t.get("name"): t.get("status") for t in tests}
+bad = ["%s=%s" % (n, "MISSING" if by_name.get(n) is None else by_name.get(n))
+       for n in sorted(required) if by_name.get(n) != "pass"]
+if bad:
+    sys.stderr.write("✗ policy law sketch test leg: required named tests missing/failing: %s\n" % ", ".join(bad)); sys.exit(1)
+if d.get("failed_tests", 0):
+    sys.stderr.write("✗ policy law sketch test leg: failed_tests == %s\n" % d.get("failed_tests")); sys.exit(1)
+if len(tests) != len(required):
+    sys.stderr.write("✗ policy law sketch test leg: expected exactly %d named tests[], got %d\n"
+                     % (len(required), len(tests))); sys.exit(1)
+print("   ✓ all %d policy law sketch named tests pass" % len(required))
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

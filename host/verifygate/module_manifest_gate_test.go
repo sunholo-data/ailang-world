@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 32 || ailFiles != 30 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 32 / 30", files, ailFiles)
+	if files != 33 || ailFiles != 31 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 33 / 31", files, ailFiles)
 	}
 	return nil
 }
@@ -218,7 +218,7 @@ func requirePristineControl(t *testing.T, root string) string {
 	return out
 }
 
-const pristineMarker = "✓ 16/16 required world/ identities verified across 30 module(s)"
+const pristineMarker = "✓ 16/16 required world/ identities verified across 31 module(s)"
 
 // pristineControlCovers is requirePristineControl's contract as a predicate: it returns the shared
 // control's output only when that run carries the marker AND root is digest-identical to the root
@@ -228,8 +228,8 @@ func pristineControlCovers(root string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("shared pristine control could not run: %v", err)
 	}
-	if files != 32 {
-		return "", "", fmt.Errorf("shared pristine control digested %d files, want 32", files)
+	if files != 33 {
+		return "", "", fmt.Errorf("shared pristine control digested %d files, want 33", files)
 	}
 	mine, mineFiles, err := isolatedTreeDigest(root)
 	if err != nil {
@@ -332,8 +332,8 @@ func TestModuleManifestRejectsStrayModule(t *testing.T) {
 	t.Parallel()
 	root := newIsolatedGateRoot(t)
 	control := requirePristineControl(t, root)
-	if got := strings.Count(control, "\n   ai-check "); got != 30 {
-		t.Fatalf("pristine control emitted %d ai-check lines, want 30", got)
+	if got := strings.Count(control, "\n   ai-check "); got != 31 {
+		t.Fatalf("pristine control emitted %d ai-check lines, want 31", got)
 	}
 	probe := filepath.Join(root, "world", "_stray_manifest_probe.ail")
 	const source = "module world/_stray_manifest_probe\n\nexport func strayId(x: int) -> int = x\n"
@@ -527,6 +527,11 @@ func TestExecGateArmsAreLoadBearing(t *testing.T) {
 			"decisionWindowMax) MISSING from verify.results[]"},
 		{"approval sketch tests", "design_docs/sketches/approvallaw.ail", `((false, 100, 50, 200, false), "digest-mismatch")`, `((false, 100, 50, 200, false), "admit")`,
 			"approval law sketch test leg: required named tests missing/failing: admitVerdict_test_6="},
+		// Row 275 S5: the policy-law sketch, the same two ways (Leg 1, Leg 2h).
+		{"policy sketch contract", "design_docs/sketches/policylaw.ail", "ensures { (timeoutS == 0 && result == 900) || (timeoutS != 0 && result == timeoutS) }\n", "",
+			"graderTimeout) MISSING from verify.results[]"},
+		{"policy sketch tests", "design_docs/sketches/policylaw.ail", `(("headless", 0), 3600),`, `(("headless", 0), 3601),`,
+			"policy law sketch test leg: required named tests missing/failing: launchWallSeconds_test_2="},
 	}
 	for _, arm := range arms {
 		t.Run(arm.name, func(t *testing.T) {
@@ -593,6 +598,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
   design_docs/sketches/execargs.ail
   design_docs/sketches/logepoch.ail
   design_docs/sketches/operatoraction.ail
+  design_docs/sketches/policylaw.ail
   design_docs/sketches/storejournal.ail
   design_docs/sketches/transitions.ail
   design_docs/sketches/worlddapi.ail

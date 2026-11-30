@@ -63,8 +63,9 @@ refuses a3 "effectDispatchLawful has tests rows but is neither bound nor unbound
 mutate a4 'inv["unbound"].append({"source": "design_docs/sketches/worlddapi.ail", "law": "clampLimit", "go": "host/daemon/handlers.go", "why": "x", "sprint": "S1b"})'
 refuses a4 "is both bound and unbound"
 
-# A5 — a go_only entry names a function its file does not define (a stale inventory).
-mutate a5 'inv["go_only"][1]["func"] = "NoSuchRefusal"'
+# A5 — a go_only entry names a function its file does not define (a stale inventory). The
+# inventory's go_only is empty since row 275 S5, so the arm adds the entry it breaks.
+mutate a5 'inv["go_only"].append({"id": "stale", "go": "cmd/ailang-worldd/preset.go", "func": "NoSuchRefusal", "what": "x", "sprint": "S6"})'
 refuses a5 "defines no func NoSuchRefusal"
 
 # A6 — a sketch with no sources entry.
@@ -75,8 +76,8 @@ refuses a6 "execargs.ail has no sources entry"
 mutate a7 '[b for b in inv["bindings"] if b["func"] == "TestLoopbackLawSketchRows"][0]["laws"] = ["isLoopback"]'
 refuses a7 "names law isLoopback, which"
 
-# A8 — a go_only entry without its sprint.
-mutate a8 'del inv["go_only"][0]["sprint"]'
+# A8 — a go_only entry without its sprint (added here; see A5).
+mutate a8 'inv["go_only"].append({"id": "nosprint", "go": "cmd/ailang-worldd/preset.go", "func": "validateGraderChecks", "what": "x"})'
 refuses a8 "needs what and sprint"
 
 echo "# semantic_share arms: $pass passed, $fail failed"
