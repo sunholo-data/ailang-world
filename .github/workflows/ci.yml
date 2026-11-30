@@ -389,9 +389,11 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/queue_census.sh --doc design_docs/world-mission.md --control-closed 1 --control-open 79
 
-      # Row 275 S1 (D-WORLD-127 = A): the law inventory must match the tree — every bound
+      # Row 275 (D-WORLD-127 = A): the law inventory must match the tree — every bound
       # law's drift test reads its .ail source, every mirrored sketch law with rows is
-      # inventoried, every Go-only law names a function that exists. Not a ratchet yet.
+      # inventoried, every Go-only law names a function that exists — and the ratchet
+      # (host/lawratchet) refuses a new exported pure function in a policy file that no
+      # bound drift test names and no written exemption covers.
       - name: Semantic-share instrument suite
         timeout-minutes: 2
         run: bash scripts/test_semantic_share.sh
@@ -399,6 +401,10 @@ jobs:
       - name: Law inventory matches the tree (semantic share)
         timeout-minutes: 2
         run: bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh
+
+      - name: Law ratchet (no new policy function without an .ail law or an exemption)
+        timeout-minutes: 3
+        run: go test -count=1 ./host/lawratchet/
 
       - name: Gate-0 self-notice instrument suite
         timeout-minutes: 2

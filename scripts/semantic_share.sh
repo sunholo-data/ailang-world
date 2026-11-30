@@ -15,7 +15,10 @@
 #     (so a sketch cannot grow a law Go applies without the inventory saying so);
 #   - no law is both bound and unbound;
 #   - every unbound and go_only entry names a Go file (and function, when given) that exists;
-#   - every .ail under design_docs/sketches/ and world/ has exactly one sources entry.
+#   - every .ail under design_docs/sketches/ and world/ has exactly one sources entry;
+#   - the ratchet block has a scope, and every exemption names an existing Go file and a why.
+#     The ratchet itself (a new exported pure function in a policy file needs a bound drift
+#     test or an exemption; a stale exemption fails) is host/lawratchet, which reads go/ast.
 #
 # Usage: bash scripts/semantic_share.sh [--inventory PATH] [--check]
 #   --check   validate only; print nothing on success.
@@ -138,6 +141,17 @@ for g in go_only:
         problem("go_only %s: %s defines no func %s" % (gid, g["go"], g["func"]))
     if not g.get("what") or not g.get("sprint"):
         problem("go_only %s needs what and sprint" % gid)
+
+ratchet = inv.get("ratchet")
+if not isinstance(ratchet, dict) or not isinstance(ratchet.get("scope"), list) or not ratchet["scope"]:
+    problem("inventory needs a ratchet block with a non-empty scope (host/lawratchet scans it)")
+else:
+    for e in ratchet.get("exempt", []):
+        k = "%s:%s" % (e.get("go"), e.get("func"))
+        if not e.get("go") or not e.get("func") or not str(e.get("why", "")).strip():
+            problem("ratchet exemption %s needs go, func and why" % k)
+        elif read(e["go"]) is None:
+            problem("ratchet exemption %s: Go file %s does not exist" % (k, e["go"]))
 
 roles = {"mirrored", "history", "kernel", "proof-only"}
 listed = {}

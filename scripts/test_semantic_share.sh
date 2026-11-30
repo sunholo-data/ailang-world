@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_semantic_share.sh — arms for scripts/semantic_share.sh (row 275 S1).
+# test_semantic_share.sh — arms for scripts/semantic_share.sh (row 275 S1, ratchet arms A9-A12).
 #
 # The pristine control runs the instrument on the live inventory and must pass. Every other
 # arm copies the live inventory, makes ONE named edit with python3, and asserts the check
@@ -79,6 +79,28 @@ refuses a7 "names law isLoopback, which"
 # A8 — a go_only entry without its sprint (added here; see A5).
 mutate a8 'inv["go_only"].append({"id": "nosprint", "go": "cmd/ailang-worldd/preset.go", "func": "validateGraderChecks", "what": "x"})'
 refuses a8 "needs what and sprint"
+
+# Row 275 ratchet arms. A9-A10 prove a bound law cannot lose its .ail source or its drift test
+# silently; A11-A12 prove the ratchet block's shape is checked (the AST ratchet itself is
+# host/lawratchet's tests).
+
+# A9 — a bound law removed from its sketch: a scratch approvallaw.ail without admitVerdict.
+mkdir -p "$SCRATCH/a9"
+sed 's/^export func admitVerdict(/export func admitVerdictGone(/' design_docs/sketches/approvallaw.ail > "$SCRATCH/a9/approvallaw.ail"
+mutate a9 "[b for b in inv['bindings'] if b['func'] == 'TestApprovalLawSketchRows'][0]['source'] = '$SCRATCH/a9/approvallaw.ail'"
+refuses a9 "names law admitVerdict, which"
+
+# A10 — a bound law's drift test file removed.
+mutate a10 "[b for b in inv['bindings'] if b['func'] == 'TestOperatorActionLifecycleLaw'][0]['test'] = 'host/store/no_such_drift_test.go'"
+refuses a10 "binding test file host/store/no_such_drift_test.go does not exist"
+
+# A11 — the ratchet block removed: the scan would cover nothing.
+mutate a11 'del inv["ratchet"]'
+refuses a11 "needs a ratchet block with a non-empty scope"
+
+# A12 — an exemption without a reason.
+mutate a12 'inv["ratchet"]["exempt"][0]["why"] = ""'
+refuses a12 "needs go, func and why"
 
 echo "# semantic_share arms: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

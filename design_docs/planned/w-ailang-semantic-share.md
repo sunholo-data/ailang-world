@@ -259,7 +259,7 @@ Sprints, each ≤ 1,400 changed lines, in order.
 - **S5: preset, launch and journal policy** (§4.1 #9–#12). Decide per item whether it is a sketch
   law or belongs in a package (presets are package-shaped). **BUILT attended 2026-11-30; see
   §11.9.** All six groups became sketch laws in `policylaw.ail`; none needed an exemption.
-- **After S1–S5, the ratchet (per D-WORLD-127).** A CI check that fails when a function in the law
+- **After S1–S5, the ratchet (per D-WORLD-127). BUILT attended 2026-11-30; see §11.10.** A CI check that fails when a function in the law
   inventory loses its source or drift test, or when a new exported pure function appears in the
   policy packages (`host/approval`, `host/broker` decision files, `host/coordinator`) without an
   inventory entry or a written exemption.
@@ -792,3 +792,67 @@ No Go disagrees with its law. Worth knowing:
 `scripts/semantic_share.sh`: **139 bound laws (was 121 after S4), 0 unbound, 0 Go-only groups.**
 Every law in the inventory now has an `.ail` source that a Go drift test reads. What remains of
 the plan is the ratchet (§6), so a new policy function cannot land in Go without one.
+
+## §11.10 The ratchet (attended 2026-11-30; Mark: "merge", continuing the row)
+
+### §11.10.1 What it enforces
+
+Two halves, both in CI:
+
+- **A bound law cannot lose its source or its test** (`scripts/semantic_share.sh --check`, since
+  S1). Every binding's `.ail` source must export each law it names, and its drift test file must
+  exist, define the named test, name the source and name each law as a mirror key. New arms A9
+  (a law removed from `approvallaw.ail`) and A10 (a drift test file removed) prove it. The check
+  now also requires the inventory's `ratchet` block: a non-empty `scope`, and every exemption with
+  an existing Go file, a function and a `why` (arms A11, A12).
+- **No new policy function lands in Go without a law or a reason** (`host/lawratchet`, CI step
+  "Law ratchet"). It parses every non-test `.go` file matched by `ratchet.scope` and finds each
+  exported pure function: an exported function, or an exported method with a value receiver on
+  an exported type, that returns a value; takes no context, sql, io, os, net, http, exec, sync
+  or testing type, nor a Store, Broker, Server, DB, Tx, Conn or Client; and whose body
+  references none of os, io, ioutil, net, http, exec, sql, log, syscall, rand, runtime or
+  signal, nor time.Now, Sleep, After or Since. Each candidate must be named by a bound drift
+  test (its name, plus its receiver type for a method) or listed in `ratchet.exempt` with a
+  reason. An exemption that names nothing in scope is stale and fails too, so the list cannot
+  rot. Arms R1 (a new pure function in host/approval), R2 (an exemption removed), R3 (a stale
+  and an unreasoned exemption), R4 (the purity filter both ways) and R5 (drift-test coverage
+  counts) prove each rule.
+
+The scope is host/approval, host/coordinator, the broker's decision files (`decide.go`,
+`decision_law.go`, `execargs.go`, `finish_confirm.go`, `publish_op.go`, `registry_publish.go`,
+`recover.go`), and host/store's `journal.go` and `operator_*.go`: 55 files.
+
+**Limits.** It sees exported functions only. A new unexported law-shaped helper inside a policy
+file is not caught (the exported entry point that calls it usually is). "Pure" is syntactic: a
+function that reaches an effect through a parameter's method or a package-level variable passes
+as pure, which errs toward listing too much, not too little. Policy code outside the scope (for
+example `cmd/ailang-worldd`'s preset and launch files, bound in S5) relies on its existing drift
+tests.
+
+### §11.10.2 The exemption list at HEAD
+
+110 candidates: 19 are covered by bound drift tests, 91 are exempted with a reason:
+
+| Reason | Count |
+|---|---|
+| codec: byte-exact encoding or decoding (class A) | 24 |
+| crypto: signed-message bytes, digests, signature verification (class A) | 18 |
+| rendering: words, names, scope strings, paths and URLs | 16 |
+| verification pipeline: crypto in a fixed order around a bound refusal law | 11 |
+| wrappers, an alias, a constructor and error predicates over bound laws | 6 |
+| law-shaped, not yet in `.ail`: follow-up candidates | 16 |
+
+The 16 follow-ups are the honest remainder: approval's revocation law (`CheckRevoke`, R1-R2), the
+enrolment checks (`NewApprover`, E1-E7), the ceremony-origin grammar (`ParseCeremonyOrigin`,
+O1-O3), the publish reconcile and pending-publish predicates, the operator retry-key grammar and
+start-session check, row 243 V4 S11c's PR URL grammar (`OperatorFinishPRNumber`, which the
+ratchet caught on its first rebase), and eight operator review, heartbeat, launch and mint derivations. Four of
+those are row 243 V4's finish path, which is still moving. Binding any of them removes its
+exemption; the ratchet then holds it.
+
+### §11.10.3 Numbers at the ratchet
+
+`scripts/semantic_share.sh`: 139 bound laws, 0 unbound, 0 Go-only groups. Lines: `.ail` core
+(world/) 700, `.ail` checked docs 3,276, unique package `.ail` 4,125; Go host non-test 93,885, Go
+host tests 179,914, all non-test Go 95,961. Like-for-like share 4.1% (2.7% at `ffd70358`), all
+unique `.ail` 7.8% (6.8%).
