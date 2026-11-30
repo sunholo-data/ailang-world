@@ -129,7 +129,7 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 		}
 	}
 	// S10d (judge-454 N1): an expired linked card keeps its commit and its status line.
-	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired") {
+	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired" || row.State == "succeeded") {
 		cas := store.OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
 		j, err := ro.ReadOperatorFinishJournal(ctx, cas)
 		if err != nil {
@@ -165,9 +165,9 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			if row.State == "awaiting-pr-confirmation" && j.Push != "" {
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted until the card expires"
 			}
-			if row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
+			if (row.State == "awaiting-pr-confirmation" || row.State == "succeeded") && j.PushPhase == "observed" {
 				status.PRHref = j.PR.Href(githubOriginSlug(j.Pushed.Remote))
-				line := j.RemoteStatus(row.V3ID, status.PRHref, now, expiresAt)
+				line := j.RemoteStatus(row.V3ID, status.PRHref, now, expiresAt, row.State == "succeeded")
 				status.Reason = "L" + line[1:]
 			}
 			if expired {

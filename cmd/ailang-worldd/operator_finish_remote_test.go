@@ -138,10 +138,12 @@ esac
 		t.Fatal(err)
 	}
 	repo := f.f.r.f
-	headPath := filepath.Join(presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir"), "HEAD")
+	admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
 	snapshot := func() [7]string {
 		state := p.state(t)
-		return [7]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason(), serviceFileHash(headPath)}
+		worktree := finishRecordFixtureFiles(t, filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
+			filepath.Join(admin, "gitdir"), filepath.Join(admin, "index"))
+		return [7]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason(), string(worktree[:])}
 	}
 	refuse := func(name string, want error, reads string, run func() error) {
 		t.Helper()
@@ -168,6 +170,8 @@ esac
 		docs := string(readStartFixtureFile(t, "../../docs/QUICKSTART.md"))
 		fixture := "uncertain"
 		switch {
+		case strings.HasSuffix(suffix, "; worktree detached and pinned credentials revoked"):
+			fixture = "cleaned"
 		case strings.HasSuffix(suffix, "; finish recorded"):
 			fixture = "recorded"
 		case strings.HasPrefix(suffix, "PR approval expired"):
@@ -427,6 +431,10 @@ esac
 	t.Run("pr/record-observed", func(t *testing.T) {
 		p.recordObserved(t, row, card, scope.ExpiresAt, turn, refs, pushes, log, snapshot)
 		status(t, "pull request "+url+"; finish recorded", url)
+	})
+	t.Run("pr/cleanup", func(t *testing.T) {
+		p.finishCleanupRows(t, row, turn, snapshot, log)
+		status(t, "pull request "+url+"; finish recorded; worktree detached and pinned credentials revoked", url)
 	})
 }
 

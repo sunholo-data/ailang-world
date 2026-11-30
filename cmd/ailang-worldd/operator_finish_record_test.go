@@ -54,6 +54,15 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 		t.Fatalf("the proof must be durable before POST: %v", err)
 	}
 
+	t.Run("cleanup-before-record", func(t *testing.T) {
+		dbBefore := finishRecordFixtureFiles(t, f.c.World, f.creds)
+		before, posts, reads := snapshot(), *p.recordPosts, log("reads")
+		err := f.env.cleanupFinish(ctx, f.c, f.h, f.src)
+		if !errors.Is(err, store.ErrOperatorMissing) || finishRecordFixtureFiles(t, f.c.World, f.creds) != dbBefore ||
+			snapshot() != before || *p.recordPosts != posts || log("reads") != reads {
+			t.Fatalf("cleanup preceded the observed record: %v", err)
+		}
+	})
 	for _, tc := range []struct {
 		name, reason string
 		edit         func(*http.Request, *daemon.FinishRequest)
@@ -112,6 +121,10 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 		if err != nil || got.RecordRef == "" || got.PR != j.PR || got.Pushed != j.Pushed {
 			t.Fatalf("record receipt was not observed: %+v %v", got, err)
 		}
-		noPost(t, store.ErrOperatorMissing)
+		before, posts := snapshot(), *p.recordPosts
+		if err := f.env.recordFinish(ctx, f.c, f.h, f.src); !errors.Is(err, store.ErrOperatorMissing) ||
+			snapshot() != before || *p.recordPosts != posts {
+			t.Fatalf("record replay changed evidence or posted: %v", err)
+		}
 	})
 }

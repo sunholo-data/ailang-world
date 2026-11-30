@@ -65,9 +65,11 @@ func (p finishRechecks) recordGuards(t *testing.T, row store.OperatorActionRow, 
 	refusal := func(t *testing.T, want error, text string, postDelta int, attempt func() error) {
 		t.Helper()
 		before, posts, reads := snapshot(), *p.recordPosts, log("reads")
+		dbBefore := finishRecordFixtureFiles(t, f.c.World, f.creds)
 		err := attempt()
 		if (want != nil && !errors.Is(err, want)) || err == nil || !strings.Contains(err.Error(), text) ||
-			snapshot() != before || *p.recordPosts != posts+postDelta || log("reads") != reads {
+			snapshot() != before || *p.recordPosts != posts+postDelta || log("reads") != reads ||
+			finishRecordFixtureFiles(t, f.c.World, f.creds) != dbBefore {
 			t.Fatalf("record refusal %q changed evidence or admitted the request: %v (POST delta %d)", text, err, *p.recordPosts-posts)
 		}
 	}
@@ -86,6 +88,9 @@ func (p finishRechecks) recordGuards(t *testing.T, row store.OperatorActionRow, 
 			return err
 		})
 	}
+	p.recordFieldGuards(t, row, card, j, verb, input, receipt, step, denyDispatch, func(t *testing.T) {
+		refusal(t, store.ErrOperatorConflict, "", 0, turn)
+	})
 	t.Run("revoked-approver", func(t *testing.T) {
 		name := strings.TrimPrefix(verb.ApprovedBy, "ssh:")
 		revokeSeeded(t, f.creds, name, f.now)
@@ -224,6 +229,66 @@ func (p finishRechecks) recordGuards(t *testing.T, row store.OperatorActionRow, 
 		t.Helper()
 		worldSQL(t, "DELETE FROM epoch_registry_heads WHERE registry_name IN (?,?)", used, episode)
 	}
+	t.Run("used-only-repair", func(t *testing.T) {
+		record := *input.Record
+		record.Previous = receipt.Dispatch.Previous
+		// Simulate a historical terminal write. MatchesObserved permits different
+		// report metadata; using it makes an accidental second object detectable.
+		record.FinishedAt = "2026-01-01T00:00:00Z"
+		ref := storeRecord(t, record)
+		defer func() {
+			clearHeads(t)
+			worldSQL(t, "DELETE FROM objects WHERE hash_ref=?", ref)
+		}()
+		setHead(t, used, ref)
+		var unexpected string
+		if err := world.QueryRowContext(ctx, "SELECT object_ref FROM epoch_registry_heads WHERE registry_name=?", episode).Scan(&unexpected); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("used-only fixture must have no episode head: %q, %v", unexpected, err)
+		}
+		objects := func() int {
+			var count int
+			if err := world.QueryRowContext(ctx, "SELECT count(*) FROM objects").Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+		unrelated := func() [3]any {
+			state, remote := p.state(t), snapshot()
+			state[1], remote[0] = "", "" // The repair advances only the World episode head.
+			return [3]any{state, remote, log("reads")}
+		}
+		before, count, creds, posts := unrelated(), objects(), finishRecordFixtureFiles(t, f.creds), *p.recordPosts
+		var out struct{ Record string }
+		for i := 0; i < 2; i++ {
+			err := finishOperatorPostAt(ctx, finishClient(f.c.Address), f.c.Credentials, row.Episode, input, &out, f.now)
+			if err != nil || out.Record != ref {
+				t.Fatalf("used-only repair POST: %v, record %q want %s", err, out.Record, ref)
+			}
+			for _, name := range []string{used, episode} {
+				var got string
+				if err := world.QueryRowContext(ctx, "SELECT object_ref FROM epoch_registry_heads WHERE registry_name=?", name).Scan(&got); err != nil || got != ref {
+					t.Fatalf("repaired head %s = %q: %v", name, got, err)
+				}
+			}
+			var payload []byte
+			err = world.QueryRowContext(ctx, "SELECT payload FROM objects WHERE hash_ref=?", ref).Scan(&payload)
+			if err != nil || string(payload) != string(recordFixtureJSON(t, record)) || objects() != count ||
+				finishRecordFixtureFiles(t, f.creds) != creds || unrelated() != before || *p.recordPosts != posts+i+1 {
+				t.Fatalf("used-only repair changed the immutable record or unrelated state: %v", err)
+			}
+		}
+	})
+	t.Run("used-only-runner-readback", func(t *testing.T) {
+		ref := storeRecord(t, *input.Record)
+		defer func() {
+			clearHeads(t)
+			worldSQL(t, "DELETE FROM objects WHERE hash_ref=?", ref)
+		}()
+		setHead(t, used, ref)
+		*p.recordGate = func(*http.Request) (bool, bool) { return false, false }
+		defer func() { *p.recordGate = func(*http.Request) (bool, bool) { return true, false } }()
+		refusal(t, nil, "HTTP 502", 1, turn)
+	})
 	t.Run("mismatching-used-record", func(t *testing.T) {
 		record := *input.Record
 		record.PR.Number++
