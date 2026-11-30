@@ -34,6 +34,8 @@ type OperatorFinishJournal struct {
 	PushKey     OperatorStepKey
 	PushPhase   string               // S11: reserved (version 1 admitted, 2 dispatched) or observed
 	Pushed      OperatorFinishPushed // S11: the observed push receipt
+	PR          OperatorFinishPR
+	PRPending   bool
 }
 
 // ReadOperatorFinishJournal projects only typed check and commit receipts.
@@ -45,7 +47,7 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 	}
 	rows, err := c.db.QueryContext(ctx, `SELECT s.kind,s.identity,s.phase,s.version,s.owner,s.receipt
 		FROM operator_action_steps s JOIN operator_actions a ON a.id=s.action_id
-		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit','push')
+		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit','push','pull-request')
 		ORDER BY s.rowid`, action.ID, action.Generation, action.Digest[:])
 	if err != nil {
 		return out, err
@@ -77,6 +79,14 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 				return OperatorFinishJournal{}, ErrOperatorConflict
 			}
 			out.Push, out.PushKey, out.PushPhase = key.Identity, key, phase
+		case key.Kind == "pull-request":
+			if key.Identity != out.Push || key.Owner != out.PushKey.Owner || out.PushPhase != "observed" {
+				return OperatorFinishJournal{}, ErrOperatorConflict
+			}
+			if phase == "observed" && (json.Unmarshal(raw, &out.PR) != nil || out.PR.ID == "" || out.PR.Number <= 0) {
+				return OperatorFinishJournal{}, ErrOperatorConflict
+			}
+			out.PRPending = phase == "reserved" && key.Version == 2
 		case phase == "reserved":
 			out.OpenCheck = true
 		default:

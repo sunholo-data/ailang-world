@@ -32,6 +32,7 @@ type operatorStatus struct {
 	StatusHref   string `json:"statusHref,omitempty"`
 	ReportHref   string `json:"reportHref,omitempty"`
 	ConfirmHref  string `json:"confirmHref,omitempty"`
+	PRHref       string `json:"prHref,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 	Now          int64  `json:"now"`
 	CreatedAt    int64  `json:"createdAt"`
@@ -83,6 +84,7 @@ var operatorCard = template.Must(template.New("operator action").Parse(`<!doctyp
 {{if .Status.StatusHref}}<p><a href="{{.Status.StatusHref}}">Action status (JSON)</a></p>{{end}}
 <p><a id="operator-confirm" {{if .Status.ConfirmHref}}href="{{.Status.ConfirmHref}}"{{else}}hidden{{end}}>Confirm the pull request with your key</a></p>
 <p><a id="operator-report" {{if .Status.ReportHref}}href="{{.Status.ReportHref}}"{{else}}hidden{{end}}>Episode report</a></p>
+{{if .Status.PRHref}}<p><a id="operator-pr" href="{{.Status.PRHref}}">Open pull request</a></p>{{end}}
 <p><a id="operator-back" href="/surface">Back to World</a></p>
 </body></html>`))
 
@@ -160,7 +162,9 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted until the card expires"
 			}
 			if row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
-				status.Reason = "Local commit " + j.Commit.SHA + " pushed to " + j.Pushed.Ref + "; PR confirmation " + row.V3ID + " verified; the runner does not open the pull request yet"
+				status.PRHref = j.PR.Href(githubOriginSlug(j.Pushed.Remote))
+				line := j.RemoteStatus(row.V3ID, status.PRHref)
+				status.Reason = "L" + line[1:]
 			}
 			if expired {
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"

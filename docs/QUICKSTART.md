@@ -2253,7 +2253,26 @@ approved commit without force and records the receipt. The action card and
 
 <!-- operator-finish-pushed-fixture -->
 ```text
-local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; the runner does not open the pull request yet
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request pending
+```
+
+After the push receipt, the runner looks for the approved pull request. If it
+needs the `ailang-world` label, it creates the label only when the approved card
+allows it and GitHub still reports it missing. The runner opens the pull request
+in the draft or ready mode shown on the card. After an interrupted or lost reply
+the action card and `finish-status` show:
+
+<!-- operator-finish-pr-uncertain-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request dispatched; outcome unproven, checking GitHub without another create
+```
+
+When GitHub returns one exact match, reload the action card to open the verified
+pull request. The runner retains the result for the finish record and cleanup.
+
+<!-- operator-finish-pr-observed-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL; finish record and cleanup pending
 ```
 
 If the branch already exists on the remote at another commit, the runner prints
@@ -2262,8 +2281,7 @@ commit is retained and nothing was pushed`. If a push was dispatched and its
 outcome was lost, the next turn only reads the remote branch: the approved
 commit there is recorded as the push; anything else prints `the push was
 dispatched and its outcome is not proven; the local commit is retained and the
-runner never pushes it again`. The runner does not label or open the pull
-request yet, so the commit is kept either way. If the confirmation does not verify,
+runner never pushes it again`. If the confirmation does not verify,
 the runner prints `the PR confirmation does not verify; the local commit is
 retained` on each turn. If the worktree, remote, title or body changed after the
 review, it prints `finish inputs changed after the PR confirmation (F6); the

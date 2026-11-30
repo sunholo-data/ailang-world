@@ -253,7 +253,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		if now := p.state(t); now[0] == before[0] || now[1] != before[1] || now[2] != before[2] || now[5] != before[5] {
 			t.Fatal("the push changed the world, the local ref or the effect trace, or recorded nothing")
 		}
-		line := "local commit " + j.Commit.SHA + " pushed to refs/heads/" + branch + "; PR confirmation " + card.Request + " verified; the runner does not open the pull request yet"
+		line := "local commit " + j.Commit.SHA + " pushed to refs/heads/" + branch + "; PR confirmation " + card.Request + " verified; pull request pending"
 		if got := reason(); got != "L"+line[1:] {
 			t.Fatalf("action status after the push: %q", got)
 		}
@@ -269,8 +269,11 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		}
 		// A second turn never dispatches again.
 		rows, log, remote := p.cardRows(t), pushes(), refs()
+		defer at(card.ExpiresAt)()
 		if err := turn(); !errors.Is(err, store.ErrOperatorMissing) || p.cardRows(t) != rows || pushes() != log || refs() != remote {
 			t.Fatalf("a second push turn: %v", fmt.Sprint(err))
 		}
 	})
+	defer fresh()()
+	p.remoteFinish(t, awaiting, card, turn, pushes, refs, reason)
 }

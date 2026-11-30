@@ -393,7 +393,11 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 	if j.Commit.State == store.OperatorLocalCommitDone && expired {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
-		fmt.Fprintln(out, "local commit", j.Commit.SHA, "pushed to", j.Pushed.Ref+"; PR confirmation", row.V3ID, "verified; the runner does not open the pull request yet")
+		href := ""
+		if repo, err := finishRepository(j.Pushed.Remote); err == nil {
+			href = j.PR.Href(repo)
+		}
+		fmt.Fprintln(out, j.RemoteStatus(row.V3ID, href))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "verified; the push is admitted until the card expires")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
