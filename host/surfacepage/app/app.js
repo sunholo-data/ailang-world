@@ -54,6 +54,7 @@
   const RECORD_LABEL = {
     'github-merge': 'GitHub merge', 'shared-commit': 'Shared commit',
     episode: 'World episode', draft: 'World draft', step: 'Work step',
+    app: 'World app', 'app-run': 'App run',
   };
   const mergeGlyph = (size, timeline = false) => `<svg class="g merge-glyph" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" focusable="false"${timeline ? ' style="color:var(--text)"' : ''}>
       <path d="M2 4h3c3 0 3 4 6 4h3M2 12h3c3 0 3-4 6-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -230,7 +231,49 @@
     }
     return { active, ended, mergedTracks, baselines };
   }
-  function adaptModel(D) {
+
+  // ---------- Apps as a category (the Apps lane) ----------
+  // APPS_KEY is the Apps lane: every published app at its publish time, and each episode that ran it
+  // as an app run linked down to that episode ("ran on"). An episode does not yet record which app
+  // launched it (row 274 M2 adds that), so a run is matched from the episode's task naming
+  // "World app: <name>", and the link says it was matched.
+  const APPS_KEY = 'apps:brane:apps';
+  const APP_INK = '#0f766e';
+  // The app mark: a 2×2 tile grid, so an app never reads as a commit or an episode step.
+  const appGlyph = (size, colour = APP_INK) => `<svg class="g app-glyph" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" focusable="false"><rect x="1" y="1" width="6" height="6" rx="1.6" fill="${colour}"/><rect x="9" y="1" width="6" height="6" rx="1.6" fill="${colour}" opacity="0.55"/><rect x="1" y="9" width="6" height="6" rx="1.6" fill="${colour}" opacity="0.55"/><rect x="9" y="9" width="6" height="6" rx="1.6" fill="${colour}"/></svg>`;
+  function withApps(D, apps) {
+    const list = (Array.isArray(apps) ? apps : []).filter(a => a && a.name && a.state === 'published');
+    if (!D || !Array.isArray(D.lanes) || !list.length) return D;
+    const states = [], links = [], catalog = [];
+    for (const a of list) {
+      const title = a.title || a.name;
+      const pub = { id: 'apps:app:' + a.name, kind: 'step', app: a.name, at: a.published_at, rank: 0, badge: 0,
+        label: a.name, title: `${title} · ${a.name} v${a.version} published`, rel: '', appTitle: title, version: a.version };
+      states.push(pub);
+      const runs = [];
+      const name = new RegExp('World app:\\s*' + a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
+      for (const lane of D.lanes) for (const s of lane.states || []) {
+        if (!s.episode || lane.apps || !name.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '))) continue;
+        const id = 'apps:run:' + s.id;
+        states.push({ id, kind: 'step', app: a.name, appRun: true, at: s.startedAt || s.at, rank: s.rank, badge: 0,
+          label: a.name, title: `${title} · ran as ${s.episode}`, rel: s.rel, ranAs: s.episode, appTitle: title });
+        links.push({ from: pub.id, to: id }, { from: id, to: s.id, ran: true });
+        runs.push({ id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
+      }
+      runs.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      // What the app is, so it stays reachable from the lane head wherever the timeline is scrolled.
+      catalog.push({ name: a.name, title, version: a.version, summary: a.summary || '', publishedAt: a.published_at || '', publishId: pub.id,
+        agent: a.agent || '', mode: a.mode || '', grants: (a.grants || []).map(g => g.effect).filter(Boolean),
+        checks: a.checks || [], outputs: a.outputs || [], launchable: Boolean(a.launchable), runs });
+    }
+    // The shelf leads with the apps used most recently (last run, else publish time).
+    const lastUse = c => String((c.runs[0] && c.runs[0].at) || c.publishedAt || '');
+    catalog.sort((x, y) => lastUse(y).localeCompare(lastUse(x)));
+    const apps1 = { key: APPS_KEY, name: 'Apps', glyph: 'square', colour: APP_INK, apps: true, published: list.length, catalog, states };
+    return { ...D, lanes: [apps1, ...D.lanes], links: [...(D.links || []), ...links] };
+  }
+
+  function adaptModel(D, opts = {}) {
     const LANES = {}, N = {};
     (D.lanes || []).forEach(l => { LANES[l.key] = l; (l.states || []).forEach(s => { N[s.id] = Object.assign({}, s, { lane: l.key }); }); });
     const parents = {}, kids = {};
@@ -251,6 +294,7 @@
     const laneTitle = key => rowLabel(nameOf(key), LANES[key] && LANES[key].row);
     const glyphOf = (key, size) => { const l = LANES[key] || {}; return gl(l.glyph, l.glyph === 'circle' ? SHARED_INK : l.colour, size); };
     const recordKind = n => {
+      if (n.app) return n.appRun ? 'app-run' : 'app';
       if (n.kind === 'shared') return n.pr && parents[n.id]?.some(id => N[id]?.kind === 'step')
         ? 'github-merge' : 'shared-commit';
       if (n.draft) return 'draft';
@@ -280,12 +324,13 @@
     // Several repos: each repo's shared world, then its newest branes, then its quiet lane, in config order.
     const recent = {};
     nodes.filter(n => n.kind !== 'shared').forEach(n => { if (!isSharedKey(n.lane)) recent[n.lane] = Math.max(recent[n.lane] == null ? -1 : recent[n.lane], n.rank); });
-    const byRecent = Object.keys(recent).sort((a, b) => recent[b] - recent[a]);
+    const appsKey = LANES[APPS_KEY] ? APPS_KEY : null;
+    const byRecent = Object.keys(recent).filter(k => k !== appsKey).sort((a, b) => recent[b] - recent[a]);
     const LY = {}, QUIET = {}, HOME = {};
     let above = [], below = [], quiet = [], ROWS = [], GAP = 98;
     if (!multi) {
       const g = GROUPS[0];
-      above = byRecent.slice(0, 1); below = byRecent.slice(1, 4);
+      above = appsKey ? [appsKey] : byRecent.slice(0, 1); below = byRecent.slice(appsKey ? 0 : 1, appsKey ? 3 : 4);
       quiet = Object.keys(LANES).filter(k => !isSharedKey(k) && !above.includes(k) && !below.includes(k));
       above.forEach(k => { LY[k] = 182; }); LY[g.shared] = 320; below.forEach((k, i) => { LY[k] = 440 + i * 98; }); LY[otherOf(g)] = 440 + below.length * 98 - 6;
       ROWS = above.concat(LANES[g.shared] ? [g.shared] : [], below, quiet.length ? [otherOf(g)] : []);
@@ -294,11 +339,26 @@
       const per = GROUPS.length === 2 ? 2 : GROUPS.length === 3 ? 1 : 0;
       GROUPS.forEach(g => {
         const shown = byRecent.filter(k => groupOf(k) === g).slice(0, per);
-        const q = Object.keys(LANES).filter(k => groupOf(k) === g && !isSharedKey(k) && !shown.includes(k));
+        const q = Object.keys(LANES).filter(k => k !== appsKey && groupOf(k) === g && !isSharedKey(k) && !shown.includes(k));
         ROWS.push(g.shared, ...shown); below.push(...shown); quiet.push(...q);
         if (q.length) { ROWS.push(otherOf(g)); QUIET[otherOf(g)] = q; }
         HOME[dipOf(g)] = g.shared;
       });
+      if (appsKey) ROWS.unshift(appsKey);
+      // Grouped by app: the lanes holding the episodes that ran an app sit right under the Apps lane.
+      if (appsKey && opts.group === 'app') {
+        const ran = [...new Set((D.links || []).filter(k => k.ran && N[k.to]).map(k => N[k.to].lane))].filter(k => k !== appsKey && !isSharedKey(k));
+        ran.forEach(k => {
+          if (ROWS.includes(k)) ROWS.splice(ROWS.indexOf(k), 1);
+          quiet = quiet.filter(x => x !== k);
+          Object.keys(QUIET).forEach(r => {
+            QUIET[r] = QUIET[r].filter(x => x !== k);
+            if (!QUIET[r].length) { delete QUIET[r]; ROWS.splice(ROWS.indexOf(r), 1); }
+          });
+          if (!below.includes(k)) below.push(k);
+        });
+        ROWS.splice(1, 0, ...ran);
+      }
       GAP = Math.min(98, (716 - 160) / Math.max(1, ROWS.length - 1));
       ROWS.forEach((r, i) => { LY[r] = 160 + i * GAP; });
     }
@@ -309,8 +369,9 @@
     const lastStep = key => STEPS.filter(n => n.lane === key).sort((a, b) => b.rank - a.rank)[0];
     const lastState = key => ((LANES[key] && LANES[key].states) || []).reduce((a, s) => !a || s.rank > a.rank ? s : a, null);
     const aliasOf = {}; (D.aliases || []).forEach(a => { if (N[a.target]) aliasOf[a.id] = a.target; });
+    const ranLinks = (D.links || []).filter(k => k.ran && N[k.from] && N[k.to]).length;
     return { D, LANES, N, parents, kids, SH, ...axis, MAXU: axis.LX.length - 1, STEPS, OPEN, above, below, quiet, LY, ROWS,
-      GROUPS, multi, GAP, QUIET, groupOf, isDip, isOther, homeRow, aliasOf,
+      GROUPS, multi, GAP, QUIET, groupOf, isDip, isOther, homeRow, aliasOf, appsKey, ranLinks,
       nameOf, laneTitle, glyphOf, glyphOfNode, recordKind, recordLabel, isWorldMerge, activityLabel, mergeOf, rowOf, rowY, lastStep, lastState };
   }
 
@@ -1585,7 +1646,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, layoutGraph, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, fileEvidenceHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, fileEvidenceHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -1659,11 +1720,18 @@
     camera.present();
     chooseAngle(true, {instant:true, keyboard:true, anchor:st.focus});
   });
+  // The published apps (GET /surface/apps.json), drawn as the Apps lane by withApps.
+  let APPS = [];
+  async function loadApps() {
+    try { const r = await getJSON('/surface/apps.json'); APPS = r.ok && r.body && Array.isArray(r.body.apps) ? r.body.apps : []; } catch (_) { APPS = []; }
+  }
   function setModel(m) {
     updateArrivals(m);
     showRecentCalls(m);
     recordedModel = m;
-    T = adaptModel(drafts.project(m));
+    const laned = withApps(drafts.project(m), APPS);
+    // Apps on top, the episodes that ran them right under, then each repo: the order is fixed, not a setting.
+    T = adaptModel(laned, { group: 'app' });
     ({ D, LANES, N, parents, kids, SH, NS, TT, LX, MAXU, STEPS, TNOW, NOW_D, quiet, LY, ROWS, nameOf, laneTitle, glyphOf, glyphOfNode, lastStep, lastState } = T);
     measureStops();
     computeXS(view.u);
@@ -1919,6 +1987,7 @@
   }
   function progressOf(key) {
     const l = LANES[key];
+    if (l.apps) { const runs = (l.states || []).filter(s => s.appRun).length; return `<div class="prog">${l.published} published app${l.published === 1 ? '' : 's'} · ${runs} run${runs === 1 ? '' : 's'}</div>`; }
     if (isSharedKey(key)) { const g = T.groupOf(key), n = (l.states || []).filter(s => s.kind === 'shared').length; return `<div class="prog">${n} shared record${n === 1 ? '' : 's'} on ${esc(g.repo ? g.repo.branch : 'dev')}</div>`; }
     const ms = l.milestones;
     if (ms && ms.names) {
@@ -1933,8 +2002,34 @@
     const n = l.stepsLanded != null ? l.stepsLanded : l.states.length;
     return `<div class="prog">${n} step${n === 1 ? '' : 's'} landed</div>`;
   }
+  // The Apps lane head is a shelf, not a brane label: one chip per published app, always on screen
+  // whatever the timeline shows, each opening the app's own card (what it is, what it may do, its runs).
+  function appsHead(key, y) {
+    const l = LANES[key], cat = l.catalog || [], runs = cat.reduce((a, c) => a + c.runs.length, 0), max = 2;
+    const chip = c => `<button type="button" class="app-chip" data-app-chip="${esc(c.name)}" aria-expanded="false" aria-label="${esc(`App ${c.title}, version ${c.version}, ${c.runs.length} run${c.runs.length === 1 ? '' : 's'}`)}">${appGlyph(14)}<span class="ac-t">${esc(c.title)}</span><span class="ac-n">${c.runs.length}</span></button>`;
+    const more = cat.length > max ? `<button type="button" class="app-chip more" data-app-chip="*" aria-expanded="false">+${cat.length - max}</button>` : '';
+    return `<div class="apps-head" data-lane="${esc(key)}" style="top:${y - 34}px">
+      <span class="l1"><span class="apps-tag">${appGlyph(11, '#fff')}Apps</span><span class="ah-c">${cat.length} published · ${runs} run${runs === 1 ? '' : 's'}</span></span>
+      <span class="app-chips">${cat.slice(0, max).map(chip).join('')}${more}</span></div>`;
+  }
+  function appCardHTML(c, y) {
+    const day = c.publishedAt ? `${dayOf(c.publishedAt)}` : '';
+    const runs = c.runs.length ? c.runs.map(r => `<div class="ap-run" data-app-run="${esc(r.id)}" role="button" tabindex="0">${r.live ? '<span class="tl-legend-live"></span>' : '<span class="ap-dot"></span>'}<span class="qn"><b>${esc(r.episode)}</b><span class="qg">${esc(r.status || 'episode')}</span></span><span class="w">${esc(r.rel)}</span></div>`).join('')
+      : '<div class="ap-none">No runs yet</div>';
+    const tags = (xs, cls) => xs.map(x => `<span class="ap-tag${cls ? ' ' + cls : ''}">${esc(x)}</span>`).join('');
+    return `<div class="app-pop" data-app-pop="${esc(c.name)}" style="left:16px;top:${y + 30}px" hidden>
+      <div class="ap-h">${appGlyph(22)}<div class="qn"><b>${esc(c.title)}</b><span class="qg">${esc(c.name)} · v${esc(String(c.version))} · published ${esc(day)}</span></div></div>
+      ${c.summary ? `<div class="ap-sum">${esc(c.summary)}</div>` : ''}
+      <div class="ap-row"><span class="ap-k">May use</span><span class="ap-v">${tags(c.grants)}</span></div>
+      ${c.outputs.length ? `<div class="ap-row"><span class="ap-k">Makes</span><span class="ap-v">${tags(c.outputs, 'mono')}</span></div>` : ''}
+      ${c.checks.length ? `<div class="ap-row"><span class="ap-k">Checked by</span><span class="ap-v">${tags(c.checks, 'mono')}</span></div>` : ''}
+      <div class="ap-sec">Runs · ${c.runs.length}</div>${runs}
+      <div class="ap-foot">${c.launchable ? 'Published, so it can be launched once launching from an app lands (row 274 M2).' : 'Not launchable: only published apps launch.'}${c.runs.length ? ' Runs are matched by the app named in the episode task.' : ''}</div>
+    </div>`;
+  }
   function laneHead(key, y) {
     const l = LANES[key];
+    if (l.apps) return appsHead(key, y);
     return `<button type="button" class="lhead" data-lane="${esc(key)}" data-brane="${esc(key)}" style="top:${y - 32}px">
       <span class="l1">${glyphOf(key, 11)}<span class="nm"${T.multi && l.goal ? ` data-tip="goal:${esc(key)}"` : ''}>${esc(nameOf(key))}</span></span>
       ${l.goal && !T.multi ? `<span class="goal" data-tip="goal:${esc(key)}">${esc(l.goal)}</span>` : ''}
@@ -1953,7 +2048,9 @@
     let h = '';
     ROWS.forEach((key, k) => {
       const y = LY[key], tall = T.multi ? T.GAP : T.isOther(key) ? 72 : 98;
-      h += `<div class="band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px;background:${k % 2 === 0 ? 'var(--laneBand)' : 'transparent'}"></div>`;
+      h += key === T.appsKey
+        ? `<div class="band apps-band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px"></div>`
+        : `<div class="band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px;background:${k % 2 === 0 ? 'var(--laneBand)' : 'transparent'}"></div>`;
       h += `<div class="lrule" style="top:${y}px;left:${PL}px;width:${PW}px"></div>`;
       h += T.isOther(key) ? otherHead(y, key) : laneHead(key, y);
     });
@@ -1976,6 +2073,11 @@
         return `<div data-brane="${esc(k)}">${glyphOf(k, 11)}<span class="qn"><b>${esc(nameOf(k))}</b><span class="qg">${esc(LANES[k].goal || (LANES[k].row ? 'row ' + LANES[k].row : ''))}</span></span><span class="w">${esc(s ? s.rel : '')}</span></div>`;
       }).join('')}</div>`;
     });
+    if (T.appsKey) {
+      const cat = LANES[T.appsKey].catalog || [], ay = LY[T.appsKey];
+      cat.forEach(c => { h += appCardHTML(c, ay); });
+      if (cat.length > 2) h += `<div class="app-pop" data-app-pop="*" style="left:16px;top:${ay + 30}px" hidden>${cat.map(c => `<div class="ap-run" data-app-open="${esc(c.name)}" role="button" tabindex="0">${appGlyph(14)}<span class="qn"><b>${esc(c.title)}</b><span class="qg">${esc(c.name)} · v${esc(String(c.version))}</span></span><span class="w">${c.runs.length} run${c.runs.length === 1 ? '' : 's'}</span></div>`).join('')}</div>`;
+    }
     h += `<div class="legend" aria-label="Legend" style="top:${LEGEND_T}px">
       <span><span class="tl-legend-live"></span>Live World episode</span>
       <span>${gl('square', 'var(--sub)', 10)}World episode / step</span>
@@ -1984,7 +2086,8 @@
       <span><span style="width:14px;height:14px;border-radius:7px;box-shadow:0 0 0 4px var(--halo)"></span>connected to the step you point at</span>
       <span><span style="width:18px;border-top:2px dotted var(--read)"></span>read</span>
       <span><span class="bub inl">4</span>several records · click to open up</span>
-      <span class="off"><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran on <i>· not recorded yet</i></span>
+      ${T.ranLinks ? `<span data-tip="k:An episode does not record its app yet; the run is matched from its task naming the app."><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran as <i>· matched by app name</i></span>`
+        : '<span class="off"><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran on <i>· not recorded yet</i></span>'}
     </div>`;
     $('tl').innerHTML = h;
     repaintNow();
@@ -2062,6 +2165,17 @@
       }
       const n = N[id], shared = n.kind === 'shared', unfiled = !shared && isSharedKey(n.lane), opened = n.kind === 'open';
       const l = LANES[n.lane];
+      if (n.app) {
+        // An app is not a step: a tile (published) or a run pill, never a dot on the line. Like every
+        // other lane, only points with room (LABELED) carry words; crowded ones shrink to the bare mark,
+        // so a busy Apps lane stays one readable row.
+        const run = Boolean(n.appRun), recordA = T.recordKind(n), roomy = LABELED.has(id);
+        const text = run ? `${n.appTitle || n.app} · ${n.ranAs || ''}` : `${n.appTitle || n.app} · v${n.version ?? ''}`;
+        const icon = run ? '<svg class="g" viewBox="0 0 10 10" width="9" height="9" aria-hidden="true" focusable="false"><path d="M2 1 L9 5 L2 9 Z" fill="currentColor"/></svg>' : appGlyph(13, '#fff');
+        h += `<button type="button" class="node app-node${run ? ' run' : ' pub'}${roomy ? '' : ' bare'}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${recordA}" data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(`${T.recordLabel(n)}, ${cleanTitle(n.title) || n.app}${n.rel ? ', ' + n.rel : ''}`)}"><span class="halo"><span class="app-pill">${icon}${roomy ? `<span class="ap-tx">${esc(text)}</span>` : ''}</span></span></button>`;
+        if (run && n.rel) h += `<div class="nlab" data-r="${id}" style="left:${x - 56}px;top:${y + 16}px"><div class="rel"></div></div>`;
+        return;
+      }
       const size = shared ? 9 : unfiled ? 9 : l.glyph === 'square' ? 15 : 18;
       // An open episode: a dashed ring in its lane's colour, filled while its session is live. Never a commit glyph.
       const record = T.recordKind(n);
@@ -2136,7 +2250,7 @@
     Object.keys(POS).forEach(c => {
       const n = N[c], rc = REP[c], [x2, y2] = [DISP[rc].x, DISP[rc].y];
       const ps = parents[c] || [];
-      if ((n.kind === 'step' || n.kind === 'open') && !ps.length && !T.isDip(T.rowOf(c))) {  // its base is further back than this data: it arrives from the left
+      if ((n.kind === 'step' || n.kind === 'open') && !ps.length && !n.app && !T.isDip(T.rowOf(c))) {  // its base is further back than this data: it arrives from the left
         e += `<path d="M ${x2 - 70} ${y2} L ${x2} ${y2}" fill="none" stroke="${isSharedKey(n.lane) ? 'var(--edge)' : LANES[n.lane].colour}" stroke-width="1.4" stroke-dasharray="3 5" opacity="0.6"></path>`;
       }
       ps.forEach(p => {
@@ -2145,10 +2259,11 @@
         const [x1, y1] = [DISP[rp].x, DISP[rp].y], L = lit(rp, rc);
         const stepish = k => k === 'step' || k === 'open';
         const ownKey = stepish(n.kind) ? n.lane : stepish(N[p].kind) ? N[p].lane : 'shared';
-        const col = L ? 'var(--lit)' : isSharedKey(ownKey) ? 'var(--edge)' : LANES[ownKey].colour;
-        const w = L ? 2.6 : 1.6, op = L || isSharedKey(ownKey) ? 1 : 0.6;
+        const ran = Boolean(N[p].appRun && !n.app);   // an app run → the episode that ran it
+        const col = L ? 'var(--lit)' : ran ? 'var(--ran)' : isSharedKey(ownKey) ? 'var(--edge)' : LANES[ownKey].colour;
+        const w = L ? 2.6 : 1.6, op = L || ran || isSharedKey(ownKey) ? 1 : 0.6;
         let d;
-        const brk = (n.kind === 'shared' && N[p].kind === 'shared' && breaksBetween(T.timeIndex.get(p), T.timeIndex.get(c))) || n.kind === 'open';
+        const brk = (n.kind === 'shared' && N[p].kind === 'shared' && breaksBetween(T.timeIndex.get(p), T.timeIndex.get(c))) || n.kind === 'open' || ran;
         if (x1 === x2 || y1 === y2) d = `M ${x1} ${y1} L ${x2} ${y2}`;
         else if (n.kind === 'shared') d = `M ${x1} ${y1} C ${x2} ${y1}, ${x2} ${y2}, ${x2} ${y2}`;
         else { const k = Math.sign(x2 - x1) * Math.min(30, Math.abs(x2 - x1) / 2); d = `M ${x1} ${y1} C ${x1 + k} ${y1}, ${x1} ${y2}, ${x1 + k} ${y2} L ${x2} ${y2}`; }
@@ -3006,7 +3121,7 @@
   const poll = { note: '' };
   async function loadModel() {
     let res;
-    await loadRequests();
+    await Promise.all([loadRequests(), loadApps()]);
     try { res = await getJSON('/surface/model.json'); } catch (e) { return renderVoid('error', 'the surface model could not be fetched: ' + e.message); }
     const b = res.body || {};
     followMode = b.schema === FOLLOW_MODEL;
@@ -3423,6 +3538,14 @@
     const n = N[id];
     if (!n) { say('That state is not on the timeline'); return; }
     if (n.draft) return drafts.edit(N[n.parent], id);
+    // An app run opens the episode that ran it; an app's own tile opens the app's card on the lane head.
+    if (n.app) {
+      const to = (kids[id] || []).find(k => N[k] && !N[k].app);
+      if (n.appRun && to) return openState(N[to].lane, to);
+      const pop = document.querySelector(`[data-app-pop="${CSS.escape(n.app)}"]`);
+      if (pop) { document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = p !== pop; }); return; }
+      return say(`${n.label}: published ${exactOf(n.at)} · its runs appear on this lane, linked to their episodes`);
+    }
     return openState(n.lane, id);
   }
   // openState fetches the state's stack and zooms into it; a newer open supersedes an older one.
@@ -3762,12 +3885,22 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const ar = e.target.closest('[data-app-run]');
+    if (ar) { document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = true; }); return open(ar.dataset.appRun); }
+    const ac = e.target.closest('[data-app-chip], [data-app-open]');
+    if (ac) {
+      const name = ac.dataset.appChip || ac.dataset.appOpen;
+      document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = p.dataset.appPop === name ? !p.hidden : true; });
+      document.querySelectorAll('.app-chip').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.appChip === name && !document.querySelector(`[data-app-pop="${CSS.escape(name)}"]`)?.hidden)));
+      return;
+    }
+    if (!e.target.closest('[data-app-pop]')) document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = true; });
     const qb = e.target.closest('[data-quiet]');
     if (qb) { const l = [...document.querySelectorAll('[data-quiet-list]')].find(x => x.dataset.quietList === qb.dataset.quiet); if (l) { l.hidden = !l.hidden; qb.setAttribute('aria-expanded', String(!l.hidden)); } return; }
     if (e.target.closest('#decided-all')) { decidedAll = !decidedAll; return repaintNow(); }
     if (e.target.closest('#notify-me')) return askNotify();
     const lab = e.target.closest('.lhead');
-    if (lab) { const key = lab.dataset.lane, s = lastState(key); return s ? openState(key, s.id) : say(`${nameOf(key)} has no states yet`); }
+    if (lab) { const key = lab.dataset.lane, s = lastState(key); return s ? (LANES[key]?.apps ? open(s.id) : openState(key, s.id)) : say(`${nameOf(key)} has no states yet`); }
     if (e.target.closest('#now-b')) return goNow();
     if (e.target.closest('#pg-back')) return panTo(view.L - PW * 0.8);
     if (e.target.closest('#pg-fwd')) return panTo(view.L + PW * 0.8);

@@ -85,6 +85,18 @@ func TestSurfaceAppMatchesWorkingCopy(t *testing.T) {
 	}
 }
 
+// The page root is <html data-app>, so a click handler that looks for closest('[data-app]')
+// matches every click on the page and swallows the rest of the dispatcher (it once killed the
+// toolbar, zoom and paging). Element attributes in app.js must not be a bare data-app.
+func TestSurfaceAppNoRootAttributeSelector(t *testing.T) {
+	if !bytes.Contains(AppShell, []byte("<html lang=\"en\" data-app>")) {
+		t.Skip("the page root no longer carries data-app")
+	}
+	if m := regexp.MustCompile(`\[data-app\]|\bdata-app="|dataset\.app\b`).Find(AppScript); m != nil {
+		t.Fatalf("app.js uses %q, which also matches the page root <html data-app>", m)
+	}
+}
+
 func TestSurfaceAppShellAssembly(t *testing.T) {
 	if bytes.Contains(AppShell, []byte(AppStylesheetLink)) || bytes.Count(AppShell, []byte("<style>")) != 1 {
 		t.Fatal("the stylesheet is linked, not inlined once")
@@ -167,7 +179,8 @@ const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
 assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'fileEvidenceHTML', 'filesTabHTML', 'frontHTML',
   'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict',
-  'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview'].sort());
+  'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
+  'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
 
 assert.equal(app.serviceLineHTML(undefined), '');
@@ -584,6 +597,46 @@ const kept = new Map(), store = {getItem: k => kept.has(k) ? kept.get(k) : null,
 seams.saveLook(store, Object.assign(seams.loadLook(store), L('night', 'reduced')));
 assert.deepEqual(app.lookOf(seams.loadLook(store), false, false), L('night', 'reduced'), 'kept under world.appearance');
 assert(kept.has('world.appearance'));
+// ---- Apps as a category: the Apps lane, its runs linked to their episodes, Group and Show.
+{
+  const D = {schema:'world/surface-model/v2', now:'2026-11-30T10:25:00Z',
+    repos:[{id:'world', shared:'world:brane:shared', branch:'dev'}, {id:'parse', shared:'parse:brane:shared', branch:'main'}],
+    lanes:[
+      {key:'world:brane:shared', repo:'world', states:[{id:'w1', kind:'shared', at:'2026-11-29T15:00:00Z', rank:1}]},
+      {key:'world:brane:row-9', repo:'world', name:'row 9', states:[{id:'s1', kind:'step', at:'2026-11-01T10:00:00Z', rank:0}]},
+      {key:'parse:brane:shared', repo:'parse', states:[{id:'p1', kind:'shared', at:'2026-11-29T14:00:00Z', rank:2}]},
+      {key:'parse:brane:open', repo:'parse', name:'Open episodes', states:[
+        {id:'parse:episode:ap1', kind:'open', episode:'ap1', title:'Task (World app: docparse-convert v1, "Convert documents")', at:'2026-11-29T20:16:00Z', rank:3, open:{sessionLive:true}},
+        {id:'parse:episode:x9', kind:'open', episode:'x9', title:'Task (World app: docparse-convert-next v1)', at:'2026-11-29T21:00:00Z', rank:4, open:{}}]}],
+    links:[]};
+  const apps = [{name:'docparse-convert', state:'published', version:1, title:'Convert documents', published_at:'2026-11-28T21:13:05Z'},
+    {name:'draft-app', state:'draft', version:1, published_at:'2026-11-28T21:13:05Z'}];
+  assert.equal(app.withApps(D, []), D, 'no published app leaves the model untouched');
+  assert.equal(app.withApps(D, [apps[1]]), D, 'an unpublished app gets no lane');
+  const W = app.withApps(D, apps);
+  assert.equal(W.lanes[0].key, app.APPS_KEY);
+  // One run, matched by the whole app name: "docparse-convert-next" is a different app.
+  assert.deepEqual(W.lanes[0].states.map(s => s.id), ['apps:app:docparse-convert', 'apps:run:parse:episode:ap1']);
+  assert.deepEqual(W.links, [{from:'apps:app:docparse-convert', to:'apps:run:parse:episode:ap1'}, {from:'apps:run:parse:episode:ap1', to:'parse:episode:ap1', ran:true}]);
+  assert.equal(D.lanes.length, 4, 'withApps does not mutate its input');
+  // The lane carries each app's card, so an app stays reachable when none of its points is on screen.
+  const cat = W.lanes[0].catalog;
+  assert.equal(cat.length, 1, 'only published apps get a card');
+  assert.equal(cat[0].title, 'Convert documents');
+  assert.equal(cat[0].publishId, 'apps:app:docparse-convert');
+  assert.deepEqual(cat[0].runs.map(r => [r.id, r.episode, r.live]), [['apps:run:parse:episode:ap1', 'ap1', true]]);
+  const byApp = app.adaptModel(W, {group:'app'}), byRepo = app.adaptModel(W, {group:'repo'});
+  assert.deepEqual(byApp.ROWS.slice(0, 2), [app.APPS_KEY, 'parse:brane:open'], 'grouped by app: the episodes that ran an app sit under the Apps lane');
+  assert.equal(byRepo.ROWS[0], app.APPS_KEY);
+  assert.ok(byRepo.ROWS.indexOf('parse:brane:open') > byRepo.ROWS.indexOf('parse:brane:shared'), 'grouped by repo: the episode stays with its repo');
+  assert.equal(byApp.ranLinks, 1);
+  assert.deepEqual(byApp.parents['parse:episode:ap1'], ['apps:run:parse:episode:ap1']);
+  assert.equal(byApp.recordKind(byApp.N['apps:run:parse:episode:ap1']), 'app-run');
+  assert.equal(byApp.recordLabel(byApp.N['apps:app:docparse-convert']), 'World app');
+  const L = app.layoutGraph(byApp, byApp.LX[3], null);
+  assert.equal(L.POS['apps:run:parse:episode:ap1'][1], byApp.LY[app.APPS_KEY], 'an app run sits on the Apps lane');
+}
+
 console.log('APP HARNESS PASS');
 `
 
