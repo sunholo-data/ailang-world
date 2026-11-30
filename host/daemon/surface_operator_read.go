@@ -163,7 +163,8 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " issued at /surface/confirm/" + row.V3ID + "; the runner reads it back after a key confirms it"
 			}
 			if row.State == "awaiting-pr-confirmation" && j.Push != "" {
-				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " verified; the push is admitted until the card expires"
+				line := j.PushStatus(row.V3ID)
+				status.Reason = "L" + line[1:]
 			}
 			if (row.State == "awaiting-pr-confirmation" || row.State == "succeeded") && j.PushPhase == "observed" {
 				status.PRHref = j.PR.Href(githubOriginSlug(j.Pushed.Remote))

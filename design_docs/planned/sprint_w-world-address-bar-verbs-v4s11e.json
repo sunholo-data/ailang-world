@@ -1,0 +1,675 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s11e",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11e-sprint-plan.md",
+ "previous_sprint": "21e9bb6a",
+ "base_commit": "9ce168900d177209a583cbb14cf249f76f50fc21",
+ "design_measured_at": "9ce168900d177209a583cbb14cf249f76f50fc21",
+ "queue_row": 243,
+ "iteration": 462,
+ "phase": "sprint-plan",
+ "sprint_number": "11e",
+ "sprint": "S11e",
+ "executor_lane": "codex:gpt-6.2-sol",
+ "planner_lane": "codex:gpt-6.2-sol",
+ "planner_lane_pin": "declared:planner-lane-default-pin",
+ "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1",
+ "branch": "sprint/world-iter462-row243-v4s11e",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "outcome": "A",
+ "outcome_reason": "M1 and M2 fit, with the already-uncapped freeze protected at 501. Listener-inclusive gates are pending outside. S11f starts at carry 5.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Judge-461 behavioural guards (test-only)",
+   "files": 3,
+   "scope_files": 3,
+   "added": 529,
+   "deleted": 0,
+   "increment": 529,
+   "changed_lines_cumulative": 529,
+   "unfiltered_changed_lines": 529,
+   "sketch_added": 0,
+   "sketch_deleted": 0,
+   "executor_fence": "diff M1",
+   "commit_fence": "bash commit-M1",
+   "full_unfiltered_including_plans": 5015
+  },
+  {
+   "id": "M2",
+   "title": "Complete credential freeze witness, then dispatched push status",
+   "files": 15,
+   "scope_files": 13,
+   "added": 756,
+   "deleted": 24,
+   "increment": 251,
+   "changed_lines_cumulative": 780,
+   "unfiltered_changed_lines": 784,
+   "sketch_added": 17,
+   "sketch_deleted": 0,
+   "executor_fence": "diff M2",
+   "commit_fence": "bash commit-M2",
+   "full_unfiltered_including_plans": 5270
+  }
+ ],
+ "cap_changed_lines": 1400,
+ "measure": "git diff -M --numstat 9ce168900d177209a583cbb14cf249f76f50fc21 HEAD -- cmd host docs app design_docs/sketches",
+ "schema_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "credentials_user_version": 11,
+ "operator_action_schema_introduced_in": 10,
+ "new_registry_writes": [],
+ "new_local_writes": [],
+ "step_versions": {
+  "cleanup_targets_observed": 1,
+  "cleanup_reserved": 1,
+  "cleanup_dispatched": 2,
+  "cleanup_observed": 3,
+  "push_admitted": 1,
+  "push_dispatched": 2,
+  "push_observed": 3
+ },
+ "production_caller_census": {
+  "request": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "judge": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "store-confirm": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "claim": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "private-entry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "local-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "attended-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "worktree-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "worktree-push-isolated": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "dispatch-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "dispatch-label": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "dispatch-view-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "dispatch-create-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "create-label-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "view-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "create-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "finish-record": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "finish-detach": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "finish-revoke": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "finish-revoke-seam": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "finish-handler": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "record-observed": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "record-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "record-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "record-dispatch-read": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "record-receipt-write": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "record-atomic-write": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "v3-put": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "v3-consume": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "card-live-read": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "card-live-guard": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "card-link": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "card-read": {
+   "base": 7,
+   "M1": 7,
+   "M2": 7
+  },
+  "card-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "finish-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "label-probe-site": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "auth-prepare": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "reusable-approval": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "poll-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "recheck-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "decision-read-back": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "live-runner": {
+   "base": 12,
+   "M1": 12,
+   "M2": 12
+  },
+  "push-reservation": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "read-back-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "pre-dispatch-fence": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "cancel-unstarted": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "verb-request-read": {
+   "base": 6,
+   "M1": 6,
+   "M2": 6
+  },
+  "card-expiry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "expiry-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "confirm-href-writer": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "confirm-href-template": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "consume-finish": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "finish-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "push-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "push-begin": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "push-observe": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "step-observe": {
+   "base": 4,
+   "M1": 4,
+   "M2": 4
+  },
+  "remote-boundary": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "remote-ref-parse": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "runner-remote-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "remote-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "remote-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "exact-ref-read": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "verified-card": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "episode-revoke-loop": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "shared-revoke-loop": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "authority-revoke": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "cleanup-readback": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3
+  },
+  "cleanup-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-freeze": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-terminal": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-sessions": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "cleanup-head": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2
+  },
+  "cleanup-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1
+  },
+  "push-status": {
+   "base": 0,
+   "M1": 0,
+   "M2": 2
+  }
+ },
+ "law_sketch": "design_docs/sketches/operatoraction.ail",
+ "law_changed_lines": [
+  347,
+  363
+ ],
+ "law_finish_allowed_count": 10,
+ "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/rt-named-ledger/ledger",
+ "named_mutants": {
+  "j461-detach-observed-reattached-allowed": "KILLED",
+  "j461-write-liverunner-dropped": "KILLED",
+  "j461-cleanup-record-ref-dropped": "KILLED",
+  "j461-cleanup-commit-pushed-dropped": "KILLED",
+  "j461-cleanup-start-base-dropped": "KILLED",
+  "j461-cleanup-config-dropped2": "KILLED",
+  "j461-cleanup-manifest-ref-dropped": "KILLED",
+  "j461-frozen-phase-dropped": "KILLED",
+  "j461-step-owner-dropped": "KILLED",
+  "j461-reserved-version-any": "KILLED",
+  "j461-next-order-reversed": "KILLED",
+  "j461-advance-owner-dropped": "KILLED",
+  "j461-reserve-count-lax": "KILLED",
+  "j461-detach-oldsha-dropped": "KILLED",
+  "j461-revoke-present-filter-dropped": "KILLED",
+  "j461-revoke-err-swallowed2": "KILLED",
+  "nv2-count-gt0-intact": "KILLED",
+  "nv2-count-gt0-assert-weakened": "SURVIVED",
+  "j461-ctl-must-live-head-bytes": "SURVIVED",
+  "j461-ctl-must-die-complete-state": "KILLED",
+  "j461-listsessions-capped": "KILLED",
+  "freeze-capped-legacy-caller": "KILLED",
+  "push-status-dispatch-arm-dropped": "KILLED",
+  "push-status-version-dropped": "KILLED",
+  "push-status-phase-dropped": "KILLED",
+  "push-status-live-spacing": "SURVIVED",
+  "push-cli-projection-bypassed": "PENDING-OUTSIDE",
+  "push-card-projection-bypassed": "PENDING-OUTSIDE",
+  "push-law-dispatch-arm-dropped": "KILLED",
+  "push-law-version-dropped": "KILLED",
+  "push-law-phase-dropped": "KILLED"
+ },
+ "named_mutant_counts": {
+  "KILLED": 26,
+  "SURVIVED": 3,
+  "PENDING-OUTSIDE": 2
+ },
+ "baseline_failsets": "/Users/voightkampff/.ailang/state/world-iter462/base",
+ "race_readings": [
+  {
+   "stage": "M1",
+   "reading": 1,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:41  4 users, load averages: 24.91 22.86 16.44",
+   "tests": {
+    "TestOperatorFinishCleanupFences": 4.46,
+    "TestFinishRevokeSessionIDs": 0.32
+   },
+   "total": 4.78
+  },
+  {
+   "stage": "M1",
+   "reading": 1,
+   "package": "host/store",
+   "uptime": "18:41  4 users, load averages: 25.89 23.22 16.71",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.51
+   },
+   "total": 0.51
+  },
+  {
+   "stage": "M1",
+   "reading": 2,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:41  4 users, load averages: 25.55 23.23 16.79",
+   "tests": {
+    "TestOperatorFinishCleanupFences": 5.01,
+    "TestFinishRevokeSessionIDs": 0.22
+   },
+   "total": 5.2299999999999995
+  },
+  {
+   "stage": "M1",
+   "reading": 2,
+   "package": "host/store",
+   "uptime": "18:41  4 users, load averages: 25.23 23.24 16.87",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.68
+   },
+   "total": 0.68
+  },
+  {
+   "stage": "M1",
+   "reading": 3,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:41  4 users, load averages: 25.23 23.24 16.87",
+   "tests": {
+    "TestOperatorFinishCleanupFences": 4.68,
+    "TestFinishRevokeSessionIDs": 0.53
+   },
+   "total": 5.21
+  },
+  {
+   "stage": "M1",
+   "reading": 3,
+   "package": "host/store",
+   "uptime": "18:42  4 users, load averages: 25.47 23.35 16.98",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.46
+   },
+   "total": 0.46
+  },
+  {
+   "stage": "M2",
+   "reading": 1,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:42  4 users, load averages: 25.83 23.46 17.06",
+   "tests": {
+    "TestOperatorFinishCleanupCredentialFreeze": 3.32,
+    "TestOperatorFinishCleanupFences": 1.64,
+    "TestFinishRevokeSessionIDs": 0.12
+   },
+   "total": 5.08
+  },
+  {
+   "stage": "M2",
+   "reading": 1,
+   "package": "host/store",
+   "uptime": "18:42  4 users, load averages: 22.77 22.99 17.08",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.22,
+    "TestOperatorFinishPushStatus": 0.0
+   },
+   "total": 0.22
+  },
+  {
+   "stage": "M2",
+   "reading": 2,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:42  4 users, load averages: 21.34 22.69 17.01",
+   "tests": {
+    "TestOperatorFinishCleanupCredentialFreeze": 2.79,
+    "TestOperatorFinishCleanupFences": 1.64,
+    "TestFinishRevokeSessionIDs": 0.11
+   },
+   "total": 4.54
+  },
+  {
+   "stage": "M2",
+   "reading": 2,
+   "package": "host/store",
+   "uptime": "18:42  4 users, load averages: 20.03 22.40 16.94",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.18,
+    "TestOperatorFinishPushStatus": 0.0
+   },
+   "total": 0.18
+  },
+  {
+   "stage": "M2",
+   "reading": 3,
+   "package": "cmd/ailang-worldd",
+   "uptime": "18:42  4 users, load averages: 19.31 22.21 16.90",
+   "tests": {
+    "TestOperatorFinishCleanupCredentialFreeze": 3.45,
+    "TestOperatorFinishCleanupFences": 1.91,
+    "TestFinishRevokeSessionIDs": 0.11
+   },
+   "total": 5.47
+  },
+  {
+   "stage": "M2",
+   "reading": 3,
+   "package": "host/store",
+   "uptime": "18:42  4 users, load averages: 18.32 21.95 16.84",
+   "tests": {
+    "TestOperatorFinishCleanupCAS": 0.22,
+    "TestOperatorFinishPushStatus": 0.0
+   },
+   "total": 0.22
+  }
+ ],
+ "sandbox_safe_cmd_added_min_seconds": 4.54,
+ "new_daemon_tests": 0,
+ "rehearsal_round_trip_diff_rc": {
+  "M1": 0,
+  "M2": 0
+ },
+ "rehearsal_final_apply_rc": 0,
+ "stage_trees": {
+  "M1": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/st-M1",
+  "M2": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/st-M2"
+ },
+ "stem_list": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/stem-list.txt",
+ "outside_tool": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/outside.sh",
+ "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter462/plan-scratch/named-mutants.sh",
+ "unresolved_outside": [
+  "listener-backed route controls and both projection mutants",
+  "sticky parent and paired cmd/daemon race",
+  "inherited paired Chrome",
+  "whole fail-set comparisons",
+  "broker and verifygate commit guards"
+ ],
+ "cut_to_S11f": [
+  "terminal transition for expired undispatched push",
+  "definitive push rejection",
+  "successor finish",
+  "second runner process",
+  "judge-454 N3",
+  "start-to-PR Chrome pin",
+  "judge-456 carries"
+ ]
+}

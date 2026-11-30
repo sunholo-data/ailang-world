@@ -24,7 +24,7 @@
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["revokeRefusal", "enrolRefusal", "approverNameOk", "ceremonyOrigin", "originHostOk"], "test": "host/approval/trustlaw_drift_test.go", "func": "TestTrustLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishReconcilable", "pendingPublishes"], "test": "host/broker/trustlaw_drift_test.go", "func": "TestPublishRecoveryLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operationIdOk"], "test": "host/store/operatorid_drift_test.go", "func": "TestOperatorOperationIDLaw"},
-    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"}
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishPushLine", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"}
   ],
   "unbound": [
   ],

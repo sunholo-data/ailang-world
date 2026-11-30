@@ -344,6 +344,23 @@ tests [
   !oversize && decodes && entriesDecode && present && episodeMatches && presetMatches
 }
 
+-- OperatorFinishJournal.PushStatus: the line for a push before observation.
+export func finishPushLine(sha: string, request: string, phase: string, version: int) -> string ! {}
+tests [
+  (("abc", "vr-1", "reserved", 1),
+   "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires"),
+  (("abc", "vr-1", "reserved", 2),
+   "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push"),
+  (("abc", "vr-1", "observed", 2),
+   "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires")
+]
+{
+  let line = "local commit ${sha} retained; PR confirmation ${request} verified; ";
+  if phase == "reserved" && version == 2
+  then "${line}push dispatched; outcome unproven, checking the remote without another push"
+  else "${line}the push is admitted until the card expires"
+}
+
 -- OperatorFinishJournal.RemoteStatus: the finish line after a verified push.
 export func finishRemoteLine(sha: string, ref: string, request: string, href: string,
                              prState: string, recorded: bool, prPending: bool, prIdSet: bool,
