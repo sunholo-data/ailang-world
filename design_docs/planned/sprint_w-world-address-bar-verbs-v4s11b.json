@@ -1,0 +1,610 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s11b",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11b-sprint-plan.md",
+ "previous_sprint": "04ad1e5d",
+ "base_commit": "a9c6c39fe69dbe817ddb5f946a93f974f666e7ff",
+ "queue_row": 243,
+ "iteration": 458,
+ "phase": "sprint-plan",
+ "sprint_number": "11b",
+ "executor_lane": "codex:gpt-6.2-sol",
+ "design_measured_at": "a9c6c39fe69dbe817ddb5f946a93f974f666e7ff",
+ "worktree": "/Users/voightkampff/dev/sunholo-data/.wt-world-iter458-row243-v4s11b",
+ "branch": "sprint/world-iter458-row243-v4s11b",
+ "sprint": "S11b",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "outcome": "A",
+ "outcome_reason": "M1 through M3 fit the cap with compiled verification. Controller must close every outside gate and named mutation before executor.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Close the five judge-457 behavioural gaps",
+   "increment": 145,
+   "files": 3,
+   "added": 137,
+   "deleted": 8,
+   "changed_lines_cumulative": 145,
+   "unfiltered_changed_lines": 145
+  },
+  {
+   "id": "M2",
+   "title": "Extend the one GitHub PR lookup",
+   "increment": 316,
+   "files": 10,
+   "added": 410,
+   "deleted": 51,
+   "changed_lines_cumulative": 461,
+   "unfiltered_changed_lines": 461
+  },
+  {
+   "id": "M3",
+   "title": "Dispatch and reconcile label and PR after the push",
+   "increment": 836,
+   "files": 21,
+   "added": 1217,
+   "deleted": 80,
+   "changed_lines_cumulative": 1297,
+   "unfiltered_changed_lines": 1297
+  }
+ ],
+ "cut_to_S11c": [
+  "record-observed and atomic record",
+  "scoped detach and revoke",
+  "dispatched-but-unproven push status",
+  "expired undispatched push terminal transition",
+  "definitively rejected push classification",
+  "successor finish",
+  "second runner process",
+  "judge-454 N3",
+  "Chrome start-to-PR with lost reply and reconnect",
+  "judge-456 non-blocking carries"
+ ],
+ "cap_changed_lines": 1400,
+ "measure": "git diff -M --numstat a9c6c39fe69dbe817ddb5f946a93f974f666e7ff HEAD -- cmd host docs app",
+ "schema_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "step_versions": {
+  "reserved": 1,
+  "dispatched": 2,
+  "observed_after_dispatch": 3,
+  "observed_existing": 2
+ },
+ "new_remote_writes": [
+  {
+   "seam": "CreateLabel",
+   "runner_production_callers": 1,
+   "caller": "finishRemote"
+  },
+  {
+   "seam": "CreatePR",
+   "runner_production_callers": 1,
+   "caller": "finishRemote"
+  }
+ ],
+ "production_caller_census": {
+  "request": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "judge": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "store-confirm": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "claim": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "private-entry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "local-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "attended-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "worktree-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "worktree-push-isolated": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "dispatch-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "dispatch-label": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "dispatch-view-pr": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "dispatch-create-pr": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "create-label-all": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "view-pr-all": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "create-pr-all": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 2
+  },
+  "finish-record": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-detach": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "finish-revoke": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "v3-put": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "v3-consume": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-live-read": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-live-guard": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "card-link": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-read": {
+   "base": 5,
+   "M1": 5,
+   "M2": 5,
+   "M3": 6
+  },
+  "card-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "label-probe-site": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "auth-prepare": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "reusable-approval": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "poll-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "recheck-verb": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "decision-read-back": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "live-runner": {
+   "base": 6,
+   "M1": 6,
+   "M2": 6,
+   "M3": 7
+  },
+  "push-reservation": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "read-back-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "pre-dispatch-fence": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 3
+  },
+  "cancel-unstarted": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "verb-request-read": {
+   "base": 5,
+   "M1": 5,
+   "M2": 5,
+   "M3": 5
+  },
+  "card-expiry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "expiry-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "confirm-href-writer": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "confirm-href-template": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "consume-finish": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-begin": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-observe": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "step-observe": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 4
+  },
+  "remote-boundary": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 3
+  },
+  "remote-ref-parse": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "runner-remote-turn": {
+   "base": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 1
+  },
+  "remote-select": {
+   "base": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 1
+  },
+  "remote-advance": {
+   "base": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 1
+  },
+  "exact-ref-read": {
+   "base": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 2
+  },
+  "verified-card": {
+   "base": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 2
+  }
+ },
+ "executor_markers": [
+  "APPLY_OK M1",
+  "ACCEPT_OK M1 fast",
+  "SNAPSHOT_OK M1",
+  "APPLY_OK M2",
+  "ACCEPT_OK M2 fast",
+  "SNAPSHOT_OK M2",
+  "APPLY_OK M3",
+  "ACCEPT_OK M3 fast",
+  "SNAPSHOT_OK M3",
+  "FINAL_APPLY_RC 0"
+ ],
+ "commit_fences": [
+  "commit-M1",
+  "commit-M2",
+  "commit-M3"
+ ],
+ "pending_controller": [
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M1\" M1 focused",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M1\" M1 chrome",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M2\" M2 focused",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M2\" M2 chrome",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M3\" M3 focused",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M3\" M3 chrome",
+  "/bin/bash \"$S/outside.sh\" \"$S/st-M3\" M3 whole",
+  "/bin/bash \"$S/named-mutants.sh\" \"$S/st-M1\" \"$S/outside-mutants-M1-$(date +%s)\" M1",
+  "/bin/bash \"$S/named-mutants.sh\" \"$S/st-M2\" \"$S/outside-mutants-M2-$(date +%s)\" M2",
+  "/bin/bash \"$S/named-mutants.sh\" \"$S/st-M3\" \"$S/outside-mutants-M3-$(date +%s)\" M3"
+ ],
+ "mutants": {
+  "named_ids": 63,
+  "ledger": "$S/rt-r2/ledger",
+  "counts": {
+   "KILLED": 42,
+   "PENDING-OUTSIDE": 19,
+   "SURVIVED": 2
+  },
+  "dispositions": {
+   "j-env-dropped": "KILLED",
+   "j-lock-early": "PENDING-OUTSIDE",
+   "j-select-owner": "KILLED",
+   "j-remote-check-dropped": "KILLED",
+   "j-receipt-before": "PENDING-OUTSIDE",
+   "s11b-live-push": "PENDING-OUTSIDE",
+   "s11b-view-duplicates": "KILLED",
+   "s11b-view-nil-array": "KILLED",
+   "s11b-view-no-id": "KILLED",
+   "s11b-view-url": "KILLED",
+   "s11b-view-state": "KILLED",
+   "s11b-view-state-closed": "KILLED",
+   "s11b-view-state-merged": "KILLED",
+   "s11b-view-head-repo": "KILLED",
+   "s11b-view-head-owner": "KILLED",
+   "s11b-view-head-ref": "KILLED",
+   "s11b-view-head-oid": "KILLED",
+   "s11b-view-base": "KILLED",
+   "s11b-view-title": "KILLED",
+   "s11b-view-body": "KILLED",
+   "s11b-view-draft": "KILLED",
+   "s11b-view-missing-draft": "KILLED",
+   "s11b-view-label": "KILLED",
+   "s11b-view-read-env": "KILLED",
+   "s11b-view-argv": "KILLED",
+   "s11b-output-truncation": "KILLED",
+   "s11b-output-old-cap": "KILLED",
+   "s11b-terminal-view-argv": "KILLED",
+   "s11b-live-view": "SURVIVED",
+   "s11b-pr-push-gate": "PENDING-OUTSIDE",
+   "s11b-pr-scope": "PENDING-OUTSIDE",
+   "s11b-pr-label-removed": "PENDING-OUTSIDE",
+   "s11b-pr-label-resume": "PENDING-OUTSIDE",
+   "s11b-pr-existing": "PENDING-OUTSIDE",
+   "s11b-pr-revoke": "PENDING-OUTSIDE",
+   "s11b-pr-ref": "PENDING-OUTSIDE",
+   "s11b-pr-draft": "PENDING-OUTSIDE",
+   "s11b-pr-create-url": "PENDING-OUTSIDE",
+   "s11b-pr-second-create": "PENDING-OUTSIDE",
+   "s11b-pr-skip-reconcile": "PENDING-OUTSIDE",
+   "s11b-pr-pending-text": "PENDING-OUTSIDE",
+   "s11b-pr-browser-url": "PENDING-OUTSIDE",
+   "s11b-store-push-version": "KILLED",
+   "s11b-store-push-owner": "KILLED",
+   "s11b-store-card-owner": "KILLED",
+   "s11b-store-card-expiry": "KILLED",
+   "s11b-store-scope-expiry": "KILLED",
+   "s11b-store-created": "KILLED",
+   "s11b-store-kind": "KILLED",
+   "s11b-store-before-reserve": "KILLED",
+   "s11b-store-generation": "KILLED",
+   "s11b-store-receipt": "KILLED",
+   "s11b-store-card": "KILLED",
+   "s11b-store-dispatch-time": "KILLED",
+   "s11b-store-no-rebegin": "KILLED",
+   "s11b-store-offer-expired": "KILLED",
+   "s11b-store-offer-dispatched": "KILLED",
+   "s11b-store-skip-observed": "KILLED",
+   "s11b-store-receipt-url": "KILLED",
+   "s11b-live-pr": "SURVIVED",
+   "s11b-pr-label-write-ahead": "PENDING-OUTSIDE",
+   "s11b-pr-write-ahead": "PENDING-OUTSIDE",
+   "s11b-pr-turn": "PENDING-OUTSIDE"
+  }
+ },
+ "race_readings": [
+  {
+   "base_Argv": 0.61,
+   "base_load": "1:07  4 users, load averages: 13.62 13.36 9.89",
+   "M2_Identity": 1.07,
+   "M2_Argv": 0.6,
+   "M2_load": "1:07  4 users, load averages: 13.41 13.32 9.90",
+   "reading": 1,
+   "added": 1.07
+  },
+  {
+   "base_Argv": 1.11,
+   "base_load": "1:08  4 users, load averages: 17.27 14.27 10.38",
+   "M2_Identity": 0.96,
+   "M2_Argv": 0.62,
+   "M2_load": "1:08  4 users, load averages: 19.73 14.83 10.60",
+   "reading": 2,
+   "added": 0.96
+  },
+  {
+   "base_Argv": 1.03,
+   "base_load": "1:08  4 users, load averages: 23.99 15.93 11.04",
+   "M2_Identity": 1.64,
+   "M2_Argv": 0.61,
+   "M2_load": "1:08  4 users, load averages: 25.35 16.34 11.21",
+   "reading": 3,
+   "added": 1.64
+  }
+ ],
+ "rehearsal_final_apply_rc": 0,
+ "round_2": {
+  "fixture": "TestOperatorFinishRouteWorker/push/foreign-start-remote",
+  "fixture_file": "cmd/ailang-worldd/operator_finish_push_test.go",
+  "fixture_push_lines": {
+   "M1": 148,
+   "M2": 148,
+   "M3": 148
+  },
+  "controller_original_log": "$S/accept.M1.outside.M67hd3/cmd-focused.raw",
+  "controller_original_git_rc": 128,
+  "controller_corrected_M1_route_rc": 0,
+  "controller_corrected_M1_route_seconds": 11.3,
+  "controller_corrected_M1_mutant": "j-remote-check-dropped",
+  "controller_corrected_M1_mutant_disposition": "KILLED",
+  "fixture_audit_pending_entries": 20,
+  "fixture_audit_additional_fixes": [],
+  "static_rc": {
+   "M1": {
+    "gofmt": 0,
+    "test_compile": 0,
+    "native_vet": 0,
+    "linux_vet": 0
+   },
+   "M2": {
+    "gofmt": 0,
+    "test_compile": 0,
+    "native_vet": 0,
+    "linux_vet": 0
+   },
+   "M3": {
+    "gofmt": 0,
+    "test_compile": 0,
+    "native_vet": 0,
+    "linux_vet": 0
+   }
+  },
+  "rehearsal": {
+   "archive": "$S/rt-apply-r2/export",
+   "log": "$S/rt-r2/apply.raw",
+   "marker": "FINAL_APPLY_RC 0",
+   "round_trip_diff_rc": {
+    "M1": 0,
+    "M2": 0,
+    "M3": 0
+   }
+  }
+ }
+}
