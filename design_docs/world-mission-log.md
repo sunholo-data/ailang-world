@@ -2224,3 +2224,122 @@ Settle premises 1–3 with tests first. Carry judge-452's C14-then-cancel residu
 - then the S11b §8 remainder (dispatched-but-unproven push line, undispatched expiry, definitive push rejection, successor finish, second runner process, N3, start-to-PR Chrome).
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A).
+
+## 461 — 2026-11-30 — row 243 V4 sprint 11d LANDED (PR #766, merge `21e9bb6a`), round 1: after the observed World record the runner detaches exactly the finished worktree and revokes exactly the frozen episode credentials (reserved → dispatched → observed, each read back) and one CAS ends the finish action in `succeeded`; judge-460's 12 surviving guards die at named behavioural rows; the operator-action AILANG law gains the finish row; M1 215 + M2 → 1,062 lines; judge sonnet PASS 84, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11d, the record-460 Next (a fresh plan).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 127 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `452705ea`): no S11d commit, plan, branch or PR. S11c merged as `75cadb8b`; `git diff --stat 75cadb8b 452705ea -- cmd host docs app` = 6 files, +807/−0, all row-275 law drift tests and `host/lawratchet`.
+- Design `w-world-address-bar-verbs-v4` quorum: PROCEED, 3/3 pass, `absent_reviewers` empty.
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:**
+- Stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives.
+- Step 6a: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, all on #635, the same five earlier fires that iterations 451–460 reported. Key names are in the private controlplane notice only.
+- **Attended ruling acknowledged:** D-WORLD-140 = **B** (*"lets do 140 - B and we send a message to ailang to help do so"*). It was recorded directly in the ledger at `6edbbf14` (PR #761, 13:25, between fires; created `ded68d7a`). `mission_ledger_provenance.sh` reads `verdict=fleet` (non-squash). On this rig the fleet bot is also the identity of Mark's attended sessions, and no World fire was live at 13:25, so the row is **not re-opened**. It is flagged here for the record. Row 286 is ordered after rows 274 M2 and 276 and was not this fire's pick.
+
+**Gate 1:**
+- The main checkout is on the attended `feat/surface-apps-lane` with uncommitted work, so it was not touched; state was read from origin.
+- Base `452705eab278898d493e02e70afedd7bb88fb92a@2026-11-30T12:48:31Z`.
+- Skill drift: all 14 files at the resolved symlink target match origin.
+- Dev check-runs on `452705ea`: verify success, Go build+test and race pending at read; the parents `e1c1045f` and `72393ac7` are 3/3 success.
+- No own-account open PR.
+
+**Routing evidence:**
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0.
+- Resolver output, followed verbatim:
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed);
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`;
+  - evaluator `agent-tool sonnet declared:alias-pin`;
+  - no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes. The REQUIRED judge ran on the Agent tool (`sonnet`, foreground). **Every required role spawned; none failed to spawn.**
+- **First World fire on worktree slots** (skill `e5336c1b1`, landed 10:21 today): sprint `exec-1` on `sprint/world-iter461-row243-v4s11d`, pristine `base-1`, `judge-1` at the M2 commit, `record-1`. Every acquire was `ready` within one 20–30 s wait.
+- Token use:
+  - controller `claude-opus-5-5` (session; tok: not reported);
+  - planner `codex:gpt-6.2-sol` 489,433 (~55 min);
+  - executor `codex:gpt-6.2-sol` 59,527;
+  - evaluator Agent `sonnet` 153,529 (52 tool calls, ~28 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+
+**Baseline** on pristine `452705ea` (`base-1`). Every leg was 0 except:
+- cmd-plain 11 (row-271 real-binary e2e);
+- daemon-plain 5 under load ~55 (the 3 SeTools e2e tests, plus `TestAGUISlowReaderCutIsResumable` and `TestSeToolsRunBenchmarkTasksEndToEnd`);
+- daemon-race 3;
+- verifygate 1 (`TestMissionConfigDefaultFlowIntegration`);
+- broker 1 (`TestExecProtectedCheckTimeout`).
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, ~55 min, rc 0) → plan `89a1de43`, **outcome A**.
+- **M1, test-only, 215 lines:** a named behavioural row for each of judge-460's 12 survivors. The used-head-only repair through `record-observed` and the forged `Base.SHA`/report digest/draft requests are rows under `pr/record-observed`; the terminal `done` without a PR number is a `TestEpisodeFinishTerminalApprovalReuse` row. `^TestEpisodeFinish` is the permanent daemon selector.
+- **M2, 1,062 cumulative (1,064 unfiltered, +1 line in `scripts/verify_ail.sh`):**
+  - **Freeze:** one atomic `actionID:targets` row freezes the worktree, linked admin, ref, finished SHA, record ref and the episode's exact credential IDs before the first cleanup dispatch.
+  - **Steps:** `actionID:detach` and `actionID:revoke` cleanup steps go v1 reserved → v2 dispatched → v3 observed.
+  - **Detach:** `update-ref --no-deref HEAD <sha> <sha>`, after checking the raw HEAD; a moved HEAD or a different ref blocks.
+  - **Revoke:** the shared loop with an explicit frozen ID list, ownership checked, absence read back.
+  - **Terminal:** one CAS, `awaiting-pr-confirmation → succeeded`, only on exact record and targets receipts plus both observed steps.
+  - **Law:** `operatoraction.ail` +1 `allowed` row, `countAllowed` 9 → 10, the cleaned status line. The pinned `ailang prompt` was read before the edit.
+  - Schema 0; context roots and subprocess sites equal the base.
+- **False premise caught:** the directive said the card shows "finish record and cleanup pending". Base says "finish recorded" (`docs/QUICKSTART.md:2302`), and the plan kept that text.
+
+**Controller (outside the sandbox):**
+- **Round trip:** `diff M1`/`diff M2` from the plan onto a fresh `git archive 452705ea` is `diff -r` rc 0 against `st-M1`/`st-M2` for cmd, host, docs, scripts and sketches.
+- **Stem check (iteration-459 process fix), run BEFORE the executor this time:** the controller's own stem derivation (48 tests across the touched files) is 48/48 in the planner's list; a fabricated name reads absent.
+- **M1 focused:** accept outside / 1777 / race OK. Named mutants: **all 12 judge-460 survivors KILLED** at their named rows, the 2 must-live controls SURVIVED, `UNEXPECTED 0`.
+- **M2 focused:** accept outside / 1777 / race OK. Named: 33 KILLED, 3 must-live SURVIVED, 2 `INSTRUMENT-FAILURE`. Both failed at the named row:
+  - `cleanup-revoke-refreshes-ids` failed with exactly the expected text, and the judge independently KILLED it;
+  - `cleanup-terminal-never-completes` (`AND 2=` → `AND 3=`) failed one assertion earlier, on the terminal CAS conflict.
+
+  The controller reads both as KILLED.
+- **M2 whole**, against the base fail sets:
+  - cmd-plain 11 = 11; daemon-plain 3 ⊆ 5; daemon-race 3 = 3; store 0/0;
+  - cmd-race: one new fail, `TestWorldContextAndStatusline` (`world-context: signal: killed`, `hosts_awareness_test.go`, a file M2 does not touch). It passed 3/3 alone under `-race` at the stage and at the base.
+- **Chrome:** M2 paired 3/3 vs 3/3 for cmd and daemon at load 3–9. M1 read cmd 2/3 at base vs 1/3 at stage at load ~40. M2's stage contains M1's changes, so its clean reading supersedes M1's.
+- **Guard-instrument defect** (the plan's `commit-guards.sh`):
+  - It put `TMPDIR` under a ~95-char scratch path. At that length `host/broker` `TestExecFailureClassesReachTheRecord` truncates its reason with "…" and **fails at the pristine base too**. With a 57-char path, base and stage both pass.
+  - The other guard reds (`TestAilangRunCapsOnTheToolBinary`, `TestExecProbeNet6ForeignDialIsRetriedNotRefused`) are listed load-sensitive. They sit in a package with 0 changed files, and each passed alone at M1 and at the base.
+
+**Executor** (`codex:gpt-6.2-sol`, run in parallel with the outside legs): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1 and M2 and `FINAL_APPLY_RC 0`. Manifests 4/4 and 23/23; `cmp` 4/4 and 23/23 to the stages (controller re-checked). One deviation: it set `REHEARSAL_ROOT` so the acceptance logs went to `exec-logs`. That is harmless.
+
+**Commits:**
+- plan **`89a1de43`**;
+- **M1 `f78c6893`** (215);
+- **M2 `e34d5dbe`** (1,062; guards rc 0 on that run).
+
+M1's first two gate runs refused on the guard-instrument reds above. The third ran the broker attribution plus the subprocess-site, law, lawratchet and semantic_share checks, after accept outside/1777 had already passed on the identical tree. Secret scan `scanned=27 hits=0 control=ok`; no closing keywords.
+
+**Judge** (Agent `sonnet`, ~28 min, own slot `judge-1` at `e34d5dbe`, restored): **PASS 84**, 0 blocking.
+- **M1:** production diff empty; all 12 judge-460 exact edits KILLED at their named rows; rows behavioural (refusal class, POST count, read log, byte-equal world and credential DBs).
+- **M2:** read line by line. Nothing happens before the observed record; `succeeded` is reachable only through the exact-bytes CAS; the PR link is kept. The new law row is exactly the finish `awaiting → succeeded` row. Mutating the Go site's from-state is KILLED by `TestOperatorActionLifecycleLaw`, and widening the law is KILLED by the AILANG inline test. The `verify_ail.sh` change is only 8 → 9. `verify_ail`, `semantic_share` and `lawratchet` passed.
+- **Mutants:** 9 planner ids re-run as expected. 28 of its own: 11 KILLED (incl. the must-die control), 13 SURVIVED (incl. the must-live control). The survivors mostly duplicate a store CAS or an exact-byte check.
+- **Real row gap:** `detach-observed-reattached-allowed` — the `!detached` fence on an already-observed detach has no row.
+- Non-vacuity shown; no existing assertion weakened; census 215 / 1,062; no commit-creating git in new tests; `pr/cleanup` race 5.3–7.0 s, `TestSessionRevokeByEpisode` green alone.
+- **Controller re-measured the gap:** with the fence removed, the whole `TestOperatorFinishRouteWorker` is rc 0 and all 13 cleanup rows pass. The gap is confirmed and carried. The code guards the case; only the row is missing.
+
+**Gate 3b:**
+- Dev moved during the fire: attended #765 (surface apps lane, `host/surfacepage` only, no file shared with this sprint).
+- PR #766 opened on base `bfe698dd`. CI **3/3 at attempt 1** (verify, Go build+test, race), then `MERGEABLE CLEAN` and merged `--match-head-commit` → **`21e9bb6a`**.
+- Merge CI: run 46457998662 on `21e9bb6a` **3/3 success** at attempt 1 (verify, Go build+test, race) → **LANDED**.
+
+**Found:**
+- **The plan's guard script reds for its own location.** A long `TMPDIR` truncates a broker error message at the base too. It cost two commit-gate runs (~25 min). Instance 1 for this test; it is the iteration-133 location class (*the location you run a check FROM is part of the instrument*), now in path length rather than `/tmp`.
+- **The rig was loaded to ~55 by other sessions' work for most of the fire.** Load-sensitive tests flipped in both directions (`TestAGUISlowReaderCutIsResumable` red at base, `TestWorldContextAndStatusline` red at stage, M1 Chrome 2/3 vs 1/3). Each was settled by an alone re-run or a low-load pair, never by rc.
+- **The planner checked a premise in the directive and found it false**: the "cleanup pending" line did not exist. That is rule 3b(v) working in the right direction.
+- **Slots worked** on their first World fire: four slot trees, all ready at once, none cold-built from scratch.
+- The background-task time limit stopped a long chained outside job (focused M1+M2 and two Chrome legs) after the M1 Chrome leg. The M2 Chrome leg was re-run on its own. Chain fewer legs per background call.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`:
+- the finish runner cleans up exactly what it finished and ends the action in `succeeded`;
+- judge-460's guards are pinned;
+- the lifecycle law covers the new transition.
+
+**Ruled out:**
+- Running the M1 commit gate a third time in full: accept outside/1777 had passed on the identical tree. Only the guard step was in question, and its reds were measured at the base.
+- Treating `TestWorldContextAndStatusline` as M2's: the failure is a subprocess kill in a file M2 does not touch, and it passed 3/3 alone at both trees.
+- Blocking on the judge's re-attached-HEAD gap: it is a missing row, not a missing guard (reproduced). It is carried to S11e.
+
+**Next:** row 243 **V4 S11e**:
+- judge-461's carries: a row for HEAD re-attached after the observed detach and before the revoke; a >500-credential revoke row or a cap refusal; a stronger premature-success mutant (`0<`); pin or delete the redundant runner guards;
+- then the unproven already-dispatched push line, undispatched expiry, definitive push rejection, the successor finish, the second runner process, N3, start-to-PR Chrome.
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter461/readings.md`.
