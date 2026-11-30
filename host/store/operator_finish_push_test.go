@@ -112,6 +112,21 @@ func TestOperatorFinishPushReservation(t *testing.T) {
 			t.Fatalf("a second reservation or read-back: %v", err)
 		}
 	})
+	t.Run("foreign-push-owner", func(t *testing.T) {
+		c, cas, card := approved(t)
+		now := card.ExpiresAt - 1
+		if err := c.ReserveOperatorFinishPush(ctx, cas, "runner", card, approver, vrDecision, now); err != nil {
+			t.Fatal(err)
+		}
+		if row, err := c.NextOperatorFinishPush(ctx, now); err != nil || row.ID != cas.ID {
+			t.Fatalf("own reservation not selected: %q %v", row.ID, err)
+		}
+		operatorExec(t, c, "UPDATE operator_action_steps SET owner='foreign-runner' WHERE kind='push'")
+		before := cardState(t, c)
+		if _, err := c.NextOperatorFinishPush(ctx, now); !errors.Is(err, ErrOperatorMissing) || cardState(t, c) != before {
+			t.Fatalf("foreign reservation must be invisible without writing: %v", err)
+		}
+	})
 	t.Run("superseded-not-offered", func(t *testing.T) {
 		c, cas, card := cardFixture(t)
 		if err := c.LinkOperatorFinishCard(ctx, cas, "runner", card, card.CreatedAt); err != nil {

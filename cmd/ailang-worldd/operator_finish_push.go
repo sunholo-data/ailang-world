@@ -32,7 +32,11 @@ func (e serviceEnv) finishTurn(ctx context.Context, c runnerConfig, h store.Oper
 	if !errors.Is(err, store.ErrOperatorMissing) {
 		return err
 	}
-	return e.pushFinish(ctx, c, h, src)
+	err = e.pushFinish(ctx, c, h, src)
+	if !errors.Is(err, store.ErrOperatorMissing) {
+		return err
+	}
+	return e.finishRemote(ctx, c, h, src)
 }
 
 // pushFinish runs the reserved push of one awaiting action, or returns store.ErrOperatorMissing.
@@ -88,11 +92,7 @@ func (e serviceEnv) pushFinish(ctx context.Context, c runnerConfig, h store.Oper
 		return errOperatorFinishPreDispatch
 	}
 	branch := start.Branch
-	read, err := g.git(ctx, nil, env, append(config, "ls-remote", "--heads", "--", m.Remote.URL, "refs/heads/"+branch)...)
-	if err != nil {
-		return errors.Join(errOperatorFinishPushUncertain, err)
-	}
-	before, err := finishRemoteRef(read, branch)
+	before, err := readFinishRemoteRef(ctx, g, config, env, m.Remote.URL, branch)
 	if err != nil {
 		return errors.Join(errOperatorFinishPushUncertain, err)
 	}
@@ -128,6 +128,15 @@ func (e serviceEnv) pushFinish(ctx context.Context, c runnerConfig, h store.Oper
 		}
 	}
 	return e.observeFinishPush(c, h, key, m.Remote.URL, branch, card.SHA, before)
+}
+
+// readFinishRemoteRef reads one exact ref under the runner's pinned Git boundary.
+func readFinishRemoteRef(ctx context.Context, g operatorFinishGit, config, env []string, remote, branch string) (string, error) {
+	read, err := g.git(ctx, nil, env, append(config, "ls-remote", "--heads", "--", remote, "refs/heads/"+branch)...)
+	if err != nil {
+		return "", err
+	}
+	return finishRemoteRef(read, branch)
 }
 
 // observeFinishPush records the push receipt on the dispatched step (version 2 to observed).

@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sunholo-data/ailang-world/host/checkrun"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
@@ -83,10 +82,10 @@ func planOperatorFinishAuth(c runnerConfig, remote string) (operatorFinishAuth, 
 // observation the V3 scope needs (CreateLabel: !hasLabel), read from the same
 // pinned label lookup: an exact "ailang-world" name in gh's JSON list.
 func (a operatorFinishAuth) prepare(ctx context.Context) (bool, error) {
-	env := []string{"HOME=" + a.Home, "PATH=" + a.Path, "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"}
+	dispatch := a.dispatch()
 	gh := func(args ...string) (string, bool) {
-		r, err := checkrun.RunIsolated(ctx, append([]string{a.GH}, args...), a.Home, 10*time.Second, env)
-		return strings.TrimSpace(r.Stdout), err == nil && r.ExitCode == 0
+		out, err := dispatch.ghRun(ctx, a.Home, args...)
+		return out, err == nil
 	}
 	if _, ok := gh("auth", "status", "--hostname", "github.com"); !ok {
 		return false, operatorGitHubAuth(3)
@@ -140,6 +139,11 @@ func (a operatorFinishAuth) remoteBoundary(ctx context.Context) ([]string, []str
 		env = append(env, "SSH_AUTH_SOCK="+a.Socket)
 	}
 	return append(args, "-c", "core.sshCommand=/usr/bin/ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes"), env, nil
+}
+
+func (a operatorFinishAuth) dispatch() *productionFinishDispatch {
+	return &productionFinishDispatch{gh: a.GH, timeout: 10 * time.Second,
+		env: []string{"HOME=" + a.Home, "PATH=" + a.Path, "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"}}
 }
 
 func prepareOperatorFinish(ctx context.Context, c runnerConfig, remote string) (bool, error) {

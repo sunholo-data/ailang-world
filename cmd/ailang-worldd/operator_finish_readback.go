@@ -35,23 +35,12 @@ var errOperatorFinishPreDispatch = errors.New("finish inputs changed after the P
 func (e serviceEnv) readBackFinishCard(ctx context.Context, c runnerConfig, h store.OperatorHeartbeat, src operatorStartSource,
 	ro *store.Credentials, row store.OperatorActionRow, m store.OperatorFinishReview, cas store.OperatorCAS, card store.OperatorFinishCard) error {
 	r, err := approval.DecodeVerb(card.Bytes)
-	digest, digestErr := hex.DecodeString(card.Digest)
-	challenge, challengeErr := hex.DecodeString(card.Challenge)
-	if err != nil || digestErr != nil || challengeErr != nil || len(digest) != 32 || len(challenge) != 32 {
+	if err != nil {
 		return errOperatorFinishUncertain
 	}
-	own := verbOwn{id: card.Request, ep: row.Episode, digest: [32]byte(digest), challenge: [32]byte(challenge), expires: card.ExpiresAt}
-	v3, refusal, err := pollVerbRequest(runnerDB(c.Credentials), own, src.clock())
-	switch {
-	case err != nil:
-		return errors.Join(errOperatorFinishApproval, err)
-	case refusal != "":
-		return fmt.Errorf("%w: %s", errOperatorFinishApproval, refusal)
-	case v3.Outcome != store.VerbOutcomeApproved:
-		return fmt.Errorf("%w: request %s is not approved", errOperatorFinishApproval, card.Request)
-	}
-	if refusal := readBackFinishDecision(worldReader{ctx: ctx, c: finishClient(c.Address)}, v3.DecisionRef, v3.ApprovedBy, r.Scope); refusal != "" {
-		return fmt.Errorf("%w: %s", errOperatorFinishApproval, refusal)
+	v3, err := verifiedFinishCard(ctx, c, src, row, card, r)
+	if err != nil {
+		return err
 	}
 	lock, err := store.OpenOperatorEpisodeLock(c.Credentials, row.Episode)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
@@ -76,6 +65,31 @@ func (e serviceEnv) readBackFinishCard(ctx context.Context, c runnerConfig, h st
 		return errors.Join(errOperatorFinishApproval, err)
 	}
 	return nil
+}
+
+// verifiedFinishCard verifies only the exact frozen card's consumed approval.
+func verifiedFinishCard(ctx context.Context, c runnerConfig, src operatorStartSource, row store.OperatorActionRow,
+	card store.OperatorFinishCard, r approval.VerbRequest) (store.VerbRequestRow, error) {
+	var v3 store.VerbRequestRow
+	digest, digestErr := hex.DecodeString(card.Digest)
+	challenge, challengeErr := hex.DecodeString(card.Challenge)
+	if digestErr != nil || challengeErr != nil || len(digest) != 32 || len(challenge) != 32 {
+		return v3, errOperatorFinishUncertain
+	}
+	own := verbOwn{id: card.Request, ep: row.Episode, digest: [32]byte(digest), challenge: [32]byte(challenge), expires: card.ExpiresAt}
+	v3, refusal, err := pollVerbRequest(runnerDB(c.Credentials), own, src.clock())
+	switch {
+	case err != nil:
+		return v3, errors.Join(errOperatorFinishApproval, err)
+	case refusal != "":
+		return v3, fmt.Errorf("%w: %s", errOperatorFinishApproval, refusal)
+	case v3.Outcome != store.VerbOutcomeApproved:
+		return v3, fmt.Errorf("%w: request %s is not approved", errOperatorFinishApproval, card.Request)
+	}
+	if refusal := readBackFinishDecision(worldReader{ctx: ctx, c: finishClient(c.Address)}, v3.DecisionRef, v3.ApprovedBy, r.Scope); refusal != "" {
+		return v3, fmt.Errorf("%w: %s", errOperatorFinishApproval, refusal)
+	}
+	return v3, nil
 }
 
 // finishPreDispatchFence is F6, immediately before the push reservation and under the episode
