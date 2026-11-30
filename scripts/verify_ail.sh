@@ -371,7 +371,8 @@ REQUIRED_VERIFIED = {
     # schema CHECKs are bound to it by host/store/operatoraction_drift_test.go (parses the sketch).
     "design_docs/sketches/operatoraction.ail": {
         "isKind", "isState", "isInitial", "isTerminal", "isOwned", "isApproved", "isExpirable",
-        "expiresLazily", "allowed", "refusal"},
+        "expiresLazily", "allowed", "refusal",
+        "runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound"},
     # The approval laws (queue row 275 S4): Go mirrors in host/broker (decision_law.go,
     # finish_confirm.go, registry_publish.go, approve.go) and host/approval (admit.go, allowance.go,
     # operator_action.go, request.go, verb.go), bound by
@@ -625,6 +626,10 @@ OPERATORACTION_TESTS = {  # function -> number of named inline tests
     "isKind": 4, "isState": 12, "isInitial": 3, "isTerminal": 10, "isOwned": 10,
     "isApproved": 10, "isExpirable": 7, "expiresLazily": 6, "allowed": 34, "refusal": 10,
     "countAllowed": 3,
+    # row 275 follow-up B: the operator derivations
+    "runnerAvailable": 11, "launchProcessStatus": 7, "startReviewFound": 6, "finishReviewFound": 7,
+    "finishRemoteLine": 8, "finishPRNumber": 12, "mintResolution": 3, "startActionShape": 2,
+    "finishActionShape": 2,
 }
 required = {"%s_test_%d" % (f, i) for f, n in OPERATORACTION_TESTS.items() for i in range(1, n + 1)}
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "replace")

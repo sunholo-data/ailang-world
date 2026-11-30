@@ -1,6 +1,7 @@
 module sketches/operatoraction
 
 import std/list (foldl)
+import std/string (startsWith, substring, length, split, chars, charCode, toLower, stringToInt, intToStr, join)
 
 -- The operator-action lifecycle law (queue row 275 S3; w-ailang-semantic-share §4.1 #1).
 --
@@ -253,4 +254,240 @@ tests [
 ]
 {
   foldl(\acc f. acc + foldl(\n t. if allowed(kind, f, t) then n + 1 else n, 0, allStates()), 0, allStates())
+}
+
+
+-- ── Row 275 follow-up B: operator derivations (bound by host/store/operatorderive_drift_test.go) ──
+
+-- OperatorHeartbeat.Available: a runner is available for a kind when it speaks protocol 1, runs
+-- this build, holds a live ownership (generation > 0, a nonce), was seen within the last 10 s
+-- (and not in the future), and is ready for that kind or both.
+export func runnerAvailable(protocol: int, buildMatches: bool, generation: int, nonceSet: bool,
+                            seenAt: int, now: int, readiness: string, kind: string) -> bool ! {}
+ensures { result == (protocol == 1 && buildMatches && generation > 0 && nonceSet && seenAt <= now
+                     && seenAt > now - 10 && (readiness == "both" || readiness == kind)) }
+tests [
+  ((1, true, 1, true, 100, 100, "both", "start"), true),
+  ((1, true, 3, true, 91, 100, "start", "start"), true),
+  ((1, true, 1, true, 90, 100, "both", "start"), false),
+  ((1, true, 1, true, 101, 100, "both", "start"), false),
+  ((2, true, 1, true, 100, 100, "both", "start"), false),
+  ((1, false, 1, true, 100, 100, "both", "start"), false),
+  ((1, true, 0, true, 100, 100, "both", "start"), false),
+  ((1, true, 1, false, 100, 100, "both", "start"), false),
+  ((1, true, 1, true, 100, 100, "finish", "start"), false),
+  ((1, true, 1, true, 100, 100, "finish", "finish"), true),
+  ((1, true, 1, true, 100, 100, "", "start"), false)
+]
+{
+  protocol == 1 && buildMatches && generation > 0 && nonceSet && seenAt <= now
+    && seenAt > now - 10 && (readiness == "both" || readiness == kind)
+}
+
+-- OperatorLaunchSnapshot.ProcessStatus: a refused spawn, then a reservation never launched is
+-- uncertain, then a launched receipt whose process is gone or reborn is uncertain, else the
+-- receipt's own status.
+export func launchProcessStatus(noSpawn: bool, phase: string, status: string, live: bool,
+                                birthMatches: bool) -> string ! {}
+ensures { (noSpawn || result != "spawn-refused" || status == "spawn-refused")
+          && (!noSpawn || result == "spawn-refused") }
+tests [
+  ((true, "reserved", "launched", true, true), "spawn-refused"),
+  ((false, "reserved", "launched", true, true), "uncertain"),
+  ((false, "launched", "launched", true, true), "launched"),
+  ((false, "launched", "launched", false, true), "uncertain"),
+  ((false, "launched", "launched", true, false), "uncertain"),
+  ((false, "exited", "exited", false, false), "exited"),
+  ((false, "launched", "failed", false, false), "failed")
+]
+{
+  if noSpawn then "spawn-refused"
+  else if phase == "reserved" then "uncertain"
+  else if status == "launched" && (!live || !birthMatches) then "uncertain"
+  else status
+}
+
+-- OperatorHeartbeat.StartReview: the runner's start catalogue entry for a preset is found only
+-- when the catalogue is within 16 x the action limit, decodes, holds the preset under its own
+-- name, and is a codex start.
+export func startReviewFound(oversize: bool, decodes: bool, present: bool, presetMatches: bool,
+                             agent: string) -> bool ! {}
+ensures { result == (!oversize && decodes && present && presetMatches && agent == "codex") }
+tests [
+  ((false, true, true, true, "codex"), true),
+  ((true, true, true, true, "codex"), false),
+  ((false, false, false, false, ""), false),
+  ((false, true, false, false, ""), false),
+  ((false, true, true, false, "codex"), false),
+  ((false, true, true, true, "claude"), false)
+]
+{
+  !oversize && decodes && present && presetMatches && agent == "codex"
+}
+
+-- OperatorHeartbeat.FinishReview: the "@finish" entry for an episode is found only when the
+-- catalogue is within bound, decodes, its "@finish" map decodes, and the entry is that episode
+-- under the requested preset.
+export func finishReviewFound(oversize: bool, decodes: bool, entriesDecode: bool, present: bool,
+                              episodeMatches: bool, presetMatches: bool) -> bool ! {}
+ensures { result == (!oversize && decodes && entriesDecode && present && episodeMatches && presetMatches) }
+tests [
+  ((false, true, true, true, true, true), true),
+  ((true, true, true, true, true, true), false),
+  ((false, false, false, false, false, false), false),
+  ((false, true, false, false, false, false), false),
+  ((false, true, true, false, false, false), false),
+  ((false, true, true, true, false, true), false),
+  ((false, true, true, true, true, false), false)
+]
+{
+  !oversize && decodes && entriesDecode && present && episodeMatches && presetMatches
+}
+
+-- OperatorFinishJournal.RemoteStatus: the finish line after a verified push.
+export func finishRemoteLine(sha: string, ref: string, request: string, href: string,
+                             prState: string, recorded: bool, prPending: bool, prIdSet: bool,
+                             now: int, expiresAt: int) -> string ! {}
+tests [
+  (("abc", "refs/heads/world/ep", "vr-1", "https://github.com/o/r/pull/7", "OPEN", false, false, true, 5, 0),
+   "local commit abc pushed to refs/heads/world/ep; PR confirmation vr-1 verified; pull request https://github.com/o/r/pull/7"),
+  (("abc", "r", "vr-1", "https://github.com/o/r/pull/7", "MERGED", true, false, true, 5, 0),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request https://github.com/o/r/pull/7 (merged); finish recorded"),
+  (("abc", "r", "vr-1", "u", "CLOSED", false, true, true, 5, 0),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request u (closed)"),
+  (("abc", "r", "vr-1", "", "", false, true, false, 50, 10),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request dispatched; outcome unproven, checking GitHub without another create"),
+  (("abc", "r", "vr-1", "", "", false, false, false, 10, 10),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; PR approval expired before dispatch; the commit and push are retained"),
+  (("abc", "r", "vr-1", "", "", false, false, false, 9, 10),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending"),
+  (("abc", "r", "vr-1", "", "", false, false, false, 99, 0),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending"),
+  (("abc", "r", "vr-1", "", "", false, false, true, 99, 10),
+   "local commit abc pushed to r; PR confirmation vr-1 verified; pull request pending")
+]
+{
+  let line = "local commit ${sha} pushed to ${ref}; PR confirmation ${request} verified; ";
+  if href != "" then {
+    let state = if prState == "CLOSED" then " (closed)" else if prState == "MERGED" then " (merged)" else "";
+    let rec = if recorded then "; finish recorded" else "";
+    "${line}pull request ${href}${state}${rec}"
+  }
+  else if prPending then "${line}pull request dispatched; outcome unproven, checking GitHub without another create"
+  else if !prIdSet && expiresAt > 0 && now >= expiresAt then "${line}PR approval expired before dispatch; the commit and push are retained"
+  else "${line}pull request pending"
+}
+
+func repoChars(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest =>
+      let n = charCode(c);
+      ((n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || c == "_" || c == "." || c == "-")
+        && repoChars(rest)
+  }
+}
+
+func repoPart(s: string) -> bool ! {} {
+  s != "" && repoChars(chars(s))
+}
+
+func digitsOnly(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest => charCode(c) >= 48 && charCode(c) <= 57 && digitsOnly(rest)
+  }
+}
+
+func prNumberOf(num: string) -> int ! {} {
+  match chars(num) {
+    [] => 0,
+    c :: rest =>
+      if charCode(c) < 49 || charCode(c) > 57 || !digitsOnly(rest) then 0
+      else match stringToInt(num) {
+        Some(n) => if intToStr(n) == num then n else 0,
+        None => 0
+      }
+  }
+}
+
+-- OperatorFinishPRNumber: a GitHub pull request URL of exactly
+-- https://github.com/<owner>/<name>/pull/<n> for this repository (owner/name compared without
+-- case; each part [A-Za-z0-9_.-]+; n without a leading zero and within int), else 0.
+export func finishPRNumber(url: string, repo: string) -> int ! {}
+tests [
+  (("https://github.com/sunholo-data/ailang-world/pull/736", "sunholo-data/ailang-world"), 736),
+  (("https://github.com/Sunholo-Data/Ailang-World/pull/1", "sunholo-data/ailang-world"), 1),
+  (("https://github.com/sunholo-data/ailang-world/pull/736", "sunholo-data/other"), 0),
+  (("https://github.com/sunholo-data/ailang-world/pull/0736", "sunholo-data/ailang-world"), 0),
+  (("https://github.com/sunholo-data/ailang-world/pull/0", "sunholo-data/ailang-world"), 0),
+  (("https://github.com/sunholo-data/ailang-world/pull/736/", "sunholo-data/ailang-world"), 0),
+  (("https://github.com/sunholo-data/ailang-world/issues/736", "sunholo-data/ailang-world"), 0),
+  (("http://github.com/sunholo-data/ailang-world/pull/736", "sunholo-data/ailang-world"), 0),
+  (("https://github.com/sunholo data/ailang-world/pull/736", "sunholo data/ailang-world"), 0),
+  (("https://github.com//ailang-world/pull/736", "/ailang-world"), 0),
+  (("https://github.com/o/r/pull/99999999999999999999", "o/r"), 0),
+  (("https://github.com/o.x_y-z/r/pull/12", "o.x_y-z/r"), 12)
+]
+{
+  if !startsWith(url, "https://github.com/") then 0
+  else match split(substring(url, 19, length(url)), "/") {
+    [owner, name, pull, num] =>
+      if pull != "pull" || !repoPart(owner) || !repoPart(name)
+         || toLower("${owner}/${name}") != toLower(repo) then 0
+      else prNumberOf(num),
+    _ => 0
+  }
+}
+
+-- OperatorMintInput.Resolution: the mint's resolved facts, in this order and format. Go keeps the
+-- codecs: grants is their JSON and mint_start a sha256 of the start with StartedAt blanked (the
+-- drift test checks that digest's shape and that StartedAt never moves it).
+export func mintResolution(catalogue: int, grantsJson: string, profileDigest: string,
+                           project: string, tokenPath: string) -> string ! {}
+tests [
+  ((7, "null", "sha256:aa", "proj", "/s/ep.session"),
+   "mint_catalogue=7|mint_grants=null|mint_profile=sha256:aa|mint_project=proj|mint_start=*|mint_token_path=/s/ep.session"),
+  ((0, "[]", "", "", ""),
+   "mint_catalogue=0|mint_grants=[]|mint_profile=|mint_project=|mint_start=*|mint_token_path="),
+  ((-3, "null", "d", "p", "t"),
+   "mint_catalogue=-3|mint_grants=null|mint_profile=d|mint_project=p|mint_start=*|mint_token_path=t")
+]
+{
+  join("|", ["mint_catalogue=${intToStr(catalogue)}", "mint_grants=${grantsJson}",
+               "mint_profile=${profileDigest}", "mint_project=${project}", "mint_start=*",
+               "mint_token_path=${tokenPath}"])
+}
+
+-- OperatorStartReview.Action: a start action's derived shape: its branch, worktree and session
+-- token paths from the episode, the catalogue generation, and its resolved fact names in order.
+export func startActionShape(episode: string, sessions: string, workspace: string,
+                             generation: int) -> string ! {}
+tests [
+  (("ep-1", "/s", "/w", 4),
+   "kind=start|headless=true|branch=world/ep-1|worktree=/w/ep-1|token=/s/ep-1.session|catalogue=4|facts=launch_binary,launch_binary_sha256,launch_wall,mcp_path,mint_catalogue,mint_grants,mint_profile,mint_project,mint_start,mint_token_path,served_address,served_build,served_interpreter,worktree_path"),
+  (("x", "/a/b", "/c", 0),
+   "kind=start|headless=true|branch=world/x|worktree=/c/x|token=/a/b/x.session|catalogue=0|facts=launch_binary,launch_binary_sha256,launch_wall,mcp_path,mint_catalogue,mint_grants,mint_profile,mint_project,mint_start,mint_token_path,served_address,served_build,served_interpreter,worktree_path")
+]
+{
+  join("|", ["kind=start", "headless=true", "branch=world/${episode}", "worktree=${workspace}/${episode}",
+               "token=${sessions}/${episode}.session", "catalogue=${intToStr(generation)}",
+               "facts=launch_binary,launch_binary_sha256,launch_wall,mcp_path,mint_catalogue,mint_grants,mint_profile,mint_project,mint_start,mint_token_path,served_address,served_build,served_interpreter,worktree_path"])
+}
+
+-- OperatorFinishReview.Action: a finish action's derived shape: confirmed on the surface, its
+-- catalogue generation, its two resolved facts, and the review's first line naming the intent.
+export func finishActionShape(episode: string, generation: int, ready: bool) -> string ! {}
+tests [
+  (("ep-1", 3, false),
+   "kind=finish|confirm=true|ready=false|catalogue=3|facts=finish_catalogue,finish_manifest|review=Prepare local commit for ep-1 (draft pull request review follows)"),
+  (("ep-2", 9, true),
+   "kind=finish|confirm=true|ready=true|catalogue=9|facts=finish_catalogue,finish_manifest|review=Prepare local commit for ep-2 (ready pull request review follows)")
+]
+{
+  let intent = if ready then "ready" else "draft";
+  let r = if ready then "true" else "false";
+  join("|", ["kind=finish", "confirm=true", "ready=${r}", "catalogue=${intToStr(generation)}",
+               "facts=finish_catalogue,finish_manifest",
+               "review=Prepare local commit for ${episode} (${intent} pull request review follows)"])
 }
