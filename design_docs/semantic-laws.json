@@ -132,6 +132,7 @@
       {"go": "host/store/operator_files.go", "func": "ValidateOperatorStartSession", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (a start session implied by the frozen signed start)"},
       {"go": "host/store/operator_finish_card.go", "func": "OperatorFinishCard.Row", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (frozen card bytes to the V3 row)"},
       {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishJournal.RemoteStatus", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish push's remote status, row 243 V4 (still moving))"},
+      {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishPRNumber", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the PR URL grammar for the pinned repository, row 243 V4 S11c; still moving)"},
       {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishPR.Href", "why": "rendering: the canonical PR URL"},
       {"go": "host/store/operator_finish_review.go", "func": "OperatorFinishReview.Action", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish review to its signed action, row 243 V4 (still moving))"},
       {"go": "host/store/operator_finish_review.go", "func": "OperatorHeartbeat.FinishReview", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish review from a runner heartbeat, row 243 V4 (still moving))"},

@@ -820,7 +820,7 @@ Two halves, both in CI:
 
 The scope is host/approval, host/coordinator, the broker's decision files (`decide.go`,
 `decision_law.go`, `execargs.go`, `finish_confirm.go`, `publish_op.go`, `registry_publish.go`,
-`recover.go`), and host/store's `journal.go` and `operator_*.go`: 54 files.
+`recover.go`), and host/store's `journal.go` and `operator_*.go`: 55 files.
 
 **Limits.** It sees exported functions only. A new unexported law-shaped helper inside a policy
 file is not caught (the exported entry point that calls it usually is). "Pure" is syntactic: a
@@ -831,7 +831,7 @@ tests.
 
 ### §11.10.2 The exemption list at HEAD
 
-109 candidates: 19 are covered by bound drift tests, 90 are exempted with a reason:
+110 candidates: 19 are covered by bound drift tests, 91 are exempted with a reason:
 
 | Reason | Count |
 |---|---|
@@ -840,12 +840,13 @@ tests.
 | rendering: words, names, scope strings, paths and URLs | 16 |
 | verification pipeline: crypto in a fixed order around a bound refusal law | 11 |
 | wrappers, an alias, a constructor and error predicates over bound laws | 6 |
-| law-shaped, not yet in `.ail`: follow-up candidates | 15 |
+| law-shaped, not yet in `.ail`: follow-up candidates | 16 |
 
-The 15 follow-ups are the honest remainder: approval's revocation law (`CheckRevoke`, R1-R2), the
+The 16 follow-ups are the honest remainder: approval's revocation law (`CheckRevoke`, R1-R2), the
 enrolment checks (`NewApprover`, E1-E7), the ceremony-origin grammar (`ParseCeremonyOrigin`,
 O1-O3), the publish reconcile and pending-publish predicates, the operator retry-key grammar and
-start-session check, and eight operator review, heartbeat, launch and mint derivations. Three of
+start-session check, row 243 V4 S11c's PR URL grammar (`OperatorFinishPRNumber`, which the
+ratchet caught on its first rebase), and eight operator review, heartbeat, launch and mint derivations. Four of
 those are row 243 V4's finish path, which is still moving. Binding any of them removes its
 exemption; the ratchet then holds it.
 
