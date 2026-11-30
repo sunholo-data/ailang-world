@@ -1,22 +1,21 @@
-# World mission dashboard — iteration 457 (2026-11-29)
+# World mission dashboard — iteration 458 (2026-11-30)
 
-- **Done this fire:** **row 243 V4 S11 LANDED** (PR #748, merge `04ad1e5`), outcome B. The judge gave **PASS 84** with 0 blocking findings. Merge CI 3/3 at attempt 1.
-  - **What it did:** after you confirm a finish with your key twice, the runner now pushes the branch. It pushes only the exact commit you approved, never with force, and only while the card is still valid.
-  - **Crash safety:** it writes down that it is about to push before pushing. After a crash or a lost reply it only checks the remote and never pushes twice.
-  - **Status line:** an expired card no longer tells you to "review the finish again", which World refuses on a committed worktree. It now says the commit stays local and unpushed.
-  - **Size:** 734 lines.
-- **Not yet:** the label, pull request and finish record (S11b). Two things they depend on turned out to be missing: the PR lookup cannot match the exact commit, and the record admission does not exist.
-- **Found:** the judge passed it but found 5 behaviours no test pins, including that the push runs with the cleaned-up environment. The controller confirmed that gap survives the subprocess guard too. These go first in S11b.
+- **Done this fire:** **row 243 V4 S11b LANDED** (PR #750, merge `f253d31`), outcome A. The judge gave **PASS 85** with 0 blocking findings. PR CI 3/3 at attempt 2 (one known flake), merge CI 3/3 at attempt 1.
+  - **What it did:** after the runner has pushed your approved commit, it now adds the `ailang-world` label (only if your card asked for it and the repo lacks it) and opens the pull request, as a draft or ready exactly as you approved.
+  - **Safety:** before each GitHub call it writes down that it is about to make it. If GitHub's reply is lost, it only looks the PR up and never opens a second one. A PR whose repository, branch, base or commit is not the approved one is never accepted as the result.
+  - **Shared lookup:** the terminal `episode finish` and the runner now use one PR lookup that reads the exact head commit and base.
+  - **Test gaps closed:** the five behaviours iteration 457's judge found unpinned (including the cleaned-up environment the push runs with) now each have a test that fails when broken.
+  - **Size:** 1,297 lines.
+- **Not yet:** the finish record, detach and key revoke (S11c). The action card's "PR ready" line says the record and cleanup are still pending.
+- **Found:** running the planner's untested rows outside its sandbox before any commit caught one test fixture that could never pass. The planner fixed it in a 3-minute second round, so nothing landed red.
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 125).
-- **Next loop work:** row 243 **V4 S11b**. Row 274 follows row 243 V4.
+- **Next loop work:** row 243 **V4 S11c**. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
-- **Routing this fire (degraded: codex over its daily ration):**
-  - Planner: Agent `opus`, 367k tokens, about 70 minutes.
-  - Executor: `claude-haiku-5-5`, one apply run.
-  - Judge: Agent `sonnet`, 112k tokens, about 27 minutes.
-  - All three are Anthropic, so judge independence is model-level only (flagged). Metered spend: $0.00.
+- **Routing this fire (as configured, undegraded):**
+  - Planner: codex `gpt-6.2-sol`, 562k tokens (about 51 minutes) plus a 119k-token revision.
+  - Executor: codex `gpt-6.2-sol`, 57k tokens.
+  - Judge: Agent `sonnet`, 161k tokens, about 29 minutes. It is a different vendor from the author. Metered spend: $0.00.
 - **Process notes:**
-  - The tool pin moved to AILANG v0.64.1 before this fire (PR #744), so every gate ran with all four roles on v0.64.1.
-  - PR CI caught what every local gate missed: a new test fixture made a git commit with no author identity, which a Mac fills in but the Linux runner cannot. A one-line controller fix followed, and the judge re-checked it.
-  - One daemon test went red in the whole compare because a stray request reached its mock server. It passed alone; it is not this sprint's.
-- **Bookkeeping thread:** #635 (next rotation Monday 2026-11-30 07:00 local).
+  - PR CI's race job went red once on a known flaky terminal-finish test (row 266, fifth time). It passed 5/5 locally at base and at the sprint head, and the re-run was 3/3 green.
+  - Three planner mutant rows reported "instrument failure" because they named subtests that do not exist. The controller re-ran them; all three are killed at their real rows.
+- **Bookkeeping thread:** #635 (rotation due Monday 2026-11-30 07:00 local).
