@@ -2256,6 +2256,16 @@ approved commit without force and records the receipt. The action card and
 local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request pending
 ```
 
+If the runner already dispatched the push but has yet to observe its receipt,
+the action card and `ailang-worldd service runner finish-status ACTION-ID`
+report that it is checking the approved remote ref. That check can continue
+after the card expires.
+
+<!-- operator-finish-push-unproven-fixture -->
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; push dispatched; outcome unproven, checking the remote without another push
+```
+
 After the push receipt, the runner looks for the approved pull request. If it
 needs the `ailang-world` label, it creates the label only when the approved card
 allows it and GitHub still reports it missing. The runner opens the pull request

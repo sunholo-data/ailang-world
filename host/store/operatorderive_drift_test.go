@@ -43,7 +43,7 @@ func oversizeCatalogue() []byte {
 func TestOperatorDerivationLaws(t *testing.T) {
 	all := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "operatoraction.ail"), "sketches/operatoraction")
 	laws := sketchtest.Pick(t, all, "runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound",
-		"finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape")
+		"finishPushLine", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape")
 	n := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"runnerAvailable": func(tb testing.TB, a []any) any {
 			h := OperatorHeartbeat{Protocol: int(sketchtest.Int(tb, a, 0)), Build: "build-1",
@@ -99,6 +99,14 @@ func TestOperatorDerivationLaws(t *testing.T) {
 			}
 			_, err := h.FinishReview(episode, preset)
 			return err == nil
+		},
+		"finishPushLine": func(tb testing.TB, a []any) any {
+			j := OperatorFinishJournal{
+				Commit:    OperatorFinishLocalCommit{SHA: sketchtest.Str(tb, a, 0)},
+				PushPhase: sketchtest.Str(tb, a, 2),
+				PushKey:   OperatorStepKey{Version: sketchtest.Int(tb, a, 3)},
+			}
+			return j.PushStatus(sketchtest.Str(tb, a, 1))
 		},
 		"finishRemoteLine": func(tb testing.TB, a []any) any {
 			j := OperatorFinishJournal{Commit: OperatorFinishLocalCommit{SHA: sketchtest.Str(tb, a, 0)},

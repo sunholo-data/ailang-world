@@ -114,22 +114,27 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		return func() { p.exec(t, "UPDATE operator_action_steps SET version=1 WHERE kind='push'") }
 	}
 	verified := "Local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
+	unproven := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; push dispatched; outcome unproven, checking the remote without another push"
+	cardUnproven := "L" + unproven[1:]
+	assertRefusal := func(t *testing.T, name string, want error, line string) {
+		t.Helper()
+		before, rows, remote, log := p.state(t), p.cardRows(t), refs(), pushes()
+		wantRemedy := want.Error()
+		var busy operatorFinishBusy
+		if errors.As(want, &busy) {
+			wantRemedy = "operator finish blocked; inspect action status and durable evidence"
+		}
+		err := turn()
+		if !errors.Is(err, want) || p.state(t) != before || p.cardRows(t) != rows || refs() != remote || pushes() != log ||
+			want != store.ErrOperatorMissing && finishRefusal(err) != wantRemedy || reason() != line {
+			t.Fatalf("%s: %v, want %v with no remote write and nothing recorded (%q)", name, err, want, reason())
+		}
+	}
 	refuse := func(name string, want error, setup func() func()) {
 		t.Helper()
 		t.Run("push/"+name, func(t *testing.T) {
-			undo := setup()
-			defer undo()
-			before, rows, remote, log := p.state(t), p.cardRows(t), refs(), pushes()
-			wantRemedy := want.Error()
-			var busy operatorFinishBusy
-			if errors.As(want, &busy) {
-				wantRemedy = "operator finish blocked; inspect action status and durable evidence"
-			}
-			err := turn()
-			if !errors.Is(err, want) || p.state(t) != before || p.cardRows(t) != rows || refs() != remote || pushes() != log ||
-				want != store.ErrOperatorMissing && finishRefusal(err) != wantRemedy || reason() != verified {
-				t.Fatalf("%s: %v, want %v with no remote write and nothing recorded (%q)", name, err, want, reason())
-			}
+			defer setup()()
+			assertRefusal(t, name, want, verified)
 		})
 	}
 	fresh := func() func() { return at(card.CreatedAt + 30) }
@@ -152,14 +157,17 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		presetGit(t, repo, "remote", "set-url", p.start.Remote.Name, "https://github.com/fixture/changed.git")
 		return func() { presetGit(t, repo, "remote", "set-url", p.start.Remote.Name, p.start.Remote.URL); undo() }
 	})
-	refuse("foreign-start-remote", errOperatorFinishUncertain, func() func() {
-		undo, restore := fresh(), dispatched()
+	t.Run("push/foreign-start-remote", func(t *testing.T) {
+		defer fresh()()
+		defer dispatched()()
 		presetGit(t, repo, "push", "-q", p.bare, card.SHA+":refs/heads/"+branch)
-		unset := func() { presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch) }
+		defer presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch)
 		changed := *p.start
 		changed.Remote.URL = "https://github.com/fixture/other.git"
+		before := p.start
+		defer p.setStart(t, before)
 		p.setStart(t, &changed)
-		return func() { p.setStart(t, p.start); unset(); restore(); undo() }
+		assertRefusal(t, "foreign-start-remote", errOperatorFinishUncertain, cardUnproven)
 	})
 	refuse("busy", operatorFinishBusy(row.ID), func() func() {
 		undo := fresh()
@@ -175,9 +183,40 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		}
 	})
 	// A crash after the write-ahead record and before the push left: no proof, never dispatched again.
-	refuse("dispatched-unproven", errOperatorFinishPushUncertain, func() func() {
-		undo, restore := fresh(), dispatched()
-		return func() { restore(); undo() }
+	t.Run("push/dispatched-unproven", func(t *testing.T) {
+		defer fresh()()
+		defer dispatched()()
+		wt := f.path()
+		admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
+		files := []string{f.c.World, f.creds, filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
+			filepath.Join(admin, "index"), filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir"),
+			filepath.Join(f.home, "gh-call-log")}
+		before, posts := finishRecordFixtureFiles(t, files...), *p.recordPosts
+		afterExpiry := at(card.ExpiresAt)
+		defer afterExpiry()
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, walkthrough, found := strings.Cut(string(docs), "If the runner already dispatched the push but has yet to observe its receipt,\nthe action card and `")
+		command, walkthrough, separated := strings.Cut(walkthrough, "`\nreport that it is checking the approved remote ref.")
+		_, example, marked := strings.Cut(walkthrough, "<!-- operator-finish-push-unproven-fixture -->\n```text\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		printed := strings.NewReplacer("COMMIT-SHA", j.Commit.SHA, "REQUEST-ID", card.Request).Replace(example)
+		if !found || !separated || command != "ailang-worldd service runner finish-status ACTION-ID" || !marked || !closed || printed != unproven {
+			t.Fatalf("QUICKSTART changed the unproven push example: %q %q", command, example)
+		}
+		cmd := strings.Fields(strings.ReplaceAll(command, "ACTION-ID", row.ID))
+		var out, errOut syncBuffer
+		if rc := runServiceRunner(cmd[3:], &out, &errOut, f.env); rc != exitOK ||
+			!strings.Contains(out.String(), "\n"+unproven+"\n") || errOut.String() != "" {
+			t.Fatalf("finish-status lost the unproven push: rc=%d %q %q (QUICKSTART %q)", rc, &out, &errOut, example)
+		}
+		if got := reason(); got != cardUnproven {
+			t.Fatalf("action status after the dispatched push expired: got %q", got)
+		}
+		afterExpiry()
+		assertRefusal(t, "dispatched-unproven", errOperatorFinishPushUncertain, cardUnproven)
+		if finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+			t.Fatal("unproven push changed the worktree, stores or POST count")
+		}
 	})
 	t.Run("push/race-rejected", func(t *testing.T) {
 		defer fresh()()

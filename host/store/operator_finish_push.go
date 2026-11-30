@@ -27,6 +27,15 @@ const (
 	OperatorFinishPushDispatched int64 = 2
 )
 
+// PushStatus projects an admitted push before the exact remote ref is observed.
+func (j OperatorFinishJournal) PushStatus(request string) string {
+	line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + request + " verified; "
+	if j.PushPhase == "reserved" && j.PushKey.Version == OperatorFinishPushDispatched {
+		return line + "push dispatched; outcome unproven, checking the remote without another push"
+	}
+	return line + "the push is admitted until the card expires"
+}
+
 // NextOperatorFinishPush is the runner's bounded selector for the push turn (S11, judge-454 N2): an
 // awaiting finish action whose push is reserved and not observed, either never dispatched while its
 // linked card is fresh, or dispatched (any time), for read-only reconciliation.
