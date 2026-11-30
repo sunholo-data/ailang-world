@@ -244,7 +244,8 @@ Sprints, each ≤ 1,400 changed lines, in order.
   goldens, swap `AILANG_BIN` in CI and the verify scripts, add the release row with digests. As
   amended, interpreter, proof and frozen-compiler move with it; the tool role moves on its own
   branch (`feat/tool-pin-v0.64.1`). D4 rides on S2 as a separate commit (§11.5).
-- **S3: the operator-action lifecycle law** (§4.1 #1): `design_docs/sketches/operatoraction.ail`
+- **S3: the operator-action lifecycle law** (§4.1 #1). **BUILT attended 2026-11-29; see §11.6.**
+  `design_docs/sketches/operatoraction.ail`
   with the states, the allowed transitions, expiry and the refusal per illegal transition, with
   contracts. A drift test extracts every `SET state` transition from `host/store/operator_*.go` and
   checks it against the law.
@@ -523,3 +524,88 @@ Verification log (2026-11-29, isolated `AILANG_STATE_DIR`):
   published. Publishing 0.1.3 needs Mark**; until then the registry serves 0.1.2, whose bytes
   the repository no longer reproduces by design (it reproduces them exactly from 0.1.2's tree,
   §11.5).
+
+## §11.6 S3 result (attended 2026-11-29; Mark: "continue")
+
+### §11.6.1 The law
+
+`design_docs/sketches/operatoraction.ail` (`module sketches/operatoraction`) states the
+operator-action lifecycle in the store's own vocabulary: the `operator_actions.state` TEXT values.
+On v0.64.1 all ten contracted laws are VERIFIED (`isKind`, `isState`, `isInitial`, `isTerminal`,
+`isOwned`, `isApproved`, `isExpirable`, `expiresLazily`, `allowed`, `refusal`), and its 109 named
+`tests` rows pass.
+
+- **States:** requested, confirmed, claimed, running, awaiting-pr-confirmation, succeeded, failed,
+  uncertain, expired, cancelled. Initial: requested. Terminal: succeeded, failed, expired,
+  cancelled. Owned: claimed, running, awaiting-pr-confirmation, uncertain. Approved: confirmed
+  plus the owned states.
+- **Transitions (`allowed`, 13 for a start, 9 for a finish):**
+  - either kind: requested → confirmed | expired | cancelled; confirmed → claimed | expired |
+    cancelled;
+  - start: claimed → running | confirmed (a fresh release of an untouched claim) | failed;
+    running → succeeded | failed | uncertain; uncertain → failed;
+  - finish: claimed | running → awaiting-pr-confirmation; awaiting-pr-confirmation → expired.
+- **Expiry:** only requested and confirmed expire by the clock (`isExpirable`), once
+  `expires_at <= now` (`expiresLazily`); owned work ends only by an explicit transition.
+- **Contracts on `allowed`:** never from a terminal state, never into the initial state, never a
+  self-transition, awaiting-pr-confirmation only for a finish, a requested action moves only to
+  confirmed or a terminal state (approval is never skipped), and owned work leaves ownership only
+  to a terminal state or back to confirmed.
+- **`refusal`** names the first reason an illegal transition fails (unknown-kind, unknown-state,
+  no-change, terminal, requested-is-initial, finish-only, approval-required, illegal); its
+  `ensures` ties `""` to `allowed` exactly.
+- **`countAllowed`** counts the allowed pairs per kind by evaluating the law over every state, so
+  the TRUE rows of `allowed` must enumerate the whole law (13 and 9).
+
+### §11.6.2 The binding
+
+`host/store/operatoraction_drift_test.go` `TestOperatorActionLifecycleLaw`:
+
+- parses every non-test Go file in `host/store` (`go/parser`) and extracts each
+  `UPDATE operator_actions` that sets `state`: the target (a literal, the values of a `CASE`, or a
+  bound parameter), the top-level `state` guard (`=`/`IN`, with `EXISTS` subqueries stripped) and
+  the top-level `kind` guard. 13 sites. Six sites keep part of their meaning in Go (a parameter's
+  values, a guard in a helper such as `readOperatorStartRecovery`, or a `SELECT` in the same
+  transaction); `operatorSiteNotes` states it, and each note's claim is checked against the named
+  functions' source text, so a note cannot outlive its code;
+- requires every (kind, from, to) a site can perform to be a TRUE row of `allowed`, every TRUE
+  row to have a site, the TRUE rows per kind to equal `countAllowed`, and every non-empty
+  `refusal` row to be a transition no site performs;
+- requires the law's state, kind, owner, approval and terminal sets to equal the CHECKs in
+  `operator_schema.sql`, the INSERT to start in `isInitial`'s state, and the expiry sweep to guard
+  on `isExpirable` with `expires_at <= ?`;
+- replays `expiresLazily` through `operatorExpiresLazily`, the named function `OperatorAction` now
+  projects lazy expiry with (it was an inline condition).
+
+`scripts/verify_ail.sh` gates the sketch by name: Leg 1 (its ten VERIFIED identities) and a new
+Leg 2f (its 109 named tests, exact). `host/verifygate` gains the two load-bearing arms (a dropped
+`isKind` contract; a flipped `allowed` row).
+
+**Mutation checks**, each red, then restored:
+1. `ConfirmOperatorAction` also confirming from claimed (a finish claimed → confirmed the law
+   forbids);
+2. an `allowed` row flipped to false (`countAllowed` mismatch, and three sites perform a
+   transition the law no longer allows);
+3. `DisposeOperatorWorktree`'s `CASE` ending in succeeded instead of failed;
+4. `RecordOperatorLaunch` no longer assigning `"failed"` (its note's evidence);
+5. `operatorExpiresLazily` using `<` instead of `<=`.
+
+### §11.6.3 What the extraction found
+
+No code site performs a transition the law forbids: the law was written from the code and the
+schema, and both agree with it. Three observations, none a defect today:
+
+- A finish has no path to succeeded or failed yet: it ends only by its card expiring. Row 243 V4
+  is building the rest of finish; when it lands a new transition, this test reds until the law
+  allows it, which is the point.
+- `LinkOperatorFinishCard` admits a finish from claimed or running, but no site moves a finish to
+  running (`ReserveOperatorWorktree` is start-only). The law allows finish running →
+  awaiting-pr-confirmation to match the guard; the branch is unreachable.
+- `DisposeOperatorStartGap` and `LinkOperatorFinishCard` update by id (and CAS) without a `state`
+  guard in the `UPDATE` itself; the guard is the read in the same transaction.
+
+### §11.6.4 Numbers after S3
+
+`scripts/semantic_share.sh`: **109 bound laws (was 98), 0 unbound, 15 Go-only groups (was 16;
+the operator-action lifecycle is bound).** S4 has nine groups, S5 six.
+
