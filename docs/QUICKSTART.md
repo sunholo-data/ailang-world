@@ -2267,12 +2267,31 @@ the action card and `finish-status` show:
 local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request dispatched; outcome unproven, checking GitHub without another create
 ```
 
+If approval expires before the runner dispatches the pull request, the local
+commit and its pushed ref are retained. You may already see the label in GitHub.
+
+<!-- operator-finish-pr-expired-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; PR approval expired before dispatch; the commit and push are retained
+```
+
 When GitHub returns one exact match, reload the action card to open the verified
-pull request. The runner retains the result for the finish record and cleanup.
+pull request. An exact closed or merged match remains linked with its observed
+state.
 
 <!-- operator-finish-pr-observed-fixture -->
 ```text
-local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL; finish record and cleanup pending
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL
+```
+
+<!-- operator-finish-pr-closed-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL (closed)
+```
+
+<!-- operator-finish-pr-merged-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL (merged)
 ```
 
 If the branch already exists on the remote at another commit, the runner prints

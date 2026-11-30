@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -74,10 +75,25 @@ func (c *Credentials) AdvanceOperatorFinishRemote(ctx context.Context, key Opera
 	return operatorChangedOne(res, err)
 }
 
-// Href returns only the canonical GitHub pull-request URL for the pinned repository.
+var operatorPRURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)$`)
+
+// OperatorFinishPRNumber accepts the exact GitHub PR path for repo, allowing
+// GitHub to return a different case for the owner and repository.
+func OperatorFinishPRNumber(url, repo string) int {
+	parts := operatorPRURL.FindStringSubmatch(url)
+	if parts == nil || !strings.EqualFold(parts[1], repo) {
+		return 0
+	}
+	number, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return 0
+	}
+	return number
+}
+
+// Href returns only the GitHub pull-request URL for the pinned repository and number.
 func (p OperatorFinishPR) Href(repo string) string {
-	want := "https://github.com/" + repo + "/pull/" + strconv.Itoa(p.Number)
-	if repo == "" || p.Number <= 0 || !strings.EqualFold(p.URL, want) {
+	if p.Number <= 0 || OperatorFinishPRNumber(p.URL, repo) != p.Number {
 		return ""
 	}
 	return p.URL
@@ -85,13 +101,22 @@ func (p OperatorFinishPR) Href(repo string) string {
 
 // RemoteStatus projects the durable result shared by the CLI and action card.
 // The caller supplies the pinned repository's validated PR URL if observed.
-func (j OperatorFinishJournal) RemoteStatus(request, href string) string {
+func (j OperatorFinishJournal) RemoteStatus(request, href string, now, expiresAt int64) string {
 	line := fmt.Sprintf("local commit %s pushed to %s; PR confirmation %s verified; ", j.Commit.SHA, j.Pushed.Ref, request)
 	switch {
 	case href != "":
-		return line + "pull request " + href + "; finish record and cleanup pending"
+		line += "pull request " + href
+		switch j.PR.State {
+		case "CLOSED":
+			line += " (closed)"
+		case "MERGED":
+			line += " (merged)"
+		}
+		return line
 	case j.PRPending:
 		return line + "pull request dispatched; outcome unproven, checking GitHub without another create"
+	case j.PR.ID == "" && expiresAt > 0 && now >= expiresAt:
+		return line + "PR approval expired before dispatch; the commit and push are retained"
 	default:
 		return line + "pull request pending"
 	}

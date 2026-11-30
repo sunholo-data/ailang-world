@@ -167,7 +167,14 @@ esac
 		p.request(http.MethodGet, id+"/status.json", nil, &got)
 		docs := string(readStartFixtureFile(t, "../../docs/QUICKSTART.md"))
 		fixture := "uncertain"
-		if href != "" {
+		switch {
+		case strings.HasPrefix(suffix, "PR approval expired"):
+			fixture = "expired"
+		case strings.HasSuffix(suffix, " (closed)"):
+			fixture = "closed"
+		case strings.HasSuffix(suffix, " (merged)"):
+			fixture = "merged"
+		case href != "":
 			fixture = "observed"
 		}
 		_, example, found := strings.Cut(docs, "<!-- operator-finish-pr-"+fixture+"-fixture -->\n```text\n")
@@ -309,6 +316,30 @@ esac
 		refuse("label-removed", errOperatorFinishLabelUncertain, "pr list\nlabel list\n", turn)
 		deleteFile("hide-label")
 	})
+	func() {
+		saved := f.now
+		f.now = card.ExpiresAt
+		defer func() { f.now = saved }()
+		refuse("expired-after-label", store.ErrOperatorMissing, "", func() error {
+			status(t, "PR approval expired before dispatch; the commit and push are retained", "")
+			return turn()
+		})
+	}()
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		t.Run("pr/existing-"+strings.ToLower(state), func(t *testing.T) {
+			writes, remote, push := log("writes"), refs(), pushes()
+			pr["state"] = state
+			writePR("visible")
+			pr["state"] = "OPEN"
+			if err := turn(); err != nil || log("writes") != writes || refs() != remote || pushes() != push {
+				t.Fatalf("existing %s PR required a write: %v", state, err)
+			}
+			defer clear("pull-request")
+			defer deleteFile("visible")
+			journalStep(t, "pull-request", "observed", 2)
+			status(t, "pull request "+url+" ("+strings.ToLower(state)+")", url)
+		})
+	}
 	t.Run("pr/existing", func(t *testing.T) {
 		writes, remote, push := log("writes"), refs(), pushes()
 		save("visible", log("exact"))
@@ -316,7 +347,7 @@ esac
 			t.Fatalf("an exact existing PR required a new write: %v", err)
 		}
 		journalStep(t, "pull-request", "observed", 2)
-		status(t, "pull request "+url+"; finish record and cleanup pending", url)
+		status(t, "pull request "+url, url)
 		t.Run("foreign-status-link", func(t *testing.T) {
 			pr, err := f.db.ReadOperatorFinishJournal(ctx, cas)
 			if err != nil {
@@ -376,6 +407,7 @@ esac
 		saved := f.now
 		f.now = card.ExpiresAt
 		defer func() { f.now = saved }()
+		status(t, "pull request dispatched; outcome unproven, checking GitHub without another create", "")
 		refuse("lost-empty-after-expiry", errOperatorFinishPRUncertain, "pr list\n", turn)
 		save("visible", log("exact"))
 		reads := log("reads")
@@ -385,7 +417,7 @@ esac
 		}
 		journalStep(t, "pull-request", "observed", 3)
 		checkPR(t, true)
-		status(t, "pull request "+url+"; finish record and cleanup pending", url)
+		status(t, "pull request "+url, url)
 		refuse("once", store.ErrOperatorMissing, "", turn)
 	})
 }
