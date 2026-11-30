@@ -14,20 +14,17 @@
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["mayReportNotStarted", "retryAllowed", "effectDispatchLawful"], "test": "host/broker/sketch_laws_test.go", "func": "TestStoreJournalBrokerLaws"},
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["writableRefText", "isIndeterminate", "journalSeqNext", "outcomeMatchesIntent", "intentBindsCommit", "receiptState"], "test": "host/store/storejournal_drift_test.go", "func": "TestStoreJournalSketchLaws"},
     {"source": "world/transitions.ail", "laws": ["applyRevision"], "test": "host/coordinator/plan_law_drift_test.go", "func": "TestPlanCommitFollowsApplyRevision"},
-    {"source": "design_docs/sketches/operatoraction.ail", "laws": "*", "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"}
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": "*", "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"},
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal", "publishOutcome"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestApprovalLawBrokerSketchRows"},
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["admitVerdict", "mintMismatch", "allowanceDrawRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalLawSketchRows"}
   ],
   "unbound": [
   ],
   "go_only": [
-    {"id": "decision-law", "go": "host/broker/decision_law.go", "func": "DecisionRefusal", "what": "D1-D10 refusal order (also SubjectRefusal, ReservedApprovalScope, DecisionWindowMax)", "sprint": "S4"},
-    {"id": "allowance-draw", "go": "host/approval/allowance.go", "func": "AdmitAllowanceDraw", "what": "D-WORLD-96 draw bounds D1-D8 (and StandingAllowance.Validate)", "sprint": "S4"},
-    {"id": "admission", "go": "host/approval/admit.go", "func": "Admit", "what": "admission verdict order (and MintMatches)", "sprint": "S4"},
     {"id": "operator-action-validation", "go": "host/approval/operator_action.go", "func": "validate", "what": "OperatorAction O1-O13", "sprint": "S4"},
     {"id": "mint-request-validation", "go": "host/approval/request.go", "func": "Validate", "what": "MintRequest rules", "sprint": "S4"},
     {"id": "verb-request-validation", "go": "host/approval/verb.go", "func": "Validate", "what": "VerbRequest rules", "sprint": "S4"},
     {"id": "publish-approval-scope", "go": "host/broker/approve.go", "func": "ParsePublishApprovalScope", "what": "scope grammar round trip and term order (and ParseFinishApprovalScope)", "sprint": "S4"},
-    {"id": "finish-confirm", "go": "host/broker/finish_confirm.go", "func": "FinishConfirmRefusal", "what": "F1-F5", "sprint": "S4"},
-    {"id": "publish-outcome", "go": "host/broker/registry_publish.go", "func": "classifyPublisherResult", "what": "publisher output -> indeterminate/failed/succeeded", "sprint": "S4"},
     {"id": "preset-checks", "go": "cmd/ailang-worldd/preset.go", "func": "validateGraderChecks", "what": "grader-check defaults and containment (and pinPresetChecks)", "sprint": "S5"},
     {"id": "finish-checks", "go": "cmd/ailang-worldd/episode_finish.go", "func": "validateFinishChecks", "what": "the lexical half; EvalSymlinks stays Go", "sprint": "S5"},
     {"id": "launch-mode", "go": "cmd/ailang-worldd/episode_launch.go", "func": "launchMode", "what": "mode precedence and the 3600 s default", "sprint": "S5"},
@@ -44,6 +41,7 @@
     {"path": "design_docs/sketches/appregistry.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/worlddapi.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/operatoraction.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/approvallaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/logepoch.ail", "role": "history", "note": "predecessor of world/logepoch.ail; proof-only, no Go mirror"},
     {"path": "design_docs/sketches/transitions.ail", "role": "history", "note": "predecessor of world/transitions.ail; proof-only"},

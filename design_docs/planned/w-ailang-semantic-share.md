@@ -252,6 +252,10 @@ Sprints, each ≤ 1,400 changed lines, in order.
 - **S4: the approval laws** (§4.1 #2–#8): one `approvallaw.ail` (or a few) for the decision law,
   allowance draw, admission, operator-action validation, request validation, scope grammar and
   finish confirmation. Drift tests parse it.
+  - **S4a BUILT attended 2026-11-30 (§11.7):** the decision law, finish confirmation, the publish
+    outcome, admission and the mint-row binding, and the allowance draw.
+  - **S4b next:** operator-action validation (O1–O13), mint and verb request validation, and the
+    publish/finish scope grammar.
 - **S5: preset, launch and journal policy** (§4.1 #9–#12). Decide per item whether it is a sketch
   law or belongs in a package (presets are package-shaped).
 - **After S1–S5, the ratchet (per D-WORLD-127).** A CI check that fails when a function in the law
@@ -609,3 +613,71 @@ schema, and both agree with it. Three observations, none a defect today:
 `scripts/semantic_share.sh`: **109 bound laws (was 98), 0 unbound, 15 Go-only groups (was 16;
 the operator-action lifecycle is bound).** S4 has nine groups, S5 six.
 
+## §11.7 S4a result (attended 2026-11-30; Mark: "merge", continuing the row)
+
+S4 is split in two PRs by the ~1,400-line rule: S4a binds the five decision-order groups, S4b the
+four validation and grammar groups.
+
+### §11.7.1 The laws
+
+`design_docs/sketches/approvallaw.ail` (`module sketches/approvallaw`). Each law is the
+first-failing-fact order of a Go decision over abstract facts that Go reduces its I/O to. On
+v0.64.1 all eight contracted laws are VERIFIED and their 79 named `tests` rows pass.
+
+| Law | Go | What it pins |
+|---|---|---|
+| `decisionWindowMax` | `DecisionWindowMax` | D10's window, min(now + 600, deadline) |
+| `subjectStep` | `SubjectRefusal` | D1–D7 order and HTTP status (`"D5:403"`) |
+| `decisionStep` | `DecisionRefusal` | D1–D10 order and status |
+| `finishConfirmRefusal` | `FinishConfirmRefusal` | F1–F5 |
+| `publishOutcome` | `classifyPublisherResult` | indeterminate / failed-before-dispatch / failed / succeeded |
+| `admitVerdict` | `approval.Admit` | consumed, clock-behind, expired, digest-mismatch, admit |
+| `mintMismatch` | `approval.MintMatches` | the first differing column of the minted row |
+| `allowanceDrawRefusal` | `approval.AdmitAllowanceDraw` | D-WORLD-96 D1–D8, codes per refusal |
+
+Each `ensures` states when the law accepts (exactly the conjunction of its facts) and pins the
+first step (`!refOk` ⇒ `"D1:400"`, `consumed` ⇒ `"consumed"`, a mission-loop caller is never
+admitted, a timeout or `upload failed:` is always indeterminate). The int-overflow caveats
+ai-check reports are the solver's int64 note, not a counterexample.
+
+### §11.7.2 The binding
+
+- `host/broker/approvallaw_drift_test.go` `TestApprovalLawBrokerSketchRows` replays the five
+  broker laws: each row becomes a real `DecisionFacts` (a reserved row carries a publish-shaped
+  scope), a real finish scope and prompt (`FormatFinishApprovalScope`, `FinishPromptText`), or a
+  real publisher output and error (`HandlerTimeoutError`). Two companion tests pin what the
+  abstract facts stand for: every one of the five pre-dispatch markers alone is
+  failed-before-dispatch, and `ReservedApprovalScope` reserves both owners' canonical and
+  near-miss shapes.
+- `host/approval/approvallaw_drift_test.go` `TestApprovalLawSketchRows` replays admission, the
+  mint binding (a real `MintRequest` and `MintFacts` with JSON grants) and the draw (a real
+  allowance encoded exactly as `CanonicalAllowance` does, without validating first, so an
+  allowance that fails its own bounds still has bytes to decode).
+- `scripts/verify_ail.sh` gates the sketch by name: Leg 1 (its eight VERIFIED identities) and a new
+  Leg 2g (its 79 named tests, exact). `host/verifygate` gains the two load-bearing arms (a dropped
+  `decisionWindowMax` contract; an `admitVerdict` row flipped to admit) and counts 32 files / 30
+  modules.
+
+**Mutation checks**, each red, then restored: a `subjectStep` row (D6 → D7); Go D6 deferred past
+D7; F2's `<=` as `<`; the `upload failed:` arm dropped; D10's `<=` as `<`; an allowance row
+(revoked → approver-revoked); the daily cap's `>=` as `>`; admission's expiry `>=` as `>`; the
+mint's created-at upper bound dropped. A law *body* changed with its rows unchanged passes the Go
+tests and is caught by Leg 2g, which runs the bodies.
+
+### §11.7.3 What the binding found
+
+No Go disagrees with its law. Two things worth knowing:
+
+- `AdmitAllowanceDraw`'s D2 arm `!a.ExcludeMissionLoop` is unreachable: `DecodeAllowance` runs
+  `Validate`, which already refuses that allowance with the same error, before the digest is
+  compared. The law states the real order (an allowance that does not exclude the mission loop
+  is refused first, then the digest, then a mission-loop caller). The arm is harmless defence in
+  depth.
+- `StandingAllowance.Validate`'s structural bounds (preset name grammar, paths, ttl 1..43200,
+  max_per_day 1..10, valid_days 1..30) are decode-time facts here, not separate rows; they join
+  the request-validation laws in S4b.
+
+### §11.7.4 Numbers after S4a
+
+`scripts/semantic_share.sh`: **117 bound laws (was 109), 0 unbound, 10 Go-only groups (was 15).**
+S4b has four groups, S5 six.
