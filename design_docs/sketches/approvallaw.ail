@@ -1,0 +1,276 @@
+module sketches/approvallaw
+
+-- The approval laws (queue row 275 S4; w-ailang-semantic-share §4.1 #2-#4, #8, #9).
+--
+-- Each law is the first-failing-fact order of a Go decision that was, until this sketch, written
+-- only in Go. Go keeps the I/O (reading the store, the clock, the request bytes, the publisher's
+-- output) and reduces what it read to the facts below; these functions are the order and the
+-- refusal those facts produce. The drift tests replay every row through the Go:
+--   * decisionWindowMax, subjectStep, decisionStep -> host/broker/decision_law.go
+--     (DecisionWindowMax, SubjectRefusal, DecisionRefusal), bound by
+--     host/broker/approvallaw_drift_test.go;
+--   * finishConfirmRefusal -> host/broker/finish_confirm.go FinishConfirmRefusal (same test);
+--   * publishOutcome -> host/broker/registry_publish.go classifyPublisherResult (same test);
+--   * admitVerdict, mintMismatch -> host/approval/admit.go Admit, MintMatches, and
+--     allowanceDrawRefusal -> host/approval/allowance.go AdmitAllowanceDraw, bound by
+--     host/approval/approvallaw_drift_test.go.
+--
+-- A refusal is a short code; "" (or "admit") accepts. The decision law's codes carry the HTTP
+-- status the daemon answers with ("D9:400"), so one row pins both.
+
+-- D10's window: a decision made at now may expire no later than min(now + 600, deadline).
+export func decisionWindowMax(now: int, deadline: int) -> int ! {}
+ensures { result <= now + 600 && result <= deadline && (result == now + 600 || result == deadline) }
+tests [
+  ((1000, 5000), 1600),
+  ((1000, 1200), 1200),
+  ((1000, 1600), 1600),
+  ((0, 0), 0)
+]
+{
+  if now + 600 <= deadline then now + 600 else deadline
+}
+
+-- D1-D7: what refuses a request before any decision of it is posted (SubjectRefusal).
+-- reserved: the request's scope belongs to a typed owner (a publish or finish approval, D5).
+export func subjectStep(refOk: bool, requestOk: bool, onChain: bool, complete: bool,
+                        undecodable: int, carrying: int, packetCode: int, reserved: bool,
+                        decided: bool, now: int, deadline: int) -> string ! {}
+ensures { ((result == "") == (refOk && requestOk && onChain && complete && undecodable <= 0
+                              && carrying == 1 && packetCode == 0 && !reserved && !decided
+                              && now < deadline))
+          && (refOk || result == "D1:400")
+          && (!refOk || requestOk || result == "D2:404") }
+tests [
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200), ""),
+  ((false, false, false, false, 3, 0, 7, true, true, 300, 200), "D1:400"),
+  ((true, false, false, false, 3, 0, 7, true, true, 300, 200), "D2:404"),
+  ((true, true, false, false, 3, 0, 7, true, true, 300, 200), "D3:404"),
+  ((true, true, true, false, 0, 1, 0, false, false, 100, 200), "D4a:409"),
+  ((true, true, true, true, 1, 1, 0, false, false, 100, 200), "D4a:409"),
+  ((true, true, true, true, 0, 0, 0, false, false, 100, 200), "D4b:409"),
+  ((true, true, true, true, 0, 2, 0, false, false, 100, 200), "D4b:409"),
+  ((true, true, true, true, 0, 1, 4, false, false, 100, 200), "D4b:409"),
+  ((true, true, true, true, 0, 1, 0, true, true, 300, 200), "D5:403"),
+  ((true, true, true, true, 0, 1, 0, false, true, 300, 200), "D6:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 200, 200), "D7:409")
+]
+{
+  if !refOk then "D1:400"
+  else if !requestOk then "D2:404"
+  else if !onChain then "D3:404"
+  else if !complete || undecodable > 0 then "D4a:409"
+  else if carrying != 1 || packetCode != 0 then "D4b:409"
+  else if reserved then "D5:403"
+  else if decided then "D6:409"
+  else if now >= deadline then "D7:409"
+  else ""
+}
+
+-- D1-D10: the whole law over a posted decision (DecisionRefusal). samePair: the packet and
+-- request digests the caller saw are the stored ones (D8).
+export func decisionStep(refOk: bool, requestOk: bool, onChain: bool, complete: bool,
+                         undecodable: int, carrying: int, packetCode: int, reserved: bool,
+                         decided: bool, now: int, deadline: int,
+                         samePair: bool, verb: string, expiry: int) -> string ! {}
+ensures { ((result == "") == (refOk && requestOk && onChain && complete && undecodable <= 0
+                              && carrying == 1 && packetCode == 0 && !reserved && !decided
+                              && now < deadline && samePair && (verb == "approve" || verb == "deny")
+                              && expiry > now && expiry <= now + 600 && expiry <= deadline))
+          && (refOk || result == "D1:400") }
+tests [
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, true, "approve", 150), ""),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, true, "deny", 200), ""),
+  ((false, true, true, true, 0, 1, 0, false, false, 100, 200, false, "maybe", 0), "D1:400"),
+  ((true, true, true, true, 0, 1, 0, false, false, 200, 200, false, "maybe", 0), "D7:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, false, "maybe", 0), "D8:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, true, "maybe", 0), "D9:400"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, true, "approve", 100), "D10:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 200, true, "approve", 201), "D10:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 5000, true, "approve", 701), "D10:409"),
+  ((true, true, true, true, 0, 1, 0, false, false, 100, 5000, true, "approve", 700), "")
+]
+{
+  let s = subjectStep(refOk, requestOk, onChain, complete, undecodable, carrying, packetCode,
+                      reserved, decided, now, deadline) in
+  if s != "" then s
+  else if !samePair then "D8:409"
+  else if verb != "approve" && verb != "deny" then "D9:400"
+  else if expiry <= now || expiry > decisionWindowMax(now, deadline) then "D10:409"
+  else ""
+}
+
+-- F1-F5: a stored verb request is confirmable only if its scope is a finish approval that
+-- outlives the request by at most an hour from now, and its title, body and prompt are the
+-- approved ones (FinishConfirmRefusal; D-WORLD-118 = A).
+export func finishConfirmRefusal(scopeIsFinish: bool, requestExpires: int, scopeExpires: int,
+                                 now: int, titleOk: bool, bodyOk: bool, promptOk: bool) -> string ! {}
+ensures { ((result == "") == (scopeIsFinish && requestExpires < scopeExpires
+                              && scopeExpires <= now + 3600 && titleOk && bodyOk && promptOk))
+          && (scopeIsFinish || result == "F1") }
+tests [
+  ((true, 100, 200, 100, true, true, true), ""),
+  ((true, 100, 3700, 100, true, true, true), ""),
+  ((false, 100, 200, 100, false, false, false), "F1"),
+  ((true, 200, 200, 100, true, true, true), "F2"),
+  ((true, 100, 3701, 100, true, true, true), "F2"),
+  ((true, 100, 200, 100, false, false, false), "F3"),
+  ((true, 100, 200, 100, true, false, false), "F4"),
+  ((true, 100, 200, 100, true, true, false), "F5")
+]
+{
+  if !scopeIsFinish then "F1"
+  else if !(requestExpires < scopeExpires && scopeExpires <= now + 3600) then "F2"
+  else if !titleOk then "F3"
+  else if !bodyOk then "F4"
+  else if !promptOk then "F5"
+  else ""
+}
+
+-- How a registry publish ends, from the publisher's output (classifyPublisherResult).
+-- An in-flight failure (a handler timeout, or "upload failed: ") is indeterminate: the bytes may
+-- have landed. A marker the publisher prints before its POST is a definite failure before
+-- dispatch. A clean exit counts as success only with the explicit "Published <id>" line.
+export func publishOutcome(timedOut: bool, uploadFailed: bool, preDispatchMarker: bool,
+                           runFailed: bool, successLine: bool) -> string ! {}
+ensures { ((result == "succeeded") == (!timedOut && !uploadFailed && !preDispatchMarker
+                                       && !runFailed && successLine))
+          && (!(timedOut || uploadFailed) || result == "indeterminate")
+          && (result == "succeeded" || result == "failed" || result == "failed-before-dispatch"
+              || result == "indeterminate") }
+tests [
+  ((false, false, false, false, true), "succeeded"),
+  ((true, false, false, false, true), "indeterminate"),
+  ((false, true, true, true, false), "indeterminate"),
+  ((false, false, true, true, true), "failed-before-dispatch"),
+  ((false, false, false, true, true), "failed"),
+  ((false, false, false, false, false), "failed")
+]
+{
+  if timedOut || uploadFailed then "indeterminate"
+  else if preDispatchMarker then "failed-before-dispatch"
+  else if runFailed then "failed"
+  else if !successLine then "failed"
+  else "succeeded"
+}
+
+-- The admission law of a stored approval request, in its fixed order (approval.Admit).
+-- digestsEqual: the digest column equals SHA-256 of the stored bytes.
+export func admitVerdict(consumed: bool, now: int, createdAt: int, expiresAt: int,
+                         digestsEqual: bool) -> string ! {}
+ensures { ((result == "admit") == (!consumed && now >= createdAt && now < expiresAt && digestsEqual))
+          && (!consumed || result == "consumed") }
+tests [
+  ((false, 100, 50, 200, true), "admit"),
+  ((false, 50, 50, 51, true), "admit"),
+  ((true, 10, 50, 20, false), "consumed"),
+  ((false, 10, 50, 20, false), "clock-behind"),
+  ((false, 200, 50, 200, false), "expired"),
+  ((false, 100, 50, 200, false), "digest-mismatch")
+]
+{
+  if consumed then "consumed"
+  else if now < createdAt then "clock-behind"
+  else if now >= expiresAt then "expired"
+  else if !digestsEqual then "digest-mismatch"
+  else "admit"
+}
+
+-- The credential row a mint built must be the row the request asked for (approval.MintMatches):
+-- the first column that differs, or "". grantsDecode/grantCountOk/grantsEqual: grants_json
+-- decodes strictly, has the request's count, and each grant's effect, scope and budget match in
+-- order; grantExpiryOk: every grant expires at the row's expires_at.
+export func mintMismatch(credOk: bool, episodeOk: bool, grantsDecode: bool, grantCountOk: bool,
+                         grantsEqual: bool, grantExpiryOk: bool, expiresAt: int, createdAt: int,
+                         ttl: int, requestCreatedAt: int, consumedAt: int, projectOk: bool,
+                         digestOk: bool) -> string ! {}
+ensures { ((result == "") == (credOk && episodeOk && grantsDecode && grantCountOk && grantsEqual
+                              && grantExpiryOk && expiresAt == createdAt + ttl
+                              && createdAt >= requestCreatedAt && createdAt <= consumedAt
+                              && projectOk && digestOk))
+          && (credOk || result == "credential_id") }
+tests [
+  ((true, true, true, true, true, true, 160, 100, 60, 90, 110, true, true), ""),
+  ((true, true, true, true, true, true, 160, 100, 60, 100, 100, true, true), ""),
+  ((false, false, false, false, false, false, 0, 0, 1, 5, 0, false, false), "credential_id"),
+  ((true, false, false, false, false, false, 0, 0, 1, 5, 0, false, false), "episode_id"),
+  ((true, true, false, false, false, false, 0, 0, 1, 5, 0, false, false), "grants_json"),
+  ((true, true, true, false, false, false, 0, 0, 1, 5, 0, false, false), "grants_json"),
+  ((true, true, true, true, false, false, 0, 0, 1, 5, 0, false, false), "grants_json"),
+  ((true, true, true, true, true, false, 0, 0, 1, 5, 0, false, false), "grants_json.ExpiresAt"),
+  ((true, true, true, true, true, true, 161, 100, 60, 90, 110, false, false), "expires_at"),
+  ((true, true, true, true, true, true, 149, 89, 60, 90, 110, false, false), "created_at"),
+  ((true, true, true, true, true, true, 171, 111, 60, 90, 110, false, false), "created_at"),
+  ((true, true, true, true, true, true, 160, 100, 60, 90, 110, false, false), "project"),
+  ((true, true, true, true, true, true, 160, 100, 60, 90, 110, true, false), "profile_digest")
+]
+{
+  if !credOk then "credential_id"
+  else if !episodeOk then "episode_id"
+  else if !grantsDecode || !grantCountOk || !grantsEqual then "grants_json"
+  else if !grantExpiryOk then "grants_json.ExpiresAt"
+  else if expiresAt != createdAt + ttl then "expires_at"
+  else if createdAt < requestCreatedAt || createdAt > consumedAt then "created_at"
+  else if !projectOk then "project"
+  else if !digestOk then "profile_digest"
+  else ""
+}
+
+-- Drawing one session from a standing allowance (AdmitAllowanceDraw, D-WORLD-96 D1-D8).
+-- The allowance itself must decode: its own bounds (ttl 1..43200 s, max_per_day 1..10,
+-- valid_days 1..30) and exclude_mission_loop = true are checked at decode, so an allowance that
+-- does not exclude the mission loop is refused before its digest is compared. Ceilings:
+-- 30 days of validity, a 12 h session, 10 draws a day.
+export func allowanceDrawRefusal(excludesMissionLoop: bool, digestOk: bool, missionLoopCaller: bool,
+                                 revoked: bool, approverRevoked: bool, now: int, approvedAt: int,
+                                 expiresAt: int, validDays: int, presetOk: bool, profileOk: bool,
+                                 repoListed: bool, grantsOk: bool, ttl: int, allowanceTtl: int,
+                                 drawsToday: int, maxPerDay: int) -> string ! {}
+ensures { ((result == "") == (excludesMissionLoop && digestOk && !missionLoopCaller && !revoked
+                              && !approverRevoked && now >= approvedAt && now < expiresAt
+                              && expiresAt - approvedAt <= 2592000
+                              && expiresAt - approvedAt <= validDays * 86400
+                              && presetOk && profileOk && repoListed && grantsOk
+                              && ttl > 0 && ttl <= allowanceTtl && ttl <= 43200
+                              && drawsToday >= 0 && drawsToday < maxPerDay && drawsToday < 10))
+          && (!missionLoopCaller || result != "") }
+tests [
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), ""),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 3600, 3600, 9, 10), ""),
+  ((false, false, true, true, true, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), "mission-loop"),
+  ((true, false, true, true, true, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), "digest"),
+  ((true, true, true, true, true, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), "mission-loop"),
+  ((true, true, false, true, true, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), "revoked"),
+  ((true, true, false, false, true, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 0, 10), "approver-revoked"),
+  ((true, true, false, false, false, 49, 50, 1000, 30, false, false, false, false, 0, 3600, -1, 10), "clock-behind"),
+  ((true, true, false, false, false, 1000, 50, 1000, 30, false, false, false, false, 0, 3600, -1, 10), "expired"),
+  ((true, true, false, false, false, 100, 0, 2592001, 30, false, false, false, false, 0, 3600, -1, 10), "validity"),
+  ((true, true, false, false, false, 100, 0, 86401, 1, false, false, false, false, 0, 3600, -1, 10), "validity"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, false, false, false, false, 0, 3600, -1, 10), "preset"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, false, false, false, 0, 3600, -1, 10), "profile"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, false, false, 0, 3600, -1, 10), "repo"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, false, 0, 3600, -1, 10), "grants"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 0, 3600, -1, 10), "ttl"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 3601, 3600, -1, 10), "ttl"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 600, 3600, -1, 10), "negative-draws"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 3, 3), "daily-cap"),
+  ((true, true, false, false, false, 100, 50, 1000, 30, true, true, true, true, 600, 3600, 10, 10), "daily-cap")
+]
+{
+  if !excludesMissionLoop then "mission-loop"
+  else if !digestOk then "digest"
+  else if missionLoopCaller then "mission-loop"
+  else if revoked then "revoked"
+  else if approverRevoked then "approver-revoked"
+  else if now < approvedAt then "clock-behind"
+  else if now >= expiresAt then "expired"
+  else if expiresAt - approvedAt > 2592000 || expiresAt - approvedAt > validDays * 86400 then "validity"
+  else if !presetOk then "preset"
+  else if !profileOk then "profile"
+  else if !repoListed then "repo"
+  else if !grantsOk then "grants"
+  else if ttl <= 0 || ttl > allowanceTtl || ttl > 43200 then "ttl"
+  else if drawsToday < 0 then "negative-draws"
+  else if drawsToday >= maxPerDay || drawsToday >= 10 then "daily-cap"
+  else ""
+}
