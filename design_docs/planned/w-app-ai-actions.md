@@ -1,6 +1,6 @@
 # AI inside app actions: recorded, budgeted, replayable model calls
 
-**Status:** PLANNED r0, 2026-11-30 (attended). Row 286. Ruling D-WORLD-140 (OPEN).
+**Status:** PLANNED r1, 2026-11-30 (attended). Row 286. **D-WORLD-140 = B** (Mark: *"lets do 140 - B and we send a message to ailang to help do so"*).
 **Asked:** Mark, 2026-11-29/30: *"we will want fully fledged apps running on ailang world, including
 docparse our most useful ailang app so far"*, then *"yes do follow ups"*.
 
@@ -54,32 +54,40 @@ measured below. One piece is an upstream ask.
    - a PDF path without `Net`/`Env`/`Clock`, which means inline PDF bytes up to a size cap. Large
      PDFs that need Gemini's file upload stay out until network grants exist (rows 146/162).
 
-## §3 Ruling for Mark: D-WORLD-140
+## §3 D-WORLD-140: ruled B (attended 2026-11-30)
 
 **How does an app action make model calls?**
 
 - **A (recommended):** as §2. The run makes the calls under an `Ailang.RunAI` grant. World records
   them from AILANG's trace and replays them from AILANG's fixtures. It needs one upstream ask
   (media-input fixtures).
-- **B:** an AILANG host-handler protocol, where the interpreter forwards each `AI` effect to World,
-  which makes the call itself. It's cleaner (World sees the request before it leaves), but it's a
-  new AILANG feature and slower to land.
+- **B (CHOSEN):** an AILANG host-handler protocol, where the interpreter forwards each `AI` effect to
+  World, which makes the call itself. It's cleaner (World sees and can refuse the request before it
+  leaves, and replays from its own record), but it's a new AILANG feature, requested upstream
+  (§4.0).
 - **C:** no AI in actions. An agent calls `Model.Infer` as a separate tool step and the app stays
   offline. That's simplest, but docparse's AI logic would have to be rebuilt outside AILANG.
 
 ## §4 Upstream asks (to `sunholo-data/ailang`, with an `ailang messages send` note)
 
+0. **(B, the main ask) An AI host-handler.** A run flag (for example `--ai-host <socket|fd>`) that
+   makes every `AI` effect op (`call`, `callJson*`, `callMediaResult`, `step*`, image and speech) a
+   request to the host. The request carries the op, the model, the prompt, the options and media as
+   (digest, mime, bytes or path in the sandbox). The response, or a typed error, comes back as the
+   op's result. There's no provider, key or network inside the interpreter, and capability and
+   `@limit` budgets apply as today. World then owns the provider call, the key, the recording and
+   the replay. §2 steps 2–4 become World's handler and not trace scraping.
+
 1. **Media-input fixtures:** a fixture kind keyed by sha256(prompt ‖ media digest ‖ mime) for
    `callMediaResult` and friends, so a recorded PDF/image parse replays.
 2. **The trace carries a media digest, not the bytes,** for media arguments (or a flag for it), so
    a 20 MB PDF doesn't land in the trace.
-3. (If B is chosen) **an AI host-handler** interface.
 
 ## §5 Sequence
 
 | Step | What | Who |
 |---|---|---|
-| S0 | Measure live: a restricted policy with `AI` and no `Net` reaches the provider (is the AI handler Net-gated?); the trace with a media argument; tokens in the trace | attended (needs a key) |
+| S0 | Upstream: the AI host-handler (§4.0), with World's interface spec and tests | AILANG, requested 2026-11-30 |
 | S1 | `Ailang.RunAI` grant + `--run-ai-model`/`--run-ai-key-file` + the run flags; the `appmanifest.ail` law edit | loop |
 | S2 | Record and replay from the trace and fixtures (text); `why` children; the face's AI label | loop |
 | S3 | docparse AI entries (ailang-parse) | attended or loop |
