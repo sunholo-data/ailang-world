@@ -257,7 +257,8 @@ Sprints, each ≤ 1,400 changed lines, in order.
   - **S4b BUILT attended 2026-11-30 (§11.8):** operator-action validation (O1–O13), mint and verb
     request validation (V1–V10), and the publish scope grammar.
 - **S5: preset, launch and journal policy** (§4.1 #9–#12). Decide per item whether it is a sketch
-  law or belongs in a package (presets are package-shaped).
+  law or belongs in a package (presets are package-shaped). **BUILT attended 2026-11-30; see
+  §11.9.** All six groups became sketch laws in `policylaw.ail`; none needed an exemption.
 - **After S1–S5, the ratchet (per D-WORLD-127).** A CI check that fails when a function in the law
   inventory loses its source or drift test, or when a new exported pure function appears in the
   policy packages (`host/approval`, `host/broker` decision files, `host/coordinator`) without an
@@ -732,3 +733,62 @@ No validator disagrees with its law. Three things worth knowing:
 
 `scripts/semantic_share.sh`: **121 bound laws (was 117 after S4a, 109 after S3), 0 unbound, 6
 Go-only groups, all S5.**
+
+## §11.9 S5 result (attended 2026-11-30; Mark: "merge", continuing the row)
+
+### §11.9.1 The decision per group
+
+All six Go-only groups became laws in one new sketch, `design_docs/sketches/policylaw.ail`.
+None is recorded as an exemption.
+
+| Group (inventory id) | Go | Decision and why |
+|---|---|---|
+| `preset-checks` | `preset.go` `validateGraderChecks`, `pinPresetChecks` | **Law.** The grader refusal order and the four defaults (name, cwd, timeout, sandbox class) are decisions over decoded facts; pinning is a predicate over the prefix, grammar, root and timeout facts. Presets are package-shaped as *data*; their validation is not. Moving preset data into a package is later work and needs no change to this law. |
+| `finish-checks` | `episode_finish.go` `validateFinishChecks` | **Law, the lexical half.** The order name → argv → field bytes → cwd/timeout → pinned exec. `EvalSymlinks` stays Go, as the inventory said. |
+| `launch-mode` | `episode_launch.go` `launchMode` | **Law.** Flag precedence, the 3600 s default and the overflow bound (a deadline above 9,223,371,976 s refuses). The guard for a positive float deadline below timer resolution has no integer case and stays Go. |
+| `session-grants` | `session_new.go` `sessionNewGrants` | **Law, with the se-tools preset's grant set.** The merge (an explicit grant replaces every grant with its effect and scope, else it is appended) and both refusals. The sketch now holds the ten-grant se-tools set, and the drift test holds Go to it. `parseGrant`'s spec grammar stays Go. |
+| `finish-outcome` | `episode_finish.go` `finishOutcome` | **Law.** PASS/FAIL and the error category, the entry range `from = max(1, first)`, `to = max(from − 1, last)`, and the grading rule's sentence. Shell quoting and the 1024-byte truncation stay Go. |
+| `journal-intent-validation` | `journal.go` `validateIntent`, `validateEffectIntent`, `effectInvocationShape` | **Law.** Both intents' refusal order, and the effect-id shape (a non-empty episode, which may hold colons, and a canonical non-negative ordinal), written with `std/string`. |
+
+### §11.9.2 The laws and the binding
+
+- 18 laws, 103 named rows. 14 carry contracts and all 14 **VERIFY** on v0.64.1. `graderName`,
+  `sessionGrantsText`, `outcomeRule` and `effectInvocationShape` are string and list builders
+  without contracts; Leg 2h runs their rows.
+- `cmd/ailang-worldd/policylaw_drift_test.go` `TestPolicyLawSketchRows` replays 73 rows through
+  `validateGraderChecks`, `pinPresetChecks` (preset_test.go's go-test profile), `validateFinishChecks`
+  (a temporary worktree), `launchMode`, `sessionNewGrants` (via `grantList`) and `finishOutcome`.
+- `host/store/policylaw_drift_test.go` `TestJournalIntentPolicyLaws` replays 30 rows through
+  `validateIntent`, `validateEffectIntent` and `effectInvocationShape`.
+- No Go function needed extracting; every mirror calls the real function.
+- `scripts/verify_ail.sh` Leg 1 requires the 14 identities and a new Leg 2h the 103 rows exactly.
+  `host/verifygate` counts 33 files and 31 modules and gained two arms for the sketch.
+- `scripts/test_semantic_share.sh` arms A5 and A8 now add the go_only entry they break, because
+  the inventory's go_only list is empty.
+
+**Mutation checks**, each red, then restored: the grader timeout default 900 → 901; the pin's
+timeout bound `>` as `>=`; the finish timeout bound 86400 → 86401; the launch default 3600 → 3601;
+the grant merge keyed on effect alone; `to = max(from, last)`; the effect ordinal `>= 0` as `> 0`;
+the intent's WorldRef and EntryHash checks swapped; and three sketch rows (a grader refusal, the
+launch default, an effect-intent refusal).
+
+### §11.9.3 What the binding found
+
+No Go disagrees with its law. Worth knowing:
+
+- **ObservedHead can never be refused.** `validateIntent` skips a zero ObservedHead, and a
+  non-zero `hashref.HashRef` only comes from a constructor that already validated it, so
+  `validateRef` never refuses one. The law has no ObservedHead step, and
+  `TestObservedHeadIsOptionalAndNeverInvalid` pins why. The same holds for every required ref: a
+  ref is refused only when unset.
+- **`launchModeOf` assumes the preset parser's domain.** Its contract `requires` a preset mode of
+  "", interactive or headless; `preset.go` refuses any other mode when it reads the preset.
+- **Grader validation has a third copy.** `validateGraderChecks` mirrors `scripts/trial/trial.py`'s
+  `episode_spec` (Python), held together by shared JSON vectors. The sketch is now the law both
+  should follow; binding the Python to it is outside this row.
+
+### §11.9.4 Numbers after S5
+
+`scripts/semantic_share.sh`: **139 bound laws (was 121 after S4), 0 unbound, 0 Go-only groups.**
+Every law in the inventory now has an `.ail` source that a Go drift test reads. What remains of
+the plan is the ratchet (§6), so a new policy function cannot land in Go without one.
