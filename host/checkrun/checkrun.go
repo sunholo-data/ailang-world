@@ -61,15 +61,19 @@ type Result struct {
 }
 
 type head struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
 }
 
 func (h *head) Write(p []byte) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	n := len(p)
-	if room := HeadBytes - h.buf.Len(); room > 0 {
+	room := h.limit - h.buf.Len()
+	h.truncated = h.truncated || n > room
+	if room > 0 {
 		h.buf.Write(p[:min(room, n)])
 	}
 	return n, nil
@@ -89,15 +93,29 @@ func Run(ctx context.Context, argv []string, dir string, timeout time.Duration) 
 
 // RunEnv overlays the pinned profile on the scrubbed inherited environment.
 func RunEnv(ctx context.Context, argv []string, dir string, timeout time.Duration, env map[string]string, pathPrefix []string) (Result, error) {
-	return run(ctx, argv, dir, timeout, checkEnv(os.Environ(), env, pathPrefix))
+	return run(ctx, argv, dir, timeout, checkEnv(os.Environ(), env, pathPrefix), 0)
 }
 
 // RunIsolated uses only the approved child environment.
 func RunIsolated(ctx context.Context, argv []string, dir string, timeout time.Duration, env []string) (Result, error) {
-	return run(ctx, argv, dir, timeout, checkEnv(env, nil, nil))
+	return run(ctx, argv, dir, timeout, checkEnv(env, nil, nil), 0)
 }
 
-func run(ctx context.Context, argv []string, dir string, timeout time.Duration, env []string) (Result, error) {
+// RunOutput captures a complete bounded stdout document. A nil environment
+// uses the scrubbed terminal environment, as Run does. A non-nil environment
+// uses only the supplied values, as RunIsolated does. Stderr stays diagnostic.
+func RunOutput(ctx context.Context, argv []string, dir string, timeout time.Duration, env []string, limit int) (Result, error) {
+	const maxOutputBytes = 1 << 20
+	if limit <= 0 || limit > maxOutputBytes {
+		return Result{ExitCode: -1}, fmt.Errorf("checkrun: complete stdout limit is out of range")
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	return run(ctx, argv, dir, timeout, checkEnv(env, nil, nil), limit)
+}
+
+func run(ctx context.Context, argv []string, dir string, timeout time.Duration, env []string, outputLimit int) (Result, error) {
 	r := Result{ExitCode: -1}
 	if len(argv) == 0 || timeout <= 0 {
 		return r, fmt.Errorf("checkrun: argv and a positive wall cap are required")
@@ -110,7 +128,10 @@ func run(ctx context.Context, argv []string, dir string, timeout time.Duration, 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 100 * time.Millisecond
-	var out, errout head
+	out, errout := head{limit: HeadBytes}, head{limit: HeadBytes}
+	if outputLimit != 0 {
+		out.limit = outputLimit
+	}
 	cmd.Stdout, cmd.Stderr = &out, &errout
 	release, err := procbound.Admit()
 	if err != nil {
@@ -136,6 +157,9 @@ func run(ctx context.Context, argv []string, dir string, timeout time.Duration, 
 	}
 	if runCtx.Err() != nil {
 		return r, runCtx.Err()
+	}
+	if outputLimit != 0 && out.truncated {
+		return r, fmt.Errorf("checkrun: complete stdout limit exceeded")
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && (killErr == nil || procbound.NothingToKill(killErr, func() bool { return procbound.GroupEmpty(cmd.Process.Pid) })) {

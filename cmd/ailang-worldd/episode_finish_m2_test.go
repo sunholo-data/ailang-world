@@ -75,10 +75,10 @@ func (f *fakeFinishDispatch) CreateLabel(context.Context, string, string) error 
 	return f.event("label-create")
 }
 
-func (f *fakeFinishDispatch) ViewPR(_ context.Context, _, repo, _ string) (daemon.FinishPR, bool, error) {
+func (f *fakeFinishDispatch) ViewPR(_ context.Context, _, repo, _ string, _ *finishPRIntent) (finishPRObservation, bool, error) {
 	f.repo = repo
 	err := f.event("pr-view")
-	return daemon.FinishPR{URL: "https://github.com/fixture/repo/pull/1", Number: 1, Draft: true}, f.existing, err
+	return finishPRObservation{FinishPR: daemon.FinishPR{URL: "https://github.com/fixture/repo/pull/1", Number: 1, Draft: true}}, f.existing, err
 }
 
 func (f *fakeFinishDispatch) CreatePR(_ context.Context, _, _, base, _, title, body string, draft bool) (daemon.FinishPR, error) {
@@ -116,7 +116,7 @@ func TestEpisodeFinishBytesAC8(t *testing.T) {
 					b[0] ^= 1
 					os.WriteFile(path, b, 0o600)
 				case "HEAD":
-					f.gitOutput("-C", f.wt, "commit", "--allow-empty", "-qm", "changed after approval")
+					f.gitOutput("-C", f.wt, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "--allow-empty", "-qm", "changed after approval")
 				case "remote":
 					f.gitOutput("-C", f.wt, "remote", "set-url", "origin", "https://github.com/other/repo")
 				}
@@ -326,7 +326,7 @@ test -z "$WORLD_SESSION" || exit 19
 printf '%s\n' "$@" >> "$FINISH_ARGV"
 case "$1 $2" in
   "label list") printf 'true\n' ;;
-  "pr view") printf '{"url":"https://github.com/fixture/repo/pull/1","number":1,"isDraft":true,"state":"OPEN"}\n' ;;
+  "pr view") printf '[{"url":"https://github.com/fixture/repo/pull/1","number":1,"isDraft":true,"state":"OPEN"}]\n' ;;
   "pr create") printf 'https://github.com/fixture/repo/pull/1\n' ;;
   "label create") exit 0 ;;
   *) exit 21 ;;
@@ -345,7 +345,7 @@ esac
 	if err := p.CreateLabel(boundedTestContext(t), f.wt, "fixture/repo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := p.ViewPR(boundedTestContext(t), f.wt, "fixture/repo", "custom-branch"); err != nil || !found {
+	if _, found, err := p.ViewPR(boundedTestContext(t), f.wt, "fixture/repo", "custom-branch", nil); err != nil || !found {
 		t.Fatalf("view %v %v", found, err)
 	}
 	body := filepath.Join(f.sessions, "body.md")
@@ -358,7 +358,8 @@ esac
 	if strings.Count(text, "-R\nfixture/repo\n") != 4 {
 		t.Fatal(text)
 	}
-	for _, want := range []string{"--base\ndev\n--head\ncustom-branch\n--title\nFixture title\n--body-file\n" + body,
+	for _, want := range []string{"pr\nview\ncustom-branch\n-R\nfixture/repo\n--json\nurl,number,isDraft,state,id,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,title,body,labels\n--jq\n[.]\n",
+		"--base\ndev\n--head\ncustom-branch\n--title\nFixture title\n--body-file\n" + body,
 		"--label\nailang-world\n--draft\n", "--color\ne73c17\n--description\n" + finishLabelDescription} {
 		if !strings.Contains(text, want) {
 			t.Fatal(text)

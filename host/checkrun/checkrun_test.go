@@ -35,3 +35,24 @@ func TestCheckrunDeclaresInvalidInputs(t *testing.T) {
 		t.Fatal("empty argv accepted")
 	}
 }
+
+func TestCheckrunCompleteOutput(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := t.TempDir()
+	payload := strings.Repeat("body\n", 1000)
+	argv := []string{"/bin/sh", "-c", `printf '%s' "$1"; printf '%s' "$1" >&2`, "fixture", payload}
+	r, err := RunOutput(ctx, argv, dir, 5*time.Second, []string{"PATH=/usr/bin:/bin"}, len(payload))
+	if err != nil || r.ExitCode != 0 || r.Stdout != payload || r.Stderr != payload[:HeadBytes] {
+		t.Fatalf("complete stdout and bounded diagnostic: stdout=%d stderr=%d err=%v", len(r.Stdout), len(r.Stderr), err)
+	}
+	r, err = RunOutput(ctx, argv, dir, 5*time.Second, nil, len(payload)-1)
+	if err == nil || !strings.Contains(err.Error(), "complete stdout limit exceeded") || len(r.Stdout) != len(payload)-1 {
+		t.Fatalf("truncated complete stdout was accepted: %d bytes, %v", len(r.Stdout), err)
+	}
+	for _, limit := range []int{0, 1<<20 + 1} {
+		if _, err := RunOutput(ctx, argv, dir, 5*time.Second, nil, limit); err == nil {
+			t.Fatalf("invalid output limit %d was accepted", limit)
+		}
+	}
+}

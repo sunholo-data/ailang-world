@@ -76,9 +76,9 @@ func (s *statefulFinishDispatch) CreateLabel(context.Context, string, string) er
 	return s.event("label-create", func() { s.label = true })
 }
 
-func (s *statefulFinishDispatch) ViewPR(context.Context, string, string, string) (daemon.FinishPR, bool, error) {
+func (s *statefulFinishDispatch) ViewPR(context.Context, string, string, string, *finishPRIntent) (finishPRObservation, bool, error) {
 	err := s.event("pr-view", func() {})
-	return m3PR(), s.pr, err
+	return finishPRObservation{FinishPR: m3PR()}, s.pr, err
 }
 
 func (s *statefulFinishDispatch) CreatePR(context.Context, string, string, string, string, string, string, bool) (daemon.FinishPR, error) {
@@ -398,7 +398,7 @@ func TestEpisodeFinishFixupRound(t *testing.T) {
 		f, _ := m3Fixture(t)
 		f.write("ep0.txt", "previous episode\n")
 		f.gitOutput("-C", f.wt, "add", "ep0.txt")
-		f.gitOutput("-C", f.wt, "commit", "-qm", "ep0\n\nWorld-Provenance: store=fixture episode=ep0 entries=1-2")
+		f.gitOutput("-C", f.wt, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "-qm", "ep0\n\nWorld-Provenance: store=fixture episode=ep0 entries=1-2")
 		previous := strings.TrimSpace(f.gitOutput("-C", f.wt, "rev-parse", "HEAD"))
 		f.rep.Start.BranchExisted = true
 		m3Run(t, f, "y\n", 0)

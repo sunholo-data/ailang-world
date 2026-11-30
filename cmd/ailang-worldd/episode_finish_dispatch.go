@@ -26,7 +26,7 @@ type finishDispatch interface {
 	Ancestor(context.Context, string, string, string, string) (bool, error)
 	Push(context.Context, string, string, string, string, string) error
 	CreateLabel(context.Context, string, string) error
-	ViewPR(context.Context, string, string, string) (daemon.FinishPR, bool, error)
+	ViewPR(context.Context, string, string, string, *finishPRIntent) (finishPRObservation, bool, error)
 	CreatePR(context.Context, string, string, string, string, string, string, bool) (daemon.FinishPR, error)
 }
 
@@ -34,11 +34,19 @@ var finishDispatchFactory = func() finishDispatch { return &productionFinishDisp
 var finishBeforeDispatch func()
 
 type productionFinishDispatch struct {
-	gh string
+	gh      string
+	env     []string
+	timeout time.Duration
 }
 
 func (p *productionFinishDispatch) ghRun(ctx context.Context, wt string, args ...string) (string, error) {
-	result, err := checkrun.Run(ctx, append([]string{p.gh}, args...), wt, 30*time.Second)
+	argv := append([]string{p.gh}, args...)
+	timeout := p.timeout
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
+	// Two PRs can include the V3 body's full JSON-escaped 60 kB each.
+	result, err := checkrun.RunOutput(ctx, argv, wt, timeout, p.env, 1<<20)
 	if err != nil {
 		return "", err
 	}
@@ -49,10 +57,12 @@ func (p *productionFinishDispatch) ghRun(ctx context.Context, wt string, args ..
 }
 
 func (p *productionFinishDispatch) Prepare(ctx context.Context, wt, repo string) (bool, error) {
-	var err error
-	p.gh, err = exec.LookPath("gh")
-	if err != nil {
-		return false, err
+	if p.gh == "" {
+		var err error
+		p.gh, err = exec.LookPath("gh")
+		if err != nil {
+			return false, err
+		}
 	}
 	out, err := p.ghRun(ctx, wt, "label", "list", "-R", repo, "--search", "ailang-world", "--json", "name", "--jq", `any(.[]; .name == "ailang-world")`)
 	if err != nil {
@@ -103,27 +113,84 @@ func (p *productionFinishDispatch) CreateLabel(ctx context.Context, wt, repo str
 	return err
 }
 
-func (p *productionFinishDispatch) ViewPR(ctx context.Context, wt, repo, branch string) (daemon.FinishPR, bool, error) {
-	out, err := p.ghRun(ctx, wt, "pr", "view", branch, "-R", repo, "--json", "url,number,isDraft,state", "--jq", "{url,number,isDraft,state}")
+const finishPRFields = "url,number,isDraft,state,id,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,title,body,labels"
+
+type finishPRIntent struct {
+	Base, SHA, TitleSHA, BodySHA string
+	Draft                        bool
+}
+
+type finishPRObservation struct {
+	daemon.FinishPR
+	IsDraft             *bool
+	ID                  string
+	State               string
+	HeadRefName         string
+	HeadRefOid          string
+	BaseRefName         string
+	Title               string
+	Body                string
+	HeadRepository      struct{ Name string }
+	HeadRepositoryOwner struct{ Login string }
+	Labels              []struct{ Name string }
+}
+
+// ViewPR preserves the terminal's branch lookup. A runner intent instead
+// demands a unique candidate across all states and verifies its signed fields.
+func (p *productionFinishDispatch) ViewPR(ctx context.Context, wt, repo, branch string, intent *finishPRIntent) (finishPRObservation, bool, error) {
+	args := []string{"pr", "view", branch, "-R", repo, "--json", finishPRFields, "--jq", "[.]"}
+	if intent != nil {
+		// Keep competing base branches and forks visible so they cannot
+		// turn a mismatched PR into an apparently empty result.
+		args = []string{"pr", "list", "-R", repo, "--head", branch,
+			"--state", "all", "--limit", "2", "--json", finishPRFields}
+	}
+	out, err := p.ghRun(ctx, wt, args...)
 	if err != nil {
-		if strings.Contains(err.Error(), "no pull requests found") {
-			return daemon.FinishPR{}, false, nil
+		if intent == nil && strings.Contains(err.Error(), "no pull requests found") {
+			return finishPRObservation{}, false, nil
 		}
-		return daemon.FinishPR{}, false, err
+		return finishPRObservation{}, false, err
 	}
-	if out == "null" {
-		return daemon.FinishPR{}, false, nil
+	if intent == nil && out == "null" {
+		return finishPRObservation{}, false, nil
 	}
-	var wire struct {
-		URL     string `json:"url"`
-		Number  int    `json:"number"`
-		IsDraft bool   `json:"isDraft"`
-		State   string `json:"state"`
+	var matches []finishPRObservation
+	if err := json.Unmarshal([]byte(out), &matches); err != nil || matches == nil || len(matches) > 1 {
+		return finishPRObservation{}, false, fmt.Errorf("invalid or ambiguous PR lookup result")
 	}
-	if json.Unmarshal([]byte(out), &wire) != nil || wire.URL == "" || wire.Number <= 0 {
-		return daemon.FinishPR{}, false, fmt.Errorf("invalid PR lookup result")
+	if len(matches) == 0 {
+		return finishPRObservation{}, false, nil
 	}
-	return daemon.FinishPR{URL: wire.URL, Number: wire.Number, Draft: wire.IsDraft}, wire.State == "OPEN", nil
+	pr := matches[0]
+	pr.Draft = pr.IsDraft != nil && *pr.IsDraft
+	if pr.URL == "" || pr.Number <= 0 {
+		return finishPRObservation{}, false, fmt.Errorf("invalid PR lookup result")
+	}
+	if intent == nil {
+		return pr, pr.State == "OPEN", nil
+	}
+	if !pr.matches(repo, branch, *intent) {
+		return finishPRObservation{}, false, fmt.Errorf("PR lookup differs from the approved identity")
+	}
+	return pr, true, nil
+}
+
+func (pr finishPRObservation) matches(repo, branch string, intent finishPRIntent) bool {
+	if pr.ID == "" || pr.URL != "https://github.com/"+repo+"/pull/"+strconv.Itoa(pr.Number) ||
+		(pr.State != "OPEN" && pr.State != "CLOSED" && pr.State != "MERGED") ||
+		!strings.EqualFold(pr.HeadRepositoryOwner.Login+"/"+pr.HeadRepository.Name, repo) ||
+		pr.HeadRefName != branch || pr.HeadRefOid != intent.SHA || pr.BaseRefName != intent.Base ||
+		finishSHA([]byte(pr.Title)) != intent.TitleSHA || finishSHA([]byte(pr.Body)) != intent.BodySHA ||
+		(pr.IsDraft == nil || pr.Draft != intent.Draft) {
+		return false
+	}
+	for _, label := range pr.Labels {
+		if label.Name == "ailang-world" {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *productionFinishDispatch) CreatePR(ctx context.Context, wt, repo, base, branch, title, body string, draft bool) (daemon.FinishPR, error) {
@@ -191,10 +258,11 @@ func finishDispatchOutcome(ctx context.Context, seam finishDispatch, git, wt, re
 			return fail(err)
 		}
 	}
-	pr, found, err := seam.ViewPR(ctx, wt, repo, branch)
+	observed, found, err := seam.ViewPR(ctx, wt, repo, branch, nil)
 	if err != nil {
 		return fail(err)
 	}
+	pr := observed.FinishPR
 	if !found {
 		pr, err = seam.CreatePR(ctx, wt, repo, base, branch, title, body, draft)
 		if err != nil {
