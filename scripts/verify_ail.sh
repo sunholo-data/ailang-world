@@ -379,7 +379,8 @@ REQUIRED_VERIFIED = {
     "design_docs/sketches/approvallaw.ail": {
         "decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal",
         "publishOutcome", "admitVerdict", "mintMismatch", "allowanceDrawRefusal",
-        "operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal", "publishScopeRefusal"},
+        "operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal", "publishScopeRefusal",
+        "revokeRefusal", "enrolRefusal", "publishReconcilable"},
     # Preset, launch, session and journal policy (queue row 275 S5): Go mirrors in
     # cmd/ailang-worldd (preset.go, episode_finish.go, episode_launch.go) and host/store
     # (journal.go), bound by cmd/ailang-worldd/policylaw_drift_test.go and
@@ -668,6 +669,9 @@ APPROVALLAW_TESTS = {  # function -> number of named inline tests
     "publishOutcome": 6, "admitVerdict": 6, "mintMismatch": 13, "allowanceDrawRefusal": 20,
     "operatorActionRefusal": 21, "mintRequestRefusal": 18, "verbRequestRefusal": 14,
     "publishScopeRefusal": 10,
+    # row 275 follow-up A: the trust laws
+    "revokeRefusal": 6, "enrolRefusal": 12, "approverNameOk": 13, "originHostOk": 10,
+    "ceremonyOrigin": 21, "publishReconcilable": 4, "pendingPublishes": 5, "operationIdOk": 7,
 }
 required = {"%s_test_%d" % (f, i) for f, n in APPROVALLAW_TESTS.items() for i in range(1, n + 1)}
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "replace")

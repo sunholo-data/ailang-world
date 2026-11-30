@@ -856,3 +856,36 @@ exemption; the ratchet then holds it.
 (world/) 700, `.ail` checked docs 3,276, unique package `.ail` 4,125; Go host non-test 93,885, Go
 host tests 179,914, all non-test Go 95,961. Like-for-like share 4.1% (2.7% at `ffd70358`), all
 unique `.ail` 7.8% (6.8%).
+
+## §11.11 Follow-up A: the trust laws (attended 2026-11-30; Mark: "yes please follow up with the 16")
+
+Six of the ratchet's 16 law-shaped exemptions, the security-relevant ones, are now laws in
+`design_docs/sketches/approvallaw.ail` and their exemptions are gone (91 → 85):
+
+| Go | Law(s) | Drift test |
+|---|---|---|
+| `approval.CheckRevoke` | `revokeRefusal` (R1 revoked, R2 clock behind enrolment), contracted | `host/approval/trustlaw_drift_test.go` |
+| `approval.NewApprover` | `enrolRefusal` (E1-E7 order), contracted; `approverNameOk` (E1's grammar) | same |
+| `approval.ParseCeremonyOrigin` | `ceremonyOrigin` (O1, O2, O1-http, O3-port, O3-default, else `rp:<host>`); `originHostOk` | same |
+| `broker.AttendedPublishResult.Reconcilable` | `publishReconcilable`, contracted | `host/broker/trustlaw_drift_test.go` |
+| `broker.PendingPublishes` | `pendingPublishes` (positions of the `Registry.Publish` effects, in order) | same |
+| `store.ValidOperatorOperationID` | `operationIdOk` (32 lowercase hex) | `host/store/operatorid_drift_test.go` |
+
+- The grammars (`approverNameOk`, `originHostOk`, `ceremonyOrigin`, `operationIdOk`) are written
+  over `chars`/`charCode` with structural recursion, not by copying the Go regexes; their rows are
+  the gate (Leg 2g), as for S5's string builders. `ceremonyOrigin` cuts host from port at the
+  first `:`, as Go's `strings.Cut` does, and its rows include `:84:43`, `:08443`, `:+8443`, `:`.
+- Go keeps the key parse and key bytes: `enrolRefusal` takes `keyParses`, `pemPrefix` and
+  `interiorNewline` as facts. E4 and E6 share `ErrApproverKeyFile`, so the drift test names the
+  step from the file's size.
+- `TestTrustLaws` also holds `NewApprover`'s E1 to `ApproverNamePattern` on every name row.
+- Leg 1 gates `revokeRefusal`, `enrolRefusal` and `publishReconcilable` (VERIFIED on v0.64.1);
+  Leg 2g now runs 220 named rows (142 + 78).
+- Eleven mutants, each red then restored: `now <= EnrolledAt`; `>= MaxKeyFileBytes`; the O2
+  suffix without its dot; `Reconcilable` as `!= failed`; `PendingPublishes` also taking
+  `registry.publish`; the retry key at `{31,32}`; and one flipped row per law group.
+- No Go disagrees with its law; no behaviour changed. The ratchet's own arm R2 now removes
+  `AllowanceDigest`'s exemption (CheckRevoke is no longer exempt).
+
+Numbers (`scripts/semantic_share.sh`): 147 bound laws, 0 unbound, 0 Go-only groups; like-for-like
+share 4.3%, all unique `.ail` 8.0%.

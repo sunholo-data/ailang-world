@@ -67,21 +67,21 @@ func TestLawRatchetRefusesNewUnlistedPureFunction(t *testing.T) {
 	}
 }
 
-// R2: removing an exemption reds its function (CheckRevoke is a real, unbound law-shaped function).
+// R2: removing an exemption reds its function (AllowanceDigest is a real, exempt crypto function).
 func TestLawRatchetRefusesRemovedExemption(t *testing.T) {
 	inv := load(t)
 	kept := inv.Ratchet.Exempt[:0:0]
 	for _, e := range inv.Ratchet.Exempt {
-		if e.Func != "CheckRevoke" {
+		if e.Func != "AllowanceDigest" {
 			kept = append(kept, e)
 		}
 	}
 	if len(kept) != len(inv.Ratchet.Exempt)-1 {
-		t.Fatal("the arm's exemption host/approval/approver.go:CheckRevoke is not in the inventory")
+		t.Fatal("the arm's exemption host/approval/allowance.go:AllowanceDigest is not in the inventory")
 	}
 	inv.Ratchet.Exempt = kept
-	if p := check(t, inv, nil); !hasProblem(p, "host/approval/approver.go:CheckRevoke is an exported pure function") {
-		t.Fatalf("an unexempted CheckRevoke was not refused; problems: %v", p)
+	if p := check(t, inv, nil); !hasProblem(p, "host/approval/allowance.go:AllowanceDigest is an exported pure function") {
+		t.Fatalf("an unexempted AllowanceDigest was not refused; problems: %v", p)
 	}
 }
 

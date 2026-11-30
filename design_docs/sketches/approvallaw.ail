@@ -1,5 +1,7 @@
 module sketches/approvallaw
 
+import std/string (chars, charCode, length, split, startsWith, substring, find, stringToInt, intToStr, join, endsWith)
+
 -- The approval laws (queue row 275 S4; w-ailang-semantic-share §4.1 #2-#4, #8, #9).
 --
 -- Each law is the first-failing-fact order of a Go decision that was, until this sketch, written
@@ -460,4 +462,263 @@ tests [
   else if !expiryDecimal then "expiry"
   else if !headSet then "empty-head"
   else ""
+}
+
+
+-- ── Row 275 follow-up A: trust laws (the security-relevant exemptions the ratchet listed) ──────
+-- Bound by host/approval/approvallaw_drift_test.go (revokeRefusal, enrolRefusal, approverNameOk,
+-- ceremonyOrigin, originHostOk), host/broker/approvallaw_drift_test.go (publishReconcilable,
+-- pendingPublishes) and host/store/operatoraction_drift_test.go (operationIdOk).
+
+-- R1-R2 (approval.CheckRevoke): a revoked approver refuses first, then a clock behind enrolment.
+export func revokeRefusal(revokedAt: int, now: int, enrolledAt: int) -> string ! {}
+ensures { ((result == "") == (revokedAt == 0 && now >= enrolledAt))
+          && (revokedAt == 0 || result == "R1") }
+tests [
+  ((0, 100, 100), ""),
+  ((0, 200, 100), ""),
+  ((5, 200, 100), "R1"),
+  ((5, 50, 100), "R1"),
+  ((0, 99, 100), "R2"),
+  ((0, 0, 1), "R2")
+]
+{
+  if revokedAt != 0 then "R1"
+  else if now < enrolledAt then "R2"
+  else ""
+}
+
+-- E1-E7 (approval.NewApprover's checks, in order): the name grammar, webauthn's own path, the
+-- ssh-only format, 1..8192 key-file bytes, a private-key (PEM) file never echoed, exactly one
+-- key line, and a key line that parses. Go keeps the parse (E7's keyParses) and the key bytes.
+export func enrolRefusal(nameOk: bool, format: string, keyBytes: int, pemPrefix: bool,
+                         interiorNewline: bool, keyParses: bool) -> string ! {}
+ensures { ((result == "") == (nameOk && format == "ssh" && keyBytes >= 1 && keyBytes <= 8192
+                              && !pemPrefix && !interiorNewline && keyParses))
+          && (nameOk || result == "E1")
+          && (!nameOk || format != "webauthn" || result == "E2") }
+tests [
+  ((true, "ssh", 80, false, false, true), ""),
+  ((false, "webauthn", 0, true, true, false), "E1"),
+  ((true, "webauthn", 0, false, false, false), "E2"),
+  ((true, "webauthn", 80, false, false, true), "E2"),
+  ((true, "pgp", 80, false, false, true), "E3"),
+  ((true, "", 80, false, false, true), "E3"),
+  ((true, "ssh", 0, false, false, false), "E4"),
+  ((true, "ssh", 8193, false, false, true), "E4"),
+  ((true, "ssh", 8192, false, false, true), ""),
+  ((true, "ssh", 80, true, false, false), "E5"),
+  ((true, "ssh", 120, false, true, true), "E6"),
+  ((true, "ssh", 40, false, false, false), "E7")
+]
+{
+  if !nameOk then "E1"
+  else if format == "webauthn" then "E2"
+  else if format != "ssh" then "E3"
+  else if keyBytes < 1 || keyBytes > 8192 then "E4"
+  else if pemPrefix then "E5"
+  else if interiorNewline then "E6"
+  else if !keyParses then "E7"
+  else ""
+}
+
+func lowerAlnum(c: string) -> bool ! {} {
+  let n = charCode(c);
+  (n >= 48 && n <= 57) || (n >= 97 && n <= 122)
+}
+
+func nameTail(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest => (lowerAlnum(c) || c == "." || c == "_" || c == "-") && nameTail(rest)
+  }
+}
+
+-- E1's grammar (approval.ApproverNamePattern, ^[a-z0-9][a-z0-9._-]{0,47}$).
+export func approverNameOk(name: string) -> bool ! {}
+tests [
+  ("mark", true),
+  ("a", true),
+  ("0", true),
+  ("mark.e_d-1", true),
+  ("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv", true),
+  ("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw", false),
+  ("", false),
+  ("-mark", false),
+  (".mark", false),
+  ("Mark", false),
+  ("ma rk", false),
+  ("mark!", false),
+  ("mårk", false)
+]
+{
+  match chars(name) {
+    [] => false,
+    c :: rest => lowerAlnum(c) && length(name) <= 48 && nameTail(rest)
+  }
+}
+
+func labelMid(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest => (lowerAlnum(c) || c == "-") && labelMid(rest)
+  }
+}
+
+func lastChar(cs: [string]) -> string ! {} {
+  match cs {
+    [] => "",
+    [c] => c,
+    _ :: rest => lastChar(rest)
+  }
+}
+
+func labelOk(l: string) -> bool ! {} {
+  match chars(l) {
+    [] => false,
+    c :: rest => length(l) <= 63 && lowerAlnum(c) && lowerAlnum(lastChar(c :: rest)) && labelMid(rest)
+  }
+}
+
+func labelsOk(ls: [string]) -> bool ! {} {
+  match ls {
+    [] => true,
+    l :: rest => labelOk(l) && labelsOk(rest)
+  }
+}
+
+-- O1's host grammar (approval's originHost: dot-separated labels of 1..63 lowercase letters,
+-- digits and inner hyphens), plus the 253-byte bound.
+export func originHostOk(host: string) -> bool ! {}
+tests [
+  ("localhost", true),
+  ("studio.tail97eda0.ts.net", true),
+  ("a-b.ts.net", true),
+  ("", false),
+  ("a..ts.net", false),
+  ("a.ts.net.", false),
+  ("-a.ts.net", false),
+  ("a-.ts.net", false),
+  ("Studio.ts.net", false),
+  ("a_b.ts.net", false)
+]
+{
+  host != "" && length(host) <= 253 && labelsOk(split(host, "."))
+}
+
+func portRefusal(scheme: string, port: string) -> string ! {} {
+  match stringToInt(port) {
+    None => "O3-port",
+    Some(n) =>
+      if n < 1 || n > 65535 || intToStr(n) != port then "O3-port"
+      else if (scheme == "https" && n == 443) || (scheme == "http" && n == 80) then "O3-default"
+      else ""
+  }
+}
+
+-- O1-O3 (approval.ParseCeremonyOrigin): scheme://host[:port]. The result is "rp:" + the relying
+-- party id (the host) when accepted, else the first refusal: O1 (shape or host grammar), O2 (not
+-- localhost or *.ts.net), O1-http (http off localhost), O3-port (a bad port), O3-default (the
+-- scheme's default port, which a browser origin omits). Go cuts host from port at the FIRST ':'.
+export func ceremonyOrigin(s: string) -> string ! {}
+tests [
+  ("https://studio.tail97eda0.ts.net", "rp:studio.tail97eda0.ts.net"),
+  ("https://studio.tail97eda0.ts.net:8453", "rp:studio.tail97eda0.ts.net"),
+  ("http://localhost:7644", "rp:localhost"),
+  ("https://localhost", "rp:localhost"),
+  ("studio.ts.net", "O1"),
+  ("ftp://localhost", "O1"),
+  ("https://", "O1"),
+  ("https://Studio.ts.net", "O1"),
+  ("https://127.0.0.1:8443", "O2"),
+  ("https://example.com", "O2"),
+  ("https://ts.net", "O2"),
+  ("http://studio.ts.net", "O1-http"),
+  ("https://localhost:0", "O3-port"),
+  ("https://localhost:65536", "O3-port"),
+  ("https://localhost:08443", "O3-port"),
+  ("https://localhost:+8443", "O3-port"),
+  ("https://localhost:", "O3-port"),
+  ("https://localhost:84:43", "O3-port"),
+  ("https://studio.ts.net:443", "O3-default"),
+  ("http://localhost:80", "O3-default"),
+  ("http://localhost:443", "rp:localhost")
+]
+{
+  let i = find(s, "://");
+  if i < 0 then "O1"
+  else {
+    let scheme = substring(s, 0, i);
+    let rest = substring(s, i + 3, length(s));
+    let j = find(rest, ":");
+    let host = if j < 0 then rest else substring(rest, 0, j);
+    if (scheme != "https" && scheme != "http") || !originHostOk(host) then "O1"
+    else if host != "localhost" && !endsWith(host, ".ts.net") then "O2"
+    else if scheme == "http" && host != "localhost" then "O1-http"
+    else if j < 0 then "rp:${host}"
+    else {
+      let p = portRefusal(scheme, substring(rest, j + 1, length(rest)));
+      if p == "" then "rp:${host}" else p
+    }
+  }
+}
+
+-- AttendedPublishResult.Reconcilable: only an indeterminate publish outcome is reconciled.
+export func publishReconcilable(status: string) -> bool ! {}
+ensures { result == (status == "indeterminate") }
+tests [
+  ("indeterminate", true),
+  ("succeeded", false),
+  ("failed", false),
+  ("", false)
+]
+{
+  status == "indeterminate"
+}
+
+func pendingFrom(effects: [string], i: int) -> [string] ! {} {
+  match effects {
+    [] => [],
+    e :: rest =>
+      if e == "Registry.Publish" then intToStr(i) :: pendingFrom(rest, i + 1)
+      else pendingFrom(rest, i + 1)
+  }
+}
+
+-- broker.PendingPublishes: of the indeterminate effects recovery found, the Registry.Publish ones,
+-- in order (as their positions, comma-joined).
+export func pendingPublishes(effects: [string]) -> string ! {}
+tests [
+  ([], ""),
+  (["Registry.Publish"], "0"),
+  (["Fs.Write", "Registry.Publish", "Model.Infer", "Registry.Publish"], "1,3"),
+  (["Fs.Write", "Model.Infer"], ""),
+  (["registry.publish", "Registry.Publish "], "")
+]
+{
+  join(",", pendingFrom(effects, 0))
+}
+
+func allLowerHex(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest =>
+      let n = charCode(c);
+      ((n >= 48 && n <= 57) || (n >= 97 && n <= 102)) && allLowerHex(rest)
+  }
+}
+
+-- store.ValidOperatorOperationID: a browser retry key is exactly 32 lowercase hex digits.
+export func operationIdOk(id: string) -> bool ! {}
+tests [
+  ("0123456789abcdef0123456789abcdef", true),
+  ("ffffffffffffffffffffffffffffffff", true),
+  ("0123456789abcdef0123456789abcde", false),
+  ("0123456789abcdef0123456789abcdef0", false),
+  ("0123456789ABCDEF0123456789abcdef", false),
+  ("0123456789abcdeg0123456789abcdef", false),
+  ("", false)
+]
+{
+  length(id) == 32 && allLowerHex(chars(id))
 }
