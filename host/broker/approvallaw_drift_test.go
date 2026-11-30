@@ -179,3 +179,81 @@ func TestDecisionLawReservedScopes(t *testing.T) {
 		}
 	}
 }
+
+// publishScopeRow builds the raw scope a publishScopeRefusal row describes, starting from a
+// canonical scope. The term-level defects all go into the same term (the tarball term), because
+// the parser stops at the first defective term and, within a term, checks the assignment, then
+// the key, then the value; the law's facts describe that first defective term.
+func publishScopeRow(tb testing.TB, a []any) string {
+	head := "registry:https://registry.example.com/sunholo/demo@1.0.0"
+	if !sketchtest.Bool(tb, a, 6) {
+		head = ""
+	}
+	terms := []string{
+		"effect=" + EffectRegistryPublish, "manifest=sha256:m", "tarball=t", "content=c",
+		"interface=i", "expires=10",
+	}
+	if !sketchtest.Bool(tb, a, 4) {
+		terms[2] = "tarball="
+	}
+	if !sketchtest.Bool(tb, a, 3) {
+		terms[2] = strings.Replace(terms[2], "tarball", "content", 1)
+	}
+	if !sketchtest.Bool(tb, a, 2) {
+		terms[2] += "=x"
+	}
+	if !sketchtest.Bool(tb, a, 5) {
+		terms[5] = "expires=ten"
+	}
+	switch n := int(sketchtest.Int(tb, a, 1)); {
+	case n < len(terms):
+		terms = terms[:n]
+	default:
+		for len(terms) < n {
+			terms = append(terms, "extra=x")
+		}
+	}
+	scope := head + strings.Join(terms, "&")
+	switch marks := sketchtest.Int(tb, a, 0); marks {
+	case 0:
+	case 1:
+		scope = head + "#" + strings.Join(terms, "&")
+	default:
+		scope = head + "#" + strings.Join(terms, "&") + strings.Repeat("#", int(marks-1))
+	}
+	return scope
+}
+
+// publishScopeCodes names ParsePublishApprovalScope's refusals by the sketch's codes.
+var publishScopeCodes = []struct{ fragment, code string }{
+	{"carries no", "no-mark"}, {"more than one", "two-marks"}, {"terms, want exactly", "term-count"},
+	{"is not exactly one", "assignment"}, {"the term order is frozen", "term-order"},
+	{"is empty", "empty-value"}, {"is not a decimal logical time", "expiry"},
+	{"has an empty publish grammar", "empty-head"},
+}
+
+func TestPublishScopeSketchRows(t *testing.T) {
+	laws := approvalLawRows(t, "publishScopeRefusal")
+	sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
+		"publishScopeRefusal": func(tb testing.TB, a []any) any {
+			raw := publishScopeRow(tb, a)
+			scope, err := ParsePublishApprovalScope(raw)
+			if err == nil {
+				if got := FormatPublishApprovalScope(scope); got != raw {
+					tb.Fatalf("round trip: %q formats as %q", raw, got)
+				}
+				return ""
+			}
+			if !errors.Is(err, ErrPublishApprovalMalformed) {
+				tb.Fatalf("ParsePublishApprovalScope(%q): %v is not ErrPublishApprovalMalformed", raw, err)
+			}
+			for _, c := range publishScopeCodes {
+				if strings.Contains(err.Error(), c.fragment) {
+					return c.code
+				}
+			}
+			tb.Fatalf("ParsePublishApprovalScope(%q) returned an unnamed refusal: %v", raw, err)
+			return nil
+		},
+	}, 10)
+}

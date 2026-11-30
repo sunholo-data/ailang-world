@@ -16,15 +16,13 @@
     {"source": "world/transitions.ail", "laws": ["applyRevision"], "test": "host/coordinator/plan_law_drift_test.go", "func": "TestPlanCommitFollowsApplyRevision"},
     {"source": "design_docs/sketches/operatoraction.ail", "laws": "*", "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal", "publishOutcome"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestApprovalLawBrokerSketchRows"},
-    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["admitVerdict", "mintMismatch", "allowanceDrawRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalLawSketchRows"}
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["admitVerdict", "mintMismatch", "allowanceDrawRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalLawSketchRows"},
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalValidationSketchRows"},
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishScopeRefusal"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestPublishScopeSketchRows"}
   ],
   "unbound": [
   ],
   "go_only": [
-    {"id": "operator-action-validation", "go": "host/approval/operator_action.go", "func": "validate", "what": "OperatorAction O1-O13", "sprint": "S4"},
-    {"id": "mint-request-validation", "go": "host/approval/request.go", "func": "Validate", "what": "MintRequest rules", "sprint": "S4"},
-    {"id": "verb-request-validation", "go": "host/approval/verb.go", "func": "Validate", "what": "VerbRequest rules", "sprint": "S4"},
-    {"id": "publish-approval-scope", "go": "host/broker/approve.go", "func": "ParsePublishApprovalScope", "what": "scope grammar round trip and term order (and ParseFinishApprovalScope)", "sprint": "S4"},
     {"id": "preset-checks", "go": "cmd/ailang-worldd/preset.go", "func": "validateGraderChecks", "what": "grader-check defaults and containment (and pinPresetChecks)", "sprint": "S5"},
     {"id": "finish-checks", "go": "cmd/ailang-worldd/episode_finish.go", "func": "validateFinishChecks", "what": "the lexical half; EvalSymlinks stays Go", "sprint": "S5"},
     {"id": "launch-mode", "go": "cmd/ailang-worldd/episode_launch.go", "func": "launchMode", "what": "mode precedence and the 3600 s default", "sprint": "S5"},
