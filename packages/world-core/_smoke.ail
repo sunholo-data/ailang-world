@@ -25,5 +25,11 @@ export func main() -> string {
     Applied(_w1, _t) => "unaccepted verification applied",
     Denied(reason) => "denied:${reason}"
   };
-  "${committed}\n${rejected}"
+  let belowGenesis = { revision: -1, stateRoot: genesisState, logHead: genesisLog };
+  let pBelow = plan(belowGenesis, pHash, fnHash, "package-smoke");
+  let invalidWorld = match commit(belowGenesis, pBelow, verify(belowGenesis, pBelow), outState, nextLog) {
+    Applied(_w1, _t) => "below-genesis world applied",
+    Denied(reason) => "denied:${reason}"
+  };
+  "${committed}\n${rejected}\n${invalidWorld}"
 }

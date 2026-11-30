@@ -130,13 +130,15 @@ with open(sys.argv[1], "rb") as f: got = tomllib.load(f)
 # the step-9 packet together; the compiler's own dry-run refuses PUB001 for `## 0.1.1`.
 # 0.1.2, row 260: the same three moved together again; 0.1.1 is PUBLISHED and immutable.
 # 0.1.3, row 275 S2: the same three again, and the release kind is `fix` (test rows only);
-# 0.1.2 is PUBLISHED and immutable.)
+# 0.1.2 is PUBLISHED and immutable.
+# 0.1.4: the same three again, kind `fix` (commit denies a below-genesis world);
+# 0.1.3 is PUBLISHED and immutable.)
 #   PUB002 [release] kind is not declared
 # [metadata] closes PUB021, which warns that no agent serves the pkg:world/core
 # inbox without a GitHub tree URL. These are ADDITIONS to a frozen structure and
 # are listed exactly, so the freeze still refuses anything not named here.
 want = {
-  "package": {"name":"world/core", "version":"0.1.3", "edition":"1", "ailang":">=0.30.0", "module_prefix":"world", "description":"AILANG World's pure semantic core"},
+  "package": {"name":"world/core", "version":"0.1.4", "edition":"1", "ailang":">=0.30.0", "module_prefix":"world", "description":"AILANG World's pure semantic core"},
   "release": {"kind":"fix"},
   "metadata": {
     "repository":"https://github.com/sunholo-data/ailang-world/tree/dev/packages/world-core",
@@ -207,6 +209,7 @@ smoke_rc=$?
 [ "$smoke_rc" -eq 0 ] || { cat "$tmp_smoke" >&2; exit "$smoke_rc"; }
 grep -Fq 'rev=1 state=sha256:bbbb log=sha256:3333 proposal=true' "$tmp_smoke" || { printf '%s\n' '✗ smoke did not produce the committed flow result' >&2; cat "$tmp_smoke" >&2; exit 1; }
 grep -Fxq 'denied:verification contract failed' "$tmp_smoke" || { printf '%s\n' '✗ smoke did not reject the unaccepted verification' >&2; cat "$tmp_smoke" >&2; exit 1; }
+grep -Fxq 'denied:world revision below genesis' "$tmp_smoke" || { printf '%s\n' '✗ smoke did not reject the below-genesis world' >&2; cat "$tmp_smoke" >&2; exit 1; }
 printf '%s\n' '   ✓ plan → verify → commit smoke completed within 30s'
 
 printf '%s\n' '── World package step 7/9: dry-run identity and full pkgproj hashes'
@@ -217,7 +220,7 @@ python3 - "$tmp_dry" <<'PY' || exit 1
 import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 checks = [
- (r"^[ \t]*Publishing world/core@0\.1\.3\.\.\.$", "package identity"),
+ (r"^[ \t]*Publishing world/core@0\.1\.4\.\.\.$", "package identity"),
  (r"^[ \t]*Exports: \[world/types world/contracts world/transitions world/logepoch\]$", "exact export set"),
  (r"^[ \t]*Effects: \[\]$", "empty effects"),
 ]
@@ -306,7 +309,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
 required = ("contentHash", "interfaceHash", "interfaceHashV2", "tarballSHA256", "tarballBytes")
 if any(not values.get(k) for k in required):
     sys.stderr.write("✗ ready packet input is incomplete\n"); sys.exit(1)
-packet = {"compilerVersion":sys.argv[3], "contentHash":values["contentHash"], "effects":[], "exports":["world/types","world/contracts","world/transitions","world/logepoch"], "interfaceHash":values["interfaceHash"], "interfaceHashV2":values["interfaceHashV2"], "package":"world/core", "tarballBytes":int(values["tarballBytes"]), "tarballSHA256":values["tarballSHA256"], "version":"0.1.3"}
+packet = {"compilerVersion":sys.argv[3], "contentHash":values["contentHash"], "effects":[], "exports":["world/types","world/contracts","world/transitions","world/logepoch"], "interfaceHash":values["interfaceHash"], "interfaceHashV2":values["interfaceHashV2"], "package":"world/core", "tarballBytes":int(values["tarballBytes"]), "tarballSHA256":values["tarballSHA256"], "version":"0.1.4"}
 with open(sys.argv[2], "wb") as f: f.write((json.dumps(packet, sort_keys=True, separators=(",", ":")) + "\n").encode())
 PY
 [ -s "$tmp_ready" ] || { printf '%s\n' '✗ ready packet enumeration was zero-length' >&2; exit 1; }

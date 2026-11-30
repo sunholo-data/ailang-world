@@ -1,5 +1,20 @@
 # Changelog — world/core
 
+## 0.1.4 — 2026-11-30
+
+**Fix: `commit` denies a world below genesis.** `applyRevision` requires `w.revision >= 0`, but
+`commit` called it whenever `commitAllowed` held, and `commitAllowed` does not look at the
+revision. `World` is a plain exported record, so a caller could pass `revision: -1`, an
+accepted verification and a matching proposal, and get `Applied` with a revision-0 world back.
+AILANG `verify --strict`'s call-site `requires` check found it (witness `w.revision = -1`).
+
+- `world/transitions.ail` `commit` now returns `Denied("world revision below genesis")` when
+  `w.revision < 0`, before `commitAllowed` is consulted. Every other input behaves as in 0.1.3.
+- The package smoke gains a third arm: a below-genesis world, planned and verified, is denied.
+
+No exported signature changed, so both interface hashes are unchanged from 0.1.3.
+Contracts: **16 verified, 0 refuted**. Effects: still **none**.
+
 ## 0.1.3 — 2026-11-29
 
 **Test-only release: `applyRevision` carries inline test rows.** No exported signature, contract
