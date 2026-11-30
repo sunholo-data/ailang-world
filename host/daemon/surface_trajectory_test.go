@@ -55,8 +55,7 @@ func TestSurfaceTrajectoryPrivateTranscriptAndNodeScope(t *testing.T) {
 	}
 	if out.SourceState != "repo0:episode:wa1" || out.Episode != "wa1" ||
 		!out.Harness.Available || len(out.Harness.Events) != 3 || out.Harness.Events[1].Kind != "assistant-event" ||
-		!out.World.Available || len(out.World.Calls) != 0 ||
-		out.RawTranscript == nil || out.RawTranscript.Filename != "wa1.transcript.jsonl" || out.RawTranscript.SHA256 != digest.Digest() {
+		!out.World.Available || len(out.World.Calls) != 0 || strings.Contains(body, "rawTranscript") {
 		t.Fatalf("unexpected trajectory: %+v", out)
 	}
 	if code, _ := get("repo1:brane:shared", "repo1:episode:wa1"); code != 404 {
@@ -124,7 +123,9 @@ func TestSurfaceTrajectoryMergeResolvesOnlyVerifiedLinkedStep(t *testing.T) {
 	}
 }
 
-func TestSurfaceTrajectoryRetainedScrubbedTranscriptMetadataOnly(t *testing.T) {
+// A scrubbed transcript (the token-in-stream refusal) projects no harness events, at any
+// point in time. The surface no longer offers a raw transcript of any kind.
+func TestSurfaceTrajectoryScrubbedTranscriptProjectsNoEvents(t *testing.T) {
 	cfg, _ := followFixture(t, 1)
 	d := newFollowDaemon(t, cfg)
 	dir := filepath.Join(filepath.Dir(cfg.DBPath), "sessions")
@@ -140,13 +141,11 @@ func TestSurfaceTrajectoryRetainedScrubbedTranscriptMetadataOnly(t *testing.T) {
 		{Mode: "interactive", TranscriptState: "scrubbed", TranscriptSHA256: digest.String(), EndedAt: "2026-10-21T09:01:00Z"},
 	}}
 	ctx := boundedTestContext(t)
-	h, raw := d.readTrajectoryHarness(ctx, start, time.Time{})
-	if h.Available || raw == nil || raw.SHA256 != digest.Digest() {
-		t.Fatalf("scrubbed metadata h=%+v raw=%+v", h, raw)
+	if h := d.readTrajectoryHarness(ctx, start, time.Time{}); h.Available || len(h.Events) != 0 {
+		t.Fatalf("scrubbed transcript projected events: %+v", h)
 	}
-	h, raw = d.readTrajectoryHarness(ctx, start, time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC))
-	if h.Available || raw != nil {
-		t.Fatalf("later launch leaked into history h=%+v raw=%+v", h, raw)
+	if h := d.readTrajectoryHarness(ctx, start, time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC)); h.Available || len(h.Events) != 0 {
+		t.Fatalf("later launch leaked into history: %+v", h)
 	}
 }
 
