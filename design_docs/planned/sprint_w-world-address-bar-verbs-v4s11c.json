@@ -47,6 +47,25 @@
    "deleted": 122,
    "changed_lines_cumulative": 1398,
    "unfiltered_changed_lines": 1398
+  },
+  {
+   "id": "M4",
+   "title": "Round 2: restore terminal approval single-use and pin observed record guards",
+   "iteration": 460,
+   "base_commit": "97981f54d6d671fff7d7174a240ff5f8851d9d2f",
+   "executor_fence": "bash apply-r2",
+   "commit_fence": "bash commit-M4",
+   "increment": 436,
+   "increment_files": 6,
+   "increment_added": 412,
+   "increment_deleted": 24,
+   "files": 26,
+   "added": 1660,
+   "deleted": 118,
+   "changed_lines_cumulative": 1778,
+   "unfiltered_changed_lines": 1778,
+   "cap_changed_lines": 550,
+   "verification": "PENDING-OUTSIDE pre-executor and re-judge"
   }
  ],
  "cap_changed_lines": 1400,
