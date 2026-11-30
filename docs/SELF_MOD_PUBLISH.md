@@ -7,6 +7,12 @@ The asymmetry that shapes every refusal below: a public publish is **immutable**
 (`registry-validator` 409s on an existing version), so a wrong publish permanently consumes
 `world/core@0.1.2`, while a refusal costs a human five minutes.
 
+**`world/core@0.1.3` — PUBLISHED 2026-11-30T10:04:26Z (Mark, attended, row 275 S2 D4), outcome record
+`dffd1876…530f`, from the fresh store `~/.ailang/world/world-0.1.3.db`; served digests and tarball equal
+the golden, and the served metadata is valid JSON again; evidence
+`design_docs/verification/world-attended-2026-11-30-publish-0.1.3/`. The "UNPUBLISHED 0.1.3 candidate"
+wording in step 4 below predates this publish; the next release needs a new candidate.**
+
 **`world/core@0.1.2` — PUBLISHED 2026-11-16T14:52:18Z (Mark, attended, D-WORLD-117 = A), outcome record
 `329708a3…187c`, from the fresh store `~/.ailang/world/world-0.1.2.db`; served digests equal the golden;
 evidence `design_docs/verification/world-attended-2026-11-16-publish-0.1.2/` (the served metadata is
