@@ -10,7 +10,7 @@ import (
 
 func TestCommitFinishRecord(t *testing.T) {
 	const episode, used = "world/episode-finish/test", "world/episode-finish-used/test"
-	for _, mode := range []string{"fresh", "used-only", "old-with-newer-head", "foreign-used", "rollback", "terminal-failure"} {
+	for _, mode := range []string{"fresh", "used-only", "old-with-newer-head", "foreign-used", "repair-foreign-used", "rollback", "terminal-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			s := openMem(t)
 			ctx := boundedTestContext(t)
@@ -45,7 +45,7 @@ func TestCommitFinishRecord(t *testing.T) {
 			case "old-with-newer-head":
 				put(used, next)
 				put(episode, newer)
-			case "foreign-used":
+			case "foreign-used", "repair-foreign-used":
 				put(used, newer)
 			case "terminal-failure":
 				usedName = ""
@@ -57,9 +57,14 @@ func TestCommitFinishRecord(t *testing.T) {
 				}
 			}
 			before := heads()
-			repair := mode == "used-only" || mode == "old-with-newer-head"
+			repair := mode == "used-only" || mode == "old-with-newer-head" || mode == "repair-foreign-used"
 			err := s.CommitFinishRecord(ctx, episode, usedName, old.Hash, next, repair)
 			switch mode {
+			case "repair-foreign-used":
+				_, found, readErr := s.GetObject(ctx, next.Hash)
+				if !IsRegistryCASConflict(err) || heads() != before || found || readErr != nil {
+					t.Fatalf("repair accepted a foreign used head or leaked a record: %v %v", err, readErr)
+				}
 			case "old-with-newer-head", "foreign-used":
 				if !IsRegistryCASConflict(err) || heads() != before {
 					t.Fatalf("%s: conflict wrote heads: %v", mode, err)

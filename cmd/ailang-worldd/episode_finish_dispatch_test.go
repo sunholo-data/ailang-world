@@ -52,6 +52,7 @@ printf '%s\n' "$@" > "${0}.args"
 		{"wrong-case-host", "url", "https://GitHub.com/fixture/repo/pull/7", false},
 		{"http-url", "url", "http://github.com/fixture/repo/pull/7", false},
 		{"suffix-url", "url", "https://github.com/fixture/repo/extra/pull/7", false},
+		{"pulls-plural", "url", "https://github.com/fixture/repo/pulls/7", false},
 		{"wrong-path-case", "url", "https://github.com/fixture/repo/Pull/7", false},
 		{"leading-zero", "url", "https://github.com/fixture/repo/pull/07", false},
 		{"overflow-url", "url", "https://github.com/fixture/repo/pull/99999999999999999999999999", false},
@@ -127,6 +128,7 @@ printf '%s\n' "$@" > "${0}.args"
 		{"http", "http://github.com/fixture/repo/pull/7", 0},
 		{"suffix-only", "https://github.com/fixture/repo/extra/pull/7", 0},
 		{"wrong-path-case", "https://github.com/fixture/repo/Pull/7", 0},
+		{"pulls-plural", "https://github.com/fixture/repo/pulls/7", 0},
 		{"overflow", "https://github.com/fixture/repo/pull/99999999999999999999999999", 0},
 	} {
 		t.Run("create/"+tc.name, func(t *testing.T) {

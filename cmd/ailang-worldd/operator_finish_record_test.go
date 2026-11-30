@@ -43,7 +43,13 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 		defer p.exec(t, "UPDATE operator_action_steps SET created_at=? WHERE kind='pull-request'", j.PRStartedAt)
 		noPost(t, store.ErrOperatorConflict)
 	})
-	*p.recordGate = func(*http.Request) (bool, bool) { return false, false }
+	var input daemon.FinishRequest
+	*p.recordGate = func(r *http.Request) (bool, bool) {
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Error(err)
+		}
+		return false, false
+	}
 	if err := turn(); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Fatalf("the proof must be durable before POST: %v", err)
 	}
@@ -84,6 +90,7 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 			}
 		})
 	}
+	p.recordGuards(t, row, card, j, scopeExpiresAt, input, snapshot, log)
 	t.Run("lost-reply-once", func(t *testing.T) {
 		*p.recordGate = func(*http.Request) (bool, bool) { return true, true }
 		priorPosts := *p.recordPosts
@@ -91,6 +98,11 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 		if err := turn(); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 			t.Fatalf("record POST did not commit before the lost reply: %v", err)
 		}
+		t.Run("stale-receipt-writer", func(t *testing.T) {
+			p.staleRecordRunner(t, func() error {
+				return f.env.recordFinish(ctx, f.c, f.h, f.src)
+			}, snapshot, log)
+		})
 		recorded := serviceFileHash(f.c.World)
 		if err := turn(); err != nil || *p.recordPosts != priorPosts+1 || recorded != serviceFileHash(f.c.World) ||
 			refs() != remote || log("writes") != writes || pushes() != push {

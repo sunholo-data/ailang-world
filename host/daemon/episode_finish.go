@@ -234,10 +234,7 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	episodeHead := finishHead(episode)
-	usedHead := ""
-	if record.Outcome == "done" {
-		usedHead = "world/episode-finish-used/" + strings.TrimPrefix(record.Approval, "sha256:")
-	}
+	usedHead := "world/episode-finish-used/" + strings.TrimPrefix(record.Approval, "sha256:")
 	conflict := func() {
 		reason := "finish approval already consumed\nwhy: done is single use\nnext: inspect the episode report"
 		if observed {
@@ -248,25 +245,23 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 	var obj store.Object
 	var previous hashref.HashRef
 	var repair bool
-	if usedHead != "" {
-		ref, found, err := d.store.GetRegistryHead(ctx, usedHead)
-		if err != nil {
-			d.writeInternalError(w, r, err)
+	ref, found, err := d.store.GetRegistryHead(ctx, usedHead)
+	if err != nil {
+		d.writeInternalError(w, r, err)
+		return
+	}
+	if found {
+		if !observed {
+			conflict()
 			return
 		}
-		if found {
-			if !observed {
-				conflict()
-				return
-			}
-			var old EpisodeFinish
-			obj, found, err = d.store.GetObject(ctx, ref)
-			if err != nil || !found || obj.SemanticID != EpisodeFinishV1 || json.Unmarshal(obj.Payload, &old) != nil || !old.MatchesObserved(*record) {
-				conflict()
-				return
-			}
-			evidence.Previous, repair = old.Previous, true
+		var old EpisodeFinish
+		obj, found, err = d.store.GetObject(ctx, ref)
+		if err != nil || !found || obj.SemanticID != EpisodeFinishV1 || json.Unmarshal(obj.Payload, &old) != nil || !old.MatchesObserved(*record) {
+			conflict()
+			return
 		}
+		evidence.Previous, repair = old.Previous, true
 	}
 	if observed {
 		if evidence.Previous != "" {
@@ -288,6 +283,9 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 		}
 		obj = store.Object{Hash: hashref.SumSHA256(payload), InterfaceHash: hashref.SumSHA256([]byte(EpisodeFinishV1)),
 			SemanticID: EpisodeFinishV1, Provenance: "operator:episode-finish", Payload: payload}
+	}
+	if record.Outcome != "done" {
+		usedHead = ""
 	}
 	err = d.store.CommitFinishRecord(ctx, episodeHead, usedHead, previous, obj, repair)
 	if store.IsRegistryCASConflict(err) {
