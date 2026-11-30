@@ -254,8 +254,8 @@ Sprints, each ≤ 1,400 changed lines, in order.
   finish confirmation. Drift tests parse it.
   - **S4a BUILT attended 2026-11-30 (§11.7):** the decision law, finish confirmation, the publish
     outcome, admission and the mint-row binding, and the allowance draw.
-  - **S4b next:** operator-action validation (O1–O13), mint and verb request validation, and the
-    publish/finish scope grammar.
+  - **S4b BUILT attended 2026-11-30 (§11.8):** operator-action validation (O1–O13), mint and verb
+    request validation (V1–V10), and the publish scope grammar.
 - **S5: preset, launch and journal policy** (§4.1 #9–#12). Decide per item whether it is a sketch
   law or belongs in a package (presets are package-shaped).
 - **After S1–S5, the ratchet (per D-WORLD-127).** A CI check that fails when a function in the law
@@ -681,3 +681,54 @@ No Go disagrees with its law. Two things worth knowing:
 
 `scripts/semantic_share.sh`: **117 bound laws (was 109), 0 unbound, 10 Go-only groups (was 15).**
 S4b has four groups, S5 six.
+
+## §11.8 S4b result (attended 2026-11-30, stacked on S4a)
+
+### §11.8.1 The laws
+
+Four more laws in `design_docs/sketches/approvallaw.ail`, each the first refusal of a Go
+validator over facts set one at a time on an otherwise valid value. All twelve contracted laws of
+the sketch VERIFY on v0.64.1 and its 142 named rows pass.
+
+| Law | Go | Codes |
+|---|---|---|
+| `operatorActionRefusal` | `OperatorAction.Validate` | O1–O13 |
+| `mintRequestRefusal` | `MintRequest.Validate` | schema, string, episode, path, git-reuse, no-grants, grant-empty, negative, half-profile, agent, mcp-config |
+| `verbRequestRefusal` | `VerbRequest.Validate` | V1–V10 |
+| `publishScopeRefusal` | `ParsePublishApprovalScope` | no-mark, two-marks, term-count, assignment, term-order, empty-value, expiry, empty-head |
+
+### §11.8.2 The binding
+
+- `host/approval/approvallaw_drift_test.go` `TestApprovalValidationSketchRows` builds a valid
+  `OperatorAction`, `MintRequest` or `VerbRequest`, breaks exactly the facts a row clears, and reads
+  the validator's refusal back by its sentinel error (or, where one sentinel covers several steps,
+  the step's own sentence prefix).
+- `host/broker/approvallaw_drift_test.go` `TestPublishScopeSketchRows` builds the raw scope a row
+  describes from a canonical one. Term-level defects go into one term, because the parser stops at
+  the first defective term and checks a term's assignment, then its key, then its value; an
+  accepted scope must also round-trip through `FormatPublishApprovalScope`.
+- `scripts/verify_ail.sh` Leg 1 now requires the twelve identities and Leg 2g the 142 rows.
+
+**Mutation checks**, each red, then restored: O12 dropped; O10's task cap `>` as `>=`; the mint's
+ttl bound loosened; `agy` dropped from the mint's agents; V9's body cap `>` as `>=`; the scope's
+empty-head check dropped; a scope row (empty-value → expiry); a mint row (no-grants →
+grant-empty).
+
+### §11.8.3 What the binding found
+
+No validator disagrees with its law. Three things worth knowing:
+
+- `VerbRequest.Validate`'s V2 refuses invalid UTF-8 only; a NUL byte passes it. The mint request,
+  the operator action and the standing allowance all refuse NUL. The law states V2 as it is.
+  Whether a verb request should refuse NUL too is a question for its owner (row 243), not
+  something this binding changes.
+- `ErrAgent`'s text says "agent is not claude or codex", but `agy` is accepted too; the sentence is
+  stale, and the law follows the code.
+- `ParseFinishApprovalScope` is not a separate law here: it is one regular expression plus a
+  canonical re-format, and `finishConfirmRefusal`'s F1 and the reserved-scope test already pin
+  what it accepts.
+
+### §11.8.4 Numbers after S4
+
+`scripts/semantic_share.sh`: **121 bound laws (was 117 after S4a, 109 after S3), 0 unbound, 6
+Go-only groups, all S5.**

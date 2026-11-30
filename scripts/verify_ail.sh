@@ -371,11 +371,13 @@ REQUIRED_VERIFIED = {
         "isKind", "isState", "isInitial", "isTerminal", "isOwned", "isApproved", "isExpirable",
         "expiresLazily", "allowed", "refusal"},
     # The approval laws (queue row 275 S4): Go mirrors in host/broker (decision_law.go,
-    # finish_confirm.go, registry_publish.go) and host/approval (admit.go, allowance.go), bound by
+    # finish_confirm.go, registry_publish.go, approve.go) and host/approval (admit.go, allowance.go,
+    # operator_action.go, request.go, verb.go), bound by
     # host/broker/approvallaw_drift_test.go and host/approval/approvallaw_drift_test.go.
     "design_docs/sketches/approvallaw.ail": {
         "decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal",
-        "publishOutcome", "admitVerdict", "mintMismatch", "allowanceDrawRefusal"},
+        "publishOutcome", "admitVerdict", "mintMismatch", "allowanceDrawRefusal",
+        "operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal", "publishScopeRefusal"},
     "design_docs/sketches/decisionpacket.ail": {
         "policyCode", "scheduleWellFormed", "mintable", "mintedScheduleWellFormed",
         "producerFieldsOk", "sameRef", "packetRefusal", "samePair", "lifecycleOk"},
@@ -653,6 +655,8 @@ import json, sys
 APPROVALLAW_TESTS = {  # function -> number of named inline tests
     "decisionWindowMax": 4, "subjectStep": 12, "decisionStep": 10, "finishConfirmRefusal": 8,
     "publishOutcome": 6, "admitVerdict": 6, "mintMismatch": 13, "allowanceDrawRefusal": 20,
+    "operatorActionRefusal": 21, "mintRequestRefusal": 18, "verbRequestRefusal": 14,
+    "publishScopeRefusal": 10,
 }
 required = {"%s_test_%d" % (f, i) for f, n in APPROVALLAW_TESTS.items() for i in range(1, n + 1)}
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "replace")

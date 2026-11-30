@@ -274,3 +274,190 @@ tests [
   else if drawsToday >= maxPerDay || drawsToday >= 10 then "daily-cap"
   else ""
 }
+
+-- ── S4b: validation and grammar (queue row 275 S4b; §4.1 #5-#7) ──────────────────────────────
+-- Each law below is the first refusal of a Go validator, over facts the mirror sets one at a
+-- time on an otherwise valid value: operatorActionRefusal -> OperatorAction.Validate (O1-O13),
+-- mintRequestRefusal -> MintRequest.Validate, verbRequestRefusal -> VerbRequest.Validate
+-- (V1-V10), all bound by host/approval/approvallaw_drift_test.go; publishScopeRefusal ->
+-- ParsePublishApprovalScope, bound by host/broker/approvallaw_drift_test.go.
+
+-- OperatorAction.Validate. confirmOrReady: options.confirm_on_surface or options.ready is set;
+-- resolutionNamesOk: every resolution name matches ^[a-z][a-z0-9_]{0,63}$ in strictly
+-- ascending order; tooLarge: the canonical bytes exceed 128 KiB.
+export func operatorActionRefusal(schemaOk: bool, stringsOk: bool, idOk: bool, kind: string,
+                                  episodeOk: bool, storeOk: bool, presetOk: bool,
+                                  confirmOrReady: bool, headless: bool, argvOk: bool, taskLen: int,
+                                  resolutionCount: int, resolutionNamesOk: bool, reviewOk: bool,
+                                  tooLarge: bool) -> string ! {}
+ensures { ((result == "") == (schemaOk && stringsOk && idOk && (kind == "start" || kind == "finish")
+                              && episodeOk && storeOk && presetOk
+                              && !(kind == "start" && confirmOrReady) && !(kind == "finish" && headless)
+                              && argvOk
+                              && (kind != "start" || (taskLen >= 1 && taskLen <= 8192))
+                              && (kind != "finish" || taskLen == 0)
+                              && resolutionCount >= 1 && resolutionCount <= 64 && resolutionNamesOk
+                              && reviewOk && !tooLarge))
+          && (schemaOk || result == "O1") }
+tests [
+  ((true, true, true, "start", true, true, true, false, true, true, 12, 2, true, true, false), ""),
+  ((true, true, true, "finish", true, true, true, true, false, true, 0, 1, true, true, false), ""),
+  ((true, true, true, "start", true, true, true, false, false, true, 8192, 64, true, true, false), ""),
+  ((false, false, false, "launch", false, false, false, true, true, false, 0, 0, false, false, true), "O1"),
+  ((true, false, false, "launch", false, false, false, true, true, false, 0, 0, false, false, true), "O2"),
+  ((true, true, false, "launch", false, false, false, true, true, false, 0, 0, false, false, true), "O3"),
+  ((true, true, true, "launch", false, false, false, true, true, false, 0, 0, false, false, true), "O4"),
+  ((true, true, true, "start", false, false, false, true, true, false, 0, 0, false, false, true), "O5"),
+  ((true, true, true, "start", true, false, false, true, true, false, 0, 0, false, false, true), "O6"),
+  ((true, true, true, "start", true, true, false, true, true, false, 0, 0, false, false, true), "O7"),
+  ((true, true, true, "start", true, true, true, true, false, false, 0, 0, false, false, true), "O8"),
+  ((true, true, true, "finish", true, true, true, false, true, false, 0, 0, false, false, true), "O8"),
+  ((true, true, true, "start", true, true, true, false, false, false, 0, 0, false, false, true), "O9"),
+  ((true, true, true, "start", true, true, true, false, false, true, 0, 0, false, false, true), "O10"),
+  ((true, true, true, "start", true, true, true, false, false, true, 8193, 0, false, false, true), "O10"),
+  ((true, true, true, "finish", true, true, true, false, false, true, 3, 0, false, false, true), "O10"),
+  ((true, true, true, "start", true, true, true, false, false, true, 5, 0, true, false, true), "O11"),
+  ((true, true, true, "start", true, true, true, false, false, true, 5, 65, true, false, true), "O11"),
+  ((true, true, true, "start", true, true, true, false, false, true, 5, 2, false, false, true), "O11"),
+  ((true, true, true, "start", true, true, true, false, false, true, 5, 2, true, false, true), "O12"),
+  ((true, true, true, "start", true, true, true, false, false, true, 5, 2, true, true, true), "O13")
+]
+{
+  if !schemaOk then "O1"
+  else if !stringsOk then "O2"
+  else if !idOk then "O3"
+  else if kind != "start" && kind != "finish" then "O4"
+  else if !episodeOk then "O5"
+  else if !storeOk then "O6"
+  else if !presetOk then "O7"
+  else if (kind == "start" && confirmOrReady) || (kind == "finish" && headless) then "O8"
+  else if !argvOk then "O9"
+  else if (kind == "start" && (taskLen < 1 || taskLen > 8192)) || (kind == "finish" && taskLen != 0) then "O10"
+  else if resolutionCount < 1 || resolutionCount > 64 || !resolutionNamesOk then "O11"
+  else if !reviewOk then "O12"
+  else if tooLarge then "O13"
+  else ""
+}
+
+-- MintRequest.Validate. pathsOk: the six required paths are absolute and clean; optionalPathsOk:
+-- repo and task are "" or absolute and clean; gitSet: git names a binary (absolute, clean);
+-- grantsComplete: every grant has an effect and a scope; mcpSet: mcp_config is set (absolute).
+export func mintRequestRefusal(schemaOk: bool, stringsOk: bool, episodeOk: bool, pathsOk: bool,
+                               optionalPathsOk: bool, gitSet: bool, reuse: bool, grantCount: int,
+                               grantsComplete: bool, minBudget: int, ttl: int, profileHalf: bool,
+                               agent: string, mcpSet: bool) -> string ! {}
+ensures { ((result == "") == (schemaOk && stringsOk && episodeOk && pathsOk && optionalPathsOk
+                              && gitSet != reuse && grantCount >= 1 && grantsComplete
+                              && minBudget >= 0 && ttl >= 0 && !profileHalf
+                              && (agent == "claude" || agent == "codex" || agent == "agy")
+                              && (agent == "claude") == mcpSet))
+          && (schemaOk || result == "schema") }
+tests [
+  ((true, true, true, true, true, true, false, 1, true, 0, 0, false, "claude", true), ""),
+  ((true, true, true, true, true, false, true, 2, true, 5, 600, false, "codex", false), ""),
+  ((true, true, true, true, true, false, true, 1, true, 5, 600, false, "agy", false), ""),
+  ((false, false, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "schema"),
+  ((true, false, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "string"),
+  ((true, true, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "episode"),
+  ((true, true, true, false, false, false, false, 0, false, -1, -1, true, "x", true), "path"),
+  ((true, true, true, true, false, false, false, 0, false, -1, -1, true, "x", true), "path"),
+  ((true, true, true, true, true, false, false, 0, false, -1, -1, true, "x", true), "git-reuse"),
+  ((true, true, true, true, true, true, true, 0, false, -1, -1, true, "x", true), "git-reuse"),
+  ((true, true, true, true, true, true, false, 0, false, -1, -1, true, "x", true), "no-grants"),
+  ((true, true, true, true, true, true, false, 1, false, -1, -1, true, "x", true), "grant-empty"),
+  ((true, true, true, true, true, true, false, 1, true, -1, -1, true, "x", true), "negative"),
+  ((true, true, true, true, true, true, false, 1, true, 0, -1, true, "x", true), "negative"),
+  ((true, true, true, true, true, true, false, 1, true, 0, 0, true, "x", true), "half-profile"),
+  ((true, true, true, true, true, true, false, 1, true, 0, 0, false, "x", true), "agent"),
+  ((true, true, true, true, true, true, false, 1, true, 0, 0, false, "claude", false), "mcp-config"),
+  ((true, true, true, true, true, true, false, 1, true, 0, 0, false, "codex", true), "mcp-config")
+]
+{
+  if !schemaOk then "schema"
+  else if !stringsOk then "string"
+  else if !episodeOk then "episode"
+  else if !pathsOk || !optionalPathsOk then "path"
+  else if gitSet == reuse then "git-reuse"
+  else if grantCount < 1 then "no-grants"
+  else if !grantsComplete then "grant-empty"
+  else if minBudget < 0 || ttl < 0 then "negative"
+  else if profileHalf then "half-profile"
+  else if agent != "claude" && agent != "codex" && agent != "agy" then "agent"
+  else if (agent == "claude") != mcpSet then "mcp-config"
+  else ""
+}
+
+-- VerbRequest.Validate (V1-V10). stringsOk: every string is valid UTF-8 (V2 does not refuse a
+-- NUL, unlike the other validators). argvHeadOk: argv starts ailang-worldd episode finish <episode>;
+-- controlByte: some argv word holds a byte below 0x20 or 0x7f; promptSet/scopeSet/titleSet: the
+-- three non-empty fields; tooLarge: the canonical bytes exceed 128 KiB.
+export func verbRequestRefusal(schemaOk: bool, stringsOk: bool, verb: string, episodeOk: bool,
+                               argvHeadOk: bool, argvWords: int, controlByte: bool, promptSet: bool,
+                               scopeSet: bool, titleSet: bool, bodyLen: int, tooLarge: bool) -> string ! {}
+ensures { ((result == "") == (schemaOk && stringsOk && verb == "episode finish" && episodeOk
+                              && argvHeadOk && argvWords <= 64 && !controlByte && promptSet
+                              && scopeSet && titleSet && bodyLen <= 60000 && !tooLarge))
+          && (schemaOk || result == "V1") }
+tests [
+  ((true, true, "episode finish", true, true, 4, false, true, true, true, 0, false), ""),
+  ((true, true, "episode finish", true, true, 64, false, true, true, true, 60000, false), ""),
+  ((false, false, "episode start", false, false, 65, true, false, false, false, 60001, true), "V1"),
+  ((true, false, "episode start", false, false, 65, true, false, false, false, 60001, true), "V2"),
+  ((true, true, "episode start", false, false, 65, true, false, false, false, 60001, true), "V3"),
+  ((true, true, "episode finish", false, false, 65, true, false, false, false, 60001, true), "V4"),
+  ((true, true, "episode finish", true, false, 65, true, false, false, false, 60001, true), "V5"),
+  ((true, true, "episode finish", true, true, 65, true, false, false, false, 60001, true), "V6"),
+  ((true, true, "episode finish", true, true, 5, true, false, false, false, 60001, true), "V7"),
+  ((true, true, "episode finish", true, true, 5, false, false, true, true, 60001, true), "V8"),
+  ((true, true, "episode finish", true, true, 5, false, true, false, true, 60001, true), "V8"),
+  ((true, true, "episode finish", true, true, 5, false, true, true, false, 60001, true), "V8"),
+  ((true, true, "episode finish", true, true, 5, false, true, true, true, 60001, true), "V9"),
+  ((true, true, "episode finish", true, true, 5, false, true, true, true, 10, true), "V10")
+]
+{
+  if !schemaOk then "V1"
+  else if !stringsOk then "V2"
+  else if verb != "episode finish" then "V3"
+  else if !episodeOk then "V4"
+  else if !argvHeadOk then "V5"
+  else if argvWords > 64 then "V6"
+  else if controlByte then "V7"
+  else if !promptSet || !scopeSet || !titleSet then "V8"
+  else if bodyLen > 60000 then "V9"
+  else if tooLarge then "V10"
+  else ""
+}
+
+-- ParsePublishApprovalScope's grammar: <publish>#effect=..&manifest=..&tarball=..&content=..
+-- &interface=..&expires=<decimal>, strict in every direction. marks: how many '#' the scope
+-- holds; terms: how many '&'-separated terms follow the first; assignmentsOk: each term is exactly
+-- one key=value; orderOk: the keys are the frozen six in order; valuesOk: no value is empty;
+-- expiryDecimal: the last value parses as an int64; headSet: the publish grammar before '#'.
+export func publishScopeRefusal(marks: int, terms: int, assignmentsOk: bool, orderOk: bool,
+                                valuesOk: bool, expiryDecimal: bool, headSet: bool) -> string ! {}
+ensures { ((result == "") == (marks == 1 && terms == 6 && assignmentsOk && orderOk && valuesOk
+                              && expiryDecimal && headSet))
+          && (marks >= 1 || result == "no-mark") }
+tests [
+  ((1, 6, true, true, true, true, true), ""),
+  ((0, 0, false, false, false, false, false), "no-mark"),
+  ((2, 6, false, false, false, false, false), "two-marks"),
+  ((1, 5, false, false, false, false, false), "term-count"),
+  ((1, 7, false, false, false, false, false), "term-count"),
+  ((1, 6, false, false, false, false, false), "assignment"),
+  ((1, 6, true, false, false, false, false), "term-order"),
+  ((1, 6, true, true, false, false, false), "empty-value"),
+  ((1, 6, true, true, true, false, false), "expiry"),
+  ((1, 6, true, true, true, true, false), "empty-head")
+]
+{
+  if marks < 1 then "no-mark"
+  else if marks > 1 then "two-marks"
+  else if terms != 6 then "term-count"
+  else if !assignmentsOk then "assignment"
+  else if !orderOk then "term-order"
+  else if !valuesOk then "empty-value"
+  else if !expiryDecimal then "expiry"
+  else if !headSet then "empty-head"
+  else ""
+}
