@@ -889,3 +889,36 @@ Six of the ratchet's 16 law-shaped exemptions, the security-relevant ones, are n
 
 Numbers (`scripts/semantic_share.sh`): 147 bound laws, 0 unbound, 0 Go-only groups; like-for-like
 share 4.3%, all unique `.ail` 8.0%.
+
+## §11.12 Follow-up B: the operator derivations (attended 2026-11-30)
+
+Nine of the ten operator exemptions are now laws in `design_docs/sketches/operatoraction.ail`,
+bound by `host/store/operatorderive_drift_test.go` (`TestOperatorDerivationLaws`, 58 rows):
+
+| Go | Law |
+|---|---|
+| `OperatorHeartbeat.Available` | `runnerAvailable` (protocol 1, build, live ownership, seen within 10 s and not ahead, readiness), contracted |
+| `OperatorLaunchSnapshot.ProcessStatus` | `launchProcessStatus` (spawn refused, reserved, a gone or reborn process, else the receipt), contracted |
+| `OperatorHeartbeat.StartReview` | `startReviewFound` (bound, decodes, present under its own preset, a codex start), contracted |
+| `OperatorHeartbeat.FinishReview` | `finishReviewFound` (bound, decodes, `@finish` decodes, the episode under the preset), contracted |
+| `OperatorFinishJournal.RemoteStatus` | `finishRemoteLine` (the finish line after a verified push) |
+| `OperatorFinishPRNumber` | `finishPRNumber` (the PR URL grammar, written over `chars`/`split`, not the regex) |
+| `OperatorMintInput.Resolution` | `mintResolution` (fact names, order and format; the drift test checks `mint_start` is a sha256 that StartedAt never moves and the rest of the start does) |
+| `OperatorStartReview.Action` | `startActionShape` (branch `world/<episode>`, worktree, token path, catalogue, fact-name order) |
+| `OperatorFinishReview.Action` | `finishActionShape` (surface confirmation, ready, catalogue, the two facts, the review's first line) |
+
+- `ValidateOperatorStartSession` keeps its exemption with a reworded reason: it decodes the
+  action's mint facts and the stored start JSON, recomputes the session through the unexported
+  `operatorMintSession` and compares rows. Every refusal is a decode failure or that one
+  equality, so there is no separable ordered law; the facts it re-derives are `mintResolution`.
+- The S3 binding's `"*"` became an explicit list of its eleven laws, since the sketch now holds
+  laws bound by a second drift test.
+- Leg 1 gates the four contracted laws (VERIFIED on v0.64.1); the operatoraction leg runs 167
+  named rows (109 + 58). The sketch strings use `|` as a line separator because
+  `host/sketchtest` reads no escapes.
+- Sixteen mutants (ten Go, five rows, one compile-safe re-run), each red then restored.
+- No Go disagrees with its law; no behaviour changed.
+
+After A and B: 15 of the 16 follow-ups bound, exemptions 91 → 76. Numbers
+(`scripts/semantic_share.sh`): 156 bound laws, 0 unbound, 0 Go-only groups; like-for-like share
+4.5%, all unique `.ail` 8.2%.

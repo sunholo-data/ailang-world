@@ -14,7 +14,7 @@
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["mayReportNotStarted", "retryAllowed", "effectDispatchLawful"], "test": "host/broker/sketch_laws_test.go", "func": "TestStoreJournalBrokerLaws"},
     {"source": "design_docs/sketches/storejournal.ail", "laws": ["writableRefText", "isIndeterminate", "journalSeqNext", "outcomeMatchesIntent", "intentBindsCommit", "receiptState"], "test": "host/store/storejournal_drift_test.go", "func": "TestStoreJournalSketchLaws"},
     {"source": "world/transitions.ail", "laws": ["applyRevision"], "test": "host/coordinator/plan_law_drift_test.go", "func": "TestPlanCommitFollowsApplyRevision"},
-    {"source": "design_docs/sketches/operatoraction.ail", "laws": "*", "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"},
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["isKind", "isState", "isInitial", "isTerminal", "isOwned", "isApproved", "isExpirable", "expiresLazily", "allowed", "refusal", "countAllowed"], "test": "host/store/operatoraction_drift_test.go", "func": "TestOperatorActionLifecycleLaw"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["decisionWindowMax", "subjectStep", "decisionStep", "finishConfirmRefusal", "publishOutcome"], "test": "host/broker/approvallaw_drift_test.go", "func": "TestApprovalLawBrokerSketchRows"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["admitVerdict", "mintMismatch", "allowanceDrawRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalLawSketchRows"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operatorActionRefusal", "mintRequestRefusal", "verbRequestRefusal"], "test": "host/approval/approvallaw_drift_test.go", "func": "TestApprovalValidationSketchRows"},
@@ -23,7 +23,8 @@
     {"source": "design_docs/sketches/policylaw.ail", "laws": ["intentRefusal", "effectIntentRefusal", "effectInvocationShape"], "test": "host/store/policylaw_drift_test.go", "func": "TestJournalIntentPolicyLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["revokeRefusal", "enrolRefusal", "approverNameOk", "ceremonyOrigin", "originHostOk"], "test": "host/approval/trustlaw_drift_test.go", "func": "TestTrustLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishReconcilable", "pendingPublishes"], "test": "host/broker/trustlaw_drift_test.go", "func": "TestPublishRecoveryLaws"},
-    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operationIdOk"], "test": "host/store/operatorid_drift_test.go", "func": "TestOperatorOperationIDLaw"}
+    {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operationIdOk"], "test": "host/store/operatorid_drift_test.go", "func": "TestOperatorOperationIDLaw"},
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"}
   ],
   "unbound": [
   ],
@@ -126,18 +127,9 @@
       {"go": "host/store/journal.go", "func": "IsDuplicateInvocation", "why": "error predicate (errors.As), not a decision"},
       {"go": "host/store/journal.go", "func": "IsInvocationMismatch", "why": "error predicate (errors.As), not a decision"},
       {"go": "host/store/operator_episode_lock.go", "func": "OperatorEpisodeLockPath", "why": "rendering: an on-disk lock path"},
-      {"go": "host/store/operator_files.go", "func": "ValidateOperatorStartSession", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (a start session implied by the frozen signed start)"},
+      {"go": "host/store/operator_files.go", "func": "ValidateOperatorStartSession", "why": "re-derivation check (class A/C, reviewed in row 275 follow-up B): it decodes the action's mint facts and the stored start JSON, recomputes the session through the unexported operatorMintSession and compares rows; every refusal is a decode failure or that one equality, so there is no separable ordered law; the mint facts it re-derives are the bound mintResolution law"},
       {"go": "host/store/operator_finish_card.go", "func": "OperatorFinishCard.Row", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (frozen card bytes to the V3 row)"},
-      {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishJournal.RemoteStatus", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish push's remote status, row 243 V4 (still moving))"},
-      {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishPRNumber", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the PR URL grammar for the pinned repository, row 243 V4 S11c; still moving)"},
-      {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishPR.Href", "why": "rendering: the canonical PR URL"},
-      {"go": "host/store/operator_finish_review.go", "func": "OperatorFinishReview.Action", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish review to its signed action, row 243 V4 (still moving))"},
-      {"go": "host/store/operator_finish_review.go", "func": "OperatorHeartbeat.FinishReview", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the finish review from a runner heartbeat, row 243 V4 (still moving))"},
-      {"go": "host/store/operator_launch.go", "func": "OperatorLaunchSnapshot.ProcessStatus", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (a launch receipt's process status against a supplied identity read)"},
-      {"go": "host/store/operator_mint.go", "func": "OperatorMintInput.Resolution", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the operator mint's effective inputs)"},
-      {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.StartReview", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the start review from a runner heartbeat)"},
-      {"go": "host/store/operator_review.go", "func": "OperatorStartReview.Action", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (the start review to its signed action)"},
-      {"go": "host/store/operator_runner.go", "func": "OperatorHeartbeat.Available", "why": "law-shaped, not yet in .ail: follow-up candidate after row 275 (runner availability from its lease and effect ownership)"}
+      {"go": "host/store/operator_finish_remote.go", "func": "OperatorFinishPR.Href", "why": "rendering: the canonical PR URL"}
     ]
   }
 }
