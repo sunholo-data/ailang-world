@@ -94,28 +94,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	nothing := func() func() { return func() {} }
 	p.linkRow(t, "pending", row, func() string { return "/surface/confirm/" + card.Request }, nothing)
 
-	// The key confirms the linked card through the real daemon route (C8b live), 10 s in.
-	digest, _ := hex.DecodeString(card.Digest)
-	challenge, _ := hex.DecodeString(card.Challenge)
-	message, err := approval.VerbMessage([32]byte(digest), [32]byte(challenge), card.ExpiresAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	undo := at(card.CreatedAt + 10)
-	p.request("POST", "/surface/confirm/"+card.Request, map[string]any{"v": 1, "digest": card.Digest, "sshsig": string(p.signVerb(message))}, nil)
-	undo()
-	v3, ok, err := f.db.VerbRequest(ctx, card.Request)
-	if err != nil || !ok || v3.Outcome != store.VerbOutcomeApproved || v3.ApprovedBy != awaiting.ApprovedBy {
-		t.Fatalf("the daemon did not approve the linked card: %+v %v %v", v3, ok, err)
-	}
-	var decision struct{ Payload []byte }
-	p.request("GET", "/v1/objects/"+v3.DecisionRef+"?payload=true", nil, &decision)
-	var decided struct{ RequestRef string }
-	if err := json.Unmarshal(decision.Payload, &decided); err != nil || decided.RequestRef == "" {
-		t.Fatalf("decision object: %v", err)
-	}
-	// judge-454 N4: the runner may read exactly these two world objects, by GET only.
-	*p.objects = []string{"/v1/objects/" + v3.DecisionRef, "/v1/objects/" + decided.RequestRef}
+	v3, requestRef := p.confirmFinishCard(t, awaiting, card)
 	t.Run("readback/objects-narrow", func(t *testing.T) {
 		for _, c := range []struct {
 			method, path string
@@ -195,7 +174,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 		p.exec(t, "UPDATE approvers SET revoked_at=? WHERE name='finish-operator-fixture'", card.CreatedAt+15)
 		return func() { p.exec(t, "UPDATE approvers SET revoked_at=NULL WHERE name='finish-operator-fixture'") }
 	})
-	refuse("decision-not-approval", errOperatorFinishApproval, "not a finish approval decision", v3sql("decision_ref=?", decided.RequestRef))
+	refuse("decision-not-approval", errOperatorFinishApproval, "not a finish approval decision", v3sql("decision_ref=?", requestRef))
 	refuse("live-owner", store.ErrOperatorRunner, "", func() func() {
 		p.exec(t, "UPDATE operator_runner_state SET owner=?", awaiting.Owner)
 		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
@@ -335,4 +314,34 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
+}
+
+func (p finishRechecks) confirmFinishCard(t *testing.T, awaiting store.OperatorActionRow, card store.OperatorFinishCard) (store.VerbRequestRow, string) {
+	t.Helper()
+	f := p.f
+	ctx := activationTestContext(t)
+	// The key confirms the linked card through the real daemon route (C8b live), 10 s in.
+	digest, _ := hex.DecodeString(card.Digest)
+	challenge, _ := hex.DecodeString(card.Challenge)
+	message, err := approval.VerbMessage([32]byte(digest), [32]byte(challenge), card.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := f.now
+	f.now = card.CreatedAt + 10
+	p.request("POST", "/surface/confirm/"+card.Request, map[string]any{"v": 1, "digest": card.Digest, "sshsig": string(p.signVerb(message))}, nil)
+	f.now = saved
+	v3, ok, err := f.db.VerbRequest(ctx, card.Request)
+	if err != nil || !ok || v3.Outcome != store.VerbOutcomeApproved || v3.ApprovedBy != awaiting.ApprovedBy {
+		t.Fatalf("the daemon did not approve the linked card: %+v %v %v", v3, ok, err)
+	}
+	var decision struct{ Payload []byte }
+	p.request("GET", "/v1/objects/"+v3.DecisionRef+"?payload=true", nil, &decision)
+	var decided struct{ RequestRef string }
+	if err := json.Unmarshal(decision.Payload, &decided); err != nil || decided.RequestRef == "" {
+		t.Fatalf("decision object: %v", err)
+	}
+	// judge-454 N4: the runner may read exactly these two world objects, by GET only.
+	*p.objects = []string{"/v1/objects/" + v3.DecisionRef, "/v1/objects/" + decided.RequestRef}
+	return v3, decided.RequestRef
 }

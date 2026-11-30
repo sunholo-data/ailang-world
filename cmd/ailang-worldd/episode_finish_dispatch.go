@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/checkrun"
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
@@ -177,7 +177,7 @@ func (p *productionFinishDispatch) ViewPR(ctx context.Context, wt, repo, branch 
 }
 
 func (pr finishPRObservation) matches(repo, branch string, intent finishPRIntent) bool {
-	if pr.ID == "" || pr.URL != "https://github.com/"+repo+"/pull/"+strconv.Itoa(pr.Number) ||
+	if pr.ID == "" || store.OperatorFinishPRNumber(pr.URL, repo) != pr.Number ||
 		(pr.State != "OPEN" && pr.State != "CLOSED" && pr.State != "MERGED") ||
 		!strings.EqualFold(pr.HeadRepositoryOwner.Login+"/"+pr.HeadRepository.Name, repo) ||
 		pr.HeadRefName != branch || pr.HeadRefOid != intent.SHA || pr.BaseRefName != intent.Base ||
@@ -203,9 +203,8 @@ func (p *productionFinishDispatch) CreatePR(ctx context.Context, wt, repo, base,
 	if err != nil {
 		return daemon.FinishPR{}, err
 	}
-	prefix := "https://github.com/" + repo + "/pull/"
-	number, parseErr := strconv.Atoi(strings.TrimPrefix(out, prefix))
-	if !strings.HasPrefix(out, prefix) || parseErr != nil || number <= 0 {
+	number := store.OperatorFinishPRNumber(out, repo)
+	if number == 0 {
 		return daemon.FinishPR{}, fmt.Errorf("invalid PR create result")
 	}
 	return daemon.FinishPR{URL: out, Number: number, Draft: draft}, nil

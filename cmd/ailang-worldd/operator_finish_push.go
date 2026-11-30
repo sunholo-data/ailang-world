@@ -36,7 +36,11 @@ func (e serviceEnv) finishTurn(ctx context.Context, c runnerConfig, h store.Oper
 	if !errors.Is(err, store.ErrOperatorMissing) {
 		return err
 	}
-	return e.finishRemote(ctx, c, h, src)
+	err = e.finishRemote(ctx, c, h, src)
+	if !errors.Is(err, store.ErrOperatorMissing) {
+		return err
+	}
+	return e.recordFinish(ctx, c, h, src)
 }
 
 // pushFinish runs the reserved push of one awaiting action, or returns store.ErrOperatorMissing.

@@ -34,7 +34,7 @@ func TestOperatorFinishPushChildLock(t *testing.T) {
 	}
 }
 
-func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.OperatorFinishJournal, reason func() string) {
+func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.OperatorFinishJournal, reason func() string, ready bool) {
 	t.Helper()
 	f := p.f
 	repo := f.f.r.f
@@ -95,6 +95,14 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		saved := f.now
 		f.now = now
 		return func() { f.now = saved }
+	}
+	if ready {
+		defer at(card.CreatedAt + 30)()
+		if err := turn(); err != nil {
+			t.Fatalf("ready card push: %v", err)
+		}
+		p.remoteFinish(t, awaiting, card, turn, pushes, refs, reason, true)
+		return
 	}
 	setRef := func(sha string) func() {
 		presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "refs/heads/"+branch, sha)
@@ -241,7 +249,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		}
 		_ = released.Close()
 		want := "push " + fixtureFinishRemote + " " + card.SHA + ":refs/heads/" + branch + "\n"
-		if log := pushes(); strings.Count(log, "\n") != 1 || !strings.HasSuffix(log, " "+want) || strings.Contains(log, "-f") ||
+		if log := pushes(); strings.Count(log, "\n") != 1 || !strings.HasSuffix(log, " "+want) || strings.Contains(" "+log, " -f ") || strings.Contains(" "+log, " --force") ||
 			!strings.Contains(refs(), "refs/heads/"+branch+" "+card.SHA+"\n") {
 			t.Fatalf("push argv %q, remote %q", log, refs())
 		}
@@ -275,5 +283,5 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		}
 	})
 	defer fresh()()
-	p.remoteFinish(t, awaiting, card, turn, pushes, refs, reason)
+	p.remoteFinish(t, awaiting, card, turn, pushes, refs, reason, false)
 }

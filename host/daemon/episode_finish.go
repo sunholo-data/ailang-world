@@ -48,9 +48,11 @@ type FinishPR struct {
 }
 
 type FinishRequest struct {
-	Phase  string         `json:"phase"`
-	Scope  string         `json:"scope,omitempty"`
-	Record *EpisodeFinish `json:"record,omitempty"`
+	Phase    string         `json:"phase"`
+	Scope    string         `json:"scope,omitempty"`
+	Record   *EpisodeFinish `json:"record,omitempty"`
+	Action   string         `json:"action,omitempty"`
+	Evidence string         `json:"evidence,omitempty"`
 }
 
 type FinishApproval struct {
@@ -62,6 +64,7 @@ type operatorProof struct {
 	SHA256    string `json:"sha256"`
 	Phase     string `json:"phase"`
 	ExpiresAt int64  `json:"expires_at"`
+	Evidence  string `json:"evidence,omitempty"`
 }
 
 var finishEpisodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -90,6 +93,10 @@ func (d *Daemon) readEpisodeFinish(ctx context.Context, episode string) (*Episod
 // consumeOperatorProof runs under humanMu. Lstat refuses links and permissions
 // before opening; unlink precedes every store mutation, including approval.
 func (d *Daemon) consumeOperatorProof(episode, phase, proof string) error {
+	return d.consumeBoundOperatorProof(episode, phase, proof, "", d.finishNow)
+}
+
+func (d *Daemon) consumeBoundOperatorProof(episode, phase, proof, evidence string, clock func() int64) error {
 	dir := filepath.Join(filepath.Dir(d.credentialsPath), "operator-proofs")
 	dirInfo, err := os.Lstat(dir)
 	if err != nil {
@@ -113,8 +120,8 @@ func (d *Daemon) consumeOperatorProof(episode, phase, proof string) error {
 		return fmt.Errorf("operator proof cannot be read")
 	}
 	var p operatorProof
-	now := d.finishNow()
-	if json.Unmarshal(data, &p) != nil || p.Phase != phase || p.ExpiresAt <= now || p.ExpiresAt > now+300 {
+	now := clock()
+	if json.Unmarshal(data, &p) != nil || p.Phase != phase || p.Evidence != evidence || p.ExpiresAt <= now || p.ExpiresAt > now+300 {
 		return fmt.Errorf("operator proof phase or expiry is invalid")
 	}
 	raw, err := hex.DecodeString(proof)
@@ -151,13 +158,25 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 	var input FinishRequest
 	dec := json.NewDecoder(io.LimitReader(r.Body, 128<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (input.Phase != "approve" && input.Phase != "record") {
+	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (input.Phase != "approve" && input.Phase != "record" && input.Phase != "record-observed") {
 		refuse("operator route: invalid finish request")
 		return
 	}
 	d.humanMu.Lock()
 	defer d.humanMu.Unlock()
-	if err := d.consumeOperatorProof(episode, input.Phase, r.Header.Get("X-World-Operator-Proof")); err != nil {
+	observed := input.Phase == "record-observed"
+	proofClock := d.finishNow
+	if observed {
+		proofClock = d.approveNow
+		if input.Action == "" || input.Evidence == "" {
+			refuse("operator route: observed record needs dispatch evidence")
+			return
+		}
+	} else if input.Action != "" || input.Evidence != "" {
+		refuse("operator route: unexpected dispatch evidence")
+		return
+	}
+	if err := d.consumeBoundOperatorProof(episode, input.Phase, r.Header.Get("X-World-Operator-Proof"), input.Evidence, proofClock); err != nil {
 		refuse("operator route: " + err.Error())
 		return
 	}
@@ -183,7 +202,18 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 		refuse("operator route: record episode does not match")
 		return
 	}
-	scope, scopeText, err := d.finishDecisionScope(ctx, record.Approval)
+	var evidence store.OperatorFinishDispatch
+	scopeClock := d.finishNow
+	if observed {
+		var err error
+		evidence, err = d.verifyObservedFinish(ctx, input, proofClock())
+		if err != nil {
+			refuse("operator route: " + err.Error())
+			return
+		}
+		scopeClock = func() int64 { return evidence.StartedAt }
+	}
+	scope, scopeText, err := d.finishDecisionScope(ctx, record.Approval, evidence.Approver, scopeClock)
 	if err != nil || scope.Head != record.Branch || scope.SHA != record.Commit || scope.Remote != record.Remote {
 		refuse("operator route: record does not match an approved finish scope")
 		return
@@ -203,35 +233,64 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 		refuse("operator route: done requires an open PR")
 		return
 	}
+	episodeHead := finishHead(episode)
 	usedHead := "world/episode-finish-used/" + strings.TrimPrefix(record.Approval, "sha256:")
-	if _, used, err := d.store.GetRegistryHead(ctx, usedHead); err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	} else if used {
-		writeAPIError(w, "Conflict", "finish approval already consumed\nwhy: done is single use\nnext: inspect the episode report", http.StatusConflict)
-		return
+	conflict := func() {
+		reason := "finish approval already consumed\nwhy: done is single use\nnext: inspect the episode report"
+		if observed {
+			reason = "finish approval already consumed or the episode finish head changed; inspect pull request " + record.PR.URL
+		}
+		writeAPIError(w, "Conflict", reason, http.StatusConflict)
 	}
-	previous, ok, err := d.store.GetRegistryHead(ctx, finishHead(episode))
+	var obj store.Object
+	var previous hashref.HashRef
+	var repair bool
+	ref, found, err := d.store.GetRegistryHead(ctx, usedHead)
 	if err != nil {
 		d.writeInternalError(w, r, err)
 		return
 	}
-	record.Previous = ""
-	if ok {
+	if found {
+		if !observed {
+			conflict()
+			return
+		}
+		var old EpisodeFinish
+		obj, found, err = d.store.GetObject(ctx, ref)
+		if err != nil || !found || obj.SemanticID != EpisodeFinishV1 || json.Unmarshal(obj.Payload, &old) != nil || !old.MatchesObserved(*record) {
+			conflict()
+			return
+		}
+		evidence.Previous, repair = old.Previous, true
+	}
+	if observed {
+		if evidence.Previous != "" {
+			previous, err = hashref.Parse(evidence.Previous)
+		}
+	} else {
+		previous, _, err = d.store.GetRegistryHead(ctx, episodeHead)
+	}
+	if err != nil {
+		d.writeInternalError(w, r, err)
+		return
+	}
+	if !repair {
 		record.Previous = previous.String()
+		payload, err := json.Marshal(record)
+		if err != nil {
+			d.writeInternalError(w, r, err)
+			return
+		}
+		obj = store.Object{Hash: hashref.SumSHA256(payload), InterfaceHash: hashref.SumSHA256([]byte(EpisodeFinishV1)),
+			SemanticID: EpisodeFinishV1, Provenance: "operator:episode-finish", Payload: payload}
 	}
-	payload, err := json.Marshal(record)
-	if err != nil {
-		d.writeInternalError(w, r, err)
+	if record.Outcome != "done" {
+		usedHead = ""
+	}
+	err = d.store.CommitFinishRecord(ctx, episodeHead, usedHead, previous, obj, repair)
+	if store.IsRegistryCASConflict(err) {
+		conflict()
 		return
-	}
-	obj := store.Object{Hash: hashref.SumSHA256(payload), InterfaceHash: hashref.SumSHA256([]byte(EpisodeFinishV1)),
-		SemanticID: EpisodeFinishV1, Provenance: "operator:episode-finish", Payload: payload}
-	if err = d.store.PutObject(ctx, obj); err == nil && record.Outcome == "done" {
-		err = d.store.SetRegistryHead(ctx, usedHead, obj.Hash)
-	}
-	if err == nil {
-		err = d.store.SetRegistryHead(ctx, finishHead(episode), obj.Hash)
 	}
 	if err != nil {
 		d.writeInternalError(w, r, err)
@@ -240,7 +299,7 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"record": obj.Hash.String()})
 }
 
-func (d *Daemon) finishDecisionScope(ctx context.Context, text string) (broker.FinishApprovalScope, string, error) {
+func (d *Daemon) finishDecisionScope(ctx context.Context, text, approver string, clock func() int64) (broker.FinishApprovalScope, string, error) {
 	bad := func() (broker.FinishApprovalScope, string, error) {
 		return broker.FinishApprovalScope{}, "", fmt.Errorf("invalid finish approval")
 	}
@@ -255,8 +314,9 @@ func (d *Daemon) finishDecisionScope(ctx context.Context, text string) (broker.F
 	var decision struct {
 		RequestRef string `json:"requestRef"`
 		Decision   string `json:"decision"`
+		DecidedBy  string `json:"decidedBy"`
 	}
-	if json.Unmarshal(obj.Payload, &decision) != nil || decision.Decision != "approve" {
+	if json.Unmarshal(obj.Payload, &decision) != nil || decision.Decision != "approve" || approver != "" && decision.DecidedBy != approver {
 		return bad()
 	}
 	ref, err = hashref.Parse(decision.RequestRef)
@@ -272,8 +332,9 @@ func (d *Daemon) finishDecisionScope(ctx context.Context, text string) (broker.F
 		return bad()
 	}
 	scope, err := broker.ParseFinishApprovalScope(request.Scope)
-	now := d.finishNow()
-	if err != nil || scope.ExpiresAt <= now || scope.ExpiresAt > now+3600 {
+	now := clock()
+	if err != nil || scope.ExpiresAt <= now || scope.ExpiresAt > now+3600 ||
+		approver != "" && (request.Effect != broker.EffectHumanApprove || request.Requester != "operator:episode-finish") {
 		return bad()
 	}
 	return scope, request.Scope, nil

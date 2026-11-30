@@ -385,10 +385,15 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 	}
 	// S10d (judge-454 N1): an expired card never promises a read-back, before or after the runner's
 	// expiry transition.
+	now := e.terminal.now()
 	expired := row.State == "expired"
-	if row.State == "awaiting-pr-confirmation" && j.Push == "" {
+	var expiresAt int64
+	if row.State == "awaiting-pr-confirmation" {
 		card, err := ro.OperatorFinishCard(ctx, operatorPreparationCAS(row))
-		expired = err == nil && e.terminal.now() >= card.ExpiresAt
+		if err == nil {
+			expiresAt = card.ExpiresAt
+			expired = j.Push == "" && now >= expiresAt
+		}
 	}
 	if j.Commit.State == store.OperatorLocalCommitDone && expired {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet")
@@ -397,7 +402,7 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 		if repo, err := finishRepository(j.Pushed.Remote); err == nil {
 			href = j.PR.Href(repo)
 		}
-		fmt.Fprintln(out, j.RemoteStatus(row.V3ID, href))
+		fmt.Fprintln(out, j.RemoteStatus(row.V3ID, href, now, expiresAt))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "verified; the push is admitted until the card expires")
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {

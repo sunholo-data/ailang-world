@@ -46,7 +46,16 @@ printf '%s\n' "$@" > "${0}.args"
 		{"merged", "state", "MERGED", true},
 		{"wrong-state", "state", "UNKNOWN", false},
 		{"no-id", "id", "", false},
+		{"canonical-case", "url", "https://github.com/Fixture/Repo/pull/7", true},
 		{"foreign-url", "url", "https://github.com/other/repo/pull/7", false},
+		{"foreign-host", "url", "https://other.example/fixture/repo/pull/7", false},
+		{"wrong-case-host", "url", "https://GitHub.com/fixture/repo/pull/7", false},
+		{"http-url", "url", "http://github.com/fixture/repo/pull/7", false},
+		{"suffix-url", "url", "https://github.com/fixture/repo/extra/pull/7", false},
+		{"pulls-plural", "url", "https://github.com/fixture/repo/pulls/7", false},
+		{"wrong-path-case", "url", "https://github.com/fixture/repo/Pull/7", false},
+		{"leading-zero", "url", "https://github.com/fixture/repo/pull/07", false},
+		{"overflow-url", "url", "https://github.com/fixture/repo/pull/99999999999999999999999999", false},
 		{"wrong-number", "number", 8, false},
 		{"missing-url", "url", "", false},
 		{"invalid-number", "number", 0, false},
@@ -98,7 +107,7 @@ printf '%s\n' "$@" > "${0}.args"
 			if found != tc.want || (err != nil) != (!tc.want && tc.name != "empty") {
 				t.Fatalf("PR identity %s: found=%v err=%v", tc.name, found, err)
 			}
-			if found && (got.ID != "PR_fixture" || got.State != result["state"] || got.Number != 7 || got.Draft != result["isDraft"]) {
+			if found && (got.ID != "PR_fixture" || got.URL != result["url"] || got.State != result["state"] || got.Number != 7 || got.Draft != result["isDraft"]) {
 				t.Fatalf("PR identity %s: unexpected verified result %+v", tc.name, got)
 			}
 			log, err := os.ReadFile(gitHub + ".args")
@@ -109,4 +118,32 @@ printf '%s\n' "$@" > "${0}.args"
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name, url string
+		want      int
+	}{
+		{"canonical-case", "https://github.com/Fixture/Repo/pull/7", 7},
+		{"foreign-repo", "https://github.com/other/repo/pull/7", 0},
+		{"foreign-host", "https://other.example/fixture/repo/pull/7", 0},
+		{"http", "http://github.com/fixture/repo/pull/7", 0},
+		{"suffix-only", "https://github.com/fixture/repo/extra/pull/7", 0},
+		{"wrong-path-case", "https://github.com/fixture/repo/Pull/7", 0},
+		{"pulls-plural", "https://github.com/fixture/repo/pulls/7", 0},
+		{"overflow", "https://github.com/fixture/repo/pull/99999999999999999999999999", 0},
+	} {
+		t.Run("create/"+tc.name, func(t *testing.T) {
+			if err := os.WriteFile(gitHub+".reply", []byte(tc.url+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			pr, err := p.CreatePR(boundedTestContext(t), dir, repo, base, branch, "title", "body-file", false)
+			log, readErr := os.ReadFile(gitHub + ".args")
+			const argv = "pr\ncreate\n-R\nfixture/repo\n--base\ndev\n--head\nworld/ep1\n--title\ntitle\n--body-file\nbody-file\n--label\nailang-world\n"
+			if pr.Number != tc.want || tc.want > 0 && (err != nil || pr.URL != tc.url || pr.Draft) ||
+				tc.want == 0 && (err == nil || err.Error() != "invalid PR create result" || pr.URL != "") ||
+				readErr != nil || string(log) != argv {
+				t.Fatalf("create URL %s: %+v %v, argv %q %v", tc.name, pr, err, log, readErr)
+			}
+		})
+	}
+
 }

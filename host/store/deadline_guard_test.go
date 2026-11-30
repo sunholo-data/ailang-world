@@ -90,6 +90,7 @@ func guardFixtures() map[string]guardFixture {
 			return []any{id, EffectOutcome{InvocationID: id, Status: "succeeded", RecordRef: ref("record")}}
 		},
 		"Commit": simple(commit), "CommitLanded": simple(commit),
+		"CommitFinishRecord": simple("episode", "used", hashref.HashRef{}, obj1, false),
 		"CompareAndSetRegistryHead": func(t *testing.T, s *Store, ctx context.Context) []any {
 			next := obj("next", "guard")
 			if err := s.PutObject(ctx, next); err != nil {

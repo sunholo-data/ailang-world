@@ -137,11 +137,15 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			return
 		}
 		expired := row.State == "expired"
-		if row.State == "awaiting-pr-confirmation" && j.Push == "" {
+		var expiresAt int64
+		if row.State == "awaiting-pr-confirmation" {
 			card, err := ro.OperatorFinishCard(ctx, cas)
-			expired = err == nil && now >= card.ExpiresAt
+			if err == nil {
+				expiresAt = card.ExpiresAt
+				expired = j.Push == "" && now >= expiresAt
+			}
 			// S10d: the confirm link, only to this action's own fresh, issued and still pending card.
-			if err == nil && now < card.ExpiresAt && store.VerbRequestIDPattern.MatchString(card.Request) {
+			if err == nil && j.Push == "" && now < card.ExpiresAt && store.VerbRequestIDPattern.MatchString(card.Request) {
 				v3, found, err := ro.VerbRequest(ctx, card.Request)
 				if err == nil && found && v3.Outcome == "" && bytes.Equal(v3.Request, card.Bytes) {
 					status.ConfirmHref = "/surface/confirm/" + card.Request
@@ -163,7 +167,7 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			}
 			if row.State == "awaiting-pr-confirmation" && j.PushPhase == "observed" {
 				status.PRHref = j.PR.Href(githubOriginSlug(j.Pushed.Remote))
-				line := j.RemoteStatus(row.V3ID, status.PRHref)
+				line := j.RemoteStatus(row.V3ID, status.PRHref, now, expiresAt)
 				status.Reason = "L" + line[1:]
 			}
 			if expired {

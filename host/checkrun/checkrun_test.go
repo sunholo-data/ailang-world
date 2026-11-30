@@ -56,3 +56,14 @@ func TestCheckrunCompleteOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckrunCompleteOutputScrubsInheritedEnv(t *testing.T) {
+	t.Setenv("AILANG_REGISTRY_API_KEY", "fixture-registry")
+	t.Setenv("WORLD_SESSION", "fixture-session")
+	t.Setenv("CHECKRUN_PUBLIC_FIXTURE", "present")
+	argv := []string{"/bin/sh", "-c", `test -z "${AILANG_REGISTRY_API_KEY+x}${WORLD_SESSION+x}" || exit 42; printf '%s' "$CHECKRUN_PUBLIC_FIXTURE"`}
+	r, err := RunOutput(context.Background(), argv, t.TempDir(), 30*time.Second, nil, 64)
+	if err != nil || r.ExitCode != 0 || r.Stdout != "present" {
+		t.Fatalf("nil-env child scrub: result %+v, error %v", r, err)
+	}
+}
