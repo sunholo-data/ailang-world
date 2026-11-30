@@ -246,6 +246,15 @@ type finishRoute struct {
 }
 
 func TestOperatorFinishRouteWorker(t *testing.T) {
+	testOperatorFinishRoute(t, false)
+}
+
+func TestOperatorFinishReadyRoute(t *testing.T) {
+	testOperatorFinishRoute(t, true)
+}
+
+func testOperatorFinishRoute(t *testing.T, ready bool) {
+	t.Helper()
 	x := newFinishRoute(t)
 	f, ctx, start, filename, change, repo, bare, remoteHead := x.f, x.ctx, x.start, x.filename, x.change, x.repo, x.bare, x.remoteHead
 	trace, effectTrace, log, request, raw := x.trace, x.effectTrace, x.log, x.request, x.raw
@@ -256,6 +265,9 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		CatalogueGeneration int64
 	}
 	command := "episode finish " + start.Episode + " --preset " + start.Preset.Name + " --confirm-on-surface"
+	if ready {
+		command += " --ready"
+	}
 	request("GET", "/surface/verb.json?q="+url.QueryEscape(command), nil, &review)
 	if review.Outcome != "review" {
 		t.Fatalf("missing review: %+v", review)
@@ -294,6 +306,20 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		turn, stop := f.env.operatorContext(activationTestBudget)
 		defer stop()
 		return f.env.consumeFinish(turn, f.c, f.h, f.src)
+	}
+	if ready {
+		p := finishRechecks{f: f, start: start, bare: bare, run: run, request: request, objects: x.objects,
+			signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
+		f.env.operatorCatalogue = func(runnerConfig) []byte { return raw }
+		p.ready(t, row, func() string {
+			status.Reason = ""
+			request("GET", status.StatusHref, nil, &status)
+			return status.Reason
+		})
+		if *checks != 1 || *outcomes != 1 {
+			t.Fatalf("ready route replayed local work: %d/%d", *checks, *outcomes)
+		}
+		return
 	}
 	before := serviceFileHash(f.creds)
 	held, err := openTerminalEpisodeLock(f.creds, start.Episode, nil, os.O_CREATE, 5*time.Second)
@@ -485,7 +511,7 @@ func TestOperatorFinishRouteWorker(t *testing.T) {
 		status.Reason = ""
 		request("GET", status.StatusHref, nil, &status)
 		return status.Reason
-	})
+	}, false)
 	if *checks != 1 || *outcomes != 1 {
 		t.Fatalf("durable local hand-off replayed: checks %d, outcomes %d", *checks, *outcomes)
 	}

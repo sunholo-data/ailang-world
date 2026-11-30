@@ -8,8 +8,12 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -137,4 +141,101 @@ func TestOperatorFinishLinkedCard(t *testing.T) {
 			t.Fatalf("retry after C14-then-cancel: HTTP %d %s", retry.Code, retry.Body.String())
 		}
 	})
+}
+
+func TestOperatorFinishCardRejectsForeignPRLink(t *testing.T) {
+	a, v := newConfirmRig(t)
+	linkFinishCard(t, a, v)
+	if got := a.confirm(cfID, confirmSSH(t, apSigner, approval.VerbNamespace, v)); got.Code != http.StatusOK {
+		t.Fatalf("confirm fixture: %d %s", got.Code, got.Body.String())
+	}
+	id := "oa-" + strings.Repeat("c", 32)
+	const local = "https://github.com/fixture/repo/pull/8"
+	const foreign = "https://github.com/other/repo/pull/8"
+	pr := store.OperatorFinishPR{ID: "PR_fixture", URL: local, State: "OPEN", Number: 8, Draft: true}
+	a.write(func(ctx context.Context, c *store.Credentials) error {
+		row, err := c.OperatorAction(ctx, id, apT0)
+		if err != nil {
+			return err
+		}
+		cas := store.OperatorCAS{ID: id, Digest: [32]byte(row.Digest), Generation: row.Generation}
+		card, err := c.OperatorFinishCard(ctx, cas)
+		if err != nil {
+			return err
+		}
+		consumed, _, err := c.VerbRequest(ctx, card.Request)
+		if err != nil {
+			return err
+		}
+		if err := c.ReserveOperatorFinishPush(ctx, cas, row.Owner, card, consumed.ApprovedBy, consumed.DecisionRef, apT0); err != nil {
+			return err
+		}
+		cas.Generation++
+		key := store.OperatorStepKey{Action: cas, Kind: "push", Owner: row.Owner, Identity: card.Request + "@" + consumed.DecisionRef, Version: 2}
+		if err := c.BeginOperatorFinishPush(ctx, cas, row.Owner, card, key.Identity, apT0); err != nil {
+			return err
+		}
+		pushed := store.OperatorFinishPushed{State: store.OperatorFinishPushDone, Remote: "https://github.com/fixture/repo.git", Ref: "refs/heads/world/fixture", SHA: card.SHA}
+		pushBytes, err := json.Marshal(pushed)
+		if err != nil {
+			return err
+		}
+		if err := c.ObserveOperatorStep(ctx, key, pushBytes); err != nil {
+			return err
+		}
+		key.Kind, key.Version = "pull-request", 1
+		if err := c.AdvanceOperatorFinishRemote(ctx, key, card, pushed, apT0, card.ExpiresAt); err != nil {
+			return err
+		}
+		prBytes, err := json.Marshal(pr)
+		if err != nil {
+			return err
+		}
+		return c.ObserveOperatorStep(ctx, key, prBytes)
+	})
+	server := httptest.NewServer(a.d.Handler())
+	t.Cleanup(server.Close)
+	read := func(suffix string) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(boundedTestContext(t), "GET", server.URL+operatorPath+"/"+id+suffix, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("finish card read: %d %s %v", res.StatusCode, body, err)
+		}
+		return string(body)
+	}
+	if page, status := read(""), read("/status.json"); !strings.Contains(page, `href="`+local+`"`) || !strings.Contains(status, local) {
+		t.Fatalf("local exact URL positive control missing: %s", status)
+	}
+	pr.URL = foreign
+	raw, err := json.Marshal(pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardExec(t, a, fmt.Sprintf("UPDATE operator_action_steps SET receipt=x'%x' WHERE kind='pull-request'", raw))
+	state := func() [3]string {
+		t.Helper()
+		readFile := func(path string) string {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		return [3]string{readFile(a.d.credentialsPath), readFile(a.d.cfg.DBPath), a.confirmState()}
+	}
+	before := state()
+	page, status := read(""), read("/status.json")
+	if strings.Contains(page, `id="operator-pr"`) || strings.Contains(status, "prHref") ||
+		!strings.Contains(status, "pull request pending") || before != state() {
+		t.Fatalf("foreign PR link was served or durable state changed: %s", status)
+	}
 }

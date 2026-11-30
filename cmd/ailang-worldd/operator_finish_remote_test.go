@@ -17,7 +17,7 @@ import (
 // Continue the signed real-mux route with a pushed commit. The fake GitHub
 // persists the effect independently of what the subprocess reports.
 func (p finishRechecks) remoteFinish(t *testing.T, row store.OperatorActionRow, card store.OperatorFinishCard,
-	turn func() error, pushes, refs, reason func() string) {
+	turn func() error, pushes, refs, reason func() string, ready bool) {
 	t.Helper()
 	f := p.f
 	r, err := approval.DecodeVerb(card.Bytes)
@@ -27,6 +27,9 @@ func (p finishRechecks) remoteFinish(t *testing.T, row store.OperatorActionRow, 
 	scope, err := broker.ParseFinishApprovalScope(r.Scope)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if scope.Draft == ready {
+		t.Fatalf("signed card draft=%v, ready route=%v", scope.Draft, ready)
 	}
 	const url = "https://github.com/fixture/approved/pull/19"
 	dir := filepath.Join(f.home, "github-fixture")
@@ -52,7 +55,17 @@ func (p finishRechecks) remoteFinish(t *testing.T, row store.OperatorActionRow, 
 	save("body", r.Body)
 	// Preserve the current terminal's CreatePR argv/stdout and ViewPR wire
 	// fields (episode_finish_dispatch.go). This child sees only fixture env.
+	child, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := f.path()
 	script := `d=` + shellQuote(dir) + `
+check_lock() {
+  GORACE=atexit_sleep_ms=0 ` + shellQuote(child) + ` -test.run='^TestOperatorFinishPushChildLock$' -- --finish-push-lock ` +
+		shellQuote(f.c.Credentials) + " " + shellQuote(row.Episode) + ` > "$d/$1-lock" 2>&1
+}
+
 [ "$GH_PROMPT_DISABLED:$GIT_TERMINAL_PROMPT" = 1:0 ] || exit 97
 [ -z "${GH_TOKEN+x}${GH_CONFIG_DIR+x}" ] || exit 98
 case " $* " in *' -R fixture/approved '*) ;; *) exit 99;; esac
@@ -64,10 +77,13 @@ case "$1 $2" in
     printf 'label list\n' >> "$d/reads"
     if [ -f "$d/label" ] && [ ! -f "$d/hide-label" ]; then printf 'true\n'; else printf 'false\n'; fi ;;
   "label create")
+    check_lock label || exit 97
     printf 'label create\n' >> "$d/writes"
     : > "$d/label"
     exit 2 ;;
   "pr create")
+    check_lock pr || exit 97
+    /bin/pwd -P > "$d/pr-cwd"
     printf '%s\n' "$@" > "$d/pr-argv"
     printf 'pr create\n' >> "$d/writes"
     draft=false
@@ -117,22 +133,32 @@ esac
 			t.Fatal(err)
 		}
 	}
-	snapshot := func() [6]string {
+	physicalWT, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := f.f.r.f
+	headPath := filepath.Join(presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir"), "HEAD")
+	snapshot := func() [7]string {
 		state := p.state(t)
-		return [6]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason()}
+		return [7]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason(), serviceFileHash(headPath)}
 	}
 	refuse := func(name string, want error, reads string, run func() error) {
 		t.Helper()
 		t.Run("pr/"+name, func(t *testing.T) {
 			before, readBefore := snapshot(), log("reads")
 			err := run()
-			if !errors.Is(err, want) || want != store.ErrOperatorMissing && finishRefusal(err) != want.Error() ||
+			remedy := want.Error()
+			if want == store.ErrOperatorRunner || want == store.ErrOperatorConflict {
+				remedy = "operator finish blocked; inspect action status and durable evidence"
+			}
+			if !errors.Is(err, want) || want != store.ErrOperatorMissing && finishRefusal(err) != remedy ||
 				snapshot() != before || strings.TrimPrefix(log("reads"), readBefore) != reads {
 				t.Fatalf("PR refusal %s: %v, want %v with unchanged state and reads %q", name, err, want, reads)
 			}
 		})
 	}
-	status := func(suffix, href string) {
+	status := func(t *testing.T, suffix, href string) {
 		t.Helper()
 		line := "local commit " + card.SHA + " pushed to refs/heads/" + scope.Head + "; PR confirmation " + card.Request + " verified; " + suffix
 		id := "/surface/operator-actions/" + row.ID
@@ -155,13 +181,38 @@ esac
 			t.Fatalf("PR status: rc %d, %s %s, reason %q, href %q (QUICKSTART %q)", rc, &out, &errOut, reason(), got.PRHref, example)
 		}
 	}
-	journalStep := func(kind, phase string, version int64) {
+	journalStep := func(t *testing.T, kind, phase string, version int64) {
 		t.Helper()
 		key := store.OperatorStepKey{Action: cas, Owner: row.Owner, Kind: kind, Identity: j.Push}
 		s, err := f.db.OperatorStep(ctx, key)
 		if err != nil || s.Phase != phase || s.Version != version {
 			t.Fatalf("%s step: %+v %v", kind, s, err)
 		}
+	}
+	checkPR := func(t *testing.T, draft bool) {
+		t.Helper()
+		finished, err := f.db.ReadOperatorFinishJournal(ctx, cas)
+		want := store.OperatorFinishPR{ID: "PR_fixture", URL: url, State: "OPEN", Number: 19, Draft: draft}
+		if err != nil || finished.PR != want {
+			t.Fatalf("observed PR receipt: %+v, want %+v: %v", finished.PR, want, err)
+		}
+	}
+	if ready {
+		t.Run("pr/ready", func(t *testing.T) {
+			save("label", "")
+			save("create-output", url+"\n")
+			remote := refs()
+			if err := turn(); err != nil || log("writes") != "pr create\n" ||
+				strings.Contains(log("pr-argv"), "--draft\n") || log("draft") != "false\n" {
+				t.Fatalf("ready PR dispatch: %v, argv %q, writes %q", err, log("pr-argv"), log("writes"))
+			}
+			if err := turn(); err != nil || log("writes") != "pr create\n" || refs() != remote {
+				t.Fatalf("ready PR observation: %v", err)
+			}
+			journalStep(t, "pull-request", "observed", 3)
+			checkPR(t, false)
+		})
+		return
 	}
 	clear := func(kind string) {
 		p.exec(t, "DELETE FROM operator_action_steps WHERE action_id=? AND kind=?", row.ID, kind)
@@ -174,8 +225,9 @@ esac
 	save("visible", log("mismatch"))
 	refuse("mismatch", errOperatorFinishPRUncertain, "pr list\n", turn)
 	deleteFile("visible")
-	repo := f.f.r.f
 	ref := "refs/heads/" + scope.Head
+	presetGit(t, repo, "--git-dir="+p.bare, "cat-file", "-e", p.start.Base.SHA+"^{commit}")
+	presetGit(t, repo, "--git-dir="+p.bare, "cat-file", "-e", scope.SHA+"^{commit}")
 	presetGit(t, repo, "--git-dir="+p.bare, "update-ref", ref, p.start.Base.SHA)
 	refuse("moved-ref", errOperatorFinishPreDispatch, "pr list\nlabel list\n", turn)
 	presetGit(t, repo, "--git-dir="+p.bare, "update-ref", ref, scope.SHA)
@@ -204,18 +256,55 @@ esac
 	refuse("label-out-of-scope", errOperatorFinishLabelUncertain, "pr list\nlabel list\n", turn)
 	freeze(card)
 
+	for _, tc := range []struct {
+		name string
+		edit func(*broker.FinishApprovalScope)
+	}{
+		{"repository-scope", func(s *broker.FinishApprovalScope) { s.Repository = "other/approved" }},
+		{"title-digest", func(s *broker.FinishApprovalScope) { s.TitleSHA256 = finishSHA([]byte("different title")) }},
+	} {
+		bad, badScope, frozen := r, scope, card
+		tc.edit(&badScope)
+		bad.Scope = broker.FormatFinishApprovalScope(badScope)
+		frozen.Bytes, err = approval.CanonicalVerb(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		freeze(frozen)
+		refuse(tc.name, errOperatorFinishApproval, "", turn)
+		freeze(card)
+	}
+	// The real ref and OID remain identical. Only F6 requires a symbolic HEAD.
+	presetGit(t, repo, "-C", wt, "update-ref", "--no-deref", "HEAD", card.SHA)
+	refuse("f6-detached", errOperatorFinishPreDispatch, "pr list\nlabel list\n", turn)
+	presetGit(t, repo, "-C", wt, "symbolic-ref", "HEAD", ref)
+
+	p.exec(t, `INSERT INTO operator_action_steps(kind,identity,action_id,phase,version,owner,created_at)
+		VALUES('label',?,?,'reserved',1,'foreign-owner',?)`, j.Push, row.ID, f.now)
+	refuse("foreign-step-owner", store.ErrOperatorConflict, "pr list\n", turn)
+	clear("label")
+
+	stale := f.h
+	stale.Owner.Nonce = "stale-runner"
+	refuse("stale-writer", store.ErrOperatorRunner, "pr list\nlabel list\n", func() error {
+		return f.env.finishRemote(ctx, f.c, stale, f.src)
+	})
+
 	t.Run("pr/label-lost-reply", func(t *testing.T) {
 		if err := turn(); !errors.Is(err, errOperatorFinishLabelUncertain) || log("writes") != "label create\n" {
 			t.Fatalf("lost label reply dispatched once: %v %q", err, log("writes"))
 		}
-		journalStep("label", "reserved", 2)
+		if log("label-lock") != "PASS\n" {
+			t.Fatalf("label lock witness: %s", log("label-lock"))
+		}
+		journalStep(t, "label", "reserved", 2)
 		save("hide-label", "")
 		refuse("label-unproven", errOperatorFinishLabelUncertain, "pr list\nlabel list\n", turn)
 		deleteFile("hide-label")
 		if err := turn(); err != nil || log("writes") != "label create\n" {
 			t.Fatalf("label was not reconciled read-only: %v %q", err, log("writes"))
 		}
-		journalStep("label", "observed", 3)
+		journalStep(t, "label", "observed", 3)
 		save("hide-label", "")
 		refuse("label-removed", errOperatorFinishLabelUncertain, "pr list\nlabel list\n", turn)
 		deleteFile("hide-label")
@@ -226,8 +315,27 @@ esac
 		if err := turn(); err != nil || log("writes") != writes || refs() != remote || pushes() != push {
 			t.Fatalf("an exact existing PR required a new write: %v", err)
 		}
-		journalStep("pull-request", "observed", 2)
-		status("pull request "+url+"; finish record and cleanup pending", url)
+		journalStep(t, "pull-request", "observed", 2)
+		status(t, "pull request "+url+"; finish record and cleanup pending", url)
+		t.Run("foreign-status-link", func(t *testing.T) {
+			pr, err := f.db.ReadOperatorFinishJournal(ctx, cas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pr.PR.URL = "https://github.com/other/approved/pull/19"
+			raw, err := json.Marshal(pr.PR)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE kind='pull-request' AND action_id=?", raw, row.ID)
+			before := snapshot()
+			var out, errOut syncBuffer
+			want := "; pull request pending\n"
+			if rc := runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env); rc != exitOK ||
+				!strings.Contains(out.String(), want) || strings.Contains(out.String(), pr.PR.URL) || errOut.String() != "" || snapshot() != before {
+				t.Fatalf("finish-status accepted foreign PR URL or wrote evidence: rc=%d stdout=%q stderr=%q", rc, &out, &errOut)
+			}
+		})
 		clear("pull-request")
 		deleteFile("visible")
 	})
@@ -237,8 +345,8 @@ esac
 		if err := turn(); !errors.Is(err, errOperatorFinishPRUncertain) || log("writes") != writes+"pr create\n" {
 			t.Fatalf("foreign create URL must stay unproven: %v", err)
 		}
-		journalStep("pull-request", "reserved", 2)
-		status("pull request dispatched; outcome unproven, checking GitHub without another create", "")
+		journalStep(t, "pull-request", "reserved", 2)
+		status(t, "pull request dispatched; outcome unproven, checking GitHub without another create", "")
 		clear("pull-request")
 		deleteFile("create-output")
 		deleteFile("visible")
@@ -251,13 +359,16 @@ esac
 			log("draft") != map[bool]string{true: "true\n", false: "false\n"}[scope.Draft] {
 			t.Fatalf("lost PR reply: %v writes=%q draft=%q", err, log("writes"), log("draft"))
 		}
+		if log("pr-lock") != "PASS\n" || strings.TrimSpace(log("pr-cwd")) != physicalWT {
+			t.Fatalf("PR lock or cwd witness: %q %q want %q", log("pr-lock"), log("pr-cwd"), physicalWT)
+		}
 		for _, want := range []string{"--base\n" + scope.Base + "\n", "--head\n" + scope.Head + "\n", "--title\n" + r.Title + "\n", "--label\nailang-world\n"} {
 			if !strings.Contains(log("pr-argv"), want) {
 				t.Fatalf("PR create argv missed %q: %q", want, log("pr-argv"))
 			}
 		}
-		journalStep("pull-request", "reserved", 2)
-		status("pull request dispatched; outcome unproven, checking GitHub without another create", "")
+		journalStep(t, "pull-request", "reserved", 2)
+		status(t, "pull request dispatched; outcome unproven, checking GitHub without another create", "")
 		deleteFile("visible")
 		save("visible", log("mismatch"))
 		refuse("lost-mismatch", errOperatorFinishPRUncertain, "pr list\n", turn)
@@ -272,8 +383,43 @@ esac
 			refs() != remote || pushes() != push {
 			t.Fatalf("PR was not reconciled read-only after expiry: %v", err)
 		}
-		journalStep("pull-request", "observed", 3)
-		status("pull request "+url+"; finish record and cleanup pending", url)
+		journalStep(t, "pull-request", "observed", 3)
+		checkPR(t, true)
+		status(t, "pull request "+url+"; finish record and cleanup pending", url)
 		refuse("once", store.ErrOperatorMissing, "", turn)
 	})
+}
+
+// Use the same two signed route approvals and frozen bytes in the READY path.
+func (p finishRechecks) ready(t *testing.T, row store.OperatorActionRow, reason func() string) {
+	t.Helper()
+	f := p.f
+	ctx := activationTestContext(t)
+	var entropy byte
+	f.env.terminal.random = func(dst []byte) error {
+		entropy++
+		for i := range dst {
+			dst[i] = entropy
+		}
+		return nil
+	}
+	for _, phase := range []string{"local commit", "issue card"} {
+		if err := p.run(); err != nil {
+			t.Fatalf("ready route %s: %v", phase, err)
+		}
+	}
+	row, err := f.db.OperatorAction(ctx, row.ID, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.db.OperatorFinishCard(ctx, operatorPreparationCAS(row))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.confirmFinishCard(t, row, card)
+	f.now = card.CreatedAt + 30
+	if err := p.run(); err != nil {
+		t.Fatalf("ready card read-back: %v", err)
+	}
+	p.push(t, row, store.OperatorFinishJournal{}, reason, true)
 }
