@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 462 | 2026-11-30 | row 243 V4 sprint 11e LANDED (PR #769, merge `ffbcb1a8`), round 1: judge-461's surviving guards die at named behavioural rows (test-only M1); a 501-cred... |
 | 461 | 2026-11-30 | row 243 V4 sprint 11d LANDED (PR #766, merge `21e9bb6a`), round 1: after the observed World record the runner detaches exactly the finished worktree and r... |
 | 460 | 2026-11-30 | row 243 V4 sprint 11c LANDED (PR #757, merge `75cadb8b`), round 2: terminal finish refuses a reused approval for every outcome again (B1); judge-459's 16 surviv... |
 | 459 | 2026-11-30 | row 243 V4 sprint 11c BUILT, NOT LANDED: judge FAIL 62 (terminal finish accepts a reused approval with a non-done outcome; 16 record-observed guards unpinned); branch sprint/world-iter459-row243-v4s11c at 97981f54; round 2 owed; rig disk hit 100%... |

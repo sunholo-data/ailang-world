@@ -2343,3 +2343,84 @@ M1's first two gate runs refused on the guard-instrument reds above. The third r
 - then the unproven already-dispatched push line, undispatched expiry, definitive push rejection, the successor finish, the second runner process, N3, start-to-PR Chrome.
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter461/readings.md`.
+
+## 462 — 2026-11-30 — row 243 V4 sprint 11e LANDED (PR #769, merge `ffbcb1a8`), round 1: judge-461's surviving guards die at named behavioural rows (test-only M1); a 501-credential witness proves the finish cleanup freezes and revokes every episode credential; a dispatched-but-unproven push now says so on the CLI and the card through one projection bound to a new AILANG derivation; M1 529 + M2 → 780 lines; judge sonnet PASS 82, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11e, the record-461 Next (a fresh plan).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 127 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `9ce16890`): no S11e commit, plan, branch, PR or worktree; S11d merged as `21e9bb6a`; the four mission slots were clean.
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (PROCEED 3/3, 2026-11-18).
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:**
+- Stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives (4 comments, all the loop's own).
+- Step 6a: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, all on #635, the same five earlier fires that iterations 451–461 reported. Key names are in the private controlplane notice only.
+- Inbox: no unread `mission-world` messages; the two old unread rows on other inboxes predate this fire and were handled by earlier iterations.
+
+**Gate 1:**
+- Base `9ce168900d177209a583cbb14cf249f76f50fc21@2026-11-30T17:00:15Z`. The main checkout is 6 behind origin with attended untracked work, so it was not touched; state was read from origin.
+- Skill drift: all 14 files match origin at both the resolved symlink target and the pin worktree.
+- Dev check-runs on `9ce16890` (docs-only record): verify success at read, Go build+test and race pending; `21e9bb6a` was 3/3 at merge (iteration 461).
+- No own-account open PR.
+
+**Routing evidence:** base=ffbcb1a8c3ad1b10b77402cfbdd3f2ee8744dc91@2026-11-30T21:08:33Z
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0.
+- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes; the REQUIRED judge ran on the Agent tool (`sonnet`, background, polled to completion). **Every required role spawned; none failed to spawn.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner `codex:gpt-6.2-sol` 497,857 (~52 min); executor `codex:gpt-6.2-sol` 45,657 (~3 min); evaluator Agent `sonnet` 122,029 (44 tool calls, ~38 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+- Slots: sprint `exec-1` on `sprint/world-iter462-row243-v4s11e`, pristine `base-1`, `judge-1` (detached candidate), `record-1`.
+
+**Baseline** on pristine `9ce16890` (`base-1`, load 2–6): every leg 0 except cmd-plain 11 (row-271 real-binary e2e), daemon-plain 3 and daemon-race 3 (the `TestSeTools*` real-binary tests). verifygate and broker were 0 at this load.
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, rc 0) → plan `9639e739`, **outcome A**.
+- **M1, test-only, 529 lines:** a behavioural row for each judge-461 survivor — `detach-observed-reattached`, the writer's owner re-check, record-ref/commit/start-base/config/manifest-ref mismatches, targets version, detach owner and old-SHA compare, reserved version, two-action ordering, partial reserve count, wrong-step-owner advance, revoke of an absent id, a read-back error (a disposable SQLite trigger; no production hook) — and the stronger `0<` premature-success mutant replacing the weak one.
+- **M2, 780 cumulative (784 unfiltered):** `TestOperatorFinishCleanupCredentialFreeze` (501 credentials through the real store; both cap mutants die there); `OperatorFinishJournal.PushStatus` shared by `operator_finish_runner.go` and `surface_operator_read.go`; `operatoraction.ail` +17 lines (`finishPushLine` and three examples), bound by `TestOperatorDerivationLaws`; `scripts/verify_ail.sh` pinned count; QUICKSTART example run as printed. Schema 0; context roots and subprocess sites equal the base.
+- **False premise caught:** the directive said the cleanup freeze used the 500-capped `ListSessions`. It uses `ListEpisodeSessions` (`LIMIT -1`, `operator_finish_cleanup.go:103`); the capped call is `finishProfile` (`episode_finish_operator.go:123`). The carry became a witness, not a fix.
+
+**Controller (outside the sandbox):**
+- **Round trip:** `diff M1`/`diff M2` from the plan onto a fresh `git archive 9ce16890` is `diff -r` rc 0 against `st-M1`/`st-M2` for cmd, host, docs, scripts and sketches.
+- **Stem check** (before the executor): the controller's own derivation (11 tests across the touched files) is 11/11 in the planner's list; a fabricated name reads absent.
+- **M1 focused:** accept outside / 1777 / race OK; named mutants `UNEXPECTED 0` (every judge-461 survivor KILLED, must-live controls SURVIVED).
+- **M2 named** (re-run after the first job hit the 2 h background cap): 10 KILLED incl. both `push-*-projection-bypassed`, must-live SURVIVED, `UNEXPECTED 0`. Accept outside-1777 and outside-race OK.
+- **M2 whole** vs base fail sets: cmd-plain 11 = 11; daemon-plain 3 = 3; store-race 0. daemon-race timed out at 45 m under load (INSTRUMENT FAILURE) and was re-run: 3 = 3, 0 new. store-plain's `TestConvertedStoreMethodsM5a/M5b` (timing bounds) passed 2/2 alone on stage and base and the whole package passed at load ~20. cmd-race's `TestCLIRealSubprocessEpisode` (`build subprocess binary: signal: killed`) passed alone under `-race`; base cmd-race itself took 1,350 s at load 79–95.
+- **Not run:** the plan's Chrome legs (load 30–195 most of the fire; CI skips Chrome). Recorded as unmeasured.
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1 and M2 and `FINAL_APPLY_RC 0`; manifests 3/3 and 15/15; `cmp` to the stages 3/3 and 15/15 (controller re-checked).
+
+**Commits:** plan **`9639e739`**; **M1 `42870e6b`** (529; the plan's commit gate passed first time); **M2 `37f66304`** (780).
+- **M2's commit gate took six runs.** The plan's gate failed three times: twice its pristine-base focused leg hit the 20 m test timeout at load 96–195, and once the stage leg's only red was `TestOperatorWorktreeWindow` (paired alone 2/2 stage vs 2/2 base, and 2/2 beside the new M2 tests). The controller then gated on the stage only: stem selectors 0 new vs base; `host/verifygate` `TestMissionConfigDefaultFlowIntegration` red 2/2 at the PRISTINE BASE too at load 25–34; broker `TestAilangRunCapsOnTheToolBinary`/`TestExecProtectedCheckTimeout` passed alone (0 M2 files in `host/broker`); then lawratchet, the subprocess-site test, both operator law drift tests, `semantic_share.sh --check`, the semantic-share arms and pinned `verify_ail.sh` all rc 0.
+- Secret scan `scanned=17 hits=0 control=ok`; no closing keywords.
+
+**Judge** (Agent `sonnet`, ~38 min, own slot `judge-1` at candidate `542998e8` = M1 + the executor's M2 snapshot; the controller proved `542998e8^{tree}` = `37f66304^{tree}` = `b9e8e1d5`): **PASS 82**, 0 blocking.
+- **M1:** production diff empty; all 18 judge-461 exact edits and the stronger premature-success mutant KILLED at their named rows; rows behavioural (refusal class plus a 5-way unchanged-state snapshot); the read-back fault adds no production hook.
+- **M2:** the 501 witness mints through the real store API and checks every credential frozen in order and revoked; both cap mutants die there; a resumed credential stays live, consistent with design §3.3. The new line cannot appear for an undispatched or observed push; `"L" + line[1:]` is safe (`PushStatus` always begins "local commit"); both projection bypasses KILLED; QUICKSTART run as printed.
+- **Law:** mutating `PushStatus` is KILLED by `TestOperatorDerivationLaws`; mutating the `.ail` body survives the Go drift test but `ailang test` kills it (`finishPushLine_test_2`); `allowed`/`countAllowed` unchanged; the `verify_ail.sh` change is one pinned count.
+- **Mutants:** 28 of its own: 17 KILLED; 12 survivors duplicate store/runner pre-conditions (cleanup CAS digest/receipt/version predicates, runner dispatch-receipt and start-remote fences, frozen-step owner); 2 equivalent by reading; its must-die control `ctl-must-die-stateguard` (complete from a non-awaiting state) SURVIVED — a row gap.
+- Non-vacuity shown; no existing assertion weakened; census 780 / control 529; fixture identity explicit; the 501 witness `-race` 13.4 / 15.7 / 4.0 s at load (budget 12 s, minimum inside).
+- **Judge finding reproduced by the controller:** "`TestOperatorFinishRouteWorker` failed in 2 of 3 `-race` runs at load 55–60" — re-run alone under `-race` at load ~23: PASS at stage (65.9 s) and at base (37.7 s). Not reproduced; the stage-vs-base gap is one noisy pair and is carried for CI's race time to decide.
+
+**Gate 3b:** PR #769 CI 3/3 at attempt 1 on head `37f66304` (verify, Go build+test, race; race `cmd/ailang-worldd` 533.8 s, `host/daemon` 508.4 s against the 900 s bound), then `MERGEABLE CLEAN` and merged `--match-head-commit` → `ffbcb1a8`; merge CI run 46513488774 on `ffbcb1a8` **3/3 success** at attempt 1 → **LANDED**.
+
+**Found:**
+- **`commit-guards.sh` runs under `set -e`, so its first red guard silently skips every guard after it.** Two of M2's gate runs ended at verifygate and then broker, and the law, lawratchet, semantic-share and `verify_ail` guards had not run at all. Only reading which `.rc` files existed showed it. Instance 1.
+- **The plan's commit gate re-measures the pristine base inside every commit,** so a load spike kills the gate for the BASE tree, not the change (two 20 m timeouts). Instance 1 for that shape.
+- **A judge on a candidate commit saves a round trip:** building M1 + the executor's M2 snapshot as a detached commit in the judge slot let the judge start ~25 min before the gated M2 commit existed; identical trees were proven by tree hash.
+- **The planner refuted a premise the controller wrote** (the 500-cap freeze). Rule 3b(v) working in the right direction, second iteration running.
+- Another session held the rig at load 95–195 for about two hours; the 2 h background-task cap killed the focused-legs job mid-M2.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: judge-461's guards are pinned; the cleanup provably covers more than 500 episode credentials; an operator sees a dispatched-but-unproven push as such, on the CLI and the card, and the line is AILANG law.
+
+**Ruled out:**
+- Fixing the credential cap in production: the freeze already enumerates completely; a witness pins it.
+- Treating `TestOperatorWorktreeWindow`, `TestConvertedStoreMethodsM5a/M5b`, `TestCLIRealSubprocessEpisode`, `TestMissionConfigDefaultFlowIntegration` or the two broker tests as M2's: each passed alone or failed at the pristine base too, in packages or files M2 does not touch.
+- Blocking on the judge's RouteWorker `-race` reds: not reproduced alone at stage under `-race`.
+- Running the Chrome legs at load 30–195: three paired readings would not be informative; recorded as unmeasured.
+
+**Next:** row 243 **V4 S11f**:
+- judge-462's carries: a row for completing from a non-awaiting state; rows for the cleanup CAS digest/receipt/version predicates, the runner dispatch-receipt and start-remote fences and the frozen-step owner; a cheaper 501-credential witness (or a race-budget note);
+- then undispatched push expiry, definitive push rejection, the successor finish, the second runner process, N3, start-to-PR Chrome, the judge-456 carries.
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter462/readings.md`.
