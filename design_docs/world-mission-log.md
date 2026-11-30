@@ -2131,3 +2131,96 @@ Settle premises 1–3 with tests first. Carry judge-452's C14-then-cancel residu
 - **Counting the contaminated round-2 run:** its failures carry "no space left on device"; it was discarded and re-run.
 
 **Next:** row 243 **V4 S11c round 2** on `sprint/world-iter459-row243-v4s11c` (`97981f54`; resume, do not re-plan from scratch) — fix B1 (look up the used head for every outcome, return 409 when it exists, pass it to `CommitFinishRecord` only for `done`); put `TestEpisodeFinishRecordReuseAndSingleUse` and every `TestEpisodeFinish*` / stem-matched test of each touched file into the focused selectors; add behavioural rows for judge-459's survivors (revoked approver, approver identity, `RecheckVerb`, the mismatching-used-record repair guard, `outcome == done`, `MatchesObserved`, the runner read-back and `ref != output.Record`, `liveRunner` before the POST and in the write, the episode lock, the receipt CAS, dispatch state, push SHA/card, `/pulls/`); re-run the outside legs and the whole compare, re-judge, then land. S11d: detach and revoke, then the S11b §8 remainder. Row 274 follows row 243 V4 (D-WORLD-130 = A).
+
+## 460 — 2026-11-30 — row 243 V4 sprint 11c LANDED (PR #757, merge `75cadb8b`), round 2: the terminal `episode finish` again refuses a reused approval for every outcome (judge-459 B1 fixed) and judge-459's 16 surviving `record-observed` guards die at named behavioural rows; S11c (judge-458 gaps, case-tolerant PR URL, `record-observed` + one W28 transaction) lands; 436 lines round 2, 1,778 cumulative; judge sonnet FAIL 62 → PASS 85 [PRODUCT]
+
+**Pick:** row 243 V4 S11c round 2, the record-459 Next (resume on `sprint/world-iter459-row243-v4s11c` at `97981f54`; do not re-plan).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 126 rows (an attended D-WORLD-139 landed during this fire), 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `85c662d1`): no merged S11c; the branch head `97981f54` and its worktree are clean; `git diff 63c88ded 85c662d1 -- cmd host docs app` empty, so judge-459's base reading still describes dev.
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:**
+- Stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives (2 comments, both the loop's own).
+- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, all on #635 and the same five iterations 451–459 reported; key names in the private controlplane notice only.
+- `mission-world` inbox: 0 unread.
+
+**Gate 1:**
+- Main checkout `dev` `43fe9dfb` was behind `origin/dev` `85c662d1`, so state was read from origin. Base `85c662d15dddec995bded78487bff072672d6b9b@2026-11-30T08:48:02Z`.
+- Skill drift: all 14 files at the resolved symlink target match origin.
+- Dev check-runs on `85c662d1`: 3/3 success.
+- Own-account open PRs #741 and #745 were attended sessions'; both merged to dev during this fire (`5b470a1b`). They share no file with this sprint, which changes no operator-action state.
+
+**Routing evidence:**
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0.
+- Resolver output, followed verbatim:
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed);
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`;
+  - evaluator `agent-tool sonnet declared:alias-pin`;
+  - no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes. The REQUIRED judge ran on the Agent tool (`sonnet`, foreground). **Every required role spawned; none failed to spawn.**
+- **One controller instrument defect.** The first executor launch exited rc 1 at once ("No such file or directory"): the run script, copied from iteration 459 by `sed s/world-iter459/world-iter460/`, had also rewritten the worktree path. Fixed and relaunched; not a lane failure. `commit_ms.sh` carried the same defect, caught by reading it before use.
+- Token use:
+  - controller `claude-opus-5-5` (session; tok: not reported);
+  - planner `codex:gpt-6.2-sol` 306,107 (~24 min);
+  - executor `codex:gpt-6.2-sol` 44,928;
+  - evaluator Agent `sonnet` 98,947 (30 calls, ~30 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, ~24 min, rc 0) → plan `56945b3f` (a `## Round 2 (iteration 460) — M4` part appended to the S11c plan), **M4** 436 lines vs `97981f54` (6 files), 1,778 cumulative.
+- **B1:** `host/daemon/episode_finish.go` looks up `world/episode-finish-used/<approval>` for every outcome. A consumed approval on a terminal request returns 409 as at base. The used head goes to `CommitFinishRecord` only for `done`. This is the only production change (+18/−20).
+- **B2:** one behavioural row per judge-459 survivor, plus `pr-failed`/`ambiguous` rows in `TestEpisodeFinishTerminalApprovalReuse`. The new tests live in `operator_finish_record_guards_test.go` and `episode_finish_round2_test.go`, and in the store `repair-foreign-used` row.
+- **Size:** the controller accepted that round-2 fix rows take the sprint past the 1,400 first-round cap (1,778), rather than splitting already-judged code into another PR. The judge was told and scored scope on merit.
+- Census unchanged apart from the handler; no schema, `.ail`, subprocess-site, context-root or operator-action change. `FINAL_APPLY_RC 0` from its own block.
+
+**Controller (outside the sandbox, before the executor):**
+- **B1 reproduced first-party:** base `63c88ded` rc 0, `97981f54` rc 1 (`episode_finish_m3_test.go:66: record push-failed: 200 want 409`).
+- **Round trip:** `diff M4` from the plan onto a fresh `git archive 97981f54` is `diff -r` rc 0 against `st-M4` for cmd, host and docs.
+- **Focused outside leg** (874 s): accept outside / race / 1777 all `ACCEPT_OK`; daemon race budget +0.09 s. Named mutants: **all 16 judge-459 survivors KILLED** at the plan's rows, the planner's `m4-terminal-used-lookup-done-only` and `m4-terminal-non-done-consumes` KILLED, two must-live controls SURVIVED; `UNEXPECTED 0`, `GATE_RESULT issue=0`.
+- **Whole leg in parallel** (1,329 s), each equal to its base: cmd-plain 11 = base 11; daemon-plain 3 = 3; daemon-race 3 = 3 (503 s ≤ 900); verifygate 0; broker subprocess-site 0. `GATE_RESULT issue=0`. cmd-race was not run locally; CI ran it.
+- **Chrome leg skipped:** M4 changes no UI, asset or status line.
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK M4`, `ACCEPT_OK M4 fast`, `SNAPSHOT_OK M4`, `FINAL_APPLY_RC 0`; manifest 6/6, `cmp` 6/6 to `st-M4` (controller re-checked).
+
+**Commits:** plan **`56945b3f`**; **M4 `9b34e482`** through the plan's `commit-M4` gate (accept outside + 1777, `COMMIT_GUARDS_OK`), NUMSTAT 436 vs `97981f54` / 1,778 vs `63c88ded`. HEAD files `cmp`-equal to the snapshot. Secret scan `scanned=8 hits=0 control=ok`.
+
+**Stem check (iteration-459 process fix), run LATE:** the rule wants the controller to derive it before the executor. This fire delegated it to the planner's directive and ran it after the commit, before merge. Result: all 8 `TestEpisodeFinish*` tests are in M4's `DAEMON_RECORD`, and a fabricated name reads MISSING. The whole daemon compare had already matched the base fail set.
+
+**Judge** (Agent `sonnet`, ~30 min, own worktree `eval/world-iter460-r1` at `9b34e482`, restored): **PASS 85**, 0 blocking.
+- B1 fixed: every `TestEpisodeFinish*` passes (8). Reverting only the handler change fails the old test and the new `pr-failed`/`ambiguous` rows.
+- All 16 exact judge-459 edits re-applied: each KILLED at its named row, rows behavioural.
+- Its own 19 mutants: 8 KILLED, 10 SURVIVED, 1 compile failure re-anchored.
+  - The survivors are untested guards in M3a code, not regressions.
+  - Main survivor: the daemon's used-head-only repair wiring has no route or daemon row (store only).
+  - The `Base.SHA`/`ReportSHA256`/`Draft` field guards in `verifyObservedFinish` have no row.
+- Planner ids reproduce, and six judge-459 ids on M4's files are still KILLED. `j459-terminal-used-always` is an INSTRUMENT-FAILURE (its anchor was rewritten).
+- Non-vacuity shown, existing tests only extended, census 436 / 1,778 (control 1,398), no commit-creating git in new tests, race within noise.
+- Report `~/.ailang/state/world-iter460/evaluator-r1.md`, ledger `judge/mutants.ledger` (52 lines).
+- **Controller re-measured:** on the judge worktree, unmutated `TestEpisodeFinish*` rc 0. Deleting the done-only clear (non-done records consume the used head) → KILLED by `TestEpisodeFinishRecordReuseAndSingleUse` and `TestEpisodeFinishOperatorProofAC11`. Restored clean.
+
+**Gate 3b:** PR #757 CI on `9b34e482` attempt 1: verify and host build+test SUCCESS, race FAILURE on `cmd/world-publish` `TestAppsVerbSlowConfirmation` ("put object outcome is uncertain … context deadline exceeded" under its 50 ms per-phase budget; attended row-274 code outside this diff; the log's two DATA RACE blocks are the gate's own race control). Locally `-race -count=10` passes 10/10 at head and base under load ~14; attempt 2 3/3 SUCCESS. Dev moved 18 files during the fire (#741, #745, #754–#756, #758, incl. `docs/QUICKSTART.md`), so the controller updated the PR branch with dev (head `85e61f4c`, tree identical to its local `git merge-tree`) and re-ran CI: 3/3 SUCCESS. Merged `75cadb8b` (dev had taken #759, row 275 S5, in between; whole `host/store` at the merge rc 0). **Merge CI run 46404798577 attempt 1: 3/3 success.**
+
+**Found:**
+- **Round 2 by a fresh planner was fast and sufficient.** One codex run, ~24 min, killed all 16 survivors with no outside-leg surprise. Iteration 459's planner context was gone, so the directive carried the judge report and its mutant file instead. Those two artifacts were enough.
+- **Copying a previous iteration's scripts with a blanket `sed` on the iteration number also rewrites the reused worktree path** (`.wt-world-iter459-…`). One relaunch cost ~1 min. Instance 1; recorded, not a process change.
+- **Dev moved 18 files under the PR in one fire** (attended row 275 S3–S5, the OS-after-files docs, the trajectory panel removal), including `docs/QUICKSTART.md`, which many finish tests read. A PR green on a stale merge ref says nothing about the merge, so the branch was updated with dev and CI re-run on that exact tree before merging; one more attended merge still slipped in before the merge button, and merge CI covered it.
+- **New CI timing flake, instance 2 within this fire (also red on the docs-only record PR #762, race attempt 1):** `cmd/world-publish` `TestAppsVerbSlowConfirmation` (attended row 274 M1b-2) gives each store phase 50 ms and failed under CI `-race` with "context deadline exceeded"; 10/10 locally at head and base under load ~14, green on re-run. Not World loop code and not this iteration's item (one item per iteration); recorded for whoever owns row 274 M1b-2 next, with the measured cause: a fixed 50 ms per-phase store budget is tighter than a CI race runner's put.
+- **The stem rule is written for the controller, and a controller under time pressure delegates it.** The planner did the job correctly here, but the rule's point is an independent check. Running it late (after the executor) still caught nothing missing.
+
+**Progress:** 1.0: clauses 1–7 MET; goal unmoved. On `dev`:
+- the runner records an observed PR's finish through `record-observed` and one W28 transaction;
+- the PR URL compare tolerates owner/repo case;
+- the terminal finish's single-use guarantee is restored.
+
+**Ruled out:**
+- **Splitting M1+M2 into their own PR and parking M3a for S11d:** judge-459 found M1 and M2 sound and B1 small. Re-judging the same code twice would cost a CI and a judge round for no new evidence.
+- **Re-planning S11c from scratch:** M1–M3a were judged sound apart from B1/B2.
+- **Running the Chrome leg on M4:** no UI or asset change.
+
+**Next:** row 243 **V4 S11d**:
+- detach and revoke after the record, with a terminal action state for the finished action;
+- judge-460's carries: a route-level row for the used-head repair wiring, rows for the `Base.SHA`/`ReportSHA256`/`Draft` field guards in `verifyObservedFinish`;
+- then the S11b §8 remainder (dispatched-but-unproven push line, undispatched expiry, definitive push rejection, successor finish, second runner process, N3, start-to-PR Chrome).
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A).
