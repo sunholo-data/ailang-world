@@ -25,17 +25,19 @@ const OperatorLocalCommitDone = "local-commit-done"
 var operatorLocalOID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type OperatorFinishJournal struct {
-	Checks      []OperatorFinishCheck
-	Commit      OperatorFinishLocalCommit
-	CommitKey   OperatorStepKey
-	CommitPhase string
-	OpenCheck   bool
-	Push        string // S10c: the reserved push's identity, request@decision, once a read-back verified the card
-	PushKey     OperatorStepKey
-	PushPhase   string               // S11: reserved (version 1 admitted, 2 dispatched) or observed
-	Pushed      OperatorFinishPushed // S11: the observed push receipt
-	PR          OperatorFinishPR
-	PRPending   bool
+	Checks                 []OperatorFinishCheck
+	Commit                 OperatorFinishLocalCommit
+	CommitKey              OperatorStepKey
+	CommitPhase            string
+	OpenCheck              bool
+	Push                   string // S10c: the reserved push's identity, request@decision, once a read-back verified the card
+	PushKey                OperatorStepKey
+	PushPhase              string               // S11: reserved (version 1 admitted, 2 dispatched) or observed
+	Pushed                 OperatorFinishPushed // S11: the observed push receipt
+	PR                     OperatorFinishPR
+	PRPending              bool
+	PRStartedAt, PRVersion int64
+	RecordRef              string
 }
 
 // ReadOperatorFinishJournal projects only typed check and commit receipts.
@@ -45,9 +47,9 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 	if err := c.operatorAccess(ctx); err != nil {
 		return out, err
 	}
-	rows, err := c.db.QueryContext(ctx, `SELECT s.kind,s.identity,s.phase,s.version,s.owner,s.receipt
+	rows, err := c.db.QueryContext(ctx, `SELECT s.kind,s.identity,s.phase,s.version,s.owner,s.created_at,s.receipt
 		FROM operator_action_steps s JOIN operator_actions a ON a.id=s.action_id
-		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit','push','pull-request')
+		WHERE a.id=? AND a.generation=? AND a.digest=? AND a.kind='finish' AND s.kind IN ('checks','commit','push','pull-request','record')
 		ORDER BY s.rowid`, action.ID, action.Generation, action.Digest[:])
 	if err != nil {
 		return out, err
@@ -57,7 +59,8 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 		key := OperatorStepKey{Action: action}
 		var phase string
 		var raw []byte
-		if err := rows.Scan(&key.Kind, &key.Identity, &phase, &key.Version, &key.Owner, &raw); err != nil {
+		var at int64
+		if err := rows.Scan(&key.Kind, &key.Identity, &phase, &key.Version, &key.Owner, &at, &raw); err != nil {
 			return out, err
 		}
 		switch {
@@ -87,6 +90,15 @@ func (c *Credentials) ReadOperatorFinishJournal(ctx context.Context, action Oper
 				return OperatorFinishJournal{}, ErrOperatorConflict
 			}
 			out.PRPending = phase == "reserved" && key.Version == 2
+			out.PRStartedAt, out.PRVersion = at, key.Version
+		case key.Kind == "record":
+			if key.Version == 3 && key.Owner == out.PushKey.Owner && key.Identity == out.Push {
+				var receipt OperatorFinishRecordReceipt
+				if json.Unmarshal(raw, &receipt) != nil {
+					return OperatorFinishJournal{}, ErrOperatorConflict
+				}
+				out.RecordRef = receipt.Ref
+			}
 		case phase == "reserved":
 			out.OpenCheck = true
 		default:

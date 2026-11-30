@@ -112,6 +112,9 @@ func (j OperatorFinishJournal) RemoteStatus(request, href string, now, expiresAt
 		case "MERGED":
 			line += " (merged)"
 		}
+		if j.RecordRef != "" {
+			line += "; finish recorded"
+		}
 		return line
 	case j.PRPending:
 		return line + "pull request dispatched; outcome unproven, checking GitHub without another create"

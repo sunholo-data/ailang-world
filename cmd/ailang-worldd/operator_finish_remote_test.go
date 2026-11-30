@@ -168,6 +168,8 @@ esac
 		docs := string(readStartFixtureFile(t, "../../docs/QUICKSTART.md"))
 		fixture := "uncertain"
 		switch {
+		case strings.HasSuffix(suffix, "; finish recorded"):
+			fixture = "recorded"
 		case strings.HasPrefix(suffix, "PR approval expired"):
 			fixture = "expired"
 		case strings.HasSuffix(suffix, " (closed)"):
@@ -418,7 +420,13 @@ esac
 		journalStep(t, "pull-request", "observed", 3)
 		checkPR(t, true)
 		status(t, "pull request "+url, url)
-		refuse("once", store.ErrOperatorMissing, "", turn)
+		refuse("once", store.ErrOperatorMissing, "", func() error {
+			return f.env.finishRemote(ctx, f.c, f.h, f.src)
+		})
+	})
+	t.Run("pr/record-observed", func(t *testing.T) {
+		p.recordObserved(t, row, card, scope.ExpiresAt, turn, refs, pushes, log, snapshot)
+		status(t, "pull request "+url+"; finish recorded", url)
 	})
 }
 

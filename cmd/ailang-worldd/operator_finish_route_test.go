@@ -119,6 +119,8 @@ func newFinishRoute(t *testing.T) *finishRoute {
 	checks, outcomes := 0, 0
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
+	var recordGate func(*http.Request) (forward, dropReply bool)
+	recordPosts := 0
 	var reportFetched func() // S10c: a concurrent writer while the runner reads the report
 	// S10d (judge-454 N4): only a GET of the exact world objects the read-back names (the linked
 	// card's decision and its request) is read from the real daemon; every other method or object
@@ -179,6 +181,36 @@ func newFinishRoute(t *testing.T) *finishRoute {
 				checks++
 				w.Header().Set("Content-Type", "text/event-stream")
 				fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", `{"exit_code":0}`)
+			case "/v1/episodes/" + start.Episode + "/finish":
+				if r.Method != http.MethodPost || recordGate == nil {
+					t.Errorf("unexpected finish record operation: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				recordPosts++
+				forward, drop := recordGate(r)
+				if !forward {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				dst, err := http.NewRequestWithContext(r.Context(), r.Method, srv.URL+r.URL.Path, r.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dst.Header = r.Header.Clone()
+				res, err := srv.Client().Do(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer res.Body.Close()
+				if drop && res.StatusCode == http.StatusOK {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				w.WriteHeader(res.StatusCode)
+				if _, err := io.Copy(w, res.Body); err != nil {
+					t.Fatal(err)
+				}
 			case "/v1/head":
 				fmt.Fprint(w, h)
 			case "/v1/worlds/" + h:
@@ -219,7 +251,7 @@ func newFinishRoute(t *testing.T) *finishRoute {
 		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, rep: &rep, checks: &checks, outcomes: &outcomes,
 		activeID: &activeID, statusHref: &statusHref, reportDown: &reportDown, reportMalformed: &reportMalformed,
 		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw,
-		capture: &capture, refused: &refused}
+		capture: &capture, refused: &refused, recordGate: &recordGate, recordPosts: &recordPosts}
 }
 
 // finishRoute is newFinishRoute's rig; the pointers are the fake daemon's own state.
@@ -243,6 +275,8 @@ type finishRoute struct {
 	proxied                       func(method, path string) bool
 	raw                           []byte
 	capture                       *bool
+	recordGate                    *func(*http.Request) (bool, bool)
+	recordPosts                   *int
 }
 
 func TestOperatorFinishRouteWorker(t *testing.T) {
@@ -419,6 +453,7 @@ func testOperatorFinishRoute(t *testing.T, ready bool) {
 		run: run, bare: bare, trace: trace, change: change, effectTrace: effectTrace, startWire: startWire,
 		checks: checks, outcomes: outcomes, malformed: x.reportMalformed, fetched: x.reportFetched, request: request,
 		objects: x.objects, objectReads: x.objectReads, proxied: x.proxied, capture: x.capture, refused: x.refused,
+		recordGate: x.recordGate, recordPosts: x.recordPosts,
 		signVerb: func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }}
 	probe.inputs(t)
 	probe.catalogue(t)
@@ -535,6 +570,8 @@ type finishRechecks struct {
 	refused                          *[]string
 	request                          func(method, path string, input any, out any) string
 	signVerb                         func([]byte) []byte
+	recordGate                       *func(*http.Request) (bool, bool)
+	recordPosts                      *int
 }
 
 // Observe the entire credentials store (including action generations, passkey

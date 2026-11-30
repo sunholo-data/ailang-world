@@ -2294,6 +2294,14 @@ local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID 
 local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL (merged)
 ```
 
+When the runner confirms that both World registry heads name the finish
+record, the card and `finish-status` show:
+
+<!-- operator-finish-pr-recorded-fixture -->
+```text
+local commit COMMIT-SHA pushed to refs/heads/BRANCH; PR confirmation REQUEST-ID verified; pull request PR-URL; finish recorded
+```
+
 If the branch already exists on the remote at another commit, the runner prints
 `the approved branch already exists on the remote at another commit; the local
 commit is retained and nothing was pushed`. If a push was dispatched and its

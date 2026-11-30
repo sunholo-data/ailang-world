@@ -27,6 +27,10 @@ func finishSHA(data []byte) string {
 // writeOperatorProof never puts the proof itself on disk. Its hash is beside
 // the independently protected credentials store, not in the episode worktree.
 func writeOperatorProof(credentials, episode, phase string) (string, error) {
+	return writeBoundOperatorProof(credentials, episode, phase, "", time.Now().Unix())
+}
+
+func writeBoundOperatorProof(credentials, episode, phase, evidence string, now int64) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -44,7 +48,8 @@ func writeOperatorProof(credentials, episode, phase string) (string, error) {
 		SHA256    string `json:"sha256"`
 		Phase     string `json:"phase"`
 		ExpiresAt int64  `json:"expires_at"`
-	}{finishSHA([]byte(proof)), phase, time.Now().Unix() + 300})
+		Evidence  string `json:"evidence,omitempty"`
+	}{finishSHA([]byte(proof)), phase, now + 300, evidence})
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +77,11 @@ func writeOperatorProof(credentials, episode, phase string) (string, error) {
 }
 
 func finishOperatorPost(ctx context.Context, c *client, credentials, ep string, input daemon.FinishRequest, out any) error {
-	proof, err := writeOperatorProof(credentials, ep, input.Phase)
+	return finishOperatorPostAt(ctx, c, credentials, ep, input, out, time.Now().Unix())
+}
+
+func finishOperatorPostAt(ctx context.Context, c *client, credentials, ep string, input daemon.FinishRequest, out any, now int64) error {
+	proof, err := writeBoundOperatorProof(credentials, ep, input.Phase, input.Evidence, now)
 	if err != nil {
 		return err
 	}

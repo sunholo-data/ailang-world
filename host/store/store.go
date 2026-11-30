@@ -616,16 +616,20 @@ func (s *Store) PutObject(ctx context.Context, o Object) (err error) {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx,
+	if err := putObjectTx(ctx, tx, o); err != nil {
+		return fmt.Errorf("store: put object %q: %w", o.Hash.String(), err)
+	}
+	return s.finishDurable(ctx, "put object", tx)
+}
+
+func putObjectTx(ctx context.Context, tx *sql.Tx, o Object) error {
+	_, err := tx.ExecContext(ctx,
 		`INSERT OR IGNORE INTO objects
 			(hash_ref, interface_hash_ref, semantic_id, provenance, payload)
 		 VALUES (?, ?, ?, ?, ?);`,
 		o.Hash.String(), o.InterfaceHash.String(), o.SemanticID, o.Provenance, o.Payload,
 	)
-	if err != nil {
-		return fmt.Errorf("store: put object %q: %w", o.Hash.String(), err)
-	}
-	return s.finishDurable(ctx, "put object", tx)
+	return err
 }
 
 // GetObject loads an immutable object by its HashRef. It returns (Object{}, nil,
