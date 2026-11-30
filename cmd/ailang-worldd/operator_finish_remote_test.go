@@ -138,10 +138,12 @@ esac
 		t.Fatal(err)
 	}
 	repo := f.f.r.f
-	headPath := filepath.Join(presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir"), "HEAD")
+	admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
 	snapshot := func() [7]string {
 		state := p.state(t)
-		return [7]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason(), serviceFileHash(headPath)}
+		worktree := finishRecordFixtureFiles(t, filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
+			filepath.Join(admin, "gitdir"), filepath.Join(admin, "index"))
+		return [7]string{strings.Join(state[:], "|"), p.cardRows(t), pushes(), refs(), log("writes"), reason(), string(worktree[:])}
 	}
 	refuse := func(name string, want error, reads string, run func() error) {
 		t.Helper()

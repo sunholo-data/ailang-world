@@ -77,6 +77,18 @@ func TestEpisodeFinishTerminalApprovalReuse(t *testing.T) {
 			}
 		})
 	}
+	t.Run("done-without-pr-number", func(t *testing.T) {
+		bad := record
+		bad.PR.Number = 0
+		attempt := in
+		attempt.Record = &bad
+		before, credentials := worldBytes(t), finishTerminalCredentials(t, d)
+		code, body := post(attempt)
+		if code != http.StatusForbidden || !strings.Contains(body, "done requires an open PR") ||
+			heads(t) != [2]hashref.HashRef{} || worldBytes(t) != before || finishTerminalCredentials(t, d) != credentials {
+			t.Fatalf("terminal done without a PR number changed state or was accepted: %d %s", code, body)
+		}
+	})
 	if code, body := post(in); code != http.StatusOK {
 		t.Fatalf("record done: %d %s", code, body)
 	}
@@ -94,4 +106,19 @@ func TestEpisodeFinishTerminalApprovalReuse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func finishTerminalCredentials(t *testing.T, d *Daemon) [3]hashref.HashRef {
+	t.Helper()
+	var result [3]hashref.HashRef
+	for i, suffix := range []string{"", "-wal", "-journal"} {
+		raw, err := os.ReadFile(d.credentialsPath + suffix)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err == nil {
+			result[i] = hashref.SumSHA256(raw)
+		}
+	}
+	return result
 }
