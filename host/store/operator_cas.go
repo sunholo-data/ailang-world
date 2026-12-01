@@ -117,6 +117,10 @@ func (c *Credentials) ConfirmOperatorAction(ctx context.Context, cas OperatorCAS
 // ClaimOperatorAction arbitrates one fresh claim. Runner effect readiness and
 // the shared kernel episode lock are prerequisites of the future runner.
 func (c *Credentials) ClaimOperatorAction(ctx context.Context, cas OperatorCAS, runner OperatorOwner, now int64) error {
+	return c.claimOperatorAction(ctx, cas, runner, now, nil)
+}
+
+func (c *Credentials) claimOperatorAction(ctx context.Context, cas OperatorCAS, runner OperatorOwner, now int64, successor *OperatorFinishSuccessor) error {
 	if err := c.operatorAccess(ctx); err != nil {
 		return err
 	}
@@ -152,6 +156,11 @@ func (c *Credentials) ClaimOperatorAction(ctx context.Context, cas OperatorCAS, 
 		runner.Nonce, cas.ID, cas.Digest[:], cas.Generation, now)
 	if err := operatorChangedOne(res, err); err != nil {
 		return err
+	}
+	if successor != nil {
+		if err := carryOperatorFinishSource(ctx, tx, row, runner.Nonce, now, *successor); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -35,6 +35,10 @@ import (
 // with one approved change, a bare local remote, fake gh and git, the real daemon behind an httptest
 // server, and the fake daemon the runner reaches (check MCP, report, world objects by name only).
 func newFinishRoute(t *testing.T) *finishRoute {
+	return newFinishRouteWithHistory(t, false)
+}
+
+func newFinishRouteWithHistory(t *testing.T, history bool) *finishRoute {
 	t.Helper()
 	f := newOperatorLaunchRigWithRemote(t, fakeLaunchMarker+"exit 0\n", "private-task-fixture-marker", fixtureFinishRemote)
 	if out := f.tick(t); !strings.Contains(out, ": stopped") {
@@ -74,6 +78,13 @@ func newFinishRoute(t *testing.T) *finishRoute {
 		t.Fatal(err)
 	}
 
+	rep := daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
+		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: filename, Op: "write", Count: 1}}}}
+	h := hashref.SumSHA256([]byte("selected world")).String()
+	var expectedCommit []byte
+	if history {
+		expectedCommit = seedRetainedFinishHistory(t, f.c.World, rep, start.Checks[0], h)
+	}
 	const origin = "http://localhost:7644"
 	log := &syncBuffer{}
 	d, err := daemon.New(ctx, daemon.Config{DBPath: f.c.World, CredentialsPath: f.creds, BindHost: daemon.DefaultBindHost,
@@ -114,9 +125,6 @@ func newFinishRoute(t *testing.T) *finishRoute {
 		return string(raw)
 	}
 
-	rep := daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
-		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: filename, Op: "write", Count: 1}}}}
-	h := hashref.SumSHA256([]byte("selected world")).String()
 	checks, outcomes := 0, 0
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
@@ -219,10 +227,14 @@ func newFinishRoute(t *testing.T) *finishRoute {
 			case "/v1/log/1":
 				_ = json.NewEncoder(w).Encode(wireEntry{Header: wireHeader{EntryIndex: 1, SemanticsEpoch: 1, Interpreter: h}})
 			case "/v1/commit":
+				wire, readErr := io.ReadAll(r.Body)
 				var commit demoCommit
-				if r.Header.Get("Authorization") != "Bearer "+f.token || json.NewDecoder(r.Body).Decode(&commit) != nil ||
+				if r.Header.Get("Authorization") != "Bearer "+f.token || readErr != nil || json.Unmarshal(wire, &commit) != nil ||
 					len(commit.Objects) != 1 || commit.Objects[0].SemanticID != taskOutcomeSemanticID {
 					t.Errorf("check outcome writer crossed the pinned evidence seam")
+				}
+				if history && !bytes.Equal(wire, expectedCommit) {
+					t.Fatalf("runner emitted different commit bytes than the stored history")
 				}
 				outcomes++
 				_ = json.NewEncoder(w).Encode(map[string]string{"selectedHead": commit.NextWorld.Ref})
@@ -249,7 +261,7 @@ func newFinishRoute(t *testing.T) *finishRoute {
 		t.Fatal(err)
 	}
 	return &finishRoute{f: f, ctx: ctx, start: start, filename: filename, change: change, repo: repo, bare: bare, remoteHead: remoteHead,
-		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, rep: &rep, checks: &checks, outcomes: &outcomes,
+		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, origin: origin, rep: &rep, checks: &checks, outcomes: &outcomes,
 		activeID: &activeID, statusHref: &statusHref, reportDown: &reportDown, reportMalformed: &reportMalformed,
 		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw,
 		capture: &capture, refused: &refused, recordGate: &recordGate, recordPosts: &recordPosts}
@@ -266,6 +278,7 @@ type finishRoute struct {
 	effectTrace                   string
 	log                           *syncBuffer
 	srv                           *httptest.Server
+	origin                        string
 	request                       func(method, path string, input any, out any) string
 	rep                           *daemon.EpisodeReport
 	checks, outcomes              *int

@@ -126,6 +126,12 @@ func finishPreDispatchFence(ctx context.Context, c runnerConfig, src operatorSta
 	if err != nil || strings.TrimSpace(subject) != r.Title {
 		return errOperatorFinishPreDispatch
 	}
+	if m.Successor != nil {
+		snapshot, _, err := g.snapshot(ctx, start)
+		if err != nil || len(snapshot.Paths) != 0 || snapshot.Config != m.Commit.Snapshot.Config {
+			return errOperatorFinishPreDispatch
+		}
+	}
 	if body != r.Body {
 		return errOperatorFinishPreDispatch
 	}

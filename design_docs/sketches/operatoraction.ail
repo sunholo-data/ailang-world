@@ -358,13 +358,13 @@ tests [
   (("abc", "vr-1", "reserved", 1, true, false),
    "local commit abc retained; PR confirmation vr-1 expired after the push was admitted; no push was dispatched and the commit stays local"),
   (("abc", "vr-1", "", 0, true, false),
-   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
+   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed"),
   (("abc", "vr-1", "reserved", 2, true, false),
    "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push"),
   (("abc", "vr-1", "observed", 1, true, false),
-   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
+   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed"),
   (("abc", "vr-1", "reserved", 3, true, false),
-   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
+   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed"),
   (("abc", "vr-1", "reserved", 2, false, true),
    "local commit abc retained; PR confirmation vr-1 verified; push rejected; the runner stopped before opening a pull request"),
   (("abc", "vr-1", "reserved", 1, false, true),
@@ -379,7 +379,7 @@ tests [
   else if expired
   then if phase == "reserved" && version == 1
        then "${line}expired after the push was admitted; no push was dispatched and the commit stays local"
-       else "${line}expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
+       else "${line}expired before the push was admitted; the commit stays local and unpushed"
   else "${line}verified; the push is admitted until the card expires"
 }
 

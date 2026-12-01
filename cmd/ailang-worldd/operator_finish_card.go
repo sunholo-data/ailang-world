@@ -95,10 +95,6 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	if err != nil {
 		return err
 	}
-	hasLabel, err := auth.prepare(ctx)
-	if err != nil {
-		return err
-	}
 	lock, err := store.OpenOperatorEpisodeLock(c.Credentials, row.Episode)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return operatorFinishBusy(row.ID)
@@ -110,6 +106,15 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 	// The commit is durable, so the signed deadline proves what was approved (as an observation
 	// does); the card is a new key's authority and carries its own expiry.
 	if _, err := verifyOperatorFinishPrep(ctx, ro, a, min(src.clock(), row.ExpiresAt-1), cas, row.Owner); err != nil {
+		return err
+	}
+	if m.Successor != nil {
+		if err := e.verifyRetainedFinish(ctx, c, src, ro, row, m); err != nil {
+			return err
+		}
+	}
+	hasLabel, err := auth.prepare(ctx)
+	if err != nil {
 		return err
 	}
 	card, err := e.freezeFinishCard(ctx, c, ro, row, a, m, auth.Repo, hasLabel, src.clock())

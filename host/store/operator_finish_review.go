@@ -33,6 +33,7 @@ type OperatorFinishReview struct {
 	Checks                                    []StartCheck
 	Protected, Unattributed                   []string
 	Commit                                    OperatorLocalCommit
+	Successor                                 *OperatorFinishSuccessor `json:",omitempty"`
 }
 
 func (v OperatorFinishReview) Action(generation int64, ready bool) (approval.OperatorAction, error) {
@@ -50,6 +51,9 @@ func (v OperatorFinishReview) Action(generation int64, ready bool) (approval.Ope
 		Resolution: []approval.OperatorResolved{{Name: "finish_catalogue", Value: strconv.FormatInt(generation, 10)},
 			{Name: "finish_manifest", Value: string(manifest)}},
 		Review: fmt.Sprintf("Prepare local commit for %s (%s pull request review follows)\n%s", v.Episode, intent, manifest),
+	}
+	if v.Successor != nil {
+		a.Review = fmt.Sprintf("Review retained commit %s for %s (%s pull request review follows)\n%s", v.Successor.SHA, v.Episode, intent, manifest)
 	}
 	_, err = approval.OperatorReviewDigest(a)
 	return a, err
