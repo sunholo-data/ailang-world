@@ -134,6 +134,9 @@ type ExecHandler struct {
 	profile        *ExecProfile
 	sandbox        *ExecSandbox
 	worktree       string
+	workspaceRoot  string
+	stateDir       string
+	operatorHome   string
 	cache          string // <state>/exec-cache/<ep>/<project>
 	settingsPath   string // <state>/exec/<ep>.<project>.srt.json
 	settings       []byte // the canonical rendering
@@ -180,7 +183,8 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 		}
 		readRoots = append(readRoots, r, real)
 	}
-	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, worktree: cfg.Worktree, maxOutput: cfg.MaxOutputBytes,
+	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, worktree: cfg.Worktree,
+		workspaceRoot: cfg.WorkspaceRoot, stateDir: cfg.StateDir, operatorHome: home, maxOutput: cfg.MaxOutputBytes,
 		episode: cfg.Episode, log: cfg.Log, seedBudget: execSeedBindBudget, seedCommand: defaultSeedCommand, incarnation: seedIncarnation,
 		cache:        filepath.Join(cfg.StateDir, "exec-cache", cfg.Episode, cfg.Profile.Project),
 		settingsPath: filepath.Join(cfg.StateDir, "exec", cfg.Episode+"."+cfg.Profile.Project+".srt.json")}

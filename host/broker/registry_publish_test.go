@@ -1199,6 +1199,10 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// launches through runBounded.
 		"host/broker/handlers.go": {driveBrokerDryRunPublish, driveAilangToolPolicyTool, driveAilangToolRun,
 			driveExecHostNode, driveExecChild, driveWorktreeSnapshot},
+		// Row 145: Workspace.ExecLong spawns its detached srt host node and
+		// child trampoline directly in exec_long.go; both environments must be
+		// scrubbed like every other World subprocess.
+		"host/broker/exec_long.go": {driveExecLongHostNode, driveExecLongChild},
 		"host/archive/archive.go": {driveArchiveVersionProbe},
 		"host/capsule/capsule.go": {driveCapsuleRun},
 		"host/pkgproj/pkgproj.go": {drivePkgprojCrossCheck},

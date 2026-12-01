@@ -106,6 +106,11 @@ var contextRootPins = map[string]int{
 	// design V24) fed directly from this root; Git subprocesses only, no Store
 	// call.
 	"host/broker/handlers_exec.go|NewExecHandler|Background": 1,
+	// Row 145: ExecLongManager.Start spawns a detached background run bounded
+	// directly by cmd.LongTimeoutMS, and superviseRun bounds post-exit protected
+	// path & worktree-delta finalization under a 10 s timeout; no Store call.
+	"host/broker/exec_long.go|Start|Background":        1,
+	"host/broker/exec_long.go|superviseRun|Background": 1,
 	// Row 257: the exec cache seed copy runs on its own clock, started at bind
 	// inside the ctx-less BinderFor or by a call that found no copy; one
 	// attempt is bounded by execSeedBindBudget (60 s) fed directly from this

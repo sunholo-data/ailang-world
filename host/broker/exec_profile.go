@@ -32,6 +32,10 @@ const ExecProfileVersion = "world/exec-profile/v1"
 // to coordinator.HandlerCap by a daemon test.
 const ExecMaxTimeoutMS = 9000
 
+// ExecLongMaxTimeoutMS is the default operator ceiling for a command's
+// long_timeout_ms (row 145 §4.3, D-145-3 = A, --exec-long-max-ms): 30 minutes.
+const ExecLongMaxTimeoutMS = 1_800_000
+
 // execMaxArgs is the plan's argument bound (§4.1), which max_args cannot exceed.
 const execMaxArgs = 16
 
@@ -135,7 +139,43 @@ func decodeField(field string, raw json.RawMessage, v any) error {
 
 // ParseExecProfile reads a profile's bytes once, validates every field this
 // host relies on and resolves each command's argv[0] on the profile path.
+// Any command declaring long_timeout_ms is bounded by ExecLongMaxTimeoutMS.
 func ParseExecProfile(data []byte) (*ExecProfile, error) {
+	return parseExecProfile(data, ExecLongMaxTimeoutMS)
+}
+
+// ParseExecProfileWithLongMax reads a profile's bytes like ParseExecProfile,
+// validating each command's optional long_timeout_ms against maxLongMS
+// (--exec-long-max-ms; 0 uses ExecLongMaxTimeoutMS).
+func ParseExecProfileWithLongMax(data []byte, maxLongMS int) (*ExecProfile, error) {
+	if maxLongMS == 0 {
+		maxLongMS = ExecLongMaxTimeoutMS
+	}
+	if maxLongMS < 0 {
+		return nil, profileErr("long_timeout_ms", "operator cap %d must be at least 1", maxLongMS)
+	}
+	return parseExecProfile(data, maxLongMS)
+}
+
+// ValidateLongTimeoutCap checks that every command's long_timeout_ms fits
+// within maxLongMS (0 uses ExecLongMaxTimeoutMS).
+func (p *ExecProfile) ValidateLongTimeoutCap(maxLongMS int) error {
+	if maxLongMS == 0 {
+		maxLongMS = ExecLongMaxTimeoutMS
+	}
+	if maxLongMS < 0 {
+		return profileErr("long_timeout_ms", "operator cap %d must be at least 1", maxLongMS)
+	}
+	for _, id := range sortedKeys(p.Commands) {
+		c := p.Commands[id]
+		if c.LongTimeoutMS < 0 || c.LongTimeoutMS > maxLongMS {
+			return profileErr("commands."+id+".long_timeout_ms", "%d is outside 0–%d (D-145-3)", c.LongTimeoutMS, maxLongMS)
+		}
+	}
+	return nil
+}
+
+func parseExecProfile(data []byte, maxLongMS int) (*ExecProfile, error) {
 	top, err := strictObject("profile", data, "profile", "project", "root", "path", "env", "read_roots", "caches",
 		"timeout_ms", "commands", "probe", "protected")
 	if err != nil {
@@ -257,7 +297,7 @@ func ParseExecProfile(data []byte) (*ExecProfile, error) {
 		return nil, profileErr("commands", "is empty")
 	}
 	for id, raw := range commands {
-		c, err := parseExecCommand(id, raw, p.Path)
+		c, err := parseExecCommand(id, raw, p.Path, maxLongMS)
 		if err != nil {
 			return nil, err
 		}
@@ -339,12 +379,12 @@ func execEnvNameOk(field, name string) error {
 	return nil
 }
 
-func parseExecCommand(id string, raw json.RawMessage, path []string) (ExecProfileCommand, error) {
+func parseExecCommand(id string, raw json.RawMessage, path []string, maxLongMS int) (ExecProfileCommand, error) {
 	field := "commands." + id
 	if !execCommandIDPattern.MatchString(id) {
 		return ExecProfileCommand{}, profileErr("commands", "command id %q does not match %s", id, execCommandIDPattern)
 	}
-	m, err := strictObject(field, raw, "argv", "flags", "positional", "suffixes", "max_args", "passthrough")
+	m, err := strictObject(field, raw, "argv", "flags", "positional", "suffixes", "max_args", "passthrough", "long_timeout_ms")
 	if err != nil {
 		return ExecProfileCommand{}, err
 	}
@@ -368,7 +408,8 @@ func parseExecCommand(id string, raw json.RawMessage, path []string) (ExecProfil
 	for _, k := range []struct {
 		key string
 		dst any
-	}{{"positional", &c.Positional}, {"suffixes", &c.Suffixes}, {"max_args", &c.MaxArgs}, {"passthrough", &c.Passthrough}} {
+	}{{"positional", &c.Positional}, {"suffixes", &c.Suffixes}, {"max_args", &c.MaxArgs}, {"passthrough", &c.Passthrough},
+		{"long_timeout_ms", &c.LongTimeoutMS}} {
 		if raw, ok := m[k.key]; ok {
 			if err := decodeField(field+"."+k.key, raw, k.dst); err != nil {
 				return c, err
@@ -393,6 +434,9 @@ func parseExecCommand(id string, raw json.RawMessage, path []string) (ExecProfil
 	}
 	if c.Passthrough != "" && c.Passthrough != ExecPassthrough {
 		return c, profileErr(field+".passthrough", "%q is not %q", c.Passthrough, ExecPassthrough)
+	}
+	if c.LongTimeoutMS < 0 || c.LongTimeoutMS > maxLongMS {
+		return c, profileErr(field+".long_timeout_ms", "%d is outside 0–%d (D-145-3)", c.LongTimeoutMS, maxLongMS)
 	}
 	c.Argv0, c.Argv0SHA256, err = resolveArgv0(c.Argv[0], path)
 	if err != nil {
