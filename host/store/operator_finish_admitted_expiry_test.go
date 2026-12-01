@@ -30,23 +30,33 @@ func admittedExpiryFixture(t *testing.T) (*Credentials, OperatorCAS, OperatorFin
 	}
 	cas.Generation++
 	vrPut(t, c, card.Row("w1"), card.CreatedAt)
-	digest, _ := hex.DecodeString(card.Digest)
-	challenge, _ := hex.DecodeString(card.Challenge)
-	msg, err := approval.VerbMessage([32]byte(digest), [32]byte(challenge), card.ExpiresAt)
+	by := use.Format + ":" + use.Name
+	decision := approveExpiryVerb(t, c, card.Row("w1"))
+	if err := c.ReserveOperatorFinishPush(ctx, cas, owner, card, by, decision, card.CreatedAt+20); err != nil {
+		t.Fatal(err)
+	}
+	cas.Generation++
+	return c, cas, card, card.Request + "@" + decision
+}
+
+func approveExpiryVerb(t *testing.T, c *Credentials, row VerbRequestRow) string {
+	t.Helper()
+	ctx := testCtx(t)
+	signer := approvaltest.NewSigner(93)
+	use := ApproverUse{Name: "expiry-fixture", Format: "ssh", PublicKey: signer.PublicKey().Blob}
+	digest, _ := hex.DecodeString(row.Digest)
+	challenge, _ := hex.DecodeString(row.Challenge)
+	msg, err := approval.VerbMessage([32]byte(digest), [32]byte(challenge), row.ExpiresAt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	artifact := signer.Sign(approval.VerbNamespace, msg)
 	decision := hashref.SumSHA256(artifact).String()
 	by := use.Format + ":" + use.Name
-	if err := c.ConsumeVerbRequest(ctx, card.Request, card.Digest, use, by, artifact, decision, card.CreatedAt+10); err != nil {
+	if err := c.ConsumeVerbRequest(ctx, row.RequestID, row.Digest, use, by, artifact, decision, row.CreatedAt+10); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ReserveOperatorFinishPush(ctx, cas, owner, card, by, decision, card.CreatedAt+20); err != nil {
-		t.Fatal(err)
-	}
-	cas.Generation++
-	return c, cas, card, card.Request + "@" + decision
+	return decision
 }
 
 func TestOperatorFinishAdmittedExpiry(t *testing.T) {
@@ -91,6 +101,20 @@ func TestOperatorFinishAdmittedExpiry(t *testing.T) {
 		j.CommitKey.Action, j.PushKey.Action = cas, cas
 		if err != nil || journalErr != nil || !reflect.DeepEqual(frozen, kept) || !reflect.DeepEqual(after, j) {
 			t.Fatalf("expiry lost durable evidence: %+v %v %v", after, err, journalErr)
+		}
+	})
+	t.Run("approved-unlinked-request", func(t *testing.T) {
+		c, cas, card, push := admittedExpiryFixture(t)
+		other := vrRow(t, 2, "w1", card.CreatedAt)
+		vrPut(t, c, other, other.CreatedAt)
+		decision := approveExpiryVerb(t, c, other)
+		operatorExec(t, c, "UPDATE operator_action_steps SET identity=? WHERE kind='push' AND identity=?", other.RequestID+"@"+decision, push)
+		before := cleanupStoreEvidence(t, c)
+		if row, err := c.NextOperatorFinishCard(ctx, card.ExpiresAt); !errors.Is(err, ErrOperatorMissing) || row.ID != "" || cleanupStoreEvidence(t, c) != before {
+			t.Fatalf("expiry selected the push of an unlinked approval: %q, %v", row.ID, err)
+		}
+		if err := c.ExpireOperatorFinishCard(ctx, cas, "runner", card, card.ExpiresAt); !errors.Is(err, ErrOperatorConflict) || cleanupStoreEvidence(t, c) != before {
+			t.Fatalf("expiry crossed the unlinked approval: %v", err)
 		}
 	})
 	for _, tc := range []struct{ name, edit string }{

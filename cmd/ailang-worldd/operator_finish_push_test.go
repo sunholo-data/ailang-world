@@ -49,6 +49,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 	}
 	branch := p.start.Branch
 	pushLog := filepath.Join(f.home, "git-push-log")
+	readWitness := filepath.Join(f.home, "git-expiry-read")
 	witness := filepath.Join(f.home, "push-lock-witness")
 	binary, err := os.Executable()
 	if err != nil {
@@ -63,6 +64,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 	writeFinishTestTool(t, &f.c, f.c.ToolDirs[0], "git", "for arg; do case \"$arg\" in fetch|clone|pull|send-pack|fetch-pack|receive-pack|upload-pack|remote|submodule) touch "+shellQuote(p.trace)+"; exit 96;; esac; done\n"+
 		"case \" $* \" in *' ls-remote --symref '*) exec "+shellQuote(repo.git)+" --git-dir=/dev/null ls-remote --symref -- "+shellQuote(p.bare)+" HEAD;;\n"+
 		"*' ls-remote --heads '*|*' push '*)\n"+
+		"  case \" $* \" in *' ls-remote --heads '*) if [ -e "+shellQuote(readWitness+".enabled")+" ]; then printf '%s\\n' \"$*\" >> "+shellQuote(readWitness)+"; fi;; esac\n"+
 		"  case \" $* \" in *' push '*) printf '%s\\n' \"$*\" >> "+shellQuote(pushLog)+"; if [ -e "+shellQuote(witness+".enabled")+" ]; then "+checkLock+" fi; if [ -e "+shellQuote(race)+" ]; then "+shellQuote(repo.git)+" --git-dir="+shellQuote(p.bare)+" update-ref refs/heads/"+branch+" "+other+"; fi;; esac\n"+
 		"  n=$#; for a; do [ \"$a\" = "+shellQuote(fixtureFinishRemote)+" ] && a="+shellQuote(p.bare)+"; set -- \"$@\" \"$a\"; done; shift \"$n\"; exec "+shellQuote(repo.git)+" \"$@\";;\n"+
 		"esac\n"+
@@ -190,7 +192,17 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 	// A crash after the write-ahead record and before the push left: no proof, never dispatched again.
 	t.Run("push/dispatched-unproven", func(t *testing.T) {
 		defer fresh()()
-		defer dispatched()()
+		cas := operatorPreparationCAS(awaiting)
+		admitted, err := f.db.ReadOperatorFinishJournal(ctx, cas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := runnerWrite(f.c.Credentials, func(db *store.Credentials) error {
+			return db.BeginOperatorFinishPush(ctx, cas, awaiting.Owner, card, admitted.Push, f.now)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		defer p.exec(t, "UPDATE operator_action_steps SET version=1 WHERE kind='push' AND action_id=?", row.ID)
 		wt := f.path()
 		admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
 		files := []string{f.c.World, f.creds, filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
@@ -217,6 +229,23 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		if got := reason(); got != cardUnproven {
 			t.Fatalf("action status after the dispatched push expired: got %q", got)
 		}
+		t.Run("at-expiry", func(t *testing.T) {
+			seedStartFixtureFile(t, readWitness+".enabled", nil)
+			defer os.Remove(readWitness + ".enabled")
+			assertRefusal(t, "dispatched-at-expiry", errOperatorFinishPushUncertain, cardUnproven, turn)
+			var afterOut, afterErr syncBuffer
+			if rc := runServiceRunner(cmd[3:], &afterOut, &afterErr, f.env); rc != exitOK ||
+				afterOut.String() != out.String() || afterErr.String() != "" {
+				t.Fatalf("expiry changed the dispatched status: rc=%d %q %q", rc, &afterOut, &afterErr)
+			}
+			if finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+				t.Fatal("expiry reconciliation changed the worktree, stores or POST count")
+			}
+			read := string(readStartFixtureFile(t, readWitness))
+			if strings.Count(read, "\n") != 1 || !strings.HasSuffix(read, " ls-remote --heads -- "+fixtureFinishRemote+" refs/heads/"+branch+"\n") {
+				t.Fatalf("want one exact read-only remote reconciliation, got %q", read)
+			}
+		})
 		afterExpiry()
 		assertRefusal(t, "dispatched-unproven", errOperatorFinishPushUncertain, cardUnproven, turn)
 		if finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
