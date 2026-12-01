@@ -751,3 +751,65 @@ func TestExecLongFallbackCopyAndOutputCapture(t *testing.T) {
 		}
 	})
 }
+
+func driveExecLongHostNode(t *testing.T, probe string) {
+	t.Helper()
+	f := newExecLongFixture(t, nil, ExecLongManagerConfig{})
+	tree := fakeSrtTree(t, "0.0.0-test", "// stub cli\n")
+	sb, err := ArchiveExecSandbox(ExecSandboxConfig{
+		NodeModules: tree,
+		Node:        probe,
+		StateDir:    f.state,
+		Pin:         fakePin(t, tree),
+	})
+	if err != nil {
+		t.Fatalf("driveExecLongHostNode ArchiveExecSandbox: %v", err)
+	}
+	wt := f.episodeDir(t, "ep-ac10-host")
+	ctx := boundedTestContext(t)
+	started, err := f.mgr.Start(ctx, ExecLongStartRequest{
+		Episode:       "ep-ac10-host",
+		Command:       "quick",
+		Profile:       f.profile,
+		Sandbox:       sb,
+		Worktree:      wt,
+		WorkspaceRoot: f.root,
+		StateDir:      f.state,
+		OperatorHome:  f.home,
+	})
+	if err != nil {
+		t.Fatalf("driveExecLongHostNode Start: %v", err)
+	}
+	if _, err := f.mgr.Collect(ctx, "ep-ac10-host", started.RunID, 5000, false); err != nil {
+		t.Fatalf("driveExecLongHostNode Collect: %v", err)
+	}
+}
+
+func driveExecLongChild(t *testing.T, probe string) {
+	t.Helper()
+	f := newExecLongFixture(t, func(m map[string]any) {
+		m["path"] = []any{filepath.Dir(probe), "/usr/bin", "/bin"}
+		m["commands"].(map[string]any)["probe"] = map[string]any{
+			"argv":            []any{filepath.Base(probe)},
+			"long_timeout_ms": 30000,
+		}
+	}, ExecLongManagerConfig{})
+	wt := f.episodeDir(t, "ep-ac10-child")
+	ctx := boundedTestContext(t)
+	started, err := f.mgr.Start(ctx, ExecLongStartRequest{
+		Episode:       "ep-ac10-child",
+		Command:       "probe",
+		Profile:       f.profile,
+		Sandbox:       f.sandbox,
+		Worktree:      wt,
+		WorkspaceRoot: f.root,
+		StateDir:      f.state,
+		OperatorHome:  f.home,
+	})
+	if err != nil {
+		t.Fatalf("driveExecLongChild Start: %v", err)
+	}
+	if _, err := f.mgr.Collect(ctx, "ep-ac10-child", started.RunID, 5000, false); err != nil {
+		t.Fatalf("driveExecLongChild Collect: %v", err)
+	}
+}

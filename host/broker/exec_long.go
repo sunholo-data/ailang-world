@@ -827,16 +827,20 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 		r.Stdout, r.StdoutBytes, r.StdoutTruncated, r.StdoutSHA256 = out.Text, out.Bytes, out.Truncated, out.SHA256
 		r.Stderr, r.StderrBytes, r.StderrTruncated, r.StderrSHA256 = errOut.Text, errOut.Bytes, errOut.Truncated, errOut.SHA256
 
-		if run.baseline != nil {
-			var after protectedCheck
-			if run.baseline.err == nil {
-				after = checkProtectedInRoot(context.Background(), run.snapshotTree, run.baseline, run.protectedPatterns)
+		if run.baseline != nil || run.probe != nil {
+			finalizeCtx, cancelFinalize := context.WithTimeout(context.Background(), 10*time.Second)
+			if run.baseline != nil {
+				var after protectedCheck
+				if run.baseline.err == nil {
+					after = checkProtectedInRoot(finalizeCtx, run.snapshotTree, run.baseline, run.protectedPatterns)
+				}
+				record := buildProtectedRecord(*run.baseline, run.protectedPatterns, protectedEnforced(hostGOOS()), run.protectedBefore, after)
+				r.Protected = &record
 			}
-			record := buildProtectedRecord(*run.baseline, run.protectedPatterns, protectedEnforced(hostGOOS()), run.protectedBefore, after)
-			r.Protected = &record
-		}
-		if run.probe != nil {
-			r.WorktreeDelta = run.probe.finish(context.Background())
+			if run.probe != nil {
+				r.WorktreeDelta = run.probe.finish(finalizeCtx)
+			}
+			cancelFinalize()
 		}
 		res = &r
 	}
