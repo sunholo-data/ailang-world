@@ -1166,6 +1166,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/model.json", d.handleSurfaceModel)
 	mux.HandleFunc("GET /surface/stack.json", d.handleSurfaceStack)
 	mux.HandleFunc("GET /surface/file.json", d.handleSurfaceFile)
+	mux.HandleFunc("GET /surface/blob", d.handleSurfaceBlob)
 	mux.HandleFunc("GET /surface/trajectory.json", d.handleSurfaceTrajectory)
 	mux.HandleFunc("GET /surface/episode-files.json", d.handleSurfaceEpisodeFiles)
 	mux.HandleFunc("GET /surface/conversation.json", d.approvalRoute(d.handleSurfaceConversation))

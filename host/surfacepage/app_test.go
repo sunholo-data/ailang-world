@@ -177,7 +177,7 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'fileEvidenceHTML', 'filesTabHTML', 'frontHTML',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
   'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
@@ -593,6 +593,80 @@ for (const kind of ['binary', 'symlink', 'submodule', 'too-large', 'unexpected']
   const html = app.fileEvidenceHTML({kind, text: 'unexpected text'});
   assert(html.includes('class="muted"') && !html.includes('<pre') && !html.includes('unexpected text'));
 }
+
+// N2d / N4a: blobPath and in-card output viewers (images, SVG-as-img, video, audio, Markdown, JSON, binary fallback).
+assert.equal(app.blobPath('world:brane:shared', 'world:commit:abc', 'img/a+b.png'),
+  '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Acommit%3Aabc&path=img%2Fa%2Bb.png');
+assert.equal(app.blobPath('world:brane:shared', 'world:commit:abc', 'img/a.png', 'before'),
+  '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Acommit%3Aabc&path=img%2Fa.png&side=before');
+assert.equal(app.blobPath('world:brane:shared', 'world:episode:w1', 'out.svg', 'after', 'episode-write'),
+  '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Aepisode%3Aw1&path=out.svg&source=episode-write');
+
+const blobCtx = {brane: 'world:brane:shared', node: 'world:commit:abc', source: 'committed'};
+const modImg = app.fileEvidenceHTML({
+  path: 'img/pic.png', status: 'M', kind: 'image', mime: 'image/png',
+  size: {before: 120, after: 240}, blobAvailable: true,
+}, 'auto', blobCtx);
+hollow(modImg);
+assert(modImg.includes('file-media-compare') && modImg.includes('side=before') && modImg.includes('file-download-btn'));
+
+// SVG is ALWAYS rendered via <img> pointing at /surface/blob, never injected as inline <svg>.
+const svgView = app.fileEvidenceHTML({
+  path: 'img/icon.svg', status: 'A', kind: 'image', mime: 'image/svg+xml',
+  size: {after: 42}, blobAvailable: true, text: '<svg onload="alert(1)"><script>x</script></svg>',
+}, 'auto', blobCtx);
+hollow(svgView);
+assert(svgView.includes('<img class="file-evidence-image" src="/surface/blob?') && !svgView.includes('<svg'));
+const svgSrc = app.fileEvidenceHTML({
+  path: 'img/icon.svg', status: 'A', kind: 'image', mime: 'image/svg+xml',
+  size: {after: 42}, blobAvailable: true, text: '<svg onload="alert(1)"></svg>',
+}, 'file', blobCtx);
+hollow(svgSrc);
+assert(svgSrc.includes('&lt;svg onload=&quot;alert(1)&quot;&gt;'));
+
+// Video and audio viewers.
+const vidView = app.fileEvidenceHTML({
+  path: 'media/clip.mp4', status: 'A', kind: 'video', mime: 'video/mp4', size: {after: 1024}, blobAvailable: true,
+}, 'auto', blobCtx);
+hollow(vidView);
+assert(vidView.includes('<video class="file-evidence-video" controls preload="metadata" src="/surface/blob?'));
+
+const audView = app.fileEvidenceHTML({
+  path: 'media/tone.wav', status: 'A', kind: 'audio', mime: 'audio/wav', size: {after: 512}, blobAvailable: true,
+}, 'auto', blobCtx);
+hollow(audView);
+assert(audView.includes('<audio class="file-evidence-audio" controls preload="metadata" src="/surface/blob?'));
+
+// Markdown renderer: zero raw HTML passthrough, rejects javascript: links.
+const mdView = app.fileEvidenceHTML({
+  path: 'docs/notes.md', status: 'M', kind: 'text',
+  text: '# Title\n\n<script>bad()</script> [ok](https://example.com) [nope](javascript:alert(1))\n\n- **bold** and ` + "`code`" + `',
+  diff: '-old\n+new\n',
+}, 'auto', blobCtx);
+hollow(mdView);
+assert(mdView.includes('file-evidence-markdown') && mdView.includes('<h3>Title</h3>'));
+assert(mdView.includes('&lt;script&gt;bad()&lt;/script&gt;') && mdView.includes('href="https://example.com"'));
+assert(!mdView.includes('javascript:alert(1)"') && mdView.includes('<strong>bold</strong>') && mdView.includes('<code>code</code>'));
+
+// JSON formatted mode.
+const jsonView = app.fileEvidenceHTML({
+  path: 'data/out.json', status: 'A', kind: 'text', text: '{"a":1,"b":"<x>"}',
+}, 'auto', blobCtx);
+hollow(jsonView);
+assert(jsonView.includes('data-file-mode="formatted" aria-pressed="true"') && jsonView.includes('&quot;a&quot;: 1') && jsonView.includes('&lt;x&gt;'));
+
+// Binary fallback metadata card with safe download link.
+const binView = app.fileEvidenceHTML({
+  path: 'scene.blend', status: 'A', kind: 'binary', mime: 'application/octet-stream',
+  size: {after: 4096}, sha256: {after: 'abcdef0123456789abcdef0123456789'}, blobAvailable: true,
+}, 'auto', blobCtx);
+hollow(binView);
+assert(binView.includes('file-binary-card') && binView.includes('abcdef0123456789') && binView.includes('file-download-btn'));
+
+// Hover preview shows thumbnail for images.
+const imgHover = app.filePreviewHTML({path: 'img/pic.png', status: 'A', kind: 'image', mime: 'image/png', size: {after: 100}}, blobCtx);
+hollow(imgHover);
+assert(imgHover.includes('<img class="file-hover-thumb" src="/surface/blob?'));
 
 
 assert.equal(app.verdict('8/8', 1, undefined, 3.5), 'Passed all 8 checks in one round · 3.5 agent-minutes');

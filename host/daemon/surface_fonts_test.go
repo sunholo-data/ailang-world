@@ -61,7 +61,7 @@ func TestSurfaceFontRoute(t *testing.T) {
 }
 
 func TestSurfaceSecurityHeaders(t *testing.T) {
-	const wantCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	const wantCSP = surfaceAppCSP
 	path := filepath.Join(t.TempDir(), "index.json")
 	d, err := New(boundedTestContext(t), Config{DBPath: filepath.Join(t.TempDir(), "world.db"), BindHost: DefaultBindHost, SurfaceIndex: path})
 	if err != nil {
@@ -76,7 +76,11 @@ func TestSurfaceSecurityHeaders(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s status = %d, want %d", target, w.Code, status)
 		}
-		for k, v := range map[string]string{"Content-Security-Policy": wantCSP, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
+		csp := wantCSP
+		if status == http.StatusBadRequest {
+			csp = surfaceCSP
+		}
+		for k, v := range map[string]string{"Content-Security-Policy": csp, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
 			if got := w.Header().Get(k); got != v {
 				t.Errorf("%s: %s = %q, want %q", target, k, got, v)
 			}

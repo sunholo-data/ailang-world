@@ -1220,6 +1220,9 @@
   const stackPath = (brane, at) => '/surface/stack.json?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at);
   const filePath = (brane, at, path, source = 'committed') => '/surface/file.json?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at) + '&path=' + encodeURIComponent(path) +
     (source === 'committed' ? '' : '&source=' + encodeURIComponent(source));
+  const blobPath = (brane, at, path, side = 'after', source = 'committed') => '/surface/blob?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at) + '&path=' + encodeURIComponent(path) +
+    (side && side !== 'after' ? '&side=' + encodeURIComponent(side) : '') +
+    (source && source !== 'committed' ? '&source=' + encodeURIComponent(source) : '');
 
   function patchLines(source) {
     const lines = source.split('\n');
@@ -1256,20 +1259,165 @@
     return (bytes / (1024 * 1024)).toFixed(1) + ' MiB';
   }
 
-  function filePreviewHTML(evidence) {
+  function fileExt(path) {
+    const clean = String(path || '');
+    const dot = clean.lastIndexOf('.');
+    const slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+    return dot > slash ? clean.slice(dot).toLowerCase() : '';
+  }
+
+  function safeMarkdownHref(raw) {
+    const href = String(raw || '').trim();
+    if (/^(https?:\/\/|mailto:|#)/i.test(href)) return href;
+    return null;
+  }
+
+  function renderMarkdownInline(text) {
+    const s = String(text || '');
+    let out = '', i = 0;
+    while (i < s.length) {
+      if (s[i] === '`') {
+        const end = s.indexOf('`', i + 1);
+        if (end > i) {
+          out += `<code>${esc(s.slice(i + 1, end))}</code>`;
+          i = end + 1;
+          continue;
+        }
+      }
+      if (s[i] === '[') {
+        const mid = s.indexOf('](', i + 1);
+        const end = mid > i ? s.indexOf(')', mid + 2) : -1;
+        if (mid > i && end > mid) {
+          const label = s.slice(i + 1, mid), href = safeMarkdownHref(s.slice(mid + 2, end));
+          out += href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(s.slice(i, end + 1));
+          i = end + 1;
+          continue;
+        }
+      }
+      if (s.startsWith('**', i)) {
+        const end = s.indexOf('**', i + 2);
+        if (end > i + 2) {
+          out += `<strong>${esc(s.slice(i + 2, end))}</strong>`;
+          i = end + 2;
+          continue;
+        }
+      }
+      if (s[i] === '*' && s[i + 1] !== '*' && s[i + 1] !== ' ') {
+        const end = s.indexOf('*', i + 1);
+        if (end > i + 1 && s[end - 1] !== ' ') {
+          out += `<em>${esc(s.slice(i + 1, end))}</em>`;
+          i = end + 1;
+          continue;
+        }
+      }
+      out += esc(s[i]);
+      i++;
+    }
+    return out;
+  }
+
+  // renderMarkdownHTML renders Markdown with zero raw HTML passthrough: every
+  // character outside recognized Markdown tokens is escaped via esc().
+  function renderMarkdownHTML(source) {
+    const allLines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+    const maxLines = 2000;
+    const lines = allLines.slice(0, maxLines);
+    const blocks = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*$/.test(line)) { i++; continue; }
+      const fence = /^```([^\n]*)$/.exec(line);
+      if (fence) {
+        const code = [];
+        i++;
+        while (i < lines.length && !/^```\s*$/.test(lines[i])) { code.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        blocks.push(`<pre class="md-code"><code>${esc(code.join('\n'))}</code></pre>`);
+        continue;
+      }
+      const heading = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (heading) {
+        const level = Math.min(6, heading[1].length + 2);
+        blocks.push(`<h${level}>${renderMarkdownInline(heading[2])}</h${level}>`);
+        i++;
+        continue;
+      }
+      if (/^\s*(?:[-*_]\s*){3,}$/.test(line)) {
+        blocks.push('<hr>');
+        i++;
+        continue;
+      }
+      if (/^>\s?/.test(line)) {
+        const quote = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) {
+          quote.push(renderMarkdownInline(lines[i].replace(/^>\s?/, '')));
+          i++;
+        }
+        blocks.push(`<blockquote>${quote.join('<br>')}</blockquote>`);
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          items.push(`<li>${renderMarkdownInline(lines[i].replace(/^\s*[-*+]\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ul>${items.join('')}</ul>`);
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(`<li>${renderMarkdownInline(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ol>${items.join('')}</ol>`);
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^```|^#{1,6}\s|^>\s?|^\s*[-*+]\s+|^\s*\d+\.\s+/.test(lines[i])) {
+        para.push(renderMarkdownInline(lines[i]));
+        i++;
+      }
+      blocks.push(`<p>${para.join(' ')}</p>`);
+    }
+    if (allLines.length > maxLines) {
+      blocks.push(`<div class="muted">${allLines.length - maxLines} more lines</div>`);
+    }
+    return blocks.join('\n');
+  }
+
+  function fileBlobURL(evidence, ctx, side = 'after') {
+    if (!ctx || !ctx.brane || !ctx.node || !evidence?.path) return '';
+    return blobPath(ctx.brane, ctx.node, evidence.path, side, ctx.source || 'committed');
+  }
+
+  function filePreviewHTML(evidence, ctx = null) {
     const patch = typeof evidence.diff === 'string' ? patchLines(evidence.diff) : [];
     const first = patch.findIndex(line => line.type === 'added' || line.type === 'removed');
     const status = evidence.sourceLabel ? '' : FILE_STATUS.get(evidence.status);
     const size = fileSizeLabel(evidence.status === 'D' ? evidence.size?.before : evidence.size?.after);
-    const meta = [status, size].filter(Boolean).join(' · ');
+    const meta = [status, evidence.mime && evidence.kind !== 'text' ? evidence.mime : '', size].filter(Boolean).join(' · ');
+    const header = `<div class="file-preview-label">${esc(evidence.sourceLabel || 'Committed file preview')}${meta ? ' · ' + esc(meta) : ''}</div>`;
+    if (evidence.kind === 'image') {
+      const side = evidence.status === 'D' ? 'before' : 'after';
+      const src = fileBlobURL(evidence, ctx, side);
+      if (src) {
+        return `${header}<img class="file-hover-thumb" src="${esc(src)}" alt="${esc(evidence.path || 'Image preview')}">`;
+      }
+      return `${header}<div>Open to view image.</div>`;
+    }
+    if (evidence.kind === 'video') return `${header}<div>Video output · open to play in card.</div>`;
+    if (evidence.kind === 'audio') return `${header}<div>Audio output · open to play in card.</div>`;
     const sample = first >= 0 ? patch.slice(Math.max(0, first - 1), first + 6)
       : evidence.text && typeof evidence.text === 'string' ? evidence.text.split('\n', 6).map(text => ({text, type: 'context'})) : [];
     const lines = sample.map(({text, type}) => `<span class="patch-${type}">${esc(text) || ' '}</span>`).join('\n');
-    return `<div class="file-preview-label">${esc(evidence.sourceLabel || 'Committed file preview')}${meta ? ' · ' + meta : ''}</div>
+    return `${header}
       ${lines ? `<pre>${lines}</pre>` : evidence.text === '' ? '<div>Empty file.</div>' : evidence.kind === 'unavailable' ? '<div>Retained file contents unavailable.</div>' : '<div>Open for file details.</div>'}`;
   }
 
-  function fileEvidenceHTML(evidence, mode) {
+  function fileEvidenceHTML(evidence, mode, ctx = null) {
     const messages = {
       binary: 'Binary content has no text preview.',
       symlink: 'This path is a symbolic link.',
@@ -1277,35 +1425,141 @@
       'too-large': 'This file exceeds the preview limit.',
       unavailable: 'Retained file contents unavailable.',
     };
-    const hasText = evidence.kind === 'text' && typeof evidence.text === 'string';
+    const ext = fileExt(evidence.path);
+    const isMedia = evidence.kind === 'image' || evidence.kind === 'video' || evidence.kind === 'audio';
+    const hasText = (evidence.kind === 'text' || (evidence.kind === 'image' && evidence.mime === 'image/svg+xml')) && typeof evidence.text === 'string';
     const hasDiff = typeof evidence.diff === 'string' && evidence.diff.length > 0;
-    const diff = hasDiff && (mode !== 'file' || !hasText);
-    const controls = hasText && hasDiff ? `<div class="file-modes" role="group" aria-label="File view">
-      <button type="button" data-file-mode="diff" aria-pressed="${diff}">Diff</button>
-      <button type="button" data-file-mode="file" aria-pressed="${!diff}">File</button>
-      </div>` : '';
+    const isMarkdown = evidence.kind === 'text' && (ext === '.md' || ext === '.markdown') && hasText;
+    let formattedJSON = null;
+    if (evidence.kind === 'text' && ext === '.json' && hasText && evidence.text.trim().length > 0) {
+      try { formattedJSON = JSON.stringify(JSON.parse(evidence.text), null, 2); } catch (_) {}
+    }
+    const isJSON = formattedJSON !== null;
+
+    let active = mode;
+    if (!active || active === 'auto') {
+      if (isMedia) active = 'preview';
+      else if (isMarkdown) active = 'rendered';
+      else if (hasDiff) active = 'diff';
+      else if (isJSON) active = 'formatted';
+      else active = 'file';
+    }
+    if (active === 'diff' && !hasDiff) active = isMedia ? 'preview' : isMarkdown ? 'rendered' : isJSON ? 'formatted' : 'file';
+    if (active === 'rendered' && !isMarkdown) active = hasDiff ? 'diff' : 'file';
+    if (active === 'formatted' && !isJSON) active = hasDiff ? 'diff' : 'file';
+    if (active === 'preview' && !isMedia) active = hasDiff ? 'diff' : 'file';
+
+    const modeButtons = [];
+    if (isMedia && (hasDiff || hasText)) {
+      modeButtons.push(['preview', 'Preview']);
+      if (hasDiff) modeButtons.push(['diff', 'Diff']);
+      if (hasText) modeButtons.push(['file', 'Source']);
+    } else if (isMarkdown) {
+      modeButtons.push(['rendered', 'Rendered']);
+      if (hasDiff) modeButtons.push(['diff', 'Diff']);
+      modeButtons.push(['file', 'File']);
+    } else if (isJSON) {
+      if (hasDiff) modeButtons.push(['diff', 'Diff']);
+      modeButtons.push(['formatted', 'Formatted']);
+      modeButtons.push(['file', 'File']);
+    } else if (hasText && hasDiff) {
+      modeButtons.push(['diff', 'Diff']);
+      modeButtons.push(['file', 'File']);
+    }
+
+    const defaultSide = evidence.status === 'D' ? 'before' : 'after';
+    const downloadHref = evidence.blobAvailable ? fileBlobURL(evidence, ctx, defaultSide) : '';
+    const downloadHTML = downloadHref ? `<a class="file-download-btn" href="${esc(downloadHref)}" download>Download</a>` : '';
+    const controls = modeButtons.length || downloadHTML ? `<div class="file-modes" role="group" aria-label="File view">${
+      modeButtons.map(([id, label]) => `<button type="button" data-file-mode="${id}" aria-pressed="${active === id}">${label}</button>`).join('')
+    }${downloadHTML}</div>` : '';
+
     const rev = evidence.commit || evidence.merge;
     const origin = evidence.sourceLabel || (evidence.merge ? 'Merge' : '');
     const commit = origin || rev ? `<span>${esc(origin)}${rev ? ` <code>${esc(rev)}</code>` : ''}</span>` : '';
     const before = fileSizeLabel(evidence.size?.before), after = fileSizeLabel(evidence.size?.after);
     const size = before && after ? `${before} → ${after}` : before || after;
+    const mimeTag = evidence.mime ? `<span><code>${esc(evidence.mime)}</code></span>` : '';
+    const diff = active === 'diff' && hasDiff;
     const patch = diff ? patchLines(evidence.diff) : [];
     const visiblePatch = patch.slice(0, 5000);
     const clippedPatch = evidence.truncated || visiblePatch.length < patch.length;
     const added = visiblePatch.filter(line => line.type === 'added').length;
     const removed = visiblePatch.filter(line => line.type === 'removed').length;
     const changes = added || removed ? `<span class="patch-count"><span class="patch-added">+${added}</span> <span class="patch-removed">−${removed}</span>${clippedPatch ? ' shown' : ''}</span>` : '';
-    const facts = commit || size || changes ? `<div class="file-evidence-facts muted">${commit}${size ? `<span>${size}</span>` : ''}${changes}</div>` : '';
-    const content = diff ? evidence.diff : hasText ? evidence.text : null;
+    const facts = commit || mimeTag || size || changes ? `<div class="file-evidence-facts muted">${commit}${mimeTag}${size ? `<span>${size}</span>` : ''}${changes}</div>` : '';
+
+    if (isMedia && active === 'preview') {
+      const committedCompare = evidence.status === 'M' && evidence.size?.before != null && evidence.size?.after != null &&
+        ctx && (!ctx.source || ctx.source === 'committed');
+      const mediaEl = (src, label) => {
+        if (evidence.kind === 'image') {
+          return `<img class="file-evidence-image" src="${esc(src)}" alt="${esc(label)}">`;
+        }
+        if (evidence.kind === 'video') {
+          return `<video class="file-evidence-video" controls preload="metadata" src="${esc(src)}"></video>`;
+        }
+        return `<audio class="file-evidence-audio" controls preload="metadata" src="${esc(src)}"></audio>`;
+      };
+      let preview = '';
+      if (committedCompare) {
+        const beforeSrc = fileBlobURL(evidence, ctx, 'before');
+        const afterSrc = fileBlobURL(evidence, ctx, 'after');
+        preview = beforeSrc && afterSrc ? `<div class="file-media-compare">
+          <figure class="file-media-figure"><figcaption class="muted">Before${before ? ' · ' + esc(before) : ''}</figcaption>${mediaEl(beforeSrc, (evidence.path || 'Output') + ' (before)')}</figure>
+          <figure class="file-media-figure"><figcaption class="muted">After${after ? ' · ' + esc(after) : ''}</figcaption>${mediaEl(afterSrc, (evidence.path || 'Output') + ' (after)')}</figure>
+        </div>` : '<div class="muted">Media preview unavailable.</div>';
+      } else {
+        const src = fileBlobURL(evidence, ctx, defaultSide);
+        const cap = evidence.status === 'D' ? 'Deleted in this merge. Showing the first-parent version.' : '';
+        preview = src ? `<figure class="file-media-figure">${cap ? `<figcaption class="muted">${cap}</figcaption>` : ''}${mediaEl(src, evidence.path || 'Output')}</figure>`
+          : '<div class="muted">Media preview unavailable.</div>';
+      }
+      return facts + controls + preview;
+    }
+
+    if (active === 'rendered' && isMarkdown) {
+      const hint = evidence.status === 'D' ? '<div class="muted">Deleted in this merge. Showing the first-parent version.</div>' : '';
+      return facts + controls + hint + `<div class="file-evidence-markdown" aria-label="Rendered Markdown">${renderMarkdownHTML(evidence.text)}</div>`;
+    }
+
+    if (active === 'formatted' && isJSON) {
+      const hint = evidence.status === 'D' ? '<div class="muted">Deleted in this merge. Showing the first-parent version.</div>' : '';
+      return facts + controls + hint + `<pre class="file-evidence-code" aria-label="Formatted JSON"><code>${esc(formattedJSON)}</code></pre>`;
+    }
+
+    if (!hasText && !diff) {
+      const msg = Object.hasOwn(messages, evidence.kind) ? messages[evidence.kind] : 'File preview unavailable.';
+      if (ctx && (evidence.kind === 'binary' || evidence.kind === 'too-large')) {
+        const rows = [];
+        if (evidence.mime) rows.push(`<dt>Type</dt><dd><code>${esc(evidence.mime)}</code></dd>`);
+        if (before) rows.push(`<dt>Before</dt><dd>${esc(before)}</dd>`);
+        if (after) rows.push(`<dt>After</dt><dd>${esc(after)}</dd>`);
+        if (evidence.sha256?.before) rows.push(`<dt>SHA-256 (before)</dt><dd><code title="${esc(evidence.sha256.before)}">${esc(evidence.sha256.before.slice(0, 16))}…</code></dd>`);
+        if (evidence.sha256?.after) rows.push(`<dt>SHA-256 (after)</dt><dd><code title="${esc(evidence.sha256.after)}">${esc(evidence.sha256.after.slice(0, 16))}…</code></dd>`);
+        return facts + controls + `<div class="file-binary-card"><div class="muted">${msg}</div>${rows.length ? `<dl class="file-binary-meta">${rows.join('')}</dl>` : ''}</div>`;
+      }
+      return facts + controls + `<div class="muted">${msg}</div>`;
+    }
+
+    const content = diff ? evidence.diff : evidence.text;
     const hint = diff ? (clippedPatch ? 'Only part of the diff is shown.' : '') :
       evidence.status === 'D' && hasText ? 'Deleted in this merge. Showing the first-parent version.' : hasText && !evidence.sourceLabel ? 'Version at the merge.' : '';
     const details = hint ? `<div class="muted">${hint}</div>` : '';
-    const preview = content === null ? `<div class="muted">${Object.hasOwn(messages, evidence.kind) ? messages[evidence.kind] : 'File preview unavailable.'}</div>`
-      : content === '' ? '<div class="muted">Empty file.</div>'
-      : diff ? `<pre class="file-evidence-code rich-patch" aria-label="Git diff"><code>${visiblePatch.map(line =>
+    let preview = '';
+    if (content === '') {
+      preview = '<div class="muted">Empty file.</div>';
+    } else if (diff) {
+      preview = `<pre class="file-evidence-code rich-patch" aria-label="Git diff"><code>${visiblePatch.map(line =>
         `<span class="patch-row patch-${line.type}" data-before="${line.before ?? ''}" data-after="${line.after ?? ''}">${esc(line.text) || ' '}</span>`
-      ).join('\n')}</code></pre>`
-      : `<pre class="file-evidence-code" aria-label="File contents"><code>${esc(content)}</code></pre>`;
+      ).join('\n')}</code></pre>`;
+    } else {
+      const fileLines = content.split('\n');
+      const maxFileLines = 2000;
+      const clippedFile = fileLines.length > maxFileLines;
+      const shown = clippedFile ? fileLines.slice(0, maxFileLines).join('\n') : content;
+      preview = `<pre class="file-evidence-code" aria-label="File contents"><code>${esc(shown)}</code></pre>${clippedFile ? `<div class="muted">${fileLines.length - maxFileLines} more lines</div>` : ''}`;
+    }
     return facts + controls + details + preview;
   }
 
@@ -1686,7 +1940,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, fileEvidenceHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -2714,7 +2968,7 @@
           bubble.textContent = 'File preview unavailable.';
         } else {
           preview.evidence = result.body;
-          bubble.innerHTML = filePreviewHTML(result.body);
+          bubble.innerHTML = filePreviewHTML(result.body, { brane: F.brane, node: F.id, source });
         }
       } catch (_) {
         if (filePreview === preview) bubble.textContent = 'File preview unavailable.';
@@ -2792,11 +3046,12 @@
         return;
       }
       loading.textContent = '';
-      body.innerHTML = fileEvidenceHTML(result.body, 'diff');
+      const ctx = { brane: selected.brane, node: selected.node, source };
+      body.innerHTML = fileEvidenceHTML(result.body, 'auto', ctx);
       body.addEventListener('click', event => {
         const mode = event.target.closest('[data-file-mode]')?.dataset.fileMode;
-        if (mode !== 'file' && mode !== 'diff') return;
-        body.innerHTML = fileEvidenceHTML(result.body, mode);
+        if (!mode || !['preview', 'rendered', 'formatted', 'diff', 'file'].includes(mode)) return;
+        body.innerHTML = fileEvidenceHTML(result.body, mode, ctx);
         body.querySelector(`[data-file-mode="${mode}"]`)?.focus({preventScroll:true});
       });
     } catch (_) {
