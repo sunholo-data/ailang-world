@@ -2583,3 +2583,85 @@ Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification
 - then the successor finish, the second runner process, N3, start-to-PR Chrome, the judge-456 carries.
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter464/readings.md`.
+
+## 465 — 2026-12-01 — row 243 V4 sprint 11h LANDED (PR #775, merge `7ef6ef48`), round 1, outcome B: judge-464's eight rejection-classifier and store survivors die at named real-git behavioural rows or are proven redundant (M1, 128: a hook-forged `remote:` status line, another rejection reason and another SHA stay unproven, the push child runs under `LC_ALL=C`, an exit other than 1 stays unproven, a reserved-v1 failed `PushStatus` row bound to `finishPushLine`, a reserved-v3 refusal in `FailOperatorFinishPush`); the successor finish's two clean-worktree admission refusals are pinned by selectable rows (M2a, 213 cumulative); Go production diff empty; judge sonnet PASS 86, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11h, the record-464 Next (a fresh plan).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 127 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `e2800306`): no S11h commit, plan, branch, PR or worktree; the exec/base/judge/record slots were clean (iteration 464's state, committed and merged).
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (round 2 PROCEED 3/3, 2026-11-18; round 1 blocked 1 reject / 2 pass).
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:**
+- Stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives (9 comments, all the loop's own).
+- Step 6a: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, all on #635, the same five earlier fires that iterations 451–464 reported. Key names are in the private controlplane notice only.
+- No rotation due: #752 was created after this week's Monday 07:00 local boundary.
+
+**Gate 1:**
+- Base `e2800306b1c905d21d01b2feb3d5745c228f8cf6@2026-12-01T06:17:26Z`. The main checkout was 19 behind origin with attended untracked work, so it was not touched; state was read from origin.
+- Skill drift: all 14 files match origin at both the resolved symlink target and the pin worktree.
+- Dev CI on `e2800306` (run 46579594895): 3/3 success; `check-runs` total 3, all green.
+- Open PR from the fleet account: #768 `fix/commit-applyrevision-requires` (an attended `world/core` fix, not a mission branch) — left alone.
+
+**Routing evidence:** base=7ef6ef4886c95055a31794a7e1ed120c72878dbb@2026-12-01T08:18:04Z
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0; codex 38.0% used / 52.0% allowed.
+- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes; the REQUIRED judge ran on the Agent tool (`sonnet`, background, completed with a full report). **Every required role spawned; none failed to spawn.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner `codex:gpt-6.2-sol` 373,368 (~26 min); executor `codex:gpt-6.2-sol` 58,178 (~3 min); evaluator Agent `sonnet` 120,866 (50 tool calls, ~19.4 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+- Slots: sprint `exec-1` on `sprint/world-iter465-row243-v4s11h`, pristine `base-1`, `judge-1` (detached candidates), `record-1`.
+
+**Baseline** on pristine `e2800306` (`base-1`, load 3–21), now with a cmd-race leg (iteration 464's gap): every leg 0 except cmd-plain 11 (row-271 real-binary e2e), daemon-plain 4 (three `TestSeTools*` + `TestSeToolsRunBenchmarkTasksEndToEnd`), daemon-race 3, broker-plain 1 (`TestWorktreeSnapshotRefusesAConfiguredFilter`, charter-listed load) and verifygate-plain 1 (`TestMissionConfigDefaultFlowIntegration`, charter-listed load). cmd-race 0 at 495 s.
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, rc 0) → plan `3ba7585a`, **outcome B**.
+- **M1, 128 lines (Go production diff empty):** real `git push` against local bare repos with real pre-receive hooks. `remote-spoof` (a hook echoes a forged ` ! [rejected] <sha> -> <branch> (non-fast-forward)`; git relays it as `remote: …` plus its own `(hook declined)` client status) kills `nff-accepts-remote-prefix`; `fetch-first` (git's real other reason) kills `nff-prefix-match`; `pre-receive/wrong-sha` kills `hook-sha-dropped`; `child-locale` (the real child observes `LC_ALL=C`) kills `lc-all-dropped`; `other-exit` (a wrapper keeping git's real rejection stderr but exiting 2) kills `exit-not-128`; `finishPushLine_test_10` (reserved v1, failed) kills `status-failed-first` via `TestOperatorDerivationLaws`; `TestFailOperatorFinishPush/reserved-version-three` kills `store-version-not1`; `store-kind-dropped` REDUNDANT (the kind+state double dies at `start-with-foreign-push`). `verify_ail.sh` pin 9 → 10. The plan records that the S11g phase-vs-receipt equivalence rests on writer invariants (no schema CHECK).
+- **M2a, 213 cumulative:** `TestOperatorFinishSuccessorAdmissionRefused/empty-review` and `/signed-empty-preparation` pin the two clean-worktree refusals at a retained HEAD (refusal class plus unchanged HEAD, action, steps, receipts, card); `newFinishFixture` gains an explicit identity.
+- **Cut to S11i, with measured seams:** the full successor (the 41-line catalogue freezer, 90-line private preparation, 75-line claim/revalidation, 31-line card freeze, 17-line dedup block need the new action's observed commit and check journal); N3 (4-line HEAD guard and 3-line title guard; both existing fixtures move HEAD, so a title-only row and double are still due).
+- **Premise found false (by the judge, reproduced by the controller):** the plan's "no pre-existing test kills it" for `empty-review` — the existing `TestOperatorFinishRouteWorker` expiry rows (`operator_finish_expiry_test.go:101`) also kill the dropped `len(tree.Paths) == 0`; the new row is a ~1 s selectable witness of a guard the 59 s route-worker test already pins.
+
+**Controller (outside the sandbox):**
+- **Round trip:** `diff M1`/`diff M2a` from the plan onto a fresh `git archive e2800306` is `diff -r` rc 0 against `st-M1`/`st-M2a` for cmd, host, docs, scripts and sketches; the Go production diff is empty (only `_test.go`, the sketch and the pin differ from base).
+- **Stem check:** the controller's own derivation (41 tests across the touched files and stems) is 41/41 in the planner's 355-name list; a fabricated name reads absent. (The first attempt was an instrument failure — a sed delimiter collision printed `derived=0` — and was redone in Python before any verdict.)
+- **M1 focused:** GATE_RESULT issue=0; all 14 named mutants as labelled (must-die KILLED, must-live and raw-only controls SURVIVED), UNEXPECTED 0; guards rc 0.
+- **M2a focused:** GATE_RESULT issue=0; 17 named mutants as labelled, UNEXPECTED 0; cmd race pairs +1.03 / +0.29 / +0.32 s; guards rc 0.
+- **M2a whole** vs base fail sets: cmd-plain (11 = 11), cmd-race (0; 651 s at load ~20 vs 495 s base), daemon-plain (3 vs base 4, base-only load flake), daemon-race (3 = 3), store and worktree plain and race all equal.
+- **Chrome:** M1 cmd 3/3 vs 3/3, daemon base 3/3 vs stage 2/3 — the red is `TestSurfaceLiveChrome`'s `TempDir RemoveAll cleanup: … profile/Default: directory not empty` at load 21, and `host/daemon` is byte-identical between base and M1; M2a cmd 3/3 vs 3/3, daemon base 2/3 vs stage 3/3.
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1 and M2a and `FINAL_APPLY_RC 0`; manifests 4/4 and 6/6; `cmp` to the stages 4/4 and 6/6 (controller re-checked).
+
+**Commits:** plan **`3ba7585a`**; **M1 `e24a0337`** (128; commit gate accept 0, nine guards rc 0); **M2a `8c91ad19`** (213; attempt 1 refused on `host/broker` `TestProtectedGitFilterPreflight/no-filter` — "open …/spawns: no such file or directory" at 18.7 s inside the loaded whole package; alone 2/2 green at stage and base in 1.8 s, `host/broker` byte-identical; attempt 2 accept 0, all nine guards rc 0).
+- Tree equality: `e24a0337^{tree}` = candidate `eaf4d512^{tree}` = `91c223d4`; `8c91ad19^{tree}` = candidate `7e96c2db^{tree}` = `b0b0de58`.
+- Secret scan of the committed files (as a tar) and the PR body `scanned=9 hits=0 control=ok`; no closing keywords.
+
+**Judge** (Agent `sonnet`, ~19.4 min, own slot `judge-1` at candidates M1 `eaf4d512` / M2a `7e96c2db`): **PASS 86**, 0 blocking.
+- **M1:** every judge-464 survivor re-applied from its exact spec edit dies at its named row (unmutated green); `child-locale` observes the real child's environment; `other-exit`'s exit-2 wrapper is synthetic but a fair witness; `store-kind-dropped` redundant (double run by the judge); the `.ail` row is bound to Go (mutating its expected text fails `ailang test` and `TestOperatorDerivationLaws`).
+- **`remote-spoof` fixture:** the raw hook stderr is padded; the raw-only check lets the remote-prefix mutant survive, and the kill uses the same real stderr relayed with only that line's trailing spaces stripped (`/usr/bin/sed`). The judge rates it fair; its Linux portability is UNMEASURED (CI is the reading).
+- **M2a:** `signed-empty-preparation` unique among the tests it ran; `empty-review` not unique (above).
+- **Law:** `verify_ail.sh`, `semantic_share.sh --check`, `host/lawratchet` pass; `verify_ail.sh` changes only the pin.
+- **Mutants:** 16 own production mutants plus controls; one unexpected survivor, `o3` (the non-fast-forward match ignoring the SHA; only the pre-receive branch has a wrong-SHA row). 16 planner ids re-run outside the sandbox, all as labelled. Non-vacuity: weakening `child-locale`, `empty-review` or `signed-empty-preparation` lets its credited mutant survive.
+- **Found, not attributed to the sprint:** `TestOperatorFinishRouteWorker` fails when run inside one `-run` set with the finish stem list ("refusals drew randomness 0 times, want 9"); alone it passes — an order dependence in the base suite.
+- **Judge finding reproduced by the controller:** `o3` applied (count 1, vet ok) → `TestPushIsolatedDefinitiveRejection` rc 0 mutated and unmutated; carried. Race: new cmd test 0.65 / 0.46 s under load ~11; `TestPushIsolatedDefinitiveRejection` 6.96 s.
+
+**Gate 3b:** PR #775 CI 3/3 at attempt 1 on head `8c91ad19` (run 46603696104: verify, Go build+test, race; race `cmd/ailang-worldd` 346.4 s, `host/daemon` 373.6 s against the 900 s bound), then `MERGEABLE CLEAN` with `origin/dev` still at `e2800306` and merged `--match-head-commit` → `7ef6ef48` (tree identical to the head); merge CI run 46605645024 attempt 1 red on the race job only, at row 266's `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (instance 8, same message shape); `rerun --failed` → attempt 2 **3/3 success** (race `cmd/ailang-worldd` 594.9 s, `host/daemon` 551.8 s) → **LANDED**.
+
+**Found:**
+- **Two first-instance load reds, both attributed by paired alone runs:** `host/broker` `TestProtectedGitFilterPreflight/no-filter` (spawn file absent at 18.7 s under whole-package load; 1.8 s alone 2/2 at stage and base) and `host/daemon` `TestSurfaceLiveChrome` (`TempDir` cleanup races Chrome's profile writes; base also went 2/3 on the same set an hour later). Neither reaches row-filing (D-WORLD-109 (2) files at the third instance).
+- **A base-suite order dependence** in `TestOperatorFinishRouteWorker` (judge; unattributed, not reproduced by the controller) — noted for the S11i planner, who will run that test beside the new successor rows.
+- **Row 266 instance 8:** the merge CI race leg went red at attempt 1 on `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (same message shape) on a tree identical to the 3/3-green PR head; appended to row 266.
+- **The baseline now includes cmd-race** (495 s at load ~6); S11h adds ≈0.3–1 s to it.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: the push-rejection classifier is pinned against a hook-forged status line, another reason, another SHA, a non-C locale and a non-1 exit, all from real git; the failed status line and the failed CAS have their remaining rows; the successor finish's two admission refusals have selectable witnesses.
+
+**Ruled out:**
+- Treating the M2a commit-gate `host/broker` red as the sprint's: M2a touches no broker file, the identical tree was green in M1's gate, and the test passed 2/2 alone at stage and base.
+- Treating the M1 Chrome daemon 2/3 as the sprint's: `host/daemon` and `host/surfacepage` are byte-identical between base and M1, the failure is a `TempDir` cleanup error rather than an assertion, and the base itself read 2/3 on the M2a Chrome run.
+- Treating `o3` as a production defect: production compares the whole `<sha> -> <branch> (non-fast-forward)` status for equality; only the test row is missing.
+
+**Next:** row 243 **V4 S11i**:
+- the full successor finish (fresh card, receipt carry; seams measured in the S11h plan §1.2);
+- a non-fast-forward wrong-SHA classifier row (judge-465 `o3`);
+- then the second runner process, N3 (title-only row and double), start-to-PR Chrome, the judge-456 carries.
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter465/readings.md`.

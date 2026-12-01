@@ -1,18 +1,17 @@
-# World mission dashboard — iteration 464 (2026-12-01)
+# World mission dashboard — iteration 465 (2026-12-01)
 
-- **This fire:** **row 243 V4 S11g LANDED** (PR #773, merge `ba93cdc5`) in one round. Judge **PASS 88**, 0 blocking.
-  - **What it brings:** when git definitively refuses a finish's push (the branch moved on the remote, or a server hook declined it), the finish now ends as failed instead of saying "outcome unproven" forever. It keeps the local commit and the approval evidence, never pushes again and never opens a pull request, and the CLI and action card say "push rejected; the runner stopped before opening a pull request". Anything less certain (a timeout, a network failure, odd output) still stays unproven. The new end state is AILANG operator-action law, and Go is checked against it.
-  - **Tests added:** every deliberate code break the previous judge found unnoticed now fails a named test, or is proven to make no difference.
-- **CI:** PR #773 CI 3/3 at attempt 1 on head `78bcc8b9`; merged `--match-head-commit` → `ba93cdc5`; merge CI run 46576022834 3/3 at attempt 1 (race cmd 341.6 s, daemon 373.7 s of 900 s) → **LANDED**
-- **Dev CI** was red on the previous record's merge with two known flaky tests and went green on re-run. One of them, `TestAppsVerbSlowConfirmation` (row 274's app publish), reached its third failure and is now queue row 288.
+- **This fire:** **row 243 V4 S11h LANDED** (PR #775, merge `7ef6ef48`) in one round, as a planned partial (outcome B). Judge **PASS 86**, 0 blocking.
+  - **What it brings:** tests only, no product code changed. Real `git push` runs against local test repositories now prove that a server hook cannot fake a "rejected" verdict by printing git's words, and that a rejection for another reason, naming another commit, under another language setting, or with an unusual exit code all stay "outcome unproven". Two more rows pin where a retried ("successor") finish must refuse when the worktree has nothing new.
+  - **Not yet:** the successor finish itself (a fresh approval card for a retried finish) was measured and moved to S11i, with its code seams recorded.
+- **CI:** PR CI 3/3 at attempt 1; merge CI 3/3 at attempt 2 (attempt 1 hit row 266's known race flake on a tree identical to the green PR head)
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 127).
-- **Next loop work:** **S11h**. First this judge's carries (tests that a fake rejection line from the server cannot pass as git's own, and a few more refusal shapes), then the successor finish, the second runner process and the start-to-PR browser test. Row 274 follows row 243 V4.
+- **Next loop work:** **S11i**. The successor finish first, plus one more classifier row the judge found missing, then the second runner process and the start-to-PR browser test. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (as configured, undegraded):**
-  - Planner: codex `gpt-6.2-sol`, 417k tokens (about 38 minutes).
-  - Executor: codex `gpt-6.2-sol`, 59k tokens.
-  - Judge: Agent `sonnet`, 119k tokens (about 17 minutes), a different vendor from the author. Metered spend: $0.00.
+  - Planner: codex `gpt-6.2-sol`, 373k tokens (about 26 minutes).
+  - Executor: codex `gpt-6.2-sol`, 58k tokens.
+  - Judge: Agent `sonnet`, 121k tokens (about 19 minutes), a different vendor from the author. Metered spend: $0.00.
 - **Process notes:**
-  - The new push-rejection tests add about 11–14 s to the `cmd/ailang-worldd` race leg locally, just under the plan's 12 s cap at the minimum reading; the whole package stays far below the 900 s CI bound.
-  - The judge directive now forbids glob deletes outside the judge's own paths (iteration 463's finding).
+  - The controller's pristine baseline now records a `cmd/ailang-worldd` race leg itself (495 s), closing iteration 464's gap.
+  - Two new one-off load reds were settled by paired alone runs (a broker git-filter preflight and a Chrome profile cleanup race); neither is the sprint's.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
