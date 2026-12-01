@@ -225,7 +225,13 @@ func TestPushIsolatedDefinitiveRejection(t *testing.T) {
 	}
 	gitWord := strconv.Quote(git)
 	t.Run("non-fast-forward", func(t *testing.T) {
-		assert(t, ctx, git, remote, base, "(non-fast-forward)", true)
+		assert(t, ctx, git, remote, base, base+" -> "+branch+" (non-fast-forward)", true, "exit status 1")
+		t.Run("wrong-sha", func(t *testing.T) {
+			// The wrapper changes the refspec, so the real Git client reports
+			// base while the classifier is checking the attempted tip.
+			tool := wrapper(t, "exec "+gitWord+" -C "+strconv.Quote(repo)+" -c core.hooksPath=/dev/null push "+strconv.Quote(remote)+" "+base+":refs/heads/"+branch)
+			assert(t, ctx, tool, remote, tip, base+" -> "+branch+" (non-fast-forward)\n", false, "exit status 1")
+		})
 	})
 	t.Run("wrong-exit", func(t *testing.T) {
 		tool := wrapper(t, gitWord+` "$@"; exit 128`)
