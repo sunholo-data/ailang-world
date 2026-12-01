@@ -344,21 +344,31 @@ tests [
   !oversize && decodes && entriesDecode && present && episodeMatches && presetMatches
 }
 
--- OperatorFinishJournal.PushStatus: the line for a push before observation.
-export func finishPushLine(sha: string, request: string, phase: string, version: int) -> string ! {}
+-- OperatorFinishJournal.PushStatus: retained commit before observation or at card expiry.
+export func finishPushLine(sha: string, request: string, phase: string, version: int, expired: bool) -> string ! {}
 tests [
-  (("abc", "vr-1", "reserved", 1),
+  (("abc", "vr-1", "reserved", 1, false),
    "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires"),
-  (("abc", "vr-1", "reserved", 2),
+  (("abc", "vr-1", "reserved", 2, false),
    "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push"),
-  (("abc", "vr-1", "observed", 2),
-   "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires")
+  (("abc", "vr-1", "observed", 2, false),
+   "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires"),
+  (("abc", "vr-1", "reserved", 1, true),
+   "local commit abc retained; PR confirmation vr-1 expired after the push was admitted; no push was dispatched and the commit stays local"),
+  (("abc", "vr-1", "", 0, true),
+   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
+  (("abc", "vr-1", "reserved", 2, true),
+   "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push")
 ]
 {
-  let line = "local commit ${sha} retained; PR confirmation ${request} verified; ";
+  let line = "local commit ${sha} retained; PR confirmation ${request} "
   if phase == "reserved" && version == 2
-  then "${line}push dispatched; outcome unproven, checking the remote without another push"
-  else "${line}the push is admitted until the card expires"
+  then "${line}verified; push dispatched; outcome unproven, checking the remote without another push"
+  else if expired
+  then if phase == "reserved" && version == 1
+       then "${line}expired after the push was admitted; no push was dispatched and the commit stays local"
+       else "${line}expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
+  else "${line}verified; the push is admitted until the card expires"
 }
 
 -- OperatorFinishJournal.RemoteStatus: the finish line after a verified push.

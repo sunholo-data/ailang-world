@@ -116,7 +116,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 	verified := "Local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
 	unproven := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; push dispatched; outcome unproven, checking the remote without another push"
 	cardUnproven := "L" + unproven[1:]
-	assertRefusal := func(t *testing.T, name string, want error, line string) {
+	assertRefusal := func(t *testing.T, name string, want error, line string, run func() error) {
 		t.Helper()
 		before, rows, remote, log := p.state(t), p.cardRows(t), refs(), pushes()
 		wantRemedy := want.Error()
@@ -124,7 +124,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		if errors.As(want, &busy) {
 			wantRemedy = "operator finish blocked; inspect action status and durable evidence"
 		}
-		err := turn()
+		err := run()
 		if !errors.Is(err, want) || p.state(t) != before || p.cardRows(t) != rows || refs() != remote || pushes() != log ||
 			want != store.ErrOperatorMissing && finishRefusal(err) != wantRemedy || reason() != line {
 			t.Fatalf("%s: %v, want %v with no remote write and nothing recorded (%q)", name, err, want, reason())
@@ -134,12 +134,17 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		t.Helper()
 		t.Run("push/"+name, func(t *testing.T) {
 			defer setup()()
-			assertRefusal(t, name, want, verified)
+			assertRefusal(t, name, want, verified, turn)
 		})
 	}
 	fresh := func() func() { return at(card.CreatedAt + 30) }
 	// A reserved push's own deadline: an expired card is never selected for dispatch.
-	refuse("expired", store.ErrOperatorMissing, func() func() { return at(card.ExpiresAt) })
+	t.Run("push/expired", func(t *testing.T) {
+		defer at(card.ExpiresAt)()
+		assertRefusal(t, "expired", store.ErrOperatorMissing, verified, func() error {
+			return f.env.pushFinish(ctx, f.c, f.h, f.src)
+		})
+	})
 	// The card expires while F6 reads the report: the write-ahead dispatch refuses (N2).
 	refuse("expires-at-dispatch", errOperatorFinishApproval, func() func() {
 		undo := fresh()
@@ -167,7 +172,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		before := p.start
 		defer p.setStart(t, before)
 		p.setStart(t, &changed)
-		assertRefusal(t, "foreign-start-remote", errOperatorFinishUncertain, cardUnproven)
+		assertRefusal(t, "foreign-start-remote", errOperatorFinishUncertain, cardUnproven, turn)
 	})
 	refuse("busy", operatorFinishBusy(row.ID), func() func() {
 		undo := fresh()
@@ -213,7 +218,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 			t.Fatalf("action status after the dispatched push expired: got %q", got)
 		}
 		afterExpiry()
-		assertRefusal(t, "dispatched-unproven", errOperatorFinishPushUncertain, cardUnproven)
+		assertRefusal(t, "dispatched-unproven", errOperatorFinishPushUncertain, cardUnproven, turn)
 		if finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
 			t.Fatal("unproven push changed the worktree, stores or POST count")
 		}

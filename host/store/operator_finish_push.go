@@ -27,13 +27,19 @@ const (
 	OperatorFinishPushDispatched int64 = 2
 )
 
-// PushStatus projects an admitted push before the exact remote ref is observed.
-func (j OperatorFinishJournal) PushStatus(request string) string {
-	line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + request + " verified; "
+// PushStatus projects the retained commit before a push is observed, including card expiry.
+func (j OperatorFinishJournal) PushStatus(request string, expired bool) string {
+	line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + request + " "
 	if j.PushPhase == "reserved" && j.PushKey.Version == OperatorFinishPushDispatched {
-		return line + "push dispatched; outcome unproven, checking the remote without another push"
+		return line + "verified; push dispatched; outcome unproven, checking the remote without another push"
 	}
-	return line + "the push is admitted until the card expires"
+	if expired {
+		if j.PushPhase == "reserved" && j.PushKey.Version == OperatorFinishPushAdmitted {
+			return line + "expired after the push was admitted; no push was dispatched and the commit stays local"
+		}
+		return line + "expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
+	}
+	return line + "verified; the push is admitted until the card expires"
 }
 
 // NextOperatorFinishPush is the runner's bounded selector for the push turn (S11, judge-454 N2): an

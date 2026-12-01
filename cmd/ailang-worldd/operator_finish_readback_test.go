@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -285,17 +287,93 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 		}
 		reservedYet = true
 	})
-	// Once its outcome is durable the read-back never runs again, and (S10d) a reserved push is
-	// never expired by the runner (S11 owns it).
+	// The fresh reservation is not read back a second time.
 	refuse("once", store.ErrOperatorMissing, "", func() func() { return at(card.CreatedAt + 30) })
-	t.Run("readback/reserved-not-expired", func(t *testing.T) {
+	t.Run("readback/reserved-expired", func(t *testing.T) {
 		defer at(card.ExpiresAt)()
-		before, rows := p.state(t), p.cardRows(t)
+		held, err := f.db.OperatorAction(ctx, row.ID, f.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verb, found, err := f.db.VerbRequest(ctx, card.Request)
+		if err != nil || !found || verb.Outcome != store.VerbOutcomeApproved {
+			t.Fatalf("the real V3 decision did not persist: %+v %v", verb, err)
+		}
+		cas := operatorPreparationCAS(held)
+		kept, err := f.db.ReadOperatorFinishJournal(ctx, cas)
+		if err != nil || kept.Push != card.Request+"@"+v3.DecisionRef || kept.PushKey.Version != 1 || kept.PushPhase != "reserved" {
+			t.Fatalf("the real read-back did not leave the admitted reservation: %+v %v", kept, err)
+		}
+		// The push and later reconciliation rows continue from this v1 reservation.
+		defer p.exec(t, "UPDATE operator_actions SET state=?,owner=?,terminal_at=NULL,generation=? WHERE id=?",
+			held.State, held.Owner, held.Generation, row.ID)
+		repo := f.f.r.f
+		wt := f.path()
+		admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
+		files := []string{filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"), filepath.Join(admin, "index"),
+			filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir"), filepath.Join(f.home, "gh-call-log")}
+		refList := func() string {
+			return presetGit(t, repo, "--git-dir="+p.bare, "for-each-ref", "--format=%(refname) %(objectname)")
+		}
+		before, refs, disk, posts := p.state(t), refList(), finishRecordFixtureFiles(t, files...), *p.recordPosts
+		_, evidence, _ := strings.Cut(p.cardRows(t), "|")
 		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request + " verified; the push is admitted until the card expires"
 		var out, errOut syncBuffer
-		if err := p.run(); !errors.Is(err, store.ErrOperatorMissing) || p.state(t) != before || p.cardRows(t) != rows || reason() != "L"+line[1:] ||
-			runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env) != exitOK || !strings.Contains(out.String(), "\n"+line+"\n") {
-			t.Fatalf("a reserved push expired or lost its verified line: %v %q", err, &out)
+		if reason() != "L"+line[1:] || runServiceRunner([]string{"finish-status", row.ID}, &out, &errOut, f.env) != exitOK ||
+			!strings.Contains(out.String(), "\n"+line+"\n") || errOut.String() != "" {
+			t.Fatalf("admitted status before runner expiry: %q %q", &out, &errOut)
+		}
+		if err := p.run(); err != nil {
+			t.Fatalf("expiry refused the admitted reservation: %v", err)
+		}
+		expired, err := f.db.OperatorAction(ctx, row.ID, f.now)
+		want := held
+		want.State, want.Owner, want.TerminalAt, want.Generation = "expired", "", card.ExpiresAt, held.Generation+1
+		_, afterEvidence, _ := strings.Cut(p.cardRows(t), "|")
+		updated := operatorPreparationCAS(expired)
+		got, journalErr := f.db.ReadOperatorFinishJournal(ctx, updated)
+		verbAfter, found, verbErr := f.db.VerbRequest(ctx, card.Request)
+		kept.CommitKey.Action, kept.PushKey.Action = updated, updated
+		if err != nil || journalErr != nil || !reflect.DeepEqual(expired, want) || !reflect.DeepEqual(got, kept) ||
+			evidence != afterEvidence || verbErr != nil || !found || !reflect.DeepEqual(verbAfter, verb) {
+			t.Fatalf("expiry changed the wrong rows or receipts: %+v %v %v %v", expired, err, journalErr, verbErr)
+		}
+		after := p.state(t)
+		if !slices.Equal(after[1:], before[1:]) || refList() != refs ||
+			finishRecordFixtureFiles(t, files...) != disk || *p.recordPosts != posts {
+			t.Fatal("expiry changed worktree, remote refs, registry, check counters or gh log")
+		}
+
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, example, found := strings.Cut(string(docs), "<!-- operator-finish-admitted-expiry-fixture -->\n")
+		command, example, commandEnd := strings.Cut(strings.TrimPrefix(example, "```sh\n"), "\n```\n\n```text\n")
+		printed, _, closed := strings.Cut(example, "\n```")
+		line = "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request +
+			" expired after the push was admitted; no push was dispatched and the commit stays local"
+		if !found || !commandEnd || !closed || command != "ailang-worldd service runner finish-status ACTION-ID" ||
+			strings.NewReplacer("COMMIT-SHA", j.Commit.SHA, "REQUEST-ID", card.Request).Replace(printed) != line {
+			t.Fatalf("QUICKSTART lost the expired admitted push example: %q %q", command, printed)
+		}
+		argv := strings.Fields(strings.ReplaceAll(command, "ACTION-ID", row.ID))
+		out, errOut = syncBuffer{}, syncBuffer{}
+		if rc := runServiceRunner(argv[3:], &out, &errOut, f.env); rc != exitOK ||
+			!strings.Contains(out.String(), "\n"+line+"\n") || !strings.Contains(out.String(), "finish action "+row.ID+" expired\n") ||
+			errOut.String() != "" {
+			t.Fatalf("CLI expired admitted push status: rc=%d %q %q", rc, &out, &errOut)
+		}
+		var status struct{ State, Reason, ConfirmHref, PRHref string }
+		path := "/surface/operator-actions/" + row.ID
+		p.request("GET", path+"/status.json", nil, &status)
+		html := p.request("GET", path, nil, nil)
+		if !strings.Contains(html, `data-state="expired"`) || !strings.Contains(html, "L"+line[1:]) {
+			t.Fatalf("expired card HTML lost the durable state and status line")
+		}
+		if status.State != "expired" || status.Reason != "L"+line[1:] || status.ConfirmHref != "" || status.PRHref != "" {
+			t.Fatalf("card expired admitted push status: %+v", status)
+		}
+		if err := p.run(); !errors.Is(err, store.ErrOperatorMissing) || p.state(t) != after ||
+			refList() != refs || finishRecordFixtureFiles(t, files...) != disk || *p.recordPosts != posts || reason() != status.Reason {
+			t.Fatalf("expiry was offered again or changed evidence: %v", err)
 		}
 	})
 	p.linkRow(t, "reserved", row, func() string { return "" }, func() func() { return at(card.CreatedAt + 30) })
