@@ -175,6 +175,9 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				line := j.PushStatus(row.V3ID, true, false)
 				status.Reason = "L" + line[1:]
 			}
+			if ro.OperatorFinishRetryReady(ctx, h, row, CurrentBuild().ExecutableSHA256, now) {
+				status.Reason += ". " + store.OperatorFinishRetryRemedy
+			}
 		case j.OpenCheck || j.CommitPhase == "reserved":
 			status.Reason = "Finish outcome uncertain; inspect durable receipts"
 		case j.Commit.State == "commit-failed":

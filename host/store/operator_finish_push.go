@@ -40,7 +40,7 @@ func (j OperatorFinishJournal) PushStatus(request string, expired, failed bool) 
 		if j.PushPhase == "reserved" && j.PushKey.Version == OperatorFinishPushAdmitted {
 			return line + "expired after the push was admitted; no push was dispatched and the commit stays local"
 		}
-		return line + "expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
+		return line + "expired before the push was admitted; the commit stays local and unpushed"
 	}
 	return line + "verified; the push is admitted until the card expires"
 }

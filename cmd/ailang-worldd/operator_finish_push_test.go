@@ -410,7 +410,7 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		p.exec(t, "UPDATE operator_action_steps SET phase='reserved', version=1, receipt=NULL WHERE kind='push'")
 		presetGit(t, repo, "--git-dir="+p.bare, "update-ref", "-d", "refs/heads/"+branch)
 	})
-	t.Run("push/once", func(t *testing.T) {
+	finishFixtureRow(t, "push/once", func(t *testing.T) {
 		defer fresh()()
 		before := p.state(t)
 		seedStartFixtureFile(t, witness+".enabled", nil)

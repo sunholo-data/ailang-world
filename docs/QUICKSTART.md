@@ -2366,14 +2366,34 @@ re-issued. From its expiry the action card and `finish-status` print:
 
 <!-- operator-finish-expired-fixture -->
 ```text
-local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired before the push was admitted; the commit stays local and unpushed
 ```
 
 On its next turn the runner marks the action `expired` at the card's own expiry
-and releases the episode. The commit, the card and its receipts are kept. The
-worktree's change is now committed, and the World app's finish review covers
-only uncommitted changes, so it offers no fresh review for this worktree yet:
-the commit stays local and unpushed.
+and releases the episode. The commit, the card and its receipts are kept.
+After this expiry or a definitive push rejection, refresh the action card.
+The runner offers the following remedy when it verifies the retained commit,
+checks, and no-send evidence. Run the bar command and approve the new finish
+action. Its retained check status links to a fresh pull request confirmation
+for the same commit. Open the new link, then try approving the old card with
+its old key proof. The old card's approval attempt returns Conflict.
+
+<!-- operator-finish-successor-fixture -->
+```text
+Retained evidence verified; request a fresh finish review in the World bar.
+episode finish EPISODE --preset PRESET --confirm-on-surface
+Review retained commit COMMIT-SHA for EPISODE (draft pull request review follows)
+Confirm with SSH signature
+ailang-worldd service runner finish-status NEW-ACTION-ID
+check "CHECK-NAME": passed
+/surface/confirm/NEW-REQUEST-ID
+/surface/confirm/OLD-REQUEST-ID
+Conflict: request OLD-REQUEST-ID was superseded by a newer finish of EPISODE
+```
+
+`TestOperatorFinishRetainedWalkthrough` runs this sequence with real World
+history through the daemon mux. Each pull request confirmation requires its
+own key proof.
 
 In the browser, both key gestures happen on World pages. `TestOperatorFinishWalkthroughInChrome`
 runs this walkthrough on the fixture with a virtual passkey and the runner's turns. Enter the line

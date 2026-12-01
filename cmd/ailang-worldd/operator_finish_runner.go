@@ -17,6 +17,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/checkrun"
+	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -167,7 +168,7 @@ func (e serviceEnv) finishCatalogue(ctx context.Context, c runnerConfig, src ope
 		if err != nil {
 			continue
 		}
-		v, err := in.frozen(ctx)
+		v, err := in.freshReview(ctx, c, ro)
 		if err == nil {
 			if _, err := v.Action(1, false); err == nil {
 				catalogue[row.Episode] = v
@@ -275,7 +276,7 @@ func (e serviceEnv) finishWork(ctx context.Context, c runnerConfig, h store.Oper
 		return w, errOperatorFinishReview
 	}
 	if row.Owner == "" {
-		reviewed, err := in.frozen(ctx)
+		reviewed, err := in.freshReview(ctx, c, ro)
 		if err != nil {
 			return w, errors.Join(errOperatorFinishReview, err)
 		}
@@ -296,6 +297,9 @@ func (e serviceEnv) finishWork(ctx context.Context, c runnerConfig, h store.Oper
 				live, err := db.OperatorHeartbeat(write)
 				if err != nil || live.Owner != h.Owner || live.CatalogueGeneration != generation || !live.Available(h.Build, "finish", src.clock()) {
 					return store.ErrOperatorRunner
+				}
+				if m.Successor != nil {
+					return db.ClaimOperatorFinishSuccessor(write, cas, h.Owner, src.clock(), *m.Successor)
 				}
 				return db.ClaimOperatorAction(write, cas, h.Owner, src.clock())
 			})
@@ -411,6 +415,9 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation has not been issued")
 	} else if j.Commit.State == "commit-failed" {
 		fmt.Fprintln(out, errOperatorCommitFailed)
+	}
+	if h, err := ro.OperatorHeartbeat(ctx); err == nil && ro.OperatorFinishRetryReady(ctx, h, row, daemon.CurrentBuild().ExecutableSHA256, now) {
+		fmt.Fprintln(out, store.OperatorFinishRetryRemedy)
 	}
 	return nil
 }

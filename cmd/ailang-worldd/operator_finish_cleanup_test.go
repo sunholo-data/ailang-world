@@ -200,7 +200,7 @@ func (p finishRechecks) finishCleanupRows(t *testing.T, initial store.OperatorAc
 		}()
 		refuse(t, errOperatorFinishFence, turn)
 	})
-	t.Run("detach-effect-on-replay", func(t *testing.T) {
+	finishFixtureRow(t, "detach-effect-on-replay", func(t *testing.T) {
 		do(t)
 		phase("detach", "observed", 3)
 		if head() != targets.SHA || string(readStartFixtureFile(t, filepath.Join(admin, "HEAD"))) != targets.SHA+"\n" ||
@@ -235,7 +235,7 @@ func (p finishRechecks) finishCleanupRows(t *testing.T, initial store.OperatorAc
 		defer p.exec(t, q, frozen.Receipt, row.ID, row.ID+":targets", row.ID+":detach")
 		refuse(t, store.ErrOperatorConflict, turn)
 	})
-	t.Run("revoke-partial-replay", func(t *testing.T) {
+	finishFixtureRow(t, "revoke-partial-replay", func(t *testing.T) {
 		if err := runnerWrite(f.creds, func(db *store.Credentials) error { return authority.Revoke(ctx, db, first) }); err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +250,7 @@ func (p finishRechecks) finishCleanupRows(t *testing.T, initial store.OperatorAc
 		present(foreign, true)
 		active(t)
 	})
-	t.Run("terminal-after-receipts", func(t *testing.T) {
+	finishFixtureRow(t, "terminal-after-receipts", func(t *testing.T) {
 		do(t)
 		got, err := f.db.OperatorAction(ctx, row.ID, f.now)
 		if err != nil || got.State != "succeeded" || got.Owner != "" || got.TerminalAt != f.now {

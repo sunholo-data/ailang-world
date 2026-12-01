@@ -100,7 +100,7 @@ func (p finishRechecks) recordObserved(t *testing.T, row store.OperatorActionRow
 		})
 	}
 	p.recordGuards(t, row, card, j, scopeExpiresAt, input, snapshot, log)
-	t.Run("lost-reply-once", func(t *testing.T) {
+	finishFixtureRow(t, "lost-reply-once", func(t *testing.T) {
 		*p.recordGate = func(*http.Request) (bool, bool) { return true, true }
 		priorPosts := *p.recordPosts
 		remote, writes, push := refs(), log("writes"), pushes()

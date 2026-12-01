@@ -43,7 +43,7 @@ func (p finishRechecks) expiry(t *testing.T, name string, row store.OperatorActi
 				awaiting.Owner, awaiting.Generation, row.ID)
 		}()
 		line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + card.Request +
-			" expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"
+			" expired before the push was admitted; the commit stays local and unpushed"
 		status := func(when string) {
 			t.Helper()
 			if got := reason(); got != "L"+line[1:] {

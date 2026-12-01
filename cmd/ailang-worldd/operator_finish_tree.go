@@ -199,13 +199,21 @@ func (g operatorFinishGit) snapshot(ctx context.Context, start *store.EpisodeSta
 		}
 		trackedPaths[entry[2:]] = true
 	}
-	tracked, err := g.git(ctx, nil, nil, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "HEAD", "--")
+	// Porcelain diff refreshes the real index unless told otherwise.
+	// Numstat hashes stat-only changes away without rewriting the index.
+	tracked, err := g.git(ctx, nil, nil, "-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "HEAD", "--")
 	if err != nil {
 		return tree, nil, errOperatorFinishFence
 	}
 	var names []string
 	if tracked != "" {
-		names = strings.Split(strings.TrimSuffix(tracked, "\x00"), "\x00")
+		for record := range strings.SplitSeq(strings.TrimSuffix(tracked, "\x00"), "\x00") {
+			fields := strings.SplitN(record, "\t", 3)
+			if len(fields) != 3 {
+				return tree, nil, errOperatorFinishFence
+			}
+			names = append(names, fields[2])
+		}
 	}
 	root, err := os.OpenRoot(g.dir)
 	if err != nil {

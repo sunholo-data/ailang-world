@@ -97,6 +97,12 @@ func runEpisodeFinishWithPrep(ctx context.Context, w operatorFinishWork) error {
 	if err != nil {
 		return err
 	}
+	if m.Successor != nil {
+		if j.CommitPhase != "observed" || j.Commit.SHA != m.Successor.SHA {
+			return errOperatorFinishUncertain
+		}
+		return nil
+	}
 	if j.CommitPhase == "reserved" {
 		return w.reconcileCommit(j.CommitKey)
 	}

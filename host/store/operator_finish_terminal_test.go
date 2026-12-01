@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 )
 
-func finishTerminalFixture(t *testing.T) (*Credentials, OperatorStepKey, OperatorFinishCard) {
+func finishTerminalFixture(t *testing.T, checks ...OperatorFinishCheck) (*Credentials, OperatorStepKey, OperatorFinishCard) {
 	t.Helper()
 	ctx := testCtx(t)
 	c := vrStore(t)
@@ -49,6 +50,19 @@ func finishTerminalFixture(t *testing.T) (*Credentials, OperatorStepKey, Operato
 		t.Fatal(err)
 	}
 	cas.Generation++
+	for i, check := range checks {
+		key := OperatorStepKey{Action: cas, Kind: "checks", Identity: fmt.Sprintf("%s:%02d", row.ID, i), Owner: owner.Nonce, Version: 1}
+		raw, err := json.Marshal(check)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ReserveOperatorStep(ctx, key, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ObserveOperatorStep(ctx, key, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
 	commit := OperatorStepKey{Action: cas, Kind: "commit", Identity: row.ID + ":" + strings.Repeat("e", 40), Owner: owner.Nonce, Version: 1}
 	if err := c.ReserveOperatorStep(ctx, commit, now); err != nil {
 		t.Fatal(err)
