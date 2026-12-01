@@ -2,7 +2,8 @@
 # Sourced by bin/*, never run. The caller sets ROOT (the plugin directory).
 #
 # herdr is called only through $HERDR_BIN_PATH. World is called only through
-# $WORLDD: `doctor --quick --json` here, `episode start` in the popup.
+# $WORLDD: read-only checks (`doctor --quick --json`, `allowance list --json`,
+# `preset list`) here, `episode start` in the popup.
 # Session tokens never pass through this file: the pane reads its session file.
 
 # world_error WHAT WHY NEXT: the three-part message, on stderr.
@@ -44,7 +45,7 @@ world_need_config() {
         "set $_v in $WORLD_ENV"
     fi
   done
-  : "${WORLD_PROFILE:=}" "${WORLD_GRANTS:=}" "${WORLD_MODELS:=}"
+  : "${WORLD_PROFILE:=}" "${WORLD_GRANTS:=}" "${WORLD_MODELS:=}" "${WORLD_PRESETS:=}" "${WORLD_EXEC_PROFILES:=}" "${WORLD_CREDENTIALS_DB:=}"
 }
 
 # world_need_herdr: HERDR_BIN_PATH names an executable, or refuse.
@@ -333,6 +334,86 @@ world_doctor_problem() {
   PROB_DETAIL="doctor exited $DOC_CODE${_first:+: $_first}"
   PROB_FIX="run $WORLDD --addr $WORLD_ADDR doctor --db $WORLD_DB --quick for the full report"
   return 0
+}
+
+# world_find_allowance REPO_DIR MINT_AGENT: find a launch preset for REPO_DIR
+# that has an active standing allowance with remaining daily draws and a
+# matching preset SHA-256. Prefers a preset whose agent matches MINT_AGENT,
+# falling back to any active-allowance preset for REPO_DIR.
+# Sets ALLOW_PRESET, ALLOW_PRESET_AGENT, ALLOW_DRAWS, ALLOW_MAX and returns 0
+# when found, or clears them and returns 1 otherwise.
+world_find_allowance() {
+  ALLOW_PRESET=
+  ALLOW_PRESET_AGENT=
+  ALLOW_DRAWS=
+  ALLOW_MAX=
+  _repo=$1
+  _agent=$2
+  [ -x "$WORLDD" ] || return 1
+  _cred_db=${WORLD_CREDENTIALS_DB:-$(dirname -- "$WORLD_DB")/credentials.db}
+  _al_json=$("$WORLDD" allowance list --json --credentials-db "$_cred_db" </dev/null 2>/dev/null) || return 1
+  _active=$(printf '%s' "$_al_json" | jq -c \
+    '[.[] | select(.status == "active" and (.draws_today // 0) < (.max_per_day // 0))]' 2>/dev/null) || return 1
+  [ -n "$_active" ] && [ "$_active" != "[]" ] || return 1
+
+  set --
+  [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
+  [ -z "${WORLD_EXEC_PROFILES:-}" ] || set -- "$@" --exec-profiles-dir "$WORLD_EXEC_PROFILES"
+  _presets=$("$WORLDD" preset list "$@" </dev/null 2>/dev/null) || return 1
+  [ -n "$_presets" ] || return 1
+
+  _want_repo=$(CDPATH='' cd -- "$_repo" 2>/dev/null && pwd -P)
+  [ -n "$_want_repo" ] || _want_repo=${_repo%/}
+  _tab=$(printf '\t')
+  _nl='
+'
+  _exact_name= _exact_agent= _exact_draws= _exact_max=
+  _any_name= _any_agent= _any_draws= _any_max=
+  _old_ifs=$IFS
+  IFS=$_nl
+  set -f
+  for _line in $_presets; do
+    [ -n "$_line" ] || continue
+    _pname=${_line%%"$_tab"*}
+    _rest=${_line#*"$_tab"}
+    [ "$_rest" != "$_line" ] || continue
+    _prepo=${_rest%%"$_tab"*}
+    _rest=${_rest#*"$_tab"}
+    _pagent=${_rest%%"$_tab"*}
+    _psha=${_rest#*"$_tab"}
+    _prepo_canon=$(CDPATH='' cd -- "$_prepo" 2>/dev/null && pwd -P)
+    [ -n "$_prepo_canon" ] || _prepo_canon=${_prepo%/}
+    [ "$_prepo_canon" = "$_want_repo" ] || continue
+    _hit=$(printf '%s' "$_active" | jq -r --arg n "$_pname" --arg s "$_psha" \
+      'first(.[] | select(.preset_name == $n and ($s == "" or (.preset_sha256 | startswith($s))))) | "\(.draws_today // 0) \(.max_per_day // 0)"' 2>/dev/null)
+    [ -n "$_hit" ] && [ "$_hit" != "null" ] || continue
+    _draws=${_hit%% *}
+    _max=${_hit#* }
+    if [ "$_pagent" = "$_agent" ]; then
+      _exact_name=$_pname _exact_agent=$_pagent _exact_draws=$_draws _exact_max=$_max
+      break
+    elif [ -z "$_any_name" ]; then
+      _any_name=$_pname _any_agent=$_pagent _any_draws=$_draws _any_max=$_max
+    fi
+  done
+  set +f
+  IFS=$_old_ifs
+
+  if [ -n "$_exact_name" ]; then
+    ALLOW_PRESET=$_exact_name
+    ALLOW_PRESET_AGENT=$_exact_agent
+    ALLOW_DRAWS=$_exact_draws
+    ALLOW_MAX=$_exact_max
+    return 0
+  fi
+  if [ -n "$_any_name" ]; then
+    ALLOW_PRESET=$_any_name
+    ALLOW_PRESET_AGENT=$_any_agent
+    ALLOW_DRAWS=$_any_draws
+    ALLOW_MAX=$_any_max
+    return 0
+  fi
+  return 1
 }
 
 # world_session_left: LEFT ("<h>h<m>m left") and LEFT_MIN from the last

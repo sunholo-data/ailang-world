@@ -5,9 +5,11 @@ Row 223b ([`w-agent-host-adapters`](../../../design_docs/planned/w-agent-host-ad
 
 Website guide: [Run your agents through World](../../../website/docs/guides/agents-through-world.md).
 
-- **New World agent:** you pick the host and the episode, doctor checks World, you type the
-  mint's `y`, doctor checks the session and the host, and a **confined** agent starts in a new
-  pane beside yours.
+- **New World agent:** you pick the host and the episode, doctor checks World, and when a
+  launch preset for this repo has an active standing allowance (`ailang-worldd allowance grant`),
+  `episode start --preset … --from-allowance` mints zero-prompt (no `y/N`); otherwise you type
+  the mint's `y`. Doctor then checks the session and the host, and a **confined** agent starts
+  in a new pane beside yours.
 - **New plain agent:** the comparison arm. The host runs plainly in the repo, labelled
   `arm=plain`.
 - **The fallback:** when a World check fails, you choose: see the fix again, open a plain pane
@@ -19,8 +21,9 @@ Website guide: [Run your agents through World](../../../website/docs/guides/agen
 - **The World panel:** a pane listing this workspace's agent panes, their sessions, calls and
   budgets, with keys to start, inspect and revoke (row 223c).
 
-The plugin uses only `ailang-worldd hosts init`'s launchers, `doctor --quick --json` and
-`episode start` (row 223a). It never types, pipes or simulates the mint's `y`.
+The plugin uses only `ailang-worldd hosts init`'s launchers, read-only `doctor --quick --json` /
+`allowance list --json` / `preset list`, and `episode start` (row 223a / row 224). It never
+types, pipes or simulates the mint's `y`.
 
 ## Install
 
@@ -126,19 +129,27 @@ The panel never prints a token.
 
 ## New World agent
 
-The host prompt takes `1` (claude), `2` (codex) or `3` (pi), or the name; Enter repeats the host you chose last. A popup closes with its output, so the last error is kept in `$HERDR_PLUGIN_STATE_DIR/last-error.txt` and the mint's own messages in `last-mint.err`.
+The host prompt takes `1` (claude), `2` (codex), `3` (pi) or `4` (agy), or the name; Enter repeats the host you chose last. A popup closes with its output, so the last error is kept in `$HERDR_PLUGIN_STATE_DIR/last-error.txt` and the mint's own messages in `last-mint.err`.
 
 The popup reads one answer per line: the host, the episode id, and only when a check fails,
 `f`/`p`/`q`. It can also be run by hand:
-`bin/world-agent-popup [--workspace <label>] [--pane <id>]`.
+`bin/world-agent-popup [--workspace <label>] [--pane <id>] [--prompt]`.
 
 1. The repo comes from the workspace's label in `WORLD_REPOS`. With no entry, it says so and
    stops.
 2. `doctor --quick --json` checks the daemon.
-3. `episode start <ep> --repo … --agent <host> …` runs in the popup with its stdin, stdout and
+3. **Standing-allowance fast path (default):** unless `--prompt` is passed, the popup checks
+   `allowance list --json` and `preset list` for a launch preset matching this repo with an
+   active standing allowance (`status == "active"`, remaining daily draws, and matching preset
+   SHA-256). When multiple active-allowance presets match the repo, the one whose agent matches
+   the chosen host wins. If one matches, the popup runs
+   `episode start <ep> --preset <name> --from-allowance` (passing `--agent` / `--model` only
+   when overriding the preset's host) — zero `y/N` prompt.
+   **Interactive fallback:** when no active standing allowance matches (or `--prompt` is set),
+   `episode start <ep> --repo … --agent <host> …` runs in the popup with its stdin, stdout and
    stderr. It asks `y/N` on the terminal, and **you** answer. No `--task`: the agent is
    interactive. For `pi`, the mint uses `--agent codex` (episode start prints launch lines for
-   claude and codex only); the pane still runs `pi-world`.
+   claude, codex and agy only); the pane still runs `pi-world`.
 4. `doctor --quick --json --session … --host … --hosts-dir …` checks the session and the
    launch config's digests. A host warning counts as a failure: that launch would be observed.
 5. A pane is split to the right, in an empty directory under the plugin's state dir (never the

@@ -1,20 +1,24 @@
 #!/bin/sh
 # world-agent-popup: the "New World agent" popup.
-#   usage: world-agent-popup [--workspace <label>] [--pane <id>]
+#   usage: world-agent-popup [--workspace <label>] [--pane <id>] [--prompt]
 # Reads one answer per line on stdin: the host, the episode id (empty takes the
-# default) and, only when a check fails, f/p/q. episode start inherits this
-# popup's stdin, stdout and stderr and asks its own y/N on the terminal: you
-# type it. Then doctor checks the session and the host, and a confined agent
-# starts in a new pane, from an empty directory, reading its session file.
+# default) and, only when a check fails, f/p/q. When a launch preset for this
+# repo has an active standing allowance (and --prompt is not set), episode start
+# draws from it with --from-allowance (zero y/N prompt). Otherwise episode start
+# inherits this popup's stdin, stdout and stderr and asks its own y/N on the
+# terminal: you type it. Then doctor checks the session and the host, and a
+# confined agent starts in a new pane, from an empty directory, reading its
+# session file.
 set -u
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT/lib/world.sh"
 world_init
 trap 'c=$?; world_exit_pause "$c"; exit "$c"' EXIT
 
-usage="usage: world-agent-popup [--workspace <label>] [--pane <id>]"
+usage="usage: world-agent-popup [--workspace <label>] [--pane <id>] [--prompt]"
 arg_ws=
 arg_pane=
+arg_prompt=0
 while [ $# -gt 0 ]; do
   case $1 in
     --workspace | --pane)
@@ -22,7 +26,11 @@ while [ $# -gt 0 ]; do
       if [ "$1" = --workspace ]; then arg_ws=$2; else arg_pane=$2; fi
       shift 2
       ;;
-    *) world_die "unknown argument $1." "$usage" "run it with --workspace and --pane only" ;;
+    --prompt)
+      arg_prompt=1
+      shift
+      ;;
+    *) world_die "unknown argument $1." "$usage" "run it with --workspace, --pane and --prompt only" ;;
   esac
 done
 
@@ -95,33 +103,55 @@ if world_doctor_problem; then
 fi
 printf '✓ World answers.\n'
 
-# 3. The mint. You read the y/N and type it; this popup never answers it.
+# 3. The mint. Prefer an active standing allowance for this repo (zero y/N
+# prompt); otherwise episode start asks y/N on the terminal and you type it.
 mint_agent=$HOST
 if [ "$HOST" = pi ]; then
-  # episode start prints launch lines for claude or codex only; the codex one is
-  # the WORLD_SESSION form. The pane below still runs pi-world.
+  # episode start prints launch lines for claude, codex or agy only; the codex
+  # one is the WORLD_SESSION form. The pane below still runs pi-world.
   mint_agent=codex
   printf 'note: episode start has no pi launch line; minting with --agent codex. The pane runs pi-world.\n'
 fi
 world_model "$HOST"
-set -- episode start "$ep" --repo "$REPO_DIR"
-[ -z "$REPO_PROFILE" ] || set -- "$@" --profile "$REPO_PROFILE"
-set -- "$@" --agent "$mint_agent"
-[ -z "$MODEL" ] || set -- "$@" --model "$MODEL"
-set -- "$@" --ttl "$WORLD_TTL" --db "$WORLD_DB" --workspace-root "$WORLD_WS" \
-  --sessions-dir "$WORLD_SESSIONS" --addr "$WORLD_ADDR"
-# WORLD_GRANTS is split into words on purpose: --grant EFFECT=SCOPE:BUDGET pairs.
-set -f
-set -- "$@" $WORLD_GRANTS
-set +f
-printf '\nMinting %s on %s. episode start asks y/N on this terminal: read what it grants, then type your answer.\n\n' \
-  "$ep" "$REPO_DIR"
-# The y/N goes to the terminal itself; its messages are kept so a refusal outlives the popup.
+ALLOW_PRESET=
+ALLOW_PRESET_AGENT=
+ALLOW_DRAWS=
+ALLOW_MAX=
+if [ "$arg_prompt" -eq 0 ] && world_find_allowance "$REPO_DIR" "$mint_agent"; then
+  set -- episode start "$ep" --preset "$ALLOW_PRESET" --from-allowance
+  [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
+  [ -z "${WORLD_EXEC_PROFILES:-}" ] || set -- "$@" --exec-profiles-dir "$WORLD_EXEC_PROFILES"
+  if [ "$mint_agent" != "$ALLOW_PRESET_AGENT" ]; then
+    set -- "$@" --agent "$mint_agent"
+    [ -z "$MODEL" ] || set -- "$@" --model "$MODEL"
+  fi
+  printf '\nMinting %s on %s from standing allowance (preset %s, %s/%s today) — no y/N prompt needed.\n\n' \
+    "$ep" "$REPO_DIR" "$ALLOW_PRESET" "$ALLOW_DRAWS" "$ALLOW_MAX"
+else
+  set -- episode start "$ep" --repo "$REPO_DIR"
+  [ -z "$REPO_PROFILE" ] || set -- "$@" --profile "$REPO_PROFILE"
+  set -- "$@" --agent "$mint_agent"
+  [ -z "$MODEL" ] || set -- "$@" --model "$MODEL"
+  set -- "$@" --ttl "$WORLD_TTL" --db "$WORLD_DB" --workspace-root "$WORLD_WS" \
+    --sessions-dir "$WORLD_SESSIONS" --addr "$WORLD_ADDR"
+  # WORLD_GRANTS is split into words on purpose: --grant EFFECT=SCOPE:BUDGET pairs.
+  set -f
+  set -- "$@" $WORLD_GRANTS
+  set +f
+  printf '\nMinting %s on %s. episode start asks y/N on this terminal: read what it grants, then type your answer.\n\n' \
+    "$ep" "$REPO_DIR"
+fi
+# The y/N (when interactive) goes to the terminal itself; stderr is kept so a refusal outlives the popup.
 mint_err=$HERDR_PLUGIN_STATE_DIR/last-mint.err
 "$WORLDD" "$@" 2>"$mint_err"
 code=$?
 cat "$mint_err" >&2
 if [ "$code" -ne 0 ]; then
+  if [ -n "$ALLOW_PRESET" ]; then
+    world_die "episode start --preset $ALLOW_PRESET --from-allowance did not mint $ep (exit $code)." \
+      "the standing allowance draw was refused with the message above (kept in $mint_err)." \
+      "fix what it names, or run world-agent-popup --prompt for an explicit y/N mint"
+  fi
   world_die "episode start did not mint $ep (exit $code)." \
     "you answered no, or it refused with the message above (kept in $mint_err)." \
     "fix what it names, then run New World agent again"
@@ -161,5 +191,10 @@ jq -nc --arg pane "$NEW_PANE" --arg episode "$ep" --arg host "$HOST" --arg repo 
   --arg started "$(world_now)" \
   '{pane: $pane, episode: $episode, host: $host, repo: $repo, started: $started, level: "confined"}' \
   >>"$HERDR_PLUGIN_STATE_DIR/panes.jsonl"
-printf '\n✓ %s · %s started in pane %s: confined, session %s.\n  worktree: %s/%s\n' \
-  "$ep" "$HOST" "$NEW_PANE" "$LEFT" "$WORLD_WS" "$ep"
+if [ -n "$ALLOW_PRESET" ]; then
+  printf '\n✓ %s · %s started in pane %s: confined (standing allowance: %s), session %s.\n  worktree: %s/%s\n' \
+    "$ep" "$HOST" "$NEW_PANE" "$ALLOW_PRESET" "$LEFT" "$WORLD_WS" "$ep"
+else
+  printf '\n✓ %s · %s started in pane %s: confined, session %s.\n  worktree: %s/%s\n' \
+    "$ep" "$HOST" "$NEW_PANE" "$LEFT" "$WORLD_WS" "$ep"
+fi
