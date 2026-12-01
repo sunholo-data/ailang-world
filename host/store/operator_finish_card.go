@@ -174,7 +174,13 @@ func (c *Credentials) NextOperatorFinishCard(ctx context.Context, now int64) (Op
 // An existing push permits expiry only while it is the linked decision's
 // undispatched reservation under the action's owner. Its exact identity is
 // unique by schema, so any second or malformed push also blocks expiry.
-const finishCardCanExpire = `NOT EXISTS (
+// Neither expiry nor definitive push rejection can certify a terminal
+// no-effect boundary if the same action has any later remote reservation.
+const finishNoLaterRemoteStep = `NOT EXISTS (
+	SELECT 1 FROM operator_action_steps later
+	WHERE later.action_id=operator_actions.id AND later.kind IN ('label','pull-request','record','cleanup'))`
+
+const finishCardCanExpire = finishNoLaterRemoteStep + ` AND NOT EXISTS (
 	SELECT 1 FROM operator_action_steps p
 	WHERE p.action_id=operator_actions.id AND p.kind='push'
 	AND (p.phase<>'reserved' OR p.version<>1 OR p.owner<>operator_actions.owner
