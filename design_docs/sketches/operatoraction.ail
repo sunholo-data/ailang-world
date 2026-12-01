@@ -366,7 +366,9 @@ tests [
   (("abc", "vr-1", "reserved", 3, true, false),
    "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
   (("abc", "vr-1", "reserved", 2, false, true),
-   "local commit abc retained; PR confirmation vr-1 verified; push rejected; the runner stopped before opening a pull request")
+   "local commit abc retained; PR confirmation vr-1 verified; push rejected; the runner stopped before opening a pull request"),
+  (("abc", "vr-1", "reserved", 1, false, true),
+   "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires")
 ]
 {
   let line = "local commit ${sha} retained; PR confirmation ${request} "

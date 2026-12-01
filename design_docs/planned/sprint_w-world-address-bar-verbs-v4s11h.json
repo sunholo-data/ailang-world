@@ -1,0 +1,615 @@
+{
+ "sprint_id": "w-world-address-bar-verbs-v4s11h",
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11h-sprint-plan.md",
+ "previous_sprint": "ba93cdc5",
+ "base_commit": "e2800306b1c905d21d01b2feb3d5745c228f8cf6",
+ "design_measured_at": "e2800306b1c905d21d01b2feb3d5745c228f8cf6",
+ "queue_row": 243,
+ "iteration": 465,
+ "phase": "sprint-plan",
+ "sprint_number": "11h",
+ "sprint": "S11h",
+ "executor_lane": "codex:gpt-6.2-sol",
+ "planner_lane": "codex:gpt-6.2-sol",
+ "planner_lane_pin": "declared:planner-lane-default-pin",
+ "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1",
+ "branch": "sprint/world-iter465-row243-v4s11h",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "outcome": "B",
+ "outcome_reason": "M1 and the M2a refusal slice are staged. Full successor evidence carry and card issuance require an independently proven later milestone. N3 carries.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Judge-464 behavioural guards",
+   "files": 4,
+   "scope_files": 3,
+   "added": 126,
+   "deleted": 2,
+   "changed_lines_cumulative": 128,
+   "increment": 128,
+   "unfiltered_changed_lines": 130,
+   "sketch_added": 3,
+   "sketch_deleted": 1,
+   "executor_fence": "diff M1",
+   "commit_fence": "bash commit-M1",
+   "full_unfiltered_including_plans": 3633
+  },
+  {
+   "id": "M2a",
+   "title": "Retained HEAD refusal guards",
+   "files": 6,
+   "scope_files": 5,
+   "added": 210,
+   "deleted": 3,
+   "changed_lines_cumulative": 213,
+   "increment": 85,
+   "unfiltered_changed_lines": 215,
+   "sketch_added": 3,
+   "sketch_deleted": 1,
+   "executor_fence": "diff M2a",
+   "commit_fence": "bash commit-M2a",
+   "full_unfiltered_including_plans": 3718
+  }
+ ],
+ "cap_changed_lines": 1400,
+ "measure": "git diff -M --numstat e2800306b1c905d21d01b2feb3d5745c228f8cf6 HEAD -- cmd host docs app design_docs/sketches",
+ "schema_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "credentials_user_version": 11,
+ "operator_action_schema_introduced_in": 10,
+ "new_registry_writes": [],
+ "new_local_writes": [],
+ "production_caller_census": {
+  "request": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "judge": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "store-confirm": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "claim": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "private-entry": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "local-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "attended-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "worktree-push": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "worktree-push-isolated": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "dispatch-push": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "dispatch-label": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "dispatch-view-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "dispatch-create-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "create-label-all": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "view-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "create-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "finish-record": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "finish-detach": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "finish-revoke": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "finish-revoke-seam": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "finish-handler": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "record-observed": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "record-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "record-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "record-dispatch-read": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "record-receipt-write": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "record-atomic-write": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "v3-put": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "v3-consume": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "card-live-read": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "card-live-guard": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "card-link": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "card-read": {
+   "base": 7,
+   "M1": 7,
+   "M2a": 7
+  },
+  "card-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "finish-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "label-probe-site": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "auth-prepare": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "reusable-approval": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "poll-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "recheck-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "decision-read-back": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "live-runner": {
+   "base": 13,
+   "M1": 13,
+   "M2a": 13
+  },
+  "push-reservation": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "read-back-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "pre-dispatch-fence": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "cancel-unstarted": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "verb-request-read": {
+   "base": 6,
+   "M1": 6,
+   "M2a": 6
+  },
+  "card-expiry": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "expiry-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "confirm-href-writer": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "confirm-href-template": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "consume-finish": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "finish-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "push-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "push-begin": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "push-observe": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "step-observe": {
+   "base": 4,
+   "M1": 4,
+   "M2a": 4
+  },
+  "remote-boundary": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "remote-ref-parse": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "runner-remote-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "remote-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "remote-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "exact-ref-read": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "verified-card": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "episode-revoke-loop": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "shared-revoke-loop": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "authority-revoke": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "cleanup-readback": {
+   "base": 3,
+   "M1": 3,
+   "M2a": 3
+  },
+  "cleanup-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-select": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-freeze": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-terminal": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-sessions": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "cleanup-head": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "cleanup-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "push-status": {
+   "base": 4,
+   "M1": 4,
+   "M2a": 4
+  },
+  "card-expiry-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "admitted-expiry-predicate": {
+   "base": 2,
+   "M1": 2,
+   "M2a": 2
+  },
+  "fail-push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "fail-push-write": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  },
+  "fail-push-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2a": 1
+  }
+ },
+ "law_sketch": "design_docs/sketches/operatoraction.ail",
+ "law_changed_lines": [
+  369,
+  371
+ ],
+ "law_changed_segments": {
+  "M1": [
+   [
+    369,
+    371
+   ]
+  ],
+  "M2a": []
+ },
+ "law_finish_allowed_count": 11,
+ "baseline_failsets": "/Users/voightkampff/.ailang/state/world-iter465/base",
+ "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/rt-named-M2a/ledger",
+ "named_mutants": {
+  "j464-ctl-must-die": "KILLED",
+  "j464-ctl-must-live": "SURVIVED",
+  "j464-nff-accepts-remote-prefix": "KILLED",
+  "j464-nff-prefix-match": "KILLED",
+  "j464-hook-sha-dropped": "KILLED",
+  "j464-lc-all-dropped": "KILLED",
+  "j464-exit-not-128": "KILLED",
+  "j464-status-failed-first": "KILLED",
+  "j464-store-state-only-dropped": "SURVIVED",
+  "j464-store-kind-plus-state-dropped": "KILLED",
+  "j464-store-kind-dropped": "EQUIVALENT-PROVEN",
+  "j464-store-version-not1": "KILLED",
+  "j465-spoof-raw-only-control": "SURVIVED",
+  "j465-ail-failed-first": "KILLED",
+  "successor-empty-review": "KILLED",
+  "successor-signed-empty": "KILLED",
+  "successor-review-comment-live": "SURVIVED"
+ },
+ "named_mutant_counts": {
+  "KILLED": 12,
+  "SURVIVED": 4,
+  "EQUIVALENT-PROVEN": 1
+ },
+ "stage_trees": {
+  "M1": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/st-M1",
+  "M2a": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/st-M2a"
+ },
+ "stem_list": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/stem-list.txt",
+ "outside_tool": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/outside.sh",
+ "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter465/plan-scratch/named-mutants.sh",
+ "rehearsal_round_trip_diff_rc": {
+  "M1": 0,
+  "M2a": 0
+ },
+ "rehearsal_final_apply_rc": 0,
+ "race_readings": [
+  "store-1-base  7:42  4 users, load averages: 6.25 7.14 6.59",
+  "store-1-stage  7:42  4 users, load averages: 6.25 7.14 6.59",
+  "RACE_DELTA host/store 1 base=0.18 stage=0.22 delta=0.04",
+  "store-2-base  7:42  4 users, load averages: 6.63 7.20 6.62",
+  "store-2-stage  7:42  4 users, load averages: 6.63 7.20 6.62",
+  "RACE_DELTA host/store 2 base=0.21 stage=0.24 delta=0.03",
+  "store-3-base  7:42  4 users, load averages: 6.82 7.23 6.63",
+  "store-3-stage  7:42  4 users, load averages: 6.82 7.23 6.63",
+  "RACE_DELTA host/store 3 base=0.29 stage=0.35 delta=0.06",
+  "worktree-1-base  7:42  4 users, load averages: 7.39 7.34 6.67",
+  "worktree-1-stage  7:42  4 users, load averages: 7.44 7.36 6.68",
+  "RACE_DELTA host/worktree 1 base=2.71 stage=3.57 delta=0.86",
+  "worktree-2-base  7:42  4 users, load averages: 7.24 7.32 6.67",
+  "worktree-2-stage  7:42  4 users, load averages: 6.82 7.23 6.64",
+  "RACE_DELTA host/worktree 2 base=1.79 stage=3.24 delta=1.45",
+  "worktree-3-base  7:42  4 users, load averages: 6.44 7.14 6.62",
+  "worktree-3-stage  7:42  4 users, load averages: 6.44 7.14 6.62",
+  "RACE_DELTA host/worktree 3 base=1.57 stage=2.95 delta=1.38",
+  "1-base  7:35  4 users, load averages: 6.30 9.19 6.39",
+  "1-stage  7:35  4 users, load averages: 6.99 9.14 6.45",
+  "--- PASS: TestOperatorFinishSuccessorAdmissionRefused (1.01s)",
+  "RACE_CMD_PAIR 1 base=0.67 stage=1.92 delta=1.25",
+  "2-base  7:36  4 users, load averages: 9.21 9.52 6.72",
+  "2-stage  7:36  4 users, load averages: 10.15 9.71 6.80",
+  "--- PASS: TestOperatorFinishSuccessorAdmissionRefused (1.32s)",
+  "RACE_CMD_PAIR 2 base=1.53 stage=2.33 delta=0.80",
+  "3-base  7:36  4 users, load averages: 11.26 9.95 6.90",
+  "3-stage  7:36  4 users, load averages: 10.68 9.85 6.88",
+  "--- PASS: TestOperatorFinishSuccessorAdmissionRefused (1.12s)",
+  "RACE_CMD_PAIR 3 base=0.79 stage=2.32 delta=1.53",
+  "RACE_CMD_MIN 0.80s caps cmd=12s daemon=10s pairs=3"
+ ],
+ "new_cmd_tests": 1,
+ "new_daemon_tests": 0,
+ "unresolved_outside": [
+  "inherited real HTTP selector and whole guards",
+  "inherited Chrome paired runs",
+  "whole cmd and daemon comparisons",
+  "whole store and worktree comparisons"
+ ],
+ "cut_to_S11i": [
+  "full successor finish",
+  "second runner process",
+  "N3",
+  "start-to-PR Chrome",
+  "judge-456 carries"
+ ],
+ "guard_rcs": {
+  "M1": {
+   "build": "0",
+   "test-compile": "0",
+   "vet-native": "0",
+   "vet-linux": "0",
+   "verifygate-plain": "77",
+   "broker-plain": "77",
+   "lawratchet-plain": "0",
+   "broker-named": "77",
+   "lifecycle": "0",
+   "derivation": "0",
+   "semantic-share": "0",
+   "semantic-arms": "0",
+   "verify-ail": "0"
+  },
+  "M2a": {
+   "build": "0",
+   "test-compile": "0",
+   "vet-native": "0",
+   "vet-linux": "0",
+   "verifygate-plain": "77",
+   "broker-plain": "77",
+   "lawratchet-plain": "0",
+   "broker-named": "77",
+   "lifecycle": "0",
+   "derivation": "0",
+   "semantic-share": "0",
+   "semantic-arms": "0",
+   "verify-ail": "0"
+  }
+ },
+ "outside_pending": true
+}
