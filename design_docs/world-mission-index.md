@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 468 | 2026-12-01 | row 243 V4 sprint 11j LANDED (PR #786, merge `2f5d6d57`), round 1, outcome A: the successor finish lands whole (M2, 1,286); RouteWorker subtests selectable (M1, 100); N3 title witness (M3)... |
 | 467 | 2026-12-01 | row 243 V4 sprint 11i LANDED (PR #777, merge `0495f586`), round 1, outcome B: judge-465's o3 dies at a real-git wrong-SHA row (M1, 8); terminal no-effect evidence made exact (M2a, 194)... |
 | 466 | 2026-12-01 | ORPHAN — claimed row 243 V4 S11i, died mid-planner when the rig rebooted; stub plan only, nothing committed; restarted and credited by iteration 467 |
 | 465 | 2026-12-01 | row 243 V4 sprint 11h LANDED (PR #775, merge `7ef6ef48`), round 1, outcome B: judge-464's eight classifier and store survivors die at named real-g... |
