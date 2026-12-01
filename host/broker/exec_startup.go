@@ -35,11 +35,13 @@ type ExecStartupConfig struct {
 	// <project>.json in it except *.proposed.json is loaded. Unlike a
 	// --exec-profile, a directory profile that fails to load or probe is
 	// left out (ExecStartup.Excluded) instead of refusing startup.
-	ProfilesDir     string
-	EpisodeProjects []string // --exec-episode-project EP=PROJECT, repeatable
-	SandboxDir      string   // --exec-sandbox: srt's node_modules (or its package dir)
-	Node            string   // --exec-node; "" = node on the operator's PATH
-	MaxOutputBytes  int64    // --exec-max-output-bytes; 0 = DefaultExecMaxOutputBytes
+	ProfilesDir       string
+	EpisodeProjects   []string // --exec-episode-project EP=PROJECT, repeatable
+	SandboxDir        string   // --exec-sandbox: srt's node_modules (or its package dir)
+	Node              string   // --exec-node; "" = node on the operator's PATH
+	MaxOutputBytes    int64    // --exec-max-output-bytes; 0 = DefaultExecMaxOutputBytes
+	LongMaxTimeoutMS  int      // --exec-long-max-ms; 0 = ExecLongMaxTimeoutMS (30 min)
+	LongMaxConcurrent int      // --exec-long-max-concurrent; 0 = DefaultExecLongMaxConcurrent (2)
 	// Paths are the canonical state dir and workspace root; an empty
 	// OperatorHome is the canonical os.UserHomeDir.
 	Paths ExecHostPaths
@@ -51,7 +53,8 @@ type ExecStartupConfig struct {
 
 // configured reports whether any exec flag was given.
 func (c ExecStartupConfig) configured() bool {
-	return len(c.ProfileFiles) > 0 || c.ProfilesDir != "" || len(c.EpisodeProjects) > 0 || c.SandboxDir != "" || c.Node != "" || c.MaxOutputBytes != 0
+	return len(c.ProfileFiles) > 0 || c.ProfilesDir != "" || len(c.EpisodeProjects) > 0 || c.SandboxDir != "" || c.Node != "" || c.MaxOutputBytes != 0 ||
+		c.LongMaxTimeoutMS != 0 || c.LongMaxConcurrent != 0
 }
 
 // ExecStartup is the verified exec configuration `serve` binds.
@@ -72,6 +75,8 @@ type ExecStartup struct {
 	Sandbox           *ExecSandbox
 	Tools             *ExecToolState
 	MaxOutputBytes    int64
+	LongMaxTimeoutMS  int
+	LongMaxConcurrent int
 	OperatorHome      string
 }
 
@@ -132,7 +137,8 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 			flag string
 			set  bool
 		}{{"--exec-sandbox", cfg.SandboxDir != ""}, {"--exec-node", cfg.Node != ""},
-			{"--exec-episode-project", len(cfg.EpisodeProjects) > 0}, {"--exec-max-output-bytes", cfg.MaxOutputBytes != 0}} {
+			{"--exec-episode-project", len(cfg.EpisodeProjects) > 0}, {"--exec-max-output-bytes", cfg.MaxOutputBytes != 0},
+			{"--exec-long-max-ms", cfg.LongMaxTimeoutMS != 0}, {"--exec-long-max-concurrent", cfg.LongMaxConcurrent != 0}} {
 			if f.set {
 				return nil, startupErr(f.flag, "", "needs --exec-profile or --exec-profiles-dir (it configures workspace-exec, which is off without a profile)")
 			}
@@ -148,6 +154,20 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 	}
 	if maxOut < 1 {
 		return nil, startupErr("--exec-max-output-bytes", strconv.FormatInt(cfg.MaxOutputBytes, 10), "must be at least 1")
+	}
+	longMaxMS := cfg.LongMaxTimeoutMS
+	if longMaxMS == 0 {
+		longMaxMS = ExecLongMaxTimeoutMS
+	}
+	if longMaxMS < 1 {
+		return nil, startupErr("--exec-long-max-ms", strconv.Itoa(cfg.LongMaxTimeoutMS), "must be at least 1")
+	}
+	longMaxConc := cfg.LongMaxConcurrent
+	if longMaxConc == 0 {
+		longMaxConc = DefaultExecLongMaxConcurrent
+	}
+	if longMaxConc < 1 {
+		return nil, startupErr("--exec-long-max-concurrent", strconv.Itoa(cfg.LongMaxConcurrent), "must be at least 1")
 	}
 	paths := cfg.Paths
 	if paths.OperatorHome == "" {
@@ -180,11 +200,11 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 		return nil, err
 	}
 	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, EpisodeProjects: map[string]string{}, Sources: map[string]string{},
-		MaxOutputBytes: maxOut, OperatorHome: paths.OperatorHome}
+		MaxOutputBytes: maxOut, LongMaxTimeoutMS: longMaxMS, LongMaxConcurrent: longMaxConc, OperatorHome: paths.OperatorHome}
 	var order []*ExecProfile
 	flaggedFiles := map[string]string{} // realpath -> the flag value
 	for _, file := range cfg.ProfileFiles {
-		p, err := loadExecProfileFile(file, paths, forbidden)
+		p, err := loadExecProfileFileWithLongMax(file, paths, forbidden, longMaxMS)
 		if err != nil {
 			return nil, err
 		}
@@ -343,7 +363,7 @@ func loadExecProfilesDir(dir string, paths ExecHostPaths, forbidden []namedRoot,
 		exclude := func(why string) {
 			st.Excluded = append(st.Excluded, ExecProfileExclusion{File: file, Project: stem, Reason: why})
 		}
-		p, err := loadExecProfileFile(file, paths, forbidden)
+		p, err := loadExecProfileFileWithLongMax(file, paths, forbidden, st.LongMaxTimeoutMS)
 		switch {
 		case err != nil:
 			exclude(err.Error())
@@ -551,6 +571,10 @@ func resolveExecSandboxDir(dir string, forbidden []namedRoot) (string, error) {
 // placement, the in-memory loader, the read_roots host rules and each cache
 // seed's placement.
 func loadExecProfileFile(file string, h ExecHostPaths, forbidden []namedRoot) (*ExecProfile, error) {
+	return loadExecProfileFileWithLongMax(file, h, forbidden, ExecLongMaxTimeoutMS)
+}
+
+func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []namedRoot, longMaxMS int) (*ExecProfile, error) {
 	abs, err := filepath.Abs(file)
 	if err == nil {
 		abs, err = filepath.EvalSymlinks(abs)
@@ -568,7 +592,7 @@ func loadExecProfileFile(file string, h ExecHostPaths, forbidden []namedRoot) (*
 	if err != nil {
 		return nil, startupErr("--exec-profile", file, "%v", err)
 	}
-	p, err := ParseExecProfile(data)
+	p, err := ParseExecProfileWithLongMax(data, longMaxMS)
 	if err != nil {
 		return nil, &ExecStartupError{Flag: "--exec-profile", Value: file, Err: err}
 	}

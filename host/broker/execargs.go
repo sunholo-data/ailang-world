@@ -45,12 +45,13 @@ const ExecPassthrough = "--"
 // fixed prefix; the agent never supplies it, so MatchExecArgs does not read
 // it. Flags maps each listed flag's exact name to its value class.
 type ExecCommand struct {
-	Argv        []string          `json:"argv"`
-	Flags       map[string]string `json:"flags,omitempty"`
-	Positional  string            `json:"positional,omitempty"`
-	Suffixes    []string          `json:"suffixes,omitempty"`
-	MaxArgs     int               `json:"max_args"`
-	Passthrough string            `json:"passthrough,omitempty"`
+	Argv          []string          `json:"argv"`
+	Flags         map[string]string `json:"flags,omitempty"`
+	Positional    string            `json:"positional,omitempty"`
+	Suffixes      []string          `json:"suffixes,omitempty"`
+	MaxArgs       int               `json:"max_args"`
+	Passthrough   string            `json:"passthrough,omitempty"`
+	LongTimeoutMS int               `json:"long_timeout_ms,omitempty"`
 	// Forms maps a valued flag to how the EMITTED argv spells it (row 140
 	// M2, EmitExecArgs); matching never reads it.
 	Forms map[string]string `json:"-"`
