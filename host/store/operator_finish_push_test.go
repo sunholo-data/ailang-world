@@ -212,6 +212,20 @@ func TestFailOperatorFinishPush(t *testing.T) {
 		defer operatorExec(t, c, edit, "reserved", push)
 		refuse(t, ctx, key, ErrOperatorConflict)
 	})
+	t.Run("reserved-version-three", func(t *testing.T) {
+		const edit = "UPDATE operator_action_steps SET version=? WHERE kind='push' AND identity=?"
+		operatorExec(t, c, edit, 3, push)
+		defer operatorExec(t, c, edit, key.Version, push)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	t.Run("start-with-foreign-push", func(t *testing.T) {
+		// Schema permits a retained push step on an uncertain start, but
+		// it forbids an awaiting start (which would need a V3 link).
+		const edit = "UPDATE operator_actions SET kind=?, state=?, v3_id=? WHERE id=?"
+		operatorExec(t, c, edit, "start", "uncertain", nil, cas.ID)
+		defer operatorExec(t, c, edit, "finish", "awaiting-pr-confirmation", card.Request, cas.ID)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
 	t.Run("action-state", func(t *testing.T) {
 		const edit = "UPDATE operator_actions SET state=? WHERE id=?"
 		operatorExec(t, c, edit, "uncertain", cas.ID)

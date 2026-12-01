@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -169,15 +170,49 @@ func TestPushIsolatedDefinitiveRejection(t *testing.T) {
 	const branch = "world/rejection"
 	query("-C", repo, "push", "-q", remote, tip+":refs/heads/"+branch, tip+":refs/heads/another")
 	refs := func() string { return query("--git-dir="+remote, "for-each-ref", "--format=%(refname) %(objectname)") }
-	before := refs()
-	assert := func(t *testing.T, ctx context.Context, tool, dest, sha, diagnostic string, rejected bool) {
+	// Snapshot logical refs and local administrative files. Git may touch
+	// filesystem metadata while holding a transient lock.
+	localAdmin := func(t *testing.T) map[string]string {
 		t.Helper()
+		files := make(map[string]string)
+		admin := filepath.Join(repo, ".git")
+		err := filepath.WalkDir(admin, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			files[path] = string(contents)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+	before := refs()
+	assert := func(t *testing.T, ctx context.Context, tool, dest, sha, diagnostic string, rejected bool, also ...string) {
+		t.Helper()
+		admin := localAdmin(t)
 		err := PushIsolated(ctx, tool, nil, env, repo, dest, sha, branch)
 		if err == nil || !strings.Contains(err.Error(), diagnostic) || errors.Is(err, ErrPushRejected) != rejected {
 			t.Fatalf("want rejection=%v and diagnostic %q, got %v", rejected, diagnostic, err)
 		}
+		for _, want := range also {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("want additional diagnostic %q, got %v", want, err)
+			}
+		}
 		if refs() != before || query("-C", repo, "rev-parse", "HEAD") != tip {
 			t.Fatal("refusal moved a local or bare-remote ref")
+		}
+		if !reflect.DeepEqual(localAdmin(t), admin) {
+			t.Fatal("refusal changed local Git administrative files")
+		}
+		if len(also) != 0 {
+			t.Logf("%v", err)
 		}
 	}
 	wrapper := func(t *testing.T, script string) string {
@@ -195,6 +230,73 @@ func TestPushIsolatedDefinitiveRejection(t *testing.T) {
 	t.Run("wrong-exit", func(t *testing.T) {
 		tool := wrapper(t, gitWord+` "$@"; exit 128`)
 		assert(t, ctx, tool, remote, base, "(non-fast-forward)", false)
+	})
+	t.Run("other-exit", func(t *testing.T) {
+		tool := wrapper(t, gitWord+` "$@"; exit 2`)
+		assert(t, ctx, tool, remote, base, "exit status 2", false, base+" -> "+branch+" (non-fast-forward)")
+	})
+	t.Run("child-locale", func(t *testing.T) {
+		tool := wrapper(t, `printf 'child LC_ALL=%s
+' "${LC_ALL-}" >&2; exec `+gitWord+` "$@"`)
+		admin := localAdmin(t)
+		err := PushIsolated(ctx, tool, nil, append(append([]string(nil), env...), "LC_ALL=POSIX"), repo, remote, base, branch)
+		if !errors.Is(err, ErrPushRejected) || !strings.Contains(err.Error(), "child LC_ALL=C\n") {
+			t.Fatalf("want Git rejection under the C child locale, got %v", err)
+		}
+		if refs() != before || query("-C", repo, "rev-parse", "HEAD") != tip || !reflect.DeepEqual(localAdmin(t), admin) {
+			t.Fatal("locale check changed Git state")
+		}
+		t.Logf("%v", err)
+	})
+	t.Run("fetch-first", func(t *testing.T) {
+		// Make the remote tip without advertising it to the client.
+		tree := query("--git-dir="+remote, "rev-parse", tip+"^{tree}")
+		other := query("--git-dir="+remote, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
+			"commit-tree", tree, "-p", tip, "-m", "remote-only")
+		query("--git-dir="+remote, "update-ref", "refs/heads/"+branch, other, tip)
+		defer query("--git-dir="+remote, "update-ref", "refs/heads/"+branch, tip, other)
+		original := before
+		before = refs()
+		defer func() { before = original }()
+		assert(t, ctx, git, remote, base, base+" -> "+branch+" (fetch first)", false, "exit status 1")
+	})
+	t.Run("remote-spoof", func(t *testing.T) {
+		// pre-receive accepts and supplies sideband text; the update hook
+		// rejects, so Git writes its own distinct "(hook declined)" record.
+		for name, content := range map[string]string{
+			"pre-receive": "#!/bin/sh\nprintf '%s\\n' '! [rejected] " + tip + " -> " + branch + " (non-fast-forward)' >&2\n",
+			"update":      "#!/bin/sh\nexit 1\n",
+		} {
+			hook := filepath.Join(remote, "hooks", name)
+			if err := os.MkdirAll(filepath.Dir(hook), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte(content), 0700); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := os.Remove(hook); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		ref := "refs/heads/" + branch
+		query("--git-dir="+remote, "update-ref", "-d", ref, tip)
+		defer query("--git-dir="+remote, "update-ref", ref, tip)
+		original := before
+		before = refs()
+		defer func() { before = original }()
+		spoof := "remote: ! [rejected] " + tip + " -> " + branch + " (non-fast-forward)"
+		client := tip + " -> " + branch + " (hook declined)"
+		assert(t, ctx, git, remote, tip, spoof, false, client, "exit status 1")
+		// Git pads sideband lines on non-terminals. Relay the same real
+		// stderr with only this record's trailing padding removed, making
+		// the "remote:" prefix the classifier's only remaining defense.
+		tool := wrapper(t, gitWord+` "$@" 2>"$0.stderr"
+rc=$?
+/usr/bin/sed '/^remote: ! \[rejected\] /s/ *$//' "$0.stderr" >&2
+exit "$rc"`)
+		assert(t, ctx, tool, remote, tip, spoof+"\n", false, client, "exit status 1")
 	})
 	t.Run("wrong-stream", func(t *testing.T) {
 		tool := wrapper(t, `exec `+gitWord+` "$@" 2>&1`)
@@ -227,6 +329,12 @@ func TestPushIsolatedDefinitiveRejection(t *testing.T) {
 		query("--git-dir="+remote, "update-ref", "-d", "refs/heads/"+branch, tip)
 		before = refs()
 		assert(t, ctx, git, remote, tip, "(pre-receive hook declined)", true)
+		t.Run("wrong-sha", func(t *testing.T) {
+			// A real Git client can emit the other SHA if its refspec is
+			// replaced. The hook declines this actual alternate push.
+			tool := wrapper(t, "exec "+gitWord+" -C "+strconv.Quote(repo)+" push "+strconv.Quote(remote)+" "+base+":refs/heads/"+branch)
+			assert(t, ctx, tool, remote, tip, base+" -> "+branch+" (pre-receive hook declined)", false, "exit status 1")
+		})
 		t.Run("wrong-ref", func(t *testing.T) {
 			tool := wrapper(t, "exec "+gitWord+" -C "+strconv.Quote(repo)+" push "+strconv.Quote(remote)+" "+tip+":refs/heads/third")
 			assert(t, ctx, tool, remote, tip, "third (pre-receive hook declined)", false)
