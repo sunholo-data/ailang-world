@@ -2266,6 +2266,19 @@ after the card expires.
 local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; push dispatched; outcome unproven, checking the remote without another push
 ```
 
+When Git confirms it refused the push, the runner marks the action `failed`.
+The commit and its review evidence stay local. The runner stops before opening
+a pull request. Run this command or reload the action card.
+
+<!-- operator-finish-push-rejected-fixture -->
+```sh
+ailang-worldd service runner finish-status ACTION-ID
+```
+
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; push rejected; the runner stopped before opening a pull request
+```
+
 If the card expires after the runner admits the push but before dispatch, the
 runner marks the action `expired`. The admitted reservation and card remain in
 the journal. The commit stays local. Run this command or reload the action card.

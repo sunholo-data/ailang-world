@@ -129,7 +129,7 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 		}
 	}
 	// S10d (judge-454 N1): an expired linked card keeps its commit and its status line.
-	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired" || row.State == "succeeded") {
+	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired" || row.State == "succeeded" || row.State == "failed") {
 		cas := store.OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
 		j, err := ro.ReadOperatorFinishJournal(ctx, cas)
 		if err != nil {
@@ -162,8 +162,8 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			if row.State == "awaiting-pr-confirmation" {
 				status.Reason = "Local commit " + j.Commit.SHA + " retained; PR confirmation " + row.V3ID + " issued at /surface/confirm/" + row.V3ID + "; the runner reads it back after a key confirms it"
 			}
-			if row.State == "awaiting-pr-confirmation" && j.Push != "" {
-				line := j.PushStatus(row.V3ID, false)
+			if (row.State == "awaiting-pr-confirmation" || row.State == "failed") && j.Push != "" {
+				line := j.PushStatus(row.V3ID, false, row.State == "failed")
 				status.Reason = "L" + line[1:]
 			}
 			if (row.State == "awaiting-pr-confirmation" || row.State == "succeeded") && j.PushPhase == "observed" {
@@ -172,7 +172,7 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 				status.Reason = "L" + line[1:]
 			}
 			if expired {
-				line := j.PushStatus(row.V3ID, true)
+				line := j.PushStatus(row.V3ID, true, false)
 				status.Reason = "L" + line[1:]
 			}
 		case j.OpenCheck || j.CommitPhase == "reserved":

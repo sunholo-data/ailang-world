@@ -23,6 +23,8 @@ import (
 
 var errOperatorFinishRemoteMoved = errors.New("the approved branch already exists on the remote at another commit; the local commit is retained and nothing was pushed")
 
+var errOperatorFinishPushRejected = errors.New("git rejected the push; the local commit is retained and the runner stopped before opening a pull request")
+
 var errOperatorFinishPushUncertain = errors.New("the push was dispatched and its outcome is not proven; the local commit is retained and the runner never pushes it again")
 
 // finishTurn is one runner finish turn: local work, the card and its read-back (consumeFinish),
@@ -131,11 +133,31 @@ func (e serviceEnv) pushFinish(ctx context.Context, c runnerConfig, h store.Oper
 	}
 	key.Version = store.OperatorFinishPushDispatched
 	if before != card.SHA {
-		if err := worktree.PushIsolated(ctx, auth.Git, config, env, g.dir, m.Remote.URL, card.SHA, branch); err != nil {
+		err := worktree.PushIsolated(ctx, auth.Git, config, env, g.dir, m.Remote.URL, card.SHA, branch)
+		if errors.Is(err, worktree.ErrPushRejected) {
+			return e.failFinishPush(c, h, key, src.clock())
+		}
+		if err != nil {
 			return errors.Join(errOperatorFinishPushUncertain, err)
 		}
 	}
 	return e.observeFinishPush(c, h, key, m.Remote.URL, branch, card.SHA, before)
+}
+
+// failFinishPush writes only the terminal decision after the one dispatch.
+func (e serviceEnv) failFinishPush(c runnerConfig, h store.OperatorHeartbeat, key store.OperatorStepKey, now int64) error {
+	err := runnerWrite(c.Credentials, func(db *store.Credentials) error {
+		write, cancel := e.operatorContext(time.Second)
+		defer cancel()
+		if err := liveRunner(write, db, h); err != nil {
+			return err
+		}
+		return db.FailOperatorFinishPush(write, key, now)
+	})
+	if err != nil {
+		return errors.Join(errOperatorFinishPushUncertain, err)
+	}
+	return errOperatorFinishPushRejected
 }
 
 // readFinishRemoteRef reads one exact ref under the runner's pinned Git boundary.

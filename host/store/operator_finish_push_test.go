@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -141,4 +143,95 @@ func TestOperatorFinishPushReservation(t *testing.T) {
 			t.Fatal("a superseded card was offered for read-back")
 		}
 	})
+}
+
+func TestFailOperatorFinishPush(t *testing.T) {
+	ctx := testCtx(t)
+	c, cas, card, push := admittedExpiryFixture(t)
+	key := OperatorStepKey{Action: cas, Kind: "push", Identity: push, Owner: "runner", Version: 2}
+	now := card.ExpiresAt + 1
+	refuse := func(t *testing.T, ctx context.Context, key OperatorStepKey, want error) {
+		t.Helper()
+		before := cleanupStoreEvidence(t, c)
+		if err := c.FailOperatorFinishPush(ctx, key, now); !errors.Is(err, want) || cleanupStoreEvidence(t, c) != before {
+			t.Fatalf("rejection CAS: want %v and unchanged credentials, got %v", want, err)
+		}
+	}
+	t.Run("admitted", func(t *testing.T) { refuse(t, ctx, key, ErrOperatorConflict) })
+	if err := c.BeginOperatorFinishPush(ctx, cas, key.Owner, card, push, card.ExpiresAt-1); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("no-deadline", func(t *testing.T) { refuse(t, context.Background(), key, ErrNoDeadline) })
+	t.Run("action-id", func(t *testing.T) {
+		stale := key
+		stale.Action.ID += "-other"
+		refuse(t, ctx, stale, ErrOperatorConflict)
+	})
+	t.Run("digest", func(t *testing.T) {
+		stale := key
+		stale.Action.Digest[0] ^= 1
+		refuse(t, ctx, stale, ErrOperatorConflict)
+	})
+	t.Run("generation", func(t *testing.T) {
+		stale := key
+		stale.Action.Generation--
+		refuse(t, ctx, stale, ErrOperatorConflict)
+	})
+	t.Run("action-owner", func(t *testing.T) {
+		stale := key
+		stale.Owner = "other-runner"
+		refuse(t, ctx, stale, ErrOperatorConflict)
+	})
+	t.Run("step-owner", func(t *testing.T) {
+		const edit = "UPDATE operator_action_steps SET owner=? WHERE kind='push' AND identity=?"
+		operatorExec(t, c, edit, "other-runner", push)
+		defer operatorExec(t, c, edit, key.Owner, push)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	t.Run("step-kind", func(t *testing.T) {
+		const edit = "UPDATE operator_action_steps SET kind=? WHERE kind=? AND identity=?"
+		operatorExec(t, c, edit, "cleanup", "push", push)
+		defer operatorExec(t, c, edit, "push", "cleanup", push)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	t.Run("step-action", func(t *testing.T) {
+		other := putOperator(t, c, operatorRequest(t, c, 2, "w2", "finish"), card.CreatedAt)
+		const edit = "UPDATE operator_action_steps SET action_id=? WHERE kind='push' AND identity=?"
+		operatorExec(t, c, edit, other.ID, push)
+		defer operatorExec(t, c, edit, cas.ID, push)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	t.Run("step-identity", func(t *testing.T) {
+		stale := key
+		stale.Identity += "-other"
+		refuse(t, ctx, stale, ErrOperatorConflict)
+	})
+	t.Run("step-phase", func(t *testing.T) {
+		const edit = "UPDATE operator_action_steps SET phase=? WHERE kind='push' AND identity=?"
+		operatorExec(t, c, edit, "observed", push)
+		defer operatorExec(t, c, edit, "reserved", push)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	t.Run("action-state", func(t *testing.T) {
+		const edit = "UPDATE operator_actions SET state=? WHERE id=?"
+		operatorExec(t, c, edit, "uncertain", cas.ID)
+		defer operatorExec(t, c, edit, "awaiting-pr-confirmation", cas.ID)
+		refuse(t, ctx, key, ErrOperatorConflict)
+	})
+	want := getOperator(t, c, cas.ID, now)
+	_, steps, _ := strings.Cut(cardState(t, c), "|")
+	want.State, want.Owner, want.TerminalAt, want.Generation = "failed", "", now, cas.Generation+1
+	if err := c.FailOperatorFinishPush(ctx, key, now); err != nil {
+		t.Fatal(err)
+	}
+	got := getOperator(t, c, cas.ID, now)
+	_, kept, _ := strings.Cut(cardState(t, c), "|")
+	if !reflect.DeepEqual(got, want) || kept != steps {
+		t.Fatalf("rejection changed the wrong state: state=%s owner=%q terminal=%d generation=%d", got.State, got.Owner, got.TerminalAt, got.Generation)
+	}
+	before := cleanupStoreEvidence(t, c)
+	if _, err := c.NextOperatorFinishPush(ctx, now); !errors.Is(err, ErrOperatorMissing) || cleanupStoreEvidence(t, c) != before {
+		t.Fatalf("rejection returned to the runner: %v", err)
+	}
+	t.Run("again", func(t *testing.T) { refuse(t, ctx, key, ErrOperatorConflict) })
 }

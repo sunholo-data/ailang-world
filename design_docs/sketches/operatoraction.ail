@@ -197,6 +197,7 @@ tests [
   (("start", "expired", "requested"), false),
   (("finish", "claimed", "running"), false),
   (("finish", "awaiting-pr-confirmation", "succeeded"), true),
+  (("finish", "awaiting-pr-confirmation", "failed"), true),
   (("finish", "running", "succeeded"), false),
   (("launch", "requested", "confirmed"), false)
 ]
@@ -209,7 +210,7 @@ tests [
   (from == "running" && start && (to == "succeeded" || to == "failed" || to == "uncertain")) ||
   (from == "uncertain" && start && to == "failed") ||
   (finish && (from == "claimed" || from == "running") && to == "awaiting-pr-confirmation") ||
-  (finish && from == "awaiting-pr-confirmation" && (to == "expired" || to == "succeeded"))
+  (finish && from == "awaiting-pr-confirmation" && (to == "expired" || to == "succeeded" || to == "failed"))
 }
 
 -- One refusal per illegal transition, "" when the law allows it.
@@ -224,6 +225,7 @@ tests [
   (("start", "claimed", "requested"), "requested-is-initial"),
   (("start", "running", "awaiting-pr-confirmation"), "finish-only"),
   (("start", "requested", "claimed"), "approval-required"),
+  (("finish", "awaiting-pr-confirmation", "failed"), ""),
   (("finish", "claimed", "running"), "illegal"),
   (("start", "running", "confirmed"), "illegal")
 ]
@@ -249,7 +251,7 @@ export func allStates() -> [string] ! {} {
 export func countAllowed(kind: string) -> int ! {}
 tests [
   ("start", 13),
-  ("finish", 10),
+  ("finish", 11),
   ("launch", 0)
 ]
 {
@@ -345,29 +347,33 @@ tests [
 }
 
 -- OperatorFinishJournal.PushStatus: retained commit before observation or at card expiry.
-export func finishPushLine(sha: string, request: string, phase: string, version: int, expired: bool) -> string ! {}
+export func finishPushLine(sha: string, request: string, phase: string, version: int, expired: bool, failed: bool) -> string ! {}
 tests [
-  (("abc", "vr-1", "reserved", 1, false),
+  (("abc", "vr-1", "reserved", 1, false, false),
    "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires"),
-  (("abc", "vr-1", "reserved", 2, false),
+  (("abc", "vr-1", "reserved", 2, false, false),
    "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push"),
-  (("abc", "vr-1", "observed", 2, false),
+  (("abc", "vr-1", "observed", 2, false, false),
    "local commit abc retained; PR confirmation vr-1 verified; the push is admitted until the card expires"),
-  (("abc", "vr-1", "reserved", 1, true),
+  (("abc", "vr-1", "reserved", 1, true, false),
    "local commit abc retained; PR confirmation vr-1 expired after the push was admitted; no push was dispatched and the commit stays local"),
-  (("abc", "vr-1", "", 0, true),
+  (("abc", "vr-1", "", 0, true, false),
    "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
-  (("abc", "vr-1", "reserved", 2, true),
+  (("abc", "vr-1", "reserved", 2, true, false),
    "local commit abc retained; PR confirmation vr-1 verified; push dispatched; outcome unproven, checking the remote without another push"),
-  (("abc", "vr-1", "observed", 1, true),
+  (("abc", "vr-1", "observed", 1, true, false),
    "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
-  (("abc", "vr-1", "reserved", 3, true),
-   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet")
+  (("abc", "vr-1", "reserved", 3, true, false),
+   "local commit abc retained; PR confirmation vr-1 expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet"),
+  (("abc", "vr-1", "reserved", 2, false, true),
+   "local commit abc retained; PR confirmation vr-1 verified; push rejected; the runner stopped before opening a pull request")
 ]
 {
   let line = "local commit ${sha} retained; PR confirmation ${request} "
   if phase == "reserved" && version == 2
-  then "${line}verified; push dispatched; outcome unproven, checking the remote without another push"
+  then if failed
+       then "${line}verified; push rejected; the runner stopped before opening a pull request"
+       else "${line}verified; push dispatched; outcome unproven, checking the remote without another push"
   else if expired
   then if phase == "reserved" && version == 1
        then "${line}expired after the push was admitted; no push was dispatched and the commit stays local"

@@ -185,7 +185,7 @@ func (e serviceEnv) runOperatorPreparationLoop(errOut io.Writer, c runnerConfig,
 }
 
 func finishRefusal(err error) string {
-	for _, class := range []error{errOperatorFinishPRUncertain, errOperatorFinishLabelUncertain, errOperatorFinishRemoteMoved, errOperatorFinishPushUncertain, errOperatorFinishPreDispatch, errOperatorFinishApproval, errOperatorFinishReview, errOperatorFinishEligibility, errOperatorFinishTerminal,
+	for _, class := range []error{errOperatorFinishPRUncertain, errOperatorFinishLabelUncertain, errOperatorFinishRemoteMoved, errOperatorFinishPushRejected, errOperatorFinishPushUncertain, errOperatorFinishPreDispatch, errOperatorFinishApproval, errOperatorFinishReview, errOperatorFinishEligibility, errOperatorFinishTerminal,
 		errOperatorFinishFence, errOperatorFinishCheck, errOperatorFinishUncertain, errOperatorCommitFailed} {
 		if errors.Is(err, class) {
 			return class.Error()

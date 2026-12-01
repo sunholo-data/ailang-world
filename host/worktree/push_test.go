@@ -2,11 +2,14 @@ package worktree
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/childenv"
 )
@@ -138,4 +141,95 @@ printf '%s\n' "${HOME-}" "${PATH-}" "${GIT_TERMINAL_PROMPT-}" "${SSH_AUTH_SOCK-}
 	if err != nil || string(after) != string(got) {
 		t.Fatalf("refusal changed the child log: %q (%v)", after, err)
 	}
+}
+
+func TestPushIsolatedDefinitiveRejection(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	repo, remote := filepath.Join(root, "repo"), filepath.Join(root, "remote.git")
+	env := []string{"HOME=" + root, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	query := func(args ...string) string {
+		t.Helper()
+		out, err := RunIsolated(ctx, git, args, env, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	query("init", "-q", repo)
+	query("init", "--bare", "-q", remote)
+	query("-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "--allow-empty", "-qm", "base")
+	base := query("-C", repo, "rev-parse", "HEAD")
+	query("-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "--allow-empty", "-qm", "tip")
+	tip := query("-C", repo, "rev-parse", "HEAD")
+	const branch = "world/rejection"
+	query("-C", repo, "push", "-q", remote, tip+":refs/heads/"+branch, tip+":refs/heads/another")
+	refs := func() string { return query("--git-dir="+remote, "for-each-ref", "--format=%(refname) %(objectname)") }
+	before := refs()
+	assert := func(t *testing.T, ctx context.Context, tool, dest, sha, diagnostic string, rejected bool) {
+		t.Helper()
+		err := PushIsolated(ctx, tool, nil, env, repo, dest, sha, branch)
+		if err == nil || !strings.Contains(err.Error(), diagnostic) || errors.Is(err, ErrPushRejected) != rejected {
+			t.Fatalf("want rejection=%v and diagnostic %q, got %v", rejected, diagnostic, err)
+		}
+		if refs() != before || query("-C", repo, "rev-parse", "HEAD") != tip {
+			t.Fatal("refusal moved a local or bare-remote ref")
+		}
+	}
+	wrapper := func(t *testing.T, script string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "git")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	gitWord := strconv.Quote(git)
+	t.Run("non-fast-forward", func(t *testing.T) {
+		assert(t, ctx, git, remote, base, "(non-fast-forward)", true)
+	})
+	t.Run("wrong-exit", func(t *testing.T) {
+		tool := wrapper(t, gitWord+` "$@"; exit 128`)
+		assert(t, ctx, tool, remote, base, "(non-fast-forward)", false)
+	})
+	t.Run("wrong-stream", func(t *testing.T) {
+		tool := wrapper(t, `exec `+gitWord+` "$@" 2>&1`)
+		assert(t, ctx, tool, remote, base, "exit status 1", false)
+	})
+	t.Run("wrong-ref", func(t *testing.T) {
+		tool := wrapper(t, "exec "+gitWord+" -C "+strconv.Quote(repo)+" push "+strconv.Quote(remote)+" "+base+":refs/heads/another")
+		assert(t, ctx, tool, remote, base, "another (non-fast-forward)", false)
+	})
+	t.Run("truncated", func(t *testing.T) {
+		tool := wrapper(t, gitWord+` "$@"; rc=$?; printf '%s' `+strings.Repeat("x", maxOutput+32)+` >&2; exit "$rc"`)
+		assert(t, ctx, tool, remote, base, "…", false)
+	})
+	t.Run("transport", func(t *testing.T) {
+		assert(t, ctx, git, remote+".missing", base, "Could not read from remote repository", false)
+	})
+	t.Run("deadline", func(t *testing.T) {
+		assert(t, WithCommandTimeout(ctx, -time.Nanosecond), git, remote, base, "deadline exceeded", false)
+	})
+	t.Run("pre-receive", func(t *testing.T) {
+		hook := filepath.Join(remote, "hooks", "pre-receive")
+		if err := os.MkdirAll(filepath.Dir(hook), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		// The tip already exists at branch. Try a new branch at the same tip
+		// so receive-pack runs the hook before installing the new ref.
+		query("--git-dir="+remote, "update-ref", "-d", "refs/heads/"+branch, tip)
+		before = refs()
+		assert(t, ctx, git, remote, tip, "(pre-receive hook declined)", true)
+		t.Run("wrong-ref", func(t *testing.T) {
+			tool := wrapper(t, "exec "+gitWord+" -C "+strconv.Quote(repo)+" push "+strconv.Quote(remote)+" "+tip+":refs/heads/third")
+			assert(t, ctx, tool, remote, tip, "third (pre-receive hook declined)", false)
+		})
+	})
 }

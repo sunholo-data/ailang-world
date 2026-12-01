@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -274,6 +275,109 @@ func (p finishRechecks) push(t *testing.T, row store.OperatorActionRow, j store.
 		if err := os.Remove(pushLog); err != nil || p.cardRows(t) != rows {
 			t.Fatal(err)
 		}
+	})
+	t.Run("push/definitively-rejected", func(t *testing.T) {
+		defer fresh()()
+		hook := filepath.Join(p.bare, "hooks", "pre-receive")
+		if err := os.MkdirAll(filepath.Dir(hook), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(hook)
+		restorePush := func() {
+			p.exec(t, "UPDATE operator_action_steps SET version=1 WHERE kind='push' AND action_id=?", row.ID)
+			if err := os.Remove(pushLog); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wt := f.path()
+		admin := presetGit(t, repo, "-C", wt, "rev-parse", "--absolute-git-dir")
+		files := []string{f.c.World, filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
+			filepath.Join(admin, "index"), filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir"),
+			filepath.Join(f.home, "gh-call-log")}
+		t.Run("terminal-write-refused", func(t *testing.T) {
+			p.exec(t, `CREATE TRIGGER fixture_fail_push BEFORE UPDATE OF state ON operator_actions
+				WHEN new.state='failed' BEGIN SELECT RAISE(IGNORE); END;`)
+			defer p.exec(t, "DROP TRIGGER fixture_fail_push")
+			before, rows, remote, posts := finishRecordFixtureFiles(t, files...), p.cardRows(t), refs(), *p.recordPosts
+			err := turn()
+			if !errors.Is(err, errOperatorFinishPushUncertain) || !errors.Is(err, store.ErrOperatorConflict) ||
+				finishRefusal(err) != errOperatorFinishPushUncertain.Error() || reason() != cardUnproven ||
+				p.cardRows(t) != strings.Replace(rows, "reserved1", "reserved2", 1) ||
+				refs() != remote || strings.Count(pushes(), "\n") != 1 ||
+				finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+				t.Fatalf("refused terminal CAS: %v, refs %q, pushes %q", err, refs(), pushes())
+			}
+			assertRefusal(t, "terminal CAS refused", errOperatorFinishPushUncertain, cardUnproven, turn)
+			restorePush()
+		})
+		t.Run("runner-replaced", func(t *testing.T) {
+			p.exec(t, `CREATE TRIGGER fixture_replace_heartbeat AFTER UPDATE OF version ON operator_action_steps
+				WHEN new.kind='push' AND new.version=2 BEGIN UPDATE operator_runner_state SET owner='other-runner'; END;`)
+			defer p.exec(t, "DROP TRIGGER fixture_replace_heartbeat")
+			defer p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce)
+			before, rows, remote, posts := finishRecordFixtureFiles(t, files...), p.cardRows(t), refs(), *p.recordPosts
+			err := turn()
+			if !errors.Is(err, errOperatorFinishPushUncertain) || !errors.Is(err, store.ErrOperatorRunner) ||
+				finishRefusal(err) != errOperatorFinishPushUncertain.Error() || reason() != cardUnproven ||
+				p.cardRows(t) != strings.Replace(rows, "reserved1", "reserved2", 1) ||
+				refs() != remote || strings.Count(pushes(), "\n") != 1 ||
+				finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+				t.Fatalf("replaced runner wrote a terminal decision: %v", err)
+			}
+			assertRefusal(t, "runner replaced", errOperatorFinishPushUncertain, cardUnproven, turn)
+			restorePush()
+		})
+		before, remote, posts := finishRecordFixtureFiles(t, files...), refs(), *p.recordPosts
+		rows := p.cardRows(t)
+		err := turn()
+		got, actionErr := f.db.OperatorAction(ctx, row.ID, f.now)
+		want := awaiting
+		want.State, want.Owner, want.TerminalAt, want.Generation = "failed", "", f.now, awaiting.Generation+1
+		_, steps, _ := strings.Cut(rows, "|")
+		_, kept, _ := strings.Cut(p.cardRows(t), "|")
+		if !errors.Is(err, errOperatorFinishPushRejected) || finishRefusal(err) != errOperatorFinishPushRejected.Error() ||
+			actionErr != nil || !reflect.DeepEqual(got, want) || kept != strings.Replace(steps, "reserved1", "reserved2", 1) ||
+			refs() != remote || strings.Count(pushes(), "\n") != 1 ||
+			finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+			t.Fatalf("real hook refusal: %v, action %s/%d (%v), refs %q, pushes %q", err, got.State, got.Generation, actionErr, refs(), pushes())
+		}
+
+		const command = "ailang-worldd service runner finish-status ACTION-ID"
+		line := "local commit " + card.SHA + " retained; PR confirmation " + card.Request + " verified; push rejected; the runner stopped before opening a pull request"
+		docs := readStartFixtureFile(t, "../../docs/QUICKSTART.md")
+		_, example, marked := strings.Cut(string(docs), "<!-- operator-finish-push-rejected-fixture -->\n```sh\n")
+		printedCommand, example, separated := strings.Cut(example, "\n```\n\n```text\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		printed := strings.NewReplacer("COMMIT-SHA", card.SHA, "REQUEST-ID", card.Request).Replace(example)
+		if !marked || !separated || !closed || printedCommand != command || printed != line {
+			t.Fatalf("QUICKSTART changed the rejected push walkthrough: %q %q", printedCommand, example)
+		}
+		cmd := strings.Fields(strings.ReplaceAll(printedCommand, "ACTION-ID", row.ID))
+		var out, errOut syncBuffer
+		if rc := runServiceRunner(cmd[3:], &out, &errOut, f.env); rc != exitOK || errOut.String() != "" ||
+			!strings.Contains(out.String(), "finish action "+row.ID+" failed\n") ||
+			!strings.Contains(out.String(), "\n"+line+"\n") {
+			t.Fatalf("finish-status lost the rejected push: rc=%d %q %q", rc, &out, &errOut)
+		}
+		path := "/surface/operator-actions/" + row.ID
+		var status struct{ State, Reason, PRHref, ConfirmHref, LocalCommit string }
+		p.request("GET", path+"/status.json", nil, &status)
+		if status.State != "failed" || status.Reason != "L"+line[1:] || status.LocalCommit != card.SHA ||
+			status.PRHref != "" || status.ConfirmHref != "" || !strings.Contains(p.request("GET", path, nil, nil), "L"+line[1:]) {
+			t.Fatalf("card lost rejection or offered an effect: %+v", status)
+		}
+		defer at(card.ExpiresAt)()
+		assertRefusal(t, "already rejected", store.ErrOperatorMissing, "L"+line[1:], turn)
+		if finishRecordFixtureFiles(t, files...) != before || *p.recordPosts != posts {
+			t.Fatal("the rejected push retried local or remote work")
+		}
+
+		p.exec(t, "UPDATE operator_actions SET state=?,owner=?,terminal_at=NULL,generation=? WHERE id=?",
+			awaiting.State, awaiting.Owner, awaiting.Generation, row.ID)
+		restorePush()
 	})
 	t.Run("push/lost-response-reconciled", func(t *testing.T) {
 		defer fresh()()

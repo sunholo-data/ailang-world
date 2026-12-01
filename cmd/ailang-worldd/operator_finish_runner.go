@@ -396,15 +396,15 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 		}
 	}
 	if j.Commit.State == store.OperatorLocalCommitDone && expired {
-		fmt.Fprintln(out, j.PushStatus(row.V3ID, true))
+		fmt.Fprintln(out, j.PushStatus(row.V3ID, true, false))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && (row.State == "awaiting-pr-confirmation" || row.State == "succeeded") && j.PushPhase == "observed" {
 		href := ""
 		if repo, err := finishRepository(j.Pushed.Remote); err == nil {
 			href = j.PR.Href(repo)
 		}
 		fmt.Fprintln(out, j.RemoteStatus(row.V3ID, href, now, expiresAt, row.State == "succeeded"))
-	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
-		fmt.Fprintln(out, j.PushStatus(row.V3ID, false))
+	} else if j.Commit.State == store.OperatorLocalCommitDone && (row.State == "awaiting-pr-confirmation" || row.State == "failed") && j.Push != "" {
+		fmt.Fprintln(out, j.PushStatus(row.V3ID, false, row.State == "failed"))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner reads it back after a key confirms it")
 	} else if j.Commit.State == store.OperatorLocalCommitDone {
