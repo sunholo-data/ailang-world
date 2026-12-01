@@ -177,8 +177,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appsCatalogOf', 'appsViewHTML', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -809,6 +809,43 @@ assert(kept.has('world.appearance'));
   assert.equal(byApp.recordLabel(byApp.N['apps:app:docparse-convert']), 'World app');
   const L = app.layoutGraph(byApp, byApp.LX[3], null);
   assert.equal(L.POS['apps:run:parse:episode:ap1'][1], byApp.LY[app.APPS_KEY], 'an app run sits on the Apps lane');
+
+  // First-class Apps home view (#apps) & Heads Apps dock & projectHeadsModel('apps').
+  const richApps = [
+    { name: 'docparse-convert', state: 'published', launchable: true, version: 1, title: 'Convert documents', summary: 'Convert DOCX/PPTX/XLSX into structured Markdown.', published_at: '2026-11-28T21:13:05Z', agent: 'claude', grants: [{ effect: 'Workspace.Read', budget: 200 }, { effect: 'Workspace.Write', budget: 40 }], outputs: ['out/*.md'], checks: ['docparse-verify'], valid: true },
+    { name: 'repo-health', state: 'published', launchable: false, version: 2, title: 'Repo health audit', summary: 'Audit repository tests and dependency hygiene.', published_at: '2026-11-29T10:00:00Z', agent: 'agy', grants: [{ effect: 'Workspace.Read', budget: 100 }], outputs: ['audit.md'], checks: ['go-test'], valid: true },
+    { name: 'local-brief', state: 'local', launchable: false, version: 1, title: 'Docs brief', summary: 'Draft a concise documentation brief.', valid: true },
+    { name: 'broken-app', state: 'local', valid: false, title: 'Broken' },
+  ];
+  const W2 = app.withApps(D, richApps);
+  const fullCat = app.appsCatalogOf(W2, richApps);
+  assert.deepEqual(fullCat.map(c => c.name), ['docparse-convert', 'repo-health', 'local-brief'], 'appsCatalogOf keeps published + valid local apps, running first, and drops invalid apps');
+  const allHTML = app.appsViewHTML(fullCat, 'all');
+  assert(allHTML.includes('Applications'), 'appsViewHTML has heading');
+  assert(allHTML.includes('All (3)') && allHTML.includes('Running (1)') && allHTML.includes('Published (2)'), 'appsViewHTML renders accurate filter counts');
+  assert(allHTML.includes('Convert documents') && allHTML.includes('Repo health audit') && allHTML.includes('Docs brief'), 'appsViewHTML renders full untruncated titles');
+  assert(allHTML.includes('Running · 1') && allHTML.includes('Preview'), 'appsViewHTML renders Running and Preview state pills');
+  assert(allHTML.includes('data-app-card="docparse-convert"') && allHTML.includes('data-app-launch="docparse-convert"'), 'appsViewHTML wires card open and + New run launch');
+  assert(!/\bdata-app="/.test(allHTML), 'appsViewHTML never emits bare data-app attribute');
+  const runHTML = app.appsViewHTML(fullCat, 'running');
+  assert(runHTML.includes('Convert documents') && !runHTML.includes('Repo health audit'), 'running filter keeps only running apps');
+  const pubHTML = app.appsViewHTML(fullCat, 'published');
+  assert(pubHTML.includes('Convert documents') && pubHTML.includes('Repo health audit') && !pubHTML.includes('Docs brief'), 'published filter keeps only published apps');
+  const dockHTML = app.headAppsDockHTML(fullCat);
+  assert(dockHTML.includes('Convert documents') && dockHTML.includes('Repo health audit') && dockHTML.includes('+ New app'), 'headAppsDockHTML lists full app pills and + New app button');
+
+  assert.equal(app.isAppState({ id: 'w1', kind: 'shared', title: 'Ordinary commit' }, { key: 'world:brane:shared' }), false);
+  assert.equal(app.isAppState({ id: 'parse:episode:ap1', kind: 'open', title: 'Task (World app: docparse-convert v1)' }, { key: 'parse:brane:open' }), true);
+  assert.equal(app.isAppState({ id: 'apps:app:x', app: 'x' }, { key: app.APPS_KEY }), true);
+
+  const headsApps = app.projectHeadsModel(W2, 'apps');
+  assert(headsApps.counts.apps >= 2, 'counts.apps counts published apps and app episodes');
+  const appsLaneKeys = headsApps.model.lanes.map(l => l.key);
+  assert(appsLaneKeys.includes(app.APPS_KEY), 'apps mode keeps APPS_KEY lane');
+  assert(appsLaneKeys.includes('parse:brane:open'), 'apps mode keeps live app episode track');
+  assert(!appsLaneKeys.includes('world:brane:shared') && !appsLaneKeys.includes('parse:brane:shared') && !appsLaneKeys.includes('world:brane:row-9'), 'apps mode excludes non-app baselines and tracks');
+  const headsAppsGraph = app.adaptModel(headsApps.model);
+  assert.equal(headsAppsGraph.N['parse:episode:ap1'].at, W2.now, 'live app episode pins to Now in Heads apps mode');
 }
 
 console.log('APP HARNESS PASS');

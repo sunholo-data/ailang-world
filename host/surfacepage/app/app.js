@@ -103,6 +103,15 @@
   let PL = 262, PR = 1262, PW = PR - PL;
   const TICK_T = 768, MINI_T = 818, MINI_H = 36, LEGEND_T = 892;
 
+  const APP_TASK_RE = /\bWorld app:\s*[A-Za-z0-9._-]+/;
+  function isAppState(s, lane) {
+    if (!s) return false;
+    if (lane?.apps || lane?.key === APPS_KEY) return true;
+    if (s.app || s.appRun) return true;
+    const text = [s.title, s.label, s.open?.label].filter(Boolean).join(' ');
+    return APP_TASK_RE.test(text);
+  }
+
   // projectHeadsModel filters and projects a v2 follow model for #heads so the street
   // defaults to genuinely active work + repo baselines instead of merged row-N history
   // and piles of expired open-episode bricks, while pinning live sessions to Now (Z=1).
@@ -113,6 +122,7 @@
     const counts = countHeadCategories(D, pendingEpisodes);
     const includeEnded = mode === 'ended' || mode === 'all';
     const includeMerged = mode === 'all';
+    const appsOnly = mode === 'apps';
     const isActiveOpen = s => Boolean(
       s.open?.sessionLive || s.sessionLive ||
       s.open?.state === 'pr-open' || s.open?.state === 'push-failed' ||
@@ -129,6 +139,59 @@
     const laneRewrites = new Map();
     const lanes = [];
     for (const lane of D.lanes) {
+      if (appsOnly) {
+        if (lane.apps || lane.key === APPS_KEY) {
+          const states = lane.states || [];
+          if (states.length) {
+            lanes.push(lane);
+            for (const s of states) keepIds.add(s.id);
+          }
+          continue;
+        }
+        if (lane.draft) {
+          const draftAppStates = (lane.states || []).filter(s => isAppState(s, lane) || s.id === keepID);
+          if (draftAppStates.length) {
+            lanes.push({ ...lane, states: draftAppStates });
+            for (const s of draftAppStates) keepIds.add(s.id);
+          }
+          continue;
+        }
+        const matched = (lane.states || []).filter(s => isAppState(s, lane) || s.id === keepID);
+        if (!matched.length) continue;
+        if (/:brane:open$/.test(lane.key)) {
+          const liveOrActive = matched.filter(s => isActiveOpen(s) || s.id === keepID);
+          const endedRest = matched.filter(s => !liveOrActive.includes(s));
+          liveOrActive.forEach((s, idx) => {
+            const pinnedLive = Boolean(s.open?.sessionLive || s.sessionLive);
+            const projected = pinLiveState(s, lane.key);
+            const key = idx === 0 ? lane.key : `${lane.key}~${s.episode || idx}`;
+            if (key !== lane.key) laneRewrites.set(s.id, key);
+            lanes.push({
+              ...lane,
+              key,
+              name: pinnedLive ? 'Live app episode' : (s.open?.state === 'pr-open' ? 'Open app PR' : lane.name),
+              colour: pinnedLive ? APP_INK : lane.colour,
+              states: [projected],
+            });
+            keepIds.add(s.id);
+          });
+          if (endedRest.length) {
+            const key = liveOrActive.length ? `${lane.key}~ended` : lane.key;
+            lanes.push({
+              ...lane,
+              key,
+              name: 'Ended app episodes',
+              states: endedRest.map(s => ({ ...s, canonicalLane: lane.key })),
+            });
+            for (const s of endedRest) keepIds.add(s.id);
+          }
+          continue;
+        }
+        const projectedStates = matched.map(s => s.kind === 'open' ? pinLiveState(s, lane.key) : s);
+        lanes.push({ ...lane, states: projectedStates });
+        for (const s of projectedStates) keepIds.add(s.id);
+        continue;
+      }
       if (lane.draft) {
         lanes.push(lane);
         for (const s of lane.states || []) keepIds.add(s.id);
@@ -196,12 +259,14 @@
     }
     const links = (D.links || []).filter(k => keepIds.has(k.from) && keepIds.has(k.to));
     let nowEdge = D.nowEdge;
-    if (laneRewrites.size > 0 && D.nowEdge?.open?.live) {
+    if ((laneRewrites.size > 0 || appsOnly) && D.nowEdge?.open?.live) {
       nowEdge = {
         ...D.nowEdge,
         open: {
           ...D.nowEdge.open,
-          live: D.nowEdge.open.live.map(sess => laneRewrites.has(sess.id) ? { ...sess, lane: laneRewrites.get(sess.id) } : sess),
+          live: D.nowEdge.open.live
+            .filter(sess => !appsOnly || keepIds.has(sess.id))
+            .map(sess => laneRewrites.has(sess.id) ? { ...sess, lane: laneRewrites.get(sess.id) } : sess),
         },
       };
     }
@@ -209,13 +274,18 @@
   }
 
   function countHeadCategories(D, pendingEpisodes = new Set()) {
-    let active = 0, ended = 0, mergedTracks = 0, baselines = 0;
+    let active = 0, ended = 0, mergedTracks = 0, baselines = 0, appEpisodes = 0, appPublished = 0;
     for (const lane of D?.lanes || []) {
       if (lane.draft) continue;
+      if (lane.apps || lane.key === APPS_KEY) {
+        appPublished += lane.published != null ? lane.published : (lane.catalog ? lane.catalog.length : (lane.states || []).filter(s => !s.appRun).length);
+        continue;
+      }
       if (isSharedKey(lane.key)) { baselines++; continue; }
       const states = lane.states || [];
       let laneHasOpen = false;
       for (const s of states) {
+        if (isAppState(s, lane)) appEpisodes++;
         if (s.kind === 'open') {
           laneHasOpen = true;
           if (s.open?.sessionLive || s.sessionLive || s.open?.state === 'pr-open' ||
@@ -229,7 +299,7 @@
       }
       if (!laneHasOpen && states.length) mergedTracks++;
     }
-    return { active, ended, mergedTracks, baselines };
+    return { active, ended, mergedTracks, baselines, apps: appEpisodes + appPublished, appRuns: appEpisodes };
   }
 
   // ---------- Apps as a category (the Apps lane) ----------
@@ -274,6 +344,154 @@
     catalog.sort((x, y) => lastUse(y).localeCompare(lastUse(x)));
     const apps1 = { key: APPS_KEY, name: 'Apps', glyph: 'square', colour: APP_INK, apps: true, published: list.length, catalog, states };
     return { ...D, lanes: [apps1, ...D.lanes], links: [...(D.links || []), ...links] };
+  }
+
+  // appsCatalogOf normalizes installed & published apps together with matched runs from D.
+  function appsCatalogOf(D, apps) {
+    const laneCat = D?.lanes?.find(l => l.apps || l.key === APPS_KEY)?.catalog || [];
+    const byName = new Map();
+    for (const c of laneCat) {
+      if (c && c.name) byName.set(c.name, { ...c, runs: Array.isArray(c.runs) ? c.runs : [] });
+    }
+    for (const a of (Array.isArray(apps) ? apps : [])) {
+      if (!a || !a.name || a.valid === false || byName.has(a.name)) continue;
+      const title = a.title || a.name;
+      const runs = [];
+      if (Array.isArray(D?.lanes)) {
+        const re = new RegExp('World app:\\s*' + a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
+        for (const lane of D.lanes) for (const s of lane.states || []) {
+          if (!s.episode || lane.apps || !re.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '))) continue;
+          runs.push({ id: s.id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
+        }
+        runs.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      }
+      byName.set(a.name, {
+        name: a.name,
+        title,
+        version: a.version || 1,
+        summary: a.summary || '',
+        publishedAt: a.published_at || '',
+        publishId: 'apps:app:' + a.name,
+        agent: a.agent || '',
+        mode: a.mode || '',
+        repoKind: a.repo_kind || '',
+        state: a.state || 'local',
+        grants: (a.grants || []).map(g => g.effect || g.Effect).filter(Boolean),
+        grantDetails: Array.isArray(a.grants) ? a.grants : [],
+        views: Array.isArray(a.views) ? a.views : [],
+        checks: Array.isArray(a.checks) ? a.checks : [],
+        outputs: Array.isArray(a.outputs) ? a.outputs : [],
+        launchable: Boolean(a.launchable),
+        runs,
+      });
+    }
+    const list = [...byName.values()];
+    const lastUse = c => String((c.runs[0] && c.runs[0].at) || c.publishedAt || '');
+    list.sort((x, y) => {
+      const xl = x.runs.some(r => r.live) ? 1 : 0;
+      const yl = y.runs.some(r => r.live) ? 1 : 0;
+      if (xl !== yl) return yl - xl;
+      return lastUse(y).localeCompare(lastUse(x)) || x.title.localeCompare(y.title);
+    });
+    return list;
+  }
+
+  function appStateBadgeHTML(c) {
+    const liveCount = (c.runs || []).filter(r => r.live).length;
+    if (liveCount > 0) {
+      return `<span class="app-state-pill is-running"><i class="live-pulse" aria-hidden="true"></i>Running · ${liveCount}</span>`;
+    }
+    if (c.state === 'published' || c.state === 'published-local-differs') {
+      return c.launchable
+        ? '<span class="app-state-pill is-published">Published</span>'
+        : '<span class="app-state-pill is-preview">Preview</span>';
+    }
+    return `<span class="app-state-pill is-local">${esc(c.state || 'Local')}</span>`;
+  }
+
+  // appsViewHTML renders the first-class Applications home view (#apps-space).
+  function appsViewHTML(catalog, filter = 'all') {
+    const list = Array.isArray(catalog) ? catalog : [];
+    const runningList = list.filter(c => (c.runs || []).some(r => r.live));
+    const publishedList = list.filter(c => c.state === 'published' || c.state === 'published-local-differs');
+    const mode = filter === 'running' || filter === 'published' ? filter : 'all';
+    const shown = mode === 'running' ? runningList : mode === 'published' ? publishedList : list;
+    const pills = (xs, cls) => (xs || []).map(x => `<span class="app-card-pill${cls ? ' ' + cls : ''}">${esc(x)}</span>`).join('');
+    const cards = shown.length ? `<div class="apps-grid">${shown.map(c => {
+      const runs = c.runs || [];
+      const lastRel = runs[0]?.rel || '';
+      const runText = runs.length
+        ? `${runs.length} run${runs.length === 1 ? '' : 's'}${lastRel ? ' · last ' + lastRel : ''}`
+        : 'No runs yet';
+      const recentRuns = runs.length
+        ? `<div class="app-card-runs">${runs.slice(0, 2).map(r => `<button type="button" class="app-card-run-link" data-app-run="${esc(r.id)}">${r.live ? '<span class="tl-legend-live" aria-hidden="true"></span>' : '<span class="ap-dot" aria-hidden="true"></span>'}<span class="app-card-run-ep mono">${esc(r.episode)}</span><span class="app-card-run-rel">${esc(r.rel || r.status || '')}</span></button>`).join('')}</div>`
+        : '';
+      return `<article class="app-card${runs.some(r => r.live) ? ' is-running' : ''}" data-app-card="${esc(c.name)}" role="button" tabindex="0" aria-label="${esc(`Open ${c.title} full screen`)}">
+        <div class="app-card-head">
+          <span class="app-card-glyph">${appGlyph(24)}</span>
+          <div class="app-card-titles">
+            <h2 class="app-card-title">${esc(c.title)}</h2>
+            <div class="app-card-sub mono">${esc(c.name)} · v${esc(String(c.version || 1))}${c.agent ? ' · ' + esc(c.agent) : ''}</div>
+          </div>
+          ${appStateBadgeHTML(c)}
+        </div>
+        ${c.summary ? `<p class="app-card-summary">${esc(c.summary)}</p>` : ''}
+        <div class="app-card-specs">
+          ${(c.grants || []).length ? `<div class="app-card-spec"><span class="app-card-k">May use</span><span class="app-card-v">${pills(c.grants, '')}</span></div>` : ''}
+          ${(c.outputs || []).length ? `<div class="app-card-spec"><span class="app-card-k">Outputs</span><span class="app-card-v">${pills(c.outputs, 'mono')}</span></div>` : ''}
+          ${(c.checks || []).length ? `<div class="app-card-spec"><span class="app-card-k">Checks</span><span class="app-card-v">${pills(c.checks, 'mono')}</span></div>` : ''}
+        </div>
+        ${recentRuns}
+        <div class="app-card-foot">
+          <span class="app-card-stat">${esc(runText)}</span>
+          <div class="app-card-actions">
+            <button type="button" class="app-card-launch-btn" data-app-launch="${esc(c.name)}">+ New run</button>
+            <span class="app-card-open" aria-hidden="true">Open →</span>
+          </div>
+        </div>
+      </article>`;
+    }).join('')}</div>` : `<div class="apps-empty">
+      <p>${mode === 'running' ? 'No app episodes are running right now.' : mode === 'published' ? 'No published applications yet.' : 'No World applications found in the catalog.'}</p>
+      <div class="apps-empty-actions">
+        ${mode !== 'all' && list.length ? `<button type="button" class="apps-empty-btn" data-apps-filter="all">Show all (${list.length})</button>` : ''}
+        ${list.length ? '<button type="button" class="apps-new-btn" data-apps-launch-new="1">+ New app episode</button>' : ''}
+      </div>
+    </div>`;
+    return `<div class="apps-view">
+      <header class="apps-view-header">
+        <div class="apps-view-heading">
+          <h1>Applications</h1>
+          <p class="apps-view-sub">Installed &amp; published World apps — hover to inspect, click to open full screen</p>
+        </div>
+        <div class="apps-view-controls">
+          <div class="apps-filter-group" role="group" aria-label="Filter applications">
+            <button type="button" class="apps-filter-btn" data-apps-filter="all" aria-pressed="${mode === 'all'}">All (${list.length})</button>
+            <button type="button" class="apps-filter-btn" data-apps-filter="running" aria-pressed="${mode === 'running'}">Running (${runningList.length})</button>
+            <button type="button" class="apps-filter-btn" data-apps-filter="published" aria-pressed="${mode === 'published'}">Published (${publishedList.length})</button>
+          </div>
+          ${list.length ? '<button type="button" class="apps-new-btn" data-apps-launch-new="1">+ New app episode</button>' : ''}
+        </div>
+      </header>
+      ${cards}
+    </div>`;
+  }
+
+  // headAppsDockHTML renders the compact installed-apps dock shown inside Heads when filtered to Apps.
+  function headAppsDockHTML(catalog) {
+    const list = Array.isArray(catalog) ? catalog : [];
+    const liveRuns = list.reduce((sum, c) => sum + (c.runs || []).filter(r => r.live).length, 0);
+    const pills = list.map(c => {
+      const live = (c.runs || []).some(r => r.live);
+      return `<button type="button" class="head-app-pill${live ? ' is-running' : ''}" data-app-preview="${esc(c.name)}" title="${esc(c.summary || `Open ${c.title} full screen`)}">${appGlyph(14)}<span class="hap-title">${esc(c.title)}</span>${live ? '<span class="hap-live" aria-label="running"></span>' : ''}</button>`;
+    }).join('');
+    return `<div class="head-apps-dock-inner">
+      <span class="head-apps-dock-label">${appGlyph(13)}<strong>Apps</strong><span class="head-apps-dock-meta">${list.length} installed · ${liveRuns} running</span></span>
+      <div class="head-apps-dock-pills">${pills || '<span class="head-apps-dock-empty">No apps installed yet</span>'}</div>
+      <div class="head-apps-dock-actions">
+        ${list.length ? '<button type="button" class="head-app-new-btn" data-apps-launch-new="1">+ New app</button>' : ''}
+        <button type="button" class="head-app-all-btn" data-open-apps="1">All Apps →</button>
+      </div>
+    </div>`;
   }
 
   function adaptModel(D, opts = {}) {
@@ -2099,7 +2317,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -2174,9 +2392,37 @@
     chooseAngle(true, {instant:true, keyboard:true, anchor:st.focus});
   });
   // The published apps (GET /surface/apps.json), drawn as the Apps lane by withApps.
-  let APPS = [];
+  let APPS = [], appsFilter = 'all';
+  const appsViewActive = () => $('stage')?.dataset.view === 'apps';
+  function currentAppsCatalog() { return appsCatalogOf(D, APPS); }
+  function renderAppsSpace() {
+    const space = $('apps-space');
+    if (!space) return;
+    space.innerHTML = appsViewHTML(currentAppsCatalog(), appsFilter);
+  }
+  function renderHeadAppsDock() {
+    const dock = $('head-apps-dock');
+    if (!dock) return;
+    const show = headFilter === 'apps';
+    dock.hidden = !show;
+    if (show) dock.innerHTML = headAppsDockHTML(currentAppsCatalog());
+  }
+  function syncAppsUI() {
+    const cat = currentAppsCatalog();
+    const badge = $('apps-angle-count');
+    if (badge) {
+      const live = cat.some(c => (c.runs || []).some(r => r.live));
+      badge.hidden = cat.length === 0;
+      badge.textContent = String(cat.length);
+      badge.classList.toggle('has-live', live);
+    }
+    window.WorldComposer?.setApps?.(cat, D?.repos || []);
+    if (appsViewActive()) renderAppsSpace();
+    renderHeadAppsDock();
+  }
   async function loadApps() {
     try { const r = await getJSON('/surface/apps.json'); APPS = r.ok && r.body && Array.isArray(r.body.apps) ? r.body.apps : []; } catch (_) { APPS = []; }
+    syncAppsUI();
   }
   function setModel(m) {
     updateArrivals(m);
@@ -2188,6 +2434,7 @@
     ({ D, LANES, N, parents, kids, SH, NS, TT, LX, MAXU, STEPS, TNOW, NOW_D, quiet, LY, ROWS, nameOf, laneTitle, glyphOf, glyphOfNode, lastStep, lastState } = T);
     measureStops();
     computeXS(view.u);
+    syncAppsUI();
   }
   function measureMini(width) {
     const a = LX[3][0], z = LX[3][NS];
@@ -2199,7 +2446,7 @@
   const railIdx = () => F ? Math.max(0, RAIL.findIndex(r => r.id === F.id)) : 0;
   const setView = v => {
     $('stage').dataset.view = v;
-    if (v === 'brane' || !T) { showHeadRibbon(false); placeNow(false); }
+    if (v === 'brane' || v === 'apps' || !T) { showHeadRibbon(false); placeNow(false); }
   };
 
   const isBreak = i => breakAt(TT, i);
@@ -2261,7 +2508,7 @@
   let pinnedTimelineState = null;
   function layout() { ({ POS, REP, DISP, LABELED } = layoutGraph(T, XS, pinnedTimelineState)); }
 
-  let fromHeads = false, timelineAnchor = '', stackFlight;
+  let fromHeads = false, fromApps = false, timelineAnchor = '', stackFlight;
   function chooseTimelineNode(id) {
     timelineAnchor = N[id]?.id || DISP[id]?.ids?.at(-1) || '';
     if (st.focus === id) return;
@@ -2337,9 +2584,11 @@
   });
 
   function markAngle(which) {
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads']]) {
-      if (name === which) $(id).setAttribute('aria-current', 'page');
-      else $(id).removeAttribute('aria-current');
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps']]) {
+      const el = $(id);
+      if (!el) continue;
+      if (name === which) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
     }
   }
   function cameraURL(url, push) {
@@ -2366,9 +2615,46 @@
     stackFlight = $('front').animate(back ? [full,small] : [small,full], {duration:640, easing:'cubic-bezier(.34,.04,.21,1)'});
     return stackFlight;
   }
+  function openAppsView({navigate=true, keyboard=false} = {}) {
+    openSeq++;
+    hideAppPops();
+    $('stage').classList.remove('head-approach','head-return');
+    stackFlight?.cancel();
+    if (st.d === 1) {
+      resetFinishLinks();
+      dismissFilePreview();
+      closeFile(false);
+      st.d = 0;
+      $('root').classList.remove('zoomed');
+      $('L1').inert = true;
+      renderCrumbs();
+    }
+    if (camera.active) camera.hide();
+    $('L0').inert = true;
+    $('head-space').hidden = true;
+    $('head-space').inert = true;
+    $('L1').inert = true;
+    $('tip').hidden = true;
+    const space = $('apps-space');
+    if (space) {
+      renderAppsSpace();
+      space.hidden = false;
+      space.inert = false;
+      space.scrollTop = 0;
+    }
+    setView('apps');
+    markAngle('apps');
+    if (navigate) cameraURL('/surface#apps', true);
+    fromHeads = false;
+    fromApps = false;
+    if (keyboard) $('apps-angle')?.focus({preventScroll:true});
+  }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) return;
     openSeq++;
+    hideAppPops();
+    const appsEl = $('apps-space');
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
     const wasStack = st.d === 1;
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -2416,6 +2702,7 @@
       if (flight) flight.finished.then(finish, () => {}); else finish();
     }
     fromHeads = false;
+    fromApps = false;
   }
 
   // ---------- Timeline (static frame) ----------
@@ -2455,15 +2742,14 @@
     const n = l.stepsLanded != null ? l.stepsLanded : l.states.length;
     return `<div class="prog">${n} step${n === 1 ? '' : 's'} landed</div>`;
   }
-  // The Apps lane head is a shelf, not a brane label: one chip per published app, always on screen
-  // whatever the timeline shows, each opening the app's own card (what it is, what it may do, its runs).
+  // The Apps lane head is a clean, breathable gateway to #apps with live status,
+  // avoiding cramped truncated chips in the 236px sidebar column.
   function appsHead(key, y) {
-    const l = LANES[key], cat = l.catalog || [], runs = cat.reduce((a, c) => a + c.runs.length, 0), max = 2;
-    const chip = c => `<button type="button" class="app-chip" data-app-chip="${esc(c.name)}" aria-expanded="false" aria-label="${esc(`App ${c.title}, version ${c.version}, ${c.runs.length} run${c.runs.length === 1 ? '' : 's'}`)}">${appGlyph(14)}<span class="ac-t">${esc(c.title)}</span><span class="ac-n">${c.runs.length}</span></button>`;
-    const more = cat.length > max ? `<button type="button" class="app-chip more" data-app-chip="*" aria-expanded="false">+${cat.length - max}</button>` : '';
+    const l = LANES[key], cat = l.catalog || [], runs = cat.reduce((a, c) => a + c.runs.length, 0);
+    const live = cat.reduce((a, c) => a + c.runs.filter(r => r.live).length, 0);
     return `<div class="apps-head" data-lane="${esc(key)}" style="top:${y - 34}px">
-      <span class="l1"><span class="apps-tag">${appGlyph(11, '#fff')}Apps</span><span class="ah-c">${cat.length} published · ${runs} run${runs === 1 ? '' : 's'}</span></span>
-      <span class="app-chips">${cat.slice(0, max).map(chip).join('')}${more}</span></div>`;
+      <span class="l1"><span class="apps-tag">${appGlyph(11, '#fff')}Apps</span><span class="ah-c">${cat.length} app${cat.length === 1 ? '' : 's'} · ${runs} run${runs === 1 ? '' : 's'}</span></span>
+      <span class="apps-head-actions"><button type="button" class="apps-open-btn" data-open-apps="1">Open Apps <span aria-hidden="true">→</span></button>${live > 0 ? `<span class="apps-live-badge"><i class="live-pulse" aria-hidden="true"></i>${live} running</span>` : ''}</span></div>`;
   }
   function appCardHTML(c, y) {
     const day = c.publishedAt ? `${dayOf(c.publishedAt)}` : '';
@@ -3959,19 +4245,27 @@
     if (!filters) return;
     if (!followMode || !D) {
       filters.hidden = true;
+      renderHeadAppsDock();
       return;
     }
     filters.hidden = false;
     const counts = countHeadCategories(D, pendingEpisodeSet());
+    const cat = currentAppsCatalog();
+    const liveAppRuns = cat.reduce((sum, c) => sum + (c.runs || []).filter(r => r.live).length, 0);
+    const appsLabel = liveAppRuns > 0 ? `Apps · ${liveAppRuns} live` : cat.length > 0 ? `Apps · ${cat.length}` : 'Apps';
     const options = [
       ['current', `Current · ${counts.active + counts.baselines}`],
       ...(counts.ended > 0 ? [['ended', `+ Ended (${counts.ended})`]] : []),
       ['all', `All history${counts.mergedTracks ? ' (+' + counts.mergedTracks + ' merged)' : ''}`],
+      ['apps', appsLabel],
     ];
     if (!options.some(([val]) => val === headFilter)) headFilter = 'current';
+    const hs = $('head-space');
+    if (hs) hs.dataset.headFilter = headFilter;
     filters.innerHTML = options.map(([val, label]) =>
-      `<button type="button" data-head-filter-btn="${val}" aria-pressed="${headFilter === val}">${esc(label)}</button>`
+      `<button type="button" data-head-filter-btn="${val}" data-head-filter="${val}" aria-pressed="${headFilter === val}">${esc(label)}</button>`
     ).join('');
+    renderHeadAppsDock();
   }
 
   function ensureHeadControls() {
@@ -4009,8 +4303,14 @@
       renderHeadFilterButtons();
       if (camera.active) camera.update();
     });
+    const dock = document.createElement('div');
+    dock.id = 'head-apps-dock';
+    dock.className = 'head-apps-dock';
+    dock.setAttribute('aria-label', 'Installed applications');
+    dock.hidden = true;
     toolbar.insertBefore(triage, statusDetail);
     toolbar.insertBefore(filters, statusDetail);
+    toolbar.insertBefore(dock, statusDetail);
     renderHeadFilterButtons();
   }
 
@@ -4171,13 +4471,14 @@
       st.focus = defaultFocus();
       renderTimeline(); renderCrumbs(); setView('timeline');
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
+      else if (location.hash === '#apps') openAppsView({navigate:false});
       if (!liveStarted) startLive();
       return;
     }
     const active = document.activeElement, activeId = active && active.id;
     const activeKey = active && ['data-id', 'data-state', 'data-go', 'data-rail', 'data-lane'].find(k => active.hasAttribute(k));
     const activeValue = activeKey && active.getAttribute(activeKey);
-    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d;
+    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d, inApps = appsViewActive();
     const railTop = $('rail') ? $('rail').scrollTop : 0, address = $('addr').value;
     setModel(r.model);
     st.focus = N[focus] ? focus : T.aliasOf[focus] || defaultFocus();
@@ -4192,7 +4493,8 @@
       cameraURL(nodeURL(), false); renderCrumbs();
     }
     st.d = depth;
-    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : 'timeline');
+    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inApps ? 'apps' : 'timeline');
+    if (inApps) renderAppsSpace();
     $('addr').value = address;
     if (active && active.isConnected) active.focus({preventScroll: true});
     else {
@@ -4210,7 +4512,7 @@
     try {
       const selection = T && st.d === 1 && F ? {brane: F.brane, at: F.id, seq: openSeq} : null;
       const liveEpisodeOpen = Boolean(selection && F && (F.kind === 'open' || F.sessionLive || F.open?.sessionLive || T?.D?.nowEdge?.activityUntil?.[F.id]));
-      await loadRequests();
+      await Promise.all([loadRequests(), loadApps()]);
       let r = await fetchCoherent(getJSON, selection, (T && !(liveEpisodeOpen && trigger === 'live')) ? shownGen : null);
       const nextLiveIndex = r.model?.nowEdge?.live?.lastIndex ?? null;
       if (r.kind === 'same' && liveEpisodeOpen && nextLiveIndex != null && nextLiveIndex !== shownLiveIndex) {
@@ -4386,7 +4688,12 @@
     const was = st.d === 1;
     $('stage').classList.remove('head-return');
     const face = camera.active && faceFor(b.front.id)?.getBoundingClientRect();
-    if (!was) fromHeads = camera.heads && camera.active || tabLocation().heads;
+    if (!was) {
+      fromHeads = camera.heads && camera.active || tabLocation().heads;
+      fromApps = !fromHeads && appsViewActive();
+    }
+    const appsEl = $('apps-space');
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
     if (tab != null || !was) selectedNodeTab = tab || 'overview';
     setStack(b);
     if (!was && T) { const sx = screenX(F.id), d = DISP[REP[F.id]]; setOrigin(sx != null ? Math.max(PL, Math.min(PR, sx)) : PL, d ? d.y : LY[T.GROUPS[0].shared]); }
@@ -4424,9 +4731,11 @@
     globalThis.WorldNodeTrajectory?.clear();
     if (st.d === 0) {
       if (camera.active) chooseAngle(false, {keyboard:headRibbon.contains(document.activeElement)});
+      else if (appsViewActive()) chooseAngle(false);
       return;
     }
     if (fromHeads) { chooseAngle(true, {keyboard:true}); return; }
+    if (fromApps) { openAppsView({navigate:true, keyboard:true}); return; }
     dismissFilePreview();
     closeFile(false);
     $('L0').inert = false; $('L1').inert = true; markAngle('timeline');
@@ -4734,10 +5043,20 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const af = e.target.closest('[data-apps-filter]');
+    if (af) { e.stopPropagation(); appsFilter = af.dataset.appsFilter || 'all'; renderAppsSpace(); return; }
+    const aln = e.target.closest('[data-apps-launch-new]');
+    if (aln) { e.stopPropagation(); window.WorldComposer?.open?.({ mode: 'app' }); return; }
+    const al = e.target.closest('[data-app-launch]');
+    if (al) { e.stopPropagation(); window.WorldComposer?.openApp?.(al.dataset.appLaunch); return; }
+    const oa = e.target.closest('[data-open-apps]');
+    if (oa) { e.stopPropagation(); hideAppPops(); return openAppsView({ navigate: true }); }
     const ap = e.target.closest('[data-app-preview]');
     if (ap) { e.stopPropagation(); hideAppPops(); return openAppPreview(ap.dataset.appPreview, ap); }
     const ar = e.target.closest('[data-app-run]');
-    if (ar) { hideAppPops(); return open(ar.dataset.appRun); }
+    if (ar) { e.stopPropagation(); hideAppPops(); return open(ar.dataset.appRun); }
+    const acard = e.target.closest('[data-app-card]');
+    if (acard) { e.stopPropagation(); hideAppPops(); return openAppPreview(acard.dataset.appCard, acard); }
     const ac = e.target.closest('[data-app-chip], [data-app-open]');
     if (ac) {
       const name = ac.dataset.appChip || ac.dataset.appOpen;
@@ -4786,7 +5105,7 @@
   // Drag to pan (the plot), drag/click the overview window.
   let drag = null;
   $('stage').addEventListener('pointerdown', e => {
-    if (!T || st.d !== 0 || camera.active || e.button !== 0) return;
+    if (!T || st.d !== 0 || camera.active || appsViewActive() || e.button !== 0) return;
     const plot = e.target.closest('#plot'), mini = e.target.closest('#mini');
     if (!plot && !mini) return;
     cancelAnimationFrame(anim);
@@ -4818,7 +5137,7 @@
   // Scroll / trackpad: sideways (or plain wheel) pans; ⌘/Ctrl-wheel and pinch zoom around the pointer.
   let wq = null;
   $('stage').addEventListener('wheel', e => {
-    if (!T || camera.active || st.d !== 0 || narrow.matches) return;
+    if (!T || camera.active || appsViewActive() || st.d !== 0 || narrow.matches) return;
     e.preventDefault();
     const r = $('tl').getBoundingClientRect(), ax = Math.max(PL, Math.min(PR, (e.clientX - r.left) / scale));
     const unit = e.deltaMode === 1 ? 16 : 1;
@@ -4842,7 +5161,7 @@
   $('home').addEventListener('click', e => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (st.d === 1) out(); else if (camera.active) chooseAngle(false); else if (T) goNow();
+    if (st.d === 1) out(); else if (camera.active || appsViewActive()) chooseAngle(false); else if (T) goNow();
   });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
     $(id).addEventListener('click', event => {
@@ -4851,6 +5170,19 @@
       chooseAngle(heads, {keyboard:event.detail === 0});
     });
   }
+  $('apps-angle')?.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openAppsView({keyboard:event.detail === 0});
+  });
+  $('apps-space')?.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const card = event.target?.closest?.('[data-app-card]');
+    if (!card || event.target !== card) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openAppPreview(card.dataset.appCard, card);
+  });
   $('br').addEventListener('click', event => {
     const tab = event.target.closest('[data-node-tab]');
     if (tab) return selectNodeTab(tab.dataset.nodeTab);
@@ -4956,7 +5288,9 @@
   window.addEventListener('popstate', () => {
     const q = parseAppQuery(location.search);
     if (q?.brane) { const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab); }
-    else {
+    else if (location.hash === '#apps') {
+      openAppsView({navigate:false});
+    } else {
       const activity = location.hash === '#activity' || location.hash === '#heads/activity';
       chooseAngle(location.hash === '#heads' || location.hash === '#heads/activity', {navigate:false, instant:activity});
       if (activity) focusActivity();
@@ -4980,7 +5314,7 @@
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
     if (e.target.matches?.('.stack-body, [role=tabpanel]') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
-    if (camera.active && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
+    if ((camera.active || appsViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
     if (k === 'Enter' && e.target && e.target.id === 'home') return;   // the link's own activation: its click goes home
     if (k === 'Enter' && e.target && e.target.closest && e.target.closest('[data-now]')) return;   // the now card's links and buttons activate themselves
     if (k === '?') toggle('keys');
@@ -5023,6 +5357,8 @@
   });
   window.addEventListener('resize', () => { fit(); camera.update(); });
 
+  window.__worldOpenAppPreview = (name, opener) => openAppPreview(name, opener);
+  window.__worldAppsSnapshot = () => ({ apps: currentAppsCatalog(), repos: D?.repos || [] });
   window.__worldPinDraft = (commitPrefix, rawTitle) => {
     if (!T) return false;
     const prefix = String(commitPrefix || '').trim();
@@ -5044,6 +5380,7 @@
     applyLook();
     $('L1').inert = true;
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
+    const appsHash = location.hash === '#apps';
     const activity = location.hash === '#activity' || location.hash === '#heads/activity';
     if (heads || location.hash.startsWith('#draft=')) $('stage').classList.add('camera-loading');
     try { await document.fonts.ready; } catch (_) {}
@@ -5053,7 +5390,9 @@
     if (ok) startLive();
     if (followMode) schedulePoll();
     if (ok && q && q.brane != null) await openState(q.brane, q.at, true, tabLocation().tab);   // a deep link, or a reload inside a brane
-    if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
+    if (!q?.brane && appsHash) {
+      openAppsView({navigate:false});
+    } else if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
       chooseAngle(true, {navigate:false, instant:true});
       if (location.hash.startsWith('#draft=')) {
         const id = new URLSearchParams(location.hash.slice(1)).get('draft');
