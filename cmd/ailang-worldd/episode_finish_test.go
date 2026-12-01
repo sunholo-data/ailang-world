@@ -76,7 +76,7 @@ func newFinishFixture(t *testing.T) *finishFixture {
 	f.gitOutput("-C", repo, "config", "user.name", "Fixture Operator")
 	f.gitOutput("-C", repo, "config", "user.email", "fixture@example.invalid")
 	f.gitOutput("-C", repo, "config", "commit.gpgsign", "false")
-	f.gitOutput("-C", repo, "commit", "--allow-empty", "-qm", "base")
+	f.gitOutput("-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "--allow-empty", "-qm", "base")
 	base := strings.TrimSpace(f.gitOutput("-C", repo, "rev-parse", "HEAD"))
 	if err := worktree.Add(context.Background(), f.git, repo, f.wt, "custom-branch", base); err != nil {
 		t.Fatal(err)
