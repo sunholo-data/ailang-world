@@ -22,7 +22,7 @@ BIND="${BIND:-127.0.0.1}"
 PORT="${PORT:-7649}"
 DAEMON_PORT="${DAEMON_PORT:-7648}"
 SCRATCH_DIR="${SCRATCH_DIR:-/tmp/ailang-world-preview}"
-BRANCH="${BRANCH:-origin/dev}"
+BRANCH="${BRANCH:-dev}"
 
 # Never touch the operator's real World store.
 if [[ "${SCRATCH_DIR}" == "${HOME}/.ailang/world"* ]]; then
