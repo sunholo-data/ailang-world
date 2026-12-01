@@ -90,6 +90,13 @@ type EpisodeFacts struct {
 	// commit (e.g. a squash merge on dev) still anchors to its nearest indexed
 	// ancestor commit in the repo's window.
 	BaseAncestors map[string][]string
+	// Row 207 (w-world-agent-states): typed per-episode signals from World's own
+	// records (open decisions, pending approvals/confirmations, in-flight calls,
+	// recent activity timestamps) — never terminal scraping.
+	Blocked       map[string]surface.BlockedReason
+	InFlight      map[string]bool
+	LastActivity  map[string]time.Time
+	WorkingWindow time.Duration
 }
 
 // EpisodeSource reads facts at the host boundary. It must not write.
@@ -225,7 +232,8 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 		started, startErr := time.Parse(time.RFC3339, start.StartedAt)
 		f, hasFloor := floor[start.RepoID]
 		inWindow := startErr == nil && hasFloor && !started.Before(f)
-		retained := live[ep] || (prOpen && inWindow) || now.Sub(end) <= RetainEnded
+		blockedReason := facts.Blocked[ep]
+		retained := live[ep] || surface.ValidBlockedReason(blockedReason) || (prOpen && inWindow) || now.Sub(end) <= RetainEnded
 		if !retained {
 			continue
 		}
@@ -293,6 +301,18 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 			group = 0
 		} else {
 			e.EndedAt = end.Format(time.RFC3339)
+		}
+		e.AgentState, e.BlockedReason = surface.DeriveAgentState(surface.AgentStateInput{
+			BlockedReason: blockedReason,
+			Finished:      finished,
+			SessionLive:   live[ep],
+			InFlight:      facts.InFlight[ep],
+			LastActivity:  facts.LastActivity[ep],
+			Now:           now,
+			WorkingWindow: facts.WorkingWindow,
+		})
+		if e.AgentState == surface.AgentBlocked {
+			group = 0
 		}
 		e.Label = surface.OpenLabel(e.State)
 		cands = append(cands, candidate{open: e, group: group})

@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
@@ -62,6 +64,56 @@ func (d *Daemon) followRefusal(s *surfacefollow.Snapshot, schema string, now tim
 		Reason: "no repo has an accepted graph yet: " + strings.Join(states, "; ")}
 }
 
+// decisionEpisode extracts an episode id from a pending Human.Approve decision
+// when the scope or requester names one in World's typed episode grammar.
+func decisionEpisode(dec surfacepage.PendingDecision) string {
+	extract := func(raw string) string {
+		raw = strings.TrimSpace(raw)
+		if after, ok := strings.CutPrefix(raw, "episode:"); ok {
+			if i := strings.IndexAny(after, ":/ "); i >= 0 {
+				after = after[:i]
+			}
+			if surface.EpisodeGrammar.MatchString(after) {
+				return after
+			}
+		}
+		if surface.EpisodeGrammar.MatchString(raw) {
+			return raw
+		}
+		return ""
+	}
+	if ep := extract(dec.Scope); ep != "" {
+		return ep
+	}
+	return extract(dec.Requester)
+}
+
+// blockedEpisodes collects per-episode operator waits from World's typed stores:
+// credentials store (pending mint requests, verb confirmations, operator actions)
+// and world store (open Human.Approve decisions). Never scrapes terminal output.
+func (d *Daemon) blockedEpisodes(ctx context.Context, now int64) map[string]surface.BlockedReason {
+	blocked := map[string]surface.BlockedReason{}
+	if d.credentialsPath != "" {
+		if ro, err := store.OpenCredentialsReadOnly(d.credentialsPath); err == nil {
+			readCredentialsBlocked(ctx, ro, now, blocked)
+			_ = ro.Close()
+		}
+	}
+	if d.store != nil {
+		if rows, _, err := PendingDecisions(ctx, d.store, now); err == nil {
+			for _, dec := range rows {
+				if dec.Refusal != "" || dec.Reserved != "" || (dec.Deadline > 0 && dec.Deadline <= now) {
+					continue
+				}
+				if ep := decisionEpisode(dec); ep != "" {
+					blocked[ep] = surface.MergeBlockedReason(blocked[ep], surface.BlockedReasonDecision)
+				}
+			}
+		}
+	}
+	return blocked
+}
+
 func (d *Daemon) followNow(r *http.Request) surfacepage.Now {
 	ctx, cancel := d.readCtx(r)
 	defer cancel()
@@ -69,7 +121,8 @@ func (d *Daemon) followNow(r *http.Request) surfacepage.Now {
 	path, _ := os.Executable()
 	now := surfacepage.Now{At: time.Now().UTC(), Healthy: true, Revision: build.VCSRevision, Modified: build.VCSModified,
 		Build: build.ExecutableSHA256, StartedAt: time.Unix(d.startedAt, 0).UTC(), Supervisor: serviceSupervisor(), InstalledSHA256: installedDigestAt(path)}
-	now.ActivityUntil = d.activity.recentCommits(now.At)
+	now.InFlight, now.LastActivity, now.ActivityUntil = d.activity.episodeActivity(now.At)
+	now.Blocked = d.blockedEpisodes(ctx, now.At.Unix())
 	latest, err := d.reads.LogEntriesLatest(ctx, 1)
 	if err != nil {
 		now.LiveUnavailable = "the log could not be read"
@@ -103,7 +156,7 @@ func (d *Daemon) handleFollowStack(w http.ResponseWriter, r *http.Request, q url
 		d.writeSurfaceJSON(w, r, http.StatusServiceUnavailable, schema, d.followRefusal(s, schema, time.Now().UTC()))
 		return
 	}
-	st, err := surfacepage.BuildFollowStack(s.Envelope, q.Get("brane"), q.Get("at"), time.Now().UTC())
+	st, err := surfacepage.BuildFollowStackWithNow(s.Envelope, q.Get("brane"), q.Get("at"), d.followNow(r))
 	if err != nil {
 		d.writeSurfaceJSON(w, r, http.StatusNotFound, schema, surfaceReason{Schema: schema, Reason: err.Error()})
 		return

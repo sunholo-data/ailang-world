@@ -239,8 +239,13 @@
         const compact = head.height <= (important ? 34 : 46);
         const rel = node.rel || (Number.isFinite(stamp) ? exactTime.format(stamp) : '');
         const shownTime = head.height <= 56 ? shortAge(rel) : rel;
-        const status = head.attention ? 'Needs you' : head.live ? 'Live' : '';
-        const badge = head.attention ? '<span class="hc-pill is-you">Needs you</span>'
+        const agentState = node.agentState || node.open?.agentState || '';
+        const agentLabels = { blocked: 'BLOCKED', working: 'WORKING', idle: 'IDLE', done: 'DONE' };
+        const agentLabel = Object.prototype.hasOwnProperty.call(agentLabels, agentState) ? agentLabels[agentState] : '';
+        const isBlocked = agentState === 'blocked';
+        const status = isBlocked ? 'BLOCKED' : head.attention ? 'Needs you' : agentLabel || (head.live ? 'Live' : '');
+        const badge = agentLabel ? `<span class="hc-pill is-agent-${agentState}" data-agent-state="${agentState}">${agentLabel}</span>`
+          : head.attention ? '<span class="hc-pill is-you">Needs you</span>'
           : head.live ? '<span class="hc-pill is-live">Live</span>'
           : node.kind === 'open' && node.pr ? `<span class="hc-pill is-pr">PR #${escape(node.pr)}</span>`
           : isEpisode && !node.draft ? '<span class="hc-world-seal" title="AILANG World episode">λ</span>'
@@ -282,9 +287,11 @@
           entry.content.innerHTML = markup;
           entry.markup = markup;
         }
-        el.classList.toggle('needs-human', Boolean(head.attention));
+        el.classList.toggle('needs-human', Boolean(head.attention || isBlocked));
         el.classList.toggle('is-live', Boolean(head.live));
         el.classList.toggle('is-open-episode', node.kind === 'open');
+        if (agentLabel) el.dataset.agentState = agentState;
+        else delete el.dataset.agentState;
         el.classList.toggle('is-baseline', isMerge);
         el.classList.toggle('is-world-attested', worldMerge || (isEpisode && !node.draft));
         el.classList.toggle('is-draft', Boolean(node.draft));

@@ -65,12 +65,17 @@ func lastScheduledExpiry(s store.EpisodeStartSummary) int64 {
 }
 
 func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos []surfacefollow.Repo) (surfacefollow.EpisodeFacts, error) {
-	facts := surfacefollow.EpisodeFacts{ReadAt: now, Finishes: map[string]surfacefollow.FinishFact{}}
+	facts := surfacefollow.EpisodeFacts{
+		ReadAt:   now,
+		Finishes: map[string]surfacefollow.FinishFact{},
+		Blocked:  map[string]surface.BlockedReason{},
+	}
 	ro, err := store.OpenCredentialsReadOnly(e.credentialsPath)
 	if err != nil {
 		return facts, err
 	}
 	defer func() { _ = ro.Close() }()
+	readCredentialsBlocked(ctx, ro, now.Unix(), facts.Blocked)
 
 	var cursor store.SessionCursor
 	for {
@@ -195,4 +200,44 @@ func (e *followEpisodes) trustedFinish(ctx context.Context, episode string) (*su
 	// Objects are content-addressed, so a ref's verdict never changes.
 	e.finishCache[ref] = fact
 	return fact, nil
+}
+
+// readCredentialsBlocked populates dst with per-episode operator waits from the
+// credentials store (pending mint approvals, pending finish confirmations, and
+// pending operator actions). Older schemas lacking a table are skipped cleanly.
+func readCredentialsBlocked(ctx context.Context, ro *store.Credentials, now int64, dst map[string]surface.BlockedReason) {
+	if ro == nil || dst == nil {
+		return
+	}
+	if pending, err := ro.PendingMintRequests(ctx, now, store.MaxPendingMintRequests); err == nil {
+		for _, row := range pending {
+			if row.EpisodeID == "" {
+				continue
+			}
+			rec, _, err := ro.SurfaceApproval(ctx, row.RequestID)
+			if err == nil && rec.Approver != "" {
+				continue // already approved on surface; waiting on minter
+			}
+			dst[row.EpisodeID] = surface.MergeBlockedReason(dst[row.EpisodeID], surface.BlockedReasonApproval)
+		}
+	}
+	if verbs, err := ro.PendingVerbRequests(ctx, now, store.MaxPendingVerbRequests); err == nil {
+		for _, row := range verbs {
+			if row.EpisodeID != "" {
+				dst[row.EpisodeID] = surface.MergeBlockedReason(dst[row.EpisodeID], surface.BlockedReasonConfirmation)
+			}
+		}
+	}
+	if actions, err := ro.PendingOperatorActions(ctx, now); err == nil {
+		for _, row := range actions {
+			if row.Episode == "" {
+				continue
+			}
+			reason := surface.BlockedReasonApproval
+			if row.Kind == "finish" {
+				reason = surface.BlockedReasonConfirmation
+			}
+			dst[row.Episode] = surface.MergeBlockedReason(dst[row.Episode], reason)
+		}
+	}
 }

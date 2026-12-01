@@ -89,6 +89,14 @@ type ModelAlias struct {
 	SessionLive bool   `json:"sessionLive"`
 }
 
+// AttentionSummary aggregates typed per-episode agent states for the surface model (row 207).
+type AttentionSummary struct {
+	BlockedCount int `json:"blockedCount"`
+	WorkingCount int `json:"workingCount"`
+	IdleCount    int `json:"idleCount"`
+	DoneCount    int `json:"doneCount"`
+}
+
 // ModelOpenState is an open state's lifecycle, from the overlay.
 type ModelOpenState struct {
 	State             string `json:"state"`
@@ -99,7 +107,9 @@ type ModelOpenState struct {
 	Branch            string `json:"branch,omitempty"`
 	Ended             string `json:"ended,omitempty"` // RelativeTime
 
-	LastRun *surface.LaunchResult `json:"lastRun,omitempty"`
+	LastRun       *surface.LaunchResult `json:"lastRun,omitempty"`
+	AgentState    surface.AgentState    `json:"agentState,omitempty"`
+	BlockedReason surface.BlockedReason `json:"blockedReason,omitempty"`
 }
 
 // ModelOpen is the session and run summary in follow mode: the overlay's
@@ -133,13 +143,15 @@ func (o *ModelOpen) considerRun(run *surface.LaunchResult, episode, id string) {
 // ModelRunning is one live episode: its open state, its landed step, or
 // the reason it has neither.
 type ModelRunning struct {
-	Episode string `json:"episode"`
-	ID      string `json:"id,omitempty"`
-	Lane    string `json:"lane,omitempty"`
-	Repo    string `json:"repo,omitempty"`
-	Label   string `json:"label,omitempty"`
-	Started string `json:"started,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Episode       string                `json:"episode"`
+	ID            string                `json:"id,omitempty"`
+	Lane          string                `json:"lane,omitempty"`
+	Repo          string                `json:"repo,omitempty"`
+	Label         string                `json:"label,omitempty"`
+	Started       string                `json:"started,omitempty"`
+	Reason        string                `json:"reason,omitempty"`
+	AgentState    surface.AgentState    `json:"agentState,omitempty"`
+	BlockedReason surface.BlockedReason `json:"blockedReason,omitempty"`
 }
 
 func qualify(repo, kind, local string) string {
@@ -286,7 +298,7 @@ func BuildFollowModel(env surface.FollowIndex, sources []FollowSource, now Now) 
 	for r, o := range order {
 		m.Lanes[o.lane].States[o.state].Rank = r
 	}
-	m.addOpen(env.Open, sources, at, len(order))
+	m.addOpen(env.Open, sources, now, len(order))
 	if env.Open != nil && len(now.ActivityUntil) > 0 {
 		m.NowEdge.ActivityUntil = make(map[string]int64)
 		for _, ep := range env.Open.Episodes {
@@ -337,15 +349,45 @@ func (m *FollowModel) openLane(repo, branch string) int {
 	return at
 }
 
+// resolveEpisodeAgentState derives an episode's typed attention state from the
+// live per-request signals in now, falling back to the overlay's derived state
+// when no live signals were supplied.
+func resolveEpisodeAgentState(e surface.OpenEpisode, now Now) (surface.AgentState, surface.BlockedReason) {
+	liveSignals := now.Blocked != nil || now.InFlight != nil || now.LastActivity != nil || now.ActivityUntil != nil
+	if !liveSignals && surface.ValidAgentState(e.AgentState) {
+		if e.AgentState == surface.AgentBlocked {
+			return e.AgentState, e.BlockedReason
+		}
+		return e.AgentState, ""
+	}
+	blocked := e.BlockedReason
+	if now.Blocked != nil {
+		blocked = now.Blocked[e.Episode]
+	}
+	return surface.DeriveAgentState(surface.AgentStateInput{
+		BlockedReason: blocked,
+		Finished:      surface.IsFinishedOpenState(e.State),
+		SessionLive:   e.SessionLive,
+		InFlight:      now.InFlight[e.Episode],
+		LastActivity:  now.LastActivity[e.Episode],
+		ActivityUntil: now.ActivityUntil[e.Episode],
+		Now:           now.At.UTC(),
+		WorkingWindow: now.WorkingWindow,
+	})
+}
+
 // addOpen adds the overlay: open states on their lanes, anchor links, the
 // aliases, and the session summary. A missing overlay is "not read yet",
 // never zero.
-func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now time.Time, rank int) {
+func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now Now, rank int) {
+	at := now.At.UTC()
 	summary := &ModelOpen{Status: surface.OpenUnavailable, Note: "session status not read yet", Live: []ModelRunning{}}
 	m.NowEdge.Open = summary
 	if o == nil {
 		return
 	}
+	att := &AttentionSummary{}
+	m.NowEdge.Attention = att
 	summary.Status, summary.Note = o.Status, o.Reason
 	var notes []string
 	if o.Reason != "" {
@@ -385,7 +427,20 @@ func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now
 		}
 		li := m.openLane(e.Repo, e.Branch)
 		summary.considerRun(e.LastRun, e.Episode, e.ID)
-		ms := openModelState(e, now)
+		ms := openModelState(e, at)
+		as, br := resolveEpisodeAgentState(e, now)
+		ms.AgentState, ms.BlockedReason = as, br
+		ms.Open.AgentState, ms.Open.BlockedReason = as, br
+		switch as {
+		case surface.AgentBlocked:
+			att.BlockedCount++
+		case surface.AgentWorking:
+			att.WorkingCount++
+		case surface.AgentIdle:
+			att.IdleCount++
+		case surface.AgentDone:
+			att.DoneCount++
+		}
 		ms.Rank = rank
 		rank++
 		lane := &m.Lanes[li]
@@ -403,7 +458,7 @@ func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now
 		}
 		if e.SessionLive {
 			summary.Live = append(summary.Live, ModelRunning{Episode: e.Episode, ID: e.ID, Lane: lane.Key, Repo: e.Repo,
-				Label: e.Label, Started: ms.Rel})
+				Label: e.Label, Started: ms.Rel, AgentState: as, BlockedReason: br})
 		}
 	}
 	for _, a := range o.Aliases {
@@ -539,17 +594,24 @@ func resolveFollow(env surface.FollowIndex, brane, at string) (followTarget, err
 // BuildFollowStack is the world/surface-stack/v2 document for a selection
 // in env as of now.
 func BuildFollowStack(env surface.FollowIndex, brane, at string, now time.Time) (FollowStack, error) {
+	return BuildFollowStackWithNow(env, brane, at, Now{At: now})
+}
+
+// BuildFollowStackWithNow builds world/surface-stack/v2 using live Now signals
+// so open-episode cards carry the same live AgentState as /surface/model.json.
+func BuildFollowStackWithNow(env surface.FollowIndex, brane, at string, now Now) (FollowStack, error) {
 	t, err := resolveFollow(env, brane, at)
 	if err != nil {
 		return FollowStack{}, err
 	}
+	atTime := now.At.UTC()
 	out := FollowStack{Generation: env.Generation, Repo: t.repo}
 	if t.open != nil {
 		sources := make([]FollowSource, 0, len(env.Repos))
 		for _, p := range env.Repos {
 			sources = append(sources, FollowSource{ID: p.ID, Branch: p.Index.Source.Rev, State: SourceFresh})
 		}
-		m := BuildFollowModel(env, sources, Now{At: now})
+		m := BuildFollowModel(env, sources, now)
 		var lane ModelLane
 		var front ModelState
 		for _, l := range m.Lanes {
@@ -572,11 +634,11 @@ func BuildFollowStack(env surface.FollowIndex, brane, at string, now time.Time) 
 				}
 			}
 		}
-		out.StackModel = StackModel{Schema: FollowStackSchema, Now: now.UTC().Format(time.RFC3339), Front: f,
+		out.StackModel = StackModel{Schema: FollowStackSchema, Now: atTime.Format(time.RFC3339), Front: f,
 			Earlier: []StackModelColumn{}, Later: []StackModelColumn{}, Rail: []ModelState{front}}
 		return out, nil
 	}
-	s, err := BuildStack(t.part.Index, t.brane, t.at, now)
+	s, err := BuildStack(t.part.Index, t.brane, t.at, atTime)
 	if err != nil {
 		return FollowStack{}, err
 	}

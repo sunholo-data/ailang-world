@@ -1151,9 +1151,12 @@
     const F = S.front, o = F.open || {};
     const runHarness = F.run?.harness ? [prettyModel(F.run.harness), F.run.model ? prettyModel(F.run.model) : ''].filter(Boolean).join(' · ') : '';
     const shownAgent = agentLine(F) || runHarness || cap(F.agent || '');
+    const aState = agentStateOf(F);
+    const bReason = F.blockedReason || o.blockedReason || '';
+    const stateBadge = agentStatePillHTML(aState, bReason);
     const liveBadge = o.sessionLive ? '<span class="live-pill">Live</span>' : '';
     const posHidden = o.sessionLive ? ' hidden' : '';
-    const bar = `<div class="fbar">${liveBadge}<span id="cb-tag" style="font-weight:700">${esc(F.episode || F.label)}</span><span class="sub" id="cb-when">${esc(`started ${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos" data-open-state="${esc(o.state)}"${posHidden}>${esc(o.label)}</span></div>`;
+    const bar = `<div class="fbar">${stateBadge}${liveBadge}<span id="cb-tag" style="font-weight:700">${esc(F.episode || F.label)}</span><span class="sub" id="cb-when">${esc(`started ${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos" data-open-state="${esc(o.state)}"${posHidden}>${esc(o.label)}</span></div>`;
     const headTitle = F.title || (o.sessionLive ? (shownAgent ? `Interactive session · ${shownAgent}` : 'Interactive session') : F.episode);
     const epActions = F.episode ? `<div class="ep-actions" data-episode-actions>
       ${!F.pr ? `<button type="button" class="ep-act-btn is-primary" data-verb="episode finish ${esc(F.episode)}">Finish &amp; review PR…</button>` : ''}
@@ -1376,12 +1379,49 @@
     if (!Array.isArray(repos) || !repos.length) return '';
     return `<div class="nsec" data-sources><div class="nh">Sources</div>${repos.map(r => `<div class="nl sub" data-repo="${esc(r.id)}" data-state="${esc(r.state)}"${r.warn ? ' style="color:var(--you)"' : ''}>${esc(r.line)}</div>`).join('')}</div>`;
   }
+  // Row 207 (w-world-agent-states): typed per-episode agent attention states derived
+  // purely from World's own records (never terminal scraping).
+  const AGENT_STATES = Object.freeze({ blocked: 'BLOCKED', working: 'WORKING', idle: 'IDLE', done: 'DONE' });
+  const BLOCKED_REASONS = Object.freeze({ decision: 'decision', approval: 'approval', confirmation: 'confirmation' });
+  function agentStateOf(n) {
+    const raw = (n && (n.agentState || n.open?.agentState)) || '';
+    return Object.prototype.hasOwnProperty.call(AGENT_STATES, raw) ? raw : '';
+  }
+  function agentStatePillHTML(state, blockedReason = '') {
+    if (!Object.prototype.hasOwnProperty.call(AGENT_STATES, state)) return '';
+    const reason = Object.prototype.hasOwnProperty.call(BLOCKED_REASONS, blockedReason) ? blockedReason : '';
+    const title = state === 'blocked' ? (reason ? `Waiting on you (${reason})` : 'Waiting on you')
+      : state === 'working' ? 'Working in World'
+      : state === 'idle' ? 'Session open · idle'
+      : 'Episode finished';
+    const reasonAttr = state === 'blocked' && reason ? ` data-blocked-reason="${reason}"` : '';
+    return `<span class="agent-pill is-${state}" data-agent-state="${state}"${reasonAttr} title="${esc(title)}">${AGENT_STATES[state]}</span>`;
+  }
+  function blockedEpisodesOf(model) {
+    const out = [];
+    for (const lane of (model && Array.isArray(model.lanes) ? model.lanes : [])) {
+      for (const s of (Array.isArray(lane.states) ? lane.states : [])) {
+        if (agentStateOf(s) === 'blocked') {
+          out.push({ id: s.id, episode: s.episode || s.label || '', lane: lane.key, blockedReason: s.blockedReason || s.open?.blockedReason || '' });
+        }
+      }
+    }
+    return out;
+  }
+  function waitingOnYouLabel(attention, model = null) {
+    const count = attention && Number.isFinite(attention.blockedCount) ? attention.blockedCount : blockedEpisodesOf(model).length;
+    return count > 0 ? `Waiting on you (${count})` : '';
+  }
+
   // Show observed launch history beside the credential count. Only a complete read can confirm zero live sessions.
   function openRunningHTML(o) {
     const live = o.live || [], known = o.status === 'complete' || o.status === 'incomplete';
-    const rows = live.slice(0, 4).map(r => r.id
-      ? `<button type="button" class="nl run" data-go="${esc(r.id)}"><b>${esc(r.episode)}</b>${r.repo ? ' · ' + esc(r.repo) : ''} · ${esc(r.label)}</button>`
-      : `<div class="nl sub"><b>${esc(r.episode)}</b> · ${esc(r.reason)}</div>`).join('');
+    const rows = live.slice(0, 4).map(r => {
+      const pill = agentStatePillHTML(r.agentState, r.blockedReason);
+      return r.id
+        ? `<button type="button" class="nl run" data-go="${esc(r.id)}">${pill}<b>${esc(r.episode)}</b>${r.repo ? ' · ' + esc(r.repo) : ''} · ${esc(r.label)}</button>`
+        : `<div class="nl sub">${pill}<b>${esc(r.episode)}</b> · ${esc(r.reason)}</div>`;
+    }).join('');
     const counts = [o.prOpen ? `${o.prOpen} PR open` : '', o.ended ? `${o.ended} sessions ended` : '', o.failed ? `${o.failed} finish not landed` : ''].filter(Boolean).join(' · ');
     const head = known ? `Live sessions · ${live.length}${o.status === 'incomplete' ? '+' : ''}` : 'Live sessions';
     const run = o.lastRun;
@@ -1645,7 +1685,7 @@
     return el;
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, fileEvidenceHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
@@ -2185,12 +2225,19 @@
         : unfiled ? gl(null, null, 9) : gl(l.glyph, l.colour, size);
       const title = cleanTitle(n.title) || n.episode || n.label;
       const pr = n.pr && title !== '#' + n.pr && 'PR #' + n.pr;
-      const what = [T.recordLabel(n), T.activityLabel(n), opened && n.open?.label, lastRunDetail(n.open?.lastRun), title, pr].filter(Boolean).join(', ');
+      const aState = agentStateOf(n);
+      const bReason = n.blockedReason || n.open?.blockedReason || '';
+      const what = [T.recordLabel(n), aState ? AGENT_STATES[aState] : '', T.activityLabel(n), opened && n.open?.label, lastRunDetail(n.open?.lastRun), title, pr].filter(Boolean).join(', ');
       const isLiveNode = Boolean(opened && (n.open?.sessionLive || n.sessionLive));
       const worldMerge = Boolean(shared && T.isWorldMerge(n));
-      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span></button>`;
+      const stateAttr = aState ? ` data-agent-state="${aState}"` : '';
+      const blockedAttr = aState === 'blocked' && bReason ? ` data-blocked-reason="${esc(bReason)}"` : '';
+      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}${aState === 'blocked' ? ' is-blocked-ep' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${stateAttr}${blockedAttr}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span></button>`;
       if (n.badge > 0) h += `<div class="nb" style="left:${x + 6}px;top:${y - 19}px">${n.badge}</div>`;
-      if (LABELED.has(id)) h += `<div class="nlab" data-l="${id}" style="left:${x - 56}px;bottom:${936 - (y - 18)}px"><span class="tx">${esc(opened ? n.episode + ' · ' + (lastRunLabel(n.open.lastRun) || n.open.label) : shortTitle(n.title || '') || n.episode || n.label)}</span></div>`;
+      if (LABELED.has(id) || aState === 'blocked') {
+        const pill = opened ? agentStatePillHTML(aState, bReason) : '';
+        h += `<div class="nlab${aState === 'blocked' ? ' is-blocked-lab' : ''}" data-l="${id}"${stateAttr} style="left:${x - 56}px;bottom:${936 - (y - 18)}px"><span class="tx">${pill}${esc(opened ? n.episode + ' · ' + (lastRunLabel(n.open.lastRun) || n.open.label) : shortTitle(n.title || '') || n.episode || n.label)}</span></div>`;
+      }
       h += `<div class="nlab" data-r="${id}" style="left:${x - 56}px;top:${y + (shared ? 9 : 14)}px"><div class="rel"></div></div>`;
     });
     h += `<div class="nowline" style="left:${XS[T.presentIndex]}px;top:92px;height:${TICK_T + 30 - 92}px"></div>`;
@@ -3297,8 +3344,76 @@
     triage.hidden = chips.length === 0;
   }
 
+  let waitingFilterActive = false, waitingCycleIndex = 0;
+  function applyWaitingFilter() {
+    const tl = $('tl'), hs = $('head-space'), btn = $('waiting-btn');
+    if (tl) {
+      if (waitingFilterActive) tl.dataset.waitingFilter = '1';
+      else delete tl.dataset.waitingFilter;
+    }
+    if (hs) {
+      if (waitingFilterActive) hs.dataset.waitingFilter = '1';
+      else delete hs.dataset.waitingFilter;
+    }
+    if (btn) btn.setAttribute('aria-pressed', String(waitingFilterActive));
+  }
+  function updateWaitingBar() {
+    const btn = $('waiting-btn');
+    if (!btn) return;
+    const label = waitingOnYouLabel(D?.nowEdge?.attention, D);
+    if (!label) {
+      btn.hidden = true;
+      btn.innerHTML = '';
+      if (waitingFilterActive) {
+        waitingFilterActive = false;
+        waitingCycleIndex = 0;
+        applyWaitingFilter();
+      }
+      return;
+    }
+    btn.hidden = false;
+    btn.innerHTML = `<span class="waiting-dot" aria-hidden="true"></span><span>${esc(label)}</span>`;
+    btn.title = 'Jump to and highlight episodes waiting on you';
+    applyWaitingFilter();
+  }
+  function jumpToWaitingEpisode() {
+    const blocked = blockedEpisodesOf(D);
+    if (!blocked.length) {
+      waitingFilterActive = false;
+      waitingCycleIndex = 0;
+      applyWaitingFilter();
+      return;
+    }
+    if (!waitingFilterActive) {
+      waitingFilterActive = true;
+      waitingCycleIndex = 0;
+    } else if (waitingCycleIndex + 1 < blocked.length) {
+      waitingCycleIndex++;
+    } else {
+      waitingFilterActive = false;
+      waitingCycleIndex = 0;
+      applyWaitingFilter();
+      return;
+    }
+    applyWaitingFilter();
+    const target = blocked[waitingCycleIndex];
+    if (!target || !N[target.id]) return;
+    if (st.d === 1) {
+      openState(target.lane, target.id);
+      return;
+    }
+    if (camera.active) {
+      open(target.id);
+      return;
+    }
+    const rep = REP[target.id] || target.id;
+    chooseTimelineNode(rep);
+    ensureVisible(rep);
+  }
+
   function repaintNow() {
     if (!T) return;
+    updateWaitingBar();
     const slot = toolbar.hidden ? $('timeline-now') : statusDetail;
     if (!slot) return;
     const focused = slot.contains(document.activeElement) && document.activeElement;
@@ -3317,13 +3432,22 @@
     repaintHeadTriage();
     const tlTriage = $('tl-live-triage');
     if (tlTriage) {
-      const liveItems = D.nowEdge?.open?.live || [];
-      tlTriage.innerHTML = liveItems.slice(0, 3).map(item => {
+      const blockedItems = blockedEpisodesOf(D);
+      const blockedSet = new Set(blockedItems.map(b => b.id));
+      const liveItems = (D.nowEdge?.open?.live || []).filter(item => !blockedSet.has(item.id));
+      const triageItems = [
+        ...blockedItems.map(b => ({ id: b.id, episode: b.episode, agentState: 'blocked', blockedReason: b.blockedReason })),
+        ...liveItems,
+      ];
+      tlTriage.innerHTML = triageItems.slice(0, 3).map(item => {
         const target = item.id && N[item.id] ? item.id : '';
         const shortEp = String(item.episode || '').length > 24 ? String(item.episode).slice(0, 22) + '…' : String(item.episode || '');
+        const isBlocked = item.agentState === 'blocked';
+        const cls = isBlocked ? 'tl-live-pill is-blocked' : 'tl-live-pill';
+        const pill = agentStatePillHTML(item.agentState, item.blockedReason);
         return target
-          ? `<button type="button" class="tl-live-pill" data-go="${esc(target)}" title="Open live episode ${esc(item.episode)}">${esc(shortEp)}</button>`
-          : `<span class="tl-live-pill">${esc(shortEp)}</span>`;
+          ? `<button type="button" class="${cls}" data-go="${esc(target)}" title="Open ${isBlocked ? 'blocked' : 'live'} episode ${esc(item.episode)}">${pill}${esc(shortEp)}</button>`
+          : `<span class="${cls}">${pill}${esc(shortEp)}</span>`;
       }).join('');
     }
     applyStatusSize();
@@ -4059,6 +4183,7 @@
       if (activity) focusActivity();
     }
   });
+  $('waiting-btn')?.addEventListener('click', jumpToWaitingEpisode);
   $('keys-btn').addEventListener('click', () => toggle('keys'));
   $('look-btn').addEventListener('click', () => toggle('look'));
   $('look').addEventListener('click', e => { const b = e.target.closest('[data-look]'); if (!b) return; const [k, v] = b.dataset.look.split(':'); look[k] = v; saveLook(); applyLook(); renderLook(); });
@@ -4081,7 +4206,7 @@
     if (k === '?') toggle('keys');
     else if (k === ',') toggle('look');
     else if (k === '/') $('addr').focus();
-    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
+    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
     else if (k === 'n' || k === 'N') {
       const a = document.querySelector('[data-needs] a');
       if (a) {

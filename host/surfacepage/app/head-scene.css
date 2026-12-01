@@ -354,6 +354,12 @@
 .hc-pill.is-live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #4ade80; }
 .hc-pill.is-you { background: var(--you); color: var(--onYou); }
 .hc-pill.is-pr { background: rgba(255, 255, 255, 0.16); color: var(--cardBarText); }
+.hc-pill.is-agent-blocked { background: var(--you); color: var(--onYou); }
+.hc-pill.is-agent-working { background: rgba(16, 185, 129, 0.22); border: 1px solid rgba(134, 239, 172, 0.78); color: #ffffff; }
+.hc-pill.is-agent-working::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #4ade80; }
+.hc-pill.is-agent-idle { background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(253, 230, 138, 0.65); color: #fef3c7; }
+.hc-pill.is-agent-done { background: rgba(148, 163, 184, 0.22); border: 1px solid rgba(203, 213, 225, 0.45); color: rgba(255, 255, 255, 0.88); }
+#head-space[data-waiting-filter="1"] .hc-face:not([data-agent-state="blocked"]) { opacity: 0.26; }
 .hc-world-seal {
   flex: none;
   display: inline-grid;

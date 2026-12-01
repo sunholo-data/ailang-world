@@ -60,6 +60,8 @@ type NowEdge struct {
 	Today    Today    `json:"today"`
 	// Open is follow mode's Running section (row 220 M4); absent in v1.
 	Open *ModelOpen `json:"open,omitempty"`
+	// Attention summarizes typed per-episode agent states in follow mode (row 207); absent in v1.
+	Attention *AttentionSummary `json:"attention,omitempty"`
 }
 
 // ModelService is the running build and the file currently at its stable path.
@@ -170,6 +172,9 @@ type ModelState struct {
 	// landed step whose episode's session is still live.
 	Open        *ModelOpenState `json:"open,omitempty"`
 	SessionLive bool            `json:"sessionLive,omitempty"`
+	// AgentState and BlockedReason are derived purely from World's typed records (row 207).
+	AgentState    surface.AgentState    `json:"agentState,omitempty"`
+	BlockedReason surface.BlockedReason `json:"blockedReason,omitempty"`
 	// LandedFileCount describes the shared merge, including on its linked step.
 	LandedFileCount *int `json:"landedFileCount,omitempty"`
 }
