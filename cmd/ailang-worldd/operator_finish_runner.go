@@ -396,7 +396,7 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 		}
 	}
 	if j.Commit.State == store.OperatorLocalCommitDone && expired {
-		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "expired before the push was admitted; the commit stays local and unpushed, and the World app does not offer a fresh finish review for a committed worktree yet")
+		fmt.Fprintln(out, j.PushStatus(row.V3ID, true))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && (row.State == "awaiting-pr-confirmation" || row.State == "succeeded") && j.PushPhase == "observed" {
 		href := ""
 		if repo, err := finishRepository(j.Pushed.Remote); err == nil {
@@ -404,7 +404,7 @@ func (e serviceEnv) printFinishStatus(id string, out io.Writer) error {
 		}
 		fmt.Fprintln(out, j.RemoteStatus(row.V3ID, href, now, expiresAt, row.State == "succeeded"))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" && j.Push != "" {
-		fmt.Fprintln(out, j.PushStatus(row.V3ID))
+		fmt.Fprintln(out, j.PushStatus(row.V3ID, false))
 	} else if j.Commit.State == store.OperatorLocalCommitDone && row.State == "awaiting-pr-confirmation" {
 		fmt.Fprintln(out, "local commit", j.Commit.SHA, "retained; PR confirmation", row.V3ID, "issued at /surface/confirm/"+row.V3ID+"; the runner reads it back after a key confirms it")
 	} else if j.Commit.State == store.OperatorLocalCommitDone {

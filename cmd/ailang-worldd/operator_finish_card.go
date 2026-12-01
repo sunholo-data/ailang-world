@@ -79,8 +79,8 @@ func (e serviceEnv) issueFinishCard(ctx context.Context, c runnerConfig, h store
 		if err != nil {
 			return err
 		}
-		// S10d (judge-454 N1): a card that expired before its push was reserved is never re-put or
-		// read back; the action expires with it and keeps its commit.
+		// Expiry before dispatch keeps the commit and card evidence. The store
+		// compares the action and reservation again in the update.
 		if src.clock() >= card.ExpiresAt {
 			return expireFinishCard(e, c, h, cas, row.Owner, card, src.clock())
 		}

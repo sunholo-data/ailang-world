@@ -10,7 +10,7 @@ import (
 // awaiting action whose linked card expired before its push was reserved is offered once for the
 // expiry transition and becomes expired at the card's own expiry with its owner released. The
 // commit, the v3-card step, v3_id and the V3 row are kept, the linked card can no longer be
-// consumed, and a reserved push is never expired here. Every refusal writes nothing (cardState).
+// consumed. A linked admitted push can also expire before dispatch. Every refusal writes nothing (cardState).
 func TestOperatorFinishCardExpiry(t *testing.T) {
 	ctx := testCtx(t)
 	linked := func(t *testing.T, approve bool) (*Credentials, OperatorCAS, OperatorFinishCard) {
@@ -114,13 +114,13 @@ func TestOperatorFinishCardExpiry(t *testing.T) {
 			}
 		})
 	}
-	t.Run("reserved-not-offered", func(t *testing.T) {
+	t.Run("admitted-offered-only-at-expiry", func(t *testing.T) {
 		c, cas, card := linked(t, true)
 		if err := c.ReserveOperatorFinishPush(ctx, cas, "runner", card, "ssh:mark-ssh", vrDecision, card.ExpiresAt-1); err != nil {
 			t.Fatal(err)
 		}
-		if selected(t, c, card.ExpiresAt) || selected(t, c, card.ExpiresAt+600) {
-			t.Fatal("a reserved push was offered for the expiry transition")
+		if selected(t, c, card.ExpiresAt-1) || !selected(t, c, card.ExpiresAt) || !selected(t, c, card.ExpiresAt+600) {
+			t.Fatal("the admitted push must be offered for expiry only after its card expires")
 		}
 	})
 }

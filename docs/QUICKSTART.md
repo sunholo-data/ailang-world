@@ -2266,6 +2266,19 @@ after the card expires.
 local commit COMMIT-SHA retained; PR confirmation REQUEST-ID verified; push dispatched; outcome unproven, checking the remote without another push
 ```
 
+If the card expires after the runner admits the push but before dispatch, the
+runner marks the action `expired`. The admitted reservation and card remain in
+the journal. The commit stays local. Run this command or reload the action card.
+
+<!-- operator-finish-admitted-expiry-fixture -->
+```sh
+ailang-worldd service runner finish-status ACTION-ID
+```
+
+```text
+local commit COMMIT-SHA retained; PR confirmation REQUEST-ID expired after the push was admitted; no push was dispatched and the commit stays local
+```
+
 After the push receipt, the runner looks for the approved pull request. If it
 needs the `ailang-world` label, it creates the label only when the approved card
 allows it and GitHub still reports it missing. The runner opens the pull request

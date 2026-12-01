@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -155,6 +156,9 @@ func newCleanupFenceFixture(t *testing.T) *cleanupFenceFixture {
 	obj := store.Object{Hash: hashref.SumSHA256(payload), InterfaceHash: hashref.SumSHA256([]byte(daemon.EpisodeFinishV1)),
 		SemanticID: daemon.EpisodeFinishV1, Provenance: "operator:episode-finish", Payload: payload}
 	if err := world.CommitFinishRecord(ctx, "world/episode-finish/"+episode, "world/episode-finish-used/"+strings.TrimPrefix(decision, "sha256:"), hashref.HashRef{}, obj, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := world.Close(); err != nil {
 		t.Fatal(err)
 	}
 	f.key = store.OperatorStepKey{Action: cas, Owner: f.row.Owner, Kind: "record", Identity: identity}
@@ -334,6 +338,21 @@ func TestOperatorFinishCleanupFences(t *testing.T) {
 			t.Fatal("record re-read interleave missed")
 		}
 	})
+	for _, tc := range []struct {
+		name string
+		edit func(*store.OperatorFinishRecordReceipt)
+	}{
+		{"record-dispatch-push", func(r *store.OperatorFinishRecordReceipt) { r.Dispatch.Push.Before = f.base }},
+		{"record-dispatch-pr", func(r *store.OperatorFinishRecordReceipt) { r.Dispatch.PR.ID += "-other" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stale := f.receipt
+			tc.edit(&stale)
+			f.exec(t, editReceipt, recordFixtureJSON(t, stale), "record", f.key.Identity)
+			defer f.exec(t, editReceipt, recordFixtureJSON(t, f.receipt), "record", f.key.Identity)
+			f.refuse(t, store.ErrOperatorConflict, f.ctx)
+		})
+	}
 	t.Run("commit-push-mismatch", func(t *testing.T) {
 		const q = "UPDATE operator_action_steps SET receipt=? WHERE kind='commit' AND action_id=?"
 		f.exec(t, q, recordFixtureJSON(t, store.OperatorFinishLocalCommit{State: store.OperatorLocalCommitDone, SHA: f.base}), f.row.ID)
@@ -344,6 +363,14 @@ func TestOperatorFinishCleanupFences(t *testing.T) {
 		const q = "UPDATE episode_starts SET start_json=? WHERE episode=?"
 		changed := f.start
 		changed.Base.SHA = f.sha
+		f.exec(t, q, string(recordFixtureJSON(t, changed)), f.row.Episode)
+		defer f.exec(t, q, string(recordFixtureJSON(t, f.start)), f.row.Episode)
+		f.refuse(t, store.ErrOperatorConflict, f.ctx)
+	})
+	t.Run("start-remote-mismatch", func(t *testing.T) {
+		const q = "UPDATE episode_starts SET start_json=? WHERE episode=?"
+		changed := f.start
+		changed.Remote.URL = "https://github.com/fixture/other.git"
 		f.exec(t, q, string(recordFixtureJSON(t, changed)), f.row.Episode)
 		defer f.exec(t, q, string(recordFixtureJSON(t, f.start)), f.row.Episode)
 		f.refuse(t, store.ErrOperatorConflict, f.ctx)
@@ -423,5 +450,29 @@ func TestOperatorFinishCleanupFences(t *testing.T) {
 		}
 		f.git("-C", f.wt, "symbolic-ref", "HEAD", f.ref)
 		f.refuse(t, errOperatorFinishFence, f.ctx)
+	})
+	// Reattach refusal intentionally left HEAD attached. Restore the exact
+	// detached witness, then observe revoke before testing the completion turn.
+	f.git("-C", f.wt, "update-ref", "--no-deref", "HEAD", f.sha)
+	f.advance(t)
+	t.Run("frozen-owner", func(t *testing.T) {
+		const q = "UPDATE operator_action_steps SET owner=? WHERE kind='cleanup' AND identity=?"
+		f.exec(t, q, "other-owner", f.row.ID+":targets")
+		defer f.exec(t, q, f.row.Owner, f.row.ID+":targets")
+		f.refuse(t, store.ErrOperatorConflict, f.ctx)
+	})
+	t.Run("frozen-sha", func(t *testing.T) {
+		raw := f.step(t, "targets").Receipt
+		var changed store.OperatorFinishCleanup
+		if err := json.Unmarshal(raw, &changed); err != nil {
+			t.Fatal(err)
+		}
+		changed.SHA = f.base
+		// Keep every receipt equal so only the pinned SHA fence can
+		// distinguish these targets from the worktree and finish record.
+		const q = "UPDATE operator_action_steps SET receipt=? WHERE kind='cleanup' AND action_id=?"
+		f.exec(t, q, recordFixtureJSON(t, changed), f.row.ID)
+		defer f.exec(t, q, raw, f.row.ID)
+		f.refuse(t, store.ErrOperatorConflict, f.ctx)
 	})
 }
