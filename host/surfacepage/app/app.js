@@ -2476,10 +2476,49 @@
       <div class="ap-row"><span class="ap-k">May use</span><span class="ap-v">${tags(c.grants)}</span></div>
       ${c.outputs.length ? `<div class="ap-row"><span class="ap-k">Makes</span><span class="ap-v">${tags(c.outputs, 'mono')}</span></div>` : ''}
       ${c.checks.length ? `<div class="ap-row"><span class="ap-k">Checked by</span><span class="ap-v">${tags(c.checks, 'mono')}</span></div>` : ''}
-      <div class="ap-actions"><button type="button" class="ap-preview-btn" data-app-preview="${esc(c.name)}">Open App Preview</button></div>
+      <div class="ap-actions"><button type="button" class="ap-preview-btn" data-app-preview="${esc(c.name)}">Open full screen</button><span class="ap-hint">Click app to open full screen</span></div>
       <div class="ap-sec">Runs · ${c.runs.length}</div>${runs}
       <div class="ap-foot">${c.launchable ? 'Published, so it can be launched once launching from an app lands (row 274 M2).' : 'Not launchable: only published apps launch.'}${c.runs.length ? ' Runs are matched by the app named in the episode task.' : ''}</div>
     </div>`;
+  }
+  let appHoverTimer = null;
+  function clearAppHoverTimer() {
+    if (appHoverTimer) { clearTimeout(appHoverTimer); appHoverTimer = null; }
+  }
+  function hideAppPops(opts = {}) {
+    clearAppHoverTimer();
+    const keepList = Boolean(opts.keepList);
+    document.querySelectorAll('[data-app-pop]').forEach(p => {
+      if (keepList && p.dataset.appPop === '*') return;
+      p.hidden = true;
+      p.classList.remove('beside-list');
+    });
+    document.querySelectorAll('.app-chip').forEach(b => {
+      if (keepList && b.dataset.appChip === '*') return;
+      b.setAttribute('aria-expanded', 'false');
+    });
+  }
+  function showAppPop(name, opts = {}) {
+    if (!name || name === '*' || appModeHost) return;
+    clearAppHoverTimer();
+    const keepList = Boolean(opts.besideList);
+    document.querySelectorAll('[data-app-pop]').forEach(p => {
+      if (keepList && p.dataset.appPop === '*') { p.hidden = false; return; }
+      const match = p.dataset.appPop === name;
+      p.hidden = !match;
+      p.classList.toggle('beside-list', match && keepList);
+    });
+    document.querySelectorAll('.app-chip').forEach(b => {
+      if (keepList && b.dataset.appChip === '*') return;
+      b.setAttribute('aria-expanded', String(b.dataset.appChip === name));
+    });
+  }
+  function scheduleHideAppPops(opts = {}) {
+    clearAppHoverTimer();
+    appHoverTimer = setTimeout(() => {
+      appHoverTimer = null;
+      hideAppPops(opts);
+    }, 160);
   }
   let appModeCtrl = null, appModeHost = null, appModeOpener = null;
   function closeAppPreview() {
@@ -4325,13 +4364,12 @@
     const n = N[id];
     if (!n) { say('That state is not on the timeline'); return; }
     if (n.draft) return drafts.edit(N[n.parent], id);
-    // An app run opens the episode that ran it; an app's own tile opens the app's card on the lane head.
+    // An app run opens the episode that ran it; a published app tile opens full-screen App Mode straight away.
     if (n.app) {
       const to = (kids[id] || []).find(k => N[k] && !N[k].app);
       if (n.appRun && to) return openState(N[to].lane, to);
-      const pop = document.querySelector(`[data-app-pop="${CSS.escape(n.app)}"]`);
-      if (pop) { document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = p !== pop; }); return; }
-      return say(`${n.label}: published ${exactOf(n.at)} · its runs appear on this lane, linked to their episodes`);
+      hideAppPops();
+      return openAppPreview(n.app, document.querySelector(`#tl .node[data-id="${CSS.escape(id)}"]`));
     }
     return openState(n.lane, id);
   }
@@ -4637,11 +4675,34 @@
   $('stage').addEventListener('focusin', inspectTimelineNode);
   $('stage').addEventListener('pointerover', event => {
     if (event.pointerType !== 'touch') startFilePreview(event.target.closest('[data-file-path]'));
+    if (event.pointerType === 'touch') return;
+    const chip = event.target.closest('[data-app-chip]');
+    if (chip && chip.dataset.appChip && chip.dataset.appChip !== '*') { showAppPop(chip.dataset.appChip); return; }
+    const row = event.target.closest('[data-app-open]');
+    if (row && row.dataset.appOpen) { showAppPop(row.dataset.appOpen, { besideList: true }); return; }
+    const nodeEl = event.target.closest('#tl .node.app-node.pub');
+    if (nodeEl && N[nodeEl.dataset.id]?.app && !N[nodeEl.dataset.id]?.appRun) { showAppPop(N[nodeEl.dataset.id].app); return; }
+    if (event.target.closest('[data-app-pop]')) clearAppHoverTimer();
   });
   $('stage').addEventListener('pointerout', event => {
     if (filePreview?.button.contains(event.target)) leaveFilePreview(event.relatedTarget);
+    if (event.pointerType === 'touch') return;
+    const fromApp = event.target.closest('[data-app-chip], [data-app-open], #tl .node.app-node.pub, [data-app-pop]');
+    if (!fromApp) return;
+    const to = event.relatedTarget;
+    if (to && typeof to.closest === 'function' && to.closest('[data-app-chip], [data-app-open], #tl .node.app-node.pub, [data-app-pop]')) return;
+    const listOpen = !document.querySelector('[data-app-pop="*"]')?.hidden;
+    scheduleHideAppPops({ keepList: listOpen });
   });
-  $('stage').addEventListener('focusin', event => startFilePreview(event.target.closest('[data-file-path]')));
+  $('stage').addEventListener('focusin', event => {
+    startFilePreview(event.target.closest('[data-file-path]'));
+    const chip = event.target.closest('[data-app-chip]');
+    if (chip && chip.dataset.appChip && chip.dataset.appChip !== '*') { showAppPop(chip.dataset.appChip); return; }
+    const row = event.target.closest('[data-app-open]');
+    if (row && row.dataset.appOpen) { showAppPop(row.dataset.appOpen, { besideList: true }); return; }
+    const nodeEl = event.target.closest('#tl .node.app-node.pub');
+    if (nodeEl && N[nodeEl.dataset.id]?.app && !N[nodeEl.dataset.id]?.appRun) { showAppPop(N[nodeEl.dataset.id].app); }
+  });
   function filterNodeFiles(event) {
     const filter = event.target.closest('[data-file-filter], [data-file-kind]');
     if (filter) applyFileFilters(filter.closest('.node-files-tab'));
@@ -4674,17 +4735,27 @@
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
     const ap = e.target.closest('[data-app-preview]');
-    if (ap) { e.stopPropagation(); return openAppPreview(ap.dataset.appPreview, ap); }
+    if (ap) { e.stopPropagation(); hideAppPops(); return openAppPreview(ap.dataset.appPreview, ap); }
     const ar = e.target.closest('[data-app-run]');
-    if (ar) { document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = true; }); return open(ar.dataset.appRun); }
+    if (ar) { hideAppPops(); return open(ar.dataset.appRun); }
     const ac = e.target.closest('[data-app-chip], [data-app-open]');
     if (ac) {
       const name = ac.dataset.appChip || ac.dataset.appOpen;
-      document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = p.dataset.appPop === name ? !p.hidden : true; });
-      document.querySelectorAll('.app-chip').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.appChip === name && !document.querySelector(`[data-app-pop="${CSS.escape(name)}"]`)?.hidden)));
-      return;
+      if (name === '*') {
+        clearAppHoverTimer();
+        const listPop = document.querySelector('[data-app-pop="*"]');
+        const openNow = listPop ? listPop.hidden : false;
+        hideAppPops();
+        if (listPop && openNow) {
+          listPop.hidden = false;
+          ac.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
+      hideAppPops();
+      return openAppPreview(name, ac);
     }
-    if (!e.target.closest('[data-app-pop]')) document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = true; });
+    if (!e.target.closest('[data-app-pop]')) hideAppPops();
     const qb = e.target.closest('[data-quiet]');
     if (qb) { const l = [...document.querySelectorAll('[data-quiet-list]')].find(x => x.dataset.quietList === qb.dataset.quiet); if (l) { l.hidden = !l.hidden; qb.setAttribute('aria-expanded', String(!l.hidden)); } return; }
     if (e.target.closest('#decided-all')) { decidedAll = !decidedAll; return repaintNow(); }
