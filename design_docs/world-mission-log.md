@@ -2424,3 +2424,85 @@ Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification
 - then undispatched push expiry, definitive push rejection, the successor finish, the second runner process, N3, start-to-PR Chrome, the judge-456 carries.
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter462/readings.md`.
+
+## 463 — 2026-11-30 — row 243 V4 sprint 11f LANDED (PR #771, merge `38467434`), round 1: judge-462's surviving guards die at named behavioural rows (test-only M1, 161); an admitted push whose card expired before it was dispatched now expires through the existing `awaiting-pr-confirmation → expired` transition and says so on the CLI and the card through one projection bound to the `finishPushLine` AILANG law (M2, 560 cumulative); judge sonnet PASS 84, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11f, the record-462 Next (a fresh plan).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** valid, 127 rows, 0 OPEN.
+- **Re-measured at pick** (`origin/dev` `ffbcb1a8`): no S11f commit, plan, branch, PR or worktree.
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (PROCEED 3/3, 2026-11-18).
+- Claim sent to `controlplane` before routing.
+
+**Gate 0:**
+- Stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives (5 comments, all the loop's own).
+- Step 6a: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, all on #635, the same five earlier fires that iterations 451–462 reported. Key names are in the private controlplane notice only.
+- No rotation due: #752 was created after this week's Monday 07:00 local boundary.
+
+**Gate 1:**
+- Base `ffbcb1a8c3ad1b10b77402cfbdd3f2ee8744dc91@2026-11-30T22:18:14Z`. The main checkout was 10 behind origin with attended untracked work, so it was not touched; state was read from origin and from the open record branch.
+- Skill drift: all 14 files match origin at both the resolved symlink target and the pin worktree.
+- Dev CI on `ffbcb1a8` 3/3.
+- **Iteration 462's record was not on `dev`:** PR #770 (docs only) was red on `go host build + test` at attempts 1–4, each time a different charter-listed load-sensitive test: `TestMarketingSupervisorFakeDaemonCleanup/shell-hup` (a1), `TestSeedRestartIgnoresASurvivingOldCopy/survivor` (a2, a4; row 259), `TestWorktreeSnapshotRefusesAConfiguredFilter` (a3). Attempt 5 went 3/3; merged `--match-head-commit f2d9d1fc` → `ad590619`. Merge CI attempt 1 red on the race job only (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`, row 266); `rerun --failed` → attempt 2 3/3.
+
+**Routing evidence:** base=38467434ab5ddf3c20fda6747e40508d77cc7efd@2026-12-01T00:47:37Z
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0; codex 36.0% used / 45.4% allowed.
+- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes; the REQUIRED judge ran on the Agent tool (`sonnet`, background, completed with a full report). **Every required role spawned; none failed to spawn.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner `codex:gpt-6.2-sol` 643,726 (~41 min); executor `codex:gpt-6.2-sol` 91,815 (~4 min); evaluator Agent `sonnet` 142,537 (52 tool calls, ~28 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+- Slots: sprint `exec-1` on `sprint/world-iter463-row243-v4s11f`, pristine `base-1`, `judge-1` (detached candidates), `record-1`.
+
+**Baseline** on pristine `ffbcb1a8` (`base-1`, load 8–67): every leg 0 except cmd-plain 11 (row-271 real-binary e2e), daemon-plain 3 and daemon-race 4 (`TestSeTools*`), verifygate-plain 1 (`TestMissionConfigDefaultFlowIntegration`). cmd-race 0 at 519.8 s (recorded once by the plan's supplement script).
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, rc 0) → plan `73149bb8`, **outcome A**.
+- **M1, test-only, 161 lines:** a behavioural row for each judge-462 survivor — `complete-not-awaiting` (the judge's own must-die control), `reserve-wrong-action-digest`, `complete-step-receipt`, `complete-step-version`, `next-record-version`, `advance-targets-version`, `advance-detach-receipt` (host/store); `record-dispatch-push`, `record-dispatch-pr`, `start-remote-mismatch`, `frozen-sha`, `frozen-owner` (runner); `TestOperatorFinishCardState`.
+- **501 witness:** left as is with every assertion; `MintSession` owns its transaction and no batch API exists, so no honest cheaper form. Measured `-race` 3.48–9.93 s at stage (budget 12 s).
+- **M2, 560 cumulative (562 unfiltered):** `finishCardCanExpire` lets the card-expiry selector and CAS expire an action whose ONLY push step is the linked approved decision's undispatched v1 reservation under the action's owner; a dispatched, observed, foreign-owner or mismatched push still blocks. Reuses `awaiting-pr-confirmation → expired` (no new `allowed` row; `countAllowed` 10; 12 state-update sites unchanged). `PushStatus` gains the expired-undispatched line, shared by the CLI and the card; `operatoraction.ail` `finishPushLine` +3 inline rows (`verify_ail.sh` pin 3 → 6). `TestOperatorFinishExpiryDispatchRace` (both orders and concurrent). Schema unchanged.
+- **Moved to S11g:** definitive push rejection (83 measured boundary lines; a real bare-repo non-fast-forward probe exits 1 with git's rejection class in 0.37 s), the successor finish, the second runner process, N3, start-to-PR Chrome, judge-456's carries.
+- **Premises corrected:** `reserved-not-expired` lives in `operator_finish_readback_test.go:291` and the real rejection row starts at `operator_finish_push_test.go:221`, not the files the S11e plan named.
+
+**Controller (outside the sandbox):**
+- **Round trip:** `diff M1`/`diff M2` from the plan onto a fresh `git archive ffbcb1a8` is `diff -r` rc 0 against `st-M1`/`st-M2` for cmd, host, docs, scripts and sketches.
+- **Stem check:** the controller's own derivation (18 tests across the touched files) is 18/18 in the planner's 376-selector list; a fabricated name reads absent.
+- **M1 focused:** acceptance OK; race pairs cmd min −5.16 s, daemon −0.48 s; outside mutant `j462-card-state-widened` KILLED at `TestOperatorFinishCardState`, `UNEXPECTED 0`; guards 8/8 rc 0.
+- **M2 focused:** acceptance OK; race pairs cmd min −11.12 s, daemon −0.89 s; `expiry-cli-projection-bypassed` and `expiry-card-projection-bypassed` KILLED at `readback/reserved-expired`, `UNEXPECTED 0`; guards rc 0.
+- **M2 Chrome:** paired base vs stage, cmd 2/3 vs 2/3 (`TestVerbBarEpisodeReportInChrome`, `TestVerbBarWhyInChrome` red on both sides), daemon 3/3 vs 3/3.
+- **M2 whole** vs base fail sets: cmd-plain, cmd-race (523.3 s), daemon-race, store-plain, store-race equal. daemon-plain added `TestSeToolsRunBenchmarkTasksEndToEnd` — alone at the pristine base FAIL/PASS/FAIL, at stage PASS ×3 (a se-tools mock e2e test: "the mock saw [POST, GET], want exactly the one POST"). The whole leg's guard run added broker `TestExecProtectedCheckTimeout` and `TestIndeterminatePublishAppendsNoOutcomeAndIsNeverRetried`; M2 changes 0 broker files and both pass 2/2 alone at base and at stage.
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1 and M2 and `FINAL_APPLY_RC 0`; manifests 3/3 and 18/18; `cmp` to the stages 3/3 and 18/18 (controller re-checked).
+
+**Commits:** plan **`73149bb8`**; **M1 `4fb10fa8`** (161; the plan's commit gate passed first time); **M2 `b69c7945`** (560).
+- **M2's commit gate:** all nine guards rc 0 (verifygate, broker, lawratchet, broker subprocess sites, lifecycle and derivation laws, semantic share and its arms, pinned `verify_ail.sh`) — the S11f `commit-guards.sh` runs every guard and prints a full table, fixing iteration 462's `set -e` defect. Its acceptance leg's only red was the attributed `TestSeToolsRunBenchmarkTasksEndToEnd`. The controller committed on a recorded gate over those logs (`commit-M2-recorded.cmd`, every leg rc 0 except daemon = base set + that one test). The first version of that gate demanded a `FAIL SET OK` line per leg, which outright-passing legs never print; it refused, and was fixed to read the per-leg `.rc` files.
+- Secret scan `scanned=20 hits=0 control=ok`; PR body `hits=0`; no closing keywords.
+
+**Judge** (Agent `sonnet`, ~28 min, own slot `judge-1` at candidates M1 `8880858b` / M2 `b9a42195`; the controller proved `4fb10fa8^{tree}` = `5b6fef6b` and `b69c7945^{tree}` = `cf3208f7`, each equal to its candidate): **PASS 84**, 0 blocking.
+- **M1:** production diff empty; every judge-462 edit KILLED at its named row and passing unmutated; `j462-ctl-must-die-stateguard` KILLED at `complete-not-awaiting`; rows behavioural (refusal class plus byte-identical state).
+- **M2:** an ad hoc store test showed a second push, a dispatched v2, an observed v2 and a v3 push all refused with `ErrOperatorConflict`, store bytes unchanged; a push with no owner is blocked by a schema CHECK. Expiry keeps the commit, `v3_id`, approval, receipts and the v3-card step; after expiry the runner cannot dispatch. The race has one winner in every order. The new line appears only for an expired v1 reservation; CLI and card share `PushStatus`; QUICKSTART run as printed.
+- **Law:** pinned `verify_ail.sh` rc 0 (isolated state), `semantic_share.sh --check` rc 0, lawratchet ok, both drift tests pass; Go `PushStatus` mutants die at `TestOperatorDerivationLaws`; an `.ail` text mutant dies under `ailang test`.
+- **Mutants:** 23 production + 5 `.ail`; M2 fence/boundary/projection/status mutants KILLED, must-die KILLED. Survivors: 3 equivalent or redundant M2 (`v3link`, `phase-ne-observed`, `status-phase-dropped`); 8 predicates in the M1-pinned cleanup code no M1 row names (the owner ones real, the phase ones mostly equivalent by phase/version coupling); 3 `.ail` variants (`version == 1 → >= 1`, `version == 2 → >= 2`, `phase == "reserved"` dropped in the expired branch).
+- Planner-ledger re-runs 11, all KILLED at named rows; must-live `expiry-sql-live-spacing` SURVIVED as labelled. Non-vacuity shown (3 weakenings). No existing assertion weakened (`readback/reserved-not-expired` became `reserved-expired` by design; the never-expire-a-dispatched-push guarantee survives at store level). Census 560 / control 161. No new commit-creating git call in tests. `-race`: `readback/reserved-expired` 0.21 s, M1 rows ≤ 0.11 s each, credential freeze 3.08 s; daemon +0.
+- **Judge finding reproduced by the controller:** the `.ail` `phase == "reserved"` survivor — every `expired = true` inline row is (reserved, 1), ("", 0) or (reserved, 2), so the mutant passes all six; carried.
+- **Judge hygiene:** its `/tmp` cleanup ran `rm -rf /tmp/j[A-Za-z0-9]*`, which can delete other sessions' `/tmp/j…` entries. Not measured what else it removed.
+
+**Gate 3b:** PR #771 CI 3/3 at attempt 1 on head `b69c7945` (run 46544522882: verify, Go build+test, race; race `cmd/ailang-worldd` 342.9 s, `host/daemon` 374.5 s against the 900 s bound), then `MERGEABLE CLEAN` with `origin/dev` at `ad590619` (the docs-only iteration-462 record) and merged `--match-head-commit` → `38467434`; merge CI run 46546302549 on `38467434` **3/3 success** at attempt 1 (race `cmd/ailang-worldd` 334.5 s, `host/daemon` 370.8 s) → **LANDED**.
+
+**Found:**
+- **A docs-only record PR needed five CI attempts,** each red a different charter-listed load-sensitive test. One more datum for rows 254/258/259 and the cost of load-sensitive tests on records.
+- **The recorded-gate fallback is itself an instrument:** my first version refused on a format assumption (a line only printed on partial failure). Rule 3a aimed at the controller's own gate, caught by its refusal.
+- **The S11f guard script runs every guard** and prints rc per guard, so the iteration-462 `set -e` defect is closed for this sprint's gates.
+- **The judge's broad `/tmp` glob** is a hazard on a shared rig; the evaluator directive should forbid glob deletes outside its own named dirs.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: judge-462's guards are pinned; an admitted push on an expired card no longer sticks — the action expires keeping its commit and evidence, and the CLI and card say so, as AILANG law.
+
+**Ruled out:**
+- Treating `TestSeToolsRunBenchmarkTasksEndToEnd` as M2's: red 2 of 3 alone at the pristine base, green 3 of 3 at stage; M2's daemon change is one card projection.
+- Treating broker `TestExecProtectedCheckTimeout` / `TestIndeterminatePublishAppendsNoOutcomeAndIsNeverRetried` as M2's: 0 broker files changed; 2/2 alone at both base and stage.
+- A cheaper 501-credential witness: no batch mint API; the planner kept every assertion and claimed no timing credit.
+
+**Next:** row 243 **V4 S11g**:
+- judge-463's carries: pin the cleanup-CAS owner predicates (record owner in the selector and shared const, step owner in Complete, targets owner in Advance); a cmd-level row for a v2 push at expiry; law rows for (observed, 1, expired) and the `>=` version variants; decide whether the `v3link` predicate needs a row;
+- then definitive push rejection, the successor finish, the second runner process, N3, start-to-PR Chrome, the judge-456 carries.
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter463/readings.md`.
