@@ -10,8 +10,8 @@ The asymmetry that shapes every refusal below: a public publish is **immutable**
 **`world/core@0.1.3` — PUBLISHED 2026-11-30T10:04:26Z (Mark, attended, row 275 S2 D4), outcome record
 `dffd1876…530f`, from the fresh store `~/.ailang/world/world-0.1.3.db`; served digests and tarball equal
 the golden, and the served metadata is valid JSON again; evidence
-`design_docs/verification/world-attended-2026-11-30-publish-0.1.3/`. The "UNPUBLISHED 0.1.3 candidate"
-wording in step 4 below predates this publish; the next release needs a new candidate.**
+`design_docs/verification/world-attended-2026-11-30-publish-0.1.3/`. The next candidate is
+`world/core@0.1.4` (step 4 below).**
 
 **`world/core@0.1.2` — PUBLISHED 2026-11-16T14:52:18Z (Mark, attended, D-WORLD-117 = A), outcome record
 `329708a3…187c`, from the fresh store `~/.ailang/world/world-0.1.2.db`; served digests equal the golden;
@@ -108,22 +108,22 @@ instruction to "compare the digests against the gate's output" is therefore impo
 this step used to say exactly that, and this paragraph is its repair.
 
 So the eyeball check is **document against artifact, at full length**. These four digests are the
-identity of the local reviewed projection. **They are the UNPUBLISHED `world/core@0.1.3`
-candidate** (manifest version, release kind `fix`, `## 0.1.3` CHANGELOG section, publisher
-version fence and confirmation phrase moved together under row 275 S2, as they did for 0.1.2
-under row 260). They differ from the already-published 0.1.2 artifact by design: `applyRevision`
-gained two inline test rows that World's Go transcription replays, while `interfaceHash` and
-`interfaceHashV2` are unchanged because nothing exported changed. The candidate is projected with
-AILANG v0.64.1, which reproduces 0.1.2's published bytes exactly from 0.1.2's tree. Publishing
-0.1.3 needs Mark. The loop never publishes; a human runs steps 6–7 below:
+identity of the local reviewed projection. **They are the UNPUBLISHED `world/core@0.1.4`
+candidate** (manifest version, release kind `fix`, `## 0.1.4` CHANGELOG section, publisher
+version fence and confirmation phrase moved together, as they did for 0.1.3 under row 275 S2).
+They differ from the already-published 0.1.3 artifact by design: `commit` now denies a world
+below genesis (`revision < 0`) instead of calling `applyRevision` outside its `requires`, and
+the package smoke gained that arm, while `interfaceHash` and `interfaceHashV2` are unchanged
+because nothing exported changed. The candidate is projected with AILANG v0.64.1. Publishing
+0.1.4 needs Mark. The loop never publishes; a human runs steps 6–7 below:
 
 
 | field | digest |
 |---|---|
-| `contentHash` | `sha256:47164148e5d56021ac5280a9d7a37c3f67cf783d669c86ea3a41ca20a46a38d8` |
+| `contentHash` | `sha256:1e72c557bd241e721b6feb0ee91d337bdc2b092dc07ee1b36f2dedfc96d575bf` |
 | `interfaceHash` (manifest coverage only) | `sha256:d16cc88270ff4c4eaaa583e644d3ea30e2e4b2e36f95fd7108d920046cdb4083` |
 | `interfaceHashV2` (exported interface) | `sha256:ifacev2:b25fe03155db0c7bf595cf730295b945d6ac64ec415a1998fae8a693d621e8d8` |
-| `tarballSHA256` | `sha256:2fa070843bebb57f3d9ebad22aec62953451f2981bc1fb2ad405c2bb4683b11d` |
+| `tarballSHA256` | `sha256:8d7ae4ba1f4f27c85c7a1772b33f493d995b07d5ce87234a2de5d70116eab716` |
 
 They are gated against the golden by `host/runbook`, so this table cannot rot silently: change the
 package without reprojecting, or edit one nibble here, and the repository gate reds.
@@ -165,7 +165,7 @@ copy: `STOP fence=store reason=unopenable … has user_version 2 … binary requ
 to modify`). Two options:
 
 - **CHOSEN (D-WORLD-45 = A): a fresh store file** (`world-0.1.1.db` for 0.1.1; `world-0.1.2.db` for 0.1.2;
-  `world-0.1.3.db`, below, for 0.1.3). Each publish record then lives in a new store and is not continuous with
+  `world-0.1.3.db` for 0.1.3; `world-0.1.4.db`, below, for 0.1.4). Each publish record then lives in a new store and is not continuous with
   the earlier record.
 - **Alternative: migrate the legacy store first** (a future queue row; no migration exists
   today). This would keep one provenance chain.
@@ -181,7 +181,7 @@ words. The helper's own message names the saved ref; export that exact value.
 
 ```bash
 mkdir -p "$HOME/.ailang/world"
-export WORLD_STORE="$HOME/.ailang/world/world-0.1.3.db"
+export WORLD_STORE="$HOME/.ailang/world/world-0.1.4.db"
 export WORLD_BIN="$(mktemp -d)/world-publish"
 export WORLD_REGISTRY="https://storage.googleapis.com/ailang-registry"
 export WORLD_CREDENTIAL="$HOME/.config/ailang/registry.key"
@@ -239,9 +239,9 @@ The stamp is an `ApprovalRequestV1` → `ApprovalDecisionV1` pair. `Session.Invo
 `approval_claims`' PRIMARY KEY — durably, not by in-memory budget — so the stamp cannot be spent
 twice even across a process restart. The scope binds `contentHash`, `interfaceHash` and `tarballSHA256` above (not
 `interfaceHashV2`: the frozen 0.1.0 scope grammar does not carry it), so an approval minted
-for these bytes authorizes no other bytes, and an approval for `0.1.2` cannot authorize `0.1.3`.
+for these bytes authorizes no other bytes, and an approval for `0.1.3` cannot authorize `0.1.4`.
 The typed confirmation phrase names the version too — for this candidate it is
-`publish world/core@0.1.3 irreversibly` — so a stale 0.1.2 approval ref saved by the helper
+`publish world/core@0.1.4 irreversibly` — so a stale 0.1.3 approval ref saved by the helper
 (`~/.ailang/world/.last_approval_ref`) is refused at the scope check; mint a fresh one.
 
 Rehearse first. This runs every fence and makes no request:

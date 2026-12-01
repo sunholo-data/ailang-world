@@ -73,6 +73,23 @@ func TestInterfaceV2MovesWhenAnExportedADTGainsAConstructor(t *testing.T) {
 		}
 		return strings.ReplaceAll(s, "ProofReceipt(_) => CLAIMED", "ProofReceipt(_) => CLAIMED,\n  ProbeArm(_) => CLAIMED")
 	})
+	// A new constructor on an exported ADT IS a breaking change, so the probe copy
+	// declares it. While the manifest version is ahead of the newest published one
+	// (a local candidate), pkg quality measures the change against that published
+	// version and refuses kind = "fix" with PUB025; at a published version it
+	// does not compare. [release] kind is outside the v1 manifest coverage.
+	manifest := filepath.Join(dir, "ailang.toml")
+	mb, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(mb), "\nkind = \"fix\"\n"); n != 1 {
+		t.Fatalf("instrument failure: %d `kind = \"fix\"` lines in the probe manifest, want 1", n)
+	}
+	mb = []byte(strings.Replace(string(mb), "\nkind = \"fix\"\n", "\nkind = \"breaking\"\n", 1))
+	if err := os.WriteFile(manifest, mb, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	got, err := QueryInterface(boundedTestContext(t), dir, worldCore, bin)
 	if err != nil {
 		t.Fatal(err)

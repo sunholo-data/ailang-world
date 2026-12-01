@@ -1,7 +1,7 @@
-Publishing world/core@0.1.3...
-→ quality world/core@0.1.3 (-)
+Publishing world/core@0.1.4...
+→ quality world/core@0.1.4 (-)
   compile:   ✓ 5 files
-  contracts: ✓ 16/16 verified, 0 refuted, 3 uncontracted exports (0.2s)
+  contracts: ✓ 16/16 verified, 0 refuted, 3 uncontracted exports (1.5s)
   interface: ✓ v2 b25fe03155db… (53 signatures)
   effects:   max []  rank_max -  ceiling_declared true
   release:   kind fix  changelog_section true
@@ -16,8 +16,8 @@ Publishing world/core@0.1.3...
 
 ✓ no gates
 
-  Tarball: 11401 bytes (sha256:2fa070843bebb57f3...)
-  Content hash: sha256:47164148e5d56021a...
+  Tarball: 11892 bytes (sha256:8d7ae4ba1f4f27c85...)
+  Content hash: sha256:1e72c557bd241e721...
   Interface hash: sha256:d16cc88270ff4c4ea...
   Exports: [world/types world/contracts world/transitions world/logepoch]
   Effects: []

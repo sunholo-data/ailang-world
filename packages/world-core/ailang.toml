@@ -1,6 +1,6 @@
 [package]
 name = "world/core"
-version = "0.1.3"
+version = "0.1.4"
 edition = "1"
 ailang = ">=0.30.0"
 module_prefix = "world"
@@ -12,6 +12,8 @@ description = "AILANG World's pure semantic core"
 # 0.1.2 keeps `feature` (row 260: adds `Eq` on two exported enums; no signature changed).
 # 0.1.3 is `fix` (row 275 S2: adds inline test rows on applyRevision only; nothing exported,
 # no contract and no law changed).
+# 0.1.4 is `fix` (commit denies a world below genesis instead of calling applyRevision outside
+# its `requires`; no exported signature changed).
 [release]
 kind = "fix"
 
