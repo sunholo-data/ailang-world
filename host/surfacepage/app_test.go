@@ -177,8 +177,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -562,8 +562,51 @@ assert.equal(app.agentStateOf(null), '');
   hollow(runHTML);
   assert(runHTML.includes('>BLOCKED<') && runHTML.includes('>WORKING<'), runHTML);
 }
+assert(liveRich.includes('data-node-tab="live"') && liveRich.includes('id="node-panel-live"') && liveRich.includes('tab-live-dot'));
+// Row 206: Live tab pure renderer, escaping, actor badges, approval link safety, and guidance composer.
+assert.equal(app.episodeLivePath('w-live'), '/surface/episode-live.json?episode=w-live');
+assert.equal(app.episodeLivePath('', 'world:brane:shared', 'world:episode:w1'), '/surface/episode-live.json?brane=world%3Abrane%3Ashared&at=world%3Aepisode%3Aw1');
+{
+  const loadingLive = app.liveTabHTML({episode: 'w-live', open: {sessionLive: true}}, null);
+  hollow(loadingLive);
+  assert(loadingLive.includes('Connecting…') && loadingLive.includes('data-live-form') && loadingLive.includes('data-episode="w-live"'));
+  const unavailLive = app.liveTabHTML({episode: 'w-live'}, {unavailable: true, reason: 'Feed <offline>'});
+  hollow(unavailLive);
+  assert(unavailLive.includes('Unavailable') && unavailLive.includes('Feed &lt;offline&gt;'));
+  const liveFeed = {
+    schema: 'world/surface-episode-live/v1',
+    episode: 'w-live',
+    agent: 'claude',
+    model: 'claude-opus-4-6',
+    agentState: 'working',
+    live: true,
+    startedAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:15:00Z',
+    callCount: 2,
+    noteCount: 1,
+    pendingCount: 1,
+    entries: [
+      {id: 'tool:1', kind: 'tool', actor: 'agent', at: '2026-12-01T10:02:00Z', entry: 4, title: 'ailang-read app.js', tool: 'ailang-read', target: 'app.js', surface: 'mcp', status: 'ok', detail: 'Entry #4 · via mcp'},
+      {id: 'note:1', kind: 'note', actor: 'human', at: '2026-12-01T10:05:00Z', title: 'Guidance', summary: 'Check <xss>\nLine 2', status: 'recorded', ref: 'sha256:abc'},
+      {id: 'appr:1', kind: 'approval-pending', actor: 'world', at: '2026-12-01T10:08:00Z', title: 'Waiting for mint approval', status: 'pending', ref: '/surface/approve/mr-0123456789abcdef'},
+      {id: 'bad:1', kind: 'approval-pending', actor: 'world', at: '2026-12-01T10:09:00Z', title: 'Bad link', status: 'pending', ref: 'javascript:alert(1)'},
+    ],
+  };
+  const liveTab = app.liveTabHTML({episode: 'w-live', open: {sessionLive: true}}, liveFeed);
+  hollow(liveTab);
+  assert(liveTab.includes('live-pulse') && liveTab.includes('Working') && liveTab.includes('15m elapsed'));
+  assert(liveTab.includes('2 calls') && liveTab.includes('1 note') && liveTab.includes('1 pending approval'));
+  assert(liveTab.includes('>Agent<') && liveTab.includes('>You<') && liveTab.includes('>World<'));
+  assert(liveTab.includes('Check &lt;xss&gt;<br>Line 2') && !liveTab.includes('<xss>'));
+  assert(liveTab.includes('href="/surface/approve/mr-0123456789abcdef"') && !liveTab.includes('href="javascript:'));
+  assert(liveTab.includes('Step details') && liveTab.includes('world/episode-note/v1'));
+  const selectedLive = app.frontHTML({...bare, front:{...bare.front, kind:'open', episode:'w-live', open:{state:'live', label:'Session live', sessionLive:true}}}, T, 'live', null, null, true, liveFeed);
+  hollow(selectedLive);
+  assert(selectedLive.includes('id="node-tab-live" aria-controls="node-panel-live" aria-selected="true"'));
+  assert(selectedLive.includes('Live · 4') && !selectedLive.includes('id="node-panel-live" aria-labelledby="node-tab-live" hidden'));
+}
 const linkedTrace = detailWith({kind:'shared',trajectoryEpisode:'ep-1'});
-assert(linkedTrace.includes('Linked episode tool log</h2>') && !linkedTrace.includes('Session &amp; harness</h2>'));
+assert(linkedTrace.includes('Linked episode tool log</h2>') && !linkedTrace.includes('Session &amp; harness</h2>') && !linkedTrace.includes('data-node-tab="live"'));
 
 const sections = app.frontHTML({...bare,front:{...bare.front,run:{episode:'scope',launches:0}}},T,'files');
 assert(sections.includes('aria-label="Node sections"') && sections.includes('id="node-tab-files" aria-controls="node-panel-files" aria-selected="true"'));

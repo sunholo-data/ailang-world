@@ -57,6 +57,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/file.json',
   '/surface/trajectory.json',
   '/surface/episode-files.json',
+  '/surface/episode-live.json',
   '/surface/verb.json',
   '/v1/health',
 ]);

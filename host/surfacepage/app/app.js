@@ -1024,16 +1024,172 @@
     </div>`;
   }
 
-  function nodeLayout(F, bar, head, overview, tab, activity, trust = '', conv = null, convNewest = true) {
+  function episodeLivePath(episode, brane, at) {
+    if (episode) return '/surface/episode-live.json?' + new URLSearchParams({episode});
+    if (brane && at) return '/surface/episode-live.json?' + new URLSearchParams({brane, at});
+    return '';
+  }
+
+  function liveElapsedText(startedAt, updatedAt) {
+    const startMs = Date.parse(startedAt || '');
+    const endMs = Date.parse(updatedAt || '');
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return '';
+    const mins = Math.floor((endMs - startMs) / 60000);
+    if (mins < 1) return '<1m elapsed';
+    if (mins < 60) return `${mins}m elapsed`;
+    const hrs = Math.floor(mins / 60), rem = mins % 60;
+    return rem ? `${hrs}h ${rem}m elapsed` : `${hrs}h elapsed`;
+  }
+
+  function liveStatusMeta(F, liveData) {
+    if (!liveData) {
+      return F?.open?.sessionLive || F?.sessionLive
+        ? { cls: 'is-working', pulse: true, label: 'Connecting…' }
+        : { cls: 'is-muted', pulse: false, label: 'Loading…' };
+    }
+    if (liveData.unavailable || liveData.error) {
+      return { cls: 'is-muted', pulse: false, label: 'Unavailable' };
+    }
+    switch (liveData.agentState) {
+      case 'working': return { cls: 'is-working', pulse: true, label: 'Working' };
+      case 'waiting-approval': return { cls: 'is-waiting', pulse: true, label: 'Waiting for approval' };
+      case 'idle': return { cls: 'is-idle', pulse: Boolean(liveData.live), label: 'Live · Idle' };
+      case 'finished': return { cls: 'is-finished', pulse: false, label: '✓ Finished' };
+      default: return { cls: 'is-muted', pulse: false, label: 'Session ended' };
+    }
+  }
+
+  function liveHeaderHTML(F, liveData, opts = {}) {
+    const actorFilter = opts.actor || '';
+    const autoFollow = opts.autoFollow !== false;
+    const status = liveStatusMeta(F, liveData);
+    const pulse = status.pulse ? '<span class="live-pulse" aria-hidden="true"></span>' : '';
+    const statusPill = `<span class="live-status ${status.cls}" data-live-state="${esc(liveData?.agentState || '')}">${pulse}${esc(status.label)}</span>`;
+    const agentText = liveData?.agent ? prettyModel(liveData.agent) : (F?.agent ? prettyModel(F.agent) : '');
+    const modelText = liveData?.model ? prettyModel(liveData.model) : (F?.model ? prettyModel(F.model) : '');
+    const whoMeta = [agentText, modelText && modelText !== agentText ? modelText : ''].filter(Boolean).join(' · ');
+    const calls = Number(liveData?.callCount || 0);
+    const notes = Number(liveData?.noteCount || 0);
+    const pending = Number(liveData?.pendingCount || 0);
+    const elapsed = liveElapsedText(liveData?.startedAt || F?.at, liveData?.updatedAt);
+    const meta = [
+      whoMeta ? `<span class="live-meta">${esc(whoMeta)}</span>` : '',
+      liveData && !liveData.unavailable ? `<span class="live-meta" data-live-calls>${calls} call${calls === 1 ? '' : 's'}</span>` : '',
+      notes > 0 ? `<span class="live-meta" data-live-notes>${notes} note${notes === 1 ? '' : 's'}</span>` : '',
+      pending > 0 ? `<span class="live-meta is-alert" data-live-pending>${pending} pending approval${pending === 1 ? '' : 's'}</span>` : '',
+      elapsed ? `<span class="live-meta">${esc(elapsed)}</span>` : '',
+    ].filter(Boolean).join('');
+    const filters = `<div class="conv-order" role="group" aria-label="Actor filter">
+      <button type="button" class="conv-order-btn" data-live-actor="" aria-pressed="${actorFilter === ''}">All</button>
+      <button type="button" class="conv-order-btn" data-live-actor="agent" aria-pressed="${actorFilter === 'agent'}">Agent</button>
+      <button type="button" class="conv-order-btn" data-live-actor="human" aria-pressed="${actorFilter === 'human'}">You</button>
+      <button type="button" class="conv-order-btn" data-live-actor="world" aria-pressed="${actorFilter === 'world'}">World</button>
+    </div>`;
+    const controls = `<div class="live-controls">
+      ${filters}
+      <button type="button" class="conv-refresh-btn live-auto-btn" data-live-autofollow aria-pressed="${autoFollow}">${autoFollow ? '● Auto-follow' : 'Auto-follow off'}</button>
+      <button type="button" class="conv-refresh-btn" data-live-refresh>Refresh</button>
+    </div>`;
+    return `<div class="live-bar-top"><div class="live-bar-left">${statusPill}${meta}</div>${controls}</div>`;
+  }
+
+  function liveActorBadge(actor) {
+    if (actor === 'human') return '<span class="live-actor is-human">You</span>';
+    if (actor === 'agent') return '<span class="live-actor is-agent">Agent</span>';
+    return '<span class="live-actor is-world">World</span>';
+  }
+
+  function liveEntryStatusHTML(status) {
+    if (!status || status === 'ok') return '';
+    const safe = ['denied', 'failed', 'refused', 'pending', 'approved', 'recorded', 'done'].includes(status) ? status : 'muted';
+    return `<span class="live-entry-status is-${safe}">${esc(status)}</span>`;
+  }
+
+  function liveFeedEntriesHTML(liveData, opts = {}) {
+    if (!liveData) {
+      return '<div class="live-empty muted">Loading live episode feed from World records…</div>';
+    }
+    if (liveData.unavailable || liveData.error) {
+      return `<div class="live-empty muted">${esc(liveData.reason || 'Live episode feed is unavailable.')}</div>`;
+    }
+    const actorFilter = opts.actor || '';
+    const entries = Array.isArray(liveData.entries) ? liveData.entries : [];
+    if (!entries.length) {
+      return '<div class="live-empty muted">No committed World steps recorded for this episode yet.</div>';
+    }
+    const rows = entries.map(item => {
+      const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
+      const kind = item.kind || 'step';
+      const hidden = actorFilter && actor !== actorFilter ? ' hidden' : '';
+      const tm = convTimeOf(item.at);
+      const entryNo = item.entry ? `<span class="live-entry-num">#${esc(item.entry)}</span>` : '';
+      const summaryHTML = item.summary
+        ? (kind === 'note'
+          ? `<div class="live-note-body">${esc(item.summary).replace(/\n/g, '<br>')}</div>`
+          : `<div class="live-summary">${esc(item.summary)}</div>`)
+        : '';
+      const approvalLink = kind === 'approval-pending' && typeof item.ref === 'string' && item.ref.startsWith('/surface/')
+        ? `<a class="live-approval-link" href="${esc(item.ref)}">Review &amp; decide →</a>`
+        : '';
+      const detailBits = [
+        item.detail ? `<div class="live-detail-line">${esc(item.detail)}</div>` : '',
+        item.tool ? `<div class="live-detail-kv"><span>Tool</span><code>${esc(item.tool)}</code></div>` : '',
+        item.target ? `<div class="live-detail-kv"><span>Target</span><code>${esc(item.target)}</code></div>` : '',
+        item.surface ? `<div class="live-detail-kv"><span>Surface</span><code>${esc(item.surface)}</code></div>` : '',
+        item.ref && !approvalLink ? `<div class="live-detail-kv"><span>Ref</span><code>${esc(item.ref)}</code></div>` : '',
+      ].filter(Boolean).join('');
+      const detailHTML = detailBits
+        ? `<details class="live-detail" data-detail="live:${esc(item.id || '')}"><summary>Step details</summary><div class="live-detail-body">${detailBits}</div></details>`
+        : '';
+      return `<article class="live-entry is-${actor} is-kind-${esc(kind)}" data-live-entry-actor="${actor}"${hidden}>
+        <header class="live-entry-head">
+          ${liveActorBadge(actor)}
+          <span class="live-entry-title">${esc(item.title || kind)}</span>
+          ${liveEntryStatusHTML(item.status)}
+          ${entryNo}
+          ${tm ? `<span class="live-entry-time">${esc(tm)}</span>` : ''}
+        </header>
+        ${summaryHTML}${approvalLink}${detailHTML}
+      </article>`;
+    }).join('');
+    const trunc = liveData.truncated ? `<div class="live-trunc muted">Showing latest ${entries.length} committed entries.</div>` : '';
+    const emptyFilter = `<p class="muted" data-live-filter-empty${!actorFilter || entries.some(e => (e.actor || 'world') === actorFilter) ? ' hidden' : ''}>No steps match this actor filter.</p>`;
+    return `<div class="live-feed" data-live-feed>${rows}</div>${emptyFilter}${trunc}`;
+  }
+
+  function liveTabHTML(F, liveData, opts = {}) {
+    const ep = F?.episode || F?.trajectoryEpisode || F?.run?.episode || '';
+    const header = liveHeaderHTML(F, liveData, opts);
+    const body = liveFeedEntriesHTML(liveData, opts);
+    const composer = ep ? `<form class="live-composer" data-live-form data-episode="${esc(ep)}">
+      <textarea class="live-input" data-live-input rows="2" maxlength="4000" placeholder="Send guidance to episode ${esc(ep)}…" aria-label="Send guidance to episode"></textarea>
+      <div class="live-composer-foot">
+        <span class="live-composer-note">Recorded as an immutable human note (<code>world/episode-note/v1</code>) in this episode’s history. Never approves grants or executes effects.</span>
+        <button type="submit" class="live-send-btn" data-live-send>Send guidance</button>
+      </div>
+      <div class="live-feedback" data-live-feedback role="status" aria-live="polite"></div>
+    </form>` : '';
+    return `<div class="live-tab" data-live-root><div class="live-bar" data-live-bar>${header}</div><div class="live-feed-wrap" data-live-feed-wrap>${body}</div>${composer}</div>`;
+  }
+
+  function nodeLayout(F, bar, head, overview, tab, activity, trust = '', conv = null, convNewest = true, liveFeed = null) {
     if (tab === 'run' || tab === 'trajectory') tab = F.run || F.trajectoryEpisode ? 'audit' : 'checks';
     const run = inspectionHTML(F);
     const hasTraj = Boolean(F.trajectoryEpisode || F.run?.episode);
+    const hasLive = F.kind === 'open' || Boolean(F.open?.sessionLive || F.sessionLive);
     const hasConv = F.kind === 'open' || Boolean(hasTraj || F.episode);
     const fileCount = (activity?.writes?.length || 0) || (F.landedFileCount || F.landedFiles?.length || 0);
     const filesLabel = fileCount > 0 ? `Files · ${fileCount}` : 'Files';
     const sections = [
       ['overview', 'Overview', overview],
     ];
+    if (hasLive) {
+      const liveCount = liveFeed?.entries?.length || 0;
+      const isLive = Boolean(liveFeed?.live || F.open?.sessionLive || F.sessionLive);
+      const dot = isLive ? '<span class="tab-live-dot" aria-hidden="true"></span>' : '';
+      const liveLabel = `${dot}Live${liveCount > 0 ? ` · ${liveCount}` : ''}`;
+      sections.push(['live', liveLabel, liveTabHTML(F, liveFeed)]);
+    }
     if (hasConv) {
       const count = conv?.total || conv?.messages?.length || 0;
       const convLabel = count > 0 ? `Conversation · ${count}` : 'Conversation';
@@ -1098,10 +1254,10 @@
 
   // frontHTML is the front card for the stack's front state. T (the adapted model) only names
   // and glyphs other states; every value on the card is the stack's own, or an honest gap.
-  function frontHTML(S, T, tab = 'overview', activity = null, conv = null, convNewest = true) {
+  function frontHTML(S, T, tab = 'overview', activity = null, conv = null, convNewest = true, liveFeed = null) {
     const F = S.front, step = F.kind === 'step';
     const none = t => `<div class="muted">${esc(t)}</div>`;
-    if (F.kind === 'open') return openFrontHTML(S, T, none, tab, activity, conv, convNewest);
+    if (F.kind === 'open') return openFrontHTML(S, T, none, tab, activity, conv, convNewest, liveFeed);
     const tag = F.episode ? F.episode + (F.model ? ' · ' + prettyModel(F.model) : '') : F.label;
     const bar = `<div class="fbar"><span id="cb-tag" style="font-weight:700">${esc(tag)}</span><span class="sub" id="cb-when">${esc(`${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.glyph === 'circle' ? SHARED_INK : F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos">${esc(F.position)}</span></div>`;
     const summ = summaryOf(F);
@@ -1142,12 +1298,12 @@
       ? `<section class="col" aria-labelledby="front-history"${hasHistory ? '' : ' data-finish-history-only hidden'}><h2 class="colh" id="front-history">What happened</h2>${finish}${acts ? `<ol class="front-history">${acts}</ol>` : ''}${totals ? `<div class="check-totals">${totals}</div>` : ''}${decisions}</section>`
       : '';
 
-    return nodeLayout(F, bar, head, overviewHTML(inputs, happened, outputs), tab, activity, trustStripHTML(F, T), conv, convNewest);
+    return nodeLayout(F, bar, head, overviewHTML(inputs, happened, outputs), tab, activity, trustStripHTML(F, T), conv, convNewest, liveFeed);
   }
 
   // openFrontHTML is an open episode's live mission card: human dialogue + task intent on the left,
   // and concrete worktree impact + compact session context on the right.
-  function openFrontHTML(S, T, none, tab, activity, conv = null, convNewest = true) {
+  function openFrontHTML(S, T, none, tab, activity, conv = null, convNewest = true, liveFeed = null) {
     const F = S.front, o = F.open || {};
     const runHarness = F.run?.harness ? [prettyModel(F.run.harness), F.run.model ? prettyModel(F.run.model) : ''].filter(Boolean).join(' · ') : '';
     const shownAgent = agentLine(F) || runHarness || cap(F.agent || '');
@@ -1198,7 +1354,7 @@
     const impactEmpty = !filesSummary && !commits && !prBadge ? '<div class="muted">No worktree changes recorded yet.</div>' : '';
     const sideCol = `<section class="col g6 open-side-col"><h2 class="colh">Impact &amp; context</h2><div data-overview-files>${filesSummary || impactEmpty}</div>${commits}${prBadge}${decisions}${budgets}${contextSect}</section>`;
 
-    return nodeLayout(F, bar, head, `<div class="node-overview node-open-clean">${mainCol}${sideCol}</div>`, tab, activity, trustStripHTML(F, T), conv, convNewest);
+    return nodeLayout(F, bar, head, `<div class="node-overview node-open-clean">${mainCol}${sideCol}</div>`, tab, activity, trustStripHTML(F, T), conv, convNewest, liveFeed);
   }
 
   // railHTML is the whole brane, newest at the top; a long lane shows a window around the front.
@@ -1940,7 +2096,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, layoutGraph, withApps, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3138,6 +3294,135 @@
   }
 
   let episodeConv = null, convNewestFirst = true, convLiveTimer = null;
+  let episodeLive = null, liveActorFilter = '', liveAutoFollow = true, liveFeedTimer = null;
+
+  function resetEpisodeLive() {
+    episodeLive?.request?.abort();
+    episodeLive = null;
+    if (liveFeedTimer) { clearInterval(liveFeedTimer); liveFeedTimer = null; }
+  }
+
+  function syncLiveFeedTimer() {
+    const wantsLive = Boolean(st.d === 1 && F && (F.kind === 'open' || F.open?.sessionLive || F.sessionLive) &&
+      selectedNodeTab === 'live' && liveAutoFollow);
+    if (!wantsLive) {
+      if (liveFeedTimer) { clearInterval(liveFeedTimer); liveFeedTimer = null; }
+      return;
+    }
+    if (!liveFeedTimer) {
+      liveFeedTimer = setInterval(() => {
+        if (!liveVisible() || st.d !== 1 || !F || !$('front') || selectedNodeTab !== 'live') return;
+        loadEpisodeLive($('front'), true);
+      }, 4000);
+    }
+  }
+
+  function applyLiveActorFilter(panel) {
+    if (!panel) return;
+    let visible = 0;
+    for (const row of panel.querySelectorAll('[data-live-entry-actor]')) {
+      row.hidden = Boolean(liveActorFilter) && row.dataset.liveEntryActor !== liveActorFilter;
+      if (!row.hidden) visible++;
+    }
+    const empty = panel.querySelector('[data-live-filter-empty]');
+    if (empty) empty.hidden = visible !== 0;
+  }
+
+  function repaintLiveDOM(front, scrollToEnd = false) {
+    if (!front || !episodeLive?.data) return;
+    const data = episodeLive.data;
+    const tabBtn = front.querySelector('[data-node-tab="live"]');
+    if (tabBtn) {
+      const count = data.entries?.length || 0;
+      const isLive = Boolean(data.live || F?.open?.sessionLive || F?.sessionLive);
+      const dot = isLive ? '<span class="tab-live-dot" aria-hidden="true"></span>' : '';
+      tabBtn.innerHTML = `${dot}Live${count > 0 ? ` · ${count}` : ''}`;
+    }
+    const panel = front.querySelector('[data-node-panel="live"]');
+    if (!panel) return;
+    const opts = { actor: liveActorFilter, autoFollow: liveAutoFollow };
+    const barEl = panel.querySelector('[data-live-bar]');
+    const feedWrap = panel.querySelector('[data-live-feed-wrap]');
+    if (barEl && feedWrap) {
+      const openKeys = new Set([...feedWrap.querySelectorAll('details[open]')].map(d => d.dataset.detail).filter(Boolean));
+      barEl.innerHTML = liveHeaderHTML(F, data, opts);
+      feedWrap.innerHTML = liveFeedEntriesHTML(data, opts);
+      for (const d of feedWrap.querySelectorAll('details')) {
+        if (openKeys.has(d.dataset.detail)) d.open = true;
+      }
+      applyLiveActorFilter(panel);
+    } else {
+      panel.innerHTML = liveTabHTML(F, data, opts);
+    }
+    if (scrollToEnd && liveAutoFollow) {
+      const feed = panel.querySelector('[data-live-feed]');
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    }
+  }
+
+  async function loadEpisodeLive(front, force = false, scrollToEnd = false) {
+    const episode = F?.episode || F?.trajectoryEpisode || F?.run?.episode;
+    if (!episode || selectedNodeTab !== 'live') return;
+    if (!episodeLive) episodeLive = { id: F.id, brane: F.brane, episode, checked: 0 };
+    const state = episodeLive;
+    const cooldown = force ? 800 : 3000;
+    if (state.request || (!force && Date.now() - state.checked < cooldown)) return;
+    const request = new AbortController();
+    state.request = request;
+    let data;
+    try {
+      const path = episodeLivePath(episode, state.brane, state.id);
+      const response = await getJSON(path, request.signal);
+      if (response.ok && response.body?.schema === 'world/surface-episode-live/v1') data = response.body;
+      else if (response.body?.reason) data = { unavailable: true, reason: response.body.reason };
+    } catch (_) { /* Live feed stays optional on static or offline hosts. */ }
+    if (episodeLive !== state || request.signal.aborted) return;
+    state.request = null;
+    state.checked = Date.now();
+    data ||= { unavailable: true, reason: 'Live episode feed unavailable.' };
+    const changed = JSON.stringify(state.data) !== JSON.stringify(data);
+    state.data = data;
+    if (!F || F.id !== state.id || F.brane !== state.brane) return;
+    if (changed || scrollToEnd) repaintLiveDOM(front, scrollToEnd);
+  }
+
+  async function submitEpisodeLiveNote(form) {
+    const ep = form?.dataset.episode || F?.episode || '';
+    const input = form?.querySelector('[data-live-input]');
+    const btn = form?.querySelector('[data-live-send]');
+    const fb = form?.querySelector('[data-live-feedback]');
+    if (!ep || !input || !btn) return;
+    const message = input.value.trim();
+    if (!message) {
+      if (fb) { fb.textContent = 'Type a message before sending.'; fb.dataset.state = 'err'; }
+      input.focus();
+      return;
+    }
+    btn.disabled = true;
+    if (fb) { fb.textContent = 'Recording human note…'; fb.dataset.state = 'busy'; }
+    try {
+      const response = await fetch('/surface/episode-live.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episode: ep, message }),
+      });
+      let body = null;
+      try { body = await response.json(); } catch (_) {}
+      if (!response.ok) {
+        const reason = body?.reason || `Refused (HTTP ${response.status})`;
+        if (fb) { fb.textContent = reason; fb.dataset.state = 'err'; }
+        return;
+      }
+      input.value = '';
+      if (fb) { fb.textContent = 'Recorded in episode history.'; fb.dataset.state = 'ok'; }
+      if (episodeLive) episodeLive.checked = 0;
+      await loadEpisodeLive($('front'), true, true);
+    } catch (_) {
+      if (fb) { fb.textContent = 'Could not reach the World daemon to record this note.'; fb.dataset.state = 'err'; }
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
   function resetEpisodeConversation() {
     episodeConv?.request?.abort();
@@ -3322,7 +3607,9 @@
     globalThis.WorldNodeTrajectory?.mount(front, F, getJSON, trajectoryVisible(tab));
     loadEpisodeFiles(front);
     loadEpisodeConversation(front);
+    loadEpisodeLive(front);
     syncConvLiveTimer();
+    syncLiveFeedTimer();
   }
 
   function renderBrane(animate) {
@@ -3342,14 +3629,23 @@
     const readingPosition = sameNode ? front.querySelector('.stack-body')?.scrollTop : 0;
     if (episodeFiles && (episodeFiles.id !== F.id || episodeFiles.brane !== F.brane)) resetEpisodeFiles();
     if (episodeConv && (episodeConv.id !== F.id || episodeConv.brane !== F.brane)) resetEpisodeConversation();
+    if (episodeLive && (episodeLive.id !== F.id || episodeLive.brane !== F.brane)) resetEpisodeLive();
+    const savedLiveDraft = sameNode ? front.querySelector('[data-live-input]')?.value || '' : '';
+    const hadLiveInputFocus = sameNode && document.activeElement?.matches?.('[data-live-input]');
     const savedFilters = fileFilters(sameNode && front.querySelector('[data-node-panel=files]') || null);
     const focusedTab = sameNode && document.activeElement?.dataset.nodeTab;
     const oldFilter = sameNode && document.activeElement?.matches?.('[data-file-filter], [data-file-kind]') ? document.activeElement : null;
-    front.innerHTML = frontHTML(S, T, selectedNodeTab, episodeFiles?.data, episodeConv?.data, convNewestFirst);
+    front.innerHTML = frontHTML(S, T, selectedNodeTab, episodeFiles?.data, episodeConv?.data, convNewestFirst, episodeLive?.data);
     selectedNodeTab = front.querySelector('[data-node-tab][aria-selected=true]').dataset.nodeTab;
+    if (savedLiveDraft) {
+      const liveIn = front.querySelector('[data-live-input]');
+      if (liveIn) liveIn.value = savedLiveDraft;
+    }
+    if (liveActorFilter) applyLiveActorFilter(front.querySelector('[data-node-panel="live"]'));
     restoreFilters(front.querySelector('[data-node-panel=files]'), savedFilters);
     if (focusedTab) front.querySelector(`[data-node-tab="${focusedTab}"]`)?.focus({preventScroll:true});
     if (oldFilter) front.querySelector(oldFilter.matches('[data-file-kind]') ? '[data-file-kind]' : '[data-file-filter]')?.focus({preventScroll:true});
+    if (hadLiveInputFocus) front.querySelector('[data-live-input]')?.focus({preventScroll:true});
     for (const detail of front.querySelectorAll('details')) {
       const key = detailKey(detail);
       if (openDetails.has(key)) detail.open = true;
@@ -3358,7 +3654,9 @@
     globalThis.WorldNodeTrajectory?.mount(front, F, getJSON, trajectoryVisible(selectedNodeTab));
     loadEpisodeFiles(front);
     loadEpisodeConversation(front);
+    loadEpisodeLive(front);
     syncConvLiveTimer();
+    syncLiveFeedTimer();
     if (readingPosition) front.querySelector('.stack-body').scrollTop = readingPosition;
     if (focusedFile && !selectedFile) focusFileSource(fileButton(front, focusedFile) || front.querySelector('.stack-body'));
     if (selectedFile) {
@@ -3790,6 +4088,7 @@
           if (trajectoryVisible(selectedNodeTab)) globalThis.WorldNodeTrajectory?.refresh?.();
           loadEpisodeFiles($('front'), true);
           loadEpisodeConversation($('front'), true);
+          loadEpisodeLive($('front'), true, true);
         }
         poll.note = '';
         const cursor = r.model && r.model.nowEdge && r.model.nowEdge.live;
@@ -3973,6 +4272,7 @@
     resetFinishLinks();
     resetEpisodeFiles();
     resetEpisodeConversation();
+    resetEpisodeLive();
     selectedNodeTab = 'overview';
     globalThis.WorldNodeTrajectory?.clear();
     if (st.d === 0) {
@@ -4374,6 +4674,33 @@
     if (tab) return selectNodeTab(tab.dataset.nodeTab);
     const jump = event.target.closest('[data-jump-tab]');
     if (jump) return selectNodeTab(jump.dataset.jumpTab);
+    const liveActor = event.target.closest('[data-live-actor]');
+    if (liveActor) {
+      event.stopPropagation();
+      liveActorFilter = liveActor.dataset.liveActor || '';
+      const panel = liveActor.closest('[data-node-panel="live"]');
+      if (panel) {
+        for (const b of panel.querySelectorAll('[data-live-actor]')) b.setAttribute('aria-pressed', String(b === liveActor));
+        applyLiveActorFilter(panel);
+      }
+      return;
+    }
+    const liveAuto = event.target.closest('[data-live-autofollow]');
+    if (liveAuto) {
+      event.stopPropagation();
+      liveAutoFollow = !liveAutoFollow;
+      liveAuto.setAttribute('aria-pressed', String(liveAutoFollow));
+      liveAuto.textContent = liveAutoFollow ? '● Auto-follow' : 'Auto-follow off';
+      syncLiveFeedTimer();
+      return;
+    }
+    const liveRef = event.target.closest('[data-live-refresh]');
+    if (liveRef) {
+      event.stopPropagation();
+      if (episodeLive) episodeLive.checked = 0;
+      loadEpisodeLive($('front'), true);
+      return;
+    }
     const convOrd = event.target.closest('[data-conv-order]');
     if (convOrd) {
       event.stopPropagation();
@@ -4416,7 +4743,22 @@
       navigator.clipboard?.writeText?.(copyBtn.dataset.copyCli)?.then(() => say('Copied CLI command'));
     }
   });
+  $('br').addEventListener('submit', event => {
+    const form = event.target.closest('[data-live-form]');
+    if (!form) return;
+    event.preventDefault();
+    event.stopPropagation();
+    submitEpisodeLiveNote(form);
+  });
   $('br').addEventListener('keydown', event => {
+    const liveInput = event.target.closest('[data-live-input]');
+    if (liveInput && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      const form = liveInput.closest('[data-live-form]');
+      if (form) submitEpisodeLiveNote(form);
+      return;
+    }
     const tab = event.target.closest('[data-node-tab]');
     if (!tab) return;
     if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); return; }

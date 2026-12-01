@@ -22,6 +22,7 @@ type surfaceFollow struct {
 	collector       *surfacefollow.Collector
 	fileReads       atomic.Int32
 	trajectoryReads atomic.Int32
+	liveReads       atomic.Int32
 	commitReads     atomic.Int32
 	commitMessages  map[string]surfacepage.NodeCommit
 	// episodes is the open-episode source; nil selects the daemon's
