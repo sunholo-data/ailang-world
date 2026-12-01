@@ -33,10 +33,11 @@ type activityKey struct {
 	expires int64
 }
 type activityTracker struct {
-	mu          sync.Mutex
-	inFlight    int
-	episodes    map[activityKey]int64
-	commitUntil map[string]time.Time
+	mu                sync.Mutex
+	inFlight          int
+	inFlightByEpisode map[string]int
+	episodes          map[activityKey]int64
+	commitUntil       map[string]time.Time
 }
 
 // Keep a recent call visible through one 15-second surface poll. This clock is
@@ -72,10 +73,45 @@ func (a *activityTracker) recentCommits(now time.Time) map[string]time.Time {
 	return recent
 }
 
+func (a *activityTracker) episodeActivity(now time.Time) (inFlight map[string]bool, lastActivity map[string]time.Time, recentCommits map[string]time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	inFlight = make(map[string]bool, len(a.inFlightByEpisode))
+	for ep, n := range a.inFlightByEpisode {
+		if n > 0 {
+			inFlight[ep] = true
+		}
+	}
+	nowUnix := now.Unix()
+	lastActivity = make(map[string]time.Time, len(a.episodes))
+	for key, last := range a.episodes {
+		if key.expires >= nowUnix && last >= nowUnix-300 {
+			ts := time.Unix(last, 0).UTC()
+			if prev, ok := lastActivity[key.episode]; !ok || ts.After(prev) {
+				lastActivity[key.episode] = ts
+			}
+		}
+	}
+	recentCommits = make(map[string]time.Time, len(a.commitUntil))
+	for id, until := range a.commitUntil {
+		if until.After(now) {
+			recentCommits[id] = until
+			commitAt := until.Add(-commitWindow).UTC()
+			if prev, ok := lastActivity[id]; !ok || commitAt.After(prev) {
+				lastActivity[id] = commitAt
+			}
+		}
+	}
+	return inFlight, lastActivity, recentCommits
+}
+
 func (a *activityTracker) begin(episode string, expires, now int64) func() {
 	a.mu.Lock()
 	if a.episodes == nil {
 		a.episodes = make(map[activityKey]int64)
+	}
+	if a.inFlightByEpisode == nil {
+		a.inFlightByEpisode = make(map[string]int)
 	}
 	for ep, last := range a.episodes {
 		if ep.expires < now || last < now-300 {
@@ -84,8 +120,21 @@ func (a *activityTracker) begin(episode string, expires, now int64) func() {
 	}
 	a.episodes[activityKey{episode, expires}] = now
 	a.inFlight++
+	a.inFlightByEpisode[episode]++
 	a.mu.Unlock()
-	return func() { a.mu.Lock(); a.inFlight--; a.mu.Unlock() }
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			a.mu.Lock()
+			a.inFlight--
+			if a.inFlightByEpisode[episode] <= 1 {
+				delete(a.inFlightByEpisode, episode)
+			} else {
+				a.inFlightByEpisode[episode]--
+			}
+			a.mu.Unlock()
+		})
+	}
 }
 func (a *activityTracker) snapshot(now int64) HealthActive {
 	a.mu.Lock()

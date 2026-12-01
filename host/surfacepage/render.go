@@ -21,6 +21,10 @@ var logoSVG string
 // Now is the now edge's input, measured by the daemon per request.
 type Now struct {
 	ActivityUntil   map[string]time.Time
+	InFlight        map[string]bool
+	LastActivity    map[string]time.Time
+	Blocked         map[string]surface.BlockedReason
+	WorkingWindow   time.Duration
 	Build           string
 	StartedAt       time.Time
 	Supervisor      string

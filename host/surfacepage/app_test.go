@@ -177,8 +177,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'fileEvidenceHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'barHTML', 'blendXS', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'fileEvidenceHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -505,6 +505,63 @@ const liveRich = app.frontHTML({...bare, front:{...bare.front, kind:'open', epis
 hollow(liveRich);
 assert(liveRich.includes('live-pill') && liveRich.includes('Agy') && liveRich.includes('data-overview-conversation'));
 assert(liveRich.includes('42 / 5,000') && liveRich.includes('Read-only so far · 10 files inspected'));
+
+// Row 207 (w-world-agent-states): typed agent state pills, blocked episode extraction, and top-bar waiting label.
+assert.equal(app.agentStateOf({agentState: 'blocked'}), 'blocked');
+assert.equal(app.agentStateOf({open: {agentState: 'working'}}), 'working');
+assert.equal(app.agentStateOf({agentState: 'idle'}), 'idle');
+assert.equal(app.agentStateOf({agentState: 'done'}), 'done');
+assert.equal(app.agentStateOf({agentState: '<script>evil</script>'}), '');
+assert.equal(app.agentStateOf(null), '');
+{
+  const pBlocked = app.agentStatePillHTML('blocked', 'decision');
+  assert(pBlocked.includes('class="agent-pill is-blocked"') && pBlocked.includes('data-agent-state="blocked"') && pBlocked.includes('data-blocked-reason="decision"') && pBlocked.includes('>BLOCKED<'), pBlocked);
+  const pWorking = app.agentStatePillHTML('working');
+  assert(pWorking.includes('class="agent-pill is-working"') && pWorking.includes('>WORKING<'), pWorking);
+  const pIdle = app.agentStatePillHTML('idle');
+  assert(pIdle.includes('class="agent-pill is-idle"') && pIdle.includes('>IDLE<'), pIdle);
+  const pDone = app.agentStatePillHTML('done');
+  assert(pDone.includes('class="agent-pill is-done"') && pDone.includes('>DONE<'), pDone);
+  // Unknown states or hostile blocked reasons fail closed and never inject HTML.
+  assert.equal(app.agentStatePillHTML('unknown'), '');
+  assert.equal(app.agentStatePillHTML('blocked', '"><img src=x onerror=1>').includes('onerror'), false);
+}
+{
+  const m207 = {
+    nowEdge: { attention: { blockedCount: 2, workingCount: 1, idleCount: 1, doneCount: 1 } },
+    lanes: [
+      { key: 'world:brane:open', states: [
+        { id: 'world:episode:ep-b1', kind: 'open', episode: 'ep-b1', agentState: 'blocked', blockedReason: 'decision' },
+        { id: 'world:episode:ep-w1', kind: 'open', episode: 'ep-w1', agentState: 'working' },
+        { id: 'world:episode:ep-i1', kind: 'open', episode: 'ep-i1', agentState: 'idle' },
+        { id: 'world:episode:ep-d1', kind: 'open', episode: 'ep-d1', agentState: 'done' },
+      ]},
+      { key: 'tools:brane:open', states: [
+        { id: 'tools:episode:ep-b2', kind: 'open', episode: 'ep-b2', open: { agentState: 'blocked', blockedReason: 'approval' } },
+      ]},
+    ],
+  };
+  assert.deepEqual(app.blockedEpisodesOf(m207), [
+    { id: 'world:episode:ep-b1', episode: 'ep-b1', lane: 'world:brane:open', blockedReason: 'decision' },
+    { id: 'tools:episode:ep-b2', episode: 'ep-b2', lane: 'tools:brane:open', blockedReason: 'approval' },
+  ]);
+  assert.equal(app.waitingOnYouLabel(m207.nowEdge.attention, m207), 'Waiting on you (2)');
+  assert.equal(app.waitingOnYouLabel(null, m207), 'Waiting on you (2)');
+  assert.equal(app.waitingOnYouLabel({ blockedCount: 0, workingCount: 1, idleCount: 0, doneCount: 0 }, m207), '');
+  assert.equal(app.waitingOnYouLabel(null, { lanes: [] }), '');
+}
+{
+  const blockedCard = app.frontHTML({...bare, front:{...bare.front, kind:'open', episode:'w-wait', agentState:'blocked', blockedReason:'approval',
+    open:{state:'running', label:'session live', sessionLive:true, agentState:'blocked', blockedReason:'approval'}}}, T, 'overview');
+  hollow(blockedCard);
+  assert(blockedCard.includes('class="agent-pill is-blocked"') && blockedCard.includes('data-blocked-reason="approval"') && blockedCard.includes('>BLOCKED<'), blockedCard);
+  const runHTML = app.openRunningHTML({ status: 'complete', live: [
+    { episode: 'ep-b', id: 'world:episode:ep-b', repo: 'world', label: 'session live', agentState: 'blocked', blockedReason: 'decision' },
+    { episode: 'ep-w', id: 'world:episode:ep-w', repo: 'world', label: 'session live', agentState: 'working' },
+  ]});
+  hollow(runHTML);
+  assert(runHTML.includes('>BLOCKED<') && runHTML.includes('>WORKING<'), runHTML);
+}
 const linkedTrace = detailWith({kind:'shared',trajectoryEpisode:'ep-1'});
 assert(linkedTrace.includes('Linked episode tool log</h2>') && !linkedTrace.includes('Session &amp; harness</h2>'));
 

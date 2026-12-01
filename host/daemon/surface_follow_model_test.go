@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
@@ -234,5 +238,127 @@ func TestCommittedToolCallReachesFollowModel(t *testing.T) {
 	}
 	if recent := activity(); len(recent) != 1 || recent["repo0:episode:wa1"] <= time.Now().UnixMilli() {
 		t.Fatalf("committed call did not activate its node: %v", recent)
+	}
+}
+
+// Row 207 (w-world-agent-states): GET /surface/model.json derives all four typed
+// per-episode agent states (blocked, working, idle, done) and aggregate attention
+// counts strictly from World's own typed records (credentials store pending approval,
+// daemon activity tracker in-flight/recent calls, session liveness, finish record).
+func TestSurfaceFollowModelAgentStatesFromTypedWorldRecords(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	ix := rigFollowIndex(t)
+	now := time.Now().UTC()
+	base := ix.States[len(ix.States)-1].ID
+
+	// Build an overlay with four concurrent episodes: ep-blocked, ep-working, ep-idle, ep-done.
+	s := &surfacefollow.Snapshot{
+		Envelope: surface.FollowIndex{
+			Schema:     surface.FollowSchema,
+			Generation: "g207",
+			Repos: []surface.FollowPartition{
+				{ID: "repo0", Head: ix.Source.Head, BuiltAt: now.Add(-time.Minute).Format(time.RFC3339), CheckedAt: now.Format(time.RFC3339), Index: ix},
+			},
+		},
+		Status: surfacefollow.StatusDocument{
+			Schema: surfacefollow.StatusSchema, Mode: "follow", Generation: "g207",
+			Repos: []surfacefollow.RepoStatus{{ID: "repo0", State: "fresh", CheckedAt: now.Format(time.RFC3339), BuiltAt: now.Add(-time.Minute).Format(time.RFC3339)}},
+		},
+	}
+	facts := &surfacefollow.EpisodeFacts{
+		ReadAt: now,
+		Sessions: []surfacefollow.SessionFact{
+			{Episode: "ep-blocked", CreatedAt: now.Unix() - 120, ExpiresAt: now.Unix() + 3600},
+			{Episode: "ep-working", CreatedAt: now.Unix() - 120, ExpiresAt: now.Unix() + 3600},
+			{Episode: "ep-idle", CreatedAt: now.Unix() - 120, ExpiresAt: now.Unix() + 3600},
+			{Episode: "ep-done", CreatedAt: now.Unix() - 600, ExpiresAt: now.Unix() - 60},
+		},
+		Starts: []surfacefollow.StartFact{
+			{Episode: "ep-blocked", RepoID: "repo0", StartedAt: now.Add(-2 * time.Minute).Format(time.RFC3339), BaseSHA: base, Branch: "trial/row207-a", Agent: "claude", Model: "opus", TaskTitle: "Blocked episode", LastExpiry: now.Unix() + 3600},
+			{Episode: "ep-working", RepoID: "repo0", StartedAt: now.Add(-2 * time.Minute).Format(time.RFC3339), BaseSHA: base, Branch: "trial/row207-b", Agent: "claude", Model: "opus", TaskTitle: "Working episode", LastExpiry: now.Unix() + 3600},
+			{Episode: "ep-idle", RepoID: "repo0", StartedAt: now.Add(-2 * time.Minute).Format(time.RFC3339), BaseSHA: base, Branch: "trial/row207-c", Agent: "codex", Model: "gpt-5", TaskTitle: "Idle episode", LastExpiry: now.Unix() + 3600},
+			{Episode: "ep-done", RepoID: "repo0", StartedAt: now.Add(-10 * time.Minute).Format(time.RFC3339), BaseSHA: base, Branch: "trial/row207-d", Agent: "claude", Model: "opus", TaskTitle: "Finished episode", LastExpiry: now.Unix() - 60},
+		},
+		Finishes: map[string]surfacefollow.FinishFact{
+			"ep-done": {Outcome: "done", Branch: "trial/row207-d", Commit: strings.Repeat("c", 40), PR: 207},
+		},
+	}
+	s.Envelope.Open = surfacefollow.BuildOverlay(s.Envelope.Repos, facts, false)
+	if err := surface.ValidateFollow(s.Envelope); err != nil {
+		t.Fatal(err)
+	}
+	injectFollow(d, s)
+
+	// 1. Record a real pending mint approval in the credentials store for ep-blocked.
+	creds, err := store.OpenCredentials(d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqBytes := []byte(`{"episode":"ep-blocked"}`)
+	sum := sha256.Sum256(reqBytes)
+	row := store.MintRequestRow{
+		RequestID: "mr-0123456789abcdef",
+		Request:   reqBytes,
+		Digest:    hex.EncodeToString(sum[:]),
+		Challenge: strings.Repeat("a", 64),
+		EpisodeID: "ep-blocked",
+		CreatedAt: now.Unix() - 10,
+		ExpiresAt: now.Unix() + 600,
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := creds.PutMintRequest(ctx, row, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	_ = creds.Close()
+
+	// 2. Mark ep-working as having an active in-flight call via World's activityTracker.
+	endCall := d.activity.begin("ep-working", now.Unix()+3600, now.Unix())
+	defer endCall()
+
+	// Query GET /surface/model.json and assert all four states + aggregate attention summary.
+	w := followRequest(d, "/surface/model.json")
+	if w.Code != 200 {
+		t.Fatalf("model.json = %d %s", w.Code, w.Body)
+	}
+	m := decodeFollowModel(t, w.Body)
+	if m.NowEdge.Attention == nil {
+		t.Fatal("attention summary absent in /surface/model.json")
+	}
+	wantAtt := surfacepage.AttentionSummary{BlockedCount: 1, WorkingCount: 1, IdleCount: 1, DoneCount: 1}
+	if *m.NowEdge.Attention != wantAtt {
+		t.Fatalf("attention = %+v, want %+v", *m.NowEdge.Attention, wantAtt)
+	}
+	byEp := map[string]surfacepage.ModelState{}
+	for _, l := range m.Lanes {
+		for _, st := range l.States {
+			if st.Kind == surfacepage.KindOpen {
+				byEp[st.Episode] = st
+			}
+		}
+	}
+	if got := byEp["ep-blocked"]; got.AgentState != surface.AgentBlocked || got.BlockedReason != surface.BlockedReasonApproval {
+		t.Fatalf("ep-blocked = (%q, %q), want (blocked, approval)", got.AgentState, got.BlockedReason)
+	}
+	if got := byEp["ep-working"]; got.AgentState != surface.AgentWorking || got.BlockedReason != "" {
+		t.Fatalf("ep-working = (%q, %q), want (working, empty)", got.AgentState, got.BlockedReason)
+	}
+	if got := byEp["ep-idle"]; got.AgentState != surface.AgentIdle || got.BlockedReason != "" {
+		t.Fatalf("ep-idle = (%q, %q), want (idle, empty)", got.AgentState, got.BlockedReason)
+	}
+	if got := byEp["ep-done"]; got.AgentState != surface.AgentDone || got.BlockedReason != "" {
+		t.Fatalf("ep-done = (%q, %q), want (done, empty)", got.AgentState, got.BlockedReason)
+	}
+
+	// Verify /surface/stack.json for ep-blocked carries live blocked state too.
+	stackURL := "/surface/stack.json?brane=" + url.QueryEscape("repo0:brane:shared") + "&at=" + url.QueryEscape("repo0:episode:ep-blocked")
+	sw := followRequest(d, stackURL)
+	var st surfacepage.FollowStack
+	if sw.Code != 200 || json.Unmarshal(sw.Body.Bytes(), &st) != nil {
+		t.Fatalf("stack.json = %d %s", sw.Code, sw.Body)
+	}
+	if st.Front.AgentState != surface.AgentBlocked || st.Front.BlockedReason != surface.BlockedReasonApproval {
+		t.Fatalf("stack front = (%q, %q), want (blocked, approval)", st.Front.AgentState, st.Front.BlockedReason)
 	}
 }

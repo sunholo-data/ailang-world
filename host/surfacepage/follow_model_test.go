@@ -454,3 +454,101 @@ func TestFollowLandedFilesUseTheSelectedReposSharedMerge(t *testing.T) {
 		}
 	}
 }
+
+// Row 207 (w-world-agent-states): follow model and stack project typed per-episode
+// agentState, blockedReason, and aggregate attention counts across all four states
+// and update immediately on live state transitions.
+func TestFollowModelAgentStatesAndAttentionSummary(t *testing.T) {
+	env := followEnv(t)
+	base := stateWithPrefix(t, env.Repos[0].Index, "0ffbb9c").ID
+	env.Open.Episodes = []surface.OpenEpisode{
+		{ID: "world:episode:ep-block", Repo: "world", Episode: "ep-block", State: surface.OpenRunning, Label: surface.OpenLabel(surface.OpenRunning), SessionLive: true,
+			StartedAt: "2026-10-21T08:30:00Z", Base: base, Anchor: "world:commit:" + base, Branch: "trial/row207-block", Task: "Waiting on decision", Agent: "claude", Model: "claude-opus-5-5"},
+		{ID: "world:episode:ep-work", Repo: "world", Episode: "ep-work", State: surface.OpenRunning, Label: surface.OpenLabel(surface.OpenRunning), SessionLive: true,
+			StartedAt: "2026-10-21T08:31:00Z", Base: base, Anchor: "world:commit:" + base, Branch: "trial/row207-work", Task: "Running tool call", Agent: "claude", Model: "claude-opus-5-5"},
+		{ID: "world:episode:ep-idle", Repo: "world", Episode: "ep-idle", State: surface.OpenRunning, Label: surface.OpenLabel(surface.OpenRunning), SessionLive: true,
+			StartedAt: "2026-10-21T08:10:00Z", Base: base, Anchor: "world:commit:" + base, Branch: "trial/row207-idle", Task: "Quiet session", Agent: "codex", Model: "gpt-5-codex"},
+		{ID: "world:episode:ep-done", Repo: "world", Episode: "ep-done", State: surface.OpenPR, Label: surface.OpenLabel(surface.OpenPR), PR: 341,
+			StartedAt: "2026-10-21T07:00:00Z", EndedAt: "2026-10-21T08:00:00Z", Base: base, Anchor: "world:commit:" + base, Branch: "trial/row207-done", Task: "Finished PR", Agent: "claude", Model: "claude-opus-5-5"},
+	}
+	if err := surface.ValidateFollow(env); err != nil {
+		t.Fatalf("fixture validate: %v", err)
+	}
+
+	now := Now{
+		At: fixedNow,
+		Blocked: map[string]surface.BlockedReason{
+			"ep-block": surface.BlockedReasonDecision,
+		},
+		InFlight: map[string]bool{
+			"ep-work": true,
+		},
+		LastActivity: map[string]time.Time{
+			"ep-idle": fixedNow.Add(-surface.DefaultWorkingWindow - time.Minute),
+		},
+	}
+	m := BuildFollowModel(env, followSources(), now)
+	if m.NowEdge.Attention == nil {
+		t.Fatal("attention summary missing from follow model")
+	}
+	wantAtt := AttentionSummary{BlockedCount: 1, WorkingCount: 1, IdleCount: 1, DoneCount: 1}
+	if *m.NowEdge.Attention != wantAtt {
+		t.Fatalf("attention = %+v, want %+v", *m.NowEdge.Attention, wantAtt)
+	}
+
+	states := map[string]ModelState{}
+	for _, l := range m.Lanes {
+		for _, s := range l.States {
+			if s.Kind == KindOpen {
+				states[s.Episode] = s
+			}
+		}
+	}
+	if s := states["ep-block"]; s.AgentState != surface.AgentBlocked || s.BlockedReason != surface.BlockedReasonDecision || s.Open.AgentState != surface.AgentBlocked || s.Open.BlockedReason != surface.BlockedReasonDecision {
+		t.Fatalf("ep-block = %+v", s)
+	}
+	if s := states["ep-work"]; s.AgentState != surface.AgentWorking || s.BlockedReason != "" || s.Open.AgentState != surface.AgentWorking {
+		t.Fatalf("ep-work = %+v", s)
+	}
+	if s := states["ep-idle"]; s.AgentState != surface.AgentIdle || s.BlockedReason != "" || s.Open.AgentState != surface.AgentIdle {
+		t.Fatalf("ep-idle = %+v", s)
+	}
+	if s := states["ep-done"]; s.AgentState != surface.AgentDone || s.BlockedReason != "" || s.Open.AgentState != surface.AgentDone {
+		t.Fatalf("ep-done = %+v", s)
+	}
+
+	// Verify wire JSON keys match surface contract.
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	for _, want := range []string{`"agentState":"blocked"`, `"blockedReason":"decision"`, `"agentState":"working"`, `"agentState":"idle"`, `"agentState":"done"`, `"attention":{"blockedCount":1,"workingCount":1,"idleCount":1,"doneCount":1}`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("model JSON missing %s", want)
+		}
+	}
+
+	// BuildFollowStackWithNow carries live blocked state to the episode inspector card.
+	st, err := BuildFollowStackWithNow(env, "world:brane:row-207", "world:episode:ep-block", now)
+	if err != nil {
+		t.Fatalf("stack: %v", err)
+	}
+	if st.Front.AgentState != surface.AgentBlocked || st.Front.BlockedReason != surface.BlockedReasonDecision {
+		t.Fatalf("stack front state = (%q, %q), want (blocked, decision)", st.Front.AgentState, st.Front.BlockedReason)
+	}
+
+	// Live unblock transition: clearing now.Blocked immediately unblocks even if the
+	// cached overlay episode still carried AgentBlocked from an earlier reconcile.
+	env.Open.Episodes[0].AgentState = surface.AgentBlocked
+	env.Open.Episodes[0].BlockedReason = surface.BlockedReasonApproval
+	unblockedNow := Now{
+		At:           fixedNow.Add(5 * time.Second),
+		Blocked:      map[string]surface.BlockedReason{},
+		LastActivity: map[string]time.Time{"ep-block": fixedNow.Add(3 * time.Second)},
+	}
+	m2 := BuildFollowModel(env, followSources(), unblockedNow)
+	if m2.NowEdge.Attention.BlockedCount != 0 || m2.NowEdge.Attention.WorkingCount != 1 || m2.NowEdge.Attention.IdleCount != 2 || m2.NowEdge.Attention.DoneCount != 1 {
+		t.Fatalf("after unblock attention = %+v", *m2.NowEdge.Attention)
+	}
+}

@@ -108,7 +108,9 @@ type OpenEpisode struct {
 	Model             string `json:"model"`
 	PR                int    `json:"pr,omitempty"`
 
-	LastRun *LaunchResult `json:"last_run,omitempty"`
+	LastRun       *LaunchResult `json:"last_run,omitempty"`
+	AgentState    AgentState    `json:"agent_state,omitempty"`
+	BlockedReason BlockedReason `json:"blocked_reason,omitempty"`
 }
 
 // EpisodeAlias keeps an episode address on its landed step after a merge.
@@ -248,6 +250,12 @@ func ValidateFollowOpen(o FollowOpen, parts []FollowPartition) error {
 		}
 		if !e.LastRun.valid() {
 			return fail("episodes[%d] %s: last run needs a UTC end time", i, e.ID)
+		}
+		if e.AgentState != "" && !ValidAgentState(e.AgentState) {
+			return fail("episodes[%d] %s: invalid agent_state %q", i, e.ID, e.AgentState)
+		}
+		if e.BlockedReason != "" && (e.AgentState != AgentBlocked || !ValidBlockedReason(e.BlockedReason)) {
+			return fail("episodes[%d] %s: blocked_reason requires agent_state=blocked and a valid reason", i, e.ID)
 		}
 		if e.EndedAt != "" {
 			if _, err := time.Parse(time.RFC3339, e.EndedAt); err != nil || e.SessionLive {
