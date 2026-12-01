@@ -12,6 +12,8 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 467 | 2026-12-01 | row 243 V4 sprint 11i LANDED (PR #777, merge `0495f586`), round 1, outcome B: judge-465's o3 dies at a real-git wrong-SHA row (M1, 8); terminal no-effect evidence made exact (M2a, 194)... |
+| 466 | 2026-12-01 | ORPHAN — claimed row 243 V4 S11i, died mid-planner when the rig rebooted; stub plan only, nothing committed; restarted and credited by iteration 467 |
 | 465 | 2026-12-01 | row 243 V4 sprint 11h LANDED (PR #775, merge `7ef6ef48`), round 1, outcome B: judge-464's eight classifier and store survivors die at named real-g... |
 | 464 | 2026-12-01 | row 243 V4 sprint 11g LANDED (PR #773, merge `ba93cdc5`), round 1: judge-463's surviving guards die at named behavioural rows (M1, 125); a definitively rejected push ends the fin... |
 | 463 | 2026-11-30 | row 243 V4 sprint 11f LANDED (PR #771, merge `38467434`), round 1: judge-462's surviving guards die at named behavioural rows (test-only M1, 161); ... |

@@ -2666,3 +2666,73 @@ Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification
 - then the second runner process, N3 (title-only row and double), start-to-PR Chrome, the judge-456 carries.
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter465/readings.md`.
+
+## 467 — 2026-12-01 — row 243 V4 sprint 11i LANDED (PR #777, merge `0495f586`), round 1, outcome B: judge-465's `o3` survivor dies at a real-git `non-fast-forward/wrong-sha` row and the positive row asserts git's exact status (M1, 8, Go test only); card expiry and definitive push rejection refuse to certify a terminal no-effect boundary when the action has any later label/PR/record/cleanup step, and rejection also requires the exact linked approved decision and a single push reservation (M2a, 194 cumulative, two `host/store` production files); judge sonnet PASS 88, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11i, the record-465 Next — a restart of iteration 466.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** 127 rows, 0 OPEN (`mission_decisions.sh --check`).
+- **Iteration 466 died mid-planner (orphan, credited here).** Its fire (`world-1796120193-…`, 11:16 local) claimed S11i, acquired `exec-1` on `sprint/world-iter466-row243-v4s11i` and started the codex planner; the planner log stops at 11:27 with a stub plan (2,368 B, every section `PENDING`) and the rig rebooted around 14:43 (driver log rotated; `uptime` 12 min at this fire's Gate 0). Attribution by residue: no commit, no push, no PR, no record; `/tmp` (its directive) was wiped by the reboot, so this fire recovered the directive from the planner's own codex log and re-ran the planner from scratch on the same base. The slot's untracked stubs were salvaged by `acquire`.
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (round 2 PROCEED 3/3, 2026-11-18). Claim sent to `controlplane` before routing.
+
+**Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #752: 0 allowlisted directives (12 comments, all the loop's own). Step 6a: 0 crash notices (control 107:4); 5 transcript-scan notices, all on #635, the same five earlier fires iterations 451–465 reported (key names only in the private controlplane notice). No rotation due.
+
+**Gate 1:** base `f22cecf237aa2a69e2357d2fbb97eeb0c6899fcc@2026-12-01T13:55:28Z`. The main checkout was 31 behind origin with attended uncommitted work (surface apps lane), so it was not touched; state read from origin. Open PRs: #768 (attended `world/core` fix) only — left alone.
+- **Dev CI on `f22cecf2` (run 46613714154) was RED and outranked the queue; settled as known flakes, all three reds verified first-hand from the job logs:** attempt 1 — race job `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (row 266, instance 9) and the host build+test job's post-test `curl: (22) … error: 618` downloading a release asset (its `go test` passed); attempt 2 (re-run by iteration 466) — race job `cmd/world-publish` `TestAppsVerbSlowConfirmation` (row 288, instance 4: "put revision: store: put object outcome is uncertain … context deadline exceeded", a different store phase from instance 3's registry-head CAS); this fire re-ran `--failed` → attempt 3 **3/3 success**. The race job's two `WARNING: DATA RACE` lines are its deliberate `racecontrol` positive control, not a finding.
+
+**Routing evidence:** base=f22cecf237aa2a69e2357d2fbb97eeb0c6899fcc@2026-12-01T13:57:25Z
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0 (43.0% used / 58.2% allowed at driver start).
+- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes; the REQUIRED judge ran on the Agent tool (`sonnet`, background, completed with a full report on disk). **Every required role spawned; none failed to spawn.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner `codex:gpt-6.2-sol` 470,713 (~43 min); executor `codex:gpt-6.2-sol` 46,429 (~3 min); evaluator Agent `sonnet` 90,337 (30 tool calls, ~7.6 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+- Slots: sprint `exec-1` on `sprint/world-iter467-row243-v4s11i`, pristine `base-1`, `judge-1` (detached candidates), `record-1`.
+
+**Baseline** on pristine `f22cecf2` (`base-1`, load 3–25, groups A and B overlapped): cmd-plain 11 (row-271 real-binary e2e), daemon-plain 3, daemon-race 3, every other leg 0; cmd-race 0 at 643 s; verifygate 0 (156 s); broker 0 (269 s).
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, rc 0) → plan `96dec93b`, **outcome B**.
+- **M1, 8 lines (Go production diff empty):** `TestPushIsolatedDefinitiveRejection/non-fast-forward/wrong-sha` — a wrapper runs real `git push … <base>:refs/heads/<branch>` (hooks off) so git's own ` ! [rejected] <base> -> <branch> (non-fast-forward)` line names the base while the classifier is asked about the tip; it stays unproven and kills `o3`. The positive row now asserts the full `<sha> -> <branch> (non-fast-forward)` status and `exit status 1`.
+- **Carries:** `empty-review` re-described as a fast selectable witness of a guard the RouteWorker expiry rows already pin (`s11i-inherited-empty-review-route` KILLED at `TestOperatorFinishRouteWorker/card/restart-expired` with the whole-root selector); the RouteWorker order dependence is reproduced and carried with counts (a slash-filtered selector runs 0 RouteWorker children and draws randomness 0 of 9 times; the full root draws 9).
+- **M2a, 194 cumulative (two production files):** new SQL fragment `finishNoLaterRemoteStep` ANDed into `finishCardCanExpire` and `FailOperatorFinishPush`; the latter also joins `verb_requests` on the action's `v3_id` with `outcome='approved'` and `identity = request_id||'@'||decision_ref`, and requires exactly one push step. New `TestOperatorFinishTerminalEvidence` (171 lines). No transition, state, status line, `.ail` or schema change.
+- **Cut to S11j, measured:** the full successor (a 262-line scratch successor trial, 450 with its witness, reached `awaiting-pr-confirmation` with a fresh card at the retained SHA through an in-process mux); **a false fixture premise found** — the route tests' `/v1/commit` stub (`operator_finish_route_test.go:221-228`) echoes `selectedHead` without persisting an object or membership row, so a successor needs a real-history fixture; N3 (a 78-line scratch witness killed the title omission at exact HEAD).
+
+**Controller (outside the sandbox):**
+- **Round trip:** `diff M1`/`diff M2a` from the plan onto a fresh `git archive f22cecf2` is `diff -r` rc 0 against `st-M1`/`st-M2a` for cmd, host, docs, scripts and sketches.
+- **Stem check:** the controller's own derivation (13 tests stem-matched to the 4 touched Go files) is 13/13 in the planner's 264-name list; a fabricated name reads absent.
+- **M1 focused:** GATE_RESULT issue=0 — acceptance, route-order and named legs rc 0; `j465-o3-nff-sha-dropped` KILLED at `non-fast-forward/wrong-sha`, both must-live controls SURVIVED; guards rc 0.
+- **M2a focused:** GATE_RESULT issue=0 — 12 named M2a mutants KILLED at their named `TestOperatorFinishTerminalEvidence` rows, the comment must-live SURVIVED; cmd race pairs (route tests, unchanged code) +3.04 / +0.66 s and a third reading; guards rc 0.
+- **M2a whole** vs base fail sets: cmd-plain (11 = 11), cmd-race (0; 367 s), daemon-plain (3 = 3), daemon-race (3 = 3; 439 s), store and worktree plain and race 0.
+- **Chrome paired:** M1 cmd 3/3 vs 3/3, daemon 3/3 vs 3/3; M2a cmd base 2/3 vs stage 2/3, daemon 3/3 vs 3/3 (`cmd/ailang-worldd` untouched by M2a).
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1 and M2a and `FINAL_APPLY_RC 0`; manifests 1/1 and 4/4; `cmp` to the stages 1/1 and 4/4 (controller re-checked).
+
+**Commits:** plan **`96dec93b`**; **M1 `fe68f127`** (8; commit gate accept 0, guards 0); **M2a `88fe72ac`** (194; accept 0; guards all rc 0: verifygate, broker whole and subprocess-site test, lawratchet, both operator law drift tests, semantic share and its arms, `verify_ail.sh`).
+- Tree equality: `fe68f127^{tree}` = candidate `6abe9c71^{tree}` = `133f76ca`; `88fe72ac^{tree}` = candidate `1376b810^{tree}` = `8c54b933`.
+- Secret scan of the committed files (as a tar) and the PR body `scanned=7 hits=0 control=ok`; no closing keywords.
+- **Controller slip, self-corrected:** the plan was first committed before the executor ran, but the plan's §7 block asserts `HEAD == base` with the plan files untracked; the controller undid its own commit in its own slot (`reset --mixed`, plan files byte-identical by recorded sha256) and re-committed the plan after the executor.
+
+**Judge** (Agent `sonnet`, ~7.6 min, own slot `judge-1` at candidates M1 `6abe9c71` / M2a `1376b810`): **PASS 88**, 0 blocking (Correctness 28, Tests 27, Security 18, Standards 9, Scope 6).
+- **`o3`:** judge-465's exact edit re-applied dies at `non-fast-forward/wrong-sha`; the fixture's rejection line is genuine git output; a fair witness of "git's status names another SHA".
+- **M2a:** each predicate killed at a named row asserting the conflict class and unchanged state. **No legitimate path refused:** `ReserveOperatorFinishPush` writes `card.Request+"@"+decision` (`operator_finish_card.go:284`) and admits only `outcome='approved' AND decision_ref=?` (:272); `verb_requests.go:38` forces `decision_ref` on approval; label/PR steps are reserved only after an observed push, which already blocked expiry (reserved v1) and rejection (reserved v2). Defence in depth, design §3.3/§4.3, not scope creep in its view.
+- **Mutants:** 17 own production mutants, every edit asserted applied and compiled; survivors `count<=1` and `coalesce(decision_ref,'')` argued equivalent, and its first JOIN edit added a never-firing disjunct (its own instrument; `l2` JOIN-to-any-request KILLED at `failed/unlinked-approval`). 14 planner ids re-run outside the sandbox, all as labelled. Non-vacuity 5/5. Laws: no `.ail` change; lawratchet, semantic share, both drift tests pass. Race: store test 1.8–2.0 s, worktree test 4.2–5.0 s at load ~11.
+- **Findings:** a subtest-filtered `-run` of `TestOperatorFinishRouteWorker` fails unmutated (judge-465's order dependence; the controller's outside route-order leg shows the same 0-of-9 draw); outcome B is measured, not hand-waved, but the successor is now deferred twice — **S11j must not cut it again without a measured reason**.
+
+**Gate 3b:** PR #777 CI 3/3 at attempt 1 on head `88fe72ac` (run 46688969827: verify, Go build+test, race; race `cmd/ailang-worldd` 347.0 s, `host/daemon` 375.5 s against the 900 s bound). While the sprint ran, attended PR #768 (`world-core`, 14 files, disjoint from this diff — `comm -12` empty) merged as `23f24871`, whose dev CI hit row 265's race flake (instance 4; `rerun --failed` issued). #777 stayed `MERGEABLE CLEAN` and merged `--match-head-commit` → `0495f586`; merge CI run 46692435336 **3/3 success at attempt 1** (race `cmd/ailang-worldd` 348.4 s, `host/daemon` 375.7 s) → **LANDED**.
+
+**Found:**
+- **Orphan iteration 466** (above): a reboot killed a fire mid-planner; its only durable residue was the codex log, which carried the whole directive. Worth knowing: `/tmp` directives do not survive a reboot, the state-dir copy of the planner log does.
+- **Row 266 instance 9** (dev `f22cecf2` attempt 1) and **row 288 instance 4** (attempt 2, a different store phase: `put object` rather than the registry-head CAS) appended to their rows.
+- **A post-test `curl: (22) … 618`** in the host build+test job (attempt 1) — first instance; green on re-run. Not row-filed (D-WORLD-109 (2) files at the third instance).
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: the push-rejection classifier is pinned against a wrong-SHA non-fast-forward status from real git; a finish action can only end `expired` or `failed` when nothing remote followed its push reservation and the rejection is bound to the action's own approved decision — the exact evidence a retried (successor) finish will need.
+
+**Ruled out:**
+- Treating dev's red on `f22cecf2` as a code regression: `f22cecf2` is docs-only over the green `7ef6ef48`, all three reds are charter-listed or infrastructure, and attempt 3 is 3/3 green.
+- Treating the M2a tightening as refusing a legitimate expiry or rejection: the judge traced every writer and schema check (above), and the base expiry/rejection rows still pass unchanged in whole `host/store` plain and race.
+- Treating the judge's surviving `l` mutant as a test gap: its own edit added a disjunct that never fires; the substantive JOIN mutant (`l2`) is killed.
+
+**Next:** row 243 **V4 S11j**:
+- the full successor finish (fresh card, receipt carry) on a real-history fixture instead of the `/v1/commit` stub (measured in the S11i plan §1.2) — not to be cut a third time without a measured reason;
+- then the second runner process, N3 (title-only row and double), start-to-PR Chrome, the judge-456 carries, and the RouteWorker order dependence (selectable subtests).
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter467/readings.md`.
