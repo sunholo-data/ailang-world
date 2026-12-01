@@ -111,6 +111,9 @@ var contextRootPins = map[string]int{
 	// path & worktree-delta finalization under a 10 s timeout; no Store call.
 	"host/broker/exec_long.go|Start|Background":        1,
 	"host/broker/exec_long.go|superviseRun|Background": 1,
+	// Row 286 S1/S2: NewAIHostServer creates one cancelable server-lifetime
+	// context for the per-run Unix-socket NDJSON handler, canceled by Close().
+	"host/broker/ai_host_server.go|NewAIHostServer|Background": 1,
 	// Row 257: the exec cache seed copy runs on its own clock, started at bind
 	// inside the ctx-less BinderFor or by a call that found no copy; one
 	// attempt is bounded by execSeedBindBudget (60 s) fed directly from this
