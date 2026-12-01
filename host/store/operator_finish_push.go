@@ -28,9 +28,12 @@ const (
 )
 
 // PushStatus projects the retained commit before a push is observed, including card expiry.
-func (j OperatorFinishJournal) PushStatus(request string, expired bool) string {
+func (j OperatorFinishJournal) PushStatus(request string, expired, failed bool) string {
 	line := "local commit " + j.Commit.SHA + " retained; PR confirmation " + request + " "
 	if j.PushPhase == "reserved" && j.PushKey.Version == OperatorFinishPushDispatched {
+		if failed {
+			return line + "verified; push rejected; the runner stopped before opening a pull request"
+		}
 		return line + "verified; push dispatched; outcome unproven, checking the remote without another push"
 	}
 	if expired {
@@ -82,5 +85,21 @@ func (c *Credentials) BeginOperatorFinishPush(ctx context.Context, cas OperatorC
 			AND s.identity=a.v3_id AND s.owner=a.owner AND s.receipt=?
 			WHERE a.id=? AND a.digest=? AND a.generation=? AND a.owner=? AND a.kind='finish' AND a.state='awaiting-pr-confirmation')`,
 		identity, cas.ID, owner, receipt, cas.ID, cas.Digest[:], cas.Generation, owner)
+	return operatorChangedOne(res, err)
+}
+
+// FailOperatorFinishPush ends the action after a definitive Git refusal. The
+// terminal action and unchanged dispatched step retain the attempted write
+// without making it eligible for pull request creation or reconciliation.
+func (c *Credentials) FailOperatorFinishPush(ctx context.Context, key OperatorStepKey, now int64) error {
+	if err := c.operatorAccess(ctx); err != nil {
+		return err
+	}
+	cas := key.Action
+	res, err := c.db.ExecContext(ctx, `UPDATE operator_actions SET state='failed', owner=NULL, terminal_at=?, generation=generation+1
+		WHERE id=? AND digest=? AND generation=? AND owner=? AND kind='finish' AND state='awaiting-pr-confirmation'
+		AND EXISTS (SELECT 1 FROM operator_action_steps p WHERE p.action_id=operator_actions.id
+			AND p.kind='push' AND p.identity=? AND p.owner=operator_actions.owner AND p.phase='reserved' AND p.version=2)`,
+		now, cas.ID, cas.Digest[:], cas.Generation, key.Owner, key.Identity)
 	return operatorChangedOne(res, err)
 }

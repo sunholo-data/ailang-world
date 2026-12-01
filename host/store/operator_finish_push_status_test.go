@@ -16,7 +16,7 @@ func TestOperatorFinishPushStatus(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			j := OperatorFinishJournal{Commit: OperatorFinishLocalCommit{SHA: "oid"}, PushPhase: tt.phase, PushKey: OperatorStepKey{Version: tt.version}}
-			if got := j.PushStatus("req", false); got != tt.want {
+			if got := j.PushStatus("req", false, false); got != tt.want {
 				t.Fatalf("push status = %q, want %q", got, tt.want)
 			}
 		})

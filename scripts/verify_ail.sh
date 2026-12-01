@@ -624,11 +624,11 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 OPERATORACTION_TESTS = {  # function -> number of named inline tests
     "isKind": 4, "isState": 12, "isInitial": 3, "isTerminal": 10, "isOwned": 10,
-    "isApproved": 10, "isExpirable": 7, "expiresLazily": 6, "allowed": 34, "refusal": 10,
+    "isApproved": 10, "isExpirable": 7, "expiresLazily": 6, "allowed": 35, "refusal": 11,
     "countAllowed": 3,
     # row 275 follow-up B: the operator derivations
     "runnerAvailable": 11, "launchProcessStatus": 7, "startReviewFound": 6, "finishReviewFound": 7,
-    "finishPushLine": 6, "finishRemoteLine": 9, "finishPRNumber": 12, "mintResolution": 3, "startActionShape": 2,
+    "finishPushLine": 9, "finishRemoteLine": 9, "finishPRNumber": 12, "mintResolution": 3, "startActionShape": 2,
     "finishActionShape": 2,
 }
 required = {"%s_test_%d" % (f, i) for f, n in OPERATORACTION_TESTS.items() for i in range(1, n + 1)}

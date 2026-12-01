@@ -20,6 +20,7 @@ package worktree
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -190,6 +191,11 @@ func runGit(ctx context.Context, git string, args []string, stdout *capped, inhe
 	if stdout != nil {
 		cmd.Stdout = stdout
 	}
+	ref, isolatedPush := ctx.Value(pushRefKey{}).(pushRef)
+	if isolatedPush {
+		cmd.Stdout = io.Discard
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
+	}
 	if err := cmd.Run(); err != nil {
 		text := strings.TrimSpace(msg.buf.String())
 		if len(text) > maxOutput {
@@ -198,7 +204,12 @@ func runGit(ctx context.Context, git string, args []string, stdout *capped, inhe
 		if runCtx.Err() != nil {
 			return fmt.Errorf("worktree: git %s: timed out after %v: %w (%s)", strings.Join(args, " "), timeout, runCtx.Err(), text)
 		}
-		return fmt.Errorf("worktree: git %s: %w: %s", strings.Join(args, " "), err, text)
+		failure := fmt.Errorf("worktree: git %s: %w: %s", strings.Join(args, " "), err, text)
+		var exit *exec.ExitError
+		if isolatedPush && !msg.over && errors.As(err, &exit) && exit.ExitCode() == 1 && ref.rejected(msg.buf.String()) {
+			return fmt.Errorf("%w: %w", ErrPushRejected, failure)
+		}
+		return failure
 	}
 	return nil
 }

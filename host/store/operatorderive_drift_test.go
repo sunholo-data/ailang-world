@@ -106,7 +106,7 @@ func TestOperatorDerivationLaws(t *testing.T) {
 				PushPhase: sketchtest.Str(tb, a, 2),
 				PushKey:   OperatorStepKey{Version: sketchtest.Int(tb, a, 3)},
 			}
-			return j.PushStatus(sketchtest.Str(tb, a, 1), sketchtest.Bool(tb, a, 4))
+			return j.PushStatus(sketchtest.Str(tb, a, 1), sketchtest.Bool(tb, a, 4), sketchtest.Bool(tb, a, 5))
 		},
 		"finishRemoteLine": func(tb testing.TB, a []any) any {
 			j := OperatorFinishJournal{Commit: OperatorFinishLocalCommit{SHA: sketchtest.Str(tb, a, 0)},

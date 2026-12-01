@@ -93,6 +93,27 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 			t.Fatalf("cleanup selected a non-v3 record: %q, %v", row.ID, err)
 		}
 	})
+	const editOwner = "UPDATE operator_action_steps SET owner=? WHERE kind=? AND identity=?"
+	const editPhase = "UPDATE operator_action_steps SET phase=?,receipt=? WHERE kind=? AND identity=?"
+	t.Run("next-record-owner", func(t *testing.T) {
+		operatorExec(t, c, editOwner, "other-runner", "record", key.Identity)
+		defer operatorExec(t, c, editOwner, key.Owner, "record", key.Identity)
+		before := cleanupStoreEvidence(t, c)
+		row, err := c.NextOperatorFinishCleanup(ctx)
+		if !errors.Is(err, ErrOperatorMissing) || row.ID != "" || cleanupStoreEvidence(t, c) != before {
+			t.Fatalf("cleanup selected a foreign record: %q, %v", row.ID, err)
+		}
+	})
+	t.Run("reserve-record-owner", func(t *testing.T) {
+		operatorExec(t, c, editOwner, "other-runner", "record", key.Identity)
+		defer operatorExec(t, c, editOwner, key.Owner, "record", key.Identity)
+		refuseExact(t, func() error { return c.ReserveOperatorFinishCleanup(ctx, key, step.Receipt, target, now) })
+	})
+	t.Run("reserve-record-phase", func(t *testing.T) {
+		operatorExec(t, c, editPhase, "reserved", nil, "record", key.Identity)
+		defer operatorExec(t, c, editPhase, "observed", step.Receipt, "record", key.Identity)
+		refuseExact(t, func() error { return c.ReserveOperatorFinishCleanup(ctx, key, step.Receipt, target, now) })
+	})
 	t.Run("reserve-wrong-action-digest", func(t *testing.T) {
 		wrong := key
 		wrong.Action.Digest[0] ^= 1
@@ -126,6 +147,11 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		padded := append(append([]byte(nil), pinned.Receipt...), '\n')
 		refuse(t, func() error { return c.AdvanceOperatorFinishCleanup(ctx, key, step.Receipt, padded, "detach", 1) })
 	})
+	t.Run("advance-targets-owner", func(t *testing.T) {
+		operatorExec(t, c, editOwner, "other-runner", "cleanup", cas.ID+":targets")
+		defer operatorExec(t, c, editOwner, key.Owner, "cleanup", cas.ID+":targets")
+		refuseExact(t, func() error { return advance("detach", 1) })
+	})
 	t.Run("advance-targets-version", func(t *testing.T) {
 		const q = "UPDATE operator_action_steps SET version=? WHERE kind='cleanup' AND identity=?"
 		operatorExec(t, c, q, 2, cas.ID+":targets")
@@ -140,6 +166,11 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 	t.Run("premature-success", func(t *testing.T) { refuse(t, complete) })
 	padded := append(append([]byte(nil), pinned.Receipt...), '\n')
 	const editCleanupReceipt = "UPDATE operator_action_steps SET receipt=? WHERE kind='cleanup' AND identity=?"
+	t.Run("advance-detach-phase", func(t *testing.T) {
+		operatorExec(t, c, editPhase, "reserved", nil, "cleanup", cas.ID+":detach")
+		defer operatorExec(t, c, editPhase, "observed", pinned.Receipt, "cleanup", cas.ID+":detach")
+		refuseExact(t, func() error { return advance("revoke", 1) })
+	})
 	t.Run("advance-detach-receipt", func(t *testing.T) {
 		operatorExec(t, c, editCleanupReceipt, padded, cas.ID+":detach")
 		defer operatorExec(t, c, editCleanupReceipt, pinned.Receipt, cas.ID+":detach")
@@ -159,6 +190,21 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		// can refuse this otherwise complete set of observed steps.
 		operatorExec(t, c, "UPDATE operator_actions SET state='uncertain' WHERE id=?", cas.ID)
 		defer operatorExec(t, c, "UPDATE operator_actions SET state='awaiting-pr-confirmation' WHERE id=?", cas.ID)
+		refuseExact(t, complete)
+	})
+	t.Run("complete-step-owner", func(t *testing.T) {
+		operatorExec(t, c, editOwner, "other-runner", "cleanup", cas.ID+":revoke")
+		defer operatorExec(t, c, editOwner, key.Owner, "cleanup", cas.ID+":revoke")
+		refuseExact(t, complete)
+	})
+	t.Run("complete-record-owner", func(t *testing.T) {
+		operatorExec(t, c, editOwner, "other-runner", "record", key.Identity)
+		defer operatorExec(t, c, editOwner, key.Owner, "record", key.Identity)
+		refuseExact(t, complete)
+	})
+	t.Run("complete-record-phase", func(t *testing.T) {
+		operatorExec(t, c, editPhase, "reserved", nil, "record", key.Identity)
+		defer operatorExec(t, c, editPhase, "observed", step.Receipt, "record", key.Identity)
 		refuseExact(t, complete)
 	})
 	t.Run("complete-step-receipt", func(t *testing.T) {
