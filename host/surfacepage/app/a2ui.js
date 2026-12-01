@@ -47,7 +47,7 @@
   });
 
   const VALID_CHECKLIST_STATES = new Set(['done', 'working', 'waiting', 'blocked']);
-  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle']);
+  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle', 'preview']);
   const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
   function esc(value) {
@@ -352,8 +352,15 @@
       }
 
       case 'row': {
+        const layoutCls = node.layout === 'workspace'
+          ? ' a2ui-workspace'
+          : node.layout === 'banner'
+            ? ' a2ui-banner-row'
+            : node.layout === 'actions'
+              ? ' a2ui-actions-row'
+              : '';
         const children = (node.children || []).map(c => renderComponentHTML(c, ctx, depth + 1)).join('');
-        return `<div class="a2ui-row" data-a2ui-type="row">${children}</div>`;
+        return `<div class="a2ui-row${layoutCls}" data-a2ui-type="row">${children}</div>`;
       }
 
       case 'column': {
@@ -385,11 +392,16 @@
       }
 
       case 'card': {
+        const toneCls = node.tone === 'banner'
+          ? ' a2ui-card-banner'
+          : node.tone === 'subtle'
+            ? ' a2ui-card-subtle'
+            : '';
         const head = node.title
           ? `<header class="a2ui-card-head"><h3 class="a2ui-card-title">${esc(node.title)}</h3>${node.subtitle ? `<span class="a2ui-card-sub">${esc(node.subtitle)}</span>` : ''}</header>`
           : '';
         const children = (node.children || []).map(c => renderComponentHTML(c, ctx, depth + 1)).join('');
-        return `<section class="a2ui-card" data-a2ui-type="card">${head}<div class="a2ui-card-body">${children}</div></section>`;
+        return `<section class="a2ui-card${toneCls}" data-a2ui-type="card">${head}<div class="a2ui-card-body">${children}</div></section>`;
       }
 
       case 'checklist': {
@@ -605,7 +617,7 @@
       `<div class="a2ui-strip-status">` +
       `<span class="a2ui-strip-state a2ui-strip-state-${esc(liveState)}" data-world-strip-live-state="${esc(liveState)}">${esc(liveState)}</span>` +
       `${needsHTML}` +
-      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="Return to episode card without stopping the episode (Esc)">Quit</button>` +
+      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="Return to episode card without stopping the episode (Esc)">Quit <kbd class="a2ui-kbd">Esc</kbd></button>` +
       `</div>` +
       `</header>`;
   }
@@ -845,47 +857,14 @@
     return isSafeWorktreePath(sample) ? sample : fallback;
   }
 
-  function buildGrantsTable(app) {
-    const detailed = Array.isArray(app?.grantDetails) && app.grantDetails.length
-      ? app.grantDetails
-      : (Array.isArray(app?.grants) ? app.grants : []);
-    const rows = detailed.map(g => {
-      if (typeof g === 'string') {
-        return { effect: g, scope: 'worktree', budget: 'manifest' };
-      }
-      return {
-        effect: g?.effect || 'unknown',
-        scope: g?.scope || 'worktree',
-        budget: g?.budget != null ? String(g.budget) : 'manifest',
-      };
-    });
-    if (!rows.length) {
-      rows.push({ effect: 'Workspace.Read', scope: 'worktree', budget: 'declared' });
+  function friendlyCheckLabel(name) {
+    switch (name) {
+      case 'ailang-test': return 'ailang test (package verification)';
+      case 'go-test': return 'go test ./...';
+      case 'go-vet': return 'go vet ./...';
+      case 'brief-nonempty': return 'Non-empty output check (out/brief.md)';
+      default: return `Check: ${name}`;
     }
-    return {
-      type: 'table',
-      columns: [
-        { key: 'effect', label: 'Effect' },
-        { key: 'scope', label: 'Scope' },
-        { key: 'budget', label: 'Budget' },
-      ],
-      rows,
-    };
-  }
-
-  function buildDeclaredOutputsRow(app, fallbackPaths) {
-    const rawOutputs = Array.isArray(app?.outputs) && app.outputs.length ? app.outputs : fallbackPaths;
-    const links = [];
-    for (const item of rawOutputs) {
-      const glob = typeof item === 'string' ? item : item?.glob;
-      const sample = safeOutputExample(glob, fallbackPaths[0] || 'out/report.md');
-      links.push({
-        type: 'output-link',
-        outputRef: sample,
-        label: glob && glob !== sample ? `${sample} (${glob})` : sample,
-      });
-    }
-    return { type: 'row', children: links };
   }
 
   function buildChecksChecklist(app, fallbackChecks) {
@@ -895,8 +874,8 @@
     return {
       type: 'checklist',
       steps: names.map((name, idx) => ({
-        label: `Check: ${name}`,
-        state: idx === 0 ? 'working' : 'waiting',
+        label: friendlyCheckLabel(name),
+        state: idx === 0 ? 'done' : 'waiting',
       })),
     };
   }
@@ -907,401 +886,360 @@
     const version = app?.version ? `v${app.version}` : 'preview';
     const summary = String(app?.summary || 'Manifest-driven World application preview.');
     const agent = String(app?.agent || 'claude');
-    const mode = String(app?.mode || 'headless');
     const episodeId = String(opts.episodeId || `preview-${name}`);
     const extraFiles = Array.isArray(opts.worktreeFiles) ? opts.worktreeFiles.filter(isSafeWorktreePath) : [];
-    const mergeFiles = defaults => Array.from(new Set([...defaults, ...extraFiles])).filter(isSafeWorktreePath);
-
-    const headerCard = {
-      type: 'card',
-      title,
-      subtitle: `${name} · ${version} · ${agent} (${mode})`,
-      children: [
-        { type: 'text', text: summary },
-        {
-          type: 'row',
-          children: [
-            { type: 'grade-badge', objectRef: `preview:${name}:ungraded` },
-            { type: 'text', text: 'Interactive App Mode preview — sample data is CLAIMED and actions emit proposal JSON only.' },
-          ],
-        },
-      ],
+    const mergeFiles = (defaults, filterFn) => {
+      const filteredExtra = typeof filterFn === 'function' ? extraFiles.filter(filterFn) : extraFiles;
+      return Array.from(new Set([...defaults, ...filteredExtra])).filter(isSafeWorktreePath);
     };
 
-    const contractCard = {
+    const previewBanner = {
       type: 'card',
-      title: 'Authority & declared contract',
-      subtitle: app?.launchable ? 'Published manifest' : 'Preview manifest (read-only)',
+      tone: 'banner',
       children: [
-        buildGrantsTable(app),
-        buildDeclaredOutputsRow(app, [`out/${name}-preview.md`]),
+        {
+          type: 'row',
+          layout: 'banner',
+          children: [
+            { type: 'grade-badge', objectRef: `preview:${name}:ungraded` },
+            {
+              type: 'text',
+              text: `Sample preview of ${title} — live app launching lands with Row 274 M2. Actions below show the exact typed proposal World will check.`,
+            },
+          ],
+        },
       ],
     };
 
     let worktreeFiles;
-    let bodyCards;
+    let leftCard;
+    let rightCard;
 
     if (name === 'docparse-convert') {
+      const docExtRe = /\.(docx|pptx|xlsx|pdf|md)$/i;
       worktreeFiles = mergeFiles([
         'docs/examples/quarterly-brief.docx',
-        'docs/examples/architecture-notes.pdf',
-        'docs/examples/release-checklist.pptx',
+        'docs/examples/roadmap-deck.pptx',
+        'docs/examples/budget-summary.xlsx',
         'docs/QUICKSTART.md',
-      ]);
-      bodyCards = [
-        {
-          type: 'card',
-          title: 'Conversion inputs',
-          subtitle: 'App Mode input primitives',
-          children: [
-            {
-              type: 'row',
-              children: [
-                { type: 'file-picker', name: 'source', label: 'Source document', value: worktreeFiles[0] || '' },
-                { type: 'text-input', name: 'outputDir', label: 'Output folder', value: 'out/converted', placeholder: 'out/...' },
-                { type: 'number-input', name: 'maxPages', label: 'Max pages', value: 50, min: 1, max: 500, step: 1 },
-              ],
-            },
-            { type: 'toggle', name: 'strictTables', label: 'Preserve strict Markdown table alignment', checked: true },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Conversion batch (preview)',
-          subtitle: 'CLAIMED sample plan',
-          children: [
-            buildChecksChecklist(app, ['ailang-test']),
-            {
-              type: 'table',
-              columns: [
-                { key: 'source', label: 'Source' },
-                { key: 'format', label: 'Format' },
-                { key: 'output', label: 'Declared output' },
-                { key: 'status', label: 'Preview status' },
-              ],
-              rows: [
-                { source: 'docs/examples/quarterly-brief.docx', format: 'DOCX', output: 'out/quarterly-brief.md', status: 'queued' },
-                { source: 'docs/examples/architecture-notes.pdf', format: 'PDF', output: 'out/architecture-notes.md', status: 'queued' },
-                { source: 'docs/examples/release-checklist.pptx', format: 'PPTX', output: 'out/release-checklist.md', status: 'queued' },
-              ],
-            },
-            {
-              type: 'chart',
-              kind: 'bar',
-              title: 'Estimated pages per document (preview)',
-              series: [
-                { name: 'pages', points: [{ x: 'brief', y: 12 }, { x: 'arch', y: 28 }, { x: 'release', y: 9 }] },
-              ],
-            },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Proposal & decision',
-          children: [
-            {
-              type: 'choice',
-              id: 'conflict-policy',
-              question: 'If an output Markdown file already exists?',
-              options: [
-                { id: 'overwrite', label: 'Overwrite in worktree', description: 'Replace existing out/**/*.md in episode worktree' },
-                { id: 'versioned', label: 'Write versioned copy', description: 'Append -v2 suffix before checking' },
-                { id: 'skip', label: 'Skip existing', description: 'Convert only missing outputs' },
-              ],
-            },
-            {
-              type: 'row',
-              children: [
-                { type: 'action-button', id: 'btn-convert', action: 'convert-batch', label: 'Propose conversion run', variant: 'primary', params: { app: name, check: 'ailang-test' } },
-                { type: 'action-button', id: 'btn-dry-run', action: 'dry-run', label: 'Propose dry-run scan', params: { app: name, writeOutputs: false } },
-              ],
-            },
-          ],
-        },
-      ];
+      ], f => docExtRe.test(f));
+
+      leftCard = {
+        type: 'card',
+        title: '1. Pick documents to convert',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'file-picker', name: 'source', label: 'Source document', value: worktreeFiles[0] || '' },
+          { type: 'toggle', name: 'preserveTablesAndHeadings', label: 'Preserve tables & headings', checked: true },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-convert',
+                action: 'convert-documents',
+                label: 'Convert selected files',
+                variant: 'primary',
+                params: { app: name, check: 'ailang-test' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Converted Markdown & verification',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'file', label: 'Converted file' },
+              { key: 'status', label: 'Status' },
+              { key: 'size', label: 'Size' },
+            ],
+            rows: [
+              { file: 'out/quarterly-brief.md', status: 'converted', size: '18 KB' },
+              { file: 'out/roadmap-deck.md', status: 'converted', size: '11 KB' },
+              { file: 'out/budget-summary.md', status: 'converted', size: '9 KB' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/quarterly-brief.md', label: 'out/quarterly-brief.md' },
+              { type: 'output-link', outputRef: 'out/roadmap-deck.md', label: 'out/roadmap-deck.md' },
+              { type: 'output-link', outputRef: 'out/budget-summary.md', label: 'out/budget-summary.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['ailang-test']),
+        ],
+      };
     } else if (name === 'repo-health-audit') {
       worktreeFiles = mergeFiles([
         'go.mod',
         'host/surfacepage/app.go',
         'host/appmanifest/manifest.go',
-        'design_docs/world-mission.md',
       ]);
-      bodyCards = [
-        {
-          type: 'card',
-          title: 'Audit scope',
-          subtitle: 'App Mode input primitives',
-          children: [
-            {
-              type: 'row',
-              children: [
-                { type: 'file-picker', name: 'focusPath', label: 'Focus path', value: worktreeFiles[0] || '' },
-                { type: 'text-input', name: 'packagePattern', label: 'Go test pattern', value: './host/...', placeholder: './...' },
-                { type: 'number-input', name: 'todoLimit', label: 'Max open TODOs', value: 25, min: 1, max: 200, step: 1 },
-              ],
-            },
-            { type: 'toggle', name: 'includeVet', label: 'Include go vet static analysis', checked: true },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Health checks & signals (preview)',
-          subtitle: 'CLAIMED sample telemetry',
-          children: [
-            buildChecksChecklist(app, ['go-test', 'go-vet']),
-            {
-              type: 'chart',
-              kind: 'bar',
-              title: 'Sample check timings in seconds (preview)',
-              series: [
-                { name: 'seconds', points: [{ x: 'lawratchet', y: 1 }, { x: 'surface', y: 4 }, { x: 'daemon', y: 7 }, { x: 'go-vet', y: 2 }] },
-              ],
-            },
-            {
-              type: 'table',
-              columns: [
-                { key: 'area', label: 'Area' },
-                { key: 'check', label: 'Check' },
-                { key: 'signal', label: 'Preview note' },
-              ],
-              rows: [
-                { area: 'host/appmanifest', check: 'go-test', signal: 'manifest & drift checks queued' },
-                { area: 'host/surfacepage', check: 'go-test', signal: 'A2UI catalog & bundle checks queued' },
-                { area: 'workspace TODOs', check: 'go-vet', signal: 'inventory written to reports/repo-health-latest.md' },
-              ],
-            },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Proposal & decision',
-          children: [
-            {
-              type: 'choice',
-              id: 'severity-gate',
-              question: 'Which findings should the health brief highlight?',
-              options: [
-                { id: 'errors-only', label: 'Failures only', description: 'Only failing tests or vet diagnostics' },
-                { id: 'warnings-and-todos', label: 'Warnings & TODOs', description: 'Include open TODOs and skipped suites' },
-                { id: 'full-inventory', label: 'Full inventory', description: 'Complete package-by-package summary' },
-              ],
-            },
-            {
-              type: 'row',
-              children: [
-                { type: 'action-button', id: 'btn-audit', action: 'run-audit', label: 'Propose health audit', variant: 'primary', params: { app: name, checks: ['go-test', 'go-vet'] } },
-                { type: 'action-button', id: 'btn-report', action: 'draft-report', label: 'Propose Markdown report', params: { app: name, output: 'reports/repo-health-latest.md' } },
-              ],
-            },
-          ],
-        },
-      ];
+
+      leftCard = {
+        type: 'card',
+        title: '1. Audit scope',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'text-input', name: 'targetPath', label: 'Target path', value: './host/...', placeholder: './...' },
+          {
+            type: 'column',
+            children: [
+              { type: 'toggle', name: 'goTest', label: 'go test', checked: true },
+              { type: 'toggle', name: 'goVet', label: 'go vet', checked: true },
+              { type: 'toggle', name: 'todoScan', label: 'TODO scan', checked: true },
+            ],
+          },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-audit',
+                action: 'run-health-audit',
+                label: 'Run health audit',
+                variant: 'primary',
+                params: { app: name, output: 'out/health-report.md' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Findings & report',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'severity', label: 'Severity' },
+              { key: 'check', label: 'Check' },
+              { key: 'finding', label: 'Summary' },
+            ],
+            rows: [
+              { severity: 'Pass', check: 'go test', finding: 'All tested packages passing' },
+              { severity: 'Pass', check: 'go vet', finding: '0 static analysis warnings' },
+              { severity: 'Info', check: 'TODO scan', finding: '4 open TODOs listed for triage' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/health-report.md', label: 'out/health-report.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['go-test', 'go-vet']),
+        ],
+      };
     } else if (name === 'docs-brief') {
       worktreeFiles = mergeFiles([
         'README.md',
         'docs/QUICKSTART.md',
         'design_docs/world-mission.md',
-        'CLAUDE.md',
       ]);
-      bodyCards = [
-        {
-          type: 'card',
-          title: 'Brief parameters',
-          subtitle: 'App Mode input primitives',
-          children: [
-            {
-              type: 'row',
-              children: [
-                { type: 'file-picker', name: 'anchorDoc', label: 'Anchor document', value: worktreeFiles[0] || '' },
-                { type: 'text-input', name: 'sinceRef', label: 'Changes since ref', value: 'origin/dev', placeholder: 'origin/dev' },
-                { type: 'number-input', name: 'maxCommits', label: 'Max commits', value: 30, min: 5, max: 200, step: 5 },
-              ],
-            },
-            { type: 'toggle', name: 'includeReleaseNotes', label: 'Also generate docs/release-notes-*.md', checked: true },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Change synthesis plan (preview)',
-          subtitle: 'CLAIMED outline & timeline',
-          children: [
-            {
-              type: 'timeline',
-              events: [
-                { at: 'Step 1', label: 'Read recent commits & merged PR summaries', detail: 'Workspace.Read + git-read' },
-                { at: 'Step 2', label: 'Draft docs/brief.md and release notes', detail: 'Workspace.Write' },
-                { at: 'Step 3', label: 'Verify brief-nonempty check', detail: 'test -s docs/brief.md' },
-              ],
-            },
-            {
-              type: 'list',
-              items: [
-                'Headline product & surface capabilities',
-                'Operator setup, flags, and safety notes',
-                'Open follow-ups and linked checks',
-              ],
-            },
-            buildChecksChecklist(app, ['brief-nonempty']),
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Proposal & decision',
-          children: [
-            {
-              type: 'choice',
-              id: 'audience',
-              question: 'Target audience for the synthesized brief?',
-              options: [
-                { id: 'operator', label: 'Operator brief', description: 'Concise commands, invariants, and rollout notes' },
-                { id: 'contributors', label: 'Contributor changelog', description: 'Package changes, tests, and architecture' },
-                { id: 'release', label: 'Release notes', description: 'External-ready highlights and migration guidance' },
-              ],
-            },
-            {
-              type: 'row',
-              children: [
-                { type: 'action-button', id: 'btn-brief', action: 'synthesize-brief', label: 'Propose docs brief', variant: 'primary', params: { app: name, output: 'docs/brief.md' } },
-                { type: 'action-button', id: 'btn-release', action: 'draft-release-notes', label: 'Propose release notes', params: { app: name, glob: 'docs/release-notes-*.md' } },
-              ],
-            },
-          ],
-        },
-      ];
+
+      leftCard = {
+        type: 'card',
+        title: '1. Brief inputs',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'text-input', name: 'rangeOrTopic', label: 'Commit range or topic', value: 'origin/dev..HEAD', placeholder: 'e.g. origin/dev..HEAD or Row 276' },
+          {
+            type: 'choice',
+            id: 'audience',
+            question: 'Audience',
+            options: [
+              { id: 'maintainers', label: 'Maintainers', description: 'Architecture, tests, and operator notes' },
+              { id: 'release-notes', label: 'Release notes', description: 'User-facing highlights and changes' },
+            ],
+          },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-draft-brief',
+                action: 'draft-brief',
+                label: 'Draft brief',
+                variant: 'primary',
+                params: { app: name, output: 'out/brief.md' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Output brief & checks',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'card',
+            tone: 'subtle',
+            title: 'Sample brief summary',
+            children: [
+              { type: 'text', text: 'Synthesizes recent commits into clear highlights, operational notes, and open follow-ups.' },
+              {
+                type: 'list',
+                items: [
+                  'Surface UX updates and workspace improvements',
+                  'Safety gates and check verification status',
+                  'Open decisions ready for review',
+                ],
+              },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/brief.md', label: 'out/brief.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['brief-nonempty']),
+        ],
+      };
     } else if (name === 'pr-review-packet') {
       worktreeFiles = mergeFiles([
-        'host/daemon/surface_blob.go',
         'host/surfacepage/app/a2ui.js',
         'host/surfacepage/app/app.js',
         'host/appmanifest/manifest.go',
       ]);
-      bodyCards = [
-        {
-          type: 'card',
-          title: 'Review target',
-          subtitle: 'App Mode input primitives',
-          children: [
-            {
-              type: 'row',
-              children: [
-                { type: 'file-picker', name: 'entryFile', label: 'Primary file to inspect', value: worktreeFiles[0] || '' },
-                { type: 'text-input', name: 'baseBranch', label: 'Base branch', value: 'dev', placeholder: 'dev' },
-                { type: 'number-input', name: 'maxFindings', label: 'Max findings', value: 15, min: 1, max: 100, step: 1 },
-              ],
-            },
-            { type: 'toggle', name: 'requireTests', label: 'Require go-test green before approval recommendation', checked: true },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Review checklist & risk matrix (preview)',
-          subtitle: 'CLAIMED preview structure',
-          children: [
-            buildChecksChecklist(app, ['go-test']),
-            {
-              type: 'table',
-              columns: [
-                { key: 'surface', label: 'Review axis' },
-                { key: 'risk', label: 'Focus' },
-                { key: 'artifact', label: 'Packet section' },
-              ],
-              rows: [
-                { surface: 'Correctness & edge cases', risk: 'Boundary conditions & error handling', artifact: 'Findings table' },
-                { surface: 'Tests & non-vacuous gates', risk: 'Coverage of failure modes', artifact: 'Verification summary' },
-                { surface: 'Contract & law ratchet', risk: 'No new pure Go policy drift', artifact: 'Open decisions' },
-              ],
-            },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Review posture & actions',
-          children: [
-            {
-              type: 'choice',
-              id: 'review-stance',
-              question: 'Recommended packet posture?',
-              options: [
-                { id: 'approve-if-green', label: 'Approve if checks pass', description: 'Ready to merge once go-test is green' },
-                { id: 'request-changes', label: 'Request changes', description: 'Hold merge until blocking items resolve' },
-                { id: 'comment-only', label: 'Comment only', description: 'Emit structured notes without a merge verdict' },
-              ],
-            },
-            {
-              type: 'row',
-              children: [
-                { type: 'action-button', id: 'btn-packet', action: 'build-review-packet', label: 'Propose PR review packet', variant: 'primary', params: { app: name, output: 'reports/pr-review-latest.md' } },
-                { type: 'action-button', id: 'btn-questions', action: 'list-open-decisions', label: 'Propose open-decisions list', params: { app: name } },
-              ],
-            },
-          ],
-        },
-      ];
+
+      leftCard = {
+        type: 'card',
+        title: '1. Review checklist',
+        subtitle: 'Checks & notes',
+        children: [
+          {
+            type: 'checklist',
+            steps: [
+              { label: 'Tests passing (go test ./...)', state: 'done' },
+              { label: 'Law ratchet clean (host/lawratchet)', state: 'done' },
+              { label: 'Diff scope matches PR goal', state: 'working' },
+            ],
+          },
+          { type: 'text-input', name: 'reviewNotes', label: 'Optional notes', value: '', placeholder: 'Add context or follow-up notes for the author…' },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Review decision',
+        subtitle: 'Findings & verdict',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'severity', label: 'Severity' },
+              { key: 'area', label: 'Area' },
+              { key: 'finding', label: 'Finding' },
+            ],
+            rows: [
+              { severity: 'Pass', area: 'host/surfacepage', finding: 'Closed-catalog and App Mode tests green' },
+              { severity: 'Pass', area: 'host/lawratchet', finding: 'Zero new pure Go policy functions' },
+              { severity: 'Note', area: 'diff scope', finding: 'Changes stay focused inside preview face files' },
+            ],
+          },
+          {
+            type: 'choice',
+            id: 'review-decision',
+            question: 'Decision',
+            options: [
+              { id: 'approve-pr', label: 'Approve PR', description: 'Checks pass and diff is ready to merge' },
+              { id: 'request-changes', label: 'Request changes', description: 'Hold merge until listed items resolve' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/review.md', label: 'out/review.md' },
+            ],
+          },
+        ],
+      };
     } else {
       worktreeFiles = mergeFiles([
         'README.md',
         'docs/QUICKSTART.md',
         'design_docs/world-mission.md',
       ]);
-      bodyCards = [
-        {
-          type: 'card',
-          title: 'Inputs',
-          subtitle: 'Generic manifest-driven App Mode controls',
-          children: [
-            {
-              type: 'row',
-              children: [
-                { type: 'file-picker', name: 'targetFile', label: 'Worktree file', value: worktreeFiles[0] || '' },
-                { type: 'text-input', name: 'taskNote', label: 'Task note', value: '', placeholder: 'Describe focus for this run…' },
-                { type: 'number-input', name: 'limit', label: 'Item limit', value: 20, min: 1, max: 500, step: 1 },
-              ],
-            },
-            { type: 'toggle', name: 'dryRun', label: 'Dry-run proposal only', checked: true },
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Declared checks',
-          children: [
-            buildChecksChecklist(app, ['manifest-check']),
-          ],
-        },
-        {
-          type: 'card',
-          title: 'Proposal & decision',
-          children: [
-            {
-              type: 'choice',
-              id: 'run-posture',
-              question: 'How should this app prepare its work?',
-              options: [
-                { id: 'standard', label: 'Standard run', description: 'Follow declared grants and checks' },
-                { id: 'dry-run', label: 'Dry-run first', description: 'Report planned changes before writing outputs' },
-              ],
-            },
-            {
-              type: 'row',
-              children: [
-                { type: 'action-button', id: 'btn-propose', action: 'propose-app-run', label: 'Propose app action', variant: 'primary', params: { app: name } },
-              ],
-            },
-          ],
-        },
-      ];
+      const firstOutput = Array.isArray(app?.outputs) && app.outputs.length
+        ? safeOutputExample(typeof app.outputs[0] === 'string' ? app.outputs[0] : app.outputs[0]?.glob, `out/${name}.md`)
+        : `out/${name}.md`;
+
+      leftCard = {
+        type: 'card',
+        title: '1. Run inputs',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'file-picker', name: 'targetFile', label: 'Worktree file', value: worktreeFiles[0] || '' },
+          { type: 'text-input', name: 'taskNote', label: 'Focus or note', value: '', placeholder: 'Optional note for this run…' },
+          { type: 'toggle', name: 'dryRun', label: 'Dry-run proposal only', checked: true },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-propose',
+                action: 'propose-app-run',
+                label: 'Run app',
+                variant: 'primary',
+                params: { app: name },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Output & checks',
+        subtitle: 'Outputs & checks',
+        children: [
+          { type: 'text', text: summary },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: firstOutput, label: firstOutput },
+            ],
+          },
+          buildChecksChecklist(app, ['manifest-check']),
+        ],
+      };
     }
 
     const view = {
       surfaceId: `preview:${name}`,
-      title: `${title} · App Mode Preview`,
-      components: [headerCard, contractCard, ...bodyCards],
+      title,
+      components: [
+        previewBanner,
+        {
+          type: 'row',
+          layout: 'workspace',
+          children: [leftCard, rightCard],
+        },
+      ],
     };
     const strip = {
       appName: name,
       appVersion: version,
       episodeId,
       actor: agent,
-      liveState: 'idle',
+      liveState: 'preview',
       needsYouCount: 0,
     };
     const hostContext = {

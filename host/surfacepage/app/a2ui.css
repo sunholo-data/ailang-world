@@ -93,6 +93,12 @@
   color: var(--sealWarnFg);
 }
 
+.a2ui-strip-state-preview {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--sub);
+}
+
 .a2ui-strip-needs {
   display: inline-flex;
   align-items: center;
@@ -114,8 +120,11 @@
 }
 
 .a2ui-strip-quit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--hCtl);
   background: var(--hBtn);
@@ -129,13 +138,27 @@
   background: var(--hBtnHover);
 }
 
+.a2ui-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--sub);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
 .a2ui-appmode-viewport {
   position: relative;
   z-index: 1;
   overflow: auto;
   isolation: isolate;
   contain: layout style;
-  padding: 20px 24px;
+  padding: 28px 32px 48px;
   background: var(--stageBg);
 }
 
@@ -143,29 +166,47 @@
 .a2ui-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: 960px;
+  gap: 18px;
+  max-width: 1060px;
   margin: 0 auto;
 }
 
 .a2ui-view-title {
   margin: 0;
   font-family: var(--display);
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
 .a2ui-view-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
 }
 
 .a2ui-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+
+.a2ui-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.a2ui-banner-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.a2ui-actions-row {
+  padding-top: 4px;
   gap: 10px;
 }
 
@@ -178,9 +219,54 @@
 .a2ui-card {
   background: var(--card);
   border: 1px solid var(--cardLine);
-  border-radius: var(--r);
+  border-radius: 10px;
   box-shadow: var(--shadow-sm);
   overflow: hidden;
+  min-width: 0;
+}
+
+.a2ui-card-banner {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: none;
+}
+
+.a2ui-card-banner .a2ui-card-body {
+  padding: 10px 14px;
+  gap: 6px;
+}
+
+.a2ui-card-banner .a2ui-text {
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.45;
+}
+
+.a2ui-card-banner .a2ui-grade {
+  margin-left: 0;
+}
+
+.a2ui-card-subtle {
+  background: var(--panel);
+  border-color: var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: none;
+}
+
+.a2ui-card-subtle .a2ui-card-head {
+  padding: 9px 12px;
+  background: transparent;
+}
+
+.a2ui-card-subtle .a2ui-card-title {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.a2ui-card-subtle .a2ui-card-body {
+  padding: 12px;
+  gap: 8px;
 }
 
 .a2ui-card-head {
@@ -188,27 +274,28 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 13px 18px;
   background: var(--cardHead);
   border-bottom: 1px solid var(--cardLine);
 }
 
 .a2ui-card-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .a2ui-card-sub {
-  font-size: 12px;
-  color: var(--sub);
+  font-size: 11.5px;
+  color: var(--faint);
 }
 
 .a2ui-card-body {
-  padding: 12px 14px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
 }
 
 .a2ui-text {
@@ -233,10 +320,35 @@
   vertical-align: middle;
 }
 
+/* Quiet provenance marker: always visible on unbound claims, warms on hover without visual clutter. */
 .a2ui-claimed {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 500;
+  padding: 0 5px;
+  line-height: 1.55;
+  opacity: 0.8;
+  transition: opacity 140ms, background 140ms, border-color 140ms, color 140ms;
+}
+
+.a2ui-claimed:hover {
+  opacity: 1;
   background: var(--sealWarnBg);
-  border: 1px solid var(--sealWarnBd);
+  border-color: var(--sealWarnBd);
   color: var(--sealWarnFg);
+}
+
+.a2ui-table td .a2ui-claimed {
+  font-size: 9px;
+  padding: 0 4px;
+  margin-left: 5px;
+  opacity: 0.58;
+}
+
+.a2ui-table tr:hover td .a2ui-claimed {
+  opacity: 0.92;
 }
 
 .a2ui-grade-verified {
@@ -246,7 +358,7 @@
 }
 
 .a2ui-grade-missing {
-  background: var(--panel);
+  background: var(--card);
   border: 1px solid var(--line);
   color: var(--sub);
 }
@@ -293,14 +405,22 @@
 
 .a2ui-table th,
 .a2ui-table td {
-  padding: 8px 10px;
+  padding: 10px 12px;
   text-align: left;
   border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+
+.a2ui-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .a2ui-table th {
   background: var(--cardHead);
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   color: var(--sub);
 }
 
@@ -311,7 +431,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .a2ui-step,
@@ -320,15 +440,22 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-radius: var(--r-sm);
   background: var(--panel);
   border: 1px solid var(--line);
 }
 
+.a2ui-step-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+}
+
 .a2ui-step-dot {
   width: 8px;
   height: 8px;
+  flex: none;
   border-radius: 50%;
   background: var(--ctl);
 }
@@ -339,7 +466,7 @@
 
 .a2ui-step-state,
 .a2ui-timeline-at {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--sub);
 }
 
@@ -385,13 +512,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 5px 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--sealConfinedBd);
   background: var(--sealConfinedBg);
   color: var(--sealConfinedFg);
-  font-size: 12.5px;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: filter 140ms, border-color 140ms;
+}
+
+.a2ui-inline-link:hover,
+.a2ui-object-link:hover,
+.a2ui-output-link:hover {
+  filter: brightness(0.96);
 }
 
 .a2ui-choice {
@@ -402,37 +537,91 @@
   background: var(--card);
 }
 
+.a2ui-card-body .a2ui-choice {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .a2ui-choice-q {
-  font-weight: 650;
-  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
+  padding: 0;
 }
 
 .a2ui-choice-opts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-top: 8px;
 }
 
-.a2ui-choice-btn,
-.a2ui-action-btn {
+.a2ui-choice-btn {
   display: inline-flex;
+  flex: 1 1 170px;
   flex-direction: column;
   align-items: flex-start;
-  padding: 7px 12px;
+  gap: 2px;
+  padding: 10px 14px;
   border-radius: var(--r-sm);
   border: 1px solid var(--hCtl);
   background: var(--btn);
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
+  transition: background 140ms, border-color 140ms;
+}
+
+.a2ui-choice-btn:hover:not(:disabled) {
+  background: var(--hBtnHover);
+  border-color: var(--ran);
+}
+
+.a2ui-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--btn);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, filter 140ms;
+}
+
+.a2ui-action-btn:hover:not(:disabled) {
+  background: var(--hBtnHover);
+  border-color: var(--ctl);
 }
 
 .a2ui-btn-primary {
-  background: var(--sealConfinedBg);
-  border-color: var(--sealConfinedBd);
-  color: var(--sealConfinedFg);
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 118, 110, 0.22);
+}
+
+.a2ui-btn-primary:hover:not(:disabled) {
+  background: #0d655e;
+  border-color: #0d655e;
+}
+
+[data-theme="slate"] .a2ui-btn-primary {
+  background: var(--ran);
+  border-color: var(--ran);
+  color: #0c1117;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="slate"] .a2ui-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .a2ui-choice-desc,
@@ -440,36 +629,74 @@
   font-size: 11.5px;
   font-weight: 400;
   color: var(--sub);
+  line-height: 1.4;
 }
 
 .a2ui-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 180px;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 
 .a2ui-field-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--sub);
 }
 
 .a2ui-input {
-  height: 34px;
-  padding: 0 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
   border-radius: var(--r-sm);
   border: 1px solid var(--hCtl);
   background: var(--btn);
   color: var(--text);
   font-size: 13px;
+  transition: border-color 140ms, box-shadow 140ms;
+}
+
+.a2ui-input:focus {
+  border-color: var(--ran);
+  box-shadow: 0 0 0 3px var(--halo);
+  outline: none;
 }
 
 .a2ui-toggle {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
   cursor: pointer;
+}
+
+.a2ui-toggle .a2ui-field-label {
+  color: var(--text);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.a2ui-toggle-input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--ran);
+  cursor: pointer;
+}
+
+@media (max-width: 820px) {
+  .a2ui-appmode-viewport {
+    padding: 18px 16px 36px;
+  }
+
+  .a2ui-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 }
 
 /* Timeline Apps card preview trigger and inline proposal receipt strip */

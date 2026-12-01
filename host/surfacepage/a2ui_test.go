@@ -395,8 +395,48 @@ for (const appEntry of previewApps) {
   assert(html.includes('UNVERIFIED'), appEntry.name + ' preview grade-badge must show UNVERIFIED');
   assert(!html.includes('data-a2ui-grade='), appEntry.name + ' preview must never spoof a verified grade');
   assert(!html.includes('../escape.txt'), appEntry.name + ' file-picker must filter unsafe worktree paths');
-  assert(html.includes('data-a2ui-action='), appEntry.name + ' must include interactive action buttons');
-  assert(html.includes('data-a2ui-choice-id='), appEntry.name + ' must include interactive choice');
+  assert(html.includes('Sample preview of '), appEntry.name + ' must include calm preview banner');
+  assert(html.includes('Row 274 M2'), appEntry.name + ' banner must mention Row 274 M2');
+  assert(html.includes('a2ui-workspace'), appEntry.name + ' must use 2-column workspace layout');
+  assert(html.includes('data-a2ui-action=') || html.includes('data-a2ui-choice-id='), appEntry.name + ' must include interactive proposal or decision control');
+  assert(html.includes('data-a2ui-output-ref='), appEntry.name + ' must include clickable output-link');
   assert.equal(spec.strip.appName, appEntry.name);
+  assert.equal(spec.strip.liveState, 'preview');
+  const previewStripHTML = A2UI.renderWorldStripHTML(spec.strip);
+  assert(previewStripHTML.includes('data-world-strip-live-state="preview"'), appEntry.name + ' strip must show preview state');
+  assert(previewStripHTML.includes('Esc'), appEntry.name + ' strip Quit button must hint Esc');
+
+  if (appEntry.name === 'docparse-convert') {
+    assert(html.includes('1. Pick documents to convert'));
+    assert(html.includes('2. Converted Markdown &amp; verification'));
+    assert(html.includes('Convert selected files'));
+    assert(html.includes('a2ui-btn-primary'));
+    assert(html.includes('data-a2ui-type="file-picker"'));
+    assert(!html.includes('data-a2ui-type="chart"'), 'docparse-convert should have no unrelated chart clutter');
+    assert(!html.includes('data-a2ui-type="timeline"'), 'docparse-convert should have no unrelated timeline clutter');
+  } else if (appEntry.name === 'repo-health-audit') {
+    assert(html.includes('1. Audit scope'));
+    assert(html.includes('2. Findings &amp; report'));
+    assert(html.includes('Run health audit'));
+    assert(html.includes('a2ui-btn-primary'));
+    assert(html.includes('out/health-report.md'));
+  } else if (appEntry.name === 'docs-brief') {
+    assert(html.includes('1. Brief inputs'));
+    assert(html.includes('2. Output brief &amp; checks'));
+    assert(html.includes('Draft brief'));
+    assert(html.includes('data-a2ui-choice-id="audience"'));
+    assert(html.includes('out/brief.md'));
+  } else if (appEntry.name === 'pr-review-packet') {
+    assert(html.includes('1. Review checklist'));
+    assert(html.includes('2. Review decision'));
+    assert(html.includes('data-a2ui-choice-id="review-decision"'));
+    assert(html.includes('Approve PR'));
+    assert(html.includes('Request changes'));
+    assert(html.includes('out/review.md'));
+  } else {
+    assert(html.includes('1. Run inputs'));
+    assert(html.includes('2. Output &amp; checks'));
+    assert(html.includes('a2ui-btn-primary'));
+  }
 }
 `
