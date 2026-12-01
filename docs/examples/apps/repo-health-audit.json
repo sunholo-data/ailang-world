@@ -1,0 +1,25 @@
+{
+  "schema": "world/app/v1",
+  "name": "repo-health-audit",
+  "title": "Repo health audit",
+  "summary": "Run tests, static checks, and scan open TODOs across a repository, emitting a checked Markdown health report.",
+  "preset": {
+    "agent": "claude",
+    "launch": { "mode": "headless", "deadline_s": 1800 },
+    "ttl_s": 7200,
+    "grants": [
+      { "effect": "Workspace.Read", "scope": "worktree", "budget": 2000 },
+      { "effect": "Workspace.Write", "scope": "worktree", "budget": 200 },
+      { "effect": "Workspace.Exec", "scope": "worktree", "budget": 50 }
+    ],
+    "exec_profile": "go-test",
+    "checks": [
+      { "name": "go-test", "argv": ["go", "test", "./..."], "timeout_s": 600 },
+      { "name": "go-vet", "argv": ["go", "vet", "./..."], "timeout_s": 300 }
+    ]
+  },
+  "outputs": [
+    { "kind": "file", "glob": "reports/repo-health-*.md", "check": "go-test" }
+  ],
+  "views": ["card", "checklist", "table", "grade-badge", "output-link", "object-link"]
+}
