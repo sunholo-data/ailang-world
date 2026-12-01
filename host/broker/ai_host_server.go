@@ -236,7 +236,11 @@ type AIHostServerConfig struct {
 	ReadTimeout time.Duration
 	// WriteTimeout caps writing a response to a client connection (default 30s).
 	WriteTimeout time.Duration
+	// RunTimeout bounds the server's lifetime context (default 1h).
+	RunTimeout time.Duration
 }
+
+const defaultAIHostRunTimeout = time.Hour
 
 // AIHostServer serves the NDJSON v1 AI host-handler protocol over a per-run
 // Unix domain socket (0600 inside a 0700 directory).
@@ -345,7 +349,12 @@ func NewAIHostServer(cfg AIHostServerConfig) (*AIHostServer, error) {
 		writeTimeout = defaultAIHostWriteTimeout
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	runTimeout := cfg.RunTimeout
+	if runTimeout <= 0 {
+		runTimeout = defaultAIHostRunTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	srv := &AIHostServer{
 		socketDir:       sockDir,
 		socketPath:      sockPath,
