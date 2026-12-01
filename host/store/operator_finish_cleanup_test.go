@@ -1,8 +1,10 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/hashref"
@@ -30,6 +32,13 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		t.Helper()
 		before := cardState(t, c)
 		if err := op(); !errors.Is(err, ErrOperatorConflict) || cardState(t, c) != before {
+			t.Fatalf("cleanup CAS crossed its fence: %v", err)
+		}
+	}
+	refuseExact := func(t *testing.T, op func() error) {
+		t.Helper()
+		before := cleanupStoreEvidence(t, c)
+		if err := op(); !errors.Is(err, ErrOperatorConflict) || cleanupStoreEvidence(t, c) != before {
 			t.Fatalf("cleanup CAS crossed its fence: %v", err)
 		}
 	}
@@ -74,6 +83,21 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 			t.Fatalf("cleanup selector did not read the oldest eligible action: %s, %v", got.ID, err)
 		}
 	})
+	t.Run("next-record-version", func(t *testing.T) {
+		const q = "UPDATE operator_action_steps SET version=? WHERE kind='record' AND identity=?"
+		operatorExec(t, c, q, 2, key.Identity)
+		defer operatorExec(t, c, q, 3, key.Identity)
+		before := cleanupStoreEvidence(t, c)
+		row, err := c.NextOperatorFinishCleanup(ctx)
+		if !errors.Is(err, ErrOperatorMissing) || row.ID != "" || cleanupStoreEvidence(t, c) != before {
+			t.Fatalf("cleanup selected a non-v3 record: %q, %v", row.ID, err)
+		}
+	})
+	t.Run("reserve-wrong-action-digest", func(t *testing.T) {
+		wrong := key
+		wrong.Action.Digest[0] ^= 1
+		refuseExact(t, func() error { return c.ReserveOperatorFinishCleanup(ctx, wrong, step.Receipt, target, now) })
+	})
 	if err := c.ReserveOperatorFinishCleanup(ctx, key, step.Receipt, target, now); err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +126,25 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		padded := append(append([]byte(nil), pinned.Receipt...), '\n')
 		refuse(t, func() error { return c.AdvanceOperatorFinishCleanup(ctx, key, step.Receipt, padded, "detach", 1) })
 	})
+	t.Run("advance-targets-version", func(t *testing.T) {
+		const q = "UPDATE operator_action_steps SET version=? WHERE kind='cleanup' AND identity=?"
+		operatorExec(t, c, q, 2, cas.ID+":targets")
+		defer operatorExec(t, c, q, 1, cas.ID+":targets")
+		refuseExact(t, func() error { return advance("detach", 1) })
+	})
 	for _, version := range []int64{1, 2} {
 		if err := advance("detach", version); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Run("premature-success", func(t *testing.T) { refuse(t, complete) })
+	padded := append(append([]byte(nil), pinned.Receipt...), '\n')
+	const editCleanupReceipt = "UPDATE operator_action_steps SET receipt=? WHERE kind='cleanup' AND identity=?"
+	t.Run("advance-detach-receipt", func(t *testing.T) {
+		operatorExec(t, c, editCleanupReceipt, padded, cas.ID+":detach")
+		defer operatorExec(t, c, editCleanupReceipt, pinned.Receipt, cas.ID+":detach")
+		refuseExact(t, func() error { return advance("revoke", 1) })
+	})
 	for _, version := range []int64{1, 2} {
 		if err := advance("revoke", version); err != nil {
 			t.Fatal(err)
@@ -117,6 +154,24 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		padded := append(append([]byte(nil), step.Receipt...), '\n')
 		refuse(t, func() error { return c.CompleteOperatorFinishCleanup(ctx, key, padded, pinned.Receipt, now) })
 	})
+	t.Run("complete-not-awaiting", func(t *testing.T) {
+		// Uncertain keeps the owner and evidence, so only the state predicate
+		// can refuse this otherwise complete set of observed steps.
+		operatorExec(t, c, "UPDATE operator_actions SET state='uncertain' WHERE id=?", cas.ID)
+		defer operatorExec(t, c, "UPDATE operator_actions SET state='awaiting-pr-confirmation' WHERE id=?", cas.ID)
+		refuseExact(t, complete)
+	})
+	t.Run("complete-step-receipt", func(t *testing.T) {
+		operatorExec(t, c, editCleanupReceipt, padded, cas.ID+":revoke")
+		defer operatorExec(t, c, editCleanupReceipt, pinned.Receipt, cas.ID+":revoke")
+		refuseExact(t, complete)
+	})
+	t.Run("complete-step-version", func(t *testing.T) {
+		const q = "UPDATE operator_action_steps SET version=? WHERE kind='cleanup' AND identity=?"
+		operatorExec(t, c, q, 2, cas.ID+":revoke")
+		defer operatorExec(t, c, q, 3, cas.ID+":revoke")
+		refuseExact(t, complete)
+	})
 	if err := complete(); err != nil {
 		t.Fatal(err)
 	}
@@ -125,4 +180,15 @@ func TestOperatorFinishCleanupCAS(t *testing.T) {
 		t.Fatalf("complete cleanup: %+v %v", got, err)
 	}
 	t.Run("repeat-terminal", func(t *testing.T) { refuse(t, complete) })
+}
+
+// The migrated fixture uses a real file. Read it directly to include columns
+// and tables that cardState does not project, such as credential rows.
+func cleanupStoreEvidence(t *testing.T, c *Credentials) [32]byte {
+	t.Helper()
+	raw, err := os.ReadFile(c.display)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha256.Sum256(raw)
 }
