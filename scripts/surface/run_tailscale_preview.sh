@@ -22,10 +22,7 @@ BIND="${BIND:-127.0.0.1}"
 PORT="${PORT:-7649}"
 DAEMON_PORT="${DAEMON_PORT:-7648}"
 SCRATCH_DIR="${SCRATCH_DIR:-/tmp/ailang-world-preview}"
-BRANCH="${BRANCH:-$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo dev)}"
-if [[ "${BRANCH}" == "HEAD" || -z "${BRANCH}" ]]; then
-  BRANCH="dev"
-fi
+BRANCH="${BRANCH:-origin/dev}"
 
 # Never touch the operator's real World store.
 if [[ "${SCRATCH_DIR}" == "${HOME}/.ailang/world"* ]]; then
@@ -45,8 +42,10 @@ APPS_DIR="${REPO_ROOT}/docs/examples/apps"
 echo "Building ailang-worldd into ${BIN} ..."
 (cd "${REPO_ROOT}" && go build -o "${BIN}" ./cmd/ailang-worldd)
 
-# Write a 0600 surface-follow config pointing at this worktree.
+# Write a 0600 surface-follow config pointing at this worktree's origin/dev (and ailang-parse if present).
 umask 077
+AILANG_PARSE_REPO="${HOME}/dev/sunholo-data/ailang-parse"
+if [[ -d "${AILANG_PARSE_REPO}/.git" ]]; then
 cat > "${FOLLOW_CFG}" <<EOF
 {
   "schema": "world/surface-follow-config/v1",
@@ -56,11 +55,34 @@ cat > "${FOLLOW_CFG}" <<EOF
       "repo": "${REPO_ROOT}",
       "charter": "design_docs/world-mission.md",
       "branch": "${BRANCH}",
-      "limit": 80
+      "limit": 200
+    },
+    {
+      "id": "ailang-parse",
+      "repo": "${AILANG_PARSE_REPO}",
+      "charter": "README.md",
+      "branch": "main",
+      "limit": 200
     }
   ]
 }
 EOF
+else
+cat > "${FOLLOW_CFG}" <<EOF
+{
+  "schema": "world/surface-follow-config/v1",
+  "repos": [
+    {
+      "id": "world",
+      "repo": "${REPO_ROOT}",
+      "charter": "design_docs/world-mission.md",
+      "branch": "${BRANCH}",
+      "limit": 200
+    }
+  ]
+}
+EOF
+fi
 chmod 0600 "${FOLLOW_CFG}"
 
 DAEMON_PID=""
