@@ -18,9 +18,18 @@ import (
 
 const surfaceCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
+// surfaceAppCSP extends surfaceCSP for GET /surface only (R2, w-world-surface-outputs.md):
+// images and media load strictly from 'self' (through /surface/blob).
+const surfaceAppCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 func setSurfaceHeaders(w http.ResponseWriter) {
 	setWorkbenchHeaders(w)
 	w.Header().Set("Content-Security-Policy", surfaceCSP)
+}
+
+func setSurfaceAppHeaders(w http.ResponseWriter) {
+	setWorkbenchHeaders(w)
+	w.Header().Set("Content-Security-Policy", surfaceAppCSP)
 }
 
 func writeSurfaceError(w http.ResponseWriter, status int, class, message string) {
@@ -74,7 +83,7 @@ func (d *Daemon) handleSurface(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	setSurfaceHeaders(w)
+	setSurfaceAppHeaders(w)
 	w.WriteHeader(status)
 	_, _ = w.Write(surfacepage.ShellWithDraftCatalog(d.cfg.SurfaceDraftCatalog))
 }

@@ -40,7 +40,7 @@ func TestSurfaceAppRoutes(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s status = %d, want %d", target, w.Code, status)
 		}
-		for k, v := range map[string]string{"Content-Security-Policy": surfaceCSP, "Content-Type": "text/html; charset=utf-8",
+		for k, v := range map[string]string{"Content-Security-Policy": surfaceAppCSP, "Content-Type": "text/html; charset=utf-8",
 			"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
 			if got := w.Header().Get(k); got != v {
 				t.Errorf("%s: %s = %q, want %q", target, k, got, v)

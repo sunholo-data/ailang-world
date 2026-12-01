@@ -2,6 +2,8 @@ package surfacefollow
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -19,16 +21,24 @@ const filePreviewBytes = 128 << 10
 const MaxPreviewPath = 4096
 
 type FilePreview struct {
-	Path        string   `json:"path"`
-	Status      string   `json:"status"`
-	Merge       string   `json:"merge,omitempty"`
-	Commit      string   `json:"commit,omitempty"`
-	SourceLabel string   `json:"sourceLabel,omitempty"`
-	Kind        string   `json:"kind"`
-	Size        FileSize `json:"size"`
-	Text        *string  `json:"text,omitempty"`
-	Diff        string   `json:"diff,omitempty"`
-	Truncated   bool     `json:"truncated,omitempty"`
+	Path          string    `json:"path"`
+	Status        string    `json:"status"`
+	Merge         string    `json:"merge,omitempty"`
+	Commit        string    `json:"commit,omitempty"`
+	SourceLabel   string    `json:"sourceLabel,omitempty"`
+	Kind          string    `json:"kind"`
+	Mime          string    `json:"mime,omitempty"`
+	Size          FileSize  `json:"size"`
+	SHA256        *FileHash `json:"sha256,omitempty"`
+	BlobAvailable bool      `json:"blobAvailable,omitempty"`
+	Text          *string   `json:"text,omitempty"`
+	Diff          string    `json:"diff,omitempty"`
+	Truncated     bool      `json:"truncated,omitempty"`
+}
+
+type FileHash struct {
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 type FileSize struct {
@@ -75,17 +85,42 @@ func ReadCommittedFileVersion(ctx context.Context, repo Repo, commit, path strin
 		p.Kind = "submodule"
 	case entry.size == nil:
 		return FilePreview{}, errFilePreview
+	case *entry.size > MaxBlobBytes:
+		p.Kind = "too-large"
 	case *entry.size > filePreviewBytes:
+		p.BlobAvailable = true
+		if isMediaExtension(path) {
+			raw, err := git("cat-file", "blob", entry.oid)
+			if err != nil || int64(len(raw)) != *entry.size || !want.IsZero() && hashref.SumSHA256([]byte(raw)) != want {
+				return FilePreview{}, errFilePreview
+			}
+			sum := sha256.Sum256([]byte(raw))
+			p.SHA256 = &FileHash{After: hex.EncodeToString(sum[:])}
+			if kind, mime, inline := classifyBlob(path, []byte(raw)); inline {
+				p.Kind, p.Mime = kind, mime
+				return p, nil
+			}
+		}
 		p.Kind = "too-large"
 	default:
+		p.BlobAvailable = true
 		text, err := git("cat-file", "blob", entry.oid)
 		if err != nil || int64(len(text)) != *entry.size || !want.IsZero() && hashref.SumSHA256([]byte(text)) != want {
 			return FilePreview{}, errFilePreview
 		}
+		sum := sha256.Sum256([]byte(text))
+		p.SHA256 = &FileHash{After: hex.EncodeToString(sum[:])}
+		if kind, mime, inline := classifyBlob(path, []byte(text)); inline {
+			p.Kind, p.Mime = kind, mime
+			if mime == "image/svg+xml" && previewText(text) {
+				p.Text = &text
+			}
+			return p, nil
+		}
 		if previewText(text) {
 			p.Kind, p.Text = "text", &text
 		} else {
-			p.Kind = "binary"
+			p.Kind, p.Mime = "binary", "application/octet-stream"
 		}
 		return p, nil
 	}
@@ -144,7 +179,29 @@ func ReadFilePreview(ctx context.Context, repo Repo, merge string, change surfac
 	if effective.size == nil {
 		return FilePreview{}, errFilePreview
 	}
+	if *effective.size > MaxBlobBytes {
+		p.Kind = "too-large"
+		return p, nil
+	}
+	p.BlobAvailable = true
 	if *effective.size > filePreviewBytes {
+		if isMediaExtension(change.Path) {
+			raw, err := git("cat-file", "blob", effective.oid)
+			if err != nil || int64(len(raw)) != *effective.size {
+				return FilePreview{}, errFilePreview
+			}
+			sum := sha256.Sum256([]byte(raw))
+			hashHex := hex.EncodeToString(sum[:])
+			if change.Status == "D" {
+				p.SHA256 = &FileHash{Before: hashHex}
+			} else {
+				p.SHA256 = &FileHash{After: hashHex}
+			}
+			if kind, mime, inline := classifyBlob(change.Path, []byte(raw)); inline {
+				p.Kind, p.Mime = kind, mime
+				return p, nil
+			}
+		}
 		p.Kind = "too-large"
 		return p, nil
 	}
@@ -152,11 +209,25 @@ func ReadFilePreview(ctx context.Context, repo Repo, merge string, change surfac
 	if err != nil || int64(len(text)) != *effective.size {
 		return FilePreview{}, errFilePreview
 	}
-	if !previewText(text) {
-		p.Kind = "binary"
-		return p, nil
+	sum := sha256.Sum256([]byte(text))
+	hashHex := hex.EncodeToString(sum[:])
+	if change.Status == "D" {
+		p.SHA256 = &FileHash{Before: hashHex}
+	} else {
+		p.SHA256 = &FileHash{After: hashHex}
 	}
-	p.Kind, p.Text = "text", &text
+	if kind, mime, inline := classifyBlob(change.Path, []byte(text)); inline {
+		p.Kind, p.Mime = kind, mime
+		if mime != "image/svg+xml" || !previewText(text) {
+			return p, nil
+		}
+		p.Text = &text
+	} else if !previewText(text) {
+		p.Kind, p.Mime = "binary", "application/octet-stream"
+		return p, nil
+	} else {
+		p.Kind, p.Text = "text", &text
+	}
 	// Diff only bounded regular blobs. Type changes and an oversized or binary
 	// prior copy can still show the effective text independently.
 	for _, entry := range entries {
@@ -168,7 +239,14 @@ func ReadFilePreview(ctx context.Context, repo Repo, merge string, change surfac
 		}
 		if entry.oid != effective.oid {
 			other, err := git("cat-file", "blob", entry.oid)
-			if err != nil || int64(len(other)) != *entry.size || !previewText(other) {
+			if err != nil || int64(len(other)) != *entry.size {
+				return p, nil
+			}
+			otherSum := sha256.Sum256([]byte(other))
+			if p.SHA256 != nil && p.SHA256.Before == "" {
+				p.SHA256.Before = hex.EncodeToString(otherSum[:])
+			}
+			if !previewText(other) {
 				return p, nil
 			}
 		}
