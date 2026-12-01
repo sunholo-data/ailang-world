@@ -98,8 +98,11 @@ func (c *Credentials) FailOperatorFinishPush(ctx context.Context, key OperatorSt
 	cas := key.Action
 	res, err := c.db.ExecContext(ctx, `UPDATE operator_actions SET state='failed', owner=NULL, terminal_at=?, generation=generation+1
 		WHERE id=? AND digest=? AND generation=? AND owner=? AND kind='finish' AND state='awaiting-pr-confirmation'
-		AND EXISTS (SELECT 1 FROM operator_action_steps p WHERE p.action_id=operator_actions.id
-			AND p.kind='push' AND p.identity=? AND p.owner=operator_actions.owner AND p.phase='reserved' AND p.version=2)`,
+		AND EXISTS (SELECT 1 FROM operator_action_steps p JOIN verb_requests v ON v.request_id=operator_actions.v3_id
+			WHERE p.action_id=operator_actions.id AND p.kind='push' AND p.identity=? AND p.owner=operator_actions.owner
+			AND p.phase='reserved' AND p.version=2 AND v.outcome='approved' AND p.identity=v.request_id||'@'||v.decision_ref)
+		AND (SELECT count(*) FROM operator_action_steps p WHERE p.action_id=operator_actions.id AND p.kind='push')=1
+		AND `+finishNoLaterRemoteStep,
 		now, cas.ID, cas.Digest[:], cas.Generation, key.Owner, key.Identity)
 	return operatorChangedOne(res, err)
 }
