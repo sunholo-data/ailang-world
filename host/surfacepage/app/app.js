@@ -242,7 +242,7 @@
   // The app mark: a 2×2 tile grid, so an app never reads as a commit or an episode step.
   const appGlyph = (size, colour = APP_INK) => `<svg class="g app-glyph" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" focusable="false"><rect x="1" y="1" width="6" height="6" rx="1.6" fill="${colour}"/><rect x="9" y="1" width="6" height="6" rx="1.6" fill="${colour}" opacity="0.55"/><rect x="1" y="9" width="6" height="6" rx="1.6" fill="${colour}" opacity="0.55"/><rect x="9" y="9" width="6" height="6" rx="1.6" fill="${colour}"/></svg>`;
   function withApps(D, apps) {
-    const list = (Array.isArray(apps) ? apps : []).filter(a => a && a.name && a.state === 'published');
+    const list = (Array.isArray(apps) ? apps : []).filter(a => a && a.name && (a.state === 'published' || a.state === 'published-local-differs'));
     if (!D || !Array.isArray(D.lanes) || !list.length) return D;
     const states = [], links = [], catalog = [];
     for (const a of list) {
@@ -263,7 +263,10 @@
       runs.sort((x, y) => String(y.at).localeCompare(String(x.at)));
       // What the app is, so it stays reachable from the lane head wherever the timeline is scrolled.
       catalog.push({ name: a.name, title, version: a.version, summary: a.summary || '', publishedAt: a.published_at || '', publishId: pub.id,
-        agent: a.agent || '', mode: a.mode || '', grants: (a.grants || []).map(g => g.effect).filter(Boolean),
+        agent: a.agent || '', mode: a.mode || '', repoKind: a.repo_kind || '', state: a.state || '',
+        grants: (a.grants || []).map(g => g.effect).filter(Boolean),
+        grantDetails: Array.isArray(a.grants) ? a.grants : [],
+        views: Array.isArray(a.views) ? a.views : [],
         checks: a.checks || [], outputs: a.outputs || [], launchable: Boolean(a.launchable), runs });
     }
     // The shelf leads with the apps used most recently (last run, else publish time).
@@ -2473,9 +2476,115 @@
       <div class="ap-row"><span class="ap-k">May use</span><span class="ap-v">${tags(c.grants)}</span></div>
       ${c.outputs.length ? `<div class="ap-row"><span class="ap-k">Makes</span><span class="ap-v">${tags(c.outputs, 'mono')}</span></div>` : ''}
       ${c.checks.length ? `<div class="ap-row"><span class="ap-k">Checked by</span><span class="ap-v">${tags(c.checks, 'mono')}</span></div>` : ''}
+      <div class="ap-actions"><button type="button" class="ap-preview-btn" data-app-preview="${esc(c.name)}">Open App Preview</button></div>
       <div class="ap-sec">Runs · ${c.runs.length}</div>${runs}
       <div class="ap-foot">${c.launchable ? 'Published, so it can be launched once launching from an app lands (row 274 M2).' : 'Not launchable: only published apps launch.'}${c.runs.length ? ' Runs are matched by the app named in the episode task.' : ''}</div>
     </div>`;
+  }
+  let appModeCtrl = null, appModeHost = null, appModeOpener = null;
+  function closeAppPreview() {
+    if (appModeCtrl) { try { appModeCtrl.destroy(); } catch (_) {} appModeCtrl = null; }
+    if (appModeHost) { appModeHost.remove(); appModeHost = null; }
+    const opener = appModeOpener;
+    appModeOpener = null;
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+  }
+  function recentPreviewWorktreeFiles() {
+    const out = [];
+    if (!T || !N) return out;
+    for (const node of Object.values(N)) {
+      if (!Array.isArray(node.files)) continue;
+      for (const f of node.files) {
+        const p = typeof f === 'string' ? f : f?.path;
+        if (typeof p === 'string' && window.WorldA2UI?.isSafeWorktreePath?.(p) && !out.includes(p)) {
+          out.push(p);
+          if (out.length >= 12) return out;
+        }
+      }
+    }
+    return out;
+  }
+  function openAppPreview(appName, openerEl) {
+    const A2UI = window.WorldA2UI;
+    if (!A2UI || typeof A2UI.mountAppMode !== 'function' || typeof A2UI.buildAppPreviewView !== 'function') {
+      say('App Mode preview is unavailable');
+      return;
+    }
+    const cat = (T && T.appsKey && LANES[T.appsKey]?.catalog) || [];
+    const entry = cat.find(c => c.name === appName) || APPS.find(a => a && a.name === appName);
+    if (!entry) { say(`App ${appName} not found`); return; }
+    closeAppPreview();
+    appModeOpener = openerEl || document.activeElement;
+    const spec = A2UI.buildAppPreviewView(entry, { worktreeFiles: recentPreviewWorktreeFiles() });
+    const host = document.createElement('div');
+    host.id = 'app-mode-host';
+    host.className = 'a2ui-preview-host';
+    host.setAttribute('role', 'dialog');
+    host.setAttribute('aria-modal', 'true');
+    host.setAttribute('aria-label', `${entry.title || entry.name} App Mode preview`);
+    const mountEl = document.createElement('div');
+    mountEl.className = 'a2ui-preview-mount';
+    const receiptEl = document.createElement('aside');
+    receiptEl.className = 'a2ui-preview-receipt';
+    receiptEl.setAttribute('aria-live', 'polite');
+    receiptEl.hidden = true;
+    host.appendChild(mountEl);
+    host.appendChild(receiptEl);
+    document.body.appendChild(host);
+    appModeHost = host;
+    const showReceipt = (badge, meta, payload) => {
+      const json = JSON.stringify(payload, null, 2);
+      receiptEl.innerHTML = `<div class="a2ui-receipt-head">` +
+        `<span class="a2ui-badge a2ui-receipt-badge">${esc(badge)}</span>` +
+        `<span class="a2ui-receipt-meta">${esc(meta)}</span>` +
+        `<button type="button" class="a2ui-receipt-close" data-a2ui-receipt-dismiss="true">Dismiss</button>` +
+        `</div><pre class="a2ui-receipt-json mono">${esc(json)}</pre>`;
+      receiptEl.hidden = false;
+      host.classList.add('has-receipt');
+    };
+    receiptEl.addEventListener('click', ev => {
+      if (ev.target.closest('[data-a2ui-receipt-dismiss]')) {
+        receiptEl.hidden = true;
+        host.classList.remove('has-receipt');
+      }
+    });
+    appModeCtrl = A2UI.mountAppMode(mountEl, {
+      strip: spec.strip,
+      view: spec.view,
+      hostContext: spec.hostContext,
+      onProposal: packet => {
+        const label = packet.kind === 'decision'
+          ? `Decision "${packet.choiceId}" -> "${packet.optionId}" (preview only — no effects executed)`
+          : `Action "${packet.action}" (preview only — no effects executed)`;
+        showReceipt(packet.kind === 'decision' ? 'DECISION RECEIPT' : 'PROPOSAL RECEIPT', label, packet);
+      },
+      onOutputOpen: ({ outputRef }) => {
+        showReceipt('OUTPUT LINK', 'Same-state output path (opened via /surface/blob in a live episode)', {
+          kind: 'output-open-preview',
+          app: entry.name,
+          outputRef,
+          note: 'Preview only — no effects executed',
+        });
+      },
+      onObjectOpen: ({ objectRef }) => {
+        showReceipt('OBJECT LINK', 'Bound World object reference (preview)', {
+          kind: 'object-open-preview',
+          app: entry.name,
+          objectRef,
+        });
+      },
+      onNeedsYou: ({ episodeId, count }) => {
+        showReceipt('NEEDS YOU', 'World strip routes to pending approvals without stopping the episode', {
+          kind: 'needs-you-preview',
+          episodeId,
+          pendingCount: count,
+        });
+      },
+      onQuit: () => {
+        closeAppPreview();
+      },
+    });
+    host.querySelector('[data-world-strip-quit]')?.focus({ preventScroll: true });
   }
   function laneHead(key, y) {
     const l = LANES[key];
@@ -4564,6 +4673,8 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const ap = e.target.closest('[data-app-preview]');
+    if (ap) { e.stopPropagation(); return openAppPreview(ap.dataset.appPreview, ap); }
     const ar = e.target.closest('[data-app-run]');
     if (ar) { document.querySelectorAll('[data-app-pop]').forEach(p => { p.hidden = true; }); return open(ar.dataset.appRun); }
     const ac = e.target.closest('[data-app-chip], [data-app-open]');
@@ -4791,6 +4902,7 @@
   });
   const onRow = row => Object.keys(DISP).filter(id => DISP[id].row === row).sort((a, b) => DISP[a].x - DISP[b].x);
   document.addEventListener('keydown', e => {
+    if (appModeCtrl) return;
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.closest?.('dialog, #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
     if (e.target.closest?.('.camera-angles') && k === 'Enter') return;

@@ -471,3 +471,107 @@
   gap: 8px;
   cursor: pointer;
 }
+
+/* Timeline Apps card preview trigger and inline proposal receipt strip */
+.app-pop .ap-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.app-pop .ap-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--sealConfinedBd);
+  background: var(--sealConfinedBg);
+  color: var(--sealConfinedFg);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.app-pop .ap-preview-btn:hover {
+  filter: brightness(0.96);
+}
+
+.a2ui-preview-host {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.a2ui-preview-host.has-receipt .a2ui-appmode-viewport {
+  padding-bottom: 220px;
+}
+
+.a2ui-preview-receipt {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 65;
+  max-width: 960px;
+  margin: 0 auto;
+  border-radius: var(--r);
+  border: 1.5px solid var(--sealConfinedBd);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.a2ui-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--cardHead);
+  border-bottom: 1px solid var(--cardLine);
+  font-size: 12px;
+}
+
+.a2ui-receipt-badge {
+  margin-left: 0;
+  background: var(--sealConfinedBg);
+  border: 1px solid var(--sealConfinedBd);
+  color: var(--sealConfinedFg);
+}
+
+.a2ui-receipt-meta {
+  color: var(--sub);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.a2ui-receipt-close {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--btn);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.a2ui-receipt-json {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 150px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.45;
+  background: var(--panel);
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
