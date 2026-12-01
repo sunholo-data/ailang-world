@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
@@ -96,6 +97,11 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	nothing := func() func() { return func() {} }
 	p.linkRow(t, "pending", row, func() string { return "/surface/confirm/" + card.Request }, nothing)
 
+	for _, name := range []string{"f6-title-only", "f6-head-title"} {
+		t.Run("readback/"+name, func(t *testing.T) {
+			p.titleMismatch(t, awaiting, card, r, name == "f6-head-title")
+		})
+	}
 	v3, requestRef := p.confirmFinishCard(t, awaiting, card)
 	t.Run("readback/objects-narrow", func(t *testing.T) {
 		for _, c := range []struct {
@@ -422,4 +428,82 @@ func (p finishRechecks) confirmFinishCard(t *testing.T, awaiting store.OperatorA
 	// judge-454 N4: the runner may read exactly these two world objects, by GET only.
 	*p.objects = []string{"/v1/objects/" + v3.DecisionRef, "/v1/objects/" + decided.RequestRef}
 	return v3, decided.RequestRef
+}
+
+// Exercise F6 with a canonical request whose signature, scope title digest
+// and actual World decision all agree, at the exact retained Git SHA.
+func (p finishRechecks) titleMismatch(t *testing.T, row store.OperatorActionRow, original store.OperatorFinishCard, req approval.VerbRequest, moveHead bool) {
+	t.Helper()
+	ctx, f := activationTestContext(t), p.f
+	scope, err := broker.ParseFinishApprovalScope(req.Scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, nextID := req.Title+" (changed)", "vr-0000000000000abc"
+	if moveHead {
+		title, nextID = req.Title+" (also moved)", "vr-0000000000000abd"
+	}
+	scope.TitleSHA256 = finishSHA([]byte(title))
+	_, canon, err := finishVerbRequest(surfaceFinish{ep: row.Episode, sha: original.SHA, argv: req.Argv,
+		scope: scope, scopeText: broker.FormatFinishApprovalScope(scope), title: title, body: req.Body,
+		committer: req.Committer, protected: req.Protected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := original
+	card.Request, card.Bytes = nextID, canon
+	card.Digest, card.Challenge = finishSHA(canon), finishSHA([]byte(card.Request))
+	const link = "UPDATE operator_action_steps SET identity=?,receipt=? WHERE action_id=? AND kind='v3-card'"
+	const action = "UPDATE operator_actions SET v3_id=? WHERE id=?"
+	put := func(t *testing.T, c store.OperatorFinishCard) {
+		t.Helper()
+		if err := runnerWrite(f.creds, func(db *store.Credentials) error {
+			return db.PutVerbRequest(ctx, c.Row(row.Episode), c.CreatedAt)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", original.Request)
+	p.exec(t, link, card.Request, recordFixtureJSON(t, card), row.ID)
+	p.exec(t, action, card.Request, row.ID)
+	put(t, card)
+	objects, reads, now := *p.objects, *p.objectReads, f.now
+	defer func() {
+		*p.objects, *p.objectReads, f.now = objects, reads, now
+		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", card.Request)
+		p.exec(t, link, original.Request, recordFixtureJSON(t, original), row.ID)
+		p.exec(t, action, original.Request, row.ID)
+		put(t, original)
+	}()
+	row.V3ID = card.Request
+	p.confirmFinishCard(t, row, card)
+	f.now = card.CreatedAt + 20
+	repo, wt := f.f.r.f, f.path()
+	git := func(args ...string) string { return presetGit(t, repo, append([]string{"-C", wt}, args...)...) }
+	if git("rev-parse", "HEAD") != original.SHA || git("log", "-1", "--format=%s", "HEAD") != req.Title {
+		t.Fatal("title mismatch requires the exact retained HEAD and original title")
+	}
+	ref := "refs/heads/" + p.start.Branch
+	if moveHead {
+		git("update-ref", ref, p.start.Base.SHA, original.SHA)
+		defer git("update-ref", ref, original.SHA, p.start.Base.SHA)
+		if git("log", "-1", "--format=%s", "HEAD") == title {
+			t.Fatal("double witness needs a different title at the moved HEAD")
+		}
+	}
+	admin := git("rev-parse", "--absolute-git-dir")
+	files := []string{filepath.Join(wt, ".git"), filepath.Join(admin, "HEAD"),
+		filepath.Join(admin, "index"), filepath.Join(admin, "commondir"), filepath.Join(admin, "gitdir")}
+	refs := func() string {
+		return presetGit(t, repo, "--git-dir="+p.bare, "for-each-ref", "--format=%(refname) %(objectname)")
+	}
+	status := "/surface/operator-actions/" + row.ID + "/status.json"
+	before, steps, disk, remote, projected, gh := p.state(t), p.cardRows(t), finishRecordFixtureFiles(t, files...), refs(),
+		p.request("GET", status, nil, nil), serviceFileHash(filepath.Join(f.home, "gh-call-log"))
+	err = p.run()
+	if !errors.Is(err, errOperatorFinishPreDispatch) || finishRefusal(err) != errOperatorFinishPreDispatch.Error() ||
+		p.state(t) != before || p.cardRows(t) != steps || finishRecordFixtureFiles(t, files...) != disk || refs() != remote ||
+		p.request("GET", status, nil, nil) != projected || serviceFileHash(filepath.Join(f.home, "gh-call-log")) != gh {
+		t.Fatalf("signed title mismatch changed state or escaped F6: %v", err)
+	}
 }
