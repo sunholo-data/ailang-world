@@ -2736,3 +2736,74 @@ Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification
 - then the second runner process, N3 (title-only row and double), start-to-PR Chrome, the judge-456 carries, and the RouteWorker order dependence (selectable subtests).
 
 Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter467/readings.md`.
+
+## 468 — 2026-12-01 — row 243 V4 sprint 11j LANDED (PR #786, merge `2f5d6d57`), round 1, outcome A: every `TestOperatorFinishRouteWorker` subtest is selectable by `-run` with per-row exact draw deltas (M1, 100, test only); the successor finish — an expired or definitively failed finish with a retained commit retried as a new signed action on one fresh V3 card at the exact retained HEAD, source proof checked and receipts carried in one SQLite transaction, no second check or commit, old authority inert — with an executable QUICKSTART walkthrough over real World history (M2, 1,286 cumulative); N3 title-only fence witness (M3, 1,370, test only); judge sonnet PASS 80, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11j, the record-467 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** 127 rows, 0 OPEN (`mission_decisions.sh --check`).
+- No S11j plan, branch, PR or worktree at pick (`git log origin/dev --grep S11j` names only the 467 record; PR search none; all four slots clean).
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (round 2 PROCEED 3/3, 2026-11-18).
+- **Controller lapse:** the controlplane claim (required when a sibling holds a dirty shared tree) was sent after routing (~21:20), not before.
+
+**Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #752: 0 allowlisted directives (14 comments, all the loop's own). Step 6a: 0 crash notices (control 107:4); 5 transcript-scan notices, all on #635, the same five earlier fires iterations 451–467 reported (key names only in the private controlplane notice). `mission-world` inbox: 0 unread. No rotation due.
+- **Weekly external-issue sweep** (first run found since the 2026-11-30 rotation): 0 orphans of 1 open issue enumerated (#752 itself, charter 0 / log 10 / archive 0 / dashboard 1); positive control fired, negative control fired.
+
+**Gate 1:** base `ffc2a7aa4af4114195a34a4c05b1ada4b8b128cd@2026-12-01T17:48:01Z`. Skill drift check: no copy differs from origin. The main checkout was 39 behind origin with attended uncommitted work, so it was not touched; state read from origin. No open PRs from this account. Dev CI on `ffc2a7aa` (run 46698669633) 3/3 success at attempt 1.
+
+**Routing evidence:** base=2f5d6d57ec31b4dcede14608b7243f1451f2af13@2026-12-01T22:21:25Z
+- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty; codex probe rc 0.
+- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes; the REQUIRED judge ran on the Agent tool (`sonnet`, foreground, full report on disk). **Every required role spawned; none failed to spawn.**
+- Token use: controller `claude-opus-5-5` (session; tok: not reported); planner `codex:gpt-6.2-sol` 603,336 (~68 min); executor `codex:gpt-6.2-sol` 56,310 (~3 min); evaluator Agent `sonnet` 133,405 (57 tool calls, ~34 min).
+- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
+- Slots: sprint `exec-1` on `sprint/world-iter468-row243-v4s11j`, pristine `base-1`, `judge-1` (detached candidates), `record-1`.
+
+**Baseline** on pristine `ffc2a7aa` (`base-1`, groups A and B overlapped): cmd-plain 11 (row-271 real-binary e2e), cmd-race 1 (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`, row 266) at 739 s, daemon-plain 3, daemon-race 4 (the three SeTools e2e plus `TestSeToolsRunBenchmarkTasksEndToEnd`), broker-plain 1 (`TestAilangRunCapsOnTheToolBinary`, load), every other leg 0.
+
+**Planner** (`codex:gpt-6.2-sol`, sandboxed, rc 0) → plan `1cd41001`, **outcome A** (1,370 of the 1,400 cap).
+- **M1, 100 lines (test only):** the base's parent-level draw aggregate (`operator_finish_issue_test.go:218–222`) is replaced by each refusal row's own exact draw delta, including zero; the continuation fixture (read-back, push, PR/label, record, detach, revoke) runs once in its named row or in parent setup when filtered out. Planner recorder audit: 215 selectors pass.
+- **M2, 1,286 cumulative:** admission (`host/store/operator_finish_successor.go`, 218 lines) admits only the newest committed terminal boundary of the episode in `expired` (frozen expiry, no push or exactly one linked reserved v1 push) or `failed` (exact linked approved v2 push with recorded definitive rejection), and refuses every later label/PR/record/cleanup step; the runner (`cmd/ailang-worldd/operator_finish_successor.go`, 77 lines) re-derives the review from the retained HEAD, tree, checks and World membership, claims and carries in one transaction, and the existing card freeze issues one fresh V3 request. Four `operatoraction.ail` lines (361, 365, 367, 382) drop the expired line's "no fresh review yet" clause; `countAllowed` start 13 / finish 11 and `finishPushLine` 10 unchanged; schema 10 unchanged.
+- **Premises found false (planner, with file:line):** a pre-check report hash cannot be matched because the preceding MCP check legitimately advances the episode report (the successor signs the current report and matches the pinned checks instead); `git diff` on a dirty fixture rewrote index bytes even with `GIT_OPTIONAL_LOCKS=0` (hence `diff.autoRefreshIndex=false` with NUL numstat); moving only the aggregate leaves filtered rows starved of the reservation fixture.
+- **M3, 84 lines (test only):** `readback/f6-title-only` holds HEAD at the retained SHA with a signed different title; `readback/f6-head-title` is the double.
+
+**Controller (outside the sandbox):**
+- **Premise check:** the judge-467 selector reproduced rc 1 at `ffc2a7aa` ("drew randomness 0 times, want 9") before the planner ran.
+- **Round trip:** `diff M1/M2/M3` from the plan onto a fresh `git archive ffc2a7aa` is `diff -r` rc 0 against `st-M1/M2/M3` for cmd, host, docs, scripts and sketches.
+- **Stem check:** the controller's own derivation (36 tests stem-matched to the touched Go files) is 36/36 in the planner's 388-name list; a fabricated name reads absent.
+- **M1 focused:** acceptance, route-order, cmd race and named legs rc 0 (`s11j-extra-draw-root`, `-filtered`, `s11i-inherited-empty-review-route` KILLED; the comment must-live SURVIVED); guards red on `host/verifygate TestMissionConfigDefaultFlowIntegration/valid_ledger` only, at load ≈21 while the judge ran — charter-listed load flake, M1 does not touch `host/`, and the same guard passed in M2's cumulative tree and in the M3 commit gate.
+- **M2 focused:** GATE_RESULT issue=0 — 62 named mutants KILLED at their rows, the must-live SURVIVED, 0 instrument failures; guards all rc 0.
+- **M3 focused:** named legs as labelled (2 KILLED, 2 must-live SURVIVED), guards rc 0; acceptance red on `host/daemon TestSeToolsRunBenchmarkTasksEndToEnd` only ("the mock saw [\"GET  \" \"POST …\"]"). Attribution: M3's `host/` tree is byte-identical to M2's, which passed the same selector; alone, the stage export failed 2 of 4 while the stage worktree passed 3 of 3 and the pristine base failed 1 of 3 with the identical extra-`GET` symptom (and is in the base daemon-race fail set) — a pre-existing, charter-listed flake.
+- **cmd race budget** (paired base/stage package time, route tests plus the new walkthrough): minimums M1 −15.95 s (noisy, judge running), M2 +5.68 s (13.04/5.68/15.27), M3 +2.47 s (7.16/2.47/17.84) against the 12 s cap.
+- **Chrome paired (M3):** cmd 3/3 vs 3/3, daemon 3/3 vs 3/3.
+- **M3 whole** vs base fail sets: cmd-plain (11 = 11), cmd-race (0 ⊂ 1; 468 s), daemon-plain (3 = 3), daemon-race (3 ⊂ 4; 547 s), store plain 0 and race 0 (84 s), worktree and surfacepage plain and race 0. The outside task hit the tool's 2-hour background cap after store-plain; the five remaining legs were re-run with the plan's own helpers (GATE_RESULT 0).
+
+**Executor** (`codex:gpt-6.2-sol`): `APPLY_OK`/`ACCEPT_OK fast`/`SNAPSHOT_OK` for M1, M2 and M3 and `FINAL_APPLY_RC 0`; manifests 7/7, 25/25, 25/25; `cmp` to the stages equal.
+
+**Commits:** plan **`1cd41001`** (committed after the executor ran); **M1 `8d861421`** (100; accept 0); **M2 `2798e798`** (1,286; accept 0); **M3 `dd1df882`** (1,370; accept 0; guards: attempt 1 refused only on the two attributed flakes (`TestSeToolsRunBenchmarkTasksEndToEnd` in the daemon acceptance leg; `TestMissionConfigDefaultFlowIntegration` in whole verifygate) at load ≈30; attempt 2: accept 0 and every guard rc 0 (verifygate whole, broker whole and its subprocess-site test, lawratchet, both operator law drift tests, semantic share and its arms, pinned `verify_ail.sh`)).
+- Tree equality: `8d861421^{tree}` = candidate `4efeb2d9^{tree}` = `01d9e1b5`; `2798e798^{tree}` = `d2f142cd^{tree}` = `7a91996d`; `dd1df882^{tree}` = `98754218^{tree}` = `d85248d1`.
+- Closing-keyword scan of every commit message and the PR body: 0 hits (control fired).
+
+**Judge** (Agent `sonnet`, ~34 min, own slot `judge-1` at candidates M1 `4efeb2d9` / M2 `d2f142cd` / M3 `98754218`): **PASS 80**, 0 blocking.
+- **M2 admission and authority:** `succeeded`, `uncertain`, `cancelled` (with and without commit), an expired action with a dispatched push, a failed action with a later step, another episode and a non-newest boundary all refuse with unchanged evidence at named rows; moved HEAD and dirty tree die at `walkthrough/head` and `walkthrough/dirty-worktree`; the old card cannot dispatch for either action; claim and carry are one transaction (`rollback` row kills `s11j-carry-atomic`); no second check or commit.
+- **Rule 3k:** `TestOperatorFinishRetainedWalkthrough` reads `docs/QUICKSTART.md` itself and executes each printed line; the fresh-review remedy is withheld unless the live catalogue verifies; the history fixture is genuine (`store.Open` + `Commit` before the daemon opens).
+- **Mutants:** 38 own (22 KILLED, 14 SURVIVED, controls as labelled, 4 non-compiling redone); 11 planner ids re-run outside the sandbox, all as labelled; non-vacuity 4/4. Laws, census (1,370; control 100), subprocess-site and context-root guards pass; no schema change.
+- **Non-blocking (test-strength gaps, carried to S11k):** `freshReview` fail-open mutant survives (no cmd row sends an unproven boundary through it; production refuses every non-`ErrOperatorMissing` error — read by the controller at `operator_finish_successor.go:12–21`); `verifyRetainedFinish`'s `DeepEqual` re-derivation unexercised; `!i.baseMatches`, `local-sha`, `local-phase` survivors; the remedy can show for an older expired action while the newest boundary is another action; no deletion-only or mode-only dirty-tree row (production code reports them — hand-tested by the judge); new cmd tests cost about +12–20 s of test time under `-race` at load 7–11 (the controller's paired package-time minimum is +2.47 s).
+- `verify_ail.sh` exited 1 in the judge's environment on `contract quality gate: Extra data`, identical at the pristine base; the planner's and the commit gate's isolated-state runs are rc 0 (the observatory-DB pollution class).
+
+**Gate 3b:** PR #786 CI 3/3 at attempt 1 on head `dd1df882` (run 46755507095: verify, Go build+test, race; race `cmd/ailang-worldd` 617.6 s, `host/daemon` 568.2 s, `host/store` 156.3 s against the 900 s bound), with `origin/dev` at `1fa399aa` (attended PRs #780, #783, #784, #785 merged during the sprint; `comm -12` against this diff empty). `1fa399aa`'s own dev CI was red on row 288 (instance 5); this fire's `rerun --failed` made it 3/3 green before the merge. #786 was `MERGEABLE CLEAN` and merged `--match-head-commit` → `2f5d6d57`; merge CI run 46758796562 **3/3 success at attempt 1** (race `cmd/ailang-worldd` 351.6 s, `host/daemon` 377.0 s) → **LANDED**.
+
+**Found:**
+- **`TestSeToolsRunBenchmarkTasksEndToEnd`** reproduces at the pristine base outside the race job (1 of 3 alone, extra empty `GET` to its mock) — the charter lists it as load-sensitive; it is not load-only.
+- **The Bash tool's 2-hour background cap** bounds a controller outside-leg batch; a sequential focused+Chrome+whole batch for a three-milestone sprint exceeded it (≈2 h 6 min). Split the batch across two background calls.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: a finish that expired or was definitively rejected can be retried as a fresh signed review of the same retained commit, with its checks carried rather than re-run, and the old approval cannot authorize anything.
+
+**Ruled out:**
+- Treating the M3 daemon red as the sprint's: M3 does not change `host/`, M2's identical daemon tree passed, and the pristine base fails the same way.
+- Treating the M1 verifygate red as the sprint's: M1 changes only `cmd/` tests, and the same guard is green in M2's cumulative tree and the M3 commit gate.
+- Treating the judge's +12–20 s cmd race reading as a budget breach: it is the new tests' own duration; the plan's budget is the paired package wall-time delta, whose minimum is +2.47 s (cmd-race whole 468 s against the 900 s bound).
+
+**Next:** row 243 **V4 S11k**: the judge-468 test carries (`freshReview` unproven-boundary row, `DeepEqual` re-derivation, base/local-sha/local-phase, newest-boundary remedy, deletion/mode-only dirty rows, trim new cmd race time), then the second runner process, start-to-PR Chrome and the judge-456 carries.
+
+Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification/world-iter468/readings.md`.
