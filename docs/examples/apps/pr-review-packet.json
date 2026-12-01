@@ -1,0 +1,24 @@
+{
+  "schema": "world/app/v1",
+  "name": "pr-review-packet",
+  "title": "PR review packet",
+  "summary": "Review a branch diff for correctness, test coverage, and contract risks, emitting a structured Markdown review report with open decisions.",
+  "preset": {
+    "agent": "codex",
+    "launch": { "mode": "headless", "deadline_s": 1800 },
+    "ttl_s": 7200,
+    "grants": [
+      { "effect": "Workspace.Read", "scope": "worktree", "budget": 2000 },
+      { "effect": "Workspace.Write", "scope": "worktree", "budget": 150 },
+      { "effect": "Workspace.Exec", "scope": "worktree", "budget": 50 }
+    ],
+    "exec_profile": "go-test",
+    "checks": [
+      { "name": "go-test", "argv": ["go", "test", "./..."], "timeout_s": 600 }
+    ]
+  },
+  "outputs": [
+    { "kind": "file", "glob": "reports/pr-review-*.md", "check": "go-test" }
+  ],
+  "views": ["card", "table", "checklist", "choice", "grade-badge", "output-link", "object-link"]
+}

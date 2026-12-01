@@ -26,6 +26,7 @@ const SCRIPT_PARTS = [
   'head-scene.js',
   'camera-controller.js',
   'node-trajectory.js',
+  'a2ui.js',
   'app.js',
   'composer.js',
 ];
@@ -41,6 +42,7 @@ const STYLE_PARTS = [
   'head-status.css',
   'time-ribbon.css',
   'node-trajectory.css',
+  'a2ui.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';

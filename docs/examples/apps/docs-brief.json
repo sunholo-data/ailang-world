@@ -1,0 +1,25 @@
+{
+  "schema": "world/app/v1",
+  "name": "docs-brief",
+  "title": "Docs and release brief",
+  "summary": "Synthesize changelog notes and documentation updates from recent repository changes into checked Markdown briefs.",
+  "preset": {
+    "agent": "claude",
+    "launch": { "mode": "headless", "deadline_s": 1800 },
+    "ttl_s": 7200,
+    "grants": [
+      { "effect": "Workspace.Read", "scope": "worktree", "budget": 1500 },
+      { "effect": "Workspace.Write", "scope": "worktree", "budget": 200 },
+      { "effect": "Workspace.Exec", "scope": "worktree", "budget": 40 }
+    ],
+    "exec_profile": "git-read",
+    "checks": [
+      { "name": "brief-nonempty", "argv": ["test", "-s", "docs/brief.md"], "timeout_s": 60 }
+    ]
+  },
+  "outputs": [
+    { "kind": "file", "glob": "docs/brief.md", "check": "brief-nonempty" },
+    { "kind": "file", "glob": "docs/release-notes-*.md" }
+  ],
+  "views": ["text", "timeline", "list", "output-link", "object-link", "action-button"]
+}

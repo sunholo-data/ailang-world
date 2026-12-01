@@ -36,6 +36,36 @@ func TestShippedExampleIsValid(t *testing.T) {
 	}
 }
 
+func TestAllShippedExamplesAreValid(t *testing.T) {
+	dir := filepath.Join("..", "..", "docs", "examples", "apps")
+	entries, err := ReadCatalog(dir)
+	if err != nil {
+		t.Fatalf("read examples catalog: %v", err)
+	}
+	if len(entries) < 4 {
+		t.Fatalf("expected at least 4 shipped app examples, got %d", len(entries))
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Name] = true
+		if !e.Valid() {
+			t.Errorf("%s: invalid manifest (err=%q, problems=%v)", e.File, e.Error, e.Problems)
+			continue
+		}
+		if !strings.HasPrefix(e.Digest, "sha256:") || len(e.Digest) != 71 {
+			t.Errorf("%s: unexpected digest %q", e.File, e.Digest)
+		}
+		if len(e.Manifest.Preset.Grants) == 0 || len(e.Manifest.Outputs) == 0 {
+			t.Errorf("%s: expected non-empty grants and outputs", e.File)
+		}
+	}
+	for _, want := range []string{"docparse-convert", "docs-brief", "pr-review-packet", "repo-health-audit"} {
+		if !seen[want] {
+			t.Errorf("expected shipped example %q in %s", want, dir)
+		}
+	}
+}
+
 func TestParseIsClosed(t *testing.T) {
 	base := string(exampleFile(t))
 	cases := map[string]string{

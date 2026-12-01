@@ -1,0 +1,473 @@
+/* Closed-catalog A2UI renderer and App Mode World strip (Rows 151 & 276). */
+
+.a2ui-appmode-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The World strip sits outside and above the isolated app viewport so no app view can cover it. */
+.a2ui-world-strip-host {
+  position: relative;
+  z-index: 2;
+}
+
+.a2ui-world-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--hBar);
+  border-bottom: 1px solid var(--hLine);
+  font-size: 13px;
+}
+
+.a2ui-strip-id,
+.a2ui-strip-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.a2ui-strip-brand {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--sealConfinedBg);
+  border: 1px solid var(--sealConfinedBd);
+  color: var(--sealConfinedFg);
+}
+
+.a2ui-strip-name {
+  font-weight: 650;
+  color: var(--hText);
+}
+
+.a2ui-strip-ver,
+.a2ui-strip-meta {
+  font-size: 11.5px;
+  color: var(--hSub);
+}
+
+.a2ui-strip-state {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--sub);
+}
+
+.a2ui-strip-state-working {
+  background: var(--sealConfinedBg);
+  border-color: var(--sealConfinedBd);
+  color: var(--sealConfinedFg);
+}
+
+.a2ui-strip-state-done {
+  background: var(--sealSignedBg);
+  border-color: var(--sealSignedBd);
+  color: var(--sealSignedFg);
+}
+
+.a2ui-strip-state-waiting,
+.a2ui-strip-state-blocked {
+  background: var(--sealWarnBg);
+  border-color: var(--sealWarnBd);
+  color: var(--sealWarnFg);
+}
+
+.a2ui-strip-needs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--you);
+  background: var(--you);
+  color: var(--onYou);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.a2ui-strip-needs-count {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.a2ui-strip-quit {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--hBtn);
+  color: var(--hText);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.a2ui-strip-quit:hover {
+  background: var(--hBtnHover);
+}
+
+.a2ui-appmode-viewport {
+  position: relative;
+  z-index: 1;
+  overflow: auto;
+  isolation: isolate;
+  contain: layout style;
+  padding: 20px 24px;
+  background: var(--stageBg);
+}
+
+/* A2UI view primitives */
+.a2ui-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.a2ui-view-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.a2ui-view-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.a2ui-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.a2ui-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.a2ui-card {
+  background: var(--card);
+  border: 1px solid var(--cardLine);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.a2ui-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--cardHead);
+  border-bottom: 1px solid var(--cardLine);
+}
+
+.a2ui-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.a2ui-card-sub {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.a2ui-card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.a2ui-text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.a2ui-text-strong {
+  font-weight: 600;
+}
+
+.a2ui-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+}
+
+.a2ui-claimed {
+  background: var(--sealWarnBg);
+  border: 1px solid var(--sealWarnBd);
+  color: var(--sealWarnFg);
+}
+
+.a2ui-grade-verified {
+  background: var(--sealSignedBg);
+  border: 1px solid var(--sealSignedBd);
+  color: var(--sealSignedFg);
+}
+
+.a2ui-grade-missing {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--sub);
+}
+
+.a2ui-refused {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--youLine);
+  background: var(--youWash);
+  color: var(--youInk);
+  font-size: 12.5px;
+}
+
+.a2ui-refused-badge {
+  margin-left: 0;
+  background: var(--you);
+  color: var(--onYou);
+}
+
+.a2ui-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.a2ui-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--cardLine);
+  border-radius: var(--r-sm);
+  background: var(--card);
+}
+
+.a2ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.a2ui-table th,
+.a2ui-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+}
+
+.a2ui-table th {
+  background: var(--cardHead);
+  font-weight: 600;
+  color: var(--sub);
+}
+
+.a2ui-checklist,
+.a2ui-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.a2ui-step,
+.a2ui-timeline-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.a2ui-step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ctl);
+}
+
+.a2ui-step-done .a2ui-step-dot { background: var(--okDot); }
+.a2ui-step-working .a2ui-step-dot { background: var(--read); }
+.a2ui-step-blocked .a2ui-step-dot { background: var(--you); }
+
+.a2ui-step-state,
+.a2ui-timeline-at {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.a2ui-chart,
+.a2ui-media {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--cardLine);
+  border-radius: var(--r-sm);
+  background: var(--card);
+}
+
+.a2ui-chart-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.a2ui-chart-svg {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+}
+
+.a2ui-media-el {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--r-sm);
+}
+
+.a2ui-media-cap {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.a2ui-inline-link,
+.a2ui-object-link,
+.a2ui-output-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--sealConfinedBd);
+  background: var(--sealConfinedBg);
+  color: var(--sealConfinedFg);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.a2ui-choice {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--cardLine);
+  border-radius: var(--r);
+  background: var(--card);
+}
+
+.a2ui-choice-q {
+  font-weight: 650;
+  padding: 0 4px;
+}
+
+.a2ui-choice-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.a2ui-choice-btn,
+.a2ui-action-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.a2ui-btn-primary {
+  background: var(--sealConfinedBg);
+  border-color: var(--sealConfinedBd);
+  color: var(--sealConfinedFg);
+}
+
+.a2ui-choice-desc,
+.a2ui-static-note {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.a2ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.a2ui-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+}
+
+.a2ui-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--btn);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.a2ui-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
