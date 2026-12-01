@@ -254,7 +254,7 @@ func (p finishRechecks) readBack(t *testing.T, row store.OperatorActionRow, j st
 	})
 
 	// The last second of the card: the approval is 589 s old and the reservation lands, once.
-	t.Run("readback/reserved", func(t *testing.T) {
+	finishFixtureRow(t, "readback/reserved", func(t *testing.T) {
 		defer at(card.ExpiresAt - 1)()
 		before := p.state(t)
 		if err := p.run(); err != nil {

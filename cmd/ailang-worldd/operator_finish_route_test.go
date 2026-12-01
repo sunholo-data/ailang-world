@@ -280,6 +280,20 @@ type finishRoute struct {
 	recordPosts                   *int
 }
 
+// These rows also create the durable fixtures used by later rows. Go can
+// filter the named assertion while still requiring its setup for the next turn.
+func finishFixtureRow(t *testing.T, name string, run func(*testing.T)) {
+	t.Helper()
+	ran := false
+	t.Run(name, func(t *testing.T) {
+		ran = true
+		run(t)
+	})
+	if !ran {
+		run(t)
+	}
+}
+
 func TestOperatorFinishRouteWorker(t *testing.T) {
 	testOperatorFinishRoute(t, false)
 }

@@ -303,7 +303,7 @@ esac
 		return f.env.finishRemote(ctx, f.c, stale, f.src)
 	})
 
-	t.Run("pr/label-lost-reply", func(t *testing.T) {
+	finishFixtureRow(t, "pr/label-lost-reply", func(t *testing.T) {
 		if err := turn(); !errors.Is(err, errOperatorFinishLabelUncertain) || log("writes") != "label create\n" {
 			t.Fatalf("lost label reply dispatched once: %v %q", err, log("writes"))
 		}
@@ -390,7 +390,7 @@ esac
 		deleteFile("writes")
 		save("writes", writes)
 	})
-	t.Run("pr/lost-reply", func(t *testing.T) {
+	finishFixtureRow(t, "pr/lost-reply", func(t *testing.T) {
 		writes, remote, push := log("writes")+"pr create\n", refs(), pushes()
 		if err := turn(); !errors.Is(err, errOperatorFinishPRUncertain) || log("writes") != writes ||
 			log("draft") != map[bool]string{true: "true\n", false: "false\n"}[scope.Draft] {
@@ -428,7 +428,7 @@ esac
 			return f.env.finishRemote(ctx, f.c, f.h, f.src)
 		})
 	})
-	t.Run("pr/record-observed", func(t *testing.T) {
+	finishFixtureRow(t, "pr/record-observed", func(t *testing.T) {
 		p.recordObserved(t, row, card, scope.ExpiresAt, turn, refs, pushes, log, snapshot)
 		status(t, "pull request "+url+"; finish recorded", url)
 	})

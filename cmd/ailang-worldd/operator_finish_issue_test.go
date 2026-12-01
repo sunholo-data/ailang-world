@@ -65,21 +65,25 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		f.h.Owner.Nonce = nonce
 	}
 	restart("restarted-runner-1")
-	refuse := func(name string, want error, text string, setup func() func()) {
+	refuse := func(name string, want error, text string, wantDraws int, setup func() func()) {
 		t.Helper()
 		t.Run("card/"+name, func(t *testing.T) {
 			undo := setup()
 			before, rows := p.state(t), p.cardRows(t)
+			beforeDraws := draws
 			err := p.run()
 			after, afterRows := p.state(t), p.cardRows(t)
 			undo()
 			if !errors.Is(err, want) || !strings.Contains(fmt.Sprint(err), text) || after != before || afterRows != rows {
 				t.Fatalf("%s: %v, want %v with the commit, link and V3 rows unchanged", name, err, want)
 			}
+			if delta := draws - beforeDraws; delta != wantDraws {
+				t.Fatalf("refusal drew randomness %d times, want %d", delta, wantDraws)
+			}
 		})
 	}
 	nothing := func() func() { return func() {} }
-	refuse("too-large", errOperatorFinishCard, "at most 131072", func() func() {
+	refuse("too-large", errOperatorFinishCard, "at most 131072", 0, func() func() {
 		// Each of the body's capped sections fills with bytes JSON spells as six: the 60,000-byte
 		// body passes V9 and its canonical request exceeds MaxVerbRequestBytes (V10).
 		saved, calls := p.report.Writes.Written, p.report.CallsByTool
@@ -106,24 +110,24 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			return func() { f.env.terminal.random = saved }
 		}
 	}
-	refuse("entropy-id", errOperatorFinishCard, "no randomness", entropy(1))
-	refuse("entropy-challenge", errOperatorFinishCard, "no randomness", entropy(2))
-	refuse("entropy-absent", errOperatorFinishCard, "no randomness", entropy(0))
-	refuse("busy-store", errOperatorFinishCard, "writer", func() func() {
+	refuse("entropy-id", errOperatorFinishCard, "no randomness", 0, entropy(1))
+	refuse("entropy-challenge", errOperatorFinishCard, "no randomness", 1, entropy(2))
+	refuse("entropy-absent", errOperatorFinishCard, "no randomness", 0, entropy(0))
+	refuse("busy-store", errOperatorFinishCard, "writer", 2, func() func() {
 		held, err := store.OpenCredentials(f.creds)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return func() { _ = held.Close() }
 	})
-	refuse("episode-busy", store.ErrOperatorConflict, "", func() func() {
+	refuse("episode-busy", store.ErrOperatorConflict, "", 0, func() func() {
 		held, err := store.OpenOperatorEpisodeLock(f.creds, row.Episode)
 		if err != nil {
 			t.Fatalf("could not hold the episode turn: %v", err)
 		}
 		return func() { _ = held.Close() }
 	})
-	refuse("episode-lock-unsafe", store.ErrOperatorConflict, "unsafe episode lock", func() func() {
+	refuse("episode-lock-unsafe", store.ErrOperatorConflict, "unsafe episode lock", 0, func() func() {
 		path := store.OperatorEpisodeLockPath(f.creds, row.Episode)
 		if err := os.Chmod(path, 0644); err != nil {
 			t.Fatal(err)
@@ -134,31 +138,31 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			}
 		}
 	})
-	refuse("manifest-remote", approval.ErrNotVerified, "", func() func() {
+	refuse("manifest-remote", approval.ErrNotVerified, "", 0, func() func() {
 		saved := f.c.FinishRemotes
 		f.c.FinishRemotes = nil
 		return func() { f.c.FinishRemotes = saved }
 	})
-	refuse("github-tools", operatorGitHubAuth(2), "", func() func() {
+	refuse("github-tools", operatorGitHubAuth(2), "", 0, func() func() {
 		gh := filepath.Join(f.c.ToolDirs[0], "gh")
 		saved := f.c.Executables[gh]
 		delete(f.c.Executables, gh)
 		return func() { f.c.Executables[gh] = saved }
 	})
-	refuse("forged-approver", approval.ErrNotVerified, "", func() func() {
+	refuse("forged-approver", approval.ErrNotVerified, "", 0, func() func() {
 		p.exec(t, "UPDATE operator_actions SET approved_by='ssh:forged' WHERE id=?", row.ID)
 		return func() { p.exec(t, "UPDATE operator_actions SET approved_by=? WHERE id=?", row.ApprovedBy, row.ID) }
 	})
 	// Never take a live runner's action: here the claim's own process holds the live heartbeat.
-	refuse("live-claim-owner", store.ErrOperatorRunner, "", func() func() {
+	refuse("live-claim-owner", store.ErrOperatorRunner, "", 2, func() func() {
 		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
 		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
 	})
-	refuse("replaced-runner", store.ErrOperatorRunner, "", func() func() {
+	refuse("replaced-runner", store.ErrOperatorRunner, "", 2, func() func() {
 		p.exec(t, "UPDATE operator_runner_state SET owner='replaced'")
 		return func() { p.exec(t, "UPDATE operator_runner_state SET owner=?", f.h.Owner.Nonce) }
 	})
-	refuse("heartbeat-unreadable", store.ErrOperatorRunner, "", func() func() {
+	refuse("heartbeat-unreadable", store.ErrOperatorRunner, "", 2, func() func() {
 		var seen int64
 		if err := f.worktreeStartRig.db.QueryRowContext(ctx, "SELECT seen_at FROM operator_runner_state").Scan(&seen); err != nil {
 			t.Fatal(err)
@@ -166,7 +170,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		p.exec(t, "UPDATE operator_runner_state SET seen_at='unreadable'")
 		return func() { p.exec(t, "UPDATE operator_runner_state SET seen_at=?", seen) }
 	})
-	refuse("github-auth", operatorGitHubAuth(3), "", func() func() {
+	refuse("github-auth", operatorGitHubAuth(3), "", 0, func() func() {
 		gh := filepath.Join(f.c.ToolDirs[0], "gh")
 		saved := readStartFixtureFile(t, gh)
 		writeFinishTestTool(t, &f.c, f.c.ToolDirs[0], "gh", "exit 7\n")
@@ -175,26 +179,26 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			f.c.Executables[gh] = serviceFileHash(gh)
 		}
 	})
-	refuse("start-missing", errOperatorFinishUncertain, "", func() func() {
+	refuse("start-missing", errOperatorFinishUncertain, "", 0, func() func() {
 		p.exec(t, "DELETE FROM episode_starts WHERE episode=?", row.Episode)
 		return func() {
 			p.exec(t, "INSERT INTO episode_starts(episode,start_json) VALUES (?,?)", row.Episode, string(p.startWire))
 		}
 	})
-	refuse("commit-receipt-bad", errOperatorFinishUncertain, "", func() func() {
+	refuse("commit-receipt-bad", errOperatorFinishUncertain, "", 0, func() func() {
 		bad, _ := json.Marshal(store.OperatorFinishLocalCommit{State: store.OperatorLocalCommitDone, SHA: "HEAD"})
 		p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='commit'", bad, row.ID)
 		return func() {
 			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='commit'", original, row.ID)
 		}
 	})
-	refuse("start-changed", errOperatorFinishUncertain, "", func() func() {
+	refuse("start-changed", errOperatorFinishUncertain, "", 0, func() func() {
 		changed := *p.start
 		changed.Base.Branch = "elsewhere"
 		p.setStart(t, &changed)
 		return func() { p.setStart(t, p.start) }
 	})
-	refuse("journal-renamed", errOperatorFinishJournalBody, "", func() func() {
+	refuse("journal-renamed", errOperatorFinishJournalBody, "", 0, func() func() {
 		renamed, _ := json.Marshal(store.OperatorFinishCheck{Name: "renamed", Result: j.Checks[0].Result, Ref: j.Checks[0].Ref, Entry: j.Checks[0].Entry})
 		passed, _ := json.Marshal(j.Checks[0])
 		p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='checks'", renamed, row.ID)
@@ -202,24 +206,19 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			p.exec(t, "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='checks'", passed, row.ID)
 		}
 	})
-	refuse("report-unreadable", errOperatorFinishEligibility, "", func() func() {
+	refuse("report-unreadable", errOperatorFinishEligibility, "", 0, func() func() {
 		*p.malformed = true
 		return func() { *p.malformed = false }
 	})
-	refuse("report-episode", errOperatorFinishEligibility, "", func() func() {
+	refuse("report-episode", errOperatorFinishEligibility, "", 0, func() func() {
 		p.report.Episode = "other"
 		return func() { p.report.Episode = row.Episode }
 	})
-	refuse("body-scrub", errOperatorFinishCard, "bearer credential shape", func() func() {
+	refuse("body-scrub", errOperatorFinishCard, "bearer credential shape", 0, func() func() {
 		saved := p.report.Writes.Written
 		p.report.Writes.Written = append(slices.Clone(saved), daemon.ReportWrite{Path: "bearer fixture", Op: "write", Count: 1})
 		return func() { p.report.Writes.Written = saved }
 	})
-	// busy-store, live-claim-owner, replaced-runner and heartbeat-unreadable refuse after the
-	// freeze (2 draws each) and entropy-challenge after one draw; none was ever stored.
-	if draws != 9 {
-		t.Fatalf("refusals drew randomness %d times, want 9", draws)
-	}
 	// S10c (judge-453 m3-link-err): only the link fails, because a concurrent writer moved the
 	// action while the card was frozen. The put must not run: the V3 table, the action and the
 	// commit are unchanged, so no unlinked standalone card exists.
@@ -296,7 +295,8 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 		return got
 	}
 	insertV3(competitor, row.Episode, f.now, f.now+600)
-	if err := p.run(); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrVerbRequestCompetitor) || outcome(competitor) != "pending" || draws != 11 {
+	issuedDraws := draws + 2
+	if err := p.run(); !errors.Is(err, errOperatorFinishCard) || !errors.Is(err, store.ErrVerbRequestCompetitor) || outcome(competitor) != "pending" || draws != issuedDraws {
 		t.Fatalf("first issuance beside a pending request: %v, competitor %s, draws %d", err, outcome(competitor), draws)
 	}
 	p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", competitor)
@@ -317,7 +317,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	cas.Generation++
 	frozen, cardErr := f.db.OperatorFinishCard(ctx, cas)
 	if err != nil || cardErr != nil || awaiting.State != "awaiting-pr-confirmation" || awaiting.V3ID != frozen.Request ||
-		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != 11 {
+		awaiting.Generation != row.Generation+1 || awaiting.Owner != row.Owner || frozen.SHA != j.Commit.SHA || draws != issuedDraws {
 		t.Fatalf("V3 cap lost the awaiting record: %+v %+v %v %v draws=%d", awaiting, frozen, err, cardErr, draws)
 	}
 	if _, ok, err := f.db.VerbRequest(ctx, frozen.Request); ok || err != nil {
@@ -342,7 +342,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 	}
 	v3, ok, err := f.db.VerbRequest(ctx, frozen.Request)
 	if err != nil || !ok || !slices.Equal(v3.Request, frozen.Bytes) || v3.Digest != frozen.Digest || v3.Challenge != frozen.Challenge ||
-		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != 11 {
+		v3.CreatedAt != frozen.CreatedAt || v3.ExpiresAt != frozen.ExpiresAt || v3.EpisodeID != row.Episode || draws != issuedDraws {
 		t.Fatalf("re-put is not the frozen card: %+v %v %v draws=%d", v3, ok, err, draws)
 	}
 
@@ -433,7 +433,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			t.Fatalf("finish-status lost the issued card: rc=%d %q %q (QUICKSTART %q)", rc, &out, &errOut, example)
 		}
 	})
-	refuse("replay", store.ErrOperatorMissing, "", nothing)
+	refuse("replay", store.ErrOperatorMissing, "", 0, nothing)
 	// judge-453 B1 window 2 and the put's own clock: a new process re-puts the absent row from the
 	// frozen card at its current time, so a competitor that has since expired is superseded.
 	t.Run("card/restart-expired-competitor", func(t *testing.T) {
@@ -451,7 +451,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			t.Fatalf("re-put after restart: %+v %v %v, expired competitor %s", again, ok, err, outcome("vr-000000000000c0df"))
 		}
 	})
-	refuse("live-owner-not-stolen", store.ErrOperatorRunner, "", func() func() {
+	refuse("live-owner-not-stolen", store.ErrOperatorRunner, "", 0, func() func() {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
 		p.exec(t, "UPDATE operator_runner_state SET owner=?", claimOwner)
 		return func() {
@@ -460,7 +460,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			p.exec(t, insertRow, v3.RequestID, v3.Request, v3.Digest, v3.Challenge, v3.EpisodeID, v3.CreatedAt, v3.ExpiresAt)
 		}
 	})
-	refuse("receipt-forged", store.ErrOperatorConflict, "", func() func() {
+	refuse("receipt-forged", store.ErrOperatorConflict, "", 0, func() func() {
 		p.exec(t, "DELETE FROM verb_requests WHERE request_id=?", frozen.Request)
 		other := frozen
 		other.Request = "vr-00000000000000ff"
@@ -489,7 +489,7 @@ func (p finishRechecks) card(t *testing.T, row store.OperatorActionRow, j store.
 			t.Fatalf("absent row: %v", err)
 		}
 		again, ok, err := f.db.VerbRequest(ctx, frozen.Request)
-		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != 11 {
+		if err != nil || !ok || !slices.Equal(again.Request, v3.Request) || again.Challenge != v3.Challenge || again.ExpiresAt != v3.ExpiresAt || draws != issuedDraws {
 			t.Fatalf("absent row was not re-put from the frozen card: %+v %v %v", again, ok, err)
 		}
 	})
