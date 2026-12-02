@@ -1,5 +1,17 @@
 # Sprint S11l — row 243, address-bar verbs V4
 
+## Round 2
+
+Judge-470 failed round 1 at **66/100**. The first-party controller log reproduced B1 once, and the judge reproduced it three times. M1 was LAND-able. The judge's measured M3 browser and Node rows were LAND-able, with the cumulative tree blocked by M2.
+
+| Round-1 finding | Round-2 disposition |
+|---|---|
+| B1 — second World writer | Preference (a). Seed through the existing real-store helper before daemon startup, then run start and finish on one daemon. Keep both the exact runner-emitted commit comparison and the read-only World-evidence assertion. The listener-free scratch probe passed through record and replay. The revised exact Chrome row is **PENDING-OUTSIDE**, and a browser run here would be **UNINFORMATIVE UNDER SANDBOX**. |
+| B2 — unreachable exact PR, read-back and replay assertions | Retain the exact browser href, check immediate read-only PR adoption and the one create/push logs, then compare terminal status, refs, stores and effects on replay. The four named Chrome edits compile. Run pristine and mutated selectors plus the paired readings through `outside.sh <TREE> M2 chrome`. |
+| `m4-live-double` and `m3-legacy-current-guard-live` | Measure `live = () => true` as one exact replacement of the original composed predicate. It is KILLED under Node. The legacy current-only edit is SURVIVED at the detached-and-superseded case and KILLED at the dedicated closed-current case. See §5.6. |
+| Caller census and vacuous gofmt | Replace the three script uses of `rg` with `grep`. Count the `ViewPR` definition in both trees, record the changed Go input list and fail on an empty matched list or a missing input. |
+| S11m carries | Preserve the named survivor and shared-driver carries in §8. |
+
 ## 0. Scope and outcome
 
 **Outcome A.** M1 fixes the two-process fixture on macOS and covers judge-469's four surviving edits. M2 ports the start-to-exact-PR browser witness. M3 ports judge-456's carries and tests the late-reply case that makes the connected-panel guard observable. Controller measurements from outside the sandbox gate dispatch. The reviewed V4 r1 design remains the source of scope.
@@ -10,7 +22,7 @@
 
 | Item | Reading |
 |---|---|
-| Worktree | `/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1` on `sprint/world-iter470-row243-v4s11l`. Local HEAD and origin/dev resolve to `84bbd3cb6eee58d1d513d00557c0546b2ea59a8f`. Clean at pick. |
+| Worktree | `/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1` on `sprint/world-iter470-row243-v4s11l`. Base and origin/dev at pick were `84bbd3cb6eee58d1d513d00557c0546b2ea59a8f`. Round-2 planning HEAD is the round-1 plan commit `483e1101`. Its two plan paths are the entire diff from base. |
 | Prior sprint | S11k merged as `fadbff8e`, PR #788. PR CI 46787484035 and merge CI 46789318773 succeeded 3/3 at attempt 1 per the controller's record. `git diff --stat fadbff8e 84bbd3cb` shows seven files under `design_docs/`. Current base is record PR #789. |
 | Directive | `design_docs/world-mission-log.md:1543,1566–1582,1593–1608` records S11k, its M3/M4 cut, and the S11l pick. `design_docs/verification/world-iter469/readings.md:7–19,25–47` holds historical comparisons. |
 | Read-only evidence | Iteration 469's `evaluator-r1.md`, `judge/own.py:16,18,26,30`, `judge/mutants.ledger`, S11k §1 and §§5–8, and Appendix P. Iteration 456's `evaluator-r1.md:8–11,29–40,48–55`. The stage patches contain zero controller DIAG lines. |
@@ -23,8 +35,8 @@ Counts are cumulative against B in `git diff -M --numstat B HEAD -- cmd host doc
 | Milestone | Files | + | − | Cumulative filtered | Increment | Cumulative unfiltered code | Sketch +/− |
 |---|---:|---:|---:|---:|---:|---:|---|
 | M1 | 4 | 194 | 41 | 235 | 235 | 235 | 0/0 |
-| M2 | 6 | 510 | 48 | 558 | 323 | 558 | 0/0 |
-| M3 | 8 | 629 | 52 | 681 | 123 | 681 | 0/0 |
+| M2 | 6 | 539 | 54 | 593 | 358 | 593 | 0/0 |
+| M3 | 8 | 658 | 58 | 716 | 123 | 716 | 0/0 |
 
 ````text numstat-M1
 58	31	cmd/ailang-worldd/operator_finish_tree_test.go
@@ -35,28 +47,28 @@ TOTAL	194	41	235
 ````
 
 ````text numstat-M2
-14	7	cmd/ailang-worldd/operator_finish_route_test.go
+29	13	cmd/ailang-worldd/operator_finish_route_test.go
 58	31	cmd/ailang-worldd/operator_finish_tree_test.go
 75	7	cmd/ailang-worldd/operator_runner_process_test.go
-302	0	cmd/ailang-worldd/operator_start_finish_chrome_test.go
+316	0	cmd/ailang-worldd/operator_start_finish_chrome_test.go
 48	0	host/store/operator_finish_successor_test.go
 13	3	host/store/operator_finish_terminal_test.go
-TOTAL	510	48	558
+TOTAL	539	54	593
 ````
 
 ````text numstat-M3
 39	3	cmd/ailang-worldd/operator_finish_chrome_test.go
-15	8	cmd/ailang-worldd/operator_finish_route_test.go
+30	14	cmd/ailang-worldd/operator_finish_route_test.go
 58	31	cmd/ailang-worldd/operator_finish_tree_test.go
 75	7	cmd/ailang-worldd/operator_runner_process_test.go
-302	0	cmd/ailang-worldd/operator_start_finish_chrome_test.go
+316	0	cmd/ailang-worldd/operator_start_finish_chrome_test.go
 48	0	host/store/operator_finish_successor_test.go
 13	3	host/store/operator_finish_terminal_test.go
 79	0	host/surfacepage/operator_test.go
-TOTAL	629	52	681
+TOTAL	658	58	716
 ````
 
-Outcome A stays within 1,400 changed code lines. M1 is required. If outside evidence forces a cut, record the test, comparison, and readings here, then remove a suffix in the order M3, M2 and keep `commit-guards.sh` in the last retained commit fence. A compile failure, unmatched fixture, unexpected mutant survivor, or browser skip returns the plan for correction. The historical M3 3/3 red had a test-fixture cause and does not justify cutting the repaired stage before measurement.
+Outcome A stays within 1,400 changed code lines. M1 is required. If outside evidence forces a cut, record the test, comparison, and readings here, then remove a suffix in the order M3, M2 and keep `commit-guards.sh` in the last retained commit fence. A compile failure, unmatched fixture, unexpected mutant survivor, or browser skip returns the plan for correction. Judge-470’s round-1 M2 Chrome run failed 3/3 on the writer lock. The revised stage still requires outside measurement.
 
 ### 1.3 Baseline, race budgets and timings
 
@@ -619,7 +631,7 @@ S="$HOME/.ailang/state/world-iter470/plan-scratch"
 /bin/bash "$S/tmpdir-pair.sh" "$S/st-M1" physical
 ````
 
-Every whole command is bounded by the shipped `bounded.py`. Commit gates consume recorded base sets and execute every guard regardless of earlier guard rc. Any missing guard file is `NOT-RUN` and fails the gate. The listener and Chrome arms are **UNINFORMATIVE UNDER SANDBOX**. See §5.6 for exact browser selectors.
+Every whole command is bounded by the shipped `bounded.py`. Commit gates consume recorded base sets and execute every guard regardless of earlier guard rc. Any missing guard file is `NOT-RUN` and fails the gate. The listener and Chrome arms are **UNINFORMATIVE UNDER SANDBOX** and **PENDING-OUTSIDE**. Focused runs the listener guards, race budget, and listener-free named mutants. Chrome runs three base/stage pairs per inventory package from a fresh base export, requires each new named witness to pass three times, and runs its stage’s browser mutants. Any `--- SKIP` or `SKIP COUNTED` is an instrument failure. See §5.6 for the exact commands.
 
 ## 5. Branch traces and mutation gates
 
@@ -640,24 +652,46 @@ Every whole command is bounded by the shipped `bounded.py`. Commit gates consume
 | M2 | Start approval response lost | Fake loss in browser fetch after real mux returns 200. Exact durable requested ID then Reconnect read-only task and the same confirmed signed browser task. |
 | M2 | Finish preparation and V3 | Real exact signed action, real local commit and linked V3 request generated by production. A store-backed check outcome is verified by ref and log entry. The virtual enrolled key records the actual decision/request objects, fetched from the same real mux. |
 | M2 | Push then one lost PR reply | Local bare push matches the approved SHA. Fake gh create checks the actual signed body file and writes one call before return 2. Browser shows unproven and no PR link. |
-| M2 | Exact adoption, record and replay | Remote reconciliation matches pinned repo, head/OID, base, title/body/draft and label. Real record through mux, cleanup turns and one stable HTML PR href. Terminal repeat is `ErrOperatorMissing`, with unchanged stores, status JSON, local/bare refs, check/outcome/record counters, process marker and fake tool logs. |
+| M2 | Exact adoption, record and replay | Remote reconciliation matches pinned repo, head/OID, base, title/body/draft and label. An immediate journal read proves exact PR adoption and one create/push line before record. Real record through mux, cleanup turns and one stable HTML PR href. Terminal repeat is `ErrOperatorMissing`, with unchanged stores, status JSON, local/bare refs, check/outcome/record counters, process marker and fake tool logs. |
 | M2 | Browser launch environment | `m2-home-first-must-die` inverts exactly the two fixture lines. A pristine exact row must succeed. The mutant must fail at the first navigation, with a timed-out or EOF driver annotation rather than a later assertion. |
 | M3 | First Enter | Browser readiness and input focus, capture-phase trusted Enter/active target/value, document state and resource timings if the panel never opens. S11k route capture and catalogue history wording at the same helper. |
 | M3 | Decided but unread | The real ceremony advances passkey count. V3 is durable approved; the runner has not read it back; the action still awaits confirmation and holds that exact issued reason. DOM and refreshed JSON have an absent link. No writer turn intervenes or changes anything. |
-| M3 | Node liveness | Original detached + superseded single/single/double and an attached submit control. New connected/current canary starts POST, then Close detaches same-turn panel with reply pending, and stale UI keeps the reconnect draft. |
+| M3 | Node liveness | Detached-and-superseded row with a live submit control, two single-clause removals and a direct both-clause removal. A connected/current control starts POST, then Close detaches the same-turn panel with the reply pending. The stale UI keeps the reconnect draft. |
 
 ### 5.3 Equivalence, controls and outside fixture audit
 
 | ID group | Fixtures audited at stage |
 |---|---|
-| `m3-exact-pr-link` and `m3-must-live` | Stdout marker `ran` comes from `fakeLaunchMarker` (operator_launch_test.go). `newPresetFixture` creates the `dev` base ref and real commit from `newEpisodeFixture`. `finishRouteForLaunch` clones its local repo into `remote.git`, writes the nominated change to the actual episode worktree, pins test tools and stores. The browser reuses the same mux, not the live server. Real terminal lookup parses the fields in `episode_finish_dispatch.go:116–185`; `pinBrowserPRTools` writes the JSON and body before any read and derives reply identity from exact decoded card scope. The expected HTTP links arise from the real V3 decision objects and the completed finish record. The inherited ordinary route stub only echoed the check commit without storing its object (base :229–240). M2 opts into the real store seed at :85–87 and the existing exact emitted-wire check, and verifies the journal ref with `finishWorldEvidence`; the check receipt therefore points to a real committed object. `surface_operator_read.go:87` renders the exact anchor and `operator/card.js` does not rewrite it. |
+| `m3-exact-pr-link` and `m3-must-live` | Stdout marker `ran` comes from `fakeLaunchMarker` (operator_launch_test.go). `newPresetFixture` creates the `dev` base ref and real commit from `newEpisodeFixture`. `finishRouteForLaunch` clones its local repo into `remote.git`, writes the nominated change to the actual episode worktree, pins test tools and stores. The browser uses the same test daemon mux and ephemeral listener throughout. Real terminal lookup parses the fields in `episode_finish_dispatch.go:116–185`; `pinBrowserPRTools` writes the JSON and body before any read and derives reply identity from exact decoded card scope. The expected HTTP links arise from the real V3 decision objects and the completed finish record. The inherited ordinary route stub only echoed the check commit without storing its object (base :229–240). M2 seeds before opening the daemon, supplies the preseed bytes at :132 and compares exact emitted bytes in the route fixture at :245–255. `finishWorldEvidence` checks the resulting receipt ref and entry against committed World history. `surface_operator_read.go:87` renders the exact anchor and `operator/card.js` does not rewrite it. |
 | `m3-lost-pr-readback` | Same fixture. `pinBrowserPRTools` removes the fixture head before the push, substitutes only the approved remote with the local bare repo, and writes the two runtime logs on their corresponding effects. Git sees a populated bare HEAD and actual approved branch after push. The read-back kill is at `finish turn:` because using the fall-through when the PR is already reserved at version 2 sends version 1 to `ObserveOperatorStep` (`operator_finish_remote.go:104–140`). Body, reply, logs, HEAD/index and admin files have real creators. |
 | `m2-home-first-must-die` | Same fixture and same mutation runner; failure signature is the first navigation in the named row. The mutant often never reaches creation of the remote/PR files. Temporary browser profile, Node/CDP handshake, virtual passkey and the fresh real httptest listener are the only required setup up to the expected failure. The pristine control requires the complete end-to-end fixture. |
 | `j-daemon-outcome-guard` | The route fixture creates the completed fake launch, approved file, nonempty local bare repo and the real daemon. `consumeFinish` calls readiness before local checks and commit, creating the fake `gh-call-log` (base `operator_finish_runner.go:219`, `operator_finish_route_test.go:63–64`). Git worktree admin metadata is produced by real worktree creation. Chrome uses the production V3 put/consume path and a virtual enrolled key before the named row. Near inspection `refreshed(false, issued)` and direct DOM hide checks protect the same branch. The first failing assertion is the direct `already decided card still offers confirmation` before the refresh, for the same named row. |
 | M1 store double | `finishTerminalFixtureWithCommit` supplies real migration, approvaltest signer, confirmed action, live owner, exact sequential check reservations/observations, local commit receipt, canonical V3 and push reserve. Stage observer counts exactly 33 checks/commit rows under the writer mutant before the reader is tested. |
-| M3 Node | `runOperatorScript` writes the embedded production `AppScript` to a test temp file, executes the exact exported review in Node and uses an explicit response promise. The original two singles survive the detached-and-superseded row and the double fails. The judge edit dies on the reachable same-turn late-reply row. |
+| M3 Node | `runOperatorScript` writes the embedded production `AppScript` to a test temp file, executes the exact exported review in Node and uses an explicit response promise. Each clause independently blocks the detached-and-superseded row. The explicit two-clause removal fails that row. The current-only edit also fails the reachable same-turn late-reply row. |
 
 M2 uses the current service fixture's `activationTestBudget` (3 min), which replaces the one-second default through `operatorContext` (`operator_runner.go:36–44,197–224`). Its closed tick channel drives one turn each time (`operator_launch_test.go:105–113`). It calls no real launchctl or daemon address. The cleanup binds revocation to the fixture's minted session and store, and advances an injected atomic clock for HTTP. This bypasses the scheduling pattern of the load-sensitive `TestOperatorServiceStartup` and `TestSessionRevokeByEpisode`, whose existing tests remain in the outside inventories. The validated fake gh environment excludes token/config variables. Test-owned filesystem writes occur under test temporaries or scratch.
+
+Preference (a) uses the test-only seed at `operator_finish_retained_test.go:26–64`. It opens the writer at :43 and closes it on return at :47. The pre-launch catalogue has the pinned agent and check. `host/store/operator_review.go:38–47` derives the signed start from the same catalogue fields, and `episode_finish.go:746–775` consumes those fields, episode identity, report entries and check output to build the outcome. Both seed and runner fixture derive an identical report and synthetic head through `operator_finish_route_test.go:50–57`. Chrome :25–35 seeds first, :62–67 opens the one long-lived daemon writer (`host/daemon/daemon.go:817–824`), and :132 supplies the preseed bytes. The existing history-backed route callers continue seeding in their helper before starting their daemon. The new guard at Route :96–100 refuses a history request with an open server and missing preseed bytes.
+
+The evidence read was already read-only in `operator_finish_manifest.go:96`, so changing that read would leave the second writer intact. The daemon keeps its store internal at `host/daemon/daemon.go:845–849`. Seeding before startup uses the existing real store without requiring a production seam or more fixture routing. Turning history off removes the lock conflict but the judge measured that the evidence assertion then fails. The controller's history-off diagnostic completed in 8.83 s with the assertion omitted. It supports browser-first fixture ordering and subsequent path feasibility, while the history-on check is kept here.
+
+#### M2 audit from the round-1 writer failure to the last assertion
+
+Line numbers in this table refer to the revised M2 tree. `Chrome` means `cmd/ailang-worldd/operator_start_finish_chrome_test.go`, and `Route` means `cmd/ailang-worldd/operator_finish_route_test.go`. Judge-470 reached the helper call in round 1 and reached none of the later Chrome assertions. The controller's history-off diagnostic completed the older body, including Git cleanup and fingerprints, in `dg/run5.log`. Round 2 still requires the exact browser tests outside.
+
+| Code | Assumptions checked against creators and readers |
+|---|---|
+| Chrome :132; Route :59–101, :268–278 | The browser start already minted one real `EpisodeStart` with a pinned sandboxed check, prepared a linked worktree and wrote the session token (`operator_launch_test.go:87–103`). The closed tick and stopped card establish that the fake child exited. Route writes the attributed change in that worktree, clones the populated temporary repo into a local bare remote with a resolvable HEAD, pins fake gh/git in the validated tool dir, rewrites private record/plist, and publishes a generation-matched finish catalogue at the start base. The existing runner lock lives through the row (`operator_activation_test.go:98–103`). The seed writer has closed at Chrome :35, and the same daemon owns the World writer at :62–67. Route checks for preseed bytes before it could attempt a second writer. |
+| Chrome :133–151; Route :114–142, :166–208 | The same listener and origin still serve the new finish review, inert action, enabled key and confirmation. The registered virtual key belongs to that private credentials DB and origin (Chrome :68–72, :88–95). The action ID/status path are filled before the check. The fixture report has the exact minted start, attributed file and entry interval. The local turn takes the episode lock, uses the real mint's token and pinned argv against the MCP stub, exposes the check reservation, and refuses the competing terminal lock with `ErrOperatorConflict` naming this action (Route :181–208). |
+| Chrome :151–172; Route :239–256; `operator_finish_manifest.go:91–114` | The report, synthetic head/world/log replies and existing check writer produce the one exact canonical outcome commit, including the seeded head and log index. The fake commit arm compares the emitted bytes with the preseed; it only echoes that commit's selected head. The credentials journal contains exactly one receipt, whose object ref, payload hash, semantic ID, check/class and commit index must match the preseed through a read-only World handle. Local Git writes a real commit for the change. The second turn freezes the signed V3 card with an exact linked request and persisted action state. Deterministic entropy supplies the V3 bytes. |
+| Chrome :173–195; Route :150–164 | The actual same-origin confirmation page exposes the issued V3 link and records an approved request. The World decision object exists at `decision.DecisionRef` and contains the exact request-object ref. Both are fetched from the real mux; the runner's proxy forwards only the explicit GET allowlist. The injected browser/runner clock advances to `card.CreatedAt + 20`, still inside the live session and card limits, and refreshes the private runner lease before the exact proof reserves the push. |
+| Chrome :196–210 and :262–315 | `pinBrowserPRTools` decodes the canonical card and scope, creates signed-body/reference reply files and executable scripts, updates pinned hashes and rewrites record/plist. The branch target is removed from the **local** bare remote, with the original bare HEAD available for base probes. Git uses the existing temporary repo's Git binary, redirects the exact approved URL to the bare clone, and logs one push which writes the approved SHA. Fake gh reads the exact body file on create, appends the create log before dropping the reply, and exposes the typed list reply only after that log exists. Both logs must exist by the reconciliation turn. The pending reservation has an empty PR URL and the card has no link. Read-back observes the exact approved PR and leaves both logs at one write. |
+| Chrome :211–225; Route :209–238; `operator_finish_cleanup.go:39–154` | The runner sends one POST through the allowlisted record gate to the real mux with the minted session and verified V3 proof. The daemon persists a finish record in the same World DB; cleanup verifies its ref as well as push, commit, manifest, config and journal identities. The six turns reserve targets, dispatch and observe same-OID detach, dispatch and observe revoke of the persisted episode session IDs, then publish terminal state. `episode_finish_resume.go:133–143` changes the worktree HEAD without removing the branch, worktree or its admin directory. Success requires a nonempty record ref and the exact PR URL in journal and HTML. |
+| Chrome :226–239; `operator_launch_test.go:25` | The migrated credentials DB contains one start, one finish, one V3 request, one push reservation and the enrolled `fixture-sol` credential. Its counter is 4 after the three successful ceremonies over the enrolled fixture. The real bare branch resolves to the card SHA. The check, outcome, and record counters each read one. The push and create log files each contain one line. The fake child created `r.bin/ran` by appending its single byte. |
+| Chrome :241–258; `operator_finish_record_fields_test.go:17–33`; `surface_operator_read.go:44–46,93–105` | The retained worktree and real repo still resolve its admin dir, the worktree `.git` pointer and the admin `HEAD`, `index`, `gitdir` and `commondir`. The real repo created `.git/config`; the stores and effect logs exist. Fingerprints include DB WAL/journal sidecars or record their absence. Both refs listings use the private repo and bare clone, and status JSON uses the same injected clock. The drained runner returns `ErrOperatorMissing`; the fingerprint, status, both refs listings and counters must still agree. The driver resets its own tab and the registered cleanups reap fixture processes and close the test listener/daemon. |
+
+Fixture isolation follows the code paths above. The literal `http://localhost:7644` is a header allow-list value at Chrome :63 and Route :102, :129. Requests use the ephemeral `srv.URL` or the explicit in-memory transport. Fake gh/git are installed in the fixture tool dir and pinned. The displayed `github.com` PR link is observed in the DOM and never navigated. The real browser run is **PENDING-OUTSIDE**. The shared driver’s inherited HOME reach is in §8.
+
 
 ### 5.4 Existing tests and helpers edited
 
@@ -667,7 +701,7 @@ M2 uses the current service fixture's `activationTestBudget` (3 min), which repl
 | M1 | `operator_finish_tree_test.go` / `TestOperatorFinishMalformedNumstat`, `TestOperatorCommitReservationFence` | Keep missing-fields assertion and positive Git control, extend state evidence, and pass explicit identity on the existing foreign commit. |
 | M1 | `host/store/operator_finish_successor_test.go` / `TestOperatorFinishRetainedSource` | Existing topology/receipt refusals retained, add step boundaries. |
 | M1 | `host/store/operator_finish_terminal_test.go` / `finishTerminalFixture` | Existing callers still require successful reservation. New helper permits a store-layer refusal to be inspected before the finish boundary. |
-| M2 | `operator_finish_route_test.go` / `newFinishRouteWithHistory` used by RouteWorker, ReadyRoute and retained walkthrough | Extract common setup with optional already-open server. Existing route constructors still create their real mux/listener and retain existing catalogue/capture/assertion paths. |
+| M2 | `operator_finish_route_test.go` / `newFinishRouteWithHistory` used by RouteWorker, ReadyRoute and retained walkthrough | Extract common setup with optional already-open server. The Chrome caller supplies preseed bytes. Existing route constructors seed when requested before starting their daemon and keep their catalogue/capture/assertion paths. |
 | M3 | `operator_finish_route_test.go` / `newFinishRoute` | Correct the S10e comment. |
 | M3 | `operator_finish_chrome_test.go` / `TestOperatorFinishWalkthroughInChrome` | First-Enter readiness/diagnostics and decided-unread row. Exact two signatures, expiry boundary, approval + read-back checks preserved. HOME changes after the browser is started, before private fixture construction. |
 | M3 | `host/surfacepage/operator_test.go` | Existing tests unchanged. Add `TestOperatorReviewDetachedLiveness` with two exact Node cases. |
@@ -1094,6 +1128,37 @@ host/surfacepage TestVerbDecidePrefixBoundary
 
 ### 5.6 Named mutation ledger
 
+````text r2-node-ledger
+MUTATION_RUN /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-named-M3-local.yh9vqnfd
+MUTANT_PARSER_CONTROL fired named=KILLED sibling=INSTRUMENT-FAILURE live=SURVIVED
+m3-legacy-current-guard-live SURVIVED TestOperatorReviewDetachedLiveness/detached-and-superseded
+j-app-live-noconnected KILLED TestOperatorReviewDetachedLiveness/closed-current-after-post
+m4-current-alone-live SURVIVED TestOperatorReviewDetachedLiveness/detached-and-superseded
+m4-live-double KILLED TestOperatorReviewDetachedLiveness/detached-and-superseded
+ALL_DONE
+````
+
+````text r2-listener-free-diagnostic
+PATH_LENGTH TMPDIR=60 state=58 cache=58
+=== RUN   TestRound2SeededFinishMuxProbe
+=== RUN   TestRound2SeededFinishMuxProbe/lost-reply-reconnect
+--- PASS: TestRound2SeededFinishMuxProbe (6.48s)
+    --- PASS: TestRound2SeededFinishMuxProbe/lost-reply-reconnect (6.48s)
+PASS
+ok  	github.com/sunholo-data/ailang-world/cmd/ailang-worldd	6.898s
+PATH_LENGTH TMPDIR=60 state=58 cache=58
+=== RUN   TestRound2SeededFinishMuxProbe
+=== RUN   TestRound2SeededFinishMuxProbe/lost-reply-reconnect
+    operator_start_finish_chrome_test.go:198: finish turn: store: operator action conflicts with existing work, want <nil>
+--- FAIL: TestRound2SeededFinishMuxProbe (6.09s)
+    --- FAIL: TestRound2SeededFinishMuxProbe/lost-reply-reconnect (6.09s)
+FAIL
+FAIL	github.com/sunholo-data/ailang-world/cmd/ailang-worldd	6.592s
+FAIL
+````
+
+The diagnostic used a scratch export and the real daemon handler with an in-memory HTTP transport and the repository test signer. It exercised the preseeded writer handoff, the exact emitted check outcome, reconnect through the same request ID, a real signed V3 decision, bare push, exact PR, cleanup, and stable status/refs/files on terminal replay. The exact read-back mutation fails at the planned signature in that diagnostic. The Chrome, passkey and real-listener readings remain **PENDING-OUTSIDE**, independent of this diagnostic.
+
 | M | ID | Root / subtest | Disposition |
 |---|---|---|---|
 | M1 | `own-steps-cap` | `TestOperatorFinishRetainedSource/step-cap-33` | EQUIVALENT-PROVEN |
@@ -1135,11 +1200,11 @@ ALL_DONE
 ````
 
 ````text pending-outside-compile-only
-m3-exact-pr-link PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.wzcoem4_
-m3-lost-pr-readback PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.wzcoem4_
-m3-must-live PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.wzcoem4_
-m2-home-first-must-die PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.wzcoem4_
-j-daemon-outcome-guard PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.wzcoem4_
+m3-exact-pr-link PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.hhd66604
+m3-lost-pr-readback PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.hhd66604
+m3-must-live PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.hhd66604
+m2-home-first-must-die PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.hhd66604
+j-daemon-outcome-guard PENDING-OUTSIDE compile_rc=0 logs=/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-pending-compile.hhd66604
 ALL_DONE
 ````
 
@@ -1150,17 +1215,45 @@ PENDING-OUTSIDE 5
 SURVIVED 4
 ````
 
-Current complete dispositions are recorded in `/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/mutants.ledger`. The rehearsal attempts are kept in `mutants.attempts.ledger`. The first private-HOME mutant trial did fail at its named row, but the instrument expected uppercase HOME and refused to call it a kill. The final selector requires the actual lowercase failure line. Chrome rows below retain pending status even when their edits and builds are verified.
+Round-2 dispositions are recorded in `/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/mutants.r2.ledger`. The mutable run ledger used by the outside tool remains `mutants.ledger`. The rehearsal attempts are kept in `mutants.attempts.ledger`. The first private-HOME mutant trial did fail at its named row, but the instrument expected uppercase HOME and refused to call it a kill. The final selector requires the actual lowercase failure line. Chrome rows retain **PENDING-OUTSIDE** status even with compiled edits. Attempting them here is **UNINFORMATIVE UNDER SANDBOX**.
+
+The judge ledger recorded SURVIVED for both `m4-live-double` and `m3-legacy-current-guard-live` on its single-edit replays. The report does not preserve the exact replacement byte strings. The round-1 planned double listed two consecutive edits to the same line, starting from `current() && el.isConnected`, passing through `current()`, and ending at `true`. Round 2 directly replaces the original with `true` in one uniquely matched edit. The rerun checks JS syntax and Go test compilation, and confirms the pristine row and both single-clause controls. With `false,false` at `host/surfacepage/operator_test.go:215–222`, either clause in `host/surfacepage/app/app.js:4359–4360` blocks `operatorRequestControl.submit` at :1980. Disabling both admits a write and POST, which fails the exact assertion. For `closed-current-after-post` (operator_test.go:226–265), dropping only `isConnected` admits the late reply after close and fails on the draft/navigation assertion. The two measured SURVIVED single-clause cases remain controls. `j-live-connected-only` carries to §8.
 
 The mutation instrument checks one exact replacement and changed bytes per edit, compiles through `go test -run '^$'`, additionally Node syntax-checks touched JS, and runs an unmutated exact selector before replay. A noncompiling, nonapplied or off-row failure is `INSTRUMENT-FAILURE`. A first assertion earlier in the same row is a kill only when it demonstrates the named comparison, as recorded with its signature. An instrument defect or unrelated browser startup/load failure goes back to the planner.
 
 ````bash pending-outside-commands
 S="$HOME/.ailang/state/world-iter470/plan-scratch"
-/bin/bash "$S/named-mutants.sh" "$S/st-M2" M2 outside || exit
-/bin/bash "$S/named-mutants.sh" "$S/st-M3" M3 outside
+export WORLD_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export WORLD_REQUIRE_PASSKEY_BROWSER=1
+# Normal paired + mutation gates.
+/bin/bash "$S/outside.sh" "$S/st-M2" M2 chrome || exit
+/bin/bash "$S/outside.sh" "$S/st-M3" M3 chrome || exit
+# Isolated reproductions of the same edits, if investigating a failed gate.
+/bin/bash "$S/named-mutants.sh" "$S/st-M2" M2 outside m3-exact-pr-link m3-lost-pr-readback m3-must-live m2-home-first-must-die || exit
+/bin/bash "$S/named-mutants.sh" "$S/st-M3" M3 outside j-daemon-outcome-guard
 ````
 
 ## 6. Files, guards and gate scripts
+
+The grep-based caller census passed for all three stages. The Go formatting ledger records the input count separately from the empty list of format violations.
+
+````text portable-instrument-results
+M1 SUBPROCESS_AND_CONTEXT_ROOTS_IDENTICAL 90, ISOLATED_RUN_SITES base=4 stage=4, VIEW_PR_DEFINITIONS 1, CALLER_CENSUS_OK
+M2 SUBPROCESS_AND_CONTEXT_ROOTS_IDENTICAL 90, ISOLATED_RUN_SITES base=4 stage=4, VIEW_PR_DEFINITIONS 1, CALLER_CENSUS_OK
+M3 SUBPROCESS_AND_CONTEXT_ROOTS_IDENTICAL 90, ISOLATED_RUN_SITES base=4 stage=4, VIEW_PR_DEFINITIONS 1, CALLER_CENSUS_OK
+M2 GOFMT_INPUT_COUNT 6
+M3 GOFMT_INPUT_COUNT 8
+GOFMT_INPUT_COUNT 1
+FORMATTED rc=0 inputs=       1 bad=       0
+GOFMT_INPUT_COUNT 1
+sample.go
+UNFORMATTED rc=1 bad=sample.go
+GOFMT_INPUT_COUNT 1
+INSTRUMENT FAILURE: missing Go file missing.go
+MISSING_GO_FILE rc=2
+````
+
+The controller's M1 outside focused log from the round-1 tools reports rc 0 for base repro, both TMPDIR shapes, focused tests, networked guards and named mutants. Its aggregate rc 1 comes from the missing rg caller check. The stage/base race minima are +7.114 s for historical S11k and −1.240 s for M1. Round 2 measured caller census rc 0 and the portable format controls separately. The revised focused driver is listed in §4.
 
 ````text guards-M1
 GATE_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M1.local.4cuVsA
@@ -1214,7 +1307,7 @@ verifygate-plain rc=77
 ````
 
 ````text guards-M2
-GATE_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M2.local.uXGmef
+GATE_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M2.local.kCL9gl
 GATE census rc=0
 GATE gofmt rc=0
 GATE compile rc=0
@@ -1223,7 +1316,7 @@ GATE vet-linux rc=0
 GATE focused rc=0
 GATE guards rc=1
 FAILSET_CONTROL host/store TestParserPositive
-GO_LEG derivation go test -count=1 -timeout 20m -v -run \^TestOperatorDerivationLaws\$ ./host/store/ load= 4:45  3 users, load averages: 13.59 18.45 13.71
+GO_LEG derivation go test -count=1 -timeout 20m -v -run \^TestOperatorDerivationLaws\$ ./host/store/ load= 5:31  3 users, load averages: 14.37 10.35 10.64
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 PATH_LENGTH TMPDIR=60 state=58 cache=58
@@ -1247,25 +1340,23 @@ ALL_DONE
 ````
 
 ````text commit-guards-M2
-broker-named rc=77
-broker-plain rc=77
-context-root.raw rc=0
-context-root rc=0
-derivation.raw rc=0
-derivation rc=0
-lawratchet-plain.raw rc=0
-lawratchet-plain rc=0
-lifecycle.raw rc=0
-lifecycle rc=0
-parser-control rc=0
-semantic-arms rc=0
-semantic-share rc=0
-verify-ail rc=0
-verifygate-plain rc=77
+GUARD                  RC
+context-root           0
+parser-control         0
+verifygate-plain       77
+broker-plain           77
+lawratchet-plain       0
+broker-named           77
+lifecycle              0
+derivation             0
+semantic-share         0
+semantic-arms          0
+verify-ail             0
+ALL_DONE
 ````
 
 ````text guards-M3
-GATE_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M3.local.pUnc8K
+GATE_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M3.local.Q4Kub7
 GATE census rc=0
 GATE gofmt rc=0
 GATE compile rc=0
@@ -1274,7 +1365,7 @@ GATE vet-linux rc=0
 GATE focused rc=0
 GATE guards rc=1
 FAILSET_CONTROL host/store TestParserPositive
-GO_LEG derivation go test -count=1 -timeout 20m -v -run \^TestOperatorDerivationLaws\$ ./host/store/ load= 4:53  3 users, load averages: 16.76 20.46 17.70
+GO_LEG derivation go test -count=1 -timeout 20m -v -run \^TestOperatorDerivationLaws\$ ./host/store/ load= 5:34  3 users, load averages: 14.37 11.82 11.17
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 PATH_LENGTH TMPDIR=60 state=58 cache=58
@@ -1298,21 +1389,19 @@ ALL_DONE
 ````
 
 ````text commit-guards-M3
-broker-named rc=77
-broker-plain rc=77
-context-root.raw rc=0
-context-root rc=0
-derivation.raw rc=0
-derivation rc=0
-lawratchet-plain.raw rc=0
-lawratchet-plain rc=0
-lifecycle.raw rc=0
-lifecycle rc=0
-parser-control rc=0
-semantic-arms rc=0
-semantic-share rc=0
-verify-ail rc=0
-verifygate-plain rc=77
+GUARD                  RC
+context-root           0
+parser-control         0
+verifygate-plain       77
+broker-plain           77
+lawratchet-plain       0
+broker-named           77
+lifecycle              0
+derivation             0
+semantic-share         0
+semantic-arms          0
+verify-ail             0
+ALL_DONE
 ````
 
 ````text base-anchors
@@ -1372,69 +1461,26 @@ tmpdir-pair.sh 0
 ````
 
 ````text runtime-script-results
-rehearse-commit-M1.rc 0
-rehearse-commit-M2.rc 0
-rehearse-commit-M3.rc 1
-rehearse-outside-M1-chrome.rc 0
-rehearse-outside-M1-focused.rc 0
-rehearse-outside-M1-whole.rc 0
-rehearse-outside-M2-chrome.rc 0
-rehearse-outside-M2-focused.rc 0
-rehearse-outside-M2-whole.rc 0
-rehearse-outside-M3-chrome.rc 0
-rehearse-outside-M3-focused.rc 0
-rehearse-outside-M3-whole.rc 0
-final-adjusted-compile.rc 0
-tmpdir-base.rc 1
-tmpdir-pair.rc 0
+probe-r2.rc 0
+probe-r2-readback.rc 1
+named-M3-r2.rc 0
+pending-compile-r2.rc 0
+compile-M3-r2.rc 0
+gates-M2-r2.rc 1
+gates-M3-r2.rc 1
 stem-check.rc 0
 ci-skip.rc 0
-pending-compile.rc 0
-fM1.rc PENDING
-fM2.rc PENDING
-fM3.rc PENDING
-iM1.rc PENDING
-iM2.rc PENDING
-iM3.rc PENDING
-nM1.rc PENDING
-nM2.rc PENDING
-nM3.rc PENDING
-aM1.rc PENDING
-aM2.rc PENDING
-aM3.rc PENDING
-lM1.rc PENDING
-lM2.rc PENDING
-lM3.rc PENDING
--M1.rc PENDING
--M2.rc PENDING
--M3.rc PENDING
-sM1.rc PENDING
-sM2.rc PENDING
-sM3.rc PENDING
-tM1.rc PENDING
-tM2.rc PENDING
-tM3.rc PENDING
-aM1.rc PENDING
-aM2.rc PENDING
-aM3.rc PENDING
-gM1.rc PENDING
-gM2.rc PENDING
-gM3.rc PENDING
-eM1.rc PENDING
-eM2.rc PENDING
-eM3.rc PENDING
--M1.rc PENDING
--M2.rc PENDING
--M3.rc PENDING
-named-M1-current.rc 0
-named-M2-current.rc 0
-named-M3-current.rc 0
-bash-support.rc 0
-build-all.rc 0
-race-local-M1.rc 0
-race-history-local.rc 0
-race-store.rc 0
-race-surfacepage-final.rc 0
+build-all-r2.rc 0
+style-controls-r2.rc 0
+rehearse-outside-M1-focused-r2.rc 0
+rehearse-outside-M1-whole-r2.rc 0
+rehearse-outside-M1-chrome-r2.rc 0
+rehearse-outside-M2-focused-r2.rc 0
+rehearse-outside-M2-whole-r2.rc 0
+rehearse-outside-M2-chrome-r2.rc 0
+rehearse-outside-M3-focused-r2.rc 0
+rehearse-outside-M3-whole-r2.rc 0
+rehearse-outside-M3-chrome-r2.rc 0
 ````
 
 Guard rc 77 means **UNINFORMATIVE UNDER SANDBOX** and remains red in the local aggregate. Outside focused invokes the full guard set. The known listener-dependent guards use these exact commands under the pinned environment and bounded timeout.
@@ -1606,7 +1652,23 @@ run() { (cd "$T" && short_run "$@"); }
 style() {
   (
     cd "$T" || exit 2
-    rg '\.go$' "$TOOL_HOME/changed-$M" | xargs gofmt -l > "$L/gofmt.files"
+    changed="$TOOL_HOME/changed-$M"
+    match=0
+    grep -E '\.go$' "$changed" > "$L/gofmt.inputs" || match=$?
+    case "$match" in
+      0) ;;
+      1) echo "gofmt: no changed Go files"; : > "$L/gofmt.files"; exit 0;;
+      *) echo "INSTRUMENT FAILURE: cannot read $changed"; exit 2;;
+    esac
+    if [ ! -s "$L/gofmt.inputs" ]; then
+      echo "INSTRUMENT FAILURE: changed Go files but gofmt input list is empty"
+      exit 2
+    fi
+    printf 'GOFMT_INPUT_COUNT %s\n' "$(grep -c . "$L/gofmt.inputs")"
+    while IFS= read -r file; do
+      test -f "$file" || { echo "INSTRUMENT FAILURE: missing Go file $file" >&2; exit 2; }
+      gofmt -l "$file" || exit 2
+    done < "$L/gofmt.inputs" > "$L/gofmt.files"
     test ! -s "$L/gofmt.files" || { cat "$L/gofmt.files"; exit 1; }
   )
 }
@@ -1827,7 +1889,9 @@ base_iso=$(sites "$B" "$isolated" | grep -c .)
 stage_iso=$(sites "$H" "$isolated" | grep -c .)
 printf 'ISOLATED_RUN_SITES base=%s stage=%s\n' "$base_iso" "$stage_iso"
 [ "$base_iso" -eq "$stage_iso" ] || fail=1
-definitions=$(rg -c '^func \(p \*productionFinishDispatch\) ViewPR\(' "$H/cmd/ailang-worldd/episode_finish_dispatch.go")
+base_definitions=$(grep -Ec '^func \(p \*productionFinishDispatch\) ViewPR\(' "$B/cmd/ailang-worldd/episode_finish_dispatch.go")
+definitions=$(grep -Ec '^func \(p \*productionFinishDispatch\) ViewPR\(' "$H/cmd/ailang-worldd/episode_finish_dispatch.go")
+[ "$base_definitions" = 1 ] || fail=1
 [ "$definitions" = 1 ] || fail=1
 echo "VIEW_PR_DEFINITIONS $definitions"
 [ "$fail" -eq 0 ] || { echo CALLER_CENSUS_FAILED; exit 1; }
@@ -1860,6 +1924,25 @@ for row in json.loads(Path(sys.argv[1]).read_text()):
         print(row["id"], "SKIPPED", selector)
 PYTHON
 }
+run_mutants() {
+  local kind=$1 ids
+  ids=$(python3 - "$TOOL_HOME/mutants.json" "$M" "$kind" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+for row in json.loads(Path(sys.argv[1]).read_text()):
+    if row["stage"] == sys.argv[2] and row["chrome"] == (sys.argv[3] == "chrome"):
+        print(row["id"])
+PYTHON
+  ) || return
+  if [ -n "$ids" ]; then
+    # The spec emits one whitespace-free ID per line.
+    /bin/bash "$TOOL_HOME/named-mutants.sh" "$T" "$M" outside $ids
+  elif [ "$M:$kind" = M2:chrome ] || [ "$M:$kind" = M3:chrome ]; then
+    echo "INSTRUMENT FAILURE: missing named Chrome mutants for $M"
+    return 2
+  fi
+}
 if [ "${PLAN_REHEARSE:-0}" = 1 ]; then
   echo "UNINFORMATIVE UNDER SANDBOX: /bin/bash $TOOL_HOME/outside.sh $T $M $mode"
   skips || exit 2
@@ -1875,7 +1958,7 @@ leg() {
   echo "OUTSIDE_LEG $tag rc=$rc"
   case "$tag" in
     *repro) sed 's/^/BASE_REPRO /' "$L/$tag.out";;
-    *mutants|*race*) cat "$L/$tag.out";;
+    chrome-*|*mutants|*race*) cat "$L/$tag.out";;
     *) if [ "$rc" -ne 0 ]; then tail -45 "$L/$tag.out"; fi;;
   esac
   if [ "$rc" -ne 0 ]; then bad=1; fi
@@ -1895,21 +1978,23 @@ whole() {
   return "$result"
 }
 chrome_pair() {
-  local p=$1 base=$2 stage=$3 n side tree sel tag bp=0 sp=0 witnesses=0 require_start=0 require_decided=0
+  local p=$1 base=$2 stage=$3 n side tree sel tag bp=0 sp=0 witnesses=0 require_start=0 require_decided=0 invalid=0
   case "$stage" in *TestOperatorStartToPRInChrome*) require_start=1;; esac
   case "$M:$p" in M3:cmd/ailang-worldd) require_decided=1;; esac
   for n in 1 2 3; do
     for side in base stage; do
-      tree="$S/rt-base"; sel="$base"
+      tree="$L/base"; sel="$base"
       if [ "$side" = stage ]; then tree="$T"; sel="$stage"; fi
       tag="chrome-${p##*/}-$n-$side"
       if measure_go "$tree" "$L" "$tag" "$p" 1250 -timeout 20m -v -run "$sel" &&
          all_pass "$L" "$tag" && ! grep -Eq '^[[:space:]]*--- SKIP:|SKIP COUNTED' "$L/$tag.raw"; then
         if [ "$side" = base ]; then bp=$((bp+1)); else sp=$((sp+1)); fi
+      else
+        if [ ! -r "$L/$tag.parser" ] || grep -Eq 'INSTRUMENT FAILURE|UNINFORMATIVE' "$L/$tag.parser"; then invalid=1; fi
       fi
       if grep -Eq '^[[:space:]]*--- SKIP:|SKIP COUNTED' "$L/$tag.raw"; then
         echo "INSTRUMENT FAILURE: skipped Chrome row $tag"
-        return 2
+        invalid=1
       fi
       if [ "$side" = stage ] &&
          { [ "$require_start" = 0 ] || grep -Eq -- '--- PASS: TestOperatorStartToPRInChrome/lost-reply-reconnect ' "$L/$tag.raw"; } &&
@@ -1920,6 +2005,7 @@ chrome_pair() {
     done
   done
   printf 'CHROME_PAIRED %s base=%s/3 stage=%s/3 required-stage-witnesses=%s/3\n' "$p" "$bp" "$sp" "$witnesses"
+  [ "$invalid" = 0 ] || return 2
   [ "$bp" -ge 1 ] && [ "$sp" -ge "$bp" ] && [ "$witnesses" = 3 ]
 }
 case "$mode" in
@@ -1931,7 +2017,7 @@ case "$mode" in
     fi
     leg gates /bin/bash "$TOOL_HOME/gates.sh" "$T" "$M" outside
     leg cmd-race /bin/bash "$TOOL_HOME/race-cmd.sh" "$T" "$M" budget
-    leg named-mutants /bin/bash "$TOOL_HOME/named-mutants.sh" "$T" "$M" outside
+    leg named-mutants run_mutants non-chrome
     if [ "$M" = M3 ]; then
       leg surfacepage-race /bin/bash "$TOOL_HOME/store-race.sh" "$T" surfacepage
     fi
@@ -1956,17 +2042,27 @@ case "$mode" in
       echo "INSTRUMENT FAILURE: Chrome pathname unavailable"
       bad=1
     else
+      mkdir "$L/base" || exit 2
+      git -C "$WORKTREE" archive "$B" | tar -xf - -C "$L/base" || exit 2
       python3 "$TOOL_HOME/stem-inventory.py" "$T" "$TOOL_HOME/changed-$M" > "$L/chrome-inventory" || exit 2
+      paired=0
       while read -r label package names; do
         [ "$label" = CHROME ] || continue
         base=$(printf '%s\n' "$names" | tr '|' '\n' | awk '!/^TestOperatorStartToPRInChrome$/' | paste -sd'|' -)
         [ -n "$base" ] || continue
+        paired=$((paired+1))
         leg "chrome-${package##*/}" chrome_pair "$package" "^($base)\$" "^($names)\$"
       done < "$L/chrome-inventory"
+      if [ "$paired" = 0 ] || { [ "$M" != M1 ] &&
+           ! grep -Eq '^CHROME cmd/ailang-worldd .*TestOperatorStartToPRInChrome' "$L/chrome-inventory"; }; then
+        echo "INSTRUMENT FAILURE: missing Chrome inventory for $M"
+        bad=1
+      fi
+      leg chrome-mutants run_mutants chrome
     fi
     ;;
 esac
-if [ "$mode" != focused ]; then skips || bad=1; fi
+if [ "$mode" = whole ]; then skips || bad=1; fi
 printf 'GATE_RESULT %s\n' "$bad"
 echo ALL_DONE
 exit "$bad"
@@ -2522,7 +2618,10 @@ print("TOTAL\t%d\t%d\t%d" % (total[0], total[1], total[0] + total[1]))
 from pathlib import Path
 import re, subprocess, sys
 root=Path(sys.argv[1])
-files=subprocess.run(['rg','-l',r'startPasskeyBrowser\(t\)','--glob','*_test.go'],cwd=root,text=True,capture_output=True,check=True)
+files=subprocess.run(
+    ['grep','-rEl','--include=*_test.go',r'startPasskeyBrowser\(t\)','cmd','host'],
+    cwd=root,text=True,capture_output=True,check=True,
+)
 before, launches, named=0,0,[]
 for path in sorted(files.stdout.splitlines()):
     name=''
@@ -2798,13 +2897,21 @@ for r in json.loads((old/'browser-mutants.json').read_text()):
     if r['id']=='j-app-live-noconnected':
         stage.append(dict(ported,id='m3-legacy-current-guard-live',expected='SURVIVED'))
         ported.update(subtest='closed-current-after-post',expected='KILLED',signature='closed current panel consumed the late reply')
+    if r['id']=='m4-live-double':
+        first, second = ported['edits']
+        assert first['path'] == second['path'] and first['new'] == second['old']
+        ported['edits'] = edit(first['path'],first['old'],second['new'])
     stage.append(ported)
 stage.append(row('m2-home-first-must-die','M2',cmd,'TestOperatorStartToPRInChrome','lost-reply-reconnect','KILLED',
     edit(cmd+'/operator_start_finish_chrome_test.go','b := startPasskeyBrowser(t)\n\tt.Setenv("HOME", t.TempDir())','t.Setenv("HOME", t.TempDir())\n\tb := startPasskeyBrowser(t)'),
     'first /surface navigation:',True))
 for fname,rows in [('judge-base.json',base),('mutants.json',stage),('browser-mutants.json',[r for r in stage if r['stage']!='M1'])]:
-    (s/fname).write_text(json.dumps(rows,indent=2)+'\n')
-(s/'named-mutant-ids.txt').write_text(''.join(r['id']+'\n' for r in stage))
+    tmp = s/(fname+'.r2.new')
+    tmp.write_text(json.dumps(rows,indent=2)+'\n')
+    tmp.replace(s/fname)
+tmp = s/'named-mutant-ids.r2.new'
+tmp.write_text(''.join(r['id']+'\n' for r in stage))
+tmp.replace(s/'named-mutant-ids.txt')
 ````
 
 ````text changed-M1
@@ -3179,11 +3286,6 @@ m2-home-first-must-die
       {
         "path": "host/surfacepage/app/app.js",
         "old": "const live = () => current() && el.isConnected;",
-        "new": "const live = () => current();"
-      },
-      {
-        "path": "host/surfacepage/app/app.js",
-        "old": "const live = () => current();",
         "new": "const live = () => true;"
       }
     ],
@@ -3351,11 +3453,6 @@ m2-home-first-must-die
       {
         "path": "host/surfacepage/app/app.js",
         "old": "const live = () => current() && el.isConnected;",
-        "new": "const live = () => current();"
-      },
-      {
-        "path": "host/surfacepage/app/app.js",
-        "old": "const live = () => current();",
         "new": "const live = () => true;"
       }
     ],
@@ -3464,7 +3561,7 @@ m2-home-first-must-die
 
 ## 7. Executor and snapshot contract
 
-Start at B with the plan files untracked. Extract one complete fence from the plan. The same apply block supports a rehearsal using a fresh archive in scratch. Executor work uses exact patch bytes and the original checkout, takes cumulative snapshots in `$HOME/.ailang/state/world-iter470/snap/<M>/`, and leaves logs in `$HOME/.ailang/state/world-iter470/exec-logs/`. The manifests omit the two plan files and record additions, modifications and deletions. The controller checks hashes, snapshots and commit-time rc before any commit.
+Start with the product tree reset to B. HEAD can be B with untracked plans or a descendant plan commit, including `483e1101` or the committed round-2 revision, whose full diff from B consists of the two tracked plan files. The apply block checks both cases and asserts a clean product tree. Extract one complete fence from the plan. The same apply block supports a rehearsal using a fresh archive in scratch. Executor work uses exact patch bytes and the original checkout, takes cumulative snapshots in `$HOME/.ailang/state/world-iter470/snap/<M>/`, and leaves logs in `$HOME/.ailang/state/world-iter470/exec-logs/`. The manifests omit the two plan files and record additions, modifications and deletions. The controller checks hashes, snapshots and commit-time rc before any commit.
 
 ````bash extract-apply
 PLAN=design_docs/planned/w-world-address-bar-verbs-v4s11l-sprint-plan.md
@@ -3481,12 +3578,22 @@ STATE="$HOME/.ailang/state/world-iter470"
 S="$STATE/plan-scratch"
 PLAN="$WT/design_docs/planned/w-world-address-bar-verbs-v4s11l-sprint-plan.md"
 trap 'r=$?; printf "FINAL_APPLY_RC %s\n" "$r"' EXIT
-test "$(git -C "$WT" rev-parse HEAD)" = "$B"
+head=$(git -C "$WT" rev-parse HEAD)
+if [ "$head" != "$B" ]; then
+  git -C "$WT" merge-base --is-ancestor "$B" "$head"
+  expected=$(printf '%s\n' \
+    design_docs/planned/sprint_w-world-address-bar-verbs-v4s11l.json \
+    design_docs/planned/w-world-address-bar-verbs-v4s11l-sprint-plan.md)
+  actual=$(git -C "$WT" diff --name-only --no-renames "$B" "$head" | LC_ALL=C sort)
+  test "$actual" = "$expected"
+  for path in $expected; do git -C "$WT" cat-file -e "$head:$path"; done
+fi
+printf 'APPLY_START_HEAD %s BASE %s\n' "$head" "$B"
 test -z "$(git -C "$WT" status --porcelain --untracked-files=all -- cmd host docs app design_docs/sketches design_docs/semantic-laws.json scripts)"
 case "${PLAN_APPLY_MODE:-executor}" in
   rehearsal)
-    mkdir -p "$S/rt-apply"
-    R=$(mktemp -d "$S/rt-apply/run.XXXXXX")
+    mkdir -p "$S/rt-apply-r2"
+    R=$(mktemp -d "$S/rt-apply-r2/run.XXXXXX")
     T="$R/export"
     BASE="$R/base"
     SNAPROOT="$R/snap"
@@ -3614,37 +3721,38 @@ echo "COMMIT_TEST_OK $M"
 ````
 
 ````text executor-rehearsal
-APPLY_LOG_ROOT /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply/run.fYmfBR
-APPLY_TREE /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply/run.fYmfBR/export
+APPLY_START_HEAD 483e1101303d38d9b16c56b3f09f64c566e1c0dc BASE 84bbd3cb6eee58d1d513d00557c0546b2ea59a8f
+APPLY_LOG_ROOT /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply-r2/run.FQn8gp
+APPLY_TREE /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply-r2/run.FQn8gp/export
 patching file 'cmd/ailang-worldd/operator_finish_tree_test.go'
 patching file 'cmd/ailang-worldd/operator_runner_process_test.go'
 patching file 'host/store/operator_finish_successor_test.go'
 patching file 'host/store/operator_finish_terminal_test.go'
 APPLY_OK M1
-ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply/run.fYmfBR/logs/accept.M1.fast.aRbSGj
+ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply-r2/run.FQn8gp/logs/accept.M1.fast.5aHF3d
 FAILSET_CONTROL host/store TestParserPositive
 NEGATIVE TestEpisodeFinishFabricatedS11l MISSING
-GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 4:57  3 users, load averages: 8.48 14.97 15.94
+GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 5:37  3 users, load averages: 5.16 9.01 10.14
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG ailang-worldd rc=0
-GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 4:57  3 users, load averages: 12.48 15.22 15.99
+GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 5:37  3 users, load averages: 5.87 8.93 10.09
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG daemon rc=0
-GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 4:57  3 users, load averages: 13.40 15.36 16.04
+GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 5:37  3 users, load averages: 5.64 8.83 10.04
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG appmanifest rc=0
-GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 4:57  3 users, load averages: 13.40 15.36 16.04
+GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 5:37  3 users, load averages: 5.64 8.83 10.04
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG store rc=0
-GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 4:57  3 users, load averages: 14.25 15.51 16.08
+GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 5:38  3 users, load averages: 6.47 8.95 10.08
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG surfacepage rc=0
-GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 4:58  3 users, load averages: 13.75 15.38 16.03
+GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 5:38  3 users, load averages: 6.11 8.83 10.03
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG lawratchet rc=0
@@ -3655,30 +3763,30 @@ ROUND_TRIP_OK M1 diff-r=0
 patching file 'cmd/ailang-worldd/operator_finish_route_test.go'
 patching file 'cmd/ailang-worldd/operator_start_finish_chrome_test.go'
 APPLY_OK M2
-ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply/run.fYmfBR/logs/accept.M2.fast.6QbvGT
+ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply-r2/run.FQn8gp/logs/accept.M2.fast.DpzOhP
 FAILSET_CONTROL host/store TestParserPositive
 NEGATIVE TestEpisodeFinishFabricatedS11l MISSING
-GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 4:58  3 users, load averages: 12.97 15.19 15.96
+GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 5:38  3 users, load averages: 5.78 8.72 9.98
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG ailang-worldd rc=0
-GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 4:58  3 users, load averages: 12.05 14.89 15.84
+GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 5:38  3 users, load averages: 5.02 8.41 9.85
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG daemon rc=0
-GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 4:58  3 users, load averages: 12.05 14.89 15.84
+GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 5:38  3 users, load averages: 4.94 8.33 9.81
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG appmanifest rc=0
-GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 4:58  3 users, load averages: 12.05 14.89 15.84
+GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 5:38  3 users, load averages: 4.94 8.33 9.81
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG store rc=0
-GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 4:58  3 users, load averages: 11.33 14.69 15.77
+GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 5:38  3 users, load averages: 4.94 8.33 9.81
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG surfacepage rc=0
-GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 4:58  3 users, load averages: 15.86 15.57 16.07
+GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 5:38  3 users, load averages: 4.86 8.26 9.78
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG lawratchet rc=0
@@ -3690,30 +3798,30 @@ patching file 'cmd/ailang-worldd/operator_finish_chrome_test.go'
 patching file 'cmd/ailang-worldd/operator_finish_route_test.go'
 patching file 'host/surfacepage/operator_test.go'
 APPLY_OK M3
-ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply/run.fYmfBR/logs/accept.M3.fast.KoLjIs
+ACCEPT_LOGS /Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-apply-r2/run.FQn8gp/logs/accept.M3.fast.yRgrqu
 FAILSET_CONTROL host/store TestParserPositive
 NEGATIVE TestEpisodeFinishFabricatedS11l MISSING
-GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 4:58  3 users, load averages: 14.84 15.36 15.99
+GO_LEG ailang-worldd go test -count=1 -timeout 20m -v -run \^\(TestFinishProductionGHArgv\|TestFinishProductionGHIdentity\|TestCLICredentialWriterSites\|TestSessionRootBudgets\|TestOperatorProductionDeadlines\|TestRunnerPathRefusalClasses\|TestQuickstartSection20MatchesTheFinishFlag\|TestOperatorFinishWorktreeFence\|TestOperatorFinishCaptureBounds\|TestOperatorFinishReadReplacement\|TestOperatorFinishConfigReplacement\|TestOperatorCommitReservationFence\|TestOperatorCommitIdentity\|TestOperatorFinishCleanupFences\|TestOperatorFinishCleanupCredentialFreeze\|TestFinishRevokeSessionIDs\|TestOperatorFinishSuccessorAdmissionRefused\|TestOperatorFinishMalformedNumstat\|TestOperatorRunnerProcessHandoff\)\$ ./cmd/ailang-worldd/ load= 5:38  3 users, load averages: 4.71 8.17 9.74
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG ailang-worldd rc=0
-GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 4:59  3 users, load averages: 12.92 14.89 15.80
+GO_LEG daemon go test -count=1 -timeout 20m -v -run \^\(TestEpisodeFinish.\*\|TestDaemonCredentialWriterSites\|TestDaemonDependencyAllowlist\|TestDaemonCallerInventoryAliasControl\|TestOperatorFinishLinkedCard\|TestQuickstartDecisionPacketSection\)\$ ./host/daemon/ load= 5:38  3 users, load averages: 5.82 8.27 9.75
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG daemon rc=0
-GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 4:59  3 users, load averages: 12.92 14.89 15.80
+GO_LEG appmanifest go test -count=1 -timeout 20m -v -run \^\(TestAllShippedExamplesAreValid\|TestNarrowGrants\|TestParseIsClosed\|TestReadCatalog\|TestShippedExampleIsValid\|TestValidateRefusals\)\$ ./host/appmanifest/ load= 5:38  3 users, load averages: 5.82 8.27 9.75
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG appmanifest rc=0
-GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 4:59  3 users, load averages: 12.92 14.89 15.80
+GO_LEG store go test -count=1 -timeout 20m -v -run \^\(TestCommitFinishRecord\|TestFailOperatorFinishPush\|TestNextOperatorFinishCard\|TestNoNewDeadlineFreeStoreReads\|TestOperatorActionLifecycleLaw\|TestOperatorDerivationLaws\|TestOperatorFinishAdmittedExpiry\|TestOperatorFinishCardExpiry\|TestOperatorFinishCardLink\|TestOperatorFinishCleanupCAS\|TestOperatorFinishCompletedLaunch\|TestOperatorFinishExpiryDispatchRace\|TestOperatorFinishLinkedCard\|TestOperatorFinishLinkedCardSchema9\|TestOperatorFinishPushDispatch\|TestOperatorFinishPushReservation\|TestOperatorFinishPushStatus\|TestOperatorFinishReadiness\|TestOperatorFinishRemoteSteps\|TestOperatorFinishRetainedSource\|TestOperatorFinishRetryReady\|TestOperatorFinishSuccessorClaim\|TestOperatorFinishTerminalEvidence\|TestOperatorSchema10\|TestOperatorSchema10Constraints\|TestProductionContextRoots\|TestProductionGoSurface\|TestPutLinkedVerbRequest\|TestStoreDeadlineGuardDynamic\|TestStoreSurfaceTakesContext\)\$ ./host/store/ load= 5:38  3 users, load averages: 5.68 8.20 9.72
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG store rc=0
-GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestOperatorReviewDetachedLiveness\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 4:59  3 users, load averages: 12.28 14.72 15.74
+GO_LEG surfacepage go test -count=1 -timeout 20m -v -run \^\(TestAddressHintsArePinned\|TestConfirmCardGolden\|TestConfirmPageAssets\|TestConfirmPageFailsClosed\|TestConfirmPageFieldTable\|TestConfirmPageMessage\|TestConfirmPageRendersText\|TestConfirmPageShowsRefusals\|TestConfirmPageStates\|TestConfirmPageSubmitsAPasskey\|TestConfirmPageSubmitsAnSSHSIG\|TestGlyphsSevenBranes\|TestHeadCameraUsesTimelineGeometry\|TestHistoricalHeadSliceRetainsTheScene\|TestLayoutDeterministic\|TestLayoutGolden\|TestLayoutRigFacts\|TestLinksAndBadges\|TestNeedsYouConfirmationEmbeddedNewline\|TestNeedsYouConfirmationsNonArray\|TestNeedsYouListsConfirmations\|TestNeedsYouListsDecisions\|TestOperatorBarStartReview\|TestOperatorCardLinkAllowlist\|TestOperatorCardStatusDisconnected\|TestOperatorDuplicateTap\|TestOperatorFinishBarReview\|TestOperatorLinkAllowlist\|TestOperatorLiteralTask\|TestOperatorOtherVerbParity\|TestOperatorPanelLatest\|TestOperatorPanelNetwork\|TestOperatorReconnect\|TestOperatorReviewDetachedLiveness\|TestPreviewScriptMatchesEmbeddedBundle\|TestRelativeTimeBoundaries\|TestSurfaceAppFollow\|TestSurfaceAppMatchesWorkingCopy\|TestSurfaceAppNoRootAttributeSelector\|TestSurfaceAppPure\|TestSurfaceAppShellAssembly\|TestSurfaceAppTextIsSelectable\|TestSurfaceAppVerbs\|TestSurfaceDisplayTitle\|TestSurfaceModelDeterministic\|TestSurfaceModelGolden\|TestSurfaceModelRules\|TestSurfaceModelTitles\|TestSurfaceModelToday\|TestSurfaceStackModelGolden\|TestSurfaceStackModelRules\|TestVerbDecidePrefixBoundary\)\$ ./host/surfacepage/ load= 5:39  3 users, load averages: 5.68 8.20 9.72
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG surfacepage rc=0
-GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 4:59  3 users, load averages: 11.54 14.53 15.66
+GO_LEG lawratchet go test -count=1 -timeout 20m -v -run .\* ./host/lawratchet/ load= 5:39  3 users, load averages: 5.78 8.18 9.70
 PATH_LENGTH TMPDIR=60 state=58 cache=58
 FAILSET_CONTROL host/store TestParserPositive
 FOCUSED_LEG lawratchet rc=0
@@ -3726,7 +3834,17 @@ FINAL_APPLY_RC 0
 
 ## 8. S11m — the remainder
 
-No milestone is cut in this plan. The remaining controller measurements are collected by §4–§6 before dispatch. Carry the proof of shared browser HOME confinement and forced-timeout process reaping, which needs a separate outside-tested shared-driver change. Judge-456 bytes, expiry and state guards remain covered by their existing RouteWorker rows. The reviewed row 243 sequence and row 274 follow the iteration-469 record. Leave the observed known-red tests in the existing baseline queues.
+The three milestones remain in scope. The controller’s pending measurements are in §4–§6. The judge’s remaining carries are:
+
+- `j-numstat-name-field1`. Pin the third numstat field as the path with independently varied second-field data.
+- `j-live-connected-only`. Same edit as m4-current-alone-live. Add the connected-but-superseded row.
+- `j-lateReply-guard-off`. Target the separate late-reply guard while accounting for the controller’s second current check.
+- `j-focus-guard-off`. Assert the focus outcome on a stale panel.
+- `j-claim-readiness-any`. Exercise a mismatched readiness for a live owner.
+- `j-liveRunner-nonce-only`. Audit generation and nonce reachability before claiming equivalence.
+- `shared Chrome driver inherited HOME reach`. Prove inherited-HOME confinement and forced-timeout process reaping in the shared driver.
+
+Judge-456 bytes, expiry and state guards remain covered by their existing RouteWorker rows. The reviewed row 243 sequence and row 274 follow the iteration-469 record. Leave the observed known-red tests in the existing baseline queues.
 
 ## Appendix P. Compiled patches
 
@@ -4091,19 +4209,49 @@ No milestone is cut in this plan. The remaining controller measurements are coll
 ````diff M2
 --- a/cmd/ailang-worldd/operator_finish_route_test.go
 +++ b/cmd/ailang-worldd/operator_finish_route_test.go
-@@ -44,6 +44,11 @@
+@@ -44,12 +44,26 @@
  	if out := f.tick(t); !strings.Contains(out, ": stopped") {
  		t.Fatalf("the fake child never completed: %s", out)
  	}
-+	return finishRouteForLaunch(t, history, f, nil)
++	return finishRouteForLaunch(t, history, f, nil, nil)
 +}
 +
-+func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv *httptest.Server) *finishRoute {
++const finishFixtureFilename = "private-path-fixture-marker"
++
++func finishFixtureReport(start *store.EpisodeStart) daemon.EpisodeReport {
++	return daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
++		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: finishFixtureFilename, Op: "write", Count: 1}}}}
++}
++
++func finishFixtureHead() string { return hashref.SumSHA256([]byte("selected world")).String() }
++
++func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv *httptest.Server, expectedCommit []byte) *finishRoute {
 +	t.Helper()
  	ctx := activationTestContext(t)
  	start, err := f.db.EpisodeStart(ctx, f.action.Episode)
  	if err != nil || start == nil || len(start.Checks) != 1 || start.Checks[0].Unsandboxed {
-@@ -87,14 +92,16 @@
+ 		t.Fatalf("completed start missing pinned checks: %v", err)
+ 	}
+-	const filename = "private-path-fixture-marker"
++	const filename = finishFixtureFilename
+ 	change := filepath.Join(f.path(), filename)
+ 	seedStartFixtureFile(t, change, []byte("approved change\n"))
+ 	repo := f.f.r.f
+@@ -78,23 +92,25 @@
+ 		t.Fatal(err)
+ 	}
+ 
+-	rep := daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
+-		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: filename, Op: "write", Count: 1}}}}
+-	h := hashref.SumSHA256([]byte("selected world")).String()
+-	var expectedCommit []byte
+-	if history {
++	rep, h := finishFixtureReport(start), finishFixtureHead()
++	if history && expectedCommit == nil {
++		if srv != nil {
++			t.Fatal("seed retained finish history before opening the supplied daemon")
++		}
+ 		expectedCommit = seedRetainedFinishHistory(t, f.c.World, rep, start.Checks[0], h)
  	}
  	const origin = "http://localhost:7644"
  	log := &syncBuffer{}
@@ -4129,7 +4277,7 @@ No milestone is cut in this plan. The remaining controller measurements are coll
  		var data []byte
 --- a/cmd/ailang-worldd/operator_start_finish_chrome_test.go
 +++ b/cmd/ailang-worldd/operator_start_finish_chrome_test.go
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,316 @@
 +package main
 +
 +import (
@@ -4156,6 +4304,15 @@ No milestone is cut in this plan. The remaining controller measurements are coll
 +	t.Run("lost-reply-reconnect", func(t *testing.T) {
 +		r, c, h, runner := operatorActivationFixtureWithRemote(t, fakeLaunchMarker+"exit 0\n", browserTask, fixtureFinishRemote)
 +		entry, _ := browserPreset(t, r, c)
++		// The catalogue supplies the pinned agent and check before start mints
++		// the EpisodeStart. The runner must later emit the exact seeded bytes.
++		start := entry.Start
++		start.Episode = "ep"
++		if len(start.Checks) != 1 || start.Checks[0].Unsandboxed {
++			t.Fatal("browser preset missing its one pinned sandboxed check")
++		}
++		// The fixture writer is closed before daemon.New takes writer authority.
++		expectedCommit := seedRetainedFinishHistory(t, c.World, finishFixtureReport(&start), start.Checks[0], finishFixtureHead())
 +		h = publishBrowserCatalogue(t, r, c, h, entry)
 +		r.exec(t, "DELETE FROM operator_action_steps; DELETE FROM operator_actions")
 +		ctx := activationTestContext(t)
@@ -4252,7 +4409,7 @@ No milestone is cut in this plan. The remaining controller measurements are coll
 +		}
 +		open(startPath)
 +		wait(`document.getElementById('operator-state')?.textContent==='stopped' && document.getElementById('operator-report')?.getAttribute('href')==='/v1/episodes/ep/report'`)
-+		x := finishRouteForLaunch(t, true, f, srv)
++		x := finishRouteForLaunch(t, true, f, srv, expectedCommit)
 +		open("/surface")
 +		enter("episode finish "+x.start.Episode+" --preset "+x.start.Preset.Name, "Request approval")
 +		tap("operator-request")
@@ -4326,6 +4483,11 @@ No milestone is cut in this plan. The remaining controller measurements are coll
 +		open(finishPath)
 +		wait(`document.getElementById('operator-progress')?.textContent.includes('outcome unproven') && !document.getElementById('operator-pr')`)
 +		turn(nil) // adopt exactly the matching PR through read-back
++		_, reconciled := read()
++		if reconciled.PRPending || reconciled.PR.URL != url ||
++			string(readStartFixtureFile(t, calls)) != "create\n" || string(readStartFixtureFile(t, pushLog)) != "push\n" {
++			t.Fatal("lost create reply was not reconciled read-only to the exact PR")
++		}
 +		*x.recordGate = func(*http.Request) (bool, bool) { return true, false }
 +		turn(nil) // record through the actual daemon mux
 +		// Freeze targets, dispatch and observe detach, dispatch and observe
