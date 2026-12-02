@@ -1667,3 +1667,82 @@ Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence `design_docs/verification
 - a World-evidence oracle independent of the seed.
 
 CI never runs the Chrome rows. Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence: `design_docs/verification/world-iter470/readings.md`.
+
+## 471 — 2026-12-02 — row 243 V4 sprint 11m LANDED (PR #793, merge `ea65c895`), round 1, outcome A (M1 + M2 + M3), test only (production diff empty): judge-470's six survivors die at named rows (M1, 130); the start-to-PR Chrome row checks World evidence against the commit the runner POSTed rather than the test's seed (M2, 153); the shared Chrome test driver no longer reaches the real login keychain and reaps Chrome's process group (M3, 296); judge sonnet PASS 85, 0 blocking [PRODUCT]
+
+**Pick:** row 243 V4 S11m, the record-470 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
+- **Ledger:** 127 rows, 0 OPEN.
+- No S11m plan, branch, PR or worktree at pick; no open PRs from this account; every mission slot clean (iteration 470 completed).
+- Design `w-world-address-bar-verbs-v4` quorum artifact present (`mc_quorum_gate2` rc 0; round 2 PROCEED 3/3, 2026-11-18).
+- **Premise, first-party:** `j-live-connected-only` (judge-470's exact `app.js` edit) SURVIVED `TestOperatorReviewDetachedLiveness` at base `42dbcaad`, with the unmutated control green; all six survivors' anchors present at the cited lines.
+
+**Gate 0:** stamped first.
+- `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives (20 comments, all the loop's own). The watermark file was absent, so the read was DEGRADED and covered the whole issue.
+- Step 6a: 0 crash notices on #752 and #635, and 5 transcript-scan notices on #635 — the same five earlier fires that iterations 451–470 reported.
+- `mission-world` inbox: 0 unread. No rotation due. Running skill: all 14 skill files byte-identical to `origin/dev` in both the resolved symlink target and the pin copy.
+
+**Gate 1:** base `42dbcaad55d7dcad5ee237a6e427c2b670e7ad44`. The main checkout carries an attended session's uncommitted work (local `dev` 77 behind origin), so it was not touched; state was read from origin. Dev CI on `42dbcaad` green (3 checks).
+
+**Routing evidence:** base=42dbcaad55d7dcad5ee237a6e427c2b670e7ad44@2026-12-02T07:54:57Z
+- **Degraded fire.** `MISSION_ROUTING_NOTE`: planner and executor codex lane `gpt-6.2-sol` unusable (probe rc 75 — over daily ration); `MISSION_OVER_RATION=codex google`.
+- Resolver output, followed verbatim: planner `agent-tool opus fail-closed:env-pin` (`derive-planner-lane.sh` agreed); executor `recipe claude:claude-haiku-5-5 declared:provider-pin` (probe through `mission_scoped_run.sh claude-role -- claude-sub`, rc 0); evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
+- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `agent-tool` for the planner and evaluator, so they ran on the Agent tool (both foreground, full reports on disk); the executor's `recipe` ran as a subscription-only `claude -p` under the scoped wrapper. **Every required role spawned; none failed to spawn.**
+- Token use:
+
+  | Role | Tokens |
+  |---|---|
+  | controller `claude-opus-5-5` | not reported |
+  | planner, Agent `opus` | 357,396 (185 tool calls, ~63 min) |
+  | executor `claude:claude-haiku-5-5` | ≈65,707 (input 4, cache-create 18,021, cache-read 45,812, output 1,870) |
+  | judge, Agent `sonnet` | 95,340 (33 tool calls, ~17 min) |
+
+- Judge independence: **same vendor, different model** (Anthropic sonnet against the Anthropic opus author and haiku applier) — weaker than the usual cross-vendor pairing, forced by the codex ration; the judge was told so and asked to be more adversarial. Metered: **$0.00** (the executor's CLI printed a notional `total_cost_usd` 0.005; it ran on the subscription via `claude-sub`).
+- Slots: sprint `exec-1` on `sprint/world-iter471-row243-v4s11m`, pristine `base-1`, `judge-1` (detached at M3), `record-1`.
+
+**Baseline** on pristine `42dbcaad` (`base-1`, isolated AILANG state, TMPDIR unset):
+
+| Leg | Fails |
+|---|---|
+| cmd-plain | 11 (the row-271 real-binary e2e) |
+| cmd-race | 0 (853 s) |
+| daemon-plain / daemon-race | 4 / 4 (`TestSeTools*`) |
+| every other leg | 0 |
+
+`TestOperatorRunnerProcessHandoff` now passes on a default macOS TMPDIR (S11l's fix holds).
+
+**Planner** (Agent `opus`, not sandboxed this fire, so it ran every row itself including Chrome) → plan `d46a15bf`, outcome A claimed, 1,842 lines, test only.
+- Reproduced all six judge-470 survivors SURVIVING at base on the judge's named tests before writing rows.
+- **False premises found in the controller's brief:** (1) the PR `HeadRefOid` clause (`episode_finish_dispatch.go:183`) did not need a new row — it is already killed at base by `TestFinishProductionGHIdentity/wrong-oid` and `TestOperatorFinishRouteWorker/pr/mismatch`, through the production `ViewPR` path; (2) `j-claim-readiness-any` was already killed at base by `host/store` `TestOperatorClaimBeforeExpiry/readiness` (judge-470 only ran the cmd test); (3) `TestProductionContextRoots` lives in `host/store`, so a cmd selector naming it matches nothing; (4) the `host/daemon` Chrome tests do not use the shared driver.
+- **M3 finding (measured):** without `--use-mock-keychain`, headless Chrome's storage depends on the login keychain under HOME — an empty HOME stalls 120 s (iteration 470's "fresh HOME never navigates" explained), and with the inherited HOME every Chrome test reached the real login keychain. A forced budget expiry left Chrome helpers writing into the profile while `t.TempDir` cleanup ran.
+
+**Executor** (`claude:claude-haiku-5-5`): ran the plan's `bash apply` fence once: `FINAL_APPLY_RC 0`, nine markers. Snapshots of 4, 6 and 9 files; every manifest verifies; the applied tree is `cmp`-equal to the planner's M3 stage.
+
+**Commits:** plan `d46a15bf`; **M1 `9734511a`** (130), **M2 `b4d05008`** (153), **M3 `94ee3fa9`** (296). Each commit gate ran the plan's fast, Chrome and stem legs (stem fail sets equal to base); M3's also ran the whole-package guards (surfacepage, store, lawratchet, verifygate, broker subprocess census, cmd roots — every verdict SAME as base) and re-ran all 28 named mutants (`NAMED_MUTANTS_MATCH`). Production diff: one test-data file, `cmd/ailang-worldd/testdata/passkey_cdp.mjs`. Closing-keyword scan of the commit messages and PR body: 0 hits.
+
+**Controller whole legs** on an independent export `cmp`-equal to M3: cmd-plain 11 fails (= base), cmd-race 0 (690 s), store-race 0, surfacepage-race 0 — no new red in any leg.
+
+**Judge** (Agent `sonnet`, own slot at `94ee3fa9`): **PASS 85**, 0 blocking (Correctness 27, Tests 24, Security 17, Standards 8, Scope 9).
+- All six survivors SURVIVE at base and die at the new named rows by the mutated predicate; agreed `j-claim-readiness-any` was already dead at base, and its own `readiness <> 'none'` mutant shows the new row adds a real kill.
+- HeadRefOid removal killed by both existing rows; `own-outcome-run2` dies at the new oracle (`operator_start_finish_chrome_test.go:184`) and survives at base; `TestOperatorStartToPRInChrome` passed twice with Chrome.
+- M3: confinement test passed twice; other Chrome walkthroughs pass at base and M3 with similar timings; pgid kill guarded by `pid > 0` and a 5 s drain bound; skips cleanly without Chrome and fails with `WORLD_REQUIRE_PASSKEY_BROWSER=1`; `GOOS=linux go vet` clean.
+- **Non-blocking:** (1) the private HOME is not observable — removing it survives (Chrome writes nothing under HOME with the mock keychain), so the test witnesses the keychain, not the HOME; (2) a single-pid kill or no drain also survives, so "helpers keep writing during cleanup" is not pinned; (3) the M2 oracle omits `StdoutOk`, `CompileOk`, the stdout/stderr heads and `GraderVersion`; (4) `third-field-is-path` dies by its control line rather than the varied deletions field (still non-vacuous); (5) same-nonce-other-generation is reachable through the store API; whether the production runner reuses a nonce is unmeasured.
+- Ledger: 55 rows in `$HOME/.ailang/state/world-iter471/judge/mutants.ledger`, every edit asserted applied and compiled; non-vacuity shown per milestone; race +0.1 to +1.4 s.
+
+**Gate 3b:** PR #793 CI 3/3 at attempt 1 on head `94ee3fa9` (run 46851306495), with `origin/dev` unmoved at `42dbcaad`. #793 was `MERGEABLE CLEAN` and merged `--match-head-commit` → `ea65c895`; merge CI run 46854293636 red at attempt 1 on an untouched-package flake (`host/broker` `TestExecLongFallbackCopyAndOutputCapture/protected-path-check-on-git-snapshot`: `lstat …/.git/objects/maintenance.lock` vanished mid-snapshot; zero `host/broker` diff, the same tree green on the PR head, 3/3 green alone at base locally), **3/3 success at attempt 2** after `rerun --failed` → **LANDED**.
+
+**Found:**
+- **Headless Chrome reads the login keychain under HOME.** That is why an empty HOME stalled the browser for 120 s (iteration 470's diagnosis was right about the order and now has a mechanism), and it means the shared driver used to reach the real keychain. `--use-mock-keychain` removes the dependency.
+- **A judge's "survived" can be a single-test reading.** `j-claim-readiness-any` survived judge-470's cmd test but was already dead in `host/store`; enumerating every test in the touched package before writing a row saved one.
+- **A git fixture can race git's own auto-maintenance.** Merge CI attempt 1 went red in untouched `host/broker`: the snapshot walk `lstat`ed `.git/objects/maintenance.lock` after git removed it. First recorded instance; the fixture does not pass `-c maintenance.auto=false -c gc.auto=0`. Carried, not fixed here.
+- **An unsandboxed planner removes the outside-leg round trip.** With the codex planner over ration, the Agent `opus` planner ran every Chrome row itself, and the controller's commit gates and whole legs agreed with its readings first time.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. On `dev`: the judges' S11 carries are closed, and the browser tests no longer touch the operator's login keychain.
+
+**Ruled out:**
+- A new HeadRefOid row: two existing non-Chrome rows already kill the clause through the production path (planner and judge both measured).
+- Attributing the merge-CI broker red to the sprint: `host/broker` has no diff in the merge, the identical broker tree passed on the PR head, and the test passes 3/3 alone at base.
+- Equivalence for `j-liveRunner-nonce-only`: same nonce with a new generation is reachable via `PutOperatorHeartbeat` (`host/store/operator_runner.go:51–59`), so a killing row was written instead.
+
+**Next:** row 243 **V4 S12** — the confined herdr hand-off (V4 design §E4; D-WORLD-119 = A, attended 2026-11-24), carrying judge-471's test-strength findings (an observable for Chrome's HOME/keychain footprint or drop that claim; group-vs-pid kill; the M2 oracle's missing fields) and `host/daemon` `startWorkbenchChrome`'s real-keychain reach. CI never runs the Chrome rows. Also carried: disable git auto-maintenance in the `host/broker` exec-long git fixture (merge-CI flake, instance 1). Row 274 follows row 243 V4 (D-WORLD-130 = A). Evidence: `design_docs/verification/world-iter471/readings.md`.
