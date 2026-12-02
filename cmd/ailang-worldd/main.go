@@ -88,7 +88,7 @@ Usage:
   ailang-worldd serve --db <path> [--credentials-db <path>] [--bind host:port] [--ailang-bin <path>]
                       [--workbench-still]
                       [--workspace-root <dir> --tool-ailang-bin <path>]
-                      [--examples-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
+                      [--examples-dir <dir>] [--apps-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
                       [--surface-origin https://<host>.ts.net ...]
                       [--workspace-module-root REL] [--workspace-episode-module-root EP=REL ...]
                       [--workspace-package-cache <dir>]
@@ -572,6 +572,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	workspaceRoot := fs.String("workspace-root", "", "directory holding one worktree per episode")
 	toolAilangBin := fs.String("tool-ailang-bin", "", "AILANG binary the workspace tools run")
 	examplesDir := fs.String("examples-dir", "", "AILANG examples corpus for examples-search (default ~/.ailang/examples when it exists)")
+	appsDir := fs.String("apps-dir", appmanifest.DefaultDir(), "local app catalog directory for GET /surface/apps.json (default ~/.ailang-world/apps)")
 	surfaceIndex := fs.String("surface-index", "", "generated surface index outside --workspace-root (optional; may be built later)")
 	surfaceFollow := fs.String("surface-follow", "", "follow config outside --workspace-root; mutually exclusive with --surface-index")
 	var surfacePresets []string
@@ -685,7 +686,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		RunAllowCaps:   runAllowCaps, RunNetAllow: runNetAllow, RunNetAllowHTTP: *runNetAllowHTTP,
 		ExecProfiles: execProfiles, ExecProfilesDir: resolveProfilesDirDefault(*execProfilesDir, execProfiles, *execSandbox),
 		PresetsDir:          defaultPresetsDir(),
-		AppsDir:             appmanifest.DefaultDir(),
+		AppsDir:             *appsDir,
 		ExecEpisodeProjects: execEpisodeProjects, ExecSandbox: *execSandbox,
 		ExecNode: *execNode, ExecMaxOutputBytes: execMaxOutput,
 		WorkspaceModuleRoot: moduleRoot, WorkspaceEpisodeModuleRoots: episodeModuleRoots, WorkspacePackageCache: *packageCache,

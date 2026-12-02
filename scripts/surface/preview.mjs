@@ -46,7 +46,7 @@ const STYLE_PARTS = [
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';
-const SURFACE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const SURFACE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const READ_ONLY_GET_PATHS = new Set([
   '/surface/index.json',
@@ -55,6 +55,8 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/model.json',
   '/surface/stack.json',
   '/surface/file.json',
+  '/surface/blob',
+  '/surface/apps.json',
   '/surface/trajectory.json',
   '/surface/episode-files.json',
   '/surface/episode-live.json',
@@ -476,6 +478,8 @@ function parseArgs(argv) {
     daemon: process.env.SURFACE_PREVIEW_DAEMON || 'http://127.0.0.1:7644',
     worktree: process.env.SURFACE_PREVIEW_WORKTREE || '',
     wsRoot: process.env.SURFACE_PREVIEW_WS_ROOT || path.join(os.homedir(), '.ailang', 'world-ws'),
+    previewApps: process.env.SURFACE_PREVIEW_APPS === '1',
+    noHostDB: process.env.SURFACE_PREVIEW_NO_HOST_DB === '1',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -484,9 +488,11 @@ function parseArgs(argv) {
     else if (arg === '--daemon' && argv[i + 1]) opts.daemon = argv[++i];
     else if (arg === '--worktree' && argv[i + 1]) opts.worktree = path.resolve(argv[++i]);
     else if (arg === '--ws-root' && argv[i + 1]) opts.wsRoot = path.resolve(argv[++i]);
+    else if (arg === '--preview-apps') opts.previewApps = true;
+    else if (arg === '--no-host-db') opts.noHostDB = true;
     else if (arg === '--help' || arg === '-h') {
       process.stdout.write(
-        'Usage: node scripts/surface/preview.mjs [--port 7645] [--bind 127.0.0.1] [--daemon http://127.0.0.1:7644] [--worktree DIR]\n'
+        'Usage: node scripts/surface/preview.mjs [--port 7645] [--bind 127.0.0.1] [--daemon http://127.0.0.1:7644] [--worktree DIR] [--preview-apps] [--no-host-db]\n'
       );
       process.exit(0);
     }
@@ -574,6 +580,8 @@ function proxyToDaemon(req, res, daemonOrigin) {
         ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}),
         ...(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
         ...(req.headers['last-event-id'] ? { 'last-event-id': req.headers['last-event-id'] } : {}),
+        ...(req.headers.range ? { range: req.headers.range } : {}),
+        ...(req.headers['if-none-match'] ? { 'if-none-match': req.headers['if-none-match'] } : {}),
       },
     },
     upRes => {
@@ -581,8 +589,18 @@ function proxyToDaemon(req, res, daemonOrigin) {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       };
-      if (upRes.headers['content-type']) headers['Content-Type'] = upRes.headers['content-type'];
-      if (upRes.headers['retry-after']) headers['Retry-After'] = upRes.headers['retry-after'];
+      for (const h of [
+        'content-type',
+        'content-disposition',
+        'content-length',
+        'content-range',
+        'accept-ranges',
+        'etag',
+        'content-security-policy',
+        'retry-after',
+      ]) {
+        if (upRes.headers[h]) headers[h] = upRes.headers[h];
+      }
       res.writeHead(upRes.statusCode || 502, headers);
       upRes.pipe(res);
     }
@@ -738,6 +756,25 @@ export function createPreviewServer(opts) {
         })();
         return;
       }
+      if (isRead && pathname === '/surface/apps.json' && opts.previewApps) {
+        (async () => {
+          try {
+            const up = await fetchDaemonJSON(opts.daemon, '/surface/apps.json' + parsed.search);
+            if (up.status === 200 && up.body && Array.isArray(up.body.apps)) {
+              const previewAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+              const apps = up.body.apps.map(a => (
+                a && a.valid && a.state === 'local'
+                  ? { ...a, state: 'published', version: a.version || 1, published_at: a.published_at || previewAt, launchable: false }
+                  : a
+              ));
+              reply(200, 'application/json; charset=utf-8', JSON.stringify({ ...up.body, apps }), "default-src 'none'", meta);
+              return;
+            }
+            reply(up.status || 502, 'application/json; charset=utf-8', up.raw || '{}', "default-src 'none'", meta);
+          } catch (_) { proxyToDaemon(req, res, opts.daemon); }
+        })();
+        return;
+      }
       if (isRead && pathname === '/surface/stack.json') {
         (async () => {
           try {
@@ -745,7 +782,7 @@ export function createPreviewServer(opts) {
             const perms = stRes.body?.front?.run?.permissions;
             const ep = stRes.body?.front?.run?.episode || stRes.body?.front?.trajectoryEpisode || stRes.body?.front?.episode || '';
             const dbPath = path.join(os.homedir(), '.ailang', 'world', 'world.db');
-            if (stRes.status === 200 && perms?.sessions?.some(s => (s.grants || []).some(g => g.used == null)) && EPISODE_RE.test(ep) && fs.existsSync(dbPath)) {
+            if (!opts.noHostDB && stRes.status === 200 && perms?.sessions?.some(s => (s.grants || []).some(g => g.used == null)) && EPISODE_RE.test(ep) && fs.existsSync(dbPath)) {
               try {
                 const { DatabaseSync } = await import('node:sqlite');
                 const db = new DatabaseSync(dbPath, { readOnly: true });

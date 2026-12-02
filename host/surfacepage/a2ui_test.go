@@ -13,8 +13,17 @@ func TestA2UIBundleEmbeddedInSurfaceAssets(t *testing.T) {
 	if !bytes.Contains(AppScript, []byte("window.WorldA2UI")) {
 		t.Fatal("AppScript does not embed a2ui.js (window.WorldA2UI)")
 	}
+	if !bytes.Contains(AppScript, []byte("buildAppPreviewView")) {
+		t.Fatal("AppScript does not embed buildAppPreviewView")
+	}
+	if !bytes.Contains(AppScript, []byte("data-app-preview")) {
+		t.Fatal("AppScript does not wire data-app-preview button into app cards")
+	}
 	if !bytes.Contains(AppStyle, []byte(".a2ui-world-strip")) {
 		t.Fatal("AppStyle does not embed a2ui.css (.a2ui-world-strip)")
+	}
+	if !bytes.Contains(AppStyle, []byte(".a2ui-preview-receipt")) {
+		t.Fatal("AppStyle does not embed a2ui.css (.a2ui-preview-receipt)")
 	}
 	if !bytes.Contains(AppShell, []byte(".a2ui-appmode-shell")) {
 		t.Fatal("AppShell does not inline a2ui.css (.a2ui-appmode-shell)")
@@ -30,9 +39,13 @@ func TestA2UIRendererAndAppModeStrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	appsDir, err := filepath.Abs(filepath.Join("..", "..", "docs", "examples", "apps"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, node, "-e", a2uiHarness, script).CombinedOutput()
+	out, err := exec.CommandContext(ctx, node, "-e", a2uiHarness, script, appsDir).CombinedOutput()
 	if err != nil {
 		t.Fatalf("a2ui renderer tests failed: %v\n%s", err, out)
 	}
@@ -335,4 +348,95 @@ assert.deepEqual(quits[0], { episodeId: 'ep-42', appName: 'docparse-convert', st
 assert.deepEqual(quits[1], { episodeId: 'ep-42', appName: 'docparse-convert', stopEpisode: false });
 
 ctrl.destroy();
+
+// 8. buildAppPreviewView produces valid, CLAIMED, non-spoofed closed-catalog views for all example apps + generic fallback.
+const fs = require('node:fs');
+const path = require('node:path');
+const appsDir = process.argv[2];
+const exampleFiles = ['docparse-convert.json', 'repo-health-audit.json', 'docs-brief.json', 'pr-review-packet.json'];
+const previewApps = exampleFiles.map(file => {
+  const m = JSON.parse(fs.readFileSync(path.join(appsDir, file), 'utf8'));
+  return {
+    name: m.name,
+    title: m.title,
+    summary: m.summary,
+    version: 1,
+    agent: m.preset.agent,
+    mode: m.preset.launch.mode,
+    grants: m.preset.grants.map(g => g.effect),
+    grantDetails: m.preset.grants,
+    checks: (m.preset.checks || []).map(c => c.name),
+    outputs: (m.outputs || []).map(o => o.glob),
+    views: m.views || [],
+    launchable: false,
+  };
+});
+previewApps.push({
+  name: 'custom-lint-app',
+  title: 'Custom lint helper',
+  summary: 'Generic manifest-driven app preview test.',
+  version: 2,
+  agent: 'claude',
+  mode: 'headless',
+  grants: ['Workspace.Read'],
+  grantDetails: [{ effect: 'Workspace.Read', scope: 'worktree', budget: 100 }],
+  checks: ['lint-check'],
+  outputs: ['reports/lint.md'],
+  launchable: true,
+});
+
+for (const appEntry of previewApps) {
+  const spec = A2UI.buildAppPreviewView(appEntry, { worktreeFiles: ['README.md', '../escape.txt'] });
+  const v = A2UI.validateView(spec.view, { mode: 'app', hostContext: spec.hostContext });
+  assert.equal(v.ok, true, appEntry.name + ' preview view must validate cleanly: ' + JSON.stringify(v.problems));
+  const html = A2UI.renderViewHTML(spec.view, { mode: 'app', hostContext: spec.hostContext });
+  assert(!html.includes('data-a2ui-refused="true"'), appEntry.name + ' must render with zero refusals');
+  assert(html.includes('data-a2ui-badge="claimed"'), appEntry.name + ' preview data must carry CLAIMED badge');
+  assert(html.includes('UNVERIFIED'), appEntry.name + ' preview grade-badge must show UNVERIFIED');
+  assert(!html.includes('data-a2ui-grade='), appEntry.name + ' preview must never spoof a verified grade');
+  assert(!html.includes('../escape.txt'), appEntry.name + ' file-picker must filter unsafe worktree paths');
+  assert(html.includes('Sample preview of '), appEntry.name + ' must include calm preview banner');
+  assert(html.includes('Row 274 M2'), appEntry.name + ' banner must mention Row 274 M2');
+  assert(html.includes('a2ui-workspace'), appEntry.name + ' must use 2-column workspace layout');
+  assert(html.includes('data-a2ui-action=') || html.includes('data-a2ui-choice-id='), appEntry.name + ' must include interactive proposal or decision control');
+  assert(html.includes('data-a2ui-output-ref='), appEntry.name + ' must include clickable output-link');
+  assert.equal(spec.strip.appName, appEntry.name);
+  assert.equal(spec.strip.liveState, 'preview');
+  const previewStripHTML = A2UI.renderWorldStripHTML(spec.strip);
+  assert(previewStripHTML.includes('data-world-strip-live-state="preview"'), appEntry.name + ' strip must show preview state');
+  assert(previewStripHTML.includes('Esc'), appEntry.name + ' strip Quit button must hint Esc');
+
+  if (appEntry.name === 'docparse-convert') {
+    assert(html.includes('1. Pick documents to convert'));
+    assert(html.includes('2. Converted Markdown &amp; verification'));
+    assert(html.includes('Convert selected files'));
+    assert(html.includes('a2ui-btn-primary'));
+    assert(html.includes('data-a2ui-type="file-picker"'));
+    assert(!html.includes('data-a2ui-type="chart"'), 'docparse-convert should have no unrelated chart clutter');
+    assert(!html.includes('data-a2ui-type="timeline"'), 'docparse-convert should have no unrelated timeline clutter');
+  } else if (appEntry.name === 'repo-health-audit') {
+    assert(html.includes('1. Audit scope'));
+    assert(html.includes('2. Findings &amp; report'));
+    assert(html.includes('Run health audit'));
+    assert(html.includes('a2ui-btn-primary'));
+    assert(html.includes('out/health-report.md'));
+  } else if (appEntry.name === 'docs-brief') {
+    assert(html.includes('1. Brief inputs'));
+    assert(html.includes('2. Output brief &amp; checks'));
+    assert(html.includes('Draft brief'));
+    assert(html.includes('data-a2ui-choice-id="audience"'));
+    assert(html.includes('out/brief.md'));
+  } else if (appEntry.name === 'pr-review-packet') {
+    assert(html.includes('1. Review checklist'));
+    assert(html.includes('2. Review decision'));
+    assert(html.includes('data-a2ui-choice-id="review-decision"'));
+    assert(html.includes('Approve PR'));
+    assert(html.includes('Request changes'));
+    assert(html.includes('out/review.md'));
+  } else {
+    assert(html.includes('1. Run inputs'));
+    assert(html.includes('2. Output &amp; checks'));
+    assert(html.includes('a2ui-btn-primary'));
+  }
+}
 `

@@ -137,6 +137,9 @@ assert.equal(allGraph.N['world:episode:w189z'].lane, currentGraph.N['world:episo
   assert.equal(aG.N['world:episode:live1'].lane, 'world:brane:open');
   assert.equal(eG.N['world:episode:end1'].lane, 'world:brane:open~ended');
   assert.equal(aG.N['world:episode:end1'].lane, 'world:brane:open~ended');
+  const noAppsHeads = app.projectHeadsModel(withOpen, 'apps');
+  assert.equal(noAppsHeads.counts.apps, 0, 'no app runs or published apps yields counts.apps = 0');
+  assert.equal(noAppsHeads.model.lanes.length, 0, 'apps mode drops all non-app lanes when no apps exist');
 }
 const direct = {...merge, id:'world:commit:direct'};
 assert.equal(T.recordLabel(direct), 'Shared commit', 'a shared lane and PR number do not prove a merge');

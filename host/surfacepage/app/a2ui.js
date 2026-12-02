@@ -47,7 +47,7 @@
   });
 
   const VALID_CHECKLIST_STATES = new Set(['done', 'working', 'waiting', 'blocked']);
-  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle']);
+  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle', 'preview']);
   const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
   function esc(value) {
@@ -352,8 +352,15 @@
       }
 
       case 'row': {
+        const layoutCls = node.layout === 'workspace'
+          ? ' a2ui-workspace'
+          : node.layout === 'banner'
+            ? ' a2ui-banner-row'
+            : node.layout === 'actions'
+              ? ' a2ui-actions-row'
+              : '';
         const children = (node.children || []).map(c => renderComponentHTML(c, ctx, depth + 1)).join('');
-        return `<div class="a2ui-row" data-a2ui-type="row">${children}</div>`;
+        return `<div class="a2ui-row${layoutCls}" data-a2ui-type="row">${children}</div>`;
       }
 
       case 'column': {
@@ -385,11 +392,16 @@
       }
 
       case 'card': {
+        const toneCls = node.tone === 'banner'
+          ? ' a2ui-card-banner'
+          : node.tone === 'subtle'
+            ? ' a2ui-card-subtle'
+            : '';
         const head = node.title
           ? `<header class="a2ui-card-head"><h3 class="a2ui-card-title">${esc(node.title)}</h3>${node.subtitle ? `<span class="a2ui-card-sub">${esc(node.subtitle)}</span>` : ''}</header>`
           : '';
         const children = (node.children || []).map(c => renderComponentHTML(c, ctx, depth + 1)).join('');
-        return `<section class="a2ui-card" data-a2ui-type="card">${head}<div class="a2ui-card-body">${children}</div></section>`;
+        return `<section class="a2ui-card${toneCls}" data-a2ui-type="card">${head}<div class="a2ui-card-body">${children}</div></section>`;
       }
 
       case 'checklist': {
@@ -605,7 +617,7 @@
       `<div class="a2ui-strip-status">` +
       `<span class="a2ui-strip-state a2ui-strip-state-${esc(liveState)}" data-world-strip-live-state="${esc(liveState)}">${esc(liveState)}</span>` +
       `${needsHTML}` +
-      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="Return to episode card without stopping the episode (Esc)">Quit</button>` +
+      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="Return to episode card without stopping the episode (Esc)">Quit <kbd class="a2ui-kbd">Esc</kbd></button>` +
       `</div>` +
       `</header>`;
   }
@@ -837,6 +849,410 @@
     };
   }
 
+  function safeOutputExample(glob, fallback) {
+    if (typeof glob !== 'string' || !glob.trim()) return fallback;
+    const sample = glob
+      .replace(/\*\*\//g, '')
+      .replace(/\*/g, 'latest');
+    return isSafeWorktreePath(sample) ? sample : fallback;
+  }
+
+  function friendlyCheckLabel(name) {
+    switch (name) {
+      case 'ailang-test': return 'ailang test (package verification)';
+      case 'go-test': return 'go test ./...';
+      case 'go-vet': return 'go vet ./...';
+      case 'brief-nonempty': return 'Non-empty output check (out/brief.md)';
+      default: return `Check: ${name}`;
+    }
+  }
+
+  function buildChecksChecklist(app, fallbackChecks) {
+    const names = Array.isArray(app?.checks) && app.checks.length
+      ? app.checks.map(c => (typeof c === 'string' ? c : c?.name)).filter(Boolean)
+      : fallbackChecks;
+    return {
+      type: 'checklist',
+      steps: names.map((name, idx) => ({
+        label: friendlyCheckLabel(name),
+        state: idx === 0 ? 'done' : 'waiting',
+      })),
+    };
+  }
+
+  function buildAppPreviewView(app, opts = {}) {
+    const name = String(app?.name || 'world-app');
+    const title = String(app?.title || name);
+    const version = app?.version ? `v${app.version}` : 'preview';
+    const summary = String(app?.summary || 'Manifest-driven World application preview.');
+    const agent = String(app?.agent || 'claude');
+    const episodeId = String(opts.episodeId || `preview-${name}`);
+    const extraFiles = Array.isArray(opts.worktreeFiles) ? opts.worktreeFiles.filter(isSafeWorktreePath) : [];
+    const mergeFiles = (defaults, filterFn) => {
+      const filteredExtra = typeof filterFn === 'function' ? extraFiles.filter(filterFn) : extraFiles;
+      return Array.from(new Set([...defaults, ...filteredExtra])).filter(isSafeWorktreePath);
+    };
+
+    const previewBanner = {
+      type: 'card',
+      tone: 'banner',
+      children: [
+        {
+          type: 'row',
+          layout: 'banner',
+          children: [
+            { type: 'grade-badge', objectRef: `preview:${name}:ungraded` },
+            {
+              type: 'text',
+              text: `Sample preview of ${title} — live app launching lands with Row 274 M2. Actions below show the exact typed proposal World will check.`,
+            },
+          ],
+        },
+      ],
+    };
+
+    let worktreeFiles;
+    let leftCard;
+    let rightCard;
+
+    if (name === 'docparse-convert') {
+      const docExtRe = /\.(docx|pptx|xlsx|pdf|md)$/i;
+      worktreeFiles = mergeFiles([
+        'docs/examples/quarterly-brief.docx',
+        'docs/examples/roadmap-deck.pptx',
+        'docs/examples/budget-summary.xlsx',
+        'docs/QUICKSTART.md',
+      ], f => docExtRe.test(f));
+
+      leftCard = {
+        type: 'card',
+        title: '1. Pick documents to convert',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'file-picker', name: 'source', label: 'Source document', value: worktreeFiles[0] || '' },
+          { type: 'toggle', name: 'preserveTablesAndHeadings', label: 'Preserve tables & headings', checked: true },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-convert',
+                action: 'convert-documents',
+                label: 'Convert selected files',
+                variant: 'primary',
+                params: { app: name, check: 'ailang-test' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Converted Markdown & verification',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'file', label: 'Converted file' },
+              { key: 'status', label: 'Status' },
+              { key: 'size', label: 'Size' },
+            ],
+            rows: [
+              { file: 'out/quarterly-brief.md', status: 'converted', size: '18 KB' },
+              { file: 'out/roadmap-deck.md', status: 'converted', size: '11 KB' },
+              { file: 'out/budget-summary.md', status: 'converted', size: '9 KB' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/quarterly-brief.md', label: 'out/quarterly-brief.md' },
+              { type: 'output-link', outputRef: 'out/roadmap-deck.md', label: 'out/roadmap-deck.md' },
+              { type: 'output-link', outputRef: 'out/budget-summary.md', label: 'out/budget-summary.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['ailang-test']),
+        ],
+      };
+    } else if (name === 'repo-health-audit') {
+      worktreeFiles = mergeFiles([
+        'go.mod',
+        'host/surfacepage/app.go',
+        'host/appmanifest/manifest.go',
+      ]);
+
+      leftCard = {
+        type: 'card',
+        title: '1. Audit scope',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'text-input', name: 'targetPath', label: 'Target path', value: './host/...', placeholder: './...' },
+          {
+            type: 'column',
+            children: [
+              { type: 'toggle', name: 'goTest', label: 'go test', checked: true },
+              { type: 'toggle', name: 'goVet', label: 'go vet', checked: true },
+              { type: 'toggle', name: 'todoScan', label: 'TODO scan', checked: true },
+            ],
+          },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-audit',
+                action: 'run-health-audit',
+                label: 'Run health audit',
+                variant: 'primary',
+                params: { app: name, output: 'out/health-report.md' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Findings & report',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'severity', label: 'Severity' },
+              { key: 'check', label: 'Check' },
+              { key: 'finding', label: 'Summary' },
+            ],
+            rows: [
+              { severity: 'Pass', check: 'go test', finding: 'All tested packages passing' },
+              { severity: 'Pass', check: 'go vet', finding: '0 static analysis warnings' },
+              { severity: 'Info', check: 'TODO scan', finding: '4 open TODOs listed for triage' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/health-report.md', label: 'out/health-report.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['go-test', 'go-vet']),
+        ],
+      };
+    } else if (name === 'docs-brief') {
+      worktreeFiles = mergeFiles([
+        'README.md',
+        'docs/QUICKSTART.md',
+        'design_docs/world-mission.md',
+      ]);
+
+      leftCard = {
+        type: 'card',
+        title: '1. Brief inputs',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'text-input', name: 'rangeOrTopic', label: 'Commit range or topic', value: 'origin/dev..HEAD', placeholder: 'e.g. origin/dev..HEAD or Row 276' },
+          {
+            type: 'choice',
+            id: 'audience',
+            question: 'Audience',
+            options: [
+              { id: 'maintainers', label: 'Maintainers', description: 'Architecture, tests, and operator notes' },
+              { id: 'release-notes', label: 'Release notes', description: 'User-facing highlights and changes' },
+            ],
+          },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-draft-brief',
+                action: 'draft-brief',
+                label: 'Draft brief',
+                variant: 'primary',
+                params: { app: name, output: 'out/brief.md' },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Output brief & checks',
+        subtitle: 'Outputs & checks',
+        children: [
+          {
+            type: 'card',
+            tone: 'subtle',
+            title: 'Sample brief summary',
+            children: [
+              { type: 'text', text: 'Synthesizes recent commits into clear highlights, operational notes, and open follow-ups.' },
+              {
+                type: 'list',
+                items: [
+                  'Surface UX updates and workspace improvements',
+                  'Safety gates and check verification status',
+                  'Open decisions ready for review',
+                ],
+              },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/brief.md', label: 'out/brief.md' },
+            ],
+          },
+          buildChecksChecklist(app, ['brief-nonempty']),
+        ],
+      };
+    } else if (name === 'pr-review-packet') {
+      worktreeFiles = mergeFiles([
+        'host/surfacepage/app/a2ui.js',
+        'host/surfacepage/app/app.js',
+        'host/appmanifest/manifest.go',
+      ]);
+
+      leftCard = {
+        type: 'card',
+        title: '1. Review checklist',
+        subtitle: 'Checks & notes',
+        children: [
+          {
+            type: 'checklist',
+            steps: [
+              { label: 'Tests passing (go test ./...)', state: 'done' },
+              { label: 'Law ratchet clean (host/lawratchet)', state: 'done' },
+              { label: 'Diff scope matches PR goal', state: 'working' },
+            ],
+          },
+          { type: 'text-input', name: 'reviewNotes', label: 'Optional notes', value: '', placeholder: 'Add context or follow-up notes for the author…' },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Review decision',
+        subtitle: 'Findings & verdict',
+        children: [
+          {
+            type: 'table',
+            columns: [
+              { key: 'severity', label: 'Severity' },
+              { key: 'area', label: 'Area' },
+              { key: 'finding', label: 'Finding' },
+            ],
+            rows: [
+              { severity: 'Pass', area: 'host/surfacepage', finding: 'Closed-catalog and App Mode tests green' },
+              { severity: 'Pass', area: 'host/lawratchet', finding: 'Zero new pure Go policy functions' },
+              { severity: 'Note', area: 'diff scope', finding: 'Changes stay focused inside preview face files' },
+            ],
+          },
+          {
+            type: 'choice',
+            id: 'review-decision',
+            question: 'Decision',
+            options: [
+              { id: 'approve-pr', label: 'Approve PR', description: 'Checks pass and diff is ready to merge' },
+              { id: 'request-changes', label: 'Request changes', description: 'Hold merge until listed items resolve' },
+            ],
+          },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: 'out/review.md', label: 'out/review.md' },
+            ],
+          },
+        ],
+      };
+    } else {
+      worktreeFiles = mergeFiles([
+        'README.md',
+        'docs/QUICKSTART.md',
+        'design_docs/world-mission.md',
+      ]);
+      const firstOutput = Array.isArray(app?.outputs) && app.outputs.length
+        ? safeOutputExample(typeof app.outputs[0] === 'string' ? app.outputs[0] : app.outputs[0]?.glob, `out/${name}.md`)
+        : `out/${name}.md`;
+
+      leftCard = {
+        type: 'card',
+        title: '1. Run inputs',
+        subtitle: 'Inputs & actions',
+        children: [
+          { type: 'file-picker', name: 'targetFile', label: 'Worktree file', value: worktreeFiles[0] || '' },
+          { type: 'text-input', name: 'taskNote', label: 'Focus or note', value: '', placeholder: 'Optional note for this run…' },
+          { type: 'toggle', name: 'dryRun', label: 'Dry-run proposal only', checked: true },
+          {
+            type: 'row',
+            layout: 'actions',
+            children: [
+              {
+                type: 'action-button',
+                id: 'btn-propose',
+                action: 'propose-app-run',
+                label: 'Run app',
+                variant: 'primary',
+                params: { app: name },
+              },
+            ],
+          },
+        ],
+      };
+
+      rightCard = {
+        type: 'card',
+        title: '2. Output & checks',
+        subtitle: 'Outputs & checks',
+        children: [
+          { type: 'text', text: summary },
+          {
+            type: 'row',
+            children: [
+              { type: 'output-link', outputRef: firstOutput, label: firstOutput },
+            ],
+          },
+          buildChecksChecklist(app, ['manifest-check']),
+        ],
+      };
+    }
+
+    const view = {
+      surfaceId: `preview:${name}`,
+      title,
+      components: [
+        previewBanner,
+        {
+          type: 'row',
+          layout: 'workspace',
+          children: [leftCard, rightCard],
+        },
+      ],
+    };
+    const strip = {
+      appName: name,
+      appVersion: version,
+      episodeId,
+      actor: agent,
+      liveState: 'preview',
+      needsYouCount: 0,
+    };
+    const hostContext = {
+      episodeId,
+      grades: {},
+      resolvedObjects: new Set(),
+      states: {},
+      outputs: {},
+      worktreeFiles,
+    };
+    return { view, strip, hostContext };
+  }
+
   const api = {
     BASE_CATALOG,
     APP_INPUT_CATALOG,
@@ -849,6 +1265,7 @@
     renderWorldStripHTML,
     buildProposal,
     collectInitialInputs,
+    buildAppPreviewView,
     mountView,
     mountAppMode,
   };

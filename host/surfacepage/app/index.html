@@ -64,6 +64,7 @@
     <nav class="camera-angles" aria-label="View angle">
       <a href="/surface" id="timeline-angle" aria-current="page">Timeline</a>
       <a href="/surface#heads" id="head-angle">Heads</a>
+      <a href="/surface#apps" id="apps-angle">Apps<span class="angle-count" id="apps-angle-count" hidden></span></a>
     </nav>
     <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
     <label class="addr">
@@ -90,6 +91,7 @@
         <div id="head-status-detail" role="region" aria-label="World status" hidden></div>
       </div>
     </section>
+    <section id="apps-space" aria-label="Applications" hidden inert></section>
     <section class="layer" id="L1" aria-label="One brane"><div class="canvas" id="br"></div></section>
     <div class="pop" id="keys" role="dialog" aria-label="Keyboard shortcuts" hidden></div>
     <div class="pop" id="look" role="dialog" aria-label="Appearance" hidden></div>
@@ -102,11 +104,16 @@
     <h1 id="draft-title" tabindex="-1">New episode</h1>
     <div class="draft-lineage" aria-label="Proposed branch"><span class="draft-base"><i aria-hidden="true"></i><span id="draft-parent"></span></span><span class="draft-fork" aria-hidden="true"></span><span class="draft-child"><i aria-hidden="true"></i>New episode</span></div>
     <form id="draft-form">
+      <div class="draft-mode-tabs" id="draft-mode-tabs" role="tablist" aria-label="Episode source" hidden>
+        <button type="button" role="tab" id="draft-mode-app" data-draft-mode="app" aria-selected="false">From an App<span class="draft-mode-count" id="draft-mode-app-count"></span></button>
+        <button type="button" role="tab" id="draft-mode-preset" data-draft-mode="preset" aria-selected="true">From a Preset</button>
+      </div>
       <div class="draft-grid"><section>
+        <fieldset id="draft-apps-fieldset" hidden><legend>Application</legend><div id="draft-apps" class="draft-app-cards"></div></fieldset>
         <label for="draft-task">What should the agent accomplish?</label>
         <textarea id="draft-task" required maxlength="8000" rows="5" placeholder="Describe the outcome and how you’ll know it’s ready."></textarea>
-        <fieldset><legend>Repository and base</legend><div id="draft-repos"></div></fieldset>
-        <fieldset><legend>Authority preset</legend><div id="draft-presets"></div></fieldset>
+        <fieldset id="draft-repos-fieldset"><legend>Repository and base</legend><div id="draft-repos"></div></fieldset>
+        <fieldset id="draft-presets-fieldset"><legend>Authority preset</legend><div id="draft-presets"></div></fieldset>
       </section><section class="draft-boundary">
         <h2>Agent authority</h2><div id="draft-authority"></div>
         <fieldset><legend>Agent host</legend><div id="draft-hosts"></div></fieldset>
