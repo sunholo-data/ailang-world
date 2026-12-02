@@ -206,6 +206,21 @@ func observeOperatorHerdr(ctx context.Context, job operatorLaunchJob, call opera
 	}
 	defer ro.Close()
 	launch, err := ro.ReadOperatorLaunch(ctx, id)
+	if err := classifyOperatorHerdrLaunch(launch, err); err != nil {
+		return err
+	}
+	step, err := ro.OperatorStep(ctx, store.OperatorStepKey{Action: launch.Key.Action, Kind: "herdr-handoff", Identity: h.destination()})
+	var receipt store.OperatorLaunchReceipt
+	if err != nil || step.Phase != "observed" || step.Version != 2 || step.Owner != launch.Key.Owner ||
+		json.Unmarshal(step.Receipt, &receipt) != nil || receipt.Run != id || receipt.Executable != launch.Receipt.Executable ||
+		receipt.PID != launch.Receipt.PID || receipt.Birth != launch.Receipt.Birth || receipt.Status != "launched" {
+		return errOperatorHerdrUncertain
+	}
+	return nil
+}
+
+// classifyOperatorHerdrLaunch returns nil when the hand-off receipt must be checked.
+func classifyOperatorHerdrLaunch(launch store.OperatorLaunchSnapshot, err error) error {
 	if err != nil || launch.NoSpawn {
 		return errOperatorHerdrUncertain
 	}
@@ -213,13 +228,6 @@ func observeOperatorHerdr(ctx context.Context, job operatorLaunchJob, call opera
 		return errOperatorHerdrPending
 	}
 	if launch.Phase != "observed" {
-		return errOperatorHerdrUncertain
-	}
-	step, err := ro.OperatorStep(ctx, store.OperatorStepKey{Action: launch.Key.Action, Kind: "herdr-handoff", Identity: h.destination()})
-	var receipt store.OperatorLaunchReceipt
-	if err != nil || step.Phase != "observed" || step.Version != 2 || step.Owner != launch.Key.Owner ||
-		json.Unmarshal(step.Receipt, &receipt) != nil || receipt.Run != id || receipt.Executable != launch.Receipt.Executable ||
-		receipt.PID != launch.Receipt.PID || receipt.Birth != launch.Receipt.Birth || receipt.Status != "launched" {
 		return errOperatorHerdrUncertain
 	}
 	return nil
