@@ -1,21 +1,19 @@
-# World mission dashboard — iteration 470 (2026-12-02)
+# World mission dashboard — iteration 471 (2026-12-02)
 
-- **This fire:** **row 243 V4 S11l LANDED** (PR #790, merge `bee1722b`) in two rounds, with all three milestones. It is test only: no production code changed. Judge **round 1 FAIL 66 → round 2 PASS 88**, 0 blocking.
-  - **What it brings:** a browser test now walks from Start to the exact PR: a dropped start reply, Reconnect on the same action, confirm, run, finish, a lost PR-create reply recovered read-only, and the exact PR link on the card. It also checks that World kept the exact check outcome.
-    - Last time this test hung. The cause was the test itself: it gave headless Chrome an empty home directory, and Chrome then never loads a page.
-    - The test that landed last time (two runner processes) also failed on any default Mac because of a `/var` symlink in the temp path. CI runs on Linux, so it never showed; it is fixed.
-  - **Round 1 failed** because the browser test opened the World database a second time while the daemon held it. Round 2 seeds that history before the daemon starts and keeps the World check.
-  - **Not yet:** a few smaller test gaps the judges found move to S11m. CI never runs the browser tests (CI has no Chrome); only an outside run checks them.
-- **CI:** PR CI 3/3 at attempt 1; merge CI 3/3 at attempt 1
+- **This fire:** **row 243 V4 S11m LANDED** (PR #793, merge `ea65c895`) in one round, with all three milestones. It is test only: no production code changed. Judge **PASS 85**, 0 blocking.
+  - **What it brings:** the six test gaps judge-470 found are closed, each at a named test. The browser test from Start to the PR now checks World's record against what the runner actually wrote, not against data the test seeded itself.
+  - **Browser tests and your keychain:** headless Chrome keeps its storage key in the login keychain under your home directory. The shared browser-test driver now uses Chrome's mock keychain, its own home directory and its own process group, so the tests no longer touch your real keychain. This also explains last time's hang with an empty home directory.
+  - **Not yet:** the judge found the new browser-confinement test proves the keychain change but not the home-directory or process-group parts; that and a second Chrome launcher in `host/daemon` move to S12. CI never runs the browser tests (CI has no Chrome).
+- **CI:** PR CI 3/3 at attempt 1; merge CI 3/3 at attempt 2 (attempt 1 red on an untouched `host/broker` git-fixture flake, re-run green)
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 127).
-- **Next loop work:** **S11m**: the judges' remaining test gaps, the shared Chrome driver's home-directory reach, a PR identity check in the browser row, and a World-evidence check that does not lean on the test's own seed. Row 274 follows row 243 V4.
+- **Next loop work:** **row 243 V4 S12**: the confined herdr hand-off (D-WORLD-119 = A), carrying the judge's test-strength findings. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
-- **Routing this fire (as configured, undegraded):**
-  - Planner: codex `gpt-6.2-sol`, 371k tokens (round 1) + 243k tokens (round 2).
-  - Executor: codex `gpt-6.2-sol`, 52k + 47k tokens.
-  - Judge: Agent `sonnet`, 134k + 119k tokens (round 2 about 25 minutes), a different vendor from the author. Metered spend: $0.00.
+- **Routing this fire (degraded — codex over its daily ration):**
+  - Planner: Agent `opus`, 357k tokens, about 63 minutes. Unsandboxed, so it ran every browser test itself.
+  - Executor: `claude-haiku-5-5`, about 66k tokens.
+  - Judge: Agent `sonnet`, 95k tokens, about 17 minutes. Same vendor as the author this time (normally cross-vendor). Metered spend: $0.00.
 - **Process notes:**
-  - The planner's own check scripts used a search tool that exists only inside its sandbox. Outside, one check read red and the format check passed without checking anything. Round 2 fixed both, and a check with nothing to check now fails.
-  - One commit gate failed on an untouched package while other tests were loading the machine. That test passed alone 3 of 3 and at base, and the gate was re-run green.
+  - The planner found four premises in its brief were false (two judge "survivors" were already killed by existing tests, one test lives in a different package, and the daemon's Chrome tests use a different launcher), and planned around them.
+  - The mission Go build cache is 81 GB (notice at 40 GB); it is never cleaned automatically.
   - No attended merges on `dev` during the sprint.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
