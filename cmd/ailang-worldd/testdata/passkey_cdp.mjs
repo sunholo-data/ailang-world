@@ -12,8 +12,15 @@ import readline from 'node:readline';
 const dir = process.argv[2];
 const profile = path.join(dir, 'profile');
 fs.mkdirSync(profile);
+// Chrome never sees the HOME the test inherited: its own HOME is under argv[2], and the mock
+// keychain keeps its storage key out of any keychain (S11m M3; with a fresh HOME and the real
+// keychain, macOS Chrome stalls on the first page). Its own process group lets the test reap
+// every helper with one signal.
+const home = path.join(dir, 'home');
+fs.mkdirSync(home);
 const chrome = spawn(process.env.WORLD_CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile,
-  '--no-first-run', '--no-default-browser-check', '--disable-background-networking', 'about:blank'], { stdio: 'ignore' });
+  '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', 'about:blank'],
+  { stdio: 'ignore', detached: true, env: { ...process.env, HOME: home } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok, ms, what) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await ok()) return;
@@ -336,7 +343,8 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   }
 }
 ws.close();
-chrome.kill('SIGKILL');
+process.kill(-chrome.pid, 'SIGKILL');
 await sleep(300);
 fs.rmSync(profile, { recursive: true, force: true });
+fs.rmSync(home, { recursive: true, force: true });
 process.exit(0);

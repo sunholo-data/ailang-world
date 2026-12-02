@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -57,10 +58,18 @@ type passkeyBrowser struct {
 	in     io.WriteCloser
 	out    *bufio.Reader
 	chrome string
+	pid    int // Chrome's, as the driver reported it
 }
 
 // startPasskeyBrowser starts the driver, or skips (counted) when Chrome or node is missing.
 func startPasskeyBrowser(t *testing.T) *passkeyBrowser {
+	t.Helper()
+	return startPasskeyBrowserFrom(t, context.Background())
+}
+
+// startPasskeyBrowserFrom bounds the driver by parent as well, so a test can force the budget's
+// expiry path (TestPasskeyBrowserConfinement).
+func startPasskeyBrowserFrom(t *testing.T, parent context.Context) *passkeyBrowser {
 	t.Helper()
 	chrome := os.Getenv("WORLD_CHROME")
 	node, err := exec.LookPath("node")
@@ -71,7 +80,7 @@ func startPasskeyBrowser(t *testing.T) *passkeyBrowser {
 		}
 		t.Skip(msg)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), passkeyBrowserBudget)
+	ctx, cancel := context.WithTimeout(parent, passkeyBrowserBudget)
 	cmd := exec.CommandContext(ctx, node, filepath.Join("testdata", "passkey_cdp.mjs"), t.TempDir())
 	var stderr syncBuffer // cli_test.go's: os/exec's copier writes until Wait returns (TestSubprocessSinkGate)
 	cmd.Stderr = &stderr
@@ -98,7 +107,15 @@ func startPasskeyBrowser(t *testing.T) *passkeyBrowser {
 		werr := cmd.Wait()
 		cancel()
 		if werr != nil && ready.Pid > 0 { // the driver did not reap Chrome itself
-			_ = syscall.Kill(ready.Pid, syscall.SIGKILL)
+			// Chrome leads its own process group (passkey_cdp.mjs): kill every helper, then
+			// let the group drain before t.TempDir removes the profile they write into.
+			_ = syscall.Kill(-ready.Pid, syscall.SIGKILL)
+			for range 200 {
+				if err := syscall.Kill(-ready.Pid, 0); errors.Is(err, syscall.ESRCH) {
+					break
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
 		}
 		if t.Failed() {
 			t.Logf("driver: %v\n%s", werr, stderr.String())
@@ -107,7 +124,7 @@ func startPasskeyBrowser(t *testing.T) *passkeyBrowser {
 	if err := b.read(&ready); err != nil || !ready.Ready {
 		t.Fatalf("the driver did not start: %v", err)
 	}
-	b.chrome = ready.Chrome
+	b.chrome, b.pid = ready.Chrome, ready.Pid
 	return b
 }
 
