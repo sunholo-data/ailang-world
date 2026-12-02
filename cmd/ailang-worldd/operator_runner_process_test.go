@@ -419,6 +419,18 @@ func TestOperatorRunnerProcessHandoff(t *testing.T) {
 			}) {
 				return
 			}
+			// S11m (judge-470 j-liveRunner-nonce-only): PutOperatorHeartbeat with generation zero
+			// supersedes any owner, the same nonce included, so the generation is checked on its own.
+			if !t.Run("same-nonce-other-generation", func(t *testing.T) {
+				superseded := current
+				superseded.Owner.Generation = old.Owner.Generation
+				second.ask(t, operatorRunnerProcessCommand{Op: "stale-runner", Previous: superseded}, "stale-runner")
+				if allState(t) != before {
+					t.Fatal("generation-only liveness refusal changed evidence")
+				}
+			}) {
+				return
+			}
 			second.ask(t, operatorRunnerProcessCommand{Op: "stale-runner", Previous: old}, "stale-runner")
 			second.ask(t, operatorRunnerProcessCommand{Op: "claim-again", Step: key}, "action-conflict")
 			if allState(t) != before {

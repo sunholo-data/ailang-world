@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -165,6 +167,22 @@ func TestOperatorStartToPRInChrome(t *testing.T) {
 		awaiting, prepared := read()
 		if len(prepared.Checks) != 1 || !finishWorldEvidence(ctx, c.World, prepared.Checks[0]) {
 			t.Fatal("local prep did not retain the exact check outcome in World")
+		}
+		// S11m (judge-470 B1): the receipt must name the one commit the runner POSTed, and that
+		// object must carry the fixture's own start, independently of the seeded history.
+		var posted demoCommit
+		if len(*x.commits) != 1 || json.Unmarshal((*x.commits)[0], &posted) != nil || len(posted.Objects) != 1 {
+			t.Fatalf("runner posted %d outcome commits, want exactly one", len(*x.commits))
+		}
+		var written taskOutcome
+		check := start.Checks[0]
+		want := store.OperatorFinishCheck{Name: check.Name, Result: "passed", Ref: posted.Objects[0].Hash, Entry: posted.Entry.Header.EntryIndex}
+		if err := json.Unmarshal(posted.Objects[0].Payload, &written); err != nil || prepared.Checks[0] != want ||
+			hashref.SumSHA256(posted.Objects[0].Payload).String() != want.Ref || written.EpisodeID != start.Episode ||
+			written.Agent != start.Agent || written.Task != check.Name || written.Label != "episode-finish" || written.Arm != "world" ||
+			written.Run != 1 || written.Outcome.Class != "PASS" || !slices.Equal(written.Grading.Argv, check.Argv) {
+			t.Fatalf("World evidence differs from the runner's own write: receipt %+v, want %+v; outcome %+v (%v)",
+				prepared.Checks[0], want, written, err)
 		}
 		card, err := ro.OperatorFinishCard(ctx, operatorPreparationCAS(awaiting))
 		if err != nil || awaiting.State != "awaiting-pr-confirmation" {

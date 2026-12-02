@@ -142,6 +142,7 @@ func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv 
 	}
 
 	checks, outcomes := 0, 0
+	var commits [][]byte // every outcome commit the runner POSTed, as sent
 	activeID, statusHref := "", ""
 	reportDown, reportMalformed := false, false
 	var recordGate func(*http.Request) (forward, dropReply bool)
@@ -252,6 +253,7 @@ func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv 
 				if history && !bytes.Equal(wire, expectedCommit) {
 					t.Fatalf("runner emitted different commit bytes than the stored history")
 				}
+				commits = append(commits, wire)
 				outcomes++
 				_ = json.NewEncoder(w).Encode(map[string]string{"selectedHead": commit.NextWorld.Ref})
 			default:
@@ -277,7 +279,7 @@ func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv 
 		t.Fatal(err)
 	}
 	return &finishRoute{f: f, ctx: ctx, start: start, filename: filename, change: change, repo: repo, bare: bare, remoteHead: remoteHead,
-		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, origin: origin, rep: &rep, checks: &checks, outcomes: &outcomes,
+		trace: trace, effectTrace: effectTrace, log: log, srv: srv, request: request, origin: origin, rep: &rep, checks: &checks, outcomes: &outcomes, commits: &commits,
 		activeID: &activeID, statusHref: &statusHref, reportDown: &reportDown, reportMalformed: &reportMalformed,
 		reportFetched: &reportFetched, objects: &objects, objectReads: &objectReads, proxied: proxied, raw: raw,
 		capture: &capture, refused: &refused, recordGate: &recordGate, recordPosts: &recordPosts}
@@ -298,6 +300,7 @@ type finishRoute struct {
 	request                       func(method, path string, input any, out any) string
 	rep                           *daemon.EpisodeReport
 	checks, outcomes              *int
+	commits                       *[][]byte
 	activeID, statusHref          *string
 	reportDown, reportMalformed   *bool
 	reportFetched                 *func()
