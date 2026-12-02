@@ -35,7 +35,7 @@ func (c *Credentials) ReserveOperatorWorktree(ctx context.Context, at OperatorMi
 	if err != nil {
 		return key, err
 	}
-	if c.lock == nil || action.Store != c.lock.dbPath || !action.Options.Headless {
+	if c.lock == nil || action.Store != c.lock.dbPath || !admittedOperatorStart(action) {
 		return key, ErrOperatorConflict
 	}
 	b, err := proof.Bind(action, [32]byte(row.Challenge), row.ExpiresAt, row.Artifact)

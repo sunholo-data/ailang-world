@@ -36,7 +36,7 @@ func readRunnerWorktree(credentials, id string) (store.OperatorStepKey, operator
 	if err != nil {
 		return key, target, "", err
 	}
-	if signed.Store != credentials || signed.Kind != "start" || !signed.Options.Headless ||
+	if signed.Store != credentials || signed.Kind != "start" || !signed.Options.Headless && operatorFileFact(signed, "launch_destination") == "" ||
 		!verbs.EpisodeIDPattern.MatchString(signed.Episode) || filepath.Base(path) != signed.Episode ||
 		target.Action != id || target.Path != path || target.Branch != "world/"+signed.Episode ||
 		!filepath.IsAbs(target.Repo) || !filepath.IsAbs(target.Common) {

@@ -37,7 +37,7 @@ func readOperatorFilesAt(ctx context.Context, tx *sql.Tx, id string, launch bool
 		return state, action, err
 	}
 	action, err = decodeOperatorMintAction(row)
-	if err != nil || !action.Options.Headless {
+	if err != nil || !admittedOperatorStart(action) {
 		return state, action, ErrOperatorConflict
 	}
 	err = tx.QueryRowContext(ctx, `SELECT w.identity, s.start_json, c.credential_id, c.episode_id, c.grants_json,

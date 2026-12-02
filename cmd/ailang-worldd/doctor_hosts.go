@@ -122,6 +122,10 @@ func doctorHost(r *doctorReport, host, dir string) {
 			r.add(markOK, "host", host+" at "+bin+": "+firstLine(string(version)), "")
 		}
 	}
+	doctorHostFiles(r, host, dir)
+}
+
+func doctorHostFiles(r *doctorReport, host, dir string) {
 	data, err := os.ReadFile(filepath.Join(dir, "hosts.json"))
 	var manifest hostsManifest
 	fix := "ailang-worldd hosts init --out-dir " + shellQuote(dir) + " --replace"

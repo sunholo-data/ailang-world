@@ -71,6 +71,11 @@ func (e serviceEnv) prepareOperatorStart(ctx context.Context, c runnerConfig, ow
 				return errOperatorDraining
 			default:
 			}
+			if !action.Options.Headless {
+				if err := e.checkHerdr(ctx, c, action, "ready"); err != nil {
+					return err
+				}
+			}
 			if serviceFileHash(binary) != sha {
 				return &approval.BindingError{Field: "launch_binary_sha256"}
 			}

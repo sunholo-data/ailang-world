@@ -128,6 +128,20 @@ func (d *Daemon) handleOperatorRead(w http.ResponseWriter, r *http.Request, id s
 			return
 		}
 	}
+	if row.Kind == "start" && status.Href != "" {
+		if a, err := approval.DecodeOperatorAction(row.Action); err == nil && !a.Options.Headless {
+			for _, fact := range a.Resolution {
+				if fact.Name == "launch_destination" {
+					line := "herdr pane " + fact.Value
+					if status.Reason != "" {
+						line += " · " + status.Reason
+					}
+					status.Reason = line
+					break
+				}
+			}
+		}
+	}
 	// S10d (judge-454 N1): an expired linked card keeps its commit and its status line.
 	if status.Href != "" && row.Kind == "finish" && (row.Owner != "" || row.State == "expired" || row.State == "succeeded" || row.State == "failed") {
 		cas := store.OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}

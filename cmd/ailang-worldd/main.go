@@ -391,6 +391,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runOperatorRunner(rest[1:], stderr, realServiceEnv())
 	}
+	if rest[0] == "operator-herdr-worker" {
+		if addrGiven {
+			return exitUsage
+		}
+		return realServiceEnv().runOperatorHerdrWorker(rest[1:], stderr, daemon.CurrentBuild().ExecutableSHA256, os.Getenv("HERDR_PANE_ID"))
+	}
 	if rest[0] == "operator-launch-worker" {
 		if addrGiven {
 			return exitUsage

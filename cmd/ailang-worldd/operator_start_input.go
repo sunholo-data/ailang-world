@@ -15,7 +15,7 @@ type presetStartReader func(context.Context, string, string, string, presetStart
 // action signs. It derives the task only from the signed task bytes.
 func operatorStartFacts(ctx context.Context, signed approval.OperatorAction, attempt store.OperatorMintAttempt,
 	presets, profiles, workspace, hosts string, clock func() int64, readPreset presetStartReader) (store.OperatorMintInput, []approval.OperatorResolved, error) {
-	if signed.Kind != "start" || !signed.Options.Headless {
+	if signed.Kind != "start" || !signed.Options.Headless && operatorFileFact(signed, "launch_destination") == "" {
 		return store.OperatorMintInput{}, nil, store.ErrOperatorConflict
 	}
 	read, err := readPreset(ctx, signed.Options.Preset, presets, profiles, presetStartInput{
@@ -72,8 +72,13 @@ func operatorStartFacts(ctx context.Context, signed approval.OperatorAction, att
 		return store.OperatorMintInput{}, nil, &approval.BindingError{Field: "launch_binary_sha256"}
 	}
 	facts := []approval.OperatorResolved{{Name: "launch_binary", Value: read.launchBinary},
-		{Name: "launch_binary_sha256", Value: digest},
-		{Name: "launch_wall", Value: read.launchWall.String()}, {Name: "mcp_path", Value: mcp}}
+		{Name: "launch_binary_sha256", Value: digest}}
+	if !signed.Options.Headless {
+		for _, name := range []string{"launch_destination", "launch_herdr_config"} {
+			facts = append(facts, approval.OperatorResolved{Name: name, Value: operatorFileFact(signed, name)})
+		}
+	}
+	facts = append(facts, approval.OperatorResolved{Name: "launch_wall", Value: read.launchWall.String()}, approval.OperatorResolved{Name: "mcp_path", Value: mcp})
 	facts = append(facts, mint...)
 	facts = append(facts, approval.OperatorResolved{Name: "served_address", Value: read.preset.Daemon.Addr},
 		approval.OperatorResolved{Name: "served_build", Value: string(build)},
