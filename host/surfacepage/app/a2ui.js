@@ -47,7 +47,7 @@
   });
 
   const VALID_CHECKLIST_STATES = new Set(['done', 'working', 'waiting', 'blocked']);
-  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle', 'preview']);
+  const VALID_LIVE_STATES = new Set(['working', 'waiting', 'done', 'blocked', 'failed', 'idle', 'preview', 'published', 'running']);
   const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
   function esc(value) {
@@ -591,6 +591,15 @@
     const actor = stripOpts.actor || '';
     const rawState = typeof stripOpts.liveState === 'string' ? stripOpts.liveState.toLowerCase() : 'working';
     const liveState = VALID_LIVE_STATES.has(rawState) ? rawState : 'working';
+    const stateLabel = typeof stripOpts.stateLabel === 'string' && stripOpts.stateLabel.trim()
+      ? stripOpts.stateLabel.trim()
+      : liveState;
+    const runningCount = Number.isInteger(stripOpts.runningCount) && stripOpts.runningCount > 0
+      ? stripOpts.runningCount
+      : 0;
+    const quitTitle = typeof stripOpts.quitTitle === 'string' && stripOpts.quitTitle.trim()
+      ? stripOpts.quitTitle.trim()
+      : 'Return to episode card without stopping the episode (Esc)';
     const needsYouCount = Number.isInteger(stripOpts.needsYouCount) && stripOpts.needsYouCount > 0
       ? stripOpts.needsYouCount
       : (stripOpts.needsYou ? 1 : 0);
@@ -600,6 +609,10 @@
     if (episodeId) metaParts.push(episodeId);
     const metaHTML = metaParts.length
       ? `<span class="a2ui-strip-meta mono">${esc(metaParts.join(' · '))}</span>`
+      : '';
+
+    const runningHTML = runningCount > 0
+      ? `<span class="a2ui-strip-state a2ui-strip-state-running" data-world-strip-running="${runningCount}"><i class="live-pulse" aria-hidden="true"></i>Running · ${runningCount}</span>`
       : '';
 
     const needsHTML = needsYouCount > 0
@@ -615,9 +628,10 @@
       `${metaHTML}` +
       `</div>` +
       `<div class="a2ui-strip-status">` +
-      `<span class="a2ui-strip-state a2ui-strip-state-${esc(liveState)}" data-world-strip-live-state="${esc(liveState)}">${esc(liveState)}</span>` +
+      `<span class="a2ui-strip-state a2ui-strip-state-${esc(liveState)}" data-world-strip-live-state="${esc(liveState)}">${esc(stateLabel)}</span>` +
+      `${runningHTML}` +
       `${needsHTML}` +
-      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="Return to episode card without stopping the episode (Esc)">Quit <kbd class="a2ui-kbd">Esc</kbd></button>` +
+      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="${esc(quitTitle)}">Quit <kbd class="a2ui-kbd">Esc</kbd></button>` +
       `</div>` +
       `</header>`;
   }

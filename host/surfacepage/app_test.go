@@ -177,7 +177,7 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appsCatalogOf', 'appsViewHTML', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
   'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
@@ -846,6 +846,101 @@ assert(kept.has('world.appearance'));
   assert(!appsLaneKeys.includes('world:brane:shared') && !appsLaneKeys.includes('parse:brane:shared') && !appsLaneKeys.includes('world:brane:row-9'), 'apps mode excludes non-app baselines and tracks');
   const headsAppsGraph = app.adaptModel(headsApps.model);
   assert.equal(headsAppsGraph.N['parse:episode:ap1'].at, W2.now, 'live app episode pins to Now in Heads apps mode');
+
+  // Real App Workspace (live mode for published apps, honest empty state + real episode-backed view).
+  const pubZeroEntry = {
+    name: 'repo-health',
+    title: 'Repo health audit',
+    version: 2,
+    state: 'published',
+    summary: 'Audit repository tests & <hygiene>.',
+    agent: 'agy',
+    grants: ['Workspace.Read'],
+    outputs: ['out/health.md'],
+    checks: ['go-test'],
+    launchable: true,
+    launch_presets: ['default-audit'],
+    runs: [],
+  };
+  const zeroRuns = app.appWorkspaceRunsOf(pubZeroEntry, { lanes: [] });
+  assert.deepEqual(zeroRuns, []);
+  const zeroHTML = app.appWorkspaceHTML(pubZeroEntry, zeroRuns, '', null);
+  hollow(zeroHTML);
+  assert(zeroHTML.includes('Run this app') && zeroHTML.includes('Published · v2'));
+  assert(zeroHTML.includes('Audit repository tests &amp; &lt;hygiene&gt;.') && !zeroHTML.includes('<hygiene>'));
+  assert(zeroHTML.includes('May use') && zeroHTML.includes('Workspace.Read') && zeroHTML.includes('out/health.md') && zeroHTML.includes('go-test'));
+  assert(zeroHTML.includes('Launch presets: default-audit'));
+  assert(zeroHTML.includes('+ Launch real run') && zeroHTML.includes('data-ws-launch="repo-health"'));
+  assert(zeroHTML.includes('No real runs yet — launch your first run above.'));
+  assert(zeroHTML.includes('Outputs and verification results will appear here once you run this app.'));
+  assert(zeroHTML.includes('View static UI mockup') && zeroHTML.includes('data-ws-mockup="repo-health"'));
+  assert(!zeroHTML.includes('Preview · no effects executed'), 'published app workspace must never claim Preview · no effects executed');
+
+  const reasonHTML = app.appWorkspaceHTML({ ...pubZeroEntry, launch_presets: [], launch_reason: 'Requires <repo> preset' }, [], '', null);
+  assert(reasonHTML.includes('Requires &lt;repo&gt; preset'));
+
+  // Matching runs via entry.runs AND via open.appName on model nodes, with live episode-live.json rendering.
+  const modelWithAppName = {
+    lanes: [
+      {
+        key: 'parse:brane:open',
+        states: [
+          {
+            id: 'parse:episode:ap1',
+            kind: 'open',
+            episode: 'ap1',
+            at: '2026-11-29T12:00:00Z',
+            rel: '2m ago',
+            agent: 'claude',
+            model: 'claude-opus-4-6',
+            files: [{ path: 'out/report.md', status: 'A' }],
+            open: { sessionLive: true, label: 'session live', appName: 'docparse-convert' },
+          },
+          {
+            id: 'parse:episode:ap0',
+            kind: 'step',
+            episode: 'ap0',
+            at: '2026-11-28T09:00:00Z',
+            rel: '1d ago',
+            title: 'World app: docparse-convert',
+          },
+        ],
+      },
+    ],
+  };
+  const liveRuns = app.appWorkspaceRunsOf(fullCat[0], modelWithAppName);
+  assert.deepEqual(liveRuns.map(r => r.episode), ['ap1', 'ap0'], 'live run sorts first ahead of older run');
+  assert.equal(liveRuns[0].nodeId, 'parse:episode:ap1');
+  const wsLiveFeed = {
+    schema: 'world/surface-episode-live/v1',
+    episode: 'ap1',
+    agent: 'claude',
+    model: 'claude-opus-4-6',
+    agentState: 'working',
+    live: true,
+    startedAt: '2026-11-29T12:00:00Z',
+    updatedAt: '2026-11-29T12:05:00Z',
+    callCount: 3,
+    noteCount: 1,
+    pendingCount: 1,
+    entries: [
+      { id: 't1', kind: 'tool', actor: 'agent', at: '2026-11-29T12:01:00Z', title: 'Write out/brief.md', tool: 'workspace-write', target: 'out/brief.md', status: 'ok' },
+      { id: 'n1', kind: 'note', actor: 'human', at: '2026-11-29T12:03:00Z', title: 'Operator note', summary: 'Check <safe>', status: 'recorded' },
+      { id: 'a1', kind: 'approval-pending', actor: 'world', at: '2026-11-29T12:04:00Z', title: 'Mint approval', status: 'pending', ref: '/surface/approve/mr-123' },
+      { id: 'a2', kind: 'approval-pending', actor: 'world', at: '2026-11-29T12:04:30Z', title: 'Bad ref', status: 'pending', ref: 'javascript:alert(1)' },
+    ],
+  };
+  const liveWsHTML = app.appWorkspaceHTML(fullCat[0], liveRuns, 'ap1', wsLiveFeed);
+  hollow(liveWsHTML);
+  assert(liveWsHTML.includes('data-ws-run="ap1"') && liveWsHTML.includes('aria-pressed="true"'));
+  assert(liveWsHTML.includes('data-ws-run="ap0"') && liveWsHTML.includes('aria-pressed="false"'));
+  assert(liveWsHTML.includes('Open in Timeline →') && liveWsHTML.includes('data-ws-open-timeline="parse:episode:ap1"'));
+  assert(liveWsHTML.includes('out/report.md') && liveWsHTML.includes('out/brief.md'));
+  assert(liveWsHTML.includes('3 calls') && liveWsHTML.includes('1 note') && liveWsHTML.includes('1 pending approval'));
+  assert(liveWsHTML.includes('Check &lt;safe&gt;') && !liveWsHTML.includes('<safe>'));
+  assert(liveWsHTML.includes('href="/surface/approve/mr-123"') && !liveWsHTML.includes('javascript:alert'));
+  assert(!liveWsHTML.includes('View static UI mockup'), 'real runs view should not show 0-run empty state mockup button');
+  assert(!liveWsHTML.includes('Preview · no effects executed'));
 }
 
 console.log('APP HARNESS PASS');

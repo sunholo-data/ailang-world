@@ -654,6 +654,9 @@
     openApp(appName) {
       this.open({ mode: 'app', appName });
     },
+    openForApp(appName) {
+      this.open({ mode: 'app', appName });
+    },
     openPreset() {
       this.open({ mode: 'preset' });
     },
