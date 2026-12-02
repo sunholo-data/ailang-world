@@ -89,6 +89,8 @@ func (r *LaunchResult) valid() bool {
 // OpenEpisode holds only whitelisted start facts. It never carries preset
 // bytes, paths, remote URLs, checks, tokens or e-mail addresses.
 type OpenEpisode struct {
+	AppName     string `json:"app_name,omitempty"`
+	AppVersion  int64  `json:"app_version,omitempty"`
 	ID          string `json:"id"` // repo:episode:<ep>
 	Repo        string `json:"repo"`
 	Episode     string `json:"episode"`
@@ -285,6 +287,12 @@ func ValidateFollowOpen(o FollowOpen, parts []FollowPartition) error {
 		if !safeOpenText(e.Task, openTextBound, true) || !safeOpenText(e.Agent, 64, true) ||
 			!safeOpenText(e.Model, 64, true) || !safeOpenText(e.Branch, openTextBound, true) {
 			return fail("episodes[%d] %s: text fields must be sanitized", i, e.ID)
+		}
+		if e.AppName != "" && (!safeOpenText(e.AppName, 51, true) || e.AppVersion <= 0) {
+			return fail("episodes[%d] %s: app_name must be sanitized with a positive app_version", i, e.ID)
+		}
+		if e.AppName == "" && e.AppVersion != 0 {
+			return fail("episodes[%d] %s: app_version requires app_name", i, e.ID)
 		}
 	}
 	for i, a := range o.Aliases {

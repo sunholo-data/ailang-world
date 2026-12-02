@@ -121,3 +121,63 @@ func TestOverlayStartReadOnOlderStore(t *testing.T) {
 		t.Fatal("no deadline accepted")
 	}
 }
+
+func TestSurfaceFollowReadsAppPin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), CredentialsFileName)
+	w, err := OpenCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	ctx := boundedTestContext(t)
+
+	cases := []struct {
+		ep       string
+		bytes    string
+		wantName string
+		wantVer  int64
+	}{
+		{ep: "ep-app", bytes: `{"schema":"world/launch-preset/v1","app":{"name":"docparse-convert","version":3,"manifest":"sha256:abc"},"secret":"never-leak"}`, wantName: "docparse-convert", wantVer: 3},
+		{ep: "ep-bad-ver", bytes: `{"app":{"name":"docparse-convert","version":0}}`, wantName: "", wantVer: 0},
+		{ep: "ep-no-app", bytes: `{"schema":"world/launch-preset/v1"}`, wantName: "", wantVer: 0},
+		{ep: "ep-not-json", bytes: `not-json`, wantName: "", wantVer: 0},
+	}
+	for i, tc := range cases {
+		row := SessionRow{CredentialID: fmt.Sprintf("cred-%d", i), EpisodeID: tc.ep, GrantsJSON: "[]", ExpiresAt: 200, CreatedAt: int64(i + 1)}
+		start := &EpisodeStart{
+			Schema: "world/episode-start/v1", Episode: tc.ep, StartedAt: "2026-12-01T10:00:00Z",
+			Preset: StartPreset{Name: "p", Bytes: tc.bytes},
+			Repo:   "/repo/docparse", Base: StartBase{Branch: "main", SHA: strings.Repeat("b", 40)},
+			Branch: "trial/" + tc.ep, Agent: "claude", Model: "opus", TTLS: 3600,
+		}
+		if err := w.MintSessionWithStart(ctx, row, start); err != nil {
+			t.Fatalf("%s: %v", tc.ep, err)
+		}
+	}
+
+	ro, err := OpenCredentialsReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ro.Close() }()
+	got, err := ro.ListEpisodeStartSummaries(ctx, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byEp := map[string]EpisodeStartSummary{}
+	for _, s := range got {
+		byEp[s.Episode] = s
+	}
+	for _, tc := range cases {
+		s, ok := byEp[tc.ep]
+		if !ok {
+			t.Fatalf("missing episode %s", tc.ep)
+		}
+		if s.AppName != tc.wantName || s.AppVersion != tc.wantVer {
+			t.Errorf("%s: got app (%q, %d), want (%q, %d)", tc.ep, s.AppName, s.AppVersion, tc.wantName, tc.wantVer)
+		}
+	}
+	if strings.Contains(fmt.Sprintf("%+v", got), "never-leak") {
+		t.Fatal("summary leaked preset bytes")
+	}
+}

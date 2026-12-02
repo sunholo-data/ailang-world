@@ -99,6 +99,8 @@ type AttentionSummary struct {
 
 // ModelOpenState is an open state's lifecycle, from the overlay.
 type ModelOpenState struct {
+	AppName           string `json:"appName,omitempty"`
+	AppVersion        int64  `json:"appVersion,omitempty"`
 	State             string `json:"state"`
 	Label             string `json:"label"`
 	SessionLive       bool   `json:"sessionLive"`
@@ -488,7 +490,7 @@ func openModelState(e surface.OpenEpisode, now time.Time) ModelState {
 	started, _ := time.Parse(time.RFC3339, e.StartedAt) // ValidateFollowOpen has checked it
 	ms := ModelState{ID: e.ID, Kind: KindOpen, Label: e.Episode, Title: e.Task, At: started.UTC().Format(time.RFC3339),
 		Rel: RelativeTime(started, now), Episode: e.Episode, Agent: e.Agent, Model: e.Model, PR: e.PR,
-		Open: &ModelOpenState{State: e.State, Label: e.Label, SessionLive: e.SessionLive, Base: short(e.Base),
+		Open: &ModelOpenState{AppName: e.AppName, AppVersion: e.AppVersion, State: e.State, Label: e.Label, SessionLive: e.SessionLive, Base: short(e.Base),
 			BaseOutsideWindow: e.BaseOutsideWindow, Branch: e.Branch, LastRun: e.LastRun}}
 	if e.EndedAt != "" {
 		if ended, err := time.Parse(time.RFC3339, e.EndedAt); err == nil {

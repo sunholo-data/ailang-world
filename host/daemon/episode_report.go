@@ -45,9 +45,16 @@ import (
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
+// EpisodeReportV1 is the episode report's public contract schema (row 274 M3,
+// design_docs/planned/w-world-applications.md §3).
+const EpisodeReportV1 = "world/episode-report/v1"
+
 // EpisodeReport is the GET /v1/episodes/{episode}/report body and
 // `ailang-worldd episode report --json`'s output.
 type EpisodeReport struct {
+	Schema  string              `json:"schema"`
+	App     *ReportApp          `json:"app,omitempty"`
+	Outputs []ReportOutput      `json:"outputs,omitempty"`
 	Finish  *EpisodeFinish      `json:"finish,omitempty"`
 	Start   *store.EpisodeStart `json:"start,omitempty"`
 	Episode string              `json:"episode"`
@@ -70,6 +77,23 @@ type EpisodeReport struct {
 	// per seeded cache. It is LIVE daemon state, not store state: empty after
 	// a daemon restart until the episode's next bind.
 	ExecCache []ReportExecCache `json:"exec_cache,omitempty"`
+}
+
+// ReportApp identifies the published app an episode was launched from (row 274 M3).
+type ReportApp struct {
+	Name     string `json:"name"`
+	Version  int64  `json:"version"`
+	Manifest string `json:"manifest,omitempty"`
+}
+
+// ReportOutput is one declared app output matched inside the episode worktree
+// (row 274 M3, design_docs/planned/w-world-applications.md §3).
+type ReportOutput struct {
+	Path        string `json:"path"`
+	SHA256      string `json:"sha256"`
+	Bytes       int64  `json:"bytes"`
+	Check       string `json:"check,omitempty"`
+	CheckResult string `json:"check_result,omitempty"`
 }
 
 // ReportEffect counts one (effect, decision) pair. Decision is why's verdict:
@@ -184,6 +208,7 @@ var reportNotes = map[string]string{
 	"budgets":          "per (effect, scope) with at least one effect record: left = latest budgetAfter, used = cost of allowed records, minted = left + used",
 	"first_at":         "coordinator logical time (unix seconds) of the first and last committed call, UTC",
 	"reads":            "committed ailang-read calls with a v2 record whose every effect was allowed and did not fail and whose handler result is not ok:false; the path is the record input's \"path\" (a ranged read counts); a path that is not local and relative counts in unlisted and is never shown; files are ordered by first entry, at most 1000",
+	"outputs":          "declared app output globs resolved safely inside the episode worktree (regular files only, no symlinks, capped); check_result comes from recorded finish check outcomes (passed, failed, or not_run)",
 }
 
 // intentReader is the report's journal seam; *store.Store satisfies it.
@@ -231,7 +256,7 @@ type reportBuilder struct {
 
 func newReportBuilder(episode string) *reportBuilder {
 	return &reportBuilder{
-		rep: EpisodeReport{Episode: episode, CallsByTool: map[string]int{}, BySurface: map[string]int{},
+		rep: EpisodeReport{Schema: EpisodeReportV1, Episode: episode, CallsByTool: map[string]int{}, BySurface: map[string]int{},
 			Effects: []ReportEffect{}, Budgets: []ReportBudget{},
 			PlanRefusals:    ReportRefusals{ByTool: map[string]int{}, First: []ReportRefusal{}},
 			HandlerRefusals: ReportRefusals{ByTool: map[string]int{}, First: []ReportRefusal{}},
@@ -772,6 +797,8 @@ func (d *Daemon) episodeReport(ctx context.Context, episode string) (EpisodeRepo
 	if err != nil {
 		return rep, false, err
 	}
+	rep.App = episodeStartApp(start)
+	rep.Outputs = d.episodeOutputs(ctx, episode, rep.App, rep.Finish)
 	rep.ExecCache = d.workspace.execCacheStatus(episode)
 	return rep, ok || start != nil || rep.Finish != nil || len(rep.ExecCache) > 0, nil
 }

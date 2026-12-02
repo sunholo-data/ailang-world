@@ -61,16 +61,18 @@ ORDER BY created_at, credential_id LIMIT ?;`, cursor.CreatedAt, cursor.CreatedAt
 // Repo is the recorded source path; callers map it to a configured repo and
 // must never serialize it.
 type EpisodeStartSummary struct {
-	Episode   string
-	StartedAt string
-	Repo      string
-	BaseSHA   string
-	Branch    string
-	Agent     string
-	Model     string
-	TaskTitle string
-	TTLS      int64
-	Resumes   []EpisodeResume
+	AppName    string
+	AppVersion int64
+	Episode    string
+	StartedAt  string
+	Repo       string
+	BaseSHA    string
+	Branch     string
+	Agent      string
+	Model      string
+	TaskTitle  string
+	TTLS       int64
+	Resumes    []EpisodeResume
 
 	RunEndedAt time.Time
 	RunFailed  bool
@@ -94,6 +96,8 @@ func (c *Credentials) ListEpisodeStartSummaries(ctx context.Context, after strin
   json_extract(start_json, '$.agent'), json_extract(start_json, '$.model'),
   json_extract(start_json, '$.task.title'), json_extract(start_json, '$.ttl_s'),
   json_extract(start_json, '$.resumes'),
+  CASE WHEN json_valid(json_extract(start_json,'$.preset.bytes')) THEN
+    json_extract(json_extract(start_json,'$.preset.bytes'),'$.app') END,
   CASE WHEN json_type(start_json, '$.launches[#-1].ended_at') = 'text'
     THEN json_extract(start_json, '$.launches[#-1].ended_at') END,
   CASE WHEN json_type(start_json, '$.launches[#-1].exit') = 'integer' THEN
@@ -114,13 +118,22 @@ FROM episode_starts WHERE episode > ? ORDER BY episode LIMIT ?;`, after, limit)
 		var s EpisodeStartSummary
 		var startedAt, repo, base, branch, agent, model, title, resumes sql.NullString
 		var ttl sql.NullInt64
-		var runEnded sql.NullString
+		var app, runEnded sql.NullString
 		var runFailed sql.NullBool
-		if err := rows.Scan(&s.Episode, &startedAt, &repo, &base, &branch, &agent, &model, &title, &ttl, &resumes, &runEnded, &runFailed); err != nil {
+		if err := rows.Scan(&s.Episode, &startedAt, &repo, &base, &branch, &agent, &model, &title, &ttl, &resumes, &app, &runEnded, &runFailed); err != nil {
 			return nil, fmt.Errorf("store: list episode starts: scan: %w", err)
 		}
 		s.StartedAt, s.Repo, s.BaseSHA, s.Branch = startedAt.String, repo.String, base.String, branch.String
 		s.Agent, s.Model, s.TaskTitle, s.TTLS = agent.String, model.String, title.String, ttl.Int64
+		if app.Valid {
+			var pin struct {
+				Name    string `json:"name"`
+				Version int64  `json:"version"`
+			}
+			if json.Unmarshal([]byte(app.String), &pin) == nil && pin.Name != "" && pin.Version > 0 && len(pin.Name) <= 51 {
+				s.AppName, s.AppVersion = pin.Name, pin.Version
+			}
+		}
 		if resumes.Valid && resumes.String != "" {
 			if err := json.Unmarshal([]byte(resumes.String), &s.Resumes); err != nil {
 				return nil, fmt.Errorf("store: list episode starts: %s resumes: %w", s.Episode, err)

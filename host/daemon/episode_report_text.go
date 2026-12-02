@@ -11,6 +11,9 @@ import (
 // WriteEpisodeReportText renders the compact human table: episode report's text at a terminal and
 // in the app's bar (row 243 V1, moved from cmd/ailang-worldd so both print one function's bytes).
 func WriteEpisodeReportText(w io.Writer, r EpisodeReport) {
+	if r.App != nil {
+		fmt.Fprintf(w, "app: %s v%d\n", r.App.Name, r.App.Version)
+	}
 	if r.Start != nil {
 		data, _ := json.MarshalIndent(r.Start, "  ", "  ")
 		fmt.Fprintf(w, "start:\n  %s\n", data)
@@ -34,6 +37,16 @@ func WriteEpisodeReportText(w io.Writer, r EpisodeReport) {
 	WriteReportRefusals(w, "handler refusals (effect allowed, handler ok:false)", r.HandlerRefusals)
 	if r.Uncommitted > 0 {
 		fmt.Fprintf(w, "uncommitted intents: %d\n", r.Uncommitted)
+	}
+	if len(r.Outputs) > 0 {
+		fmt.Fprintln(w, "outputs:")
+		for _, o := range r.Outputs {
+			if o.Check != "" {
+				fmt.Fprintf(w, "  %s (%d bytes, %s: %s)\n", o.Path, o.Bytes, o.Check, o.CheckResult)
+			} else {
+				fmt.Fprintf(w, "  %s (%d bytes)\n", o.Path, o.Bytes)
+			}
+		}
 	}
 	for _, e := range r.ExecCache {
 		fmt.Fprintln(w, execCacheLine(e))
