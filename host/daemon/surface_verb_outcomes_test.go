@@ -69,7 +69,7 @@ func TestSurfaceVerbOutcomes(t *testing.T) {
 	if v, _ := verbGet(a, "episode report w1"); v.Text == nil || !strings.Contains(*v.Text, "episode w1: 2 calls") || !strings.Contains(*v.Text, `#2 <img src=x onerror=alert(1)>: <b>hostile</b> "reason"`) || v.JSON != nil || v.Exit != 0 {
 		t.Errorf("text = %+v", *v)
 	}
-	if v, _ := verbGet(a, "episode report w1 --json"); v.JSON == nil || !strings.HasPrefix(*v.JSON, `{"episode":"w1",`) || !strings.HasSuffix(*v.JSON, "}\n") || strings.Count(*v.JSON, "\n") != 1 {
+	if v, _ := verbGet(a, "episode report w1 --json"); v.JSON == nil || !strings.HasPrefix(*v.JSON, `{"schema":"`+EpisodeReportV1+`","episode":"w1",`) || !strings.HasSuffix(*v.JSON, "}\n") || strings.Count(*v.JSON, "\n") != 1 {
 		t.Errorf("json = %+v", *v)
 	}
 	// The page's node test (VP6, VP1–VP3) replays these real answers, never hand-typed ones.

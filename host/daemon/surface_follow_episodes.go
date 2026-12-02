@@ -119,7 +119,7 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 			if !s.RunEndedAt.IsZero() {
 				lastRun = &surface.LaunchResult{EndedAt: s.RunEndedAt.Format(time.RFC3339), Failed: s.RunFailed}
 			}
-			facts.Starts = append(facts.Starts, surfacefollow.StartFact{Episode: s.Episode, RepoID: byPath[canon],
+			facts.Starts = append(facts.Starts, surfacefollow.StartFact{AppName: s.AppName, AppVersion: s.AppVersion, Episode: s.Episode, RepoID: byPath[canon],
 				StartedAt: s.StartedAt, BaseSHA: s.BaseSHA, Branch: s.Branch, Agent: s.Agent, Model: s.Model,
 				TaskTitle: s.TaskTitle, LastExpiry: lastScheduledExpiry(s), LastRun: lastRun})
 			after = s.Episode

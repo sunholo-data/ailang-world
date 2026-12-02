@@ -52,14 +52,16 @@ type SessionFact struct {
 // the configured repo its canonical repo maps to, or "" when none does; the
 // source path itself never reaches this package.
 type StartFact struct {
-	Episode   string
-	RepoID    string
-	StartedAt string
-	BaseSHA   string
-	Branch    string
-	Agent     string
-	Model     string
-	TaskTitle string
+	AppName    string
+	AppVersion int64
+	Episode    string
+	RepoID     string
+	StartedAt  string
+	BaseSHA    string
+	Branch     string
+	Agent      string
+	Model      string
+	TaskTitle  string
 	// LastExpiry is the latest expiry the start's mint and resumes scheduled.
 	LastExpiry int64
 	LastRun    *surface.LaunchResult
@@ -262,7 +264,11 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 				continue
 			}
 		}
-		e := surface.OpenEpisode{ID: id, Repo: start.RepoID, Episode: ep, SessionLive: live[ep], LastRun: start.LastRun,
+		appName, appVersion := surface.SanitizeOpenText(start.AppName, 51), start.AppVersion
+		if appName == "" || appVersion <= 0 {
+			appName, appVersion = "", 0
+		}
+		e := surface.OpenEpisode{AppName: appName, AppVersion: appVersion, ID: id, Repo: start.RepoID, Episode: ep, SessionLive: live[ep], LastRun: start.LastRun,
 			Branch: surface.SanitizeOpenText(start.Branch, 120), Task: surface.SanitizeOpenText(start.TaskTitle, 120),
 			Agent: surface.SanitizeOpenText(start.Agent, 64), Model: surface.SanitizeOpenText(start.Model, 64)}
 		if t, err := time.Parse(time.RFC3339, start.StartedAt); err == nil {
