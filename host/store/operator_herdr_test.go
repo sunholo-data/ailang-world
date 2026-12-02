@@ -8,6 +8,29 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 )
 
+func TestOperatorHerdrAdmission(t *testing.T) {
+	t.Run("missing-config-digest", func(t *testing.T) {
+		facts := []approval.OperatorResolved{{Name: "launch_destination", Value: "w472e4/w1/w1:p1/term_661a55834f43d1"}}
+		f := newOperatorPinFixtureWithFacts(t, false, facts, startRecoveryTestContext(t))
+		row := getOperator(t, f.c, f.in.Attempt.CAS.ID, pinNow)
+		a, err := approval.DecodeOperatorAction(row.Action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Options.Headless = false
+		a.Argv = approval.OperatorArgv(a.Kind, a.Episode, a.Options)
+		proof := signOperatorPinAction(t, f.c, row, a)
+		at := f.in.Attempt
+		at.CAS.Digest, err = approval.OperatorSignatureDigest(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := f.snapshot(t)
+		_, err = f.c.ReserveOperatorWorktree(f.ctx, at, "fixture-worktree", proof, func() int64 { return pinNow })
+		f.assertRefused(t, before, err, ErrOperatorConflict)
+	})
+}
+
 func TestOperatorHerdrHandoff(t *testing.T) {
 	digest := "sha256:" + hex64("fixture codex")
 	destination := "w472e4/w1/w1:p1/term_661a55834f43d1"
