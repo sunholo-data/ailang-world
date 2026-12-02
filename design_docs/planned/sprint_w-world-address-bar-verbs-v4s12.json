@@ -1,0 +1,1491 @@
+{
+  "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+  "design_revision": "r1 (quorum r2 PROCEED 3/3, 2026-11-18)",
+  "queue_row": 243,
+  "phase": "sprint-plan",
+  "iteration": 473,
+  "sprint": "S12",
+  "sprint_number": 12,
+  "sprint_id": "w-world-address-bar-verbs-v4s12",
+  "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s12-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "99f843a02b476e54cec5b89469ef426928dd92df",
+  "previous_sprint": "S11m (PR #793)",
+  "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+  "cap_changed_lines": 1400,
+  "outcome": "A",
+  "gate": "controller outside acceptance pending",
+  "outcome_reason": "M1–M3 fit the cap. Mandatory socket, HTTP and Chrome measurements are pending outside.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Fixed herdr adapter and single-use ticket",
+      "files": 29,
+      "added": 875,
+      "deleted": 42,
+      "changed_lines_cumulative": 917,
+      "increment": 917,
+      "unfiltered_lines": 919,
+      "sketch_lines": 0,
+      "executor_fence": "diff M1",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "cmd/ailang-worldd/doctor_hosts.go",
+        "cmd/ailang-worldd/episode_launch_interactive.go",
+        "cmd/ailang-worldd/main.go",
+        "cmd/ailang-worldd/operator_catalogue.go",
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_test.go",
+        "cmd/ailang-worldd/operator_launch.go",
+        "cmd/ailang-worldd/operator_preparation.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/operator_start_input.go",
+        "cmd/ailang-worldd/operator_worktree_reconcile.go",
+        "cmd/ailang-worldd/testdata/herdr-e4/empty.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/metadata.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/missing.out",
+        "cmd/ailang-worldd/testdata/herdr-e4/restart.json",
+        "design_docs/semantic-laws.json",
+        "host/agentrun/agentrun.go",
+        "host/daemon/surface_operator.go",
+        "host/daemon/surface_operator_confirm.go",
+        "host/daemon/surface_operator_herdr_test.go",
+        "host/daemon/surface_operator_read.go",
+        "host/store/operator_files.go",
+        "host/store/operator_herdr_test.go",
+        "host/store/operator_launch.go",
+        "host/store/operator_mint.go",
+        "host/store/operator_review.go",
+        "host/store/operator_worktree.go",
+        "host/surfacepage/app/app.js",
+        "host/surfacepage/app_operator_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "The hand-off window and TTY confinement",
+      "files": 31,
+      "added": 1268,
+      "deleted": 42,
+      "changed_lines_cumulative": 1310,
+      "increment": 393,
+      "unfiltered_lines": 1312,
+      "sketch_lines": 0,
+      "executor_fence": "diff M2",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "cmd/ailang-worldd/doctor_hosts.go",
+        "cmd/ailang-worldd/episode_launch_interactive.go",
+        "cmd/ailang-worldd/main.go",
+        "cmd/ailang-worldd/operator_catalogue.go",
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_test.go",
+        "cmd/ailang-worldd/operator_herdr_window_test.go",
+        "cmd/ailang-worldd/operator_launch.go",
+        "cmd/ailang-worldd/operator_preparation.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/operator_start_input.go",
+        "cmd/ailang-worldd/operator_worktree_reconcile.go",
+        "cmd/ailang-worldd/testdata/herdr-e4/empty.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/metadata.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/missing.out",
+        "cmd/ailang-worldd/testdata/herdr-e4/restart.json",
+        "design_docs/semantic-laws.json",
+        "docs/QUICKSTART.md",
+        "host/agentrun/agentrun.go",
+        "host/daemon/surface_operator.go",
+        "host/daemon/surface_operator_confirm.go",
+        "host/daemon/surface_operator_herdr_test.go",
+        "host/daemon/surface_operator_read.go",
+        "host/store/operator_files.go",
+        "host/store/operator_herdr_test.go",
+        "host/store/operator_launch.go",
+        "host/store/operator_mint.go",
+        "host/store/operator_review.go",
+        "host/store/operator_worktree.go",
+        "host/surfacepage/app/app.js",
+        "host/surfacepage/app_operator_test.go"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Judge-471 carries",
+      "files": 38,
+      "added": 1328,
+      "deleted": 70,
+      "changed_lines_cumulative": 1398,
+      "increment": 88,
+      "unfiltered_lines": 1400,
+      "sketch_lines": 0,
+      "executor_fence": "diff M3",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        "cmd/ailang-worldd/doctor_hosts.go",
+        "cmd/ailang-worldd/episode_launch_interactive.go",
+        "cmd/ailang-worldd/main.go",
+        "cmd/ailang-worldd/operator_catalogue.go",
+        "cmd/ailang-worldd/operator_finish_retained_test.go",
+        "cmd/ailang-worldd/operator_finish_route_test.go",
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_test.go",
+        "cmd/ailang-worldd/operator_herdr_window_test.go",
+        "cmd/ailang-worldd/operator_launch.go",
+        "cmd/ailang-worldd/operator_preparation.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/operator_start_finish_chrome_test.go",
+        "cmd/ailang-worldd/operator_start_input.go",
+        "cmd/ailang-worldd/operator_worktree_reconcile.go",
+        "cmd/ailang-worldd/passkey_page_driver_confine_darwin_test.go",
+        "cmd/ailang-worldd/testdata/herdr-e4/empty.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/metadata.json",
+        "cmd/ailang-worldd/testdata/herdr-e4/missing.out",
+        "cmd/ailang-worldd/testdata/herdr-e4/restart.json",
+        "cmd/ailang-worldd/testdata/passkey_cdp.mjs",
+        "design_docs/semantic-laws.json",
+        "docs/QUICKSTART.md",
+        "host/agentrun/agentrun.go",
+        "host/broker/exec_long_test.go",
+        "host/daemon/surface_operator.go",
+        "host/daemon/surface_operator_confirm.go",
+        "host/daemon/surface_operator_herdr_test.go",
+        "host/daemon/surface_operator_read.go",
+        "host/daemon/workbench_live_chrome_test.go",
+        "host/store/operator_files.go",
+        "host/store/operator_herdr_test.go",
+        "host/store/operator_launch.go",
+        "host/store/operator_mint.go",
+        "host/store/operator_review.go",
+        "host/store/operator_worktree.go",
+        "host/surfacepage/app/app.js",
+        "host/surfacepage/app_operator_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "m1-missing-executable",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrUnavailable/executable",
+      "selector": "^TestOperatorHerdrUnavailable$/^executable$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if h == nil || !h.executable(c) {",
+          "if h == nil {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-missing-socket",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrUnavailable/socket",
+      "selector": "^TestOperatorHerdrUnavailable$/^socket$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if !h.socket(c) {",
+          "if false && !h.socket(c) {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-version-unchecked",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrUnavailable/version",
+      "selector": "^TestOperatorHerdrUnavailable$/^version$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "reply.Result.Snapshot.Version != \"0.9.3\"",
+          "reply.Result.Snapshot.Version == \"0.0.0\""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-workspace-unchecked",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrUnavailable/workspace",
+      "selector": "^TestOperatorHerdrUnavailable$/^workspace$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if workspaces != 1 || panes != 1 {",
+          "if false && (workspaces != 1 || panes != 1) {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-herdr-environment-leak",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrUnavailable/ready",
+      "selector": "^TestOperatorHerdrUnavailable$/^ready$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "\"PATH=\" + runnerSystemPath}",
+          "\"PATH=\" + runnerSystemPath, \"HERDR_SOCKET_PATH=fake-leak\"}"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-ticket-mode-public",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter",
+      "selector": "^TestOperatorHerdrHandoffAdapter$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "syscall.O_NOFOLLOW, 0600)",
+          "syscall.O_NOFOLLOW, 0644)"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-ticket-overwrite",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter",
+      "selector": "^TestOperatorHerdrHandoffAdapter$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW",
+          "os.O_CREATE|syscall.O_NOFOLLOW"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-opaque-id-bypass",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter",
+      "selector": "^TestOperatorHerdrHandoffAdapter$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if h == nil || !verbs.ValidOperatorActionID(id) {",
+          "if h == nil {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-metadata-flags-before-pane",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter",
+      "selector": "^TestOperatorHerdrHandoffAdapter$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "\"report-metadata\", h.Pane, \"--source\", \"ailang-world\", \"--token\", \"run=\"+id",
+          "\"report-metadata\", \"--source\", \"ailang-world\", \"--token\", \"run=\"+id, h.Pane"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-typed-argv-changed",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter",
+      "selector": "^TestOperatorHerdrHandoffAdapter$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "+\" operator-herdr-worker \"+id",
+          "+\" operator-herdr-worker --other \"+id"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-pane-reservation-dropped",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_launch.go",
+          "if !a.Options.Headless {\n\t\tkey := OperatorStepKey{Action: current.CAS",
+          "if false && !a.Options.Headless {\n\t\tkey := OperatorStepKey{Action: current.CAS"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-receipt-dropped",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_launch.go",
+          "if terminal == \"succeeded\" && !a.Options.Headless {",
+          "if terminal == \"succeeded\" && a.Options.Headless {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-grant-spawn-read-rejects-handoff",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_mint.go",
+          "launchStage && !a.Options.Headless,",
+          "launchStage && a.Options.Headless,"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-history-mode-unchecked",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_launch.go",
+          "history.Mode != mode",
+          "false && history.Mode != mode"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-unbound-worktree",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_worktree.go",
+          "!admittedOperatorStart(action)",
+          "!action.Options.Headless"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-unbound-mint",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_mint.go",
+          "!admittedOperatorStart(a)",
+          "!a.Options.Headless"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-unbound-files",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_files.go",
+          "!admittedOperatorStart(action)",
+          "!action.Options.Headless"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-js-rejects-herdr",
+      "pkg": "host/surfacepage",
+      "name": "TestOperatorHerdrBar",
+      "selector": "^TestOperatorHerdrBar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/surfacepage/app/app.js",
+          "argv.length === 7 || (argv.length === 8 && argv[7] === '--headless')",
+          "argv.length === 8 && argv[7] === '--headless'"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "s12-m1-must-live",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrHandoff",
+      "selector": "^TestOperatorHerdrHandoff$",
+      "mode": "fast",
+      "expect": "SURVIVED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_launch.go",
+          "// consumes the exact prepared snapshot",
+          "// uses the exact prepared snapshot"
+        ]
+      ],
+      "disposition": "SURVIVED"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-card-preflight-elided",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface/executable",
+      "selector": "^TestOperatorHerdrSurface$/^executable$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator.go",
+          "if herdr.Block != \"\" {",
+          "if false && herdr.Block != \"\" {"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-blocker-hidden",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface/socket",
+      "selector": "^TestOperatorHerdrSurface$/^socket$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator.go",
+          "errors.Is(err, errOperatorFinishChanges), errors.As(err, &herdr):",
+          "errors.Is(err, errOperatorFinishChanges), false && errors.As(err, &herdr):"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-post-blocker-hidden",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface/version",
+      "selector": "^TestOperatorHerdrSurface$/^version$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator.go",
+          "case errors.As(err, &herdr):",
+          "case false && errors.As(err, &herdr):"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-policy-still-headless",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface/executable",
+      "selector": "^TestOperatorHerdrSurface$/^executable$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator.go",
+          "p.HandoffProven = true",
+          "p.HandoffProven = false"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-mode-unsigned",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface",
+      "selector": "^TestOperatorHerdrSurface$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/store/operator_review.go",
+          "Headless: herdr == nil",
+          "Headless: true"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-card-destination-hidden",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface",
+      "selector": "^TestOperatorHerdrSurface$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator_read.go",
+          "if fact.Name == \"launch_destination\" {",
+          "if fact.Name == \"bad_destination\" {"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-confirm-refuses-interactive",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface",
+      "selector": "^TestOperatorHerdrSurface$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/surface_operator_confirm.go",
+          "return f.Name == \"launch_destination\" && f.Value != \"\"",
+          "return f.Name == \"unavailable_destination\" && f.Value != \"\""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-send-before-reserve",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow",
+      "selector": "^TestOperatorHerdrWindow$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_launch.go",
+          "return db.ReserveOperatorLaunch(ctx, current, job.secret, in.proof, src.clock)",
+          "return nil"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-pane-run-repeated",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-no-receipt",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-no-receipt$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "return observeOperatorHerdr(ctx, job, call)",
+          "_, _ = call(ctx, \"pane\", \"run\", job.config.Herdr.Pane, shellQuote(e.paths.Binary)+\" operator-herdr-worker \"+id)\n\treturn observeOperatorHerdr(ctx, job, call)"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-empty-reply-confirmed",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow",
+      "selector": "^TestOperatorHerdrWindow$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if err != nil || launch.Phase != \"observed\" || launch.NoSpawn {\n\t\treturn errOperatorHerdrUncertain",
+          "if err != nil || launch.Phase != \"observed\" || launch.NoSpawn {\n\t\treturn nil"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-ignore-terminal-id",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-exact-receipt/other-terminal",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-exact-receipt$/^other-terminal$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          " && p.Terminal == h.Terminal",
+          ""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-ignore-metadata",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-exact-receipt/missing-tokens",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-exact-receipt$/^missing-tokens$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          " && p.Tokens[\"run\"] == run",
+          ""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-ignore-exact-receipt",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-exact-receipt",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-exact-receipt$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "receipt.Status != \"launched\"",
+          "receipt.Status == \"launched\""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-stale-ticket",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/stale-ticket",
+      "selector": "^TestOperatorHerdrWindow$/^stale-ticket$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "e.terminal.now() >= row.ExpiresAt",
+          "e.terminal.now() > row.ExpiresAt"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-foreign-ticket",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/foreign-ticket",
+      "selector": "^TestOperatorHerdrWindow$/^foreign-ticket$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "launch.Key.Identity != id+\":\"+strings.TrimPrefix(serviceHash(job.secret[:]), \"sha256:\")",
+          "launch.Key.Identity == \"impossible\""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-ticket-retained",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-exact-receipt",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-exact-receipt$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_launch.go",
+          "return os.Remove(e.herdrTicket(row.ID))",
+          "return nil"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-agent-inherits-herdr",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrWindow/lost-reply-exact-receipt",
+      "selector": "^TestOperatorHerdrWindow$/^lost-reply-exact-receipt$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_launch.go",
+          "env := launchOperatorEnvironment(c, in.token)",
+          "env := append(launchOperatorEnvironment(c, in.token), \"HERDR_SOCKET_PATH=\"+os.Getenv(\"HERDR_SOCKET_PATH\"))"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "m2-worker-tty-bypass",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTerminalFence",
+      "selector": "^TestOperatorHerdrTerminalFence$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if err != nil {\n\t\treturn serviceMessage(out, \"herdr blocked: terminal\"",
+          "if false && err != nil {\n\t\treturn serviceMessage(out, \"herdr blocked: terminal\""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "s12-m2-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrHandoffAdapter/missing-pane",
+      "selector": "^TestOperatorHerdrHandoffAdapter$/^missing-pane$",
+      "mode": "fast",
+      "expect": "SURVIVED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "A transport error cannot prove non-execution.",
+          "A transport failure cannot prove non-execution."
+        ]
+      ],
+      "disposition": "SURVIVED"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-workbench-real-keychain",
+      "pkg": "host/daemon",
+      "name": "TestWorkbenchChromeUsesMockKeychain",
+      "selector": "^TestWorkbenchChromeUsesMockKeychain$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          " \"--use-mock-keychain\",",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-workbench-inherits-home",
+      "pkg": "host/daemon",
+      "name": "TestWorkbenchChromeUsesMockKeychain",
+      "selector": "^TestWorkbenchChromeUsesMockKeychain$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          "\"HOME=\"+filepath.Join(root, \"home\"),",
+          "\"HOME=\"+os.Getenv(\"HOME\"),"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-git-auto-maintenance",
+      "pkg": "host/broker",
+      "name": "TestExecLongFallbackCopyAndOutputCapture/protected-path-check-on-git-snapshot",
+      "selector": "^TestExecLongFallbackCopyAndOutputCapture$/^protected-path-check-on-git-snapshot$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/broker/exec_long_test.go",
+          "runGit(\"config\", \"--local\", \"maintenance.auto\", \"false\")",
+          "runGit(\"config\", \"--local\", \"maintenance.auto\", \"true\")"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-git-auto-gc",
+      "pkg": "host/broker",
+      "name": "TestExecLongFallbackCopyAndOutputCapture/protected-path-check-on-git-snapshot",
+      "selector": "^TestExecLongFallbackCopyAndOutputCapture$/^protected-path-check-on-git-snapshot$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "host/broker/exec_long_test.go",
+          "runGit(\"config\", \"--local\", \"gc.auto\", \"0\")",
+          "runGit(\"config\", \"--local\", \"gc.auto\", \"1\")"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "p9",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_finish.go",
+          "StdoutOk: passed,",
+          "StdoutOk: false,"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-compile-ok",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_finish.go",
+          "CompileOk: passed,",
+          "CompileOk: false,"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-stdout-head",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_finish.go",
+          "StdoutHead: clipOutcomeHead(r.Stdout)",
+          "StdoutHead: clipOutcomeHead(\"\")"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-stderr-head",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_finish.go",
+          "StderrHead: clipOutcomeHead(r.Stderr)",
+          "StderrHead: clipOutcomeHead(\"\")"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "p11",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "KILLED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_finish.go",
+          "GraderVersion: \"trial-grader/1\"",
+          "GraderVersion: \"trial-grader/0\""
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "m3-chrome-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+      "selector": "^TestOperatorStartToPRInChrome$/^lost-reply-reconnect$",
+      "mode": "chrome",
+      "expect": "SURVIVED",
+      "reason": "",
+      "edits": [
+        [
+          "cmd/ailang-worldd/testdata/passkey_cdp.mjs",
+          "a scratch HOME",
+          "a private HOME"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M3",
+      "id": "p12",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPasskeyBrowserConfinement",
+      "selector": "^TestPasskeyBrowserConfinement$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge 471 p12/p19: removing HOME or inheriting it left the supplied dummy HOME empty with the mock keychain. The test claims only the observed footprint.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M3",
+      "id": "p19",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPasskeyBrowserConfinement",
+      "selector": "^TestPasskeyBrowserConfinement$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Same HOME observation as p12, no claim of observing an OS keychain.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M3",
+      "id": "p14",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPasskeyBrowserConfinement",
+      "selector": "^TestPasskeyBrowserConfinement$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge 471 found helpers exit following browser PID kill under this real Chrome row. This is equivalence in the existing browser fixture only.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M3",
+      "id": "p16",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPasskeyBrowserConfinement",
+      "selector": "^TestPasskeyBrowserConfinement$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Same measured outcome when dropping the drain. The combined m3-pid-kill+no-drain control in S11m killed the pair.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M3",
+      "id": "p18",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPasskeyBrowserConfinement",
+      "selector": "^TestPasskeyBrowserConfinement$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge 471 found node chrome.kill and group kill observationally equivalent in normal close.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "own-steps-cap",
+      "pkg": "host/store",
+      "name": "TestOperatorFinishRetainedSource/step-cap-33",
+      "selector": "^TestOperatorFinishRetainedSource$/^step-cap-33$",
+      "mode": "fast",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "S11l's two-arm proof (single survives and own-steps-cap-double dies).",
+      "edits": [
+        [
+          "host/store/operator_finish_successor.go",
+          "len(steps) == 0 || len(steps) > 32",
+          "len(steps) == 0"
+        ]
+      ],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "own-tree-fields-lt2",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorFinishMalformedNumstat/two-fields",
+      "selector": "^TestOperatorFinishMalformedNumstat$/^two-fields$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge-469 carry; inherited row.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_finish_tree.go",
+          "len(fields) != 3",
+          "len(fields) < 2"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "own-liveRunner-gen-only",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-kill/same-generation-other-nonce",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-kill$/^same-generation-other-nonce$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge-469 carry; inherited row.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_finish_card.go",
+          "err != nil || live.Owner != h.Owner {",
+          "err != nil || live.Owner.Generation != h.Owner.Generation {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "own-claim-stale-window",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-kill/stale-claim-window",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-kill$/^stale-claim-window$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge-469 carry; inherited row.",
+      "edits": [
+        [
+          "host/store/operator_cas.go",
+          "runner.Generation, runner.Nonce, now-10, now,",
+          "runner.Generation, runner.Nonce, now-100000, now,"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "own-steps-cap-double",
+      "pkg": "host/store",
+      "name": "TestOperatorFinishRetainedSource/step-cap-33",
+      "selector": "^TestOperatorFinishRetainedSource$/^step-cap-33$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge-469 carry; inherited row.",
+      "edits": [
+        [
+          "host/store/operator_finish_successor.go",
+          "len(steps) == 0 || len(steps) > 32",
+          "len(steps) == 0"
+        ],
+        [
+          "host/store/operator_steps.go",
+          "kind <> 'operation') < 32",
+          "kind <> 'operation') < 33"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "last-kind",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorFinishRetainedSource/expired/last-kind-boundary",
+      "selector": "^TestOperatorFinishRetainedSource$/^expired$/^last-kind-boundary$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge-469 double kind exchange: SQL demands a commit; if the final step is different, the prior checks-only loop rejects the earlier commit.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "local-phase",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorFinishRetainedWalkthrough/local-reserved-phase",
+      "selector": "^TestOperatorFinishRetainedWalkthrough$/^local-reserved-phase$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge-469 double removes phase and non-empty SHA fence. Reserved journal phases carry no commit SHA.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "own-claim-owner-precheck",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-exit",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-exit$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "The claim SQL still enforces owner IS NULL; proven with repeated judge-469 fork.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "own-reconcile-new-owner",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-kill",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-kill$",
+      "mode": "historical",
+      "expect": "EQUIVALENT-PROVEN",
+      "reason": "Judge-469 measured action owner and replacement value equal by construction.",
+      "edits": [],
+      "disposition": "EQUIVALENT-PROVEN"
+    },
+    {
+      "stage": "M1",
+      "id": "m1-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorFinishRetainedWalkthrough/post-check-report",
+      "selector": "^TestOperatorFinishRetainedWalkthrough$/^post-check-report$",
+      "mode": "historical",
+      "expect": "SURVIVED",
+      "reason": "Historical must-live comment was an intentional survivor.",
+      "edits": [],
+      "disposition": "SURVIVED"
+    },
+    {
+      "stage": "M1",
+      "id": "own-m1-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorFinishRetainedWalkthrough/review-config",
+      "selector": "^TestOperatorFinishRetainedWalkthrough$/^review-config$",
+      "mode": "historical",
+      "expect": "SURVIVED",
+      "reason": "Historical must-live comment was an intentional survivor.",
+      "edits": [],
+      "disposition": "SURVIVED"
+    },
+    {
+      "stage": "M1",
+      "id": "m2-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-kill",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-kill$",
+      "mode": "historical",
+      "expect": "SURVIVED",
+      "reason": "Historical must-live comment was an intentional survivor.",
+      "edits": [],
+      "disposition": "SURVIVED"
+    },
+    {
+      "stage": "M1",
+      "id": "own-m2-must-live",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorRunnerProcessHandoff/after-kill",
+      "selector": "^TestOperatorRunnerProcessHandoff$/^after-kill$",
+      "mode": "historical",
+      "expect": "SURVIVED",
+      "reason": "Historical must-live comment was an intentional survivor.",
+      "edits": [],
+      "disposition": "SURVIVED"
+    }
+  ],
+  "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter473/mutants.disposition.ledger",
+  "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/named-mutants.sh",
+  "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/named-mutant-ids.txt",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/stem-list.txt",
+  "stem_count": 367,
+  "stem_negative_control": "host/surfacepage TestS12FabricatedStemControl -> MISSING",
+  "stage_trees": {
+    "M1": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/st-M1",
+    "M2": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/st-M2",
+    "M3": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/st-M3"
+  },
+  "outside": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/outside.sh",
+  "explicit_git_identity_new_sites": [
+    "host/broker/exec_long_test.go git -c user.name=Fixture -c user.email=fixture@invalid commit"
+  ],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "guards": [
+      "GUARD_RC lawratchet 0",
+      "GUARD_RC operator-laws 0",
+      "GUARD_RC cmd-roots 0",
+      "GUARD_RC store-roots 0",
+      "GUARD_RC broker-subprocess 1 (raw rc, UNINFORMATIVE UNDER SANDBOX, PENDING-OUTSIDE)",
+      "GUARD_RC semantic-check 0",
+      "GUARD_RC semantic-test 0",
+      "GUARD_RC census 0",
+      "PENDING-OUTSIDE verifygate broker: /bin/bash /Users/voightkampff/.ailang/state/world-iter472/plan-scratch/guards.sh /Users/voightkampff/.ailang/state/world-iter472/plan-scratch/st-M3 <OUT> all"
+    ],
+    "race": [
+      "RACE cmd/ailang-worldd 1 13:30  3 users, load averages: 2.99 4.45 4.86",
+      "--- PASS: TestOperatorHerdrUnavailable (0.12s)",
+      "--- PASS: TestOperatorHerdrHandoffAdapter (0.27s)",
+      "--- PASS: TestOperatorHerdrTerminalFence (1.20s)",
+      "RACE host/daemon 1 13:30  3 users, load averages: 3.88 4.56 4.90",
+      "--- PASS: TestWorkbenchChromeUsesMockKeychain (0.11s)",
+      "RACE host/store 1 13:30  3 users, load averages: 3.83 4.52 4.88",
+      "--- PASS: TestOperatorHerdrHandoff (0.30s)",
+      "RACE host/surfacepage 1 13:30  3 users, load averages: 3.76 4.50 4.87",
+      "--- PASS: TestOperatorHerdrBar (0.08s)",
+      "RACE cmd/ailang-worldd 2 13:31  3 users, load averages: 3.70 4.47 4.86",
+      "--- PASS: TestOperatorHerdrUnavailable (0.13s)",
+      "--- PASS: TestOperatorHerdrHandoffAdapter (0.27s)",
+      "--- PASS: TestOperatorHerdrTerminalFence (1.19s)",
+      "RACE host/daemon 2 13:31  3 users, load averages: 3.56 4.43 4.84",
+      "--- PASS: TestWorkbenchChromeUsesMockKeychain (0.10s)",
+      "RACE host/store 2 13:31  3 users, load averages: 3.56 4.43 4.84",
+      "--- PASS: TestOperatorHerdrHandoff (0.19s)",
+      "RACE host/surfacepage 2 13:31  3 users, load averages: 3.56 4.43 4.84",
+      "--- PASS: TestOperatorHerdrBar (0.05s)",
+      "RACE cmd/ailang-worldd 3 13:31  3 users, load averages: 3.44 4.39 4.82",
+      "--- PASS: TestOperatorHerdrUnavailable (0.13s)",
+      "--- PASS: TestOperatorHerdrHandoffAdapter (0.27s)",
+      "--- PASS: TestOperatorHerdrTerminalFence (1.19s)",
+      "RACE host/daemon 3 13:31  3 users, load averages: 3.24 4.33 4.80",
+      "--- PASS: TestWorkbenchChromeUsesMockKeychain (0.10s)",
+      "RACE host/store 3 13:31  3 users, load averages: 3.24 4.33 4.80",
+      "--- PASS: TestOperatorHerdrHandoff (0.18s)",
+      "RACE host/surfacepage 3 13:31  3 users, load averages: 3.14 4.29 4.78",
+      "--- PASS: TestOperatorHerdrBar (0.06s)",
+      "RACE_DELTA cmd-ailang-worldd new-row-seconds [1.5899999999999999, 1.5899999999999999, 1.5899999999999999] min 1.5899999999999999 cap 12 mode fast",
+      "RACE_TEST cmd-ailang-worldd TestOperatorHerdrUnavailable [0.12, 0.13, 0.13] min 0.12",
+      "RACE_TEST cmd-ailang-worldd TestOperatorHerdrHandoffAdapter [0.27, 0.27, 0.27] min 0.27",
+      "RACE_TEST cmd-ailang-worldd TestOperatorHerdrTerminalFence [1.2, 1.19, 1.19] min 1.19",
+      "RACE_DELTA host-daemon new-row-seconds [0.11, 0.1, 0.1] min 0.1 cap 10 mode fast",
+      "RACE_TEST host-daemon TestWorkbenchChromeUsesMockKeychain [0.11, 0.1, 0.1] min 0.1",
+      "RACE_DELTA host-store new-row-seconds [0.3, 0.19, 0.18] min 0.18 cap None mode fast",
+      "RACE_TEST host-store TestOperatorHerdrHandoff [0.3, 0.19, 0.18] min 0.18",
+      "RACE_DELTA host-surfacepage new-row-seconds [0.08, 0.05, 0.06] min 0.05 cap None mode fast",
+      "RACE_TEST host-surfacepage TestOperatorHerdrBar [0.08, 0.05, 0.06] min 0.05",
+      "RACE_DONE",
+      "",
+      "RACE host/agentrun 1 base 13:48  3 users, load averages: 35.70 23.97 14.37",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.09s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (30.31s)",
+      "RACE host/agentrun 1 stage 13:48  3 users, load averages: 35.31 25.18 15.20",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.00s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (30.07s)",
+      "RACE host/agentrun 2 stage 13:49  3 users, load averages: 31.71 25.54 15.74",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.00s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (0.04s)",
+      "RACE host/agentrun 2 base 13:49  3 users, load averages: 31.98 25.70 15.85",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.01s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (0.03s)",
+      "RACE host/agentrun 3 base 13:49  3 users, load averages: 31.98 25.70 15.85",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.01s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (0.01s)",
+      "RACE host/agentrun 3 stage 13:49  3 users, load averages: 33.58 26.13 16.06",
+      "--- PASS: TestRunObservedBeforeRefusalPreventsStart (0.02s)",
+      "--- PASS: TestRunObservedStartedRefusalKillsGroup (0.07s)",
+      "RACE host/broker 1 base 13:49  3 users, load averages: 32.81 26.10 16.11",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (1.79s)",
+      "RACE host/broker 1 stage 13:50  3 users, load averages: 58.23 34.06 19.63",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (1.83s)",
+      "RACE host/broker 2 stage 13:51  3 users, load averages: 90.38 45.43 24.52",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (1.20s)",
+      "RACE host/broker 2 base 13:51  3 users, load averages: 88.99 45.89 24.80",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (1.64s)",
+      "RACE host/broker 3 base 13:51  3 users, load averages: 84.15 46.27 25.19",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (2.29s)",
+      "RACE host/broker 3 stage 13:51  3 users, load averages: 84.37 46.94 25.55",
+      "--- PASS: TestExecLongFallbackCopyAndOutputCapture (2.38s)",
+      "RACE_DELTA host-agentrun {'base': [30.4, 0.04, 0.02], 'stage': [30.07, 0.04, 0.09000000000000001]} min_delta 0.02",
+      "RACE_DELTA host-broker {'base': [1.79, 1.64, 2.29], 'stage': [1.83, 1.2, 2.38]} min_delta -0.44",
+      "RACE_OTHER_DONE"
+    ],
+    "verify_ail": [
+      "VERIFY_AIL_RC 0"
+    ],
+    "executor_rehearsal": [
+      "APPLY_START_HEAD 99f843a02b476e54cec5b89469ef426928dd92df BASE 99f843a02b476e54cec5b89469ef426928dd92df",
+      "APPLY_LOG_ROOT /Users/voightkampff/.ailang/state/world-iter472/plan-scratch/rt-apply/run.zd5KOc",
+      "APPLY_TREE /Users/voightkampff/.ailang/state/world-iter472/plan-scratch/rt-apply/run.zd5KOc/export",
+      "APPLY_OK M1",
+      "ACCEPT_OK M1 fast",
+      "SNAPSHOT_FILES M1 status=29 deleted=0 manifest=29",
+      "SNAPSHOT_OK M1",
+      "ROUND_TRIP_OK M1 diff-r=0",
+      "APPLY_OK M2",
+      "ACCEPT_OK M2 fast",
+      "SNAPSHOT_FILES M2 status=31 deleted=0 manifest=31",
+      "SNAPSHOT_OK M2",
+      "ROUND_TRIP_OK M2 diff-r=0",
+      "APPLY_OK M3",
+      "ACCEPT_OK M3 fast",
+      "SNAPSHOT_FILES M3 status=38 deleted=0 manifest=38",
+      "SNAPSHOT_OK M3",
+      "ROUND_TRIP_OK M3 diff-r=0",
+      "FINAL_APPLY_RC 0"
+    ],
+    "bash_3_2_rehearsals": [
+      "BASH_REHEARSAL env.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL accept.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL snapshot.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL compare.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL guards.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL stem-check.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL outside.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL race.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL chrome-pair.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL named-mutants.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL apply.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL commit-M1.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL commit-M2.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL commit-M3.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL rehearse.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL stem-check-runtime rc=0 expected=0",
+      "BASH_REHEARSAL chrome-pair-reject-two-pairs rc=2 expected=2",
+      "BASH_REHEARSAL outside-reject-unknown-mode rc=2 expected=2",
+      "BASH_REHEARSAL env-isolated-runtime rc=0 expected=0",
+      "BASH_REHEARSAL commit-M1-fast-runtime rc=0 expected=0",
+      "BASH_REHEARSAL commit-M2-fast-runtime rc=0 expected=0",
+      "BASH_REHEARSAL commit-M3-fast-runtime rc=0 expected=0",
+      "BASH_REHEARSAL apply.sh extracted-verbatim FINAL_APPLY_RC 0",
+      "BASH_REHEARSAL accept.sh snapshot.sh runtime 3 stages passed",
+      "BASH_REHEARSAL named-mutants.sh runtime NAMED_MUTANTS_MATCH",
+      "BASH_REHEARSAL race.sh runtime RACE_DONE",
+      "BASH_REHEARSAL guards.sh and compare.sh light rc=1 (AC10 loopback UNINFORMATIVE UNDER SANDBOX, all other rc=0)",
+      "BASH_REHEARSAL race-other.sh-syntax rc=0 expected=0",
+      "BASH_REHEARSAL race-other.sh runtime rc=0"
+    ],
+    "stem_check_m3": [
+      "STEM_LIST cmd/ailang-worldd named=629",
+      "STEM_LIST host/agentrun named=14",
+      "STEM_LIST host/appmanifest named=9",
+      "STEM_LIST host/broker named=440",
+      "STEM_LIST host/daemon named=456",
+      "STEM_LIST host/store named=296",
+      "STEM_LIST host/surfacepage named=98",
+      "MISSING host/surfacepage TestS12FabricatedStemControl (negative control)",
+      "STEM_PRESENCE_OK"
+    ],
+    "iteration_473": {
+      "store_plain": {
+        "stage": "M3",
+        "command": "go_leg store store-plain 300 -timeout 4m ./host/store/",
+        "test_rc": 0,
+        "gate_rc": 0,
+        "new_failures": 0,
+        "log": "/Users/voightkampff/.ailang/state/world-iter473/store-gate.5cgC0G/store-gate.log",
+        "test_log": "/Users/voightkampff/.ailang/state/world-iter473/store-gate.5cgC0G/store.log"
+      },
+      "pending_mutant_compile": {
+        "stage": "M3",
+        "rc": 0,
+        "ids": [
+          "m2-foreign-ticket",
+          "m2-ticket-retained",
+          "m2-agent-inherits-herdr",
+          "p9",
+          "m3-compile-ok",
+          "m3-stdout-head",
+          "m3-stderr-head",
+          "p11",
+          "m3-chrome-must-live"
+        ],
+        "log": "/Users/voightkampff/.ailang/state/world-iter473/named-compile.W5rS4f/named-pending-compile.log",
+        "runtime_disposition": "PENDING-OUTSIDE"
+      }
+    }
+  },
+  "resumed_from_iteration": 472,
+  "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/rt-mut-r32ezlck/mutants.ledger",
+  "pending_mutant_compile_ledgers": [
+    "/Users/voightkampff/.ailang/state/world-iter472/plan-scratch/rt-mut-cl5q_wnv/mutants.ledger",
+    "/Users/voightkampff/.ailang/state/world-iter473/named-compile.W5rS4f/rt-mut-6n6z_lrn/mutants.ledger"
+  ]
+}
