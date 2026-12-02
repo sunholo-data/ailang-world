@@ -199,12 +199,12 @@ type operatorRunnerFixtureProcess struct {
 	waited  bool
 }
 
-func spawnOperatorRunnerFixture(t *testing.T, cfg operatorRunnerProcessConfig, nonce string) *operatorRunnerFixtureProcess {
+func spawnOperatorRunnerFixture(t *testing.T, cfg operatorRunnerProcessConfig, childHome, nonce string) *operatorRunnerFixtureProcess {
 	t.Helper()
 	p := &operatorRunnerFixtureProcess{}
 	p.cmd = exec.CommandContext(activationTestContext(t), os.Args[0], "-test.run=^TestOperatorRunnerFixtureProcess$", "-test.count=1")
-	p.cmd.Dir = cfg.Home
-	p.cmd.Env = []string{"HOME=" + cfg.Home, "TMPDIR=" + cfg.Home, "PATH=" + runnerSystemPath,
+	p.cmd.Dir = childHome
+	p.cmd.Env = []string{"HOME=" + childHome, "TMPDIR=" + childHome, "PATH=" + runnerSystemPath,
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GORACE=atexit_sleep_ms=0", operatorRunnerFixtureNonce + "=" + nonce}
 	p.cmd.Stdout, p.cmd.Stderr = &p.stderr, &p.stderr
 	var err error
@@ -265,6 +265,47 @@ func (p *operatorRunnerFixtureProcess) ask(t *testing.T, req operatorRunnerProce
 }
 
 func TestOperatorRunnerProcessHandoff(t *testing.T) {
+	for _, name := range []string{"wrong-private-store", "wrong-private-home", "wrong-manifest-store"} {
+		t.Run(name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			credentials, spare := filepath.Join(root, "credentials.db"), filepath.Join(other, "credentials.db")
+			for _, path := range []string{credentials, spare} {
+				db, err := store.OpenCredentials(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := operatorRunnerProcessConfig{Credentials: credentials, Home: root, Manifest: store.OperatorFinishReview{Store: credentials}}
+			childHome := root
+			switch name {
+			case "wrong-private-store":
+				cfg.Credentials, cfg.Manifest.Store = spare, spare
+			case "wrong-private-home":
+				childHome = other
+			case "wrong-manifest-store":
+				cfg.Manifest.Store = spare
+			}
+			before := finishRecordFixtureFiles(t, credentials, spare)
+			p := spawnOperatorRunnerFixture(t, cfg, childHome, "fixture-refusal")
+			var exit *exec.ExitError
+			err = p.wait()
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 ||
+				!strings.Contains(p.stderr.String(), "runner fixture did not receive its private store and HOME") ||
+				finishRecordFixtureFiles(t, credentials, spare) != before {
+				t.Fatalf("%s escaped fixture refusal or changed evidence: %v %s", strings.ReplaceAll(name, "-", " "), err, p.stderr.String())
+			}
+		})
+	}
 	for _, name := range []string{"after-exit", "after-kill"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
@@ -279,11 +320,16 @@ func TestOperatorRunnerProcessHandoff(t *testing.T) {
 			if err := world.Close(); err != nil {
 				t.Fatal(err)
 			}
-			cfg := operatorRunnerProcessConfig{Credentials: work.manifest.Store, Home: f.root, Git: f.git,
+			// The signed store has canonical path identity; TempDir may be under /var on macOS.
+			home, err := filepath.EvalSymlinks(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := operatorRunnerProcessConfig{Credentials: work.manifest.Store, Home: home, Git: f.git,
 				Worktree: f.wt, Repo: repo, Manifest: work.manifest, CAS: operatorPreparationCAS(work.prep.row), Start: f.rep.Start, Now: *now}
-			first := spawnOperatorRunnerFixture(t, cfg, "fixture-first")
+			first := spawnOperatorRunnerFixture(t, cfg, home, "fixture-first")
 			cfg.Now += 11 // old heartbeat is stale while the first process remains alive.
-			second := spawnOperatorRunnerFixture(t, cfg, "fixture-second")
+			second := spawnOperatorRunnerFixture(t, cfg, home, "fixture-second")
 			if first.cmd.Process.Pid == second.cmd.Process.Pid ||
 				first.cmd.Process.Pid == os.Getpid() || second.cmd.Process.Pid == os.Getpid() {
 				t.Fatal("the test did not start two distinct runner processes")
@@ -295,7 +341,6 @@ func TestOperatorRunnerProcessHandoff(t *testing.T) {
 			ask(first, "runner-lock", "ok")
 			ask(first, "episode-lock", "ok")
 			old := ask(first, "heartbeat", "ok").Heartbeat
-			key := ask(first, "commit", "ok").Step
 			ctx := activationTestContext(t)
 			refs := func() string {
 				return f.gitOutput("--git-dir="+bare, "for-each-ref", "--format=%(refname) %(objectname)")
@@ -321,6 +366,18 @@ func TestOperatorRunnerProcessHandoff(t *testing.T) {
 				t.Helper()
 				return fmt.Sprintf("%s/%x", gitState(t), finishRecordFixtureFiles(t, cfg.Credentials))
 			}
+			if !t.Run("stale-claim-window", func(t *testing.T) {
+				before := allState(t)
+				err := runnerWrite(cfg.Credentials, func(db *store.Credentials) error {
+					return db.ClaimOperatorAction(ctx, cfg.CAS, old.Owner, old.SeenAt+10)
+				})
+				if !errors.Is(err, store.ErrOperatorRunner) || allState(t) != before {
+					t.Fatalf("stale claim did not refuse with unchanged evidence: %v", err)
+				}
+			}) {
+				return
+			}
+			key := ask(first, "commit", "ok").Step // same confirmed action and owner at the fresh clock
 			before := allState(t)
 			ask(second, "runner-lock", "lock-busy")
 			ask(second, "episode-lock", "lock-busy")
@@ -351,6 +408,17 @@ func TestOperatorRunnerProcessHandoff(t *testing.T) {
 				t.Fatalf("successor did not replace the lease: old=%+v current=%+v", old, current)
 			}
 			before = allState(t)
+			if !t.Run("same-generation-other-nonce", func(t *testing.T) {
+				different := current
+				different.Owner.Nonce = old.Owner.Nonce
+				second.ask(t, operatorRunnerProcessCommand{Op: "stale-runner", Previous: current}, "ok")
+				second.ask(t, operatorRunnerProcessCommand{Op: "stale-runner", Previous: different}, "stale-runner")
+				if allState(t) != before {
+					t.Fatal("nonce-only liveness refusal changed evidence")
+				}
+			}) {
+				return
+			}
 			second.ask(t, operatorRunnerProcessCommand{Op: "stale-runner", Previous: old}, "stale-runner")
 			second.ask(t, operatorRunnerProcessCommand{Op: "claim-again", Step: key}, "action-conflict")
 			if allState(t) != before {

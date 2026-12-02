@@ -2,8 +2,10 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,6 +39,52 @@ func retainedFinishFixture(t *testing.T, failed bool) (*Credentials, OperatorAct
 }
 
 func TestOperatorFinishRetainedSource(t *testing.T) {
+	for _, stepCount := range []int{32, 33} {
+		t.Run(fmt.Sprintf("step-cap-%d", stepCount), func(t *testing.T) {
+			ctx := testCtx(t)
+			checks := make([]OperatorFinishCheck, stepCount-1)
+			for i := range checks {
+				name := fmt.Sprintf("check-%02d", i)
+				checks[i] = OperatorFinishCheck{Name: name, Result: "passed", Ref: hashref.SumSHA256([]byte(name)).String(), Entry: int64(i + 2)}
+			}
+			reserve := func(c *Credentials, ctx context.Context, key OperatorStepKey, now int64) error {
+				before, rows := cleanupStoreEvidence(t, c), cardState(t, c)
+				err := c.ReserveOperatorStep(ctx, key, now)
+				if err != nil && (cleanupStoreEvidence(t, c) != before || cardState(t, c) != rows) {
+					t.Fatal("commit reservation refused after changing evidence")
+				}
+				return err
+			}
+			c, key, card, err := finishTerminalFixtureWithCommit(t, reserve, checks...)
+			// A widened writer can make the oversized source reach the read-side fence.
+			if stepCount == 33 && errors.Is(err, ErrOperatorConflict) {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.ExpireOperatorFinishCard(ctx, key.Action, key.Owner, card, card.ExpiresAt); err != nil {
+				t.Fatal(err)
+			}
+			var persisted int
+			if err := c.db.QueryRowContext(ctx, `SELECT count(*) FROM operator_action_steps WHERE action_id=? AND kind IN ('checks','commit')`, key.Action.ID).Scan(&persisted); err != nil || persisted != stepCount {
+				t.Fatalf("want %d durable carried steps, got %d: %v", stepCount, persisted, err)
+			}
+			prior := getOperator(t, c, key.Action.ID, card.ExpiresAt)
+			before, rows := cleanupStoreEvidence(t, c), cardState(t, c)
+			ref, selected, journal, err := c.OperatorFinishRetained(ctx, prior.Episode)
+			unchanged := cleanupStoreEvidence(t, c) == before && cardState(t, c) == rows && reflect.DeepEqual(selected, prior)
+			if stepCount == 33 {
+				if !errors.Is(err, ErrOperatorConflict) || ref != (OperatorFinishSuccessor{}) ||
+					!reflect.DeepEqual(journal, OperatorFinishJournal{}) || !unchanged {
+					t.Fatalf("33 carried steps did not refuse with unchanged evidence: %v", err)
+				}
+			} else if err != nil || ref.Action.ID != prior.ID || ref.SHA != card.SHA ||
+				journal.Commit.SHA != card.SHA || !reflect.DeepEqual(journal.Checks, checks) || !unchanged {
+				t.Fatalf("32 carried steps lost their exact retained evidence: %v", err)
+			}
+		})
+	}
 	for _, state := range []string{"expired", "failed"} {
 		t.Run(state, func(t *testing.T) {
 			ctx := testCtx(t)

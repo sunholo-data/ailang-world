@@ -43,39 +43,65 @@ func TestOperatorFinishMalformedNumstat(t *testing.T) {
 	if err := world.Close(); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("missing-fields", func(t *testing.T) {
-		plain, _, err := g.snapshot(ctx, f.rep.Start)
-		if err != nil || len(plain.Paths) != 3 {
-			t.Fatalf("real tracked diff control: %+v %v", plain.Paths, err)
-		}
-		wrapper := filepath.Join(f.root, "fixture-git")
-		bin := shellQuote(f.git)
-		script := "#!/bin/sh\nfor arg; do if [ \"$arg\" = --numstat ]; then " + bin +
-			" \"$@\" | /usr/bin/tr -d '\t'; exit $?; fi; done\nexec " + bin + " \"$@\"\n"
-		if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
-		bad := g
-		bad.bin = wrapper
-		before := finishRecordFixtureFiles(t, f.health.CredentialsDB, f.db, filepath.Join(g.dir, ".git"),
+	bare := filepath.Join(f.root, "remote.git")
+	f.gitOutput("clone", "-q", "--local", "--bare", "--", filepath.Join(f.root, "repo"), bare)
+	refs := func() string {
+		return f.gitOutput("--git-dir="+bare, "for-each-ref", "--format=%(refname) %(objectname)")
+	}
+	if refs() == "" {
+		t.Fatal("fixture bare remote has no refs")
+	}
+	fingerprint := func(t *testing.T) [32]byte {
+		t.Helper()
+		return finishRecordFixtureFiles(t, f.health.CredentialsDB, f.db, filepath.Join(g.dir, ".git"),
 			filepath.Join(g.admin, "HEAD"), filepath.Join(g.admin, "index"), filepath.Join(g.admin, "gitdir"),
-			filepath.Join(g.admin, "commondir"), filepath.Join(g.common, "config"),
+			filepath.Join(g.admin, "commondir"), filepath.Join(g.admin, "logs", "HEAD"), filepath.Join(g.common, "config"),
 			filepath.Join(g.common, "refs", "heads", f.rep.Start.Branch), filepath.Join(g.dir, "a.go"))
-		defer func() {
-			if failure := recover(); failure != nil {
-				t.Fatalf("malformed numstat panicked instead of returning the worktree fence: %v", failure)
+	}
+	for _, row := range []struct {
+		name, filter string
+		tabs         int
+	}{
+		{"missing-fields", `/usr/bin/tr -d '\t'`, 0},
+		{"two-fields", `/usr/bin/perl -0pe 's/\A[^\t]*\t//'`, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			plain, _, err := g.snapshot(ctx, f.rep.Start)
+			if err != nil || len(plain.Paths) != 3 {
+				t.Fatalf("real tracked diff control: %+v %v", plain.Paths, err)
 			}
-		}()
-		tree, _, err := bad.snapshot(ctx, f.rep.Start)
-		after := finishRecordFixtureFiles(t, f.health.CredentialsDB, f.db, filepath.Join(g.dir, ".git"),
-			filepath.Join(g.admin, "HEAD"), filepath.Join(g.admin, "index"), filepath.Join(g.admin, "gitdir"),
-			filepath.Join(g.admin, "commondir"), filepath.Join(g.common, "config"),
-			filepath.Join(g.common, "refs", "heads", f.rep.Start.Branch), filepath.Join(g.dir, "a.go"))
-		if !errors.Is(err, errOperatorFinishFence) || !reflect.DeepEqual(tree, store.OperatorFinishTree{}) || before != after ||
-			len(f.seam.calls)+len(f.finishRecords)+f.checks+f.outcomes != 0 {
-			t.Fatalf("malformed numstat did not refuse with unchanged evidence: %v", err)
-		}
-	})
+			wrapper := filepath.Join(t.TempDir(), "fixture-git")
+			bin := shellQuote(f.git)
+			script := "#!/bin/sh\nfor arg; do if [ \"$arg\" = --numstat ]; then " + bin +
+				" \"$@\" | " + row.filter + "; exit $?; fi; done\nexec " + bin + " \"$@\"\n"
+			if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			bad := g
+			bad.bin = wrapper
+			raw, err := bad.git(ctx, nil, nil, "-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "HEAD", "--")
+			if err != nil || strings.Count(raw, "\x00") != 1 || !strings.HasSuffix(raw, "a.go\x00") || strings.Count(raw, "\t") != row.tabs {
+				t.Fatalf("fixture did not reshape the real numstat record: %q %v", raw, err)
+			}
+			if _, err := os.Lstat(filepath.Join(f.root, "gh-call-log")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("fixture unexpectedly reached gh: %v", err)
+			}
+			before, remoteBefore := fingerprint(t), refs()
+			defer func() {
+				if failure := recover(); failure != nil {
+					t.Fatalf("malformed numstat panicked instead of returning the worktree fence: %v", failure)
+				}
+			}()
+			tree, _, err := bad.snapshot(ctx, f.rep.Start)
+			if _, statErr := os.Lstat(filepath.Join(f.root, "gh-call-log")); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("malformed numstat reached gh: %v", statErr)
+			}
+			if !errors.Is(err, errOperatorFinishFence) || !reflect.DeepEqual(tree, store.OperatorFinishTree{}) || before != fingerprint(t) || remoteBefore != refs() ||
+				len(f.seam.calls)+len(f.finishRecords)+f.checks+f.outcomes != 0 {
+				t.Fatalf("malformed numstat did not refuse with unchanged evidence: %v", err)
+			}
+		})
+	}
 }
 
 func TestOperatorFinishWorktreeFence(t *testing.T) {
@@ -348,7 +374,8 @@ func TestOperatorCommitReservationFence(t *testing.T) {
 		t.Fatalf("refusal changed Git state: %v", err)
 	}
 	// Advance the pinned branch at the update-ref seam, after the final snapshot.
-	foreign := strings.TrimSpace(f.gitOutput("-C", f.wt, "commit-tree", tree, "-p", initial.Head, "-m", "foreign"))
+	foreign := strings.TrimSpace(f.gitOutput("-C", f.wt, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
+		"commit-tree", tree, "-p", initial.Head, "-m", "foreign"))
 	refArgs := " --git-dir=" + shellQuote(g.admin) + " update-ref " + shellQuote(initial.Branch) + " " + shellQuote(foreign)
 	race := wrap(g, "for x; do if [ \"$x\" = update-ref ]; then "+shellQuote(f.git)+refArgs+"; fi; done")
 	if err := race.commit(ctx, f.root, spec, contents, tree, f.rep.Start); err == nil ||
