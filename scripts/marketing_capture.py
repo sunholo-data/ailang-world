@@ -58,10 +58,10 @@ def kill_group(process: subprocess.Popen, sig: int) -> None:
         pass
 
 
-def spawn(argv: list[str], log) -> subprocess.Popen:
-    # Inherit HOME and the rest of the environment; never inherit interactive input.
+def spawn(argv: list[str], log, *, env: dict[str, str] | None = None) -> subprocess.Popen:
+    # Inherit the caller environment unless a child has an explicit override.
     return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                            start_new_session=True)
+                            start_new_session=True, env=env)
 
 
 def png_verdict(path: Path) -> dict:
@@ -96,16 +96,18 @@ def shot(args: argparse.Namespace, stop: threading.Event | None = None) -> dict:
     # Refuse all existing entries, including dangling links; never accept stale bytes.
     if os.path.lexists(path):
         return verdict('DestinationExists', str(path))
-    with tempfile.TemporaryDirectory(prefix='marketing-chrome-') as profile, \
+    with tempfile.TemporaryDirectory(prefix='marketing-chrome-') as temp_profile, \
             tempfile.TemporaryFile() as log:
+        profile = str(Path(temp_profile).resolve())
         argv = [args.chrome, '--headless=new', '--no-first-run',
                 '--no-default-browser-check', '--disable-background-networking',
-                f'--user-data-dir={Path(profile).resolve()}', f'--screenshot={path}',
+                f'--user-data-dir={profile}', f'--screenshot={path}',
                 f'--window-size={args.width},{args.height}',
                 '--force-device-scale-factor=1', '--lang=en-US',
                 '--blink-settings=preferredColorScheme=' + ('0' if args.scheme == 'dark' else '1'),
                 args.url]
-        process = spawn(argv, log)
+        # macOS Chrome uses this override for Library writes and still inherits HOME.
+        process = spawn(argv, log, env={**os.environ, 'CFFIXED_USER_HOME': profile})
         try:
             # A TERM/INT/HUP to the daemon supervisor must not wait out the 30 s shot.
             if not wait_bounded(process, args.timeout, stop):

@@ -287,21 +287,83 @@ func TestOperatorHerdrPaneRun(t *testing.T) {
 	})
 }
 
+// A real FIFO has no ticket payload. Supply size independently so the kind
+// row exercises IsRegular with the other four stat checks satisfied.
+type operatorHerdrTicketFIFOInfo struct{ os.FileInfo }
+
+func (operatorHerdrTicketFIFOInfo) Size() int64 { return 32 }
+
 func TestOperatorHerdrTicketStat(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ticket")
-	if err := os.WriteFile(path, make([]byte, 32), 0600); err != nil {
-		t.Fatal(err)
+	for _, row := range []struct {
+		name      string
+		mode      os.FileMode
+		size      int
+		uidOffset int
+		links     uint64
+		want      bool
+	}{
+		{"exact", 0600, 32, 0, 1, true},
+		{"foreign-uid", 0600, 32, 1, 1, false},
+		{"size-31", 0600, 31, 0, 1, false},
+		{"size-33", 0600, 33, 0, 1, false},
+		{"mode-0644", 0644, 32, 0, 1, false},
+		{"mode-0400", 0400, 32, 0, 1, false},
+		{"fifo", os.ModeNamedPipe | 0600, 32, 0, 1, false},
+		{"hard-link", 0600, 32, 0, 2, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ticket")
+			fifo := row.mode.Type() == os.ModeNamedPipe
+			if fifo {
+				if err := syscall.Mkfifo(path, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(path, make([]byte, row.size), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, row.mode.Perm()); err != nil {
+				t.Fatal(err)
+			}
+			if row.links == 2 {
+				if err := os.Link(path, path+".link"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fifo {
+				info = operatorHerdrTicketFIFOInfo{info}
+			}
+			raw := info.Sys().(*syscall.Stat_t)
+			if info.Mode() != row.mode || info.Size() != int64(row.size) ||
+				int(raw.Uid) != os.Getuid() || uint64(raw.Nlink) != row.links {
+				t.Fatalf("unexpected ticket fixture: mode=%v size=%d uid=%d links=%d",
+					info.Mode(), info.Size(), raw.Uid, raw.Nlink)
+			}
+			if got := validOperatorHerdrTicketStat(info, os.Getuid()+row.uidOffset); got != row.want {
+				t.Fatalf("ticket stat predicate accepted=%v, want %v", got, row.want)
+			}
+		})
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid := int(info.Sys().(*syscall.Stat_t).Uid)
-	if uid != os.Getuid() || !validOperatorHerdrTicketStat(info, uid) {
-		t.Fatal("exact private ticket did not pass the stat predicate")
-	}
-	if validOperatorHerdrTicketStat(info, uid+1) {
-		t.Fatal("foreign ticket uid passed the stat predicate")
+}
+
+func TestOperatorHerdrLaunchClassification(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		launch store.OperatorLaunchSnapshot
+		err    error
+	}{
+		{"reserved-no-spawn", store.OperatorLaunchSnapshot{Phase: "reserved", NoSpawn: true}, nil},
+		{"unknown-phase", store.OperatorLaunchSnapshot{Phase: "lost"}, nil},
+		{"read-error", store.OperatorLaunchSnapshot{Phase: "observed"}, io.EOF},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if got := classifyOperatorHerdrLaunch(row.launch, row.err); got != errOperatorHerdrUncertain {
+				t.Fatalf("launch classification = %v, want the uncertain sentinel", got)
+			}
+		})
 	}
 }
 
