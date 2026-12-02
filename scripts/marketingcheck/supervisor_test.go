@@ -382,6 +382,44 @@ cat > "$FAKE_RECORD.stdin"
 	}
 }
 
+func TestMarketingSupervisorFakeChromeHome(t *testing.T) {
+	home, outer, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CFFIXED_USER_HOME", outer)
+	t.Setenv("TMPDIR", tmp)
+	record := filepath.Join(dir, "record")
+	t.Setenv("FAKE_RECORD", record)
+	chrome := fakeScript(t, dir, "chrome", `for arg do
+ case "$arg" in --user-data-dir=*) profile=${arg#--user-data-dir=} ;; esac
+done
+printf '%s\n' "$HOME" "${CFFIXED_USER_HOME-}" "$profile" > "$FAKE_RECORD"
+test -d "$profile"
+`+screenshotPath+writePNG)
+
+	var previous string
+	for _, scheme := range []string{"light", "dark"} {
+		runSupervisor(t, "ok", shotArgs(chrome, filepath.Join(dir, scheme+".png"), scheme)...)
+		fields := strings.Split(strings.TrimSuffix(readFile(t, record), "\n"), "\n")
+		if len(fields) != 3 || fields[0] != home {
+			t.Fatalf("Chrome child HOME and profile = %q, want HOME %q", fields, home)
+		}
+		fixed, profile := fields[1], fields[2]
+		if fixed != profile || filepath.Dir(profile) != tmp ||
+			!strings.HasPrefix(filepath.Base(profile), "marketing-chrome-") || profile == previous {
+			t.Fatalf("Chrome child CFFIXED_USER_HOME = %q, want a fresh private shot profile in %q (profile=%q)",
+				fixed, tmp, profile)
+		}
+		if _, err := os.Lstat(profile); !os.IsNotExist(err) {
+			t.Fatalf("shot profile %q survived cleanup: %v", profile, err)
+		}
+		previous = profile
+	}
+}
+
 func TestMarketingSupervisorFakeChromeNoFile(t *testing.T) {
 	for _, tc := range []struct{ name, body, verdict string }{
 		{"missing", "exit 0\n", "MissingPNG"},
