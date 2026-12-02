@@ -45,9 +45,17 @@ func launchLauncher(agent, hostsDir, addr string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return checkedLaunchLauncher(agent, dir, addr, doctorHost)
+}
+
+func launchLauncherFiles(agent, dir, addr string) (string, error) {
+	return checkedLaunchLauncher(agent, dir, addr, doctorHostFiles)
+}
+
+func checkedLaunchLauncher(agent, dir, addr string, check func(*doctorReport, string, string)) (string, error) {
 	next := "ailang-worldd hosts init --out-dir " + shellQuote(dir) + " --addr http://" + addr + " --replace"
 	var output bytes.Buffer
-	doctorHost(&doctorReport{w: &output}, agent, dir)
+	check(&doctorReport{w: &output}, agent, dir)
 	var failures []string
 	for _, line := range strings.Split(output.String(), "\n") {
 		if strings.HasPrefix(line, string(markWarn)) || strings.HasPrefix(line, string(markFail)) {

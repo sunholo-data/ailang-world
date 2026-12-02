@@ -28,7 +28,7 @@ var errOperatorFinishChanges = errors.New("protected or unattributed changes nee
 var errOperatorFinishAuth = errors.New("finish blocked: github-auth; repair PATH, GitHub login or Git credential helper in attended service-runner setup and re-run readiness")
 
 func supportedOperatorAction(in *verbs.OperatorIntent) bool {
-	return in != nil && (in.Kind == "start" && in.Headless || in.Kind == "finish")
+	return in != nil && (in.Kind == "start" || in.Kind == "finish")
 }
 
 func (d *Daemon) operatorActionForIntent(ctx context.Context, db *store.Credentials, in *verbs.OperatorIntent, task string, now int64) (store.OperatorHeartbeat, approval.OperatorAction, error) {
@@ -36,6 +36,14 @@ func (d *Daemon) operatorActionForIntent(ctx context.Context, db *store.Credenti
 		h, entry, err := d.operatorReview(ctx, db, in.Preset, now)
 		if err != nil {
 			return h, approval.OperatorAction{}, err
+		}
+		if !in.Headless {
+			herdr := h.HerdrReview()
+			if herdr.Block != "" {
+				return h, approval.OperatorAction{}, operatorHerdrBlock(herdr.Block)
+			}
+			a, err := entry.HerdrAction(in.Episode, task, h.CatalogueGeneration, herdr)
+			return h, a, err
 		}
 		a, err := entry.Action(in.Episode, task, h.CatalogueGeneration)
 		return h, a, err
@@ -60,8 +68,22 @@ func (d *Daemon) operatorActionForIntent(ctx context.Context, db *store.Credenti
 	return h, a, err
 }
 
+type operatorHerdrBlock string
+
+func (b operatorHerdrBlock) Error() string {
+	return "herdr blocked: " + string(b) + "; use a terminal or add --headless"
+}
+
+// The speculative parse finds the interactive form for blocker reporting.
+// Only the live catalogue permits a review or insertion for that form.
+func operatorVerbCandidate(argv []string) verbs.OperatorAnswer {
+	p := operatorPolicy
+	p.HandoffProven = true
+	return verbs.AdmitOperator(argv, p)
+}
+
 func (d *Daemon) operatorVerb(r *http.Request, argv []string, out *verbAnswer) bool {
-	a := verbs.AdmitOperator(argv, operatorPolicy)
+	a := operatorVerbCandidate(argv)
 	switch a.Class {
 	case verbs.OperatorNever:
 		return out.Class == string(verbs.Never) // Lookup already supplied the refusal.
@@ -75,12 +97,13 @@ func (d *Daemon) operatorVerb(r *http.Request, argv []string, out *verbAnswer) b
 		if err == nil {
 			defer ro.Close()
 			h, action, err := d.operatorActionForIntent(ctx, ro, a.Intent, "", d.approveNow())
+			var herdr operatorHerdrBlock
 			switch {
 			case err == nil:
 				out.Outcome, out.Reason, out.Argv, out.Text = "review", "", action.Argv, action.Review
 				out.CatalogueGeneration = h.CatalogueGeneration
 				return true
-			case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges):
+			case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges), errors.As(err, &herdr):
 				out.Outcome, out.Reason, out.CLI = "terminal", err.Error(), a.CLI
 				return true
 			}
@@ -205,9 +228,9 @@ func (d *Daemon) handleOperatorRequest(w http.ResponseWriter, r *http.Request, o
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "send argv, operationId, catalogueGeneration and a task of 1–8192 UTF-8 bytes")
 		return
 	}
-	a := verbs.AdmitOperator(body.Argv, operatorPolicy)
+	a := operatorVerbCandidate(body.Argv)
 	if a.Class != verbs.OperatorReview || !supportedOperatorAction(a.Intent) || (a.Intent.Kind == "start") != (body.Task != "") {
-		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "review a supported headless start with a task or a finish without a task")
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "review a supported start with a task or a finish without a task")
 		return
 	}
 	if body.CatalogueGeneration <= 0 || !store.ValidOperatorOperationID(body.OperationID) {
@@ -281,7 +304,10 @@ func (d *Daemon) handleOperatorRequest(w http.ResponseWriter, r *http.Request, o
 }
 
 func (d *Daemon) operatorError(w http.ResponseWriter, err error) {
+	var herdr operatorHerdrBlock
 	switch {
+	case errors.As(err, &herdr):
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "RunnerUnavailable", herdr.Error())
 	case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges):
 		writeApprovalRefusal(w, http.StatusConflict, "RunnerUnavailable", err.Error())
 	case isOlderStore(err), errors.Is(err, store.ErrOperatorRunner):

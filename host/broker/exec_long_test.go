@@ -712,15 +712,21 @@ func TestExecLongFallbackCopyAndOutputCapture(t *testing.T) {
 		if err := os.MkdirAll(wt, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		runGit := func(args ...string) {
-			cmd := exec.Command("git", append([]string{"-C", wt}, args...)...)
-			cmd.Env = append(gitEnv(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
-				"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
-			if out, err := cmd.CombinedOutput(); err != nil {
+		runGit := func(args ...string) string {
+			cmd := exec.Command("git", append([]string{"-C", wt, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid"}, args...)...)
+			cmd.Env = gitEnv()
+			out, err := cmd.CombinedOutput()
+			if err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, out)
 			}
+			return strings.TrimSpace(string(out))
 		}
 		runGit("init")
+		runGit("config", "--local", "maintenance.auto", "false")
+		runGit("config", "--local", "gc.auto", "0")
+		if runGit("config", "--get", "maintenance.auto") != "false" || runGit("config", "--get", "gc.auto") != "0" {
+			t.Fatal("snapshot fixture still permits automatic Git maintenance")
+		}
 		if err := os.WriteFile(filepath.Join(wt, "foo_test.go"), []byte("package foo\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}

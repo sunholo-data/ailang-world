@@ -2173,7 +2173,7 @@
         typeof argv[3] !== 'string' || !EPISODE_ID.test(argv[3]) || argv[4] !== '--preset' ||
         typeof argv[5] !== 'string' || !PRESET_ID.test(argv[5]) || argv[5] === 'se-tools' ||
         !Number.isSafeInteger(catalogueGeneration) || catalogueGeneration <= 0) return false;
-    if (argv[2] === 'start') return argv.length === 8 && argv[6] === '--launch' && argv[7] === '--headless';
+    if (argv[2] === 'start') return argv[6] === '--launch' && (argv.length === 7 || (argv.length === 8 && argv[7] === '--headless'));
     return argv[2] === 'finish' && argv[6] === '--confirm-on-surface' &&
       (argv.length === 7 || (argv.length === 8 && argv[7] === '--ready'));
   }

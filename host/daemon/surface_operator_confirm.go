@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
@@ -93,7 +94,9 @@ func (d *Daemon) handleOperatorConfirm(w http.ResponseWriter, r *http.Request, i
 		d.operatorError(w, pathErr)
 		return
 	}
-	supported := a.Kind == "start" && a.Options.Headless || a.Kind == "finish" && a.Options.ConfirmOnSurface
+	supported := a.Kind == "start" && (a.Options.Headless || slices.ContainsFunc(a.Resolution, func(f approval.OperatorResolved) bool {
+		return f.Name == "launch_destination" && f.Value != ""
+	})) || a.Kind == "finish" && a.Options.ConfirmOnSurface
 	if err != nil || !supported || a.ID != id || a.Episode != row.Episode || a.Kind != row.Kind || a.Store != served ||
 		!bytes.Equal(row.Digest, digest[:]) || body.Digest != hex.EncodeToString(row.Digest) || len(row.Challenge) != 32 {
 		d.operatorError(w, store.ErrOperatorConflict)

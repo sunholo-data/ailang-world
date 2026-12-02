@@ -35,6 +35,9 @@ func (e serviceEnv) readOperatorCatalogue(c runnerConfig, src operatorStartSourc
 			}
 		}
 	}
+	if len(items) != 0 {
+		items[store.OperatorHerdrCatalogueKey] = e.herdrReview(ctx, c, "ready")
+	}
 	if len(c.FinishRemotes) != 0 {
 		src.workspace = r.Workspace
 		finishCtx, stop := e.operatorContext(4 * time.Second)

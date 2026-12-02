@@ -64,8 +64,15 @@ func (c *Credentials) ReserveOperatorLaunch(ctx context.Context, reviewed Operat
 	if err != nil || current != reviewed || current.Window != OperatorStartPrepared {
 		return ErrOperatorConflict
 	}
-	if _, _, err := operatorSpawnInput(ctx, tx, row, proof, now, false); err != nil {
+	_, a, err := operatorSpawnInput(ctx, tx, row, proof, now, false)
+	if err != nil {
 		return err
+	}
+	if !a.Options.Headless {
+		key := OperatorStepKey{Action: current.CAS, Owner: current.Owner, Kind: "herdr-handoff", Identity: mintFact(a, "launch_destination"), Version: 1}
+		if err := reserveOperatorStep(ctx, tx, key, now); err != nil {
+			return err
+		}
 	}
 	if err := reserveOperatorStep(ctx, tx, operatorLaunchKey(current, handoff), now); err != nil {
 		return err
@@ -178,6 +185,19 @@ func readOperatorLaunch(ctx context.Context, tx *sql.Tx, id string) (OperatorLau
 	}
 	if s.Phase == "reserved" && (s.Key.Version == 1 || s.Key.Version == 2) && len(raw) == 0 && s.Key.Owner == row.Owner &&
 		(row.State == "running" || row.State == "uncertain") {
+		a, err := decodeOperatorMintAction(row)
+		if err != nil {
+			return s, row, ErrOperatorConflict
+		}
+		if !a.Options.Headless {
+			var exact bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM operator_action_steps
+				WHERE action_id=? AND kind='herdr-handoff' AND identity=? AND owner=? AND phase='reserved' AND version=1)`,
+				id, mintFact(a, "launch_destination"), row.Owner).Scan(&exact)
+			if err != nil || !exact {
+				return s, row, ErrOperatorConflict
+			}
+		}
 		return s, row, nil
 	}
 	if s.Phase != "observed" || json.Unmarshal(raw, &s.Receipt) != nil || s.Receipt.Run != id ||
@@ -243,6 +263,10 @@ func (c *Credentials) RecordOperatorLaunch(ctx context.Context, reviewed Operato
 	if err != nil || decodeErr != nil || s != reviewed || r.Run != row.ID || r.Executable != mintFact(a, "launch_binary_sha256") {
 		return ErrOperatorConflict
 	}
+	mode := "headless"
+	if !a.Options.Headless {
+		mode = "interactive"
+	}
 	var terminal string
 	switch s.Phase {
 	case "reserved":
@@ -256,7 +280,7 @@ func (c *Credentials) RecordOperatorLaunch(ctx context.Context, reviewed Operato
 		}
 	case "observed":
 		if s.Receipt.Status != "launched" || r.PID != s.Receipt.PID || r.Birth != s.Receipt.Birth ||
-			history == nil || history.Mode != "headless" || history.Exit != r.Exit {
+			history == nil || history.Mode != mode || history.Exit != r.Exit {
 			return ErrOperatorConflict
 		}
 		switch r.Status {
@@ -274,6 +298,12 @@ func (c *Credentials) RecordOperatorLaunch(ctx context.Context, reviewed Operato
 		raw, row.ID, s.Key.Identity, s.Phase, s.Key.Version, s.Key.Owner)
 	if err := operatorChangedOne(change, err); err != nil {
 		return err
+	}
+	if terminal == "succeeded" && !a.Options.Headless {
+		key := OperatorStepKey{Action: s.Key.Action, Owner: s.Key.Owner, Kind: "herdr-handoff", Identity: mintFact(a, "launch_destination"), Version: 1}
+		if err := observeOperatorStep(ctx, tx, key, raw); err != nil {
+			return err
+		}
 	}
 	if terminal != "" {
 		change, err = tx.ExecContext(ctx, `UPDATE operator_actions SET state=?,owner=NULL,terminal_at=?,generation=generation+1

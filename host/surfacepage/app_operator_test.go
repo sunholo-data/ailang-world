@@ -222,3 +222,14 @@ assert.equal(focus.id,'operator-request');
 assert.equal(link,href);
 `)
 }
+
+func TestOperatorHerdrBar(t *testing.T) {
+	runOperatorBar(t, `
+const handoff = argv.slice(0,7);
+assert.deepEqual(review({argv:handoff}).review.argv,handoff);
+assert.equal((await app.operatorRequestControl(review({argv:handoff}).review,io).submit('literal')).href,href);
+assert.deepEqual(posts[0].argv,handoff);
+assert.equal(review({argv:[...handoff,'--interactive']}).review,undefined);
+assert.equal(review({argv:handoff.slice(0,6)}).review,undefined);
+`)
+}

@@ -58,10 +58,15 @@ func RunObserved(ctx context.Context, argv []string, dir string, env []string, s
 // RunInteractive runs in the terminal foreground group. Terminal signals already
 // reach the child; only SIGTERM is forwarded. Cancellation kills only its pid.
 func RunInteractive(ctx context.Context, argv []string, dir string, env []string, tty *os.File, timeout time.Duration) (Result, error) {
+	return RunInteractiveObserved(ctx, argv, dir, env, tty, timeout, LaunchHooks{})
+}
+
+// RunInteractiveObserved uses the same foreground TTY with durable spawn hooks.
+func RunInteractiveObserved(ctx context.Context, argv []string, dir string, env []string, tty *os.File, timeout time.Duration, hooks LaunchHooks) (Result, error) {
 	if tty == nil {
 		return Result{ExitCode: -1, Reason: "exit"}, errors.New("agentrun: terminal required")
 	}
-	return run(ctx, argv, dir, env, tty, tty, tty, timeout, LaunchHooks{})
+	return run(ctx, argv, dir, env, tty, tty, tty, timeout, hooks)
 }
 
 func run(ctx context.Context, argv []string, dir string, env []string, stdout, stderr, tty *os.File, timeout time.Duration, hooks LaunchHooks) (Result, error) {
@@ -150,9 +155,9 @@ func run(ctx context.Context, argv []string, dir string, env []string, stdout, s
 	if tty != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) || runCtx.Err() != nil {
-			return r, nil
+			return r, receiptErr
 		}
-		return r, err
+		return r, errors.Join(err, receiptErr)
 	}
 	// A child that backgrounds descendants must not leave them running.
 	killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

@@ -25,22 +25,24 @@ const runnerHelp = `usage: ailang-worldd service runner install --config FILE | 
 Install, stop, cancel, orphan mint revocation, worktree and file disposition and uninstall require typed y. Start uses the approved configuration.
 Config JSON keys: home, uid, address, world, credentials, executables (absolute path to sha256 digest), preset_names, tool_dirs, backend ("headless").
 Optional finish readiness keys: finish_remotes (approved GitHub URLs), finish_ssh_socket (approved login agent socket), finish_https_helper ("gh" or "osxkeychain"). Pin gh, git and any separate HTTPS helper.
+Optional interactive destination: herdr (binary, digest, session, workspace, pane, terminal).
 The World service must already be running. Use absolute, canonical paths and include its installed binary in executables.
 `
 
 type runnerConfig struct {
-	Home              string            `json:"home"`
-	UID               int               `json:"uid"`
-	Address           string            `json:"address"`
-	World             string            `json:"world"`
-	Credentials       string            `json:"credentials"`
-	Executables       map[string]string `json:"executables"`
-	PresetNames       []string          `json:"preset_names"`
-	ToolDirs          []string          `json:"tool_dirs"`
-	Backend           string            `json:"backend"`
-	FinishRemotes     []string          `json:"finish_remotes,omitempty"`
-	FinishHTTPSHelper string            `json:"finish_https_helper,omitempty"`
-	FinishSSHSocket   string            `json:"finish_ssh_socket,omitempty"`
+	Herdr             *operatorHerdrConfig `json:"herdr,omitempty"`
+	Home              string               `json:"home"`
+	UID               int                  `json:"uid"`
+	Address           string               `json:"address"`
+	World             string               `json:"world"`
+	Credentials       string               `json:"credentials"`
+	Executables       map[string]string    `json:"executables"`
+	PresetNames       []string             `json:"preset_names"`
+	ToolDirs          []string             `json:"tool_dirs"`
+	Backend           string               `json:"backend"`
+	FinishRemotes     []string             `json:"finish_remotes,omitempty"`
+	FinishHTTPSHelper string               `json:"finish_https_helper,omitempty"`
+	FinishSSHSocket   string               `json:"finish_ssh_socket,omitempty"`
 }
 
 func (e serviceEnv) runnerPaths() servicePaths {

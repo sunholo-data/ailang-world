@@ -33,6 +33,7 @@ type operatorLaunchJob struct {
 	config runnerConfig
 	row    store.OperatorActionRow
 	wall   time.Duration
+	tty    *os.File
 	secret [32]byte
 	locks  [3]*os.File // runner, episode, lifecycle
 }
@@ -52,7 +53,7 @@ func (e serviceEnv) launchInputs(ctx context.Context, c runnerConfig, root strin
 		return in, err
 	}
 	in.digest = digest
-	if !a.Options.Headless || a.Store != c.Credentials || c.Backend != "headless" ||
+	if a.Store != c.Credentials || c.Backend != "headless" ||
 		filepath.Base(in.binary) != "codex" || c.Executables[in.binary] != in.digest ||
 		!slices.Contains(c.PresetNames, a.Options.Preset) || operatorFileFact(a, "served_address") != c.Address {
 		return in, store.ErrOperatorConflict
@@ -137,6 +138,14 @@ func (e serviceEnv) launchInputs(ctx context.Context, c runnerConfig, root strin
 	in.prompt = launchPrompt(a.Task, commands)
 	in.argv = launchArgv(start.Agent, start.Model, in.prompt, in.dir, "", c.Address, contextText, "", nil)
 	in.argv[0] = in.binary
+	if !a.Options.Headless {
+		wrapper, err := e.herdrWrapper(c)
+		if err != nil {
+			return in, err
+		}
+		in.argv = interactiveLaunchArgv(wrapper, start.Agent, start.Model, "", contextText, in.prompt, in.dir, nil)
+		in.wall = min(in.wall, time.Duration(self.SecondsLeft)*time.Second)
+	}
 	for _, arg := range in.argv {
 		if strings.Contains(arg, in.token) {
 			return in, store.ErrOperatorConflict
@@ -160,6 +169,11 @@ func (e serviceEnv) launchPreparedOperatorStart(outer context.Context, c runnerC
 	files, a, err := ro.ReadOperatorFiles(ctx, row.ID)
 	if err != nil {
 		return err
+	}
+	if !a.Options.Headless {
+		if err := e.checkHerdr(ctx, c, a, "ready"); err != nil {
+			return err
+		}
 	}
 	if err := e.proveOldTerminalQuiet(); err != nil {
 		return err
@@ -201,6 +215,13 @@ func (e serviceEnv) launchPreparedOperatorStart(outer context.Context, c runnerC
 		return db.ReserveOperatorLaunch(ctx, current, job.secret, in.proof, src.clock)
 	}); err != nil {
 		return err
+	}
+	if !a.Options.Headless {
+		// The TTY worker takes its own episode and lifecycle locks. The
+		// durable launch and pane reservations already exclude replay.
+		lifecycle.Close()
+		episode.Close()
+		return e.dispatchOperatorHerdr(ctx, job, c.Herdr.command(c))
 	}
 	if e.operatorSupervisor != nil {
 		return e.operatorSupervisor(job, log)
@@ -391,6 +412,14 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 	if err != nil {
 		return err
 	}
+	if a.Options.Headless != (job.tty == nil) {
+		return store.ErrOperatorConflict
+	}
+	if job.tty != nil {
+		if err := e.checkHerdr(ctx, c, a, row.ID); err != nil {
+			return err
+		}
+	}
 	lock := filepath.Join(in.sessions, row.Episode+".launch.lock")
 	if err := launchLockCheck(lock); err != nil {
 		return err
@@ -433,7 +462,11 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 	var writer *store.Credentials
 	granted := false
 	started := time.Time{}
-	hooks := agentrun.LaunchHooks{Files: job.locks[:2],
+	locks := job.locks[:2]
+	if job.tty != nil {
+		locks = job.locks[1:2]
+	}
+	hooks := agentrun.LaunchHooks{Files: locks,
 		Before: func() error {
 			var err error
 			writer, err = store.OpenCredentials(runnerDB(c.Credentials))
@@ -451,6 +484,9 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 			}
 			err = writer.AuthorizeOperatorSpawn(ctx, row.ID, job.secret, in.proof, e.terminal.now)
 			granted = err == nil
+			if granted && job.tty != nil {
+				return os.Remove(e.herdrTicket(row.ID))
+			}
 			return err
 		},
 		Started: func(pid int) error {
@@ -474,7 +510,14 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 	if run == nil {
 		run = agentrun.RunObserved
 	}
-	result, runErr := run(proc, in.argv, in.dir, launchOperatorEnvironment(c, in.token), stdout, stderr, in.wall, hooks)
+	env := launchOperatorEnvironment(c, in.token)
+	var result agentrun.Result
+	var runErr error
+	if job.tty != nil {
+		result, runErr = agentrun.RunInteractiveObserved(proc, in.argv, in.dir, env, job.tty, in.wall, hooks)
+	} else {
+		result, runErr = run(proc, in.argv, in.dir, env, stdout, stderr, in.wall, hooks)
+	}
 	if writer != nil {
 		writer.Close()
 	}
@@ -489,7 +532,14 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 	}
 	r.Exit = result.ExitCode
 	r.Status = operatorLaunchExitStatus(proc, result)
-	history := operatorLaunchHistory(in, r, row.Episode, stdout, stderr, started, time.Now())
+	var history store.EpisodeLaunch
+	if job.tty != nil {
+		history = store.EpisodeLaunch{Mode: "interactive", StartedAt: started.UTC().Format(time.RFC3339),
+			EndedAt: time.Now().UTC().Format(time.RFC3339), Exit: r.Exit, FinishReason: r.Status,
+			Host: in.argv[0], ArgvRedacted: redactLaunchArgv(in.argv, in.prompt, in.token), TranscriptState: "missing"}
+	} else {
+		history = operatorLaunchHistory(in, r, row.Episode, stdout, stderr, started, time.Now())
+	}
 	if history.FinishReason == "output-failed" {
 		r.Status = "failed"
 	}

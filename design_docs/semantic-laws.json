@@ -54,6 +54,8 @@
     "note": "Row 275 ratchet (D-WORLD-127), enforced by host/lawratchet: every exported pure function in a scope file is named by a binding's drift test or exempted here with a reason; a stale exemption fails too.",
     "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/store/operator_*.go", "host/store/journal.go"],
     "exempt": [
+      {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.HerdrReview", "why": "codec and rendering: bounds and decodes the wire catalogue and selects a named preflight message, exercised by TestOperatorHerdrSurface"},
+      {"go": "host/store/operator_review.go", "func": "OperatorStartReview.HerdrAction", "why": "adapter: reuses the bound headless start action construction and appends the measured herdr terminal destination and runner binding, pinned by TestOperatorHerdrSurface"},
       {"go": "host/approval/admit.go", "func": "Verdict.String", "why": "rendering: the name of a bound admitVerdict result"},
       {"go": "host/approval/admit_words.go", "func": "AdmissionRefusal", "why": "rendering: operator-facing words for a bound law's verdict, pinned by its own tests (S1b, TestAdmissionRefusalWords)"},
       {"go": "host/approval/admit_words.go", "func": "VerdictRefusal", "why": "rendering: operator-facing words for a bound law's verdict, pinned by its own tests (S1b, TestAdmissionRefusalWords)"},

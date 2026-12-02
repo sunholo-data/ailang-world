@@ -2200,6 +2200,31 @@ Close the page and reopen the same card URL to read the outcome and **Episode re
 **Refresh status** to reconnect if status reads fail. **Back to World** returns to the World surface.
 If the request response was lost, **Reconnect** in the review panel retries the same frozen request.
 
+### Hand off one confined launch to herdr
+
+Use the attended runner configuration's optional `herdr` object. Pin the absolute
+owner-controlled executable and its `sha256:` digest in `binary` and `digest`. Use a
+named session and a dedicated, idle pane. Copy its exact `session`, `workspace`,
+`pane` and `terminal` identifiers from herdr. Set the pane metadata token
+`run=ready` under source `ailang-world` after checking the pane is idle. Use a fresh
+configured destination for another hand-off. The approved Codex and its current
+`hosts init` installation must be available to the runner.
+
+Open the World surface. In the address bar enter the following and press Enter.
+
+<!-- operator-herdr-browser-fixture -->
+```text
+episode start ep-1 --preset sol --launch
+```
+
+Check the exact herdr destination, enter the task, request the action and confirm
+the scoped review with an enrolled key. The action card names the destination
+as `session/workspace/pane/terminal`. If preflight reports a blocker, use an
+attended terminal or add `--headless` for a new review. When a hand-off is
+uncertain, inspect the action card and the reserved pane. The existing receipt
+can advance the card after a lost reply. A herdr restart requires a fresh pane
+configuration and the original reservation remains fenced.
+
 ### Prepare a local finish in the World app
 
 Use the fake finish preset with its explicit committer and fake GitHub URL.

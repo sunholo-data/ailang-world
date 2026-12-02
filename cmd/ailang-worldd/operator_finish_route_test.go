@@ -93,6 +93,7 @@ func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv 
 	}
 
 	rep, h := finishFixtureReport(start), finishFixtureHead()
+	suppliedHistory := expectedCommit != nil
 	if history && expectedCommit == nil {
 		if srv != nil {
 			t.Fatal("seed retained finish history before opening the supplied daemon")
@@ -206,7 +207,11 @@ func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv 
 				}
 				checks++
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", `{"exit_code":0}`)
+				result := []byte(`{"exit_code":0}`)
+				if suppliedHistory {
+					result, _ = json.Marshal(map[string]any{"exit_code": 0, "stdout": fixtureCheckOutput, "stderr": fixtureCheckDiagnostic})
+				}
+				fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", result)
 			case "/v1/episodes/" + start.Episode + "/finish":
 				if r.Method != http.MethodPost || recordGate == nil {
 					t.Errorf("unexpected finish record operation: %s %s", r.Method, r.URL.Path)

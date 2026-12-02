@@ -129,7 +129,7 @@ func (c *Credentials) CommitOperatorMint(ctx context.Context, in OperatorMintInp
 	if err != nil {
 		return err
 	}
-	if a.Store != c.lock.dbPath || !a.Options.Headless {
+	if a.Store != c.lock.dbPath || !admittedOperatorStart(a) {
 		return ErrOperatorConflict
 	}
 	b, err := proof.Bind(a, [32]byte(row.Challenge), row.ExpiresAt, row.Artifact)
@@ -264,8 +264,10 @@ func readOperatorMint(ctx context.Context, db operatorMintReader, id string, fil
 	err = db.QueryRowContext(ctx, `SELECT version, receipt FROM operator_action_steps WHERE kind = 'mint'
 		AND identity = ? AND action_id = ? AND phase = 'observed' AND owner = ?
 		AND NOT EXISTS (SELECT 1 FROM operator_action_steps WHERE action_id = ? AND kind NOT IN ('operation','worktree','mint') AND NOT (? AND kind = 'files')
-		AND NOT (? AND kind = 'launch' AND phase='reserved'))`,
-		id, id, row.Owner, id, fileStage, launchStage).Scan(&r.StepVersion, &receipt)
+		AND NOT (? AND kind = 'launch' AND phase='reserved')
+		AND NOT (? AND kind = 'herdr-handoff' AND phase='reserved' AND identity=? AND owner=?))`,
+		id, id, row.Owner, id, fileStage, launchStage, launchStage && !a.Options.Headless,
+		mintFact(a, "launch_destination"), row.Owner).Scan(&r.StepVersion, &receipt)
 	if err != nil {
 		return OperatorMintReceipt{}, fmt.Errorf("mint evidence unavailable or later effect reserved: %w", err)
 	}

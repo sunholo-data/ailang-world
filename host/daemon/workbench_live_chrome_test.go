@@ -56,16 +56,16 @@ type workbenchChromeTrace struct {
 	err    error
 }
 
-func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) {
+func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) <-chan struct{} {
 	t.Helper()
 	root := t.TempDir()
-	for _, dir := range []string{"cache", "tmp", "profile"} {
+	for _, dir := range []string{"cache", "tmp", "profile", "home"} {
 		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	args := []string{"--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--user-data-dir=" + filepath.Join(root, "profile")}
+	args := []string{"--headless=new", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--user-data-dir=" + filepath.Join(root, "profile")}
 	if jsOff {
 		args = append(args, "--blink-settings=scriptEnabled=false")
 	}
@@ -73,15 +73,11 @@ func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) {
 	cmd := exec.CommandContext(ctx, chrome, args...)
 	for _, e := range os.Environ() {
 		key := strings.SplitN(e, "=", 2)[0]
-		// HOME is deliberately NOT overridden: on macOS headless Chrome with a
-		// relocated HOME never loads its URL (measured iteration 245: zero
-		// requests with HOME set, one without). --user-data-dir isolates the
-		// profile instead.
-		if key != "XDG_CACHE_HOME" && key != "TMPDIR" && key != "TMP" && key != "TEMP" {
+		if key != "HOME" && key != "XDG_CACHE_HOME" && key != "TMPDIR" && key != "TMP" && key != "TEMP" {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+filepath.Join(root, "cache"), "TMPDIR="+filepath.Join(root, "tmp"), "TMP="+filepath.Join(root, "tmp"), "TEMP="+filepath.Join(root, "tmp"))
+	cmd.Env = append(cmd.Env, "HOME="+filepath.Join(root, "home"), "XDG_CACHE_HOME="+filepath.Join(root, "cache"), "TMPDIR="+filepath.Join(root, "tmp"), "TMP="+filepath.Join(root, "tmp"), "TEMP="+filepath.Join(root, "tmp"))
 	logPath := filepath.Join(root, "chrome.log")
 	log, err := os.Create(logPath)
 	if err != nil {
@@ -94,8 +90,8 @@ func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) {
 		log.Close()
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -105,6 +101,24 @@ func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) {
 			t.Logf("Chrome log: %s", b)
 		}
 	})
+	return done
+}
+
+func TestWorkbenchChromeUsesMockKeychain(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	path := filepath.Join(root, "fake-chrome")
+	data := "#!/bin/sh\nprintf '%s\n' \"$HOME\" \"$@\" >\"${0%/*}/seen\"\n"
+	if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+		t.Fatal(err)
+	}
+	<-startWorkbenchChrome(t, path, "about:blank", false)
+	raw, err := os.ReadFile(filepath.Join(root, "seen"))
+	home, flags, _ := strings.Cut(string(raw), "\n")
+	if err != nil || home == root || filepath.Base(home) != "home" ||
+		!strings.Contains("\n"+flags, "\n--use-mock-keychain\n") {
+		t.Fatalf("Chrome child HOME and argv: %q %v", raw, err)
+	}
 }
 
 func waitWorkbenchChromeTrace(t *testing.T, events <-chan workbenchChromeTrace, method string, cursor int64) {
