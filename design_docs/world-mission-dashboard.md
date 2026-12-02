@@ -1,19 +1,21 @@
-# World mission dashboard — iteration 471 (2026-12-02)
+# World mission dashboard — iteration 473 (2026-12-02)
 
-- **This fire:** **row 243 V4 S11m LANDED** (PR #793, merge `ea65c895`) in one round, with all three milestones. It is test only: no production code changed. Judge **PASS 85**, 0 blocking.
-  - **What it brings:** the six test gaps judge-470 found are closed, each at a named test. The browser test from Start to the PR now checks World's record against what the runner actually wrote, not against data the test seeded itself.
-  - **Browser tests and your keychain:** headless Chrome keeps its storage key in the login keychain under your home directory. The shared browser-test driver now uses Chrome's mock keychain, its own home directory and its own process group, so the tests no longer touch your real keychain. This also explains last time's hang with an empty home directory.
-  - **Not yet:** the judge found the new browser-confinement test proves the keychain change but not the home-directory or process-group parts; that and a second Chrome launcher in `host/daemon` move to S12. CI never runs the browser tests (CI has no Chrome).
-- **CI:** PR CI 3/3 at attempt 1; merge CI 3/3 at attempt 2 (attempt 1 red on an untouched `host/broker` git-fixture flake, re-run green)
+- **This fire:** **row 243 V4 S12 LANDED** (PR #795, merge `365d5a63`): the confined herdr hand-off. Real production code this time, not only tests. Judge round 1 **FAIL 58**, round 2 **PASS 83**, 0 blocking.
+  - **What it brings:** with herdr configured, Start can hand an approved episode to a dedicated herdr pane you set up beforehand, through the same signed, recorded launch as headless. World reserves the hand-off before it touches herdr. It sends the run once, and accepts it only when its own launch receipt matches that pane and terminal. It never sends a second time. The agent sees no herdr socket or `HERDR_*` variables, and the worker needs a real terminal.
+  - **Blocked cases are named in the bar:** `herdr blocked: executable / socket / version / workspace or pane metadata / confinement; use a terminal or add --headless`.
+  - **Why round 1 failed:** a test fixture was never committed (`.gitignore` hid it), and M1 broke an existing catalogue guard test. Both were fixed in round 2, with eleven new tests on the ticket and receipt checks.
+  - **Not yet:** it has not run against a real herdr. That is the attended live run under D-WORLD-119 = A, and a synthetic-server check is in S13. Two fail-safe gaps (an absent herdr entry, a preset without one) still need tests.
+- **Iteration 472 died** mid-plan when the rig rebooted around 14:02. This fire salvaged its plan and finished the sprint. Before it died, 472 accidentally created and then closed a workspace in your live herdr session (a bare `herdr workspace create`, closed within a minute).
+- **Your merges during the sprint:** #796, #797 and #798 (row 274 M2/M3). The sprint merged cleanly on top of them and was re-tested there.
+- **CI:** PR CI 3/3 at attempt 2 (an untouched-package flake, `host/surfacefollow` `TestBackoff`); merge CI 3/3 green at attempt 1 (run 46908486714) → LANDED.
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 127).
-- **Next loop work:** **row 243 V4 S12**: the confined herdr hand-off (D-WORLD-119 = A), carrying the judge's test-strength findings. Row 274 follows row 243 V4.
-- **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
-- **Routing this fire (degraded — codex over its daily ration):**
-  - Planner: Agent `opus`, 357k tokens, about 63 minutes. Unsandboxed, so it ran every browser test itself.
-  - Executor: `claude-haiku-5-5`, about 66k tokens.
-  - Judge: Agent `sonnet`, 95k tokens, about 17 minutes. Same vendor as the author this time (normally cross-vendor). Metered spend: $0.00.
+- **Next loop work:** **row 243 V4 S13**, the judges' test carries plus a synthetic real-herdr run. Row 274 stays with your attended session.
+- **Bar:** 1.0 clauses 1–7 MET; no UNMET clause.
+- **Routing this fire (undegraded):**
+  - Planner: codex gpt-6.2-sol. Iteration 472's run was killed; this fire's resume used 101k tokens.
+  - Executor: codex, 49k tokens (apply) and 153k (round-2 fixes).
+  - Judge: Agent sonnet, 130k and 77k tokens. Cross-vendor. Metered spend: $0.00.
 - **Process notes:**
-  - The planner found four premises in its brief were false (two judge "survivors" were already killed by existing tests, one test lives in a different package, and the daemon's Chrome tests use a different launcher), and planned around them.
-  - The mission Go build cache is 81 GB (notice at 40 GB); it is never cleaned automatically.
-  - No attended merges on `dev` during the sprint.
+  - Two controller instrument mistakes, both caught before landing: a gate extracted as an empty script (it passed vacuously and was re-run), and a file check that compared the disk instead of git.
+  - The mission Go build cache is 92 GB (notice at 40 GB); it is never cleaned automatically.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
