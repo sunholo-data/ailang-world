@@ -49,7 +49,8 @@ func TestPasskeyBrowserConfinement(t *testing.T) {
 	t.Cleanup(page.Close)
 	t.Run("inherited-home-untouched", func(t *testing.T) {
 		inherited := t.TempDir()
-		t.Setenv("HOME", inherited) // before the driver starts: the HOME Chrome would inherit
+		t.Setenv("HOME", inherited)
+		t.Setenv("CFFIXED_USER_HOME", inherited)
 		drove := false
 		t.Run("session", func(t *testing.T) {
 			b := startPasskeyBrowser(t)

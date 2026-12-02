@@ -343,6 +343,9 @@ func (e serviceEnv) runOperatorLaunchWorker(args []string, out io.Writer, input 
 }
 
 func operatorLaunchFailure(err error) string {
+	if errors.Is(err, errOperatorHerdrPending) {
+		return errOperatorHerdrPending.Error()
+	}
 	var verdict *approval.NotAdmittedError
 	if errors.Is(err, store.ErrOperatorExpired) || errors.As(err, &verdict) && verdict.Verdict == approval.RefuseExpired {
 		return "expired"

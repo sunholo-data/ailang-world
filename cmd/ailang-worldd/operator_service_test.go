@@ -31,7 +31,11 @@ type operatorServiceFixture struct {
 
 func operatorService(t *testing.T) *operatorServiceFixture {
 	t.Helper()
-	f := newServiceFixture(t)
+	return operatorServiceFrom(t, newServiceFixture(t))
+}
+
+func operatorServiceFrom(t *testing.T, f *serviceFixture) *operatorServiceFixture {
+	t.Helper()
 	closeWorld, err := storeForServiceTest(f.db)
 	if err != nil {
 		t.Fatal(err)

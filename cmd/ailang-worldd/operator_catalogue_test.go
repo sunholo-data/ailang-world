@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -27,6 +28,17 @@ func testOperatorCataloguePublication(t *testing.T, f *operatorLaunchRig) {
 	if err != nil {
 		t.Fatalf("missing signed start inputs: %v; catalogue %q", err, seen.Catalogue)
 	}
+	t.Run("published-herdr", func(t *testing.T) {
+		var items map[string]json.RawMessage
+		var review store.OperatorHerdrReview
+		if err := json.Unmarshal(seen.Catalogue, &items); err != nil {
+			t.Fatal(err)
+		}
+		raw, exists := items["_herdr"]
+		if !exists || json.Unmarshal(raw, &review) != nil || review != (store.OperatorHerdrReview{Block: "executable"}) {
+			t.Fatalf("published preset must carry the runner's _herdr review: %q", raw)
+		}
+	})
 	a, err := preview.Action(r.action.Episode, r.action.Task, seen.CatalogueGeneration)
 	if err != nil {
 		t.Fatal(err)

@@ -51,7 +51,11 @@ func newWorktreeStartRigWithTask(t *testing.T, claude bool, ctx context.Context,
 
 func newWorktreeStartRigWithRemote(t *testing.T, claude bool, ctx context.Context, body, task, remote string, ttl ...int64) *worktreeStartRig {
 	t.Helper()
-	s := operatorService(t)
+	return newWorktreeStartRigWithService(t, operatorService(t), claude, ctx, body, task, remote, ttl...)
+}
+
+func newWorktreeStartRigWithService(t *testing.T, s *operatorServiceFixture, claude bool, ctx context.Context, body, task, remote string, ttl ...int64) *worktreeStartRig {
+	t.Helper()
 	s.mustInstall(t)
 	s.writes = nil
 	s.env.terminal.now = func() int64 { return 1012 }

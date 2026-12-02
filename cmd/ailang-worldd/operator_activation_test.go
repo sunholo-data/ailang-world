@@ -49,6 +49,11 @@ func operatorActivationFixtureWithTask(t *testing.T, script, task string) (*work
 func operatorActivationFixtureWithRemote(t *testing.T, script, task, remote string) (*worktreeStartRig, runnerConfig, store.OperatorHeartbeat, *os.File) {
 	t.Helper()
 	r := newWorktreeStartRigWithRemote(t, false, activationTestContext(t), script, task, remote)
+	return activateOperatorFixture(t, r)
+}
+
+func activateOperatorFixture(t *testing.T, r *worktreeStartRig) (*worktreeStartRig, runnerConfig, store.OperatorHeartbeat, *os.File) {
+	t.Helper()
 	r.env.operatorBudget = activationTestBudget
 	c := r.config
 	agent := operatorFileFact(r.action, "launch_binary")

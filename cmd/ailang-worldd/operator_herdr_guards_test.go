@@ -205,6 +205,19 @@ func TestOperatorHerdrAdoptionTuple(t *testing.T) {
 	if err := observeOperatorHerdr(f.ctx, job, call); err != nil {
 		t.Fatalf("exact hand-off must be adopted: %v", err)
 	}
+	t.Run("lost-reply-exact-receipt", func(t *testing.T) {
+		var runs int
+		lose := func(ctx context.Context, args ...string) ([]byte, error) {
+			if len(args) == 4 && args[0] == "pane" && args[1] == "run" {
+				runs++
+				return nil, io.EOF
+			}
+			return call(ctx, args...)
+		}
+		if err := f.env.runHerdrPane(f.ctx, job, lose); err != nil || runs != 1 {
+			t.Fatalf("lost reply with an exact receipt: error=%v runs=%d", err, runs)
+		}
+	})
 	for _, row := range []struct {
 		name string
 		edit func(*store.OperatorLaunchReceipt, *int)
@@ -272,4 +285,59 @@ func TestOperatorHerdrPaneRun(t *testing.T) {
 			t.Fatalf("run with a replaced executable = %v, want uncertainty", err)
 		}
 	})
+}
+
+func TestOperatorHerdrTicketStat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ticket")
+	if err := os.WriteFile(path, make([]byte, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := int(info.Sys().(*syscall.Stat_t).Uid)
+	if uid != os.Getuid() || !validOperatorHerdrTicketStat(info, uid) {
+		t.Fatal("exact private ticket did not pass the stat predicate")
+	}
+	if validOperatorHerdrTicketStat(info, uid+1) {
+		t.Fatal("foreign ticket uid passed the stat predicate")
+	}
+}
+
+func TestOperatorHerdrObservationWording(t *testing.T) {
+	f, job, _ := reserveHerdrGuardLaunch(t, true)
+	snapshot := bytes.ReplaceAll(herdrCapture(t, "metadata.json"), []byte("abc123"), []byte(job.row.ID))
+	for _, row := range []struct {
+		name   string
+		runErr error
+		want   string
+	}{
+		{"accepted", nil, "herdr hand-off pending confirmation; inspect service runner launch-status"},
+		{"transport-error", io.EOF, "blocked or uncertain; inspect service runner launch-status"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var calls []string
+			call := func(_ context.Context, args ...string) ([]byte, error) {
+				switch {
+				case slices.Equal(args[:min(len(args), 2)], []string{"pane", "run"}):
+					calls = append(calls, "run")
+					return nil, row.runErr
+				case slices.Equal(args, []string{"api", "snapshot"}):
+					calls = append(calls, "snapshot")
+					return snapshot, nil
+				default:
+					t.Fatalf("unexpected hand-off argv: %q", args)
+					return nil, nil
+				}
+			}
+			err := f.env.runHerdrPane(f.ctx, job, call)
+			if !slices.Equal(calls, []string{"run", "snapshot"}) {
+				t.Fatalf("hand-off calls = %v, want one run then one snapshot", calls)
+			}
+			if err == nil || operatorLaunchFailure(err) != row.want {
+				t.Fatalf("hand-off log = %q (%v), want %q", operatorLaunchFailure(err), err, row.want)
+			}
+		})
+	}
 }

@@ -73,11 +73,20 @@ func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) <-chan s
 	cmd := exec.CommandContext(ctx, chrome, args...)
 	for _, e := range os.Environ() {
 		key := strings.SplitN(e, "=", 2)[0]
-		if key != "HOME" && key != "XDG_CACHE_HOME" && key != "TMPDIR" && key != "TMP" && key != "TEMP" {
+		if key != "HOME" && key != "CFFIXED_USER_HOME" && key != "XDG_CACHE_HOME" && key != "TMPDIR" && key != "TMP" && key != "TEMP" {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOME="+filepath.Join(root, "home"), "XDG_CACHE_HOME="+filepath.Join(root, "cache"), "TMPDIR="+filepath.Join(root, "tmp"), "TMP="+filepath.Join(root, "tmp"), "TEMP="+filepath.Join(root, "tmp"))
+	// Chrome uses CFFIXED_USER_HOME for ~/Library writes on macOS.
+	home := filepath.Join(root, "home")
+	cmd.Env = append(cmd.Env,
+		"HOME="+home,
+		"CFFIXED_USER_HOME="+home,
+		"XDG_CACHE_HOME="+filepath.Join(root, "cache"),
+		"TMPDIR="+filepath.Join(root, "tmp"),
+		"TMP="+filepath.Join(root, "tmp"),
+		"TEMP="+filepath.Join(root, "tmp"),
+	)
 	logPath := filepath.Join(root, "chrome.log")
 	log, err := os.Create(logPath)
 	if err != nil {
@@ -107,17 +116,22 @@ func startWorkbenchChrome(t *testing.T, chrome, url string, jsOff bool) <-chan s
 func TestWorkbenchChromeUsesMockKeychain(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
+	t.Setenv("CFFIXED_USER_HOME", filepath.Join(root, "inherited-home"))
 	path := filepath.Join(root, "fake-chrome")
-	data := "#!/bin/sh\nprintf '%s\n' \"$HOME\" \"$@\" >\"${0%/*}/seen\"\n"
+	data := "#!/bin/sh\nprintf '%s\n' \"$HOME\" \"$CFFIXED_USER_HOME\" \"$@\" >\"${0%/*}/seen\"\n"
 	if err := os.WriteFile(path, []byte(data), 0700); err != nil {
 		t.Fatal(err)
 	}
 	<-startWorkbenchChrome(t, path, "about:blank", false)
 	raw, err := os.ReadFile(filepath.Join(root, "seen"))
-	home, flags, _ := strings.Cut(string(raw), "\n")
+	home, rest, _ := strings.Cut(string(raw), "\n")
+	fixedHome, flags, _ := strings.Cut(rest, "\n")
 	if err != nil || home == root || filepath.Base(home) != "home" ||
 		!strings.Contains("\n"+flags, "\n--use-mock-keychain\n") {
 		t.Fatalf("Chrome child HOME and argv: %q %v", raw, err)
+	}
+	if fixedHome != home {
+		t.Fatalf("Chrome child CFFIXED_USER_HOME = %q, want private HOME %q", fixedHome, home)
 	}
 }
 
