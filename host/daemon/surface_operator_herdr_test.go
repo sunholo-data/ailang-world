@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,11 +25,20 @@ func TestOperatorHerdrSurface(t *testing.T) {
 		f.h.Catalogue = opJSON(map[string]any{"sol": entry, store.OperatorHerdrCatalogueKey: h})
 		f.publish()
 	}
+	raw, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tail, ok := strings.Cut(string(raw), "<!-- operator-herdr-browser-fixture -->\n```text\n")
+	line, _, closed := strings.Cut(tail, "\n```")
+	if !ok || !closed || line == "" || strings.Contains(line, "\n") {
+		t.Fatal("herdr walkthrough command missing or malformed")
+	}
 	b := opRequest(1)
 	b.Argv = approval.OperatorArgv("start", "ep-1", approval.OperatorOptions{Preset: "sol"})
 	bar := func() verbAnswer {
 		t.Helper()
-		w := f.do("GET", "/surface/verb.json?q="+url.QueryEscape(strings.Join(b.Argv, " ")), nil, nil)
+		w := f.do("GET", "/surface/verb.json?q="+url.QueryEscape(line), nil, nil)
 		var a verbAnswer
 		if err := json.Unmarshal(w.Body.Bytes(), &a); w.Code != 200 || err != nil {
 			t.Fatalf("bar: %d %q %v", w.Code, w.Body, err)

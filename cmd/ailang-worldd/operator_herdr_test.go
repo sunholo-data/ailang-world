@@ -49,6 +49,7 @@ shift 2
 case "$*" in
   'api snapshot')
     [ "$#" = 2 ] || exit 46
+    [ ! -f "$HOME/snapshot-fail" ] || exit 1
     if [ -f "$HOME/snapshot" ]; then
       /bin/cat "$HOME/snapshot"
     else
@@ -56,8 +57,11 @@ case "$*" in
     fi;;
   'pane report-metadata w1:p1 --source ailang-world --token run=oa-0123456789abcdef0123456789abcdef')
     [ "$#" = 7 ] || exit 46
+    if [ -f "$HOME/herdr-store" ]; then
+      [ "$(/usr/bin/sqlite3 -readonly "$(/bin/cat "$HOME/herdr-store")" "SELECT count(*) FROM operator_action_steps WHERE kind IN ('launch','herdr-handoff') AND phase='reserved'")" = 2 ] || exit 47
+    fi
     printf '%s\n' 'oa-0123456789abcdef0123456789abcdef' >"$HOME/run-token";;
-  "pane run w1:p1 $HOME/ailang-worldd operator-herdr-worker oa-0123456789abcdef0123456789abcdef")
+  "pane run w1:p1 $HOME/ailang-worldd operator-herdr-worker oa-0123456789abcdef0123456789abcdef"|"pane run w1:p1 $HOME/.ailang-world/bin/ailang-worldd operator-herdr-worker oa-0123456789abcdef0123456789abcdef")
     [ "$#" = 4 ] || exit 46
     case "$(/bin/cat "$HOME/run-mode" 2>/dev/null || :)" in
       missing) printf 'missing\n' >"$HOME/run-observed"; /bin/cat "$HOME/missing.out" >&2; exit 1;;
@@ -133,7 +137,13 @@ func TestOperatorHerdrUnavailable(t *testing.T) {
 }
 
 func TestOperatorHerdrHandoffAdapter(t *testing.T) {
+	t.Run("empty-success", func(t *testing.T) { testOperatorHerdrAdapter(t, "", "empty") })
+	t.Run("missing-pane", func(t *testing.T) { testOperatorHerdrAdapter(t, "missing", "missing") })
+}
+
+func testOperatorHerdrAdapter(t *testing.T, mode, observed string) {
 	home := t.TempDir()
+	seedStartFixtureFile(t, filepath.Join(home, "run-mode"), []byte(mode))
 	c := runnerConfig{Home: home, UID: os.Getuid(), Herdr: fakeOperatorHerdr(t, home)}
 	e := serviceEnv{paths: servicePaths{Home: home, Record: filepath.Join(home, "service.json"), Binary: filepath.Join(home, "ailang-worldd")}}
 	if err := os.WriteFile(e.paths.Binary, []byte("fixture, never executed by this fake"), 0700); err != nil {
@@ -164,13 +174,13 @@ func TestOperatorHerdrHandoffAdapter(t *testing.T) {
 	}
 	log, err := os.ReadFile(filepath.Join(home, "herdr.calls"))
 	want := "--session w472e4 pane report-metadata w1:p1 --source ailang-world --token run=" + herdrAction + "\n" +
-		"--session w472e4 api snapshot\n--session w472e4 pane run w1:p1 " + shellQuote(e.paths.Binary) + " operator-herdr-worker " + herdrAction + "\n"
+		"--session w472e4 api snapshot\n--session w472e4 pane run w1:p1 " + shellQuote(e.paths.Binary) + " operator-herdr-worker " + herdrAction + "\n--session w472e4 api snapshot\n"
 	if err != nil || string(log) != want {
 		t.Fatalf("fixed fake herdr argv = %q, want %q: %v", log, want, err)
 	}
 	run, err := os.ReadFile(filepath.Join(home, "run-observed"))
-	if err != nil || string(run) != "empty\n" {
-		t.Fatalf("fake must exercise the empty-success arm: %q %v", run, err)
+	if err != nil || string(run) != observed+"\n" {
+		t.Fatalf("fake must exercise its requested run arm: %q %v", run, err)
 	}
 	puts := func(context.Context, ...string) ([]byte, error) {
 		t.Fatal("invalid id reached herdr")

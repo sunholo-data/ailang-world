@@ -415,6 +415,11 @@ func (e serviceEnv) executeOperatorLaunch(proc context.Context, job operatorLaun
 	if a.Options.Headless != (job.tty == nil) {
 		return store.ErrOperatorConflict
 	}
+	if job.tty != nil {
+		if err := e.checkHerdr(ctx, c, a, row.ID); err != nil {
+			return err
+		}
+	}
 	lock := filepath.Join(in.sessions, row.Episode+".launch.lock")
 	if err := launchLockCheck(lock); err != nil {
 		return err

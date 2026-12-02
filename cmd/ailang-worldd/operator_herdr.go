@@ -187,7 +187,31 @@ func (e serviceEnv) runHerdrPane(ctx context.Context, job operatorLaunchJob, cal
 		return errOperatorHerdrUncertain
 	}
 	_, _ = call(ctx, "pane", "run", job.config.Herdr.Pane, shellQuote(e.paths.Binary)+" operator-herdr-worker "+id)
-	return errOperatorHerdrUncertain
+	return observeOperatorHerdr(ctx, job, call)
+}
+
+func observeOperatorHerdr(ctx context.Context, job operatorLaunchJob, call operatorHerdrCommand) error {
+	h, id := job.config.Herdr, job.row.ID
+	if err := h.snapshot(ctx, call, id); err != nil {
+		return errOperatorHerdrUncertain
+	}
+	ro, err := store.OpenCredentialsReadOnly(runnerDB(job.config.Credentials))
+	if err != nil {
+		return errOperatorHerdrUncertain
+	}
+	defer ro.Close()
+	launch, err := ro.ReadOperatorLaunch(ctx, id)
+	if err != nil || launch.Phase != "observed" || launch.NoSpawn {
+		return errOperatorHerdrUncertain
+	}
+	step, err := ro.OperatorStep(ctx, store.OperatorStepKey{Action: launch.Key.Action, Kind: "herdr-handoff", Identity: h.destination()})
+	var receipt store.OperatorLaunchReceipt
+	if err != nil || step.Phase != "observed" || step.Version != 2 || step.Owner != launch.Key.Owner ||
+		json.Unmarshal(step.Receipt, &receipt) != nil || receipt.Run != id || receipt.Executable != launch.Receipt.Executable ||
+		receipt.PID != launch.Receipt.PID || receipt.Birth != launch.Receipt.Birth || receipt.Status != "launched" {
+		return errOperatorHerdrUncertain
+	}
+	return nil
 }
 
 func (e serviceEnv) runOperatorHerdrWorker(args []string, out io.Writer, build, pane string) int {
@@ -223,6 +247,9 @@ func (e serviceEnv) executeHerdrWorker(proc context.Context, id string, out io.W
 	if err != nil || row.State != "running" || !verbs.EpisodeIDPattern.MatchString(row.Episode) {
 		return store.ErrOperatorConflict
 	}
+	if e.terminal.now() >= row.ExpiresAt {
+		return store.ErrOperatorExpired
+	}
 	ep, err := openRunnerLock(store.OperatorEpisodeLockPath(c.Credentials, row.Episode), 0)
 	if err != nil {
 		return err
@@ -233,6 +260,12 @@ func (e serviceEnv) executeHerdrWorker(proc context.Context, id string, out io.W
 		return err
 	}
 	defer life.Close()
+	if lock, err := openRunnerLock(c.Credentials+".operator-runner.lock", 0); err == nil {
+		lock.Close()
+		return store.ErrOperatorRunner
+	} else if !errors.Is(err, syscall.EWOULDBLOCK) {
+		return store.ErrOperatorRunner
+	}
 	h, err := ro.OperatorHeartbeat(ctx)
 	if err != nil || h.Owner.Nonce != row.Owner || !h.Available(build, "start", e.terminal.now()) {
 		return store.ErrOperatorRunner
@@ -240,9 +273,6 @@ func (e serviceEnv) executeHerdrWorker(proc context.Context, id string, out io.W
 	_, a, err := ro.ReadOperatorSpawnInput(ctx, id)
 	if err != nil || a.Options.Headless {
 		return store.ErrOperatorConflict
-	}
-	if err := e.checkHerdr(ctx, c, a, id); err != nil {
-		return err
 	}
 	path := e.herdrTicket(id)
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
