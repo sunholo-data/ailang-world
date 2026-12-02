@@ -28,6 +28,7 @@ import (
 
 func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 	b := startPasskeyBrowser(t)
+	t.Setenv("HOME", t.TempDir())
 	x := newFinishRoute(t)
 	f, ctx, start := x.f, x.ctx, x.start
 	srv := x.srv
@@ -107,8 +108,14 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 	}
 
 	open("/surface")
-	wait(`Boolean(window.World)`)
-	wait(`(() => { window.__posts=0; const original=window.fetch.bind(window);
+	wait(`Boolean(window.World) && document.readyState==='complete'`)
+	wait(`(() => {
+  window.__firstEnter=[];
+  document.addEventListener('keydown', e => {
+    if (e.key==='Enter') window.__firstEnter.push({target:e.target.id, active:document.activeElement?.id,
+      value:e.target.id==='addr'?e.target.value:'', trusted:e.isTrusted});
+  }, true);
+  window.__posts=0; const original=window.fetch.bind(window);
   window.fetch=(path, options) => { if (path==='/surface/operator-actions' && options?.method==='POST') window.__posts++; return original(path, options); };
   return true; })()`)
 	enter(line)
@@ -119,7 +126,8 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 		// Attribution for the load-sensitive first bar entry: what the page shows and when it asked.
 		var page string
 		_ = b.call(&page, "waitFor", map[string]any{"expression": `JSON.stringify({hmsg: document.getElementById('hmsg')?.textContent,
-  verb: document.getElementById('verb')?.textContent, asks: performance.getEntriesByType('resource').filter(e => e.name.includes('/surface/verb.json')).map(e => [Math.round(e.startTime), Math.round(e.duration)])})`})
+  verb: document.getElementById('verb')?.textContent, active:document.activeElement?.id,
+  focused:document.hasFocus(), ready:document.readyState, enter:window.__firstEnter, asks: performance.getEntriesByType('resource').filter(e => e.name.includes('/surface/verb.json')).map(e => [Math.round(e.startTime), Math.round(e.duration)])})`})
 		t.Fatalf("the finish review never showed in the browser: %v\n%s", err, page)
 	}
 	counts([4]int{0, 0, 0, 1})
@@ -268,6 +276,34 @@ func TestOperatorFinishWalkthroughInChrome(t *testing.T) {
 		t.Fatalf("the second gesture: card %+v row %+v %v %v", v, v3, ok, err)
 	}
 	counts([4]int{1, 1, 0, 3})
+	t.Run("decided-unread", func(t *testing.T) {
+		probe := finishRechecks{f: f, start: start, bare: x.bare, trace: x.trace, effectTrace: x.effectTrace, checks: x.checks, outcomes: x.outcomes}
+		admin := presetGit(t, x.repo, "-C", f.path(), "rev-parse", "--absolute-git-dir")
+		observe := func() [32]byte {
+			return finishRecordFixtureFiles(t, f.creds, f.c.World, filepath.Join(f.path(), ".git"),
+				filepath.Join(admin, "HEAD"), filepath.Join(admin, "index"), filepath.Join(admin, "gitdir"),
+				filepath.Join(admin, "commondir"), filepath.Join(x.repo.repo, ".git", "config"), filepath.Join(f.home, "gh-call-log"))
+		}
+		before, effects, rows := observe(), probe.state(t), probe.cardRows(t)
+		refs := func() string {
+			return presetGit(t, x.repo, "--git-dir="+x.bare, "for-each-ref", "--format=%(refname) %(objectname)")
+		}
+		beforeRefs, records := refs(), *x.recordPosts
+		s := status()
+		open(path)
+		var href string
+		b.do(t, &href, "waitFor", map[string]any{"expression": `JSON.stringify([document.getElementById('operator-confirm').hidden, document.getElementById('operator-confirm').getAttribute('href')])`})
+		if href != "[true,null]" {
+			t.Fatalf("already decided card still offers confirmation: %s", href)
+		}
+		refreshed(false, issued)
+		if s.State != "awaiting-pr-confirmation" || s.ConfirmHref != "" || s.Reason != issued || status() != s ||
+			observe() != before || probe.state(t) != effects || probe.cardRows(t) != rows ||
+			refs() != beforeRefs || *x.recordPosts != records {
+			t.Fatalf("browser reads changed an approved but unread card: %+v", s)
+		}
+		counts([4]int{1, 1, 0, 3})
+	})
 
 	// The runner reads it back (S10c) on its next turn; the same action card shows the verified line.
 	var decision struct{ Payload []byte }

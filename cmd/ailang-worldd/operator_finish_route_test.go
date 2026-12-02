@@ -31,7 +31,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
-// newFinishRoute is TestOperatorFinishRouteWorker's rig, moved unchanged (S10e): a stopped fake launch
+// newFinishRoute is the route worker's S10e fixture, with the route capture and catalogue hooks: a stopped fake launch
 // with one approved change, a bare local remote, fake gh and git, the real daemon behind an httptest
 // server, and the fake daemon the runner reaches (check MCP, report, world objects by name only).
 func newFinishRoute(t *testing.T) *finishRoute {

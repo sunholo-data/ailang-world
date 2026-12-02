@@ -187,3 +187,82 @@ for (const [k,v] of [['post',c.post+'#'],['post',{toString:()=>c.post}],['digest
   assert.equal(ceremonyFor({...c,[k]:v},p),null,k);
 `)
 }
+
+func TestOperatorReviewDetachedLiveness(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Run("detached-and-superseded", func(t *testing.T) {
+		runOperatorScript(t, AppScript, `
+const assert = require('node:assert/strict');
+const {showOperatorReview} = require(process.argv[1]);
+const panel = {argv:['ailang-worldd','episode','finish','ep','--preset','p','--confirm-on-surface'],
+  catalogueGeneration:1, body:'fixture review'};
+async function press(connected, current) {
+  let click, writes=0, posts=0, navigation=0;
+  const node = () => ({value:'', append(){}, focus(){}, setAttribute(){}, addEventListener(event, fn) {
+    assert.equal(event, 'click'); click=fn;
+  }});
+  const body = {textContent:'fixture body', replaceWith(){}};
+  const el = {isConnected:true, querySelector(){return body;}};
+  let active=true;
+  showOperatorReview(panel, () => active, {
+    doc:{createElement:node}, show:()=>el, storage:{
+      getItem:()=>null, setItem(){ writes++; }, removeItem(){ writes++; }
+    },
+    fetch: async () => { posts++; throw Error('fixture loses reply'); },
+    assign: () => { navigation++; }, random: bytes => bytes, timeout: () => undefined,
+  });
+  assert.equal(typeof click,'function','the production click handler was installed');
+  el.isConnected=connected;
+  active=current;
+  await click();
+  return {writes,posts,navigation};
+}
+(async () => {
+  assert.deepEqual(await press(true,true),{writes:1,posts:1,navigation:0},'live control must submit once');
+  assert.deepEqual(await press(false,false),{writes:0,posts:0,navigation:0},'detached superseded panel sent a request');
+})().catch(err=>{ process.exitCode=1; console.error(err); });
+`)
+	})
+	t.Run("closed-current-after-post", func(t *testing.T) {
+		runOperatorScript(t, AppScript, `
+const assert = require('node:assert/strict');
+const {showOperatorReview} = require(process.argv[1]);
+const panel = {argv:['ailang-worldd','episode','finish','ep','--preset','p','--confirm-on-surface'],
+  catalogueGeneration:1, body:'fixture review'};
+const id = 'oa-' + 'a'.repeat(32), href = '/surface/operator-actions/' + id;
+const status = {v:1, id, href, statusHref:href+'/status.json', episode:'ep', kind:'finish',
+  state:'requested', now:1001, createdAt:1001, expiresAt:1601};
+async function submit(close) {
+  let click, reply, posts=0, draft=null;
+  const destinations = [];
+  const node = () => ({value:'', append(){}, focus(){}, setAttribute(){}, addEventListener(event, fn) {
+    assert.equal(event, 'click'); click=fn;
+  }});
+  const body = {textContent:'fixture body', replaceWith(){}};
+  const el = {isConnected:true, querySelector(){return body;}};
+  // Closing a panel disconnects it without changing the bar turn.
+  showOperatorReview(panel, () => true, {
+    doc:{createElement:node}, show:()=>el, storage:{
+      getItem:()=>draft, setItem(_, value){ draft=value; }, removeItem(){ draft=null; }
+    },
+    fetch: () => { posts++; return new Promise(resolve => { reply=resolve; }); },
+    assign: path => { destinations.push(path); }, random: bytes => bytes, timeout: () => undefined,
+  });
+  const pending = click();
+  assert.equal(posts,1);
+  const originalDraft = draft;
+  assert.equal(typeof originalDraft,'string');
+  if (close) el.isConnected=false;
+  reply({status:200,json:async () => status});
+  await pending;
+  return {destinations,posts,draftCleared:draft===null,draftRetained:draft===originalDraft};
+}
+(async () => {
+  assert.deepEqual(await submit(false),{destinations:[href],posts:1,draftCleared:true,draftRetained:false},
+    'the live exact reply must navigate and clear its reconnect draft');
+  assert.deepEqual(await submit(true),{destinations:[],posts:1,draftCleared:false,draftRetained:true},
+    'closed current panel consumed the late reply');
+})().catch(err=>{ process.exitCode=1; console.error(err); });
+`)
+	})
+}
