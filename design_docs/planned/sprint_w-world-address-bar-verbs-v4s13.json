@@ -1,0 +1,481 @@
+{
+  "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+  "design_revision": "r1 (quorum r2 PROCEED 3/3, 2026-11-18)",
+  "queue_row": 243,
+  "phase": "sprint-plan",
+  "iteration": 474,
+  "sprint": "S13",
+  "sprint_number": 13,
+  "sprint_id": "w-world-address-bar-verbs-v4s13",
+  "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s13-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "0026a22dd560efd8e074fc49906156623678d537",
+  "previous_sprint": "S12 (PR #795, merge 365d5a63)",
+  "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+  "cap_changed_lines": 1400,
+  "outcome": "A",
+  "gate": "controller outside acceptance pending",
+  "outcome_reason": "M1–M2 carry K1, K3/K3b, J25b, J08, OBS, HERDR and CHROME within 1,400 changed lines. No cut. The controller runs the live and whole-package legs outside.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Catalogue, admission and ticket ownership",
+      "files": 5,
+      "added": 84,
+      "deleted": 26,
+      "changed_lines_cumulative": 110,
+      "increment": 110,
+      "unfiltered_lines": 110,
+      "sketch_lines": 0,
+      "executor_fence": "diff M1",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "cmd/ailang-worldd/operator_catalogue_test.go",
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_guards_test.go",
+        "host/daemon/surface_operator_herdr_test.go",
+        "host/store/operator_herdr_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Single observation and live hand-off",
+      "files": 16,
+      "added": 651,
+      "deleted": 63,
+      "changed_lines_cumulative": 714,
+      "increment": 604,
+      "unfiltered_lines": 714,
+      "sketch_lines": 0,
+      "executor_fence": "diff M2",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "cmd/ailang-worldd/main_test.go",
+        "cmd/ailang-worldd/operator_activation_test.go",
+        "cmd/ailang-worldd/operator_catalogue_test.go",
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_guards_test.go",
+        "cmd/ailang-worldd/operator_herdr_live_test.go",
+        "cmd/ailang-worldd/operator_herdr_window_test.go",
+        "cmd/ailang-worldd/operator_launch.go",
+        "cmd/ailang-worldd/operator_service_test.go",
+        "cmd/ailang-worldd/operator_worktree_test.go",
+        "cmd/ailang-worldd/passkey_page_driver_confine_darwin_test.go",
+        "cmd/ailang-worldd/service_test.go",
+        "cmd/ailang-worldd/testdata/passkey_cdp.mjs",
+        "host/daemon/surface_operator_herdr_test.go",
+        "host/daemon/workbench_live_chrome_test.go",
+        "host/store/operator_herdr_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "K1-store",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrReviewAbsent",
+      "selector": "^TestOperatorHerdrReviewAbsent$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge K1. The absent catalogue key looks ready.",
+      "edits": [
+        [
+          "host/store/operator_review.go",
+          "\treturn OperatorHerdrReview{Block: \"executable\"}\n}",
+          "\treturn OperatorHerdrReview{}\n}"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "K1-surface",
+      "pkg": "host/daemon",
+      "name": "TestOperatorHerdrSurface/absent-key",
+      "selector": "^TestOperatorHerdrSurface$/^absent-key$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Judge K1. The absent catalogue key looks ready.",
+      "edits": [
+        [
+          "host/store/operator_review.go",
+          "\treturn OperatorHerdrReview{Block: \"executable\"}\n}",
+          "\treturn OperatorHerdrReview{}\n}"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "K3",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorLaunchWorker/catalogue/published-herdr",
+      "selector": "^TestOperatorLaunchWorker$/^catalogue$/^published-herdr$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Both judge IDs are the same never-publish edit.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_catalogue.go",
+          "if len(items) != 0 {",
+          "if false {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "K3b",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorLaunchWorker/catalogue/published-herdr",
+      "selector": "^TestOperatorLaunchWorker$/^catalogue$/^published-herdr$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Both judge IDs are the same never-publish edit.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_catalogue.go",
+          "if len(items) != 0 {",
+          "if false {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "K2",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorLaunchWorker/catalogue/Agent",
+      "selector": "^TestOperatorLaunchWorker$/^catalogue$/^Agent$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Existing unpublished control. Unconditionally add _herdr.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_catalogue.go",
+          "if len(items) != 0 {",
+          "if true {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "J25b",
+      "pkg": "host/store",
+      "name": "TestOperatorHerdrAdmission/missing-destination",
+      "selector": "^TestOperatorHerdrAdmission$/^missing-destination$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge J25b. Accept an interactive start with only the configuration digest.",
+      "edits": [
+        [
+          "host/store/operator_review.go",
+          "mintFact(a, \"launch_destination\") != \"\" && ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "J08",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat",
+      "selector": "^TestOperatorHerdrTicketStat$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Judge J08 translated into the equivalent positive predicate. Drop only the uid check.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "int(st.Sys().(*syscall.Stat_t).Uid) == uid && ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "OBS-LEGACY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Report the old uncertain class on an accepted call with a reservation pending.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrPending",
+          "if launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrUncertain"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "OBS-LOG",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Return pending internally but keep the old runner log line.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_launch.go",
+          "return errOperatorHerdrPending.Error()",
+          "return \"blocked or uncertain; inspect service runner launch-status\""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "OBS-TRANSPORT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/transport-error",
+      "selector": "^TestOperatorHerdrObservationWording$/^transport-error$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Treat a failed pane transport as an acknowledged request.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if runErr != nil && errors.Is(observed, errOperatorHerdrPending) {",
+          "if runErr != nil && false {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "OBS-DOUBLE-READ",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Add a second read-only observation. This mutant still dispatches once.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "observed := observeOperatorHerdr(ctx, job, call)",
+          "observed := observeOperatorHerdr(ctx, job, call)\n\t_ = observeOperatorHerdr(ctx, job, call)"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "OBS-LOSE-EXACT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrAdoptionTuple/lost-reply-exact-receipt",
+      "selector": "^TestOperatorHerdrAdoptionTuple$/^lost-reply-exact-receipt$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Downgrade an exact observed receipt if pane run returned an error.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if runErr != nil && errors.Is(observed, errOperatorHerdrPending) {",
+          "if runErr != nil {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "HERDR-ADOPT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLiveHandoff",
+      "selector": "^TestOperatorHerdrLiveHandoff$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Refuse adoption even after verifying the exact live tuple.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "\treturn nil\n}\n\nfunc (e serviceEnv) runOperatorHerdrWorker",
+          "\treturn errOperatorHerdrUncertain\n}\n\nfunc (e serviceEnv) runOperatorHerdrWorker"
+        ]
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "HERDR-CLIENT-LEN",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLiveSocketLength",
+      "selector": "^TestOperatorHerdrLiveSocketLength$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Check the API socket length alone and overlook the longer client socket.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr_live_test.go",
+          "client := filepath.Join(filepath.Dir(api), \"herdr-client.sock\")\n\tfor _, socket := range []string{client, api} {",
+          "for _, socket := range []string{api} {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "HERDR-HOME-GUARD",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLiveGuard/wrong-home",
+      "selector": "^TestOperatorHerdrLiveGuard$/^wrong-home$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Only used with a fake executable. Accept the wrong caller HOME.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr_live_test.go",
+          "[ \"${HOME:-}\" = \"$private\" ] && [ -d \"$private\" ]",
+          "[ -d \"$private\" ]"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "HERDR-SESSION-GUARD",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLiveGuard/wrong-session",
+      "selector": "^TestOperatorHerdrLiveGuard$/^wrong-session$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Only used with a fake executable. Omit the private session equality check.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr_live_test.go",
+          "[ \"$1\" = --session ] && [ \"$2\" = s13 ] || exit 91",
+          "[ \"$1\" = --session ] || exit 91"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "HERDR-BARE-GUARD",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLiveGuard/bare-verb",
+      "selector": "^TestOperatorHerdrLiveGuard$/^bare-verb$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Only used with a fake executable. Demonstrates the shell's early invalid-scope fence and exact exit class.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr_live_test.go",
+          "[ \"$#\" -ge 3 ] && [ \"$1\" = --session ] && [ \"$2\" = s13 ] || exit 91",
+          "if [ \"$#\" -ge 3 ]; then [ \"$1\" = --session ] && [ \"$2\" = s13 ] || exit 91; fi"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-HOME",
+      "pkg": "host/daemon",
+      "name": "TestWorkbenchChromeUsesMockKeychain",
+      "selector": "^TestWorkbenchChromeUsesMockKeychain$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Restore inherited HOME for the fake Chrome child.",
+      "edits": [
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          "\"HOME=\"+home,",
+          "\"HOME=\"+os.Getenv(\"HOME\"),"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-CFFIXED",
+      "pkg": "host/daemon",
+      "name": "TestWorkbenchChromeUsesMockKeychain",
+      "selector": "^TestWorkbenchChromeUsesMockKeychain$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Drop the CFFIXED_USER_HOME override so the fake Chrome child inherits it.",
+      "edits": [
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          "key != \"CFFIXED_USER_HOME\" && ",
+          ""
+        ],
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          "\t\t\"CFFIXED_USER_HOME=\"+home,\n",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-KEYCHAIN",
+      "pkg": "host/daemon",
+      "name": "TestWorkbenchChromeUsesMockKeychain",
+      "selector": "^TestWorkbenchChromeUsesMockKeychain$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove the mock-keychain switch from the fake Chrome child.",
+      "edits": [
+        [
+          "host/daemon/workbench_live_chrome_test.go",
+          "\"--use-mock-keychain\", ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    }
+  ],
+  "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/mutants.disposition.ledger",
+  "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/named-mutants.sh",
+  "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/named-mutant-ids.txt",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/stem-list-M2.txt",
+  "stem_count": 26,
+  "stem_negative_control": "Exact Go JSON presence check raises on a missing production-stem test.",
+  "stage_trees": {
+    "M1": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/st-M1",
+    "M2": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/st-M2"
+  },
+  "outside": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/outside.sh",
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "guards": "Paired fast guards and AIL; remaining socket, HTTP and instrument rows PENDING-OUTSIDE",
+    "race": "Whole store plain/race paired in fast. Whole cmd and daemon plain/race PENDING-OUTSIDE.",
+    "verify_ail": "Pinned 0.64.1, private state/cache; baseline and stage in extracted apply",
+    "executor_rehearsal": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/revision-3/apply-final.log",
+    "bash_3_2_rehearsals": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/revision-3/tool-audit.log",
+    "stem_check_m2": "Full-cmd presence assertion in gates.py; outside verdict pending.",
+    "iteration_474": {
+      "whole_pristine": "/Users/voightkampff/.ailang/state/world-iter474/base",
+      "judge": "/Users/voightkampff/.ailang/state/world-iter473/evaluator-r2.md",
+      "e4": "/Users/voightkampff/.ailang/state/world-iter472/e4-readings.md",
+      "pending": "outside.sh all",
+      "fast_mutants_killed": 18,
+      "pending_outside_mutants": [
+        "K1-surface",
+        "HERDR-ADOPT"
+      ]
+    }
+  },
+  "resumed_from_iteration": 473,
+  "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/mutants.disposition.ledger",
+  "pending_mutant_compile_ledgers": [
+    "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/mutants-M1-compile-outside.e_m_e8u6/mutants.ledger",
+    "/Users/voightkampff/.ailang/state/world-iter474/plan-scratch/mutants-M2-compile-outside.mur42ykb/mutants.ledger"
+  ]
+}
