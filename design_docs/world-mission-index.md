@@ -12,8 +12,9 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
-| 473 | 2026-12-02 | row 243 V4 sprint 12 LANDED (PR #795, merge `365d5a63`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the confined herdr hand-off — fixed adapter, fail-closed blockers, reservation before dispatch, single-use ticket, exact-receipt adoption, no replay, TTY required; resumed from iteration 472 (died on a rig reboot); judge sonnet r1 FAIL 58 → r2 PASS 83 [PRODUCT] |
-| 471 | 2026-12-02 | row 243 V4 sprint 11m LANDED (PR #793, merge `ea65c895`), round 1, outcome A (M1 + M2 + M3), test only (production diff empty): judge-470's six survivors die at named rows... |
+| 474 | 2026-12-02 | row 243 V4 sprint 13 LANDED (PR #802, merge `85b5fa6f`), round 1, outcome A (M1 + M2): the judge-473 carries — an absent `_herdr` key reads as bloc... |
+| 473 | 2026-12-02 | row 243 V4 sprint 12 LANDED (PR #795, merge `365d5a63`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the confined herdr hand-off — a fixed her... |
+| 471 | 2026-12-02 | row 243 V4 sprint 11m LANDED (PR #793, merge `ea65c895`), round 1, outcome A (M1 + M2 + M3), test only (production diff empty): judge-470's six sur... |
 | 470 | 2026-12-02 | row 243 V4 sprint 11l LANDED (PR #790, merge `bee1722b`), round 2, outcome A (M1 + M2 + M3), test only (production diff empty): the landed runner-h... |
 | 469 | 2026-12-02 | row 243 V4 sprint 11k LANDED (PR #788, merge `fadbff8e`), round 1, outcome A as cut, test only (production diff empty): judge-468's thirteen surviv... |
 | 468 | 2026-12-01 | row 243 V4 sprint 11j LANDED (PR #786, merge `2f5d6d57`), round 1, outcome A: every `TestOperatorFinishRouteWorker` subtest is selectable by `-run`... |
