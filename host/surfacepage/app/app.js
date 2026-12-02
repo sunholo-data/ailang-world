@@ -503,6 +503,65 @@
     </div>`;
   }
 
+  const WS_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+  function isSafeWorkspacePath(p) {
+    if (typeof p !== 'string' || p.length === 0 || p.length > 256) return false;
+    if (p.startsWith('/') || p.startsWith('-') || p.startsWith('//')) return false;
+    if (p.includes('\\') || /[\x00-\x1f\x7f]/.test(p)) return false;
+    if (WS_SCHEME_RE.test(p)) return false;
+    if (p === '..' || p.startsWith('../') || p.endsWith('/..') || p.includes('/../')) return false;
+    return true;
+  }
+
+  function cleanWorkspacePath(raw) {
+    let s = String(raw || '').trim();
+    while (s.startsWith('./')) s = s.slice(2);
+    return isSafeWorkspacePath(s) ? s : '';
+  }
+
+  function defaultOutputDirOf(entry) {
+    const rawOutputs = Array.isArray(entry?.outputs) ? entry.outputs : [];
+    for (const o of rawOutputs) {
+      const glob = String(typeof o === 'string' ? o : (o?.glob || '')).trim();
+      if (!glob) continue;
+      const wild = glob.search(/[*?[{]/);
+      const base = wild >= 0 ? glob.slice(0, wild) : glob;
+      let dir = '';
+      if (base.endsWith('/')) dir = base;
+      else {
+        const slash = base.lastIndexOf('/');
+        if (slash >= 0) dir = base.slice(0, slash + 1);
+      }
+      const clean = cleanWorkspacePath(dir);
+      if (clean) return clean;
+    }
+    return '';
+  }
+
+  // appRunTaskBrief builds a clean structured task brief for WorldComposer.openForApp.
+  function appRunTaskBrief(entry, opts = {}) {
+    const title = String(entry?.title || entry?.name || 'World app').trim();
+    const name = String(entry?.name || '').trim();
+    const rawInputs = Array.isArray(opts?.inputs) ? opts.inputs : [];
+    const inputs = [];
+    for (const item of rawInputs) {
+      const clean = cleanWorkspacePath(item);
+      if (clean && !inputs.includes(clean)) inputs.push(clean);
+    }
+    const outputDir = cleanWorkspacePath(opts?.outputDir || '');
+    const notes = String(opts?.notes || '').trim();
+    const head = name && title !== name ? `Run ${title} (${name})` : `Run ${title}`;
+    const lines = [head];
+    if (inputs.length) lines.push(`Inputs: ${inputs.join(', ')}`);
+    if (outputDir) lines.push(`Output folder: ${outputDir}`);
+    if (notes) lines.push(`Instructions: ${notes}`);
+    if (!inputs.length && !outputDir && !notes && entry?.summary) {
+      lines.push(String(entry.summary).trim());
+    }
+    return lines.join('\n');
+  }
+
   // appWorkspaceRunsOf collects all real episodes in D belonging to a published app entry.
   function appWorkspaceRunsOf(entry, D) {
     if (!entry || !entry.name) return [];
@@ -514,15 +573,20 @@
       byEpisode.set(r.episode, {
         id: r.id || '',
         nodeId: r.nodeId || (typeof r.id === 'string' && !r.id.startsWith('apps:run:') ? r.id : ''),
+        lane: r.lane || r.brane || '',
+        brane: r.brane || r.lane || '',
         episode: r.episode,
         at: r.at || '',
         rel: r.rel || '',
         live: Boolean(r.live),
+        source: r.source || (r.live ? 'episode-write' : 'committed'),
         status: r.status || '',
         agent: r.agent || '',
         model: r.model || '',
         files: Array.isArray(r.files) ? r.files : [],
         landedFiles: Array.isArray(r.landedFiles) ? r.landedFiles : [],
+        checks: Array.isArray(r.checks) ? r.checks : [],
+        a2uiView: r.a2uiView || r.view || null,
       });
     }
     const nameRe = new RegExp('World app:\\s*' + entry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
@@ -536,19 +600,26 @@
           || nameRe.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '));
         if (!matched) continue;
         const prev = byEpisode.get(s.episode) || {};
+        const runChecks = Array.isArray(s.run?.checks) && s.run.checks.length
+          ? s.run.checks
+          : (Array.isArray(s.checks) && s.checks.length ? s.checks : (prev.checks || []));
         byEpisode.set(s.episode, {
           id: prev.id || s.id,
           nodeId: s.id || prev.nodeId || '',
           lane: lane.key || prev.lane || '',
+          brane: lane.key || prev.brane || prev.lane || '',
           episode: s.episode,
           at: s.startedAt || s.at || prev.at || '',
           rel: s.rel || prev.rel || '',
           live: Boolean(s.open?.sessionLive || s.sessionLive || prev.live),
+          source: s.kind === 'open' ? 'episode-write' : (prev.source || 'committed'),
           status: s.open?.label || prev.status || (s.kind === 'open' ? 'open episode' : 'completed'),
           agent: s.agent || prev.agent || '',
           model: s.model || prev.model || '',
           files: Array.isArray(s.files) && s.files.length ? s.files : (prev.files || []),
           landedFiles: Array.isArray(s.landedFiles) && s.landedFiles.length ? s.landedFiles : (prev.landedFiles || []),
+          checks: runChecks,
+          a2uiView: s.a2uiView || s.open?.a2uiView || prev.a2uiView || null,
         });
       }
     }
@@ -564,37 +635,147 @@
 
   function workspaceRunFilesOf(run, liveData) {
     const seen = new Map();
-    const add = (path, label) => {
+    const add = (path, label, source) => {
       if (typeof path !== 'string' || !path.trim()) return;
       const p = path.trim();
-      if (!seen.has(p)) seen.set(p, { path: p, label: label || '' });
+      if (!seen.has(p)) seen.set(p, { path: p, label: label || '', source: source || 'committed' });
     };
     for (const f of (Array.isArray(run?.landedFiles) ? run.landedFiles : [])) {
       const p = typeof f === 'string' ? f : f?.path;
       const st = typeof f === 'object' && f?.status ? (FILE_STATUS.get(f.status) || f.status) : 'committed';
-      add(p, st);
+      add(p, st, 'committed');
     }
+    const defaultSrc = run?.source || (run?.live ? 'episode-write' : 'committed');
     for (const f of (Array.isArray(run?.files) ? run.files : [])) {
       const p = typeof f === 'string' ? f : f?.path;
       const st = typeof f === 'object' && f?.status ? (FILE_STATUS.get(f.status) || f.status) : 'changed';
-      add(p, st);
+      add(p, st, defaultSrc);
     }
     for (const item of (Array.isArray(liveData?.entries) ? liveData.entries : [])) {
       if (!item || typeof item.target !== 'string') continue;
       const t = item.target.trim();
       if (!t || /\s/.test(t) || (!t.includes('/') && !/\.[a-z0-9]{1,8}$/i.test(t))) continue;
-      add(t, item.tool || item.kind || 'touched');
+      add(t, item.tool || item.kind || 'touched', 'episode-write');
     }
     return [...seen.values()];
   }
 
+  function normalizeCheckVerdict(raw) {
+    if (raw === true) return 'passed';
+    if (raw === false) return 'failed';
+    const v = String(raw || '').trim().toLowerCase();
+    if (v === 'pass' || v === 'passed' || v === 'ok' || v === 'success') return 'passed';
+    if (v === 'fail' || v === 'failed' || v === 'error') return 'failed';
+    return 'not_run';
+  }
+
+  function workspaceChecksOf(entry, run, liveData) {
+    const byName = new Map();
+    const record = list => {
+      if (!Array.isArray(list)) return;
+      for (const c of list) {
+        if (!c) continue;
+        const name = typeof c === 'string' ? c.trim() : String(c.name || c.id || '').trim();
+        if (!name) continue;
+        const verdict = typeof c === 'string'
+          ? 'not_run'
+          : normalizeCheckVerdict(c.verdict ?? c.result ?? c.status ?? c.passed);
+        if (!byName.has(name) || byName.get(name) === 'not_run') {
+          byName.set(name, verdict);
+        }
+      }
+    };
+    record(liveData?.checks);
+    record(run?.checks);
+    for (const c of (Array.isArray(entry?.checks) ? entry.checks : [])) {
+      const name = typeof c === 'string' ? c.trim() : String(c?.name || '').trim();
+      if (name && !byName.has(name)) byName.set(name, 'not_run');
+    }
+    return [...byName.entries()].map(([name, verdict]) => ({ name, verdict }));
+  }
+
+  const WS_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif']);
+
+  function workspaceOutputPreviewHTML(run, file, preview) {
+    if (!file || !file.path) return '';
+    const ext = fileExt(file.path);
+    const isImg = WS_IMAGE_EXTS.has(ext);
+    const isMd = ext === '.md' || ext === '.markdown';
+    const brane = run?.brane || run?.lane || '';
+    const node = run?.nodeId || '';
+    const source = file.source || run?.source || (run?.live ? 'episode-write' : 'committed');
+    const url = preview?.blobUrl || (brane && node ? blobPath(brane, node, file.path, 'after', source) : '');
+    const ctx = brane && node ? { brane, node, source } : null;
+    const downloadLink = url ? `<a class="ws-preview-dl" href="${esc(url)}" download>Download</a>` : '';
+    let body = '';
+    if (preview?.loading) {
+      body = '<p class="ws-muted">Loading output preview…</p>';
+    } else if (preview?.error) {
+      body = `<p class="ws-muted">${esc(preview.error)}</p>`;
+    } else if (preview?.evidence) {
+      if (preview.evidence.kind === 'text' && isMd && typeof preview.evidence.text === 'string') {
+        body = `<div class="ws-md-preview file-markdown">${renderMarkdownHTML(preview.evidence.text)}</div>`;
+      } else {
+        body = `<div class="ws-file-preview-box">${filePreviewHTML(preview.evidence, ctx)}</div>`;
+      }
+    } else if (isImg && url) {
+      body = `<div class="ws-file-preview-box">${filePreviewHTML({ path: file.path, kind: 'image', status: 'A', sourceLabel: 'Output preview' }, ctx)}</div>`;
+    } else if (typeof preview?.text === 'string') {
+      if (isMd) {
+        body = `<div class="ws-md-preview file-markdown">${renderMarkdownHTML(preview.text)}</div>`;
+      } else if (ext === '.json' && preview.text.trim()) {
+        let formatted = preview.text;
+        try { formatted = JSON.stringify(JSON.parse(preview.text), null, 2); } catch (_) {}
+        body = `<pre class="ws-preview-code"><code>${esc(formatted)}</code></pre>`;
+      } else {
+        body = `<div class="ws-file-preview-box">${filePreviewHTML({ path: file.path, kind: 'text', text: preview.text, sourceLabel: 'Output preview' }, ctx)}</div>`;
+      }
+    } else if (url) {
+      body = '<p class="ws-muted">Select this file to load its output preview.</p>';
+    } else {
+      body = '<p class="ws-muted">Preview will appear once World records this output state.</p>';
+    }
+    return `<div class="ws-output-preview" data-ws-preview-pane="${esc(file.path)}">
+      <div class="ws-preview-head"><code class="mono">${esc(file.path)}</code>${downloadLink}</div>
+      <div class="ws-preview-body">${body}</div>
+    </div>`;
+  }
+
+  function workspaceInputChipsHTML(inputs) {
+    const list = Array.isArray(inputs) ? inputs.map(cleanWorkspacePath).filter(Boolean) : [];
+    if (!list.length) return '';
+    return list.map(p => `<span class="ws-chip" data-ws-chip="${esc(p)}"><code class="mono">${esc(p)}</code><button type="button" class="ws-chip-x" data-ws-input-remove="${esc(p)}" aria-label="Remove ${esc(p)}">×</button></span>`).join('');
+  }
+
+  function workspaceQuickAddHTML(worktreeFiles, selectedInputs) {
+    const chosen = new Set(Array.isArray(selectedInputs) ? selectedInputs : []);
+    const candidates = (Array.isArray(worktreeFiles) ? worktreeFiles : [])
+      .map(cleanWorkspacePath)
+      .filter(p => p && !chosen.has(p))
+      .slice(0, 6);
+    if (!candidates.length) return '';
+    return `<span class="ws-quick-label">Recent files:</span>${candidates.map(p => `<button type="button" class="ws-quick-chip mono" data-ws-input-quick="${esc(p)}">+ ${esc(p)}</button>`).join('')}`;
+  }
+
   // appWorkspaceLiveHTML renders the right-hand Live Outputs & Activity panel for a published app.
-  function appWorkspaceLiveHTML(entry, run, liveData) {
+  function appWorkspaceLiveHTML(entry, run, liveData, opts = {}) {
     if (!run) {
-      return `<div class="ws-empty-outputs">
-        <p class="ws-empty-msg">Outputs and verification results will appear here once you run this app.</p>
+      const inputs = (Array.isArray(opts?.inputs) ? opts.inputs : []).map(cleanWorkspacePath).filter(Boolean);
+      const outputDir = cleanWorkspacePath(opts?.outputDir !== undefined ? opts.outputDir : defaultOutputDirOf(entry));
+      const inputsSummary = inputs.length
+        ? `<div class="ws-ready-inputs"><span class="ws-ready-k">Selected inputs</span><div class="ws-ready-chips">${inputs.map(p => `<code class="ws-ready-pill mono">${esc(p)}</code>`).join('')}</div></div>`
+        : '<p class="ws-empty-msg">Add input files or a folder on the left, or launch directly to start a confined run.</p>';
+      const destSummary = outputDir
+        ? `<p class="ws-ready-dest">Verified outputs will appear here from <code class="mono">${esc(outputDir)}</code> once the run finishes.</p>`
+        : '<p class="ws-ready-dest">Verified outputs and check results will appear here once you run this app.</p>';
+      return `<div class="ws-empty-outputs" data-ws-ready="1">
+        <h4 class="ws-ready-title">Ready to run</h4>
+        <div class="ws-ready-summary" data-ws-ready-summary="1">
+          ${inputsSummary}
+          ${destSummary}
+        </div>
         <div class="ws-empty-actions">
-          <button type="button" class="a2ui-action-btn" data-ws-mockup="${esc(entry?.name || '')}">View static UI mockup</button>
+          <button type="button" class="a2ui-action-btn ws-secondary-btn" data-ws-mockup="${esc(entry?.name || '')}">View static UI mockup</button>
         </div>
       </div>`;
     }
@@ -621,42 +802,80 @@
       ? `<button type="button" class="ws-timeline-btn" data-ws-open-timeline="${esc(timelineId)}">Open in Timeline →</button>`
       : '';
     const files = workspaceRunFilesOf(run, liveData);
-    const filesHTML = files.length
-      ? `<ul class="ws-files-list">${files.slice(0, 12).map(f => `<li class="ws-file-row"><code class="mono">${esc(f.path)}</code>${f.label ? `<span class="ws-file-tag">${esc(f.label)}</span>` : ''}</li>`).join('')}</ul>`
-      : '<p class="ws-muted">No files or outputs recorded yet for this run.</p>';
+    const checks = workspaceChecksOf(entry, run, liveData);
+    const a2uiView = run.a2uiView || liveData?.a2uiView || liveData?.view || null;
+    const activeTab = opts?.activeTab === 'outputs' || opts?.activeTab === 'activity'
+      ? opts.activeTab
+      : (files.length > 0 || a2uiView ? 'outputs' : ((run.live || liveData?.live) ? 'activity' : 'outputs'));
 
-    let activityHTML = '';
-    if (!liveData) {
-      activityHTML = '<p class="ws-muted">Loading live episode activity from World records…</p>';
-    } else if (liveData.unavailable || liveData.error) {
-      activityHTML = `<p class="ws-muted">${esc(liveData.reason || 'Live episode feed is unavailable.')}</p>`;
+    let tabBodyHTML = '';
+    if (activeTab === 'outputs') {
+      const selectedFilePath = opts?.selectedFile && files.some(f => f.path === opts.selectedFile)
+        ? opts.selectedFile
+        : (files[0]?.path || '');
+      const selectedFileObj = files.find(f => f.path === selectedFilePath) || null;
+      const previewObj = opts?.filePreview && opts.filePreview.path === selectedFilePath ? opts.filePreview : null;
+      const a2uiHTML = a2uiView ? '<div class="ws-a2ui-host" data-ws-a2ui="1"></div>' : '';
+      const filesHTML = files.length
+        ? `<div class="ws-files-list" role="list">${files.slice(0, 16).map(f => {
+            const isSel = f.path === selectedFilePath;
+            return `<button type="button" class="ws-file-row${isSel ? ' is-selected' : ''}" data-ws-preview-file="${esc(f.path)}" data-ws-preview-source="${esc(f.source || 'committed')}" aria-pressed="${isSel ? 'true' : 'false'}"><code class="mono">${esc(f.path)}</code>${f.label ? `<span class="ws-file-tag">${esc(f.label)}</span>` : ''}</button>`;
+          }).join('')}</div>${selectedFileObj ? workspaceOutputPreviewHTML(run, selectedFileObj, previewObj) : ''}`
+        : '<p class="ws-muted">No output files recorded yet for this run.</p>';
+      const checksHTML = checks.length
+        ? `<div class="ws-subsec">
+            <h4 class="ws-subsec-title">Checks</h4>
+            <ul class="ws-checks-list">${checks.map(c => `<li class="ws-check-row"><code class="mono">${esc(c.name)}</code><span class="ws-check-badge is-${esc(c.verdict)}" data-ws-check-verdict="${esc(c.verdict)}">${esc(c.verdict)}</span></li>`).join('')}</ul>
+          </div>`
+        : '';
+      tabBodyHTML = `<div class="ws-tab-panel" data-ws-panel="outputs">
+        ${a2uiHTML}
+        <div class="ws-subsec">
+          <h4 class="ws-subsec-title">Output files</h4>
+          ${filesHTML}
+        </div>
+        ${checksHTML}
+      </div>`;
     } else {
-      const entries = Array.isArray(liveData.entries) ? liveData.entries : [];
-      if (!entries.length) {
-        activityHTML = '<p class="ws-muted">No committed World steps recorded for this episode yet.</p>';
+      let activityHTML = '';
+      if (!liveData) {
+        activityHTML = '<p class="ws-muted">Loading live episode activity from World records…</p>';
+      } else if (liveData.unavailable || liveData.error) {
+        activityHTML = `<p class="ws-muted">${esc(liveData.reason || 'Live episode feed is unavailable.')}</p>`;
       } else {
-        const recent = entries.slice(-24).reverse();
-        activityHTML = `<ol class="ws-activity-list">${recent.map(item => {
-          const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
-          const tm = convTimeOf(item.at);
-          const summaryHTML = item.summary
-            ? `<div class="ws-entry-summary">${esc(item.summary).replace(/\n/g, '<br>')}</div>`
-            : '';
-          const approvalLink = item.kind === 'approval-pending' && typeof item.ref === 'string' && item.ref.startsWith('/surface/')
-            ? `<a class="live-approval-link" href="${esc(item.ref)}">Review &amp; decide →</a>`
-            : '';
-          const toolMeta = [item.tool, item.target].filter(Boolean).join(' · ');
-          return `<li class="ws-activity-row" data-ws-kind="${esc(item.kind || 'step')}">
-            <div class="ws-activity-head">${liveActorBadge(actor)}<span class="ws-activity-title">${esc(item.title || item.kind || 'Step')}</span>${liveEntryStatusHTML(item.status)}${tm ? `<span class="ws-activity-time mono">${esc(tm)}</span>` : ''}</div>
-            ${toolMeta ? `<div class="ws-activity-meta mono">${esc(toolMeta)}</div>` : ''}
-            ${summaryHTML}
-            ${approvalLink}
-          </li>`;
-        }).join('')}</ol>`;
+        const entries = Array.isArray(liveData.entries) ? liveData.entries : [];
+        if (!entries.length) {
+          activityHTML = '<p class="ws-muted">No committed World steps recorded for this episode yet.</p>';
+        } else {
+          const recent = entries.slice(-24).reverse();
+          activityHTML = `<ol class="ws-activity-list">${recent.map(item => {
+            const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
+            const tm = convTimeOf(item.at);
+            const summaryHTML = item.summary
+              ? `<div class="ws-entry-summary">${esc(item.summary).replace(/\n/g, '<br>')}</div>`
+              : '';
+            const approvalLink = item.kind === 'approval-pending' && typeof item.ref === 'string' && item.ref.startsWith('/surface/')
+              ? `<a class="live-approval-link" href="${esc(item.ref)}">Review &amp; decide →</a>`
+              : '';
+            const toolMeta = [item.tool, item.target].filter(Boolean).join(' · ');
+            return `<li class="ws-activity-row" data-ws-kind="${esc(item.kind || 'step')}">
+              <div class="ws-activity-head">${liveActorBadge(actor)}<span class="ws-activity-title">${esc(item.title || item.kind || 'Step')}</span>${liveEntryStatusHTML(item.status)}${tm ? `<span class="ws-activity-time mono">${esc(tm)}</span>` : ''}</div>
+              ${toolMeta ? `<div class="ws-activity-meta mono">${esc(toolMeta)}</div>` : ''}
+              ${summaryHTML}
+              ${approvalLink}
+            </li>`;
+          }).join('')}</ol>`;
+        }
       }
+      tabBodyHTML = `<div class="ws-tab-panel" data-ws-panel="activity">
+        <div class="ws-subsec">
+          <h4 class="ws-subsec-title">Live activity</h4>
+          ${activityHTML}
+        </div>
+      </div>`;
     }
 
-    return `<div class="ws-run-detail" data-ws-selected-episode="${esc(run.episode)}">
+    return `<div class="ws-run-detail" data-ws-selected-episode="${esc(run.episode)}" data-ws-active-tab="${esc(activeTab)}">
       <div class="ws-run-bar">
         <div class="ws-run-bar-left">
           <code class="ws-run-ep mono">${esc(run.episode)}</code>
@@ -668,19 +887,16 @@
           ${timelineBtn}
         </div>
       </div>
-      <div class="ws-subsec">
-        <h4 class="ws-subsec-title">Files &amp; outputs</h4>
-        ${filesHTML}
+      <div class="ws-tabs" role="tablist" aria-label="Run view">
+        <button type="button" role="tab" class="ws-tab${activeTab === 'outputs' ? ' is-active' : ''}" data-ws-tab="outputs" aria-selected="${activeTab === 'outputs' ? 'true' : 'false'}">Outputs${files.length ? `<span class="ws-tab-count">${files.length}</span>` : ''}</button>
+        <button type="button" role="tab" class="ws-tab${activeTab === 'activity' ? ' is-active' : ''}" data-ws-tab="activity" aria-selected="${activeTab === 'activity' ? 'true' : 'false'}">Live activity${calls > 0 ? `<span class="ws-tab-count">${calls}</span>` : ''}</button>
       </div>
-      <div class="ws-subsec">
-        <h4 class="ws-subsec-title">Activity</h4>
-        ${activityHTML}
-      </div>
+      ${tabBodyHTML}
     </div>`;
   }
 
   // appWorkspaceHTML renders the calm 2-column Real App Workspace for a published app.
-  function appWorkspaceHTML(entry, runs = [], selectedEpisode = '', liveData = null) {
+  function appWorkspaceHTML(entry, runs = [], selectedEpisode = '', liveData = null, opts = {}) {
     const list = Array.isArray(runs) ? runs : [];
     const selectedRun = (selectedEpisode ? list.find(r => r.episode === selectedEpisode) : null) || list[0] || null;
     const version = entry?.version || 1;
@@ -701,8 +917,16 @@
     const readinessText = launchPresets.length
       ? `Launch presets: ${launchPresets.map(p => (typeof p === 'string' ? p : (p?.name || p?.id || ''))).filter(Boolean).join(', ')}`
       : (launchReason || (entry?.launchable
-        ? 'Published in World registry — ready to launch a real confined episode.'
-        : 'Published in World registry — review grants and launch a real episode below.'));
+        ? 'Published in World registry — ready to launch a confined episode.'
+        : 'Published in World registry — review grants before launching.'));
+
+    const inputs = (Array.isArray(opts?.inputs) ? opts.inputs : []).map(cleanWorkspacePath).filter(Boolean);
+    const outputDir = cleanWorkspacePath(opts?.outputDir !== undefined ? opts.outputDir : defaultOutputDirOf(entry));
+    const notes = typeof opts?.notes === 'string' ? opts.notes : '';
+    const worktreeFiles = Array.isArray(opts?.worktreeFiles) ? opts.worktreeFiles : [];
+    const chipsHTML = workspaceInputChipsHTML(inputs);
+    const quickHTML = workspaceQuickAddHTML(worktreeFiles, inputs);
+    const configSummary = `Authority & config · ${grants.length} grant${grants.length === 1 ? '' : 's'}${entry?.agent ? ' · ' + entry.agent : ''}`;
 
     const runsHTML = list.length
       ? `<div class="ws-runs-list" role="list">${list.map(r => {
@@ -713,7 +937,7 @@
             <span class="ws-run-rel">${esc(r.rel || (r.at ? dayOf(r.at) : ''))}</span>
           </button>`;
         }).join('')}</div>`
-      : '<p class="ws-muted ws-runs-empty">No real runs yet — launch your first run above.</p>';
+      : '<p class="ws-muted ws-runs-empty">No recent runs yet — launch your first run above.</p>';
 
     return `<div class="a2ui-view ws-view" data-ws-app="${esc(entry?.name || '')}">
       <header class="ws-head">
@@ -725,27 +949,52 @@
       </header>
       <div class="a2ui-row a2ui-workspace">
         <div class="a2ui-column ws-left">
-          <section class="a2ui-card">
+          <section class="a2ui-card ws-run-card">
             <header class="a2ui-card-head">
-              <h3 class="a2ui-card-title">Run this app</h3>
+              <h3 class="a2ui-card-title">${esc(title)}</h3>
               <span class="a2ui-card-sub">Published · v${esc(String(version))}</span>
             </header>
             <div class="a2ui-card-body">
-              ${entry?.summary ? `<p class="a2ui-text">${esc(entry.summary)}</p>` : ''}
-              <div class="app-card-specs">
-                ${grants.length ? `<div class="app-card-spec"><span class="app-card-k">May use</span><span class="app-card-v">${pills(grants, '')}</span></div>` : ''}
-                ${outputs.length ? `<div class="app-card-spec"><span class="app-card-k">Outputs</span><span class="app-card-v">${pills(outputs, 'mono')}</span></div>` : ''}
-                ${checks.length ? `<div class="app-card-spec"><span class="app-card-k">Checks</span><span class="app-card-v">${pills(checks, 'mono')}</span></div>` : ''}
+              ${entry?.summary ? `<p class="ws-summary">${esc(entry.summary)}</p>` : ''}
+              <div class="ws-form">
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-input-field">Input files or folder</label>
+                  <div class="ws-input-row">
+                    <input id="ws-input-field" type="text" class="ws-input mono" data-ws-input-field="1" placeholder="e.g. docs/report.pdf or inbox/" autocomplete="off">
+                    <button type="button" class="ws-add-btn" data-ws-input-add="1">+ Add</button>
+                  </div>
+                  <div class="ws-input-err" data-ws-input-err="1" role="alert" hidden></div>
+                  <div class="ws-chips" data-ws-input-chips="1"${chipsHTML ? '' : ' hidden'}>${chipsHTML}</div>
+                  <div class="ws-quick-add" data-ws-quick-add="1"${quickHTML ? '' : ' hidden'}>${quickHTML}</div>
+                </div>
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-output-dir">Output folder</label>
+                  <input id="ws-output-dir" type="text" class="ws-input mono" data-ws-output-dir="1" value="${esc(outputDir)}" placeholder="e.g. out/">
+                </div>
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-notes">Instructions (optional)</label>
+                  <textarea id="ws-notes" class="ws-textarea" rows="2" data-ws-notes="1" placeholder="Any extra instructions for this run...">${esc(notes)}</textarea>
+                </div>
+                <div class="a2ui-row a2ui-actions-row">
+                  <button type="button" class="a2ui-action-btn a2ui-btn-primary" data-ws-launch="${esc(entry?.name || '')}">Launch run →</button>
+                </div>
               </div>
-              <p class="ws-readiness">${esc(readinessText)}</p>
-              <div class="a2ui-row a2ui-actions-row">
-                <button type="button" class="a2ui-action-btn a2ui-btn-primary" data-ws-launch="${esc(entry?.name || '')}">+ Launch real run</button>
-              </div>
+              <details class="ws-config">
+                <summary class="ws-config-summary">${esc(configSummary)}</summary>
+                <div class="ws-config-body">
+                  <div class="app-card-specs">
+                    ${grants.length ? `<div class="app-card-spec"><span class="app-card-k">May use</span><span class="app-card-v">${pills(grants, '')}</span></div>` : ''}
+                    ${outputs.length ? `<div class="app-card-spec"><span class="app-card-k">Outputs</span><span class="app-card-v">${pills(outputs, 'mono')}</span></div>` : ''}
+                    ${checks.length ? `<div class="app-card-spec"><span class="app-card-k">Checks</span><span class="app-card-v">${pills(checks, 'mono')}</span></div>` : ''}
+                  </div>
+                  <p class="ws-readiness">${esc(readinessText)}</p>
+                </div>
+              </details>
             </div>
           </section>
           <section class="a2ui-card">
             <header class="a2ui-card-head">
-              <h3 class="a2ui-card-title">Real runs</h3>
+              <h3 class="a2ui-card-title">Recent runs</h3>
               <span class="a2ui-card-sub">${list.length} run${list.length === 1 ? '' : 's'}</span>
             </header>
             <div class="a2ui-card-body">
@@ -756,11 +1005,11 @@
         <div class="a2ui-column ws-right">
           <section class="a2ui-card">
             <header class="a2ui-card-head">
-              <h3 class="a2ui-card-title">Live Outputs &amp; Activity</h3>
-              <span class="a2ui-card-sub">${selectedRun ? esc(selectedRun.episode) : 'Awaiting first run'}</span>
+              <h3 class="a2ui-card-title">Outputs &amp; Activity</h3>
+              <span class="a2ui-card-sub">${selectedRun ? esc(selectedRun.episode) : 'Ready to run'}</span>
             </header>
             <div class="a2ui-card-body" data-ws-live-panel="true">
-              ${appWorkspaceLiveHTML(entry, selectedRun, liveData)}
+              ${appWorkspaceLiveHTML(entry, selectedRun, liveData, { ...opts, inputs, outputDir })}
             </div>
           </section>
         </div>
@@ -2591,7 +2840,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3109,7 +3358,16 @@
     closeAppPreview();
     appModeOpener = openerEl || document.activeElement;
     const runs = appWorkspaceRunsOf(entry, D);
+    const worktreeFiles = recentPreviewWorktreeFiles();
+    let selectedInputs = [];
+    let outputDir = defaultOutputDirOf(entry);
+    let notes = '';
     let selectedEpisode = runs[0]?.episode || '';
+    let latestLiveData = null;
+    let activeTab = '';
+    let selectedFile = '';
+    let filePreview = null;
+    let a2uiMountCtrl = null;
     const liveCount = runs.filter(r => r.live).length;
     const version = entry.version || 1;
     const stripOpts = {
@@ -3147,7 +3405,15 @@
     const viewport = document.createElement('div');
     viewport.className = 'a2ui-appmode-viewport';
     viewport.setAttribute('data-a2ui-viewport', 'true');
-    viewport.innerHTML = appWorkspaceHTML(entry, runs, selectedEpisode, null);
+    viewport.innerHTML = appWorkspaceHTML(entry, runs, selectedEpisode, null, {
+      inputs: selectedInputs,
+      outputDir,
+      notes,
+      worktreeFiles,
+      activeTab,
+      selectedFile,
+      filePreview,
+    });
 
     shell.appendChild(stripHost);
     shell.appendChild(viewport);
@@ -3156,30 +3422,166 @@
     appModeHost = host;
 
     let liveAbort = null;
+    let previewAbort = null;
     let pollTimer = null;
+    const stopPreview = () => {
+      if (previewAbort) { previewAbort.abort(); previewAbort = null; }
+    };
+    const stopA2UI = () => {
+      if (a2uiMountCtrl) { try { a2uiMountCtrl.destroy(); } catch (_) {} a2uiMountCtrl = null; }
+    };
     const stopLive = () => {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
       if (liveAbort) { liveAbort.abort(); liveAbort = null; }
+      stopPreview();
+      stopA2UI();
     };
 
+    const currentRun = () => runs.find(r => r.episode === selectedEpisode) || null;
+
     const paintLivePanel = (run, liveData) => {
+      stopA2UI();
       const panel = viewport.querySelector('[data-ws-live-panel]');
-      if (panel) panel.innerHTML = appWorkspaceLiveHTML(entry, run, liveData);
+      if (panel) {
+        panel.innerHTML = appWorkspaceLiveHTML(entry, run, liveData, {
+          inputs: selectedInputs,
+          outputDir,
+          activeTab,
+          selectedFile,
+          filePreview,
+        });
+      }
       const sub = viewport.querySelector('.ws-right .a2ui-card-sub');
-      if (sub) sub.textContent = run ? run.episode : 'Awaiting first run';
+      if (sub) sub.textContent = run ? run.episode : 'Ready to run';
       const pendingCount = Number(liveData?.pendingCount || 0);
       if (stripOpts.needsYouCount !== pendingCount) {
         stripOpts.needsYouCount = pendingCount;
         renderStrip();
       }
+      const a2uiView = run?.a2uiView || liveData?.a2uiView || liveData?.view || null;
+      const a2uiHost = panel?.querySelector('[data-ws-a2ui]');
+      if (a2uiView && a2uiHost && A2UI && typeof A2UI.mountView === 'function') {
+        try {
+          a2uiMountCtrl = A2UI.mountView(a2uiHost, a2uiView, {
+            episodeId: run.episode,
+            grades: {},
+            resolvedObjects: new Set(),
+            states: {},
+            outputs: {},
+          }, {});
+        } catch (_) {}
+      }
+    };
+
+    const syncInputControls = () => {
+      const chipsEl = viewport.querySelector('[data-ws-input-chips]');
+      if (chipsEl) {
+        const html = workspaceInputChipsHTML(selectedInputs);
+        chipsEl.innerHTML = html;
+        chipsEl.hidden = !html;
+      }
+      const quickEl = viewport.querySelector('[data-ws-quick-add]');
+      if (quickEl) {
+        const html = workspaceQuickAddHTML(worktreeFiles, selectedInputs);
+        quickEl.innerHTML = html;
+        quickEl.hidden = !html;
+      }
+      if (!selectedEpisode) paintLivePanel(null, null);
+    };
+
+    const showInputError = msg => {
+      const errEl = viewport.querySelector('[data-ws-input-err]');
+      if (!errEl) return;
+      errEl.textContent = msg || '';
+      errEl.hidden = !msg;
+    };
+
+    const addInputPath = raw => {
+      const text = String(raw || '').trim();
+      if (!text) { showInputError(''); return; }
+      const clean = cleanWorkspacePath(text);
+      if (!clean) {
+        showInputError('Enter a safe relative path (e.g. docs/report.pdf or inbox/) without leading / or ..');
+        return;
+      }
+      showInputError('');
+      if (!selectedInputs.includes(clean)) {
+        selectedInputs = [...selectedInputs, clean];
+        syncInputControls();
+      }
+      const inputEl = viewport.querySelector('[data-ws-input-field]');
+      if (inputEl) inputEl.value = '';
+    };
+
+    const fetchOutputPreview = async (run, pathStr, source) => {
+      stopPreview();
+      if (!run || !pathStr) return;
+      const brane = run.brane || run.lane || '';
+      const node = run.nodeId || '';
+      const src = source || run.source || (run.live ? 'episode-write' : 'committed');
+      selectedFile = pathStr;
+      const ext = fileExt(pathStr);
+      const url = brane && node ? blobPath(brane, node, pathStr, 'after', src) : '';
+      if (!url) {
+        filePreview = { path: pathStr, error: 'Output preview is unavailable until World commits or records the episode state.' };
+        paintLivePanel(run, latestLiveData);
+        return;
+      }
+      if (WS_IMAGE_EXTS.has(ext)) {
+        filePreview = { path: pathStr, kind: 'image', blobUrl: url };
+        paintLivePanel(run, latestLiveData);
+        return;
+      }
+      filePreview = { path: pathStr, loading: true, blobUrl: url };
+      paintLivePanel(run, latestLiveData);
+      const ctrl = new AbortController();
+      previewAbort = ctrl;
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, credentials: 'same-origin' });
+        if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== run.episode || selectedFile !== pathStr) return;
+        if (res.ok) {
+          const text = await res.text();
+          if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== run.episode || selectedFile !== pathStr) return;
+          filePreview = { path: pathStr, kind: 'text', text: text.length > 200000 ? text.slice(0, 200000) + '\n… (truncated)' : text, blobUrl: url };
+          paintLivePanel(run, latestLiveData);
+          return;
+        }
+        const metaRes = await getJSON(filePath(brane, node, pathStr, src), ctrl.signal);
+        if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== run.episode || selectedFile !== pathStr) return;
+        if (metaRes.ok && metaRes.body) {
+          filePreview = { path: pathStr, evidence: metaRes.body, blobUrl: url };
+        } else {
+          filePreview = { path: pathStr, error: 'Output content is not available for preview yet.', blobUrl: url };
+        }
+        paintLivePanel(run, latestLiveData);
+      } catch (_) {
+        if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== run.episode || selectedFile !== pathStr) return;
+        filePreview = { path: pathStr, error: 'Could not load output preview.', blobUrl: url };
+        paintLivePanel(run, latestLiveData);
+      }
+    };
+
+    const ensureInitialPreview = (run, liveData) => {
+      if (!run) return;
+      const files = workspaceRunFilesOf(run, liveData);
+      if (!files.length) return;
+      const target = (selectedFile && files.find(f => f.path === selectedFile)) || files[0];
+      if (!target) return;
+      if (filePreview && filePreview.path === target.path && !filePreview.loading) return;
+      fetchOutputPreview(run, target.path, target.source);
     };
 
     const fetchRunLive = async ep => {
       stopLive();
       const run = runs.find(r => r.episode === ep) || null;
-      if (!run) { paintLivePanel(null, null); return; }
+      if (!run) { latestLiveData = null; paintLivePanel(null, null); return; }
       const path = episodeLivePath(run.episode);
-      if (!path) { paintLivePanel(run, { unavailable: true, reason: 'Live episode feed path unavailable.' }); return; }
+      if (!path) {
+        latestLiveData = { unavailable: true, reason: 'Live episode feed path unavailable.' };
+        paintLivePanel(run, latestLiveData);
+        ensureInitialPreview(run, latestLiveData);
+        return;
+      }
       const ctrl = new AbortController();
       liveAbort = ctrl;
       let data = null;
@@ -3190,7 +3592,9 @@
       } catch (_) {}
       if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== ep) return;
       data ||= { unavailable: true, reason: 'Live episode feed unavailable.' };
+      latestLiveData = data;
       paintLivePanel(run, data);
+      ensureInitialPreview(run, data);
       if (data.live || run.live) {
         pollTimer = setTimeout(() => {
           if (appModeHost === host && selectedEpisode === ep) fetchRunLive(ep);
@@ -3205,17 +3609,62 @@
       }
       if (ev.target.closest('[data-world-strip-needs-you]')) {
         closeAppPreview();
-        const run = runs.find(r => r.episode === selectedEpisode);
+        const run = currentRun();
         if (run && (run.nodeId || run.id)) open(run.nodeId || run.id);
+        return;
+      }
+      if (ev.target.closest('[data-ws-input-add]')) {
+        const inputEl = viewport.querySelector('[data-ws-input-field]');
+        addInputPath(inputEl?.value || '');
+        inputEl?.focus();
+        return;
+      }
+      const quickBtn = ev.target.closest('[data-ws-input-quick]');
+      if (quickBtn) {
+        addInputPath(quickBtn.dataset.wsInputQuick || '');
+        return;
+      }
+      const removeBtn = ev.target.closest('[data-ws-input-remove]');
+      if (removeBtn) {
+        const target = removeBtn.dataset.wsInputRemove || '';
+        selectedInputs = selectedInputs.filter(p => p !== target);
+        syncInputControls();
         return;
       }
       const launchBtn = ev.target.closest('[data-ws-launch]');
       if (launchBtn) {
         const appToLaunch = launchBtn.dataset.wsLaunch || entry.name;
+        const outEl = viewport.querySelector('[data-ws-output-dir]');
+        const notesEl = viewport.querySelector('[data-ws-notes]');
+        const pendingInputEl = viewport.querySelector('[data-ws-input-field]');
+        const extra = cleanWorkspacePath(pendingInputEl?.value || '');
+        const finalInputs = extra && !selectedInputs.includes(extra) ? [...selectedInputs, extra] : selectedInputs;
+        outputDir = outEl ? outEl.value.trim() : outputDir;
+        notes = notesEl ? notesEl.value : notes;
+        const task = appRunTaskBrief(entry, { inputs: finalInputs, outputDir, notes });
         closeAppPreview();
         const composer = window.WorldComposer;
-        if (typeof composer?.openForApp === 'function') composer.openForApp(appToLaunch);
-        else if (typeof composer?.openApp === 'function') composer.openApp(appToLaunch);
+        if (typeof composer?.openForApp === 'function') composer.openForApp(appToLaunch, { task });
+        else if (typeof composer?.openApp === 'function') composer.openApp(appToLaunch, { task });
+        return;
+      }
+      const tabBtn = ev.target.closest('[data-ws-tab]');
+      if (tabBtn) {
+        const nextTab = tabBtn.dataset.wsTab || '';
+        if (nextTab === 'outputs' || nextTab === 'activity') {
+          activeTab = nextTab;
+          const run = currentRun();
+          paintLivePanel(run, latestLiveData);
+          if (activeTab === 'outputs') ensureInitialPreview(run, latestLiveData);
+        }
+        return;
+      }
+      const fileBtn = ev.target.closest('[data-ws-preview-file]');
+      if (fileBtn) {
+        const pathStr = fileBtn.dataset.wsPreviewFile || '';
+        const src = fileBtn.dataset.wsPreviewSource || '';
+        const run = currentRun();
+        if (run && pathStr) fetchOutputPreview(run, pathStr, src);
         return;
       }
       const runBtn = ev.target.closest('[data-ws-run]');
@@ -3223,12 +3672,16 @@
         const ep = runBtn.dataset.wsRun || '';
         if (!ep) return;
         selectedEpisode = ep;
+        activeTab = '';
+        selectedFile = '';
+        filePreview = null;
+        latestLiveData = null;
         viewport.querySelectorAll('[data-ws-run]').forEach(btn => {
           const sel = btn.dataset.wsRun === ep;
           btn.classList.toggle('is-selected', sel);
           btn.setAttribute('aria-pressed', sel ? 'true' : 'false');
         });
-        const run = runs.find(r => r.episode === ep) || null;
+        const run = currentRun();
         paintLivePanel(run, null);
         fetchRunLive(ep);
         return;
@@ -3251,23 +3704,41 @@
       }
     };
 
+    const onHostInput = ev => {
+      if (ev.target.matches('[data-ws-output-dir]')) {
+        outputDir = ev.target.value;
+        if (!selectedEpisode) paintLivePanel(null, null);
+      } else if (ev.target.matches('[data-ws-notes]')) {
+        notes = ev.target.value;
+      } else if (ev.target.matches('[data-ws-input-field]')) {
+        showInputError('');
+      }
+    };
+
     const onKeyDown = ev => {
       if (ev.key === 'Escape') {
         ev.preventDefault();
         closeAppPreview();
+        return;
+      }
+      if (ev.key === 'Enter' && ev.target && ev.target.matches && ev.target.matches('[data-ws-input-field]')) {
+        ev.preventDefault();
+        addInputPath(ev.target.value);
       }
     };
 
     host.addEventListener('click', onHostClick);
+    host.addEventListener('input', onHostInput);
     document.addEventListener('keydown', onKeyDown);
     appWorkspaceCleanup = () => {
       stopLive();
       host.removeEventListener('click', onHostClick);
+      host.removeEventListener('input', onHostInput);
       document.removeEventListener('keydown', onKeyDown);
     };
 
     if (selectedEpisode) fetchRunLive(selectedEpisode);
-    host.querySelector('[data-world-strip-quit]')?.focus({ preventScroll: true });
+    host.querySelector('[data-ws-input-field]')?.focus({ preventScroll: true });
   }
   function openAppPreview(appName, openerEl, opts = {}) {
     const A2UI = window.WorldA2UI;

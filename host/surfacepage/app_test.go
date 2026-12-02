@@ -177,7 +177,7 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
   'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
@@ -847,7 +847,7 @@ assert(kept.has('world.appearance'));
   const headsAppsGraph = app.adaptModel(headsApps.model);
   assert.equal(headsAppsGraph.N['parse:episode:ap1'].at, W2.now, 'live app episode pins to Now in Heads apps mode');
 
-  // Real App Workspace (live mode for published apps, honest empty state + real episode-backed view).
+  // Real App Workspace (calm human-first run form, inputs picker, collapsed config, and live outputs/activity).
   const pubZeroEntry = {
     name: 'repo-health',
     title: 'Repo health audit',
@@ -856,30 +856,56 @@ assert(kept.has('world.appearance'));
     summary: 'Audit repository tests & <hygiene>.',
     agent: 'agy',
     grants: ['Workspace.Read'],
-    outputs: ['out/health.md'],
+    outputs: ['out/**/*.md'],
     checks: ['go-test'],
     launchable: true,
     launch_presets: ['default-audit'],
     runs: [],
   };
+
+  // appRunTaskBrief builds a structured brief and strips unsafe paths.
+  assert.equal(
+    app.appRunTaskBrief(pubZeroEntry, {
+      inputs: ['docs/report.pdf', './inbox/', '../escape', '/etc/passwd', 'docs/report.pdf'],
+      outputDir: 'out/',
+      notes: 'Focus on table extraction',
+    }),
+    'Run Repo health audit (repo-health)\nInputs: docs/report.pdf, inbox/\nOutput folder: out/\nInstructions: Focus on table extraction'
+  );
+  assert.equal(
+    app.appRunTaskBrief(pubZeroEntry, { inputs: [], outputDir: '', notes: '' }),
+    'Run Repo health audit (repo-health)\nAudit repository tests & <hygiene>.'
+  );
+
   const zeroRuns = app.appWorkspaceRunsOf(pubZeroEntry, { lanes: [] });
   assert.deepEqual(zeroRuns, []);
-  const zeroHTML = app.appWorkspaceHTML(pubZeroEntry, zeroRuns, '', null);
+  const zeroHTML = app.appWorkspaceHTML(pubZeroEntry, zeroRuns, '', null, {
+    inputs: ['docs/report.pdf', 'inbox/'],
+    worktreeFiles: ['docs/report.pdf', 'samples/invoice.pdf', '../bad'],
+  });
   hollow(zeroHTML);
-  assert(zeroHTML.includes('Run this app') && zeroHTML.includes('Published · v2'));
+  assert(zeroHTML.includes('Repo health audit') && zeroHTML.includes('Published · v2'));
   assert(zeroHTML.includes('Audit repository tests &amp; &lt;hygiene&gt;.') && !zeroHTML.includes('<hygiene>'));
-  assert(zeroHTML.includes('May use') && zeroHTML.includes('Workspace.Read') && zeroHTML.includes('out/health.md') && zeroHTML.includes('go-test'));
+  // Input picker, pre-filled output folder, removable chips, quick-add worktree chips, Launch run CTA.
+  assert(zeroHTML.includes('Input files or folder') && zeroHTML.includes('data-ws-input-field="1"') && zeroHTML.includes('data-ws-input-add="1"'));
+  assert(zeroHTML.includes('data-ws-chip="docs/report.pdf"') && zeroHTML.includes('data-ws-input-remove="docs/report.pdf"'));
+  assert(zeroHTML.includes('data-ws-input-quick="samples/invoice.pdf"') && !zeroHTML.includes('data-ws-input-quick="docs/report.pdf"') && !zeroHTML.includes('../bad'));
+  assert(zeroHTML.includes('data-ws-output-dir="1" value="out/"'));
+  assert(zeroHTML.includes('Launch run →') && zeroHTML.includes('data-ws-launch="repo-health"'));
+  // Collapsed Authority & config details (no open attribute).
+  assert(zeroHTML.includes('<details class="ws-config">') && !zeroHTML.includes('<details class="ws-config" open'));
+  assert(zeroHTML.includes('Authority &amp; config · 1 grant · agy'));
+  assert(zeroHTML.includes('May use') && zeroHTML.includes('Workspace.Read') && zeroHTML.includes('out/**/*.md') && zeroHTML.includes('go-test'));
   assert(zeroHTML.includes('Launch presets: default-audit'));
-  assert(zeroHTML.includes('+ Launch real run') && zeroHTML.includes('data-ws-launch="repo-health"'));
-  assert(zeroHTML.includes('No real runs yet — launch your first run above.'));
-  assert(zeroHTML.includes('Outputs and verification results will appear here once you run this app.'));
+  // Ready-to-run right panel summarizes selected inputs + destination + secondary mockup button.
+  assert(zeroHTML.includes('Ready to run') && zeroHTML.includes('Selected inputs') && zeroHTML.includes('docs/report.pdf'));
   assert(zeroHTML.includes('View static UI mockup') && zeroHTML.includes('data-ws-mockup="repo-health"'));
   assert(!zeroHTML.includes('Preview · no effects executed'), 'published app workspace must never claim Preview · no effects executed');
 
   const reasonHTML = app.appWorkspaceHTML({ ...pubZeroEntry, launch_presets: [], launch_reason: 'Requires <repo> preset' }, [], '', null);
   assert(reasonHTML.includes('Requires &lt;repo&gt; preset'));
 
-  // Matching runs via entry.runs AND via open.appName on model nodes, with live episode-live.json rendering.
+  // Matching runs via entry.runs AND via open.appName on model nodes, with Outputs | Live activity tabs & previews.
   const modelWithAppName = {
     lanes: [
       {
@@ -893,7 +919,8 @@ assert(kept.has('world.appearance'));
             rel: '2m ago',
             agent: 'claude',
             model: 'claude-opus-4-6',
-            files: [{ path: 'out/report.md', status: 'A' }],
+            files: [{ path: 'out/report.md', status: 'A' }, { path: 'out/page1.png', status: 'A' }],
+            run: { checks: [{ name: 'schema-valid', result: 'PASS' }, { name: 'layout-diff', result: 'FAIL' }] },
             open: { sessionLive: true, label: 'session live', appName: 'docparse-convert' },
           },
           {
@@ -911,6 +938,7 @@ assert(kept.has('world.appearance'));
   const liveRuns = app.appWorkspaceRunsOf(fullCat[0], modelWithAppName);
   assert.deepEqual(liveRuns.map(r => r.episode), ['ap1', 'ap0'], 'live run sorts first ahead of older run');
   assert.equal(liveRuns[0].nodeId, 'parse:episode:ap1');
+  assert.equal(liveRuns[0].brane, 'parse:brane:open');
   const wsLiveFeed = {
     schema: 'world/surface-episode-live/v1',
     episode: 'ap1',
@@ -930,17 +958,44 @@ assert(kept.has('world.appearance'));
       { id: 'a2', kind: 'approval-pending', actor: 'world', at: '2026-11-29T12:04:30Z', title: 'Bad ref', status: 'pending', ref: 'javascript:alert(1)' },
     ],
   };
-  const liveWsHTML = app.appWorkspaceHTML(fullCat[0], liveRuns, 'ap1', wsLiveFeed);
+
+  // Default tab when outputs exist is 'outputs', rendering Markdown preview + check verdicts.
+  const liveWsHTML = app.appWorkspaceHTML(fullCat[0], liveRuns, 'ap1', wsLiveFeed, {
+    selectedFile: 'out/report.md',
+    filePreview: { path: 'out/report.md', kind: 'text', text: '# Parsed Report\n\nSafe <script>alert(1)</script> text.' },
+  });
   hollow(liveWsHTML);
   assert(liveWsHTML.includes('data-ws-run="ap1"') && liveWsHTML.includes('aria-pressed="true"'));
   assert(liveWsHTML.includes('data-ws-run="ap0"') && liveWsHTML.includes('aria-pressed="false"'));
   assert(liveWsHTML.includes('Open in Timeline →') && liveWsHTML.includes('data-ws-open-timeline="parse:episode:ap1"'));
+  assert(liveWsHTML.includes('data-ws-active-tab="outputs"') && liveWsHTML.includes('data-ws-tab="outputs"') && liveWsHTML.includes('data-ws-tab="activity"'));
   assert(liveWsHTML.includes('out/report.md') && liveWsHTML.includes('out/brief.md'));
-  assert(liveWsHTML.includes('3 calls') && liveWsHTML.includes('1 note') && liveWsHTML.includes('1 pending approval'));
-  assert(liveWsHTML.includes('Check &lt;safe&gt;') && !liveWsHTML.includes('<safe>'));
-  assert(liveWsHTML.includes('href="/surface/approve/mr-123"') && !liveWsHTML.includes('javascript:alert'));
+  assert(liveWsHTML.includes('<h3>Parsed Report</h3>') && !liveWsHTML.includes('<script>alert(1)</script>'), 'Markdown preview renders cleanly with zero raw HTML');
+  assert(liveWsHTML.includes('/surface/blob?brane=parse%3Abrane%3Aopen&amp;at=parse%3Aepisode%3Aap1&amp;path=out%2Freport.md'), 'output preview links to /surface/blob');
+  assert(liveWsHTML.includes('data-ws-check-verdict="passed"') && liveWsHTML.includes('data-ws-check-verdict="failed"'));
   assert(!liveWsHTML.includes('View static UI mockup'), 'real runs view should not show 0-run empty state mockup button');
   assert(!liveWsHTML.includes('Preview · no effects executed'));
+
+  // Image output preview renders inline <img> via /surface/blob.
+  const imgPreviewHTML = app.appWorkspaceLiveHTML(fullCat[0], liveRuns[0], wsLiveFeed, {
+    activeTab: 'outputs',
+    selectedFile: 'out/page1.png',
+  });
+  hollow(imgPreviewHTML);
+  assert(imgPreviewHTML.includes('<img class="file-hover-thumb"') && imgPreviewHTML.includes('/surface/blob?brane=parse%3Abrane%3Aopen&amp;at=parse%3Aepisode%3Aap1&amp;path=out%2Fpage1.png'));
+
+  // Live activity tab renders tool calls, notes, safe approval links, and rejects javascript: refs.
+  const actTabHTML = app.appWorkspaceLiveHTML(fullCat[0], liveRuns[0], wsLiveFeed, { activeTab: 'activity' });
+  hollow(actTabHTML);
+  assert(actTabHTML.includes('data-ws-active-tab="activity"'));
+  assert(actTabHTML.includes('3 calls') && actTabHTML.includes('1 note') && actTabHTML.includes('1 pending approval'));
+  assert(actTabHTML.includes('Check &lt;safe&gt;') && !actTabHTML.includes('<safe>'));
+  assert(actTabHTML.includes('href="/surface/approve/mr-123"') && !actTabHTML.includes('javascript:alert'));
+
+  // Actively running episode with 0 outputs defaults to 'activity' tab.
+  const runningEmptyRun = { ...liveRuns[0], files: [], landedFiles: [] };
+  const runningEmptyHTML = app.appWorkspaceLiveHTML(fullCat[0], runningEmptyRun, { ...wsLiveFeed, entries: [] });
+  assert(runningEmptyHTML.includes('data-ws-active-tab="activity"'), 'active run with no outputs defaults to Live activity tab');
 }
 
 console.log('APP HARNESS PASS');
