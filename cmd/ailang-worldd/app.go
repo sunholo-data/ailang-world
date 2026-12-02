@@ -24,6 +24,7 @@ import (
 )
 
 const appHelp = `usage: ailang-worldd app list|show|check [name|file.json] [--db W] [--apps-dir D] [--json]
+  resolve APP --repo-preset NAME --name NEW   print a pinned launch preset as JSON
   list                       every app: published (the app registry in --db) and local drafts
   show <name>                one app's state, pinned manifest, grants and validation
   check <name|file.json>     validate one local manifest; exit 0 only when it is valid
@@ -46,6 +47,9 @@ func runApp(args []string, out, errOut io.Writer) int {
 		return exitOK
 	}
 	verb := args[0]
+	if verb == "resolve" {
+		return resolveAppCommand(args[1:], out, errOut)
+	}
 	fs := flag.NewFlagSet("app "+verb, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	dir := fs.String("apps-dir", appmanifest.DefaultDir(), "app catalog directory")

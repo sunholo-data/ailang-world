@@ -24,7 +24,10 @@ type surfaceAppGrant struct {
 }
 
 type surfaceAppEntry struct {
-	Name string `json:"name"`
+	LaunchPresets    []string `json:"launch_presets,omitempty"`
+	LaunchGeneration int64    `json:"launch_generation,omitempty"`
+	LaunchReason     string   `json:"launch_reason,omitempty"`
+	Name             string   `json:"name"`
 	// State is the listing law's verdict (published, published-local-differs, local), and
 	// Launchable is D-WORLD-129 = A: only published apps launch (row 274 M1b-3).
 	State       string                `json:"state"`
@@ -89,6 +92,7 @@ func (d *Daemon) readSurfaceApps(ctx context.Context) ([]surfaceAppEntry, error)
 		}
 		rows = append(rows, row)
 	}
+	d.addAppLaunchTargets(ctx, rows)
 	return rows, nil
 }
 

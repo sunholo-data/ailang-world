@@ -82,6 +82,18 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 	if err != nil {
 		return nil, err
 	}
+	if p.Preset.App != nil {
+		pin, _, err := publishedApp(ctx, p.Daemon.DB, p.Preset.App.Name)
+		if err != nil {
+			return nil, err
+		}
+		if pin != *p.Preset.App {
+			return nil, errors.New("app publication changed; resolve the launch preset again")
+		}
+		if len(input.overrides) > 0 || (input.interactive && p.Preset.Launch.Mode != "interactive") || (input.headless && p.Preset.Launch.Mode != "headless") {
+			return nil, errors.New("app starts use the published launch settings")
+		}
+	}
 	var mode string
 	var wall time.Duration
 	if input.launching {
