@@ -1,0 +1,440 @@
+{
+  "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+  "design_revision": "r1 (quorum r2 PROCEED 3/3, 2026-11-18)",
+  "queue_row": 243,
+  "phase": "sprint-plan",
+  "iteration": 475,
+  "sprint": "S14",
+  "sprint_number": 14,
+  "sprint_id": "w-world-address-bar-verbs-v4s14",
+  "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s14-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "4a2c8d13f1d4cdd799d579a2549baa32238fc9e8",
+  "previous_sprint": "S13 (PR #802, merge 85b5fa6f)",
+  "executor_form": "Extract verbatim Appendix T bash apply and use /usr/bin/patch -p1 -E only",
+  "cap_changed_lines": 1400,
+  "outcome": "A",
+  "gate": "controller outside acceptance pending",
+  "outcome_reason": "M1 addresses N1 and N4. M2 addresses N2 subject to the live Chrome A/B. N3 is deferred as an E4 single-read design limit.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Ticket stat clauses and fail-closed observation",
+      "files": 2,
+      "added": 90,
+      "deleted": 20,
+      "changed_lines_cumulative": 110,
+      "increment": 110,
+      "unfiltered_lines": 110,
+      "sketch_lines": 0,
+      "executor_fence": "diff M1",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_guards_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Private Chrome home for marketing shots",
+      "files": 4,
+      "added": 46,
+      "deleted": 6,
+      "changed_lines_cumulative": 162,
+      "increment": 52,
+      "unfiltered_lines": 162,
+      "sketch_lines": 0,
+      "executor_fence": "diff M2",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "cmd/ailang-worldd/operator_herdr.go",
+        "cmd/ailang-worldd/operator_herdr_guards_test.go",
+        "scripts/marketing_capture.py",
+        "scripts/marketingcheck/supervisor_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "TICKET-HAPPY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/exact",
+      "selector": "^TestOperatorHerdrTicketStat$/^exact$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Reject the exact ticket.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "return st.Mode().IsRegular()",
+          "return false && st.Mode().IsRegular()"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "TICKET-UID",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/foreign-uid",
+      "selector": "^TestOperatorHerdrTicketStat$/^foreign-uid$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove the UID clause while keeping uid referenced.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "int(st.Sys().(*syscall.Stat_t).Uid) == uid && ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "TICKET-SIZE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/size-31",
+      "selector": "^TestOperatorHerdrTicketStat$/^size-31$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove only the size clause, judge P3. Shared kill: TestOperatorHerdrTicketStat/size-33.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "st.Size() == 32 &&\n\t\t",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "TICKET-PERM",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/mode-0644",
+      "selector": "^TestOperatorHerdrTicketStat$/^mode-0644$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove only the permissions clause. Shared kill: TestOperatorHerdrTicketStat/mode-0400.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "st.Mode().Perm() == 0600 && ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "TICKET-KIND",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/fifo",
+      "selector": "^TestOperatorHerdrTicketStat$/^fifo$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove only IsRegular, judge P4.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "st.Mode().IsRegular() && ",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "TICKET-NLINK",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrTicketStat/hard-link",
+      "selector": "^TestOperatorHerdrTicketStat$/^hard-link$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove only the one-link requirement.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          " && st.Sys().(*syscall.Stat_t).Nlink == 1",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-NOSPAWN-ORDER",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLaunchClassification/reserved-no-spawn",
+      "selector": "^TestOperatorHerdrLaunchClassification$/^reserved-no-spawn$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Check NoSpawn after reserved, judge M2f.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "\tif err != nil || launch.NoSpawn {\n\t\treturn errOperatorHerdrUncertain\n\t}\n\tif launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrPending\n\t}\n",
+          "\tif err != nil {\n\t\treturn errOperatorHerdrUncertain\n\t}\n\tif launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrPending\n\t}\n\tif launch.NoSpawn {\n\t\treturn errOperatorHerdrUncertain\n\t}\n"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-PHASE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLaunchClassification/unknown-phase",
+      "selector": "^TestOperatorHerdrLaunchClassification$/^unknown-phase$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Omit the observed-phase guard, judge M2h.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "\tif launch.Phase != \"observed\" {\n\t\treturn errOperatorHerdrUncertain\n\t}\n",
+          ""
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-READ-ERR",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrLaunchClassification/read-error",
+      "selector": "^TestOperatorHerdrLaunchClassification$/^read-error$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Ignore a failed store read with an observed record.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if err != nil || launch.NoSpawn {",
+          "if launch.NoSpawn {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-WIRING",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Ignore the classifier return and proceed to receipt lookup.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if err := classifyOperatorHerdrLaunch(launch, err); err != nil {",
+          "if err := classifyOperatorHerdrLaunch(launch, err); err != nil && false {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-RESERVED",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Return uncertainty instead of pending for a successful reserved read.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrPending",
+          "if launch.Phase == \"reserved\" {\n\t\treturn errOperatorHerdrUncertain"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-TRANSPORT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/transport-error",
+      "selector": "^TestOperatorHerdrObservationWording$/^transport-error$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Leave a reserved launch pending after a failed pane run.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if runErr != nil && errors.Is(observed, errOperatorHerdrPending) {",
+          "if runErr != nil && false {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-ADOPTION",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrAdoptionTuple/lost-reply-exact-receipt",
+      "selector": "^TestOperatorHerdrAdoptionTuple$/^lost-reply-exact-receipt$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Discard a verified receipt after a failed pane transport.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "if runErr != nil && errors.Is(observed, errOperatorHerdrPending) {",
+          "if runErr != nil {"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "OBS-READ-ONCE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrObservationWording/accepted",
+      "selector": "^TestOperatorHerdrObservationWording$/^accepted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Perform a second observation after the single dispatch.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "observed := observeOperatorHerdr(ctx, job, call)",
+          "observed := observeOperatorHerdr(ctx, job, call)\n\t_ = observeOperatorHerdr(ctx, job, call)"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-ENV-FORWARD",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeHome",
+      "selector": "^TestMarketingSupervisorFakeChromeHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Discard the shot-specific env in the common spawn boundary.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "start_new_session=True, env=env)",
+          "start_new_session=True, env=None)"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-CFFIXED",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeHome",
+      "selector": "^TestMarketingSupervisorFakeChromeHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Leave the inherited CFFIXED_USER_HOME in the shot environment.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "env={**os.environ, 'CFFIXED_USER_HOME': profile}",
+          "env=os.environ"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-HOME",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeHome",
+      "selector": "^TestMarketingSupervisorFakeChromeHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Relocate HOME with CFFIXED_USER_HOME.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "env={**os.environ, 'CFFIXED_USER_HOME': profile}",
+          "env={**os.environ, 'CFFIXED_USER_HOME': profile, 'HOME': profile}"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "CHROME-PRISTINE",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeHome",
+      "selector": "^TestMarketingSupervisorFakeChromeHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Run the new fake row with the pristine Python implementation.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "def spawn(argv: list[str], log, *, env: dict[str, str] | None = None) -> subprocess.Popen:\n    # Inherit the caller environment unless a child has an explicit override.\n    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log,\n                            start_new_session=True, env=env)\n\n\n",
+          "def spawn(argv: list[str], log) -> subprocess.Popen:\n    # Inherit HOME and the rest of the environment; never inherit interactive input.\n    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log,\n                            start_new_session=True)\n\n\n"
+        ],
+        [
+          "scripts/marketing_capture.py",
+          "    with tempfile.TemporaryDirectory(prefix='marketing-chrome-') as temp_profile, \\\n            tempfile.TemporaryFile() as log:\n        profile = str(Path(temp_profile).resolve())\n        argv = [args.chrome, '--headless=new', '--no-first-run',\n                '--no-default-browser-check', '--disable-background-networking',\n                f'--user-data-dir={profile}', f'--screenshot={path}',\n                f'--window-size={args.width},{args.height}',\n                '--force-device-scale-factor=1', '--lang=en-US',\n                '--blink-settings=preferredColorScheme=' + ('0' if args.scheme == 'dark' else '1'),\n                args.url]\n        # macOS Chrome uses this override for Library writes and still inherits HOME.\n        process = spawn(argv, log, env={**os.environ, 'CFFIXED_USER_HOME': profile})\n",
+          "    with tempfile.TemporaryDirectory(prefix='marketing-chrome-') as profile, \\\n            tempfile.TemporaryFile() as log:\n        argv = [args.chrome, '--headless=new', '--no-first-run',\n                '--no-default-browser-check', '--disable-background-networking',\n                f'--user-data-dir={Path(profile).resolve()}', f'--screenshot={path}',\n                f'--window-size={args.width},{args.height}',\n                '--force-device-scale-factor=1', '--lang=en-US',\n                '--blink-settings=preferredColorScheme=' + ('0' if args.scheme == 'dark' else '1'),\n                args.url]\n        process = spawn(argv, log)\n"
+        ]
+      ],
+      "disposition": "KILLED"
+    }
+  ],
+  "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/mutants.disposition.ledger",
+  "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/named-mutants.sh",
+  "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/named-mutant-ids.txt",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/stem-list-M2.txt",
+  "stem_count": 31,
+  "stem_negative_control": "Exact Go JSON presence check raises on missing selected test events.",
+  "stage_trees": {
+    "M1": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/st-M1",
+    "M2": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/st-M2"
+  },
+  "outside": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/outside.sh",
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "guards": "The whole verifygate package passed in both paired sandbox legs. The controller repeats it outside. Broker listener UNINFORMATIVE UNDER SANDBOX, controller verdict pending.",
+    "race": "Whole cmd plain and race per milestone, whole marketingcheck plain and race at M2, paired PENDING-OUTSIDE.",
+    "verify_ail": "Pinned 0.64.1 with separate state/cache on pristine and each cumulative stage, passed.",
+    "executor_rehearsal": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/apply-compiled.log",
+    "bash_3_2_rehearsals": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/tool-audit.log",
+    "stem_check_m2": "31 discovered names across five packages; exact census assertion on the PENDING-OUTSIDE family leg.",
+    "iteration_475": {
+      "whole_pristine": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/st-base",
+      "judge": "/Users/voightkampff/.ailang/state/world-iter474/evaluator-r1.md",
+      "e4": "design_docs/planned/w-world-address-bar-verbs-v4.md#e4--herdr-hand-off-contract-optional-s12",
+      "pending": [
+        "outside.sh M1",
+        "outside.sh chrome M2",
+        "outside.sh M2",
+        "outside.sh repo M2"
+      ],
+      "fast_mutants_killed": 18,
+      "pending_outside_mutants": [],
+      "exact_row_kills": 20,
+      "ledger_by_milestone": {
+        "M1": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/mutants-M1.mhh50lyw/mutants.ledger",
+        "M2": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/mutants-M2.6denfkuu/mutants.ledger"
+      },
+      "ticket_matrix": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/ticket-matrix.tsv",
+      "rehearsal_root": "/Users/voightkampff/.ailang/state/world-iter475/apply.QrouTo",
+      "pre_commit": {
+        "M1": "COMMIT M1 PASS count=17 extracted_lines=6",
+        "M2": "COMMIT M2 PASS count=18 extracted_lines=6"
+      }
+    }
+  },
+  "resumed_from_iteration": 474,
+  "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter475/plan-scratch/mutants.disposition.ledger",
+  "pending_mutant_compile_ledgers": []
+}
