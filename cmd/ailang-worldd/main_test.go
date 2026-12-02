@@ -36,6 +36,9 @@ func TestMain(m *testing.M) {
 	if err := os.Unsetenv(sessionEnvVar); err != nil {
 		panic(err)
 	}
+	if len(os.Args) == 3 && os.Args[1] == "operator-herdr-worker" {
+		os.Exit(runLiveHerdrTestWorker(os.Args[2]))
+	}
 	os.Exit(m.Run())
 }
 

@@ -179,6 +179,7 @@ func (e serviceEnv) dispatchOperatorHerdr(ctx context.Context, job operatorLaunc
 }
 
 var errOperatorHerdrUncertain = errors.New("herdr hand-off uncertain; inspect the reserved pane and launch receipt")
+var errOperatorHerdrPending = errors.New("herdr hand-off pending confirmation; inspect service runner launch-status")
 
 func (e serviceEnv) runHerdrPane(ctx context.Context, job operatorLaunchJob, call operatorHerdrCommand) error {
 	id := job.row.ID
@@ -186,8 +187,12 @@ func (e serviceEnv) runHerdrPane(ctx context.Context, job operatorLaunchJob, cal
 	if serviceFileHash(e.paths.Binary) != job.config.Executables[e.paths.Binary] {
 		return errOperatorHerdrUncertain
 	}
-	_, _ = call(ctx, "pane", "run", job.config.Herdr.Pane, shellQuote(e.paths.Binary)+" operator-herdr-worker "+id)
-	return observeOperatorHerdr(ctx, job, call)
+	_, runErr := call(ctx, "pane", "run", job.config.Herdr.Pane, shellQuote(e.paths.Binary)+" operator-herdr-worker "+id)
+	observed := observeOperatorHerdr(ctx, job, call)
+	if runErr != nil && errors.Is(observed, errOperatorHerdrPending) {
+		return errOperatorHerdrUncertain
+	}
+	return observed
 }
 
 func observeOperatorHerdr(ctx context.Context, job operatorLaunchJob, call operatorHerdrCommand) error {
@@ -201,7 +206,13 @@ func observeOperatorHerdr(ctx context.Context, job operatorLaunchJob, call opera
 	}
 	defer ro.Close()
 	launch, err := ro.ReadOperatorLaunch(ctx, id)
-	if err != nil || launch.Phase != "observed" || launch.NoSpawn {
+	if err != nil || launch.NoSpawn {
+		return errOperatorHerdrUncertain
+	}
+	if launch.Phase == "reserved" {
+		return errOperatorHerdrPending
+	}
+	if launch.Phase != "observed" {
 		return errOperatorHerdrUncertain
 	}
 	step, err := ro.OperatorStep(ctx, store.OperatorStepKey{Action: launch.Key.Action, Kind: "herdr-handoff", Identity: h.destination()})

@@ -42,9 +42,7 @@ func herdrSocketMarker(t *testing.T, c runnerConfig) {
 	t.Cleanup(func() { _ = sock.Close() })
 }
 
-func prepareHerdrWindow(t *testing.T) (*operatorLaunchRig, operatorLaunchJob) {
-	t.Helper()
-	agent := `#!/bin/sh
+const herdrWindowAgent = `#!/bin/sh
 set -eu
 [ -t 0 ] && [ -t 1 ] && [ -t 2 ]
 [ "$CODEX_HOME" = "$HOME/.ailang-world/hosts/codex" ]
@@ -52,15 +50,32 @@ set -eu
 if /usr/bin/env | /usr/bin/grep '^HERDR_' >/dev/null; then exit 91; fi
 printf '%s\n' tty-confined >>"$HOME/agent-ran"
 `
-	r, c, h, runner := operatorActivationFixtureWithAgent(t, agent)
+
+func prepareHerdrWindow(t *testing.T) (*operatorLaunchRig, operatorLaunchJob) {
+	t.Helper()
+	r, c, h, runner := operatorActivationFixtureWithAgent(t, herdrWindowAgent)
+	c.Herdr = fakeOperatorHerdr(t, c.Home)
+	herdrSocketMarker(t, c)
+	f, job := prepareHerdrFixture(t, r, c, h, runner)
+	seedStartFixtureFile(t, filepath.Join(c.Home, "run-mode"), []byte("lost"))
+	seedStartFixtureFile(t, filepath.Join(c.Home, "herdr-store"), []byte(c.Credentials))
+	if err := launchHerdrFixture(t, f, job); !errors.Is(err, errOperatorHerdrUncertain) {
+		t.Fatalf("lost response with no receipt: %v", err)
+	}
+	if got := string(readStartFixtureFile(t, filepath.Join(c.Home, "run-observed"))); got != "lost\n" {
+		t.Fatalf("fake did not enter the lost reply arm: %q", got)
+	}
+	return f, job
+}
+
+func prepareHerdrFixture(t *testing.T, r *worktreeStartRig, c runnerConfig, h store.OperatorHeartbeat, runner *os.File) (*operatorLaunchRig, operatorLaunchJob) {
+	t.Helper()
 	ctx := activationTestContext(t)
 	f := &operatorLaunchRig{worktreeStartRig: r, c: c, h: h, runner: runner, ctx: ctx, now: r.src.clock()}
 	r.src.clock = func() int64 { return f.now }
 	r.env.terminal.now = r.src.clock
 	t.Setenv("HOME", c.Home)
-	f.c.Herdr = fakeOperatorHerdr(t, c.Home)
 	f.c.ToolDirs = append([]string{r.bin}, c.ToolDirs...)
-	herdrSocketMarker(t, f.c)
 	if rc := runHosts([]string{"init", "--addr", "http://" + c.Address}, io.Discard, io.Discard); rc != exitOK {
 		t.Fatalf("fixture hosts init: %d", rc)
 	}
@@ -134,29 +149,25 @@ printf '%s\n' tty-confined >>"$HOME/agent-ran"
 		data, _ := json.Marshal(f.self)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data))}, nil
 	})
-	seedStartFixtureFile(t, filepath.Join(c.Home, "run-mode"), []byte("lost"))
-	seedStartFixtureFile(t, filepath.Join(c.Home, "herdr-store"), []byte(c.Credentials))
 	row, err := f.db.OperatorAction(ctx, r.action.ID, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := operatorLaunchJob{config: f.c, row: row}
-	pending, err := f.db.ReadOperatorStartRecovery(ctx, row.ID)
+	return f, operatorLaunchJob{config: f.c, row: row}
+}
+
+func launchHerdrFixture(t *testing.T, f *operatorLaunchRig, job operatorLaunchJob) error {
+	t.Helper()
+	pending, err := f.db.ReadOperatorStartRecovery(f.ctx, job.row.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep, err := store.OpenOperatorEpisodeLock(c.Credentials, row.Episode)
+	ep, err := store.OpenOperatorEpisodeLock(f.c.Credentials, job.row.Episode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ep.Close() })
-	if err := r.env.launchPreparedOperatorStart(ctx, f.c, h, r.src, nil, runner, io.Discard, f.db, row, pending, ep); !errors.Is(err, errOperatorHerdrUncertain) {
-		t.Fatalf("lost response with no receipt: %v", err)
-	}
-	if got := string(readStartFixtureFile(t, filepath.Join(c.Home, "run-observed"))); got != "lost\n" {
-		t.Fatalf("fake did not enter the lost reply arm: %q", got)
-	}
-	return f, job
+	defer ep.Close()
+	return f.env.launchPreparedOperatorStart(f.ctx, f.c, f.h, f.src, nil, f.runner, io.Discard, f.db, job.row, pending, ep)
 }
 
 func TestOperatorHerdrWindow(t *testing.T) {

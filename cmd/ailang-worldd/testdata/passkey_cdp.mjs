@@ -17,7 +17,7 @@ const home = path.join(dir, 'home');
 fs.mkdirSync(home);
 const chrome = spawn(process.env.WORLD_CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile,
   '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', 'about:blank'],
-  { stdio: 'ignore', detached: true, env: { ...process.env, HOME: home } });
+  { stdio: 'ignore', detached: true, env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok, ms, what) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await ok()) return;

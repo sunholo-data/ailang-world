@@ -95,6 +95,11 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newServiceFixtureAt(t, home, []byte("binary fixture"))
+}
+
+func newServiceFixtureAt(t *testing.T, home string, candidate []byte) *serviceFixture {
+	t.Helper()
 	f := &serviceFixture{home: home, serving: true}
 	f.env = serviceEnv{paths: homeServicePaths(f.home), controller: nil, terminal: sessionEnv{
 		openTerminal: func() (io.ReadWriteCloser, error) { return &fakeTerm{r: strings.NewReader("y\n")}, nil }, now: func() int64 { return 123 }},
@@ -139,7 +144,9 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 		}
 	}
 	f.source = filepath.Join(f.home, "candidate")
-	os.WriteFile(f.source, []byte("binary fixture"), 0700)
+	if err := os.WriteFile(f.source, candidate, 0700); err != nil {
+		t.Fatal(err)
+	}
 	f.args = []string{"install", "--binary", f.source, "--db", f.db, "--workspace-root", root, "--interpreter-dir", interp, "--tools-dir", tools}
 	return f
 }
