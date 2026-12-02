@@ -167,3 +167,98 @@ func TestSurfaceAppsReadsTheRegistry(t *testing.T) {
 		t.Errorf("app list verb = %+v", ans)
 	}
 }
+
+func TestAppsLaneSelectsReviewedPublication(t *testing.T) {
+	pin := appregistry.Pin{Name: "layout-trial", Version: 1, Manifest: "sha256:" + strings.Repeat("a", 64)}
+	f := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
+		entry.Start.Preset.Bytes = string(opJSON(map[string]any{"app": pin}))
+	})
+	rows := []surfaceAppEntry{
+		{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "codex", Mode: "headless", Launchable: true},
+		{Name: pin.Name, Version: 2, Manifest: pin.Manifest, Agent: "codex", Mode: "headless", Launchable: true},
+		{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "codex", Mode: "headless"},
+	}
+	f.d.addAppLaunchTargets(boundedTestContext(t), rows)
+	if len(rows[0].LaunchPresets) != 1 || rows[0].LaunchPresets[0] != "sol" || rows[0].LaunchGeneration <= 0 || rows[0].LaunchReason != "" {
+		t.Fatalf("review target %+v", rows[0])
+	}
+	if len(rows[1].LaunchPresets) != 0 || rows[1].LaunchReason == "" || len(rows[2].LaunchPresets) != 0 {
+		t.Fatalf("stale pin or draft admitted: %+v", rows)
+	}
+}
+
+func TestSurfaceAppLaunchTargets(t *testing.T) {
+	ctx := boundedTestContext(t)
+	for _, agent := range []string{"codex", "claude", "agy"} {
+		t.Run("admits_"+agent, func(t *testing.T) {
+			pin := appregistry.Pin{Name: "app-" + agent, Version: 1, Manifest: "sha256:" + strings.Repeat("b", 64)}
+			f := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
+				entry.Start.Agent = agent
+				entry.Start.Preset.Bytes = string(opJSON(map[string]any{"app": pin}))
+			})
+			rows := []surfaceAppEntry{
+				{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: agent, Mode: "headless", Launchable: true},
+				{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "interactive-other", Mode: "headless", Launchable: true},
+				{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: agent, Mode: "interactive", Launchable: true},
+				{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: agent, Mode: "headless", Launchable: false},
+			}
+			f.d.addAppLaunchTargets(ctx, rows)
+			if len(rows[0].LaunchPresets) != 1 || rows[0].LaunchPresets[0] != "sol" || rows[0].LaunchGeneration <= 0 || rows[0].LaunchReason != "" {
+				t.Fatalf("%s launchable row = %+v", agent, rows[0])
+			}
+			if len(rows[1].LaunchPresets) != 0 || rows[1].LaunchGeneration != 0 || !strings.Contains(rows[1].LaunchReason, "headless codex, claude, or agy") {
+				t.Fatalf("unsupported agent row = %+v", rows[1])
+			}
+			if len(rows[2].LaunchPresets) != 0 || rows[2].LaunchGeneration != 0 || !strings.Contains(rows[2].LaunchReason, "headless codex, claude, or agy") {
+				t.Fatalf("interactive row = %+v", rows[2])
+			}
+			if len(rows[3].LaunchPresets) != 0 || rows[3].LaunchGeneration != 0 || rows[3].LaunchReason != "" {
+				t.Fatalf("draft row = %+v", rows[3])
+			}
+		})
+	}
+
+	t.Run("refuses_mismatched_agent_and_foreign_store", func(t *testing.T) {
+		pin := appregistry.Pin{Name: "layout-trial", Version: 1, Manifest: "sha256:" + strings.Repeat("c", 64)}
+		f := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
+			entry.Start.Agent = "codex"
+			entry.Start.Preset.Bytes = string(opJSON(map[string]any{"app": pin}))
+		})
+		rows := []surfaceAppEntry{
+			{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "claude", Mode: "headless", Launchable: true},
+		}
+		f.d.addAppLaunchTargets(ctx, rows)
+		if len(rows[0].LaunchPresets) != 0 || rows[0].LaunchGeneration != 0 || !strings.Contains(rows[0].LaunchReason, "no reviewed repository preset") {
+			t.Fatalf("mismatched agent admitted: %+v", rows[0])
+		}
+
+		foreign := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
+			entry.Store += ".foreign"
+			entry.Start.Agent = "agy"
+			entry.Start.Preset.Bytes = string(opJSON(map[string]any{"app": pin}))
+		})
+		rows = []surfaceAppEntry{
+			{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "agy", Mode: "headless", Launchable: true},
+		}
+		foreign.d.addAppLaunchTargets(ctx, rows)
+		if len(rows[0].LaunchPresets) != 0 || rows[0].LaunchGeneration != 0 || !strings.Contains(rows[0].LaunchReason, "no reviewed repository preset") {
+			t.Fatalf("foreign store admitted: %+v", rows[0])
+		}
+	})
+
+	t.Run("refuses_when_runner_unavailable", func(t *testing.T) {
+		pin := appregistry.Pin{Name: "layout-trial", Version: 1, Manifest: "sha256:" + strings.Repeat("d", 64)}
+		f := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
+			entry.Start.Agent = "codex"
+			entry.Start.Preset.Bytes = string(opJSON(map[string]any{"app": pin}))
+		})
+		f.d.approveNow = func() int64 { return apT0 + 3600 }
+		rows := []surfaceAppEntry{
+			{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "codex", Mode: "headless", Launchable: true},
+		}
+		f.d.addAppLaunchTargets(ctx, rows)
+		if len(rows[0].LaunchPresets) != 0 || rows[0].LaunchGeneration != 0 || !strings.Contains(rows[0].LaunchReason, "operator runner is unavailable") {
+			t.Fatalf("stale runner admitted: %+v", rows[0])
+		}
+	})
+}

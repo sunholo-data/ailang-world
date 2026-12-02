@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/appregistry"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
@@ -58,6 +59,7 @@ type presetLaunch struct {
 	DeadlineS float64 `json:"deadline_s,omitempty"`
 }
 type launchPreset struct {
+	App       *appregistry.Pin  `json:"app,omitempty"`
 	Committer string            `json:"committer,omitempty"`
 	Schema    string            `json:"schema"`
 	Name      string            `json:"name"`
@@ -381,6 +383,11 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 	d, err := resolvePresetDaemon(p.Daemon)
 	if err != nil {
 		return nil, err
+	}
+	if p.App != nil {
+		if err := checkAppPreset(ctx, p, d.DB); err != nil {
+			return nil, err
+		}
 	}
 	if err := presetLayout(path, d.WorkspaceRoot); err != nil {
 		return nil, err

@@ -1,0 +1,60 @@
+{
+  "schema": "world/app/v1",
+  "name": "docparse-layout-trial",
+  "title": "DocParse layout trial",
+  "summary": "Convert a local document using docparse/services/convert_local.ail and inspect its Markdown output.",
+  "repo_kind": "docparse",
+  "preset": {
+    "agent": "codex",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 3600
+    },
+    "ttl_s": 14400,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 2000
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Ailang.Run",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Workspace.Exec",
+        "scope": "worktree",
+        "budget": 100
+      }
+    ],
+    "exec_profile": "docparse",
+    "checks": [
+      {
+        "name": "convert-local-tests",
+        "argv": [
+          "ailang",
+          "test",
+          "docparse/services/convert_local.ail"
+        ],
+        "timeout_s": 9
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.md",
+      "check": "convert-local-tests"
+    }
+  ],
+  "views": [
+    "table",
+    "object-link"
+  ]
+}
