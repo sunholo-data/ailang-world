@@ -1,0 +1,427 @@
+{
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1 (quorum r2 PROCEED 3/3, 2026-11-18; not reopened)",
+ "queue_row": 243,
+ "phase": "sprint-plan",
+ "iteration": 471,
+ "sprint": "S11m",
+ "sprint_number": "11m",
+ "sprint_id": "w-world-address-bar-verbs-v4s11m",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11m-sprint-plan.md",
+ "planner_lane": "agent-tool opus fail-closed:env-pin",
+ "executor_lane": "claude:claude-haiku-5-5",
+ "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1",
+ "branch": "sprint/world-iter471-row243-v4s11m",
+ "base_commit": "42dbcaad55d7dcad5ee237a6e427c2b670e7ad44",
+ "previous_sprint": "S11l (PR #790)",
+ "executor_form": "Extract verbatim section 7 bash apply (extract-apply) and use /usr/bin/patch -p1 -E only",
+ "cap_changed_lines": 1400,
+ "outcome": "A",
+ "outcome_reason": "All three milestones fit (288 of 1400 changed lines); every judge-470 survivor reproduced and killed; production diff empty.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Judge-470 survivors",
+   "files": 4,
+   "added": 130,
+   "deleted": 0,
+   "changed_lines_cumulative": 130,
+   "increment": 130,
+   "executor_fence": "diff M1",
+   "commit_fence": "bash commit-M1",
+   "changed_files": [
+    "cmd/ailang-worldd/operator_finish_tree_test.go",
+    "cmd/ailang-worldd/operator_runner_process_test.go",
+    "host/store/operator_cas_test.go",
+    "host/surfacepage/operator_test.go"
+   ]
+  },
+  {
+   "id": "M2",
+   "title": "Chrome-row pins",
+   "files": 6,
+   "added": 152,
+   "deleted": 1,
+   "changed_lines_cumulative": 153,
+   "increment": 23,
+   "executor_fence": "diff M2",
+   "commit_fence": "bash commit-M2",
+   "changed_files": [
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_tree_test.go",
+    "cmd/ailang-worldd/operator_runner_process_test.go",
+    "cmd/ailang-worldd/operator_start_finish_chrome_test.go",
+    "host/store/operator_cas_test.go",
+    "host/surfacepage/operator_test.go"
+   ]
+  },
+  {
+   "id": "M3",
+   "title": "Shared Chrome driver HOME reach",
+   "files": 9,
+   "added": 290,
+   "deleted": 6,
+   "changed_lines_cumulative": 296,
+   "increment": 143,
+   "executor_fence": "diff M3",
+   "commit_fence": "bash commit-M3",
+   "changed_files": [
+    "cmd/ailang-worldd/operator_finish_route_test.go",
+    "cmd/ailang-worldd/operator_finish_tree_test.go",
+    "cmd/ailang-worldd/operator_runner_process_test.go",
+    "cmd/ailang-worldd/operator_start_finish_chrome_test.go",
+    "cmd/ailang-worldd/passkey_page_driver_confine_darwin_test.go",
+    "cmd/ailang-worldd/passkey_page_driver_test.go",
+    "cmd/ailang-worldd/testdata/passkey_cdp.mjs",
+    "host/store/operator_cas_test.go",
+    "host/surfacepage/operator_test.go"
+   ]
+  }
+ ],
+ "production_diff": "empty (only _test.go files and cmd/ailang-worldd/testdata/passkey_cdp.mjs change; app.js identical)",
+ "schema_change": false,
+ "law_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "judge_survivor_dispositions": {
+  "j-numstat-name-field1": "reproduced SURVIVED at B; KILLED at TestOperatorFinishMalformedNumstat/third-field-is-path",
+  "j-claim-readiness-any": "reproduced SURVIVED at B on the judge's cmd test; already KILLED at B by host/store TestOperatorClaimBeforeExpiry/readiness; KILLED at new TestOperatorClaimBeforeExpiry/mismatched_readiness (which also kills own-claim-readiness-not-none, survived by the old row)",
+  "j-liveRunner-nonce-only": "reproduced SURVIVED at B; KILLED at TestOperatorRunnerProcessHandoff/{after-exit,after-kill}/same-nonce-other-generation",
+  "j-live-connected-only": "reproduced SURVIVED at B; KILLED at TestOperatorReviewDetachedLiveness/connected-and-superseded",
+  "j-lateReply-guard-off": "reproduced SURVIVED at B; KILLED at TestOperatorReviewDetachedLiveness/closed-before-lost-reply (still SURVIVES closed-current-after-post: submit's second current check covers replies only)",
+  "j-focus-guard-off": "reproduced SURVIVED at B; KILLED at TestOperatorReviewDetachedLiveness/closed-before-lost-reply",
+  "r2-pr-match-sha-ignored": "SURVIVED in the Chrome row (premise true there); KILLED at B by existing TestFinishProductionGHIdentity/wrong-oid and TestOperatorFinishRouteWorker/pr/mismatch; no new row"
+ },
+ "named_mutants": [
+  {
+   "milestone": "M1",
+   "id": "j-numstat-name-field1",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorFinishMalformedNumstat$/^third-field-is-path$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "ctl-numstat-comment",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorFinishMalformedNumstat$/^third-field-is-path$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-claim-readiness-any",
+   "pkg": "host/store",
+   "run": "^TestOperatorClaimBeforeExpiry$/^mismatched_readiness$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "own-claim-readiness-not-none",
+   "pkg": "host/store",
+   "run": "^TestOperatorClaimBeforeExpiry$/^mismatched_readiness$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "own-claim-readiness-not-none@old-row",
+   "pkg": "host/store",
+   "run": "^TestOperatorClaimBeforeExpiry$/^readiness$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "ctl-claim-comment",
+   "pkg": "host/store",
+   "run": "^TestOperatorClaimBeforeExpiry$/^mismatched_readiness$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-liveRunner-nonce-only",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorRunnerProcessHandoff$/^after-kill$/^same-nonce-other-generation$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-liveRunner-nonce-only@after-exit",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorRunnerProcessHandoff$/^after-exit$/^same-nonce-other-generation$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "own-liveRunner-gen-only@new-row",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorRunnerProcessHandoff$/^after-kill$/^same-nonce-other-generation$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "ctl-liveRunner-comment",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorRunnerProcessHandoff$/^after-kill$/^same-nonce-other-generation$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-live-connected-only",
+   "pkg": "host/surfacepage",
+   "run": "^TestOperatorReviewDetachedLiveness$/^connected-and-superseded$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-lateReply-guard-off",
+   "pkg": "host/surfacepage",
+   "run": "^TestOperatorReviewDetachedLiveness$/^closed-before-lost-reply$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-focus-guard-off",
+   "pkg": "host/surfacepage",
+   "run": "^TestOperatorReviewDetachedLiveness$/^closed-before-lost-reply$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M1",
+   "id": "j-lateReply-guard-off@closed-current-after-post",
+   "pkg": "host/surfacepage",
+   "run": "^TestOperatorReviewDetachedLiveness$/^closed-current-after-post$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M1",
+   "id": "ctl-app-comment",
+   "pkg": "host/surfacepage",
+   "run": "^TestOperatorReviewDetachedLiveness$/^(connected-and-superseded|closed-before-lost-reply)$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M2",
+   "id": "own-outcome-run2",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorStartToPRInChrome$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M2",
+   "id": "r2-entry-off",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorStartToPRInChrome$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M2",
+   "id": "ctl-outcome-comment",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorStartToPRInChrome$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M2",
+   "id": "r2-pr-match-sha-ignored@identity",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestFinishProductionGHIdentity$/^wrong-oid$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M2",
+   "id": "r2-pr-match-sha-ignored@chrome",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestOperatorStartToPRInChrome$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-no-mock-keychain",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^inherited-home-untouched$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-inherit-home",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^inherited-home-untouched$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-no-detached",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^forced-expiry-reaps-tree$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-cleanup-pid-kill",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^forced-expiry-reaps-tree$",
+   "expect": "SURVIVED",
+   "disposition": "EQUIVALENT-PROVEN"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-no-cleanup-kill",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^forced-expiry-reaps-tree$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  },
+  {
+   "milestone": "M3",
+   "id": "ctl-mjs-comment",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$",
+   "expect": "SURVIVED",
+   "disposition": "SURVIVED"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-no-drain",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^forced-expiry-reaps-tree$",
+   "expect": "SURVIVED",
+   "disposition": "EQUIVALENT-PROVEN"
+  },
+  {
+   "milestone": "M3",
+   "id": "m3-pid-kill+no-drain",
+   "pkg": "cmd/ailang-worldd",
+   "run": "^TestPasskeyBrowserConfinement$/^forced-expiry-reaps-tree$",
+   "expect": "KILLED",
+   "disposition": "KILLED"
+  }
+ ],
+ "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/mutants.disposition.ledger",
+ "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/mutants.ledger",
+ "repro_ledger": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/repro.ledger",
+ "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/named-mutants.sh",
+ "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/named-mutant-ids.txt",
+ "stem_list": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/stem-list.txt",
+ "stem_count": 182,
+ "stem_negative_control": "host/surfacepage TestS11mFabricatedStemControl -> MISSING",
+ "stage_trees": {
+  "M1": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/st-M1",
+  "M2": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/st-M2",
+  "M3": "/Users/voightkampff/.ailang/state/world-iter471/plan-scratch/st-M3"
+ },
+ "new_rows": [
+  "host/store TestOperatorClaimBeforeExpiry/mismatched_readiness",
+  "cmd TestOperatorFinishMalformedNumstat/third-field-is-path",
+  "cmd TestOperatorRunnerProcessHandoff/after-exit/same-nonce-other-generation",
+  "cmd TestOperatorRunnerProcessHandoff/after-kill/same-nonce-other-generation",
+  "surfacepage TestOperatorReviewDetachedLiveness/connected-and-superseded",
+  "surfacepage TestOperatorReviewDetachedLiveness/closed-before-lost-reply",
+  "cmd TestOperatorStartToPRInChrome/lost-reply-reconnect (posted-commit oracle)",
+  "cmd TestPasskeyBrowserConfinement/inherited-home-untouched",
+  "cmd TestPasskeyBrowserConfinement/forced-expiry-reaps-tree"
+ ],
+ "explicit_git_identity_new_sites": [],
+ "premises_false": [
+  "P2 r2-pr-match-sha-ignored already killed by non-Chrome rows at B",
+  "P3 j-claim-readiness-any already killed by host/store TestOperatorClaimBeforeExpiry/readiness at B",
+  "P4 TestProductionContextRoots is in host/store (context_roots_test.go:146), not cmd",
+  "P5 host/daemon Chrome tests use startWorkbenchChrome, not the shared driver"
+ ],
+ "results": {
+  "guards_final_stage": [
+   "GUARD surfacepage-plain rc=0 fails=0 base=surfacepage-plain.fails verdict=SAME load=[8.92 12.93 13.78]",
+   "GUARD store-plain rc=0 fails=0 base=store-plain.fails verdict=SAME load=[8.16 12.50 13.60]",
+   "GUARD lawratchet-plain rc=0 fails=0 base=lawratchet-plain.fails verdict=SAME load=[8.95 12.59 13.63]",
+   "GUARD broker-subprocess rc=0 fails=0 base=null verdict=SAME load=[9.35 12.56 13.60]",
+   "GUARD cmd-roots rc=0 fails=0 base=null verdict=SAME load=[9.35 12.56 13.60]",
+   "GUARD verifygate-plain rc=0 fails=0 base=verifygate-plain.fails verdict=SAME load=[17.42 13.05 13.31]",
+   "GUARDS_OK"
+  ],
+  "race_deltas": [
+   "RACE_DELTA cmd/ailang-worldd min_base=8.230 min_stage=10.299 delta=+2.069",
+   "RACE_DELTA host/store min_base=1.590 min_stage=1.573 delta=-0.017",
+   "RACE_DELTA host/surfacepage min_base=1.636 min_stage=2.214 delta=+0.578",
+   "host/daemon: no touched file, 0"
+  ],
+  "chrome_cmd_pairs": [
+   "READING 1 base secs=210 rc=1 pass=38 fail=3 skip=1 load=[7.92 11.96 9.22]",
+   "READING 1 stage secs=195 rc=1 pass=39 fail=2 skip=1 load=[19.19 13.18 10.10]",
+   "READING 2 stage secs=272 rc=1 pass=39 fail=2 skip=1 load=[13.26 12.63 10.45]",
+   "READING 2 base secs=218 rc=1 pass=39 fail=2 skip=1 load=[32.93 22.06 15.00]",
+   "READING 3 base secs=220 rc=1 pass=39 fail=2 skip=1 load=[22.21 19.41 15.22]",
+   "READING 3 stage secs=227 rc=1 pass=38 fail=3 skip=1 load=[13.68 16.65 14.93]",
+   "PAIRS_DONE"
+  ],
+  "chrome_cmd_failsets": [
+   "1-base: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests,TestSurfaceHeadOnSettlesPartialDragInChrome} SKIP={TestPasskeyPageRecordsTheFixtures}",
+   "1-stage: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests} SKIP={TestPasskeyPageRecordsTheFixtures}",
+   "2-base: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests} SKIP={TestPasskeyPageRecordsTheFixtures}",
+   "2-stage: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests} SKIP={TestPasskeyPageRecordsTheFixtures}",
+   "3-base: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests} SKIP={TestPasskeyPageRecordsTheFixtures}",
+   "3-stage: FAIL={TestMarketingChromeSixShots,TestNeedsYouListsPendingRequests,TestOperatorStartToPRInChrome} SKIP={TestPasskeyPageRecordsTheFixtures}"
+  ],
+  "chrome_daemon_pairs": [
+   "READING 1 base secs=32 rc=0 pass=4 fail=0 skip=0 load=[9.75 14.60 14.39]",
+   "READING 1 stage secs=34 rc=0 pass=4 fail=0 skip=0 load=[9.43 13.98 14.17]",
+   "READING 2 stage secs=24 rc=0 pass=4 fail=0 skip=0 load=[12.56 14.43 14.34]",
+   "READING 2 base secs=24 rc=0 pass=4 fail=0 skip=0 load=[12.46 14.21 14.26]",
+   "READING 3 base secs=21 rc=0 pass=4 fail=0 skip=0 load=[10.42 13.64 14.05]",
+   "READING 3 stage secs=23 rc=0 pass=4 fail=0 skip=0 load=[9.44 13.10 13.84]",
+   "PAIRS_DONE"
+  ],
+  "startpr_reruns_final_stage": [
+   "--- PASS: TestOperatorStartToPRInChrome (7.13s) RC=0 load=9.91 13.48 13.99",
+   "--- PASS: TestOperatorStartToPRInChrome (4.90s) RC=0 load=8.61 13.09 13.85",
+   "--- PASS: TestOperatorStartToPRInChrome (5.13s) RC=0 load=8.08 12.90 13.78"
+  ],
+  "stem": [
+   "STEM_CONTROL host/surfacepage TestS11mFabricatedStemControl MISSING",
+   "STEM cmd/ailang-worldd rc=1 tests=124 fails=TestDemoSeedApprovalPacket,TestDemoSeedEndToEnd,TestDemoSeedManifestReferences,TestDemoSeedProofStage,TestDemoSeedReadTestCheck,TestDemoSeedRejectsToolReportRefusals,TestDemoSeedRosterKindMismatchRefuses,TestDemoSeedWhyNamedLinks",
+   "STEM host/store rc=0 tests=4 fails=",
+   "STEM host/surfacepage rc=0 tests=54 fails=",
+   "STEM_PRESENCE_OK",
+   "STEM_CHECK_DONE",
+   "STEM_CONTROL host/surfacepage TestS11mFabricatedStemControl MISSING",
+   "STEM cmd/ailang-worldd rc=1 tests=123 fails=TestDemoSeedApprovalPacket,TestDemoSeedEndToEnd,TestDemoSeedManifestReferences,TestDemoSeedProofStage,TestDemoSeedReadTestCheck,TestDemoSeedRejectsToolReportRefusals,TestDemoSeedRosterKindMismatchRefuses,TestDemoSeedWhyNamedLinks",
+   "STEM host/store rc=0 tests=4 fails=",
+   "STEM host/surfacepage rc=0 tests=54 fails=",
+   "STEM_PRESENCE_OK",
+   "STEM_CHECK_DONE"
+  ],
+  "executor_rehearsal_final_rc": 0,
+  "round_trip_diff_r": {
+   "M1": 0,
+   "M2": 0,
+   "M3": 0
+  },
+  "named_mutants_st_M3": "NAMED_MUTANTS_MATCH",
+  "ci_chrome": "grep -rn WORLD_CHROME .github/ = 0; grep -c 'go test' .github/workflows/ci.yml = 10"
+ },
+ "later_sprint": [
+  "host/daemon startWorkbenchChrome HOME/keychain reach",
+  "non-shared cmd Chrome launchers (marketing)",
+  "m3-inherit-home unobservable",
+  "judge-470 defence-in-depth survivors accepted"
+ ]
+}
