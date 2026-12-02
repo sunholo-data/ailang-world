@@ -281,8 +281,7 @@ func (e serviceEnv) executeHerdrWorker(proc context.Context, id string, out io.W
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() != 32 ||
-		int(st.Sys().(*syscall.Stat_t).Uid) != c.UID || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil || !validOperatorHerdrTicketStat(st, c.UID) {
 		return store.ErrOperatorConflict
 	}
 	job := operatorLaunchJob{config: c, row: row, locks: [3]*os.File{nil, ep, life}, tty: tty}
@@ -294,4 +293,9 @@ func (e serviceEnv) executeHerdrWorker(proc context.Context, id string, out io.W
 		return store.ErrOperatorConflict
 	}
 	return e.executeOperatorLaunch(proc, job, out)
+}
+
+func validOperatorHerdrTicketStat(st os.FileInfo, uid int) bool {
+	return st.Mode().IsRegular() && st.Mode().Perm() == 0600 && st.Size() == 32 &&
+		int(st.Sys().(*syscall.Stat_t).Uid) == uid && st.Sys().(*syscall.Stat_t).Nlink == 1
 }

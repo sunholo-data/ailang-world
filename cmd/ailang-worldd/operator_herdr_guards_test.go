@@ -273,3 +273,21 @@ func TestOperatorHerdrPaneRun(t *testing.T) {
 		}
 	})
 }
+
+func TestOperatorHerdrTicketStat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ticket")
+	if err := os.WriteFile(path, make([]byte, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := int(info.Sys().(*syscall.Stat_t).Uid)
+	if uid != os.Getuid() || !validOperatorHerdrTicketStat(info, uid) {
+		t.Fatal("exact private ticket did not pass the stat predicate")
+	}
+	if validOperatorHerdrTicketStat(info, uid+1) {
+		t.Fatal("foreign ticket uid passed the stat predicate")
+	}
+}

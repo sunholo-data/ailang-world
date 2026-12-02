@@ -8,27 +8,42 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 )
 
+func TestOperatorHerdrReviewAbsent(t *testing.T) {
+	h := OperatorHeartbeat{Catalogue: []byte(`{"sol":{}}`)}
+	if got := h.HerdrReview(); got != (OperatorHerdrReview{Block: "executable"}) {
+		t.Fatalf("absent _herdr must report only the executable blocker: %+v", got)
+	}
+}
+
 func TestOperatorHerdrAdmission(t *testing.T) {
-	t.Run("missing-config-digest", func(t *testing.T) {
-		facts := []approval.OperatorResolved{{Name: "launch_destination", Value: "w472e4/w1/w1:p1/term_661a55834f43d1"}}
-		f := newOperatorPinFixtureWithFacts(t, false, facts, startRecoveryTestContext(t))
-		row := getOperator(t, f.c, f.in.Attempt.CAS.ID, pinNow)
-		a, err := approval.DecodeOperatorAction(row.Action)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.Options.Headless = false
-		a.Argv = approval.OperatorArgv(a.Kind, a.Episode, a.Options)
-		proof := signOperatorPinAction(t, f.c, row, a)
-		at := f.in.Attempt
-		at.CAS.Digest, err = approval.OperatorSignatureDigest(a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before := f.snapshot(t)
-		_, err = f.c.ReserveOperatorWorktree(f.ctx, at, "fixture-worktree", proof, func() int64 { return pinNow })
-		f.assertRefused(t, before, err, ErrOperatorConflict)
-	})
+	for _, row := range []struct {
+		name string
+		fact approval.OperatorResolved
+	}{
+		{"missing-config-digest", approval.OperatorResolved{Name: "launch_destination", Value: "w472e4/w1/w1:p1/term_661a55834f43d1"}},
+		{"missing-destination", approval.OperatorResolved{Name: "launch_herdr_config", Value: "sha256:" + hex64("fixture runner configuration")}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			facts := []approval.OperatorResolved{row.fact}
+			f := newOperatorPinFixtureWithFacts(t, false, facts, startRecoveryTestContext(t))
+			row := getOperator(t, f.c, f.in.Attempt.CAS.ID, pinNow)
+			a, err := approval.DecodeOperatorAction(row.Action)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Options.Headless = false
+			a.Argv = approval.OperatorArgv(a.Kind, a.Episode, a.Options)
+			proof := signOperatorPinAction(t, f.c, row, a)
+			at := f.in.Attempt
+			at.CAS.Digest, err = approval.OperatorSignatureDigest(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := f.snapshot(t)
+			_, err = f.c.ReserveOperatorWorktree(f.ctx, at, "fixture-worktree", proof, func() int64 { return pinNow })
+			f.assertRefused(t, before, err, ErrOperatorConflict)
+		})
+	}
 }
 
 func TestOperatorHerdrHandoff(t *testing.T) {

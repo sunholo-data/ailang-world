@@ -45,12 +45,21 @@ func TestOperatorHerdrSurface(t *testing.T) {
 		}
 		return a
 	}
-	for _, block := range []string{"executable", "socket", "version", "workspace or pane metadata", "confinement"} {
-		t.Run(block, func(t *testing.T) {
-			set(store.OperatorHerdrReview{Block: block})
+	for _, row := range []struct{ name, block string }{
+		{"executable", "executable"}, {"socket", "socket"}, {"version", "version"},
+		{"workspace or pane metadata", "workspace or pane metadata"}, {"confinement", "confinement"},
+		{"absent-key", "executable"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if row.name == "absent-key" {
+				f.h.Catalogue = opJSON(map[string]any{"sol": entry})
+				f.publish()
+			} else {
+				set(store.OperatorHerdrReview{Block: row.block})
+			}
 			before := f.evidence()
 			a := bar()
-			want := "herdr blocked: " + block + "; use a terminal or add --headless"
+			want := "herdr blocked: " + row.block + "; use a terminal or add --headless"
 			if a.Outcome != "terminal" || a.Reason != want || a.CLI == "" || f.evidence() != before {
 				t.Fatalf("preflight refusal: %+v", a)
 			}
