@@ -56,6 +56,20 @@ func TestOperatorFinishRetainedSource(t *testing.T) {
 				}
 			}
 			t.Run("accepted", pass)
+			t.Run("last-kind-boundary", func(t *testing.T) {
+				// Exchange only the kinds of the first check and the last commit.
+				// Both contain the original writer's receipts and exact identities.
+				c, row, _, _ := retainedFinishFixture(t, state == "failed")
+				operatorExec(t, c, `UPDATE operator_action_steps SET kind=CASE kind WHEN 'commit' THEN 'checks' ELSE 'commit' END
+					WHERE action_id=? AND (kind='commit' OR kind='checks' AND identity=?)`, row.ID, row.ID+":00")
+				before, rows := cleanupStoreEvidence(t, c), cardState(t, c)
+				ref, selected, _, err := c.OperatorFinishRetained(ctx, row.Episode)
+				if !errors.Is(err, ErrOperatorConflict) || selected.ID != row.ID || ref != (OperatorFinishSuccessor{}) ||
+					cleanupStoreEvidence(t, c) != before || cardState(t, c) != rows {
+					t.Fatalf("the exchanged boundary did not refuse with unchanged evidence: %q %+v %v", selected.ID, ref, err)
+				}
+			})
+
 			for _, row := range []struct {
 				name, query string
 				args        []any
@@ -256,6 +270,77 @@ func TestOperatorFinishSuccessorClaim(t *testing.T) {
 }
 
 func TestOperatorFinishRetryReady(t *testing.T) {
+	t.Run("newest-terminal-action", func(t *testing.T) {
+		ctx := testCtx(t)
+		c, old, oldCard, _ := retainedFinishFixture(t, false)
+		ref, _, _, err := c.OperatorFinishRetained(ctx, old.Episode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := oldCard.ExpiresAt + 1
+		req := operatorRequest(t, c, 2, old.Episode, "finish")
+		manifest := OperatorFinishReview{Store: req.Action.Store, Episode: old.Episode, Preset: "sol", Successor: &ref}
+		action, err := manifest.Action(2, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		action.ID = req.Action.ID
+		req.Action, req.Challenge, req.CreatedAt, req.ExpiresAt = action, [32]byte{2}, now, now+600
+		row := putOperator(t, c, req, now)
+		cas := OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest), Generation: row.Generation}
+		key := approvaltest.NewSigner(93)
+		message, err := approval.OperatorActionMessage(cas.Digest, req.Challenge, req.ExpiresAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		artifact := key.Sign(approval.OperatorActionNamespace, message)
+		proof, err := approval.ConfirmOperatorAction(approval.OperatorConfirmInput{Action: action, Challenge: req.Challenge, Artifact: artifact,
+			Format: "ssh", Approver: approval.Approver{Name: "expiry-fixture", Format: "ssh", Key: key.PublicKey(), EnrolledAt: 999},
+			Admit: approval.AdmitInput{Now: now, CreatedAt: now, ExpiresAt: req.ExpiresAt, StoredDigest: cas.Digest, BytesDigest: cas.Digest}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.ConfirmOperatorAction(ctx, cas, artifact, storeOperatorProof{proof}, now); err != nil {
+			t.Fatal(err)
+		}
+		owner := OperatorOwner{Nonce: "newest-runner"}
+		owner.Generation, err = c.PutOperatorHeartbeat(ctx, OperatorHeartbeat{Owner: owner, Protocol: OperatorRunnerProtocol, Build: "fixture", Readiness: "both", SeenAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ClaimOperatorFinishSuccessor(ctx, cas, owner, now, ref); err != nil {
+			t.Fatal(err)
+		}
+		cas.Generation++
+		verb := vrRow(t, 2, old.Episode, now)
+		card := OperatorFinishCard{Request: verb.RequestID, SHA: ref.SHA, Bytes: verb.Request,
+			Digest: verb.Digest, Challenge: verb.Challenge, CreatedAt: verb.CreatedAt, ExpiresAt: verb.ExpiresAt}
+		if err := c.LinkOperatorFinishCard(ctx, cas, owner.Nonce, card, now); err != nil {
+			t.Fatal(err)
+		}
+		cas.Generation++
+		vrPut(t, c, card.Row(old.Episode), now)
+		now = card.ExpiresAt
+		if err := c.ExpireOperatorFinishCard(ctx, cas, owner.Nonce, card, now); err != nil {
+			t.Fatal(err)
+		}
+		current, latest, _, err := c.OperatorFinishRetained(ctx, old.Episode)
+		if err != nil || current.Action.ID != row.ID || latest.State != "expired" || old.State != "expired" {
+			t.Fatalf("want two valid terminal actions and the newer retained boundary: %+v %v", latest, err)
+		}
+		manifest.Successor = &current
+		catalogue, err := json.Marshal(map[string]map[string]OperatorFinishReview{OperatorFinishCatalogueKey: {old.Episode: manifest}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := OperatorHeartbeat{Owner: owner, Protocol: OperatorRunnerProtocol, Build: "fixture", Readiness: "both", SeenAt: now,
+			CatalogueGeneration: 3, Catalogue: catalogue}
+		before, cards := cleanupStoreEvidence(t, c), cardState(t, c)
+		if !c.OperatorFinishRetryReady(ctx, h, latest, h.Build, now) || c.OperatorFinishRetryReady(ctx, h, old, h.Build, now) ||
+			cleanupStoreEvidence(t, c) != before || cardState(t, c) != cards {
+			t.Fatal("retry remedy was not exclusive to the newest valid terminal action or changed evidence")
+		}
+	})
 	for _, state := range []string{"expired", "failed"} {
 		t.Run(state, func(t *testing.T) {
 			ctx := testCtx(t)
