@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 470 | 2026-12-02 | row 243 V4 sprint 11l LANDED (PR #790, merge `bee1722b`), round 2, outcome A (M1 + M2 + M3), test only (production diff empty): the landed runner-h... |
 | 469 | 2026-12-02 | row 243 V4 sprint 11k LANDED (PR #788, merge `fadbff8e`), round 1, outcome A as cut, test only (production diff empty): judge-468's thirteen surviv... |
 | 468 | 2026-12-01 | row 243 V4 sprint 11j LANDED (PR #786, merge `2f5d6d57`), round 1, outcome A: every `TestOperatorFinishRouteWorker` subtest is selectable by `-run`... |
 | 467 | 2026-12-01 | row 243 V4 sprint 11i LANDED (PR #777, merge `0495f586`), round 1, outcome B: judge-465's `o3` survivor dies at a real-git `non-fast-forward/wrong-... |
