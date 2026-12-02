@@ -28,6 +28,56 @@ func operatorFinishGitFixture(t *testing.T, f *finishFixture) operatorFinishGit 
 	return g
 }
 
+func TestOperatorFinishMalformedNumstat(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	f := newFinishFixture(t)
+	g := operatorFinishGitFixture(t, f)
+	ctx := activationTestContext(t)
+	f.gitOutput("-C", f.wt, "add", "--", "a.go")
+	f.gitOutput("-C", f.wt, "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "-qm", "tracked")
+	f.write("a.go", "tracked change\n")
+	world, err := store.Open(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("missing-fields", func(t *testing.T) {
+		plain, _, err := g.snapshot(ctx, f.rep.Start)
+		if err != nil || len(plain.Paths) != 3 {
+			t.Fatalf("real tracked diff control: %+v %v", plain.Paths, err)
+		}
+		wrapper := filepath.Join(f.root, "fixture-git")
+		bin := shellQuote(f.git)
+		script := "#!/bin/sh\nfor arg; do if [ \"$arg\" = --numstat ]; then " + bin +
+			" \"$@\" | /usr/bin/tr -d '\t'; exit $?; fi; done\nexec " + bin + " \"$@\"\n"
+		if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		bad := g
+		bad.bin = wrapper
+		before := finishRecordFixtureFiles(t, f.health.CredentialsDB, f.db, filepath.Join(g.dir, ".git"),
+			filepath.Join(g.admin, "HEAD"), filepath.Join(g.admin, "index"), filepath.Join(g.admin, "gitdir"),
+			filepath.Join(g.admin, "commondir"), filepath.Join(g.common, "config"),
+			filepath.Join(g.common, "refs", "heads", f.rep.Start.Branch), filepath.Join(g.dir, "a.go"))
+		defer func() {
+			if failure := recover(); failure != nil {
+				t.Fatalf("malformed numstat panicked instead of returning the worktree fence: %v", failure)
+			}
+		}()
+		tree, _, err := bad.snapshot(ctx, f.rep.Start)
+		after := finishRecordFixtureFiles(t, f.health.CredentialsDB, f.db, filepath.Join(g.dir, ".git"),
+			filepath.Join(g.admin, "HEAD"), filepath.Join(g.admin, "index"), filepath.Join(g.admin, "gitdir"),
+			filepath.Join(g.admin, "commondir"), filepath.Join(g.common, "config"),
+			filepath.Join(g.common, "refs", "heads", f.rep.Start.Branch), filepath.Join(g.dir, "a.go"))
+		if !errors.Is(err, errOperatorFinishFence) || !reflect.DeepEqual(tree, store.OperatorFinishTree{}) || before != after ||
+			len(f.seam.calls)+len(f.finishRecords)+f.checks+f.outcomes != 0 {
+			t.Fatalf("malformed numstat did not refuse with unchanged evidence: %v", err)
+		}
+	})
+}
+
 func TestOperatorFinishWorktreeFence(t *testing.T) {
 	f := newFinishFixture(t)
 	g := operatorFinishGitFixture(t, f)

@@ -157,13 +157,18 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 		filePaths := []string{filepath.Join(f.path(), ".git"), filepath.Join(admin, "HEAD"),
 			filepath.Join(admin, "index"), filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir"), filepath.Join(f.home, "gh-call-log"),
 			filepath.Join(f.path(), "extra-change"), filepath.Join(f.path(), x.filename), filepath.Join(admin, "logs", "HEAD"),
-			filepath.Join(x.repo.repo, ".git", "config")}
+			filepath.Join(x.repo.repo, ".git", "config"), filepath.Join(x.repo.repo, ".git", "packed-refs"),
+			filepath.Join(x.repo.repo, ".git", "refs", "heads", start.Base.Branch)}
 		files := make([]string, len(filePaths))
 		for i, path := range filePaths {
 			data, err := os.ReadFile(path)
 			switch {
 			case err == nil:
-				files[i] = fmt.Sprintf("%d:%s", bytes.Count(data, []byte{'\n'}), serviceHash(data))
+				info, err := os.Lstat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[i] = fmt.Sprintf("%o:%d:%s", info.Mode(), bytes.Count(data, []byte{'\n'}), serviceHash(data))
 			case errors.Is(err, os.ErrNotExist):
 				files[i] = "absent"
 			default:
@@ -253,6 +258,109 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 			t.Fatalf("dirty worktree refusal changed state: %v", err)
 		}
 	})
+	t.Run("conflicting-dirty-boundary", func(t *testing.T) {
+		const state = "UPDATE operator_actions SET state=? WHERE id=?"
+		f.exec(t, state, "failed", prior.ID) // no definitive no-send push reservation
+		defer f.exec(t, state, "expired", prior.ID)
+		original := readStartFixtureFile(t, x.change)
+		seedStartFixtureFile(t, x.change, []byte("another attributed change\n"))
+		defer seedStartFixtureFile(t, x.change, original)
+		before := snapshot(priorStatus)
+		if _, _, _, err := ro.OperatorFinishRetained(ctx, start.Episode); !errors.Is(err, store.ErrOperatorConflict) {
+			t.Fatalf("want a committed conflicting boundary: %v", err)
+		}
+		if ordinary, err := in.frozen(ctx); err != nil || len(ordinary.Commit.Snapshot.Paths) != 1 ||
+			len(ordinary.Unattributed)+len(ordinary.Protected) != 0 {
+			t.Fatalf("ordinary fallback would not admit this attributed change: %+v %v", ordinary, err)
+		}
+		if _, err := in.freshReview(ctx, f.c, ro); !errors.Is(err, errOperatorFinishReview) ||
+			!errors.Is(err, store.ErrOperatorConflict) || snapshot(priorStatus) != before {
+			t.Fatalf("conflicting boundary reached ordinary review or changed evidence: %v", err)
+		}
+	})
+	t.Run("moved-base", func(t *testing.T) {
+		baseRef := "refs/heads/" + start.Base.Branch
+		if git("rev-parse", "--verify", baseRef) != start.Base.SHA || ref.SHA == start.Base.SHA {
+			t.Fatal("fixture requires distinct existing base and retained commits")
+		}
+		git("update-ref", baseRef, ref.SHA, start.Base.SHA)
+		defer git("update-ref", baseRef, start.Base.SHA, ref.SHA)
+		before := snapshot(priorStatus)
+		if _, err := in.retainedReview(ctx, f.c, ref, source, evidence); !errors.Is(err, errOperatorFinishFence) ||
+			snapshot(priorStatus) != before {
+			t.Fatalf("retained review with a moved base: %v", err)
+		}
+	})
+	changeConfig := func(t *testing.T) {
+		t.Helper()
+		path := filepath.Join(in.git.common, "config")
+		raw := readStartFixtureFile(t, path)
+		// An allowed config change preserves semantics but invalidates the signed digest.
+		seedStartFixtureFile(t, path, append(raw, []byte("\n# fixture drift\n")...))
+		t.Cleanup(func() { seedStartFixtureFile(t, path, raw) })
+	}
+	t.Run("review-config", func(t *testing.T) {
+		changeConfig(t)
+		clean, _, err := in.git.snapshot(ctx, start)
+		_, signed, _, decodeErr := finishManifestForRow(f.c, source)
+		if err != nil || decodeErr != nil || clean.Config == signed.Commit.Snapshot.Config ||
+			len(clean.Paths) != 0 || !in.baseMatches(ctx) {
+			t.Fatalf("config fixture crossed a different fence: %v %v", err, decodeErr)
+		}
+		before := snapshot(priorStatus)
+		if _, err := in.retainedReview(ctx, f.c, ref, source, evidence); !errors.Is(err, errOperatorFinishFence) ||
+			snapshot(priorStatus) != before {
+			t.Fatalf("retained review accepted config drift or changed evidence: %v", err)
+		}
+	})
+	for _, arm := range []struct{ name, mode string }{{"tracked-deletion", "0"}, {"tracked-mode", "100755"}} {
+		t.Run(arm.name, func(t *testing.T) {
+			stat, err := os.Stat(x.change)
+			if err != nil || stat.Mode()&0111 != 0 || git("ls-files", "--", x.filename) != x.filename {
+				t.Fatalf("need an existing nonexecutable tracked file: %v", err)
+			}
+			cleanTree, _, err := in.git.snapshot(ctx, start)
+			if err != nil || len(cleanTree.Paths) != 0 {
+				t.Fatalf("ordinary signed snapshot was not clean: %v", err)
+			}
+			raw := readStartFixtureFile(t, x.change)
+			restore := func() {
+				if err := os.WriteFile(x.change, raw, stat.Mode().Perm()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(x.change, stat.Mode().Perm()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(restore)
+			if arm.mode == "0" {
+				err = os.Remove(x.change)
+			} else {
+				err = os.Chmod(x.change, stat.Mode().Perm()|0100)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(priorStatus)
+			_, refusal := in.retainedReview(ctx, f.c, ref, source, evidence)
+			dirty, _, snapErr := in.git.snapshot(ctx, start)
+			if !errors.Is(refusal, errOperatorFinishFence) || snapErr != nil || len(dirty.Paths) != 1 ||
+				dirty.Paths[0].Path != x.filename || dirty.Paths[0].Mode != arm.mode || snapshot(priorStatus) != before {
+				t.Fatalf("tracked-only change passed retained review or changed evidence: %v, %v, %+v", refusal, snapErr, dirty.Paths)
+			}
+			ordinary, err := in.frozen(ctx)
+			if err != nil || !reflect.DeepEqual(ordinary.Commit.Snapshot, dirty) || len(ordinary.Unattributed)+len(ordinary.Protected) != 0 ||
+				snapshot(priorStatus) != before {
+				t.Fatalf("ordinary review did not describe the deliberate tracked change: %v", err)
+			}
+			restore()
+			afterRestore := snapshot(priorStatus)
+			work := operatorFinishWork{git: in.git, report: in.report, manifest: ordinary}
+			if _, err := work.inputs(ctx); !errors.Is(err, errOperatorFinishReview) || snapshot(priorStatus) != afterRestore {
+				t.Fatalf("ordinary preparation accepted drift from its approved tracked change: %v", err)
+			}
+		})
+	}
 	t.Run("head", func(t *testing.T) {
 		_, m, _, err := finishManifestForRow(f.c, source)
 		if err != nil {
@@ -321,6 +429,68 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 	if claimed.ID == prior.ID || claimed.State != "claimed" || claimed.V3ID != "" || reflect.DeepEqual(claimed.Artifact, prior.Artifact) ||
 		reflect.DeepEqual(claimed.Challenge, prior.Challenge) || journal(claimed).Commit != kept.Commit {
 		t.Fatalf("successor claim did not carry only the local checkpoint: %+v", claimed)
+	}
+	t.Run("issue-report-drift", func(t *testing.T) {
+		_, signed, _, err := finishManifestForRow(f.c, claimed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.rep.TotalCalls++
+		t.Cleanup(func() { x.rep.TotalCalls-- })
+		current, err := f.env.finishInputs(ctx, f.c, f.src, ro, start.Episode, nil)
+		if err != nil || current.manifest.Report == signed.Report || !finishReviewInputsMatch(current.manifest, signed) {
+			t.Fatalf("signed successor did not encounter isolated report drift: %v", err)
+		}
+		before := snapshot(nextStatus)
+		if err := turn(); !errors.Is(err, errOperatorFinishReview) || snapshot(nextStatus) != before {
+			t.Fatalf("issue accepted drift or changed evidence: %v", err)
+		}
+	})
+	t.Run("carried-owner", func(t *testing.T) {
+		const query = "UPDATE operator_action_steps SET owner=? WHERE action_id=? AND kind='commit'"
+		f.exec(t, query, "unexpected-carried-owner", claimed.ID)
+		t.Cleanup(func() { f.exec(t, query, claimed.Owner, claimed.ID) })
+		before := snapshot(nextStatus)
+		if err := turn(); !errors.Is(err, errOperatorFinishJournalBody) || snapshot(nextStatus) != before {
+			t.Fatalf("issue accepted a different commit owner or changed evidence: %v", err)
+		}
+	})
+	t.Run("carried-open-check", func(t *testing.T) {
+		identity := claimed.ID + ":01"
+		f.exec(t, "INSERT INTO operator_action_steps(kind,identity,action_id,phase,version,owner,created_at) VALUES('checks',?,?,'reserved',1,?,?)",
+			identity, claimed.ID, claimed.Owner, f.now)
+		t.Cleanup(func() { f.exec(t, "DELETE FROM operator_action_steps WHERE kind='checks' AND identity=?", identity) })
+		before := snapshot(nextStatus)
+		if err := turn(); !errors.Is(err, errOperatorFinishJournalBody) || snapshot(nextStatus) != before {
+			t.Fatalf("issue accepted an extra open check or changed evidence: %v", err)
+		}
+	})
+	for _, arm := range []string{"local-receipt-sha", "local-reserved-phase"} {
+		t.Run(arm, func(t *testing.T) {
+			action, manifest, generation, err := finishManifestForRow(f.c, claimed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prep, err := verifyOperatorFinishPrep(ctx, ro, action, f.now, operatorPreparationCAS(claimed), claimed.Owner)
+			if err != nil || !prep.claimed() || manifest.Successor == nil {
+				t.Fatalf("need the verified successor claim: %v", err)
+			}
+			receipt := recordFixtureJSON(t, kept.Commit)
+			const change = "UPDATE operator_action_steps SET phase=?,receipt=? WHERE action_id=? AND kind='commit'"
+			t.Cleanup(func() { f.exec(t, change, "observed", receipt, claimed.ID) })
+			if arm == "local-receipt-sha" {
+				wrong := kept.Commit
+				wrong.SHA = start.Base.SHA // another real commit, distinct from the retained HEAD
+				f.exec(t, change, "observed", recordFixtureJSON(t, wrong), claimed.ID)
+			} else {
+				f.exec(t, change, "reserved", nil, claimed.ID)
+			}
+			w := operatorFinishWork{prep: prep, generation: generation, manifest: manifest, report: in.report, read: ro}
+			before := snapshot(nextStatus)
+			if err := runEpisodeFinishWithPrep(ctx, w); !errors.Is(err, errOperatorFinishUncertain) || snapshot(nextStatus) != before {
+				t.Fatalf("successor accepted the changed local receipt or changed state: %v", err)
+			}
+		})
 	}
 	t.Run("carried-receipt", func(t *testing.T) {
 		const update = "UPDATE operator_action_steps SET receipt=? WHERE action_id=? AND kind='checks'"
@@ -392,7 +562,7 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 			t.Fatalf("restart did not deliver the one frozen successor card: %v", err)
 		}
 	})
-	t.Run("new-card-authorized", func(t *testing.T) {
+	finishFixtureRow(t, "new-card-authorized", func(t *testing.T) {
 		probe.request, probe.objects = request, x.objects
 		probe.signVerb = func(msg []byte) []byte { return key.Sign(approval.VerbNamespace, msg) }
 		verb, _ := probe.confirmFinishCard(t, next, fresh)
@@ -406,6 +576,13 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 				t.Fatalf("dirty successor crossed F6 or changed evidence: %v", err)
 			}
 		})
+		t.Run("config-before-readback", func(t *testing.T) {
+			changeConfig(t)
+			before := snapshot(nextStatus)
+			if err := turn(); !errors.Is(err, errOperatorFinishPreDispatch) || snapshot(nextStatus) != before {
+				t.Fatalf("config drift crossed F6 or changed evidence: %v", err)
+			}
+		})
 		advance()
 		reserved := journal(read(next.ID))
 		if reserved.Push != fresh.Request+"@"+verb.DecisionRef || reserved.PushKey.Version != store.OperatorFinishPushAdmitted ||
@@ -413,7 +590,30 @@ func TestOperatorFinishRetainedWalkthrough(t *testing.T) {
 			t.Fatalf("fresh approval did not bind only its own reservation: %+v", reserved)
 		}
 	})
-
+	t.Run("newest-terminal-remedy", func(t *testing.T) {
+		f.now = fresh.ExpiresAt
+		advance()
+		latest := read(next.ID)
+		if latest.State != "expired" || prior.State != "expired" {
+			t.Fatalf("need both cards terminal: %s %s", prior.State, latest.State)
+		}
+		refresh()
+		beforeOld, beforeNew := snapshot(priorStatus), snapshot(nextStatus)
+		for _, display := range []struct {
+			status testStatus
+			offer  bool
+		}{{priorStatus, false}, {nextStatus, true}} {
+			var out, errOut syncBuffer
+			rc := runServiceRunner([]string{"finish-status", display.status.ID}, &out, &errOut, f.env)
+			if rc != exitOK || strings.Contains(out.String(), store.OperatorFinishRetryRemedy) != display.offer ||
+				strings.Contains(request("GET", display.status.Href, nil, nil), store.OperatorFinishRetryRemedy) != display.offer {
+				t.Fatalf("action %s remedy want %t: %d %q %q", display.status.ID, display.offer, rc, &out, &errOut)
+			}
+		}
+		if snapshot(priorStatus) != beforeOld || snapshot(nextStatus) != beforeNew {
+			t.Fatal("terminal card and CLI reads changed finish evidence")
+		}
+	})
 }
 
 func assertStaleFinishCard(t *testing.T, x *finishRoute, key *approvaltest.Signer, card store.OperatorFinishCard, path, reason string) {
