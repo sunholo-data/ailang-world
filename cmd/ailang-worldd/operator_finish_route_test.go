@@ -44,12 +44,26 @@ func newFinishRouteWithHistory(t *testing.T, history bool) *finishRoute {
 	if out := f.tick(t); !strings.Contains(out, ": stopped") {
 		t.Fatalf("the fake child never completed: %s", out)
 	}
+	return finishRouteForLaunch(t, history, f, nil, nil)
+}
+
+const finishFixtureFilename = "private-path-fixture-marker"
+
+func finishFixtureReport(start *store.EpisodeStart) daemon.EpisodeReport {
+	return daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
+		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: finishFixtureFilename, Op: "write", Count: 1}}}}
+}
+
+func finishFixtureHead() string { return hashref.SumSHA256([]byte("selected world")).String() }
+
+func finishRouteForLaunch(t *testing.T, history bool, f *operatorLaunchRig, srv *httptest.Server, expectedCommit []byte) *finishRoute {
+	t.Helper()
 	ctx := activationTestContext(t)
 	start, err := f.db.EpisodeStart(ctx, f.action.Episode)
 	if err != nil || start == nil || len(start.Checks) != 1 || start.Checks[0].Unsandboxed {
 		t.Fatalf("completed start missing pinned checks: %v", err)
 	}
-	const filename = "private-path-fixture-marker"
+	const filename = finishFixtureFilename
 	change := filepath.Join(f.path(), filename)
 	seedStartFixtureFile(t, change, []byte("approved change\n"))
 	repo := f.f.r.f
@@ -78,23 +92,25 @@ func newFinishRouteWithHistory(t *testing.T, history bool) *finishRoute {
 		t.Fatal(err)
 	}
 
-	rep := daemon.EpisodeReport{Episode: start.Episode, Start: start, Entries: [2]int64{1, 1},
-		Writes: daemon.ReportWrites{Written: []daemon.ReportWrite{{Path: filename, Op: "write", Count: 1}}}}
-	h := hashref.SumSHA256([]byte("selected world")).String()
-	var expectedCommit []byte
-	if history {
+	rep, h := finishFixtureReport(start), finishFixtureHead()
+	if history && expectedCommit == nil {
+		if srv != nil {
+			t.Fatal("seed retained finish history before opening the supplied daemon")
+		}
 		expectedCommit = seedRetainedFinishHistory(t, f.c.World, rep, start.Checks[0], h)
 	}
 	const origin = "http://localhost:7644"
 	log := &syncBuffer{}
-	d, err := daemon.New(ctx, daemon.Config{DBPath: f.c.World, CredentialsPath: f.creds, BindHost: daemon.DefaultBindHost,
-		SurfaceOrigins: []string{origin}, ErrorLog: log, ApprovalClock: f.src.clock})
-	if err != nil {
-		t.Fatal(err)
+	if srv == nil {
+		d, err := daemon.New(ctx, daemon.Config{DBPath: f.c.World, CredentialsPath: f.creds, BindHost: daemon.DefaultBindHost,
+			SurfaceOrigins: []string{origin}, ErrorLog: log, ApprovalClock: f.src.clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = d.Close() })
+		srv = httptest.NewServer(d.Handler())
+		t.Cleanup(srv.Close)
 	}
-	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewServer(d.Handler())
-	t.Cleanup(srv.Close)
 	request := func(method, path string, input any, out any) string {
 		t.Helper()
 		var data []byte
