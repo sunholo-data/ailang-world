@@ -1,17 +1,21 @@
-# World mission dashboard — iteration 469 (2026-12-02)
+# World mission dashboard — iteration 470 (2026-12-02)
 
-- **This fire:** **row 243 V4 S11k LANDED** (PR #788, merge `fadbff8e`) in one round, as M1 + M2. It is test only: no production code changed. Judge **PASS 87**, 0 blocking.
-  - **What it brings:** every gap the last judge found in the retried-finish tests is now closed by a named test row. A new test runs two real runner processes: the second is kept out while the first is alive, and takes over cleanly after the first exits or is killed, without a second commit.
-  - **Not yet:** the planned start-to-PR browser test (M3) failed 3 of 3 on a dropped-reply reconnect, while base passed. It moves to S11l with M4 (earlier judge carries) and four small test gaps the judge found.
+- **This fire:** **row 243 V4 S11l LANDED** (PR #790, merge `bee1722b`) in two rounds, with all three milestones. It is test only: no production code changed. Judge **round 1 FAIL 66 → round 2 PASS 88**, 0 blocking.
+  - **What it brings:** a browser test now walks from Start to the exact PR: a dropped start reply, Reconnect on the same action, confirm, run, finish, a lost PR-create reply recovered read-only, and the exact PR link on the card. It also checks that World kept the exact check outcome.
+    - Last time this test hung. The cause was the test itself: it gave headless Chrome an empty home directory, and Chrome then never loads a page.
+    - The test that landed last time (two runner processes) also failed on any default Mac because of a `/var` symlink in the temp path. CI runs on Linux, so it never showed; it is fixed.
+  - **Round 1 failed** because the browser test opened the World database a second time while the daemon held it. Round 2 seeds that history before the daemon starts and keeps the World check.
+  - **Not yet:** a few smaller test gaps the judges found move to S11m. CI never runs the browser tests (CI has no Chrome); only an outside run checks them.
 - **CI:** PR CI 3/3 at attempt 1; merge CI 3/3 at attempt 1
 - **DECISIONS FOR MARK:** none open (0 OPEN rows of 127).
-- **Next loop work:** **S11l**: the start-to-PR browser test (diagnose the reconnect stall first), then the M4 carries and judge-469's test gaps. Row 274 follows row 243 V4.
+- **Next loop work:** **S11m**: the judges' remaining test gaps, the shared Chrome driver's home-directory reach, a PR identity check in the browser row, and a World-evidence check that does not lean on the test's own seed. Row 274 follows row 243 V4.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Goal unmoved.
 - **Routing this fire (as configured, undegraded):**
-  - Planner: codex `gpt-6.2-sol`, 492k tokens (about 46 minutes).
-  - Executor: codex `gpt-6.2-sol`, 49k tokens.
-  - Judge: Agent `sonnet`, 112k tokens (about 23 minutes), a different vendor from the author. Metered spend: $0.00.
+  - Planner: codex `gpt-6.2-sol`, 371k tokens (round 1) + 243k tokens (round 2).
+  - Executor: codex `gpt-6.2-sol`, 52k + 47k tokens.
+  - Judge: Agent `sonnet`, 134k + 119k tokens (round 2 about 25 minutes), a different vendor from the author. Metered spend: $0.00.
 - **Process notes:**
-  - The plan claimed all four milestones. The controller landed two after its own browser run, which the planner's sandbox cannot do, came back red.
+  - The planner's own check scripts used a search tool that exists only inside its sandbox. Outside, one check read red and the format check passed without checking anything. Round 2 fixed both, and a check with nothing to check now fails.
+  - One commit gate failed on an untouched package while other tests were loading the machine. That test passed alone 3 of 3 and at base, and the gate was re-run green.
   - No attended merges on `dev` during the sprint.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
