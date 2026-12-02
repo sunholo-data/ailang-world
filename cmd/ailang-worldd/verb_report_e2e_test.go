@@ -112,7 +112,7 @@ func TestVerbRouteReportIsTheCLIs(t *testing.T) {
 			t.Errorf("%s: the route's text differs from the CLI's:\nroute %q\n  cli %q", c.episode, a["text"], stdout)
 		}
 		code, stdout, _ = runCLI(t, srv.URL, "episode", "report", c.episode, "--json")
-		if code != exitOK || !strings.HasPrefix(stdout, `{"episode":"`+c.episode+`"`) {
+		if code != exitOK || !strings.HasPrefix(stdout, `{"schema":"`+daemon.EpisodeReportV1+`","episode":"`+c.episode+`"`) {
 			t.Fatalf("CLI %s --json: exit %d %q", c.episode, code, stdout)
 		}
 		if a := route("episode report --json " + c.episode); a["json"] != stdout || a["text"] != nil {
