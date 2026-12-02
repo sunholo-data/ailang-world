@@ -15,10 +15,14 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/checkrun"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
+
+const fixtureCheckOutput = "fixture check output"
+const fixtureCheckDiagnostic = "fixture check diagnostic"
 
 func TestOperatorStartToPRInChrome(t *testing.T) {
 	b := startPasskeyBrowser(t)
@@ -34,7 +38,8 @@ func TestOperatorStartToPRInChrome(t *testing.T) {
 			t.Fatal("browser preset missing its one pinned sandboxed check")
 		}
 		// The fixture writer is closed before daemon.New takes writer authority.
-		expectedCommit := seedRetainedFinishHistory(t, c.World, finishFixtureReport(&start), start.Checks[0], finishFixtureHead())
+		expectedCommit := seedRetainedFinishHistory(t, c.World, finishFixtureReport(&start), start.Checks[0], finishFixtureHead(),
+			checkrun.Result{Stdout: fixtureCheckOutput, Stderr: fixtureCheckDiagnostic})
 		h = publishBrowserCatalogue(t, r, c, h, entry)
 		r.exec(t, "DELETE FROM operator_action_steps; DELETE FROM operator_actions")
 		ctx := activationTestContext(t)
@@ -180,7 +185,9 @@ func TestOperatorStartToPRInChrome(t *testing.T) {
 		if err := json.Unmarshal(posted.Objects[0].Payload, &written); err != nil || prepared.Checks[0] != want ||
 			hashref.SumSHA256(posted.Objects[0].Payload).String() != want.Ref || written.EpisodeID != start.Episode ||
 			written.Agent != start.Agent || written.Task != check.Name || written.Label != "episode-finish" || written.Arm != "world" ||
-			written.Run != 1 || written.Outcome.Class != "PASS" || !slices.Equal(written.Grading.Argv, check.Argv) {
+			written.Run != 1 || written.Outcome.Class != "PASS" || !slices.Equal(written.Grading.Argv, check.Argv) ||
+			!written.Outcome.StdoutOk || !written.Outcome.CompileOk || written.Grading.GraderVersion != "trial-grader/1" ||
+			written.Outcome.StdoutHead != fixtureCheckOutput || written.Outcome.StderrHead != fixtureCheckDiagnostic {
 			t.Fatalf("World evidence differs from the runner's own write: receipt %+v, want %+v; outcome %+v (%v)",
 				prepared.Checks[0], want, written, err)
 		}

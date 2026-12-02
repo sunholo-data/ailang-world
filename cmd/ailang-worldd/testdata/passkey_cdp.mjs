@@ -12,10 +12,7 @@ import readline from 'node:readline';
 const dir = process.argv[2];
 const profile = path.join(dir, 'profile');
 fs.mkdirSync(profile);
-// Chrome never sees the HOME the test inherited: its own HOME is under argv[2], and the mock
-// keychain keeps its storage key out of any keychain (S11m M3; with a fresh HOME and the real
-// keychain, macOS Chrome stalls on the first page). Its own process group lets the test reap
-// every helper with one signal.
+// Give Chrome a scratch HOME, a mock keychain, and a process group owned by this driver.
 const home = path.join(dir, 'home');
 fs.mkdirSync(home);
 const chrome = spawn(process.env.WORLD_CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile,

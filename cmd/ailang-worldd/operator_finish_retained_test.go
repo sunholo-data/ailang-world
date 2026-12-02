@@ -23,10 +23,14 @@ import (
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
-func seedRetainedFinishHistory(t *testing.T, path string, rep daemon.EpisodeReport, check store.StartCheck, head string) []byte {
+func seedRetainedFinishHistory(t *testing.T, path string, rep daemon.EpisodeReport, check store.StartCheck, head string, output ...checkrun.Result) []byte {
 	t.Helper()
 	ctx := activationTestContext(t)
-	raw := recordFixtureJSON(t, finishOutcome(rep, check, checkrun.Result{}, true))
+	result := checkrun.Result{}
+	if len(output) != 0 {
+		result = output[0]
+	}
+	raw := recordFixtureJSON(t, finishOutcome(rep, check, result, true))
 	canonical, _, err := parseTaskOutcome(raw)
 	if err != nil {
 		t.Fatal(err)

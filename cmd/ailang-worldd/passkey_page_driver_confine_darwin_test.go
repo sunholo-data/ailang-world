@@ -1,8 +1,7 @@
 package main
 
-// S11m M3 (judge-470 carry): what keeps the shared Chrome driver (testdata/passkey_cdp.mjs,
-// startPasskeyBrowser) away from the HOME it inherits, and that a forced budget expiry reaps the
-// whole Chrome process tree. Gated like every passkey browser test.
+// Assert private page storage, no writes in the supplied test HOME, and observed process
+// cleanup after forced expiry. Gated like every passkey browser test.
 
 import (
 	"context"
