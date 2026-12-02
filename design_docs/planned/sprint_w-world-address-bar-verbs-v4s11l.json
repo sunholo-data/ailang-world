@@ -1,0 +1,825 @@
+{
+ "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+ "design_revision": "r1",
+ "queue_row": 243,
+ "phase": "sprint-plan",
+ "executor_lane": "codex:gpt-6.2-sol",
+ "planner_lane": "codex:gpt-6.2-sol",
+ "planner_lane_pin": "declared:planner-lane-default-pin",
+ "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/exec-1",
+ "executor_form": "Extract verbatim section 7 bash apply and use /usr/bin/patch -p1 -E only",
+ "cap_changed_lines": 1400,
+ "sprint_id": "w-world-address-bar-verbs-v4s11l",
+ "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s11l-sprint-plan.md",
+ "previous_sprint": "fadbff8e",
+ "base_commit": "84bbd3cb6eee58d1d513d00557c0546b2ea59a8f",
+ "design_measured_at": "84bbd3cb6eee58d1d513d00557c0546b2ea59a8f",
+ "iteration": 470,
+ "sprint_number": "11l",
+ "sprint": "S11l",
+ "branch": "sprint/world-iter470-row243-v4s11l",
+ "outcome": "A",
+ "outcome_reason": "All ordered milestones fit, 716 of 1400 changed code lines. B1 writer ordering repaired. Exact outside Chrome, mutant and paired race gates pending.",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Runner fixture portability and judge-469 test carries",
+   "files": 4,
+   "scope_files": 4,
+   "added": 194,
+   "deleted": 41,
+   "changed_lines_cumulative": 235,
+   "increment": 235,
+   "unfiltered_changed_lines": 235,
+   "sketch_added": 0,
+   "sketch_deleted": 0,
+   "executor_fence": "diff M1",
+   "commit_fence": "bash commit-M1",
+   "full_unfiltered_including_plans": 5830
+  },
+  {
+   "id": "M2",
+   "title": "Start to exact PR in Chrome",
+   "files": 6,
+   "scope_files": 6,
+   "added": 539,
+   "deleted": 54,
+   "changed_lines_cumulative": 593,
+   "increment": 358,
+   "unfiltered_changed_lines": 593,
+   "sketch_added": 0,
+   "sketch_deleted": 0,
+   "executor_fence": "diff M2",
+   "commit_fence": "bash commit-M2",
+   "full_unfiltered_including_plans": 6188
+  },
+  {
+   "id": "M3",
+   "title": "Judge-456 browser and liveness carries",
+   "files": 8,
+   "scope_files": 8,
+   "added": 658,
+   "deleted": 58,
+   "changed_lines_cumulative": 716,
+   "increment": 123,
+   "unfiltered_changed_lines": 716,
+   "sketch_added": 0,
+   "sketch_deleted": 0,
+   "executor_fence": "diff M3",
+   "commit_fence": "bash commit-M3",
+   "full_unfiltered_including_plans": 6311
+  }
+ ],
+ "schema_change": false,
+ "operator_action_states_or_transitions_changed": false,
+ "operator_action_schema_introduced_in": 10,
+ "credentials_user_version": 11,
+ "new_local_writes": [],
+ "new_registry_writes": [],
+ "production_caller_census": {
+  "request": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "judge": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "store-confirm": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "claim": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "private-entry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "local-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "attended-commit": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "worktree-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "worktree-push-isolated": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "dispatch-push": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "dispatch-label": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "dispatch-view-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "dispatch-create-pr": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "create-label-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "view-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "create-pr-all": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "finish-record": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-detach": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "finish-revoke": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "finish-revoke-seam": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "finish-handler": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "record-observed": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "record-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "record-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "record-dispatch-read": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "record-receipt-write": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "record-atomic-write": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "v3-put": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "v3-consume": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-live-read": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-live-guard": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "card-link": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "card-read": {
+   "base": 7,
+   "M1": 7,
+   "M2": 7,
+   "M3": 7
+  },
+  "card-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "label-probe-site": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "auth-prepare": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "reusable-approval": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "poll-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "recheck-verb": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "decision-read-back": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "live-runner": {
+   "base": 13,
+   "M1": 13,
+   "M2": 13,
+   "M3": 13
+  },
+  "push-reservation": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "read-back-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "pre-dispatch-fence": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "cancel-unstarted": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "verb-request-read": {
+   "base": 6,
+   "M1": 6,
+   "M2": 6,
+   "M3": 6
+  },
+  "card-expiry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "expiry-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "confirm-href-writer": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "confirm-href-template": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "consume-finish": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "finish-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-begin": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-observe": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "step-observe": {
+   "base": 4,
+   "M1": 4,
+   "M2": 4,
+   "M3": 4
+  },
+  "remote-boundary": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "remote-ref-parse": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "runner-remote-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "remote-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "remote-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "exact-ref-read": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "verified-card": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "episode-revoke-loop": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "shared-revoke-loop": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "authority-revoke": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "cleanup-readback": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "cleanup-runner": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-select": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-freeze": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-advance": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-terminal": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-sessions": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "cleanup-head": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "cleanup-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "push-status": {
+   "base": 4,
+   "M1": 4,
+   "M2": 4,
+   "M3": 4
+  },
+  "card-expiry-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "admitted-expiry-predicate": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  },
+  "fail-push-turn": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "fail-push-write": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "fail-push-state-site": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "terminal-evidence-predicate": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "successor-claim": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "successor-carry": {
+   "base": 1,
+   "M1": 1,
+   "M2": 1,
+   "M3": 1
+  },
+  "retained-source": {
+   "base": 3,
+   "M1": 3,
+   "M2": 3,
+   "M3": 3
+  },
+  "successor-remedy": {
+   "base": 2,
+   "M1": 2,
+   "M2": 2,
+   "M3": 2
+  }
+ },
+ "law_sketch": "design_docs/sketches/operatoraction.ail",
+ "law_changed_lines": [],
+ "law_changed_segments": {
+  "M1": [],
+  "M2": [],
+  "M3": []
+ },
+ "law_finish_allowed_count": 11,
+ "law_start_allowed_count": 13,
+ "law_launch_allowed_count": 0,
+ "baseline_failsets": "/Users/voightkampff/.ailang/state/world-iter470/base",
+ "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/mutants.ledger",
+ "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/named-mutant-ids.txt",
+ "named_mutants": {
+  "own-steps-cap": "EQUIVALENT-PROVEN",
+  "own-tree-fields-lt2": "KILLED",
+  "own-liveRunner-gen-only": "KILLED",
+  "own-claim-stale-window": "KILLED",
+  "m1-private-store-must-die": "KILLED",
+  "m1-private-home-must-die": "KILLED",
+  "m1-manifest-store-must-die": "KILLED",
+  "m1-must-live": "SURVIVED",
+  "own-steps-cap-writer-only": "SURVIVED",
+  "own-steps-cap-double": "KILLED",
+  "m3-exact-pr-link": "PENDING-OUTSIDE",
+  "m3-lost-pr-readback": "PENDING-OUTSIDE",
+  "m3-must-live": "PENDING-OUTSIDE",
+  "j-daemon-outcome-guard": "PENDING-OUTSIDE",
+  "m3-legacy-current-guard-live": "SURVIVED",
+  "j-app-live-noconnected": "KILLED",
+  "m4-current-alone-live": "SURVIVED",
+  "m4-live-double": "KILLED",
+  "m2-home-first-must-die": "PENDING-OUTSIDE"
+ },
+ "named_mutant_counts": {
+  "EQUIVALENT-PROVEN": 1,
+  "KILLED": 9,
+  "SURVIVED": 4,
+  "PENDING-OUTSIDE": 5
+ },
+ "stem_check_input": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/stem-list.txt",
+ "stem_list": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/stem-list.txt",
+ "stem_count": 364,
+ "outside_command": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh",
+ "outside_tool": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh",
+ "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/named-mutants.sh",
+ "guard_rcs": {
+  "M1": {
+   "broker-named": "77",
+   "broker-plain": "77",
+   "context-root.raw": "0",
+   "context-root": "0",
+   "derivation.raw": "0",
+   "derivation": "0",
+   "lawratchet-plain.raw": "0",
+   "lawratchet-plain": "0",
+   "lifecycle.raw": "0",
+   "lifecycle": "0",
+   "parser-control": "0",
+   "semantic-arms": "0",
+   "semantic-share": "0",
+   "verify-ail": "0",
+   "verifygate-plain": "77"
+  },
+  "M2": {
+   "semantic-share": "0",
+   "broker-named": "77",
+   "semantic-arms": "0",
+   "lifecycle": "0",
+   "broker-plain": "77",
+   "lifecycle.raw": "0",
+   "verifygate-plain": "77",
+   "lawratchet-plain": "0",
+   "verify-ail": "0",
+   "context-root": "0",
+   "derivation.raw": "0",
+   "derivation": "0",
+   "parser-control": "0",
+   "lawratchet-plain.raw": "0",
+   "context-root.raw": "0"
+  },
+  "M3": {
+   "semantic-share": "0",
+   "broker-named": "77",
+   "semantic-arms": "0",
+   "lifecycle": "0",
+   "broker-plain": "77",
+   "lifecycle.raw": "0",
+   "verifygate-plain": "77",
+   "lawratchet-plain": "0",
+   "verify-ail": "0",
+   "context-root": "0",
+   "derivation.raw": "0",
+   "derivation": "0",
+   "parser-control": "0",
+   "lawratchet-plain.raw": "0",
+   "context-root.raw": "0"
+  }
+ },
+ "guard_results": {
+  "semantic-share": "0",
+  "broker-named": "77",
+  "semantic-arms": "0",
+  "lifecycle": "0",
+  "broker-plain": "77",
+  "lifecycle.raw": "0",
+  "verifygate-plain": "77",
+  "lawratchet-plain": "0",
+  "verify-ail": "0",
+  "context-root": "0",
+  "derivation.raw": "0",
+  "derivation": "0",
+  "parser-control": "0",
+  "lawratchet-plain.raw": "0",
+  "context-root.raw": "0"
+ },
+ "round_trip": {
+  "M1": 0,
+  "M2": 0,
+  "M3": 0
+ },
+ "rehearsal_round_trip_diff_rc": {
+  "M1": 0,
+  "M2": 0,
+  "M3": 0
+ },
+ "executor_rehearsal_rc": 0,
+ "executor_rehearsal_final_rc": 0,
+ "measure": "git diff -M --numstat 84bbd3cb6eee58d1d513d00557c0546b2ea59a8f HEAD -- cmd host docs app design_docs/sketches",
+ "stage_trees": {
+  "M1": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M1",
+  "M2": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M2",
+  "M3": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M3"
+ },
+ "cut_to_S11m": [],
+ "outside_pending": true,
+ "unresolved_outside": [
+  "M1/M2/M3 focused gates and paired race budget",
+  "M1/M2/M3 outside chrome three pairs per package; M2 Chrome mutants and M3 decided-unread mutant",
+  "M3 cmd/daemon/store/surfacepage plain and race whole fail sets against recorded base",
+  "Whole verifygate and broker and broker subprocess-site named guard"
+ ],
+ "new_cmd_tests": 1,
+ "new_daemon_tests": 0,
+ "new_surfacepage_tests": [
+  "TestOperatorReviewDetachedLiveness"
+ ],
+ "new_store_subtests": [
+  "TestOperatorFinishRetainedSource/step-cap-32",
+  "TestOperatorFinishRetainedSource/step-cap-33"
+ ],
+ "new_cmd_subtests": [
+  "TestOperatorFinishMalformedNumstat/two-fields",
+  "TestOperatorRunnerProcessHandoff/wrong-private-store",
+  "TestOperatorRunnerProcessHandoff/wrong-private-home",
+  "TestOperatorRunnerProcessHandoff/wrong-manifest-store",
+  "TestOperatorRunnerProcessHandoff/after-exit/stale-claim-window",
+  "TestOperatorRunnerProcessHandoff/after-exit/same-generation-other-nonce",
+  "TestOperatorRunnerProcessHandoff/after-kill/stale-claim-window",
+  "TestOperatorRunnerProcessHandoff/after-kill/same-generation-other-nonce",
+  "TestOperatorStartToPRInChrome/lost-reply-reconnect",
+  "TestOperatorFinishWalkthroughInChrome/decided-unread"
+ ],
+ "race_readings": [
+  "race-historical-cmd RACE_PAIR 1 base=3.154 stage=13.213 delta=10.059",
+  "race-historical-cmd RACE_PAIR 2 base=3.282 stage=15.524 delta=12.242",
+  "race-historical-cmd RACE_PAIR 3 base=3.161 stage=12.664 delta=9.503",
+  "race-local-cmd RACE_PAIR 1 base=14.645 stage=12.762 delta=-1.883",
+  "race-local-cmd RACE_PAIR 2 base=12.995 stage=19.294 delta=6.299",
+  "race-local-cmd RACE_PAIR 3 base=16.188 stage=20.219 delta=4.031",
+  "race-paired-store RACE_PAIR 1 base=25.711 stage=48.800 delta=23.089",
+  "race-paired-store RACE_PAIR 2 base=43.969 stage=32.847 delta=-11.122",
+  "race-paired-store RACE_PAIR 3 base=20.825 stage=14.118 delta=-6.707",
+  "race-surfacepage RACE_PAIR 1 base=1.772 stage=1.834 delta=0.062",
+  "race-surfacepage RACE_PAIR 2 base=1.517 stage=1.771 delta=0.254",
+  "race-surfacepage RACE_PAIR 3 base=1.562 stage=2.954 delta=1.392"
+ ],
+ "race_added_cmd": "Local focused paired results in plan. Full history and cumulative budget PENDING-OUTSIDE.",
+ "race_added_daemon": "Zero source and test lines. Whole paired fail-set timings PENDING-OUTSIDE.",
+ "race_added_store": "Focused paired results in plan.",
+ "plan_files_changed_lines": 5595,
+ "plan_round": 2,
+ "round_1_verdict": {
+  "status": "FAIL",
+  "score": 66
+ },
+ "round_2_named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/mutants.r2.ledger",
+ "round_2_node_mutation_run": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/named-M3-r2.out",
+ "round_2_guard_logs": {
+  "M2": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M2.local.kCL9gl/guards",
+  "M3": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/rt-gates.M3.local.Q4Kub7/guards"
+ },
+ "round_2_diagnostic": {
+  "listener_free_mux_rc": 0,
+  "readback_branch_mutation_rc": 1,
+  "log": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/probe-r2.out"
+ },
+ "round_2_executor_log": "/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/apply-rehearsal-r2.out",
+ "s11m_carries": {
+  "j-numstat-name-field1": "Pin the third numstat field as the path with independently varied second-field data.",
+  "j-live-connected-only": "Same edit as m4-current-alone-live. Add the connected-but-superseded row.",
+  "j-lateReply-guard-off": "Target the separate late-reply guard while accounting for the controller\u2019s second current check.",
+  "j-focus-guard-off": "Assert the focus outcome on a stale panel.",
+  "j-claim-readiness-any": "Exercise a mismatched readiness for a live owner.",
+  "j-liveRunner-nonce-only": "Audit generation and nonce reachability before claiming equivalence.",
+  "shared Chrome driver inherited HOME reach": "Prove inherited-HOME confinement and forced-timeout process reaping in the shared driver."
+ },
+ "round_2_outside_commands": [
+  "/bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M1\" M1 focused",
+  "/bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M2\" M2 focused",
+  "/bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M3\" M3 focused",
+  "WORLD_CHROME=\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" WORLD_REQUIRE_PASSKEY_BROWSER=1 /bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M1\" M1 chrome",
+  "WORLD_CHROME=\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" WORLD_REQUIRE_PASSKEY_BROWSER=1 /bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M2\" M2 chrome",
+  "WORLD_CHROME=\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" WORLD_REQUIRE_PASSKEY_BROWSER=1 /bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M3\" M3 chrome",
+  "/bin/bash \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/outside.sh\" \"/Users/voightkampff/.ailang/state/world-iter470/plan-scratch/st-M3\" M3 whole"
+ ]
+}

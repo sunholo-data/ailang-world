@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,15 @@ import (
 )
 
 func finishTerminalFixture(t *testing.T, checks ...OperatorFinishCheck) (*Credentials, OperatorStepKey, OperatorFinishCard) {
+	t.Helper()
+	c, key, card, err := finishTerminalFixtureWithCommit(t, (*Credentials).ReserveOperatorStep, checks...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, key, card
+}
+
+func finishTerminalFixtureWithCommit(t *testing.T, reserve func(*Credentials, context.Context, OperatorStepKey, int64) error, checks ...OperatorFinishCheck) (*Credentials, OperatorStepKey, OperatorFinishCard, error) {
 	t.Helper()
 	ctx := testCtx(t)
 	c := vrStore(t)
@@ -64,8 +74,8 @@ func finishTerminalFixture(t *testing.T, checks ...OperatorFinishCheck) (*Creden
 		}
 	}
 	commit := OperatorStepKey{Action: cas, Kind: "commit", Identity: row.ID + ":" + strings.Repeat("e", 40), Owner: owner.Nonce, Version: 1}
-	if err := c.ReserveOperatorStep(ctx, commit, now); err != nil {
-		t.Fatal(err)
+	if err := reserve(c, ctx, commit, now); err != nil {
+		return c, commit, OperatorFinishCard{}, err
 	}
 	sha := strings.Repeat("c", 40)
 	receipt, err := json.Marshal(OperatorFinishLocalCommit{State: OperatorLocalCommitDone, SHA: sha})
@@ -88,7 +98,7 @@ func finishTerminalFixture(t *testing.T, checks ...OperatorFinishCheck) (*Creden
 		t.Fatal(err)
 	}
 	cas.Generation++
-	return c, OperatorStepKey{Action: cas, Kind: "push", Identity: card.Request + "@" + decision, Owner: owner.Nonce, Version: 1}, card
+	return c, OperatorStepKey{Action: cas, Kind: "push", Identity: card.Request + "@" + decision, Owner: owner.Nonce, Version: 1}, card, nil
 }
 
 // A terminal no-effect transition is useful as retained-preparation evidence
