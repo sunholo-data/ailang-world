@@ -323,12 +323,14 @@
       const runs = [];
       const name = new RegExp('World app:\\s*' + a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
       for (const lane of D.lanes) for (const s of lane.states || []) {
-        if (!s.episode || lane.apps || !name.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '))) continue;
+        if (!s.episode || lane.apps) continue;
+        const matchedApp = s.open?.appName === a.name || s.appName === a.name || name.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '));
+        if (!matchedApp) continue;
         const id = 'apps:run:' + s.id;
         states.push({ id, kind: 'step', app: a.name, appRun: true, at: s.startedAt || s.at, rank: s.rank, badge: 0,
           label: a.name, title: `${title} · ran as ${s.episode}`, rel: s.rel, ranAs: s.episode, appTitle: title });
         links.push({ from: pub.id, to: id }, { from: id, to: s.id, ran: true });
-        runs.push({ id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
+        runs.push({ id, nodeId: s.id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
       }
       runs.sort((x, y) => String(y.at).localeCompare(String(x.at)));
       // What the app is, so it stays reachable from the lane head wherever the timeline is scrolled.
@@ -337,7 +339,10 @@
         grants: (a.grants || []).map(g => g.effect).filter(Boolean),
         grantDetails: Array.isArray(a.grants) ? a.grants : [],
         views: Array.isArray(a.views) ? a.views : [],
-        checks: a.checks || [], outputs: a.outputs || [], launchable: Boolean(a.launchable), runs });
+        checks: a.checks || [], outputs: a.outputs || [], launchable: Boolean(a.launchable),
+        launchPresets: Array.isArray(a.launch_presets) ? a.launch_presets : (Array.isArray(a.launchPresets) ? a.launchPresets : []),
+        launchReason: a.launch_reason || a.launchReason || '',
+        runs });
     }
     // The shelf leads with the apps used most recently (last run, else publish time).
     const lastUse = c => String((c.runs[0] && c.runs[0].at) || c.publishedAt || '');
@@ -360,8 +365,10 @@
       if (Array.isArray(D?.lanes)) {
         const re = new RegExp('World app:\\s*' + a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
         for (const lane of D.lanes) for (const s of lane.states || []) {
-          if (!s.episode || lane.apps || !re.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '))) continue;
-          runs.push({ id: s.id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
+          if (!s.episode || lane.apps) continue;
+          const matchedApp = s.open?.appName === a.name || s.appName === a.name || re.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '));
+          if (!matchedApp) continue;
+          runs.push({ id: s.id, nodeId: s.id, episode: s.episode, at: s.startedAt || s.at, rel: s.rel || '', live: Boolean(s.open?.sessionLive), status: s.open?.label || '' });
         }
         runs.sort((x, y) => String(y.at).localeCompare(String(x.at)));
       }
@@ -382,6 +389,8 @@
         checks: Array.isArray(a.checks) ? a.checks : [],
         outputs: Array.isArray(a.outputs) ? a.outputs : [],
         launchable: Boolean(a.launchable),
+        launchPresets: Array.isArray(a.launch_presets) ? a.launch_presets : (Array.isArray(a.launchPresets) ? a.launchPresets : []),
+        launchReason: a.launch_reason || a.launchReason || '',
         runs,
       });
     }
@@ -490,6 +499,271 @@
       <div class="head-apps-dock-actions">
         ${list.length ? '<button type="button" class="head-app-new-btn" data-apps-launch-new="1">+ New app</button>' : ''}
         <button type="button" class="head-app-all-btn" data-open-apps="1">All Apps →</button>
+      </div>
+    </div>`;
+  }
+
+  // appWorkspaceRunsOf collects all real episodes in D belonging to a published app entry.
+  function appWorkspaceRunsOf(entry, D) {
+    if (!entry || !entry.name) return [];
+    const byEpisode = new Map();
+    const knownEpisodes = new Set();
+    for (const r of (Array.isArray(entry.runs) ? entry.runs : [])) {
+      if (!r || !r.episode) continue;
+      knownEpisodes.add(r.episode);
+      byEpisode.set(r.episode, {
+        id: r.id || '',
+        nodeId: r.nodeId || (typeof r.id === 'string' && !r.id.startsWith('apps:run:') ? r.id : ''),
+        episode: r.episode,
+        at: r.at || '',
+        rel: r.rel || '',
+        live: Boolean(r.live),
+        status: r.status || '',
+        agent: r.agent || '',
+        model: r.model || '',
+        files: Array.isArray(r.files) ? r.files : [],
+        landedFiles: Array.isArray(r.landedFiles) ? r.landedFiles : [],
+      });
+    }
+    const nameRe = new RegExp('World app:\\s*' + entry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
+    for (const lane of (Array.isArray(D?.lanes) ? D.lanes : [])) {
+      if (lane.apps || lane.key === APPS_KEY) continue;
+      for (const s of (lane.states || [])) {
+        if (!s || !s.episode) continue;
+        const matched = knownEpisodes.has(s.episode)
+          || s.open?.appName === entry.name
+          || s.appName === entry.name
+          || nameRe.test([s.title, s.label, s.open?.label].filter(Boolean).join(' '));
+        if (!matched) continue;
+        const prev = byEpisode.get(s.episode) || {};
+        byEpisode.set(s.episode, {
+          id: prev.id || s.id,
+          nodeId: s.id || prev.nodeId || '',
+          lane: lane.key || prev.lane || '',
+          episode: s.episode,
+          at: s.startedAt || s.at || prev.at || '',
+          rel: s.rel || prev.rel || '',
+          live: Boolean(s.open?.sessionLive || s.sessionLive || prev.live),
+          status: s.open?.label || prev.status || (s.kind === 'open' ? 'open episode' : 'completed'),
+          agent: s.agent || prev.agent || '',
+          model: s.model || prev.model || '',
+          files: Array.isArray(s.files) && s.files.length ? s.files : (prev.files || []),
+          landedFiles: Array.isArray(s.landedFiles) && s.landedFiles.length ? s.landedFiles : (prev.landedFiles || []),
+        });
+      }
+    }
+    const list = [...byEpisode.values()];
+    list.sort((x, y) => {
+      const xl = x.live ? 1 : 0;
+      const yl = y.live ? 1 : 0;
+      if (xl !== yl) return yl - xl;
+      return String(y.at || '').localeCompare(String(x.at || ''));
+    });
+    return list;
+  }
+
+  function workspaceRunFilesOf(run, liveData) {
+    const seen = new Map();
+    const add = (path, label) => {
+      if (typeof path !== 'string' || !path.trim()) return;
+      const p = path.trim();
+      if (!seen.has(p)) seen.set(p, { path: p, label: label || '' });
+    };
+    for (const f of (Array.isArray(run?.landedFiles) ? run.landedFiles : [])) {
+      const p = typeof f === 'string' ? f : f?.path;
+      const st = typeof f === 'object' && f?.status ? (FILE_STATUS.get(f.status) || f.status) : 'committed';
+      add(p, st);
+    }
+    for (const f of (Array.isArray(run?.files) ? run.files : [])) {
+      const p = typeof f === 'string' ? f : f?.path;
+      const st = typeof f === 'object' && f?.status ? (FILE_STATUS.get(f.status) || f.status) : 'changed';
+      add(p, st);
+    }
+    for (const item of (Array.isArray(liveData?.entries) ? liveData.entries : [])) {
+      if (!item || typeof item.target !== 'string') continue;
+      const t = item.target.trim();
+      if (!t || /\s/.test(t) || (!t.includes('/') && !/\.[a-z0-9]{1,8}$/i.test(t))) continue;
+      add(t, item.tool || item.kind || 'touched');
+    }
+    return [...seen.values()];
+  }
+
+  // appWorkspaceLiveHTML renders the right-hand Live Outputs & Activity panel for a published app.
+  function appWorkspaceLiveHTML(entry, run, liveData) {
+    if (!run) {
+      return `<div class="ws-empty-outputs">
+        <p class="ws-empty-msg">Outputs and verification results will appear here once you run this app.</p>
+        <div class="ws-empty-actions">
+          <button type="button" class="a2ui-action-btn" data-ws-mockup="${esc(entry?.name || '')}">View static UI mockup</button>
+        </div>
+      </div>`;
+    }
+    const fakeFront = { episode: run.episode, agent: run.agent, model: run.model, at: run.at, open: { sessionLive: run.live } };
+    const status = liveStatusMeta(fakeFront, liveData);
+    const pulse = status.pulse ? '<span class="live-pulse" aria-hidden="true"></span>' : '';
+    const statusPill = `<span class="live-status ${status.cls}" data-live-state="${esc(liveData?.agentState || '')}">${pulse}${esc(status.label)}</span>`;
+    const agentText = liveData?.agent ? prettyModel(liveData.agent) : (run.agent ? prettyModel(run.agent) : '');
+    const modelText = liveData?.model ? prettyModel(liveData.model) : (run.model ? prettyModel(run.model) : '');
+    const whoMeta = [agentText, modelText && modelText !== agentText ? modelText : ''].filter(Boolean).join(' · ');
+    const calls = Number(liveData?.callCount || 0);
+    const notes = Number(liveData?.noteCount || 0);
+    const pending = Number(liveData?.pendingCount || 0);
+    const elapsed = liveElapsedText(liveData?.startedAt || run.at, liveData?.updatedAt);
+    const metaBits = [
+      whoMeta ? `<span class="live-meta">${esc(whoMeta)}</span>` : '',
+      liveData && !liveData.unavailable ? `<span class="live-meta">${calls} call${calls === 1 ? '' : 's'}</span>` : '',
+      notes > 0 ? `<span class="live-meta">${notes} note${notes === 1 ? '' : 's'}</span>` : '',
+      pending > 0 ? `<span class="live-meta is-alert">${pending} pending approval${pending === 1 ? '' : 's'}</span>` : '',
+      elapsed ? `<span class="live-meta">${esc(elapsed)}</span>` : '',
+    ].filter(Boolean).join('');
+    const timelineId = run.nodeId || run.id || '';
+    const timelineBtn = timelineId
+      ? `<button type="button" class="ws-timeline-btn" data-ws-open-timeline="${esc(timelineId)}">Open in Timeline →</button>`
+      : '';
+    const files = workspaceRunFilesOf(run, liveData);
+    const filesHTML = files.length
+      ? `<ul class="ws-files-list">${files.slice(0, 12).map(f => `<li class="ws-file-row"><code class="mono">${esc(f.path)}</code>${f.label ? `<span class="ws-file-tag">${esc(f.label)}</span>` : ''}</li>`).join('')}</ul>`
+      : '<p class="ws-muted">No files or outputs recorded yet for this run.</p>';
+
+    let activityHTML = '';
+    if (!liveData) {
+      activityHTML = '<p class="ws-muted">Loading live episode activity from World records…</p>';
+    } else if (liveData.unavailable || liveData.error) {
+      activityHTML = `<p class="ws-muted">${esc(liveData.reason || 'Live episode feed is unavailable.')}</p>`;
+    } else {
+      const entries = Array.isArray(liveData.entries) ? liveData.entries : [];
+      if (!entries.length) {
+        activityHTML = '<p class="ws-muted">No committed World steps recorded for this episode yet.</p>';
+      } else {
+        const recent = entries.slice(-24).reverse();
+        activityHTML = `<ol class="ws-activity-list">${recent.map(item => {
+          const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
+          const tm = convTimeOf(item.at);
+          const summaryHTML = item.summary
+            ? `<div class="ws-entry-summary">${esc(item.summary).replace(/\n/g, '<br>')}</div>`
+            : '';
+          const approvalLink = item.kind === 'approval-pending' && typeof item.ref === 'string' && item.ref.startsWith('/surface/')
+            ? `<a class="live-approval-link" href="${esc(item.ref)}">Review &amp; decide →</a>`
+            : '';
+          const toolMeta = [item.tool, item.target].filter(Boolean).join(' · ');
+          return `<li class="ws-activity-row" data-ws-kind="${esc(item.kind || 'step')}">
+            <div class="ws-activity-head">${liveActorBadge(actor)}<span class="ws-activity-title">${esc(item.title || item.kind || 'Step')}</span>${liveEntryStatusHTML(item.status)}${tm ? `<span class="ws-activity-time mono">${esc(tm)}</span>` : ''}</div>
+            ${toolMeta ? `<div class="ws-activity-meta mono">${esc(toolMeta)}</div>` : ''}
+            ${summaryHTML}
+            ${approvalLink}
+          </li>`;
+        }).join('')}</ol>`;
+      }
+    }
+
+    return `<div class="ws-run-detail" data-ws-selected-episode="${esc(run.episode)}">
+      <div class="ws-run-bar">
+        <div class="ws-run-bar-left">
+          <code class="ws-run-ep mono">${esc(run.episode)}</code>
+          ${statusPill}
+          ${metaBits}
+        </div>
+        <div class="ws-run-bar-actions">
+          <button type="button" class="ws-refresh-btn" data-ws-refresh="1">Refresh</button>
+          ${timelineBtn}
+        </div>
+      </div>
+      <div class="ws-subsec">
+        <h4 class="ws-subsec-title">Files &amp; outputs</h4>
+        ${filesHTML}
+      </div>
+      <div class="ws-subsec">
+        <h4 class="ws-subsec-title">Activity</h4>
+        ${activityHTML}
+      </div>
+    </div>`;
+  }
+
+  // appWorkspaceHTML renders the calm 2-column Real App Workspace for a published app.
+  function appWorkspaceHTML(entry, runs = [], selectedEpisode = '', liveData = null) {
+    const list = Array.isArray(runs) ? runs : [];
+    const selectedRun = (selectedEpisode ? list.find(r => r.episode === selectedEpisode) : null) || list[0] || null;
+    const version = entry?.version || 1;
+    const title = entry?.title || entry?.name || 'World app';
+    const pills = (xs, cls) => (xs || []).map(x => `<span class="app-card-pill${cls ? ' ' + cls : ''}">${esc(x)}</span>`).join('');
+    const grants = Array.isArray(entry?.grants)
+      ? entry.grants.map(g => (typeof g === 'string' ? g : (g?.effect || g?.Effect || ''))).filter(Boolean)
+      : [];
+    const outputs = Array.isArray(entry?.outputs)
+      ? entry.outputs.map(o => (typeof o === 'string' ? o : (o?.glob || ''))).filter(Boolean)
+      : [];
+    const checks = Array.isArray(entry?.checks)
+      ? entry.checks.map(c => (typeof c === 'string' ? c : (c?.name || ''))).filter(Boolean)
+      : [];
+    const launchPresets = Array.isArray(entry?.launch_presets) ? entry.launch_presets
+      : (Array.isArray(entry?.launchPresets) ? entry.launchPresets : []);
+    const launchReason = entry?.launch_reason || entry?.launchReason || '';
+    const readinessText = launchPresets.length
+      ? `Launch presets: ${launchPresets.map(p => (typeof p === 'string' ? p : (p?.name || p?.id || ''))).filter(Boolean).join(', ')}`
+      : (launchReason || (entry?.launchable
+        ? 'Published in World registry — ready to launch a real confined episode.'
+        : 'Published in World registry — review grants and launch a real episode below.'));
+
+    const runsHTML = list.length
+      ? `<div class="ws-runs-list" role="list">${list.map(r => {
+          const isSel = selectedRun && r.episode === selectedRun.episode;
+          return `<button type="button" class="ws-run-item${r.live ? ' is-live' : ''}${isSel ? ' is-selected' : ''}" data-ws-run="${esc(r.episode)}" aria-pressed="${isSel ? 'true' : 'false'}">
+            <span class="ws-run-dot">${r.live ? '<span class="tl-legend-live" aria-hidden="true"></span>' : '<span class="ap-dot" aria-hidden="true"></span>'}</span>
+            <span class="ws-run-main"><span class="ws-run-id mono">${esc(r.episode)}</span><span class="ws-run-status">${esc(r.status || (r.live ? 'live' : 'episode'))}</span></span>
+            <span class="ws-run-rel">${esc(r.rel || (r.at ? dayOf(r.at) : ''))}</span>
+          </button>`;
+        }).join('')}</div>`
+      : '<p class="ws-muted ws-runs-empty">No real runs yet — launch your first run above.</p>';
+
+    return `<div class="a2ui-view ws-view" data-ws-app="${esc(entry?.name || '')}">
+      <header class="ws-head">
+        <span class="ws-head-glyph">${appGlyph(24)}</span>
+        <div class="ws-head-titles">
+          <h2 class="a2ui-view-title">${esc(title)}</h2>
+          <div class="ws-head-meta mono">${esc(entry?.name || '')} · v${esc(String(version))}${entry?.agent ? ' · ' + esc(entry.agent) : ''}${entry?.publishedAt ? ' · published ' + esc(dayOf(entry.publishedAt)) : ''}</div>
+        </div>
+      </header>
+      <div class="a2ui-row a2ui-workspace">
+        <div class="a2ui-column ws-left">
+          <section class="a2ui-card">
+            <header class="a2ui-card-head">
+              <h3 class="a2ui-card-title">Run this app</h3>
+              <span class="a2ui-card-sub">Published · v${esc(String(version))}</span>
+            </header>
+            <div class="a2ui-card-body">
+              ${entry?.summary ? `<p class="a2ui-text">${esc(entry.summary)}</p>` : ''}
+              <div class="app-card-specs">
+                ${grants.length ? `<div class="app-card-spec"><span class="app-card-k">May use</span><span class="app-card-v">${pills(grants, '')}</span></div>` : ''}
+                ${outputs.length ? `<div class="app-card-spec"><span class="app-card-k">Outputs</span><span class="app-card-v">${pills(outputs, 'mono')}</span></div>` : ''}
+                ${checks.length ? `<div class="app-card-spec"><span class="app-card-k">Checks</span><span class="app-card-v">${pills(checks, 'mono')}</span></div>` : ''}
+              </div>
+              <p class="ws-readiness">${esc(readinessText)}</p>
+              <div class="a2ui-row a2ui-actions-row">
+                <button type="button" class="a2ui-action-btn a2ui-btn-primary" data-ws-launch="${esc(entry?.name || '')}">+ Launch real run</button>
+              </div>
+            </div>
+          </section>
+          <section class="a2ui-card">
+            <header class="a2ui-card-head">
+              <h3 class="a2ui-card-title">Real runs</h3>
+              <span class="a2ui-card-sub">${list.length} run${list.length === 1 ? '' : 's'}</span>
+            </header>
+            <div class="a2ui-card-body">
+              ${runsHTML}
+            </div>
+          </section>
+        </div>
+        <div class="a2ui-column ws-right">
+          <section class="a2ui-card">
+            <header class="a2ui-card-head">
+              <h3 class="a2ui-card-title">Live Outputs &amp; Activity</h3>
+              <span class="a2ui-card-sub">${selectedRun ? esc(selectedRun.episode) : 'Awaiting first run'}</span>
+            </header>
+            <div class="a2ui-card-body" data-ws-live-panel="true">
+              ${appWorkspaceLiveHTML(entry, selectedRun, liveData)}
+            </div>
+          </section>
+        </div>
       </div>
     </div>`;
   }
@@ -2317,7 +2591,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -2806,8 +3080,9 @@
       hideAppPops(opts);
     }, 160);
   }
-  let appModeCtrl = null, appModeHost = null, appModeOpener = null;
+  let appModeCtrl = null, appModeHost = null, appModeOpener = null, appWorkspaceCleanup = null;
   function closeAppPreview() {
+    if (appWorkspaceCleanup) { try { appWorkspaceCleanup(); } catch (_) {} appWorkspaceCleanup = null; }
     if (appModeCtrl) { try { appModeCtrl.destroy(); } catch (_) {} appModeCtrl = null; }
     if (appModeHost) { appModeHost.remove(); appModeHost = null; }
     const opener = appModeOpener;
@@ -2829,15 +3104,183 @@
     }
     return out;
   }
-  function openAppPreview(appName, openerEl) {
+  function openAppWorkspace(entry, openerEl) {
     const A2UI = window.WorldA2UI;
+    closeAppPreview();
+    appModeOpener = openerEl || document.activeElement;
+    const runs = appWorkspaceRunsOf(entry, D);
+    let selectedEpisode = runs[0]?.episode || '';
+    const liveCount = runs.filter(r => r.live).length;
+    const version = entry.version || 1;
+    const stripOpts = {
+      appName: entry.name,
+      appVersion: `v${version}`,
+      actor: entry.agent || '',
+      liveState: 'published',
+      stateLabel: `Published · v${version}`,
+      runningCount: liveCount,
+      needsYouCount: 0,
+      quitTitle: 'Return to World (Esc)',
+    };
+    const host = document.createElement('div');
+    host.id = 'app-mode-host';
+    host.className = 'a2ui-preview-host ws-host';
+    host.setAttribute('role', 'dialog');
+    host.setAttribute('aria-modal', 'true');
+    host.setAttribute('aria-label', `${entry.title || entry.name} workspace`);
+
+    const shell = document.createElement('div');
+    shell.className = 'a2ui-appmode-shell';
+    shell.setAttribute('data-a2ui-appmode', 'true');
+
+    const stripHost = document.createElement('div');
+    stripHost.className = 'a2ui-world-strip-host';
+    const renderStrip = () => {
+      if (A2UI && typeof A2UI.renderWorldStripHTML === 'function') {
+        stripHost.innerHTML = A2UI.renderWorldStripHTML(stripOpts);
+      } else {
+        stripHost.innerHTML = `<header class="a2ui-world-strip" data-world-strip="true"><div class="a2ui-strip-id"><span class="a2ui-strip-brand">World</span><strong class="a2ui-strip-name">${esc(entry.name)}</strong></div><div class="a2ui-strip-status"><span class="a2ui-strip-state a2ui-strip-state-published">Published · v${esc(String(version))}</span><button type="button" class="a2ui-strip-quit" data-world-strip-quit="true">Quit <kbd class="a2ui-kbd">Esc</kbd></button></div></header>`;
+      }
+    };
+    renderStrip();
+
+    const viewport = document.createElement('div');
+    viewport.className = 'a2ui-appmode-viewport';
+    viewport.setAttribute('data-a2ui-viewport', 'true');
+    viewport.innerHTML = appWorkspaceHTML(entry, runs, selectedEpisode, null);
+
+    shell.appendChild(stripHost);
+    shell.appendChild(viewport);
+    host.appendChild(shell);
+    document.body.appendChild(host);
+    appModeHost = host;
+
+    let liveAbort = null;
+    let pollTimer = null;
+    const stopLive = () => {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (liveAbort) { liveAbort.abort(); liveAbort = null; }
+    };
+
+    const paintLivePanel = (run, liveData) => {
+      const panel = viewport.querySelector('[data-ws-live-panel]');
+      if (panel) panel.innerHTML = appWorkspaceLiveHTML(entry, run, liveData);
+      const sub = viewport.querySelector('.ws-right .a2ui-card-sub');
+      if (sub) sub.textContent = run ? run.episode : 'Awaiting first run';
+      const pendingCount = Number(liveData?.pendingCount || 0);
+      if (stripOpts.needsYouCount !== pendingCount) {
+        stripOpts.needsYouCount = pendingCount;
+        renderStrip();
+      }
+    };
+
+    const fetchRunLive = async ep => {
+      stopLive();
+      const run = runs.find(r => r.episode === ep) || null;
+      if (!run) { paintLivePanel(null, null); return; }
+      const path = episodeLivePath(run.episode);
+      if (!path) { paintLivePanel(run, { unavailable: true, reason: 'Live episode feed path unavailable.' }); return; }
+      const ctrl = new AbortController();
+      liveAbort = ctrl;
+      let data = null;
+      try {
+        const res = await getJSON(path, ctrl.signal);
+        if (res.ok && res.body?.schema === 'world/surface-episode-live/v1') data = res.body;
+        else if (res.body?.reason) data = { unavailable: true, reason: res.body.reason };
+      } catch (_) {}
+      if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== ep) return;
+      data ||= { unavailable: true, reason: 'Live episode feed unavailable.' };
+      paintLivePanel(run, data);
+      if (data.live || run.live) {
+        pollTimer = setTimeout(() => {
+          if (appModeHost === host && selectedEpisode === ep) fetchRunLive(ep);
+        }, 4000);
+      }
+    };
+
+    const onHostClick = ev => {
+      if (ev.target.closest('[data-world-strip-quit]')) {
+        closeAppPreview();
+        return;
+      }
+      if (ev.target.closest('[data-world-strip-needs-you]')) {
+        closeAppPreview();
+        const run = runs.find(r => r.episode === selectedEpisode);
+        if (run && (run.nodeId || run.id)) open(run.nodeId || run.id);
+        return;
+      }
+      const launchBtn = ev.target.closest('[data-ws-launch]');
+      if (launchBtn) {
+        const appToLaunch = launchBtn.dataset.wsLaunch || entry.name;
+        closeAppPreview();
+        const composer = window.WorldComposer;
+        if (typeof composer?.openForApp === 'function') composer.openForApp(appToLaunch);
+        else if (typeof composer?.openApp === 'function') composer.openApp(appToLaunch);
+        return;
+      }
+      const runBtn = ev.target.closest('[data-ws-run]');
+      if (runBtn) {
+        const ep = runBtn.dataset.wsRun || '';
+        if (!ep) return;
+        selectedEpisode = ep;
+        viewport.querySelectorAll('[data-ws-run]').forEach(btn => {
+          const sel = btn.dataset.wsRun === ep;
+          btn.classList.toggle('is-selected', sel);
+          btn.setAttribute('aria-pressed', sel ? 'true' : 'false');
+        });
+        const run = runs.find(r => r.episode === ep) || null;
+        paintLivePanel(run, null);
+        fetchRunLive(ep);
+        return;
+      }
+      if (ev.target.closest('[data-ws-refresh]')) {
+        if (selectedEpisode) fetchRunLive(selectedEpisode);
+        return;
+      }
+      const tlBtn = ev.target.closest('[data-ws-open-timeline]');
+      if (tlBtn) {
+        const targetId = tlBtn.dataset.wsOpenTimeline || '';
+        closeAppPreview();
+        if (targetId) open(targetId);
+        return;
+      }
+      const mockupBtn = ev.target.closest('[data-ws-mockup]');
+      if (mockupBtn) {
+        const name = mockupBtn.dataset.wsMockup || entry.name;
+        openAppPreview(name, openerEl, { forcePreview: true });
+      }
+    };
+
+    const onKeyDown = ev => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeAppPreview();
+      }
+    };
+
+    host.addEventListener('click', onHostClick);
+    document.addEventListener('keydown', onKeyDown);
+    appWorkspaceCleanup = () => {
+      stopLive();
+      host.removeEventListener('click', onHostClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+
+    if (selectedEpisode) fetchRunLive(selectedEpisode);
+    host.querySelector('[data-world-strip-quit]')?.focus({ preventScroll: true });
+  }
+  function openAppPreview(appName, openerEl, opts = {}) {
+    const A2UI = window.WorldA2UI;
+    const cat = (T && T.appsKey && LANES[T.appsKey]?.catalog) || [];
+    const entry = cat.find(c => c.name === appName) || APPS.find(a => a && a.name === appName);
+    if (!entry) { say(`App ${appName} not found`); return; }
+    if (entry.state === 'published' && !opts.forcePreview) {
+      return openAppWorkspace(entry, openerEl);
+    }
     if (!A2UI || typeof A2UI.mountAppMode !== 'function' || typeof A2UI.buildAppPreviewView !== 'function') {
       say('App Mode preview is unavailable');
       return;
     }
-    const cat = (T && T.appsKey && LANES[T.appsKey]?.catalog) || [];
-    const entry = cat.find(c => c.name === appName) || APPS.find(a => a && a.name === appName);
-    if (!entry) { say(`App ${appName} not found`); return; }
     closeAppPreview();
     appModeOpener = openerEl || document.activeElement;
     const spec = A2UI.buildAppPreviewView(entry, { worktreeFiles: recentPreviewWorktreeFiles() });

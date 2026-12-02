@@ -228,6 +228,22 @@ assert(stripHTML.includes('data-world-strip-live-state="working"'));
 assert(stripHTML.includes('data-world-strip-needs-you="true"'));
 assert(stripHTML.includes('data-world-strip-quit="true"'));
 
+// Published app workspace strip shows Published · vN (and Running · N when live) — never preview.
+const pubStripHTML = A2UI.renderWorldStripHTML({
+  appName: 'docparse-convert',
+  appVersion: 'v2',
+  actor: 'claude',
+  liveState: 'published',
+  stateLabel: 'Published · v2',
+  runningCount: 2,
+  needsYouCount: 0,
+});
+assert(pubStripHTML.includes('data-world-strip-live-state="published"'));
+assert(pubStripHTML.includes('>Published · v2<'));
+assert(pubStripHTML.includes('data-world-strip-running="2"'));
+assert(pubStripHTML.includes('Running · 2'));
+assert(!pubStripHTML.toLowerCase().includes('preview'));
+
 // Lightweight mock DOM for mountAppMode / mountView interaction checks.
 function makeEl(tag, doc) {
   const attrs = new Map();
