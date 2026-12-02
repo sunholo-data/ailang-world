@@ -102,6 +102,34 @@ func TestOperatorFinishMalformedNumstat(t *testing.T) {
 			}
 		})
 	}
+	// S11m (judge-470 j-numstat-name-field1): the path is the third field. A deletions count that
+	// differs from the real one, and names no file, must not change the snapshot.
+	t.Run("third-field-is-path", func(t *testing.T) {
+		plain, _, err := g.snapshot(ctx, f.rep.Start)
+		i := slices.IndexFunc(plain.Paths, func(p store.OperatorFinishPath) bool { return p.Path == "a.go" })
+		if err != nil || len(plain.Paths) != 3 || i < 0 || plain.Paths[i].Digest != finishSHA([]byte("tracked change\n")) {
+			t.Fatalf("real tracked diff control: %+v %v", plain.Paths, err)
+		}
+		wrapper := filepath.Join(t.TempDir(), "fixture-git")
+		bin := shellQuote(f.git)
+		script := "#!/bin/sh\nfor arg; do if [ \"$arg\" = --numstat ]; then " + bin +
+			" \"$@\" | /usr/bin/perl -0pe 's/\\A(\\d+)\\t\\d+\\t/${1}\\t7\\t/'; exit $?; fi; done\nexec " + bin + " \"$@\"\n"
+		if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		varied := g
+		varied.bin = wrapper
+		raw, err := varied.git(ctx, nil, nil, "-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "HEAD", "--")
+		if err != nil || strings.Count(raw, "\x00") != 1 || !strings.HasSuffix(raw, "\t7\ta.go\x00") {
+			t.Fatalf("fixture did not vary the real deletions field: %q %v", raw, err)
+		}
+		before, remoteBefore := fingerprint(t), refs()
+		tree, _, err := varied.snapshot(ctx, f.rep.Start)
+		if err != nil || !reflect.DeepEqual(tree, plain) || before != fingerprint(t) || remoteBefore != refs() ||
+			len(f.seam.calls)+len(f.finishRecords)+f.checks+f.outcomes != 0 {
+			t.Fatalf("varied deletions field changed the snapshot: %+v, want %+v: %v", tree.Paths, plain.Paths, err)
+		}
+	})
 }
 
 func TestOperatorFinishWorktreeFence(t *testing.T) {

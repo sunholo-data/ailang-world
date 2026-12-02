@@ -35,6 +35,8 @@ func TestOperatorClaimBeforeExpiry(t *testing.T) {
 		{"clock behind", cas, runner, 999, ErrOperatorConflict},
 		{"future heartbeat", cas, runner, 1589, ErrOperatorRunner},
 		{"readiness", cas, runner, 1599, ErrOperatorRunner},
+		// A live owner whose readiness names the other kind (S11m, judge-470 j-claim-readiness-any).
+		{"mismatched readiness", cas, runner, 1590, ErrOperatorRunner},
 		{"past heartbeat", cas, runner, 1599, ErrOperatorRunner},
 		{"owner", cas, OperatorOwner{Nonce: "other", Generation: 7}, 1590, ErrOperatorRunner},
 		{"runner generation", cas, OperatorOwner{Nonce: "runner", Generation: 6}, 1590, ErrOperatorRunner},
@@ -45,6 +47,10 @@ func TestOperatorClaimBeforeExpiry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "readiness" {
 				operatorExec(t, c, `UPDATE operator_runner_state SET readiness = 'none'`)
+				defer operatorExec(t, c, `UPDATE operator_runner_state SET readiness = 'start'`)
+			}
+			if tc.name == "mismatched readiness" {
+				operatorExec(t, c, `UPDATE operator_runner_state SET readiness = 'finish'`)
 				defer operatorExec(t, c, `UPDATE operator_runner_state SET readiness = 'start'`)
 			}
 			if tc.name == "past heartbeat" {

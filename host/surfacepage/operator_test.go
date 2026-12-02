@@ -265,4 +265,88 @@ async function submit(close) {
 })().catch(err=>{ process.exitCode=1; console.error(err); });
 `)
 	})
+	// S11m (judge-470 j-live-connected-only): a panel still in the document whose bar turn has
+	// moved on is not live.
+	t.Run("connected-and-superseded", func(t *testing.T) {
+		runOperatorScript(t, AppScript, `
+const assert = require('node:assert/strict');
+const {showOperatorReview} = require(process.argv[1]);
+const panel = {argv:['ailang-worldd','episode','finish','ep','--preset','p','--confirm-on-surface'],
+  catalogueGeneration:1, body:'fixture review'};
+async function press(current) {
+  let click, writes=0, posts=0, navigation=0, focuses=0;
+  const node = () => ({value:'', append(){}, focus(){ focuses++; }, setAttribute(){}, addEventListener(event, fn) {
+    assert.equal(event, 'click'); click=fn;
+  }});
+  const body = {textContent:'fixture body', replaceWith(){}};
+  const el = {isConnected:true, querySelector(){return body;}};
+  let active=true;
+  showOperatorReview(panel, () => active, {
+    doc:{createElement:node}, show:()=>el, storage:{
+      getItem:()=>null, setItem(){ writes++; }, removeItem(){ writes++; }
+    },
+    fetch: async () => { posts++; throw Error('fixture loses reply'); },
+    assign: () => { navigation++; }, random: bytes => bytes, timeout: () => undefined,
+  });
+  assert.equal(typeof click,'function','the production click handler was installed');
+  focuses=0;
+  active=current;
+  await click();
+  return {connected:el.isConnected,writes,posts,navigation,focuses};
+}
+(async () => {
+  assert.deepEqual(await press(true),{connected:true,writes:1,posts:1,navigation:0,focuses:1},'live control must submit once');
+  assert.deepEqual(await press(false),{connected:true,writes:0,posts:0,navigation:0,focuses:0},
+    'connected superseded panel sent a request');
+})().catch(err=>{ process.exitCode=1; console.error(err); });
+`)
+	})
+	// S11m (judge-470 j-lateReply-guard-off, j-focus-guard-off): the submit's own current check
+	// covers a reply but not a lost one, so a reply lost after the panel closed reaches only the
+	// click handler's guards. Neither may write the status line nor move focus.
+	t.Run("closed-before-lost-reply", func(t *testing.T) {
+		runOperatorScript(t, AppScript, `
+const assert = require('node:assert/strict');
+const {showOperatorReview} = require(process.argv[1]);
+const panel = {argv:['ailang-worldd','episode','finish','ep','--preset','p','--confirm-on-surface'],
+  catalogueGeneration:1, body:'fixture review'};
+async function lose(close) {
+  let click, fail, posts=0, navigation=0, draft=null;
+  const nodes = [], focused = [];
+  const node = () => {
+    const n = {value:'', textContent:'', append(){}, setAttribute(){}, focus(){ focused.push(n.id); },
+      addEventListener(event, fn) { assert.equal(event, 'click'); click=fn; }};
+    nodes.push(n);
+    return n;
+  };
+  const body = {textContent:'fixture body', replaceWith(){}};
+  const el = {isConnected:true, querySelector(){return body;}};
+  showOperatorReview(panel, () => true, {
+    doc:{createElement:node}, show:()=>el, storage:{
+      getItem:()=>draft, setItem(_, value){ draft=value; }, removeItem(){ draft=null; }
+    },
+    fetch: () => { posts++; return new Promise((_, reject) => { fail=reject; }); },
+    assign: () => { navigation++; }, random: bytes => bytes, timeout: () => undefined,
+  });
+  const info = nodes.find(n => n.id === 'operator-request-info');
+  assert.ok(info && typeof click === 'function', 'the production status line and click handler exist');
+  focused.length = 0;
+  const pending = click();
+  assert.equal(posts,1);
+  const saved = draft;
+  assert.equal(typeof saved,'string');
+  if (close) el.isConnected=false;
+  fail(Error('fixture loses reply'));
+  await pending;
+  return {posts,navigation,info:info.textContent,focused:focused.slice(),draftRetained:draft===saved};
+}
+(async () => {
+  assert.deepEqual(await lose(false),{posts:1,navigation:0,
+    info:'Request outcome unavailable. Use Reconnect to read or retry this request.',
+    focused:['operator-request'],draftRetained:true},'the live panel must report the lost reply and focus Reconnect');
+  assert.deepEqual(await lose(true),{posts:1,navigation:0,info:'',focused:[],draftRetained:true},
+    'closed panel consumed the lost reply or took focus');
+})().catch(err=>{ process.exitCode=1; console.error(err); });
+`)
+	})
 }
