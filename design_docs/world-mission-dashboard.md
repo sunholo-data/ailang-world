@@ -1,24 +1,23 @@
-# World mission dashboard — iteration 479 (2026-12-03)
+# World mission dashboard — iteration 480 (2026-12-03)
 
-- **This fire:** **row 273 `w-agent-world-context-and-messages` S1 LANDED** (PR #812, merge `51b5e804`). The judge gave **FAIL 66** at round 1 (one CI red) and **PASS 80** at round 2, with 0 blocking findings.
-  - **A confined agent can now ask World about its own episode, on every harness.** Two new se-tools read tools do this. `episode-status` returns the episode's start record, each grant's remaining budget, the seconds left and the finish record. `workspace-diff` lists what changed since the recorded base, or returns one file's patch.
-  - **Only its own episode.** Neither tool takes an episode, base or repo argument; identity comes from the per-episode handler. Both need the new `Workspace.Read/episode` grant, which no existing preset carries, and the default tool set is still the twelve.
-  - **Refusals, not silent emptiness.** An oversize patch, an untracked path and a path that exists nowhere each get a typed refusal. Configured diff drivers, textconv and filters are refused, and pathspecs are literal.
-  - **CI caught a stale `scripts/trial` assertion the plan never ran.** It was fixed in round 2 (test-only, judged PASS 80).
-- **To use it, two attended steps (yours):** republish se-tools with `world-publish transitions`, then restart the daemon. Then grant `Workspace.Read/episode` in a preset.
-- **Not claimed:** the fsmonitor marker case and an `.ail`-side drift mutation are UNMEASURED.
-- **CI:** PR CI 4/4 on `9d10508e`; merge CI 4/4 green at attempt 1 (run 47143051081).
-- **DECISIONS FOR MARK:**
-  - **D-WORLD-142 (new), row 273 Phase 3: may a confined episode touch the shared `ailang messages` store?** Any send can start an agent task on another repo, and some flags open GitHub issues.
-    - **Options:** A (recommended) read named inboxes and *draft* messages that you or an approval packet send. B a mediated send to named non-dispatching inboxes. C no messaging in World.
-    - **If unanswered:** C; nothing is built.
-  - **D-WORLD-141 (still open), row 269 Phase 2: live profile activation.** C (recommended) splits activation into its own design that measures the live promote path first. If unanswered, Phase 2 stays parked.
-- **Next loop work:** row **273 S2** `world-history`. It first measures design §10's three premises (repo filtering, decision text, read cost), then r3 goes to quorum. Comment on #752 to change the order. Row 274 stays with your attended session; PR #801 was left alone.
+- **This fire:** **row 273 S2 `world-history` LANDED** (PR #814, merge `8bde8441`). Judge PASS 86 at round 1, 0 blocking.
+  - **A confined agent can now look up its own repository's merged history through World, not raw `git`.** The new se-tools read tool `world-history` takes exactly one of a path, a charter row (`row-NNN`), a PR number or a landed episode id. It returns up to 20 merged PRs, newest first, with branch, title, merge time and commit.
+  - **Only its own repository.** Identity comes from the caller's own start record. There is no repo argument, and other episodes' unmerged work is never returned.
+  - **Honest about gaps.** The follow index drops older merges' file lists under a 128 KiB budget (154 of 200 world entries). A path lookup reports how many merges it could not see, so absence never reads as "never touched".
+  - **Titles are untrusted.** PR titles and goals are wrapped and marked untrusted, with control characters stripped and length capped.
+  - **Opt-in.** It needs the new `Workspace.Read/history` grant. The default tool set is still the twelve.
+- **To use it (yours):** republish se-tools with `world-publish transitions`, restart the daemon with the follow index configured, then grant `Workspace.Read/history` in a preset.
+- **CI:** PR CI 4/4 after one rerun (known broker flake, row 259); merge CI 4/4 success at attempt 1 (run 47195304746).
+- **Dev red (not this work):** your #801 merge hit the known `TestAppsVerbSlowConfirmation` timing flake (row 288, 6th instance); rerun 4/4 green.
+- **DECISIONS FOR MARK (unchanged, still open):**
+  - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store? A (recommended) read + draft / B mediated send / C none. If unanswered: C.
+  - **D-WORLD-141, row 269 Phase 2:** live profile activation. C (recommended) splits it into its own design. If unanswered: Phase 2 stays parked.
+- **Next loop work:** row 273's loop scope is done. The next fire picks from the remaining NEXT rows and asks on #752 rather than reorders. Row 274 stays with your attended session.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause.
 - **Routing this fire (undegraded):**
-  - **Designer:** claude opus-5-5 (67k output tokens; subscription).
-  - **Planner:** codex, one round (490k tokens).
-  - **Executor:** codex, 70k tokens for the apply and 54k for the round-2 fix (one earlier attempt refused at the apply fence with no changes).
-  - **Judge:** Agent sonnet, 81k tokens, then resumed for round 2. Cross-vendor.
-  - **Spend:** quorum $0.23 over two rounds; otherwise $0.00.
+  - **Designer:** codex (rotation), two rounds (180k + 144k tokens).
+  - **Planner:** codex, one round (640k tokens).
+  - **Executor:** codex, 36k tokens, first attempt.
+  - **Judge:** Agent sonnet, 121k tokens. Cross-vendor.
+  - **Spend:** quorum $0.18 over two rounds (glm and kimi seats unreachable both times); otherwise $0.00.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
