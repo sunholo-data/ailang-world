@@ -1,0 +1,137 @@
+module se_tools/episode_status
+
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, Json)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+
+-- Row 273 S1 (design §3.4): the pure decisions behind episode-status.
+-- The Go boundary reads the store; these laws decide what it reports.
+
+-- Remaining budget: the coordinator's seedGrants formula, max(budget - spent, 0).
+export func budgetLeft(budget: int, spent: int) -> int ! {}
+requires { budget >= 0, spent >= 0, budget <= 1000000000000, spent <= 1000000000000 }
+ensures { result >= 0 && result <= budget && (spent >= budget || result == budget - spent) }
+tests [
+  ((10, 0), 10),
+  ((10, 4), 6),
+  ((10, 10), 0),
+  ((10, 25), 0)
+]
+{
+  if spent >= budget then 0 else budget - spent
+}
+
+-- A grant is live exactly when the broker's capabilityLive says so.
+export func grantLive(now: int, expiresAt: int) -> bool ! {}
+ensures { result == (now >= 0 && now < expiresAt) }
+tests [
+  ((0, 1), true),
+  ((5, 5), false),
+  ((6, 5), false),
+  ((-1, 5), false)
+]
+{
+  now >= 0 && now < expiresAt
+}
+
+-- Seconds a grant has left; zero once it is not live.
+export func secondsLeft(now: int, expiresAt: int) -> int ! {}
+requires { now >= 0, expiresAt >= 0, now <= 100000000000, expiresAt <= 100000000000 }
+ensures { result >= 0 && (now >= expiresAt || result == expiresAt - now) && (now < expiresAt || result == 0) }
+tests [
+  ((100, 160), 60),
+  ((160, 160), 0),
+  ((200, 160), 0)
+]
+{
+  if now >= expiresAt then 0 else expiresAt - now
+}
+
+-- episode-status takes no arguments: any key is refused.
+export func argKeyAllowed(k: string) -> bool ! {}
+ensures { result == false }
+tests [("episode", false), ("", false)]
+{ false }
+
+export func inputKeyAllowed(phase: string, k: string) -> bool ! {}
+ensures { result == (k == "phase" || k == "args" || (phase == "finish" && k == "results")) }
+tests [
+  (("plan", "args"), true),
+  (("plan", "phase"), true),
+  (("plan", "results"), false),
+  (("finish", "results"), true),
+  (("plan", "world"), false)
+]
+{
+  k == "phase" || k == "args" || (phase == "finish" && k == "results")
+}
+
+
+func refusal(msg: string) -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")), kv("effects", ja([])), kv("finish", jb(false)),
+    kv("result", jo([kv("ok", jb(false)), kv("refused", js(msg))]))]))
+
+func effectPlan(payload: Json) -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")),
+    kv("effects", ja([jo([kv("id", js("e1")), kv("effect", js("Workspace.Read")),
+      kv("scope", js("episode")), kv("cost", jint(1)), kv("payload", payload)])])),
+    kv("finish", jb(false)), kv("result", jn(()))]))
+
+func stringField(doc: Json, key: string) -> Option[string] =
+  match get(doc, key) {
+    Some(v) => asString(v),
+    None => None
+  }
+
+func unknownKey(xs: [{key: string, value: Json}], phase: string, top: bool) -> Option[string] =
+  match xs {
+    [] => None,
+    x :: rest => if (if top then inputKeyAllowed(phase, x.key) else argKeyAllowed(x.key))
+      then unknownKey(rest, phase, top) else Some(x.key)
+  }
+
+func planArgs(args: Json) -> string =
+  match asObject(args) {
+    None => refusal("args must be an object"),
+    Some(es) => match unknownKey(es, "plan", false) {
+      Some(k) => refusal("unknown argument \"${k}\"; episode-status admits only: no arguments"),
+      None => effectPlan(jo([kv("op", js("episode_status"))]))
+    }
+  }
+
+func dispatch(doc: Json) -> string =
+  match asObject(doc) {
+    None => refusal("input must be an object"),
+    Some(es) => match stringField(doc, "phase") {
+      Some(phase) => match unknownKey(es, phase, true) {
+        Some(k) => refusal("input key \"${k}\" is not part of calling convention v2"),
+        None => if phase == "plan" then match get(doc, "args") {
+          Some(args) => planArgs(args),
+          None => refusal("args must be an object")
+        } else refusal("episode-status supports only plan")
+      },
+      None => refusal("phase must be a string")
+    }
+  }
+
+export func main(input: string) -> string
+tests [
+  ("{}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"phase must be a string\"}}"),
+  ("{\"phase\":\"plan\",\"args\":[]}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"args must be an object\"}}"),
+  ("{\"phase\":\"finish\",\"args\":{},\"results\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"episode-status supports only plan\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{},\"world\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"input key \\\"world\\\" is not part of calling convention v2\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"episode\",\"cost\":1,\"payload\":{\"op\":\"episode_status\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"episode\":\"other\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"episode\\\"; episode-status admits only: no arguments\"}}")
+]
+{
+  match decode(input) {
+    Ok(doc) => dispatch(doc),
+    Err(_) => refusal("input must be JSON")
+  }
+}

@@ -1084,5 +1084,120 @@
         "cost": 1
       }
     ]
+  },
+  {
+    "id": "episode-status",
+    "title": "Episode status",
+    "description": "Read the calling episode's start, live sessions, budgets and finish. Costs one Workspace.Read/episode unit.",
+    "transitionFnFile": "packages/se-tools/se_tools/episode_status.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string"
+        },
+        "world": {
+          "type": "object"
+        },
+        "start": {},
+        "sessions": {
+          "type": "array"
+        },
+        "finish": {}
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Workspace.Read",
+      "scope": "episode",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "episode",
+        "cost": 1
+      }
+    ]
+  },
+  {
+    "id": "workspace-diff",
+    "title": "Workspace diff",
+    "description": "List changes against the recorded episode base, or return one bounded unified patch. Untracked paths can be listed but have no patch. Costs one Workspace.Read/episode unit.",
+    "transitionFnFile": "packages/se-tools/se_tools/workspace_diff.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One relative worktree path, or omit to list changes"
+        },
+        "max_chars": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 200000,
+          "default": 40000
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string"
+        },
+        "world": {
+          "type": "object"
+        },
+        "basis": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "array"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "patch": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Workspace.Read",
+      "scope": "episode",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "episode",
+        "cost": 1
+      }
+    ]
   }
 ]
