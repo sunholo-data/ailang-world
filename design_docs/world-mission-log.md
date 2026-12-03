@@ -1981,3 +1981,70 @@ The live attended herdr run under D-WORLD-119 = A stays Mark's; row 274 stays wi
 - **269** Phase 2, **272** `w-skill-grants`, **273** `w-agent-world-context-and-messages` (each "NEXT after row 243 V4"). Their designs are r0, so a quorum runs at pick.
 
 No attended groom orders these four against each other. So the next iteration takes **287 first**: it is the only one tagged for the loop with no design gate, and it removes the standing red set. Then 269 Phase 2, 272 and 273 in row order, unless Mark redirects on #752.
+
+## 477 — 2026-12-03 — row 287 `w-real-binary-tests-in-ci` LANDED (PR #808, merge `e29dad03`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the 14 stale real-binary tests pin today's se-tools (twelve published, the Read-only trio), every exactly-N-requests mock ignores a localhost scanner's `GET /`, and a new `go real AILANG binary gate` CI job runs the five real-binary packages with `WORLD_TOOL_AILANG_BIN` and fails on a skip; judge sonnet r1 FAIL 64 (the new job red on Linux) → r2 PASS 90; row 271 resolved by it [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET — goal unmoved. Clause 3's verification integrity gains a real CI leg: the tests that run the real AILANG binaries had skipped in every CI run because no job set `WORLD_TOOL_AILANG_BIN`, and 14 of them had rotted since row 228. They now run on every push, and a skipped one turns the job red. Row 287's exit (the job green on two consecutive merges) is at 1 of 2: green on this merge; the record PR's merge is the second.
+
+**Pick:** row 287, the record-476 Next ("NEXT, loop", no design; filed attended 2026-11-30, Mark: "yes do follow ups"). Row 287 subsumes row 271.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 127 rows, 0 OPEN (`mission_decisions.sh --check` valid).
+- **Premise, first-party at `03be0f57`:** without `WORLD_TOOL_AILANG_BIN` the tests SKIP (`setools_descriptor_test.go:16` prints `WORLD_TOOL_AILANG_BIN set=false; skipping`); `grep -c WORLD_TOOL_AILANG_BIN .github/workflows/ci.yml` = 0; with it set they fail (`live exact-eight census: 10 tools`; Read-only sees `[ailang-read workspace-list workspace-search]`).
+- **Base red set, measured:** row 287's exact command (`go test -timeout 40m -count=1 -p 1 ./host/broker ./host/daemon ./host/projection ./cmd/ailang-worldd ./host/pins`, all three roles on pinned v0.64.1, isolated state) → **14 top-level reds** (3 `host/daemon` + 11 `cmd/ailang-worldd`; 28 rows with subtests), **1,023 s** wall. The "25" in log entry 476 is the same set counted as 11 top-level + 14 subtests in `cmd/ailang-worldd`.
+- Orphan traces: none (slots held 476's merged work). Open PR #801 is the attended session's; not touched. CLAIM sent to controlplane before planning.
+
+**Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives in 29 comments (watermark file absent → DEGRADED whole-issue read).
+- Step 6a: 0 crash notices on #752/#635; 5 transcript-scan notices on #635, the same five earlier fires iterations 451–476 reported.
+- Running skill: SKILL.md and all 13 `resources/*.md` byte-identical to origin.
+- Inbox: two `mission-fleet` `harness-resolved` messages for `quorum:gpt6-1-sol-openai-api-credits-exhausted` (resolved upstream by sunholo-data/ailang PR 2347, `41c628b948fadddd597fc4d2a66e011d83d387ce`; the first reply's short sha was hand-typed wrong, the correction names the full one). No World queue row carries that ticket, so nothing to unpark; acknowledged.
+
+**Gate 1:** base `03be0f57934eeb61cfe1c6c08663c2c0e790e854`. Local `dev` was 19 behind origin; fast-forwarded (clean tree). Dev CI on `03be0f57` green (3 checks).
+
+**Routing evidence:** base=03be0f57934eeb61cfe1c6c08663c2c0e790e854@2026-12-03T05:10:16Z
+- Resolver output, followed verbatim:
+  - planner: no design doc → `opus fail-closed:no-doc`; with the charter (the row is the spec) → `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`. The role carries a provider pin, so the codex recipe ran (gate-3 rule: a fail-closed answer beside a provider pin routes to the pin). Both answers recorded.
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`
+  - evaluator `agent-tool sonnet declared:alias-pin`
+  - no designer (no new doc)
+- Codex probe rc=0 (a first probe from `/tmp` failed rc=1 on "Not inside a trusted directory" — an instrument error of where I stood, re-run from the plan slot).
+- The standing request asked for every role "exactly as the routing table specifies". Planner and executor ran on the codex recipe the table names (the Agent tool is not a path for a recipe role); the evaluator ran on the Agent tool, both rounds. **Every required role spawned; none failed to spawn.**
+- Token use:
+  - controller `claude-opus-5-5`: not reported
+  - planner `codex:gpt-6.2-sol`: 324,979, one round
+  - executor `codex:gpt-6.2-sol`: 33,192 (mechanical apply, attempt 1) + 52,773 (round-2 fix)
+  - evaluator Agent `sonnet`: r1 129,992 (63 tool calls, ~14 min); r2 53,936 (16 tool calls, ~10.5 min)
+- Metered $0.00. Judge independence: cross-vendor (Anthropic sonnet against OpenAI codex authors).
+
+**Inner loop.**
+1. **Planner** (`PLAN_STATUS: FINAL`, one round, ~40 min, 165-line plan). Three milestones: M1 exact expectations (48 LOC, 3 files), M2 scanner-proof mocks (309 LOC, 14 files incl. a new `host/testhttp` probe helper), M3 the CI job + `host/verifygate` census updates (112 LOC, 5 files). Row 271's open question answered from code: Read-only IS meant to see `workspace-list`/`workspace-search` (row 228 design §3.1; `transitions.json:839,928`; `host/transitionreg/bind.go:132`). 17 local mutants killed in rehearsal.
+2. **Executor** (mechanical, attempt 1): `FINAL_APPLY_RC 0`, commit gates PASS 2/4/15, snapshot round trips `diff -r` 0 for M1–M3. Commits built from the snapshots; executor tree = snapshot = planner stage (21/21 `cmp`), every committed blob = its snapshot.
+3. **Draft PR #808 opened before judging** so the 40-min Linux job ran in parallel with the judge.
+4. **Judge round 1: FAIL 64** (unscaled ~88, capped for a red CI job). The new job was red on ubuntu-24.04: `host/broker TestAilangRunOutcomeShapesOnTheToolBinary`'s V58 hyphen-path arm required the strict MOD010 refusal, but under `/tmp` the v0.64.1 binary auto-relaxes MOD010 (`loader.IsTempPath`: `/tmp/`, `/var/folders/`, the child's `os.TempDir()`) and admits the run. macOS hands the child the resolved `/private/...` path, so only the strict branch ever ran on the rig. M1 and M2 held under 21 judge mutants; the sentinel step, replayed over the failed log, saw all 34 PASS. I reproduced the failure from the CI job log first-party before routing a fix.
+5. **Round-2 fix (executor, `f885e56e`, +19 −5, one test file):** the arm resolves the fixture root and picks its exact expectation — strict refusal off-temp; under `/tmp` an admitted run whose stderr carries `WARNING MOD010 (temp-path)` naming `'-policy'`. Both prove the path is a file, never a flag. Controller mutant outside the sandbox: forcing the temp branch on macOS fails on the relaxed-branch assertion (rc 1); file restored byte-identical.
+6. **Judge round 2: PASS 90, 0 blocking.** PR CI on `f885e56e` (run 47048414516, job 144053871633): `V58 hyphen path: temp-relaxed run`, `REAL BINARY PASS count=34`, 0 `--- FAIL`, all five packages ok (broker 168 s, daemon 205 s, projection 13 s, worldd 143 s). I re-read that log first-party. Judge-r2 mutants: forced-true and inverted predicate killed; dropping the strict branch's "flag provided" check survives (guards a regression the binary cannot show today); dropping the strict "-policy" check is equivalent.
+7. **Outside legs, paired against base (planner's `outside.sh M3`):**
+   - Real-binary suite: base red = the 14 tests (28 rows), reproduced. Stage red = `host/broker TestExecProtectedCheckTimeout/reserve-after-before` only ("after-phase must keep a full bound after a slow before-phase", 9.3 s) — in a file the sprint never touched, run while two judges overlapped the suite. Interleaved A/B alone, 3× per arm: base 3/3 pass, stage 3/3 pass; green in both Linux CI runs. Attributed to load timing, not the diff. **0 real-binary reds on stage.**
+   - Whole `host/verifygate` (`-json`, incl. the new fourth-job census) and the broker subprocess guard: 0/0 on both arms. `outside.sh zero-realbin` returned rc 1 on that same attributed timing red alone.
+   - The plan's named mutants, outside the sandbox against the real rig: **M1 28/28 KILLED, M2 16/16 KILLED**, 0 survivors, 0 instrument errors, each at its named assertion with a passing unmutated control.
+
+**CI:** PR #808 4/4 green on `f885e56e` (verify, Go build+test, race, and the new real-binary gate). Merged `--match-head-commit` → `e29dad03`. Merge CI 4/4 green at attempt 2 (run 47050458637): the `go real AILANG binary gate` was green at attempt 1; the race leg was red at attempt 1 on row 265's known flake `TestCommitInvocationReceiptIdentity/A_landed_uncertain_then_B_on_top` (`commit_budget_test.go:323`, 409 HeadConflict; an untouched file; its fifth recorded instance) and green on `rerun --failed` → **LANDED**.
+
+**Ruled out:**
+- `TestExecProtectedCheckTimeout/reserve-after-before` as this diff's: untouched file, 3/3 alone on both arms, green on Linux CI twice.
+- A CI-env fix (`TMPDIR` under `$RUNNER_TEMP`) for the V58 red: it would leave the arm location-sensitive on any Linux checkout, and lengthen socket paths for every test in the job; the test-side branch keeps both outcomes exact.
+
+**Logged, not sprinted (D-WORLD-109 (2)):** judge carries —
+- N1: add `TestRunCapsStartupVerifiesVariantsOnTheToolBinary`, the `workspace_test.go` real-tool tests and the worktree_delta tool tests to the sentinel list.
+- N2: make `go test -timeout` shorter than the job's 40 min so a hang yields a goroutine dump.
+- N3: `host/testhttp` could live under `internal/`.
+- N4: a `demoFakeA2A` "no dispatch" assertion cannot see a mis-pathed dispatch (now 404'd uncounted); count mis-addressed requests separately.
+- N5: the V58 predicate checks `/tmp/` only; the binary also relaxes under the child's `os.TempDir()` — a Linux TMPDIR outside `/tmp` would red loudly, not silently.
+
+**Frictions (for the retro):**
+1. **The planner's stage trees ran the outside legs while two judges overlapped them,** which produced the one stage-only timing red. The outside chain and the judge should not share the rig's peak; the A/B is what cleared it.
+2. **A macOS rig cannot reach the Linux branch of a location-sensitive test.** Opening the PR as a draft before judging is what surfaced the red inside the iteration rather than after merge.
+3. **A codex probe run from `/tmp` fails on codex's trusted-directory check,** not on the lane. Probe from the worktree.
+
+**Next:**
+- Row 287's exit: confirm the `go real AILANG binary gate` is green on the record PR's merge (the second consecutive merge) and mark the row DONE.
+- Then **269** Phase 2, **272** `w-skill-grants`, **273** `w-agent-world-context-and-messages` in row order (each r0 → quorum at pick), unless Mark redirects on #752.
