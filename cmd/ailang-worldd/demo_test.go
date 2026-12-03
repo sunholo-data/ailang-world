@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/pins"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
 
@@ -861,8 +863,8 @@ func TestDemoSeedToolGuardControls(t *testing.T) {
 	t.Run("op-allowlist-before-dispatch", func(t *testing.T) {
 		c, calls := demoFakeA2A(t, "completed", goodMeta, goodData)
 		_, err := demoTestStage(ctx, c, "tok", demoTestTask, "shell", demoLogepochPath)
-		if err == nil || !strings.Contains(err.Error(), "refuses unlisted op") || *calls != 0 {
-			t.Fatalf("unlisted op: err=%v dispatches=%d", err, *calls)
+		if err == nil || !strings.Contains(err.Error(), "refuses unlisted op") || calls.Load() != 0 {
+			t.Fatalf("unlisted op: err=%v dispatches=%d", err, calls.Load())
 		}
 	})
 }
@@ -1213,8 +1215,8 @@ func TestDemoSeedApprovalControls(t *testing.T) {
 	t.Run("invalid-roster-before-dispatch", func(t *testing.T) {
 		c, calls := demoFakeA2A(t, "working", nil, nil)
 		err := demoRequestApproval(boundedTestContext(t), c, "token", "goal", []string{"a", "b"}, nil)
-		if *calls != 0 || err == nil || !strings.Contains(err.Error(), "exactly four") {
-			t.Fatalf("invalid roster must refuse before dispatch: calls=%d err=%v", *calls, err)
+		if calls.Load() != 0 || err == nil || !strings.Contains(err.Error(), "exactly four") {
+			t.Fatalf("invalid roster must refuse before dispatch: calls=%d err=%v", calls.Load(), err)
 		}
 	})
 	t.Run("missing-test-entry-before-dispatch", func(t *testing.T) {
@@ -1233,9 +1235,10 @@ func TestDemoSeedApprovalControls(t *testing.T) {
 	})
 	t.Run("approval-refusal-stops", func(t *testing.T) {
 		c, calls := demoFakeA2A(t, "working", nil, nil)
+		testhttp.RequireScannerIgnored(t, c.base, func() int { return int(calls.Load()) })
 		err := demoRequestApproval(boundedTestContext(t), c, "token", "goal", []string{"a", "b"}, roster)
-		if *calls != 1 || err == nil || !strings.Contains(err.Error(), "S5 refused:") {
-			t.Fatalf("S5 refusal must stop without retry: calls=%d err=%v", *calls, err)
+		if calls.Load() != 1 || err == nil || !strings.Contains(err.Error(), "S5 refused:") {
+			t.Fatalf("S5 refusal must stop without retry: calls=%d err=%v", calls.Load(), err)
 		}
 	})
 	t.Run("s6-incomplete-refusal", func(t *testing.T) {
@@ -1562,11 +1565,15 @@ func TestDemoSeedApprovalPacket(t *testing.T) {
 	}
 }
 
-func demoFakeA2A(t *testing.T, state string, meta, data map[string]any) (*client, *int) {
+func demoFakeA2A(t *testing.T, state string, meta, data map[string]any) (*client, *atomic.Int64) {
 	t.Helper()
-	var calls int
+	var calls atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		calls++
+		if req.Method != http.MethodPost || req.URL.Path != "/a2a/" {
+			http.NotFound(w, req)
+			return
+		}
+		calls.Add(1)
 		body := map[string]any{"jsonrpc": "2.0", "id": 9, "result": map[string]any{
 			"status": map[string]any{"state": state}, "metadata": meta,
 			"artifacts": []any{map[string]any{"parts": []any{map[string]any{"type": "data", "data": data}}}}}}

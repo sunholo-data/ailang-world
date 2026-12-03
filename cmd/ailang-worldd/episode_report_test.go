@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 func TestClientBaseURLAcceptsABareHostPort(t *testing.T) {
@@ -156,7 +157,18 @@ func (f *fakeReportDaemon) bump() {
 	f.calls++
 }
 
+func (f *fakeReportDaemon) requestCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.paths)
+}
+
 func (f *fakeReportDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	report := strings.HasPrefix(r.URL.Path, "/v1/episodes/") && strings.HasSuffix(r.URL.Path, "/report")
+	if r.Method != http.MethodGet || (r.URL.Path != "/v1/head" && !report) {
+		http.NotFound(w, r)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.paths = append(f.paths, r.URL.EscapedPath())
@@ -179,6 +191,7 @@ func TestEpisodeReportJSONAndTableLoopback(t *testing.T) {
 	f.bump()
 	srv := httptest.NewServer(f)
 	defer srv.Close()
+	testhttp.RequireScannerIgnored(t, srv.URL, f.requestCount)
 	bare := strings.TrimPrefix(srv.URL, "http://")
 
 	// --json is the route's body; the global --addr is a bare host:port.

@@ -12,6 +12,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/projection"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 	"github.com/sunholo-data/ailang/serveapi/protocol"
 	"io"
@@ -176,13 +177,21 @@ func TestMCPPostBudgetProductionConstants(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var written atomic.Int64
+			var written, requests atomic.Int64
 			start := time.Now()
 			handler := d.Handler()
-			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(budgetWrite{w, &written, start}, r) }))
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/mcp/" {
+					http.NotFound(w, r)
+					return
+				}
+				requests.Add(1)
+				handler.ServeHTTP(budgetWrite{w, &written, start}, r)
+			}))
 			server.Config = newServer(server.Config.Handler)
 			server.Start()
 			defer server.Close()
+			testhttp.RequireScannerIgnored(t, server.URL, func() int { return int(requests.Load()) })
 			client := &http.Client{Timeout: 40 * time.Second}
 			body := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tools_decho","arguments":{"x":1}}}`
 			if batch {
@@ -264,6 +273,9 @@ func TestMCPPostBudgetProductionConstants(t *testing.T) {
 			}
 			payload, err = io.ReadAll(response.Body)
 			response.Body.Close()
+			if got := requests.Load(); got != 2 {
+				t.Fatalf("MCP socket requests = %d, want the budget probe and recovery POSTs", got)
+			}
 			if err != nil || !strings.Contains(string(payload), "event: message") || strings.Contains(string(payload), `"error"`) {
 				t.Fatalf("slot recovery=%s err=%v", payload, err)
 			}
@@ -278,10 +290,23 @@ func TestMCPLateBodySocketResidual(t *testing.T) {
 	tok := mintSessionGrants(t, d, "ep-late", "world.apply")
 	handler := d.Handler()
 	done := make(chan struct{})
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer close(done); handler.ServeHTTP(w, r) }))
+	var completed atomic.Int64
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/mcp/" {
+			http.NotFound(w, r)
+			return
+		}
+		defer func() {
+			if completed.Add(1) == 1 {
+				close(done)
+			}
+		}()
+		handler.ServeHTTP(w, r)
+	}))
 	server.Config = newServer(server.Config.Handler)
 	server.Start()
 	defer server.Close()
+	testhttp.RequireScannerIgnored(t, server.URL, func() int { return int(completed.Load()) })
 	conn, err := net.DialTimeout("tcp", server.Listener.Addr().String(), time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -310,6 +335,9 @@ func TestMCPLateBodySocketResidual(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("handler failed finite teardown")
+	}
+	if got := completed.Load(); got != 1 {
+		t.Fatalf("late-body socket requests = %d, want one", got)
 	}
 	if _, ok, err := d.store.GetLogEntry(boundedTestContext(t), 1); err != nil || ok {
 		t.Fatalf("late body committed: %t/%v", ok, err)

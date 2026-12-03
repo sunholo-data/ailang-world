@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 // fakeMCP serves /mcp/ with a fixed status, Content-Type and body, and
@@ -50,7 +52,7 @@ func (f *fakeMCP) serve(t *testing.T) *httptest.Server {
 			w.Header().Set("Content-Type", f.ctype)
 			w.WriteHeader(f.status)
 			_, _ = io.WriteString(w, f.body)
-		case r.URL.Path == "/v1/head":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/head":
 			h := ""
 			if len(f.heads) > 0 {
 				i := f.headGets
@@ -68,7 +70,7 @@ func (f *fakeMCP) serve(t *testing.T) *httptest.Server {
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			_, _ = io.WriteString(w, h)
-		case strings.HasPrefix(r.URL.Path, "/v1/worlds/"):
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/worlds/"):
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"ref":"x","revision":7,"stateRoot":"s","logHead":"l"}`)
 		default:
@@ -336,26 +338,46 @@ func TestTokenNeverPrinted(t *testing.T) {
 		}
 	}
 	// commit --session <file>: the token is the Bearer header, never output.
+	var mu sync.Mutex
 	var auth string
+	var commits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/commit" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
 		auth = r.Header.Get("Authorization")
+		commits++
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"selectedHead":"sha256:aa"}`)
 	}))
 	defer srv.Close()
+	testhttp.RequireScannerIgnored(t, srv.URL, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return commits
+	})
 	commit := filepath.Join(t.TempDir(), "c.json")
 	if err := os.WriteFile(commit, []byte(`{"observedHead":""}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := runCLI(t, srv.URL, "commit", "--file", commit, "--session", file)
-	if code != exitOK || auth != "Bearer "+fakeToken {
-		t.Fatalf("commit --session <file>: exit %d, bearer ok=%t, %s", code, auth == "Bearer "+fakeToken, stderr)
+	mu.Lock()
+	bearerOK, count := auth == "Bearer "+fakeToken, commits
+	mu.Unlock()
+	if code != exitOK || !bearerOK || count != 1 {
+		t.Fatalf("commit --session <file>: exit %d, bearer ok=%t, commits=%d, %s", code, bearerOK, count, stderr)
 	}
 	matches += strings.Count(stdout+stderr, fakeToken)
 	t.Setenv(sessionEnvVar, file)
-	auth = ""
-	if code, stdout, stderr = runCLI(t, srv.URL, "commit", "--file", commit); code != exitOK || auth != "Bearer "+fakeToken {
-		t.Fatalf("commit with WORLD_SESSION: exit %d, bearer ok=%t", code, auth == "Bearer "+fakeToken)
+	code, stdout, stderr = runCLI(t, srv.URL, "commit", "--file", commit)
+	mu.Lock()
+	bearerOK, count = auth == "Bearer "+fakeToken, commits
+	mu.Unlock()
+	if code != exitOK || !bearerOK || count != 2 {
+		t.Fatalf("commit with WORLD_SESSION: exit %d, bearer ok=%t, commits=%d", code, bearerOK, count)
 	}
 	matches += strings.Count(stdout+stderr, fakeToken)
 	if matches != 0 {
@@ -368,6 +390,11 @@ func TestToolsList(t *testing.T) {
 	list := `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ailang-read","description":"Read a file in the worktree","inputSchema":{"type":"object","required":["path"]}},{"name":"ailang-cli","description":"Run one CLI op","inputSchema":{"type":"object"}}]}}`
 	f := &fakeMCP{status: 200, ctype: "text/event-stream", body: sseFrame(list)}
 	srv := f.serve(t)
+	testhttp.RequireScannerIgnored(t, srv.URL, func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.headGets + len(f.bodies)
+	})
 	sess := sessionFile(t, fakeToken)
 	code, stdout, stderr := runCLI(t, srv.URL, "tools", "list", "--session", sess)
 	if code != exitOK || !strings.Contains(stdout, "ailang-read") || !strings.Contains(stdout, "required: path") ||

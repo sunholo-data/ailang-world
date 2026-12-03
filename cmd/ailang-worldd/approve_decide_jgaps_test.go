@@ -33,7 +33,7 @@ func TestApproveDecideDefaultDaemonIsTheService(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	env := approveEnv(nil, nil, atTime(1710))
 	env.signDecision = (&fakeSigner{ret: func([]byte) ([]byte, error) { return []byte("ARMORED"), nil }}).sign
-	if code := runApprove([]string{f.ref, "--db", f.db, "--sign-with", "/k/id"}, &stdout, &stderr, env); code != exitOK || f.gets != 1 || len(f.posts) != 1 {
-		t.Fatalf("no --daemon: rc %d, %d GETs, %d POSTs\nstderr %s", code, f.gets, len(f.posts), stderr.String())
+	if code := runApprove([]string{f.ref, "--db", f.db, "--sign-with", "/k/id"}, &stdout, &stderr, env); code != exitOK || f.gets.Load() != 1 || len(f.posts) != 1 {
+		t.Fatalf("no --daemon: rc %d, %d GETs, %d POSTs\nstderr %s", code, f.gets.Load(), len(f.posts), stderr.String())
 	}
 }

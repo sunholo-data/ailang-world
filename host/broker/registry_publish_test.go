@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/capsule"
@@ -122,6 +123,10 @@ func newFakeValidator(t *testing.T, mode string) *fakeValidator {
 }
 
 func (v *fakeValidator) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/publish" {
+		http.NotFound(w, r)
+		return
+	}
 	key := r.Header.Get("X-API-Key")
 	v.mu.Lock()
 	v.log = append(v.log, validatorRequest{
@@ -1203,11 +1208,11 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// child trampoline directly in exec_long.go; both environments must be
 		// scrubbed like every other World subprocess.
 		"host/broker/exec_long.go": {driveExecLongHostNode, driveExecLongChild},
-		"host/archive/archive.go": {driveArchiveVersionProbe},
-		"host/capsule/capsule.go": {driveCapsuleRun},
-		"host/pkgproj/pkgproj.go": {drivePkgprojCrossCheck},
-		"host/pkgproj/iface.go":   {drivePkgprojQueryInterface},
-		"host/replay/replay.go":   {driveReplayEntry},
+		"host/archive/archive.go":  {driveArchiveVersionProbe},
+		"host/capsule/capsule.go":  {driveCapsuleRun},
+		"host/pkgproj/pkgproj.go":  {drivePkgprojCrossCheck},
+		"host/pkgproj/iface.go":    {drivePkgprojQueryInterface},
+		"host/replay/replay.go":    {driveReplayEntry},
 		// w-transition-registry-production-publisher (row 107): the publish-time
 		// source-loadability check launches the ARCHIVED interpreter
 		// (archive.CheckSource); its child env must be scrubbed like every other
@@ -1480,6 +1485,7 @@ func driveReplayEntry(t *testing.T, probe string) {
 
 func TestPublisherErrorRedactsTheSecretAndKeepsTheMarker(t *testing.T) {
 	validator := newFakeValidator(t, "validation")
+	testhttp.RequireScannerIgnored(t, validator.origin(), validator.count)
 	base := openPublishStore(t)
 	fixture := newPublishFixture(t, validator.origin(), "ac10b").
 		landApproval(t, base, "approve", defaultApprovalTimes())
