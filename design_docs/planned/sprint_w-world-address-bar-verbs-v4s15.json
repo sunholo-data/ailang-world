@@ -1,0 +1,179 @@
+{
+  "design_doc": "design_docs/planned/w-world-address-bar-verbs-v4.md",
+  "design_revision": "r1 (quorum r2 PROCEED 3/3, 2026-11-18)",
+  "queue_row": 243,
+  "phase": "sprint-plan",
+  "iteration": 476,
+  "sprint": "S15",
+  "sprint_number": 15,
+  "sprint_id": "w-world-address-bar-verbs-v4s15",
+  "sprint_plan": "design_docs/planned/w-world-address-bar-verbs-v4s15-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "40937a5d6643bc20a99640ab4c654032020d867f",
+  "previous_sprint": "S14 (PR #804, merge 34bcddfa)",
+  "executor_form": "Extract Appendix T bash apply, verify the SHA-256 manifest, and use /usr/bin/patch -p1 -E",
+  "cap_changed_lines": 1400,
+  "outcome": "A",
+  "gate": "controller outside acceptance pending",
+  "outcome_reason": "M1 compiles C1 through C4 in 63 changed lines. Q5f and Q3f die in the measured rows. Real Chrome and the paired outside suites remain pending.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Chrome version confinement and carry tests",
+      "files": 4,
+      "added": 59,
+      "deleted": 4,
+      "changed_lines_cumulative": 63,
+      "increment": 63,
+      "unfiltered_lines": 63,
+      "sketch_lines": 0,
+      "executor_fence": "diff M1",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "cmd/ailang-worldd/operator_herdr_guards_test.go",
+        "design_docs/planned/w-world-address-bar-verbs-v4s14-sprint-plan.md",
+        "scripts/marketing_capture.py",
+        "scripts/marketingcheck/supervisor_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "VERSION-INHERITED",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeVersionHome",
+      "selector": "^TestMarketingSupervisorFakeChromeVersionHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Revert the chrome_version production hunk.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "(args: argparse.Namespace) -> dict:\n    with tempfile.TemporaryDirectory(prefix='marketing-chrome-version-') as temp_home, \\\n            tempfile.TemporaryFile() as log:\n        process = spawn([args.chrome, '--version'], log,\n                        env={**os.environ, 'CFFIXED_USER_HOME': str(Path(temp_home).resolve())})\n",
+          "(args: argparse.Namespace) -> dict:\n    with tempfile.TemporaryFile() as log:\n        process = spawn([args.chrome, '--version'], log)\n"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "VERSION-HOME",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeVersionHome",
+      "selector": "^TestMarketingSupervisorFakeChromeVersionHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Relocate HOME as well as CFFIXED_USER_HOME.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "env={**os.environ, 'CFFIXED_USER_HOME': str(Path(temp_home).resolve())}",
+          "env={**os.environ, 'CFFIXED_USER_HOME': str(Path(temp_home).resolve()), 'HOME': temp_home}"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "VERSION-LEAK",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeVersionHome",
+      "selector": "^TestMarketingSupervisorFakeChromeVersionHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Keep a real private directory but omit cleanup.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "tempfile.TemporaryDirectory(prefix='marketing-chrome-version-')",
+          "__import__('contextlib').nullcontext(tempfile.mkdtemp(prefix='marketing-chrome-version-'))"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "Q5f",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestOperatorHerdrAdoptionTuple/launch-read-conflict",
+      "selector": "^TestOperatorHerdrAdoptionTuple$/^launch\\-read\\-conflict$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Drop the non-nil real store read conflict at the observer call site.",
+      "edits": [
+        [
+          "cmd/ailang-worldd/operator_herdr.go",
+          "classifyOperatorHerdrLaunch(launch, err)",
+          "classifyOperatorHerdrLaunch(launch, nil)"
+        ]
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M1",
+      "id": "Q3f",
+      "pkg": "scripts/marketingcheck",
+      "name": "TestMarketingSupervisorFakeChromeHome",
+      "selector": "^TestMarketingSupervisorFakeChromeHome$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Forward the noncanonical TMPDIR alias into both of the shot's child inputs.",
+      "edits": [
+        [
+          "scripts/marketing_capture.py",
+          "profile = str(Path(temp_profile).resolve())",
+          "profile = temp_profile"
+        ]
+      ],
+      "disposition": "KILLED"
+    }
+  ],
+  "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/mutants.disposition.ledger",
+  "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/named-mutants.sh",
+  "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/named-mutant-ids.txt",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/stem-list-M1.txt",
+  "stem_count": 32,
+  "stem_negative_control": "Exact named Go JSON terminal events are required for every selected row.",
+  "stage_trees": {
+    "M1": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/st-M1"
+  },
+  "outside": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/outside.sh",
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "guards": "Paired verifygate and broker guard PENDING-OUTSIDE. Archive pins-inventory control passed both arms.",
+    "race": "Whole worldd and marketingcheck packages paired plain and -race, PENDING-OUTSIDE.",
+    "verify_ail": "Pinned 0.64.1 with separate state/cache on pristine and M1, passed.",
+    "executor_rehearsal": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/apply-final.log",
+    "bash_3_2_rehearsals": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/gate-selfcheck.log",
+    "stem_check_m1": "31 pristine and 32 stage names across five packages; controller checks exact events.",
+    "iteration_476": {
+      "whole_pristine": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/st-base",
+      "judge": "/Users/voightkampff/.ailang/state/world-iter475/evaluator-r1.md",
+      "e4": "design_docs/planned/w-world-address-bar-verbs-v4.md#e4--herdr-hand-off-contract-optional-s12",
+      "pending": [
+        "outside.sh M1",
+        "outside.sh repo M1",
+        "outside.sh chrome M1"
+      ],
+      "fast_mutants_killed": 5,
+      "pending_outside_mutants": [],
+      "exact_row_kills": 5,
+      "ledger_by_milestone": {
+        "M1": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/mutants-M1.x7e7ftl4/mutants.ledger"
+      },
+      "rehearsal_root": "/Users/voightkampff/.ailang/state/world-iter476/apply.d4CjJT",
+      "pre_commit": {
+        "M1": "COMMIT M1 PASS count=5 extracted_lines=6"
+      }
+    }
+  },
+  "resumed_from_iteration": 475,
+  "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter476/plan-scratch/mutants-M1.x7e7ftl4/mutants.ledger",
+  "pending_mutant_compile_ledgers": []
+}
