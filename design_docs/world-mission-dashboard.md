@@ -1,23 +1,24 @@
-# World mission dashboard — iteration 478 (2026-12-03)
+# World mission dashboard — iteration 479 (2026-12-03)
 
-- **This fire:** **row 272 `w-skill-grants` S1 LANDED** (PR #810, merge `64fdd314`). The judge gave **PASS 91** at round 1 and **PASS 92** at round 2, with 0 blocking findings.
-  - **Confined agents can read your knowledge skills through World on every harness.** Two new se-tools read tools do this: `skill-list` and `skill-read`. They serve only a corpus you name with `--skills-dir`, and only to sessions that hold the new `Ailang.Discover/skills` grant. Nothing changes unless you opt in, and the default tool set is still the twelve.
-  - **Refusals are uniform.** World refuses symlinks, hard links, FIFOs, odd names, oversize files, catalogues over 256 entries, invalid UTF-8, any skill that claims `world_grants`, and a corpus inside the workspace. The judge built each of these as a hostile fixture, and a 20,000-read swap race leaked nothing.
-  - **CI caught two stale census tests in `cmd/ailang-worldd` that the plan never ran.** They were fixed in round 2 (test-only, judged PASS 92). The real-binary gate now requires 36 named tests.
-- **To use it, two attended steps (yours):** republish se-tools with `world-publish transitions`, then restart the daemon with `--skills-dir <corpus>`. Design §10 has both.
-- **Not claimed:** whether claude, codex and agy stop advertising your global skill catalogue inside an episode is still UNMEASURED. Probes SK-CL1, SK-CX1 and SK-AG1 are listed in design §4.4.
-- **CI:** PR CI 4/4 on `14215d64`; merge CI 4/4 green at attempt 1 (run 47099071531).
-- **Row 287's exit is MET:** the real-binary job was green on two consecutive merges.
-- **DECISIONS FOR MARK:** **D-WORLD-141**, row 269 Phase 2, live profile activation.
-  - **The block:** the r1 design restarts the serving job, which goes against your "no full daemon restart". The daemon can already promote profiles live.
-  - **Options:** A extends that live path. B restarts behind a maintenance fence. C (recommended) splits activation into its own design that measures A first.
-  - **If unanswered:** Phase 2 stays parked.
-- **Next loop work:** row **273** `w-agent-world-context-and-messages` (r0 goes to quorum at pick). Comment on #752 to change the order. Row 274 stays with your attended session; PR #801 was left alone.
+- **This fire:** **row 273 `w-agent-world-context-and-messages` S1 LANDED** (PR #812, merge `51b5e804`). The judge gave **FAIL 66** at round 1 (one CI red) and **PASS 80** at round 2, with 0 blocking findings.
+  - **A confined agent can now ask World about its own episode, on every harness.** Two new se-tools read tools do this. `episode-status` returns the episode's start record, each grant's remaining budget, the seconds left and the finish record. `workspace-diff` lists what changed since the recorded base, or returns one file's patch.
+  - **Only its own episode.** Neither tool takes an episode, base or repo argument; identity comes from the per-episode handler. Both need the new `Workspace.Read/episode` grant, which no existing preset carries, and the default tool set is still the twelve.
+  - **Refusals, not silent emptiness.** An oversize patch, an untracked path and a path that exists nowhere each get a typed refusal. Configured diff drivers, textconv and filters are refused, and pathspecs are literal.
+  - **CI caught a stale `scripts/trial` assertion the plan never ran.** It was fixed in round 2 (test-only, judged PASS 80).
+- **To use it, two attended steps (yours):** republish se-tools with `world-publish transitions`, then restart the daemon. Then grant `Workspace.Read/episode` in a preset.
+- **Not claimed:** the fsmonitor marker case and an `.ail`-side drift mutation are UNMEASURED.
+- **CI:** PR CI 4/4 on `9d10508e`; merge CI 4/4 green at attempt 1 (run 47143051081).
+- **DECISIONS FOR MARK:**
+  - **D-WORLD-142 (new), row 273 Phase 3: may a confined episode touch the shared `ailang messages` store?** Any send can start an agent task on another repo, and some flags open GitHub issues.
+    - **Options:** A (recommended) read named inboxes and *draft* messages that you or an approval packet send. B a mediated send to named non-dispatching inboxes. C no messaging in World.
+    - **If unanswered:** C; nothing is built.
+  - **D-WORLD-141 (still open), row 269 Phase 2: live profile activation.** C (recommended) splits activation into its own design that measures the live promote path first. If unanswered, Phase 2 stays parked.
+- **Next loop work:** row **273 S2** `world-history`. It first measures design §10's three premises (repo filtering, decision text, read cost), then r3 goes to quorum. Comment on #752 to change the order. Row 274 stays with your attended session; PR #801 was left alone.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause.
 - **Routing this fire (undegraded):**
-  - **Designers:** codex gpt-6.2-sol for row 269 (148k tokens). kimi-k3 for row 272 (lane died on the Ollama quota after the file was complete).
-  - **Planner:** codex, one round (392k tokens).
-  - **Executor:** codex, 30k tokens for the apply and 67k for the round-2 fix.
-  - **Judge:** Agent sonnet, 122k tokens, then resumed for round 2. Cross-vendor.
-  - **Spend:** quorum $0.29 over four rounds; otherwise $0.00.
+  - **Designer:** claude opus-5-5 (67k output tokens; subscription).
+  - **Planner:** codex, one round (490k tokens).
+  - **Executor:** codex, 70k tokens for the apply and 54k for the round-2 fix (one earlier attempt refused at the apply fence with no changes).
+  - **Judge:** Agent sonnet, 81k tokens, then resumed for round 2. Cross-vendor.
+  - **Spend:** quorum $0.23 over two rounds; otherwise $0.00.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).

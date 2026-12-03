@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 479 | 2026-12-03 | row 273 `w-agent-world-context-and-messages` S1 LANDED (PR #812, merge `51b5e804`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): opt-in `episod... |
 | 478 | 2026-12-03 | row 272 `w-skill-grants` S1 LANDED (PR #810, merge `64fdd314`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): opt-in `skill-list` / `skill-read`... |
 | 477 | 2026-12-03 | row 287 `w-real-binary-tests-in-ci` LANDED (PR #808, merge `e29dad03`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the 14 stale real-binary t... |
 | 476 | 2026-12-03 | row 243 V4 sprint 15 LANDED (PR #806, merge `46ddcf38`), round 1, outcome A (M1): the judge-475 carries and the last carry sprint for row 243 V4 — ... |
