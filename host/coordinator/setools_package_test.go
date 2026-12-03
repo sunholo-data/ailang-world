@@ -162,6 +162,8 @@ type seToolsCase struct {
 }
 
 var seToolsCases = []seToolsCase{
+	{"world-history", `{"row":"row-273"}`, `{"op":"world_history","row":"row-273"}`, false,
+		`{"row":"row-273","repo":"other"}`, "repo"},
 	// Row 190: limit and offset are read's own arguments now; a misspelled
 	// range key is still refused.
 	{"ailang-read", `{"path":"src/main.ail"}`, `{"op":"read","path":"src/main.ail"}`, false,
@@ -257,8 +259,8 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 		}
 		seen[c.id] = true
 	}
-	if len(manifest) != 16 || len(seen) != 16 {
-		t.Fatalf("manifest has %d tools, cases cover %d, want sixteen exact named cases", len(manifest), len(seen))
+	if len(manifest) != 17 || len(seen) != 17 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want seventeen exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -288,6 +290,12 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 				scope = "episode"
 				if e.Access.Effect != "Workspace.Read" {
 					t.Fatalf("episode context access: %+v", e.Access)
+				}
+			}
+			if c.id == "world-history" {
+				scope = "history"
+				if e.Access.Effect != "Workspace.Read" {
+					t.Fatalf("history access: %+v", e.Access)
 				}
 			}
 			if len(declared) != wantDeclared || declared[0].Scope != scope || declared[0].Cost != 1 ||
@@ -329,7 +337,12 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 				t.Fatalf("refusal result %s: %v", refusal.Result, err)
 			}
 			want := `unknown argument "` + c.badKey + `"; ` + c.id + " admits only: "
-			if result.OK == nil || *result.OK || !strings.HasPrefix(result.Refused, want) {
+			validReason := strings.HasPrefix(result.Refused, want)
+			if c.id == "world-history" {
+				want = "HistoryArgumentsRefusal"
+				validReason = result.Refused == want
+			}
+			if result.OK == nil || *result.OK || !validReason {
 				t.Fatalf("refusal result %s, want ok:false and refused starting %q", refusal.Result, want)
 			}
 		})
@@ -520,6 +533,11 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 	var first map[string]string
 	firstID := ""
 	for _, c := range seToolsCases {
+		// History uses a tighter scalar path predicate, closed plan envelope
+		// and history plan dialect, pinned by its own named gate.
+		if c.id == "world-history" {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(seToolsRepoRoot(t), filepath.FromSlash(manifest[c.id].TransitionFnFile)))
 		if err != nil {
 			t.Fatal(err)

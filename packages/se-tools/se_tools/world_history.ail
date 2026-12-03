@@ -1,0 +1,300 @@
+module se_tools/world_history
+
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, asObject, Json, JString, JInt)
+import std/list (length as listLength)
+import std/regex as R
+import std/option (Some, None)
+import std/result (Ok, Err)
+import std/string (length as strLength, startsWith, endsWith, contains, substring)
+
+export func exactlyOne(path: int, row: int, pr: int, ep: int) -> bool ! {}
+requires { path >= 0, path <= 1, row >= 0, row <= 1, pr >= 0, pr <= 1, ep >= 0, ep <= 1 }
+ensures { result == (path + row + pr + ep == 1) }
+tests [((1, 0, 0, 0), true), ((0, 0, 0, 0), false), ((0, 1, 1, 0), false)]
+{ path + row + pr + ep == 1 }
+
+export func digitOrEnd(s: string, i: int) -> bool ! {}
+requires { i >= 5, i <= 13 }
+ensures { result == (strLength(s) <= i || contains("0123456789", substring(s, i, i+1))) }
+tests [(("row-9", 5), true), (("row-92", 5), true), (("row-9z", 5), false), (("row-9界", 5), false)]
+{
+  if strLength(s) <= i then true
+  else contains("0123456789", substring(s, i, i+1))
+}
+
+export func rowOk(s: string) -> bool ! {}
+ensures { result == (startsWith(s, "row-") && strLength(s) >= 5 && strLength(s) <= 14
+  && contains("123456789", substring(s, 4, 5))
+  && digitOrEnd(s, 5) && digitOrEnd(s, 6) && digitOrEnd(s, 7)
+  && digitOrEnd(s, 8) && digitOrEnd(s, 9) && digitOrEnd(s, 10)
+  && digitOrEnd(s, 11) && digitOrEnd(s, 12) && digitOrEnd(s, 13)) }
+tests [("row-273", true), ("row-9", true), ("row-1000", true), ("row-0273", false),
+  ("row-0", false), ("row-2a3", false), ("row-12345678901", false), ("ROW-273", false),
+  ("row-1234567890", true), ("row-٢٧٣", false), ("row-", false)]
+{
+  startsWith(s, "row-") && strLength(s) >= 5 && strLength(s) <= 14
+  && contains("123456789", substring(s, 4, 5))
+  && digitOrEnd(s, 5) && digitOrEnd(s, 6) && digitOrEnd(s, 7)
+  && digitOrEnd(s, 8) && digitOrEnd(s, 9) && digitOrEnd(s, 10)
+  && digitOrEnd(s, 11) && digitOrEnd(s, 12) && digitOrEnd(s, 13)
+}
+
+export func prOk(n: int) -> bool ! {}
+ensures { result == (n > 0 && n <= 2147483647) }
+tests [(1, true), (2147483647, true), (0, false), (-1, false), (2147483648, false)]
+{ n > 0 && n <= 2147483647 }
+
+export func pathOk(p: string, printable: bool) -> bool ! {}
+ensures { result == (printable && strLength(p) >= 1 && strLength(p) <= 512
+  && not startsWith(p, "/") && not startsWith(p, "-") && not contains(p, ":")
+  && not contains(p, "\\") && not endsWith(p, "/") && not contains(p, "//")
+  && p != "." && not startsWith(p, "./") && not endsWith(p, "/.") && not contains(p, "/./")
+  && p != ".." && not startsWith(p, "../") && not endsWith(p, "/..") && not contains(p, "/../")) }
+tests [(("src/x.ail", true), true), (("a/..b", true), true), (("a/../b", true), false),
+  (("a/./b", true), false), (("a//b", true), false), (("/x", true), false),
+  (("a:b", true), false), (("a\\b", true), false), (("x", false), false)]
+{
+  printable && strLength(p) >= 1 && strLength(p) <= 512
+  && not startsWith(p, "/") && not startsWith(p, "-") && not contains(p, ":")
+  && not contains(p, "\\") && not endsWith(p, "/") && not contains(p, "//")
+  && p != "." && not startsWith(p, "./") && not endsWith(p, "/.") && not contains(p, "/./")
+  && p != ".." && not startsWith(p, "../") && not endsWith(p, "/..") && not contains(p, "/../")
+}
+
+export func sameRepo(caller: string, candidate: string) -> bool ! {}
+ensures { result == (caller != "" && caller == candidate) }
+tests [(("world", "world"), true), (("world", "other"), false), (("", ""), false)]
+{ caller != "" && caller == candidate }
+
+export func resultCount(hits: int) -> int ! {}
+requires { hits >= 0 }
+ensures { result >= 0 && result <= 20 && result <= hits && (result == 20 || result == hits) }
+tests [(0, 0), (19, 19), (20, 20), (21, 20), (2500, 20)]
+{ if hits > 20 then 20 else hits }
+
+export func before(at: int, ordinal: int, otherAt: int, otherOrdinal: int) -> bool ! {}
+ensures { result == (at > otherAt || (at == otherAt && ordinal > otherOrdinal)) }
+tests [((11, 0, 10, 4), true), ((10, 0, 11, 4), false),
+  ((10, 4, 10, 3), true), ((10, 3, 10, 4), false), ((10, 4, 10, 4), false)]
+{ at > otherAt || (at == otherAt && ordinal > otherOrdinal) }
+
+export func argKeyAllowed(k: string) -> bool ! {}
+ensures { result == (k == "path" || k == "row" || k == "pr" || k == "episode") }
+tests [("path", true), ("row", true), ("pr", true), ("episode", true), ("repo", false),
+  ("base", false), ("Episode", false), ("op", false)]
+{ k == "path" || k == "row" || k == "pr" || k == "episode" }
+
+export func opAllowed(op: string) -> bool ! {}
+ensures { result == (op == "world_history") }
+tests [("world_history", true), ("episode_status", false), ("", false)]
+{ op == "world_history" }
+
+export func episodeOk(s: string, asciiGrammar: bool) -> bool ! {}
+ensures { result == (asciiGrammar && strLength(s) >= 1 && strLength(s) <= 64) }
+tests [(("ep-1", true), true), (("world:episode:x", false), false), (("", false), false)]
+{ asciiGrammar && strLength(s) >= 1 && strLength(s) <= 64 }
+
+export func completeFileList(present: bool, omitted: int) -> bool ! {}
+ensures { result == (present && omitted == 0) }
+tests [((true, 0), true), ((true, 1), false), ((false, 0), false)]
+{ present && omitted == 0 }
+
+export func sourceRefusal(follow: bool, readFailed: bool, hasStart: bool, canonical: bool, repo: string, accepted: bool) -> string ! {}
+ensures { (result == "NoHistoryIndexRefusal") == (not follow)
+  && (result == "HistoryStartReadRefusal") == (follow && readFailed)
+  && (result == "HistoryIdentityUnavailable") == (follow && not readFailed && not hasStart)
+  && (result == "HistoryRepoCanonicalizationRefusal") == (follow && not readFailed && hasStart && not canonical)
+  && (result == "HistoryRepoNotFollowed") == (follow && not readFailed && hasStart && canonical && repo == "")
+  && (result == "HistoryPartitionUnavailable") == (follow && not readFailed && hasStart && canonical && repo != "" && not accepted)
+  && (result == "") == (follow && not readFailed && hasStart && canonical && repo != "" && accepted) }
+tests [((false, false, false, false, "", false), "NoHistoryIndexRefusal"),
+  ((false, true, true, true, "world", true), "NoHistoryIndexRefusal"),
+  ((true, true, false, false, "", false), "HistoryStartReadRefusal"),
+  ((true, false, false, false, "", false), "HistoryIdentityUnavailable"),
+  ((true, false, true, false, "world", true), "HistoryRepoCanonicalizationRefusal"),
+  ((true, false, true, true, "", false), "HistoryRepoNotFollowed"),
+  ((true, false, true, true, "world", false), "HistoryPartitionUnavailable"),
+  ((true, false, true, true, "world", true), "")]
+{
+  if not follow then "NoHistoryIndexRefusal"
+  else if readFailed then "HistoryStartReadRefusal"
+  else if not hasStart then "HistoryIdentityUnavailable"
+  else if not canonical then "HistoryRepoCanonicalizationRefusal"
+  else if repo == "" then "HistoryRepoNotFollowed"
+  else if not accepted then "HistoryPartitionUnavailable" else ""
+}
+
+export func matchStatus(hit: bool, alias: bool, pathIncomplete: bool, fresh: bool) -> string ! {}
+ensures { (result == "matched") == hit
+  && (result == "indeterminate") == (not hit && (alias || pathIncomplete || not fresh))
+  && (result == "no_indexed_match") == (not hit && not alias && not pathIncomplete && fresh) }
+tests [((true, false, true, false), "matched"), ((false, true, false, true), "indeterminate"),
+  ((false, false, true, true), "indeterminate"), ((false, false, false, false), "indeterminate"),
+  ((false, false, false, true), "no_indexed_match")]
+{ if hit then "matched" else if alias || pathIncomplete || not fresh then "indeterminate" else "no_indexed_match" }
+
+func refusal() -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")), kv("effects", ja([])), kv("finish", jb(false)),
+    kv("result", jo([kv("ok", jb(false)), kv("refused", js("HistoryArgumentsRefusal"))]))]))
+
+func effectPlan(key: string, value: Json) -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")),
+    kv("effects", ja([jo([kv("id", js("e1")), kv("effect", js("Workspace.Read")),
+      kv("scope", js("history")), kv("cost", jint(1)),
+      kv("payload", jo([kv("op", js("world_history")), kv(key, value)]))])])),
+    kv("finish", jb(false)), kv("result", jn(()))]))
+
+func matches(pattern: string, value: string) -> bool =
+  match R.compile(pattern) {
+    Ok(re) => R.isMatch(re, value),
+    Err(_) => false
+  }
+
+-- JSON decoding replaces lone surrogates. Check original string escape pairs
+-- before decoding so valid U+FFFD and valid supplementary scalars stay distinct.
+func scalarEscapes(input: string) -> bool =
+  not contains(input, "\\u") || matches("^(?:[^\"]|\"(?:[^\"\\\\]|\\\\(?:[^u]|u(?:[0-9a-cA-Ce-fE-F][0-9a-fA-F]{3}|[dD][0-7][0-9a-fA-F]{2}|[dD][89a-bA-B][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2})))*\")*$", input)
+
+func selectorOk(key: string, value: Json) -> bool =
+  match value {
+    JString(s) => if key == "path" then pathOk(s, matches("^[ \\pL\\pM\\pN\\pP\\pS]+$", s))
+      else if key == "row" then rowOk(s)
+      else key == "episode" && episodeOk(s, matches("^[a-z0-9][a-z0-9-]*$", s)),
+    JInt(n) => key == "pr" && prOk(n),
+    _ => false
+  }
+
+func planArgs(args: Json) -> string =
+  match asObject(args) {
+    Some([arg]) => if argKeyAllowed(arg.key) && selectorOk(arg.key, arg.value)
+      then effectPlan(arg.key, arg.value) else refusal(),
+    _ => refusal()
+  }
+
+func dispatch(doc: Json) -> string =
+  match asObject(doc) {
+    Some([a, b]) => match a.value {
+      JString("plan") => if a.key == "phase" && b.key == "args" then planArgs(b.value) else refusal(),
+      _ => match b.value {
+        JString("plan") => if b.key == "phase" && a.key == "args" then planArgs(a.value) else refusal(),
+        _ => refusal()
+      }
+    },
+    _ => refusal()
+  }
+
+export func main(input: string) -> string
+tests [
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/δ[1].ail\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"path\":\"src/δ[1].ail\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"row\":\"row-273\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"row\":\"row-273\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":2147483647}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"pr\":2147483647}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"episode\":\"ep-1\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"episode\":\"ep-1\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"path\":\"界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界\"}}],\"finish\":false,\"result\":null}"),
+  ("[]",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\"}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":[]}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"finish\",\"args\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{},\"world\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"row\":\"row-273\",\"pr\":1}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"row\":\"row-273\",\"row\":\"row-274\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"row\":null}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":1.0}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":1e0}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":\"1\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":0}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":2147483648}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"episode\":1}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"row\":\"row-0273\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"episode\":\"world:episode:x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"repo\":\"x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"base\":\"x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"op\":\"x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"arbitrary\":\"x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"Path\":\"x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"-x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"/x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"C:/x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"a\\\\b\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"a/\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"a//b\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\".\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"..\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"./x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"../x\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x/.\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x/..\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x/./y\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x/../y\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x\\n\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"x‮\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"\\uD800\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"\\uDC00\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"pr\":1}}{}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"HistoryArgumentsRefusal\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"\\uD83D\\uDE00\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"path\":\"😀\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"�\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"path\":\"�\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"args\":{\"path\":\"plan\"},\"phase\":\"plan\"}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"history\",\"cost\":1,\"payload\":{\"op\":\"world_history\",\"path\":\"plan\"}}],\"finish\":false,\"result\":null}")
+]
+{
+  if scalarEscapes(input) then match decode(input) {
+    Ok(doc) => dispatch(doc),
+    Err(_) => refusal()
+  } else refusal()
+}

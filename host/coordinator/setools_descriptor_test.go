@@ -22,7 +22,7 @@ var descriptorFloorIDs = []string{"ailang-check", "ailang-cli", "ailang-edit", "
 // descriptorAddedIDs are the tools added after the baseline: row 191a's
 // ailang-delete, row 228's workspace tools, row 272's skills, and row 273's episode context. Each is
 // checked field by field in TestSeToolsDescriptorCompaction.
-var descriptorAddedIDs = []string{"ailang-delete", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-list", "workspace-search"}
+var descriptorAddedIDs = []string{"ailang-delete", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-list", "workspace-search", "world-history"}
 
 // applyPostBaselineRows patches the immutable baseline with the reviewed
 // non-description changes made after it, each written out here independently
@@ -119,6 +119,25 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 			(id == "skill-read" && (len(props) != 2 || props["name"] == nil || props["max_chars"] == nil ||
 				!reflect.DeepEqual(gotInput["required"], []any{"name"}))) {
 			t.Errorf("%s skill descriptor arguments: %v", id, gotInput)
+		}
+	case "world-history":
+		var want map[string]any
+		const schema = `{"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":512},"row":{"type":"string","pattern":"^row-[1-9][0-9]{0,9}$"},"pr":{"type":"integer","minimum":1,"maximum":2147483647},"episode":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,63}$"}},"minProperties":1,"maxProperties":1,"additionalProperties":false}`
+		if err := json.Unmarshal([]byte(schema), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(e["inputSchema"], want) {
+			t.Errorf("history descriptor input: %v", e["inputSchema"])
+		}
+		wantAccess := map[string]any{"effect": "Workspace.Read", "scope": "history", "cost": float64(0)}
+		wantDeclared := []any{map[string]any{"effect": "Workspace.Read", "scope": "history", "cost": float64(1)}}
+		if !reflect.DeepEqual(e["access"], wantAccess) || !reflect.DeepEqual(e["declaredEffects"], wantDeclared) {
+			t.Errorf("history descriptor triple: %v / %v", e["access"], e["declaredEffects"])
+		}
+		if e["transitionFnFile"] != "packages/se-tools/se_tools/world_history.ail" ||
+			!strings.Contains(fmt.Sprint(e["description"]), "untrusted repository data") ||
+			!reflect.DeepEqual(e["outputSchema"].(map[string]any)["required"], []any{"world"}) {
+			t.Errorf("history descriptor source, output or description: %v", e)
 		}
 	case "episode-status", "workspace-diff":
 		wantAccess := map[string]any{"effect": "Workspace.Read", "scope": "episode", "cost": float64(0)}

@@ -10,11 +10,17 @@ import (
 
 // Each projection opens only a read-only credentials handle. No session route
 // has a writer for attended start history.
-func (d *Daemon) readEpisodeStart(ctx context.Context, episode string) (*store.EpisodeStart, error) {
+type episodeStartOpen func(string) (*store.Credentials, error)
+
+func (d *Daemon) readEpisodeStart(ctx context.Context, episode string, options ...episodeStartOpen) (*store.EpisodeStart, error) {
+	open := store.OpenCredentialsReadOnly
+	if len(options) != 0 {
+		open = options[0]
+	}
 	if d.credentialsPath == "" {
 		return nil, nil
 	}
-	c, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	c, err := open(d.credentialsPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

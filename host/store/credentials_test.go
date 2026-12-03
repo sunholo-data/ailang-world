@@ -1,8 +1,14 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"net/url"
+	"testing/synctest"
+
 	"errors"
+	"modernc.org/sqlite"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -406,4 +412,94 @@ func TestCredentialsV5WithoutApproversIsRefused(t *testing.T) {
 	if after, _ := schemaState(t, db); !reflect.DeepEqual(after, before) {
 		t.Fatalf("refused opens changed the tables: %v -> %v", before, after)
 	}
+}
+
+func TestCredentialsReadOnlyContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	c := openTestCredentials(t)
+	file := c.display
+	dsn := fileURI(file, url.Values{"_pragma": {"busy_timeout(8000)", "BUSY_TIMEOUT=7500"}})
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		after, err := os.ReadFile(file)
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("read-only credential fixture changed: %v", err)
+		}
+	}()
+	t.Run("live", func(t *testing.T) {
+		ro, err := OpenCredentialsReadOnlyContext(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ro.Close()
+		var busy int
+		if err := ro.db.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&busy); err != nil || busy != 0 {
+			t.Fatalf("history busy timeout: %d (%v)", busy, err)
+		}
+		if ro.Version() != credentialsSchemaVersion {
+			t.Fatalf("schema version: %d", ro.Version())
+		}
+		if row, err := ro.EpisodeStart(ctx, "absent"); err != nil || row != nil {
+			t.Fatalf("start lookup: %+v %v", row, err)
+		}
+		var journal string
+		if err := ro.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journal); err != nil || journal != "delete" {
+			t.Fatalf("credentials journal: %s %v", journal, err)
+		}
+	})
+	t.Run("schema-cancellation", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// A DB owned by this bubble makes the blocked connection
+			// acquisition observable without a timer or SQLite busy wait.
+			db, err := sql.Open("sqlite", readOnlyDSN(file, url.Values{"_pragma": {"busy_timeout(0)"}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			db.SetMaxOpenConns(1)
+			conn, err := db.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			child, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- (&Credentials{db: db, display: file}).enforceSchema(child, credOpenRead) }()
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("schema cancellation: %v", err)
+				}
+			default:
+				t.Error("schema query ignored its child context")
+			}
+		})
+	})
+	t.Run("rollback-lock", func(t *testing.T) {
+		conn, err := c.db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+			t.Fatal(err)
+		}
+		defer conn.ExecContext(ctx, "ROLLBACK")
+		ro, err := OpenCredentialsReadOnlyContext(ctx, dsn)
+		if ro != nil {
+			ro.Close()
+		}
+		var sqlErr *sqlite.Error
+		if ro != nil || !errors.As(err, &sqlErr) || sqlErr.Code() != 5 || ctx.Err() != nil {
+			t.Fatalf("live-context schema lock must return SQLITE_BUSY without opening: %v", err)
+		}
+	})
 }

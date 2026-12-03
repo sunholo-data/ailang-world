@@ -302,9 +302,10 @@ func (p *contextRouteProbe) Execute(_ context.Context, _ broker.EffectRequest, _
 
 func TestWorkspaceReadRouterDispatchesByScope(t *testing.T) {
 	worktree, episode := &contextRouteProbe{name: "worktree"}, &contextRouteProbe{name: "episode"}
-	r := workspaceReadRouter{worktree: worktree, episode: episode}
+	history := &contextRouteProbe{name: "history"}
+	r := workspaceReadRouter{worktree: worktree, episode: episode, history: history}
 	ctx := boundedTestContext(t)
-	for _, scope := range []string{broker.WorkspaceScope, episodeScope} {
+	for _, scope := range []string{broker.WorkspaceScope, episodeScope, historyScope} {
 		out, err := r.Execute(ctx, broker.EffectRequest{Effect: broker.EffectWorkspaceRead, Scope: scope}, []byte(`{}`))
 		if err != nil || string(out) != scope {
 			t.Fatalf("scope %s routed to %s (%v)", scope, out, err)
@@ -313,8 +314,8 @@ func TestWorkspaceReadRouterDispatchesByScope(t *testing.T) {
 	out, err := r.Execute(ctx, broker.EffectRequest{Effect: broker.EffectWorkspaceRead, Scope: "other"}, []byte(`{}`))
 	var refusal *broker.AilangToolRefusalError
 	if out != nil || !errors.As(err, &refusal) || refusal.Why != "scope is outside the Workspace.Read router" ||
-		worktree.calls != 1 || episode.calls != 1 {
-		t.Fatalf("unknown scope: out=%s err=%v calls %d %d", out, err, worktree.calls, episode.calls)
+		worktree.calls != 1 || episode.calls != 1 || history.calls != 1 {
+		t.Fatalf("unknown scope: out=%s err=%v calls %d %d %d", out, err, worktree.calls, episode.calls, history.calls)
 	}
 }
 

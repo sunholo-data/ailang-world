@@ -227,7 +227,7 @@ naming the epoch, the release and the store). Its `--candidate` form is headless
   from the repo root.
 - `--ailang-bin`: the `.ail` interpreter pin, `$PIN` (AILANG v0.64.1).
 
-At the prompt, type the line it shows exactly: `publish 16 transitions to /tmp/se-world/world.db`
+At the prompt, type the line it shows exactly: `publish 17 transitions to /tmp/se-world/world.db`
 (the manifest's descriptor count and your `--store`). On success it prints
 `published transition registry revision N (head sha256:…)`. Running it again with nothing
 changed prints `transition registry UNCHANGED at revision N`.
@@ -780,7 +780,7 @@ EOF
 **Publish (attended, TTY fence).** Run this from the **repo root**, because the manifest's
 `transitionFnFile` paths are repo-relative. The daemon must be stopped, since publishing needs
 single-writer authority. `world-publish` refuses without a controlling terminal and asks you, at
-the terminal, to type `publish 16 transitions to /tmp/se-world/world.db` (the manifest's
+the terminal, to type `publish 17 transitions to /tmp/se-world/world.db` (the manifest's
 descriptor count and the store). An agent cannot run this step. It is the first step of
 [§0](#0-attended-steps-the-only-commands-a-person-must-run):
 
@@ -976,6 +976,42 @@ uncertain (reconcile with `object get` before any resend).
 `--allow-non-git` it adopts the directory as a **degraded** episode: no branch diff, provenance
 trailer or reset to a base, and worktree deltas on the bounded-walk basis (`walk`, or
 `walk-capped` with nothing listed past 20,000 files). `session list` and `/v1/health` show it.
+
+#### Opt-in merged history
+
+`world-history` looks up merged steps in the caller's followed repository by one literal
+`path`, canonical `row`, integer `pr` or local landed `episode` alias. Titles, branch labels and
+matching paths are wrapped as untrusted repository data.
+
+Choose a launch preset for a configured follow repository with an accepted partition.
+Add this entry to its `grants` array. A changed standing allowance requires attended re-approval.
+
+```json
+{"effect":"Workspace.Read","scope":"history","budget":20}
+```
+
+Set `HISTORY_PRESET` to that preset, `HISTORY_EPISODE` to a fresh episode id, and `WORLD_ADDR` to
+the daemon URL. Use a fixture partition containing `row-273` for the request below.
+
+```bash
+ailang-worldd episode start --preset "$HISTORY_PRESET" "$HISTORY_EPISODE"
+```
+
+Set `HISTORY_SESSION` to the token file printed by the command. The first call can run as soon
+as that file is available.
+
+```bash
+curl -sS "$WORLD_ADDR/mcp/" -H "Authorization: Bearer $(cat "$HISTORY_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"world-history","arguments":{"row":"row-273"}}}'
+```
+
+Each admitted call spends one history unit. For a path whose retained file evidence is
+incomplete, the response can include `"states":[]`, `"match_status":"indeterminate"` and
+`"file_coverage_complete":false`. Its note reads “File evidence is incomplete. This path may
+have changed in the retained window.” Check the coverage counts and the accepted source head
+before using a miss.
+
 
 #### Opt-in episode context
 

@@ -15,7 +15,7 @@ import (
 // TestSeToolsManifestPublishes is row 134 AC5.2: the CHECKED-IN
 // packages/se-tools/transitions.json, published by this verb (in-process, the
 // attended fence satisfied by the test probe) with the pinned released
-// interpreter into a TEST store, yields exactly the sixteen reviewed names.
+// interpreter into a TEST store, yields exactly the seventeen reviewed names.
 // IDs encode unchanged, with the reviewed effect at cost 0 and 1. Skills use
 // their own scope; worktree tools use worktree. Run from the repo
 // root, because the manifest's transitionFnFile paths are repo-relative (the
@@ -63,7 +63,7 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 		"examples-search": "Ailang.Discover", "ailang-cli": "Ailang.CLI", "workspace-exec": "Workspace.Exec",
 		"workspace-search": "Workspace.Read", "workspace-list": "Workspace.Read",
 		"skill-list": "Ailang.Discover", "skill-read": "Ailang.Discover",
-		"episode-status": "Workspace.Read", "workspace-diff": "Workspace.Read",
+		"episode-status": "Workspace.Read", "workspace-diff": "Workspace.Read", "world-history": "Workspace.Read",
 	}
 	if len(rev.Entries) != len(want) {
 		t.Fatalf("published %d descriptors, want %d", len(rev.Entries), len(want))
@@ -84,6 +84,8 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 			scope = "skills"
 		case "episode-status", "workspace-diff":
 			scope = "episode"
+		case "world-history":
+			scope = "history"
 		}
 		access := transitionreg.EffectRequirement{Effect: effect, Scope: scope, Cost: 0}
 		declared := []transitionreg.EffectRequirement{{Effect: effect, Scope: scope, Cost: 1}}

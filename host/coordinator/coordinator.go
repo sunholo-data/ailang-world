@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
@@ -110,6 +111,9 @@ type Call struct {
 	SkillID   string
 	TaskID    string
 	Input     map[string]any
+	// WireInput preserves JSON tokens for a capsule with a lexical input
+	// contract. A caller supplies exactly one of Input and WireInput.
+	WireInput json.RawMessage
 	PinnedFn  *hashref.HashRef
 }
 
@@ -154,6 +158,14 @@ func (c *Coordinator) validateCall(call Call) ([]byte, error) {
 	}
 	if call.EpisodeID == "" {
 		return nil, &InvalidCallError{Field: "episode"}
+	}
+	if call.WireInput != nil {
+		wire := bytes.TrimSpace(call.WireInput)
+		if call.Input != nil || len(wire) == 0 || len(wire) > c.cfg.MaxInput ||
+			wire[0] != '{' || !utf8.Valid(wire) || !json.Valid(wire) {
+			return nil, &InvalidCallError{Field: "input"}
+		}
+		return wire, nil
 	}
 	if call.Input == nil {
 		return nil, &InvalidCallError{Field: "input"}

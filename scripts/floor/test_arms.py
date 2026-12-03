@@ -70,7 +70,7 @@ class WorldArmToolSet(unittest.TestCase):
         man = served()
         self.assertEqual(set(man) - set(EIGHT),
                          {EXEC_TOOL, DELETE_TOOL, 'workspace-search', 'workspace-list', 'skill-list', 'skill-read',
-                          'episode-status', 'workspace-diff'})
+                          'episode-status', 'workspace-diff', 'world-history'})
         self.assertEqual(man[EXEC_TOOL], (EXEC_EFFECT,))
         self.assertEqual(man[DELETE_TOOL], (DELETE_EFFECT,))
         self.assertEqual(man['workspace-search'], ('Workspace.Read',))
@@ -88,6 +88,11 @@ class WorldArmToolSet(unittest.TestCase):
             self.assertEqual(descriptors[name]['access'], {'effect': 'Workspace.Read', 'scope': 'episode', 'cost': 0})
             self.assertEqual(descriptors[name]['declaredEffects'],
                              [{'effect': 'Workspace.Read', 'scope': 'episode', 'cost': 1}])
+
+        self.assertEqual(man['world-history'], ('Workspace.Read',))
+        self.assertEqual(descriptors['world-history']['access'], {'effect': 'Workspace.Read', 'scope': 'history', 'cost': 0})
+        self.assertEqual(descriptors['world-history']['declaredEffects'],
+                         [{'effect': 'Workspace.Read', 'scope': 'history', 'cost': 1}])
 
     def test_world_prompt_never_mentions_exec(self):
         block = prompt.world_tools_block()

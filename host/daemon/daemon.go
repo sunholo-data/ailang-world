@@ -411,14 +411,15 @@ func (e *StartupError) Unwrap() error { return e.Err }
 // and the HTTP server is built with its D7 timeouts. Listen/Serve/Shutdown/Close
 // drive the rest of the lifecycle.
 type Daemon struct {
-	follow    *surfaceFollow
-	startedAt int64
-	activity  activityTracker
-	cfg       Config
-	store     *store.Store
-	bootstrap func(context.Context, *store.Store, string) (registry.Registry, hashref.HashRef, error)
-	srv       *http.Server
-	ln        net.Listener
+	follow       *surfaceFollow
+	historyPaths historyResolver
+	startedAt    int64
+	activity     activityTracker
+	cfg          Config
+	store        *store.Store
+	bootstrap    func(context.Context, *store.Store, string) (registry.Registry, hashref.HashRef, error)
+	srv          *http.Server
+	ln           net.Listener
 
 	// surfaceUsage bounds verified usage derivation from retained launch evidence.
 	surfaceUsage surfaceUsageMemo
@@ -869,6 +870,9 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	workspace.bindingFor = d.episodeBinding
 	workspace.contextFor = func(episodeID, epRoot string) broker.Handler {
 		return episodeContextHandler{d: d, episode: episodeID, root: epRoot}
+	}
+	workspace.historyFor = func(episodeID, _ string) broker.Handler {
+		return historyHandler{d: d, episode: episodeID}
 	}
 	release := unpinnedRelease
 	if cfg.ToolAilangBin != "" {

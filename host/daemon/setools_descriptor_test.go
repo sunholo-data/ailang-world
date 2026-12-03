@@ -18,6 +18,7 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	grants := []broker.Capability{
 		contextGrant(broker.EffectAilangDiscover, broker.SkillScope, 20, contextFarFuture),
 		contextGrant(broker.EffectWorkspaceRead, episodeScope, 20, contextFarFuture),
+		contextGrant(broker.EffectWorkspaceRead, historyScope, 20, contextFarFuture),
 	}
 	for _, effect := range seGrantEffects {
 		grants = append(grants, contextGrant(effect, broker.WorkspaceScope, 20, contextFarFuture))

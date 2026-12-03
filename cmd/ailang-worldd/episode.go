@@ -159,6 +159,7 @@ var worldToolAccess = []struct {
 	{"skill-read", broker.Requirement{Effect: broker.EffectAilangDiscover, Scope: "skills"}},
 	{"episode-status", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "episode"}},
 	{"workspace-diff", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "episode"}},
+	{"world-history", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "history"}},
 }
 
 // Test seams: this binary's build identity, and the /v1/health fetch.

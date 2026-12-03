@@ -13,6 +13,7 @@ const worldToolMap = `Your only file and shell access is World's MCP tools:
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
   World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
   Episode context      -> episode-status / workspace-diff (requires Workspace.Read in scope episode)
+  Merged history       -> world-history (requires Workspace.Read in scope history)
 `
 
 const worldUsageTips = "Tips: keep ailang-read limit<=120 lines; use workspace-search (pass regex:true for RE2 patterns) and workspace-list; call workspace-exec with no command to list commands, and run go-test/go-vet sequentially (not in parallel).\n"
@@ -243,7 +244,7 @@ case "$name" in
         ;;
     esac
     ;;
-  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-run|ailang-cli|workspace-exec|workspace-search|workspace-list|builtins-search|examples-search|skill-list|skill-read|episode-status|workspace-diff|update_steps|ask_question|AskQuestion)
+  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-run|ailang-cli|workspace-exec|workspace-search|workspace-list|builtins-search|examples-search|skill-list|skill-read|episode-status|workspace-diff|world-history|update_steps|ask_question|AskQuestion)
     printf '{"decision":"allow"}\n'
     exit 0
     ;;

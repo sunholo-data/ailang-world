@@ -23,6 +23,7 @@ const (
 type workspaceReadRouter struct {
 	worktree broker.Handler
 	episode  broker.Handler
+	history  broker.Handler
 }
 
 func (r workspaceReadRouter) Execute(ctx context.Context, req broker.EffectRequest, payload []byte) ([]byte, error) {
@@ -31,6 +32,8 @@ func (r workspaceReadRouter) Execute(ctx context.Context, req broker.EffectReque
 		return r.worktree.Execute(ctx, req, payload)
 	case episodeScope:
 		return r.episode.Execute(ctx, req, payload)
+	case historyScope:
+		return r.history.Execute(ctx, req, payload)
 	default:
 		return nil, &broker.AilangToolRefusalError{Effect: req.Effect, Why: "scope is outside the Workspace.Read router"}
 	}
