@@ -35,13 +35,13 @@ const worldServiceLabel = "com.sunholo.ailang-world.worldd"
 // snapshot (QUICKSTART §11) a confined run needs to resolve its lock's packages: without
 // it, a project with registry imports cannot run under the installed service (row 274,
 // w-app-docparse-convert-runs §3).
-var serviceInstallPathFlags = []string{"exec-sandbox", "exec-profiles-dir", "exec-node", "examples-dir", "surface-index", "surface-follow", "workspace-package-cache"}
+var serviceInstallPathFlags = []string{"exec-sandbox", "exec-profiles-dir", "exec-node", "examples-dir", "skills-dir", "surface-index", "surface-follow", "workspace-package-cache"}
 
 const serviceHelp = `usage: ailang-worldd service install|status|upgrade|stop|start|uninstall [flags]
   install [--bind 127.0.0.1:7644] [--db PATH] [--credentials-db PATH]
     [--workspace-root DIR] [--interpreter-dir DIR] [--tools-dir DIR]
     [--exec-sandbox DIR] [--exec-profiles-dir DIR] [--exec-node PATH]
-    [--examples-dir DIR] [--surface-index PATH] [--surface-follow PATH]
+    [--examples-dir DIR] [--skills-dir DIR] [--surface-index PATH] [--surface-follow PATH]
     [--workspace-package-cache DIR]
     [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace] [--pause]
     [--nominate-candidate VERDICT --world-publish BIN]

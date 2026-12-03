@@ -8,7 +8,7 @@
 //
 //	ailang-worldd serve --db <path> [--bind 127.0.0.1:7644] [--ailang-bin <path>]
 //	                    [--workspace-root <dir> --tool-ailang-bin <path>]
-//	                    [--examples-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
+//	                    [--examples-dir <dir>] [--skills-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
 //	                    [--surface-origin https://<host>.ts.net ...]
 //	                    [--workspace-module-root REL] [--workspace-episode-module-root EP=REL ...]
 //	                    [--workspace-package-cache <dir>]
@@ -88,7 +88,7 @@ Usage:
   ailang-worldd serve --db <path> [--credentials-db <path>] [--bind host:port] [--ailang-bin <path>]
                       [--workbench-still]
                       [--workspace-root <dir> --tool-ailang-bin <path>]
-                      [--examples-dir <dir>] [--apps-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
+                      [--examples-dir <dir>] [--skills-dir <dir>] [--apps-dir <dir>] [--surface-index <file>] [--surface-follow <file>]
                       [--surface-origin https://<host>.ts.net ...]
                       [--workspace-module-root REL] [--workspace-episode-module-root EP=REL ...]
                       [--workspace-package-cache <dir>]
@@ -121,7 +121,7 @@ Usage:
                     [--workspace-root <dir>] [--from-dir <dir>] [--replace]
   ailang-worldd [--addr <url>] doctor [--db <path>] [--workspace-root <dir>]
                     [--interpreter-dir <dir>] [--tools-dir <dir>]
-                    [--examples-dir <dir>] [--surface-index <file>] [--surface-follow <file>] [--online]
+                    [--examples-dir <dir>] [--skills-dir <dir>] [--surface-index <file>] [--surface-follow <file>] [--online]
   ailang-worldd episode start <episode> --repo <dir> [--branch <name>] [--profile <project>]
                     [--task <file>] [--agent claude|codex] [--model <m>] [--ttl N]
                     [--preset se-tools] [--grant EFFECT=SCOPE:BUDGET]... [--budget 50]
@@ -211,6 +211,9 @@ serve flags:
                        when it exists, else examples-search refuses "no
                        examples corpus configured". Must be outside
                        --workspace-root
+  --skills-dir <dir>   Opt-in operator knowledge skills for skill-list and
+                       skill-read. Must be outside --workspace-root. The
+                       tools require an Ailang.Discover grant in scope skills.
   --workspace-module-root REL
                        the AILANG sandbox and module root of every episode is
                        <workspace-root>/<episode>/REL, so bare imports among a
@@ -577,6 +580,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	workbenchStill := fs.Bool("workbench-still", false, "suppress only the workbench live.js script for static captures (default off)")
 	workspaceRoot := fs.String("workspace-root", "", "directory holding one worktree per episode")
 	toolAilangBin := fs.String("tool-ailang-bin", "", "AILANG binary the workspace tools run")
+	skillsDir := fs.String("skills-dir", "", "operator knowledge skills corpus (opt-in)")
 	examplesDir := fs.String("examples-dir", "", "AILANG examples corpus for examples-search (default ~/.ailang/examples when it exists)")
 	appsDir := fs.String("apps-dir", appmanifest.DefaultDir(), "local app catalog directory for GET /surface/apps.json (default ~/.ailang-world/apps)")
 	surfaceIndex := fs.String("surface-index", "", "generated surface index outside --workspace-root (optional; may be built later)")
@@ -689,6 +693,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		WorkspaceRoot:  *workspaceRoot, ToolAilangBin: *toolAilangBin, SurfaceIndex: *surfaceIndex, SurfaceFollow: *surfaceFollow,
 		SurfaceOrigins: surfaceOrigins,
 		ExamplesDir:    resolveExamplesDefault(*examplesDir, os.UserHomeDir),
+		SkillsDir:      *skillsDir,
 		RunAllowCaps:   runAllowCaps, RunNetAllow: runNetAllow, RunNetAllowHTTP: *runNetAllowHTTP,
 		ExecProfiles: execProfiles, ExecProfilesDir: resolveProfilesDirDefault(*execProfilesDir, execProfiles, *execSandbox),
 		PresetsDir:          defaultPresetsDir(),

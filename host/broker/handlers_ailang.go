@@ -142,7 +142,7 @@ var fixedToolOps = map[string][]string{
 	EffectWorkspaceWrite:  {"write", "edit"},
 	EffectWorkspaceDelete: {"delete"},
 	EffectAilangCheck:     {"ai_check"},
-	EffectAilangDiscover:  {"builtins_list", "examples_search"},
+	EffectAilangDiscover:  {"builtins_list", "examples_search", "skill_list", "skill_read"},
 }
 
 // cliWriteFlags names, per op, the policy-tool flags that make an op write
@@ -260,6 +260,7 @@ type AilangToolConfig struct {
 	Root           string
 	CacheDir       string
 	ExamplesDir    string
+	SkillsDir      string // Canonical operator corpus directory, or empty.
 	ExecTimeout    time.Duration
 	MaxOutputBytes int64
 	Protected      []string // Already rebased to Root for AILANG fileguard.
@@ -271,10 +272,8 @@ type AilangToolConfig struct {
 	PackageCacheDigest string
 }
 
-// AilangToolHandler serves the six §4.3 effect names through the hardened
-// AILANG lane: policy-tool for every op, `run --policy` for Ailang.Run. All
-// path, symlink, .git and deny-glob confinement is AILANG's own (V36, V52);
-// this handler adds only the per-effect op allowlist and the envelope parse.
+// AilangToolHandler serves policy-tool and run --policy effects, plus the
+// broker's Go-native workspace and operator-corpus reads.
 type AilangToolHandler struct {
 	bin          string
 	binRef       hashref.HashRef
@@ -282,6 +281,7 @@ type AilangToolHandler struct {
 	root         string
 	cacheDir     string
 	examplesDir  string // "" = no corpus configured: examples_search is refused
+	skillsDir    string
 	bounds       handlerBounds
 	cliOps       map[string]bool
 	protected    []string
@@ -330,13 +330,18 @@ func NewAilangToolHandler(ctx context.Context, cfg AilangToolConfig) (*AilangToo
 			return nil, err
 		}
 	}
+	if cfg.SkillsDir != "" {
+		if err := CheckPolicyOutsideRoot(cfg.SkillsDir, root); err != nil {
+			return nil, err
+		}
+	}
 	if err := cfg.RunCaps.Validate(); err != nil {
 		return nil, err
 	}
 	h := &AilangToolHandler{
 		protected: append([]string(nil), cfg.Protected...),
 		bin:       cfg.Bin, binRef: cfg.BinRef, policyPath: cfg.PolicyPath, root: root,
-		cacheDir: cfg.CacheDir, examplesDir: cfg.ExamplesDir, runCaps: cfg.RunCaps, packageCacheDigest: cfg.PackageCacheDigest,
+		cacheDir: cfg.CacheDir, examplesDir: cfg.ExamplesDir, skillsDir: cfg.SkillsDir, runCaps: cfg.RunCaps, packageCacheDigest: cfg.PackageCacheDigest,
 		bounds: handlerBounds{
 			execTimeout: cfg.ExecTimeout, maxOutputBytes: cfg.MaxOutputBytes,
 		},
@@ -421,7 +426,7 @@ func (h *AilangToolHandler) opsFor(effect string) map[string]bool {
 }
 
 func (h *AilangToolHandler) Execute(ctx context.Context, req EffectRequest, payload []byte) ([]byte, error) {
-	if req.Scope != WorkspaceScope {
+	if req.Scope != WorkspaceScope && !(req.Effect == EffectAilangDiscover && req.Scope == SkillScope) {
 		return nil, &AilangToolRefusalError{Effect: req.Effect, Why: fmt.Sprintf("scope %q is not %q", req.Scope, WorkspaceScope)}
 	}
 	switch req.Effect {
@@ -453,6 +458,16 @@ func (h *AilangToolHandler) Execute(ctx context.Context, req EffectRequest, payl
 	}
 	if !h.opsFor(req.Effect)[op] {
 		return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: "not in this effect's op allowlist"}
+	}
+	skillOp := op == "skill_list" || op == "skill_read"
+	if skillOp != (req.Scope == SkillScope) {
+		return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: "operation and scope do not match"}
+	}
+	switch op {
+	case "skill_list":
+		return h.executeSkillList(ctx, fields)
+	case "skill_read":
+		return h.executeSkillRead(fields)
 	}
 	if why := writeFlagRefusal(op, fields["flags"]); why != "" {
 		return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: why}
