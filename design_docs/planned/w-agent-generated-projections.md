@@ -6,7 +6,7 @@
 `design_docs/world-mission.md:6287`; D-WORLD-136 = A placed it on the loop track right after row
 274 M2: "launch (274 M2) → renderer (151) → app mode (276)"). It supersedes row 151's parts of
 [`w-world-live-surface.md`](w-world-live-surface.md): D9, §4 row 151 and §6 151(a)–(e). D1 (AG-UI
-carries events and A2UI is the payload, `D-WORLD-64`) still stands. This is not quorum-reviewed:
+carries events and A2UI is the payload, `D-WORLD-64`) is CONTESTED by this revision's §3/§4 (see D-WORLD-143). This is not quorum-reviewed:
 the controller runs the quorum on this revision. Nothing here waives a gate. Code claims: r3's
 rows were measured at `c3a61895`; `da9892d6` is r3's doc commit (the only commit between), so r4
 re-ran every NEW claim at `da9892d6` and left the r3 rows standing (§10).
