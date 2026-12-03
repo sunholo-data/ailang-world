@@ -326,8 +326,8 @@ func TestActiveWiringHasNoDriverConsumers(t *testing.T) {
 		t.Fatal("instrument failure: ci.yml jobs anchor absent")
 	}
 	jobs := regexp.MustCompile(`(?m)^  [a-z0-9-]+:$`).FindAllString(ci[jobsStart:], -1)
-	if len(jobs) != 3 { // row 181: go-race-verify joined ailang-verify and go-verify
-		t.Errorf(".github/workflows/ci.yml: enumerated %d jobs, want 3: %v", len(jobs), jobs)
+	if len(jobs) != 4 { // row 287 adds the parallel go-real-binary job
+		t.Errorf(".github/workflows/ci.yml: enumerated %d jobs, want 4: %v", len(jobs), jobs)
 	}
 	for i, line := range strings.Split(ci, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "#") && strings.Contains(line, "tools/launchd/") {

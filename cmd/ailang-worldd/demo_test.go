@@ -876,9 +876,8 @@ func TestDemoSeedProofStage(t *testing.T) {
 	tool := os.Getenv(toolBinEnvVar)
 	if tool == "" {
 		// Same environment gate as every published-se-tools test (cliSeBins):
-		// CI does not provision the tool pin, so this skips there and
-		// the pin-free S4 controls (TestDemoProof*, TestDemoSeedRequiredIdentities)
-		// carry CI coverage. A configured wrong version still fails below.
+		// Row 287's real-binary CI job supplies the tool pin. The pin-free
+		// S4 controls also run in go-verify. A wrong pin fails below.
 		t.Skipf("S4 seed integration composes published se-tools S2/S3 and needs %s (%s); unset, skipping", toolBinEnvVar, daemon.ToolBinaryRelease)
 	}
 	requireBinaryRelease(t, tool, daemon.ToolBinaryRelease)
