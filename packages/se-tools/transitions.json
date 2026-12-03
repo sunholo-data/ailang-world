@@ -937,5 +937,152 @@
         "cost": 1
       }
     ]
+  },
+  {
+    "id": "skill-list",
+    "title": "Skill list",
+    "description": "List eligible operator skills by name, description and SHA-256, with exclusion reasons. Requires a configured skills corpus. Costs one Ailang.Discover/skills unit.",
+    "transitionFnFile": "packages/se-tools/se_tools/skill_list.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string"
+        },
+        "world": {
+          "type": "object"
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "skill_sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "skill_sha256"
+            ]
+          }
+        },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "why"
+            ]
+          }
+        }
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Ailang.Discover",
+      "scope": "skills",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Ailang.Discover",
+        "scope": "skills",
+        "cost": 1
+      }
+    ]
+  },
+  {
+    "id": "skill-read",
+    "title": "Skill read",
+    "description": "Read one eligible SKILL.md from the operator corpus. Over max_chars, refuse the whole file. Returns exact content, byte length and SHA-256. Costs one Ailang.Discover/skills unit.",
+    "transitionFnFile": "packages/se-tools/se_tools/skill_read.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+          "description": "Skill directory name from skill-list"
+        },
+        "max_chars": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 200000,
+          "description": "Character cap, default 40000; oversized content is refused"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string"
+        },
+        "world": {
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "skill_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Ailang.Discover",
+      "scope": "skills",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Ailang.Discover",
+        "scope": "skills",
+        "cost": 1
+      }
+    ]
   }
 ]
