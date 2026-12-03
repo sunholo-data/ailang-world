@@ -1558,7 +1558,7 @@ No attended groom orders these four against each other. So the next iteration ta
 - **The attended land path is Mark's:** the `world-publish transitions` republish, then a daemon restart with the follow index configured.
 
 **Frictions (for the retro):**
-1. **The plan's `verify_go` outside legs cannot run on a `git archive` stage** (`git cat-file` rc 128, no `.git`). They read INSTRUMENT, not red, and CI arbitrated; the plan template should mark them CI-only or stage a real clone.
+1. **The plan's `verify_go` outside legs cannot run on a `git archive` stage** (`git cat-file` rc 128, no `.git`). They read INSTRUMENT, not red, and CI arbitrated; Second instance after iteration 475's `host/pins` `git ls-files` rc 128 → **routed as a process fix** in the charter (iter-480 rule beside 479's): such legs run on a detached worktree of the stage or are labelled CI-ONLY up front.
 2. **Two Ollama-cloud quorum seats (glm, kimi) were unreachable in both rounds**, so each round had two voters. Both rounds still reached a verdict; the absent-reviewer rule did not trigger a re-run because the blocking objection was narrow and fixed verbatim.
 3. **Known load flakes recurred on both PR and dev CI** (row 259 broker seed on the PR's real-binary job; row 288 slow confirmation on dev). Each cost one `rerun --failed`.
 
