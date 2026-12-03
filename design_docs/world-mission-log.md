@@ -1819,3 +1819,88 @@ CI never runs the Chrome rows. Row 274 follows row 243 V4 (D-WORLD-130 = A). Evi
 **Frictions (for the retro):** (1) the controller shell is zsh and bit twice in one fire — an unquoted `$m` did not word-split, and `read -r st path` overwrote `PATH` through zsh's tied `path` array; the memory note covers the first, not the second; (2) a live test whose path length depends on `MkdirTemp`'s random suffix passed by luck in r1 — any unix-socket path under a temp root needs a length assertion on every socket the server creates, not just its own; (3) a planned instrument (`ps -E` on another process) cannot work on macOS — a control row would have shown it before the leg; (4) the Actions outage delayed CI ~18 min; (5) concurrent whole legs produced two load reds that needed solo reruns.
 
 **Next:** row 243 V4 **S14** — judge-474's carries: the ticket-stat row extended to Size/IsRegular/Perm/Nlink (N1); a ruling or a confined launch for `scripts/marketing_capture.py`'s inherited HOME/`CFFIXED_USER_HOME` (N2); rows for reserved-with-NoSpawn and an unknown phase (N4), and optionally a bounded poll before "pending" (N3). The live attended herdr run under D-WORLD-119 = A stays Mark's; row 274 stays with the attended session.
+
+## 475 — 2026-12-03 — row 243 V4 sprint 14 LANDED (PR #804, merge `34bcddfa`), round 1, outcome A (M1 + M2): the judge-474 carries — a row per clause of the herdr ticket stat check and a fail-closed launch classifier whose NoSpawn and unknown-phase branches now have rows (M1); marketing shots give real Chrome a private `CFFIXED_USER_HOME` (M2); N3 cut; judge sonnet PASS 88, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET — goal unmoved. Row 243 V4 S14 closes three of judge-474's four carries: N1 and N4, which were test-strength gaps, and N2, the last real-Chrome launch that still reached the real `~/Library`. N3 is cut by design.
+
+**Pick:** row 243 V4 S14, the record-474 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 127 rows, 0 OPEN.
+- Orphan traces: none. Slot plan-1 held the already-committed S13 plan files as untracked residue, salvaged by the slot reset. Open PR #801 belongs to the attended session and was not touched.
+- I sent a CLAIM to controlplane before planning.
+- The quorum reader returned REVIEWED for `w-world-address-bar-verbs` (`w-world-address-bar-verbs-2026-11-16T09-53-06Z.json`).
+
+**Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives in 27 comments, all the loop's own. The watermark file is absent, so the read was DEGRADED and covered the whole issue.
+- Step 6a: 0 crash notices on #752 and #635. 5 transcript-scan notices on #635, the same five earlier fires iterations 451–474 reported.
+- Running skill: SKILL.md and all `resources/*.md` were compared in the resolved symlink target and in the pin. No drift.
+- Inbox: nothing addressed to this mission.
+
+**Gate 1:** base `4a2c8d13f1d4cdd799d579a2549baa32238fc9e8`. Local `dev` is 2 behind origin, so I read state from origin. Dev CI on `4a2c8d13` green (3 checks).
+
+**Routing evidence:** base=4a2c8d13f1d4cdd799d579a2549baa32238fc9e8@2026-12-02T21:10:22Z
+- Resolver output, followed verbatim:
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`
+  - evaluator `agent-tool sonnet declared:alias-pin`
+  - no designer (no new doc)
+- Codex probe rc=0. `MISSION_OVER_RATION=google`, which none of these roles use.
+- The standing request asked for every role "exactly as the routing table specifies". The planner and executor ran on the codex recipe the table names (the Agent tool is not a path for a recipe role); the evaluator ran on the Agent tool. **Every required role spawned; none failed to spawn.**
+- Token use:
+  - controller `claude-opus-5-5`: not reported
+  - planner `codex:gpt-6.2-sol`: 336,288, one round
+  - executor `codex:gpt-6.2-sol`: attempt 1 35,109, attempt 2 47,914, both mechanical
+  - evaluator Agent `sonnet`: 61,528, 18 tool calls, ~14 min
+- Metered $0.00. Judge independence: cross-vendor (Anthropic sonnet against OpenAI codex authors).
+
+**Inner loop.**
+1. **Planner** (`PLAN_STATUS: FINAL`, one round). Two milestones, 162 changed lines; N3 cut. Per-milestone compiled patches; a mutation matrix with 8 ticket rows × 6 edits (40 off-target cells pass); paired base/stage outside legs; a real-Chrome A/B harness with synthetic `HOME` and `CFFIXED_USER_HOME` roots under `/private/tmp`. I audited the harness for writes outside the worktree before running it: it never touches the real `~/Library` or herdr.
+2. **Premise, reproduced first-party.** At base, dropping `st.Size() == 32` from `validOperatorHerdrTicketStat` leaves every `TestOperatorHerdr*` row green. The base tree was restored and its status is empty.
+3. **Executor.**
+   - Attempt 1 stopped at the plan's `expected detached base` check (rc=2, nothing applied), because the controller had acquired the exec slot on a branch. That was the correct stop.
+   - After detaching, attempt 2 reached `FINAL_APPLY_RC 0`: FAST M1 PASS 17, FAST M2 PASS 18. Both snapshot manifests verified, and the executor tree is `cmp`-equal to the planner stage trees.
+   - The commits were built from the snapshots, the pre-commit fences ran (`COMMIT M1 PASS count=17`, `COMMIT M2 PASS count=18`), and every committed blob equals its snapshot.
+4. **Outside legs, paired against base.**
+   - Family M1 PASS (4 packages) and family M2 PASS (5 packages), 0 new.
+   - Whole `cmd/ailang-worldd` plain and race at M1 and M2: 25 = 25, 0 new. These are the row-271 se-tools reds.
+   - Whole `scripts/marketingcheck` plain and race: green both ways.
+   - Guards M1 PASS. Guards M2 re-run solo: PASS, 0/0.
+   - Real-Chrome A/B PASS 6/6. Every base arm leaked Crashpad/RLZ into the inherited synthetic `~/Library`; every stage arm kept them inside its profile; all six navigated to a nonce URL and rendered the expected raster. The real `~/Library` Crashpad `settings.dat` kept its 18:50 mtime.
+   - Whole-repo plain pair: 1 = 1, 0 new.
+5. **Gate-instrument aborts.** Three times the planner's `gates.py` aborted on an unexpected BASE red with `new=[]`:
+   - `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` under `-race` at base only. That file is untouched and the stage was green.
+   - verifygate `TestMissionConfigDefaultFlowIntegration` at base while the judge ran. It was 0/0 solo.
+   - `host/pins` `TestReleaseLiteralsExplainedByManifest` at base and stage. `git ls-files` exits 128 in a `git archive` export (`scan_test.go:256`), so this is an instrument red.
+
+   I read every `PAIRED … new_red=0` line myself and re-ran the skipped legs separately. The repo-wide race half was not re-run locally; CI's race job covers it.
+6. **Judge: PASS 88, 0 blocking.**
+   - Each of the five ticket clauses dies on its intended assertion (`operator_herdr_guards_test.go:346`). The fixtures hold under umask 000/022/077.
+   - The classifier is a verbatim move.
+   - The two mutants judge-474 called equivalent now die: NoSpawn after reserved dies on `reserved-no-spawn`; dropping the phase check dies on `unknown-phase`.
+   - The fake-Chrome row dies for no override, for an overridden HOME, and for no forwarded env.
+   - `1c617fb0` passes alone. The guards, vet, `verify_ail.sh` and marketingcheck are green.
+   - I reproduced the Nlink kill first-party: only `hard-link` fails, at `:346`.
+   - Non-blocking carries:
+     - `chrome-version` launches Chrome without the override (confirmed, `marketing_capture.py:205`)
+     - survivor: `classifyOperatorHerdrLaunch(launch, nil)` at the call site
+     - survivor: dropping `.resolve()` on the profile
+     - the plan cites E4 for wording that is §4.4's
+
+**CI:** PR #804 3/3 green at attempt 1 on `f3d22bc7`. Merged `--match-head-commit` → `34bcddfa`. Merge CI **3/3 success at attempt 1** (run 46999197407: verify, Go build+test, race) → **LANDED**.
+
+**Ruled out:**
+- The three base-only or shared reds as regressions: they are absent from the stage, untouched by the diff, or an instrument artifact of the export trees.
+- Executor attempt 1 as a plan defect: it was a controller slot-acquire error.
+
+**Frictions (for the retro):**
+1. The controller acquired the exec slot with a BRANCH, but the plan's apply contract requires a detached HEAD. This cost one executor run (35k tokens). Iteration 474 worked because its executor slot was detached. The fix is to acquire detached and create the branch at commit time, which is what iteration 474's `build_commits.sh` did.
+2. The planner's paired gate aborts on any unreviewed BASE red even when `new=[]`, so one base flake skipped the rest of a chain three times. Each skipped leg had to be re-run by hand. A base-only red should be recorded and the chain should go on.
+3. The planner's base/stage trees are `git archive` exports, so `host/pins` cannot run `git ls-files` there. That red is identical on both arms and says nothing about the change.
+
+**Next:** row 243 V4 **S15**, judge-475's carries:
+- the `chrome-version` launch
+- a call-site row for the read-error plumbing
+- the `.resolve()` survivor
+- the E4 citation
+
+The live attended herdr run under D-WORLD-119 = A stays Mark's; row 274 stays with the attended session.
