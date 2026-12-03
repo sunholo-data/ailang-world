@@ -319,7 +319,8 @@ class Argv(unittest.TestCase):
             git['error'] = 'local git metadata timed out (2s budget)'
             self.assertIn('Base unknown: local git metadata timed out (2s budget)', trial.world_context(addr, token))
             bare = trial.world_context(addr, 'b' * 64)  # a 401: no episode line, the rest still says how to work
-            self.assertNotIn('Episode ', bare)
+            self.assertEqual([l for l in bare.splitlines() if l.startswith('Episode ')], [])  # no episode line
+            self.assertNotIn('ep9', bare)  # nor any of the 401'd session's episode id
             self.assertIn(trial.WORLD_TOOL_MAP, bare)
         finally:
             srv.shutdown()
