@@ -12,6 +12,7 @@ import (
 )
 
 // Exercise publication, session admission and the real HTTP projection, not a reconstructed payload.
+// The historical test name is retained for existing verification selectors.
 func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	r := newSeRig(t)
 	token := r.mint("ep1", broker.EffectWorkspaceRead, broker.EffectWorkspaceWrite,
@@ -43,9 +44,9 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 		}
 		expected[e["id"].(string)] = map[string]any{"name": e["id"], "description": e["description"], "inputSchema": e["inputSchema"], "outputSchema": e["outputSchema"]}
 	}
-	names := []string{"ailang-check", "ailang-cli", "ailang-edit", "ailang-read", "ailang-run", "ailang-write", "builtins-search", "examples-search"}
+	names := []string{"ailang-check", "ailang-cli", "ailang-edit", "ailang-read", "ailang-run", "ailang-write", "builtins-search", "examples-search", "workspace-list", "workspace-search"}
 	if len(wire.Result.Tools) != len(names) {
-		t.Fatalf("live exact-eight census: %d tools", len(wire.Result.Tools))
+		t.Fatalf("live exact census: %d tools, want %d", len(wire.Result.Tools), len(names))
 	}
 	seen := map[string]bool{}
 	for _, tool := range wire.Result.Tools {
@@ -57,7 +58,7 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	}
 	for _, name := range names {
 		if !seen[name] {
-			t.Fatalf("live exact-eight census: missing %s", name)
+			t.Fatalf("live exact census: missing %s", name)
 		}
 	}
 	// Opt-in bank retains the exact SSE wire, separately from canonical descriptor size.
@@ -66,6 +67,6 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Logf("live tools/list: exactly eight descriptors; wire bytes=%d", len(raw))
+	t.Logf("live tools/list: exactly %d descriptors; wire bytes=%d", len(names), len(raw))
 	t.Log("each description and complete input/output schema equals published manifest")
 }
