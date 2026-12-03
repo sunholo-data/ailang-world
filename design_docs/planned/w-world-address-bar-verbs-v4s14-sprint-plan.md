@@ -4,7 +4,7 @@ Iteration 475, planner codex:gpt-6.2-sol. The detached `4a2c8d13f1d4cdd799d579a2
 
 ## 0. Scope
 
-Carry N1, N4 and N2 from the iteration-474 judge’s PASS 84. M1 spends 110 changed lines on ticket predicates and the observation classifier. M2 spends 52 on confining Chrome Library writes from marketing shots. The compiled sprint totals 162 changed lines. N3 goes to a later sprint. The immediate pending-confirmation path is a design limit the judge observed, and E4’s recovery performs one read-only observation after one pane dispatch.
+Carry N1, N4 and N2 from the iteration-474 judge’s PASS 84. M1 spends 110 changed lines on ticket predicates and the observation classifier. M2 spends 52 on confining Chrome Library writes from marketing shots. The compiled sprint totals 162 changed lines. N3 goes to a later sprint. The immediate pending-confirmation path is the design limit the judge observed. V4 §4.4 and S12’s hand-off contract, exercised by `TestOperatorHerdrWindow`, require one read-only observation after one pane dispatch. E4 requires stop or adoption from the exact receipt and uncertainty on ambiguity.
 
 | Evidence | Decision |
 |---|---|

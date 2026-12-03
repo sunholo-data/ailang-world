@@ -390,7 +390,11 @@ func TestMarketingSupervisorFakeChromeHome(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("CFFIXED_USER_HOME", outer)
-	t.Setenv("TMPDIR", tmp)
+	alias := filepath.Join(dir, "tmp-alias")
+	if err := os.Symlink(tmp, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", alias)
 	record := filepath.Join(dir, "record")
 	t.Setenv("FAKE_RECORD", record)
 	chrome := fakeScript(t, dir, "chrome", `for arg do
@@ -417,6 +421,39 @@ test -d "$profile"
 			t.Fatalf("shot profile %q survived cleanup: %v", profile, err)
 		}
 		previous = profile
+	}
+}
+
+func TestMarketingSupervisorFakeChromeVersionHome(t *testing.T) {
+	home, outer, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	pngOK(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("CFFIXED_USER_HOME", outer)
+	t.Setenv("TMPDIR", tmp)
+	record := filepath.Join(dir, "version-env")
+	t.Setenv("FAKE_RECORD", record)
+	chrome := fakeScript(t, dir, "chrome", `[ "$#" -eq 1 ] && [ "$1" = --version ] || exit 4
+printf '%s\n' "$HOME" "${CFFIXED_USER_HOME-}" > "$FAKE_RECORD"
+[ -d "${CFFIXED_USER_HOME-}" ] && printf 'directory\n' >> "$FAKE_RECORD"
+printf 'Google Chrome 155.0.8059.41\n'
+`)
+	var previous string
+	for range 2 {
+		runCapture(t, "ok", "Chrome version probe succeeds", "chrome-version", "--chrome", chrome)
+		fields := strings.Split(strings.TrimSuffix(readFile(t, record), "\n"), "\n")
+		if len(fields) < 2 || fields[0] != home {
+			t.Fatalf("version child HOME = %q, want caller HOME %q", fields, home)
+		}
+		fixed := fields[1]
+		if len(fields) != 3 || fields[2] != "directory" || filepath.Dir(fixed) != tmp ||
+			!strings.HasPrefix(filepath.Base(fixed), "marketing-chrome-version-") || fixed == previous {
+			t.Fatalf("version child CFFIXED_USER_HOME = %q, want a fresh private directory in %q", fields, tmp)
+		}
+		if _, err := os.Lstat(fixed); !os.IsNotExist(err) {
+			t.Fatalf("version private home survived cleanup: %q, %v", fixed, err)
+		}
+		previous = fixed
 	}
 }
 

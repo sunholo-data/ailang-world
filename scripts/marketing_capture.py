@@ -201,8 +201,10 @@ def daemon(args: argparse.Namespace) -> dict:
 
 
 def chrome_version(args: argparse.Namespace) -> dict:
-    with tempfile.TemporaryFile() as log:
-        process = spawn([args.chrome, '--version'], log)
+    with tempfile.TemporaryDirectory(prefix='marketing-chrome-version-') as temp_home, \
+            tempfile.TemporaryFile() as log:
+        process = spawn([args.chrome, '--version'], log,
+                        env={**os.environ, 'CFFIXED_USER_HOME': str(Path(temp_home).resolve())})
         try:
             if not wait_bounded(process, SHOT_TIMEOUT_S, None):
                 kill_group(process, signal.SIGKILL)

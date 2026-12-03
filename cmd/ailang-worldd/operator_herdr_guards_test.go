@@ -218,6 +218,22 @@ func TestOperatorHerdrAdoptionTuple(t *testing.T) {
 			t.Fatalf("lost reply with an exact receipt: error=%v runs=%d", err, runs)
 		}
 	})
+	t.Run("launch-read-conflict", func(t *testing.T) {
+		// Keep both receipts exact but give the observed launch a version that
+		// ReadOperatorLaunch rejects after decoding the receipt.
+		t.Cleanup(func() {
+			f.exec(t, "UPDATE operator_action_steps SET version=3 WHERE action_id=? AND kind='launch'", id)
+		})
+		f.exec(t, "UPDATE operator_action_steps SET version=2 WHERE action_id=? AND kind='launch'", id)
+		launch, err := f.db.ReadOperatorLaunch(f.ctx, id)
+		if !errors.Is(err, store.ErrOperatorConflict) || launch.Phase != "observed" ||
+			launch.Key.Version != 2 || launch.Receipt != exact || launch.NoSpawn {
+			t.Fatalf("want an observed launch with exact receipt and a read conflict: %+v, %v", launch, err)
+		}
+		if err := observeOperatorHerdr(f.ctx, job, call); !errors.Is(err, errOperatorHerdrUncertain) {
+			t.Fatalf("observed launch with read conflict must remain uncertain: %v", err)
+		}
+	})
 	for _, row := range []struct {
 		name string
 		edit func(*store.OperatorLaunchReceipt, *int)
