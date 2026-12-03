@@ -33,9 +33,14 @@ import (
 
 const toolBinEnvVar = "WORLD_TOOL_AILANG_BIN"
 
-var cliSeToolNames = []string{
+var cliDefaultSeToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
 	"ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-search",
+}
+
+var cliSeToolNames = []string{
+	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
+	"ailang-write", "builtins-search", "examples-search", "skill-list", "skill-read", "workspace-exec", "workspace-list", "workspace-search",
 }
 
 // cliSeBins returns the pinned interpreter and the tool binary, or skips
@@ -212,10 +217,19 @@ func TestCLIAgainstSeToolsDaemon(t *testing.T) {
 	if code != exitOK || !strings.HasSuffix(stdout, "12 tool(s)\n") {
 		t.Fatalf("AC1.3 tools list: exit %d %q %q", code, stdout, stderr)
 	}
-	for _, name := range cliSeToolNames {
-		if !strings.Contains(stdout, name+" ") {
-			t.Fatalf("tools list lacks %s", name)
+	var names []string
+	for i, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+		if i%2 == 0 && !strings.HasSuffix(line, " tool(s)") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				t.Fatalf("empty tools/list line %d: %q", i, stdout)
+			}
+			names = append(names, fields[0])
 		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, cliDefaultSeToolNames) {
+		t.Fatalf("default-grant CLI census: got %v, want %v", names, cliDefaultSeToolNames)
 	}
 
 	t.Logf("$ ailang-worldd call ailang-read --session <file> --arg path=data.txt")

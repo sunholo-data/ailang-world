@@ -48,9 +48,14 @@ var (
 	seToolRelease        = ToolBinaryRelease
 )
 
-var seToolNames = []string{
+var seDefaultToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
 	"ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-search",
+}
+
+var seToolNames = []string{
+	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
+	"ailang-write", "builtins-search", "examples-search", "skill-list", "skill-read", "workspace-exec", "workspace-list", "workspace-search",
 }
 
 // seToolBins returns the pinned interpreter and the tool binary, or skips
@@ -225,8 +230,16 @@ func publishSeTools(t *testing.T, d *Daemon, db string) {
 		changes = append(changes, transitionreg.Change{ID: e.ID, Descriptor: &desc})
 	}
 	res, err := pub.PublishSet(ctx, changes)
-	if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {
+	if err != nil || res.Revision != 1 {
 		t.Fatalf("PublishSet = %+v %v (%d changes)", res, err, len(changes))
+	}
+	names := make([]string, 0, len(changes))
+	for _, change := range changes {
+		names = append(names, change.ID)
+	}
+	sort.Strings(names)
+	if !reflect.DeepEqual(names, seToolNames) {
+		t.Fatalf("published se-tools names = %v, want exactly %v", names, seToolNames)
 	}
 }
 
@@ -400,8 +413,8 @@ func TestSeToolsMCPEndToEnd(t *testing.T) {
 	r := newSeRig(t)
 	ep := filepath.Join(r.f.root, "ep1")
 	token := r.mint("ep1", seGrantEffects...)
-	if got := r.toolsList(token); !reflect.DeepEqual(got, seToolNames) {
-		t.Fatalf("tools/list = %v, want exactly %v", got, seToolNames)
+	if got := r.toolsList(token); !reflect.DeepEqual(got, seDefaultToolNames) {
+		t.Fatalf("tools/list = %v, want exactly %v", got, seDefaultToolNames)
 	}
 
 	timings := map[string]time.Duration{}
@@ -633,8 +646,8 @@ func TestSeToolsQuickstartPayloadsVerbatim(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	sort.Strings(names)
-	if !reflect.DeepEqual(names, seToolNames) {
-		t.Fatalf("§9 tools/list = %v, want %v", names, seToolNames)
+	if !reflect.DeepEqual(names, seDefaultToolNames) {
+		t.Fatalf("§9 tools/list = %v, want %v", names, seDefaultToolNames)
 	}
 	call := r.mcp(token, matches[1][1])
 	out := call.Result.StructuredContent
@@ -657,6 +670,11 @@ func TestSeToolsMCPVisibilityFollowsGrants(t *testing.T) {
 	token := r.mint("ep1", broker.EffectWorkspaceRead)
 	if got := r.toolsList(token); !reflect.DeepEqual(got, seReadToolNames) {
 		t.Fatalf("Read-only tools/list = %v, want %v", got, seReadToolNames)
+	}
+	withDiscovery := r.mint("ep1", broker.EffectWorkspaceRead, broker.EffectAilangDiscover)
+	want := []string{"ailang-read", "builtins-search", "examples-search", "workspace-list", "workspace-search"}
+	if got := r.toolsList(withDiscovery); !reflect.DeepEqual(got, want) {
+		t.Fatalf("read-only with worktree discovery tools/list = %v, want %v", got, want)
 	}
 	before := r.entryCount()
 	wire, _ := r.call(token, "ailang-write", map[string]any{"path": "x.txt", "content": "no"})

@@ -338,3 +338,33 @@ func TestAgyInteractiveTranscriptCaptureAndGuards(t *testing.T) {
 		t.Fatalf("expected symlink refusal, got %+v", refused)
 	}
 }
+
+func TestAgyGatesAdmitSkillTools(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	hosts := filepath.Join(t.TempDir(), "hosts")
+	if code, out := hostsInitTest(t, hosts); code != 0 {
+		t.Fatalf("hosts init: %d %s", code, out)
+	}
+	launch := t.TempDir()
+	if err := stageAgyHeadlessPlugin(launch, "127.0.0.1:7644", "Skills fixture"); err != nil {
+		t.Fatal(err)
+	}
+	for _, gate := range []string{
+		filepath.Join(hosts, "bin", "agy-world-gate"),
+		filepath.Join(launch, ".agents", "plugins", "ailang-world", "gate.sh"),
+	} {
+		for label, want := range map[string]string{"skill-list": "allow", "skill-read": "allow", "skill-unknown": "deny"} {
+			payload := `{"toolCall":{"name":"` + label + `"}}`
+			wrapper := filepath.Join(t.TempDir(), "run-gate")
+			if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nprintf '%s' "+shellQuote(payload)+" | "+shellQuote(gate)+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := budgetContext(5 * time.Second)
+			out, err := toolprobe.OutputEnv(ctx, wrapper, "", []string{"PATH=" + os.Getenv("PATH")})
+			cancel()
+			if err != nil || !strings.Contains(string(out), `"decision":"`+want+`"`) {
+				t.Errorf("skill gate %s (%s): %s (%v), want %s", gate, label, out, err, want)
+			}
+		}
+	}
+}

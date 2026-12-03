@@ -7,17 +7,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/sunholo-data/ailang-world/host/broker"
 )
 
 // Exercise publication, session admission and the real HTTP projection, not a reconstructed payload.
 // The historical test name is retained for existing verification selectors.
 func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	r := newSeRig(t)
-	token := r.mint("ep1", broker.EffectWorkspaceRead, broker.EffectWorkspaceWrite,
-		broker.EffectAilangCheck, broker.EffectAilangRun, broker.EffectAilangRunEnv, broker.EffectAilangRunNet,
-		broker.EffectAilangDiscover, broker.EffectAilangCLI)
+	token := r.mintWithSkills(seGrantEffects, 20)
 	code, raw := r.post("/mcp/", token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	payload := strings.TrimSpace(strings.TrimPrefix(string(raw), "event: message\ndata: "))
 	var wire struct {
@@ -39,12 +35,9 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	}
 	expected := map[string]map[string]any{}
 	for _, e := range entries {
-		if e["id"] == "workspace-exec" {
-			continue
-		}
 		expected[e["id"].(string)] = map[string]any{"name": e["id"], "description": e["description"], "inputSchema": e["inputSchema"], "outputSchema": e["outputSchema"]}
 	}
-	names := []string{"ailang-check", "ailang-cli", "ailang-edit", "ailang-read", "ailang-run", "ailang-write", "builtins-search", "examples-search", "workspace-list", "workspace-search"}
+	names := seToolNames
 	if len(wire.Result.Tools) != len(names) {
 		t.Fatalf("live exact census: %d tools, want %d", len(wire.Result.Tools), len(names))
 	}

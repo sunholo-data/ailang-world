@@ -607,3 +607,14 @@ func TestEpisodeStartClockStartsAtTheConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowedToolsKeepSkillScopeDistinct(t *testing.T) {
+	caps := []broker.Capability{{Effect: broker.EffectAilangDiscover, Scope: "worktree", Budget: 5}}
+	if got := strings.Join(allowedTools(caps), ","); got != "mcp__world__builtins-search,mcp__world__examples-search" {
+		t.Fatalf("default discovery allowedTools = %s", got)
+	}
+	caps[0].Scope = "skills"
+	if got := strings.Join(allowedTools(caps), ","); got != "mcp__world__skill-list,mcp__world__skill-read" {
+		t.Fatalf("skills discovery allowedTools = %s", got)
+	}
+}

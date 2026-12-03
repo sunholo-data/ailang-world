@@ -173,8 +173,8 @@ func TestSeToolsRunBenchmarkTasksEndToEnd(t *testing.T) {
 	r := newSeRunRig(t, mock)
 	testhttp.RequireScannerIgnored(t, mock.srv.URL, func() int { return len(mock.log()) })
 	token := r.mint("ep1", seRunGrants...)
-	if got := r.toolsList(token); !reflect.DeepEqual(got, seToolNames) {
-		t.Fatalf("tools/list = %v, want exactly the %d tools %v", got, len(seToolNames), seToolNames)
+	if got := r.toolsList(token); !reflect.DeepEqual(got, seDefaultToolNames) {
+		t.Fatalf("tools/list = %v, want exactly the %d tools %v", got, len(seDefaultToolNames), seDefaultToolNames)
 	}
 	for _, task := range benchTasks(t, mock.srv.URL) {
 		for path, content := range task.files {

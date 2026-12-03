@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,12 +115,25 @@ func TestSkillToolsEndToEnd(t *testing.T) {
 		t.Fatalf("skills-scope tools/list = %v, want %v", got, want)
 	}
 	wantDigest := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
-	listed, _ := r.call(token, "skill-list", map[string]any{})
+	guide, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, skillsSection, found := strings.Cut(string(guide), "#### Opt-in operator skills")
+	if !found {
+		t.Fatal("skills quickstart section missing")
+	}
+	skillsSection, _, _ = strings.Cut(skillsSection, "### 10. ")
+	payloads := regexp.MustCompile(`--data '([^']+)'`).FindAllStringSubmatch(skillsSection, -1)
+	if len(payloads) != 2 {
+		t.Fatalf("skills quickstart payloads = %d, want two", len(payloads))
+	}
+	listed := r.mcp(token, payloads[0][1])
 	wantList := []any{map[string]any{"name": "proof", "description": "a fixture skill", "skill_sha256": wantDigest}}
 	if got := listed.Result.StructuredContent["skills"]; listed.Error != nil || !reflect.DeepEqual(got, wantList) {
 		t.Fatalf("skill-list call: %+v", listed)
 	}
-	wire, _ := r.call(token, "skill-read", map[string]any{"name": "proof"})
+	wire := r.mcp(token, payloads[1][1])
 	out := wire.Result.StructuredContent
 	if wire.Error != nil || wire.Result.IsError || out["ok"] != true || out["content"] != content || out["skill_sha256"] != wantDigest || out["bytes"] != float64(len(content)) {
 		t.Fatalf("skill-read call: %+v", wire)

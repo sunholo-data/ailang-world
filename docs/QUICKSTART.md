@@ -227,7 +227,7 @@ naming the epoch, the release and the store). Its `--candidate` form is headless
   from the repo root.
 - `--ailang-bin`: the `.ail` interpreter pin, `$PIN` (AILANG v0.64.1).
 
-At the prompt, type the line it shows exactly: `publish 12 transitions to /tmp/se-world/world.db`
+At the prompt, type the line it shows exactly: `publish 14 transitions to /tmp/se-world/world.db`
 (the manifest's descriptor count and your `--store`). On success it prints
 `published transition registry revision N (head sha256:…)`. Running it again with nothing
 changed prints `transition registry UNCHANGED at revision N`.
@@ -669,15 +669,15 @@ Host behavior changes are recorded in the [host changelog](HOST_CHANGELOG.md).
 ### 9. Software-engineering tools
 
 **Attended — run verbatim in the row 134 M6 smoke, 2026-10-03** (evidence:
-`design_docs/verification/world-attended-2026-10-03-row134-m6/`). This section serves the ten
+`design_docs/verification/world-attended-2026-10-03-row134-m6/`). This section serves the twelve default-grant
 `packages/se-tools` transitions (`ailang-read`, `ailang-write`, `ailang-edit`, `ailang-check`,
 `ailang-run`, `builtins-search`, `examples-search`, `ailang-cli`, row 140's `workspace-exec` and
-row 191a's `ailang-delete`)
+row 191a's `ailang-delete`, plus `workspace-search` and `workspace-list`)
 over `/mcp/` and `/a2a/`. This section configures no exec profile, so `workspace-exec` answers
 every call `{"ok":false,"refused":"no exec profile configured: …"}` and runs nothing; §10 turns it
 on.
-Every tool call runs its plan in the pinned interpreter, runs exactly one brokered effect with the
-v0.64.1 tool binary inside the episode's worktree, and commits one log entry. (The M6 smoke ran
+Each tool plans in the pinned interpreter. An admitted plan runs one brokered effect and commits
+one log entry. The v0.64.1 tool binary serves the AILANG worktree operations. (The M6 smoke ran
 on v0.51.0; row 135 M0 moved the tool pin to v0.52.1 after re-proving the confinement matrix,
 `design_docs/planned/w-software-engineering-domain.md` §13, row 139 D7 moved it to v0.54.15,
 the release carrying World's upstream fixes ailang#1872–#1875, and the attended move of
@@ -780,7 +780,7 @@ EOF
 **Publish (attended, TTY fence).** Run this from the **repo root**, because the manifest's
 `transitionFnFile` paths are repo-relative. The daemon must be stopped, since publishing needs
 single-writer authority. `world-publish` refuses without a controlling terminal and asks you, at
-the terminal, to type `publish 12 transitions to /tmp/se-world/world.db` (the manifest's
+the terminal, to type `publish 14 transitions to /tmp/se-world/world.db` (the manifest's
 descriptor count and the store). An agent cannot run this step. It is the first step of
 [§0](#0-attended-steps-the-only-commands-a-person-must-run):
 
@@ -976,6 +976,50 @@ uncertain (reconcile with `object get` before any resend).
 `--allow-non-git` it adopts the directory as a **degraded** episode: no branch diff, provenance
 trailer or reset to a base, and worktree deltas on the bounded-walk basis (`walk`, or
 `walk-capped` with nothing listed past 20,000 files). `session list` and `/v1/health` show it.
+
+#### Opt-in operator skills
+
+Add `--skills-dir "$SKILL_ROOT"` to the serve command with a directory outside `--workspace-root`.
+Each skill is a lowercase name directory containing a regular UTF-8 `SKILL.md`. Start the file
+with a flat `---` header containing `name` (the directory name) and a single-line
+`description`. A header line claiming `world_grants` excludes the skill.
+
+```bash
+SKILL_ROOT=$(mktemp -d)
+mkdir "$SKILL_ROOT/proof"
+cat > "$SKILL_ROOT/proof/SKILL.md" <<'EOF'
+---
+name: proof
+description: a fixture skill
+---
+Read this fixture.
+EOF
+```
+
+Once the updated registry is published, mint a skills-only session. Use a fresh episode and token
+file for this fixture. The default `se-tools` preset has discovery in scope `worktree`.
+
+```bash
+SKILL_SESSION=/tmp/se-skill-session
+/tmp/ailang-worldd session new sk1 --db /tmp/se-world/world.db --workspace-root /tmp/se-ws \
+  --repo /tmp/se-proj --grant Ailang.Discover=skills:2 --ttl 3600 --out "$SKILL_SESSION"
+```
+
+With the same store and genesis used above, serve with the opt-in flag and call each tool once.
+Each call spends one unit of the skills grant.
+
+```bash
+curl -sS http://127.0.0.1:7644/mcp/ -H "Authorization: Bearer $(cat "$SKILL_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"skill-list","arguments":{}}}'
+curl -sS http://127.0.0.1:7644/mcp/ -H "Authorization: Bearer $(cat "$SKILL_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"skill-read","arguments":{"name":"proof","max_chars":1000}}}'
+```
+
+The list includes exclusion reasons and a SHA-256 for each eligible skill. Read returns the
+exact UTF-8 Markdown and its SHA-256. A request over its cap refuses the whole file. Without
+`--skills-dir`, both tools return a named corpus refusal.
 
 ### 10. Build and test non-AILANG projects
 
