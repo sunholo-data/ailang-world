@@ -26,8 +26,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // credentialsSchemaSQL is the credentials schema through version 9.
@@ -275,6 +277,20 @@ func openCredentialsWritable(path string, upgrade bool) (*Credentials, error) {
 // takes no lock and runs no DDL, so it works beside a writer — the daemon's
 // per-request resolver and `session list` use it.
 func OpenCredentialsReadOnly(path string) (*Credentials, error) {
+	return openCredentialsReadOnly(nil, path)
+}
+
+// OpenCredentialsReadOnlyContext opens the same read-only schema under ctx.
+// SQLite must return a lock error immediately so its busy handler cannot
+// overrun the caller's deadline.
+func OpenCredentialsReadOnlyContext(ctx context.Context, path string) (*Credentials, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return openCredentialsReadOnly(ctx, path)
+}
+
+func openCredentialsReadOnly(ctx context.Context, path string) (*Credentials, error) {
 	if isInMemoryDSN(path) {
 		return nil, fmt.Errorf("store: open credentials read-only %q: an in-memory database is per-connection and has no shared contents to read", path)
 	}
@@ -282,7 +298,18 @@ func OpenCredentialsReadOnly(path string) (*Credentials, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openCredentialsSQLite(path, readOnlyDSN(canonical, params), credOpenRead)
+	if ctx == nil {
+		return openCredentialsSQLite(path, readOnlyDSN(canonical, params), credOpenRead)
+	}
+	pragmas := slices.DeleteFunc(params["_pragma"], func(pragma string) bool {
+		pragma = strings.ToLower(strings.TrimSpace(pragma))
+		return strings.HasPrefix(pragma, "busy_timeout")
+	})
+	if params == nil {
+		params = url.Values{}
+	}
+	params["_pragma"] = append(pragmas, "busy_timeout(0)")
+	return openCredentialsSQLiteContext(ctx, path, readOnlyDSN(canonical, params), credOpenRead)
 }
 
 // Close closes the database, then releases the writer lock if held.
@@ -312,6 +339,10 @@ const (
 // version 1 is upgraded only with credOpenUpgrade, and anything else is
 // refused unmodified.
 func openCredentialsSQLite(display, dsn string, mode credOpenMode) (*Credentials, error) {
+	return openCredentialsSQLiteContext(nil, display, dsn, mode)
+}
+
+func openCredentialsSQLiteContext(ctx context.Context, display, dsn string, mode credOpenMode) (*Credentials, error) {
 	// Apply foreign-key enforcement to every credentials connection, including
 	// connections replaced by database/sql.
 	if !isInMemoryDSN(dsn) {
@@ -329,20 +360,25 @@ func openCredentialsSQLite(display, dsn string, mode credOpenMode) (*Credentials
 		}
 	}
 	c := &Credentials{db: db, display: display}
-	if err := c.enforceSchema(mode); err != nil {
+	if err := c.enforceSchema(ctx, mode); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return c, nil
 }
 
-func (c *Credentials) enforceSchema(mode credOpenMode) error {
+func (c *Credentials) enforceSchema(ctx context.Context, mode credOpenMode) error {
 	display, db := c.display, c.db
+	row, query := db.QueryRow, db.Query
+	if ctx != nil {
+		row = func(stmt string, args ...any) *sql.Row { return db.QueryRowContext(ctx, stmt, args...) }
+		query = func(stmt string, args ...any) (*sql.Rows, error) { return db.QueryContext(ctx, stmt, args...) }
+	}
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	if err := row("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("store: open credentials %q: read schema version: %w", display, err)
 	}
-	tables, err := applicationTables(db)
+	tables, err := applicationTables(query)
 	if err != nil {
 		return fmt.Errorf("store: open credentials %q: inspect schema: %w", display, err)
 	}
@@ -449,8 +485,8 @@ func initCredentialsSchema(display string, db *sql.DB) error {
 }
 
 // applicationTables lists the non-internal tables of db, sorted by name.
-func applicationTables(db *sql.DB) ([]string, error) {
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
+func applicationTables(query func(string, ...any) (*sql.Rows, error)) ([]string, error) {
+	rows, err := query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}

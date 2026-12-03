@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"github.com/sunholo-data/ailang/serveapi/protocol/mcphttp"
 	"net/http"
 	"time"
+	"unicode/utf8"
 )
 
 func newMCPHandler(h *Handler, cfg Config) (http.Handler, error) {
@@ -97,7 +99,13 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 		return protocol.InvocationResult{}, err
 	}
 	var input map[string]any
-	if err := json.Unmarshal(inv.Arguments, &input); err != nil || input == nil {
+	var wireInput json.RawMessage
+	if id == worldHistoryTool {
+		wireInput = historyWireInput(inv.Arguments)
+		if wireInput == nil {
+			return protocol.InvocationResult{}, errors.New("HistoryArgumentsRefusal")
+		}
+	} else if err := json.Unmarshal(inv.Arguments, &input); err != nil || input == nil {
 		return protocol.InvocationResult{}, errors.New("projection: arguments must be a JSON object")
 	}
 	admissionCtx, stop := context.WithTimeout(ctx, a.h.maxWait)
@@ -127,7 +135,7 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	if err != nil {
 		return protocol.InvocationResult{}, err
 	}
-	result, err := a.h.coord.Dispatch(ctx, coordinator.Call{Surface: coordinator.SurfaceMCP, Request: request, EpisodeID: binding.EpisodeID, Grants: binding.Caps, SkillID: id, TaskID: task, Input: input})
+	result, err := a.h.coord.Dispatch(ctx, coordinator.Call{Surface: coordinator.SurfaceMCP, Request: request, EpisodeID: binding.EpisodeID, Grants: binding.Caps, SkillID: id, TaskID: task, Input: input, WireInput: wireInput})
 	if err != nil {
 		a.h.logRefusal("mcp", "tools/call", coordinator.InvocationID(coordinator.SurfaceMCP, binding.EpisodeID, task), err)
 		return protocol.InvocationResult{}, err
@@ -135,6 +143,19 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	a.h.logEffectFailures("mcp", result)
 	return protocol.InvocationResult{Value: result.OutputBytes}, nil
 }
+
+const worldHistoryTool = "world-history"
+
+// The capsule distinguishes integer tokens from floats and duplicate members
+// from one selector. Keep the original argument bytes through dispatch.
+func historyWireInput(raw json.RawMessage) json.RawMessage {
+	wire := bytes.TrimSpace(raw)
+	if len(wire) == 0 || wire[0] != '{' || !utf8.Valid(wire) || !json.Valid(wire) {
+		return nil
+	}
+	return wire
+}
+
 func mintMCPTask() (string, error) {
 	var bytes [32]byte
 	if _, err := rand.Read(bytes[:]); err != nil {

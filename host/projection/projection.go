@@ -360,8 +360,26 @@ func (h *Handler) A2A(w http.ResponseWriter, r *http.Request) {
 				}
 				pin = &parsed
 			}
-			result, err := h.coord.Dispatch(ctx, coordinator.Call{Surface: coordinator.SurfaceA2A, Request: admitted, EpisodeID: out.Success.EpisodeID,
-				Grants: out.Success.Caps, SkillID: d.ID, TaskID: params.ID, Input: params.Message.Parts[0].Data, PinnedFn: pin})
+			call := coordinator.Call{Surface: coordinator.SurfaceA2A, Request: admitted, EpisodeID: out.Success.EpisodeID,
+				Grants: out.Success.Caps, SkillID: d.ID, TaskID: params.ID, Input: params.Message.Parts[0].Data, PinnedFn: pin}
+			if d.ID == worldHistoryTool {
+				var wire struct {
+					Message struct {
+						Parts []struct{ Data json.RawMessage } `json:"parts"`
+					} `json:"message"`
+				}
+				if err := json.Unmarshal(req.Params, &wire); err != nil || len(wire.Message.Parts) != 1 {
+					protocol.A2AError(w, req.ID, codeInvalidParams, "HistoryArgumentsRefusal")
+					return
+				}
+				call.WireInput = historyWireInput(wire.Message.Parts[0].Data)
+				if call.WireInput == nil {
+					protocol.A2AError(w, req.ID, codeInvalidParams, "HistoryArgumentsRefusal")
+					return
+				}
+				call.Input = nil
+			}
+			result, err := h.coord.Dispatch(ctx, call)
 			if err != nil {
 				// A timed-out invocation must release its transport as well as its
 				// capsule. The client can then retry with the same task ID after
