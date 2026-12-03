@@ -205,6 +205,7 @@ LEG1_MODULES=(
   packages/se-tools/se_tools/skill_list.ail
   packages/se-tools/se_tools/skill_read.ail
   packages/se-tools/se_tools/workspace_diff.ail
+  packages/se-tools/se_tools/world_history.ail
   packages/se-tools/se_tools/write.ail
   world/contracts.ail
   world/logepoch.ail
@@ -335,6 +336,7 @@ mod = sys.argv[1]
 # Before adding an identity here: read the FLOOR-RAISE COUPLING INVENTORY at the head of this file.
 SE_CORE = {"noDotDotSegment", "pathOk", "argKeyAllowed", "inputKeyAllowed"}
 REQUIRED_VERIFIED = {
+    "packages/se-tools/se_tools/world_history.ail": {"exactlyOne", "digitOrEnd", "rowOk", "prOk", "pathOk", "sameRepo", "resultCount", "before", "argKeyAllowed", "opAllowed", "episodeOk", "completeFileList", "sourceRefusal", "matchStatus"},
     "world/transitions.ail": {"applyRevision", "plan", "verify"},
     "world/contracts.ail":   {"commitBoundaryHolds", "isValidNextWorld",
                               "proposalMatchesWorld", "verificationMatchesProposal", "commitAllowed"},
@@ -835,7 +837,7 @@ PY
 # status pass, failed_tests==0, and len(tests[]) equal to the sum (no extra, none missing).
 # `main_test_*` pins each tool's exact plan / refusal / finish bytes.
 echo "── Leg 2b: se-tools named inline tests (per module)"
-SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec list read run search skill_list skill_read workspace_diff write)
+SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec list read run search skill_list skill_read workspace_diff world_history write)
 se_tests_total=0
 for se_mod in "${SE_TEST_MODULES[@]}"; do
   ( cd packages/se-tools && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json "se_tools/$se_mod.ail" )
@@ -870,6 +872,7 @@ SE_TESTS = {  # per module: function -> number of named inline tests
                             descriptionBytesOk=4, contentBytesOk=4, maxCharsOk=5, main=8),
     "episode_status": dict(budgetLeft=4, grantLive=4, secondsLeft=3, argKeyAllowed=2, inputKeyAllowed=5, main=6),
     "workspace_diff": dict(noDotDotSegment=7, pathOk=8, argKeyAllowed=4, baseShaShapeOk=4, changeCountOk=4, maxCharsOk=4, inputKeyAllowed=5, main=11),
+    "world_history": dict(exactlyOne=3, digitOrEnd=4, rowOk=11, prOk=5, pathOk=9, sameRepo=3, resultCount=5, before=5, argKeyAllowed=8, opAllowed=3, episodeOk=3, completeFileList=3, sourceRefusal=8, matchStatus=5, main=53),
     "write":           dict(SE_CORE_TESTS, argKeyAllowed=4, main=8),
 }
 mod = sys.argv[2]
@@ -901,7 +904,7 @@ PY
   ) || exit 1
   se_tests_total=$((se_tests_total + se_n))
 done
-EXACT_SE_TESTS=783
+EXACT_SE_TESTS=911
 if [ "$se_tests_total" -ne "$EXACT_SE_TESTS" ]; then
   echo "✗ se-tools test leg: expected exactly $EXACT_SE_TESTS named tests across ${#SE_TEST_MODULES[@]} modules, got $se_tests_total" >&2
   exit 1
