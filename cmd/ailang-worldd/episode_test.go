@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,8 +386,24 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	if tools := strings.Join(allowedTools(without), ","); strings.Contains(tools, "workspace-exec") || !strings.Contains(tools, "mcp__world__ailang-run") {
 		t.Fatalf("allowed without exec: %s", tools)
 	}
-	if n := len(allowedTools(with)); n != len(worldToolAccess) {
-		t.Fatalf("allowed with every grant: %d tools, want %d", n, len(worldToolAccess))
+	var wantDefault, wantAll []string
+	for _, entry := range worldToolAccess {
+		name := "mcp__" + worldMCPServer + "__" + entry.tool
+		wantAll = append(wantAll, name)
+		if entry.tool != "skill-list" && entry.tool != "skill-read" {
+			wantDefault = append(wantDefault, name)
+		}
+	}
+	slices.Sort(wantDefault)
+	slices.Sort(wantAll)
+	gotDefault := slices.Sorted(slices.Values(allowedTools(with)))
+	if !slices.Equal(gotDefault, wantDefault) {
+		t.Fatalf("allowed with default grants = %v, want %v", gotDefault, wantDefault)
+	}
+	withSkills := append(with, broker.Capability{Effect: broker.EffectAilangDiscover, Scope: "skills", Budget: 50})
+	gotAll := slices.Sorted(slices.Values(allowedTools(withSkills)))
+	if !slices.Equal(gotAll, wantAll) {
+		t.Fatalf("allowed with default grants and skills discovery = %v, want %v", gotAll, wantAll)
 	}
 	// Explicit grants are taken exactly, as session new takes them.
 	only, _ := episodeStartGrants("", []string{"Workspace.Read=worktree:3"}, 50, true)
@@ -605,5 +622,16 @@ func TestEpisodeStartClockStartsAtTheConfirmation(t *testing.T) {
 		if g.ExpiresAt != confirmed+14400 {
 			t.Fatalf("grant %s expires at %d, want %d", g.Effect, g.ExpiresAt, confirmed+14400)
 		}
+	}
+}
+
+func TestAllowedToolsKeepSkillScopeDistinct(t *testing.T) {
+	caps := []broker.Capability{{Effect: broker.EffectAilangDiscover, Scope: "worktree", Budget: 5}}
+	if got := strings.Join(allowedTools(caps), ","); got != "mcp__world__builtins-search,mcp__world__examples-search" {
+		t.Fatalf("default discovery allowedTools = %s", got)
+	}
+	caps[0].Scope = "skills"
+	if got := strings.Join(allowedTools(caps), ","); got != "mcp__world__skill-list,mcp__world__skill-read" {
+		t.Fatalf("skills discovery allowedTools = %s", got)
 	}
 }

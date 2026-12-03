@@ -39,8 +39,13 @@ func execIDRefusal(id string) string {
 // schema is closed (additionalProperties:false) over exactly {command, args}.
 func TestSeToolsExecDescriptor(t *testing.T) {
 	manifest := loadSeToolsManifest(t)
-	if len(manifest) != 12 {
-		t.Fatalf("manifest has %d tools, want 12 (row 140 adds workspace-exec, row 191a ailang-delete, row 228 workspace-search/workspace-list)", len(manifest))
+	if len(manifest) != len(seToolsCases) {
+		t.Fatalf("manifest has %d tools, want %d", len(manifest), len(seToolsCases))
+	}
+	for _, c := range seToolsCases {
+		if _, ok := manifest[c.id]; !ok {
+			t.Fatalf("manifest lacks %q", c.id)
+		}
 	}
 	e, ok := manifest["workspace-exec"]
 	if !ok {

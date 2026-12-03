@@ -193,6 +193,8 @@ var seToolsCases = []seToolsCase{
 		`{"pattern":"func main","exclude":"*.txt"}`, "exclude"},
 	{"workspace-list", `{"path":"host","depth":2}`, `{"op":"list","path":"host","depth":2}`, false,
 		`{"path":"host","recursive":true}`, "recursive"},
+	{"skill-list", `{}`, `{"op":"skill_list"}`, false, `{"path":"."}`, "path"},
+	{"skill-read", `{"name":"proof","max_chars":1000}`, `{"op":"skill_read","name":"proof","max_chars":1000}`, false, `{"path":"."}`, "path"},
 }
 
 // TestSeToolsReadRangePlansAdmittedByPlanLaw is row 190 through the real
@@ -246,9 +248,15 @@ func TestSeToolsReadRangePlansAdmittedByPlanLaw(t *testing.T) {
 // a refusal is a lawful pure plan, L7).
 func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 	manifest := loadSeToolsManifest(t)
-	if len(manifest) != 12 || len(seToolsCases) != 12 {
-		t.Fatalf("manifest has %d tools, cases %d; the ailang_only lane has 8, plus row 140's workspace-exec, row 191a's ailang-delete, and row 228's workspace-search/workspace-list",
-			len(manifest), len(seToolsCases))
+	seen := map[string]bool{}
+	for _, c := range seToolsCases {
+		if seen[c.id] {
+			t.Fatalf("duplicate se-tools case for %s", c.id)
+		}
+		seen[c.id] = true
+	}
+	if len(manifest) != 14 || len(seen) != 14 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want fourteen exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -267,9 +275,16 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 					t.Fatalf("ailang-run declares %+v, want %+v", declared, seToolsRunDeclared)
 				}
 			}
-			if len(declared) != wantDeclared || declared[0].Scope != "worktree" || declared[0].Cost != 1 ||
-				e.Access.Effect != declared[0].Effect || e.Access.Scope != "worktree" || e.Access.Cost != 0 {
-				t.Fatalf("descriptor triples: access %+v declared %+v; want the effect at cost 0 and cost 1 in scope worktree", e.Access, declared)
+			scope := "worktree"
+			if c.id == "skill-list" || c.id == "skill-read" {
+				scope = "skills"
+				if e.Access.Effect != "Ailang.Discover" {
+					t.Fatalf("skills access: %+v", e.Access)
+				}
+			}
+			if len(declared) != wantDeclared || declared[0].Scope != scope || declared[0].Cost != 1 ||
+				e.Access.Effect != declared[0].Effect || e.Access.Scope != scope || e.Access.Cost != 0 {
+				t.Fatalf("descriptor triples: access %+v declared %+v; want cost 0 and cost 1 in scope %s", e.Access, declared, scope)
 			}
 
 			plan, err := parsePlan(rig.run(e, planInput(c.args)), declared)
@@ -504,6 +519,11 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 		src := string(raw)
 		got := map[string]string{}
 		for _, b := range blocks {
+			// Skills deliberately construct a skills-scope plan. Their plan
+			// bytes are pinned independently by the named Leg 2b tests.
+			if b.name == "plan construction" && (c.id == "skill-list" || c.id == "skill-read") {
+				continue
+			}
 			i := strings.Index(src, b.start)
 			if i < 0 || strings.Count(src, b.start) != 1 {
 				t.Fatalf("%s: block %q start marker found %d times", c.id, b.name, strings.Count(src, b.start))
@@ -519,7 +539,7 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 			continue
 		}
 		for _, b := range blocks {
-			if got[b.name] != first[b.name] {
+			if value, ok := got[b.name]; ok && value != first[b.name] {
 				t.Fatalf("%s's %s differs from %s's", c.id, b.name, firstID)
 			}
 		}

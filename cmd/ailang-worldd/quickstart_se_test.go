@@ -64,6 +64,11 @@ func TestQuickstartSection9FlagsMatchTheCLI(t *testing.T) {
 	if !ok {
 		t.Fatalf("serve --help has no serve flags block:\n%s", help.String())
 	}
+	wantMints := []string{
+		"session new ep1 --db /tmp/se-world/world.db --workspace-root /tmp/se-ws --preset se-tools --ttl 14400 --out /tmp/se-session",
+		`session new sk1 --db /tmp/se-world/world.db --workspace-root /tmp/se-ws --repo /tmp/se-proj --grant Ailang.Discover=skills:2 --ttl 3600 --out "$SKILL_SESSION"`,
+	}
+	var commitArgs []string
 	var serves, mints, commits int
 	for i, argv := range section9Commands(t) {
 		switch {
@@ -74,7 +79,7 @@ func TestQuickstartSection9FlagsMatchTheCLI(t *testing.T) {
 			if mints != 1 || serves != 2 {
 				t.Errorf("QUICKSTART §9 commits (command %d) before the mint and the tools serve", i)
 			}
-			assertSection9CommitLine(t, argv)
+			commitArgs = argv
 		case argv[0] == "serve":
 			serves++
 			for _, tok := range argv[1:] {
@@ -91,11 +96,8 @@ func TestQuickstartSection9FlagsMatchTheCLI(t *testing.T) {
 			}
 		case len(argv) > 1 && argv[0] == "session" && argv[1] == "new":
 			mints++
-			// Row 138 M5: the runbook provisions the session with `session new`.
-			// Its paths are swapped for a fixture (an existing store, a
-			// workspace root holding an ep1 worktree), so validation passes and
-			// the tty fence (absent here) is the first refusal: every flag and
-			// the preset parse.
+			// ep1 reuses a fixture worktree. sk1 names an existing directory
+			// for --repo, which is all validation needs before the tty fence.
 			fx := t.TempDir()
 			db := filepath.Join(fx, "world.db")
 			st, err := store.Open(db)
@@ -113,7 +115,9 @@ func TestQuickstartSection9FlagsMatchTheCLI(t *testing.T) {
 					tok = db
 				case "/tmp/se-ws":
 					tok = ws
-				case "/tmp/se-session":
+				case "/tmp/se-proj":
+					tok = fx
+				case "/tmp/se-session", `"$SKILL_SESSION"`:
 					tok = filepath.Join(fx, "session")
 				}
 				args = append(args, tok)
@@ -124,16 +128,15 @@ func TestQuickstartSection9FlagsMatchTheCLI(t *testing.T) {
 			if got != exitUsage || !strings.Contains(errw.String(), "no controlling terminal") {
 				t.Errorf("QUICKSTART §9 `session new %s` does not parse: exit %d, %s", strings.Join(argv[2:], " "), got, errw.String())
 			}
-			if strings.Join(argv, " ") != "session new ep1 --db /tmp/se-world/world.db --workspace-root /tmp/se-ws --preset se-tools --ttl 14400 --out /tmp/se-session" {
-				t.Errorf("QUICKSTART §9 session line changed: %q (the ten se-tools grants come from --preset se-tools)", strings.Join(argv, " "))
+			if line := strings.Join(argv, " "); mints <= len(wantMints) && line != wantMints[mints-1] {
+				t.Fatalf("QUICKSTART §9 session line changed: %q, want %q", line, wantMints[mints-1])
 			}
 		}
 	}
-	// serve twice (pin-only bootstrap, then with the workspace tools), one
-	// session new, then the one session-gated genesis commit.
-	if serves != 2 || mints != 1 || commits != 1 {
-		t.Fatalf("QUICKSTART §9 holds %d serve, %d session new and %d commit commands, want 2, 1 and 1", serves, mints, commits)
+	if serves != 2 || mints != len(wantMints) || commits != 1 {
+		t.Fatalf("QUICKSTART §9 holds %d serve, %d session new and %d commit commands, want 2, 2 and 1", serves, mints, commits)
 	}
+	assertSection9CommitLine(t, commitArgs)
 }
 
 // assertSection9CommitLine runs §9's commit line, with its file and its

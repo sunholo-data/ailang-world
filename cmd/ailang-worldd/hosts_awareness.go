@@ -11,6 +11,7 @@ const worldToolMap = `Your only file and shell access is World's MCP tools:
   read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)
   run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
+  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
 `
 
 const worldUsageTips = "Tips: keep ailang-read limit<=120 lines; use workspace-search (pass regex:true for RE2 patterns) and workspace-list; call workspace-exec with no command to list commands, and run go-test/go-vet sequentially (not in parallel).\n"
@@ -241,7 +242,7 @@ case "$name" in
         ;;
     esac
     ;;
-  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-run|ailang-cli|workspace-exec|workspace-search|workspace-list|builtins-search|examples-search|update_steps|ask_question|AskQuestion)
+  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-run|ailang-cli|workspace-exec|workspace-search|workspace-list|builtins-search|examples-search|skill-list|skill-read|update_steps|ask_question|AskQuestion)
     printf '{"decision":"allow"}\n'
     exit 0
     ;;

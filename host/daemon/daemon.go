@@ -254,6 +254,8 @@ type Config struct {
 	// examples-search answers NoExamplesCorpusRefusal. (The CLI defaults it to
 	// the operator's ~/.ailang/examples when that exists.)
 	ExamplesDir string
+	// SkillsDir opts into the operator knowledge corpus, outside WorkspaceRoot.
+	SkillsDir string
 	// SurfaceIndex is the optional generated index, outside WorkspaceRoot.
 	// It may appear after startup and is read anew on each request.
 	SurfaceIndex string
@@ -756,6 +758,9 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	if cfg.WorkspaceRoot == "" && (cfg.WorkspaceModuleRoot != "" || len(cfg.WorkspaceEpisodeModuleRoots) > 0 || cfg.WorkspacePackageCache != "") {
 		return nil, &StartupError{Stage: StageConfig, Detail: "--workspace-module-root, --workspace-episode-module-root and --workspace-package-cache need --workspace-root"}
 	}
+	if cfg.SkillsDir != "" && cfg.WorkspaceRoot == "" {
+		return nil, &StartupError{Stage: StageConfig, Detail: "--skills-dir needs --workspace-root"}
+	}
 	// Row 134 AC4.5: refuse a workspace root that contains the daemon's own
 	// state BEFORE taking writer authority, like the bind policy.
 	workspace := &workspaceTools{errLog: resolveErrorLog(cfg.ErrorLog)}
@@ -776,6 +781,10 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 				return nil, &StartupError{Stage: StageConfig, Detail: "the examples corpus directory is refused", Err: err}
 			}
 			workspace.examplesDir = examples
+		}
+		workspace.skillsDir, err = ResolveSkillsDir(cfg.SkillsDir, root)
+		if err != nil {
+			return nil, &StartupError{Stage: StageConfig, Detail: "the skills corpus directory is refused", Err: err}
 		}
 		def, byEp, err := resolveModuleRoots(cfg.WorkspaceModuleRoot, cfg.WorkspaceEpisodeModuleRoots, root)
 		if err != nil {

@@ -258,14 +258,15 @@ func TestSessionNewRefusesAWorkspaceRootHoldingTheStore(t *testing.T) {
 	}
 }
 
-// AC5.4: the se-tools preset is exactly the union of the (effect, scope)
-// pairs the se-tools transitions declare. Kills MUT-PRESET-DRIFT.
+// AC5.4: se-tools gives exactly the worktree-scoped declared pairs.
+// Row 272's skills scope requires its own opt-in grant.
 func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "packages", "se-tools", "transitions.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var manifest []struct {
+		ID              string `json:"id"`
 		DeclaredEffects []struct {
 			Effect string `json:"effect"`
 			Scope  string `json:"scope"`
@@ -275,10 +276,19 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{}
+	var skills []string
 	for _, d := range manifest {
 		for _, e := range d.DeclaredEffects {
+			if e.Scope == "skills" && e.Effect == "Ailang.Discover" {
+				skills = append(skills, d.ID)
+				continue
+			}
 			want[e.Effect+"@"+e.Scope] = true
 		}
+	}
+	sort.Strings(skills)
+	if strings.Join(skills, ",") != "skill-list,skill-read" {
+		t.Fatalf("opt-in skills descriptors: got %v, want skill-list and skill-read", skills)
 	}
 	if len(manifest) == 0 || len(want) == 0 {
 		t.Fatal("instrument failure: the manifest declares no effects")

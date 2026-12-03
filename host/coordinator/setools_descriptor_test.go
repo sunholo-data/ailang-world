@@ -20,9 +20,9 @@ const descriptorBaselineSHA = "240840ca9a0f8f4c60ac159dd78fce26a6c681200e8a10c64
 var descriptorFloorIDs = []string{"ailang-check", "ailang-cli", "ailang-edit", "ailang-read", "ailang-run", "ailang-write", "builtins-search", "examples-search"}
 
 // descriptorAddedIDs are the tools added after the baseline: row 191a's
-// ailang-delete and row 228 M2's workspace-search / workspace-list. Each is
+// ailang-delete, row 228's workspace tools and row 272's skills. Each is
 // checked field by field in TestSeToolsDescriptorCompaction.
-var descriptorAddedIDs = []string{"ailang-delete", "workspace-list", "workspace-search"}
+var descriptorAddedIDs = []string{"ailang-delete", "skill-list", "skill-read", "workspace-list", "workspace-search"}
 
 // applyPostBaselineRows patches the immutable baseline with the reviewed
 // non-description changes made after it, each written out here independently
@@ -50,7 +50,7 @@ func applyPostBaselineRows(t *testing.T, base []map[string]any) {
 }
 
 // checkAddedDescriptor validates tools added after the immutable baseline:
-// row 191a's ailang-delete and row 228 M2's workspace-search / workspace-list.
+// delete, Go-native workspace reads and operator knowledge skills.
 func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[string]any) {
 	t.Helper()
 	id, _ := e["id"].(string)
@@ -101,6 +101,24 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 		sort.Strings(gotProps)
 		if schema["additionalProperties"] != false || !reflect.DeepEqual(gotProps, wantProps) {
 			t.Errorf("%s inputSchema props=%v additionalProperties=%v, want %v / false", id, gotProps, schema["additionalProperties"], wantProps)
+		}
+	case "skill-list", "skill-read":
+		wantAccess := map[string]any{"effect": "Ailang.Discover", "scope": "skills", "cost": float64(0)}
+		wantDeclared := []any{map[string]any{"effect": "Ailang.Discover", "scope": "skills", "cost": float64(1)}}
+		if !reflect.DeepEqual(e["access"], wantAccess) || !reflect.DeepEqual(e["declaredEffects"], wantDeclared) {
+			t.Errorf("%s skill descriptor triple: %v / %v", id, e["access"], e["declaredEffects"])
+		}
+		wantFile := "packages/se-tools/se_tools/" + strings.ReplaceAll(id, "-", "_") + ".ail"
+		if e["transitionFnFile"] != wantFile || !strings.Contains(fmt.Sprint(e["description"]), "Ailang.Discover/skills") {
+			t.Errorf("%s skill descriptor source or description: %v", id, e)
+		}
+		gotInput := e["inputSchema"].(map[string]any)
+		props := gotInput["properties"].(map[string]any)
+		if gotInput["type"] != "object" || gotInput["additionalProperties"] != false ||
+			(id == "skill-list" && len(props) != 0) ||
+			(id == "skill-read" && (len(props) != 2 || props["name"] == nil || props["max_chars"] == nil ||
+				!reflect.DeepEqual(gotInput["required"], []any{"name"}))) {
+			t.Errorf("%s skill descriptor arguments: %v", id, gotInput)
 		}
 	default:
 		t.Errorf("unexpected added descriptor %q", id)

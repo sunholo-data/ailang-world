@@ -94,6 +94,7 @@ type workspaceTools struct {
 	// examplesDir is the canonical --examples-dir, "" when none is configured
 	// (examples-search then refuses, broker.NoExamplesCorpusRefusal).
 	examplesDir string
+	skillsDir   string
 	// runCaps is the operator's ailang-run allowlist (row 135 §4.6), handed
 	// to every episode's handler; the zero value admits IO/FS runs only.
 	runCaps broker.RunCapsConfig
@@ -485,6 +486,56 @@ func resolveExamplesDir(dir, canonicalRoot string) (string, error) {
 	return resolved, nil
 }
 
+// ResolveSkillsDir canonicalises the opt-in corpus and keeps it outside the
+// agent-writable workspace. An unset corpus is represented by an empty path.
+func ResolveSkillsDir(dir, workspaceRoot string) (string, error) {
+	if dir == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("resolve --skills-dir: %w", err)
+	}
+	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("--skills-dir %q is not a directory", dir)
+	}
+	root, err := filepath.Abs(workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	// Check the selected path and the captured canonical result. Re-resolving
+	// the selected path alone could see a different operator symlink target.
+	for _, candidate := range []string{abs, resolved} {
+		if err := broker.CheckPolicyOutsideRoot(candidate, root); err != nil {
+			return "", &WorkspaceStateError{What: "the skills corpus is inside --workspace-root", Err: err}
+		}
+	}
+	// A case-insensitive filesystem can spell the same workspace with
+	// different bytes. Compare the canonical corpus ancestry by identity too.
+	workspace, err := os.Stat(root)
+	if err != nil {
+		return "", err
+	}
+	for ancestor := resolved; ; ancestor = filepath.Dir(ancestor) {
+		info, err := os.Stat(ancestor)
+		if err != nil {
+			return "", err
+		}
+		if os.SameFile(info, workspace) {
+			err := &broker.PolicyInsideWorkspaceError{Path: resolved, Root: root}
+			return "", &WorkspaceStateError{What: "the skills corpus is inside --workspace-root", Err: err}
+		}
+		if ancestor == filepath.Dir(ancestor) {
+			break
+		}
+	}
+	return resolved, nil
+}
+
 // canonicalStateDir is <db-dir> with symlinks resolved (it exists once the
 // store is open; before that its parent may be all that exists).
 func canonicalStateDir(dbPath string) (string, error) {
@@ -779,7 +830,7 @@ func (w *workspaceTools) buildAilangHandler(ctx context.Context, episodeID, sand
 	}
 	h, err := broker.NewAilangToolHandler(ctx, broker.AilangToolConfig{
 		Bin: w.bin, BinRef: w.binRef, PolicyPath: policyPath, Root: sandbox, CacheDir: cacheDir,
-		Protected: protected, ExamplesDir: w.examplesDir, RunCaps: w.runCaps, PackageCacheDigest: w.packageCacheDigest,
+		Protected: protected, ExamplesDir: w.examplesDir, SkillsDir: w.skillsDir, RunCaps: w.runCaps, PackageCacheDigest: w.packageCacheDigest,
 	})
 	if err != nil {
 		return nil, err

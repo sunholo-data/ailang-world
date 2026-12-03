@@ -44,7 +44,7 @@ package main
 // the worktree itself rather than from a column a schema bump would add.
 // It binds only here, at mint; git episodes are unchanged.
 //
-// The se-tools preset is the union of packages/se-tools/transitions.json's
+// The se-tools preset covers the manifest's worktree-scoped
 // declaredEffects (effect, scope); TestSessionNewPresetEqualsDeclaredEffects
 // re-derives it from the manifest (MUT-PRESET-DRIFT).
 
@@ -146,8 +146,8 @@ An episode whose <workspace-root>/<episode> exists but is not a git worktree
 true with --json). --workspace-root defaults to ~/.ailang/world-ws.
 `
 
-// sePresetGrants is the se-tools preset: the union of the (effect, scope)
-// pairs packages/se-tools/transitions.json declares.
+// sePresetGrants covers the worktree (effect, scope) pairs from the se-tools
+// manifest. Operator knowledge skills require an explicit skills-scope grant.
 var sePresetGrants = []broker.Capability{
 	{Effect: broker.EffectWorkspaceRead, Scope: "worktree"},
 	{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"},

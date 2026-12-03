@@ -41,7 +41,7 @@ import (
 const doctorHelp = `usage: ailang-worldd [--addr <url>] doctor [--db <path>] [--workspace-root <dir>]
            [--session <file>] [--host <claude|codex|pi>] [--hosts-dir <dir>]
            [--profile <exec profile json>] [--json] [--quick] [--credentials-db <path>]
-           [--interpreter-dir <dir>] [--tools-dir <dir>] [--examples-dir <dir>] [--online]
+           [--interpreter-dir <dir>] [--tools-dir <dir>] [--examples-dir <dir>] [--skills-dir <dir>] [--online]
 
 Checks this machine for everything World needs, read-only, and prints one
 line per check: ✓ fine, ! worth knowing (with a fix), ✗ broken (with a fix).
@@ -155,6 +155,7 @@ func runDoctor(addr string, args []string, stdout, stderr io.Writer) int {
 	wsRoot := fs.String("workspace-root", def.workspaceRoot, "workspace root")
 	interpDir := fs.String("interpreter-dir", def.interpDir, "interpreter pin directory")
 	toolsDir := fs.String("tools-dir", def.toolsDir, "tool pin parent directory")
+	skillsDir := fs.String("skills-dir", "", "operator knowledge skills corpus (opt-in)")
 	examplesDir := fs.String("examples-dir", "", "examples corpus (default ~/.ailang/examples)")
 	session := fs.String("session", "", "session token file (0600)")
 	host := fs.String("host", "", "claude, codex or pi")
@@ -210,6 +211,7 @@ func runDoctor(addr string, args []string, stdout, stderr io.Writer) int {
 		roles := doctorPins(r, *interpDir, *toolsDir)
 		doctorStore(r, *db, healthDB)
 		doctorExamples(r, resolveExamplesDefault(*examplesDir, os.UserHomeDir))
+		doctorSkills(r, *skillsDir, *wsRoot)
 		doctorWorkspace(r, *wsRoot, *db)
 		if *online {
 			doctorOnline(r, roles)
@@ -454,6 +456,18 @@ func doctorExamples(r *doctorReport, dir string) {
 		return
 	}
 	r.add(markOK, "examples", fmt.Sprintf("%d .ail files in %s", n, dir), "")
+}
+
+func doctorSkills(r *doctorReport, dir, workspaceRoot string) {
+	resolved, err := daemon.ResolveSkillsDir(dir, workspaceRoot)
+	switch {
+	case err != nil:
+		r.add(markFail, "skills", err.Error(), "pass a --skills-dir outside --workspace-root")
+	case resolved == "":
+		r.add(markOK, "skills", "operator skills corpus is disabled", "")
+	default:
+		r.add(markOK, "skills", resolved, "")
+	}
 }
 
 // workspaceEpisodePattern is the daemon's episode grammar (host/daemon

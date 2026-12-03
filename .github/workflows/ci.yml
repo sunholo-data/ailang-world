@@ -596,6 +596,8 @@ jobs:
               TestAilangRunCapsOnTheToolBinary \
               TestSeToolsE2EBinaryVersions \
               TestSeToolsDescriptorLiveExactEight \
+              TestSkillToolsEndToEnd \
+              TestSkillToolsAbsentUnderWorktreeDiscoverOnly \
               TestSeToolsMCPVisibilityFollowsGrants \
               TestSeToolsA2AEndToEnd \
               TestSeToolsRunBenchmarkTasksEndToEnd \
