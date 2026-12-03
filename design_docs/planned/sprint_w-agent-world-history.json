@@ -1,0 +1,2449 @@
+{
+  "design_doc": "design_docs/planned/w-agent-world-history.md",
+  "design_revision": "r2 (ratified narrow-refinement carve-out)",
+  "queue_row": 273,
+  "phase": "sprint-plan",
+  "iteration": 480,
+  "sprint": "S2",
+  "sprint_number": 2,
+  "sprint_id": "w-agent-world-history",
+  "sprint_plan": "design_docs/planned/w-agent-world-history-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "8023871f4924cc72c076e3c3a7e0e52daef98e72",
+  "previous_sprint": "w-agent-world-context-s1 (iteration 479, PR #812)",
+  "status": "FINAL",
+  "executor_form": "Extract bash apply; verify TOOLS.sha256; apply increments and verify snapshots",
+  "outcome": "A",
+  "outcome_reason": "Three cumulative milestones, including the opt-in history scope and exact default censuses.",
+  "gate": "Paired outside tests and compiled outside mutants before executor",
+  "tools_manifest_sha256": "3b4848711771f8285d708ebb816cd6044f786851a284c7a7b0190299484a5218",
+  "pending_outside": "/Users/voightkampff/.ailang/state/world-iter480/plan-scratch/pending-outside.txt",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Contracted history capsule, descriptor and gate",
+      "files": 5,
+      "added": 434,
+      "deleted": 6,
+      "git_cumulative_numstat": {
+        "files": 5,
+        "added": 434,
+        "deleted": 6
+      },
+      "changed_lines_cumulative": 440,
+      "increment": 440,
+      "cumulative_numstat": {
+        "files": 5,
+        "added": 434,
+        "deleted": 6
+      },
+      "unfiltered_lines": 440,
+      "sketch_lines": 0,
+      "executor_fence": "M1.patch",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "host/coordinator/setools_descriptor_test.go",
+        "host/coordinator/setools_package_test.go",
+        "packages/se-tools/se_tools/world_history.ail",
+        "packages/se-tools/transitions.json",
+        "scripts/verify_ail.sh"
+      ],
+      "patch_sha256": "861dead27938f1d24135398815617601de01880c43dddd1b2b24cb69b9517d36"
+    },
+    {
+      "id": "M2",
+      "title": "Bounded read, resolver, routing and adversarial tests",
+      "files": 14,
+      "added": 1713,
+      "deleted": 26,
+      "git_cumulative_numstat": {
+        "files": 19,
+        "added": 2147,
+        "deleted": 32
+      },
+      "changed_lines_cumulative": 2179,
+      "increment": 1739,
+      "cumulative_numstat": {
+        "files": 19,
+        "added": 2147,
+        "deleted": 32
+      },
+      "unfiltered_lines": 1739,
+      "sketch_lines": 0,
+      "executor_fence": "M2.patch",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "design_docs/semantic-laws.json",
+        "host/coordinator/coordinator.go",
+        "host/daemon/daemon.go",
+        "host/daemon/episode_context.go",
+        "host/daemon/episode_context_test.go",
+        "host/daemon/episode_start.go",
+        "host/daemon/workspace.go",
+        "host/daemon/world_history.go",
+        "host/daemon/world_history_law_drift_test.go",
+        "host/daemon/world_history_test.go",
+        "host/projection/mcp.go",
+        "host/projection/projection.go",
+        "host/store/credentials.go",
+        "host/store/credentials_test.go"
+      ],
+      "patch_sha256": "d7734e406d04057aeaef76251aae10bee53afa3ccbdf2bce17ea0bcf5696972f"
+    },
+    {
+      "id": "M3",
+      "title": "Harness mirrors, exact tool censuses, sentinel and QUICKSTART",
+      "files": 17,
+      "added": 288,
+      "deleted": 26,
+      "git_cumulative_numstat": {
+        "files": 36,
+        "added": 2435,
+        "deleted": 58
+      },
+      "changed_lines_cumulative": 2493,
+      "increment": 314,
+      "cumulative_numstat": {
+        "files": 36,
+        "added": 2435,
+        "deleted": 58
+      },
+      "unfiltered_lines": 314,
+      "sketch_lines": 0,
+      "executor_fence": "M3.patch",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        ".github/workflows/ci.yml",
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "cmd/ailang-worldd/episode.go",
+        "cmd/ailang-worldd/episode_test.go",
+        "cmd/ailang-worldd/hosts_awareness.go",
+        "cmd/ailang-worldd/mcp_stdio.go",
+        "cmd/ailang-worldd/mcp_stdio_test.go",
+        "cmd/ailang-worldd/session_new_test.go",
+        "cmd/world-publish/setools_manifest_test.go",
+        "docs/QUICKSTART.md",
+        "host/daemon/setools_descriptor_test.go",
+        "host/daemon/setools_e2e_test.go",
+        "host/daemon/world_history_mcp_test.go",
+        "host/verifygate/module_manifest_gate_test.go",
+        "scripts/floor/test_arms.py",
+        "scripts/trial/testdata/launch_vectors.json",
+        "scripts/trial/trial.py"
+      ],
+      "patch_sha256": "0757b33784fb9f29e73092464c5cd054013aabdf1f5a9f30eb4d17aaa694b0c1"
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "A01-plan-path",
+      "pkg": "",
+      "name": "main_test_1",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          144,
+          "1e709e34fbab"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A02-plan-row",
+      "pkg": "",
+      "name": "main_test_2",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          143,
+          "880feb11fd35"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A03-plan-pr",
+      "pkg": "",
+      "name": "main_test_3",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          143,
+          "c430bdb29c9c"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A04-plan-episode",
+      "pkg": "",
+      "name": "main_test_4",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          144,
+          "d8f6a60f2bab"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A05-capsule-refusal",
+      "pkg": "",
+      "name": "main_test_6",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          138,
+          "95ed6c703de6"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A06-capsule-surrogate",
+      "pkg": "",
+      "name": "main_test_47",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "inline status fail",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          296,
+          "b6afe8151a80"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A07-required-law",
+      "pkg": "",
+      "name": "REQUIRED_VERIFIED/opAllowed",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "opAllowed) MISSING",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          88,
+          "fcfe315228f1"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A08-required-vector",
+      "pkg": "",
+      "name": "SE_TESTS/main_test_53",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_53=MISSING",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          291,
+          "2ff06efb3409"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A09-module-membership",
+      "pkg": "",
+      "name": "LEG1_MODULES/world_history",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "differs from the LEG1_MODULES allowlist",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/verify_ail.sh",
+          208,
+          "b1a7cd6b1925"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A10-descriptor-schema",
+      "pkg": "host/coordinator",
+      "name": "TestSeToolsDescriptorCompaction",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history descriptor input",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1231,
+          "c7b7ad11104a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B01-router-s1",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceReadRouterDispatchesByScope",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "scope history routed",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          35,
+          "a724cf4f1b0f"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B02-router-unknown",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceReadRouterDispatchesByScope",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "unknown scope",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          35,
+          "30cc79a3781a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B03-direct-effect",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/scope-effect",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          110,
+          "d1b11d93e8e6"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B04-direct-scope",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/scope-scope",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          110,
+          "d1b11d93e8e6"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B05-payload-object",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/payload-object",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          217,
+          "478d67f72dbe"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B06-payload-duplicate",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/payload-duplicate",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          197,
+          "b3fb34b2c1ad"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B07-payload-trailing",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/payload-trailing",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          209,
+          "2d0fd07c7b15"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B08-op-missing",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/payload-op-missing",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          217,
+          "478d67f72dbe"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B09-op-type",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/payload-op-type",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          217,
+          "478d67f72dbe"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B10-op-s1",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/op/s1",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          222,
+          "3abee96ac0eb"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B11-op-empty",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/op/empty",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          222,
+          "3abee96ac0eb"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B12-op-echo",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/op/hostile",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          223,
+          "fa2f9535b416"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B13-args-none",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-none",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          237,
+          "0000eb47a76e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B14-args-many",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-multiple",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          237,
+          "0000eb47a76e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B15-args-key",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-key/repo",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          227,
+          "fc35b6e79c51"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B16-args-null",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-null",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          240,
+          "44c336358104"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B17-args-type",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-type",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          240,
+          "44c336358104"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B18-args-row",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-row/zero-padding",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          315,
+          "994e7f2d3628"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B19-args-episode",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-episode/qualified",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          335,
+          "e503f189ed91"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B20-pr-decimal",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-pr-integer/decimal",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          242,
+          "843afebb4041"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B21-pr-exponent",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-pr-integer/exponent",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          242,
+          "843afebb4041"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B22-pr-string",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-pr-integer/string",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          242,
+          "3788d734bbd2"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B23-pr-min",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-pr-zero",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          301,
+          "6131c681fc64"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B24-pr-max",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-pr-over-max",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          301,
+          "6131c681fc64"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-empty",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/empty",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          342,
+          "460a9564beb6"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-absolute",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/absolute",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          343,
+          "67cd53838f22"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-dash",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/dash",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          343,
+          "72b781b4e814"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-drive",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/drive",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          344,
+          "b2fa53b98584"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-backslash",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/backslash",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          344,
+          "b2fa53b98584"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-trailing",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/trailing",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          344,
+          "a81815b98937"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-repeated",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/repeated",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          344,
+          "0c0df1432c54"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-dot",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/dot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          348,
+          "1ca3c274b6f0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-dotdot",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/dotdot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          348,
+          "1ca3c274b6f0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-control",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/control",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          342,
+          "c7d7846885f0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-format",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/format",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          342,
+          "c7d7846885f0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-scalars",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/scalars",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          342,
+          "23f78b4d068b"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-utf8",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/invalid-utf8",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          257,
+          "ff01a4b9b2db"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-surrogate",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/lone-surrogate",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          262,
+          "dde9b54c43a1"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B25-path-magic",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/args-path/magic",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          344,
+          "b2fa53b98584"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B26-offline-fallback",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/offline",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          125,
+          "94460638abb3"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B27-index-empty-success",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/no-index",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          125,
+          "94460638abb3"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B28-guess-repo",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/no-start",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          135,
+          "353757c732ba"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B29-fold-store-error",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/start-read-error",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          135,
+          "353757c732ba"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B30-clean-fallback",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/repo-symlink-error",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          140,
+          "6e249ce3395a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B31-inline-resolver",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/repo-resolve-deadline",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "resolver flight bound",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          140,
+          "6e249ce3395a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B32-single-flight",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/repo-resolve-deadline",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "resolver flight bound",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          61,
+          "d9233bce1840"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B33-retry-start",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/concurrent-mint",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "one live-context attempt",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          130,
+          "f46347f9029a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B34-unresolved-path",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryBoundRepo/via-link",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history success",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          150,
+          "cbde3681bba2"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B35-gate-on-overlay",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryStartBeforeReconcile",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history success",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          164,
+          "22ce2e84b944"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B36-use-parent-budget",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/start-read-deadline",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "start deadline",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          130,
+          "f46347f9029a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B37-use-late-read",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/start-read-deadline",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          130,
+          "dcf0b49b3aec"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B38-legacy-schema",
+      "pkg": "host/store",
+      "name": "TestCredentialsReadOnlyContext/schema-cancellation",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "schema query ignored its child context",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/store/credentials.go",
+          374,
+          "837d328d1058"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B39-busy-timeout",
+      "pkg": "host/store",
+      "name": "TestCredentialsReadOnlyContext/live",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history busy timeout",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/store/credentials.go",
+          311,
+          "7bb93c9f66d0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B40-unfollowed-substitute",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/repo-not-followed",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          155,
+          "20b679adcd94"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B41-partition-substitute",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/partition-unavailable",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          165,
+          "1191cdbad602"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B42-canceled-success",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/deadline/expired",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history refusal:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          115,
+          "8269686cdbc0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B43-canceled-scan",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryRefusals/deadline/projection",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "in-scan cancellation returned data",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          525,
+          "f4fb71d00595"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B44-cross-partition",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryBoundRepo/caller-b",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "bound partition",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          165,
+          "1191cdbad602"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B45-alias-start-key",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryBoundRepo/bound-start-key",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history success",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          130,
+          "f46347f9029a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B46-target-repo",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryEpisodePrivacy",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode miss differs",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          459,
+          "441dccfe513d"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B47-open-episode",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryEpisodePrivacy",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode miss differs",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          453,
+          "b4bed95c0e07"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B48-partial-complete",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "partial hit and exact coverage",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          543,
+          "6a194896a2bc"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B49-missing-complete",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "partial hit and exact coverage",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          543,
+          "6a194896a2bc"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B50-drop-partial-positive",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "partial hit and exact coverage",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          551,
+          "5ff0727e388e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B51-glob",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "incomplete literal miss",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          481,
+          "ca3e64dfd7e3"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B52-prefix",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "incomplete literal miss",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          481,
+          "ca3e64dfd7e3"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B53-order-reverse",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          475,
+          "cbb0add1e529"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B54-order-tie",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          475,
+          "cbb0add1e529"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B55-order-index-first",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          475,
+          "cbb0add1e529"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B56-order-step-clock",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          532,
+          "65ce04a36666"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B57-result-cap",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          304,
+          "f65d4c664286"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B58-total-omitted",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          426,
+          "a93595c783f4"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B59-truncation-flag",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryOrderCap",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "ordered merge ids or cap wrong",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          561,
+          "b95ecf5e0a2b"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B60-sanitize",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryText",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history text sanitization",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          574,
+          "cd480df66fe4"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B61-text-wrapper",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryText",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history text wrapper",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          386,
+          "59c37de80bce"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B62-branch-cap",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryText",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history text sanitization",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          574,
+          "d7f144ba38c1"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B63-title-cap",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryText",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "expanded title exceeded cap",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          574,
+          "cd480df66fe4"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B64-raw-state",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryText",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "history success",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          610,
+          "646ac91fc733"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B65-second-snapshot",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistorySingleSnapshot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "single publication",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          172,
+          "d72df0571ddb"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B66-force-fresh",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistorySingleSnapshot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "single publication",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          499,
+          "2a875cdc6200"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B67-stale-complete",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistorySingleSnapshot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "single publication",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          378,
+          "b6dada21f8ea"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B68-note-omitted",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "explicit null note and complete window",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          431,
+          "b6870121c863"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B69-note-empty",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistorySingleSnapshot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "stale note precedence",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          604,
+          "6604bf15351b"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B70-note-priority",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryEpisodePrivacy",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode miss differs",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          595,
+          "15b1f35fe960"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B71-note-alias",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryEpisodePrivacy",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode miss differs",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          33,
+          "4d7da19479b6"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B72-note-path-miss",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "incomplete literal miss",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          34,
+          "93683cfdee8c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B73-note-path-hit",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "partial hit and exact coverage",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          35,
+          "05708e15bf62"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B74-note-stale",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistorySingleSnapshot",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "stale note precedence",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          36,
+          "305682f8ad3b"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B75-retarget-cache",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryBoundRepo/symlink-retarget",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "retarget did not re-resolve",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          68,
+          "9a914b2e4640"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B76-source-vector-delete",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryLawDrift",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "source vectors",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          66,
+          "feee0ea502ca"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B77-source-vector-value",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryLawDrift",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "Go twin disagrees",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          66,
+          "fc6c663056a1"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B78-kind-step-only",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryPathCoverage",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "partial hit and exact coverage",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/world_history.go",
+          529,
+          "aef951a2802d"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C01-agy-headless",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAgyGatesAdmitWorldHistory",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode gate",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/mcp_stdio.go",
+          416,
+          "d9df3458c6c4"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C01-agy-interactive",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAgyGatesAdmitWorldHistory",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode gate",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/hosts_awareness.go",
+          247,
+          "d9df3458c6c4"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C02-claude-scope",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeToolEffectsMatchTheManifest",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "tool table",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/episode.go",
+          162,
+          "e02dff4df9a1"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C03-default-exposure",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeStartDefaultGrantsAndAllowedTools",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "default allowed tools",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/episode.go",
+          162,
+          "e02dff4df9a1"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C04-opts-census",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "opt-in history descriptor",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1286,
+          "24f0cb9e553f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C05-publisher-census",
+      "pkg": "cmd/world-publish",
+      "name": "TestSeToolsManifestPublishes",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "published 17 descriptors",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/world-publish/setools_manifest_test.go",
+          66,
+          "851afd80eebc"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C05-daemon-census",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsDescriptorLiveExactEight",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "live exact census",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/setools_descriptor_test.go",
+          21,
+          "5f9018fe3240"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C05-cli-census",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "PublishSet IDs",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/cliwalk_e2e_test.go",
+          44,
+          "f6801214ed04"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C06-marker",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestRejectsStrayModule",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "pristine",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/verifygate/module_manifest_gate_test.go",
+          221,
+          "0146df161d3d"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C07-empty-allowlist",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestEmptyAllowlistFailsLoudly",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "copied-script mutation anchor count=0",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/verifygate/module_manifest_gate_test.go",
+          622,
+          "b1a7cd6b1925"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C08-vector",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestLaunchSharedVectors",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "context",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/trial/testdata/launch_vectors.json",
+          31,
+          "c7a103b1bd6c"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C09-trial-mirror",
+      "pkg": "",
+      "name": "test_world_context_text_matches_hosts_init",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "AssertionError",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/trial/trial.py",
+          187,
+          "4f5051da610a"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C10-floor-extension",
+      "pkg": "",
+      "name": "test_the_served_tools_left_out_are_the_reviewed_extensions",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "AssertionError",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/floor/test_arms.py",
+          73,
+          "9af6a57aaaab"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C11-ci-sentinel",
+      "pkg": "",
+      "name": "ci-proof world-history PASS and no SKIP",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "real-binary sentinel census drift",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          ".github/workflows/ci.yml",
+          604,
+          "194dc5e9ca9f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C12-quickstart-payload",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "docs/QUICKSTART.md",
+          1006,
+          "f0d0a614691e"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C13-quickstart-publish",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestQuickstartAttendedStepsBoxMatchesSection9",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "publish 17 transitions",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "docs/QUICKSTART.md",
+          783,
+          "ce8105d6a0a5"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-access-worktree",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history scope census",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1280,
+          "fe819cb74b16"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-access-episode",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history scope census",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1280,
+          "fe819cb74b16"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-effect-worktree",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1286,
+          "24f0cb9e553f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-effect-episode",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1286,
+          "24f0cb9e553f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-effect-cost",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1286,
+          "24f0cb9e553f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C15-lossy-mcp",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "wire selector refusal",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/projection/mcp.go",
+          103,
+          "4f803016be2e"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C16-ledger-cost",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/world_history.ail",
+          143,
+          "c430bdb29c9c"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C17-drop-bound-handler",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "history QUICKSTART payload",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/daemon.go",
+          875,
+          "9b2963c543eb"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C18-lossy-a2a",
+      "pkg": "host/daemon",
+      "name": "TestWorldHistoryMCP/a2a-numeric-token",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "A2A wire selector refusal",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/projection/projection.go",
+          365,
+          "364fde7d8e00"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B79-law-inventory",
+      "pkg": "",
+      "name": "semantic_share.sh history binding",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "names law historyUnknown",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "design_docs/semantic-laws.json",
+          5,
+          "6289174853f2"
+        ]
+      ]
+    }
+  ],
+  "mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter480/plan-scratch/mutants.ledger",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter480/plan-scratch/stem-list.txt",
+  "census_sites": "/Users/voightkampff/.ailang/state/world-iter480/plan-scratch/census-sites-moved.txt"
+}
