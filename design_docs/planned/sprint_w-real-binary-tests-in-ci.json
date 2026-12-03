@@ -1,0 +1,1542 @@
+{
+  "design_doc": "design_docs/world-mission.md",
+  "design_revision": "Attended queue row 287 (2026-11-30), subsumes row 271",
+  "queue_row": 287,
+  "phase": "sprint-plan",
+  "iteration": 477,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-real-binary-tests-in-ci",
+  "sprint_plan": "design_docs/planned/w-real-binary-tests-in-ci-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "03be0f57934eeb61cfe1c6c08663c2c0e790e854",
+  "previous_sprint": "none (first sprint for queue row 287)",
+  "executor_form": "Extract Appendix T bash apply, verify TOOLS.sha256, apply compiled incremental patches with /usr/bin/patch -p1 -E",
+  "cap_changed_lines": 1400,
+  "outcome": "A",
+  "gate": "controller outside acceptance and merge-CI evidence pending",
+  "outcome_reason": "Three compiled milestones with successful snapshot round-trips and 17 measured local mutation kills. All 44 listener variants await the controller. No cuts.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Restore exact se-tools expectations",
+      "files": 3,
+      "added": 36,
+      "deleted": 12,
+      "changed_lines_cumulative": 48,
+      "increment": 48,
+      "unfiltered_lines": 48,
+      "sketch_lines": 0,
+      "executor_fence": "M1.patch",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "host/daemon/setools_descriptor_test.go",
+        "host/daemon/setools_e2e_test.go"
+      ],
+      "patch_sha256": "215e5cf369f3cf63d52d9e0a320bc85723a1287d7d100968c20bb2eff033816f"
+    },
+    {
+      "id": "M2",
+      "title": "Keep scanner traffic out of request witnesses",
+      "files": 14,
+      "added": 270,
+      "deleted": 39,
+      "changed_lines_cumulative": 357,
+      "increment": 309,
+      "unfiltered_lines": 309,
+      "sketch_lines": 0,
+      "executor_fence": "M2.patch",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "cmd/ailang-worldd/approve_decide_artifact_test.go",
+        "cmd/ailang-worldd/approve_decide_jgaps_test.go",
+        "cmd/ailang-worldd/approve_decide_rig_test.go",
+        "cmd/ailang-worldd/demo_test.go",
+        "cmd/ailang-worldd/episode_report_test.go",
+        "cmd/ailang-worldd/mcpclient_test.go",
+        "cmd/ailang-worldd/quickstart_se_test.go",
+        "host/broker/handlers_ailang_run_test.go",
+        "host/broker/registry_publish_test.go",
+        "host/broker/registry_reconcile_test.go",
+        "host/daemon/mcp_budget_test.go",
+        "host/daemon/setools_run_e2e_test.go",
+        "host/testhttp/scanner.go",
+        "host/testhttp/scanner_test.go"
+      ],
+      "patch_sha256": "56338e884403f1c0bae2ab932cf340eb3a8209233f1eeed7bdae6a40007333d9"
+    },
+    {
+      "id": "M3",
+      "title": "Make skipped real-binary tests fail CI",
+      "files": 5,
+      "added": 100,
+      "deleted": 12,
+      "changed_lines_cumulative": 469,
+      "increment": 112,
+      "unfiltered_lines": 112,
+      "sketch_lines": 0,
+      "executor_fence": "M3.patch",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        ".github/workflows/ci.yml",
+        "cmd/ailang-worldd/demo_test.go",
+        "host/verifygate/ail_binary_gate_test.go",
+        "host/verifygate/mission_config_gate_test.go",
+        "host/verifygate/toolchain_pin_gate_test.go"
+      ],
+      "patch_sha256": "bf0e2ef67cd534a4b0520b278da14862cc75288c99ce4300fe4a76c9469e9611"
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestSeToolsDescriptorLiveExactEight",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsDescriptorLiveExactEight",
+      "selector": "^TestSeToolsDescriptorLiveExactEight$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "live exact census:",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 11 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_descriptor_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "ADD-READ-TOOL--TestSeToolsDescriptorLiveExactEight",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsDescriptorLiveExactEight",
+      "selector": "^TestSeToolsDescriptorLiveExactEight$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Publish a valid thirteenth transition by cloning workspace-search with ID workspace-extra.",
+      "marker": "live exact census:",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 13 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_descriptor_test.go"
+      ],
+      "manifest": "extra",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "RENAME-SEARCH--TestSeToolsDescriptorLiveExactEight",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsDescriptorLiveExactEight",
+      "selector": "^TestSeToolsDescriptorLiveExactEight$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Change workspace-search to workspace-extra at the same cardinality.",
+      "marker": "live exact census: missing",
+      "edits": [],
+      "covers": [
+        "host/daemon/setools_descriptor_test.go"
+      ],
+      "manifest": "rename",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestSeToolsMCPVisibilityFollowsGrants",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsMCPVisibilityFollowsGrants",
+      "selector": "^TestSeToolsMCPVisibilityFollowsGrants$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "Read-only tools/list =",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 11 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "ADD-READ-TOOL--TestSeToolsMCPVisibilityFollowsGrants",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsMCPVisibilityFollowsGrants",
+      "selector": "^TestSeToolsMCPVisibilityFollowsGrants$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Publish a valid thirteenth transition by cloning workspace-search with ID workspace-extra.",
+      "marker": "Read-only tools/list =",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 13 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_e2e_test.go"
+      ],
+      "manifest": "extra",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestSeToolsA2AEndToEnd",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsA2AEndToEnd",
+      "selector": "^TestSeToolsA2AEndToEnd$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "Read-only skills =",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 11 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "ADD-READ-TOOL--TestSeToolsA2AEndToEnd",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsA2AEndToEnd",
+      "selector": "^TestSeToolsA2AEndToEnd$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Publish a valid thirteenth transition by cloning workspace-search with ID workspace-extra.",
+      "marker": "Read-only skills =",
+      "edits": [
+        [
+          "host/daemon/setools_e2e_test.go",
+          "if err != nil || res.Revision != 1 || len(changes) != len(seToolNames) {",
+          "if err != nil || res.Revision != 1 || len(changes) != 13 {"
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_e2e_test.go"
+      ],
+      "manifest": "extra",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestCLIAgainstSeToolsDaemon",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "selector": "^TestCLIAgainstSeToolsDaemon$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "ADD-READ-TOOL--TestCLIAgainstSeToolsDaemon",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "selector": "^TestCLIAgainstSeToolsDaemon$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Publish a valid thirteenth transition by cloning workspace-search with ID workspace-extra.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "extra",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "RENAME-SEARCH--TestCLIAgainstSeToolsDaemon",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "selector": "^TestCLIAgainstSeToolsDaemon$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Change workspace-search to workspace-extra at the same cardinality.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "rename",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestCLINoGenesisIsNoWorldHead",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLINoGenesisIsNoWorldHead",
+      "selector": "^TestCLINoGenesisIsNoWorldHead$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedApprovalPacket--single-approval",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedApprovalPacket/single-approval",
+      "selector": "^TestDemoSeedApprovalPacket$/^single\\-approval$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedApprovalPacket--no-human-budget",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedApprovalPacket/no-human-budget",
+      "selector": "^TestDemoSeedApprovalPacket$/^no\\-human\\-budget$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedApprovalPacket--extra-effect-refused",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedApprovalPacket/extra-effect-refused",
+      "selector": "^TestDemoSeedApprovalPacket$/^extra\\-effect\\-refused$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedEndToEnd",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedEndToEnd",
+      "selector": "^TestDemoSeedEndToEnd$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedManifestReferences--real-stack",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedManifestReferences/real-stack",
+      "selector": "^TestDemoSeedManifestReferences$/^real\\-stack$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--success",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/success",
+      "selector": "^TestDemoSeedProofStage$/^success$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--missing",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/missing",
+      "selector": "^TestDemoSeedProofStage$/^missing$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--directory",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/directory",
+      "selector": "^TestDemoSeedProofStage$/^directory$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--short",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/short",
+      "selector": "^TestDemoSeedProofStage$/^short$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--long",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/long",
+      "selector": "^TestDemoSeedProofStage$/^long$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--safe-refusal",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/safe-refusal",
+      "selector": "^TestDemoSeedProofStage$/^safe\\-refusal$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedProofStage--lost-response-after-commit",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedProofStage/lost-response-after-commit",
+      "selector": "^TestDemoSeedProofStage$/^lost\\-response\\-after\\-commit$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedReadTestCheck",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedReadTestCheck",
+      "selector": "^TestDemoSeedReadTestCheck$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedRejectsToolReportRefusals--real-refusal-arms",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedRejectsToolReportRefusals/real-refusal-arms",
+      "selector": "^TestDemoSeedRejectsToolReportRefusals$/^real\\-refusal\\-arms$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedRosterKindMismatchRefuses--real-store",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedRosterKindMismatchRefuses/real-store",
+      "selector": "^TestDemoSeedRosterKindMismatchRefuses$/^real\\-store$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestDemoSeedWhyNamedLinks--real-stack",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedWhyNamedLinks/real-stack",
+      "selector": "^TestDemoSeedWhyNamedLinks$/^real\\-stack$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M1",
+      "id": "DROP-SEARCH--TestMarketingStillRoutes",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestMarketingStillRoutes",
+      "selector": "^TestMarketingStillRoutes$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove the workspace-search transition from the scratch publication manifest.",
+      "marker": "PublishSet IDs:",
+      "edits": [],
+      "covers": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go"
+      ],
+      "manifest": "drop",
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-BENCH",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsRunBenchmarkTasksEndToEnd",
+      "selector": "^TestSeToolsRunBenchmarkTasksEndToEnd$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/daemon/setools_run_e2e_test.go",
+          "\t\tif r.Method != http.MethodPost || r.URL.Path != \"/\" {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/daemon/setools_run_e2e_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-VALIDATOR",
+      "pkg": "host/broker",
+      "name": "TestPublisherErrorRedactsTheSecretAndKeepsTheMarker",
+      "selector": "^TestPublisherErrorRedactsTheSecretAndKeepsTheMarker$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/broker/registry_publish_test.go",
+          "\tif r.Method != http.MethodPost || r.URL.Path != \"/publish\" {\n\t\thttp.NotFound(w, r)\n\t\treturn\n\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/broker/registry_publish_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-BUCKET",
+      "pkg": "host/broker",
+      "name": "TestBoundedAbsenceResolvesNotPublishedWithoutAPost",
+      "selector": "^TestBoundedAbsenceResolvesNotPublishedWithoutAPost$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/broker/registry_reconcile_test.go",
+          "\tif r.Header.Get(\"Accept\") != \"application/json\" {\n\t\thttp.NotFound(w, r)\n\t\treturn\n\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/broker/registry_reconcile_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "BUCKET-POSITIVE-NO-ACCEPT",
+      "pkg": "host/broker",
+      "name": "TestRecoveryReportsTheIndeterminatePublishWithoutDispatchingAnyHandler",
+      "selector": "^TestRecoveryReportsTheIndeterminatePublishWithoutDispatchingAnyHandler$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "positive control: bucket request counter",
+      "edits": [
+        [
+          "host/broker/registry_reconcile_test.go",
+          "\treq.Header.Set(\"Accept\", \"application/json\")\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/broker/registry_reconcile_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-NAMED-NET",
+      "pkg": "host/broker",
+      "name": "TestNetMocksIgnoreScanner/named-listener",
+      "selector": "^TestNetMocksIgnoreScanner$/^named\\-listener$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/broker/handlers_ailang_run_test.go",
+          "if !post && !redirected {",
+          "if redirectTo == nil && !post && !redirected {"
+        ]
+      ],
+      "covers": [
+        "host/broker/handlers_ailang_run_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-SECOND-NET",
+      "pkg": "host/broker",
+      "name": "TestNetMocksIgnoreScanner/second-listener",
+      "selector": "^TestNetMocksIgnoreScanner$/^second\\-listener$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/broker/handlers_ailang_run_test.go",
+          "if !post && !redirected {",
+          "if redirectTo != nil && !post && !redirected {"
+        ]
+      ],
+      "covers": [
+        "host/broker/handlers_ailang_run_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "DROP-REDIRECT-WITNESS",
+      "pkg": "host/broker",
+      "name": "TestAilangRunCapsOnTheToolBinary",
+      "selector": "^TestAilangRunCapsOnTheToolBinary$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "redirect target control:",
+      "edits": [
+        [
+          "host/broker/handlers_ailang_run_test.go",
+          "r.URL.Path == \"/redirect-target\"",
+          "r.URL.Path == \"/unused-target\""
+        ]
+      ],
+      "covers": [
+        "host/broker/handlers_ailang_run_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "WRITE-WITNESS-ON-SCAN-SINGLE",
+      "pkg": "host/daemon",
+      "name": "TestMCPPostBudgetProductionConstants/single",
+      "selector": "^TestMCPPostBudgetProductionConstants$/^single$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/daemon/mcp_budget_test.go",
+          "\t\t\t\tif r.Method != http.MethodPost || r.URL.Path != \"/mcp/\" {\n\t\t\t\t\thttp.NotFound(w, r)\n\t\t\t\t\treturn\n\t\t\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/daemon/mcp_budget_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "WRITE-WITNESS-ON-SCAN-BATCH",
+      "pkg": "host/daemon",
+      "name": "TestMCPPostBudgetProductionConstants/batch",
+      "selector": "^TestMCPPostBudgetProductionConstants$/^batch$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/daemon/mcp_budget_test.go",
+          "\t\t\t\tif r.Method != http.MethodPost || r.URL.Path != \"/mcp/\" {\n\t\t\t\t\thttp.NotFound(w, r)\n\t\t\t\t\treturn\n\t\t\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/daemon/mcp_budget_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "CLOSE-DONE-ON-SCAN",
+      "pkg": "host/daemon",
+      "name": "TestMCPLateBodySocketResidual",
+      "selector": "^TestMCPLateBodySocketResidual$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "host/daemon/mcp_budget_test.go",
+          "\t\tif r.Method != http.MethodPost || r.URL.Path != \"/mcp/\" {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "host/daemon/mcp_budget_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-DEMO-A2A",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestDemoSeedApprovalControls/approval-refusal-stops",
+      "selector": "^TestDemoSeedApprovalControls$/^approval\\-refusal\\-stops$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/demo_test.go",
+          "\t\tif req.Method != http.MethodPost || req.URL.Path != \"/a2a/\" {\n\t\t\thttp.NotFound(w, req)\n\t\t\treturn\n\t\t}\n\t\tcalls.Add(1)",
+          "\t\tcalls.Add(1)"
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/demo_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-REPORT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeReportJSONAndTableLoopback",
+      "selector": "^TestEpisodeReportJSONAndTableLoopback$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/episode_report_test.go",
+          "\treport := strings.HasPrefix(r.URL.Path, \"/v1/episodes/\") && strings.HasSuffix(r.URL.Path, \"/report\")\n\tif r.Method != http.MethodGet || (r.URL.Path != \"/v1/head\" && !report) {\n\t\thttp.NotFound(w, r)\n\t\treturn\n\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/episode_report_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-CLI-COMMITS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestTokenNeverPrinted",
+      "selector": "^TestTokenNeverPrinted$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/mcpclient_test.go",
+          "\t\tif r.Method != http.MethodPost || r.URL.Path != \"/v1/commit\" {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/mcpclient_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "CATCH-ALL-MCP-HEAD",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestToolsList",
+      "selector": "^TestToolsList$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/mcpclient_test.go",
+          "case r.Method == http.MethodGet && r.URL.Path == \"/v1/head\":",
+          "case r.Method == http.MethodGet:"
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/mcpclient_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "COUNT-ALL-QUICKSTART-COMMITS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestQuickstartSection9FlagsMatchTheCLI",
+      "selector": "^TestQuickstartSection9FlagsMatchTheCLI$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/quickstart_se_test.go",
+          "\t\tif r.Method != http.MethodPost || r.URL.Path != \"/v1/commit\" {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n",
+          ""
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/quickstart_se_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "CATCH-ALL-DECIDE-GET",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestApproveDecideFlagRules",
+      "selector": "^TestApproveDecideFlagRules$",
+      "mode": "outside",
+      "expect": "KILLED",
+      "reason": "Remove or widen the named listener's admission before recording.",
+      "marker": "scanner probe changed the request count",
+      "edits": [
+        [
+          "cmd/ailang-worldd/approve_decide_rig_test.go",
+          "mux.HandleFunc(\"GET /surface/decisions/{ref}\",",
+          "mux.HandleFunc(\"GET /\","
+        ]
+      ],
+      "covers": [
+        "cmd/ailang-worldd/approve_decide_rig_test.go",
+        "cmd/ailang-worldd/approve_decide_artifact_test.go",
+        "cmd/ailang-worldd/approve_decide_jgaps_test.go"
+      ],
+      "disposition": "PENDING-OUTSIDE"
+    },
+    {
+      "stage": "M2",
+      "id": "SCANNER-WRONG-AGENT",
+      "pkg": "host/testhttp",
+      "name": "TestScannerProbe/request",
+      "selector": "^TestScannerProbe$/^request$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Break the scanner probe wire or its independent rejection check.",
+      "marker": "scanner request =",
+      "edits": [
+        [
+          "host/testhttp/scanner.go",
+          "\"SunholoHome/1.0\"",
+          "\"GoFixture/1.0\""
+        ]
+      ],
+      "covers": [
+        "host/testhttp/scanner.go",
+        "host/testhttp/scanner_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "SCANNER-IGNORE-COUNT",
+      "pkg": "host/testhttp",
+      "name": "TestScannerProbe/count",
+      "selector": "^TestScannerProbe$/^count$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Break the scanner probe wire or its independent rejection check.",
+      "marker": "scanner error =",
+      "edits": [
+        [
+          "host/testhttp/scanner.go",
+          "after != before",
+          "after < before"
+        ]
+      ],
+      "covers": [
+        "host/testhttp/scanner.go",
+        "host/testhttp/scanner_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M2",
+      "id": "SCANNER-IGNORE-404",
+      "pkg": "host/testhttp",
+      "name": "TestScannerProbe/status",
+      "selector": "^TestScannerProbe$/^status$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Break the scanner probe wire or its independent rejection check.",
+      "marker": "scanner error =",
+      "edits": [
+        [
+          "host/testhttp/scanner.go",
+          "resp.StatusCode != http.StatusNotFound",
+          "resp.StatusCode == http.StatusNotFound"
+        ]
+      ],
+      "covers": [
+        "host/testhttp/scanner.go",
+        "host/testhttp/scanner_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-LOCAL-INSTALL",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "does not reuse the floor installer",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "        run: *install_verified_ailang_tool",
+          "        run: 'true'"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-NO-PIN-EXPORT",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "original installer bytes drifted",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "          echo \"WORLD_PINNED_TOOL_BIN=$dir/ailang\" >> \"$GITHUB_ENV\"\n",
+          ""
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-LOCAL-SOLVER",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "must reuse the pinned Z3 installer",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "        run: *install_verified_z3",
+          "        run: 'true'"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-WRONG-BOUND",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "with the measured deadline",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "    timeout-minutes: 40\n    env:\n      GOTOOLCHAIN:",
+          "    timeout-minutes: 1\n    env:\n      GOTOOLCHAIN:"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-NO-TOOL-ROLE",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "go",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "          export WORLD_TOOL_AILANG_BIN=\"$WORLD_PINNED_TOOL_BIN\"\n",
+          ""
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml",
+        "cmd/ailang-worldd/demo_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-SHARED-CACHE",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "go",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "AILANG_CACHE_DIR=\"$cache_dir\"",
+          "AILANG_CACHE_DIR=\"$state_dir\""
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-MISSING-PACKAGE",
+      "pkg": "ci",
+      "name": "pass",
+      "selector": "pass",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "go",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "./cmd/ailang-worldd ./host/pins -v",
+          "./cmd/ailang-worldd -v"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-MASK-TEST-FAIL",
+      "pkg": "ci",
+      "name": "failing",
+      "selector": "failing",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "expected_rc=37 got=0",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "2>&1 | tee \"$RUNNER_TEMP/real-binary.log\"",
+          "2>&1 | tee \"$RUNNER_TEMP/real-binary.log\" || true"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-ACCEPT-MISSING-SENTINEL",
+      "pkg": "ci",
+      "name": "absent",
+      "selector": "absent",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "expected_rc=1 got=0",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "! grep -Eq -- \"^ *--- PASS: $test_name [(]\" \"$log\" ||",
+          "false ||"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-ACCEPT-DUPLICATE-SKIP",
+      "pkg": "ci",
+      "name": "duplicate",
+      "selector": "duplicate",
+      "mode": "ci",
+      "expect": "KILLED",
+      "reason": "Exercise the mutated Ubuntu job against the offline runner control.",
+      "marker": "expected_rc=1 got=0",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "grep -Eq -- \"^ *--- SKIP: $test_name [(]\" \"$log\"; then",
+          "false; then"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-MISNAMED-REALBIN",
+      "pkg": "host/verifygate",
+      "name": "TestGoToolchainPinsAgreeAndMatchJobList",
+      "selector": "^TestGoToolchainPinsAgreeAndMatchJobList$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change just the workflow wiring consumed by the exact inventory test.",
+      "marker": "enumerated jobs=",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "  go-real-binary:\n",
+          "  go-real-binary-typo:\n"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml",
+        "host/verifygate/toolchain_pin_gate_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-NO-REALBIN-GO-PIN",
+      "pkg": "host/verifygate",
+      "name": "TestGoToolchainPinsAgreeAndMatchJobList",
+      "selector": "^TestGoToolchainPinsAgreeAndMatchJobList$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change just the workflow wiring consumed by the exact inventory test.",
+      "marker": "job \"go-real-binary\" carries 0 GOTOOLCHAIN line(s)",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "    timeout-minutes: 40\n    env:\n      GOTOOLCHAIN: go1.26.6",
+          "    timeout-minutes: 40\n    env:\n      GOTOOLCHAIN_UNUSED: go1.26.6"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml",
+        "host/verifygate/toolchain_pin_gate_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-UNEXPECTED-JOB",
+      "pkg": "host/verifygate",
+      "name": "TestActiveWiringHasNoDriverConsumers",
+      "selector": "^TestActiveWiringHasNoDriverConsumers$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change just the workflow wiring consumed by the exact inventory test.",
+      "marker": "enumerated 5 jobs, want 4",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "  # Row 287 runs the five real-binary packages independently of go-verify.",
+          "  other-job:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: 'true'\n\n  # Row 287 runs the five real-binary packages independently of go-verify."
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml",
+        "host/verifygate/mission_config_gate_test.go"
+      ],
+      "disposition": "KILLED"
+    },
+    {
+      "stage": "M3",
+      "id": "CI-NO-SOLVER-ALIAS",
+      "pkg": "host/verifygate",
+      "name": "TestZ3PinDeclaredOnceAndInstalledInBothJobs",
+      "selector": "^TestZ3PinDeclaredOnceAndInstalledInBothJobs$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change just the workflow wiring consumed by the exact inventory test.",
+      "marker": "go-real-binary must reuse go-verify's pinned Z3 installer",
+      "edits": [
+        [
+          ".github/workflows/ci.yml",
+          "        run: *install_verified_z3",
+          "        run: 'true'"
+        ]
+      ],
+      "covers": [
+        ".github/workflows/ci.yml",
+        "host/verifygate/ail_binary_gate_test.go"
+      ],
+      "disposition": "KILLED"
+    }
+  ],
+  "named_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/mutants.disposition.ledger",
+  "named_mutants_tool": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/named-mutants.sh",
+  "named_mutant_ids": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/named-mutant-ids.txt",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/stem-list-M3.txt",
+  "stem_count": 164,
+  "stem_negative_control": "Individual mutation rows require exact Go JSON terminal events and assertion text. Whole suite terminals are validated before the paired result.",
+  "stage_trees": {
+    "M1": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/st-M1",
+    "M2": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/st-M2",
+    "M3": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/st-M3"
+  },
+  "outside": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/outside.sh",
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "guards": "CI job roster, Go toolchain pin, Z3 wiring and pins installer controls passed. Whole verifygate and broker subprocess guard PENDING-OUTSIDE.",
+    "race": "The specified suite is plain. Existing race CI retains its separate job.",
+    "verify_ail": "Pinned 0.64.1, private AILANG state and cache. Paired pristine/stage PASS.",
+    "executor_rehearsal": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/apply-final.log",
+    "bash_3_2_rehearsals": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/gate-selfcheck.log",
+    "stem_check_m1": "14 pristine real-binary top-level failures and 14 affected child rows measured. M1 uses exact selectors for every affected leaf.",
+    "iteration_477": {
+      "whole_pristine": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/st-base",
+      "measured_baseline": {
+        "status": "authoritative",
+        "receipt": "rc=1 for 03be0f57 2026-12-03T05:29:23Z",
+        "wall_seconds": 1023,
+        "package_seconds": {
+          "host/broker": 249.857,
+          "host/daemon": 336.169,
+          "host/projection": 13.838,
+          "cmd/ailang-worldd": 408.979,
+          "host/pins": 0.445
+        },
+        "package_seconds_sum": 1009.288,
+        "ci_minutes": 40,
+        "outside_deadline_seconds": 2400,
+        "base_tests": [
+          "TestSeToolsDescriptorLiveExactEight",
+          "TestSeToolsMCPVisibilityFollowsGrants",
+          "TestSeToolsA2AEndToEnd",
+          "TestCLIAgainstSeToolsDaemon",
+          "TestCLINoGenesisIsNoWorldHead",
+          "TestDemoSeedReadTestCheck",
+          "TestDemoSeedRejectsToolReportRefusals",
+          "TestDemoSeedProofStage",
+          "TestDemoSeedApprovalPacket",
+          "TestDemoSeedWhyNamedLinks",
+          "TestDemoSeedManifestReferences",
+          "TestDemoSeedEndToEnd",
+          "TestDemoSeedRosterKindMismatchRefuses",
+          "TestMarketingStillRoutes"
+        ],
+        "base_subtests": [
+          "TestDemoSeedRejectsToolReportRefusals/real-refusal-arms",
+          "TestDemoSeedProofStage/success",
+          "TestDemoSeedProofStage/missing",
+          "TestDemoSeedProofStage/directory",
+          "TestDemoSeedProofStage/short",
+          "TestDemoSeedProofStage/long",
+          "TestDemoSeedProofStage/safe-refusal",
+          "TestDemoSeedProofStage/lost-response-after-commit",
+          "TestDemoSeedApprovalPacket/single-approval",
+          "TestDemoSeedApprovalPacket/no-human-budget",
+          "TestDemoSeedApprovalPacket/extra-effect-refused",
+          "TestDemoSeedWhyNamedLinks/real-stack",
+          "TestDemoSeedManifestReferences/real-stack",
+          "TestDemoSeedRosterKindMismatchRefuses/real-store"
+        ],
+        "log_sha256": "732e0c16827cefdcf0a65cccac2939f5d3a10492dfa6f37c888e0b28881aa913"
+      },
+      "pending": [
+        "/bin/bash \"$S/outside.sh\" M3",
+        "/bin/bash \"$S/outside.sh\" zero-realbin \"$GATE_LOG_ROOT\"",
+        "/bin/bash \"$S/named-mutants.sh\" M1 outside",
+        "/bin/bash \"$S/named-mutants.sh\" M2 outside"
+      ],
+      "fast_mutants_killed": 17,
+      "pending_outside_mutants": [
+        "DROP-SEARCH--TestSeToolsDescriptorLiveExactEight",
+        "ADD-READ-TOOL--TestSeToolsDescriptorLiveExactEight",
+        "RENAME-SEARCH--TestSeToolsDescriptorLiveExactEight",
+        "DROP-SEARCH--TestSeToolsMCPVisibilityFollowsGrants",
+        "ADD-READ-TOOL--TestSeToolsMCPVisibilityFollowsGrants",
+        "DROP-SEARCH--TestSeToolsA2AEndToEnd",
+        "ADD-READ-TOOL--TestSeToolsA2AEndToEnd",
+        "DROP-SEARCH--TestCLIAgainstSeToolsDaemon",
+        "ADD-READ-TOOL--TestCLIAgainstSeToolsDaemon",
+        "RENAME-SEARCH--TestCLIAgainstSeToolsDaemon",
+        "DROP-SEARCH--TestCLINoGenesisIsNoWorldHead",
+        "DROP-SEARCH--TestDemoSeedApprovalPacket--single-approval",
+        "DROP-SEARCH--TestDemoSeedApprovalPacket--no-human-budget",
+        "DROP-SEARCH--TestDemoSeedApprovalPacket--extra-effect-refused",
+        "DROP-SEARCH--TestDemoSeedEndToEnd",
+        "DROP-SEARCH--TestDemoSeedManifestReferences--real-stack",
+        "DROP-SEARCH--TestDemoSeedProofStage--success",
+        "DROP-SEARCH--TestDemoSeedProofStage--missing",
+        "DROP-SEARCH--TestDemoSeedProofStage--directory",
+        "DROP-SEARCH--TestDemoSeedProofStage--short",
+        "DROP-SEARCH--TestDemoSeedProofStage--long",
+        "DROP-SEARCH--TestDemoSeedProofStage--safe-refusal",
+        "DROP-SEARCH--TestDemoSeedProofStage--lost-response-after-commit",
+        "DROP-SEARCH--TestDemoSeedReadTestCheck",
+        "DROP-SEARCH--TestDemoSeedRejectsToolReportRefusals--real-refusal-arms",
+        "DROP-SEARCH--TestDemoSeedRosterKindMismatchRefuses--real-store",
+        "DROP-SEARCH--TestDemoSeedWhyNamedLinks--real-stack",
+        "DROP-SEARCH--TestMarketingStillRoutes",
+        "COUNT-ALL-BENCH",
+        "COUNT-ALL-VALIDATOR",
+        "COUNT-ALL-BUCKET",
+        "BUCKET-POSITIVE-NO-ACCEPT",
+        "COUNT-ALL-NAMED-NET",
+        "COUNT-ALL-SECOND-NET",
+        "DROP-REDIRECT-WITNESS",
+        "WRITE-WITNESS-ON-SCAN-SINGLE",
+        "WRITE-WITNESS-ON-SCAN-BATCH",
+        "CLOSE-DONE-ON-SCAN",
+        "COUNT-ALL-DEMO-A2A",
+        "COUNT-ALL-REPORT",
+        "COUNT-ALL-CLI-COMMITS",
+        "CATCH-ALL-MCP-HEAD",
+        "COUNT-ALL-QUICKSTART-COMMITS",
+        "CATCH-ALL-DECIDE-GET"
+      ],
+      "exact_row_kills": 17,
+      "ledger_by_milestone": {
+        "M1": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/mutants.disposition.ledger",
+        "M2": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/mutants.disposition.ledger",
+        "M3": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/mutants.disposition.ledger"
+      },
+      "rehearsal_root": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/apply.1DdgcS",
+      "pre_commit": {
+        "M1": "COMMIT M1 PASS count=2 extracted_lines=3",
+        "M2": "COMMIT M2 PASS count=4 extracted_lines=3",
+        "M3": "COMMIT M3 PASS count=15 extracted_lines=3"
+      },
+      "snapshot_counts": {
+        "M1": 3,
+        "M2": 17,
+        "M3": 21
+      },
+      "fast_acceptance": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/paired-fast-final.log",
+      "linux_compile": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/linux-compile.log",
+      "real_binary_sentinels": 34,
+      "hunk_mutants": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/hunk-mutants.json",
+      "tools_sha256": "8f5464c05cc5f276d0b73da0bf6091ce6b4c6a18b36e8248c99af14550f4cdfe",
+      "plan_sha256": "1c5e5e76c737306a987c513492152aa900e65bcfab6b965c9741386f1975f4a3"
+    }
+  },
+  "resumed_from_iteration": null,
+  "raw_mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter477/plan-scratch/mutants.disposition.ledger",
+  "pending_mutant_compile_ledgers": [
+    "DROP-SEARCH--TestSeToolsDescriptorLiveExactEight",
+    "ADD-READ-TOOL--TestSeToolsDescriptorLiveExactEight",
+    "RENAME-SEARCH--TestSeToolsDescriptorLiveExactEight",
+    "DROP-SEARCH--TestSeToolsMCPVisibilityFollowsGrants",
+    "ADD-READ-TOOL--TestSeToolsMCPVisibilityFollowsGrants",
+    "DROP-SEARCH--TestSeToolsA2AEndToEnd",
+    "ADD-READ-TOOL--TestSeToolsA2AEndToEnd",
+    "DROP-SEARCH--TestCLIAgainstSeToolsDaemon",
+    "ADD-READ-TOOL--TestCLIAgainstSeToolsDaemon",
+    "RENAME-SEARCH--TestCLIAgainstSeToolsDaemon",
+    "DROP-SEARCH--TestCLINoGenesisIsNoWorldHead",
+    "DROP-SEARCH--TestDemoSeedApprovalPacket--single-approval",
+    "DROP-SEARCH--TestDemoSeedApprovalPacket--no-human-budget",
+    "DROP-SEARCH--TestDemoSeedApprovalPacket--extra-effect-refused",
+    "DROP-SEARCH--TestDemoSeedEndToEnd",
+    "DROP-SEARCH--TestDemoSeedManifestReferences--real-stack",
+    "DROP-SEARCH--TestDemoSeedProofStage--success",
+    "DROP-SEARCH--TestDemoSeedProofStage--missing",
+    "DROP-SEARCH--TestDemoSeedProofStage--directory",
+    "DROP-SEARCH--TestDemoSeedProofStage--short",
+    "DROP-SEARCH--TestDemoSeedProofStage--long",
+    "DROP-SEARCH--TestDemoSeedProofStage--safe-refusal",
+    "DROP-SEARCH--TestDemoSeedProofStage--lost-response-after-commit",
+    "DROP-SEARCH--TestDemoSeedReadTestCheck",
+    "DROP-SEARCH--TestDemoSeedRejectsToolReportRefusals--real-refusal-arms",
+    "DROP-SEARCH--TestDemoSeedRosterKindMismatchRefuses--real-store",
+    "DROP-SEARCH--TestDemoSeedWhyNamedLinks--real-stack",
+    "DROP-SEARCH--TestMarketingStillRoutes",
+    "COUNT-ALL-BENCH",
+    "COUNT-ALL-VALIDATOR",
+    "COUNT-ALL-BUCKET",
+    "BUCKET-POSITIVE-NO-ACCEPT",
+    "COUNT-ALL-NAMED-NET",
+    "COUNT-ALL-SECOND-NET",
+    "DROP-REDIRECT-WITNESS",
+    "WRITE-WITNESS-ON-SCAN-SINGLE",
+    "WRITE-WITNESS-ON-SCAN-BATCH",
+    "CLOSE-DONE-ON-SCAN",
+    "COUNT-ALL-DEMO-A2A",
+    "COUNT-ALL-REPORT",
+    "COUNT-ALL-CLI-COMMITS",
+    "CATCH-ALL-MCP-HEAD",
+    "COUNT-ALL-QUICKSTART-COMMITS",
+    "CATCH-ALL-DECIDE-GET"
+  ]
+}

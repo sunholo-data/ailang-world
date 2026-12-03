@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,11 @@ import (
 )
 
 const toolBinEnvVar = "WORLD_TOOL_AILANG_BIN"
+
+var cliSeToolNames = []string{
+	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
+	"ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-search",
+}
 
 // cliSeBins returns the pinned interpreter and the tool binary, or skips
 // with an explicit message.
@@ -181,8 +187,16 @@ func publishSeToolsCLI(t *testing.T, st *store.Store, db string, interp hashref.
 			InputSchema: in, OutputSchema: out, Access: e.Access, DeclaredEffects: e.DeclaredEffects, Title: e.Title, Description: e.Description}
 		changes = append(changes, transitionreg.Change{ID: e.ID, Descriptor: &desc})
 	}
-	if _, err := pub.PublishSet(ctx, changes); err != nil || len(changes) != 10 {
+	if _, err := pub.PublishSet(ctx, changes); err != nil {
 		t.Fatalf("PublishSet: %v (%d changes)", err, len(changes))
+	}
+	names := make([]string, 0, len(changes))
+	for _, change := range changes {
+		names = append(names, change.ID)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, cliSeToolNames) {
+		t.Fatalf("PublishSet IDs: got %v, want %v", names, cliSeToolNames)
 	}
 }
 
@@ -198,7 +212,7 @@ func TestCLIAgainstSeToolsDaemon(t *testing.T) {
 	if code != exitOK || !strings.HasSuffix(stdout, "12 tool(s)\n") {
 		t.Fatalf("AC1.3 tools list: exit %d %q %q", code, stdout, stderr)
 	}
-	for _, name := range []string{"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run", "ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-search"} {
+	for _, name := range cliSeToolNames {
 		if !strings.Contains(stdout, name+" ") {
 			t.Fatalf("tools list lacks %s", name)
 		}

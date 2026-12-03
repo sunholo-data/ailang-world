@@ -18,12 +18,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 // decideTerm is a terminal answering answer and keeping what was written to it.
@@ -47,7 +49,7 @@ type fakeDecider struct {
 	getStatus  int
 	getBody    string
 	health     daemon.HealthResponse
-	gets       int
+	gets       atomic.Int64
 	posts      []*http.Request
 	postBodies []surfacepage.DecideBody
 	postStatus int
@@ -82,7 +84,7 @@ func newFakeDecider(t *testing.T) *fakeDecider {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(f.health) })
 	mux.HandleFunc("GET /surface/decisions/{ref}", func(w http.ResponseWriter, r *http.Request) {
-		f.gets++
+		f.gets.Add(1)
 		w.WriteHeader(f.getStatus)
 		if f.getStatus != 200 {
 			_, _ = w.Write([]byte(`{"v":1,"error":"Conflict","reason":"the packet's deadline passed"}`))
@@ -157,6 +159,7 @@ func TestApproveDecideNoTerminal(t *testing.T) {
 // without --expiry (CD9), are refused with a request ref; two modes are F1. Each before any daemon call.
 func TestApproveDecideFlagRules(t *testing.T) {
 	f := newFakeDecider(t)
+	testhttp.RequireScannerIgnored(t, f.srv.URL, func() int { return int(f.gets.Load()) })
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -172,8 +175,8 @@ func TestApproveDecideFlagRules(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		opened := false
 		code := runApprove(append(tc.args, "--db", f.db), &stdout, &stderr, approveEnv(nil, &opened, atTime(1710)))
-		if code != exitUsage || opened || f.gets != 0 || !strings.Contains(stderr.String(), tc.want) {
-			t.Errorf("%v: rc %d, opened %v, %d GETs\nstderr %s", tc.args, code, opened, f.gets, stderr.String())
+		if code != exitUsage || opened || f.gets.Load() != 0 || !strings.Contains(stderr.String(), tc.want) {
+			t.Errorf("%v: rc %d, opened %v, %d GETs\nstderr %s", tc.args, code, opened, f.gets.Load(), stderr.String())
 		}
 	}
 }

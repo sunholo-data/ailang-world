@@ -17,6 +17,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 // ---------------------------------------------------------------------------
@@ -95,7 +96,7 @@ type bucketResponse struct {
 }
 
 // fakeBucket is a loopback stand-in for the READ-ONLY public bucket. It serves
-// exact object keys, records every request it ever sees (method AND path), and
+// exact object keys, records client requests with Accept: application/json, and
 // falls back to the measured GCS NoSuchKey document for an unknown key —
 // exactly as the real bucket does.
 type fakeBucket struct {
@@ -135,6 +136,10 @@ func newFakeBucket(t *testing.T) *fakeBucket {
 }
 
 func (b *fakeBucket) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Accept") != "application/json" {
+		http.NotFound(w, r)
+		return
+	}
 	b.mu.Lock()
 	entry := bucketRequest{Method: r.Method, Path: r.URL.Path}
 	b.log = append(b.log, entry)
@@ -322,6 +327,7 @@ func (h *countingNetworkHandler) Execute(
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("Accept", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -586,6 +592,7 @@ func TestObserved409ResolvesByMetadataNeverAutomatically(t *testing.T) {
 
 func TestBoundedAbsenceResolvesNotPublishedWithoutAPost(t *testing.T) {
 	bucket := newFakeBucket(t)
+	testhttp.RequireScannerIgnored(t, bucket.origin(), bucket.count)
 	firingControl(bucket)
 	// The target key is deliberately NOT seeded: the bucket answers it with the
 	// measured NoSuchKey document, exactly as the real one does.

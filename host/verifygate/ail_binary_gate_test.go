@@ -739,9 +739,13 @@ func TestZ3PinDeclaredOnceAndInstalledInBothJobs(t *testing.T) {
 	// Three since row 181 (2026-10-16): the -race leg moved to its own go-race-verify job, which
 	// drives host/verifygate's real .ail gate under -race and so needs the solver too.
 	if installs != 3 {
-		t.Errorf("ci.yml: %d job(s) install the pinned solver to /usr/local/bin/z3, want 3 — ALL jobs "+
-			"must install it. Job 1 runs ai-check directly; job 2 runs it THROUGH host/verifygate's "+
-			"shim arms, whose `verify gate PASSED` assertion is unreachable without a solver.", installs)
+		t.Errorf("ci.yml: %d literal pinned solver installers, want 3", installs)
+	}
+	// Row 287 reuses go-verify's installer for the live demo proof producer.
+	job := ciRaceJobReader(t)
+	if strings.Count(job("go-verify"), "run: &install_verified_z3 |") != 1 ||
+		strings.Count(job("go-real-binary"), "run: *install_verified_z3") != 1 {
+		t.Error("ci.yml: go-real-binary must reuse go-verify's pinned Z3 installer")
 	}
 }
 

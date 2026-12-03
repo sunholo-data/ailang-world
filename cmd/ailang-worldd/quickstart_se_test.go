@@ -17,11 +17,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 // section9Commands returns each `/tmp/ailang-worldd <verb...>` command line
@@ -143,14 +145,28 @@ func assertSection9CommitLine(t *testing.T, argv []string) {
 	if strings.Join(argv, " ") != strings.Join(want, " ") {
 		t.Fatalf("QUICKSTART §9 commit line = %q, want %q", argv, want)
 	}
+	var mu sync.Mutex
 	var method, path, auth, body string
+	var commits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/commit" {
+			http.NotFound(w, r)
+			return
+		}
 		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		method, path, auth, body = r.Method, r.URL.Path, r.Header.Get("Authorization"), string(data)
+		commits++
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	}))
 	defer srv.Close()
+	testhttp.RequireScannerIgnored(t, srv.URL, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return commits
+	})
 	file := filepath.Join(t.TempDir(), "se-genesis.json")
 	if err := os.WriteFile(file, []byte(`{"observedHead":""}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -159,6 +175,11 @@ func assertSection9CommitLine(t *testing.T, argv []string) {
 	var out, errw bytes.Buffer
 	if got := run([]string{"--addr", srv.URL, "commit", "--file", file, "--session", token}, &out, &errw); got != exitOK {
 		t.Fatalf("§9 commit line exit %d: %s", got, errw.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if commits != 1 {
+		t.Fatalf("§9 commit requests = %d, want 1", commits)
 	}
 	if method != http.MethodPost || path != "/v1/commit" || auth != "Bearer "+token || body != `{"observedHead":""}` {
 		t.Fatalf("§9 commit sent %s %s auth=%q body=%q", method, path, auth, body)

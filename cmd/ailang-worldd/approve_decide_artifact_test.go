@@ -58,7 +58,7 @@ func TestApproveDecideWriteMessageAndSignature(t *testing.T) {
 			t.Fatalf("%s of a missing file: rc %d, %d POSTs\nstderr %s", flag, code, len(f.posts), stderr)
 		}
 	}
-	gets := f.gets
+	gets := f.gets.Load()
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -68,8 +68,8 @@ func TestApproveDecideWriteMessageAndSignature(t *testing.T) {
 		{[]string{"mr-0123456789abcdef", "--expiry", "1755"}, "--expiry take a Human.Approve request ref"},
 	} {
 		var stdout, stderr bytes.Buffer
-		if code := runApprove(append(tc.args, "--db", f.db), &stdout, &stderr, env); code != exitUsage || f.gets != gets || !strings.Contains(stderr.String(), tc.want) { // no --daemon: it would trip CD3 itself
-			t.Errorf("%v: rc %d, GETs %d\nstderr %s", tc.args, code, f.gets, stderr.String())
+		if code := runApprove(append(tc.args, "--db", f.db), &stdout, &stderr, env); code != exitUsage || f.gets.Load() != gets || !strings.Contains(stderr.String(), tc.want) { // no --daemon: it would trip CD3 itself
+			t.Errorf("%v: rc %d, GETs %d\nstderr %s", tc.args, code, f.gets.Load(), stderr.String())
 		}
 	}
 }

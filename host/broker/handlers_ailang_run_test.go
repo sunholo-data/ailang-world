@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 )
 
 // ---------------------------------------------------------------------------
@@ -380,7 +382,7 @@ const (
 const progArgvPrint = "module argvprobe\n\nimport std/env (getArgs)\nimport std/io (println)\nimport std/string (join)\n\n" +
 	"export func main() -> () ! {IO, Env} {\n  println(\"ARGV=[${join(\"|\", getArgs())}]\")\n}\n"
 
-// netMock is a loopback HTTP mock that logs every request.
+// netMock logs the Net fixture's POSTs and any redirected GET to its second listener.
 type netMock struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
@@ -391,6 +393,12 @@ func newNetMock(t *testing.T, redirectTo func() string) *netMock {
 	t.Helper()
 	m := &netMock{}
 	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		post := r.Method == http.MethodPost && (r.URL.Path == "/" || (redirectTo != nil && r.URL.Path == "/redirect"))
+		redirected := redirectTo == nil && r.Method == http.MethodGet && r.URL.Path == "/redirect-target"
+		if !post && !redirected {
+			http.NotFound(w, r)
+			return
+		}
 		m.mu.Lock()
 		m.reqs = append(m.reqs, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Test-Header"))
 		m.mu.Unlock()
@@ -422,6 +430,17 @@ func (m *netMock) log() []string {
 	return append([]string(nil), m.reqs...)
 }
 
+func TestNetMocksIgnoreScanner(t *testing.T) {
+	t.Run("named-listener", func(t *testing.T) {
+		mock := newNetMock(t, func() string { return "/unused" })
+		testhttp.RequireScannerIgnored(t, mock.srv.URL, func() int { return len(mock.log()) })
+	})
+	t.Run("second-listener", func(t *testing.T) {
+		mock := newNetMock(t, nil)
+		testhttp.RequireScannerIgnored(t, mock.srv.URL, func() int { return len(mock.log()) })
+	})
+}
+
 // runFixture is a real fixture plus a handler with the operator's full run
 // allowlist, Net scoped to the named mock's one port.
 type runFixture struct {
@@ -434,7 +453,7 @@ func newRunFixture(t *testing.T, topology string) *runFixture {
 	t.Helper()
 	f := newRealFixture(t, topology)
 	second := newNetMock(t, nil)
-	named := newNetMock(t, func() string { return second.srv.URL + "/" })
+	named := newNetMock(t, func() string { return second.srv.URL + "/redirect-target" })
 	for name, src := range map[string]string{"stdin.ail": progStdin, "sum.ail": progSum, "postnet.ail": progPostNet,
 		"decl.ail": progDecl, "envprobe.ail": progEnv, "argvprobe.ail": progArgvPrint} {
 		mustWrite(t, filepath.Join(f.root, name), src)
@@ -555,6 +574,15 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 	}
 	if got := f.second.log(); len(got) != 0 {
 		t.Fatalf("the second loopback port saw %q, want no request", got)
+	}
+	// Prove the second listener would record a redirected GET if it arrived.
+	resp, probeErr := f.second.srv.Client().Get(f.second.srv.URL + "/redirect-target")
+	if probeErr != nil {
+		t.Fatal(probeErr)
+	}
+	resp.Body.Close()
+	if got := f.second.log(); resp.StatusCode != http.StatusOK || fmt.Sprint(got) != "[GET /redirect-target ]" {
+		t.Fatalf("redirect target control: HTTP %d, requests %q", resp.StatusCode, got)
 	}
 
 	// AC2.6: an Env run sees the handler's minimal env, never the parent's.

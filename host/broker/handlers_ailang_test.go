@@ -883,12 +883,26 @@ func TestAilangRunOutcomeShapesOnTheToolBinary(t *testing.T) {
 	if !res.Admitted || res.ExitCode != 3 || lim.Reason != "timeout" || res.Stdout != "start\n" || time.Since(start) > 8*time.Second {
 		t.Fatalf("(d) = %+v limit %+v after %s", res, lim, time.Since(start))
 	}
-	// V58: a hyphen-leading path passed after `--` is a FILE: the binary
-	// reads it and refuses its module name (MOD010), never a flag parse.
+	// V58 passes the hyphen-leading path after `--` as a file. The binary's
+	// IsTempPath rule relaxes MOD010 for resolved paths under /tmp/.
+	resolved, err := filepath.EvalSymlinks(f.root)
+	if err != nil {
+		t.Fatalf("resolve V58 fixture root: %v", err)
+	}
+	tempRelaxed := strings.HasPrefix(resolved+"/", "/tmp/")
 	res = f.run(t, f.h, "-policy.ail", "")
-	if res.Admitted || res.ExitCode != 2 || !strings.Contains(string(res.Decision), "-policy") ||
-		strings.Contains(res.Stderr+res.Stdout, "flag provided but not defined") {
-		t.Fatalf("hyphen path = %+v decision %s", res, res.Decision)
+	if !tempRelaxed {
+		t.Logf("V58 hyphen path: strict refusal")
+		if res.Admitted || res.ExitCode != 2 || !strings.Contains(string(res.Decision), "-policy") ||
+			strings.Contains(res.Stderr+res.Stdout, "flag provided but not defined") {
+			t.Fatalf("hyphen path = %+v decision %s", res, res.Decision)
+		}
+	} else {
+		t.Logf("V58 hyphen path: temp-relaxed run")
+		if !res.Admitted || res.ExitCode != 0 || !strings.Contains(res.Stderr, "WARNING MOD010 (temp-path)") ||
+			!strings.Contains(res.Stderr, "'-policy'") || strings.Contains(res.Stderr+res.Stdout, "flag provided but not defined") {
+			t.Fatalf("temp-relaxed hyphen path = %+v decision %s", res, res.Decision)
+		}
 	}
 	f.assertProtectedUnchanged(t)
 }

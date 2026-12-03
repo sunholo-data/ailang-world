@@ -204,7 +204,7 @@ jobs:
           echo "AILANG_BIN=$HOME/.local/bin/ailang" >> "$GITHUB_ENV"
 
       - name: Install Z3 ${{ env.Z3_VER }} (host/verifygate drives the REAL .ail gate under go test)
-        run: |
+        run: &install_verified_z3 |
           set -euo pipefail
           # 9/OD-11, RATIFIED: "Yes you can install z3 on cicd".
           # host/verifygate's shim arms run scripts/verify_ail.sh end to end. Without a solver
@@ -427,7 +427,7 @@ jobs:
       # .sha256, the tarball and the extracted binary are checked against the manifest's linux/amd64
       # digests (host/pins TestCIInstallsMatchManifest binds them).
       - name: Install PINNED v0.64.1 ailang tool binary (floor grader $TOOL)
-        run: |
+        run: &install_verified_ailang_tool |
           set -euo pipefail
           base="https://github.com/sunholo-data/ailang/releases/download/v0.64.1"
           curl -fsSL -o tool.tar.gz "$base/linux.x64.ailang.tar.gz"
@@ -446,6 +446,7 @@ jobs:
             *'AILANG v0.64.1'*) ;;
             *) echo "✗ floor tool binary is not v0.64.1" >&2; exit 1 ;;
           esac
+          echo "WORLD_PINNED_TOOL_BIN=$dir/ailang" >> "$GITHUB_ENV"
 
       - name: Floor harness suite (row 93 M1+M3)
         timeout-minutes: 3
@@ -549,3 +550,87 @@ jobs:
           VERIFY_GO_LEGS: race
           VERIFY_GO_RACE_TIMEOUT_S: "2000"
         run: ./scripts/verify_go.sh
+
+  # Row 287 runs the five real-binary packages independently of go-verify.
+  go-real-binary:
+    name: go real AILANG binary gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GOTOOLCHAIN: go1.26.6
+      WORLD_CHROME: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.6'
+
+      - name: Install the pinned AILANG tool
+        run: *install_verified_ailang_tool
+
+      - name: Install the pinned Z3 solver for real proof tests
+        run: *install_verified_z3
+
+      - name: Run the five real-binary packages
+        run: |
+          set -euo pipefail
+          : "${WORLD_PINNED_TOOL_BIN:?verified AILANG tool is required}"
+          test -x "$WORLD_PINNED_TOOL_BIN"
+          export AILANG_BIN="$WORLD_PINNED_TOOL_BIN"
+          export WORLD_PKG_AILANG_BIN="$WORLD_PINNED_TOOL_BIN"
+          export WORLD_TOOL_AILANG_BIN="$WORLD_PINNED_TOOL_BIN"
+          state_dir=$(mktemp -d "$RUNNER_TEMP/realbin-state.XXXXXX")
+          cache_dir=$(mktemp -d "$RUNNER_TEMP/realbin-cache.XXXXXX")
+          export AILANG_STATE_DIR="$state_dir" AILANG_CACHE_DIR="$cache_dir"
+          go test -timeout 40m -count=1 -p 1 ./host/broker ./host/daemon ./host/projection ./cmd/ailang-worldd ./host/pins -v \
+            2>&1 | tee "$RUNNER_TEMP/real-binary.log"
+
+      - name: Assert real-binary tests executed
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/real-binary.log"
+          count=0
+          for test_name in \
+              TestToolBinaryIsTheMeasuredRelease \
+              TestAilangToolConfinementMatrix \
+              TestAilangRunCapsOnTheToolBinary \
+              TestSeToolsE2EBinaryVersions \
+              TestSeToolsDescriptorLiveExactEight \
+              TestSeToolsMCPVisibilityFollowsGrants \
+              TestSeToolsA2AEndToEnd \
+              TestSeToolsRunBenchmarkTasksEndToEnd \
+              TestCLIAgainstSeToolsDaemon \
+              TestCLINoGenesisIsNoWorldHead \
+              TestDemoSeedApprovalPacket \
+              TestDemoSeedEndToEnd \
+              TestDemoSeedManifestReferences \
+              TestDemoSeedProofStage \
+              TestDemoSeedReadTestCheck \
+              TestDemoSeedRejectsToolReportRefusals \
+              TestDemoSeedRosterKindMismatchRefuses \
+              TestDemoSeedWhyNamedLinks \
+              TestMarketingStillRoutes \
+              TestDemoProofHTTPProducerRoundTrip \
+              TestDemoSeedRejectsToolReportRefusals/real-refusal-arms \
+              TestDemoSeedProofStage/success \
+              TestDemoSeedProofStage/missing \
+              TestDemoSeedProofStage/directory \
+              TestDemoSeedProofStage/short \
+              TestDemoSeedProofStage/long \
+              TestDemoSeedProofStage/safe-refusal \
+              TestDemoSeedProofStage/lost-response-after-commit \
+              TestDemoSeedApprovalPacket/single-approval \
+              TestDemoSeedApprovalPacket/no-human-budget \
+              TestDemoSeedApprovalPacket/extra-effect-refused \
+              TestDemoSeedWhyNamedLinks/real-stack \
+              TestDemoSeedManifestReferences/real-stack \
+              TestDemoSeedRosterKindMismatchRefuses/real-store; do
+            if ! grep -Eq -- "^ *--- PASS: $test_name [(]" "$log" ||
+               grep -Eq -- "^ *--- SKIP: $test_name [(]" "$log"; then
+              echo "::error::$test_name did not PASS without SKIP"
+              exit 1
+            fi
+            count=$((count + 1))
+          done
+          test "$count" -gt 0
+          echo "REAL BINARY PASS count=$count"

@@ -648,13 +648,15 @@ func TestSeToolsQuickstartPayloadsVerbatim(t *testing.T) {
 	}
 }
 
-// TestSeToolsMCPVisibilityFollowsGrants: a session granted only
-// Workspace.Read lists exactly ailang-read and cannot call ailang-write.
+var seReadToolNames = []string{"ailang-read", "workspace-list", "workspace-search"}
+
+// TestSeToolsMCPVisibilityFollowsGrants checks the exact Workspace.Read list
+// and verifies that the same session cannot call ailang-write.
 func TestSeToolsMCPVisibilityFollowsGrants(t *testing.T) {
 	r := newSeRig(t)
 	token := r.mint("ep1", broker.EffectWorkspaceRead)
-	if got := r.toolsList(token); !reflect.DeepEqual(got, []string{"ailang-read"}) {
-		t.Fatalf("Read-only tools/list = %v, want [ailang-read]", got)
+	if got := r.toolsList(token); !reflect.DeepEqual(got, seReadToolNames) {
+		t.Fatalf("Read-only tools/list = %v, want %v", got, seReadToolNames)
 	}
 	before := r.entryCount()
 	wire, _ := r.call(token, "ailang-write", map[string]any{"path": "x.txt", "content": "no"})
@@ -701,8 +703,15 @@ func TestSeToolsA2AEndToEnd(t *testing.T) {
 	var card struct{ Skills []struct{ ID string } }
 	err = json.NewDecoder(resp.Body).Decode(&card)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || err != nil || len(card.Skills) != 1 || card.Skills[0].ID != "ailang-read" {
-		t.Fatalf("Read-only card = %d %+v %v, want exactly [ailang-read]", resp.StatusCode, card, err)
+	if resp.StatusCode != http.StatusOK || err != nil {
+		t.Fatalf("Read-only card = %d %+v %v", resp.StatusCode, card, err)
+	}
+	skills := make([]string, 0, len(card.Skills))
+	for _, skill := range card.Skills {
+		skills = append(skills, skill.ID)
+	}
+	if !reflect.DeepEqual(skills, seReadToolNames) {
+		t.Fatalf("Read-only skills = %v, want %v", skills, seReadToolNames)
 	}
 
 	code, raw := r.post("/a2a/", token, a2aSendBody("a2a-read-1", "ailang-read", map[string]any{"path": "data.txt"}))

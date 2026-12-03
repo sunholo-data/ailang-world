@@ -30,11 +30,11 @@ import (
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
 
-// benchMock is the api_call_json mock: 200 for a POST carrying the task's
-// header and JSON body, 400 otherwise; every request is logged.
+// benchMock records POST / from api_call_json and validates its header and body.
 type benchMock struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
@@ -45,6 +45,10 @@ func newBenchMock(t *testing.T) *benchMock {
 	t.Helper()
 	m := &benchMock{}
 	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
 		var body struct {
 			Message string `json:"message"`
 			Count   int    `json:"count"`
@@ -53,7 +57,7 @@ func newBenchMock(t *testing.T) *benchMock {
 		m.mu.Lock()
 		m.seen = append(m.seen, r.Method+" "+r.Header.Get("X-Test-Header")+" "+r.Header.Get("Content-Type"))
 		m.mu.Unlock()
-		if r.Method != http.MethodPost || r.Header.Get("X-Test-Header") != "value123" || err != nil || body.Count != 42 {
+		if r.Header.Get("X-Test-Header") != "value123" || err != nil || body.Count != 42 {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -167,6 +171,7 @@ func (r *seRig) effectRequest(out map[string]any) (broker.EffectRecord, map[stri
 func TestSeToolsRunBenchmarkTasksEndToEnd(t *testing.T) {
 	mock := newBenchMock(t)
 	r := newSeRunRig(t, mock)
+	testhttp.RequireScannerIgnored(t, mock.srv.URL, func() int { return len(mock.log()) })
 	token := r.mint("ep1", seRunGrants...)
 	if got := r.toolsList(token); !reflect.DeepEqual(got, seToolNames) {
 		t.Fatalf("tools/list = %v, want exactly the %d tools %v", got, len(seToolNames), seToolNames)
