@@ -9,77 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 458 — 2026-11-30 — row 243 V4 sprint 11b LANDED (PR #750, merge `f253d31`), outcome A: after an observed push the runner creates the label and opens the PR (draft or ready per the card) as write-ahead steps, validates the exact URL and head/base/OID, and reconciles an uncertain `gh` reply read-only without a second create; one `ViewPR` for terminal and runner; judge-457's five test gaps killed; 1,297 lines; judge sonnet PASS 85 [PRODUCT]
-
-**Pick:** row 243 V4 S11b, the record-457 Next and the head of the D-WORLD-130 loop track (243 V4 → 274 M1b-3 → …).
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
-- **Ledger:** valid, 125 rows, 0 OPEN (`mission_decisions.sh --check` / `--open`).
-- **Re-measured at pick** (`origin/dev` `a9c6c39f`): no S11b plan, branch, PR or worktree; `git log origin/dev --grep S11b` names only record 457. `git diff --stat 04ad1e5d a9c6c39f -- cmd host docs app` empty (control `c0e597a6..04ad1e5d` 17 files). Design r1 (quorum r2 PROCEED 3/3) stands; S11 plan §8 and the record-457 Next are the scope.
-- Claim sent to `controlplane` before routing.
-
-**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
-- 0 allowlisted directives on #635 (48 comments; LEGACY watermark).
-- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, the same five iterations 451–457 reported (fires `world-1795730668-41608`, `world-1795769251-75944`, `world-1795786215-30397`, `world-1795842267-52962`, `world-1795875747-15818`); key names in the private controlplane notice only.
-- `mission-world` inbox: 0 unread (control: 115 read rows). No rotation at Gate 0 (boundary Monday 2026-11-30 07:00 local; Gate 0 ran 00:37).
-
-**Gate 1:**
-- Main checkout `dev` `43fe9dfb` was 20 behind `origin/dev` `a9c6c39f`; state read from origin. Base `a9c6c39fe69dbe817ddb5f946a93f974f666e7ff@2026-11-29T23:38:28Z`.
-- Skill drift 0: all 14 files at the resolved symlink target match origin.
-- Dev check-runs on `a9c6c39f`: 3/3 success. Own-account open PRs #741 (docs) and #745 (row 275 S3) are attended sessions'; neither carries a later record. S11b adds no operator-action state or transition, so #745's drift test is untouched.
-
-**Routing evidence:**
-- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty. Codex ration 24.0% used / 26.5% allowed at Gate 3 (25.0% / 27.4% after the planner); probe rc 0.
-- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
-- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes. The REQUIRED judge ran on the Agent tool (`sonnet`, foreground). **Every required role spawned; none failed to spawn.**
-- Token use: controller `claude-opus-5-5` (session; tok: not reported) · planner `codex:gpt-6.2-sol` 562,024 (r1, ~51 min) + 119,317 (r2, ~3 min) · executor `codex:gpt-6.2-sol` 51,626 (r1, superseded) + 56,999 (r2) · evaluator Agent `sonnet` 160,628 (47 calls, ~29 min).
-- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
-- Worktrees from `mission-worktree.sh`: sprint, base, judge `eval/world-iter458-r1`, record.
-- base=f253d311878e8db89cb0338485b2161c0cddd666@2026-11-30T02:39:01Z
-
-**Baseline** (pristine `a9c6c39f`, outside the sandbox, isolated `AILANG_STATE_DIR`, v0.64.1): store, authority, agentrun plain and race 0; verifygate 0 (171 s); verbs 0; broker 1 (`TestExecProbeNet6ForeignDialIsRetriedNotRefused`, new to the base list); surfacepage plain and race 0; checkrun race 0; worktree race 0; cmd-plain 11 (row-271 e2e); daemon plain 3; daemon race 4 (the three SeTools e2e plus `TestSeToolsRunBenchmarkTasksEndToEnd`; 1,011 s under load 13–21).
-
-**Planner** (`codex:gpt-6.2-sol`, sandboxed, r1 ~51 min rc 0) → **outcome A**: M1 143 (test-only), M2 459, M3 1,295 of 1,400.
-- **M1 (3 files, production diff empty):** `TestPushIsolatedPassesAllowlistedEnv` (fake git records the env the push child receives), `TestOperatorFinishPushReservation/foreign-push-owner`, and route rows `push/once` (a child test binary re-opens the episode lock during the fake push and must see `EWOULDBLOCK`), `push/foreign-start-remote`, `push/receipt-before`, `push/busy`.
-- **M2 (10 files):** `ViewPR` extended to the design §3.3 query (head repository/ref/OID, base, state, title/body digests, draft, labels, unique identity) through one decoder for terminal and runner; `host/checkrun.RunOutput` captures that call's complete stdout under a bounded limit (refused when exceeded; the shared 400-byte head would have truncated it); `operator_finish_auth` routes its `gh` calls through the same dispatch with `GH_PROMPT_DISABLED=1`, `GIT_TERMINAL_PROMPT=0`.
-- **M3 (21 files):** `finishRemote` after an observed push: label then PR as reserved → dispatched → observed steps (schema 10 already admits `label` and `pull-request`; no migration, no operator-action state change), each dispatch written before `gh`; exact URL and head/base/OID validation; read-only reconcile of an uncertain reply; the card, `finish-status` and QUICKSTART gain the pending / checking / ready lines; `CreateLabel`, `ViewPR`, `CreatePR` 1 → 2 callers (one new runner caller each, one `ViewPR` definition); push, record, detach and revoke at base.
-- Sandbox ledger 41 kills, 2 must-live, 20 PENDING-OUTSIDE; §7 verbatim `FINAL_APPLY_RC 0`; controller round trip `diff -r` rc 0 at all three stages.
-
-**Outside legs on the planner's stages BEFORE any commit (iteration-450 process fix) — caught a red fixture:**
-- `st-M1 M1 focused`: `TestOperatorFinishRouteWorker` failed at the new row `push/foreign-start-remote`, which set the bare remote's ref to `card.SHA` with `update-ref` before that object existed there (git rc 128, "nonexistent object"; `t.Fatal` in the helper took down the parent test). In the sandbox this row was PENDING-OUTSIDE, so no one had run it. The run was stopped (only the controller's own PIDs).
-- Controller measured a fix on a scratch copy (push `card.SHA` to the bare first, as the sibling `push/receipt-before` does): the whole route test rc 0, and `j-remote-check-dropped` then dies at that row.
-- **Planner round 2** (codex, ~3 min, rc 0) applied it to all three stages and audited the other 20 PENDING-OUTSIDE rows for the same fixture class (none). M1 changed in that row only (145), M2 byte-identical (461), M3 only hunk offsets (1,297). Round trip `diff -r` rc 0 again; §7 `FINAL_APPLY_RC 0`.
-- Corrected stages: **M1** `GATE_RESULT issue=0` — the five judge-457 ids KILLED at their named rows, `UNEXPECTED 0`, verifygate 0, broker guard rc 0. **M2** `issue=0`. **M3** named 57 KILLED, 3 must-live SURVIVED, 3 `INSTRUMENT-FAILURE` → `issue=1`; the controller re-ran those three by their exact edits (control rc 0, hashes changed, restored by hash): each FAILS at its intended row (`pr/label-removed`, `pr/label-unproven`, `pr/lost-empty-after-expiry`) — the ledger named doubly nested subtests that do not exist, an instrument naming error. **Chrome** paired (load 6–7): start and finish walkthroughs 3/3 base, 3/3 stage; finish under a 1777 parent PASS.
-
-**Executor** (`codex:gpt-6.2-sol`, r2): `FINAL_APPLY_RC 0`; snapshots 3/0/3, 10/0/10, 21/0/21, manifests ok, `cmp`-equal 3/3, 10/10, 21/21 to the stages (controller re-checked). The r1 executor run (before the defect was found) was discarded and the worktree reset to base.
-
-**Commits:** plan **`1f165cf1`**; **M1 `1e6d549e`** (NUMSTAT 145) and **M2 `a4a233bf`** (461) each on `ACCEPT_OK … outside` + `outside-1777` + the broker subprocess guard; **M3 `6efbe9f3`** (1,297) on the same plus `COMMIT_GUARDS_OK`. `git archive 6efbe9f3` = `st-M3` (`diff -r` rc 0).
-
-**Controller whole compare** (`outside.sh st-M3 M3 whole`, after the stage legs): `GATE_RESULT issue=0 pending=0` — cmd-plain 11 = base, cmd-race 0 vs paired base 0, daemon plain 3 = 3, daemon race 3 ⊆ 4, store, verifygate, surfacepage, worktree, checkrun 0, broker 0 ⊆ 1, subprocess guard rc 0; race bounds cmd 338.5 s, daemon 431.4 s.
-
-**Judge** (Agent `sonnet`, ~29 min, own worktree at `6efbe9f3`): **PASS 85** (27/24/18/9/7), 0 blocking.
-- Remote-write safety: no path to a label or PR before the push is observed, after `ExpiresAt`, against another repo/base/head/OID, in the wrong draft mode, twice, or after an uncertain reply without the read-only reconcile; dispatch is written before every `gh` call; every crash point re-reads GitHub and never creates twice.
-- Judge-457's five re-applied to the M1 tree: all KILLED; M1 production diff empty. Planner ids re-run: 9 kills and 2 must-lives reproduce. Census and numstat (145 / 461 / 1,297) reproduce. Race +3.5 s / +4.4 s on the touched tests (≤ 15 s). Every commit-creating git call in new tests passes an explicit identity.
-- Own ledger 71 lines: 48 KILLED, 23 SURVIVED (3 controls). Non-blocking carries: a ready card is never exercised at the runner level (the route fixture only has a draft card); no lock witness across the label/PR calls; dropping `finishPreDispatchFence` in `finishRemote` survives; nothing pins `RunOutput`'s nil-env scrubbing; the PR URL compare is exact-case (fails closed: a case-differing remote leaves a real PR "unproven"); a card expiring between the observed label and the PR dispatch reads "pull request pending" forever; the ready line's "finish record and cleanup pending" is an S11c promise; the terminal `gh pr view` argv changed shape (strengthened test, unverified against a real `gh`).
-- **Controller re-measured** the judge's "equivalent in practice" pair as a double mutant (runner `j.PushPhase != "observed"` and store `p.phase='observed' AND p.version=3` both dropped, on a copy of `st-M3`): `pr/unobserved-push` FAILS — EQUIVALENT-PROVEN; nothing creates a PR.
-
-**Gate 3b:** secret scan of the 23 branch files and the PR body clean (`scanned=24 hits=0 control=ok`). PR #750 CI run 46336876642 attempt 1 on `6efbe9f3`: verify gate and host build + test success; race gate red on `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` only ("1 decisions … the record names …", the race detector's two DATA RACE reports are its own known-positive control) — **row 266's fifth instance**; the file is not in the diff; locally `-race -count=5` 5/5 at base and 5/5 at the sprint head → `gh run rerun --failed` → attempt 2 **3/3** → `MERGEABLE CLEAN`, `origin/dev` unmoved → merged `--match-head-commit` **`f253d31`**; merge CI 3/3 at attempt 1 (run 46340501191: race, host build + test and ailang-code verify gates all success) → **LANDED.**
-
-**Found:**
-- **The no-terminal finish now reaches GitHub's pull request**, still gated on both key gestures, the V3 read-back and an observed push, with write-ahead steps so a lost reply is reconciled by reading, never by a second create.
-- **The iteration-450 process fix paid for itself again:** running the planner's PENDING-OUTSIDE rows outside the sandbox before any commit found a fixture that could never have passed (a ref pointed at an object the bare remote did not hold). A sandboxed planner cannot see this class; it cost one ~3-minute planner round and nothing landed red.
-- **A planner ledger can report `INSTRUMENT-FAILURE` for a kill:** three ids named subtests by a doubled path that `go test` never prints. The instrument was honest (it refused to call them KILLED), and re-running the exact edits showed all three die at their rows.
-- **Row 266** (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` CI `-race` flake) recurred for the fifth time, the first on a product tree; base and head were 5/5 locally.
-
-**Progress:** 1.0: clauses 1–7 MET; goal unmoved. Row 243 V4's no-terminal finish now runs from the bar through two key gestures, a commit, a linked V3 card, a verified read-back, a push of exactly the approved commit, the label and the pull request with its exact URL. It stops before the finish record, detach and revoke (S11c).
-
-**Ruled out:**
-- **Committing on the round-1 plan and fixing the fixture after:** the red was in the plan's own new row; the outside rule sends it back before commit, and the planner's fix was one test row.
-- **Treating the three M3 `INSTRUMENT-FAILURE` ids as survivors or as kills on the ledger's word:** re-measured by exact edit; all three die at their intended rows.
-- **Attributing the race-gate red to S11b:** the failing test file is untouched, the sprint's `operator_finish_auth` change does not reach the decision count, base and head are 5/5 locally under `-race`, and row 266 already records four instances.
-- **A round 2 for the judge's survivors:** 0 blocking; every survivor is a missing guard over production code the judge and the controller read as correct (the observed-push pair EQUIVALENT-PROVEN by double mutant); they lead S11c.
-
-**Next:** row 243 **V4 S11c** — first the judge-458 test gaps (a ready-card runner row, a lock witness across the label/PR calls, the F6 re-check in `finishRemote`, `RunOutput`'s nil-env scrubbing, a case-insensitive or canonicalised PR URL compare, and a status line or terminal transition for a card that expires between the observed label and the PR dispatch); then `record-observed`, detach and revoke (which make the ready line's "finish record and cleanup pending" true); the dispatched-but-unproven push line; undispatched expiry and definitive push rejection; the successor finish; the real second runner process; N3; the start-to-PR Chrome pin; judge-456's carries. Row 274 follows row 243 V4 (D-WORLD-130 = A).
-
 ## 459 — 2026-11-30 — row 243 V4 sprint 11c BUILT, NOT LANDED: judge sonnet FAIL 62 — the terminal `episode finish` no longer refuses a reused approval with a non-done outcome (B1, reproduced), and 16 of 26 judge mutants survive on `record-observed` guards (B2); branch `sprint/world-iter459-row243-v4s11c` pushed at `97981f54` (1,398 lines, outcome B: judge-458 gaps, case-tolerant PR URL + truthful status, M3a finish record); round 2 owed; rig disk hit 100% mid-iteration [PRODUCT]
 
 **Pick:** row 243 V4 S11c, the record-458 Next and the head of the D-WORLD-130 loop track (243 V4 → 274 M1b-3 → …).
@@ -1561,3 +1490,76 @@ No attended groom orders these four against each other. So the next iteration ta
 1. **The planner's gates again skipped a whole suite** — here `scripts/trial` (and `scripts/floor`), after 478's `cmd/ailang-worldd` census tests. Second instance in two fires; both were caught by Linux CI on the draft PR. The fix belongs in the planner directive: every suite under `scripts/*/test_*.py` and every whole touched Go package goes in the fast gate. **Routed: process fix** — a new iter-479 controller rule in the charter (the planner directive names both Python suites and a whole-package leg per touched package; the controller runs every affected non-`go test` CI step on the stage before the draft PR). The directive is controller-authored, so no shared-skill edit is needed.
 2. **The exec slot must be detached for the plan's apply fence.** 476 acquired it detached and 479 did not; attempt 1 cost a codex run with 0 changes. The shared recipe acquires `exec` with a branch (`gate-3-route.md:684`), while World plans' `apply.sh` requires a detached HEAD, so the controller acquires detached and branches only after the commits are built. It is a World plan convention, not a skill gap, so it is a controller note (memory), not a skill fix.
 3. **A codex probe run from `/tmp` fails as "not inside a trusted directory".** It looks like a dead lane and is not; probe from inside the slot worktree.
+
+## 480 — 2026-12-03 — row 273 `w-agent-world-context-and-messages` S2 `world-history` LANDED (PR #814, merge `8bde8441`), round 1, outcome A (M1 + M2 + M3): an opt-in `world-history` se-tools read tool lets a confined episode look up the merged history of its own repository (by path, `row-NNN`, PR number or landed episode id) from the daemon's follow snapshot instead of raw `git`, under a new `Workspace.Read/history` scope the default preset does not grant; design r0 BLOCKED → r1 BLOCKED narrow → r2 carve-out; judge sonnet PASS 86, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Clause 5 (agent context) gains a second self-context path after S1: a confined episode can ask World which merged PRs touched a path, landed a charter row, or came from a landed episode — for its own repository only, from the daemon's in-memory follow snapshot, with no `git` and no argument that names another repository. Nothing reaches an episode unless its session holds `Workspace.Read/history`.
+
+**Pick:** the record-479 Next, row 273 S2 (design §10's premises first, then a design → quorum).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 129 rows, 2 OPEN (D-WORLD-141, D-WORLD-142); no row added or resolved this fire.
+
+**Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch not tripped.
+- #752: 0 allowlisted directives in 32 comments. The #752 watermark file is still absent, so this was a DEGRADED whole-issue read.
+- Step 6a: 0 crash notices. The transcript-scan notices on #635 are the same five earlier fires 478 and 479 reported.
+
+**Gate 1:** base `1c9a13a4` (the iteration-479 record merge), dev CI green on it.
+
+**Premises measured first-party before the design** (design §10 (a)–(c), plus one the parent doc missed):
+- (a) The repo mapping exists: `canonicalRepo` / `byPath` in `host/daemon/surface_follow_episodes.go:44,122` map a start record's repo to a follow partition; an unmatched repo gives `ReasonNoRepo`.
+- (b) Decisions reach a follow snapshot only through the offline `AttachRig` builder; the live follow cache has 0 decisions in both partitions. Titles (`State.Title`, brane titles/goals) are author-controlled free text and reach the snapshot.
+- (c) The follow index is an immutable `atomic.Pointer` snapshot; a micro-benchmark at 5000 states read ~57 µs for a path scan and ~13 µs for a row/PR scan, 0 allocations.
+- (d) **New:** landed-file lists share one 128 KiB budget per partition, so 154 of 200 world entries carry `Changes: null`. A path lookup that reported "no history" from the index alone would be wrong.
+
+**Routing evidence:** base=1c9a13a4@2026-12-03
+- Resolver output, followed verbatim:
+  - **designer:** resolver `recipe claude:claude-opus-5-5 declared:provider-pin` is the seed; the rotation's next entry after 479's opus, `codex:gpt-6.2-sol`, ran both rounds.
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`
+  - evaluator `agent-tool sonnet declared:alias-pin`
+- The standing request asked for every role "exactly as the routing table specifies". The recipe roles ran on their CLI recipes through `mission_scoped_run.sh codex-role`; the evaluator ran on the Agent tool with `model: sonnet`. **Every required role spawned; no lane died; the REQUIRED judge ran.**
+- Token use:
+  - controller `claude-opus-5-5`: not reported
+  - designer `codex:gpt-6.2-sol`: r0 179,576; r1 144,415
+  - planner `codex:gpt-6.2-sol`: 640,128, one round
+  - executor `codex:gpt-6.2-sol`: 35,581, mechanical apply, one attempt (slot acquired DETACHED, per 479's friction 2)
+  - evaluator Agent `sonnet`: 120,964
+- Quorum spend $0.175 over two rounds (gemini seat $0.082 + $0.093); otherwise metered $0.00. Judge independence is cross-vendor: Anthropic sonnet judged OpenAI codex authors.
+
+**Design** (`design_docs/planned/w-agent-world-history.md`, 713 lines at r2):
+- **r0** (codex, `808fda45`) quorum **BLOCKED** ($0.082): fable and gemini rejected §2.2 — caller authority came from an episode-to-repo map on the follow snapshot, fed by the asynchronous, capped reconcile, with load-bearing premises asserted, not measured. glm and kimi ABSENT (unreachable).
+- **r1** (codex, `354b34ed`): identity from the caller's own start record (`readEpisodeStart`, a 2 s sub-budget, `busy_timeout(0)`), exactly one `Publisher.Snapshot()` per call, snapshot-only path lookups that report coverage (how many merges in the window had their file lists dropped) with four fixed notes, episode aliases for landed work only, published census 16 → 17 with the default still twelve. Every objection premise measured first (PollInterval 15 s; starts paged `ORDER BY episode`; MaxOverlayStarts 10000; `session new` writes no start record; the credentials DB is `journal_mode=delete`, not WAL). Re-quorum **BLOCKED 1 of 2** ($0.093): gemini PASS; fable's single objection was narrow — a per-call `filepath.EvalSymlinks` has no context, so a stalled mount breaks the bounded-wait axiom — and carried a proposed fix. glm and kimi ABSENT again.
+- **r2** (`8023871f`) = the ratified narrow-refinement carve-out: the reviewer's resolver-seam fix verbatim (a single-flight resolver that fails closed on its deadline), the one-attempt/no-lock-retry sentence with V25, the §4 retarget sentence, and the matching §5 rows and mutants (`repo-resolve-deadline`, `symlink-retarget`, a concurrent-mint arm; inline-EvalSymlinks and lock-retry mutants).
+
+**Inner loop.**
+1. **Planner** (`PLAN_STATUS: FINAL`, outcome A, one round, 345-line plan plus JSON, `833ae90e`): M1 `se_tools/world_history.ail` (14 Z3 laws, 128 named vectors on the pinned v0.64.1), `transitions.json` and verify-gate rows; M2 `host/daemon/world_history.go`, the bounded start read, the resolver seam, the `Workspace.Read` router arm, a read-only context opener in `host/store/credentials.go`, and a raw-args `WireInput` passthrough in the MCP/A2A projection (the base adapters normalised numeric tokens and collapsed duplicate keys before capsule execution, `host/projection/mcp.go:96`); M3 harness mirrors, exact censuses (published 16 → 17, default 12), the CI sentinel, QUICKSTART. 2,493 changed lines (493 above the estimate's upper bound; 1,269 are tests and fixtures). 116 local mutant kills plus 12 compiled `PENDING-OUTSIDE`.
+2. **Executor:** `FINAL_APPLY_RC 0` at attempt 1; `SNAPSHOT_OK` M1 5 files, M2 19, M3 36. Commits built from the snapshots with `pre-commit.sh` PASS at each boundary: M1 `52b12d9a`, M2 `c523eff5`, M3 `0dd99d19` (36 files, +2,435/−58); final tree byte-identical to the executor's.
+3. **Draft PR #814 opened before judging**, so Linux CI ran while the judge worked.
+4. **Outside legs** (stage vs base, paired): whole `cmd/ailang-worldd`, `cmd/world-publish`, `host/broker`, `host/coordinator`, `host/daemon`, `host/pins`, `host/projection`, `host/store`, `host/verifygate`, both Python suites (`scripts/floor`, `scripts/trial` — 479's friction-1 fix applied), the race legs and the known-flake legs: all `new_red=[]`. The planner's 12 outside-only mutants: all KILLED. The plan's `verify_go` legs were INSTRUMENT failures on a `git archive` export (no `.git`, `git cat-file` rc 128); CI's verify job is the arbiter for them.
+5. **Judge (sonnet): PASS 86, 0 blocking.** Non-blocking survivors, logged below.
+
+**CI:** PR #814 on `0dd99d19`: verify, Go build+test and race green at attempt 1; the real-binary job red at attempt 1 on `host/broker` `TestSeedRestartIgnoresASurvivingOldCopy/survivor` (row 259's known load flake; `host/broker` is untouched by the diff and passed in the same run's build+test job); `rerun --failed` → 4/4 green. Merged `--match-head-commit` → `8bde8441`. Merge CI: **4/4 success at attempt 1** (run 47195304746: verify, Go build+test, race, real-binary gate) → **LANDED**.
+
+**Dev red during the fire (not this diff):** dev `dc7983c9` (attended PR #801 merge, `host/surfacepage` only) ran red on the race gate at `cmd/world-publish` `TestAppsVerbSlowConfirmation` ("put manifest: store: put object … context deadline exceeded") — **row 288, instance 6**, at a third store phase (after the registry-head CAS and the object write). No file overlap between #801 and #814; `git merge-tree` clean. Re-run `--failed` (run 47177263774): attempt 2 **4/4 success** — a load flake, not #801.
+
+**Ruled out:**
+- Answering path lookups by a hardened per-request `git log` (design option ii): it adds a subprocess and a filesystem read to every call, which the snapshot design avoids; coverage reporting makes the index answer honest instead.
+- Returning other episodes' unmerged overlay facts (branch, task title, agent, model) for an `episode` lookup: aliases cover landed work and the caller's own episode only.
+- Carrying decisions: premise (b) shows follow mode has none.
+- A third design round: fable's r1 objection was narrow with a verbatim fix, and gemini passed — the carve-out case, not a product question.
+
+**Logged, not sprinted (D-WORLD-109 (2)):** the judge's carries:
+- N1 `applicationTables` takes no context.
+- N2 `WireInput`: a `MaxInput` bound and an exclusivity check against the normalised args.
+- N3 `historyCallBudget` is not pinned by a test.
+- N4 the "stale" fallback note is unexercised.
+- N5 a double `authority.Err` mask (equivalent behaviour).
+- N6 a nil guard on `historyFor`.
+- N7 `mergeTimes` defaults to 0 when absent.
+- **The attended land path is Mark's:** the `world-publish transitions` republish, then a daemon restart with the follow index configured.
+
+**Frictions (for the retro):**
+1. **The plan's `verify_go` outside legs cannot run on a `git archive` stage** (`git cat-file` rc 128, no `.git`). They read INSTRUMENT, not red, and CI arbitrated; the plan template should mark them CI-only or stage a real clone.
+2. **Two Ollama-cloud quorum seats (glm, kimi) were unreachable in both rounds**, so each round had two voters. Both rounds still reached a verdict; the absent-reviewer rule did not trigger a re-run because the blocking objection was narrow and fixed verbatim.
+3. **Known load flakes recurred on both PR and dev CI** (row 259 broker seed on the PR's real-binary job; row 288 slow confirmation on dev). Each cost one `rerun --failed`.
+
+**Next:** row 273's loop scope is done: S1 and S2 landed, Phase 3 waits on D-WORLD-142, and row 269 Phase 2 waits on D-WORLD-141; row 274 M1b-3/M2 stays on Mark's attended track. The next fire picks from the queue's remaining NEXT rows at Gate 2 (critical-path drift check, mapped to clauses) and asks on #752 rather than reorders, unless Mark redirects there first.
