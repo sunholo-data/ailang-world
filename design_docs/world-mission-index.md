@@ -12,6 +12,9 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 478 | 2026-12-03 | row 272 `w-skill-grants` S1 LANDED (PR #810, merge `64fdd314`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): opt-in `skill-list` / `skill-read`... |
+| 477 | 2026-12-03 | row 287 `w-real-binary-tests-in-ci` LANDED (PR #808, merge `e29dad03`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the 14 stale real-binary t... |
+| 476 | 2026-12-03 | row 243 V4 sprint 15 LANDED (PR #806, merge `46ddcf38`), round 1, outcome A (M1): the judge-475 carries and the last carry sprint for row 243 V4 — ... |
 | 475 | 2026-12-03 | row 243 V4 sprint 14 LANDED (PR #804, merge `34bcddfa`), round 1, outcome A (M1 + M2): the judge-474 carries — a row per clause of the herdr ticket... |
 | 474 | 2026-12-02 | row 243 V4 sprint 13 LANDED (PR #802, merge `85b5fa6f`), round 1, outcome A (M1 + M2): the judge-473 carries — an absent `_herdr` key reads as bloc... |
 | 473 | 2026-12-02 | row 243 V4 sprint 12 LANDED (PR #795, merge `365d5a63`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): the confined herdr hand-off — a fixed her... |

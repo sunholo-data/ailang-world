@@ -1,17 +1,23 @@
-# World mission dashboard — iteration 477 (2026-12-03)
+# World mission dashboard — iteration 478 (2026-12-03)
 
-- **This fire:** **row 287 `w-real-binary-tests-in-ci` LANDED** (PR #808, merge `e29dad03`). Judge **FAIL 64 at round 1, PASS 90 at round 2**, 0 blocking.
-  - **The tests that run the real AILANG binaries now run in CI.** They had skipped in every CI run (no job set `WORLD_TOOL_AILANG_BIN`), and 14 of them had gone stale since row 228 added two se-tools. A new job, `go real AILANG binary gate`, runs the five packages with the pinned v0.64.1 tool and goes red if any of 34 named real-binary tests is skipped.
-  - **Stale tests fixed, not loosened:** they pin the exact twelve published tools and the Read-only trio (`ailang-read`, `workspace-list`, `workspace-search`). Row 271's open question is answered from row 228's design: Read-only is meant to see the two search tools. Row 271 is resolved.
-  - **Mocks ignore the Studio port scanner:** every exactly-N-requests mock counts only the program's own request, so the start page's `GET /` cannot flake a test.
-  - **Round 1 caught a Linux-only red** the Mac rig cannot show: under `/tmp` the AILANG binary relaxes a module-path check, so one test arm now expects that on Linux. Opening the PR as a draft before judging is what surfaced it inside the iteration.
-- **CI:** PR CI 4/4 on `f885e56e`; merge CI 4/4 green at attempt 2 (run 47050458637; the race leg's attempt-1 red was row 265's known flake, the real-binary gate green at attempt 1).
-- **Row 287's exit** (the new job green on two consecutive merges) is 1 of 2; the next iteration checks the record merge.
-- **DECISIONS FOR MARK:** none open (0 OPEN rows of 127).
-- **Next loop work:** rows **269** Phase 2, **272** `w-skill-grants`, **273** `w-agent-world-context-and-messages` in row order (each r0 → quorum at pick). Comment on #752 to change the order. Row 274 stays with your attended session (PR #801 left alone).
+- **This fire:** **row 272 `w-skill-grants` S1 LANDED** (PR #810, merge `64fdd314`). The judge gave **PASS 91** at round 1 and **PASS 92** at round 2, with 0 blocking findings.
+  - **Confined agents can read your knowledge skills through World on every harness.** Two new se-tools read tools do this: `skill-list` and `skill-read`. They serve only a corpus you name with `--skills-dir`, and only to sessions that hold the new `Ailang.Discover/skills` grant. Nothing changes unless you opt in, and the default tool set is still the twelve.
+  - **Refusals are uniform.** World refuses symlinks, hard links, FIFOs, odd names, oversize files, catalogues over 256 entries, invalid UTF-8, any skill that claims `world_grants`, and a corpus inside the workspace. The judge built each of these as a hostile fixture, and a 20,000-read swap race leaked nothing.
+  - **CI caught two stale census tests in `cmd/ailang-worldd` that the plan never ran.** They were fixed in round 2 (test-only, judged PASS 92). The real-binary gate now requires 36 named tests.
+- **To use it, two attended steps (yours):** republish se-tools with `world-publish transitions`, then restart the daemon with `--skills-dir <corpus>`. Design §10 has both.
+- **Not claimed:** whether claude, codex and agy stop advertising your global skill catalogue inside an episode is still UNMEASURED. Probes SK-CL1, SK-CX1 and SK-AG1 are listed in design §4.4.
+- **CI:** PR CI 4/4 on `14215d64`; merge CI 4/4 green at attempt 1 (run 47099071531).
+- **Row 287's exit is MET:** the real-binary job was green on two consecutive merges.
+- **DECISIONS FOR MARK:** **D-WORLD-141**, row 269 Phase 2, live profile activation.
+  - **The block:** the r1 design restarts the serving job, which goes against your "no full daemon restart". The daemon can already promote profiles live.
+  - **Options:** A extends that live path. B restarts behind a maintenance fence. C (recommended) splits activation into its own design that measures A first.
+  - **If unanswered:** Phase 2 stays parked.
+- **Next loop work:** row **273** `w-agent-world-context-and-messages` (r0 goes to quorum at pick). Comment on #752 to change the order. Row 274 stays with your attended session; PR #801 was left alone.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause.
 - **Routing this fire (undegraded):**
-  - Planner: codex gpt-6.2-sol, one round (325k tokens).
-  - Executor: codex, 33k tokens (apply) + 53k (round-2 fix).
-  - Judge: Agent sonnet, 130k + 54k tokens over two rounds. Cross-vendor. Metered spend: $0.00.
+  - **Designers:** codex gpt-6.2-sol for row 269 (148k tokens). kimi-k3 for row 272 (lane died on the Ollama quota after the file was complete).
+  - **Planner:** codex, one round (392k tokens).
+  - **Executor:** codex, 30k tokens for the apply and 67k for the round-2 fix.
+  - **Judge:** Agent sonnet, 122k tokens, then resumed for round 2. Cross-vendor.
+  - **Spend:** quorum $0.29 over four rounds; otherwise $0.00.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
