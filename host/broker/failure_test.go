@@ -24,13 +24,14 @@ import (
 
 // TL: the bounding rule.
 func TestFailureLineBoundsAndSanitises(t *testing.T) {
-	if len(failureClasses) != 10 {
-		t.Fatalf("failure classes = %d, want the closed set of 10", len(failureClasses))
+	if len(failureClasses) != 11 {
+		t.Fatalf("failure classes = %d, want the closed set of 11", len(failureClasses))
 	}
 	long := strings.Repeat("é", 300)
 	for _, tc := range []struct{ class, detail, want string }{
 		{FailExecStackDrift, "/opt/node: digest changed", "exec-stack-drift: /opt/node: digest changed"},
 		{FailTimeBudgetSpent, "", "time-budget-spent"},
+		{FailEpisodeContext, "UntrackedPatchUnavailable", "episode-context-refusal: UntrackedPatchUnavailable"},
 		{FailSeedCache, "  GOCACHE:\n timed\tout\x00 after 9s \r", "seed-cache: GOCACHE: timed out after 9s"},
 		{FailExecTools, "bad \xff byte", "exec-tools: bad ? byte"},
 		{FailProjectRoot, "evil\u202egnp.txt\u2028next", "project-root: evil gnp.txt next"},

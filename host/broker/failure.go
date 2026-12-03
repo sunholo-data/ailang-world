@@ -35,8 +35,12 @@ const (
 	FailSandboxStart      = "sandbox-start"
 )
 
+// FailEpisodeContext carries the context tools' fixed refusal reason to MCP.
+const FailEpisodeContext = "episode-context-refusal"
+
 var failureClasses = map[string]bool{
-	FailExecMisrouted: true, FailExecTools: true, FailExecStackDrift: true, FailExecSettingsDrift: true,
+	FailEpisodeContext: true,
+	FailExecMisrouted:  true, FailExecTools: true, FailExecStackDrift: true, FailExecSettingsDrift: true,
 	FailProjectRoot: true, FailExecCache: true, FailSeedCache: true, FailTimeBudgetSpent: true,
 	FailCleanupIncomplete: true, FailSandboxStart: true,
 }
