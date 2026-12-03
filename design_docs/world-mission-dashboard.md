@@ -1,23 +1,21 @@
-# World mission dashboard — iteration 480 (2026-12-03)
+# World mission dashboard — iteration 481 (2026-12-03)
 
-- **This fire:** **row 273 S2 `world-history` LANDED** (PR #814, merge `8bde8441`). Judge PASS 86 at round 1, 0 blocking.
-  - **A confined agent can now look up its own repository's merged history through World, not raw `git`.** The new se-tools read tool `world-history` takes exactly one of a path, a charter row (`row-NNN`), a PR number or a landed episode id. It returns up to 20 merged PRs, newest first, with branch, title, merge time and commit.
-  - **Only its own repository.** Identity comes from the caller's own start record. There is no repo argument, and other episodes' unmerged work is never returned.
-  - **Honest about gaps.** The follow index drops older merges' file lists under a 128 KiB budget (154 of 200 world entries). A path lookup reports how many merges it could not see, so absence never reads as "never touched".
-  - **Titles are untrusted.** PR titles and goals are wrapped and marked untrusted, with control characters stripped and length capped.
-  - **Opt-in.** It needs the new `Workspace.Read/history` grant. The default tool set is still the twelve.
-- **To use it (yours):** republish se-tools with `world-publish transitions`, restart the daemon with the follow index configured, then grant `Workspace.Read/history` in a preset.
-- **CI:** PR CI 4/4 after one rerun (known broker flake, row 259); merge CI 4/4 success at attempt 1 (run 47195304746).
-- **Dev red (not this work):** your #801 merge hit the known `TestAppsVerbSlowConfirmation` timing flake (row 288, 6th instance); rerun 4/4 green.
-- **DECISIONS FOR MARK (unchanged, still open):**
+- **This fire:** **row 151 (the agent's view / A2UI layer) picked, designed twice, and PARKED on a question for you (D-WORLD-143).** Nothing was built.
+  - **Why row 151:** your D-WORLD-136 = A put it on the loop track right after row 274 M2, and M2 merged as your #797. I first read the queue as having nothing for the loop; the independent judge found D-WORLD-136, and I confirmed it.
+  - **What's unbuilt:** the server side — the typed view object, the `.ail` validator, `propose_view`, the render model. Your #781 already renders views in the browser.
+  - **Design r3 → r4** (designer glm-5.3, the rotation's turn). Each round, all three reviewers present blocked it (the OpenAI seat was out of quota both times).
+  - **The open question:** A2UI v1.0's stock catalog has 18 PascalCase components and no Table/Chart/Timeline/Checklist. Your #781 reads World's own nested tree. r4 made that tree the committed object, and a reviewer blocked it because D-WORLD-64 says "A2UI is the payload".
+- **Queue bookkeeping:** your attended merges #780–#785 and #797–#801 were missing from the queue. Rows 145, 188, 206, 207, 274, 276 and 286 now say "BUILT attended" (their exits are not assessed by the loop).
+- **DECISIONS FOR MARK (3 open):**
+  - **D-WORLD-143 (new), row 151:** does World commit a standard A2UI v1.0 payload? **A (recommended):** a v1.0 flat list under a World catalog document; your ruling stands (only five components render in a stock renderer under A or B). **B:** keep World's nested tree and amend D-WORLD-64 to an interop subset (smaller build). **C:** build the representation-independent S1 laws now and decide before S2. If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store? A (recommended) read + draft / B mediated send / C none. If unanswered: C.
-  - **D-WORLD-141, row 269 Phase 2:** live profile activation. C (recommended) splits it into its own design. If unanswered: Phase 2 stays parked.
-- **Next loop work:** row 273's loop scope is done. The next fire picks from the remaining NEXT rows and asks on #752 rather than reorders. Row 274 stays with your attended session.
-- **Bar:** 1.0 clauses 1–7 MET; no UNMET clause.
-- **Routing this fire (undegraded):**
-  - **Designer:** codex (rotation), two rounds (180k + 144k tokens).
-  - **Planner:** codex, one round (640k tokens).
-  - **Executor:** codex, 36k tokens, first attempt.
-  - **Judge:** Agent sonnet, 121k tokens. Cross-vendor.
-  - **Spend:** quorum $0.18 over two rounds (glm and kimi seats unreachable both times); otherwise $0.00.
+  - **D-WORLD-141, row 269 Phase 2:** live profile activation. C (recommended) splits it into its own design. If unanswered: parked.
+- **Next loop work:** with D-WORLD-143 answered, r5 → one re-quorum → the S1 plan. Without it, nothing else is loop-routable: every other NEXT row is attended, behind row 151, after the v1.0.0 tag, or under rule (d).
+- **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
+- **Routing this fire (degraded: codex over its daily ration):**
+  - **Designer:** pi glm-5.3 (rotation), two rounds.
+  - **Judge:** Agent sonnet, 115k tokens, at Gate 2. It changed the pick.
+  - **Planner and executor:** not spawned, because nothing reached planning.
+  - **Spend:** quorum $0.48 over two rounds; otherwise $0.00.
+- **CI:** dev `c3a61895` 4/4 green; this record is docs only.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).

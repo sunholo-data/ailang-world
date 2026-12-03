@@ -9,75 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 459 — 2026-11-30 — row 243 V4 sprint 11c BUILT, NOT LANDED: judge sonnet FAIL 62 — the terminal `episode finish` no longer refuses a reused approval with a non-done outcome (B1, reproduced), and 16 of 26 judge mutants survive on `record-observed` guards (B2); branch `sprint/world-iter459-row243-v4s11c` pushed at `97981f54` (1,398 lines, outcome B: judge-458 gaps, case-tolerant PR URL + truthful status, M3a finish record); round 2 owed; rig disk hit 100% mid-iteration [PRODUCT]
-
-**Pick:** row 243 V4 S11c, the record-458 Next and the head of the D-WORLD-130 loop track (243 V4 → 274 M1b-3 → …).
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET.
-- **Ledger:** valid, 125 rows, 0 OPEN (`mission_decisions.sh --check` / `--open`).
-- **Re-measured at pick** (`origin/dev` `63c88ded`): no S11c plan, branch, PR or worktree; `git log origin/dev --grep S11c` names only the S11b plan. `git diff --stat f253d311 63c88ded -- cmd host docs app` empty (control `a9c6c39f..f253d311` 21 files). Design r1 (quorum r2 PROCEED 3/3) stands; S11b plan §8 and the record-458 Next are the scope.
-- Claim sent to `controlplane` before routing.
-
-**Gate 0:** stamped first; `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
-- 0 allowlisted directives on #635 (49 comments; LEGACY watermark `2026-08-17T06:15:12Z`; the mission-scoped watermark `2026-10-27` is newer, so the older one governs).
-- Step 6a rc 0: 0 crash notices (control 107:4). 5 transcript-scan notices in the window, the same five iterations 451–458 reported; key names in the private controlplane notice only.
-- `mission-world` inbox: 0 unread. Gate 0 ran 04:38 local, before the Monday 07:00 rotation boundary; the rotation ran at Gate 5.
-
-**Gate 1:**
-- Main checkout `dev` `43fe9dfb` was behind `origin/dev` `63c88ded`; state read from origin. Base `63c88ded5b01ab5830d3e7728d46639e9cafe60e@2026-11-30T03:39:16Z`.
-- Skill drift 0: all 14 files at the resolved symlink target match origin.
-- Dev check-runs on `63c88ded`: 3/3 success. Own-account open PRs #741 (docs) and #745 (row 275 S3) are attended sessions'; neither carries a later record.
-
-**Routing evidence:**
-- **Undegraded fire.** `MISSION_ROUTING_NOTE` empty. Codex ration 26.0% used / 29.8% allowed at Gate 3 (28.0% / 33.4% after the executor); probe rc 0.
-- Resolver output, followed verbatim: planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` agreed); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`; no designer (no new doc).
-- The standing request asked for every role through the Agent tool "exactly as the routing table specifies". The table returned `recipe` for the planner and executor, so they ran as `codex exec` recipes. The REQUIRED judge ran on the Agent tool (`sonnet`, foreground). **Every required role spawned; none failed to spawn.**
-- Token use: controller `claude-opus-5-5` (session; tok: not reported) · planner `codex:gpt-6.2-sol` 551,845 (r1, ~68 min) + 231,819 (r2, ~20 min) · executor `codex:gpt-6.2-sol` 64,694 · evaluator Agent `sonnet` 152,985 (71 calls, ~35 min).
-- Judge independence: **cross-vendor** (Anthropic sonnet vs OpenAI codex author and applier). Metered: **$0.00**.
-- Worktrees from `mission-worktree.sh`: sprint, base, judge `eval/world-iter459-r1`, record.
-
-**Baseline** (pristine `63c88ded`, outside, isolated `AILANG_STATE_DIR`, v0.64.1): store, authority, agentrun plain and race 0; verifygate 0 (176 s); verbs 0; broker 0 (264 s; 458's `TestExecProbeNet6ForeignDialIsRetriedNotRefused` did not recur); surfacepage plain and race 0; checkrun race 0; worktree race 0; cmd-plain 11 (row-271 e2e); daemon plain 3; daemon race 3 (the three SeTools e2e).
-
-**Planner** (`codex:gpt-6.2-sol`, sandboxed, r1 ~68 min rc 0) → **outcome B**: M1 389 (test-only), M2 550, M3 = M3a 1,400 of 1,400.
-- **M1 (6 files, production diff empty):** rows for judge-458's 12 survivors — `TestOperatorFinishReadyRoute/pr/ready` (a READY card's PR without `--draft`), a lock witness across the label and PR calls, `pr/f6-detached`, `TestCheckrunCompleteOutputScrubsInheritedEnv`, the PR link refused in cmd and on the daemon card, and repository-scope, title-digest, step-owner, stale-writer, receipt-state and dispatch-cwd rows.
-- **M2 (12 files):** one PR URL parser folding only the owner/repo ASCII case (literal `https://github.com/`, exact `/pull/`, one canonical number compared with the PR's own number); a terminal line for a card that expires after the observed label and before the PR dispatch; closed/merged exact PRs show their state. Read projection only.
-- **M3a (24 files):** `record-observed` on the existing private operator-proof handler, a durable dispatch receipt (record step v2, v3 + record ref; schema 10 unchanged), one W28 transaction (`CommitFinishRecord`) for the immutable record and both registry heads — which the terminal record path now shares — and the "finish recorded" line after read-back. No operator-action state or transition change (PR #745 untouched). Detach and revoke measured and carried to S11d.
-- Sandbox ledger 17 kills, 3 must-live, 33 PENDING-OUTSIDE; §7 verbatim `FINAL_APPLY_RC 0`; controller round trip `diff -r` rc 0 at all three stages.
-
-**Outside legs on the planner's stages BEFORE the executor (iteration-450 process fix) — caught two survivors:**
-- M1 focused `GATE_RESULT issue=0` (53 ids, `UNEXPECTED 0`, only must-lives survive; 946 s); M2 likewise (1,153 s).
-- M3 focused `GATE_RESULT issue=1`, `UNEXPECTED 2`: the planner's own `s11c-record-key-expiry-at-write` (runner verifies the card with the current clock instead of `evidence.StartedAt`) and `s11c-record-daemon-historical-key` (daemon `RecheckVerb` `Now: now` instead of `actual.StartedAt`) survived the whole `TestOperatorFinishRouteWorker` although the fixture clock was past both deadlines. M3 Chrome paired 3/3 vs 3/3.
-- **Planner round 2** (codex, ~20 min, rc 0): diagnosis (b) — both historical-clock branches are redundant (`CheckConfirmation` reads the clock only for the clock-behind check and revocation; the dispatch journal requires `consumedAt <= startedAt < cardExpiry`), so both are removed; `lost-reply-once` drops only an HTTP 200; `CommitFinishRecord` success rows read back the payload. M1 and M2 byte-identical; M3 1,398. Round trip `diff -r` rc 0 again.
-- **Rig disk hit 100% during the round-2 M3 run** (`/System/Volumes/Data` 223 MiB free, falling ~25 MB/min with World's runs stopped; a pristine-base race reading failed "no space left on device"). The run was stopped (World's own PIDs) and discarded; a grep showed no other reading this iteration touched by ENOSPC. Sizes: `~/Library/Caches/go-build` 220 GB (only 8 entries older than 3 days, so age-trim frees nothing), `~/.ollama` 119 GB, `~/dev/sunholo-data` 89 GB, World's own `~/.ailang/state/world-iter438..457` 54 GB. World deleted only its own regenerable artifacts: 7 clean merged worktrees (457/458) via `git worktree remove`, 3,656 cache/state/export/stage-tree dirs and 312 full repo-tree copies under `world-iter438..457` (logs, ledgers, reports and `rt-*` ledgers kept) → 36 GiB free. Fleet ticket `disk-full:rig-data-volume` (blocking item).
-- Re-run on the round-2 stage: M3 focused `GATE_RESULT issue=0` (52 ids, `UNEXPECTED 0`, only the 4 must-live controls survive; 1,396 s); Chrome paired start and finish 3/3 vs 3/3, finish under a 1777 parent PASS.
-
-**Executor** (`codex:gpt-6.2-sol`): `FINAL_APPLY_RC 0`; snapshots 6/0/6, 12/0/12, 24/0/24, manifests ok, `cmp`-equal 6/6, 12/12, 24/24 to the stages (controller re-checked).
-
-**Commits (on the pushed branch, not merged):** plan **`411e35c3`**; **M1 `f1a84cbc`** (NUMSTAT 389) and **M2 `032a1609`** (550) each on `ACCEPT_OK … outside` + `outside-1777` + the broker subprocess guard; **M3 `97981f54`** (1,398) on the same plus `COMMIT_GUARDS_OK`. `git archive 97981f54` = `st-M3` (`diff -r` rc 0).
-
-**Judge** (Agent `sonnet`, ~35 min, own worktree at `97981f54`, restored): **FAIL 62**.
-- **B1 (blocking):** `host/daemon` `TestEpisodeFinishRecordReuseAndSingleUse` FAILS at `97981f54` (`episode_finish_m3_test.go:66: record push-failed: 200 want 409`) and PASSES at base. In `host/daemon/episode_finish.go` `usedHead` is now empty unless the outcome is `done`, so the 409 on a consumed approval is skipped for `push-failed`, `pr-failed` and `ambiguous`: after a done finish the same approval replays with a non-done outcome, returns 200 and moves the episode head off the done record (an operator proof is still required). The planner's focused `DAEMON_RECORD` selector omitted this test.
-- **Controller reproduced B1** first-party (base rc 0, head rc 1, same line), and the controller's whole compare on `st-M3` shows exactly that one new fail: daemon-plain `{TestEpisodeFinishRecordReuseAndSingleUse}` ∪ base 3; cmd-plain 11 = base; cmd-race 0 vs paired base 0 (753 s).
-- **B2:** 16 of the judge's 26 production mutants SURVIVE: daemon `RecheckVerb` dropped, approver-identity match dropped, mismatching-used-record repair guard (`tx-repair-expect-any`), `outcome == done` in `verifyObservedFinish`, the daemon's `MatchesObserved`, the runner's read-back match and `ref != output.Record`, non-observed evidence allowed, `liveRunner` before the POST and in the receipt write, the episode lock released early, the receipt CAS in `AdvanceOperatorFinishRecord`, the runner's dispatch-state and push-SHA/card checks, `/pulls/` accepted. Two first-run "kills" came from the B1 red and were re-run with it skipped (survive); the ledger notes it.
-- **Held:** the round-2 clock removal is sound; dispatch-after-expiry and never-dispatched refused (killed, planner's id reproduces); revoked approver refused in production (no test); one W28 transaction with one cutoff, CAS repair from the original predecessor, refused over a newer episode head; all 12 judge-458 survivors die at named rows on the M1 tree, M1 production diff empty; 22 URL probes (host case, userinfo, port, query, fragment, trailing slash, `/pull/07`, overflow, Kelvin sign, Arabic-Indic digit, …) refused, owner/repo case accepted; nothing claims detach/revoke happened; census 389 / 550 / 1,398; race on the route tests +2.2 s minimum (readings +5.7 / +2.2 / +22.1 s on a loaded rig).
-- Report `~/.ailang/state/world-iter459/evaluator-r1.md`, ledger `judge/mutants.ledger` (84 lines).
-
-**Gate 3b:** not reached — nothing merged. The sprint branch was secret-scanned (`scanned=27 hits=0 control=ok`) and pushed; no PR opened.
-
-**Found:**
-- **A real single-use regression in a shared finish path, caught by the judge and by the whole compare, not by any focused gate.** M3a moved the terminal `episode finish` record path onto the new `CommitFinishRecord` and, in doing so, stopped refusing a reused approval for non-done outcomes. The planner's focused selector covered the new record tests but not the existing `TestEpisodeFinish*` family of the file it rewrote — the iteration-445 stem rule ("every test whose name contains the touched file's stem") would have named it (`EpisodeFinish` ⊂ `episode_finish.go`).
-- **The iteration-450 rule paid again:** outside legs found two named survivors before any commit; round 2 found the branches redundant rather than unpinned, and the judge confirmed that reading.
-- **The rig ran out of disk.** The Go build cache alone is 220 GB and fully live; World's own old scratch held 54 GB. A disk-full reading looks like a red in pristine code.
-
-**Progress:** 1.0: clauses 1–7 MET; goal unmoved. Row 243 V4 S11c is built on a pushed branch, not on `dev`: judge-458's gaps are closed, the PR URL compare tolerates owner/repo case, and the runner can record an observed PR — once B1 and B2 are fixed and re-judged.
-
-**Ruled out:**
-- **Landing on a controller one-line fix for B1:** B2 leaves security-relevant guards (`RecheckVerb`, approver identity, stale runner, the episode lock, the receipt CAS) unpinned, the judge scored 62 < 70 on both, and a fix round plus re-judge plus CI did not fit the remaining ~1 h 40 min of the slot.
-- **Treating B1 as a known red:** base passes it in the base worktree and in the baseline (daemon-plain base set is exactly the three SeTools tests).
-- **Trimming the Go build cache by age:** only 8 entries were older than 3 days; it is a live cache shared by every mission, so it was left alone and ticketed.
-- **Counting the contaminated round-2 run:** its failures carry "no space left on device"; it was discarded and re-run.
-
-**Next:** row 243 **V4 S11c round 2** on `sprint/world-iter459-row243-v4s11c` (`97981f54`; resume, do not re-plan from scratch) — fix B1 (look up the used head for every outcome, return 409 when it exists, pass it to `CommitFinishRecord` only for `done`); put `TestEpisodeFinishRecordReuseAndSingleUse` and every `TestEpisodeFinish*` / stem-matched test of each touched file into the focused selectors; add behavioural rows for judge-459's survivors (revoked approver, approver identity, `RecheckVerb`, the mismatching-used-record repair guard, `outcome == done`, `MatchesObserved`, the runner read-back and `ref != output.Record`, `liveRunner` before the POST and in the write, the episode lock, the receipt CAS, dispatch state, push SHA/card, `/pulls/`); re-run the outside legs and the whole compare, re-judge, then land. S11d: detach and revoke, then the S11b §8 remainder. Row 274 follows row 243 V4 (D-WORLD-130 = A).
-
 ## 460 — 2026-11-30 — row 243 V4 sprint 11c LANDED (PR #757, merge `75cadb8b`), round 2: the terminal `episode finish` again refuses a reused approval for every outcome (judge-459 B1 fixed) and judge-459's 16 surviving `record-observed` guards die at named behavioural rows; S11c (judge-458 gaps, case-tolerant PR URL, `record-observed` + one W28 transaction) lands; 436 lines round 2, 1,778 cumulative; judge sonnet FAIL 62 → PASS 85 [PRODUCT]
 
 **Pick:** row 243 V4 S11c round 2, the record-459 Next (resume on `sprint/world-iter459-row243-v4s11c` at `97981f54`; do not re-plan).
@@ -1563,3 +1494,53 @@ No attended groom orders these four against each other. So the next iteration ta
 3. **Known load flakes recurred on both PR and dev CI** (row 259 broker seed on the PR's real-binary job; row 288 slow confirmation on dev). Each cost one `rerun --failed`.
 
 **Next:** row 273's loop scope is done: S1 and S2 landed, Phase 3 waits on D-WORLD-142, and row 269 Phase 2 waits on D-WORLD-141; row 274 M1b-3/M2 stays on Mark's attended track. The next fire picks from the queue's remaining NEXT rows at Gate 2 (critical-path drift check, mapped to clauses) and asks on #752 rather than reorders, unless Mark redirects there first.
+
+## 481 — 2026-12-03 — row 151 `w-agent-generated-projections` picked under D-WORLD-136 = A after the independent evaluator overturned the controller's NONE verdict; design r3 → r4 by `pi:ollama/glm-5.3:cloud`, pick-time quorum BLOCKED 3 of 3 present in both rounds; PARKED needs-human-review on D-WORLD-143 (does World commit a standard A2UI v1.0 payload or its own tree, against D-WORLD-64); eight stale queue heads for attended merges recorded [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 151 (the agent's view, the A2UI layer for every World app) now has a measured design: the server side (the typed view object, the `.ail` validator, `propose_view`, the render model) is unbuilt, the client renderer is attended PR #781, and the A2UI v1.0 catalog and envelope are measured rather than assumed. Building waits on one direction question for Mark.
+
+**Pick:** row 151, under D-WORLD-136 = A ("row 151 moves into the loop track right after row 274 M2").
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 130 rows, 3 OPEN (D-WORLD-141, D-WORLD-142, and D-WORLD-143 filed this fire).
+- **How the pick was made.** The controller first read every remaining NEXT row as attended, parked or under rule (d) and drafted a NONE pick (a rule (d) block report). The evaluator, spawned at Gate 2 with the charter and no stated answer, returned `PICK: row 151` with the authorising ledger text. The controller re-derived it first-party: D-WORLD-136 = A (charter line ~1104) places 151 on the loop track; row 274 M2 merged as #797 on 2026-12-02; `git grep` for `propose_view` and `world/view/a2ui` outside `design_docs` = 0, positive control `WorldA2UI` = 3 files. The NONE verdict rested on log prose ("row 274 stays with the attended session", iterations 475–480), not on a ruling, and that prose was already stale.
+- **Stale queue heads (bookkeeping).** The same check found attended merges the queue never recorded: #780 (`447e1245`, 188 N2d/N4a), #781 (`6021fa32`, the client A2UI renderer and App Mode strip), #782 (`9add1191`, row 207), #783 (`6031cd45`, row 145 core), #784 (`920ee60f`, row 286 host-handler), #785 (`1fa399aa`, row 206), #797 (`0e001301`, 274 M2), #798 (`7a5f7efe`, 274 M3), #799 (`f2149af6`, the App Workspace), #801 (`dc7983c9`). Rows 145, 188, 206, 207, 274, 276 and 286 now say "BUILT attended … exit not assessed by the loop".
+- **Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #752: 0 allowlisted directives in 33 comments (watermark file absent → DEGRADED whole-issue read). Step 6a: 0 crash notices (control 107:4); the same five #635 transcript-scan notices earlier fires reported. Weekly sweep already ran this week (0 orphans of 1).
+- **Gate 1:** base `c3a61895` (the iteration-480 record merge); dev CI 4/4 success on it; all 14 skill files match `ailang` origin/dev in both the resolved and pinned copies.
+- **CLAIM:** a controlplane CLAIM for row 151 went out before routing (`inbox_1796332705384_00bddb02`), since the attended session had merged in this area hours earlier.
+
+**Routing evidence:** base=c3a61895baf165f1f901eb96b192e6d30c53f4e6@2026-12-03T21:38:18Z
+- Resolver output (fire degraded: codex over its daily ration, rc 75):
+  - **designer:** resolver `recipe claude:claude-opus-5-5 declared:provider-pin` is the seed; the rotation's next entry after 480's `codex:gpt-6.2-sol` is `pi:ollama/glm-5.3:cloud`, probed rc=0 through the driver's `_mc_probe_pi`, and it ran both rounds through `mission_pi_run.sh` (verdict `ok` both times).
+  - planner `agent-tool opus fail-closed:env-pin` — not spawned (nothing reached planning).
+  - executor `recipe claude:claude-haiku-5-5 declared:provider-pin` — not spawned.
+  - evaluator `agent-tool sonnet declared:alias-pin` — spawned at Gate 2 for an independent pick verdict.
+    Resumed before landing to judge the record (round 2): **PASS**. It re-ran the Appendix A sketch on v0.64.1 (94 passed; the reviewers' 80 is the inline count), confirmed the eight queue heads against the PRs and that the park follows D-WORLD-23 (iii). Its four non-blocking findings were applied: D-WORLD-143 now states that only five components render in a stock renderer under A or B, and gives A's full cost; B says "five", not "five to seven"; row 286's head says the server is the S2 part only; the design's Status line calls D1 contested.
+- The standing request asked for every role "exactly as the routing table specifies", with the evaluator required. The designer and evaluator spawned on their resolved lanes; the planner and executor were not needed because the design parked. **No lane died; the judge ran, and its verdict changed the outcome.**
+- Token use:
+  - controller `claude-opus-5-5`: not reported
+  - designer `pi:ollama/glm-5.3:cloud`: r3 188,828 in / 44,273 out (2,298,624 cache-read), 277 s; r4 147,516 in / 65,412 out (3,050,240 cache-read), 347 s
+  - evaluator Agent `sonnet`: 114,693
+- Quorum $0.475 over two rounds (r3 $0.213, r4 $0.262); otherwise metered $0.00.
+
+**Design** (`design_docs/planned/w-agent-generated-projections.md`, 778 lines at r4):
+- **r3** (`da9892d6`): reconciled r2 with #780/#781/#797–#799; ruled that the pure `.ail` law, mirrored in Go and applied at propose → verify → commit, is the authority and the browser renderer is defence in depth (the renderer's binding checks run over client-assembled context, and it degrades rather than refuses); cut S1 (view law: `.ail` sketch + Go mirror + drift test) → S2 (typed object, propose → verify → commit, `propose_view`) → S3 (render model, `view.json`) → S4 (live, versions, static); answered §9 with narrow defaults. Quorum **BLOCKED 3/3 present** (artifact `…-21-24-15Z`): kimi (§9.2's gate claim from a one-route sample), fable (the v1.0 catalog asserted while UNMEASURED; V15 not reproducible; depth outside the laws; the client fail-open), gemini (the v1.0 wire premise; no citations for S2–S4's integration points). astra ABSENT (quota).
+- **Controller measurements before r4 (rule 3f):** A2UI v1.0 basic catalog at google/A2UI `238bc7c2` = 18 PascalCase components, no `Table`/`Chart`/`Timeline`/`Checklist`, `catalogId` `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`; v1.0 messages `createSurface`/`updateComponents`/`updateDataModel`/`deleteSurface`; `a2ui.js` walks a nested kebab-case tree (`:16–31`, `:176–200`); `approvalRoute` (`host/daemon/surface_approve.go:76–87`) is a Host/Origin allowlist, wrapping 20 of 38 `GET /surface` routes, with `/surface/static`, `/surface/file.json` and `/surface/blob` unwrapped; AG-UI's CUSTOM names are a closed table (`host/agui/agui.go:15–16`); missing-grade label `UNVERIFIED` (`a2ui.js:486`) vs HUMAN-SURFACE P3's `UNSUPPORTED`.
+- **r4** (`34a4e30b`): the reviewers' fixes on those measurements — a measured mapping table and a custom World catalog, the honest gate statement with per-episode ACLs a non-goal and `view.json` behind `approvalRoute`, `depthOk` as the 14th law, Appendix A carrying the S1 sketch verbatim, a fail-closed `resolveObjectCheck` and the `UNSUPPORTED` label in S1, a JS↔Go binding test, and S2–S4 citations. Re-quorum **BLOCKED 3/3 present** (artifact `…-21-35-22Z`; astra ABSENT, quota).
+- **Disposition:** kimi's and gemini's shared objection (the sketch has 80 or 75 rows, not the 94 claimed) is **refuted by measurement**: Appendix A extracted verbatim gives `94 tests: 94 passed` and `ai-check -strict` `verified: 14, errors: 0` on v0.64.1 (the runner adds contract-derived rows; the drift test must replay the inline count, which r5 states). gemini's `spanClaimed` masking a dangling bound reference and kimi's ungated static render are narrow r5 fixes. **fable's objection disputes direction**: r4 commits World's nested tree, "not the A2UI v1.0 message envelope" (r4 lines 124, 151–152), while saying D-WORLD-64's "A2UI is the payload" still stands (lines 6–7), verified first-party. With one revision and one re-quorum spent and a direction objection standing, the narrow-refinement carve-out does not apply → **PARKED needs-human-review on D-WORLD-143** (A recommended: a v1.0-conformant flat list under a World catalog document; B: the nested tree, D-WORLD-64 amended to an interop subset; C: S1's representation-independent laws first; default: parked, nothing built).
+
+**CI:** dev `c3a61895` 4/4 success. This fire lands docs only (three design commits and this record).
+
+**Ruled out:**
+- The controller's first verdict, NONE (a rule (d) block report): wrong, overturned by the evaluator and confirmed first-party (D-WORLD-136 = A, #797 merged).
+- Answering the r4 count objection by editing the doc to 80 rows: the measurement says 94 tests on the appendix text.
+- A narrow-refinement carve-out after the re-quorum: fable's objection asks which payload World commits, an attended ruling's territory.
+- Splitting S1 out under the round-3+ localisation rule: no reviewer flipped to pass, and S1's walker shape depends on the D-WORLD-143 answer. Option C offers that split to Mark instead.
+
+**Logged, not sprinted:** none new beyond the narrow r5 fixes recorded in the doc's §11.
+
+**Frictions (for the retro):**
+1. **The controller's pick rested on stale log prose, not a ruling.** Iterations 475–480 each wrote "row 274 stays with the attended session"; no ledger row said so, and by 480 #797/#798 had already merged. The independent Gate-2 judge caught it. Second instance after iteration 186's ungroomed-row drift (the critical-path check now in the charter): a row's position is read from rulings and repo reality, never from a predecessor's Next.
+2. **Attended merges never reach the queue.** Ten attended PRs (#780–#785, #796–#799) merged on 2026-12-01/02 with no queue-head update; the loop read their rows as NEXT for six fires.
+3. **The designer's sandbox denies `/tmp` writes** (`mkdir: Operation not permitted`), so the designer checked its sketch inside the worktree and deleted it. It worked and is recorded in V15, but the directive named a path the lane cannot write.
+4. **The OpenAI quorum seat was absent on quota in both rounds** (codex bucket over ration), so each round had three seats of four.
+
+**Next:** if Mark answers D-WORLD-143, r5 = the ruling plus the narrow fixes (§11) verbatim → one re-quorum → the S1 plan. Otherwise no loop-routable row remains: every other NEXT row is attended, behind row 151, after the v1.0.0 tag (D-WORLD-81), or under rule (d), so the next fire writes a rule (d) block report and asks on #752.
