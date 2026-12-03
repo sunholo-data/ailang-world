@@ -638,7 +638,7 @@
         renderAppCards();
       }
     },
-    open({ mode: reqMode, appName } = {}) {
+    open({ mode: reqMode, appName, task: reqTask } = {}) {
       edit();
       if (reqMode === 'app' || appName) {
         setMode('app', appName || '');
@@ -649,13 +649,17 @@
       } else if (apps.length) {
         setMode('app');
       }
+      if (typeof reqTask === 'string') {
+        task.value = reqTask;
+        task.setCustomValidity('');
+      }
       if (!dialog.open) dialog.showModal();
     },
-    openApp(appName) {
-      this.open({ mode: 'app', appName });
+    openApp(appName, opts = {}) {
+      this.open({ mode: 'app', appName, task: opts?.task });
     },
-    openForApp(appName) {
-      this.open({ mode: 'app', appName });
+    openForApp(appName, opts = {}) {
+      this.open({ mode: 'app', appName, task: opts?.task });
     },
     openPreset() {
       this.open({ mode: 'preset' });
