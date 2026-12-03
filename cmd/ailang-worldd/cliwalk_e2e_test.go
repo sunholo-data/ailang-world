@@ -40,7 +40,8 @@ var cliDefaultSeToolNames = []string{
 
 var cliSeToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
-	"ailang-write", "builtins-search", "examples-search", "skill-list", "skill-read", "workspace-exec", "workspace-list", "workspace-search",
+	"ailang-write", "builtins-search", "episode-status", "examples-search", "skill-list", "skill-read",
+	"workspace-diff", "workspace-exec", "workspace-list", "workspace-search",
 }
 
 // cliSeBins returns the pinned interpreter and the tool binary, or skips

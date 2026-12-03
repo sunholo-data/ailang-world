@@ -195,6 +195,8 @@ var seToolsCases = []seToolsCase{
 		`{"path":"host","recursive":true}`, "recursive"},
 	{"skill-list", `{}`, `{"op":"skill_list"}`, false, `{"path":"."}`, "path"},
 	{"skill-read", `{"name":"proof","max_chars":1000}`, `{"op":"skill_read","name":"proof","max_chars":1000}`, false, `{"path":"."}`, "path"},
+	{"episode-status", `{}`, `{"op":"episode_status"}`, false, `{"episode":"other"}`, "episode"},
+	{"workspace-diff", `{"path":"src/main.ail","max_chars":1000}`, `{"op":"workspace_diff","path":"src/main.ail","max_chars":1000}`, false, `{"base":"dev"}`, "base"},
 }
 
 // TestSeToolsReadRangePlansAdmittedByPlanLaw is row 190 through the real
@@ -255,8 +257,8 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 		}
 		seen[c.id] = true
 	}
-	if len(manifest) != 14 || len(seen) != 14 {
-		t.Fatalf("manifest has %d tools, cases cover %d, want fourteen exact named cases", len(manifest), len(seen))
+	if len(manifest) != 16 || len(seen) != 16 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want sixteen exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -280,6 +282,12 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 				scope = "skills"
 				if e.Access.Effect != "Ailang.Discover" {
 					t.Fatalf("skills access: %+v", e.Access)
+				}
+			}
+			if c.id == "episode-status" || c.id == "workspace-diff" {
+				scope = "episode"
+				if e.Access.Effect != "Workspace.Read" {
+					t.Fatalf("episode context access: %+v", e.Access)
 				}
 			}
 			if len(declared) != wantDeclared || declared[0].Scope != scope || declared[0].Cost != 1 ||
@@ -521,7 +529,13 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 		for _, b := range blocks {
 			// Skills deliberately construct a skills-scope plan. Their plan
 			// bytes are pinned independently by the named Leg 2b tests.
-			if b.name == "plan construction" && (c.id == "skill-list" || c.id == "skill-read") {
+			// Episode tools plan for the episode scope. Episode status accepts
+			// no path. Their named inline tests pin both plan dialects.
+			if b.name == "plan construction" && (c.id == "skill-list" || c.id == "skill-read" ||
+				c.id == "episode-status" || c.id == "workspace-diff") {
+				continue
+			}
+			if b.name == "path core" && c.id == "episode-status" {
 				continue
 			}
 			i := strings.Index(src, b.start)

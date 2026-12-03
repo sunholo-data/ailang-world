@@ -1,0 +1,1194 @@
+{
+  "design_doc": "design_docs/planned/w-agent-world-context-and-messages.md",
+  "design_revision": "r2 (ratified narrow-refinement carve-out)",
+  "queue_row": 273,
+  "phase": "sprint-plan",
+  "iteration": 479,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-agent-world-context-s1",
+  "sprint_plan": "design_docs/planned/w-agent-world-context-s1-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "4310ddab10631ce3b74085958d69c0540cdec72a",
+  "previous_sprint": "none (first sprint for row 273)",
+  "status": "FINAL",
+  "executor_form": "Extract bash apply, verify TOOLS.sha256, apply M1–M3 incrementally and verify snapshots",
+  "outcome": "A",
+  "outcome_reason": "Three cumulative milestones, including the two opt-in tools and exact default censuses.",
+  "gate": "Controller outside pair and compiled outside mutants before executor",
+  "tools_manifest_sha256": "a547cb52b21e1def5e16f4ddc4c3cf0a68d94b42cba02d9000caa61a6c6c8d37",
+  "pending_outside": "/Users/voightkampff/.ailang/state/world-iter479/plan-scratch/pending-outside.txt",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Contracted se-tools plans and descriptors",
+      "files": 4,
+      "added": 460,
+      "deleted": 2,
+      "git_cumulative_numstat": {
+        "files": 4,
+        "added": 460,
+        "deleted": 2
+      },
+      "changed_lines_cumulative": 462,
+      "increment": 462,
+      "cumulative_numstat": {
+        "files": 4,
+        "added": 460,
+        "deleted": 2
+      },
+      "unfiltered_lines": 462,
+      "sketch_lines": 0,
+      "executor_fence": "M1.patch",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "packages/se-tools/se_tools/episode_status.ail",
+        "packages/se-tools/se_tools/workspace_diff.ail",
+        "packages/se-tools/transitions.json",
+        "scripts/verify_ail.sh"
+      ],
+      "patch_sha256": "7ccbc4e3615ebd3c7660ec73bca4b731eca3d90b3ffc365a47436c6e732a489c"
+    },
+    {
+      "id": "M2",
+      "title": "Broker diff, daemon scope router and witnesses",
+      "files": 12,
+      "added": 1236,
+      "deleted": 4,
+      "git_cumulative_numstat": {
+        "files": 16,
+        "added": 1696,
+        "deleted": 6
+      },
+      "changed_lines_cumulative": 1702,
+      "increment": 1240,
+      "cumulative_numstat": {
+        "files": 16,
+        "added": 1696,
+        "deleted": 6
+      },
+      "unfiltered_lines": 1240,
+      "sketch_lines": 0,
+      "executor_fence": "M2.patch",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "host/broker/failure.go",
+        "host/broker/failure_test.go",
+        "host/broker/handlers_ailang.go",
+        "host/broker/worktree_diff.go",
+        "host/broker/worktree_diff_law_drift_test.go",
+        "host/broker/worktree_diff_test.go",
+        "host/daemon/daemon.go",
+        "host/daemon/episode_context.go",
+        "host/daemon/episode_context_law_drift_test.go",
+        "host/daemon/episode_context_test.go",
+        "host/daemon/setools_e2e_test.go",
+        "host/daemon/workspace.go"
+      ],
+      "patch_sha256": "fb8777d800208c2e1e284fc36ec57ce00f471cd30347f1b45cc39b699f3e9b04"
+    },
+    {
+      "id": "M3",
+      "title": "Harness mirrors, exact censuses, sentinels and QUICKSTART",
+      "files": 20,
+      "added": 243,
+      "deleted": 61,
+      "git_cumulative_numstat": {
+        "files": 35,
+        "added": 1931,
+        "deleted": 59
+      },
+      "changed_lines_cumulative": 1998,
+      "increment": 304,
+      "cumulative_numstat": {
+        "files": 35,
+        "added": 1935,
+        "deleted": 63
+      },
+      "unfiltered_lines": 304,
+      "sketch_lines": 0,
+      "executor_fence": "M3.patch",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        ".github/workflows/ci.yml",
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "cmd/ailang-worldd/episode.go",
+        "cmd/ailang-worldd/episode_test.go",
+        "cmd/ailang-worldd/hosts_awareness.go",
+        "cmd/ailang-worldd/mcp_stdio.go",
+        "cmd/ailang-worldd/mcp_stdio_test.go",
+        "cmd/ailang-worldd/preset_test.go",
+        "cmd/ailang-worldd/quickstart_attended_test.go",
+        "cmd/ailang-worldd/session_new_test.go",
+        "cmd/world-publish/setools_manifest_test.go",
+        "docs/QUICKSTART.md",
+        "host/coordinator/setools_descriptor_test.go",
+        "host/coordinator/setools_package_test.go",
+        "host/daemon/episode_context_test.go",
+        "host/daemon/setools_descriptor_test.go",
+        "host/verifygate/module_manifest_gate_test.go",
+        "scripts/floor/test_arms.py",
+        "scripts/trial/testdata/launch_vectors.json",
+        "scripts/trial/trial.py"
+      ],
+      "patch_sha256": "26e4f6a0c7ec7be895188d8b277dbb7b9075c826bc4a6389b05ce0559873e099"
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "A01-plan-status",
+      "pkg": "",
+      "name": "main_test_5",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_5",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/episode_status.ail",
+          98,
+          "b5b755f7d459"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A02-plan-diff",
+      "pkg": "",
+      "name": "main_test_6",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_6",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/workspace_diff.ail",
+          146,
+          "9a3bd841e53a"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A03-membership",
+      "pkg": "",
+      "name": "verify_ail.sh Leg-1 module membership",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "differs from the LEG1_MODULES allowlist",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/verify_ail.sh",
+          198,
+          "f24f718a1c0c"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A04-proof-name",
+      "pkg": "",
+      "name": "verify_ail.sh REQUIRED_VERIFIED",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "budgetLeft",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/episode_status.ail",
+          13,
+          "069b457dd50d"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A05-inline-identities",
+      "pkg": "",
+      "name": "verify_ail.sh SE_TEST_MODULES",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_12=MISSING",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/verify_ail.sh",
+          872,
+          "0a43dd39becf"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A06-manifest-access",
+      "pkg": "",
+      "name": "manifest-proof.py Workspace.Read/episode",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "descriptor triple",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1133,
+          "03feec129801"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A07-capsule-refusal",
+      "pkg": "",
+      "name": "main_test_6",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_6",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/episode_status.ail",
+          89,
+          "baf85911e90e"
+        ]
+      ]
+    },
+    {
+      "stage": "M1",
+      "id": "A08-diff-unknown-key",
+      "pkg": "",
+      "name": "main_test_9",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "main_test_9",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/workspace_diff.ail",
+          117,
+          "baf85911e90e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M1-budget",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusBudgetMatchesSeedGrants",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "budget or expiry drift",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          85,
+          "576637f03547"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M2-live-edge",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusBudgetMatchesSeedGrants",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "budget or expiry drift",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          86,
+          "7fcc1f47bf2c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M2-live-drift",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextLawDrift",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "grantLive Go twin disagrees",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          86,
+          "7fcc1f47bf2c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M3-episode-identity",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusReportsOnlyItsOwnEpisode",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "own episode isolation",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          176,
+          "f2f9f4ee5050"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M4-status-no-args",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusRefusesAnyArgument",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want episode_status/EpisodeContextArgumentsRefused",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          83,
+          "3928ba7d9145"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M5-driver",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffRunsNoExternalDiffOrTextconv",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "configured diff.fixture.command ran",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          93,
+          "661fcbc02a21"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M5-textconv",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffRunsNoExternalDiffOrTextconv",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "configured diff.fixture.textconv ran",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          93,
+          "661fcbc02a21"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M6-filters",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffRefusesConfiguredFilter",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want zero result and filter configured; snapshot refused",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          87,
+          "334584c34925"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M7-bad-base",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffRefusesBadBase",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "bad base reached git",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          51,
+          "99dfce657a8e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M8-traversal",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffRefusesTraversalPaths",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want zero result and InvalidWorkspacePath",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          57,
+          "a2cacf6cad54"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M9-host-fields",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusOmitsHostPathsAndCredentials",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "status leaked host field",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          70,
+          "0fbaf012a199"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M10-store-timeout",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusStoreTimeoutIsTypedRefusal",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want episode_status/EpisodeContextUnavailable",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          67,
+          "3315ed17fb53"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M11-head-fallback",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceDiffRefusesWithoutStartRecord",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want workspace_diff/NoEpisodeBaseRefusal",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          235,
+          "7da32f15cca6"
+        ],
+        [
+          "host/broker/worktree_diff.go",
+          51,
+          "99dfce657a8e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M12-scope-descriptor",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextToolsAbsentUnderWorktreeReadOnly",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "worktree-only tools/list",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1088,
+          "dff98321c42f"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M13-unknown-scope",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceReadRouterDispatchesByScope",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "unknown scope: out=worktree",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          35,
+          "e2c9cd01f47c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M14-list-cap",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffCapsAndFlagsTruncation",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "cap: listed=256 total=257 truncated=false",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          138,
+          "00c68bf54b2c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M14-patch-cap",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffPatchOverCapRefuses",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want zero result and WorkspacePatchOverCap",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          188,
+          "e005140ead1e"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M16-unknown-op",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextRefusesUnknownOp",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want read/not in this effect's op allowlist",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          74,
+          "7710ac8c5d49"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M17-untracked-empty-success",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceDiffUntrackedPathIsExplicit",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want workspace_diff/UntrackedPatchUnavailable",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          160,
+          "e4fe177f3696"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "M18-missing-empty-success",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceDiffMissingPathRefuses",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want workspace_diff/PathNotInBaseOrWorktreeRefusal",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          185,
+          "58b730bc5d1f"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B01-list-order",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffListsAddedModifiedDeletedAndUntracked",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "changes =",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          137,
+          "b90eb35b06b0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B09-literal-path",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffLiteralPathAndSymlink",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "single symlink patch",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          95,
+          "c3976b391469"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B09-parent-discovery",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffLiteralPathAndSymlink",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want zero result and WorkspaceDiffUnavailable",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          80,
+          "1dc4a6edf8e0"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B10-canceled-diff",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffHonorsCanceledCall",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "canceled diff changed state or returned wrong refusal",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          79,
+          "a2f9ad055208"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B11-no-stage",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffListsAddedModifiedDeletedAndUntracked",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "diff changed git state",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          190,
+          "6c0b9bb9aa36"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B12-immutable-base",
+      "pkg": "host/daemon",
+      "name": "TestWorkspaceDiffUsesRecordedBaseNotInput",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "recorded base patch",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/episode_context.go",
+          238,
+          "fe84cbffab3c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B13-source-parsing",
+      "pkg": "host/broker",
+      "name": "TestWorktreeDiffLawDrift",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "maxCharsOk:",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/worktree_diff.go",
+          60,
+          "ca645e8f7a3a"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B14-wire-reason",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextRefusalReachesMCP",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "refusal did not reach MCP",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/failure.go",
+          42,
+          "a225f0b27395"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B15-ledger-charge",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextToolsEndToEnd",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode tool 0",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/se_tools/episode_status.ail",
+          77,
+          "c430bdb29c9c"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B16-router-binding",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextToolsEndToEnd",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode tool 0",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/daemon/workspace.go",
+          628,
+          "a874aca549ff"
+        ]
+      ]
+    },
+    {
+      "stage": "M2",
+      "id": "B17-failure-class-census",
+      "pkg": "host/broker",
+      "name": "TestFailureLineBoundsAndSanitises",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "FailureLine(\"episode-context-refusal\"",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/broker/failure.go",
+          42,
+          "a225f0b27395"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "M15-agy-headless",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAgyGatesAdmitEpisodeContextTools",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode gate",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/mcp_stdio.go",
+          416,
+          "dd24a00c43f1"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "M15-agy-interactive",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAgyGatesAdmitEpisodeContextTools",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode gate",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/hosts_awareness.go",
+          246,
+          "dd24a00c43f1"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "M12-scope-mirror",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeToolEffectsMatchTheManifest",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "tool table",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/episode.go",
+          160,
+          "d4cf2789d41b"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C01-default-census",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeStartDefaultGrantsAndAllowedTools",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "default allowed tools",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/episode.go",
+          160,
+          "d4cf2789d41b"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C02-opt-in-grants",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "opt-in episode descriptors",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1133,
+          "03feec129801"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C03-publication-census",
+      "pkg": "cmd/world-publish",
+      "name": "TestSeToolsManifestPublishes",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "unexpected descriptor",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1088,
+          "dff98321c42f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C04-checked-census",
+      "pkg": "host/coordinator",
+      "name": "TestSeToolsDescriptorCompaction",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "manifest/floor census",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1088,
+          "dff98321c42f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C05-scope-cases",
+      "pkg": "host/coordinator",
+      "name": "TestSeToolsPlansAdmittedByPlanLaw",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "want cost 0 and cost 1 in scope episode",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1133,
+          "03feec129801"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C06-live-census",
+      "pkg": "host/daemon",
+      "name": "TestSeToolsDescriptorLiveExactEight",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "live exact census",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1133,
+          "03feec129801"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C07-cli-census",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "mode": "outside",
+      "expect": "KILLED",
+      "marker": "PublishSet IDs",
+      "observed": "PENDING-OUTSIDE",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1088,
+          "dff98321c42f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C08-verify-marker",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestRejectsStrayModule",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "pristine isolated control missing",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/verifygate/module_manifest_gate_test.go",
+          221,
+          "7c398338b495"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C09-verify-empty-arm",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestEmptyAllowlistFailsLoudly",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "copied-script mutation anchor count=0, want 1",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "host/verifygate/module_manifest_gate_test.go",
+          621,
+          "084a5a9869ef"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C10-golden-vector",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestLaunchSharedVectors",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "base-and-grants: <nil>",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "cmd/ailang-worldd/hosts_awareness.go",
+          15,
+          "3da3762b9ffb"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C11-trial-mirror",
+      "pkg": "",
+      "name": "test_world_context_text_matches_hosts_init",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "AssertionError",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "scripts/trial/trial.py",
+          186,
+          "3da3762b9ffb"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C12-floor-extension",
+      "pkg": "",
+      "name": "test_the_served_tools_left_out_are_the_reviewed_extensions",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "AssertionError",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "packages/se-tools/transitions.json",
+          1088,
+          "dff98321c42f"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C13-ci-sentinel",
+      "pkg": "",
+      "name": "ci-proof.py three non-skipped sentinels",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "real-binary sentinel census drift",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          ".github/workflows/ci.yml",
+          603,
+          "740ba6eddc9c"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C14-quickstart-payload",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeContextToolsEndToEnd",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "episode tool 1",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "docs/QUICKSTART.md",
+          999,
+          "32003ae1483d"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C15-quickstart-publish",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestQuickstartAttendedStepsBoxMatchesSection9",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "does not give the phrase",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "docs/QUICKSTART.md",
+          230,
+          "725d2fdf12df"
+        ]
+      ]
+    },
+    {
+      "stage": "M3",
+      "id": "C16-quickstart-default-count",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestQuickstartAttendedStepsBoxMatchesSection9",
+      "mode": "fast",
+      "expect": "KILLED",
+      "marker": "default tool census does not name twelve",
+      "observed": "KILLED",
+      "compiled": true,
+      "anchors": [
+        [
+          "docs/QUICKSTART.md",
+          903,
+          "8d21a236990d"
+        ]
+      ]
+    }
+  ],
+  "mutant_ledger": "/Users/voightkampff/.ailang/state/world-iter479/plan-scratch/mutants.ledger",
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter479/plan-scratch/stem-list.txt",
+  "census_sites": "/Users/voightkampff/.ailang/state/world-iter479/plan-scratch/census-sites-moved.txt"
+}

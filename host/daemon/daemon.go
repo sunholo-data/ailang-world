@@ -867,6 +867,9 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 
 	d.human = serializedHandler{mu: &d.humanMu, h: broker.NewHumanHandler(s)}
 	workspace.bindingFor = d.episodeBinding
+	workspace.contextFor = func(episodeID, epRoot string) broker.Handler {
+		return episodeContextHandler{d: d, episode: episodeID, root: epRoot}
+	}
 	release := unpinnedRelease
 	if cfg.ToolAilangBin != "" {
 		bin, ref, err := archiveToolBinary(archive.New(cfg.DBPath), cfg.ToolAilangBin)

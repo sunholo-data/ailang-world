@@ -131,6 +131,7 @@ type workspaceTools struct {
 	// time (row 189 M2); nil means every episode is unbound. New wires it to
 	// Daemon.episodeBinding.
 	bindingFor func(episodeID string) (execBinding, error)
+	contextFor func(episodeID, epRoot string) broker.Handler
 }
 
 // ailangBuild is one in-flight AILANG handler build. Callers for the same
@@ -623,6 +624,9 @@ func (w *workspaceTools) registry(episodeID string) broker.Registry {
 		for _, name := range ailangToolEffects {
 			reg[name] = h
 		}
+	}
+	if h, ok := reg[broker.EffectWorkspaceRead]; ok && w.contextFor != nil {
+		reg[broker.EffectWorkspaceRead] = workspaceReadRouter{worktree: h, episode: w.contextFor(episodeID, epRoot)}
 	}
 	reg[broker.EffectWorkspaceExec] = w.execHandler(episodeID, epRoot)
 	return reg

@@ -183,6 +183,7 @@ WORLD_TOOL_MAP = """Your only file and shell access is World's MCP tools:
   run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
   World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
+  Episode context      -> episode-status / workspace-diff (requires Workspace.Read in scope episode)
 """
 WORLD_BOUNDARY = "Out of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
 WORLD_HOST_SANDBOX = ("Your host's own file and shell tools are switched off or read-only on purpose; "

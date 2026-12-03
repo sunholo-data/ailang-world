@@ -1,0 +1,200 @@
+module se_tools/workspace_diff
+
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, Json)
+import std/string (length as strLength, startsWith, endsWith, contains)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+
+-- Row 273 S1 (design §3.4): the pure decisions behind workspace-diff.
+
+-- ── Contracted pure core (Z3) ─────────────────────────────────────────────
+
+-- No path segment is "..": the whole path, a leading "../", a trailing "/..",
+-- or an inner "/../". A segment that merely starts with two dots is legal.
+export func noDotDotSegment(p: string) -> bool ! {}
+ensures { result == (p != ".." && not startsWith(p, "../") && not endsWith(p, "/..")
+  && not contains(p, "/../")) }
+tests [
+  ("src/main.ail", true),
+  ("..", false),
+  ("../x.ail", false),
+  ("a/..", false),
+  ("a/../b.ail", false),
+  ("..a/b.ail", true),
+  ("a/..b.ail", true)
+]
+{
+  p != ".." && not startsWith(p, "../") && not endsWith(p, "/..") && not contains(p, "/../")
+}
+
+-- The plan's path predicate (§4.5): relative, non-empty, no ".." segment, no
+-- leading "-" (a hyphen-leading path is a flag-injection vector, V58). Body
+-- composes the proven callee; the exact ensures restates the whole law. A
+-- precondition for a clear refusal, NOT the confinement (§4.3: that is the
+-- AILANG policy layer behind the broker).
+export func pathOk(p: string) -> bool ! {}
+ensures { result == (strLength(p) >= 1 && not startsWith(p, "/") && not startsWith(p, "-")
+  && p != ".." && not startsWith(p, "../") && not endsWith(p, "/..")
+  && not contains(p, "/../")) }
+tests [
+  ("src/main.ail", true),
+  ("main.ail", true),
+  ("", false),
+  ("/etc/hosts", false),
+  ("-policy.ail", false),
+  ("../ailang/go.mod", false),
+  ("a/../../b", false),
+  ("a/-b.ail", true)
+]
+{
+  strLength(p) >= 1 && not startsWith(p, "/") && not startsWith(p, "-") && noDotDotSegment(p)
+}
+
+-- L-ARGS (§4.1, §4.2): The argument keys workspace-diff admits.
+export func argKeyAllowed(k: string) -> bool ! {}
+ensures { result == (k == "path" || k == "max_chars") }
+tests [("path", true), ("max_chars", true), ("base", false), ("rev", false)]
+{ k == "path" || k == "max_chars" }
+
+-- The recorded base is a full 40-hex lowercase commit id: never a ref name,
+-- never a flag. Length and leading-dash are proved; the hex alphabet is the
+-- Go boundary's check.
+export func baseShaShapeOk(s: string) -> bool ! {}
+ensures { result == (strLength(s) == 40 && not startsWith(s, "-")) }
+tests [
+  ("36ade49b9190784efd587450e8be23e02013c939", true),
+  ("dev", false),
+  ("--output=/tmp/x", false),
+  ("", false)
+]
+{ strLength(s) == 40 && not startsWith(s, "-") }
+
+-- The listed-change cap: 256, WorktreeDeltaMaxChanges's value.
+export func changeCountOk(n: int) -> bool ! {}
+ensures { result == (n >= 0 && n <= 256) }
+tests [(0, true), (256, true), (257, false), (-1, false)]
+{ n >= 0 && n <= 256 }
+
+-- The per-path patch cap: the shared read-cap law (1000..200000).
+export func maxCharsOk(n: int) -> bool ! {}
+ensures { result == (n >= 1000 && n <= 200000) }
+tests [(1000, true), (40000, true), (999, false), (200001, false)]
+{ n >= 1000 && n <= 200000 }
+
+export func inputKeyAllowed(phase: string, k: string) -> bool ! {}
+ensures { result == (k == "phase" || k == "args" || (phase == "finish" && k == "results")) }
+tests [
+  (("plan", "args"), true),
+  (("plan", "phase"), true),
+  (("plan", "results"), false),
+  (("finish", "results"), true),
+  (("plan", "world"), false)
+]
+{
+  k == "phase" || k == "args" || (phase == "finish" && k == "results")
+}
+
+
+func refusal(msg: string) -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")), kv("effects", ja([])), kv("finish", jb(false)),
+    kv("result", jo([kv("ok", jb(false)), kv("refused", js(msg))]))]))
+
+func effectPlan(payload: Json) -> string =
+  encode(jo([kv("plan", js("world/effect-plan/v1")),
+    kv("effects", ja([jo([kv("id", js("e1")), kv("effect", js("Workspace.Read")),
+      kv("scope", js("episode")), kv("cost", jint(1)), kv("payload", payload)])])),
+    kv("finish", jb(false)), kv("result", jn(()))]))
+
+func stringField(doc: Json, key: string) -> Option[string] =
+  match get(doc, key) {
+    Some(v) => asString(v),
+    None => None
+  }
+
+func unknownKey(xs: [{key: string, value: Json}], phase: string, top: bool) -> Option[string] =
+  match xs {
+    [] => None,
+    x :: rest => if (if top then inputKeyAllowed(phase, x.key) else argKeyAllowed(x.key))
+      then unknownKey(rest, phase, top) else Some(x.key)
+  }
+
+func planCap(args: Json, fields: [{key: string, value: Json}]) -> string =
+  match get(args, "max_chars") {
+    None => effectPlan(jo(fields)),
+    Some(value) => match asNumber(value) {
+      Some(x) => {
+        let n = floatToInt(x);
+        if intToFloat(n) == x && maxCharsOk(n)
+          then effectPlan(jo(fields ++ [kv("max_chars", jint(n))]))
+          else refusal("max_chars must be an integer from 1000 to 200000")
+      },
+      None => refusal("max_chars must be an integer from 1000 to 200000")
+    }
+  }
+
+func planArgs(args: Json) -> string =
+  match asObject(args) {
+    None => refusal("args must be an object"),
+    Some(es) => match unknownKey(es, "plan", false) {
+      Some(k) => refusal("unknown argument \"${k}\"; workspace-diff admits only: path, max_chars"),
+      None => {
+        let fields = [kv("op", js("workspace_diff"))];
+        match get(args, "path") {
+          None => planCap(args, fields),
+          Some(value) => match asString(value) {
+            Some(p) => if pathOk(p)
+              then planCap(args, fields ++ [kv("path", js(p))])
+              else refusal("invalid workspace path"),
+            None => refusal("path must be a string")
+          }
+        }
+      }
+    }
+  }
+
+func dispatch(doc: Json) -> string =
+  match asObject(doc) {
+    None => refusal("input must be an object"),
+    Some(es) => match stringField(doc, "phase") {
+      Some(phase) => match unknownKey(es, phase, true) {
+        Some(k) => refusal("input key \"${k}\" is not part of calling convention v2"),
+        None => if phase == "plan" then match get(doc, "args") {
+          Some(args) => planArgs(args),
+          None => refusal("args must be an object")
+        } else refusal("workspace-diff supports only plan")
+      },
+      None => refusal("phase must be a string")
+    }
+  }
+
+export func main(input: string) -> string
+tests [
+  ("{}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"phase must be a string\"}}"),
+  ("{\"phase\":\"plan\",\"args\":[]}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"args must be an object\"}}"),
+  ("{\"phase\":\"finish\",\"args\":{},\"results\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"workspace-diff supports only plan\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{},\"world\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"input key \\\"world\\\" is not part of calling convention v2\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"episode\",\"cost\":1,\"payload\":{\"op\":\"workspace_diff\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"a\",\"max_chars\":1000}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"episode\",\"cost\":1,\"payload\":{\"op\":\"workspace_diff\",\"path\":\"a\",\"max_chars\":1000}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"../other\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"invalid workspace path\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":null}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"path must be a string\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"base\":\"dev\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"base\\\"; workspace-diff admits only: path, max_chars\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"max_chars\":999}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"max_chars must be an integer from 1000 to 200000\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"max_chars\":1000.5}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"max_chars must be an integer from 1000 to 200000\"}}")
+]
+{
+  match decode(input) {
+    Ok(doc) => dispatch(doc),
+    Err(_) => refusal("input must be JSON")
+  }
+}

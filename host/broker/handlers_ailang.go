@@ -571,6 +571,11 @@ func (h *AilangToolHandler) stamp(resp map[string]json.RawMessage) ([]byte, erro
 	return json.Marshal(resp)
 }
 
+// DecodeToolPayloadObject applies the broker's shared JSON effect payload contract.
+func DecodeToolPayloadObject(payload []byte) (map[string]json.RawMessage, error) {
+	return decodePayloadObject(payload)
+}
+
 func decodePayloadObject(payload []byte) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(payload))

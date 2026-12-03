@@ -66,10 +66,11 @@ class WorldArmToolSet(unittest.TestCase):
     def test_the_served_tools_left_out_are_the_reviewed_extensions(self):
         # The floor's World arm is the pre-registered eight; workspace-exec
         # (row 140), ailang-delete (row 191a), and workspace-search/workspace-list
-        # (row 228) and operator skills (row 272) are outside the frozen arm.
+        # (row 228), operator skills (row 272) and episode context (row 273) are outside the floor arm.
         man = served()
         self.assertEqual(set(man) - set(EIGHT),
-                         {EXEC_TOOL, DELETE_TOOL, 'workspace-search', 'workspace-list', 'skill-list', 'skill-read'})
+                         {EXEC_TOOL, DELETE_TOOL, 'workspace-search', 'workspace-list', 'skill-list', 'skill-read',
+                          'episode-status', 'workspace-diff'})
         self.assertEqual(man[EXEC_TOOL], (EXEC_EFFECT,))
         self.assertEqual(man[DELETE_TOOL], (DELETE_EFFECT,))
         self.assertEqual(man['workspace-search'], ('Workspace.Read',))
@@ -82,6 +83,11 @@ class WorldArmToolSet(unittest.TestCase):
             self.assertEqual(skill['access'], {'effect': 'Ailang.Discover', 'scope': 'skills', 'cost': 0})
             self.assertEqual(skill['declaredEffects'],
                              [{'effect': 'Ailang.Discover', 'scope': 'skills', 'cost': 1}])
+        for name in ('episode-status', 'workspace-diff'):
+            self.assertEqual(man[name], ('Workspace.Read',))
+            self.assertEqual(descriptors[name]['access'], {'effect': 'Workspace.Read', 'scope': 'episode', 'cost': 0})
+            self.assertEqual(descriptors[name]['declaredEffects'],
+                             [{'effect': 'Workspace.Read', 'scope': 'episode', 'cost': 1}])
 
     def test_world_prompt_never_mentions_exec(self):
         block = prompt.world_tools_block()

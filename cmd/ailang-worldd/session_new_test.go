@@ -259,7 +259,7 @@ func TestSessionNewRefusesAWorkspaceRootHoldingTheStore(t *testing.T) {
 }
 
 // AC5.4: se-tools gives exactly the worktree-scoped declared pairs.
-// Row 272's skills scope requires its own opt-in grant.
+// The skills and episode scopes require distinct opt-in grants.
 func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "packages", "se-tools", "transitions.json"))
 	if err != nil {
@@ -276,15 +276,23 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{}
-	var skills []string
+	var skills, episodeTools []string
 	for _, d := range manifest {
 		for _, e := range d.DeclaredEffects {
 			if e.Scope == "skills" && e.Effect == "Ailang.Discover" {
 				skills = append(skills, d.ID)
 				continue
 			}
+			if e.Scope == "episode" && e.Effect == "Workspace.Read" {
+				episodeTools = append(episodeTools, d.ID)
+				continue
+			}
 			want[e.Effect+"@"+e.Scope] = true
 		}
+	}
+	sort.Strings(episodeTools)
+	if strings.Join(episodeTools, ",") != "episode-status,workspace-diff" {
+		t.Fatalf("opt-in episode descriptors: got %v", episodeTools)
 	}
 	sort.Strings(skills)
 	if strings.Join(skills, ",") != "skill-list,skill-read" {

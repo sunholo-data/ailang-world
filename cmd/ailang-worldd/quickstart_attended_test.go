@@ -73,6 +73,9 @@ func TestQuickstartAttendedStepsBoxMatchesSection9(t *testing.T) {
 			t.Errorf("%s does not give the phrase the command asks for, %s", name, phrase)
 		}
 	}
+	if !strings.Contains(s9, "confirm the twelve default `world_*` names") {
+		t.Error("§9 default tool census does not name twelve World tools")
+	}
 	for _, stale := range []string{"append `< /dev/tty`", "append </dev/tty", "stdin-is-not-the-controlling-terminal`)"} {
 		if strings.Contains(guide, stale) {
 			t.Errorf("QUICKSTART still says %q", stale)
