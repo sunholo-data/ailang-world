@@ -598,6 +598,9 @@ jobs:
               TestSeToolsDescriptorLiveExactEight \
               TestSkillToolsEndToEnd \
               TestSkillToolsAbsentUnderWorktreeDiscoverOnly \
+              TestEpisodeContextToolsEndToEnd \
+              TestEpisodeContextToolsAbsentUnderWorktreeReadOnly \
+              TestEpisodeContextRefusalReachesMCP \
               TestSeToolsMCPVisibilityFollowsGrants \
               TestSeToolsA2AEndToEnd \
               TestSeToolsRunBenchmarkTasksEndToEnd \

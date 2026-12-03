@@ -386,25 +386,28 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	if tools := strings.Join(allowedTools(without), ","); strings.Contains(tools, "workspace-exec") || !strings.Contains(tools, "mcp__world__ailang-run") {
 		t.Fatalf("allowed without exec: %s", tools)
 	}
-	var wantDefault, wantAll []string
-	for _, entry := range worldToolAccess {
-		name := "mcp__" + worldMCPServer + "__" + entry.tool
-		wantAll = append(wantAll, name)
-		if entry.tool != "skill-list" && entry.tool != "skill-read" {
-			wantDefault = append(wantDefault, name)
+	asMCPNames := func(ids []string) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = "mcp__" + worldMCPServer + "__" + id
+		}
+		slices.Sort(out)
+		return out
+	}
+	checkTools := func(label string, grants []broker.Capability, ids []string) {
+		t.Helper()
+		got, want := slices.Sorted(slices.Values(allowedTools(grants))), asMCPNames(ids)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s allowed tools = %v, want %v", label, got, want)
 		}
 	}
-	slices.Sort(wantDefault)
-	slices.Sort(wantAll)
-	gotDefault := slices.Sorted(slices.Values(allowedTools(with)))
-	if !slices.Equal(gotDefault, wantDefault) {
-		t.Fatalf("allowed with default grants = %v, want %v", gotDefault, wantDefault)
-	}
-	withSkills := append(with, broker.Capability{Effect: broker.EffectAilangDiscover, Scope: "skills", Budget: 50})
-	gotAll := slices.Sorted(slices.Values(allowedTools(withSkills)))
-	if !slices.Equal(gotAll, wantAll) {
-		t.Fatalf("allowed with default grants and skills discovery = %v, want %v", gotAll, wantAll)
-	}
+	checkTools("default", with, cliDefaultSeToolNames)
+	withSkills := append(slices.Clone(with), broker.Capability{Effect: broker.EffectAilangDiscover, Scope: "skills", Budget: 50})
+	checkTools("default plus skills", withSkills, append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read"))
+	withEpisode := append(slices.Clone(withSkills), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "episode", Budget: 50})
+	checkTools("published", withEpisode, cliSeToolNames)
+	onlyEpisode, _ := episodeStartGrants("", []string{"Workspace.Read=episode:3"}, 50, true)
+	checkTools("episode only", onlyEpisode, []string{"episode-status", "workspace-diff"})
 	// Explicit grants are taken exactly, as session new takes them.
 	only, _ := episodeStartGrants("", []string{"Workspace.Read=worktree:3"}, 50, true)
 	if len(only) != 1 || strings.Join(allowedTools(only), ",") != "mcp__world__ailang-read,mcp__world__workspace-search,mcp__world__workspace-list" {

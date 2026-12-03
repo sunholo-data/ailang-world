@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -472,7 +473,7 @@ func TestPresetInitSeToolsModeAndModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")
-	runGit("commit", "-m", "init")
+	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "-m", "init")
 
 	presetsDir := filepath.Join(t.TempDir(), "presets")
 	var out, errOut bytes.Buffer
@@ -491,9 +492,26 @@ func TestPresetInitSeToolsModeAndModel(t *testing.T) {
 	if got.Agent != "agy" || got.Model != "gemini-4-neon-medium" || got.Launch == nil || got.Launch.Mode != "headless" || len(got.Grants) != 9 {
 		t.Fatalf("unexpected preset: %+v", got)
 	}
+	want := []presetGrant{
+		{Effect: "Workspace.Read", Scope: "worktree", Budget: 5000},
+		{Effect: "Workspace.Write", Scope: "worktree", Budget: 5000},
+		{Effect: "Workspace.Delete", Scope: "worktree", Budget: 200},
+		{Effect: "Ailang.Check", Scope: "worktree", Budget: 5000},
+		{Effect: "Ailang.Run", Scope: "worktree", Budget: 5000},
+		{Effect: "Ailang.RunEnv", Scope: "worktree", Budget: 5000},
+		{Effect: "Ailang.RunNet", Scope: "worktree", Budget: 5000},
+		{Effect: "Ailang.Discover", Scope: "worktree", Budget: 5000},
+		{Effect: "Ailang.CLI", Scope: "worktree", Budget: 5000},
+	}
+	if !slices.Equal(got.Grants, want) {
+		t.Fatalf("preset init grant census: got %+v, want %+v", got.Grants, want)
+	}
 	// Invalid mode must refuse.
 	errOut.Reset()
-	if code := runPreset([]string{"init", "bad-mode", "--presets-dir", presetsDir, "--repo", repo, "--base", "dev", "--mode", "bogus"}, &out, &errOut); code == exitOK {
-		t.Fatal("invalid --mode accepted")
+	if code := runPreset([]string{"init", "bad-mode", "--presets-dir", presetsDir, "--repo", repo, "--base", "dev", "--mode", "bogus"}, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "mode must be interactive or headless") {
+		t.Fatalf("invalid mode refusal: exit=%d, stderr=%s", code, errOut.String())
+	}
+	if _, err := os.Lstat(filepath.Join(presetsDir, "bad-mode.json")); !os.IsNotExist(err) {
+		t.Fatalf("invalid mode changed preset state: %v", err)
 	}
 }

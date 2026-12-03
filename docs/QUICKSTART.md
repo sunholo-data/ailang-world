@@ -227,7 +227,7 @@ naming the epoch, the release and the store). Its `--candidate` form is headless
   from the repo root.
 - `--ailang-bin`: the `.ail` interpreter pin, `$PIN` (AILANG v0.64.1).
 
-At the prompt, type the line it shows exactly: `publish 14 transitions to /tmp/se-world/world.db`
+At the prompt, type the line it shows exactly: `publish 16 transitions to /tmp/se-world/world.db`
 (the manifest's descriptor count and your `--store`). On success it prints
 `published transition registry revision N (head sha256:…)`. Running it again with nothing
 changed prints `transition registry UNCHANGED at revision N`.
@@ -780,7 +780,7 @@ EOF
 **Publish (attended, TTY fence).** Run this from the **repo root**, because the manifest's
 `transitionFnFile` paths are repo-relative. The daemon must be stopped, since publishing needs
 single-writer authority. `world-publish` refuses without a controlling terminal and asks you, at
-the terminal, to type `publish 14 transitions to /tmp/se-world/world.db` (the manifest's
+the terminal, to type `publish 16 transitions to /tmp/se-world/world.db` (the manifest's
 descriptor count and the store). An agent cannot run this step. It is the first step of
 [§0](#0-attended-steps-the-only-commands-a-person-must-run):
 
@@ -900,7 +900,7 @@ export WORLD_SESSION=$(cat /tmp/se-session)
 pi --mcp-config /tmp/se-pi-mcp.json
 ```
 
-In that interactive session, run `/mcp tools` and confirm the ten `world_*` names. This first
+In that interactive session, run `/mcp tools` and confirm the twelve default `world_*` names. This first
 session also writes the adapter's metadata cache (`~/.pi/agent/mcp-cache.json`). Direct tools
 register from that cache, and until it exists they fall back to the proxy. Then run the smoke
 with every built-in disabled:
@@ -976,6 +976,33 @@ uncertain (reconcile with `object get` before any resend).
 `--allow-non-git` it adopts the directory as a **degraded** episode: no branch diff, provenance
 trailer or reset to a base, and worktree deltas on the bounded-walk basis (`walk`, or
 `walk-capped` with nothing listed past 20,000 files). `session list` and `/v1/health` show it.
+
+#### Opt-in episode context
+
+Add this grant to the launch preset's `grants` array and start a fresh episode from that preset.
+For a standing allowance, the changed preset requires attended re-approval.
+
+```json
+{"effect":"Workspace.Read","scope":"episode","budget":10}
+```
+
+With the published se-tools registry and a started episode, set `EPISODE_SESSION` to the token file
+printed by `ailang-worldd episode start --preset NAME`. Use a changed tracked path from that
+worktree in the second call. The fixture uses `data.txt`.
+
+```bash
+curl -sS http://127.0.0.1:7644/mcp/ -H "Authorization: Bearer $(cat "$EPISODE_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"episode-status","arguments":{}}}'
+curl -sS http://127.0.0.1:7644/mcp/ -H "Authorization: Bearer $(cat "$EPISODE_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace-diff","arguments":{"path":"data.txt"}}}'
+```
+
+Each admitted call spends one episode-scope unit. Omit `path` to list up to 256 changes against
+the recorded base. The listing reports the total and whether it was truncated. A patch over
+`max_chars` (default 40000, range 1000–200000) is refused. Read untracked files with
+`ailang-read`, which requires the worktree grant.
 
 #### Opt-in operator skills
 

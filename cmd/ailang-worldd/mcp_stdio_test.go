@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -364,6 +365,47 @@ func TestAgyGatesAdmitSkillTools(t *testing.T) {
 			cancel()
 			if err != nil || !strings.Contains(string(out), `"decision":"`+want+`"`) {
 				t.Errorf("skill gate %s (%s): %s (%v), want %s", gate, label, out, err, want)
+			}
+		}
+	}
+}
+
+func TestAgyGatesAdmitEpisodeContextTools(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	hosts := filepath.Join(t.TempDir(), "hosts")
+	if code, out := hostsInitTest(t, hosts); code != 0 {
+		t.Fatalf("hosts init: %d %s", code, out)
+	}
+	launch := t.TempDir()
+	if err := stageAgyHeadlessPlugin(launch, "127.0.0.1:1", "Episode context fixture"); err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{home, hosts, launch}
+	before := make([]map[string]string, len(roots))
+	for i, root := range roots {
+		before[i] = launchFileSnapshot(t, root)
+	}
+	for _, gate := range []string{
+		filepath.Join(hosts, "bin", "agy-world-gate"),
+		filepath.Join(launch, ".agents", "plugins", "ailang-world", "gate.sh"),
+	} {
+		for label, want := range map[string]string{"episode-status": "allow", "workspace-diff": "allow", "episode-context-unlisted": "deny"} {
+			payload := `{"toolCall":{"name":"` + label + `"}}`
+			wrapper := filepath.Join(t.TempDir(), "run-gate")
+			if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nprintf '%s' "+shellQuote(payload)+" | "+shellQuote(gate)+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := budgetContext(5 * time.Second)
+			out, err := toolprobe.OutputEnv(ctx, wrapper, "", []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home})
+			cancel()
+			if err != nil || !strings.Contains(string(out), `"decision":"`+want+`"`) {
+				t.Errorf("episode gate %s (%s): %s (%v), want %s", gate, label, out, err, want)
+			}
+			for i, root := range roots {
+				if after := launchFileSnapshot(t, root); !maps.Equal(before[i], after) {
+					t.Fatalf("episode gate %s (%s) changed fixture files under %s", gate, label, root)
+				}
 			}
 		}
 	}

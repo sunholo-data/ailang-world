@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -418,12 +420,21 @@ func TestEpisodeContextToolsEndToEnd(t *testing.T) {
 	if got := contextMCPNames(t, d, token); !slices.Equal(got, []string{"episode-status", "workspace-diff"}) {
 		t.Fatalf("episode-only tools/list: %v", got)
 	}
-	payloads := []string{
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"episode-status","arguments":{}}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace-diff","arguments":{"path":"data.txt"}}}`,
+	guide, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(guide), "#### Opt-in episode context")
+	if !found {
+		t.Fatal("episode context quickstart section missing")
+	}
+	section, _, _ = strings.Cut(section, "#### Opt-in operator skills")
+	payloads := regexp.MustCompile(`--data '([^']+)'`).FindAllStringSubmatch(section, -1)
+	if len(payloads) != 2 {
+		t.Fatalf("episode quickstart payloads = %d, want two", len(payloads))
 	}
 	for i, payload := range payloads {
-		wire := contextMCP(t, d, token, payload)
+		wire := contextMCP(t, d, token, payload[1])
 		out := wire.Result.StructuredContent
 		if wire.Error != nil || wire.Result.IsError || out["ok"] != true {
 			t.Fatalf("episode tool %d: %+v %+v", i, wire.Error, wire.Result)

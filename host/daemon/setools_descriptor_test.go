@@ -7,13 +7,22 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/broker"
 )
 
 // Exercise publication, session admission and the real HTTP projection, not a reconstructed payload.
 // The historical test name is retained for existing verification selectors.
 func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	r := newSeRig(t)
-	token := r.mintWithSkills(seGrantEffects, 20)
+	grants := []broker.Capability{
+		contextGrant(broker.EffectAilangDiscover, broker.SkillScope, 20, contextFarFuture),
+		contextGrant(broker.EffectWorkspaceRead, episodeScope, 20, contextFarFuture),
+	}
+	for _, effect := range seGrantEffects {
+		grants = append(grants, contextGrant(effect, broker.WorkspaceScope, 20, contextFarFuture))
+	}
+	token, _ := contextSession(t, r.d, "ep1", contextNow, contextFarFuture, nil, grants...)
 	code, raw := r.post("/mcp/", token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	payload := strings.TrimSpace(strings.TrimPrefix(string(raw), "event: message\ndata: "))
 	var wire struct {
