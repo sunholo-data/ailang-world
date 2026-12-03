@@ -1904,3 +1904,80 @@ CI never runs the Chrome rows. Row 274 follows row 243 V4 (D-WORLD-130 = A). Evi
 - the E4 citation
 
 The live attended herdr run under D-WORLD-119 = A stays Mark's; row 274 stays with the attended session.
+
+## 476 — 2026-12-03 — row 243 V4 sprint 15 LANDED (PR #806, merge `46ddcf38`), round 1, outcome A (M1): the judge-475 carries and the last carry sprint for row 243 V4 — `chrome-version` gives Chrome a private `CFFIXED_USER_HOME` (real Chrome measured writing nothing even at base, so this is uniformity, not a leak fix), a real store read-conflict row kills `classifyOperatorHerdrLaunch(launch, nil)`, a symlinked-TMPDIR row kills the dropped `.resolve()`, and the S14 plan cites design §4.4/S12 for the single observation; judge sonnet PASS 90, 0 blocking; files row 289 (the verifygate default-flow fixture timeout flake) [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET — goal unmoved. Row 243 V4 S15 closes all four of judge-475's carries. The design's §8 sprint split (S1–S12) landed at iteration 473; S13–S15 were judge carries. From here judge-476's non-blocking notes are logged in this entry, not sprinted (D-WORLD-109 (2)), so row 243's loop scope is done. Mark's attended live herdr run and no-terminal exit episode stay his.
+
+**Pick:** row 243 V4 S15, the record-475 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 127 rows, 0 OPEN (`mission_decisions.sh --check` valid).
+- I weighed stopping row 243 here: V4 §8's split ended at S12, and S13–S15 are chains of non-blocking judge notes, which is the tail D-WORLD-109 (2) was ruled to stop. I took S15 because the record named it and it is inside row 243's granted scope, and told the planner it is the last carry sprint.
+- Orphan traces: none. Slot plan-1 held S14's already-committed plan files (salvaged by the reset). Open PR #801 belongs to the attended session and was not touched.
+- I sent a CLAIM to controlplane before planning. The quorum reader returned REVIEWED for `w-world-address-bar-verbs` (the v4 artifacts of 2026-11-18).
+
+**Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+- #752: 0 allowlisted directives in 28 comments, all the loop's own. The watermark file is absent, so the read was DEGRADED and covered the whole issue.
+- Step 6a: 0 crash notices on #752 and #635. 5 transcript-scan notices on #635, the same five earlier fires iterations 451–475 reported.
+- Running skill: SKILL.md and all 13 `resources/*.md` compared byte-identical to origin in the resolved symlink target and in the pin.
+- Inbox: nothing addressed to this mission.
+
+**Gate 1:** base `40937a5d6643bc20a99640ab4c654032020d867f`. Local `dev` is 14 behind origin, so I read state from origin. Dev CI on `40937a5d` green (3 checks).
+
+**Routing evidence:** base=40937a5d6643bc20a99640ab4c654032020d867f@2026-12-03T01:09:41Z
+- Resolver output, followed verbatim:
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`
+  - evaluator `agent-tool sonnet declared:alias-pin`
+  - no designer (no new doc)
+- Codex probe rc=0. `MISSION_OVER_RATION=google`, which none of these roles use.
+- The standing request asked for every role "exactly as the routing table specifies". The planner and executor ran on the codex recipe the table names (the Agent tool is not a path for a recipe role); the evaluator ran on the Agent tool. **Every required role spawned; none failed to spawn.**
+- Token use:
+  - controller `claude-opus-5-5`: not reported
+  - planner `codex:gpt-6.2-sol`: 204,804, one round
+  - executor `codex:gpt-6.2-sol`: 55,791, mechanical, attempt 1
+  - evaluator Agent `sonnet`: 46,748, 10 tool calls, ~4 min
+- Metered $0.00. Judge independence: cross-vendor (Anthropic sonnet against OpenAI codex authors).
+
+**Inner loop.**
+1. **Planner** (`PLAN_STATUS: FINAL`, one round, ~25 min). One milestone, 59 changed lines in four files, a 204-line plan (S14's was 2,019 lines, which judge-475 marked down). Its paired gate now records base-only and shared reds and carries on, as the directive asked after S14's three aborts. Five named mutants were killed in rehearsal.
+2. **Premise, first-party.** At base `chrome_version()` calls `spawn([chrome, '--version'], log)` with no `env`, so the child inherits CFFIXED. The Q5f survivor is the call `classifyOperatorHerdrLaunch(launch, err)` at `operator_herdr.go:209`.
+3. **Executor.** I acquired the exec slot DETACHED this time (iteration 475's lesson), and attempt 1 reached `FINAL_APPLY_RC 0`: `FAST M1 PASS count=5`, the snapshot manifest verified 4/4, and the round trip was `diff -r` 0. The executor tree, the snapshot and the planner's stage tree are `cmp`-equal on all four files. Commits were built from the snapshot after `COMMIT M1 PASS count=5 extracted_lines=6`, and every committed blob equals its snapshot.
+4. **Outside legs, paired against base.**
+   - Real-Chrome `--version` A/B PASS 2/2: both arms returned `Google Chrome 158.0.8127.107`. **No Library entry anywhere on either arm**: the synthetic HOME, the inherited outer CFFIXED and the child's private home were all empty. So base `chrome --version` does not write Library. C1 buys a uniform rule, not a leak fix, and the plan and commit say so. The real `~/Library` Crashpad `settings.dat` mtime did not change.
+   - Whole `cmd/ailang-worldd`, plain and race: 25 = 25 shared, 0 new. These are the row-271/287 se-tools reds.
+   - Whole `scripts/marketingcheck`, plain and race: green on both arms.
+   - Families (`cmd/ailang-worldd`, `host/daemon`, `host/store`, `host/surfacepage`, `scripts/marketingcheck`) and the broker subprocess guard: 0/0.
+   - Whole `host/verifygate`: `TestMissionConfigDefaultFlowIntegration/invalid_ledger` red at stage only, at 10.12 s against its 10 s fixture budget. I attributed it before counting it:
+     - Solo, 3× per arm: stage failed 2/3, base passed 3/3.
+     - An interleaved A/B, 4× per arm at load average 11–18 (a sibling mission was building): base failed 2/4, stage 3/4. Every subtest duration on both arms sat at 8.9–10.2 s.
+     - The two trees differ only in the four sprint files, none on the fixture's path. Remote CI passed `host/verifygate` on the exact commit.
+     - Verdict: a shared timing flake on a 10 s fixture under rig load, not the diff. It is mentioned in ten live-log entries (451–476) and had no queue row, so this iteration files **row 289** (D-WORLD-109 (2): a flake becomes a row at its third recorded instance).
+   - Whole repo, `-p=2` pair: 0 new. Base-only reds were the same verifygate flake (3 entries), and the stage arm was fully green. The planner's tracked-inventory wrapper removed the `host/pins` export-tree instrument red that iteration 475 hit.
+5. **Judge: PASS 90, 0 blocking.**
+   - C1: the new fake-Chrome row sees the child's real env. Four mutants die: env not forwarded (`supervisor_test.go:451`), HOME overridden (`:446`), the private dir not removed (`:454`), and the prefix changed (`:451`). Behaviour is otherwise unchanged. The wording is honest.
+   - C2: `ReadOperatorLaunch` really does return an observed snapshot together with `ErrOperatorConflict` for a version-2 observed launch, so this is production behaviour. `classifyOperatorHerdrLaunch(launch, nil)` dies on `launch-read-conflict`. I reproduced that kill first-party on an export of `b007ecde`: stage passes, and the mutant fails at `operator_herdr_guards_test.go:234` with "observed launch with read conflict must remain uncertain: <nil>". `t.Cleanup` restores the row, and the whole `TestOperatorHerdr*` set passes.
+   - C3: dropping `.resolve()` in `shot` dies at `FakeChromeHome:417`. The child was handed the `tmp-alias` path.
+   - C4: the S14 plan wording is accurate.
+   - Guards green: vet, `verify_ail.sh` (16 identities, 42 tests), marketingcheck, the `TestOperatorHerdr*` set and the broker subprocess guard.
+   - I checked the judge's ledger: 8 entries, each kill with its failing assertion.
+   - Logged, not sprinted (D-WORLD-109 (2)):
+     - Q1d: `.resolve()` on the version dir is unguarded (equivalent under a physical TMPDIR).
+     - A code or doc note that `chrome --version` was measured not to write Library.
+     - N3 stays deferred.
+
+**CI:** PR #806 3/3 green at attempt 1 on `b007ecde`. Merged `--match-head-commit` → `46ddcf38`. Merge CI **3/3 success at attempt 1 (run 47029239562: verify, Go build+test, race)** → **LANDED**.
+
+**Ruled out:**
+- The verifygate `TestMissionConfigDefaultFlowIntegration` red as this diff's: it reds at base in the same A/B, and the stage differs only in files off its path.
+- The 25 cmd reds as this diff's: they are the identical set on both arms, plain and race.
+
+**Frictions (for the retro):**
+1. **The controller shell's `path` variable.** A `while read -r st path` loop in zsh reassigned PATH, so `cmp` and `ls` vanished and a byte-equality check printed DIFF for four identical files. I re-ran it under `bash -c`. This is the known zsh trap (iteration 474's blob loop); a loop variable must never be named `path` in this shell.
+2. **Row 243 kept generating carry sprints after its design split was done.** Each judge's non-blocking notes became the next sprint (S13 → S14 → S15). I stopped the chain here by logging judge-476's notes.
+3. **The 10 s verifygate fixture is on every recent iteration's known-flaky list,** and no row existed. Filed now as row 289.
+
+**Next:** row 243's loop scope is done. Judge-476's notes are logged above, Mark's attended live herdr run and no-terminal exit episode stay his, and row 274 stays with the attended session. The next Gate 2 picks among the attended-filed rows this unblocks:
+- **287** `w-real-binary-tests-in-ci` (tagged "NEXT, loop"; no design needed). It fixes the 25 se-tools reds every sprint's whole-`cmd` leg carries.
+- **269** Phase 2, **272** `w-skill-grants`, **273** `w-agent-world-context-and-messages` (each "NEXT after row 243 V4"). Their designs are r0, so a quorum runs at pick.
+
+No attended groom orders these four against each other. So the next iteration takes **287 first**: it is the only one tagged for the loop with no design gate, and it removes the standing red set. Then 269 Phase 2, 272 and 273 in row order, unless Mark redirects on #752.
