@@ -371,6 +371,15 @@ func TestAgyGatesAdmitSkillTools(t *testing.T) {
 }
 
 func TestAgyGatesAdmitEpisodeContextTools(t *testing.T) {
+	checkAgyToolGates(t, map[string]string{"episode-status": "allow", "workspace-diff": "allow", "episode-context-unlisted": "deny"})
+}
+
+func TestAgyGatesAdmitWorldHistory(t *testing.T) {
+	checkAgyToolGates(t, map[string]string{"world-history": "allow", "history-unlisted": "deny"})
+}
+
+func checkAgyToolGates(t *testing.T, cases map[string]string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	hosts := filepath.Join(t.TempDir(), "hosts")
@@ -390,7 +399,7 @@ func TestAgyGatesAdmitEpisodeContextTools(t *testing.T) {
 		filepath.Join(hosts, "bin", "agy-world-gate"),
 		filepath.Join(launch, ".agents", "plugins", "ailang-world", "gate.sh"),
 	} {
-		for label, want := range map[string]string{"episode-status": "allow", "workspace-diff": "allow", "episode-context-unlisted": "deny"} {
+		for label, want := range cases {
 			payload := `{"toolCall":{"name":"` + label + `"}}`
 			wrapper := filepath.Join(t.TempDir(), "run-gate")
 			if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nprintf '%s' "+shellQuote(payload)+" | "+shellQuote(gate)+"\n"), 0o700); err != nil {

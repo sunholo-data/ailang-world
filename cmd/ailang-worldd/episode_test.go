@@ -405,7 +405,15 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	withSkills := append(slices.Clone(with), broker.Capability{Effect: broker.EffectAilangDiscover, Scope: "skills", Budget: 50})
 	checkTools("default plus skills", withSkills, append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read"))
 	withEpisode := append(slices.Clone(withSkills), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "episode", Budget: 50})
-	checkTools("published", withEpisode, cliSeToolNames)
+	checkTools("default plus skills and episode", withEpisode,
+		append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read", "episode-status", "workspace-diff"))
+	withHistory := append(slices.Clone(withEpisode), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "history", Budget: 50})
+	checkTools("published", withHistory, cliSeToolNames)
+	onlyHistory, err := episodeStartGrants("", []string{"Workspace.Read=history:3"}, 50, true)
+	if err != nil || len(onlyHistory) != 1 || onlyHistory[0].Scope != "history" || onlyHistory[0].Budget != 3 {
+		t.Fatalf("explicit history grant: %v %v", onlyHistory, err)
+	}
+	checkTools("history only", onlyHistory, []string{"world-history"})
 	onlyEpisode, _ := episodeStartGrants("", []string{"Workspace.Read=episode:3"}, 50, true)
 	checkTools("episode only", onlyEpisode, []string{"episode-status", "workspace-diff"})
 	// Explicit grants are taken exactly, as session new takes them.
