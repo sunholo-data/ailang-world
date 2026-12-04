@@ -1,8 +1,9 @@
 # w-workspace-exec-long-run-lane — long `workspace-exec` runs as a recorded start / collect pair, on a snapshot, inside the frozen D7 deadlines
 
-**Status**: **r1** — 2026-12-04, iteration 482. Queue row 145. Revised in place from r0 (2026-10-19, base `78f2860`) so that a sprint planner can plan the **remaining loop scope** directly from §6. No quorum on r1 yet (§12).
-- **Designer (r1):** `claude:claude-opus-5-5` — rotation fallback after `pi:ollama/kimi-k3:cloud` hit the Ollama weekly limit.
-- **Base (r1):** ailang-world `dev` at `1e5851af`. Every H-row of §3 was measured there.
+**Status**: **r2** — 2026-12-04, iteration 482. Queue row 145. r2 answers the r1 pick-time quorum (BLOCKED, artifact `w-workspace-exec-long-run-lane-2026-12-04T01-42-53Z`, §12): a **launch gate** so no command runs before its process identity is durable (§4.11 A12), and a **private gitdir** so neither the child nor the broker's host-side git probes can touch, or be confused by, the live linked worktree's gitdir (§4.11 A13). Both rest on first-party measurements (H36–H41), not on S1 tests. r1 (2026-12-04, `e1193145`) revised r0 (2026-10-19, base `78f2860`) in place so that a sprint planner can plan the **remaining loop scope** directly from §6.
+- **Designer (r1, r2):** `claude:claude-opus-5-5` — rotation fallback after `pi:ollama/kimi-k3:cloud` hit the Ollama weekly limit.
+- **Base (r1):** ailang-world `dev` at `1e5851af`. Every H1–H35 row of §3 was measured there.
+- **Base (r2):** branch `sprint/world-iter482-row145-exec-long` at `8e6337f9` (= `1e5851af` + this doc + the controller's H36–H38 probes; `git diff 1e5851af -- host cmd` is empty, so every r1 `file:line` still holds). H36–H38 were run by the controller; H39–H42 by the r2 designer.
 - **RULED (Mark, attended 2026-10-19, D-WORLD-84):** all A (D-145-1…7) — every recommendation accepted ("thank you yes go with all recommendations"); ledger PR #317. §8 is kept as ruled text; r1 re-asks nothing.
 - **Re-gated (D-WORLD-131, 2026-11-28):** row 145 runs "after row 274 M2". Row 274 M2 is merged, so the gate is open.
 - **Already built (attended):** PR #783 (merge `6031cd45`, branch `feat/row145-long-run-exec`), "Row 145 Workspace.ExecLong profile and async ExecLongManager core" — 8 files, +2 079 / −22 (H2). §4A maps every r0 element to what it built.
@@ -18,15 +19,34 @@
 - 4: the floor's World arm and the dogfood corpus need full suites;
 - the north star: the mission loop runs its own gate through World (row 196).
 
-**Estimate (r1, remaining loop scope)**: two slices, S1 ≈ 1 700 and S2 ≈ 1 750 changed lines including tests (§6). Each milestone ≤ ~250 LOC of new logic; S2-M1/M2 also carry a byte-identical copy of exec.ail's contracted core (§6.2), which is copy, not new logic.
+**Estimate (r2, remaining loop scope)**: two slices, S1 ≈ 2 250 (r1: 1 700; + the private gitdir and the launch gate) and S2 ≈ 1 800 (r1: 1 750; + one real-srt gate test) changed lines including tests (§6). Each milestone ≤ ~250 LOC of new logic; S1 now has seven milestones (S1-M1, M1b, M2, M2b, M3, M4, M5); S2-M1/M2 also carry a byte-identical copy of exec.ail's contracted core (§6.2), which is copy, not new logic.
 
 **Probe conditions**:
 - r0's V-rows were run first-party on 2026-10-19 at `78f2860`; their scripts are banked in `design_docs/verification/world-row145-design-2026-10-19/`.
 - r1's H-rows were run first-party on 2026-12-04 at `1e5851af` in a clean worktree. Only read-only commands, the targeted `go test ./host/broker -run 'TestExecLong|TestExecProfileLongTimeout'`, and the pinned `ailang check / ai-check / test` on a scratch sketch (since deleted) were run. No daemon was started or reached; no store, state dir or worktree outside this checkout was written.
 - No full test suite was run for r1.
 - r1 claims one `.ail` text: the §6.2 sketch, checked with the pinned binary (H24).
+- r2's H36–H38 were run by the controller with the real `@anthropic-ai/sandbox-runtime@0.0.78` (its `dist/cli.js` sha256 `3c3092bd…d96e` = `ExecSandboxCLISHA256`, `host/broker/exec_sandbox.go:29`); the scripts and outputs are committed in `design_docs/verification/world-row145-design-2026-12-04/`. r2's H39–H41 were run by the designer with the same srt install, in `/private/tmp/iter482-probe{39,40}` fixtures and a scratch Go program; their scripts are reproduced in full in §3.4 (the designer may edit only this doc), and the scratch dir was deleted. No daemon, store or state dir was touched; no `go test` was run for r2.
+- r2 changes no `.ail` text.
 
-## 0. What r1 changes
+## 0. What r2 changes (answers the r1 quorum, §12)
+
+| section | change |
+|---|---|
+| header | r2 status, r2 base `8e6337f9`, estimate |
+| §3 | **§3.3 H36–H42 added** (controller H36–H38; designer H39–H42); **§3.4** H39–H41 scripts |
+| §4.4 | Start's steps reordered: run intent → artifacts → gated spawn → durable identity → release |
+| §4.10 | A11 rewritten with the measured result; points to A13 |
+| §4.11 (new) | **A12 launch gate and run states** (astra); **A13 snapshot git isolation for the child and the host-side probes** (gemini) |
+| §4A | rows for 4.4 "live worktree never written" and r0 M0 updated with H36–H39 |
+| §5 | P-b: orphan survival measured (H37), no longer "presumed" |
+| §6.1 | S1 re-cut into S1-M1, **M1b** (private gitdir), M2 (durable registry + states), **M2b** (launch gate), M3 (Recover per state), M4, M5; S1-AC2/AC3 rewritten; **S1-AC9, S1-AC10** added; test plan rows added/rewritten |
+| §6.2 / §6.3 | S2-M5 adds `TestExecLongSrtLaunchGate` and lists the existing, never-CI-run `TestExecSrtIndexWriteRefused` (H42) in `ci.yml:273-276` |
+| §9 | R-145-6 and R-145-7 rewritten as measured; **R-145-10…R-145-12** added |
+| §12 | r1 quorum round recorded |
+| §8 | unchanged, RULED |
+
+## 0.1 What r1 changed (history)
 
 | section | change |
 |---|---|
@@ -147,7 +167,127 @@ Every H-row was run in this worktree at `1e5851af`. "Control" is a known-positiv
 | H34 | The `serve` exec flags have a fixed-list doc/CLI test and a bad-value test; neither names the long flags | `git grep -n 'exec-max-output-bytes' -- '*_test.go'` ; `sed -n 94,135p cmd/ailang-worldd/quickstart_exec_test.go` | 5 hits, all `quickstart_exec_test.go` (`:41`, `:62-64` bad values, `:103`, `:122`); `TestQuickstartSection10FlagsMatchTheCLI` (`:94`) checks a fixed list of five flags against `serve --help` and QUICKSTART §10's serve line — adding flags to `serve` does not red it |
 | H35 | Every existing test S1/S2 extend or model on exists at HEAD | `git grep -n -E 'func (TestSeToolsDescriptorCompaction\|TestProjection_NoDeadlineTampering\|TestExecSrtConfinementMatrix\|…\|TestExecSrtMCPEndToEnd)\(' -- '*_test.go'` ; `grep -n '^func GroupEmpty' host/procbound/procbound.go` | 15 of 15 found: `episode_test.go:377` TestEpisodeStartDefaultGrantsAndAllowedTools, `:428` TestEpisodeToolEffectsMatchTheManifest; `mcp_stdio_test.go:381` checkAgyToolGates; `quickstart_attended_test.go:30`; `session_new_test.go:263` TestSessionNewPresetEqualsDeclaredEffects; `setools_manifest_test.go:25` TestSeToolsManifestPublishes; `handlers_exec_srt_test.go:267` TestExecSrtConfinementMatrix; `setools_descriptor_test.go:238` TestSeToolsDescriptorCompaction; `setools_package_test.go:253` TestSeToolsPlansAdmittedByPlanLaw, `:526` TestSeToolsSharedCoreIsByteIdentical; `exec_e2e_srt_test.go:143/210/253` TestExecSrtMCPEndToEnd / MCPGrantAndBudget / ReplayIsByteEqual; `host/daemon/setools_descriptor_test.go:16` TestSeToolsDescriptorLiveExactEight; `projection_test.go:1561` TestProjection_NoDeadlineTampering. `procbound.GroupEmpty` at `procbound.go:98` |
 
-## 4. Design (r0, RULED by D-WORLD-84 — kept; r1 amendments in §4.10)
+### 3.3 r2 rows (base `8e6337f9`, 2026-12-04)
+
+H36–H38 were run by the controller (scripts and full outputs in `design_docs/verification/world-row145-design-2026-12-04/`). H39–H41 were run by the r2 designer; the scripts are in §3.4. All srt arms use the real srt 0.0.78 `cli.js` whose sha256 equals `ExecSandboxCLISHA256` (`exec_sandbox.go:29`). Every settings file mirrors `renderExecSettings` (`exec_settings.go:91-125`) as `Start` calls it (`exec_long.go:480-490`): `denyRead=[operatorHome, stateDir, workspaceRoot]`, `allowRead=[snapshot, cache]`, `allowWrite=[snapshot, cache]`. In each fixture the source repo sits under the stand-in operator home (`$P/home/repo`) and the episode worktree under the stand-in workspace root (`$P/ws/ep1`), which is World's layout.
+
+| H | claim | command (as run) | observed (trimmed) | control |
+|---|---|---|---|---|
+| H36 | **The child, under the fence as rendered, can neither read nor write the live linked worktree's gitdir** | `h36.sh`: `git worktree add` → `cp -c -R` clone; inside the clone, under srt, `git rev-parse --git-dir; git status --short; git add; git commit` | snapshot `.git` file: `gitdir: …/home/repo/.git/worktrees/ep1` (unchanged by the clone). **Arm 1 (as rendered):** four × `fatal: not a git repository: (null)`, `[rc=128]`; `ARM1 VERDICT: live gitdir UNCHANGED` (sha256 of the gitdir's `index` and `HEAD`) | **Arm 2 (reads allowed, writes still fenced):** `rev-parse` → `…/.git/worktrees/ep1`, `status` → `?? b.txt`, `git add` → `fatal: Unable to create '…/.git/worktrees/ep1/index.lock': Operation not permitted`, `ARM2 VERDICT: live gitdir UNCHANGED`. **Arm 3 (no sandbox):** `git add` in the clone → `ADDED`, `ARM3 VERDICT: live gitdir CHANGED`, and the live worktree shows `AD d.txt` |
+| H37 | **A long run's process group survives a `kill -9` of the process that spawned it** | `h37.sh`: the parent spawns a child that calls `setpgrp` (as `Setpgid`, `exec_long.go:547`), then the parent is `kill -9`ed | `[own-pgid] VERDICT: child ALIVE after parent kill -9 (ppid now 1)` | `[same-pgid]` arm: also `ALIVE … (ppid now 1)`. Instrument: `kill -0 $parent` is checked after the kill and never printed `INSTRUMENT FAILURE` |
+| H38 | **A stdin launch gate holds the command under real srt until released, and exits without running it on EOF, including when the only holder of the write end is `kill -9`ed** | `h38.sh`: `node cli.js --settings s.json -- /bin/sh -c "$GATE" world-exec /usr/bin/touch <marker>`, where `GATE='IFS= read -r g \|\| exit 125; [ "$g" = go ] \|\| exit 125; /usr/bin/env -i "$@"; exit $?'` (the trampoline of `handlers_exec.go:108` with a one-line gate prefixed) | **Arm B** (`</dev/null`): `rc=125`, `command did NOT run`. **Arm C** (stdin is a FIFO whose only writer is `bash -c 'exec 3>fifo; exec sleep 60'`, then `kill -9`ed while the child waits): `child waiting at gate (alive) before kill: yes` → `child exited rc=125` → `command did NOT run` | **Arm A** (`printf 'go\n' \|`): `rc=0`, `command RAN`. Instrument note (controller): the first Arm C run held the write end in **two** processes (a forked `sleep` inherited fd 3), so the child kept waiting; the committed script `exec`s the `sleep` so the holder is a single process. The gate is therefore only as strong as "the daemon is the sole holder of the write end" (H42 b) |
+| H39 | **The broker's host-side git probes on a linked-worktree snapshot READ the live gitdir; with `GIT_OPTIONAL_LOCKS=0` they do not write it; a concurrent live commit makes them report changes the run never made; `GIT_INDEX_FILE` alone does not fix that; a private gitdir does** | `h39.sh` (§3.4): the delta probe's exact `status` argv and environment (`worktree_delta.go:274-283, 356`: `gitEnv()`, `-c core.fsmonitor=false -c core.quotePath=false status --porcelain=v1 -z --untracked-files=all --ignored=no --ignore-submodules=all`), run on the clone; arms P1, P1c, R, F1, F2 | **P1 (today's probe):** `rev-parse --absolute-git-dir` → `…/home/repo/.git/worktrees/ep1` (live gitdir is read); live `index`/`HEAD` sha `9a01473ccedd 9b002b02a766 -> 9a01473ccedd 9b002b02a766` (not written). **R (run writes nothing; live worktree commits an edit of `a.txt` and stages `new.txt` between the before and after probes):** before `[]` HEAD `751eeffdb331`; after `[ M a.txt\|AD new.txt\|]` HEAD `f972d25aad7a` → the delta would list `a.txt` modified and `new.txt` deleted, and the protected check would add `head-moved` (`exec_protected_check.go:66-67`). **F1 (`GIT_INDEX_FILE`=private copy only):** after `[M  a.txt\|]` → still wrong (HEAD is read live). **F2 (private gitdir: `commondir` → live common dir, `HEAD` = base sha recorded at snapshot time, `index` = private copy; `GIT_DIR` + `GIT_WORK_TREE` explicit):** before `[]` / after `[]`, HEAD `751eeffdb331` both times; live fingerprint unchanged across each probe (`cb5bcf7eabb3 → cb5bcf7eabb3`, `211dcd4929d8 → 211dcd4929d8`) | **P1c (positive control, `GIT_OPTIONAL_LOCKS` unset):** live index `9a01473ccedd -> ef719cb0fd04` — a host-side `git status` on the snapshot *does* write the live index when optional locks are on. **F2 positives:** after the run writes `run.txt` and edits `keep.txt`: `[ M keep.txt\|?? run.txt\|]`; `rev-parse --show-toplevel` = the snapshot (the `gitSnapshot` guard, `worktree_delta.go:333-339`, still holds); a `filter.x.clean` set in the live repo config is visible (`config --get-regexp ^filter\.` → `filter.x.clean`, rc=0), so the filter refusal (`worktree_delta.go:346-351`, `exec_protected_check.go:11-25`) still fires; `ls-tree -r <base>` resolves objects through `commondir` (`a.txt keep.txt`); with a live `index.lock` present the F2 probe still answers rc=0 |
+| H40 | **`go test` and `go build` work inside the fence on a linked-worktree snapshot; `-buildvcs=false` is not needed there** | `h40.sh` (§3.4): a module committed in a linked worktree, cloned; under srt with H36 arm-1 settings and `TMPDIR`/`GOCACHE`/`GOPATH`/`HOME` in the cache (as `execWorldEnv` pins them, V19), `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0` | **T1** `go test -count=1 ./...` → `ok scratch/ok 0.145s`, `[rc=0]`. **B1** `go build ./cmd/hello` (default `-buildvcs=auto`) → `[rc=0]`, 0 `vcs` lines in `go version -m`. **B2** `-buildvcs=false` → `[rc=0]`, 0 `vcs` lines | **B0** (same build unsandboxed in the linked snapshot): `[rc=0]`, **0** `vcs` lines — Go does not stamp a linked worktree at all, fence or not. **B3** (a plain repo with a `.git` *directory*, cloned the same way): unsandboxed 4 `vcs` lines, fenced 4 `vcs` lines — stamping works when there is something to stamp. First run, recorded: without `TMPDIR` in the cache every arm failed `mkdir /tmp/go-build…: operation not permitted` — the fence is live |
+| H41 | Cost of one durable registry write on the rig (temp file + `Sync` + `rename` + directory `Sync`) | scratch Go program (§3.4), 30 samples in `os.MkdirTemp` | `durable write x30: min 8.338542ms p50 9.984667ms max 15.513709ms` | — (a cost, not a claim about behaviour; the volume was 96 % full) |
+| H42 | Code facts r2 relies on | (a) `sed -n 194,196p host/broker/handlers_exec.go` ; `sed -n 480,490p host/broker/exec_long.go` ; `sed -n '70,74p;111,116p' host/broker/exec_settings.go` ; `sed -n 638,650p host/broker/handlers_exec_srt_test.go` ; `grep -n TestExecSrtIndexWrite .github/workflows/ci.yml` (b) `grep -n 'CloseOnExec\|O_CLOEXEC' $(go env GOROOT)/src/os/pipe_unix.go $(go env GOROOT)/src/os/pipe2_unix.go` (c) `grep -n 'Stdin' host/broker/exec_long.go` ; `sed -n 950,954p host/broker/exec_long.go` (d) `sed -n '503,519p;830,842p' host/broker/exec_long.go` ; `sed -n 274,283p host/broker/worktree_delta.go` ; `sed -n 46,67p host/broker/exec_protected_check.go` ; `sed -n 56p host/broker/exec_protected_record.go` (e) `sed -n 435,440p host/broker/exec_long.go` | (a) **parity:** the short handler renders `renderExecSettings{Worktree: cfg.Worktree …}` — the *live* linked worktree (`handlers_exec.go:194`); `Start` renders the same function with `Worktree: snapshotCanon` (`exec_long.go:480-481`); both get `DenyRead [OperatorHome, StateDir, WorkspaceRoot]`, `AllowWrite [Worktree, Cache]` (`exec_settings.go:113-115`) and the deny name `.git` under the worktree (`exec_settings.go:71`). The existing short-lane test `TestExecSrtIndexWriteRefused` ("linked-worktree metadata is outside the sandbox's allowWrite", `handlers_exec_srt_test.go:638-639`) pins arm 2's refusal for the short lane — **but it is not in CI's real-srt list** (0 hits in `ci.yml`; control: `TestExecSrtWorktreeDelta` is listed at `ci.yml:276`). (b) `os.Pipe`: `pipe2_unix.go:16` `syscall.Pipe2(p[0:], syscall.O_CLOEXEC)`; `pipe_unix.go:23-24` `syscall.CloseOnExec` on both ends (darwin). (c) `Start` sets no `cmdExec.Stdin` (0 hits; control: `cmdExec.Stdout`/`Stderr` set at `:544-545`), so today the child's stdin is `/dev/null`; `buildExecLaunch` hard-wires `execTrampoline` (`:950-953`). (d) both host-side probes run on the snapshot: `beginWorktreeDelta(ctx, snapshotCanon)` `:504`, `captureProtectedBaseline(…, snapshotCanon, …)` `:513`, `checkProtectedInRoot(ctx, snapshotCanon, …)` `:518` and again at `:835`, `run.probe.finish` `:841`; every git call uses `gitEnv()` (`worktree_delta.go:274-276`) with no `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE`, so git discovers the gitdir from the snapshot's `.git` file; the protected check compares `HEAD` to the baseline and adds `head-moved` (`exec_protected_check.go:66-67`); the baseline reads `rev-parse HEAD` (`exec_protected_record.go:56`). (e) the first run artifact today is `os.MkdirAll(runDir)` at `:436` | — (code reads) |
+
+### 3.4 r2 designer scripts (H39–H41), reproduced in full
+
+The designer may edit only this doc, so the scripts are kept here rather than banked beside H36–H38. They expect the srt install at `/tmp/iter482-srt` that H36 uses.
+
+<details><summary><code>h39.sh</code> — host-side probes on a linked-worktree snapshot</summary>
+
+```bash
+#!/bin/bash
+set -u
+P=/private/tmp/iter482-probe39; rm -rf "$P"; mkdir -p "$P/home" "$P/ws" "$P/cache/runs/r1"
+REPO="$P/home/repo"; WT="$P/ws/ep1"; SNAP="$P/cache/runs/r1/tree"; RUN="$P/cache/runs/r1"
+G="git -c user.email=p@x -c user.name=p"
+git init -q "$REPO"; echo a > "$REPO/a.txt"; echo k > "$REPO/keep.txt"; $G -C "$REPO" add . ; $G -C "$REPO" commit -q -m base
+git -C "$REPO" worktree add -q "$WT" -b ep1
+cp -c -R "$WT" "$SNAP"
+GD="$REPO/.git/worktrees/ep1"
+fp() { shasum -a 256 "$GD/index" "$GD/HEAD" | awk '{print substr($1,1,12)}' | tr '\n' ' '; }
+GENV=(env -i PATH=/usr/bin:/bin:/opt/homebrew/bin LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0)
+NOLOCKENV=(env -i PATH=/usr/bin:/bin:/opt/homebrew/bin LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
+st() { "$@" git -C "$SNAP" -c core.fsmonitor=false -c core.quotePath=false status --porcelain=v1 -z --untracked-files=all --ignored=no --ignore-submodules=all | tr '\0' '|'; }
+echo "snapshot .git file: $(cat "$SNAP/.git")"
+echo "== P1 (probe as today, gitEnv incl. GIT_OPTIONAL_LOCKS=0) on the snapshot"
+b=$(fp); echo "  rev-parse --git-dir: $("${GENV[@]}" git -C "$SNAP" rev-parse --absolute-git-dir)"
+echo "  status: [$(st "${GENV[@]}")]"; a=$(fp); echo "  live gitdir fp $b -> $a"; [ "$a" = "$b" ] && echo "  P1 VERDICT: live gitdir NOT written (but it is READ: git-dir above)" || echo "  P1 VERDICT: live gitdir WRITTEN"
+echo "== P1c (positive control: same status WITHOUT GIT_OPTIONAL_LOCKS=0)"
+b=$(fp); echo "  status: [$(st "${NOLOCKENV[@]}")]"; a=$(fp); echo "  live gitdir fp $b -> $a"; [ "$a" = "$b" ] && echo "  P1c VERDICT: live gitdir NOT written" || echo "  P1c VERDICT: live gitdir WRITTEN (index refresh) by a host-side status on the snapshot"
+echo "== R (race): the run writes nothing; the LIVE worktree edits+commits a.txt and stages new.txt between the before and after probes"
+s0=$(st "${GENV[@]}"); h0=$("${GENV[@]}" git -C "$SNAP" rev-parse HEAD)
+echo z >> "$WT/a.txt"; $G -C "$WT" commit -q -am live-edit; echo n > "$WT/new.txt"; git -C "$WT" add new.txt
+s1=$(st "${GENV[@]}"); h1=$("${GENV[@]}" git -C "$SNAP" rev-parse HEAD)
+echo "  before status [$s0] HEAD ${h0:0:12}"; echo "  after  status [$s1] HEAD ${h1:0:12}"
+[ "$s0" = "$s1" ] && echo "  R VERDICT: snapshot probe output STABLE" || echo "  R VERDICT: snapshot probe output CHANGED although the run wrote nothing"
+[ "$h0" = "$h1" ] && echo "  R VERDICT: snapshot HEAD stable" || echo "  R VERDICT: snapshot HEAD MOVED with the live branch (protected check would say head-moved)"
+echo "== F1 (GIT_INDEX_FILE private copy only) — reset fixture"
+git -C "$WT" reset -q --hard HEAD~1; rm -f "$WT/new.txt"; rm -rf "$SNAP"; cp -c -R "$WT" "$SNAP"
+cp "$GD/index" "$RUN/index.priv"; base=$(git -C "$WT" rev-parse HEAD)
+s0=$(st "${GENV[@]}" GIT_INDEX_FILE="$RUN/index.priv")
+echo z >> "$WT/a.txt"; $G -C "$WT" commit -q -am live-edit; echo n > "$WT/new.txt"; git -C "$WT" add new.txt
+s1=$(st "${GENV[@]}" GIT_INDEX_FILE="$RUN/index.priv")
+echo "  before [$s0]"; echo "  after  [$s1]"; [ "$s0" = "$s1" ] && echo "  F1 VERDICT: STABLE" || echo "  F1 VERDICT: CHANGED (HEAD still read from the live gitdir)"
+echo "== F2 (private gitdir: commondir -> live common dir, HEAD = recorded base sha, index = private copy; GIT_DIR+GIT_WORK_TREE explicit) — reset fixture"
+git -C "$WT" reset -q --hard HEAD~1; rm -f "$WT/new.txt"; rm -rf "$SNAP" "$RUN/gitdir"; cp -c -R "$WT" "$SNAP"
+base=$(git -C "$WT" rev-parse HEAD); PG="$RUN/gitdir"; mkdir -p "$PG"
+printf '%s\n' "$REPO/.git" > "$PG/commondir"; printf '%s\n' "$base" > "$PG/HEAD"; cp "$GD/index" "$PG/index"
+F2=("${GENV[@]}" GIT_DIR="$PG" GIT_WORK_TREE="$SNAP")
+lb=$(fp); s0=$(st "${F2[@]}"); h0=$("${F2[@]}" git -C "$SNAP" rev-parse HEAD); la=$(fp)
+echo "  live fp across before-probe: $lb -> $la"
+echo z >> "$WT/a.txt"; $G -C "$WT" commit -q -am live-edit; echo n > "$WT/new.txt"; git -C "$WT" add new.txt
+lb=$(fp); s1=$(st "${F2[@]}"); h1=$("${F2[@]}" git -C "$SNAP" rev-parse HEAD); la=$(fp)
+echo "  live fp across after-probe:  $lb -> $la"
+echo "  before [$s0] HEAD ${h0:0:12}"; echo "  after  [$s1] HEAD ${h1:0:12}"
+[ "$s0" = "$s1" ] && [ "$h0" = "$h1" ] && echo "  F2 VERDICT: STABLE (status and HEAD)" || echo "  F2 VERDICT: CHANGED"
+echo "  F2 positive: the run writes run.txt and edits keep.txt in the snapshot"
+echo r > "$SNAP/run.txt"; echo kk >> "$SNAP/keep.txt"; echo "  after-run status [$(st "${F2[@]}")]"
+git -C "$REPO" config filter.x.clean cat
+echo "  config --get-regexp ^filter\\. via private gitdir: [$("${F2[@]}" git -C "$SNAP" config --null --get-regexp '^filter\.' | tr '\0' '|')] rc=$?"
+git -C "$REPO" config --unset filter.x.clean
+echo "  F2 ls-tree via private gitdir (objects through commondir): $("${F2[@]}" git -C "$SNAP" ls-tree -r --name-only "$base" | tr '\n' ' ')"
+touch "$GD/index.lock"; echo "  status rc: $(st "${F2[@]}" >/dev/null; echo $?) out=[$(st "${F2[@]}")]"; rm -f "$GD/index.lock"
+# separately run: env -i PATH=… GIT_DIR=$PG GIT_WORK_TREE=$SNAP git -C $SNAP rev-parse --show-toplevel  →  /private/tmp/iter482-probe39/cache/runs/r1/tree
+```
+</details>
+
+<details><summary><code>h40.sh</code> — Go inside the fence on a linked-worktree snapshot</summary>
+
+```bash
+#!/bin/bash
+set -u
+SRT=/tmp/iter482-srt/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js
+P=/private/tmp/iter482-probe40; rm -rf "$P"; mkdir -p "$P/home" "$P/ws" "$P/state" "$P/cache/gocache" "$P/cache/gopath" "$P/cache/tmp"
+REPO="$P/home/repo"; WT="$P/ws/ep1"; SNAP="$P/cache/runs/r1/tree"
+G="git -c user.email=p@x -c user.name=p"
+git init -q "$REPO"; mkdir -p "$REPO/cmd/hello" "$REPO/ok"
+printf 'module scratch\n\ngo 1.21\n' > "$REPO/go.mod"
+printf 'package main\n\nfunc main() { println("hi") }\n' > "$REPO/cmd/hello/main.go"
+printf 'package ok\n\nfunc Two() int { return 2 }\n' > "$REPO/ok/ok.go"
+printf 'package ok\n\nimport "testing"\n\nfunc TestTwo(t *testing.T) { if Two() != 2 { t.Fatal("two") } }\n' > "$REPO/ok/ok_test.go"
+$G -C "$REPO" add . ; $G -C "$REPO" commit -q -m base
+git -C "$REPO" worktree add -q "$WT" -b ep1; mkdir -p "$(dirname "$SNAP")"; cp -c -R "$WT" "$SNAP"
+GOBIN=$(command -v go)
+cat > "$P/s.json" <<J
+{"filesystem":{"denyRead":["$P/home","$P/state","$P/ws"],"allowRead":["$SNAP","$P/cache"],"allowWrite":["$SNAP","$P/cache"],"denyWrite":[]},"network":{"allowedDomains":[],"deniedDomains":[]}}
+J
+ENVS="HOME=$P/cache TMPDIR=$P/cache/tmp GOCACHE=$P/cache/gocache GOPATH=$P/cache/gopath GOTOOLCHAIN=local CGO_ENABLED=0 GOPROXY=off GOTELEMETRY=off PATH=$(dirname "$GOBIN"):/usr/bin:/bin"
+run() { (cd "$SNAP" && node "$SRT" --settings "$P/s.json" -- /bin/sh -c "/usr/bin/env -i $ENVS $*" 2>&1 | tail -4; echo "  [rc=${PIPESTATUS[0]}]"); }
+echo "== T1"; run go test -count=1 ./...
+echo "== B1"; run go build -o "$P/cache/hello" ./cmd/hello
+echo "== B2"; run go build -buildvcs=false -o "$P/cache/hello2" ./cmd/hello
+echo "== B0"; (cd "$SNAP" && env -i $ENVS go build -o "$P/cache/hello0" ./cmd/hello; echo "  [rc=$?]")
+for b in hello0 hello hello2; do echo "  $b vcs lines: [$(go version -m "$P/cache/$b" | grep -c 'vcs')]"; done
+echo "== B3"; PLAIN="$P/home/plain"; SNAP2="$P/cache/runs/r2/tree"; mkdir -p "$(dirname "$SNAP2")"
+cp -R "$REPO" "$PLAIN"; rm -rf "$PLAIN/.git"; git init -q "$PLAIN"; $G -C "$PLAIN" add .; $G -C "$PLAIN" commit -q -m base
+cp -c -R "$PLAIN" "$SNAP2"; sed "s|$SNAP|$SNAP2|g" "$P/s.json" > "$P/s2.json"
+(cd "$SNAP2" && env -i $ENVS go build -o "$P/cache/plain0" ./cmd/hello; echo "  unsandboxed rc=$? vcs lines: [$(go version -m "$P/cache/plain0" | grep -c vcs)]")
+(cd "$SNAP2" && node "$SRT" --settings "$P/s2.json" -- /bin/sh -c "/usr/bin/env -i $ENVS go build -o $P/cache/plain1 ./cmd/hello" 2>&1 | tail -3; echo "  fenced rc=${PIPESTATUS[0]} vcs lines: [$(go version -m "$P/cache/plain1" 2>/dev/null | grep -c vcs)]")
+```
+</details>
+
+<details><summary>H41 — durable-write cost (Go)</summary>
+
+```go
+// for i in 0..29: open tmp 0600 O_TRUNC; Write; f.Sync(); Close; os.Rename(tmp, r.json);
+// open dir; d.Sync(); Close — record time.Since(t0); print min / p50 / max of the 30.
+```
+</details>
+
+## 4. Design (r0, RULED by D-WORLD-84 — kept; r1 amendments in §4.10; r2 amendments in §4.11)
 
 ### 4.1 Two new tools, one new effect
 
@@ -174,6 +314,16 @@ Every H-row was run in this worktree at `1e5851af`. "Control" is a known-positiv
 - The clone took 0.75 s on a 73 MB / 4 856-file World worktree (V18).
 - **A long run never changes the live worktree** (D-145-4 = A).
 - Off APFS the clone falls back to a full copy capped by a size limit; over the limit, start refuses with the measured size.
+- **r2 order of Start (§4.11 A12, A13)** — the r0 steps above stay; r2 fixes where the durable records and the gate sit among them:
+  1. gate profile and grammar; verify the stack; `prepareCache` (the shared episode cache is not a run artifact);
+  2. **persist the run intent** `<state>/exec-runs/<ep>/<run_id>.json` `status:"intent"` naming every artifact the run will create (temp + `Sync` + rename + directory `Sync`) — *before* the first run artifact (today `os.MkdirAll(runDir)`, `exec_long.go:436`, H42 e);
+  3. snapshot the worktree; **for a linked worktree, build the private gitdir** `<state>/exec-runs/<ep>/<run_id>.gitdir/` (A13); digest; render settings; take the before probes **through the private gitdir**;
+  4. **spawn the gated child**: the trampoline is `execLongTrampoline` = the H38 gate prefixed to `execTrampoline`; its stdin is the read end of an `os.Pipe` whose write end only the daemon holds;
+  5. **persist `gated`** with `pid`, `pgid`, `birth` (`agentrun.ProcessIdentity`, H15);
+  6. **persist `running`**;
+  7. **release**: write `go\n` to the pipe and close the write end;
+  8. register in memory, start the supervisor, return.
+- A failure, refusal or a done ctx at any step from 4 to 7 kills the group, closes the write end, reaps it, removes the staged artifacts and the registry entry, and returns. The command never ran, because the release (step 7) is the last step. H41 puts the three durable writes at ≈ 30 ms (p50 ≈ 10 ms each) out of the 10 s handler cap.
 
 ### 4.5 Bounds and concurrency
 
@@ -186,7 +336,7 @@ Every H-row was run in this worktree at `1e5851af`. "Control" is a known-positiv
 
 ### 4.7 Restart, cleanup, cancellation
 
-- **Run registry:** `<state>/exec-runs/<ep>/<run_id>.json` (0600), written at spawn: `{pgid, pid, process start time, snapshot path, deadline, start_entry}` plus the terminal result once there is one.
+- **Run registry:** `<state>/exec-runs/<ep>/<run_id>.json` (0600), written at spawn: `{pgid, pid, process start time, snapshot path, deadline, start_entry}` plus the terminal result once there is one. *(Amended §4.11 A12: written as `intent` before the first run artifact, then `gated` and `running` before the release; never only "at spawn".)*
 - **On `serve` startup**, for every non-terminal entry: kill the group if `pid` still has the recorded start time (PID-reuse guard); mark it `abandoned` with reason `daemon restarted`; delete the snapshot.
 - **Collect** of an `abandoned` run returns that status, no partial output.
 - **Snapshots** are deleted at the terminal collect or 24 h after the run ends. *(Amended §4.10 A4.)*
@@ -210,12 +360,81 @@ Each default below stays inside D-WORLD-84: none changes an effect, a tool shape
 | A3 | repeating the terminal streams | exactly one collect carries the result; later ones carry `result_entry` | every terminal collect returns the full result (H29) | **accept #783**: after a run is terminal an agent stops polling, so repeats are rare; a lost first answer still leaves the agent its result. Bounded by the 8 KiB + 56 KiB per-stream capture (V13) | log volume only (R-145-2) |
 | A4 | when a snapshot is deleted | at terminal collect, or 24 h after end | at run end, after `worktree_delta` and the protected proof are taken (H11 `:850-851`) | **accept #783** — stricter (less disk), and nothing after the run reads the snapshot | D-145-4 = A is about which tree runs; deletion time is housekeeping |
 | A5 | collect after a restart | registry holds terminal results | memory only; unknown id → `not-found` (H12) | **fix in S1**: registry per §4.7; on restart `Recover` loads it; a known `run_id` answers from it (`abandoned` or its terminal result) | G5 / AC5 require it |
-| A6 | Start overrunning its ctx | not considered | no `ctx.Err()` check; copy fallback and digest ignore ctx (H13) | **fix in S1**: thread ctx into `copySnapshotTree` / `computeSnapshotDigest`; refuse (and clean up) if `ctx.Err() != nil` immediately before `cmdExec.Start()` (`exec_long.go:549`) | AC1 (no call exceeds D7) and G5 (no unexplained run): a spawn after the caller's deadline is a run nobody holds an id for that still occupies the episode slot for up to 30 min |
+| A6 | Start overrunning its ctx | not considered | no `ctx.Err()` check; copy fallback and digest ignore ctx (H13) | **fix in S1**: thread ctx into `copySnapshotTree` / `computeSnapshotDigest` (S1-M1); refuse (and clean up) if `ctx.Err() != nil` immediately before `cmdExec.Start()` (`exec_long.go:549`) **and, r2, again before the release** (S1-M2b, §4.11 A12) | AC1 (no call exceeds D7) and G5 (no unexplained run): a spawn after the caller's deadline is a run nobody holds an id for that still occupies the episode slot for up to 30 min |
 | A7 | terminal runs held forever | not considered | `m.runs` is never pruned (H12) | **fix in S1**: drop terminal runs from memory 24 h after they end (r0 §4.7's retention); the registry keeps answering; registry files older than 24 h after end are deleted at `Recover` | G4 (bounded) |
 | A8 | `wait_ms` out of range | 0–8 000 | the manager clamps (`:642-647`) | the **plan refuses** outside 0–8 000 (sketch `waitMsOk`, §6.2; descriptor `minimum/maximum`); the Go clamp stays as defence in depth | D-145-6 = A says ≤ 8 s; refusing is the se-tools convention (never silently drop) |
 | A9 | real srt | M2: "real srt for one run" | stub node + fake srt only (H14) | **S2-M5** adds one real-srt long run on CI linux (copy fallback path, since `cp -c` is darwin-only, `exec_long.go:977`) and lists it in `ci.yml:273-276` | confinement parity is G2 |
 | A10 | grants and presets | "the `session new` preset" | n/a | **opt-in only**, as rows 272/273: `Workspace.ExecLong` is **not** added to `sePresetGrants` (`session_new.go:151-162`), so `--preset se-tools` and `episode start`'s default set stay the twelve default tools (H16, H19). An operator grants it with `--grant Workspace.ExecLong=worktree:N` (accepted by `parseGrant` today, H16) or a preset's `grants` list. A preset or `session new` holding `Workspace.ExecLong` without a profile is refused/noted exactly like `Workspace.Exec` (`preset.go:448-449`, `session_new.go:683-684`). Apps (`host/appmanifest`) do not get it in this row | the task's constraint (default set unchanged); D-145-1 = A gives the effect "its own grant", which opt-in honours |
-| A11 | linked-worktree snapshots | not considered | APFS `cp -c -R` copies a linked worktree's `.git` **file**, so git inside the snapshot reads the live worktree's gitdir/index; the delta probe runs with `GIT_OPTIONAL_LOCKS=0` (H23); #783 tests only a `git init` repo (H14) | **S1-M1 adds a linked-worktree fixture test** pinning that (a) the live worktree's index bytes are unchanged by a long run and (b) the delta still reports only what the run wrote; if (a) fails, the fix is to set `GIT_INDEX_FILE` to a copy inside the run dir for the probe only | G2/G3: "never changes the live worktree" must hold for the real episode layout |
+| A11 | linked-worktree snapshots | not considered | APFS `cp -c -R` copies a linked worktree's `.git` **file** unchanged (H36). **Measured r2:** the *child*, under the fence as rendered, can neither read nor write the live gitdir (H36 arm 1). Even with reads re-opened it cannot write it (arm 2). The *broker's host-side probes* on the snapshot do read it: they follow the `.git` file to the live gitdir (H39 P1), and they would write the live index without `GIT_OPTIONAL_LOCKS=0` (P1c). When the live worktree commits or stages during the run, they report changes the run never made, and the protected check adds `head-moved` (H39 R). r1's fallback, `GIT_INDEX_FILE` for the probe only, does **not** fix this (H39 F1). #783 tests only a `git init` repo (H14) | **superseded by §4.11 A13** (private gitdir for every host-side probe; the child's isolation stated with parity to the short lane) | G2/G3: "never changes the live worktree" and "the delta is what the run wrote" must hold for the real episode layout |
+
+### 4.11 r2 amendments (the r1 quorum's two objections, §12)
+
+Neither amendment changes an effect, a tool shape, the long-capable rule, the snapshot rule, the limits, polling or loopback, so both stay inside D-WORLD-84. A12 is the mechanism behind G5 ("no orphan process and no unexplained run"). A13 is the mechanism behind D-145-4 = A ("the live worktree is never written by a long run") and G3 (a truthful delta).
+
+#### A12 — launch gate and run states (answers codex:gpt-6.2-astra)
+
+**The defect r1 had.** S1-M2 wrote the registry *after* `cmdExec.Start()`. A daemon death between the two leaves a child that runs the command, and nothing records its pid, process group or birth. H37 shows such a group outlives the daemon (reparented to pid 1), so G5 and S1-AC2 were broken.
+
+**The gate.** H38 measured the mechanism under real srt.
+- `execLongTrampoline = "IFS= read -r g || exit 125; [ \"$g\" = go ] || exit 125; " + execTrampoline`.
+- `buildExecLaunch` (`exec_long.go:950-953`) gains a trampoline parameter. The short lane keeps passing `execTrampoline` and is byte-unchanged. The gate is part of the `sh -c` script the daemon builds, never part of the profile's argv, so no profile can remove or satisfy it.
+- `cmdExec.Stdin` = the read end of `os.Pipe()`. The parent closes its copy of the read end after `Start` and keeps only the write end.
+- **Sole-writer guarantee.** `os.Pipe` creates both ends close-on-exec (`pipe2(O_CLOEXEC)` on linux, `CloseOnExec` on darwin; H42 b). `os/exec` dup2s only the read end, as the child's fd 0. Nothing else the daemon spawns (`runBounded` git probes, short exec children, other long runs) inherits the write end. The write end must **never** be placed in `ExtraFiles` or created with `syscall.Pipe` without `CloseOnExec`. `TestExecLongLaunchGateSoleWriter` pins this: H38's instrument note shows a second holder defeats the gate.
+- **Release** = write `go\n`, then close the write end. The pipe buffers the line, so the release does not wait for srt to boot. A child that reads anything but `go`, or reaches EOF, exits 125 without running the command (H38 B, C).
+
+**The bounded timeout the reviewer asks for.**
+- *Daemon alive:* the gated child is bounded by `Start`'s ctx. If the ctx is done, or any step between spawn and release fails, `Start` kills `-pgid`, closes the write end, reaps under the existing `reapAfterKill` bound (`pipeCloseGrace`, ≤ 2 s, H27), removes the staged artifacts and the registry entry, and returns. A gated child is never left waiting while the daemon is alive.
+- *Daemon dead:* the kernel closes the daemon's fds, the gate reads EOF and exits 125 (H38 C, measured < 10 s at 0.5 s polling).
+- **No shell-side timeout is needed, and none is added.** EOF is the timeout. A `read -t` would add a second clock that can only fire after the daemon is already gone, which EOF already covers.
+
+**States and what `Recover` does with each.** Writes are durable: temp + `Sync` + rename + directory `Sync`; H41: p50 ≈ 10 ms each. The ordering rule is persist-before-act, so a record never understates what happened.
+
+| status | written | carries | the command may have run? | `Recover` |
+|---|---|---|---|---|
+| `intent` | before the first run artifact | `run_id, episode, command, argv, staged: {run_dir, settings_path, gitdir}`, `created_at_ms` | **no**: release follows `running` | no pid to signal; any child spawned before the crash got no release and exits 125 on EOF (H38 C). Remove the staged artifacts (confined, R-145-8) → `abandoned` / "daemon restarted before launch" |
+| `gated` | after `Start()`, before `running` | + `pid, pgid, birth`, `spawned_at_ms` | **no**: release follows `running` | `kill -pgid` **only if** `processIdentity(pid) == (birth, true)`; wait `procbound.GroupEmpty` bounded; remove the artifacts → `abandoned` / "daemon restarted before launch". Killing is safe: the child waits at the gate and would exit 125 by itself |
+| `running` | after `gated`, **before** the release byte | + `started_at_ms, cap_ms, deadline_ms` | yes, or exited 125 at the gate if the daemon died between this write and the release | as r1: kill on birth match; remove the artifacts → `abandoned` / "daemon restarted" |
+| `finished` / `timed_out` / `cancelled` / `abandoned` | by `superviseRun` before `close(run.done)`, or by `Shutdown`/`Recover` | + `reason, elapsed_ms, result?` | — | load into the read-only index; delete when ended > 24 h ago |
+
+- Stray `.*.tmp` files in `exec-runs/<ep>/` (a crash during a write) are removed by `Recover`.
+- No artifact can exist without at least an `intent` entry naming it, because `intent` precedes the first `MkdirAll`.
+
+**Why two writes (`gated`, then `running`) and not one.** With one write before the release, a crash between `Start()` and that write would leave an `intent` entry while a gated child is alive. That child would still exit on EOF, but `Recover` could not kill it or check its group, which is the reviewer's exact concern. With `gated` written first, every child that might ever receive a release has a durable identity, and every `gated` entry provably never ran its command.
+
+#### A13 — snapshot git isolation for the child AND the host-side probes (answers gemini-4-carbon)
+
+**(a) The child — isolated by the rendered fence. This is a statement of fact, not a new mechanism.**
+- *Writes:* `allowWrite` is `[snapshot, cache]` (`exec_settings.go:115`), and the live gitdir `<repo>/.git/worktrees/<ep>` is in neither. So `git add`/`commit` inside a long run fail `index.lock: Operation not permitted`, wherever the source repo lives (H36 arm 2).
+- *Reads:* the source repo lives under the operator home, which is in `denyRead` (`exec_settings.go:113`). So git inside a long run cannot even resolve the gitdir: `fatal: not a git repository: (null)` (H36 arm 1). Reads would be re-opened only by a profile `read_root` that covers the source repo, as `testExecIndexWrites` does on purpose (`handlers_exec_srt_test.go:662`). Writes stay refused even then (arm 2).
+- *Its own pointer:* the snapshot's `.git` file is a World deny name (`exec_settings.go:71`, rendered against the snapshot), so the child cannot redirect it.
+- **Parity with the short lane.** Both lanes call `renderExecSettings` and differ only in `Worktree`: the live linked worktree for the short lane (`handlers_exec.go:194`), the snapshot for the long one (`exec_long.go:480-481`). The short lane's `.git` file names the same live gitdir under the same `denyRead`. So git is exactly as unavailable inside a long run as inside a short one. The short lane's own real-srt pin of this, `TestExecSrtIndexWriteRefused` (`handlers_exec_srt_test.go:638-650`), exists but is **not in CI's real-srt list** (H42 a). S2-M5 adds it beside the new long-lane test.
+- **Residual for profiles (measured, H40):** `go test` and `go build` work inside a long run on a linked-worktree snapshot. Go never VCS-stamps a linked worktree, fenced or not (B0: 0 `vcs` lines), so `-buildvcs=false` is **not** needed. Commands that themselves call git (`git describe`, a `make` target using `git rev-parse`, `verify_ail.sh` steps that read git) fail inside the lane, as they do in the short lane today. `verify_ail.sh`'s behaviour in the lane is **UNMEASURED** and goes to attended M6.
+
+**(b) The broker's host-side probes — a private gitdir per run.**
+- **The defect (H39).** Every host-side git call (`beginWorktreeDelta`, `captureProtectedBaseline`, `checkProtectedInRoot` before and after, `probe.finish`; H42 d) runs unsandboxed on the snapshot. With no `GIT_DIR`, git follows the snapshot's `.git` file to the **live** gitdir:
+  - it reads the live index and HEAD (P1);
+  - it would write the live index if `GIT_OPTIONAL_LOCKS=0` were ever dropped (P1c, positive control);
+  - when the episode commits or stages during the run, the after-probe compares the unchanged snapshot to the moved index/HEAD and reports phantom `modified`/`deleted` paths plus `head-moved` (R).
+- **The mechanism (H39 F2), at Start step 3,** when the live worktree's `.git` is a regular file:
+  1. resolve the live gitdir and common dir with `git rev-parse --absolute-git-dir --git-common-dir` (read-only, `gitEnv`) against the **live** worktree;
+  2. read the base commit, `git rev-parse HEAD` → `base_sha`;
+  3. create `<state>/exec-runs/<ep>/<run_id>.gitdir/` (0700) holding `commondir` (absolute live common dir), `HEAD` (`base_sha`, detached) and `index` (a byte copy of the live gitdir's `index`; git replaces the index by rename, so the copy is a whole old or a whole new index);
+  4. record `base_sha` and the gitdir path in the `intent` entry's `staged` set.
+- Every host-side git call for that run gets `GIT_DIR=<private gitdir>` and `GIT_WORK_TREE=<snapshot>` on top of `gitEnv()`, which keeps `GIT_OPTIONAL_LOCKS=0`.
+- **What this gives (H39 F2):**
+  - before and after outputs are stable across a live commit + stage;
+  - HEAD is pinned at `base_sha`;
+  - the live gitdir fingerprint is unchanged by each probe;
+  - the run's own writes still show (`[ M keep.txt|?? run.txt|]`);
+  - `--show-toplevel` is the snapshot, so `gitSnapshot`'s guard (`worktree_delta.go:333-339`) holds;
+  - repo filters are still seen through `commondir`, so the filter refusals still fire;
+  - a live `index.lock` does not disturb it.
+- **Why the private gitdir lives in the state dir, not the run dir.** The run dir `<cache>/runs/<id>/` is inside the child's `allowWrite` (`exec_long.go:430-438` + `exec_settings.go:115`). A private gitdir there would let the child rewrite `commondir`/`HEAD`/`index`, i.e. steer an *unsandboxed* host git. The state dir is in the child's `denyRead` and outside its `allowWrite` (`exec_settings.go:113-115`).
+- **Why not `GIT_INDEX_FILE` alone** (r1's fallback and the reviewer's example): H39 F1 shows HEAD is still read live (`[M  a.txt|]` after a live commit). **Why not rewrite the snapshot's `.git` file:** it is a deny name for the child, but the host would then still trust a file inside the child's writable tree; an explicit `GIT_DIR` makes the snapshot's `.git` irrelevant to the host.
+- A plain repo (`.git` is a directory) is cloned with the snapshot, so it is already private. The code path stays as #783 has it, and `TestExecLongPlainRepoSnapshotUnchanged` keeps it covered.
+- The protected baseline: when `req.Baseline` comes from the short handler (`exec_long.go:508-510`), it was captured on the live worktree at handler build time, as today. Both the before and after checks of the long run now read HEAD = `base_sha`, so a live commit during the run no longer produces `head-moved`. A commit *before* the start still does, exactly as in the short lane.
+- **Cleanup.** The private gitdir is a staged artifact. `superviseRun` removes it with the snapshot (`exec_long.go:850-851`); `Recover` removes it under the R-145-8 confinement (`<state>/exec-runs/<ep>/`).
+- Residuals: R-145-10 (gc of `base_sha`), R-145-11 (git inside a lane with re-opened reads sees the live state).
 
 ## 4A. Built so far — r0 vs HEAD `1e5851af`
 
@@ -245,8 +464,8 @@ Status: **DONE** = implemented and tested at the cited lines; **PARTIAL** = impl
 | 4.4 step 4 snapshot (APFS clone, copy fallback, size cap) | DONE | `snapshotWorktreeDir` `:976-984`, `cloneAPFS` `:986-1011`, `copySnapshotTree` `:1016-1085` | H3 (`TestExecLongFallbackCopyAndOutputCapture`) |
 | 4.4 snapshot inside the handler cap | PARTIAL | only `cloneAPFS` is ctx-bounded; copy/digest are not; no pre-spawn ctx check (§4.10 A6) | H13 |
 | 4.4 step 5 rebased srt settings | DONE (stub-tested) | `renderExecSettings{Worktree: snapshotCanon…}` `:479-501` | H14 (no real srt) |
-| 4.4 step 6 detached spawn under Setpgid | DONE | `:541-553` | H3 |
-| 4.4 live worktree never written | DONE (plain repo) / PARTIAL (linked worktree) | test `exec_long_test.go:342-343`; §4.10 A11 | H14, H23 |
+| 4.4 step 6 detached spawn under Setpgid | DONE, but **ungated**: the command starts before any record exists (§4.11 A12) | `:541-553`; no `Stdin` (H42 c) | H3, H37, H42 |
+| 4.4 live worktree never written | DONE (plain repo) / PARTIAL (linked worktree) | test `exec_long_test.go:342-343`. Linked worktree: the child is fenced off the live gitdir (H36), but the host-side probes read the live gitdir and report phantom changes under a concurrent live commit (H39 R) → §4.11 A13, S1-M1b | H14, H23, H36, H39 |
 | 4.5 wall clock → `timed_out` | DONE | `:624-625`, `:786-789` | H3 |
 | 4.5 head/tail capture + 64 MiB kill | DONE | `:533-539`, `:790-793` | H3 |
 | 4.5 one run per episode | DONE | `:369-375` | H3 (`TestExecLongConcurrencyCaps`) |
@@ -264,14 +483,14 @@ Status: **DONE** = implemented and tested at the cited lines; **PARTIAL** = impl
 
 | r0 item | status | detail / evidence |
 |---|---|---|
-| M0 premises (clone time on other repos, Linux reflink/copy, orphan survival after `kill -9`, srt cwd in the cache) | MISSING | nothing banked (H30). Orphan survival becomes an executable test in S1-M3; srt-in-cache becomes S2-M5's real-srt test; other-repo clone times and Linux reflink stay in attended M6 (R-145-1) |
+| M0 premises (clone time on other repos, Linux reflink/copy, orphan survival after `kill -9`, srt cwd in the cache) | PARTIAL (r2) | orphan survival **measured** (H37: own-group child alive after parent `kill -9`, ppid 1); linked-worktree git behaviour under the fence and on the host **measured** (H36, H39, H40); srt-in-cache becomes S2-M5's real-srt test; other-repo clone times and Linux reflink stay in attended M6 (R-145-1) |
 | M1 profile field + flags, startup refusals, digest | PARTIAL | field, parse-time cap and digest DONE (H33, H3); `serve` flags and startup-level refusal tests MISSING (H5, H31) → S1-M5 |
 | M2 run table, pool, start/collect/cancel, fake-node tests | DONE; "real srt for one run" MISSING | H3, H14 → S2-M5 |
-| M3 delta + protected proof on the snapshot; terminal shape | DONE (plain repo) | H3; linked-worktree case → S1-M1 (A11) |
-| M4 registry + sweep; kill-9, abandoned, PID-reuse tests | MISSING | H12, H15 → S1-M2/M3 |
+| M3 delta + protected proof on the snapshot; terminal shape | DONE (plain repo) | H3; linked-worktree case → S1-M1b (§4.11 A13; H39 showed the probes misreport under a concurrent live commit) |
+| M4 registry + sweep; kill-9, abandoned, PID-reuse tests | MISSING | H12, H15 → S1-M2/M2b/M3 |
 | M5 transitions, descriptors, wiring, enumeration, docs, preset | MISSING | H4, H5, H9, H19 → S1-M4/M5 + S2 |
 | M6 attended re-measure | out of loop scope | Mark's |
-| AC1 no call exceeds D7 | PARTIAL | `wait_ms` clamp and cancel floor stay inside 10 s (`:642-693`); Start overrun not guarded (H13) → S1-M1 |
+| AC1 no call exceeds D7 | PARTIAL | `wait_ms` clamp and cancel floor stay inside 10 s (`:642-693`); Start overrun not guarded (H13) → S1-M1 (copy/digest ctx) + S1-M2b (ctx bounds spawn → release) |
 | AC2 244 s suite through start/collect, live tree byte-identical, delta only the run's writes | PARTIAL | manager-level, stub node (H3, H14); end-to-end is S2-M5 + attended M6 |
 | AC3 confinement with negative controls | MISSING | no real-srt long run (H14) → S2-M5 |
 | AC4 bounds: timed_out, second start refuses, pool `max+1` refuses, short calls still run while pool full | PARTIAL | first three DONE (H3); "short `workspace-exec` still runs while pool full" untested at daemon level → S2-M5 |
@@ -284,10 +503,11 @@ Status: **DONE** = implemented and tested at the cited lines; **PARTIAL** = impl
 | id | premise | status at HEAD | evidence | design consequence |
 |---|---|---|---|---|
 | P-a | Where the daemon builds the broker's exec handler and where an `ExecLongManager` would be constructed and shut down | the short handler is built per episode in `execHandler` (`workspace.go:651-692`, `NewExecHandler` `:679`); exec startup runs once in `configureExec` (`workspace.go:254-285`, called at `daemon.go:888`); **no `ExecLongManager` is constructed outside tests**; `Daemon.Shutdown` (`daemon.go:1343`) and `Close` (`:1352`) close only `exec.toolState` | H4, H7, H8 | S1-M5 constructs one process-wide manager in `configureExec` after `StartExec` (`workspace.go:268`), stores it on `workspaceExec`, runs `Recover` there (before `Listen`), and calls `Shutdown()` from both `Daemon.Shutdown` and `Daemon.Close` before `toolState.Close()` |
-| P-b | What `ExecLongManager.Shutdown()` does to in-flight runs, and what is left | kills each active group, marks it `abandoned` / "daemon restarted" **in memory**, deletes `<cache>/runs/<id>` and `<state>/exec/<ep>.<proj>.<id>.srt.json`, waits for supervisors (≤ ~2 s each); nothing durable records any run, so after a restart every id is `not-found`; after `kill -9` nothing runs at all and the process group (own `Setpgid`) is presumed to survive (r0 §5 "assumed"; H30: not measured) | H11, H12, H27, H30 | S1-M2/M3: registry + `Recover`; S1-M3's subprocess test measures orphan survival instead of assuming it |
+| P-b | What `ExecLongManager.Shutdown()` does to in-flight runs, and what is left | kills each active group, marks it `abandoned` / "daemon restarted" **in memory**, deletes `<cache>/runs/<id>` and `<state>/exec/<ep>.<proj>.<id>.srt.json`, waits for supervisors (≤ ~2 s each); nothing durable records any run, so after a restart every id is `not-found`; after `kill -9` nothing runs at all, and the process group (own `Setpgid`) **survives, measured** (H37: alive, reparented to pid 1; r0 had only assumed it, H30) — so today a daemon `kill -9` leaves every long run executing with nothing able to find it | H11, H12, H27, H30, H37 | S1-M2/M2b/M3: durable run states + launch gate + `Recover` (§4.11 A12); S1-M3's subprocess test keeps H37 as its non-vacuity precondition (the group must be alive after the helper dies before `Recover` runs) |
 | P-c | How `Workspace.Exec` is granted | `--preset se-tools` (10 grants incl. Exec); `episode start` default drops Exec unless profile-bound; `preset init --se-tools --profile` adds Exec budget 600; preset refuses Exec without profile; `session new` notes a bound profile without Exec; `--grant` takes any effect | H16 | §4.10 A10: ExecLong opt-in; mirror the two profile checks |
 | P-d | How `workspace-exec` is recorded and replayed | the effect's request payload and result are effect records; replay re-runs the plan phase, answers every effect from its record with a nil-registry replay binder, and compares output bytes — no handler runs | H17 | collect's replay can never re-poll or re-spawn: S2-M5's replay test proves zero spawns |
 | P-e | Published / default se-tools counts and where asserted | 17 published, 12 default; asserted at `setools_package_test.go:262`, `setools_e2e_test.go:51-59`, `cliwalk_e2e_test.go:36-45`, `setools_manifest_test.go` (`want` map), verifygate `:96/:221/:231/:335`, `verify_ail.sh:840/:907`, `test_arms.py:71`, QUICKSTART `:672/:903` | H19, H20 | S2: published 17 → 19; default stays 12 (§6.3) |
+| P-f (r2) | What a linked-worktree snapshot exposes, to the child and to the host-side probes | child: the live gitdir cannot be read under `denyRead`, nor written under `allowWrite`, as in the short lane (H36, H42 a); host probes: read the live gitdir; do not write it only because of `GIT_OPTIONAL_LOCKS=0`; give phantom deltas and `head-moved` under a concurrent live commit; `GIT_INDEX_FILE` alone does not fix it; a private gitdir does (H39) | H36, H39, H40, H42 | §4.11 A13; S1-M1b |
 | r0 | APFS clone sub-second at World's size | measured r0 (V18); not re-measured | V18 | unchanged |
 | r0 | Collect at cost 0 allowed | still true at HEAD, plan law included | H18 | unchanged |
 
@@ -301,43 +521,68 @@ r0's M0–M6 are kept by name in §4A.2, which records what #783 did with each. 
 
 **Goal:** the manager survives the daemon's lifecycle honestly (G5, AC1, AC5, AC7) and the daemon can serve a `Workspace.ExecLong` effect — but no transition is published, so the default and published tool sets are untouched. **Independently landable:** every census in §6.3 is unchanged by S1.
 
-**Estimate:** ≈ 1 700 changed lines (≈ 850 production, ≈ 850 tests).
+**Estimate (r2):** ≈ 2 250 changed lines (≈ 1 100 production, ≈ 1 150 tests). r1 was 1 700; r2 adds the private gitdir (S1-M1b) and the launch gate (S1-M2b). r1's S1-M1 and S1-M2 are each split so that no milestone exceeds ~250 LOC.
 
 | M | scope (files) | ≤ LOC | done when |
 |---|---|---|---|
-| S1-M1 | **Start hardening + retention + linked worktree** (`host/broker/exec_long.go`): ctx into `copySnapshotTree` (`:1016`, check `ctx.Err()` per entry) and `computeSnapshotDigest` (`:1089`); `if err := ctx.Err(); err != nil` → refuse `deadline` and clean up, placed immediately before `cmdExec.Start()` (`:549`); terminal runs dropped from `m.runs` 24 h after `elapsed` end (lazy sweep in `Start`/`Collect`, clock seam); linked-worktree fixture test (§4.10 A11) | 150 | the four S1-M1 rows of the test plan pass |
-| S1-M2 | **Run registry write path** (new `host/broker/exec_long_registry.go`): schema `world/exec-long-run/v1` at `<state>/exec-runs/<ep>/<run_id>.json` (dir 0700, file 0600, temp + rename); fields `{run_id, episode, command, argv, pid, pgid, birth (agentrun.ProcessIdentity), snapshot_dir, settings_path, started_at_ms, cap_ms, deadline_ms, status, reason, elapsed_ms, result?}`; written after `cmdExec.Start()` succeeds and before `Start` returns — **if the write fails, kill the group and return an error** (no unrecorded run); rewritten terminal in `superviseRun` before `close(run.done)` (`:853-860`); `Shutdown` persists `abandoned` | 220 | registry rows of the test plan pass |
-| S1-M3 | **Recover + collect after restart** (`exec_long_registry.go`): `(*ExecLongManager).Recover(stateDir) (ExecLongRecovery, error)` — for each non-terminal entry: `birth, live := processIdentity(pid)` (seam, default `agentrun.ProcessIdentity`); kill `-pgid` **only if** `live && birth == entry.birth`; wait `procbound.GroupEmpty` bounded; mark `abandoned` / "daemon restarted"; delete `snapshot_dir` and `settings_path` **only if** each lies under `<state>/exec-cache/<ep>/` resp. `<state>/exec/` (else leave it and report); load all entries into a read-only index so `Collect` on a known id returns its registry status/result (ownership from the entry's `episode`); delete entries ended > 24 h ago; a malformed entry is reported and skipped, never fatal | 230 | restart rows pass, incl. the real `kill -9` subprocess test |
+| S1-M1 | **Start hardening + retention** (`host/broker/exec_long.go`): ctx into `copySnapshotTree` (`:1016`, check `ctx.Err()` per entry) and `computeSnapshotDigest` (`:1089`); terminal runs dropped from `m.runs` 24 h after `elapsed` end (lazy sweep in `Start`/`Collect`, clock seam). *(r1's pre-spawn `ctx.Err()` check moves into S1-M2b, where the ctx bounds the whole spawn → release window.)* | 120 | the S1-M1 rows of the test plan pass |
+| S1-M1b | **Snapshot git isolation** (§4.11 A13; `exec_long.go`, `worktree_delta.go`, `exec_protected_check.go`, `exec_protected_record.go`): a `gitScope{root, gitDir, workTree}` threaded through `runWorktreeGit` (`worktree_delta.go:279`), `gitSnapshot`/`configuredGitFilters`, `protectedGitPreflight` (`exec_protected_check.go:11`), `checkProtected` (`:38`) and `captureProtectedBaseline` (`exec_protected_record.go:29`). The zero scope = today's env exactly, so the short lane is byte-unchanged. For a linked worktree, `Start` resolves the live gitdir/common dir and `base_sha` and builds `<state>/exec-runs/<ep>/<run_id>.gitdir/{commondir,HEAD,index}` (0700/0600). Every snapshot probe passes `GIT_DIR`/`GIT_WORK_TREE`. The gitdir is removed with the snapshot (`:850-851`) and on every Start failure path | 200 | the S1-M1b rows pass; `TestExecSrtWorktreeDelta`, `TestExecSrtProtectedWrites` and every `TestExecProtected*`/`TestProtected*`/`TestWorktreeDelta*` pass unedited |
+| S1-M2 | **Durable run registry and states** (new `host/broker/exec_long_registry.go`): schema `world/exec-long-run/v1` at `<state>/exec-runs/<ep>/<run_id>.json` (dir 0700, file 0600). One `writeRunRecord` = temp + `f.Sync()` + rename + directory `Sync()` (H41: p50 ≈ 10 ms). Statuses `intent` → `gated` → `running` → terminal, with the fields of §4.11 A12's table. Writes happen at Start steps 2, 5 and 6 (§4.4 r2 order), as terminal in `superviseRun` before `close(run.done)` (`:853-860`), and as `abandoned` in `Shutdown`. **Any write failure at steps 2–6 → the Start failure path** (kill, close, reap, remove artifacts and entry); no unrecorded run | 200 | the registry rows of the test plan pass |
+| S1-M2b | **Launch gate** (`exec_long.go`, `handlers_exec.go`): `execLongTrampoline` (§4.11 A12); `buildExecLaunch(cli, settings, env, argv, trampoline)`, with the short lane passing `execTrampoline`; `os.Pipe` → `cmdExec.Stdin` = read end, closed in the parent after `Start`; release = `go\n` + close, only after `running` is durable. **The ctx bounds spawn → release:** `ctx.Err()` is checked before `Start()` (r1's A6 check) and again before the release; a done ctx takes the Start failure path. Two seams: `beforeGatedRecord` and `beforeRelease` (test-only hooks, nil in production; not a new `context.Background()` root, so H32's census is unchanged). The write end is never in `ExtraFiles` | 220 | the launch-gate rows pass, incl. the two `kill -9` crash tests |
+| S1-M3 | **Recover per state + collect after restart** (`exec_long_registry.go`): `(*ExecLongManager).Recover(stateDir) (ExecLongRecovery, error)`. Per non-terminal entry, by status (§4.11 A12 table): `intent` → no signal, remove staged artifacts; `gated`/`running` → `birth, live := processIdentity(pid)` (seam, default `agentrun.ProcessIdentity`), kill `-pgid` **only if** `live && birth == entry.birth`, wait `procbound.GroupEmpty` bounded; each ends `abandoned`, reason "daemon restarted before launch" (`intent`/`gated`) or "daemon restarted" (`running`). Artifacts (`snapshot_dir`, `settings_path`, `gitdir`) are deleted **only if** each lies under `<state>/exec-cache/<ep>/`, `<state>/exec/` or `<state>/exec-runs/<ep>/` respectively, else left and reported. Stray `.*.tmp` files are removed. Every entry is loaded into a read-only index, so `Collect` on a known id returns its registry status/result (ownership from the entry's `episode`). Entries ended > 24 h ago are deleted. A malformed entry is reported and skipped, never fatal | 240 | restart rows pass, incl. the real `kill -9` subprocess test |
 | S1-M4 | **`ExecLongHandler`** (new `host/broker/handlers_exec_long.go`): `Execute(ctx, req, payload)` requires `req.Effect == EffectWorkspaceExecLong && req.Scope == WorkspaceScope`; strict payload decode: `{"op":"start","command":…,"args"?:[…]}` or `{"op":"collect","run_id":…,"wait_ms"?:0..8000,"cancel"?:bool}` — any other key or op is a refusal; start → `mgr.Start(ctx, execHandler.LongStartRequest(command, args))`; collect → `mgr.Collect(ctx, episode, …)`; `*ExecLongRefusalError` → `{"ok":false,"refused":why}` (the `execRefusal` shape, `handlers_exec.go:96`); success → the response JSON; `ExecLongUnconfiguredHandler` refuses with `NoExecProfileRefusal` when exec is off | 200 | handler rows pass |
 | S1-M5 | **Daemon wiring** (`host/daemon/daemon.go` Config `:278-302`; `cmd/ailang-worldd/main.go` beside `:643`; `host/daemon/workspace.go` `:85`, `:153-170`, `:255-277`, `:633`; `host/daemon/daemon.go:1343`, `:1352`; `host/why/why.go:862`): `--exec-long-max-ms`, `--exec-long-max-concurrent` → `Config.ExecLongMaxMS/ExecLongMaxConcurrent` (beside `ExecMaxOutputBytes`, `daemon.go:302`) → `ExecStartupConfig.LongMax*` (and into the `:257` early-return test); manager built after `StartExec` with `st.LongMaxTimeoutMS/LongMaxConcurrent`; `Recover(w.stateDir)` before serving, its report on the error log; `Shutdown()` in `Daemon.Shutdown` and `Daemon.Close`; `workspaceEffects` gains `EffectWorkspaceExecLong`; `reg[EffectWorkspaceExecLong]` = a per-episode `ExecLongHandler` wrapping the episode's `*broker.ExecHandler` from `execHandler` (a refusal handler passes through); `why` marks `execResult` for a `Workspace.ExecLong` effect whose result carries `result`; extend `context_roots_test.go:113-114` if a new `context.Background()` root appears (H32) | 200 | wiring rows pass; `go test ./host/daemon ./cmd/ailang-worldd -run 'ExecLong'` green |
 
 **S1 acceptance criteria**
 
-- **S1-AC1** (AC1): `Start` never spawns after its ctx is done; with a clone seam that sleeps past the ctx deadline, `Start` returns an error, `ActiveCount()` is 0 and no `runs/<id>` dir remains.
-- **S1-AC2** (G5): every spawned run has a registry file whose `pid/pgid/birth` match the live child; a registry write failure leaves no live group.
-- **S1-AC3** (AC5): after a real `kill -9` of a process holding a manager mid-run, a fresh manager's `Recover` leaves the group empty, the snapshot and settings removed, and `Collect(id)` returns `abandoned` / "daemon restarted" with no result.
+- **S1-AC1** (AC1): `Start` never spawns, and never releases, after its ctx is done. With a clone seam that sleeps past the ctx deadline, `Start` returns an error, `ActiveCount()` is 0 and no `runs/<id>` dir, settings file, private gitdir or registry entry remains. With the ctx cancelled at the `beforeRelease` seam, the same holds, the group is empty and the command's marker file is absent.
+- **S1-AC2** (G5, r2): no command runs before its identity is durable.
+  - The `intent` entry exists before the first run artifact.
+  - Every spawned child has a durable `gated` entry whose `pid/pgid/birth` match it, and a durable `running` entry, **before** the release byte is written. The event order recorded through the seams is exactly `intent, mkdir, spawn, gated, running, release`.
+  - A write failure at `intent`, `gated` or `running` leaves no live group, no staged artifact, no entry, and the marker file absent.
+- **S1-AC3** (AC5, r2): crash recovery at every stage.
+  - **(a) Crash after release:** after a real `kill -9` of a helper process holding a manager mid-run, the group is first observed **alive** (H37 precondition). A fresh manager's `Recover` then leaves the group empty, removes the snapshot, settings and private gitdir, and `Collect(id)` returns `abandoned` / "daemon restarted" with no result.
+  - **(b) Crash before the identity is published** (the reviewer's test): the helper pauses at `beforeGatedRecord` and is `kill -9`ed. The command marker is never created, the group printed by the helper becomes empty within 10 s (the gate's EOF exit, H38 C), and the entry on disk is `intent`. `Recover` removes every staged artifact and marks the run `abandoned` / "daemon restarted before launch".
+  - **(c) Crash while gated:** the helper pauses at `beforeRelease`. Then `Recover` kills the group on a birth match, the marker is never created, and the reason is "daemon restarted before launch".
 - **S1-AC4** (PID reuse): an entry whose `pid` is live with a **different** birth is marked `abandoned` and **not** signalled.
 - **S1-AC5** (restart): a run that finished before the restart is collected afterwards with its full terminal result, from the registry.
 - **S1-AC6** (AC7): `Collect` of another episode's id refuses `wrong-episode` both in memory and from the registry.
 - **S1-AC7** (wiring): `serve --exec-long-max-ms 0` and `--exec-long-max-concurrent 0`/negative refuse at startup with the flag named; the long flags without a profile refuse with `needs --exec-profile` (`exec_startup.go:143`); `Daemon.Shutdown` leaves no long-run group alive.
+- **S1-AC9** (A13, linked worktree, r2): the fixture is `git worktree add` of a committed repo. While a run is in flight, the test itself edits and commits a tracked file in the **live** worktree, stages a new file there, and then records the live fingerprint *F*: sha256 of the live gitdir's `index` and `HEAD`, plus the resolved branch ref (`HEAD` is a symref, so its own bytes do not move on commit, H39). The run's command writes one file in the snapshot. Then:
+  - (i) the live fingerprint after the run's terminal probes equals *F*;
+  - (ii) `worktree_delta` lists exactly the run's file — no phantom `modified`/`deleted` from the live commit;
+  - (iii) the protected record has no `head-moved`;
+  - (iv) the private gitdir sits under `<state>/exec-runs/<ep>/` (outside the rendered `allowWrite`) and is gone after the run.
+- **S1-AC10** (A12 sole writer, r2): a gated child exits 125 without running its command when the manager's process dies, even though that process spawned another long-lived child after the gated one.
 - **S1-AC8** (S1 adds no tool): every census in §6.3 is byte-unchanged; `TestSessionNewPresetEqualsDeclaredEffects` and `TestSeToolsPlansAdmittedByPlanLaw` pass unedited.
 
 **S1 test plan** (each row names the production mutation it kills)
 
 | test (file) | asserts | kills the mutation |
 |---|---|---|
-| `TestExecLongStartRefusesAfterDeadline` (`exec_long_test.go`) | clone seam sleeps past ctx; Start errors; `ActiveCount()==0`; no `runs/<id>` | deleting the pre-spawn `ctx.Err()` check |
+| `TestExecLongStartRefusesAfterDeadline` (`exec_long_test.go`) | clone seam sleeps past ctx; Start errors; `ActiveCount()==0`; no `runs/<id>`, settings, gitdir or entry | deleting the pre-spawn `ctx.Err()` check |
 | `TestExecLongCopyFallbackHonoursCtx` | cancelled ctx stops `copySnapshotTree` early (copied < whole tree) | ignoring ctx inside the copy walk |
 | `TestExecLongTerminalRunsArePruned` | clock seam +24 h → id answers from registry, gone from `m.runs` | removing the retention sweep (memory grows) |
-| `TestExecLongLinkedWorktreeLeavesLiveIndex` | fixture via `git worktree add`; live `.git/worktrees/<n>/index` bytes and live tree identical before/after; delta lists only `created.txt` | a probe that writes the shared index / a snapshot that mutates the live gitdir |
-| `TestExecLongRegistryWrittenAtSpawn` | file exists before `Start` returns; mode 0600, dir 0700; `pid`, `pgid`, `birth` equal the child's | writing the registry after return / with 0644 / without `birth` |
-| `TestExecLongRegistryWriteFailureKillsRun` | read-only `exec-runs` dir → `Start` errors and the group is empty | ignoring the registry write error |
+| **r2** `TestExecLongLinkedWorktreeConcurrentLiveCommit` (S1-M1b; replaces r1's `…LeavesLiveIndex`) | S1-AC9 (i)–(iii): live edit + commit + stage during the run; live fingerprint *F* unchanged by the run and its probes; delta = the run's one file; no `head-moved` | probes that follow the snapshot's `.git` file (phantom `modified a.txt` / `deleted new.txt`, H39 R); `GIT_INDEX_FILE`-only isolation (H39 F1); dropping `GIT_OPTIONAL_LOCKS=0` from the scoped env (live index rewritten, H39 P1c) |
+| **r2** `TestExecLongSnapshotGitdirOutsideFence` | S1-AC9 (iv): private gitdir path under `<state>/exec-runs/<ep>/`; not covered by any `allowWrite` entry of the run's rendered settings; `commondir`/`HEAD`/`index` present during the run, all gone after it and after a refused Start | placing the gitdir in the child-writable run dir; leaking it on the failure path |
+| **r2** `TestExecLongSnapshotProbeHonoursRepoFilters` | `filter.x.clean` in the live repo config → the long run's delta and protected record carry `WorktreeFilterRefused` | a private gitdir without `commondir` (repo config invisible) |
+| **r2** `TestExecLongPlainRepoSnapshotUnchanged` | a `.git` *directory* repo → no private gitdir is built; delta and the live-index assertion of `exec_long_test.go:342-355` unchanged | applying the linked-worktree path to plain repos |
+| **r2** `TestExecLongIntentBeforeArtifacts` (S1-M2) | seams record the event order `intent, mkdir, spawn, gated, running, release`; at `mkdir` the `intent` file is already on disk with every staged path | writing `intent` after `MkdirAll`; omitting a staged path |
+| `TestExecLongRegistryGatedRecord` (r1's `…WrittenAtSpawn`, rewritten) | at `beforeRelease`: file `status=running`, preceded by `gated`; mode 0600, dir 0700; `pid`, `pgid`, `birth` equal the child's | writing identity after release / with 0644 / without `birth` |
+| `TestExecLongRegistryWriteFailureKillsRun` (r2: table over `intent`, `gated`, `running`) | each injected write error → `Start` errors, group empty, marker absent, no staged artifact, no entry | ignoring any one of the three write errors |
+| **r2** `TestExecLongDurableWriteSyncs` | `writeRunRecord` through a file-op seam calls `Sync` on the temp file and on the directory, and renames last | dropping either `Sync` (a crash could publish an empty file) |
 | `TestExecLongRegistryTerminalRewrite` | after finish, file `status=finished` with `result.exit_code` | skipping the terminal rewrite in `superviseRun` |
 | `TestExecLongShutdownPersistsAbandoned` | after `Shutdown`, file `status=abandoned`, reason "daemon restarted" | `Shutdown` updating memory only |
-| `TestExecLongRecoverAfterKill9` (subprocess: re-exec the test binary as a helper that builds a manager, starts a `sleep`-like child, prints pid/pgid, then is `SIGKILL`ed) | group alive after the helper dies (**measures r0's assumed premise**); fresh `Recover` → group empty, snapshot + settings gone, `Collect` → `abandoned` | removing the kill from `Recover`; removing the snapshot delete |
-| `TestExecLongRecoverPIDReuseGuard` | identity seam returns `(other-birth, true)` → entry `abandoned`, `killGroup` seam never called | comparing pid only (no birth check) |
+| **r2** `TestExecLongGateHoldsUntilRelease` (S1-M2b, stub srt that passes stdin through like H38) | at `beforeRelease` the marker is absent and the child is alive; after release it runs and finishes 0; argv contains the gate script before `world-exec` and the profile argv after it | dropping `Stdin`; releasing before `running`; a profile argv able to skip the gate |
+| **r2** `TestExecLongStartDeadlineKillsGatedChild` | ctx cancelled at `beforeRelease` → Start errors, group empty (`procbound.GroupEmpty`), marker absent, no artifacts, no entry | ignoring ctx after the spawn |
+| **r2** `TestExecLongCrashBeforePublicationNeverRuns` (subprocess, the reviewer's test) | helper pauses at `beforeGatedRecord`, prints pgid + marker path, is `SIGKILL`ed → marker never created; group empty within 10 s; entry `intent`; fresh `Recover` → `runs/<id>`, settings and gitdir gone, entry `abandoned` / "daemon restarted before launch" | spawning without the gate; persisting identity after release; `Recover` skipping `intent` entries |
+| **r2** `TestExecLongCrashWhileGatedNeverRuns` (subprocess) | helper pauses at `beforeRelease` (`gated` + `running` durable) and is `SIGKILL`ed → `Recover` kills on a birth match, marker never created, `abandoned` / "daemon restarted before launch" | writing the release byte before `running` is durable |
+| **r2** `TestExecLongLaunchGateSoleWriter` (subprocess) | helper starts a gated run, pauses at `beforeRelease`, then starts a long-lived sibling via `os/exec` (`sleep 60`), prints both pids, and is `SIGKILL`ed → the gated child exits 125 within 10 s with the marker absent, **while the sibling is still alive** (non-vacuity: the sibling is checked alive first) | a write end without close-on-exec (`syscall.Pipe` + no `CloseOnExec`) or passed in `ExtraFiles` — the H38 instrument failure |
+| `TestExecLongRecoverAfterKill9` (subprocess: re-exec the test binary as a helper that builds a manager, starts a `sleep`-like child **past the release**, prints pid/pgid, then is `SIGKILL`ed) | precondition: group alive after the helper dies (H37; the test fails, not skips, if it is not); fresh `Recover` → group empty, snapshot + settings + gitdir gone, `Collect` → `abandoned` / "daemon restarted" | removing the kill from `Recover`; removing the snapshot delete |
+| `TestExecLongRecoverPIDReuseGuard` | identity seam returns `(other-birth, true)` for a `gated` and for a `running` entry → both `abandoned`, `killGroup` seam never called | comparing pid only (no birth check) |
 | `TestExecLongRecoverDeadPID` | identity `("", false)` → `abandoned`, no kill | killing whenever the entry is non-terminal |
-| `TestExecLongRecoverRefusesOutsideStatePaths` | entry with `snapshot_dir: "/tmp/x"` → that dir survives; reported | deleting registry-named paths without confinement |
+| `TestExecLongRecoverRefusesOutsideStatePaths` | entries with `snapshot_dir: "/tmp/x"` and `gitdir: "/tmp/y"` → both survive; reported | deleting registry-named paths without confinement |
+| **r2** `TestExecLongRecoverRemovesTempFiles` | a `.<id>.json.tmp` beside a good entry → removed; the good entry recovered | leaving torn writes behind |
 | `TestExecLongRecoverMalformedEntry` | junk JSON beside a good entry → good one recovered, junk reported | aborting `Recover` on the first bad file |
 | `TestExecLongCollectFromRegistryAfterRestart` | finished run, new manager + `Recover` → full result; other episode → `wrong-episode` | `Collect` reading memory only; ownership check skipped on the registry path |
 | `TestExecLongHandlerDispatch` (`handlers_exec_long_test.go`) | `op:start` → start JSON; `op:collect` → collect JSON | swapping/merging the two op branches |
@@ -350,7 +595,7 @@ r0's M0–M6 are kept by name in §4A.2, which records what #783 did with each. 
 
 ### 6.2 Slice S2 — the two tools end to end (opt-in)
 
-**Goal:** `workspace-exec-start` / `workspace-exec-collect` are published se-tools transitions, granted only by an explicit `Workspace.ExecLong` grant, proven against the real srt on CI linux and through MCP, replayable with zero spawns, documented. **Depends on S1.** **Estimate:** ≈ 1 750 changed lines (two `.ail` modules ≈ 700 incl. ≈ 300 lines of byte-identical shared core; descriptors ≈ 220; Go tests ≈ 550; census and gate edits ≈ 150; docs ≈ 130).
+**Goal:** `workspace-exec-start` / `workspace-exec-collect` are published se-tools transitions, granted only by an explicit `Workspace.ExecLong` grant, proven against the real srt on CI linux and through MCP, replayable with zero spawns, documented. **Depends on S1.** **Estimate (r2):** ≈ 1 800 changed lines (two `.ail` modules ≈ 700 incl. ≈ 300 lines of byte-identical shared core; descriptors ≈ 220; Go tests ≈ 600 (r1 550, + `TestExecLongSrtLaunchGate`); census and gate edits ≈ 150; docs ≈ 130).
 
 **The contract the plans emit** (fixed in S1-M4, mirrored by S2's plans):
 - start: one effect `{"id":"e1","effect":"Workspace.ExecLong","scope":"worktree","cost":1,"payload":{"op":"start","command":C,"args"?:[…]}}`;
@@ -445,7 +690,7 @@ In the shipped modules `execLongCost` becomes each module's literal cost (start 
 | S2-M2 | `exec_collect.ail` (module `se_tools/exec_collect`): the sketch's `collectArgKeyAllowed` (as `argKeyAllowed`), `runIdByteOk`, `runIdLengthOk`, `waitMsOk`; `"op":"collect"`, cost 0; refusals for bad `run_id` / `wait_ms` / non-bool `cancel`; plus its verify-gate manifests | 220 (+ ≈ 150 copied core) | as S2-M1 |
 | S2-M3 | two descriptors in `packages/se-tools/transitions.json` (titles, polling guidance in the description: "start, keep working, collect with wait_ms ≤ 8000"; schemas with `run_id` `^[0-9a-f]{32}$`, `wait_ms` 0–8000; output schemas from `ExecLongStartResponse` / `ExecLongCollectResponse`) **and every census of §6.3 groups A–D in the same commit** (published 17 → 19; default stays 12) | 250 | `go test ./host/coordinator ./host/daemon ./cmd/...  -run 'SeTools\|Descriptor\|Preset\|EpisodeTool'` green |
 | S2-M4 | grants and agent surface (§6.3 groups E–F): `worldToolAccess` rows; preset refusal "Workspace.ExecLong requires a preset profile" (beside `preset.go:448`); `session new` note (beside `session_new.go:683`); tool map line "Long runs -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)" in `hosts_awareness.go:10-17` and `scripts/trial/trial.py:181-188` and `scripts/trial/testdata/launch_vectors.json`; both agy gate allow-lists (`hosts_awareness.go:247`, `mcp_stdio.go:416`) | 150 | grant/gate rows pass |
-| S2-M5 | end-to-end proofs: real-srt long run (broker, CI linux), MCP start → collect through the daemon with real interpreter and tool binary (host/daemon), replay byte-equal with zero spawns, budget (start debits 1, collect debits 0), short `workspace-exec` still runs while the long pool is full; add the names to `ci.yml:273-276` (real-srt) and `ci.yml:593-633` (real-binary) | 250 | the S2 test plan passes; CI lists name every new real test |
+| S2-M5 | end-to-end proofs: real-srt long run (broker, CI linux), **the launch gate under real srt on linux** (bubblewrap's stdin pass-through is measured only on darwin, H38; R-145-12), MCP start → collect through the daemon with real interpreter and tool binary (host/daemon), replay byte-equal with zero spawns, budget (start debits 1, collect debits 0), short `workspace-exec` still runs while the long pool is full; add the names to `ci.yml:273-276` (real-srt) — **including the existing `TestExecSrtIndexWriteRefused`**, the short-lane parity pin that CI never names today (H42 a) — and `ci.yml:593-633` (real-binary) | 250 | the S2 test plan passes; CI lists name every new real test |
 | S2-M6 | docs: a QUICKSTART section after the `workspace-exec` section (`docs/QUICKSTART.md:1093-`): profile `long_timeout_ms`, the two `serve` flags, `--grant Workspace.ExecLong=worktree:N`, a curl start/collect walk, the restart behaviour (`abandoned`), the loopback limit (D-145-7); `docs/presets.md:55-58` "Workspace.ExecLong requires profile"; QUICKSTART's "twelve default" sentences stay (`:672`, `:903`); if §10's `serve` line shows the two long flags, extend both flag lists of `TestQuickstartSection10FlagsMatchTheCLI` (`quickstart_exec_test.go:103`, `:122`, H34) | 130 | `TestQuickstartAttendedStepsBoxMatchesSection9` unchanged and green |
 
 **S2 acceptance criteria**
@@ -476,7 +721,9 @@ In the shipped modules `execLongCost` becomes each module's literal cost (start 
 | `TestAgyGatesAdmitExecLongTools` (`mcp_stdio_test.go`, via `checkAgyToolGates`) | both names `allow`, `exec-long-unlisted` `deny` | names missing from either gate's case list |
 | `scripts/floor/test_arms.py` `WorldArmToolSet` | exact served set minus EIGHT incl. both; their access/declared triples | manifest/arm drift |
 | `TestExecLongSrtStartCollect` (`host/broker`, real srt, CI linux) | S2-AC3 positives + live tree identical | settings rendered against the live worktree instead of the snapshot |
-| `TestExecLongSrtConfinementMatrix` (`host/broker`, real srt) | write-outside / read-`$HOME` / network each fail | dropping the read fence or deny names from the rebased settings |
+| `TestExecLongSrtConfinementMatrix` (`host/broker`, real srt) | write-outside / read-`$HOME` / network each fail; **r2:** `git status` inside the run on a linked-worktree snapshot fails rc=128 and the live gitdir fingerprint is unchanged (H36 arm 1) | dropping the read fence or deny names from the rebased settings |
+| **r2** `TestExecLongSrtLaunchGate` (`host/broker`, real srt, CI linux) | a gated launch whose write end is closed without release → exit 125, marker absent; positive arm: released → marker present, exit 0 (H38 A/B on linux) | srt/bwrap not passing stdin through (gate would block or skip) |
+| **r2** `TestExecSrtIndexWriteRefused` (existing, `handlers_exec_srt_test.go:639`; listed, not edited) | short-lane parity: `git update-index`/`commit` in a linked worktree refused at `index.lock` | the short-lane fence regressing unseen on CI |
 | `TestExecLongMCPEndToEnd` (`host/daemon`, real interpreter + tool binary) | start → `running`; collect with `wait_ms` → `finished` + result; entries committed for both | handler not bound / op dispatch swapped |
 | `TestExecLongMCPGrantAndBudget` (`host/daemon`) | S2-AC5; S2-AC7 | collect declared cost 1; ownership unchecked |
 | `TestExecLongReplayIsByteEqual` (`host/daemon`) | S2-AC4, spawn counter 0 | a replay path that dispatches the handler |
@@ -513,7 +760,7 @@ Derivation: H20's two diffstats (39 files each). Files specific to those tools' 
 | G | `scripts/verify_ail.sh:840` `SE_TEST_MODULES`; `SE_TESTS` dict (`:854-877`); `:907` `EXACT_SE_TESTS=911` | both | +2 modules; new exact total (measured by the sprint, not guessed) | S2-M1/M2 |
 | G | `host/verifygate/module_manifest_gate_test.go:96` (`38`/`36`), `:221` marker (`36`), `:231` (`38`), `:335` (`36`), the listing (`:607-626`) | both | `40`/`38`, `38`, `40`, `38`, +2 lines | S2-M1/M2 |
 | H CI sentinels | `.github/workflows/ci.yml:593-633` real-binary list | both | + `TestExecLongMCPEndToEnd`, `TestExecLongMCPGrantAndBudget`, `TestExecLongReplayIsByteEqual` | S2-M5 |
-| H | `.github/workflows/ci.yml:273-276` real-srt list (not touched by #812/#814; the row-140 precedent for srt-backed tests) | — | + `TestExecLongSrtStartCollect`, `TestExecLongSrtConfinementMatrix` | S2-M5 |
+| H | `.github/workflows/ci.yml:273-276` real-srt list (not touched by #812/#814; the row-140 precedent for srt-backed tests) | — | + `TestExecLongSrtStartCollect`, `TestExecLongSrtConfinementMatrix`, `TestExecLongSrtLaunchGate` (r2), and the existing `TestExecSrtIndexWriteRefused` (r2, H42 a) | S2-M5 |
 | I docs | `docs/QUICKSTART.md` | both | new section | S2-M6 |
 | I | `docs/presets.md:55-58` | — | one sentence | S2-M6 |
 | I | `cmd/ailang-worldd/quickstart_exec_test.go:62` (bad-value arm), `:103`/`:122` (flag lists) | — (row 140 precedent for `serve` flags) | `--exec-long-*` bad values (S1-M5); flag lists only if the §10 line shows them (S2-M6) | S1-M5 / S2-M6 |
@@ -526,10 +773,10 @@ Derivation: H20's two diffstats (39 files each). Files specific to those tools' 
 | r0 AC | proven by |
 |---|---|
 | AC1 no call exceeds D7; `TestProjection_NoDeadlineTampering` and budget pins unchanged | S1-AC1 + those existing tests unedited |
-| AC2 244 s suite through start/collect | S2-AC3 (CI, short sleep past the cap) + **M6 attended** (the real 244 s / ~155 s suite) |
+| AC2 244 s suite through start/collect | S2-AC3 (CI, short sleep past the cap) + S1-AC9 (r2: live tree and delta correct under concurrent live commits) + **M6 attended** (the real 244 s / ~155 s suite) |
 | AC3 confinement with negative controls | S2-AC3 |
 | AC4 bounds | #783 (H3) + S2-AC6 |
-| AC5 `kill -9` restart | S1-AC3, S1-AC4 |
+| AC5 `kill -9` restart | S1-AC3 (a)–(c), S1-AC4, S1-AC2 (r2: no command before durable identity) |
 | AC6 replay zero spawns | S2-AC4 |
 | AC7 foreign run id refuses | #783 (H3) + S1-AC6 + S2-AC7 |
 
@@ -551,11 +798,17 @@ Kept as ruled; r1 adds no decision. Every r1 default in §4.10 is stated inside 
 - **R-145-2** (r0, updated by §4.10 A3): polling commits ≈ 30 entries per 4-minute run, and every terminal collect repeats up to 2 × 64 KiB of stream text. Row 198's report should group a run's collects by `run_id`.
 - **R-145-3** (r0): no partial output while running.
 - **R-145-4** (r0): loopback tests stay operator-only until D-145-7's separate row lands; M6 measures what that leaves out.
-- **R-145-5** (new): **Start's snapshot + digest can outlive the handler cap** on a large tree (H13). S1-M1 makes it refuse instead of spawning late, but a big tree then simply cannot start; the size cap (R-145-1) is the only lever. The digest of every file is O(tree bytes); not measured beyond V18's 73 MB.
-- **R-145-6** (new): **linked-worktree snapshots share the live gitdir** (§4.10 A11). S1-M1's test decides whether `GIT_INDEX_FILE` isolation is needed; until it runs this is unproven.
-- **R-145-7** (new): **`kill -9` orphan survival is still an assumption** until S1-M3's subprocess test runs (H30). If the child does *not* survive (e.g. srt reaps on parent death), `Recover` is still correct (dead pid → `abandoned`, no kill).
-- **R-145-8** (new): the registry names filesystem paths that `Recover` deletes. S1-M3 confines deletion to `<state>/exec-cache/<ep>/` and `<state>/exec/`; a tampered registry file can at worst cause a refused delete, never a delete elsewhere. The state dir is operator-owned and already trusted by every other World store.
+- **R-145-5** (new): **Start's snapshot + digest can outlive the handler cap** on a large tree (H13). S1-M1 and S1-M2b make it refuse instead of spawning (or releasing) late, but a big tree then simply cannot start; the size cap (R-145-1) is the only lever. The digest of every file is O(tree bytes); not measured beyond V18's 73 MB.
+- **R-145-6** (r1; **measured r2**): **linked-worktree snapshots point at the live gitdir.**
+  - The *child* is fenced off it: no reads under `denyRead`, no writes outside `allowWrite` (H36 arms 1–2), with parity to the short lane (H42 a).
+  - The *broker's host-side probes* were not fenced off it: they read it, and gave phantom deltas and `head-moved` under a concurrent live commit (H39 R). `GIT_INDEX_FILE` alone does not fix this (H39 F1).
+  - Closed by §4.11 A13 (private gitdir, H39 F2) and pinned by S1-AC9. What remains is R-145-10 and R-145-11.
+- **R-145-7** (r1; **measured r2**): **a long run's process group survives a daemon `kill -9`** (H37: alive, ppid 1). It is no longer an assumption. Closed by §4.11 A12 (durable identity before release) plus `Recover`. S1-AC3 (a) keeps H37 as a failing precondition, not a skip.
+- **R-145-8** (new): the registry names filesystem paths that `Recover` deletes. S1-M3 confines deletion to `<state>/exec-cache/<ep>/`, `<state>/exec/` and (r2, the private gitdir) `<state>/exec-runs/<ep>/`. A tampered registry file can at worst cause a refused delete, never a delete elsewhere. The state dir is operator-owned and already trusted by every other World store.
 - **R-145-9** (new): the live daemon is not restarted and the transitions are not republished by the sprint. Until Mark does both, an attended agent cannot see the tools; S2's MCP tests run on test daemons only.
+- **R-145-10** (r2): the private gitdir pins `base_sha` only through its own `HEAD`. `git gc` in the live repo does not see that `HEAD` (it is not under `.git/worktrees/`). A history rewrite plus an aggressive prune during a run could therefore remove the base objects. The after-probe then fails with an error that is *recorded* (`worktree_delta.error`, a protected `err`), never a silent wrong answer. Git's default prune grace (2 weeks) is far beyond the 30-min cap.
+- **R-145-11** (r2): a profile whose `read_roots` re-opens the source repo lets git *inside* the run read the live gitdir (H36 arm 2). It then reports against the live, moving index/HEAD rather than the snapshot's base. Writes stay refused. This matches the short lane; profiles should not rely on git inside a long run. `verify_ail.sh`'s behaviour in the lane is UNMEASURED and goes to attended M6.
+- **R-145-12** (r2): the launch gate is measured under srt on darwin only (H38). Linux bubblewrap's stdin pass-through is proven first by S2-M5's `TestExecLongSrtLaunchGate` on CI. Until then, the linux arm of G5 rests on the `os/exec` contract, not on a measurement. If bubblewrap did not pass stdin through, the gate would read EOF and every long run would exit 125 without running. That is a loud failure (no command runs), never a silent un-gated launch.
 
 ## 10. Dependants (r0, unchanged)
 
@@ -563,15 +816,29 @@ Kept as ruled; r1 adds no decision. Every r1 default in §4.10 is stated inside 
 - **Row 198** (`episode report`) should count a long run once: start, then terminal collect (join by `run_id`, §4.10 A2).
 - **Row 188** (desktop) is where D-145-6 B's push signal would show.
 
-## 11. Planner checklist (r1)
+## 11. Planner checklist (r1, r2)
 
 1. Plan **S1** first; it lands alone (S1-AC8). S2 starts from S1's merge.
 2. Keep `go test` green per milestone: in S2 the census edits of §6.3 travel in the same commit as the descriptor/module that changes the count (S2-M1/M2 carry group G, S2-M3 carries A–E).
 3. Re-measure `EXACT_SE_TESTS` and the verifygate counts from the shipped modules; do not compute them from this doc.
 4. Validate every `.ail` against `~/.pinned-ailang/v0.64.1/ailang` (`AILANG_BIN` and `WORLD_PKG_AILANG_BIN`), never a dev build.
 5. Out of scope: M6, `world-publish transitions`, restarting the live daemon, loopback (D-145-7), Linux reflink.
+6. (r2) Order within S1: M1 → M1b → M2 → M2b → M3 → M4 → M5. M1b precedes M2 because the `intent` entry names the private gitdir among its staged paths. M2 precedes M2b because the gate releases only after `running` is durable. M3 needs both, because it recovers every state.
 
 ## 12. Quorum verification log
 
+### Round r1 — 2026-12-04, pick-time design quorum, **BLOCKED**
+
+- **Artifact:** `w-workspace-exec-long-run-lane-2026-12-04T01-42-53Z`.
+- **Seats:**
+  - `codex:gpt-6.2-astra` **reject**;
+  - `gemini-4-carbon` **reject**;
+  - `glm` **ABSENT** (unreachable);
+  - `kimi` **ABSENT** (unreachable);
+  - `fable` **benched** (same vendor as the author).
+- Two present, both reject. Neither disputes the design direction.
+
 | reviewer | round | claim checked | command | observed | verdict |
 |---|---|---|---|---|---|
+| codex:gpt-6.2-astra | r1 | "S1-M2 starts the command before its recovery record is durable": a daemon death between `cmdExec.Start()` and the registry rename leaves a running child with no pid/pgid/birth. Neither `TestExecLongRecoverAfterKill9` nor `TestExecLongRegistryWriteFailureKillsRun` covers that window | r1 §6.1 S1-M2 text ("written after `cmdExec.Start()` succeeds"); `exec_long.go:549`; H37 (orphan survival); H42 c (no `Stdin`) | **Upheld.** The window exists in r1's design, and H37 shows the orphan keeps running | **r2 answer:** the reviewer's fix applied as written, using H38's measured mechanism (§4.11 A12): `intent` persisted before any run artifact; the child spawned behind a stdin launch gate inside the daemon-built trampoline; `gated` (pid, pgid, `agentrun.ProcessIdentity` birth) and `running` durable *before* the release byte; a per-state `Recover`. Bounded timeout: `Start`'s ctx while the daemon lives, EOF when it dies (H38 C), and explicitly no shell-side timer. The reviewer's crash test is `TestExecLongCrashBeforePublicationNeverRuns` (S1-AC3 b), plus `…CrashWhileGatedNeverRuns` (c) and `…LaunchGateSoleWriter` (S1-AC10, the H38 instrument lesson). S1-M2 split into M2 + M2b |
+| gemini-4-carbon | r1 | A11 / P-b / R-145-6 / R-145-7 defer behavioural verification to sprint tests: (1) whether the sandboxed long-run *child* in a linked-worktree snapshot can mutate the live gitdir/index/HEAD; (2) A11's `GIT_INDEX_FILE` fallback does not cover the child; (3) the host-side delta probe on the snapshot reads/locks the *live* gitdir while the episode keeps editing; (4) orphan survival after `kill -9` is assumed | H36 (controller), H37 (controller), H39 (designer, with positive control P1c and negative arm R), H40 (designer), H42 a/d | **Upheld on (3) and (4); (1) and (2) measured.** (1) The child cannot read or write the live gitdir under the fence as rendered (H36 arm 1), and cannot write it even with reads opened (arm 2), with parity to the short lane (H42 a). (2) is therefore moot for the child, but `GIT_INDEX_FILE` also fails for the *probe* (H39 F1). (3) The probe reads the live gitdir and reports phantom changes plus `head-moved` under a live commit (H39 R); it does not write the live gitdir only because of `GIT_OPTIONAL_LOCKS=0` (P1 vs P1c). (4) The group survives (H37) | **r2 answer:** §3.3 H36–H42; "assumed / proven by S1 test" wording removed from A11, P-b, R-145-6, R-145-7. §4.11 A13: the child's isolation stated and cited; host-side probes run through a private gitdir in the state dir (`commondir` + `HEAD`=`base_sha` + private `index`; `GIT_DIR`/`GIT_WORK_TREE`; `GIT_OPTIONAL_LOCKS=0` kept), measured stable under a concurrent live commit (H39 F2). The new S1-M1b and S1-AC9 assert the live fingerprint and the delta under a concurrent live edit + commit + stage. The residual for profiles is measured: `go test`/`go build` work and `-buildvcs=false` is not needed (H40) |
