@@ -1,0 +1,19 @@
+== H43: stdin seen by the command after release
+stdin_bytes_after_release=0
+  rc=0
+  control: extra bytes after the release line ARE visible to the command (proves the instrument reads stdin):
+stdin_bytes_after_release=3
+  rc=0
+== H44a: live linked worktree with NO index file
+  live 'git status' with index removed: ?? a.txt ?? b.txt D  a.txt D  b.txt 
+  read-tree rc=0; private status on snapshot: []  (expect empty)
+== H44b: live staging + commit AFTER base capture, BEFORE clone
+  before=[ M a.txt ] after=[ M a.txt ?? run.txt ]
+  (the live commit makes a.txt dirty vs base in BOTH listings; the delta is after-minus-before = run.txt only)
+  control, copied-index approach (r2 H39 F2 shape) taken AFTER the live commit: index=d5a49dbd vs pinned HEAD=c02ee372
+  copied-index status on snapshot BEFORE run: [?? run.txt M  a.txt ]
+== H44d: unborn HEAD (linked worktree on an orphan branch with no commit)
+  rev-parse --verify HEAD rc=128 (non-zero = unborn; see H44e for the private-gitdir handling)
+== H44e: unborn HEAD -> private gitdir with symbolic HEAD to a nonexistent ref and NO index (today's live behaviour is listing all as untracked)
+  live today: [?? x.txt ]
+  private before=[?? x.txt ] after=[?? run.txt ?? x.txt ]  (delta = run.txt only)
