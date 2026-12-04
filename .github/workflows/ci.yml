@@ -605,6 +605,10 @@ jobs:
               TestEpisodeContextToolsAbsentUnderWorktreeReadOnly \
               TestEpisodeContextRefusalReachesMCP \
               TestWorldHistoryMCP \
+              TestExecLongMCPEndToEnd \
+              TestExecLongMCPGrantAndBudget \
+              TestExecLongReplayIsByteEqual \
+              TestExecLongPoolFullShortExecStillRuns \
               TestSeToolsMCPVisibilityFollowsGrants \
               TestSeToolsA2AEndToEnd \
               TestSeToolsRunBenchmarkTasksEndToEnd \

@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/hashref"
+	"github.com/sunholo-data/ailang-world/host/procbound"
+	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
 
 const (
@@ -176,5 +181,80 @@ func TestExecLongMCPGrantAndBudget(t *testing.T) {
 		r.entryCount() != before+1 || strings.Count(mustReadFile(t, launches), "\n") != 1 ||
 		r.longRegistry("ep1", id) != terminal || err != nil || len(entries) != 1 {
 		t.Fatalf("second-start budget refusal or unchanged run state: %+v entries=%v %v", rec, entries, err)
+	}
+}
+
+func TestExecLongReplayIsByteEqual(t *testing.T) {
+	r, launches := newExecLongMCPRig(t)
+	token := r.longGrant("ep1", 1)
+	first := r.entryCount()
+	id := r.longStart(token)
+	poll := r.longTool(token, execLongCollectTool, map[string]any{"run_id": id})
+	if poll["status"] != "running" || poll["result"] != nil {
+		t.Fatalf("pre-release poll: %v", poll)
+	}
+	r.longFinish(token, id)
+	last := r.entryCount()
+	if last != first+3 {
+		t.Fatalf("start/poll/terminal ledger: %d..%d", first, last)
+	}
+	spawns := mustReadFile(t, launches)
+	terminal := r.longRegistry("ep1", id)
+	for n := first; n < last; n++ {
+		ctx := boundedTestContext(t)
+		_, invocation := r.entryTag(n)
+		entry, ok, err := r.d.store.GetLogEntry(ctx, n)
+		if err != nil || !ok {
+			t.Fatalf("log entry %d: %v", n, err)
+		}
+		obj, ok, err := r.d.store.GetObject(ctx, entry.TransitionRef)
+		var rec struct{ Output string }
+		if err != nil || !ok || json.Unmarshal(obj.Payload, &rec) != nil || rec.Output == "" {
+			t.Fatalf("invocation output reference: %s %v", obj.Payload, err)
+		}
+		want, ok, err := r.d.store.GetObject(ctx, hashref.MustParse(rec.Output))
+		if err != nil || !ok {
+			t.Fatalf("stored output %s: %v", rec.Output, err)
+		}
+		got, err := r.d.coord.Replay(ctx, invocation, func(grants []broker.Capability, refs []hashref.HashRef) transitionreg.Binder {
+			return broker.OpenReplayBinder(r.d.store, grants, refs)
+		})
+		if err != nil || !bytes.Equal(got, want.Payload) {
+			t.Fatalf("replayed entry %d differs from committed output: %v\n got %s\nwant %s", n, err, got, want.Payload)
+		}
+	}
+	if strings.Count(spawns, "\n") != 1 || mustReadFile(t, launches) != spawns ||
+		r.entryCount() != last || r.longRegistry("ep1", id) != terminal {
+		t.Fatal("replay spawned or changed recorded state")
+	}
+}
+
+func TestExecLongPoolFullShortExecStillRuns(t *testing.T) {
+	r, launches := newExecLongMCPRig(t)
+	ep1 := r.longGrant("ep1", 1)
+	ep2 := r.mint("ep2", broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
+	slots := procbound.Outstanding()
+	id := r.longStart(ep1)
+	before := r.longRegistry("ep1", id)
+	active := r.d.workspace.exec.long.ActiveCount()
+	if active != 1 || procbound.Outstanding() != slots {
+		t.Fatalf("long pool or short-process slots: active=%d slots=%d want %d", active, procbound.Outstanding(), slots)
+	}
+	refused := r.longTool(ep2, execLongStartTool, map[string]any{"command": "hold"})
+	if refused["ok"] != false || refused["refused"] != "long-run pool is full (1/1 active)" ||
+		r.d.workspace.exec.long.ActiveCount() != active || r.longRegistry("ep1", id) != before {
+		t.Fatalf("pool refusal or unchanged run state: %v", refused)
+	}
+	if entries, err := os.ReadDir(filepath.Join(r.f.stateDir, "exec-runs", "ep2")); !os.IsNotExist(err) || len(entries) != 0 {
+		t.Fatalf("pool refusal created an ep2 run record: %v %v", entries, err)
+	}
+	short := r.longTool(ep2, "workspace-exec", map[string]any{"command": "where"})
+	if short["exit_code"] != float64(0) || strings.TrimSpace(fmt.Sprint(short["stdout"])) != filepath.Join(r.f.root, "ep2") ||
+		r.d.workspace.exec.long.ActiveCount() != active || r.longRegistry("ep1", id) != before {
+		t.Fatalf("short exec under full long pool: %v", short)
+	}
+	r.longFinish(ep1, id)
+	if strings.Count(mustReadFile(t, launches), "\n") != 2 {
+		t.Fatal("expected exactly one long and one short launch")
 	}
 }
