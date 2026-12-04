@@ -1,0 +1,605 @@
+{
+  "design_doc": "design_docs/planned/w-workspace-exec-long-run-lane.md",
+  "design_revision": "r3 (ratified narrow-refinement carve-out)",
+  "queue_row": 145,
+  "phase": "sprint-plan",
+  "iteration": 482,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-workspace-exec-long-run-lane-s1",
+  "sprint_plan": "design_docs/planned/w-workspace-exec-long-run-lane-s1-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "2d9ee18dad3f8fd09c2ec8a4dc5b758a6cd537cf",
+  "previous_sprint": "row 273 S2, iteration 480 instrumentation reference",
+  "status": "FINAL",
+  "executor_form": "Extract bash apply; verify TOOLS.sha256; apply increments and verify snapshots",
+  "outcome": "A",
+  "outcome_reason": "All seven design milestones staged. Sixteen increments keep each patch at or below 250 changed lines.",
+  "gate": "Paired outside tests and named crash mutants before executor; unchanged existing Linux CI sentinels",
+  "tools_manifest_sha256": "2352009b53f16a6005f3caa87b5e5e6a727c1c770e3b0f419728b9c26092432b",
+  "pending_outside": "/Users/voightkampff/.ailang/state/world-iter482/plan-scratch/pending-outside.txt",
+  "changed_lines": 2381,
+  "git_numstat": {
+    "files": 29,
+    "added": 2308,
+    "deleted": 71
+  },
+  "production_changed_lines": 962,
+  "test_changed_lines": 1419,
+  "design_estimate": 2250,
+  "final_apply_rc": 0,
+  "census": {
+    "default": 12,
+    "published": 17,
+    "protected_files": 48,
+    "sites_moved": []
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "design_milestone": "S1-M1",
+      "title": "Copy and digest cancellation, pre-spawn guard and terminal retention",
+      "files": 3,
+      "added": 91,
+      "deleted": 9,
+      "git_cumulative_numstat": {
+        "files": 3,
+        "added": 91,
+        "deleted": 9
+      },
+      "cumulative_numstat": {
+        "files": 3,
+        "added": 91,
+        "deleted": 9
+      },
+      "changed_lines_cumulative": 100,
+      "increment": 100,
+      "unfiltered_lines": 100,
+      "sketch_lines": 0,
+      "executor_fence": "M1.patch",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "host/broker/exec_long.go",
+        "host/broker/exec_long_hardening_test.go",
+        "host/broker/exec_long_test.go"
+      ],
+      "patch_sha256": "836c769534bb9d2d100d65a950f34ae3c07d4503ffdb8b17e45db7e6c96bdec8",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 36,
+        "commit_pass_count": 24,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M1b",
+      "design_milestone": "S1-M1b",
+      "title": "Private Git directory and scoped host probes",
+      "files": 5,
+      "added": 139,
+      "deleted": 13,
+      "git_cumulative_numstat": {
+        "files": 7,
+        "added": 230,
+        "deleted": 22
+      },
+      "cumulative_numstat": {
+        "files": 7,
+        "added": 230,
+        "deleted": 22
+      },
+      "changed_lines_cumulative": 252,
+      "increment": 152,
+      "unfiltered_lines": 152,
+      "sketch_lines": 0,
+      "executor_fence": "M1b.patch",
+      "commit_fence": "bash commit-M1b",
+      "changed_files": [
+        "host/broker/exec_long.go",
+        "host/broker/exec_long_git.go",
+        "host/broker/exec_protected_check.go",
+        "host/broker/exec_protected_record.go",
+        "host/broker/worktree_delta.go"
+      ],
+      "patch_sha256": "0fe76838998d83f908c66b446754df9f755ef6e9f78485f66e32db4bb2b5b992",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 81,
+        "commit_pass_count": 24,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M1b-a",
+      "design_milestone": "S1-M1b",
+      "title": "Linked worktree isolation and fence witnesses",
+      "files": 1,
+      "added": 201,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 8,
+        "added": 431,
+        "deleted": 22
+      },
+      "cumulative_numstat": {
+        "files": 8,
+        "added": 431,
+        "deleted": 22
+      },
+      "changed_lines_cumulative": 453,
+      "increment": 201,
+      "unfiltered_lines": 201,
+      "sketch_lines": 0,
+      "executor_fence": "M1b-a.patch",
+      "commit_fence": "bash commit-M1b-a",
+      "changed_files": [
+        "host/broker/exec_long_git_test.go"
+      ],
+      "patch_sha256": "a38d02a296fb91ce9c2d09e31c96e2b2470129ff62833850423ab3abc42b30c6",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 89,
+        "commit_pass_count": 28,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M1b-b",
+      "design_milestone": "S1-M1b",
+      "title": "Missing index, staging skew and unborn HEAD witnesses",
+      "files": 1,
+      "added": 58,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 8,
+        "added": 489,
+        "deleted": 22
+      },
+      "cumulative_numstat": {
+        "files": 8,
+        "added": 489,
+        "deleted": 22
+      },
+      "changed_lines_cumulative": 511,
+      "increment": 58,
+      "unfiltered_lines": 58,
+      "sketch_lines": 0,
+      "executor_fence": "M1b-b.patch",
+      "commit_fence": "bash commit-M1b-b",
+      "changed_files": [
+        "host/broker/exec_long_git_test.go"
+      ],
+      "patch_sha256": "325ce576b1dc8befcad3fb9f925d492384d8c748de6ec0450b14a583b95f2f7d",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 95,
+        "commit_pass_count": 31,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M2",
+      "design_milestone": "S1-M2",
+      "title": "Run record codec and durable publication primitive",
+      "files": 2,
+      "added": 162,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 10,
+        "added": 651,
+        "deleted": 22
+      },
+      "cumulative_numstat": {
+        "files": 10,
+        "added": 651,
+        "deleted": 22
+      },
+      "changed_lines_cumulative": 673,
+      "increment": 162,
+      "unfiltered_lines": 162,
+      "sketch_lines": 0,
+      "executor_fence": "M2.patch",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "host/broker/exec_long_registry.go",
+        "host/broker/exec_long_sync_test.go"
+      ],
+      "patch_sha256": "058b1f8134a8a10614292f475d3623f2a40ecf7fe0e60c91119cd6672889f375",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 97,
+        "commit_pass_count": 32,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M2b",
+      "design_milestone": "S1-M2b",
+      "title": "Publish lifecycle and launch gate atomically",
+      "files": 2,
+      "added": 112,
+      "deleted": 19,
+      "git_cumulative_numstat": {
+        "files": 11,
+        "added": 754,
+        "deleted": 32
+      },
+      "cumulative_numstat": {
+        "files": 11,
+        "added": 754,
+        "deleted": 32
+      },
+      "changed_lines_cumulative": 786,
+      "increment": 131,
+      "unfiltered_lines": 131,
+      "sketch_lines": 0,
+      "executor_fence": "M2b.patch",
+      "commit_fence": "bash commit-M2b",
+      "changed_files": [
+        "host/broker/exec_long.go",
+        "host/broker/handlers_exec.go"
+      ],
+      "patch_sha256": "c2c2edc7d8cca7136d559569f790db8647bdf0fdc63622b90c28ceb57ddf12e7",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 111,
+        "commit_pass_count": 32,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M2b-a",
+      "design_milestone": "S1-M2b",
+      "title": "Stdin, ready-gate and cancellation witnesses",
+      "files": 2,
+      "added": 138,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 13,
+        "added": 892,
+        "deleted": 32
+      },
+      "cumulative_numstat": {
+        "files": 13,
+        "added": 892,
+        "deleted": 32
+      },
+      "changed_lines_cumulative": 924,
+      "increment": 138,
+      "unfiltered_lines": 138,
+      "sketch_lines": 0,
+      "executor_fence": "M2b-a.patch",
+      "commit_fence": "bash commit-M2b-a",
+      "changed_files": [
+        "host/broker/exec_long_gate_fixture_test.go",
+        "host/broker/exec_long_gate_test.go"
+      ],
+      "patch_sha256": "1fe98f745114bfdd4003755c85ab75792b61b6a574f0b83368a397aafa0e9340",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 118,
+        "commit_pass_count": 35,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M2b-b",
+      "design_milestone": "S1-M2b",
+      "title": "Publication order, refusal cleanup and deadline witnesses",
+      "files": 2,
+      "added": 156,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 14,
+        "added": 1048,
+        "deleted": 32
+      },
+      "cumulative_numstat": {
+        "files": 14,
+        "added": 1048,
+        "deleted": 32
+      },
+      "changed_lines_cumulative": 1080,
+      "increment": 156,
+      "unfiltered_lines": 156,
+      "sketch_lines": 0,
+      "executor_fence": "M2b-b.patch",
+      "commit_fence": "bash commit-M2b-b",
+      "changed_files": [
+        "host/broker/exec_long_gate_test.go",
+        "host/broker/exec_long_registry_test.go"
+      ],
+      "patch_sha256": "6d7ddb1d58f2721ff44f846e7f1247e669b20300ffddbcdf5b0657b89c985a8e",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 130,
+        "commit_pass_count": 41,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M3",
+      "design_milestone": "S1-M3",
+      "title": "Per-state recovery, path confinement and registry collect",
+      "files": 2,
+      "added": 230,
+      "deleted": 8,
+      "git_cumulative_numstat": {
+        "files": 15,
+        "added": 1277,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 15,
+        "added": 1278,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 1318,
+      "increment": 238,
+      "unfiltered_lines": 238,
+      "sketch_lines": 0,
+      "executor_fence": "M3.patch",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        "host/broker/exec_long.go",
+        "host/broker/exec_long_recovery.go"
+      ],
+      "patch_sha256": "6860f004cf4ea0c393f51b16597ea2276611b7b3b66a17b6f23238c56dfb3934",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 130,
+        "commit_pass_count": 41,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M3-a",
+      "design_milestone": "S1-M3",
+      "title": "Recovery, retention and ownership witnesses",
+      "files": 1,
+      "added": 185,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 16,
+        "added": 1462,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 16,
+        "added": 1463,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 1503,
+      "increment": 185,
+      "unfiltered_lines": 185,
+      "sketch_lines": 0,
+      "executor_fence": "M3-a.patch",
+      "commit_fence": "bash commit-M3-a",
+      "changed_files": [
+        "host/broker/exec_long_recovery_test.go"
+      ],
+      "patch_sha256": "cd53ccc63fe229e97d9ce16c05992624a7ff0702b9d323044f421a762a13e664",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 142,
+        "commit_pass_count": 47,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M3-b",
+      "design_milestone": "S1-M3",
+      "title": "Re-executed crash fixture",
+      "files": 1,
+      "added": 226,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 17,
+        "added": 1688,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 17,
+        "added": 1689,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 1729,
+      "increment": 226,
+      "unfiltered_lines": 226,
+      "sketch_lines": 0,
+      "executor_fence": "M3-b.patch",
+      "commit_fence": "bash commit-M3-b",
+      "changed_files": [
+        "host/broker/exec_long_crash_fixture_test.go"
+      ],
+      "patch_sha256": "fa04c5fe00dccc44606dba56d8f81a52c94a140ace95244b82bb562c63adc8c8",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 142,
+        "commit_pass_count": 47,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M3-c",
+      "design_milestone": "S1-M3",
+      "title": "Four fail-loud SIGKILL and launch-gate witnesses",
+      "files": 1,
+      "added": 64,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 18,
+        "added": 1752,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 18,
+        "added": 1753,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 1793,
+      "increment": 64,
+      "unfiltered_lines": 64,
+      "sketch_lines": 0,
+      "executor_fence": "M3-c.patch",
+      "commit_fence": "bash commit-M3-c",
+      "changed_files": [
+        "host/broker/exec_long_crash_test.go"
+      ],
+      "patch_sha256": "00121c8879abcd4d71180780bc849dbb17a7db4ade51529e339af00da388d936",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 150,
+        "commit_pass_count": 51,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M4",
+      "design_milestone": "S1-M4",
+      "title": "Strict daemon effect handler and crossed-cost dispatch",
+      "files": 2,
+      "added": 225,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 20,
+        "added": 1977,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 20,
+        "added": 1978,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 2018,
+      "increment": 225,
+      "unfiltered_lines": 225,
+      "sketch_lines": 0,
+      "executor_fence": "M4.patch",
+      "commit_fence": "bash commit-M4",
+      "changed_files": [
+        "host/broker/handlers_exec_long.go",
+        "host/broker/handlers_exec_long_test.go"
+      ],
+      "patch_sha256": "d41afc889620df2d482c8fb82f35900e7766ce772e9af53e57d68999977c29fb",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 152,
+        "commit_pass_count": 52,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M4-a",
+      "design_milestone": "S1-M4",
+      "title": "Strict payload and misrouting refusal witnesses",
+      "files": 1,
+      "added": 48,
+      "deleted": 0,
+      "git_cumulative_numstat": {
+        "files": 20,
+        "added": 2025,
+        "deleted": 39
+      },
+      "cumulative_numstat": {
+        "files": 20,
+        "added": 2026,
+        "deleted": 40
+      },
+      "changed_lines_cumulative": 2066,
+      "increment": 48,
+      "unfiltered_lines": 48,
+      "sketch_lines": 0,
+      "executor_fence": "M4-a.patch",
+      "commit_fence": "bash commit-M4-a",
+      "changed_files": [
+        "host/broker/handlers_exec_long_test.go"
+      ],
+      "patch_sha256": "0a04cce4e1251a0b36e3d1fcac3dcd770eb8baf1bdc856b978742008b9607b3b",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 157,
+        "commit_pass_count": 55,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5",
+      "design_milestone": "S1-M5",
+      "title": "Daemon binding, startup and shutdown, and serve flags",
+      "files": 6,
+      "added": 123,
+      "deleted": 29,
+      "git_cumulative_numstat": {
+        "files": 26,
+        "added": 2148,
+        "deleted": 68
+      },
+      "cumulative_numstat": {
+        "files": 26,
+        "added": 2149,
+        "deleted": 69
+      },
+      "changed_lines_cumulative": 2218,
+      "increment": 152,
+      "unfiltered_lines": 152,
+      "sketch_lines": 0,
+      "executor_fence": "M5.patch",
+      "commit_fence": "bash commit-M5",
+      "changed_files": [
+        "cmd/ailang-worldd/main.go",
+        "cmd/ailang-worldd/quickstart_exec_test.go",
+        "host/daemon/daemon.go",
+        "host/daemon/workspace.go",
+        "host/daemon/workspace_layout_test.go",
+        "host/daemon/workspace_test.go"
+      ],
+      "patch_sha256": "ce534cc52548741f9083aaea814b3909fc1b8a4392fd161bb6dd582f3719f141",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 176,
+        "commit_pass_count": 59,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5-a",
+      "design_milestone": "S1-M5",
+      "title": "Daemon lifecycle witnesses and why projection",
+      "files": 3,
+      "added": 160,
+      "deleted": 3,
+      "git_cumulative_numstat": {
+        "files": 29,
+        "added": 2308,
+        "deleted": 71
+      },
+      "cumulative_numstat": {
+        "files": 29,
+        "added": 2309,
+        "deleted": 72
+      },
+      "changed_lines_cumulative": 2381,
+      "increment": 163,
+      "unfiltered_lines": 163,
+      "sketch_lines": 0,
+      "executor_fence": "M5-a.patch",
+      "commit_fence": "bash commit-M5-a",
+      "changed_files": [
+        "host/daemon/workspace_exec_long_test.go",
+        "host/why/why.go",
+        "host/why/why_exec_long_test.go"
+      ],
+      "patch_sha256": "5198070020a3b3128d679fd4b885182e3315a28279daf2497215dfb804c2e7ad",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 204,
+        "commit_pass_count": 63,
+        "round_trip_diff_r": 0
+      }
+    }
+  ]
+}
