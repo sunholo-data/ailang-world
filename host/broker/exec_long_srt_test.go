@@ -193,7 +193,13 @@ s.once('error', e => console.log('network:' + e.code));
 		}
 	}
 	status := collectLongSrt(t, mgr, ctx, runLongSrt(t, mgr, ctx, f, "git-status").RunID)
-	if status.Stdout != "git:128\n" || !strings.Contains(status.Stderr, "not a git repository") {
+	// The live gitdir is unreachable from inside the run on both platforms, and git
+	// exits 128 either way; only its message differs. darwin's Seatbelt denies the
+	// read ("not a git repository"); linux bubblewrap does not mount the path at all
+	// ("gitfile does not point to a valid repository", PR #819 CI run 47301607361).
+	gitRefused := strings.Contains(status.Stderr, "not a git repository") ||
+		strings.Contains(status.Stderr, "does not point to a valid repository")
+	if status.Stdout != "git:128\n" || !gitRefused {
 		t.Fatalf("linked worktree git refusal: %+v", status)
 	}
 	after := []string{digest(f.worktree), digest(f.sibling), digest(liveGit), fileState(filepath.Join(f.home, "decoy"))}
