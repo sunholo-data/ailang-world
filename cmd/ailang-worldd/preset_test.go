@@ -515,3 +515,38 @@ func TestPresetInitSeToolsModeAndModel(t *testing.T) {
 		t.Fatalf("invalid mode changed preset state: %v", err)
 	}
 }
+
+func TestPresetRefusesExecLongWithoutProfile(t *testing.T) {
+	f := newPresetFixture(t)
+	var p launchPreset
+	if err := json.Unmarshal(f.data, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Profile, p.Checks = "", nil
+	p.Grants = []presetGrant{{Effect: broker.EffectWorkspaceExecLong, Scope: "worktree", Budget: 1}}
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fetchDaemonHealth = func(string) (daemon.HealthResponse, error) {
+		t.Fatal("profile refusal contacted the daemon")
+		return daemon.HealthResponse{}, nil
+	}
+	var out, errOut bytes.Buffer
+	opened := false
+	if code := runEpisodeStart(f.args(), &out, &errOut, spyEnv(&opened)); code != exitUsage ||
+		!strings.Contains(errOut.String(), "Workspace.ExecLong requires a preset profile") {
+		t.Fatalf("profile refusal: exit %d: %s", code, errOut.String())
+	}
+	for _, path := range []string{f.r.f.ws, f.r.sessions} {
+		if entries, err := os.ReadDir(path); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
+			t.Fatalf("profile refusal changed %s: %v %v", path, entries, err)
+		}
+	}
+	if opened || out.Len() != 0 {
+		t.Fatalf("profile refusal crossed the mint fence: opened=%t out=%s", opened, &out)
+	}
+}

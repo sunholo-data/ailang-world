@@ -16,6 +16,7 @@ import (
 func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 	r := newSeRig(t)
 	grants := []broker.Capability{
+		contextGrant(broker.EffectWorkspaceExecLong, broker.WorkspaceScope, 20, contextFarFuture),
 		contextGrant(broker.EffectAilangDiscover, broker.SkillScope, 20, contextFarFuture),
 		contextGrant(broker.EffectWorkspaceRead, episodeScope, 20, contextFarFuture),
 		contextGrant(broker.EffectWorkspaceRead, historyScope, 20, contextFarFuture),

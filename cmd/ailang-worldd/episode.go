@@ -160,6 +160,8 @@ var worldToolAccess = []struct {
 	{"episode-status", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "episode"}},
 	{"workspace-diff", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "episode"}},
 	{"world-history", broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "history"}},
+	{"workspace-exec-start", broker.Requirement{Effect: broker.EffectWorkspaceExecLong, Scope: "worktree"}},
+	{"workspace-exec-collect", broker.Requirement{Effect: broker.EffectWorkspaceExecLong, Scope: "worktree"}},
 }
 
 // Test seams: this binary's build identity, and the /v1/health fetch.

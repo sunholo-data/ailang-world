@@ -276,7 +276,7 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{}
-	var skills, episodeTools, historyTools []string
+	var skills, episodeTools, historyTools, longTools []string
 	for _, d := range manifest {
 		for _, e := range d.DeclaredEffects {
 			if e.Scope == "skills" && e.Effect == "Ailang.Discover" {
@@ -291,11 +291,19 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 				historyTools = append(historyTools, d.ID)
 				continue
 			}
+			if e.Scope == "worktree" && e.Effect == "Workspace.ExecLong" {
+				longTools = append(longTools, d.ID)
+				continue
+			}
 			want[e.Effect+"@"+e.Scope] = true
 		}
 	}
 	if strings.Join(historyTools, ",") != "world-history" {
 		t.Fatalf("opt-in history descriptor: got %v", historyTools)
+	}
+	sort.Strings(longTools)
+	if strings.Join(longTools, ",") != "workspace-exec-collect,workspace-exec-start" {
+		t.Fatalf("opt-in long descriptors: got %v", longTools)
 	}
 	sort.Strings(episodeTools)
 	if strings.Join(episodeTools, ",") != "episode-status,workspace-diff" {

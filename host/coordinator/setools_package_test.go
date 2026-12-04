@@ -162,6 +162,11 @@ type seToolsCase struct {
 }
 
 var seToolsCases = []seToolsCase{
+	{"workspace-exec-start", `{"command":"test","args":[]}`, `{"op":"start","command":"test","args":[]}`, false,
+		`{"command":"test","cwd":"/"}`, "cwd"},
+	{"workspace-exec-collect", `{"run_id":"0123456789abcdef0123456789abcdef","wait_ms":8000,"cancel":false}`,
+		`{"op":"collect","run_id":"0123456789abcdef0123456789abcdef","wait_ms":8000,"cancel":false}`, false,
+		`{"run_id":"0123456789abcdef0123456789abcdef","op":"start"}`, "op"},
 	{"world-history", `{"row":"row-273"}`, `{"op":"world_history","row":"row-273"}`, false,
 		`{"row":"row-273","repo":"other"}`, "repo"},
 	// Row 190: limit and offset are read's own arguments now; a misspelled
@@ -259,8 +264,8 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 		}
 		seen[c.id] = true
 	}
-	if len(manifest) != 17 || len(seen) != 17 {
-		t.Fatalf("manifest has %d tools, cases cover %d, want seventeen exact named cases", len(manifest), len(seen))
+	if len(manifest) != 19 || len(seen) != 19 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want nineteen exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -298,9 +303,13 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 					t.Fatalf("history access: %+v", e.Access)
 				}
 			}
-			if len(declared) != wantDeclared || declared[0].Scope != scope || declared[0].Cost != 1 ||
+			cost := int64(1)
+			if c.id == "workspace-exec-collect" {
+				cost = 0
+			}
+			if len(declared) != wantDeclared || declared[0].Scope != scope || declared[0].Cost != cost ||
 				e.Access.Effect != declared[0].Effect || e.Access.Scope != scope || e.Access.Cost != 0 {
-				t.Fatalf("descriptor triples: access %+v declared %+v; want cost 0 and cost 1 in scope %s", e.Access, declared, scope)
+				t.Fatalf("descriptor triples: access %+v declared %+v; want cost 0 and cost %d in scope %s", e.Access, declared, cost, scope)
 			}
 
 			plan, err := parsePlan(rig.run(e, planInput(c.args)), declared)
@@ -543,6 +552,43 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 			t.Fatal(err)
 		}
 		src := string(raw)
+		if c.id == "workspace-exec-start" {
+			short, err := os.ReadFile(filepath.Join(seToolsRepoRoot(t), manifest["workspace-exec"].TransitionFnFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, region := range [][2]string{
+				{"export func argKeyAllowed", "-- Calling convention v2"},
+				{"-- ── Row 140 contracted core", "-- ── Plan construction"},
+				{"func utf8Ints", "func execPayload"},
+			} {
+				_, grammar, found := strings.Cut(src, region[0])
+				_, baseline, baseFound := strings.Cut(string(short), region[0])
+				grammar, _, bounded := strings.Cut(grammar, region[1])
+				baseline, _, baseBounded := strings.Cut(baseline, region[1])
+				if !found || !baseFound || !bounded || !baseBounded || grammar != baseline {
+					t.Fatalf("start command and args core differs from workspace-exec: %s", region[0])
+				}
+			}
+		}
+		if c.id == "workspace-exec-collect" {
+			short, err := os.ReadFile(filepath.Join(seToolsRepoRoot(t), manifest["workspace-exec"].TransitionFnFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, region := range [][3]string{
+				{"func refusal(msg:", "\n\n-- The one-effect plan:", "\n\n-- The one-effect plan:"},
+				{"func firstUnknownArg", "\n-- ── The tool", "\n-- Preserve optional requests"},
+			} {
+				_, copied, found := strings.Cut(src, region[0])
+				_, baseline, baseFound := strings.Cut(string(short), region[0])
+				copied, _, bounded := strings.Cut(copied, region[2])
+				baseline, _, baseBounded := strings.Cut(baseline, region[1])
+				if !found || !baseFound || !bounded || !baseBounded || copied != baseline {
+					t.Fatalf("collect core differs from workspace-exec: %s", region[0])
+				}
+			}
+		}
 		got := map[string]string{}
 		for _, b := range blocks {
 			// Skills deliberately construct a skills-scope plan. Their plan
@@ -550,7 +596,7 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 			// Episode tools plan for the episode scope. Episode status accepts
 			// no path. Their named inline tests pin both plan dialects.
 			if b.name == "plan construction" && (c.id == "skill-list" || c.id == "skill-read" ||
-				c.id == "episode-status" || c.id == "workspace-diff") {
+				c.id == "episode-status" || c.id == "workspace-diff" || c.id == "workspace-exec-collect") {
 				continue
 			}
 			if b.name == "path core" && c.id == "episode-status" {

@@ -408,7 +408,14 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	checkTools("default plus skills and episode", withEpisode,
 		append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read", "episode-status", "workspace-diff"))
 	withHistory := append(slices.Clone(withEpisode), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "history", Budget: 50})
-	checkTools("published", withHistory, cliSeToolNames)
+	onlyLong, err := episodeStartGrants("", []string{"Workspace.ExecLong=worktree:3"}, 50, true)
+	if err != nil || len(onlyLong) != 1 || onlyLong[0].Budget != 3 {
+		t.Fatalf("explicit long grant: %v %v", onlyLong, err)
+	}
+	longTools := []string{"workspace-exec-start", "workspace-exec-collect"}
+	checkTools("long only", onlyLong, longTools)
+	checkTools("default plus long", append(slices.Clone(with), onlyLong...), append(slices.Clone(cliDefaultSeToolNames), longTools...))
+	checkTools("published", append(slices.Clone(withHistory), onlyLong...), cliSeToolNames)
 	onlyHistory, err := episodeStartGrants("", []string{"Workspace.Read=history:3"}, 50, true)
 	if err != nil || len(onlyHistory) != 1 || onlyHistory[0].Scope != "history" || onlyHistory[0].Budget != 3 {
 		t.Fatalf("explicit history grant: %v %v", onlyHistory, err)
@@ -644,5 +651,18 @@ func TestAllowedToolsKeepSkillScopeDistinct(t *testing.T) {
 	caps[0].Scope = "skills"
 	if got := strings.Join(allowedTools(caps), ","); got != "mcp__world__skill-list,mcp__world__skill-read" {
 		t.Fatalf("skills discovery allowedTools = %s", got)
+	}
+}
+
+func TestSessionNewExecLongWithoutProfileNotes(t *testing.T) {
+	r := newEpisodeRun(t)
+	var out, errOut bytes.Buffer
+	code := runSessionNew(r.f.args("ep1", "--grant", "Workspace.ExecLong=worktree:1"), &out, &errOut, noTerminalEnv(1000))
+	if code != exitUsage || !strings.Contains(errOut.String(), "Workspace.ExecLong requires --profile for long runs") ||
+		!strings.Contains(errOut.String(), "no controlling terminal") {
+		t.Fatalf("session new note: exit %d: %s", code, &errOut)
+	}
+	if entries, err := os.ReadDir(r.f.ws); err != nil || len(entries) != 0 || out.Len() != 0 {
+		t.Fatalf("session without terminal changed workspace: %v %v %s", entries, err, &out)
 	}
 }

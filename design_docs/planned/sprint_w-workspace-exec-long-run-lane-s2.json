@@ -1,0 +1,480 @@
+{
+  "design_doc": "design_docs/planned/w-workspace-exec-long-run-lane.md",
+  "design_revision": "r3 (ratified narrow-refinement carve-out)",
+  "queue_row": 145,
+  "phase": "sprint-plan",
+  "iteration": 483,
+  "sprint": "S2",
+  "sprint_number": 2,
+  "sprint_id": "w-workspace-exec-long-run-lane-s2",
+  "sprint_plan": "design_docs/planned/w-workspace-exec-long-run-lane-s2-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "5191913f5a0cc915236680e79c26d2244291141b",
+  "previous_sprint": "row 145 S1, iteration 482 (PR #817, merge 2ee0152d)",
+  "status": "FINAL",
+  "outcome": "A",
+  "outcome_reason": "All six design milestones are staged, with five test/provenance increments for S2-M5.",
+  "executor_form": "Extract bash apply; verify TOOLS.sha256; apply increments, require fast acceptance and verify snapshots",
+  "gate": "Paired base/stage outside acceptance before executor; Linux no-SKIP sentinels for real-srt and real-binary",
+  "tools_manifest_sha256": "2d5f932d749cd5528e00a9fe9fa9b45b740cd87a04a42c172d8b3c0090f74c09",
+  "pending_outside": "/Users/voightkampff/.ailang/state/world-iter483/plan-scratch/pending-outside.txt",
+  "changed_lines": 1734,
+  "git_numstat": {
+    "files": 32,
+    "added": 1697,
+    "deleted": 37
+  },
+  "copied_core_lines": 326,
+  "changed_excluding_copy": 1408,
+  "production_changed_lines": 965,
+  "test_changed_lines": 769,
+  "design_estimate": 1800,
+  "final_apply_rc": 0,
+  "milestones": [
+    {
+      "id": "M1",
+      "design_milestone": "S2-M1",
+      "title": "Start capsule and verify manifests",
+      "files": 3,
+      "added": 406,
+      "deleted": 9,
+      "copied_core_lines": 237,
+      "increment": 178,
+      "unfiltered_lines": 415,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 3,
+        "added": 406,
+        "deleted": 9
+      },
+      "cumulative_numstat": {
+        "files": 3,
+        "added": 406,
+        "deleted": 9
+      },
+      "changed_lines_cumulative": 415,
+      "executor_fence": "M1.patch",
+      "commit_fence": "bash commit-M1",
+      "changed_files": [
+        "host/verifygate/module_manifest_gate_test.go",
+        "packages/se-tools/se_tools/exec_start.ail",
+        "scripts/verify_ail.sh"
+      ],
+      "patch_sha256": "a9972e8675ddfd65e02f41c74f0b4d441a4eb86e2a39f07e5a68bdaa2b831f56",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 18,
+        "commit_pass_count": 82,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M2",
+      "design_milestone": "S2-M2",
+      "title": "Collect capsule and verify manifests",
+      "files": 3,
+      "added": 310,
+      "deleted": 9,
+      "copied_core_lines": 89,
+      "increment": 230,
+      "unfiltered_lines": 319,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 4,
+        "added": 707,
+        "deleted": 9
+      },
+      "cumulative_numstat": {
+        "files": 4,
+        "added": 707,
+        "deleted": 9
+      },
+      "changed_lines_cumulative": 716,
+      "executor_fence": "M2.patch",
+      "commit_fence": "bash commit-M2",
+      "changed_files": [
+        "host/verifygate/module_manifest_gate_test.go",
+        "packages/se-tools/se_tools/exec_collect.ail",
+        "scripts/verify_ail.sh"
+      ],
+      "patch_sha256": "a5980cf1f3c4e1ab489dee285ee3f29a941dec0d0da36a698124c72c94f0476f",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 18,
+        "commit_pass_count": 61,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M3",
+      "design_milestone": "S2-M3",
+      "title": "Publish both descriptors and synchronize the censuses",
+      "files": 12,
+      "added": 215,
+      "deleted": 13,
+      "copied_core_lines": 0,
+      "increment": 228,
+      "unfiltered_lines": 228,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 16,
+        "added": 922,
+        "deleted": 22
+      },
+      "cumulative_numstat": {
+        "files": 16,
+        "added": 922,
+        "deleted": 22
+      },
+      "changed_lines_cumulative": 944,
+      "executor_fence": "M3.patch",
+      "commit_fence": "bash commit-M3",
+      "changed_files": [
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "cmd/ailang-worldd/episode.go",
+        "cmd/ailang-worldd/episode_test.go",
+        "cmd/ailang-worldd/session_new_test.go",
+        "cmd/world-publish/setools_manifest_test.go",
+        "docs/QUICKSTART.md",
+        "host/coordinator/setools_descriptor_test.go",
+        "host/coordinator/setools_package_test.go",
+        "host/daemon/setools_descriptor_test.go",
+        "host/daemon/setools_e2e_test.go",
+        "packages/se-tools/transitions.json",
+        "scripts/floor/test_arms.py"
+      ],
+      "patch_sha256": "f3132d06162be8e8bd727116464e3350fd1f1aa9699c31b24b6177eee269cd49",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 18,
+        "commit_pass_count": 5,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M4",
+      "design_milestone": "S2-M4",
+      "title": "Opt-in profile checks and agent launch guidance",
+      "files": 9,
+      "added": 70,
+      "deleted": 9,
+      "copied_core_lines": 0,
+      "increment": 79,
+      "unfiltered_lines": 79,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 24,
+        "added": 992,
+        "deleted": 31
+      },
+      "cumulative_numstat": {
+        "files": 24,
+        "added": 992,
+        "deleted": 31
+      },
+      "changed_lines_cumulative": 1023,
+      "executor_fence": "M4.patch",
+      "commit_fence": "bash commit-M4",
+      "changed_files": [
+        "cmd/ailang-worldd/episode_test.go",
+        "cmd/ailang-worldd/hosts_awareness.go",
+        "cmd/ailang-worldd/mcp_stdio.go",
+        "cmd/ailang-worldd/mcp_stdio_test.go",
+        "cmd/ailang-worldd/preset.go",
+        "cmd/ailang-worldd/preset_test.go",
+        "cmd/ailang-worldd/session_new.go",
+        "scripts/trial/testdata/launch_vectors.json",
+        "scripts/trial/trial.py"
+      ],
+      "patch_sha256": "0b139eb178618c0dd240ec6d3db45b503b99d8670a957afe7e02a24f71b5a464",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 21,
+        "commit_pass_count": 6,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5a",
+      "design_milestone": "S2-M5",
+      "title": "Real srt start/collect and confinement",
+      "files": 1,
+      "added": 204,
+      "deleted": 0,
+      "copied_core_lines": 0,
+      "increment": 204,
+      "unfiltered_lines": 204,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 25,
+        "added": 1196,
+        "deleted": 31
+      },
+      "cumulative_numstat": {
+        "files": 25,
+        "added": 1196,
+        "deleted": 31
+      },
+      "changed_lines_cumulative": 1227,
+      "executor_fence": "M5a.patch",
+      "commit_fence": "bash commit-M5a",
+      "changed_files": [
+        "host/broker/exec_long_srt_test.go"
+      ],
+      "patch_sha256": "59c3e356ca6c1b61561e92d8f7cc5ce1cd6510f5b9c604e71a46402c421d1215",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 21,
+        "commit_pass_count": 4,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5b",
+      "design_milestone": "S2-M5",
+      "title": "Real srt stdin gate and Linux CI sentinels",
+      "files": 2,
+      "added": 46,
+      "deleted": 3,
+      "copied_core_lines": 0,
+      "increment": 49,
+      "unfiltered_lines": 49,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 26,
+        "added": 1242,
+        "deleted": 34
+      },
+      "cumulative_numstat": {
+        "files": 26,
+        "added": 1242,
+        "deleted": 34
+      },
+      "changed_lines_cumulative": 1276,
+      "executor_fence": "M5b.patch",
+      "commit_fence": "bash commit-M5b",
+      "changed_files": [
+        ".github/workflows/ci.yml",
+        "host/broker/exec_long_srt_test.go"
+      ],
+      "patch_sha256": "8343efc746ce6a61e01f223e78d0cf8ade386090227c51cd1737ee390d66cb4e",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 21,
+        "commit_pass_count": 4,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5c",
+      "design_milestone": "S2-M5",
+      "title": "MCP discovery, ownership and budget",
+      "files": 2,
+      "added": 187,
+      "deleted": 2,
+      "copied_core_lines": 0,
+      "increment": 189,
+      "unfiltered_lines": 189,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 28,
+        "added": 1429,
+        "deleted": 36
+      },
+      "cumulative_numstat": {
+        "files": 28,
+        "added": 1429,
+        "deleted": 36
+      },
+      "changed_lines_cumulative": 1465,
+      "executor_fence": "M5c.patch",
+      "commit_fence": "bash commit-M5c",
+      "changed_files": [
+        "host/daemon/exec_long_mcp_test.go",
+        "host/daemon/workspace_exec_test.go"
+      ],
+      "patch_sha256": "8c1bfa5448f54995755a1fd3cbd98c4211fa51d4c2f96935518b9033078f02d3",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 21,
+        "commit_pass_count": 4,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5d",
+      "design_milestone": "S2-M5",
+      "title": "Replay, pool isolation and real-binary CI sentinels",
+      "files": 2,
+      "added": 84,
+      "deleted": 0,
+      "copied_core_lines": 0,
+      "increment": 84,
+      "unfiltered_lines": 84,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 28,
+        "added": 1513,
+        "deleted": 36
+      },
+      "cumulative_numstat": {
+        "files": 28,
+        "added": 1513,
+        "deleted": 36
+      },
+      "changed_lines_cumulative": 1549,
+      "executor_fence": "M5d.patch",
+      "commit_fence": "bash commit-M5d",
+      "changed_files": [
+        ".github/workflows/ci.yml",
+        "host/daemon/exec_long_mcp_test.go"
+      ],
+      "patch_sha256": "580119917e39043695a3852900ee91e8341b69274537c0b748f93a7b71128188",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 21,
+        "commit_pass_count": 4,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M5e",
+      "design_milestone": "S2-M5",
+      "title": "Join collects to starts in why",
+      "files": 4,
+      "added": 134,
+      "deleted": 1,
+      "copied_core_lines": 0,
+      "increment": 135,
+      "unfiltered_lines": 135,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 31,
+        "added": 1647,
+        "deleted": 37
+      },
+      "cumulative_numstat": {
+        "files": 31,
+        "added": 1647,
+        "deleted": 37
+      },
+      "changed_lines_cumulative": 1684,
+      "executor_fence": "M5e.patch",
+      "commit_fence": "bash commit-M5e",
+      "changed_files": [
+        "host/daemon/exec_long_mcp_test.go",
+        "host/why/why.go",
+        "host/why/why_exec_long.go",
+        "host/why/why_exec_long_test.go"
+      ],
+      "patch_sha256": "13fb36221922f5b3faee90775ead026b5bccc61c1196c04678b4bf516481f95e",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 31,
+        "commit_pass_count": 4,
+        "round_trip_diff_r": 0
+      }
+    },
+    {
+      "id": "M6",
+      "design_milestone": "S2-M6",
+      "title": "QUICKSTART and preset documentation",
+      "files": 2,
+      "added": 50,
+      "deleted": 0,
+      "copied_core_lines": 0,
+      "increment": 50,
+      "unfiltered_lines": 50,
+      "sketch_lines": 0,
+      "git_cumulative_numstat": {
+        "files": 32,
+        "added": 1697,
+        "deleted": 37
+      },
+      "cumulative_numstat": {
+        "files": 32,
+        "added": 1697,
+        "deleted": 37
+      },
+      "changed_lines_cumulative": 1734,
+      "executor_fence": "M6.patch",
+      "commit_fence": "bash commit-M6",
+      "changed_files": [
+        "docs/QUICKSTART.md",
+        "docs/presets.md"
+      ],
+      "patch_sha256": "f5f4940519fc87d2e06df370b7e26c39ca1d99b4bbadd2fd926ea568aa4f712f",
+      "verification": {
+        "compile_native_linux_gofmt": true,
+        "fast_pass_count": 32,
+        "commit_pass_count": 3,
+        "round_trip_diff_r": 0
+      }
+    }
+  ],
+  "census": {
+    "default": 12,
+    "published": 19,
+    "published_parent": 17,
+    "group_c_byte_identical": true,
+    "exact_se_tests": {
+      "BASE": 911,
+      "M1": 990,
+      "M2_onward": 1048
+    },
+    "verifygate_files": {
+      "BASE": 38,
+      "M1": 39,
+      "M2_onward": 40
+    },
+    "verifygate_ail_files": {
+      "BASE": 36,
+      "M1": 37,
+      "M2_onward": 38
+    },
+    "sites": "/Users/voightkampff/.ailang/state/world-iter483/plan-scratch/census-sites.txt",
+    "sites_moved": [
+      "packages/se-tools/transitions.json:639,853,1204",
+      "host/daemon/setools_e2e_test.go:56,241",
+      "cmd/ailang-worldd/cliwalk_e2e_test.go:41,204",
+      "host/coordinator/setools_package_test.go:164,262,301,526",
+      "cmd/world-publish/setools_manifest_test.go:60,68,69,81,91",
+      "host/coordinator/setools_descriptor_test.go:25,54,238",
+      "cmd/ailang-worldd/episode_test.go:377,428",
+      "cmd/ailang-worldd/session_new_test.go:263,279",
+      "host/daemon/setools_descriptor_test.go:16,18",
+      "cmd/ailang-worldd/preset_test.go:209,456",
+      "cmd/ailang-worldd/episode.go:142,162",
+      "cmd/ailang-worldd/preset.go:449",
+      "cmd/ailang-worldd/session_new.go:684",
+      "cmd/ailang-worldd/hosts_awareness.go:10,247",
+      "cmd/ailang-worldd/mcp_stdio.go:416",
+      "cmd/ailang-worldd/mcp_stdio_test.go:377,381",
+      "scripts/trial/trial.py:181,187",
+      "scripts/trial/testdata/launch_vectors.json:31,61,73,82,88,112,113",
+      "scripts/floor/test_arms.py:66,73,93,94",
+      "scripts/verify_ail.sh:177,200,337,338,418,840,854,862,907",
+      "host/verifygate/module_manifest_gate_test.go:96,221,231,335,505,614",
+      ".github/workflows/ci.yml:266,276,574,588,604",
+      "docs/QUICKSTART.md:230,783,1380,1493",
+      "docs/presets.md:58"
+    ]
+  },
+  "mutation": {
+    "local_total": 56,
+    "local_killed": 56,
+    "outside_total": 12,
+    "pending_outside_compiled": 12,
+    "summary": {
+      "KILLED": 56,
+      "PENDING-OUTSIDE": 12
+    },
+    "ledger": "/Users/voightkampff/.ailang/state/world-iter483/plan-scratch/mutants.ledger"
+  },
+  "stem_list": "/Users/voightkampff/.ailang/state/world-iter483/plan-scratch/stem-list.txt",
+  "ci_inventory": "/Users/voightkampff/.ailang/state/world-iter483/plan-scratch/ci-inventory.txt",
+  "pending": []
+}

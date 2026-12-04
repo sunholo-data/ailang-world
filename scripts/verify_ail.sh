@@ -198,6 +198,8 @@ LEG1_MODULES=(
   packages/se-tools/se_tools/episode_status.ail
   packages/se-tools/se_tools/examples_search.ail
   packages/se-tools/se_tools/exec.ail
+  packages/se-tools/se_tools/exec_start.ail
+  packages/se-tools/se_tools/exec_collect.ail
   packages/se-tools/se_tools/list.ail
   packages/se-tools/se_tools/read.ail
   packages/se-tools/se_tools/run.ail
@@ -417,6 +419,8 @@ REQUIRED_VERIFIED = {
     # Row 140: workspace-exec's command-id law and args bounds.
     "packages/se-tools/se_tools/exec.ail":            SE_CORE | {"commandIdByteOk", "commandIdOk", "argOk",
                                                                  "argsOk"},
+    "packages/se-tools/se_tools/exec_start.ail": SE_CORE | {"commandIdByteOk", "commandIdOk", "argOk", "argsOk"},
+    "packages/se-tools/se_tools/exec_collect.ail": SE_CORE | {"runIdByteOk", "runIdLengthOk", "waitMsOk"},
     "packages/se-tools/se_tools/builtins_search.ail": SE_CORE | {"entryMatches", "isEffectTag", "untag",
                                                                  "isHeader", "isTruncated"},
     "packages/se-tools/se_tools/cli.ail":             SE_CORE | {"cliOpAllowed", "writeFlag"},
@@ -837,7 +841,7 @@ PY
 # status pass, failed_tests==0, and len(tests[]) equal to the sum (no extra, none missing).
 # `main_test_*` pins each tool's exact plan / refusal / finish bytes.
 echo "── Leg 2b: se-tools named inline tests (per module)"
-SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec list read run search skill_list skill_read workspace_diff world_history write)
+SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec exec_start exec_collect list read run search skill_list skill_read workspace_diff world_history write)
 se_tests_total=0
 for se_mod in "${SE_TEST_MODULES[@]}"; do
   ( cd packages/se-tools && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json "se_tools/$se_mod.ail" )
@@ -861,6 +865,8 @@ SE_TESTS = {  # per module: function -> number of named inline tests
     "examples_search": dict(SE_CORE_TESTS, argKeyAllowed=3, main=6),
     "exec":            dict(SE_CORE_TESTS, argKeyAllowed=6, commandIdByteOk=13, commandIdOk=8, argOk=5,
                             argsOk=4, main=23),
+    "exec_start": dict(SE_CORE_TESTS, argKeyAllowed=6, commandIdByteOk=13, commandIdOk=8, argOk=5, argsOk=4, main=23),
+    "exec_collect": dict(SE_CORE_TESTS, argKeyAllowed=6, runIdByteOk=7, runIdLengthOk=4, waitMsOk=4, main=17),
     "list":            dict(SE_CORE_TESTS, argKeyAllowed=7, depthOk=5, maxEntriesOk=5, main=7),
     "read":            dict(SE_CORE_TESTS, argKeyAllowed=9, lineArgOk=5, maxCharsOk=5, main=17),
     "run":             dict(SE_CORE_TESTS, argKeyAllowed=8, capAllowed=8, runEffect=3, stdinBytesOk=3,
@@ -904,7 +910,7 @@ PY
   ) || exit 1
   se_tests_total=$((se_tests_total + se_n))
 done
-EXACT_SE_TESTS=911
+EXACT_SE_TESTS=1048
 if [ "$se_tests_total" -ne "$EXACT_SE_TESTS" ]; then
   echo "✗ se-tools test leg: expected exactly $EXACT_SE_TESTS named tests across ${#SE_TEST_MODULES[@]} modules, got $se_tests_total" >&2
   exit 1
