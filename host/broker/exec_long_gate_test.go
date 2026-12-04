@@ -105,3 +105,38 @@ func TestExecLongStartRefusesAfterDeadline(t *testing.T) {
 		t.Fatalf("sandbox node started despite expired caller: %v", err)
 	}
 }
+
+// The plain worktree's probes finish without calling Err. The first
+// cancellation check after publishing the settings is the spawn boundary.
+type longDeadlineAfterSettings struct {
+	context.Context
+	glob string
+}
+
+func (c longDeadlineAfterSettings) Err() error {
+	if paths, _ := filepath.Glob(c.glob); len(paths) != 0 {
+		return context.DeadlineExceeded
+	}
+	return c.Context.Err()
+}
+
+func TestExecLongStartChecksCtxImmediatelyBeforeSpawn(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	f, req := gatedFixture(t, marker)
+	var intent execLongRecord
+	spawned := false
+	ctx := observeLong(t, func(event string, rec execLongRecord) error {
+		switch event {
+		case "intent":
+			intent = rec
+		case "beforeGatedRecord":
+			spawned = true
+		}
+		return nil
+	})
+	out, err := f.mgr.Start(longDeadlineAfterSettings{Context: ctx, glob: filepath.Join(f.state, "exec", "*.srt.json")}, req)
+	if out != nil || !errors.Is(err, context.DeadlineExceeded) || spawned || intent.RunID == "" {
+		t.Fatalf("Start crossed expired spawn boundary: %+v, %v, spawned=%t", out, err, spawned)
+	}
+	requireLongGone(t, f, intent, marker)
+}
