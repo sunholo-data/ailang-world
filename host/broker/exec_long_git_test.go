@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -198,4 +199,61 @@ func TestExecLongPlainRepoSnapshotUnchanged(t *testing.T) {
 	if longRead(t, filepath.Join(live, "index")) != before {
 		t.Fatal("plain repo index changed")
 	}
+}
+
+func TestExecLongPrivateIndexMissingLiveIndex(t *testing.T) {
+	f, req, release, live := longGitFixture(t, "linked", "echo run > run.txt")
+	if err := os.Remove(filepath.Join(live, "index")); err != nil {
+		t.Fatal(err)
+	}
+	run := startLongGit(t, f, req)
+	if len(run.probe.before.entries) != 0 || run.probe.before.err != nil {
+		t.Fatalf("private before status = %+v", run.probe.before)
+	}
+	requireRunOnlyDelta(t, finishLongGit(t, f, run, release))
+}
+
+func TestExecLongPrivateIndexStagingSkew(t *testing.T) {
+	f, req, release, _ := longGitFixture(t, "linked", "echo run > run.txt")
+	sha := longGit(t, req.Worktree, "rev-parse", "HEAD")
+	f.mgr.cloneFn = func(ctx context.Context, src, dst string, cap int64) error {
+		longWrite(t, filepath.Join(src, "README.md"), "commit between capture and clone\n")
+		longGit(t, src, "add", "README.md")
+		longGit(t, src, "commit", "-qm", "live edit")
+		return copySnapshotTree(ctx, src, dst, cap)
+	}
+	run := startLongGit(t, f, req)
+	if got := strings.TrimSpace(longRead(t, filepath.Join(run.gitScope.gitDir, "HEAD"))); got != sha {
+		t.Fatalf("private HEAD = %s, want pre-clone %s", got, sha)
+	}
+	if got := run.probe.before.codes["README.md"]; got != " M" {
+		t.Fatalf("before status = %q, want unstaged edit", got)
+	}
+	out := finishLongGit(t, f, run, release)
+	requireRunOnlyDelta(t, out)
+	if out.Protected == nil || out.Protected.Error != "" {
+		t.Fatalf("protected probe failed: %+v", out.Protected)
+	}
+	for _, change := range out.Protected.Changes {
+		if change.Status == "head-moved" {
+			t.Fatal("snapshot HEAD moved")
+		}
+	}
+}
+
+func TestExecLongPrivateGitdirUnbornHead(t *testing.T) {
+	f, req, release, _ := longGitFixture(t, "unborn", "echo run > run.txt")
+	live := longGit(t, req.Worktree, "status", "--porcelain", "--untracked-files=all")
+	run := startLongGit(t, f, req)
+	got := strings.TrimSpace(longRead(t, filepath.Join(run.gitScope.gitDir, "HEAD")))
+	if got != "ref: refs/world-exec/unborn" {
+		t.Fatalf("unborn HEAD = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(run.gitScope.gitDir, "index")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unborn repo made index: %v", err)
+	}
+	if live != "?? README.md" || run.probe.before.codes["README.md"] != "??" {
+		t.Fatalf("unborn status drifted: live=%q snapshot=%+v", live, run.probe.before)
+	}
+	requireRunOnlyDelta(t, finishLongGit(t, f, run, release))
 }
