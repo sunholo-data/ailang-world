@@ -1785,3 +1785,58 @@ Row 145's loop scope is done. The live use needs Mark's republish, a worldd rest
 - the M6 live re-measure, where an episode runs `go test ./...` and `verify_ail.sh` through the lane.
 
 Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and D-WORLD-142. The next fire re-derives Gate 2 from rulings and merged PRs. If no row is loop-routable, it writes a rule (d) block report, unless Mark redirects on #752.
+
+## 484 — 2026-12-04 — no pick: rule (d) block report; row 145's loop scope closed at 483 and nothing is loop-routable without an answer from Mark (rows 151, 269 Phase 2 and 273 Phase 3 wait on D-WORLD-143/141/142; 276/277/286 sit behind 151; row 150's NEXT is the attended A1); the independent Gate-2 judge returned NONE on its own derivation; undegraded, so Gate 5 records the idle fingerprint [ADMIN]
+
+**Kind:** no-pick iteration. Nothing is loop-routable without an answer from Mark, so standing rule (d) applies (D-WORLD-46 = A). The deliverable is this record: the STATUS stamp (481 moved to the archive), this entry, the regenerated index and the dashboard. An independent judge reviews the record commit before merge. Gate 5 records the idle fingerprint. This is an undegraded fire with no lane park. Gate 5 does not rotate the thread: #752 is this week's.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. Daily OS v1 (D-WORLD-130): the loop track's buildable parts are done through row 145. What remains is attended, or waits on D-WORLD-141/142/143.
+
+**Pick and why:** none. Clause map at `cb12ce08`: clauses 1–7 MET, so there is no UNMET clause and no critical-path row.
+- **Since 483's Gate-1 base `5191913f`:** merges #819 (row 145 S2, `201ecf3c`) and #820 (the 483 record, `cb12ce08`) only. `gh pr list --state merged --search "merged:>=2026-12-03"` lists #805–#820, all loop `sprint/` or `mission/world-iter4xx` branches, plus #801, which was attended and already recorded at 481. There are no open PRs.
+- **Ledger:** `--check` valid (130 rows); `--open` lists D-WORLD-141, D-WORLD-142 and D-WORLD-143. None was filed or resolved since 483.
+- **Exclusions.** Each comes from a ruling or a merged PR (the iter-481 process fix), not from 483's `Next` prose:
+  - **145:** loop scope DONE (#817, #819). Republish, restart, grant and the M6 re-measure are attended.
+  - **151:** PARKED on D-WORLD-143 (OPEN).
+  - **269 Phase 2:** waits on D-WORLD-141.
+  - **273 Phase 3:** waits on D-WORLD-142.
+  - **272 Phases 2/3:** deferred to separate designs, and no ruling puts them on the loop track.
+  - **274:** M1–M3 BUILT attended (#797, #798); M4's exit is attended.
+  - **275:** LANDED.
+  - **276:** behind 151. **277:** behind 276.
+  - **286:** behind 276 and the upstream AI host-handler (D-WORLD-140 = B).
+  - **243 V4:** loop scope DONE (S15, #806).
+  - **150:** release row under D-WORLD-64's scoped exception. Its row head reads "NEXT on this row: the attended A1 (descriptor publish + `session mint` + capture + promotion)", so only attended work is left.
+  - **258, 288, 289:** hygiene, under rule (d) (D-WORLD-109 (2)).
+- **Independent check:** the Gate-2 evaluator (`agent-tool sonnet`, foreground, read-only, 58,687 tok, 8 tool calls) got the sources and the method but **not** the controller's verdict. It returned **NONE** with the same exclusions. It flagged rows 150 and 156 for a check: the controller read 150 as above, and 156 is CLOSED (iteration 312, D-WORLD-86 = A). It also flagged that row 243's head still carries a stale "NEXT for the loop: row 287, then 269 Phase 2, 272, 273" from iteration 476. That is prose, not a ruling, and every row it names is landed or parked.
+
+**Gate 0:**
+- Stamped first. The kill switch is armed (`mission-world.disabled` absent), `gh` is `sunholo-voight-kampff` and billing is CLEAN. The env was read by name, then for specific non-secret values.
+- **Directives:** 0 allowlisted on #752 out of 37 comments. The issue-scoped watermark is absent, so this was a whole-issue DEGRADED read. Nothing to `--mark`.
+- **Step 6a:** rc 0. #752 has 37 comments and #635 has 51, all from the fleet account, with 0 crash notices (control 107:4 ok). The 5 transcript notices on #635 are the 2026-11-27/28 ones already reported, not new this fire. Watermarks: 1 of 2 readable.
+- **Weekly sweep:** not due, because #752 was created 2026-11-30T08:03Z, after Monday's 07:00 boundary, and its first fire ran the sweep.
+- **Inbox:** 0 unread for `mission-world`. The global unread list is other agents' traffic.
+
+**Gate 1:**
+- Gate-1 base `cb12ce088739b234c8b82e1fbc0542a382cfc269@2026-12-04T10:09:29Z`; local `dev` equals `origin/dev`.
+- Skill drift: `SKILL.md` and every `resources/*.md`, at both the resolved symlink target and the pin, against ailang `origin/dev`: 0 `DRIFT` lines.
+- Dev CI at `cb12ce08` (the docs-only 483 record merge): `ailang-code verify gate` success; the three Go jobs were pending at Gate 1.
+
+**Died-mid-flight:** none. The previous fire (483) ended `slot-verdict: COMPLETED rc=0` at 11:01:46, and its record merged as #820. The record-1 slot held 483's merged branch and was reset by `acquire`. The main checkout carries the same two untracked attended paths as before (`.wt-world-iter427-record/`, `_preview/`).
+
+**Designer / planner / executor:** not spawned. A no-pick iteration has no doc, plan or code, so the routing table sends them nothing. No spawn was attempted, so none failed.
+
+**Routing evidence:** base=cb12ce088739b234c8b82e1fbc0542a382cfc269@2026-12-04T10:12:10Z (Gate 4; Gate-1 base the same SHA @10:09:29Z). Fire `world-1796378918-93572`. Over ration: google. Codex quota window `state=ok`, used 16.0% against 20.8% allowed (start margin 2.0 pp). Anthropic quota was unreadable, so the driver probed the lane, and the probe passed. `MISSION_ROUTING_NOTE` was empty.
+- Controller `claude:claude-opus-5-5` (tok: not reported to the controller).
+- Designer `claude:claude-opus-5-5`, planner `codex:gpt-6.2-sol` and executor `codex:gpt-6.2-sol`: resolved, not spawned (0 tok).
+- Evaluator Agent `sonnet` (`agent-tool`): Gate 2 58,687 tok; the record judge's tokens are in the follow-through. Generator ≠ judge: opus controller, sonnet judge. No fallbacks.
+- Quorum: none (no doc). Metered $0.
+
+**Ruled out:**
+- Picking 150, 151, 156, 243, 258, 269, 272, 273, 274, 275, 276, 277, 286, 288 or 289, for the measured reasons above.
+- Sprinting the 482/483 judge carries (R1-N1 to N3, F3 to F5, R1-F2): D-WORLD-109 (2) says log, not row, and rule (d) forbids side work.
+- Rotating the log: 23 live entries with this one, below about 40. The index was regenerated with `--index-only`.
+
+**Frictions (for the retro):** none new. Row 243's stale "NEXT for the loop" prose (476) is the iter-481 class: prose that outlives its measurement. The process fix already in the Repo Profile (loop scope comes from rulings and merged PRs) handled it, and the judge caught it independently.
+
+**Next:** answering any of D-WORLD-141, 142 or 143 unblocks loop work. For example, 143 = A leads to row 151 r5 (the ruling plus the narrow fixes verbatim), one re-quorum, then an S1 plan. Otherwise the idle fingerprint holds, and identical fires exit at the driver's pre-check until an input changes.
