@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/agentrun"
+	"github.com/sunholo-data/ailang-world/host/procbound"
 )
 
 // EffectWorkspaceExecLong is the effect name for the long-run exec lane
@@ -623,6 +624,17 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 			select {
 			case <-reaped:
 			case <-timer.C:
+				return
+			}
+			// Descendants can remain in the group until their new parent reaps them.
+			tick := time.NewTicker(10 * time.Millisecond)
+			defer tick.Stop()
+			for !procbound.GroupEmpty(pgid) {
+				select {
+				case <-timer.C:
+					return
+				case <-tick.C:
+				}
 			}
 		}
 	}()
@@ -718,7 +730,9 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 		m.mu.Unlock()
 		return nil, err
 	}
-	if _, err := gateWrite.WriteString("go\n"); err != nil {
+	// EPIPE means the gated sandbox exited before the command could run.
+	// The running record is durable, so let supervision collect its exit result.
+	if _, err := gateWrite.WriteString("go\n"); err != nil && !errors.Is(err, syscall.EPIPE) {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("broker: exec long: release gate: %w", err)
 	}
