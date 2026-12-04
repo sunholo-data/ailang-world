@@ -1682,3 +1682,106 @@ The agent-facing tools are S2.
 - the QUICKSTART section.
 
 It needs a plan from design r3 §6.2, not a new design, unless Mark redirects on #752. **Attended, Mark's:** restart worldd on the new binary and grant `Workspace.ExecLong` to use the lane; D-WORLD-141, D-WORLD-142, D-WORLD-143.
+
+## 483 — 2026-12-04 — row 145 `w-workspace-exec-long-run-lane` S2 LANDED (PR #819, merge `201ecf3c`): `workspace-exec-start` / `workspace-exec-collect` end to end under an explicit `Workspace.ExecLong` grant (published 17 → 19, default stays twelve), the real-srt launch gate proven on CI Linux; judge sonnet R1 PASS 90 → R2 PASS 93; one Linux-only test assertion fixed after PR CI [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. For daily OS v1 (D-WORLD-130, "a check longer than 9 s inside World"), an agent can now start a long check and collect it later:
+- `workspace-exec-start` (cost 1) and `workspace-exec-collect` (cost 0) are published se-tools transitions;
+- they are granted only by an explicit `Workspace.ExecLong@worktree` grant;
+- they are proven under real srt on darwin and Linux, through MCP, and replayed with zero spawns.
+
+Row 145's loop scope is done. The live use needs Mark's republish, a worldd restart and a grant.
+
+**Pick:** row 145 S2, the record-482 Next.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 130 rows, 3 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143); none filed or resolved this fire.
+- **Why row 145 S2:** it is loop-routable by ruling, not by log prose:
+  - D-WORLD-131 = A, with #797 merged;
+  - D-WORLD-84 = all A;
+  - S1 landed in #817.
+- **Independent check:** the Gate-2 evaluator (`agent-tool sonnet`, 46,300 tok) returned PICK row 145 S2, with rows 151, 269 and 273 Phase 3 parked on D-WORLD-143, 141 and 142.
+- **CLAIM** to controlplane: `inbox_1796364690039_e0e0dd04`.
+- **Gate 0:**
+  - `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+  - #752 had 0 allowlisted directives in 36 comments. The issue-scoped watermark is absent, so this was a DEGRADED whole-issue read.
+  - Step 6a: 0 crash notices (control 107:4).
+  - The previous fire's slot verdict was REAPED at gate-5, after its record (#818) merged and its #752 report posted.
+- **Gate 1:** base `5191913f` (the iteration-482 record merge); dev CI 4/4; all 14 skill files match `ailang` origin/dev; no open PRs.
+
+**Routing evidence:** base=201ecf3ca070cc76816f7915ab4d6ede7720b938@2026-12-04T09:25:55Z (Gate 1 base `5191913f5a0cc915236680e79c26d2244291141b`@2026-12-04T06:09:43Z). Fire `world-1796364519-79784`. Over ration: google. Codex quota was 13.0% used against 17.5% allowed; the lane probe returned rc=0.
+- **Resolver output:**
+  - planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin`;
+  - executor `recipe codex:gpt-6.2-sol declared:provider-pin`;
+  - evaluator `agent-tool sonnet declared:alias-pin`.
+- **The designer was not spawned.** Design r3 is FINAL and its quorum artifact exists (`w-workspace-exec-long-run-lane-2026-12-04T01-42-53Z`). S2 is a plan from §6.2.
+- **Every role the routing table names was spawned on its resolved lane.**
+  - Planner and executor: `codex exec` through `mission_scoped_run.sh codex-role`.
+  - Evaluator: the Agent tool, model sonnet. It ran at Gate 2, then for R1 and R2, each round in its own judge slot.
+  - No fallbacks.
+- **Token use:**
+  - controller `claude-opus-5-5`: not reported
+  - planner `codex:gpt-6.2-sol`: 656,404
+  - executor `codex:gpt-6.2-sol`: 32,967 (attempt 1, refused) + 63,864 (attempt 2)
+  - evaluator Agent `sonnet`: Gate 2 46,300; R1 103,133; R2 32,512
+- **Metered:** $0.00 (no quorum this fire).
+
+**Plan** (`eab365a6`, codex): `w-workspace-exec-long-run-lane-s2-sprint-plan.md` + `sprint_w-workspace-exec-long-run-lane-s2.json`.
+- PLAN_STATUS FINAL, outcome A.
+- 10 increments: M1, M2, M3, M4, M5a–M5e, M6.
+- 1,734 changed lines (+1,697/−37, 32 files), against the design's ~1,800.
+- Se-tools named tests 911 → 990 → 1,048; verifygate counts 38/36 → 40/38.
+- 56/56 local mutants killed, 12 pending outside. The apply rehearsal returned FINAL_APPLY_RC 0.
+
+**Execution:**
+- **Attempt 1 refused** ("expected detached HEAD", FINAL_APPLY_RC 2). The controller had acquired exec-1 on the sprint branch, while the plan's apply fence requires a detached HEAD. The controller detached it and re-ran (friction 1).
+- **Attempt 2:** FINAL_APPLY_RC 0, with every APPLY_OK / ACCEPT_OK / SNAPSHOT_OK.
+- **Commits:** the controller built one commit per increment (`f58d4359` … `dc5f67bd`), each passing its own commit fence. The final tree is byte-identical to the executor's last stage.
+- **Outside the sandbox, on the final stage:**
+  - new_red=[] on the paired whole-package legs (`cmd/world-publish`, broker, coordinator, daemon, verifygate, why), the real-srt pair, real-binary MCP, `-race` daemon/broker, Python floor/trial, `verify_ail`, lawratchet, context-roots, subprocess-guard, session-roots, bench-smoke, and the gate0/gate1/queue instruments;
+  - `kernel-mutation-controls` was red at base and stage alike (pre-existing);
+  - the one new red was `cmd/ailang-worldd` `TestDemoSeedProofStage/{safe-refusal,lost-response-after-commit}` on the stage arm at load ~15. Run alone, base passed 1/1 and stage 3/3. It was handed to the judge.
+- **Named mutants outside:** 10 KILLED. E03 and E06 came back INSTRUMENT, but the altered logs show both named assertions fired (`exec_long_srt_test.go:240` exit=125 want=0; `handlers_exec_srt_test.go:645` "sandbox allowed metadata write"). They are counted as KILLED-by-log-read. The classifier misses markers in subtest output (friction 2).
+- **Controller CI-derived gates:** semantic-share check, contract ratchet 3 → 3, and the email gate with its self-test all returned rc 0. Secret scans were clean, and there are no closing keywords.
+
+**Judge** (sonnet, each round in its own judge slot):
+- **R1 PASS 90** on `dc5f67bd`, 0 blocking:
+  - 22 of its own mutants, all KILLED: the MCP binding, owner check, collect budget, live replay, pool admission, settings target, read fence, stdin, index write fence, the `why` op/link, preset opt-in, declared cost, access row, and the `.ail` laws (run_id length and alphabet, wait bound, cancel type, optional-key omission, start op, cwd);
+  - rule-3o reversals: M5c/M5d have no production change, so it defended them by mutating the earlier code they guard, and they went red. M5e: with the `why.go` wiring disabled, the E2E test goes red at `exec_long_mcp_test.go:148`;
+  - census: 19 published, the default 12 unchanged, no `sePresetGrants` hunk;
+  - Z3 `verified` for all 15 functions, none skipped;
+  - item 7 (`TestDemoSeedProofStage`): it ran base and stage twice each at load 15–21 and all passed (4.5–6.3 s against a 30 s bound). It judged the red load-induced and not caused by the diff.
+- **PR CI went red on Linux** (run 47301607361), in `TestExecLongSrtConfinementMatrix`. Bubblewrap does not mount the live gitdir, so git prints "gitfile does not point to a valid repository" where darwin Seatbelt prints "not a git repository". Both exit 128. The Linux launch gate (R-145-12) PASSED on the same run, for both release arms.
+- **Round-2 fix:** `6ea3cda7`, controller, test only. The assertion accepts either message, and the `git:128` stdout check is unchanged. It passes on darwin with real srt; vet passes natively and with `GOOS=linux`.
+- **R2 PASS 93** on `6ea3cda7`, 0 blocking:
+  - with the read fence emptied it is KILLED at `read:allowed`;
+  - with the read fence emptied and the matrix loop disabled, the git assertion alone goes red (`git:0`), so the widened assertion does not admit a breach;
+  - the Linux message was confirmed from the CI log.
+
+**CI:**
+- PR #819: `dc5f67bd` red on the Linux text above; `6ea3cda7` 4/4 success (run 47303677665).
+- Merged `--match-head-commit` → `201ecf3c`. Merge CI 4/4 success at attempt 1 (run 47306412194) → **LANDED**.
+
+**Ruled out:**
+- A new design round: r3 §6.2 is FINAL and S2 needed only a plan.
+- Treating the Linux red as a flake: it is deterministic platform text, fixed in the test.
+- Routing the test-only assertion fix to the executor: it changes no production code, and a second judge round reviewed the controller's change independently.
+- Attributing `TestDemoSeedProofStage` to the diff: alone and under the judge's re-runs it passes on both trees.
+
+**Logged, not sprinted:**
+- R1-N1: `TestWhyExecLongStartJoinsByRunIDAndEpisode` covers only the helpers. The wiring is guarded only by the real-binary test.
+- R1-N2: `why.go:887` silently omits the `exec-long-start` link when the start is outside the scan budget.
+- R1-N3: `TestSeToolsGateArmsAreLoadBearing` exceeds the 10-minute `go test` default under heavy load.
+- Carries from 482: F3, F4, F5 and R1-F2.
+
+**Frictions (for the retro):**
+1. **The controller acquired the executor slot on a branch, while the plan's apply fence requires a detached HEAD.** One codex attempt (32,967 tok) was wasted. Acquire exec slots without a branch, and create the branch after the commit build.
+2. **The named-mutant classifier misses assertion markers printed in subtest output.** Two real kills came back INSTRUMENT and needed a hand log read.
+3. **Linux-only platform text again passed every local macOS gate and R1, and only PR CI caught it** (the third Linux-only catch in two fires, after 482's two). The design had predicted the Linux arm as unmeasured (R-145-12). A Linux outside leg would close the gap.
+4. **`TestDemoSeedProofStage` is load-sensitive in the whole-package arm** (load ~15). It is rig-only and skips in CI.
+5. **The previous fire's slot verdict was REAPED at gate-5,** after its record and report had already landed. No work was lost.
+
+**Next:** row 145's loop scope is done. Its remaining items are Mark's:
+- republish transitions;
+- restart worldd on the new binary and grant `Workspace.ExecLong=worktree:N`;
+- the M6 live re-measure, where an episode runs `go test ./...` and `verify_ail.sh` through the lane.
+
+Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and D-WORLD-142. The next fire re-derives Gate 2 from rulings and merged PRs. If no row is loop-routable, it writes a rule (d) block report, unless Mark redirects on #752.
