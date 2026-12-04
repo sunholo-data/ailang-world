@@ -339,7 +339,7 @@ func Run(r Reader, t Target, o Options) (a Answer) {
 		fmt.Fprintf(&stderr, "ailang-worldd why: %v\n", err)
 		return Answer{Exit: exitUsage}
 	}
-	ch, err := r.BuildChain(e, t.Result)
+	ch, err := r.buildChain(e, t.Result, o.Scan)
 	if err != nil {
 		fmt.Fprintf(&stderr, "ailang-worldd why: %v\n", err)
 		return Answer{Exit: exitUsage}
@@ -750,6 +750,10 @@ func failNote(ok bool, why string) string {
 // buildChain renders and checks one entry's provenance chain. result is the
 // caller's result bytes (why - / --result), or nil.
 func (r Reader) BuildChain(e Entry, result []byte) (Chain, error) {
+	return r.buildChain(e, result, ScanDefault)
+}
+
+func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 	ch := Chain{Entry: e.Header.EntryIndex, OK: true}
 	h, err := r.Health()
 	if err != nil {
@@ -880,6 +884,14 @@ func (r Reader) BuildChain(e Entry, result []byte) (Chain, error) {
 			ch.Links[len(ch.Links)-1].Worktree = delta
 			ch.Links[len(ch.Links)-1].Protected = protected
 			ch.Links[len(ch.Links)-1].ExecResult = execResult
+			if recOK && okAll && d.Allowed && !d.Failed && d.Effect == broker.EffectWorkspaceExecLong &&
+				d.Scope == broker.WorkspaceScope && d.Cost == 0 && rec.SkillID == "workspace-exec-collect" {
+				if runID := execLongCollectID(req.Payload); runID != "" {
+					if start, found := r.execLongStart(e.Header.EntryIndex, rec.EpisodeID, runID, scan); found {
+						ch.add("exec-long-start", true, start.EntryHash, "entry %d, run_id %s", start.Header.EntryIndex, runID)
+					}
+				}
+			}
 		}
 	}
 

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/procbound"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
+	"github.com/sunholo-data/ailang-world/host/why"
 )
 
 const (
@@ -133,6 +135,17 @@ func TestExecLongMCPEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.f.root, "ep1", "result.txt")); !os.IsNotExist(err) {
 		t.Fatalf("long run changed live worktree: %v", err)
+	}
+	reader := why.Reader{Ctx: boundedTestContext(t), Get: func(ctx context.Context, path string) (int, []byte, error) {
+		req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		r.d.Handler().ServeHTTP(w, req)
+		return w.Code, w.Body.Bytes(), nil
+	}}
+	answer := why.Run(reader, why.Target{Kind: "index", Index: before + 1}, why.Options{Scan: 10})
+	if answer.Exit != 0 || !strings.Contains(answer.Stdout, "exec-long-start") ||
+		!strings.Contains(answer.Stdout, fmt.Sprintf("entry %d, run_id %s", before, id)) {
+		t.Fatalf("why collect link: %+v", answer)
 	}
 }
 
