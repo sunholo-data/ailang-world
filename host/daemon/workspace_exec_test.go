@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ import (
 // stubExecSandbox archives a minimal srt-shaped tree run by a pass-through
 // stub node (`shift 4; exec "$@"`): the trampoline runs unsandboxed, which
 // is all the wiring needs to show.
-func stubExecSandbox(t *testing.T, stateDir string) *broker.ExecSandbox {
+func stubExecSandbox(t *testing.T, stateDir string, launchLog ...string) *broker.ExecSandbox {
 	t.Helper()
 	dir := canonicalTemp(t)
 	nm := filepath.Join(dir, "node_modules")
@@ -35,7 +36,11 @@ func stubExecSandbox(t *testing.T, stateDir string) *broker.ExecSandbox {
 	cli := "// stub cli\n"
 	writeFile(t, filepath.Join(pkg, "dist", "cli.js"), cli)
 	node := filepath.Join(dir, "stub-node")
-	if err := os.WriteFile(node, []byte("#!/bin/sh\nshift 4\nexec \"$@\"\n"), 0o755); err != nil {
+	script := "#!/bin/sh\n"
+	if len(launchLog) == 1 {
+		script += fmt.Sprintf("printf 'launch\\n' >> %q\n", launchLog[0])
+	}
+	if err := os.WriteFile(node, []byte(script+"shift 4\nexec \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(cli))
