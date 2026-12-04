@@ -202,3 +202,43 @@ s.once('error', e => console.log('network:' + e.code));
 		t.Fatalf("confinement changed fixture or lacked inside control: before=%v after=%v delta=%+v", before, after, matrix.WorktreeDelta)
 	}
 }
+
+func TestExecLongSrtLaunchGate(t *testing.T) {
+	f := execLongRealFixture(t, func(map[string]any, *execFixture) {}, nil)
+	for _, release := range []bool{false, true} {
+		t.Run(fmt.Sprintf("release=%t", release), func(t *testing.T) {
+			marker := filepath.Join(f.worktree, "gate-marker")
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			args := buildExecLaunch(f.sandbox.CLI(), f.h.settingsPath, f.h.childEnv(),
+				[]string{"/bin/sh", "-ec", "printf gated > gate-marker"}, execLongTrampoline)
+			cmd := exec.CommandContext(ctx, f.sandbox.Node, args...)
+			cmd.Dir, cmd.Env = f.worktree, execHostEnv()
+			input, gate, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer input.Close()
+			defer gate.Close()
+			cmd.Stdin = input
+			wantExit, wantFile := 125, "<absent>"
+			if release {
+				if _, err := gate.WriteString("go\n"); err != nil {
+					t.Fatal(err)
+				}
+				wantExit, wantFile = 0, "gated"
+			}
+			if err := gate.Close(); err != nil {
+				t.Fatal(err)
+			}
+			out, err := cmd.CombinedOutput()
+			exit := -1
+			if cmd.ProcessState != nil {
+				exit = cmd.ProcessState.ExitCode()
+			}
+			if ctx.Err() != nil || exit != wantExit || fileState(marker) != wantFile {
+				t.Fatalf("real srt stdin gate: exit=%d want=%d marker=%q want=%q: %v %s", exit, wantExit, fileState(marker), wantFile, err, out)
+			}
+		})
+	}
+}

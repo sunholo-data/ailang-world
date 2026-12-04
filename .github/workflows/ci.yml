@@ -273,7 +273,7 @@ jobs:
           tests="TestExecSrtGoTest TestExecSrtExitStatusAndArgv TestExecSrtRefusalsSpawnNothing TestExecSrtConfinementMatrix TestExecSrtGitHeadIsNotWritable TestExecSrtTimeoutKillsTheGroup TestExecSrtPycacheStaysOutOfTheWorktree TestExecSrtProfileEnvNeverReachesTheHostNode"
           tests="$tests TestExecSrtStartupProbePasses TestExecSrtProbeRefusesAPackageOnlySandbox TestExecProbePassThroughShimFailsEveryConfinementArm TestExecProbeNoopShimFailsArm1 TestExecProbeZeroShimFailsArm5 TestExecProbeFailingToolchainFailsArm7 TestExecProbeMissingClientFailsTheRefusalArms TestQuickstartSection10ProfilesLoad"
           tests="$tests TestExecProbeReverseLegJudge TestExecProbeReverseLegChattyForeignHolderIsRetried TestExecProbeReverseLegExhaustionRefusesDistinctly TestExecProbeReverseLegRealReachSurvivesAForeignAttempt TestExecProbeReverseLegNoTokenIsNotRetried TestExecProbeForeignListenerOnTheReversePortDoesNotRefuse TestExecProbeReverseLegSilentHolderRefusesSticky TestExecProbeReverseDialErrIsSilent TestExecProbeReversePollRecordsConnectReset TestExecProbeReverseHelloWaitBounds TestExecProbeReversePollCadence TestExecProbeChildListenerDrainsTheHello TestExecProbeNet6BoundBeforeAnyPick TestExecProbeNet6BindSiteIsBeforeTheFanOut TestExecProbeNet6ForeignDialIsRetriedNotRefused TestExecProbeNet6ChildOrSilentAcceptStillFails TestExecProbeNet6ForeignEveryAttemptRefuses TestExecProbeNet6DialClassifier"
-          tests="$tests TestExecStartupRefusalTable TestExecSrtMCPEndToEnd TestExecSrtMCPGrantAndBudget TestExecSrtReplayIsByteEqual TestExecSrtWorktreeDelta"
+          tests="$tests TestExecStartupRefusalTable TestExecSrtMCPEndToEnd TestExecSrtMCPGrantAndBudget TestExecSrtReplayIsByteEqual TestExecSrtWorktreeDelta TestExecLongSrtStartCollect TestExecLongSrtConfinementMatrix TestExecLongSrtLaunchGate TestExecSrtIndexWriteRefused"
           log="$RUNNER_TEMP/exec-srt-verbose.log"
           rc=0
           go test ./host/broker/ ./host/daemon/ -count=1 -p 1 -timeout 600s -v \
@@ -281,8 +281,11 @@ jobs:
           cat "$log"
           [ "$rc" -eq 0 ] || exit "$rc"
           for t in $tests; do
-            grep -q -- "^--- PASS: $t " "$log" \
-              || { echo "::error::$t did not PASS on linux (SKIP?)"; exit 1; }
+            if ! grep -q -- "^--- PASS: $t " "$log" ||
+               grep -q -- "^--- SKIP: $t " "$log"; then
+              echo "::error::$t did not PASS without SKIP on linux"
+              exit 1
+            fi
           done
           grep -q -- "^    --- PASS: TestExecStartupRefusalTable/probe-package-only " "$log" \
             || { echo "::error::TestExecStartupRefusalTable/probe-package-only did not PASS on linux (SKIP?)"; exit 1; }
