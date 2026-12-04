@@ -1843,5 +1843,5 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 
 **Follow-through (record judge):** Agent `sonnet`, fresh read-only context (57,556 tok, 5 tool calls), on `8b24ce85`: **PASS 91, 0 blocking.**
 - It re-derived the NONE pick, the rotation integrity (3 stamps; the 481 line is byte-identical in the archive), the dashboard's three decision rows against the ledger, and the format checks.
-- Non-blocking: it could not check the "already reported" transcript notices or the `5191913f` base from the diff alone. The controller had verified both: log entries 476–480 report the same five notices, and 483's Gate-1 line records base `5191913f`.
+- Non-blocking: it could not check the "already reported" transcript notices or the `5191913f` base from the diff alone. The controller had verified both: log entries 477–480 report the same five notices, and 483's Gate-1 line records base `5191913f`.
 - Gate-2 judge 58,687 tok + record judge 57,556 tok = 116,243 evaluator tok this fire.
