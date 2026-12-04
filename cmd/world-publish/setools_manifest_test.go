@@ -64,6 +64,7 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 		"workspace-search": "Workspace.Read", "workspace-list": "Workspace.Read",
 		"skill-list": "Ailang.Discover", "skill-read": "Ailang.Discover",
 		"episode-status": "Workspace.Read", "workspace-diff": "Workspace.Read", "world-history": "Workspace.Read",
+		"workspace-exec-start": "Workspace.ExecLong", "workspace-exec-collect": "Workspace.ExecLong",
 	}
 	if len(rev.Entries) != len(want) {
 		t.Fatalf("published %d descriptors, want %d", len(rev.Entries), len(want))
@@ -89,6 +90,9 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 		}
 		access := transitionreg.EffectRequirement{Effect: effect, Scope: scope, Cost: 0}
 		declared := []transitionreg.EffectRequirement{{Effect: effect, Scope: scope, Cost: 1}}
+		if d.ID == "workspace-exec-collect" {
+			declared[0].Cost = 0
+		}
 		if d.ID == "ailang-run" {
 			// Row 135 (§4.2 L3): the Env and Net runs are their own effects.
 			declared = append(declared,

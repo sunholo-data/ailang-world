@@ -1287,5 +1287,104 @@
         "cost": 1
       }
     ]
+  },
+  {
+    "id": "workspace-exec-start",
+    "title": "Start a long workspace command",
+    "description": "Start a long-capable operator-profile command on an isolated snapshot. Uses the workspace-exec command and argument grammar. Start, keep working, then collect with wait_ms ≤ 8000 using the returned run_id. Costs one Workspace.ExecLong unit. Every admitted call records its effect.",
+    "transitionFnFile": "packages/se-tools/se_tools/exec_start.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "command": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "The id of one command in the operator's exec profile, e.g. \"test\""},
+        "args": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "maxItems": 16,
+          "description": "Arguments matched against the command's grammar; at most 16, each 1 to 512 bytes, no NUL"
+        }
+      },
+      "required": ["command"],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "status": {"type": "string", "enum": ["running"]},
+        "snapshot_digest": {"type": "string"},
+        "started_at_ms": {"type": "integer"},
+        "cap_ms": {"type": "integer"},
+        "argv": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "profile": {"type": "object", "description": "The profile command that ran: {project, digest, command, argv0_sha256}"},
+        "sandbox": {"type": "object", "description": "The sandbox it ran in: {runtime, version, cli_sha256, settings_digest, read_fence, network}"},
+        "ok": {"type": "boolean"},
+        "refused": {"type": "string", "description": "Why the call was refused (plan, profile, grammar or handler)"},
+        "world": {"type": "object", "description": "World's provenance: the plan ref and the effect record refs"}
+      },
+      "required": ["world"]
+    },
+    "access": {"effect": "Workspace.ExecLong", "scope": "worktree", "cost": 0},
+    "declaredEffects": [{"effect": "Workspace.ExecLong", "scope": "worktree", "cost": 1}]
+  },
+  {
+    "id": "workspace-exec-collect",
+    "title": "Collect or cancel a long workspace command",
+    "description": "Collect the status or final result of a long command in this episode. Start, keep working, then collect with wait_ms ≤ 8000. Omit wait_ms for an immediate poll. Set cancel to true to cancel the run. Each collect costs zero Workspace.ExecLong units and records its effect.",
+    "transitionFnFile": "packages/se-tools/se_tools/exec_collect.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "wait_ms": {"type": "integer", "minimum": 0, "maximum": 8000, "default": 0},
+        "cancel": {"type": "boolean", "default": false}
+      },
+      "required": ["run_id"],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "status": {"type": "string", "enum": ["running", "finished", "timed_out", "cancelled", "abandoned"]},
+        "elapsed_ms": {"type": "integer"},
+        "reason": {"type": "string"},
+        "result": {
+          "type": "object",
+          "properties": {
+            "exit_code": {"type": ["integer", "null"]},
+            "timed_out": {"type": "boolean"},
+            "limit": {"type": ["string", "null"]},
+            "duration_ms": {"type": "integer"},
+            "stdout": {"type": "string"},
+            "stdout_bytes": {"type": "integer"},
+            "stdout_truncated": {"type": "boolean"},
+            "stdout_sha256": {"type": "string"},
+            "stderr": {"type": "string"},
+            "stderr_bytes": {"type": "integer"},
+            "stderr_truncated": {"type": "boolean"},
+            "stderr_sha256": {"type": "string"},
+            "argv": {
+              "type": "array",
+              "items": {"type": "string"}
+            },
+            "profile": {"type": "object", "description": "The profile command that ran: {project, digest, command, argv0_sha256}"},
+            "sandbox": {"type": "object", "description": "The sandbox it ran in: {runtime, version, cli_sha256, settings_digest, read_fence, network}"},
+            "worktree_delta": {"type": "object"},
+            "protected": {"type": "object"}
+          },
+          "required": ["exit_code", "timed_out", "limit", "duration_ms", "stdout", "stdout_bytes", "stdout_truncated", "stdout_sha256", "stderr", "stderr_bytes", "stderr_truncated", "stderr_sha256", "argv", "profile", "sandbox"]
+        },
+        "ok": {"type": "boolean"},
+        "refused": {"type": "string", "description": "Why the call was refused (plan, profile, grammar or handler)"},
+        "world": {"type": "object", "description": "World's provenance: the plan ref and the effect record refs"}
+      },
+      "required": ["world"]
+    },
+    "access": {"effect": "Workspace.ExecLong", "scope": "worktree", "cost": 0},
+    "declaredEffects": [{"effect": "Workspace.ExecLong", "scope": "worktree", "cost": 0}]
   }
 ]

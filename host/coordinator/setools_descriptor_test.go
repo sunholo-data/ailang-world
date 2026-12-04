@@ -22,7 +22,7 @@ var descriptorFloorIDs = []string{"ailang-check", "ailang-cli", "ailang-edit", "
 // descriptorAddedIDs are the tools added after the baseline: row 191a's
 // ailang-delete, row 228's workspace tools, row 272's skills, and row 273's episode context. Each is
 // checked field by field in TestSeToolsDescriptorCompaction.
-var descriptorAddedIDs = []string{"ailang-delete", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-list", "workspace-search", "world-history"}
+var descriptorAddedIDs = []string{"ailang-delete", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-exec-collect", "workspace-exec-start", "workspace-list", "workspace-search", "world-history"}
 
 // applyPostBaselineRows patches the immutable baseline with the reviewed
 // non-description changes made after it, each written out here independently
@@ -119,6 +119,35 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 			(id == "skill-read" && (len(props) != 2 || props["name"] == nil || props["max_chars"] == nil ||
 				!reflect.DeepEqual(gotInput["required"], []any{"name"}))) {
 			t.Errorf("%s skill descriptor arguments: %v", id, gotInput)
+		}
+	case "workspace-exec-start", "workspace-exec-collect":
+		start := id == "workspace-exec-start"
+		cost, file := float64(0), "exec_collect.ail"
+		schema := `{"type":"object","properties":{"run_id":{"type":"string","pattern":"^[0-9a-f]{32}$"},"wait_ms":{"type":"integer","minimum":0,"maximum":8000,"default":0},"cancel":{"type":"boolean","default":false}},"required":["run_id"],"additionalProperties":false}`
+		if start {
+			cost, file = 1, "exec_start.ail"
+			schema = `{"type":"object","properties":{"command":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,31}$","description":"The id of one command in the operator's exec profile, e.g. \"test\""},"args":{"type":"array","items":{"type":"string","minLength":1},"maxItems":16,"description":"Arguments matched against the command's grammar; at most 16, each 1 to 512 bytes, no NUL"}},"required":["command"],"additionalProperties":false}`
+		}
+		var want map[string]any
+		if err := json.Unmarshal([]byte(schema), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(e["inputSchema"], want) {
+			t.Errorf("%s descriptor input: %v", id, e["inputSchema"])
+		}
+		access := map[string]any{"effect": "Workspace.ExecLong", "scope": "worktree", "cost": float64(0)}
+		declared := []any{map[string]any{"effect": "Workspace.ExecLong", "scope": "worktree", "cost": cost}}
+		if !reflect.DeepEqual(e["access"], access) || !reflect.DeepEqual(e["declaredEffects"], declared) {
+			t.Errorf("%s descriptor triples: %v / %v", id, e["access"], e["declaredEffects"])
+		}
+		out := e["outputSchema"].(map[string]any)
+		props := out["properties"].(map[string]any)
+		if e["transitionFnFile"] != "packages/se-tools/se_tools/"+file ||
+			!strings.Contains(strings.ToLower(fmt.Sprint(e["description"])), "start, keep working, then collect with wait_ms ≤ 8000") ||
+			!reflect.DeepEqual(out["required"], []any{"world"}) || props["run_id"] == nil || props["status"] == nil ||
+			(start && (props["snapshot_digest"] == nil || props["started_at_ms"] == nil || props["cap_ms"] == nil)) ||
+			(!start && (props["elapsed_ms"] == nil || props["result"] == nil)) {
+			t.Errorf("%s descriptor source, output or polling guidance: %v", id, e)
 		}
 	case "world-history":
 		var want map[string]any
