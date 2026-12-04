@@ -137,12 +137,12 @@ func configureStubExec(t *testing.T, d *Daemon, f wsFixture) {
 	d.workspace.exec = &workspaceExec{profile: execProfile(t), sandbox: stubExecSandbox(t, f.stateDir)}
 }
 
-// requireOnlyExec fails unless the registry is exactly [Workspace.Exec]: the
+// requireOnlyExec fails unless the registry is exactly the two exec effects: the
 // AILANG family is refused and the exec family is bound (row 152 AC1.5).
 func requireOnlyExec(t *testing.T, reg broker.Registry) {
 	t.Helper()
-	if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec {
-		t.Fatalf("registry = %v, want exactly [%s]", names, broker.EffectWorkspaceExec)
+	if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec+","+broker.EffectWorkspaceExecLong {
+		t.Fatalf("registry = %v, want exactly [%s %s]", names, broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
 	}
 }
 
@@ -1016,7 +1016,7 @@ func TestWorkspacePackageCacheCoversLock(t *testing.T) {
 			}
 			requireOnlyExec(t, reg)
 			if f.summaries(t) != 0 {
-				t.Fatalf("registry = %v, summaries %d, want only Workspace.Exec and 0", registryNames(reg), f.summaries(t))
+				t.Fatalf("registry = %v, summaries %d, want only the exec effects and 0", registryNames(reg), f.summaries(t))
 			}
 			want := strings.ReplaceAll(tc.want, "%DIR%", f.pkgcacheDir())
 			if n := strings.Count(log.String(), "\n"); n != 1 || (tc.exact && log.String() != want) || (!tc.exact && !strings.Contains(log.String(), want)) {
@@ -1051,9 +1051,9 @@ func TestWorkspacePackageCacheLockFIFOIsRefusedPromptly(t *testing.T) {
 	go func() { done <- d.workspace.registry("ep1") }()
 	select {
 	case reg := <-done:
-		if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec ||
+		if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec+","+broker.EffectWorkspaceExecLong ||
 			!strings.Contains(log.String(), `does not cover episode "ep1": lock `) || !strings.Contains(log.String(), "is not a regular file") {
-			t.Fatalf("registry %v, log %q, want only Workspace.Exec and a not-a-regular-file refusal", names, log.String())
+			t.Fatalf("registry %v, log %q, want only the exec effects and a not-a-regular-file refusal", names, log.String())
 		}
 		requireExecRunsIn(t, reg, filepath.Join(f.root, "ep1"))
 	case <-time.After(2 * time.Second):

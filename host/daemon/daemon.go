@@ -295,11 +295,13 @@ type Config struct {
 	PresetsDir string
 	// AppsDir (row 274 M1) is the read-only local app catalog of <name>.json manifests
 	// surfaced on GET /surface/apps.json; World never writes here.
-	AppsDir             string
-	ExecEpisodeProjects []string
-	ExecSandbox         string
-	ExecNode            string
-	ExecMaxOutputBytes  int64
+	AppsDir               string
+	ExecEpisodeProjects   []string
+	ExecSandbox           string
+	ExecNode              string
+	ExecMaxOutputBytes    int64
+	ExecLongMaxMS         int
+	ExecLongMaxConcurrent int
 	// WorkspaceModuleRoot and WorkspaceEpisodeModuleRoots
 	// (`--workspace-module-root REL`, `--workspace-episode-module-root EP=REL`;
 	// row 141 M1) make <workspace-root>/<episode>/REL the AILANG sandbox and
@@ -1341,21 +1343,30 @@ func (d *Daemon) Serve() error { return d.srv.Serve(d.ln) }
 // hard-closed and a non-nil error is returned so the caller can exit non-zero.
 // The drain is never unbounded.
 func (d *Daemon) Shutdown() error {
-	if d.workspace != nil && d.workspace.exec != nil && d.workspace.exec.toolState != nil {
-		d.workspace.exec.toolState.Close()
-	}
+	d.closeWorkspaceExec()
 	return drain(d.srv, d.drainTimeout)
 }
 
 // Close releases writer authority by closing the store (which releases the
 // cross-process writer lock).
 func (d *Daemon) Close() error {
-	if d.workspace != nil && d.workspace.exec != nil && d.workspace.exec.toolState != nil {
-		d.workspace.exec.toolState.Close()
-	}
+	d.closeWorkspaceExec()
 	d.stopSurfaceFollow()
 	d.stopTemplateMaintenance()
 	return d.store.Close()
+}
+
+func (d *Daemon) closeWorkspaceExec() {
+	if d.workspace == nil || d.workspace.exec == nil {
+		return
+	}
+	exec := d.workspace.exec
+	if exec.long != nil {
+		exec.long.Shutdown()
+	}
+	if exec.toolState != nil {
+		exec.toolState.Close()
+	}
 }
 
 // shutdowner is the http.Server subset drain needs. It exists so the
