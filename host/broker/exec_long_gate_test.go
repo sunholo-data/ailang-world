@@ -1,0 +1,107 @@
+package broker
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/agentrun"
+)
+
+func gatedFixture(t *testing.T, marker string) (*execLongFixture, ExecLongStartRequest) {
+	t.Helper()
+	f := newExecLongFixture(t, func(p map[string]any) {
+		p["commands"].(map[string]any)["quick"] = map[string]any{
+			"argv":            []any{"/bin/sh", "-c", "wc -c > " + shellQuote(marker)},
+			"long_timeout_ms": 30000,
+		}
+	}, ExecLongManagerConfig{})
+	return f, f.startReq(t, "ep", "quick")
+}
+
+func TestExecLongGateHoldsUntilRelease(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	f, req := gatedFixture(t, marker)
+	called := false
+	ctx := observeLong(t, func(event string, rec execLongRecord) error {
+		if event != "beforeRelease" {
+			return nil
+		}
+		called = true
+		if _, live := agentrun.ProcessIdentity(rec.PID); !live {
+			t.Fatal("gated child is not alive")
+		}
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("command ran before release: %v", err)
+		}
+		if onDisk := readLongRecord(t, execLongRecordPath(f.state, "ep", rec.RunID)); onDisk.Status != ExecLongStatusRunning {
+			t.Fatalf("release without durable running: %+v", onDisk)
+		}
+		return nil
+	})
+	res, err := f.mgr.Start(ctx, req)
+	if err != nil || !called {
+		t.Fatalf("never reached gate release: %+v, %v", res, err)
+	}
+	out, err := f.mgr.Collect(ctx, "ep", res.RunID, 8000, false)
+	if err != nil || out.Result == nil || out.Result.ExitCode == nil || *out.Result.ExitCode != 0 {
+		t.Fatalf("released command did not finish: %+v, %v", out, err)
+	}
+	if n := strings.TrimSpace(longRead(t, marker)); n != "0" {
+		t.Fatalf("command stdin had %s bytes after release", n)
+	}
+	args := strings.Split(longRead(t, filepath.Join(f.base, "stub.argv")), "\x00")
+	if len(args) < 11 || args[6] != execLongTrampoline || args[7] != "world-exec" ||
+		!strings.Contains(strings.Join(args[8:], " "), "wc -c") {
+		t.Fatalf("launch args: %q", args)
+	}
+}
+
+func TestExecLongStartDeadlineKillsGatedChild(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	f, req := gatedFixture(t, marker)
+	var gated execLongRecord
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithCancel(observeLong(t, func(event string, rec execLongRecord) error {
+		if event == "beforeRelease" {
+			gated = rec
+			cancel()
+		}
+		return nil
+	}))
+	defer cancel()
+	if out, err := f.mgr.Start(ctx, req); out != nil || !errors.Is(err, context.Canceled) || gated.PGID == 0 {
+		t.Fatalf("Start released after cancellation: %+v, %v", out, err)
+	}
+	requireLongGone(t, f, gated, marker)
+}
+
+func TestExecLongStartRefusesAfterDeadline(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	f, req := gatedFixture(t, marker)
+	ctx, cancel := context.WithCancelCause(boundedTestContext(t))
+	defer cancel(nil)
+	var intent execLongRecord
+	ctx = context.WithValue(ctx, execLongObserverKey{}, func(event string, rec execLongRecord) error {
+		if event == "intent" {
+			intent = rec
+		}
+		return nil
+	})
+	f.mgr.cloneFn = func(ctx context.Context, src, dst string, cap int64) error {
+		err := copySnapshotTree(ctx, src, dst, cap)
+		cancel(context.DeadlineExceeded)
+		return err
+	}
+	if out, err := f.mgr.Start(ctx, req); out != nil || !errors.Is(err, context.Canceled) ||
+		!errors.Is(context.Cause(ctx), context.DeadlineExceeded) || intent.RunID == "" {
+		t.Fatalf("Start did not refuse late snapshot: %+v, %v", out, err)
+	}
+	requireLongGone(t, f, intent, marker)
+	if _, err := os.Stat(filepath.Join(f.base, "stub.calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("sandbox node started despite expired caller: %v", err)
+	}
+}
