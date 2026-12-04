@@ -629,8 +629,8 @@ func TestExecLongShutdownAbandonsAndCleansUp(t *testing.T) {
 func TestExecLongFallbackCopyAndOutputCapture(t *testing.T) {
 	t.Run("fallback-copy-and-size-cap", func(t *testing.T) {
 		f := newExecLongFixture(t, nil, ExecLongManagerConfig{SnapshotMaxBytes: 1024})
-		f.mgr.cloneFn = func(_ context.Context, src, dst string, maxBytes int64) error {
-			return copySnapshotTree(src, dst, maxBytes)
+		f.mgr.cloneFn = func(_ctx context.Context, src, dst string, maxBytes int64) error {
+			return copySnapshotTree(_ctx, src, dst, maxBytes)
 		}
 		ctx := boundedTestContext(t)
 

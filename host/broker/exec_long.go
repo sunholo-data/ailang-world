@@ -68,6 +68,8 @@ const (
 	// execLongCancelWaitFloor is the minimum time Collect(cancel=true) waits
 	// for the process group kill + reap before returning, unless ctx expires first.
 	execLongCancelWaitFloor = 3 * time.Second
+
+	execLongRetention = 24 * time.Hour
 )
 
 // Long-run lifecycle states (§4.1).
@@ -223,6 +225,7 @@ type execLongRun struct {
 	status    string
 	reason    string
 	elapsedMS int64
+	endedAt   time.Time
 	result    *execResult
 }
 
@@ -380,6 +383,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 			Why:  fmt.Sprintf("long-run pool is full (%d/%d active)", m.activeCount, m.maxConcurrent),
 		}
 	}
+	m.pruneRunsLocked(time.Now())
 	m.activeCount++
 	m.activeByEpisode[req.Episode] = append(m.activeByEpisode[req.Episode], runID)
 	m.startingWg.Add(1)
@@ -457,7 +461,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	if err != nil {
 		return nil, fmt.Errorf("broker: exec long start: resolve snapshot: %w", err)
 	}
-	snapshotDigest, err := computeSnapshotDigest(snapshotCanon)
+	snapshotDigest, err := computeSnapshotDigest(ctx, snapshotCanon)
 	if err != nil {
 		return nil, fmt.Errorf("broker: exec long start: digest snapshot: %w", err)
 	}
@@ -546,6 +550,9 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	cmdExec.WaitDelay = pipeCloseGrace
 	cmdExec.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := cmdExec.Start(); err != nil {
 		return nil, execFailure(FailSandboxStart, "the sandbox could not be started", err, seen)
 	}
@@ -647,6 +654,7 @@ func (m *ExecLongManager) Collect(ctx context.Context, episode, runID string, wa
 	}
 
 	m.mu.Lock()
+	m.pruneRunsLocked(time.Now())
 	run, ok := m.runs[runID]
 	if !ok {
 		m.mu.Unlock()
@@ -854,10 +862,19 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 	run.status = status
 	run.reason = reason
 	run.elapsedMS = durationMS
+	run.endedAt = time.Now()
 	run.result = res
 	m.releaseSlotLocked(run.episode, run.runID)
 	close(run.done)
 	m.mu.Unlock()
+}
+
+func (m *ExecLongManager) pruneRunsLocked(now time.Time) {
+	for id, run := range m.runs {
+		if !run.endedAt.IsZero() && now.Sub(run.endedAt) > execLongRetention {
+			delete(m.runs, id)
+		}
+	}
 }
 
 func (m *ExecLongManager) releaseSlotLocked(episode, runID string) {
@@ -980,7 +997,7 @@ func snapshotWorktreeDir(ctx context.Context, src, dst string, maxBytes int64) e
 		}
 		removeSnapshotDir(dst)
 	}
-	return copySnapshotTree(src, dst, maxBytes)
+	return copySnapshotTree(ctx, src, dst, maxBytes)
 }
 
 func cloneAPFS(ctx context.Context, src, dst string) error {
@@ -1013,9 +1030,12 @@ func cloneAPFS(ctx context.Context, src, dst string) error {
 // copySnapshotTree recursively copies src to dst preserving directories,
 // regular file permissions, and symlinks without following symlinks. It stops
 // and returns *execSnapshotTooLargeError if total copied bytes exceed maxBytes.
-func copySnapshotTree(src, dst string, maxBytes int64) error {
+func copySnapshotTree(ctx context.Context, src, dst string, maxBytes int64) error {
 	var copied int64
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			return err
 		}
@@ -1058,14 +1078,14 @@ func copySnapshotTree(src, dst string, maxBytes int64) error {
 			var n int64
 			if maxBytes > 0 {
 				rem := maxBytes - copied
-				n, err = io.Copy(out, io.LimitReader(in, rem+1))
+				n, err = io.Copy(out, io.LimitReader(snapshotReader{ctx, in}, rem+1))
 				if err == nil && n > rem {
 					_ = out.Close()
 					_ = in.Close()
 					return &execSnapshotTooLargeError{Bytes: copied + n, Limit: maxBytes}
 				}
 			} else {
-				n, err = io.Copy(out, in)
+				n, err = io.Copy(out, snapshotReader{ctx, in})
 			}
 			closeErr := out.Close()
 			_ = in.Close()
@@ -1084,11 +1104,26 @@ func copySnapshotTree(src, dst string, maxBytes int64) error {
 	})
 }
 
+type snapshotReader struct {
+	ctx context.Context
+	in  io.Reader
+}
+
+func (r snapshotReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.in.Read(p)
+}
+
 // computeSnapshotDigest computes a deterministic "sha256:<hex>" over the
 // snapshot working tree in lexical order (skipping .git internals).
-func computeSnapshotDigest(root string) (string, error) {
+func computeSnapshotDigest(ctx context.Context, root string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			return err
 		}
@@ -1120,10 +1155,17 @@ func computeSnapshotDigest(root string) (string, error) {
 			if err != nil {
 				return err
 			}
-			sum, err := sha256File(p)
+			file, err := os.Open(p)
 			if err != nil {
 				return err
 			}
+			hash := sha256.New()
+			_, err = io.Copy(hash, snapshotReader{ctx, file})
+			_ = file.Close()
+			if err != nil {
+				return err
+			}
+			sum := hex.EncodeToString(hash.Sum(nil))
 			kind := "f"
 			if info.Mode().Perm()&0o111 != 0 {
 				kind = "x"
