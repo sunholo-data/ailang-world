@@ -40,6 +40,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/agentrun"
 )
 
 // EffectWorkspaceExecLong is the effect name for the long-run exec lane
@@ -212,7 +214,9 @@ type execLongRun struct {
 	snapshotDir       string // <cache>/runs/<run_id> (removed on reap/shutdown)
 	snapshotTree      string // <cache>/runs/<run_id>/tree
 	settingsPath      string
-	gitScope          gitScope // <state>/exec/<ep>.<proj>.<run_id>.srt.json
+	gitScope          gitScope
+	recordPath        string
+	record            execLongRecord // <state>/exec/<ep>.<proj>.<run_id>.srt.json
 	snapshotDigest    string
 	probe             *worktreeProbe
 	baseline          *protectedBaseline
@@ -228,6 +232,7 @@ type execLongRun struct {
 	elapsedMS int64
 	endedAt   time.Time
 	result    *execResult
+	recordErr error
 }
 
 // NewExecLongManager creates a bounded long-run execution manager.
@@ -391,7 +396,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	m.mu.Unlock()
 
 	committed := false
-	var cleanupSnapshotDir, cleanupSettingsPath, cleanupGitdir string
+	var cleanupSnapshotDir, cleanupSettingsPath, cleanupGitdir, recordPath string
 	defer func() {
 		if !committed {
 			removeSnapshotDir(cleanupGitdir)
@@ -400,6 +405,9 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 			}
 			if cleanupSettingsPath != "" {
 				_ = os.Remove(cleanupSettingsPath)
+			}
+			if recordPath != "" {
+				_ = os.Remove(recordPath)
 			}
 			m.mu.Lock()
 			m.releaseSlotLocked(req.Episode, runID)
@@ -439,16 +447,33 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	}
 
 	runDir := filepath.Join(cacheDir, "runs", runID)
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
-		return nil, execFailure(FailExecCache, "the run snapshot directory cannot be created", err, seen)
-	}
-	cleanupSnapshotDir = runDir
-	snapshotTree := filepath.Join(runDir, "tree")
-
+	settingsPath := filepath.Join(stateCanon, "exec", req.Episode+"."+profile.Project+"."+runID+".srt.json")
 	gitBase, err := captureSnapshotGitBase(ctx, worktreeCanon)
 	if err != nil {
 		return nil, fmt.Errorf("broker: exec long start: capture snapshot git base: %w", err)
 	}
+	staged := execLongStaged{RunDir: runDir, SettingsPath: settingsPath, BaseSHA: gitBase.sha}
+	if gitBase.common != "" {
+		staged.GitDir = filepath.Join(stateCanon, "exec-runs", req.Episode, runID+".gitdir")
+	}
+	recordPath = execLongRecordPath(stateCanon, req.Episode, runID)
+	recordedArgv := append(append([]string(nil), cmd.Argv...), emitted...)
+	rec := execLongRecord{
+		Schema: execLongRecordSchema, RunID: runID, Episode: req.Episode,
+		Status: execLongIntent, Command: req.Command, Argv: recordedArgv,
+		Staged: staged, CreatedAtMS: time.Now().UnixMilli(),
+	}
+	if err := publishExecLongStart(ctx, recordPath, rec); err != nil {
+		return nil, err
+	}
+	cleanupSnapshotDir = runDir
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		return nil, execFailure(FailExecCache, "the run snapshot directory cannot be created", err, seen)
+	}
+	if err := observeExecLong(ctx, "mkdir", rec); err != nil {
+		return nil, err
+	}
+	snapshotTree := filepath.Join(runDir, "tree")
 
 	clone := m.cloneFn
 	if clone == nil {
@@ -470,7 +495,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	}
 	var scope gitScope
 	if gitBase.common != "" {
-		cleanupGitdir = filepath.Join(stateCanon, "exec-runs", req.Episode, runID+".gitdir")
+		cleanupGitdir = staged.GitDir
 		scope = gitScope{root: snapshotCanon, gitDir: cleanupGitdir, workTree: snapshotCanon}
 		if err := gitBase.init(ctx, scope); err != nil {
 			return nil, fmt.Errorf("broker: exec long start: initialize snapshot gitdir: %w", err)
@@ -495,7 +520,6 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 		readRoots = append(readRoots, r, real)
 	}
 
-	settingsPath := filepath.Join(stateCanon, "exec", req.Episode+"."+profile.Project+"."+runID+".srt.json")
 	settingsBytes, err := renderExecSettings(execSettingsSpec{
 		Worktree:      snapshotCanon,
 		Cache:         cacheDir,
@@ -556,7 +580,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	}
 	capture := newCaptureHeadTail(execHeadBytes, execTailBytes, maxOutput)
 	argvExec := append(append([]string{cmd.Argv0}, cmd.Argv[1:]...), emitted...)
-	launch := buildExecLaunch(sandbox.CLI(), settingsPath, buildExecChildEnv(cacheDir, profile), argvExec)
+	launch := buildExecLaunch(sandbox.CLI(), settingsPath, buildExecChildEnv(cacheDir, profile), argvExec, execLongTrampoline)
 
 	cmdExec := exec.Command(sandbox.Node, launch...)
 	cmdExec.Dir = cwd
@@ -566,14 +590,63 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	cmdExec.WaitDelay = pipeCloseGrace
 	cmdExec.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	gateRead, gateWrite, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer gateRead.Close()
+	defer gateWrite.Close()
+	cmdExec.Stdin = gateRead
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := cmdExec.Start(); err != nil {
 		return nil, execFailure(FailSandboxStart, "the sandbox could not be started", err, seen)
 	}
+	_ = gateRead.Close()
 	startedAt := time.Now()
 	pgid := cmdExec.Process.Pid
+	defer func() {
+		if !committed {
+			_ = killGroup(pgid)
+			_ = gateWrite.Close()
+			reaped := make(chan struct{})
+			go func() {
+				_ = cmdExec.Wait()
+				close(reaped)
+			}()
+			timer := time.NewTimer(2 * pipeCloseGrace)
+			defer timer.Stop()
+			select {
+			case <-reaped:
+			case <-timer.C:
+			}
+		}
+	}()
+	rec.PID, rec.PGID = pgid, pgid
+	rec.SpawnedAtMS = startedAt.UnixMilli()
+	birth, live := agentrun.ProcessIdentity(pgid)
+	if !live || birth == "" {
+		return nil, execFailure(FailSandboxStart, "cannot identify gated sandbox process", nil, seen)
+	}
+	rec.Birth = birth
+	if err := observeExecLong(ctx, "beforeGatedRecord", rec); err != nil {
+		return nil, err
+	}
+	rec.Status = execLongGated
+	if err := publishExecLongStart(ctx, recordPath, rec); err != nil {
+		return nil, err
+	}
+	rec.Status = ExecLongStatusRunning
+	rec.StartedAtMS, rec.CapMS = startedAt.UnixMilli(), cmd.LongTimeoutMS
+	rec.DeadlineMS = rec.StartedAtMS + int64(rec.CapMS)
+	if err := publishExecLongStart(ctx, recordPath, rec); err != nil {
+		return nil, err
+	}
+	if err := observeExecLong(ctx, "beforeRelease", rec); err != nil {
+		return nil, err
+	}
 
 	configuredArgv0 := cmd.ConfiguredArgv0
 	if configuredArgv0 == "" {
@@ -583,7 +656,6 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	if configuredNode == "" {
 		configuredNode = sandbox.Node
 	}
-	recordedArgv := append(append([]string(nil), cmd.Argv...), emitted...)
 	profileMeta := execResultProfile{
 		Project:     profile.Project,
 		Digest:      profile.Digest,
@@ -620,6 +692,8 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 		snapshotTree:      snapshotCanon,
 		settingsPath:      settingsPath,
 		gitScope:          scope,
+		recordPath:        recordPath,
+		record:            rec,
 		snapshotDigest:    snapshotDigest,
 		probe:             probe,
 		baseline:          baseline,
@@ -633,19 +707,26 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	m.mu.Lock()
 	if m.shuttingDown {
 		m.mu.Unlock()
-		_ = killGroup(pgid)
-		_ = cmdExec.Wait()
 		return nil, &ExecLongRefusalError{
 			Code: ExecLongRefusalShutdown,
 			Why:  "exec long manager is shutting down",
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	if _, err := gateWrite.WriteString("go\n"); err != nil {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("broker: exec long: release gate: %w", err)
+	}
+	_ = gateWrite.Close()
 	m.runs[runID] = run
 	m.wg.Add(1)
 	committed = true
 	m.mu.Unlock()
 
-	runCtx, cancelRun := context.WithTimeout(context.Background(), time.Duration(cmd.LongTimeoutMS)*time.Millisecond)
+	runCtx, cancelRun := context.WithDeadline(context.Background(), startedAt.Add(time.Duration(cmd.LongTimeoutMS)*time.Millisecond))
 	go m.superviseRun(run, runCtx, cancelRun)
 
 	return &ExecLongStartResponse{
@@ -728,6 +809,9 @@ func (m *ExecLongManager) Collect(ctx context.Context, episode, runID string, wa
 		Status:    run.status,
 		ElapsedMS: elapsed,
 		Reason:    run.reason,
+	}
+	if run.recordErr != nil {
+		return nil, run.recordErr
 	}
 	if run.result != nil {
 		resCopy := *run.result
@@ -870,17 +954,24 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 		res = &r
 	}
 
+	endedAt := time.Now()
+	rec := run.record
+	rec.Status, rec.Reason, rec.Result = status, reason, res
+	rec.EndedAtMS, rec.ElapsedMS = endedAt.UnixMilli(), durationMS
+
 	// Clean up run-scoped snapshot tree and settings file once terminal results
 	// have been captured (or immediately on abandonment).
 	removeSnapshotDir(run.snapshotDir)
 	removeSnapshotDir(run.gitScope.gitDir)
 	_ = os.Remove(run.settingsPath)
+	recordErr := writeRunRecord(run.recordPath, rec, nil)
 
 	m.mu.Lock()
 	run.status = status
 	run.reason = reason
 	run.elapsedMS = durationMS
-	run.endedAt = time.Now()
+	run.endedAt = endedAt
+	run.recordErr = recordErr
 	run.result = res
 	m.releaseSlotLocked(run.episode, run.runID)
 	close(run.done)
@@ -982,8 +1073,8 @@ func buildExecChildEnv(cacheDir string, profile *ExecProfile) []string {
 	return kv
 }
 
-func buildExecLaunch(cliPath, settingsPath string, childEnv, argv []string) []string {
-	line := []string{cliPath, "--settings", settingsPath, "--", "/bin/sh", "-c", execTrampoline, "world-exec"}
+func buildExecLaunch(cliPath, settingsPath string, childEnv, argv []string, trampoline string) []string {
+	line := []string{cliPath, "--settings", settingsPath, "--", "/bin/sh", "-c", trampoline, "world-exec"}
 	line = append(line, childEnv...)
 	return append(line, argv...)
 }
