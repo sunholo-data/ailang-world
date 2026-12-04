@@ -123,12 +123,13 @@ type worktreeSnapshot struct {
 // worktreeProbe is one call's before snapshot.
 type worktreeProbe struct {
 	root   string
+	scope  gitScope
 	before worktreeSnapshot
 }
 
 // beginWorktreeDelta snapshots root before a toolchain subprocess.
 func beginWorktreeDelta(ctx context.Context, root string) *worktreeProbe {
-	return &worktreeProbe{root: root, before: snapshotWorktree(ctx, root, nil)}
+	return &worktreeProbe{root: root, scope: scopedGit(ctx), before: snapshotWorktree(ctx, root, nil)}
 }
 
 // worktreeAfterBudget bounds the after snapshot's git invocations as a whole.
@@ -148,7 +149,7 @@ func (p *worktreeProbe) finish(ctx context.Context) *WorktreeDelta {
 	for path := range p.before.entries {
 		also = append(also, path)
 	}
-	after := snapshotWorktree(ctx, p.root, also)
+	after := snapshotWorktree(p.scope.withContext(ctx), p.root, also)
 	return worktreeDeltaOf(p.before, after)
 }
 
@@ -262,13 +263,39 @@ func snapshotWorktree(ctx context.Context, root string, also []string) worktreeS
 	if err != nil {
 		return worktreeSnapshot{basis: WorktreeBasisGit, err: fmt.Errorf("resolve root: %w", err)}
 	}
-	if _, err := os.Lstat(filepath.Join(canon, ".git")); err != nil {
+	if _, err := os.Lstat(filepath.Join(canon, ".git")); err != nil && scopedGit(ctx).gitDir == "" {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return worktreeSnapshot{basis: WorktreeBasisGit, err: err}
 		}
 		return walkSnapshot(canon)
 	}
 	return gitSnapshot(ctx, canon, also)
+}
+
+type gitScope struct {
+	root, gitDir, workTree string
+}
+
+type gitScopeKey struct{}
+
+func (s gitScope) withContext(ctx context.Context) context.Context {
+	if s.gitDir == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, gitScopeKey{}, s)
+}
+
+func scopedGit(ctx context.Context) gitScope {
+	s, _ := ctx.Value(gitScopeKey{}).(gitScope)
+	return s
+}
+
+func (s gitScope) env(root string) []string {
+	env := gitEnv()
+	if s.gitDir == "" || s.root != root {
+		return env
+	}
+	return append(env, "GIT_DIR="+s.gitDir, "GIT_WORK_TREE="+s.workTree)
 }
 
 func gitEnv() []string {
@@ -280,7 +307,7 @@ func runWorktreeGit(ctx context.Context, git, root string, args ...string) ([]by
 	stderr := newBoundedSink(4096)
 	argv := append([]string{"-C", root, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"}, args...)
 	out, err := runBounded(ctx, handlerBounds{execTimeout: worktreeGitTimeout, maxOutputBytes: worktreeGitMaxOutput},
-		handlerCommand{path: git, args: argv, dir: root, env: gitEnv(), stderr: stderr})
+		handlerCommand{path: git, args: argv, dir: root, env: scopedGit(ctx).env(root), stderr: stderr})
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w (stderr %q)", args[0], err, stderr.Bytes())
 	}

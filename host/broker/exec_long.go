@@ -211,7 +211,8 @@ type execLongRun struct {
 	capture           *captureHeadTail
 	snapshotDir       string // <cache>/runs/<run_id> (removed on reap/shutdown)
 	snapshotTree      string // <cache>/runs/<run_id>/tree
-	settingsPath      string // <state>/exec/<ep>.<proj>.<run_id>.srt.json
+	settingsPath      string
+	gitScope          gitScope // <state>/exec/<ep>.<proj>.<run_id>.srt.json
 	snapshotDigest    string
 	probe             *worktreeProbe
 	baseline          *protectedBaseline
@@ -390,9 +391,10 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	m.mu.Unlock()
 
 	committed := false
-	var cleanupSnapshotDir, cleanupSettingsPath string
+	var cleanupSnapshotDir, cleanupSettingsPath, cleanupGitdir string
 	defer func() {
 		if !committed {
+			removeSnapshotDir(cleanupGitdir)
 			if cleanupSnapshotDir != "" {
 				removeSnapshotDir(cleanupSnapshotDir)
 			}
@@ -443,6 +445,11 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	cleanupSnapshotDir = runDir
 	snapshotTree := filepath.Join(runDir, "tree")
 
+	gitBase, err := captureSnapshotGitBase(ctx, worktreeCanon)
+	if err != nil {
+		return nil, fmt.Errorf("broker: exec long start: capture snapshot git base: %w", err)
+	}
+
 	clone := m.cloneFn
 	if clone == nil {
 		clone = snapshotWorktreeDir
@@ -460,6 +467,14 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	snapshotCanon, err := filepath.EvalSymlinks(snapshotTree)
 	if err != nil {
 		return nil, fmt.Errorf("broker: exec long start: resolve snapshot: %w", err)
+	}
+	var scope gitScope
+	if gitBase.common != "" {
+		cleanupGitdir = filepath.Join(stateCanon, "exec-runs", req.Episode, runID+".gitdir")
+		scope = gitScope{root: snapshotCanon, gitDir: cleanupGitdir, workTree: snapshotCanon}
+		if err := gitBase.init(ctx, scope); err != nil {
+			return nil, fmt.Errorf("broker: exec long start: initialize snapshot gitdir: %w", err)
+		}
 	}
 	snapshotDigest, err := computeSnapshotDigest(ctx, snapshotCanon)
 	if err != nil {
@@ -505,7 +520,8 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 	}
 
 	// Row 184 & Row 156 probes on the snapshot before spawning the child.
-	probe := beginWorktreeDelta(ctx, snapshotCanon)
+	probeCtx := scope.withContext(ctx)
+	probe := beginWorktreeDelta(probeCtx, snapshotCanon)
 	var baseline *protectedBaseline
 	var beforeProtected protectedCheck
 	if len(profile.Protected) > 0 {
@@ -513,13 +529,13 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 			bCopy := *req.Baseline
 			baseline = &bCopy
 		} else {
-			bCtx, bCancel := context.WithTimeout(ctx, protectedBaselineTimeout)
+			bCtx, bCancel := context.WithTimeout(probeCtx, protectedBaselineTimeout)
 			b := captureProtectedBaseline(bCtx, "", snapshotCanon, profile.Protected)
 			bCancel()
 			baseline = &b
 		}
 		if baseline.err == nil {
-			beforeProtected = checkProtectedInRoot(ctx, snapshotCanon, baseline, profile.Protected)
+			beforeProtected = checkProtectedInRoot(probeCtx, snapshotCanon, baseline, profile.Protected)
 		}
 	}
 
@@ -603,6 +619,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 		snapshotDir:       runDir,
 		snapshotTree:      snapshotCanon,
 		settingsPath:      settingsPath,
+		gitScope:          scope,
 		snapshotDigest:    snapshotDigest,
 		probe:             probe,
 		baseline:          baseline,
@@ -840,7 +857,7 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 			if run.baseline != nil {
 				var after protectedCheck
 				if run.baseline.err == nil {
-					after = checkProtectedInRoot(finalizeCtx, run.snapshotTree, run.baseline, run.protectedPatterns)
+					after = checkProtectedInRoot(run.gitScope.withContext(finalizeCtx), run.snapshotTree, run.baseline, run.protectedPatterns)
 				}
 				record := buildProtectedRecord(*run.baseline, run.protectedPatterns, protectedEnforced(hostGOOS()), run.protectedBefore, after)
 				r.Protected = &record
@@ -856,6 +873,7 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 	// Clean up run-scoped snapshot tree and settings file once terminal results
 	// have been captured (or immediately on abandonment).
 	removeSnapshotDir(run.snapshotDir)
+	removeSnapshotDir(run.gitScope.gitDir)
 	_ = os.Remove(run.settingsPath)
 
 	m.mu.Lock()
