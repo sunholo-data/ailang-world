@@ -1544,3 +1544,141 @@ No attended groom orders these four against each other. So the next iteration ta
 4. **The OpenAI quorum seat was absent on quota in both rounds** (codex bucket over ration), so each round had three seats of four.
 
 **Next:** if Mark answers D-WORLD-143, r5 = the ruling plus the narrow fixes (§11) verbatim → one re-quorum → the S1 plan. Otherwise no loop-routable row remains: every other NEXT row is attended, behind row 151, after the v1.0.0 tag (D-WORLD-81), or under rule (d), so the next fire writes a rule (d) block report and asks on #752.
+
+## 482 — 2026-12-04 — row 145 `w-workspace-exec-long-run-lane` S1 LANDED (PR #817, merge `2ee0152d`): persistence, restart, launch gate, snapshot git isolation and the daemon-side `Workspace.ExecLong` handler; design r3 by `claude:claude-opus-5-5` (kimi's turn died on quota); judge sonnet R1 FAIL 66 → R2 PASS 84 → R3 PASS 86; two Linux-only launch-gate defects caught by PR CI and fixed [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Daily OS v1 (D-WORLD-130) needs "a check longer than 9 s inside World" (row 145). The long-run lane's core (#783, attended) now has everything below the agent tools:
+- runs survive a daemon restart through a durable registry and per-state recovery;
+- a launch gate guarantees the command never runs unrecorded;
+- the snapshot's git metadata is isolated from the live worktree;
+- the effect is bound in the daemon.
+
+The agent-facing tools are S2.
+
+**Pick:** row 145, the remaining scope after #783's core.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 130 rows, 3 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143); none filed or resolved this fire.
+- **Why row 145:** iteration 481's Next was "r5 if D-WORLD-143 is answered, otherwise a rule (d) block report". D-WORLD-143 is unanswered. Re-deriving from rulings, not from that Next prose (481's own friction 1), row 145 is loop-routable:
+  - D-WORLD-131 = A re-gated it to "after row 274 M2", and #797 (274 M2) merged on 2026-12-02;
+  - D-WORLD-84 answered its design decisions (all A);
+  - #783 satisfied "each item started attended" for the attended-track listing in `w-world-daily-os-path`.
+- **Independent check:** the Gate-2 evaluator (`agent-tool sonnet`, 81,527 tok, given the charter and no stated answer) returned PICK row 145 (S1-M4/M5 unbuilt). It flagged that the row sits on D-WORLD-130's attended track. That ambiguity is reported on #752 with a "say stop" note, not assumed away.
+- **CLAIM** to controlplane before routing: `inbox_1796347026827_181e637b`.
+- **Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #752 had 0 allowlisted directives in 34 comments; the watermark file is absent, so this was a DEGRADED whole-issue read. Step 6a: 0 crash notices (control 107:4).
+- **Gate 1:** base `1e5851af` (the iteration-481 record merge); dev CI 4/4; all 14 skill files match `ailang` origin/dev; no open PRs.
+
+**Routing evidence:** base=2ee0152db7a19b8b17a719b2dcb906586343d253@2026-12-04T05:32:41Z (Gate 1 base `1e5851af6d11ce3f2688a54421832891acc9b3a7`@2026-12-04T01:13:20Z). Fire `world-1796346722-26913`; over ration: google.
+- **Resolver output:**
+  - designer seed `recipe claude:claude-opus-5-5`;
+  - planner `recipe codex:gpt-6.2-sol`;
+  - executor `recipe codex:gpt-6.2-sol`;
+  - evaluator `agent-tool sonnet declared:alias-pin`.
+- **Designer rotation:**
+  - 481 used `pi:ollama/glm-5.3:cloud`. The rotation file still held `codex:gpt-6.2-sol` because 481's record never advanced it, so the log was taken as the last-used entry.
+  - Next was **`pi:ollama/kimi-k3:cloud`**, which **died: provider_quota rc=19** (Ollama weekly limit, 573 s, 0 files). Recorded with `mission-lane-dead.sh`. This is a capacity park, not a judgment park.
+  - It fell to the next rotation entry, **`claude:claude-opus-5-5`**, which ran r1 and r2 through `mission_scoped_run.sh claude-role`. The rotation file now holds `claude:claude-opus-5-5`.
+- **Every role the routing table names was spawned on its resolved lane.**
+  - Planner and executor: `codex exec` through `mission_scoped_run.sh codex-role`.
+  - Evaluator: the Agent tool, model sonnet, every round in its own judge slot. It ran at Gate 2, then R1, R2 and R3.
+  - No role fell back except the designer (above). The judge was never skipped.
+- **Token use:**
+  - controller `claude-opus-5-5`: not reported
+  - designer `pi:ollama/kimi-k3:cloud`: dead, 573 s, tok not reported
+  - designer `claude:claude-opus-5-5`: r1 89,934 out (815 s; $6.50 list-equivalent, subscription); r2 74,988 out (667 s; $4.10 list-equivalent)
+  - planner `codex:gpt-6.2-sol`: 482,903
+  - executor `codex:gpt-6.2-sol`: 50,981 apply + 82,140 round-3 fix
+  - evaluator Agent `sonnet`: Gate 2 81,527; R1 64,866; R2 55,793; R3 39,601
+- **Metered:** quorum $0.311 over two rounds (r1 $0.123, r2 $0.188); otherwise $0.00.
+
+**Design** (`design_docs/planned/w-workspace-exec-long-run-lane.md`; probes under `design_docs/verification/world-row145-design-2026-12-04/`):
+- **r1** (`e1193145`, opus): a built-so-far map of #783, 35 H-rows, slices S1/S2. Quorum **BLOCKED 2/2 present** (artifact `w-workspace-exec-long-run-lane-2026-12-04T01-42-53Z`):
+  - astra: the run record is written after the spawn, so a daemon death in that window orphans an unrecorded child;
+  - gemini: the linked-worktree premises are deferred to sprint tests.
+
+  glm and kimi were ABSENT (unreachable); fable was benched as the author's vendor.
+- **Controller measurements before r2** (`8e6337f9`, real srt 0.0.78, cli.js sha = `ExecSandboxCLISHA256`):
+  - **H36:** under the rendered fence, the child cannot read or write the live gitdir. The no-sandbox control mutates the live index.
+  - **H37:** a child in its own process group survives the parent's kill -9.
+  - **H38:** the stdin gate releases on `go`, exits 125 on EOF and when the holder is killed. Instrument lesson: the write end must have exactly one holder.
+- **r2** (`de93518c`, opus):
+  - an A12 launch gate with intent → gated → running states and per-state Recover;
+  - an A13 private gitdir;
+  - H39–H42.
+
+  Re-quorum **BLOCKED 2/2** (artifact `…T02-02-12Z`). Both objections were narrow, with fixes, and neither disputed the direction:
+  - astra: the handler never checks `req.Cost`;
+  - gemini: copying the live index races live staging and fails when there is no index.
+- **H43/H44, then r3, the narrow-refinement carve-out** (`2d9ee18d`, the reviewers' fixes verbatim):
+  - admit only (start, 1) / (collect, 0);
+  - capture `base_sha` before the clone; build the index with `GIT_DIR=<pg> GIT_WORK_TREE=<snap> git read-tree <base_sha>`;
+  - unborn HEAD gets a symbolic `refs/world-exec/unborn` and no index.
+
+  Measured:
+  - H43: 0 stdin bytes after release;
+  - H44a: `read-tree` works without a live index;
+  - H44b: immune to a live commit between capture and clone (the copied-index control shows the skew);
+  - H44e: today's probe does not refuse on unborn HEAD.
+
+**Plan** (`320cc9ea`, codex): `w-workspace-exec-long-run-lane-s1-sprint-plan.md`. 16 increments (M1…M5-a), 2,381 changed lines, 65 named mutants killed locally, sealed apply and commit fences.
+
+**Execution:**
+- The executor applied all 16 increments with FINAL_APPLY_RC 0.
+- The controller built one commit per increment from the stage snapshots; each passed its own `COMMIT M<k> PASS` fence (count 24 → 65). The final tree verified byte-identical to the executor's last stage (`STAGE_INVENTORY_OK`).
+- **Outside the sandbox, on the final stage:**
+  - paired whole-package legs: `cmd/ailang-worldd`, `host/broker` and `host/why` new_red=[]; `host/daemon` new_red=[`TestWorkspaceTwoEpisodeConcurrentRegistryExecRace`];
+  - census (cmd, coordinator, daemon, world-publish, verifygate), context-root, session-root, subprocess-guard, the five known-flake legs, Python floor/trial and bench-smoke: all new_red=[];
+  - crash base control and `crash-race3` (`-race -count=3`) PASS;
+  - 7/7 named crash mutants KILLED (run separately, because the 3300 s bound cut the combined run after bench-smoke; the uncovered tail is CI's own legs, which ran on the PR).
+- **Controller CI-derived gates:** vet, build, test-compile, `verify_ail.sh`, semantic-share check, lawratchet, no-personal-email and contract-quality (3 → 3, with its PR base) all rc 0. The `gofmt` hits are in two files this PR never touched, already on dev; CI has no gofmt gate.
+
+**Judge** (sonnet, every round in its own judge slot):
+- **R1 FAIL 66:**
+  - blocker R1-F1, the stale daemon test above. The sprint moved `requireOnlyExec` to the exec pair but missed this inline copy;
+  - 8/8 mutants killed.
+- **Round-2 fix:** `8a8f699c`, controller, test only. The full `host/daemon` passes (rc 0).
+- **R2 PASS 84:**
+  - R1-F1 CLOSED, and judged the right fix: S1-M5 says a refusal handler passes through;
+  - rule-3o milestone reversals on M1b, M1b-b, M2b and M3 all red, then green;
+  - the `read-tree` and intent-first call sites were confirmed at `file:line`.
+- **PR CI then went red on Linux** (run 47265503437) on two launch-gate defects macOS timing hid:
+  - **(A)** the release write returned EPIPE because the gated sandbox (the subprocess guard's probe) had already exited, and `Start` failed;
+  - **(B)** a failed `Start` returned while a SIGKILLed non-leader was still in the group.
+- **Round-3 fix:** `aadda04a`, routed to the codex executor:
+  - EPIPE commits the run to supervision, which collects the sandbox's real exit, since the `running` record is already durable;
+  - the failure cleanup polls `procbound.GroupEmpty` under the same `2*pipeCloseGrace` timer;
+  - two regression tests, each red without its fix.
+
+  Outside: full broker rc 0, guard rc 0, `-race -count=5` rc 0.
+- **R3 PASS 86:** both fixes judged correct and bounded, the A12 invariants intact under EPIPE, and no `t.Parallel` racing the `killGroup` seam swap.
+
+**CI:**
+- PR #817: `8a8f699c` red (A, B).
+- `aadda04a`: attempt 1 had host and real-binary green, and the race job red only on the charter-listed load-sensitive `TestMarketingSupervisorFakeDaemonCleanup/shell-hup` (`scripts/marketingcheck`, untouched). Attempt 2 was 4/4.
+- Merged `--match-head-commit` → `2ee0152d`. Merge CI **4/4 success at attempt 1** (run 47272995720) → **LANDED**.
+
+**Ruled out:**
+- A rule (d) block report: row 145 is routable by ruling (D-WORLD-131 = A plus #797), not by log prose.
+- Answering the r2 objections with a third design round or a SPLIT: both were narrow with proposed fixes, so the carve-out applies.
+- Writing the round-3 production fix in the controller: it was routed to the executor so the judge stays independent of its author.
+- Treating PR CI's Linux reds as flakes: both reproduce deterministically once the timing is staged (the new tests).
+
+**Logged, not sprinted:**
+- F3: a distinct reason when the sandbox exits before release (Collect today shows the sandbox's exit as the run result);
+- F4: log a group still present at the cleanup timeout;
+- F5: a dead `var cancel` declaration in the forked-member test;
+- R1-F2: split `Start` (~480 lines) and `exec_long.go` (~1,350).
+
+**Frictions (for the retro):**
+1. **Ollama's weekly limit was a single point of failure for three seats.** It killed the kimi designer turn, and the glm and kimi quorum seats were absent in both rounds. Every quorum round had two reviewers. A capacity park, with a clock-based resume.
+2. **The designer-rotation pointer was left stale by 481.** The file said codex while 481's log said glm. Gate 4 should write the rotation file whenever a designer runs.
+3. **The local outside lane runs on macOS, so two Linux-only timing defects passed every local gate and two judge rounds.** PR CI was the only Linux arbiter. The design had already flagged the Linux launch gate as unmeasured (R-145-12, S2-M5).
+4. **The outside run's 3300 s bound was too short for the full leg list** (whole `cmd/ailang-worldd` alone is about 546 s per arm). The named mutants had to be re-run on their own.
+5. **The codex lane probe needs a git cwd** ("Not inside a trusted directory" from `/tmp`).
+6. **Judge slots have no per-slot release.** A third judge round needs either `release-fire`, which would drop every slot, or a hand reset of a clean slot. judge-1 was moved by hand after verifying it was clean.
+
+**Next:** row 145 **S2**, the two agent tools end to end:
+- `workspace-exec-start` / `workspace-exec-collect` se-tools modules and census;
+- grants and preset refusals;
+- the real-srt launch gate on Linux (R-145-12);
+- the QUICKSTART section.
+
+It needs a plan from design r3 §6.2, not a new design, unless Mark redirects on #752. **Attended, Mark's:** restart worldd on the new binary and grant `Workspace.ExecLong` to use the lane; D-WORLD-141, D-WORLD-142, D-WORLD-143.

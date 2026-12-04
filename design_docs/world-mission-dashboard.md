@@ -1,21 +1,27 @@
-# World mission dashboard — iteration 481 (2026-12-03)
+# World mission dashboard — iteration 482 (2026-12-04)
 
-- **This fire:** **row 151 (the agent's view / A2UI layer) picked, designed twice, and PARKED on a question for you (D-WORLD-143).** Nothing was built.
-  - **Why row 151:** your D-WORLD-136 = A put it on the loop track right after row 274 M2, and M2 merged as your #797. I first read the queue as having nothing for the loop; the independent judge found D-WORLD-136, and I confirmed it.
-  - **What's unbuilt:** the server side — the typed view object, the `.ail` validator, `propose_view`, the render model. Your #781 already renders views in the browser.
-  - **Design r3 → r4** (designer glm-5.3, the rotation's turn). Each round, all three reviewers present blocked it (the OpenAI seat was out of quota both times).
-  - **The open question:** A2UI v1.0's stock catalog has 18 PascalCase components and no Table/Chart/Timeline/Checklist. Your #781 reads World's own nested tree. r4 made that tree the committed object, and a reviewer blocked it because D-WORLD-64 says "A2UI is the payload".
-- **Queue bookkeeping:** your attended merges #780–#785 and #797–#801 were missing from the queue. Rows 145, 188, 206, 207, 274, 276 and 286 now say "BUILT attended" (their exits are not assessed by the loop).
-- **DECISIONS FOR MARK (3 open):**
-  - **D-WORLD-143 (new), row 151:** does World commit a standard A2UI v1.0 payload? **A (recommended):** a v1.0 flat list under a World catalog document; your ruling stands (only five components render in a stock renderer under A or B). **B:** keep World's nested tree and amend D-WORLD-64 to an interop subset (smaller build). **C:** build the representation-independent S1 laws now and decide before S2. If unanswered: parked.
+- **This fire:** **row 145 (the long-run exec lane) S1 LANDED.** PR #817, merge `2ee0152d`, merge CI 4/4.
+  - **What it adds on top of your #783 core:**
+    - Long runs survive a daemon restart, through a durable run registry and per-state recovery that kills only a process whose birth identity matches.
+    - A stdin launch gate: the command cannot start before its record is durable.
+    - The snapshot gets its own private git metadata, so the live worktree is never touched.
+    - A strict handler that charges start 1 and collect 0.
+    - The effect is bound in the daemon, with startup recovery and shutdown, plus `--exec-long-max-ms` / `--exec-long-max-concurrent`.
+  - **Not yet usable by an agent:** the two tools (`workspace-exec-start` / `workspace-exec-collect`) are S2.
+  - **Design** by Opus. Kimi's turn died on Ollama's weekly limit. Two quorum rounds blocked on narrow fixes; I measured the premises (srt 0.0.78 probes H36–H44) and applied the reviewers' fixes verbatim as r3.
+  - **Judge** (sonnet): FAIL 66 → PASS 84 → PASS 86. PR CI on Linux then caught two launch-gate timing bugs the Mac runs could not see. Codex fixed both, with regression tests.
+- **Why row 145, when 481 said "block report":** your D-WORLD-131 = A re-gated it to after 274 M2, and #797 merged. The independent judge reached the same pick. It sits on daily OS v1's attended track and #783 started it attended. **If you want the rest attended, say stop on #752.**
+- **For you, attended:** restart worldd on the new binary, and grant `Workspace.ExecLong=worktree:N` to an episode to use it once S2 lands.
+- **DECISIONS FOR MARK (3 open, unchanged):**
+  - **D-WORLD-143, row 151:** does World commit a standard A2UI v1.0 payload? A (recommended) v1.0 flat list under a World catalog / B nested tree, with D-WORLD-64 amended / C S1 laws first. If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store? A (recommended) read + draft / B mediated send / C none. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** live profile activation. C (recommended) splits it into its own design. If unanswered: parked.
-- **Next loop work:** with D-WORLD-143 answered, r5 → one re-quorum → the S1 plan. Without it, nothing else is loop-routable: every other NEXT row is attended, behind row 151, after the v1.0.0 tag, or under rule (d).
+- **Next loop work:** row 145 **S2**, the two agent tools end to end, including the launch gate under real srt on Linux. It needs a plan from the existing design.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire (degraded: codex over its daily ration):**
-  - **Designer:** pi glm-5.3 (rotation), two rounds.
-  - **Judge:** Agent sonnet, 115k tokens, at Gate 2. It changed the pick.
-  - **Planner and executor:** not spawned, because nothing reached planning.
-  - **Spend:** quorum $0.48 over two rounds; otherwise $0.00.
-- **CI:** dev `c3a61895` 4/4 green; this record is docs only.
+- **Routing this fire:**
+  - **Designer:** Opus (kimi dead on quota).
+  - **Planner and executor:** codex gpt-6.2-sol.
+  - **Judge:** sonnet ×4 (Gate 2, R1, R2, R3).
+  - **Spend:** quorum $0.31; otherwise $0.00 metered.
+- **CI:** dev `2ee0152d` 4/4 green.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
