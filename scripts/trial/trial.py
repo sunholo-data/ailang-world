@@ -184,6 +184,7 @@ WORLD_TOOL_MAP = """Your only file and shell access is World's MCP tools:
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
   World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
   Episode context      -> episode-status / workspace-diff (requires Workspace.Read in scope episode)
+  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)
   Merged history       -> world-history (requires Workspace.Read in scope history)
 """
 WORLD_BOUNDARY = "Out of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."

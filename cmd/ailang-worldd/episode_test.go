@@ -653,3 +653,16 @@ func TestAllowedToolsKeepSkillScopeDistinct(t *testing.T) {
 		t.Fatalf("skills discovery allowedTools = %s", got)
 	}
 }
+
+func TestSessionNewExecLongWithoutProfileNotes(t *testing.T) {
+	r := newEpisodeRun(t)
+	var out, errOut bytes.Buffer
+	code := runSessionNew(r.f.args("ep1", "--grant", "Workspace.ExecLong=worktree:1"), &out, &errOut, noTerminalEnv(1000))
+	if code != exitUsage || !strings.Contains(errOut.String(), "Workspace.ExecLong requires --profile for long runs") ||
+		!strings.Contains(errOut.String(), "no controlling terminal") {
+		t.Fatalf("session new note: exit %d: %s", code, &errOut)
+	}
+	if entries, err := os.ReadDir(r.f.ws); err != nil || len(entries) != 0 || out.Len() != 0 {
+		t.Fatalf("session without terminal changed workspace: %v %v %s", entries, err, &out)
+	}
+}

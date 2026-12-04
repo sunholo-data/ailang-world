@@ -419,3 +419,9 @@ func checkAgyToolGates(t *testing.T, cases map[string]string) {
 		}
 	}
 }
+
+func TestAgyGatesAdmitExecLongTools(t *testing.T) {
+	checkAgyToolGates(t, map[string]string{
+		"workspace-exec-start": "allow", "workspace-exec-collect": "allow", "exec-long-unlisted": "deny",
+	})
+}

@@ -683,6 +683,9 @@ func runSessionNew(args []string, stdout, stderr io.Writer, env sessionEnv) int 
 	if req.prof != nil && !hasGrant(grants, broker.EffectWorkspaceExec) {
 		fmt.Fprintf(stderr, "ailang-worldd session new: note: --profile %s binds workspace-exec, but no Workspace.Exec grant is minted\n", req.prof.Project)
 	}
+	if req.prof == nil && hasGrant(grants, broker.EffectWorkspaceExecLong) {
+		fmt.Fprintln(stderr, "ailang-worldd session new: note: Workspace.ExecLong requires --profile for long runs")
+	}
 	return provisionEpisode(req, nil, stdout, stderr, env)
 }
 

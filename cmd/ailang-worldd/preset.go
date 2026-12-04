@@ -447,6 +447,8 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 		r.ProfileDigest = profile.Digest
 	} else if hasGrant(r.Grants, broker.EffectWorkspaceExec) {
 		return nil, errors.New("Workspace.Exec requires a preset profile")
+	} else if hasGrant(r.Grants, broker.EffectWorkspaceExecLong) {
+		return nil, errors.New("Workspace.ExecLong requires a preset profile")
 	}
 	if err := pinPresetChecks(r.Checks, profile); err != nil {
 		return nil, err
