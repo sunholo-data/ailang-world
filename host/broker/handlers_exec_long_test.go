@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -71,4 +72,51 @@ func TestExecLongHandlerDispatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExecLongHandlerRefusesUnknownKeysAndOps(t *testing.T) {
+	for _, test := range []struct {
+		payload, why string
+		cost         int64
+	}{
+		{`{"op":"start","command":"quick","cwd":"/"}`, "unknown payload key", 1},
+		{`{"op":"poll"}`, "op must be start or collect", 0},
+		{`{}`, "op must be start or collect", 0},
+		{`{"op":"collect","run_id":"x","op":"start"}`, "duplicate payload key", 0},
+		{`{"op":"collect","run_id":"x"} {}`, "trailing data", 0},
+		{`{"op":"collect","run_id":"x","wait_ms":8001}`, "wait_ms must be an integer", 0},
+		{`{"op":"collect","run_id":"x","wait_ms":null}`, "wait_ms must be an integer", 0},
+		{`{"op":"collect","run_id":"x","cancel":null}`, "cancel must be a boolean", 0},
+		{`{"op":"collect","run_id":"x","command":"quick"}`, "unknown payload key", 0},
+	} {
+		m := &countingExecLong{}
+		h := &ExecLongHandler{manager: m, exec: &ExecHandler{episode: "ep"}}
+		data, err := h.Execute(t.Context(), EffectRequest{Effect: EffectWorkspaceExecLong, Scope: WorkspaceScope, Cost: test.cost}, []byte(test.payload))
+		expectExecLongRefusal(t, data, err, test.why, m, 0, 0)
+	}
+}
+
+func TestExecLongHandlerMisroutedEffect(t *testing.T) {
+	m := &countingExecLong{}
+	h := &ExecLongHandler{manager: m, exec: &ExecHandler{episode: "ep"}}
+	for _, req := range []EffectRequest{
+		{Effect: EffectWorkspaceExec, Scope: WorkspaceScope, Cost: 1},
+		{Effect: EffectWorkspaceExecLong, Scope: "episode", Cost: 1},
+	} {
+		data, err := h.Execute(t.Context(), req, []byte(`{"op":"start","command":"quick"}`))
+		var failure *HandlerFailure
+		if data != nil || !errors.As(err, &failure) || failure.Class != FailExecMisrouted || m.starts+m.collects != 0 {
+			t.Fatalf("misrouted result=%s, err=%v, calls=%+v", data, err, m)
+		}
+	}
+}
+
+func TestExecLongHandlerRefusalWire(t *testing.T) {
+	req := EffectRequest{Effect: EffectWorkspaceExecLong, Scope: WorkspaceScope}
+	m := &countingExecLong{failure: &ExecLongRefusalError{Code: ExecLongRefusalOwnership, Why: "belongs to another episode"}}
+	h := &ExecLongHandler{manager: m, exec: &ExecHandler{episode: "ep"}}
+	data, err := h.Execute(t.Context(), req, []byte(`{"op":"collect","run_id":"foreign"}`))
+	expectExecLongRefusal(t, data, err, "belongs to another episode", m, 0, 1)
+	data, err = (ExecLongUnconfiguredHandler{}).Execute(t.Context(), req, nil)
+	expectExecLongRefusal(t, data, err, NoExecProfileRefusal, m, 0, 1)
 }
