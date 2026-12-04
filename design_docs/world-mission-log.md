@@ -1840,3 +1840,8 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 **Frictions (for the retro):** none new. Row 243's stale "NEXT for the loop" prose (476) is the iter-481 class: prose that outlives its measurement. The process fix already in the Repo Profile (loop scope comes from rulings and merged PRs) handled it, and the judge caught it independently.
 
 **Next:** answering any of D-WORLD-141, 142 or 143 unblocks loop work. For example, 143 = A leads to row 151 r5 (the ruling plus the narrow fixes verbatim), one re-quorum, then an S1 plan. Otherwise the idle fingerprint holds, and identical fires exit at the driver's pre-check until an input changes.
+
+**Follow-through (record judge):** Agent `sonnet`, fresh read-only context (57,556 tok, 5 tool calls), on `8b24ce85`: **PASS 91, 0 blocking.**
+- It re-derived the NONE pick, the rotation integrity (3 stamps; the 481 line is byte-identical in the archive), the dashboard's three decision rows against the ledger, and the format checks.
+- Non-blocking: it could not check the "already reported" transcript notices or the `5191913f` base from the diff alone. The controller had verified both: log entries 476–480 report the same five notices, and 483's Gate-1 line records base `5191913f`.
+- Gate-2 judge 58,687 tok + record judge 57,556 tok = 116,243 evaluator tok this fire.
