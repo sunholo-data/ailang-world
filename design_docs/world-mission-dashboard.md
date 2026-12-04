@@ -1,24 +1,33 @@
-# World mission dashboard — iteration 483 (2026-12-04)
+# World mission dashboard — iteration 484 (2026-12-04)
 
-- **This fire:** **row 145 (the long-run exec lane) S2 LANDED.** PR #819, merge `201ecf3c`, merge CI 4/4.
-  - **What it adds:** the two agent tools, end to end.
-    - `workspace-exec-start` (cost 1) launches a long check in a snapshot.
-    - `workspace-exec-collect` (cost 0) waits up to 8 s per call, or cancels, by `run_id`.
-    - Both are opt-in: an episode needs an explicit `Workspace.ExecLong` grant. Published 17 → 19; the default twelve is unchanged.
-    - Proven under real srt on Mac **and on CI Linux** (the launch gate, R-145-12), through MCP (owner check, budget), with zero-spawn replay and a `why` link from collect to start. There is also a QUICKSTART section.
-  - **Plan and build** by codex. One build attempt was wasted by my own slot mistake (the branch was not detached).
-  - **Judge** (sonnet): PASS 90 → PASS 93. PR CI on Linux caught one platform difference in a test (bubblewrap's git error text); I fixed the test only, and the second judge round showed it still catches a breach.
-- **Row 145's loop scope is done.** **To use it (attended, yours):** republish transitions, restart worldd on the new binary, grant `Workspace.ExecLong=worktree:N` to an episode, then the M6 live re-measure: run `go test ./...` through the lane.
+- **This fire:** **no pick, rule (d) block report.** Row 145's loop scope closed at 483 (PR #819). No row is loop-routable without an answer from you.
+  - **Why nothing is routable:**
+    - Rows 151, 269 Phase 2 and 273 Phase 3 wait on the three open decisions below.
+    - Rows 276, 277 and 286 sit behind 151.
+    - Row 150's only remaining step is the attended A1 capture.
+    - The hygiene rows (258, 288, 289) stay under rule (d).
+  - **Independent check:** the sonnet judge, given the sources but not my verdict, also returned NONE.
 - **DECISIONS FOR MARK (3 open, unchanged):**
-  - **D-WORLD-143, row 151:** does World commit a standard A2UI v1.0 payload? A (recommended) v1.0 flat list under a World catalog / B nested tree, with D-WORLD-64 amended / C S1 laws first. If unanswered: parked.
-  - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store? A (recommended) read + draft / B mediated send / C none. If unanswered: C.
-  - **D-WORLD-141, row 269 Phase 2:** live profile activation. C (recommended) splits it into its own design. If unanswered: parked.
-- **Next loop work:** none queued. Every remaining NEXT row is attended, or parked on one of the three decisions above. The next fire re-derives the pick and writes a rule (d) block report if none is routable. **Answering any of the three unblocks loop work.**
+  - **D-WORLD-143, row 151:** does World commit a standard A2UI v1.0 payload?
+    - A (recommended): a v1.0 flat list under a World catalog.
+    - B: a nested tree, with D-WORLD-64 amended.
+    - C: S1 laws first.
+    - If unanswered: parked.
+  - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store?
+    - A (recommended): read + draft. B: mediated send. C: none.
+    - If unanswered: C.
+  - **D-WORLD-141, row 269 Phase 2:** live profile activation.
+    - C (recommended): split it into its own design.
+    - If unanswered: parked.
+- **Attended, yours:**
+  - **Row 145:** republish transitions, restart worldd, grant `Workspace.ExecLong=worktree:N`, then the M6 live re-measure (`go test ./...` through the lane).
+  - **Row 150:** the A1 capture.
+- **Next loop work:** none until one of the three decisions is answered. With 143 = A: row 151 r5, then a re-quorum, then an S1 plan. Until something changes, identical fires exit at the driver's idle pre-check.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - **Designer:** none needed (design r3 FINAL).
-  - **Planner and executor:** codex gpt-6.2-sol.
-  - **Judge:** sonnet ×3 (Gate 2, R1, R2).
+  - **Designer, planner and executor:** not spawned (nothing to build).
+  - **Judge:** sonnet ×2 (Gate 2, record).
+  - **Codex:** 16.0% used of 20.8% allowed.
   - **Spend:** $0.00 metered.
-- **CI:** dev `201ecf3c` 4/4 green.
+- **CI:** dev `cb12ce08`: verify gate green; Go jobs pending at Gate 1.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).

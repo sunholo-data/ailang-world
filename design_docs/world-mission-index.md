@@ -12,6 +12,9 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 484 | 2026-12-04 | no pick: rule (d) block report; row 145's loop scope closed at 483 and nothing is loop-routable without an answer from Mark (rows 151, 269 Phase 2 ... |
+| 483 | 2026-12-04 | row 145 `w-workspace-exec-long-run-lane` S2 LANDED (PR #819, merge `201ecf3c`): `workspace-exec-start` / `workspace-exec-collect` end to end under ... |
+| 482 | 2026-12-04 | row 145 `w-workspace-exec-long-run-lane` S1 LANDED (PR #817, merge `2ee0152d`): persistence, restart, launch gate, snapshot git isolation and the d... |
 | 481 | 2026-12-03 | row 151 `w-agent-generated-projections` picked under D-WORLD-136 = A after the independent evaluator overturned the controller's NONE verdict; desi... |
 | 480 | 2026-12-03 | row 273 `w-agent-world-context-and-messages` S2 `world-history` LANDED (PR #814, merge `8bde8441`), round 1, outcome A (M1 + M2 + M3): an opt-in `w... |
 | 479 | 2026-12-03 | row 273 `w-agent-world-context-and-messages` S1 LANDED (PR #812, merge `51b5e804`), round 2, outcome A (M1 + M2 + M3 + round-2 fix): opt-in `episod... |
