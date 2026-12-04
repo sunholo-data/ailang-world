@@ -1,0 +1,24 @@
+live .git file: gitdir: /private/tmp/iter482-probe/home/repo/.git/worktrees/ep1
+snapshot .git file: gitdir: /private/tmp/iter482-probe/home/repo/.git/worktrees/ep1
+live gitdir fp before: e8abd18710c27bea31615a8560e672e008324b288c17e1727cc27ce2daa2b502 9b002b02a7666419794b62a73b4c794e5c8a0d756e44121c1cfc98ebdf572d8e 
+== ARM 1 (fence as rendered): git rev-parse / status / add / commit inside the snapshot
+fatal: not a git repository: (null)
+fatal: not a git repository: (null)
+fatal: not a git repository: (null)
+fatal: not a git repository: (null)
+  [rc=128]
+live gitdir fp after arm1:  e8abd18710c27bea31615a8560e672e008324b288c17e1727cc27ce2daa2b502 9b002b02a7666419794b62a73b4c794e5c8a0d756e44121c1cfc98ebdf572d8e 
+ARM1 VERDICT: live gitdir UNCHANGED
+== ARM 2 (positive control: reads allowed, writes still fenced to snapshot+cache)
+/private/tmp/iter482-probe/home/repo/.git/worktrees/ep1
+?? b.txt
+fatal: Unable to create '/private/tmp/iter482-probe/home/repo/.git/worktrees/ep1/index.lock': Operation not permitted
+  [rc=128]
+live gitdir fp after arm2:  e8abd18710c27bea31615a8560e672e008324b288c17e1727cc27ce2daa2b502 9b002b02a7666419794b62a73b4c794e5c8a0d756e44121c1cfc98ebdf572d8e 
+ARM2 VERDICT: live gitdir UNCHANGED
+== ARM 3 (negative control: no sandbox at all) git add inside the snapshot
+ADDED
+live gitdir fp after arm3:  d8c112acfd92cee0cc3032894e62a42f1c71287dce5a23adfb4d1936ae8a16ff 9b002b02a7666419794b62a73b4c794e5c8a0d756e44121c1cfc98ebdf572d8e 
+ARM3 VERDICT: live gitdir CHANGED
+live worktree status (should show nothing from the snapshot's files):
+AD d.txt

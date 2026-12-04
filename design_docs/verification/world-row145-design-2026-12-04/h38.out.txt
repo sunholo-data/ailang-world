@@ -1,0 +1,11 @@
+== ARM A (release): 'go' on stdin -> command runs
+  rc=0
+  VERDICT A: command RAN
+== ARM B (EOF): stdin closed before release -> command must not run
+  rc=125
+  VERDICT B: command did NOT run
+== ARM C (holder killed -9 while child waits at the gate)
+  child waiting at gate (alive) before kill: yes
+/tmp/iter482-probe-scripts/h38.sh: line 27:  6722 Killed: 9               bash -c 'exec 3>'"$P"'/fifo; exec sleep 60'
+  child exited rc=125
+  VERDICT C: command did NOT run

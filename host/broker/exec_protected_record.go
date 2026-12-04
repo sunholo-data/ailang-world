@@ -47,7 +47,7 @@ func captureProtectedBaseline(ctx context.Context, git, root string, canonical [
 	run := func(args ...string) []byte {
 		stderr := newBoundedSink(4096)
 		out, err := runBounded(ctx, handlerBounds{execTimeout: protectedBaselineTimeout, maxOutputBytes: protectedCheckMaxOutput},
-			handlerCommand{path: git, args: append([]string{"-c", "core.fsmonitor=false"}, args...), dir: root, env: gitEnv(), stderr: stderr})
+			handlerCommand{path: git, args: append([]string{"-c", "core.fsmonitor=false"}, args...), dir: root, env: scopedGit(ctx).env(root), stderr: stderr})
 		if err != nil {
 			b.err = fmt.Errorf("protected baseline Git %s: %w (stderr %q)", args[0], err, stderr.Bytes())
 		}

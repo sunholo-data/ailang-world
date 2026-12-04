@@ -16,7 +16,7 @@
 //	                    [--run-net-allow 127.0.0.1:PORT ...] [--run-net-allow-http]
 //	                    [--exec-profile <file> ... --exec-sandbox <dir>] [--exec-profiles-dir <dir>]
 //	                    [--exec-episode-project EP=PROJECT ...] [--exec-node <path>]
-//	                    [--exec-max-output-bytes N]
+//	                    [--exec-max-output-bytes N] [--exec-long-max-ms N] [--exec-long-max-concurrent N]
 //	                    [--proof-key-file <file> --proof-required-identity NAME ...]
 //	ailang-worldd [--addr http://127.0.0.1:7644] health
 //	ailang-worldd [--addr http://127.0.0.1:7644] head
@@ -96,7 +96,7 @@ Usage:
                       [--run-net-allow 127.0.0.1:PORT ...] [--run-net-allow-http]
                       [--exec-profile <file> ... --exec-sandbox <dir>] [--exec-profiles-dir <dir>]
                       [--exec-episode-project EP=PROJECT ...] [--exec-node <path>]
-                      [--exec-max-output-bytes N]
+                      [--exec-max-output-bytes N] [--exec-long-max-ms N] [--exec-long-max-concurrent N]
                       [--proof-key-file <file> --proof-required-identity NAME ...]
   ailang-worldd [--addr <url>] health
   ailang-worldd [--addr <url>] head
@@ -281,6 +281,9 @@ serve flags:
   --exec-max-output-bytes N
                        kill a workspace-exec command whose stdout or stderr
                        passes N bytes (default 67108864, 64 MiB)
+  --exec-long-max-ms N       Ceiling for long exec profile timeouts in ms (default 1800000).
+  --exec-long-max-concurrent N
+                            Process-wide long exec pool size (default 2).
   --surface-index <file>
                        generated index served at GET /surface/index.json;
                        optional, may be built later, must be outside
@@ -648,6 +651,23 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		execMaxOutput = n
 		return nil
 	})
+	var execLongMaxMS, execLongMaxConcurrent int
+	for _, cap := range []struct {
+		flag, help string
+		target     *int
+	}{
+		{"exec-long-max-ms", "ceiling in milliseconds for long exec profile timeouts (default 1800000)", &execLongMaxMS},
+		{"exec-long-max-concurrent", "process-wide long exec pool size (default 2)", &execLongMaxConcurrent},
+	} {
+		fs.Func(cap.flag, cap.help, func(v string) error {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return fmt.Errorf("%q is not a positive integer", v)
+			}
+			*cap.target = n
+			return nil
+		})
+	}
 	proofKeyFile := fs.String("proof-key-file", "", "a file holding exactly 32 bytes: the workbench grade validator's MAC key")
 	var proofIdentities []string
 	fs.Func("proof-required-identity", "an identity every validated proof must verify (repeatable; needs --proof-key-file)", func(v string) error {
@@ -700,6 +720,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		AppsDir:             *appsDir,
 		ExecEpisodeProjects: execEpisodeProjects, ExecSandbox: *execSandbox,
 		ExecNode: *execNode, ExecMaxOutputBytes: execMaxOutput,
+		ExecLongMaxMS: execLongMaxMS, ExecLongMaxConcurrent: execLongMaxConcurrent,
 		WorkspaceModuleRoot: moduleRoot, WorkspaceEpisodeModuleRoots: episodeModuleRoots, WorkspacePackageCache: *packageCache,
 		ProofKeyFile: *proofKeyFile, ProofRequiredIdentities: proofIdentities}
 	if len(surfacePresets) > 0 {

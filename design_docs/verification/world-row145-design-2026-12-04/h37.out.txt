@@ -1,0 +1,6 @@
+[own-pgid] parent=2230 child=2232 child_pgid=2232 parent_pgid=2087
+/tmp/iter482-probe-scripts/h37.sh: line 6:  2230 Killed: 9               bash -c 'perl -e "setpgrp(0,0); exec q(sleep), 60" & echo $! > '"$P"'/child.pid; sleep 60'
+[own-pgid] VERDICT: child ALIVE after parent kill -9 (ppid now 1)
+[same-pgid] parent=2255 child=2257 child_pgid=2087 parent_pgid=2087
+/tmp/iter482-probe-scripts/h37.sh: line 6:  2255 Killed: 9               bash -c 'sleep 60 & echo $! > '"$P"'/child.pid; sleep 60'
+[same-pgid] VERDICT: child ALIVE after parent kill -9 (ppid now 1)

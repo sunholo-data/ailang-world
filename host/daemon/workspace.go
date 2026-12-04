@@ -76,13 +76,13 @@ var ailangToolEffects = []string{
 	broker.EffectAilangDiscover, broker.EffectAilangCLI,
 }
 
-// workspaceEffects are the ten names an episode's registry binds: the nine
+// workspaceEffects are the eleven names an episode's registry binds: the nine
 // above plus row 140's Workspace.Exec, bound whenever the episode worktree
 // resolves, independently of the AILANG handler (row 152; workspace-exec
 // declares only it). With no exec profile configured its handler is
 // broker.ExecUnconfiguredHandler: a typed refusal that spawns nothing, never
 // an unregistered name; with one, the episode's broker.ExecHandler.
-var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec)
+var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
 
 // workspaceTools is the resolved --workspace-root/--tool-ailang-bin pair.
 // The zero value (either half missing) serves no effect.
@@ -151,6 +151,7 @@ type ailangBuild struct {
 // workspaceExec is the verified exec profiles and the archived sandbox that
 // runs them (row 140 §4.6).
 type workspaceExec struct {
+	long      *broker.ExecLongManager
 	toolState *broker.ExecToolState
 	tools     map[string]string // immutable real paths captured at startup (row 223a)
 	// profile is the episode default: the only profile, when exactly one is
@@ -253,9 +254,15 @@ var execStartupHook func(*broker.ExecStartupConfig)
 // for every profile. Any refusal stops startup; nothing is enabled partly.
 func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 	sc := broker.ExecStartupConfig{ProfileFiles: cfg.ExecProfiles, ProfilesDir: cfg.ExecProfilesDir,
-		EpisodeProjects: cfg.ExecEpisodeProjects, SandboxDir: cfg.ExecSandbox, Node: cfg.ExecNode, MaxOutputBytes: cfg.ExecMaxOutputBytes}
-	if len(sc.ProfileFiles)+len(sc.EpisodeProjects) == 0 && sc.ProfilesDir == "" && sc.SandboxDir == "" && sc.Node == "" && sc.MaxOutputBytes == 0 {
+		EpisodeProjects: cfg.ExecEpisodeProjects, SandboxDir: cfg.ExecSandbox, Node: cfg.ExecNode, MaxOutputBytes: cfg.ExecMaxOutputBytes,
+		LongMaxTimeoutMS: cfg.ExecLongMaxMS, LongMaxConcurrent: cfg.ExecLongMaxConcurrent}
+	if len(sc.ProfileFiles)+len(sc.EpisodeProjects) == 0 && sc.ProfilesDir == "" && sc.SandboxDir == "" && sc.Node == "" && sc.MaxOutputBytes == 0 &&
+		sc.LongMaxTimeoutMS == 0 && sc.LongMaxConcurrent == 0 {
 		return nil
+	}
+	if (sc.LongMaxTimeoutMS != 0 || sc.LongMaxConcurrent != 0) && len(sc.ProfileFiles) == 0 && sc.ProfilesDir == "" {
+		_, err := broker.StartExec(ctx, sc)
+		return err
 	}
 	if !w.enabled() {
 		return fmt.Errorf("the --exec-* flags need the workspace tools (--workspace-root and --tool-ailang-bin): " +
@@ -269,7 +276,24 @@ func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	w.exec = &workspaceExec{toolState: st.Tools, profile: st.Only, byProject: st.Profiles, episodeProject: st.EpisodeProjects,
+	long := broker.NewExecLongManager(broker.ExecLongManagerConfig{
+		MaxTimeoutMS: st.LongMaxTimeoutMS, MaxConcurrent: st.LongMaxConcurrent,
+	})
+	report, err := long.Recover(w.stateDir)
+	if err != nil {
+		if st.Tools != nil {
+			st.Tools.Close()
+		}
+		return fmt.Errorf("recover workspace exec long: %w", err)
+	}
+	for _, issue := range report.Issues {
+		fmt.Fprintf(w.errLog, "ailang-worldd: workspace exec long recovery: %v\n", issue)
+	}
+	if report.Loaded+report.Expired+report.TempRemoved > 0 {
+		fmt.Fprintf(w.errLog, "ailang-worldd: workspace exec long recovery: loaded=%d abandoned=%d expired=%d temp_removed=%d\n",
+			report.Loaded, report.Abandoned, report.Expired, report.TempRemoved)
+	}
+	w.exec = &workspaceExec{long: long, toolState: st.Tools, profile: st.Only, byProject: st.Profiles, episodeProject: st.EpisodeProjects,
 		sources: st.Sources, excluded: st.Excluded, excludedWhy: map[string]string{},
 		outOfTimeProfiles: st.OutOfTimeProfiles, outOfTimeSources: st.OutOfTimeSources, probeConfig: st.ProbeConfig,
 		sandbox: st.Sandbox, maxOutputBytes: st.MaxOutputBytes, operatorHome: st.OperatorHome}
@@ -630,8 +654,26 @@ func (w *workspaceTools) registry(episodeID string) broker.Registry {
 		reg[broker.EffectWorkspaceRead] = workspaceReadRouter{worktree: h, episode: w.contextFor(episodeID, epRoot),
 			history: w.historyFor(episodeID, epRoot)}
 	}
-	reg[broker.EffectWorkspaceExec] = w.execHandler(episodeID, epRoot)
+	short := w.execHandler(episodeID, epRoot)
+	reg[broker.EffectWorkspaceExec] = short
+	reg[broker.EffectWorkspaceExecLong] = w.execLongHandler(short)
 	return reg
+}
+
+func (w *workspaceTools) execLongHandler(short broker.Handler) broker.Handler {
+	switch h := short.(type) {
+	case *broker.ExecHandler:
+		if w.exec != nil && w.exec.long != nil {
+			return broker.NewExecLongHandler(w.exec.long, h)
+		}
+		return broker.ExecLongUnconfiguredHandler{}
+	case broker.ExecRefusalHandler:
+		return broker.ExecLongUnconfiguredHandler{Why: h.Why}
+	case broker.ExecUnconfiguredHandler:
+		return broker.ExecLongUnconfiguredHandler{}
+	default:
+		return short
+	}
 }
 
 // ailangFamily resolves the episode's module root and builds (or fetches)

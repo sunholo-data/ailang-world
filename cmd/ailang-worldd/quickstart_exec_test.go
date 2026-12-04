@@ -131,3 +131,23 @@ func TestQuickstartSection10FlagsMatchTheCLI(t *testing.T) {
 		t.Fatalf("QUICKSTART §10 `serve %s` does not parse: exit %d, %s", strings.Join(argv[1:], " "), got, errw.String())
 	}
 }
+
+func TestServeExecLongFlags(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	got := captureServeConfig(t)
+	var out, errOut bytes.Buffer
+	for _, flag := range []string{"--exec-long-max-ms", "--exec-long-max-concurrent"} {
+		for _, bad := range []string{"0", "-1", "x"} {
+			errOut.Reset()
+			code := run([]string{"serve", "--db", "/unused/world.db", flag, bad}, &out, &errOut)
+			if code != exitUsage || !strings.Contains(errOut.String(), flag) || got.DBPath != "" {
+				t.Fatalf("bad flag %s %s: exit=%d, err=%s, config=%+v", flag, bad, code, errOut.String(), got)
+			}
+		}
+	}
+	code := run([]string{"serve", "--db", "/unused/world.db", "--exec-profile", "/fixture/p.json",
+		"--exec-long-max-ms", "42000", "--exec-long-max-concurrent", "3"}, &out, &errOut)
+	if code != exitOK || got.ExecLongMaxMS != 42000 || got.ExecLongMaxConcurrent != 3 {
+		t.Fatalf("long flags did not reach daemon: exit=%d, config=%+v", code, got)
+	}
+}

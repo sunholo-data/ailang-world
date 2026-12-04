@@ -176,10 +176,10 @@ func registryNames(reg broker.Registry) []string {
 	return names
 }
 
-// wantWorkspaceEffects is the ten names (row 135 AC3: 6 -> 8; row 140 AC1.3:
-// 8 -> 9, Workspace.Exec; always bound; row 191a: 9 -> 10, Workspace.Delete).
+// wantWorkspaceEffects is the eleven names (row 135 AC3: 6 -> 8; row 140 AC1.3:
+// 8 -> 9, Workspace.Exec; always bound; row 191a: 9 -> 10, Workspace.Delete; row 145: Workspace.ExecLong).
 var wantWorkspaceEffects = []string{"Ailang.CLI", "Ailang.Check", "Ailang.Discover", "Ailang.Run", "Ailang.RunEnv",
-	"Ailang.RunNet", "Workspace.Delete", "Workspace.Exec", "Workspace.Read", "Workspace.Write"}
+	"Ailang.RunNet", "Workspace.Delete", "Workspace.Exec", "Workspace.ExecLong", "Workspace.Read", "Workspace.Write"}
 
 // refusedEpisodes are AC4.4's shapes: each must yield an empty registry.
 var refusedEpisodes = []string{
@@ -207,7 +207,7 @@ func TestWorkspaceRegistryRefusesEpisodesOutsideTheGrammarAndRoot(t *testing.T) 
 	if n := f.summaries(t); n != 0 {
 		t.Fatalf("a refused episode constructed a handler (%d summary runs)", n)
 	}
-	// Positive control: the provisioned episode gets the ten effect names.
+	// Positive control: the provisioned episode gets the eleven effect names.
 	reg := d.workspace.registry("ep1")
 	if got := registryNames(reg); fmt.Sprint(got) != fmt.Sprint(wantWorkspaceEffects) {
 		t.Fatalf("registry(ep1) = %v, want %v", got, wantWorkspaceEffects)

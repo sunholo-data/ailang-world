@@ -11,7 +11,7 @@ import (
 func protectedGitPreflight(ctx context.Context, git, root string) error {
 	stderr := newBoundedSink(4096)
 	out, err := runBounded(ctx, handlerBounds{execTimeout: protectedBaselineTimeout, maxOutputBytes: protectedCheckMaxOutput},
-		handlerCommand{path: git, args: []string{"-c", "core.fsmonitor=false", "config", "--null", "--get-regexp", `^filter\.`}, dir: root, env: gitEnv(), stderr: stderr})
+		handlerCommand{path: git, args: []string{"-c", "core.fsmonitor=false", "config", "--null", "--get-regexp", `^filter\.`}, dir: root, env: scopedGit(ctx).env(root), stderr: stderr})
 	if err != nil {
 		if code, exited := handlerExitStatus(err); exited && code == 1 && len(out) == 0 {
 			return nil
@@ -51,7 +51,7 @@ func checkProtected(ctx context.Context, git, root, base string, canonical []str
 		args = append(append([]string{"-c", "core.fsmonitor=false"}, args...), gitCandidatePathspecs(canonical)...)
 		stderr := newBoundedSink(protectedCheckMaxOutput)
 		out, err := runBounded(ctx, handlerBounds{execTimeout: protectedCheckTimeout, maxOutputBytes: protectedCheckMaxOutput},
-			handlerCommand{path: git, args: args, dir: root, env: gitEnv(), stderr: stderr})
+			handlerCommand{path: git, args: args, dir: root, env: scopedGit(ctx).env(root), stderr: stderr})
 		if err != nil {
 			result.err = fmt.Errorf("protected Git %s: %w (stderr %q)", commands[i][0], err, stderr.Bytes())
 			return

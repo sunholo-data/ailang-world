@@ -346,8 +346,8 @@ func TestWorkspaceTwoEpisodeConcurrentRegistryExecRace(t *testing.T) {
 			names := strings.Join(registryNames(regs[ep][i]), ",")
 			switch ep {
 			case "ep1":
-				if names != broker.EffectWorkspaceExec {
-					t.Fatalf("ep1 registry %d = %s, want only Workspace.Exec", i, names)
+				if names != broker.EffectWorkspaceExec+","+broker.EffectWorkspaceExecLong {
+					t.Fatalf("ep1 registry %d = %s, want only the two exec effects (Workspace.Exec, Workspace.ExecLong)", i, names)
 				}
 			default:
 				if names != strings.Join(wantWorkspaceEffects, ",") {

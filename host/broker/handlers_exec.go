@@ -105,6 +105,8 @@ const DefaultExecMaxOutputBytes = 64 << 20
 // K=V… argv…`: `env -i` replaces srt's environment with exactly World's
 // K=V set (V41), and the shell, not exec'd away, turns a signal death into
 // 128+n (V11; bare srt reports SIGTERM as 0 on macOS).
+const execLongTrampoline = `IFS= read -r g || exit 125; [ "$g" = go ] || exit 125; ` + execTrampoline
+
 const execTrampoline = `/usr/bin/env -i "$@"; exit $?`
 
 // execHostEnv is the whole environment of the host-side node that runs srt:
@@ -445,7 +447,7 @@ func (h *ExecHandler) checkProtected(ctx context.Context) protectedCheck {
 func (h *ExecHandler) launch(argv []string, trampoline bool) []string {
 	line := []string{h.sandbox.CLI(), "--settings", h.settingsPath, "--"}
 	if trampoline {
-		line = append(append(line, "/bin/sh", "-c", execTrampoline, "world-exec"), h.childEnv()...)
+		return buildExecLaunch(h.sandbox.CLI(), h.settingsPath, h.childEnv(), argv, execTrampoline)
 	}
 	return append(line, argv...)
 }

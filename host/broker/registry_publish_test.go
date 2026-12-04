@@ -23,7 +23,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/capsule"
@@ -35,6 +34,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/replay"
 	"github.com/sunholo-data/ailang-world/host/sshsign"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/testhttp"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )

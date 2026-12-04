@@ -535,6 +535,20 @@ type Link struct {
 	ExecResult bool                  `json:"-"`
 }
 
+func effectResultDetails(effect string, payload []byte) (*broker.WorktreeDelta, json.RawMessage, bool) {
+	execResult := effect == broker.EffectWorkspaceExec
+	if effect == broker.EffectWorkspaceExecLong {
+		var collect struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if json.Unmarshal(payload, &collect) != nil || len(collect.Result) == 0 || string(collect.Result) == "null" {
+			return nil, nil, false
+		}
+		payload, execResult = collect.Result, true
+	}
+	return resultWorktreeDelta(payload), resultProtected(payload), execResult
+}
+
 // Keep the complete stored block for JSON; nil alone means the key is absent.
 func resultProtected(payload []byte) json.RawMessage {
 	var res struct {
@@ -857,9 +871,7 @@ func (r Reader) BuildChain(e Entry, result []byte) (Chain, error) {
 				okAll = okAll && resOK
 				resText = fmt.Sprintf("result %d B", len(res.Payload))
 				if resOK {
-					delta = resultWorktreeDelta(res.Payload)
-					protected = resultProtected(res.Payload)
-					execResult = d.Effect == broker.EffectWorkspaceExec
+					delta, protected, execResult = effectResultDetails(d.Effect, res.Payload)
 				}
 			}
 			ch.add("effect", okAll, ref, "%s %s %s@%s cost %d budget %d→%d request %d B %s%s", id, verdict, d.Effect, d.Scope, d.Cost,
