@@ -194,6 +194,7 @@ type ExecLongManager struct {
 	activeCount     int
 	activeByEpisode map[string][]string // episode -> active run IDs
 	runs            map[string]*execLongRun
+	registry        map[string]execLongRecordRef
 
 	startingWg sync.WaitGroup // in-flight Start calls before registration
 	wg         sync.WaitGroup // active run supervisor goroutines
@@ -260,6 +261,7 @@ func NewExecLongManager(cfg ExecLongManagerConfig) *ExecLongManager {
 		snapshotMaxBytes: snapMax,
 		activeByEpisode:  map[string][]string{},
 		runs:             map[string]*execLongRun{},
+		registry:         map[string]execLongRecordRef{},
 	}
 }
 
@@ -755,18 +757,29 @@ func (m *ExecLongManager) Collect(ctx context.Context, episode, runID string, wa
 	m.pruneRunsLocked(time.Now())
 	run, ok := m.runs[runID]
 	if !ok {
+		ref, known := m.registry[runID]
 		m.mu.Unlock()
-		return nil, &ExecLongRefusalError{
-			Code: ExecLongRefusalNotFound,
-			Why:  fmt.Sprintf("unknown long run %q", runID),
+		if !known {
+			return nil, &ExecLongRefusalError{
+				Code: ExecLongRefusalNotFound,
+				Why:  fmt.Sprintf("unknown long run %q", runID),
+			}
 		}
+		if ref.episode != episode {
+			return nil, execLongWrongEpisode(runID, episode)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		rec, err := readRunRecord(ref.path)
+		if err != nil {
+			return nil, fmt.Errorf("broker: exec long: collect registry: %w", err)
+		}
+		return &ExecLongCollectResponse{RunID: rec.RunID, Status: rec.Status, ElapsedMS: rec.ElapsedMS, Reason: rec.Reason, Result: rec.Result}, nil
 	}
 	if run.episode != episode {
 		m.mu.Unlock()
-		return nil, &ExecLongRefusalError{
-			Code: ExecLongRefusalOwnership,
-			Why:  fmt.Sprintf("long run %q does not belong to episode %q", runID, episode),
-		}
+		return nil, execLongWrongEpisode(runID, episode)
 	}
 	done := run.done
 	alreadyTerminal := run.status != ExecLongStatusRunning
@@ -818,6 +831,13 @@ func (m *ExecLongManager) Collect(ctx context.Context, episode, runID string, wa
 		resp.Result = &resCopy
 	}
 	return resp, nil
+}
+
+func execLongWrongEpisode(runID, episode string) error {
+	return &ExecLongRefusalError{
+		Code: ExecLongRefusalOwnership,
+		Why:  fmt.Sprintf("long run %q does not belong to episode %q", runID, episode),
+	}
 }
 
 // Shutdown kills every active long-run process group, marks active runs
@@ -972,6 +992,9 @@ func (m *ExecLongManager) superviseRun(run *execLongRun, runCtx context.Context,
 	run.elapsedMS = durationMS
 	run.endedAt = endedAt
 	run.recordErr = recordErr
+	if recordErr == nil {
+		m.registry[run.runID] = execLongRecordRef{episode: run.episode, path: run.recordPath}
+	}
 	run.result = res
 	m.releaseSlotLocked(run.episode, run.runID)
 	close(run.done)
