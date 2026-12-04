@@ -1490,6 +1490,55 @@ minted with `--profile` is bound to the digest of the bytes confirmed at its y/N
 and a restart, its every exec refuses naming both digests until the episode is re-minted
 (`session revoke --episode EP`, then `episode start`/`session new --profile` again).
 
+#### Long workspace commands
+
+Use `workspace-exec-start` and `workspace-exec-collect` for a profiled command
+that needs more time. Add a `long_timeout_ms` in milliseconds to that command
+in the exec profile. For example, give the `test` command above
+`"long_timeout_ms": 120000`. The usual `timeout_ms` still applies to
+`workspace-exec`.
+
+With the two long-run descriptors published, use the same exec profile and
+sandbox setup above. Add `--exec-long-max-ms 1800000` and
+`--exec-long-max-concurrent 2` to `serve` to set the daemon-wide timeout
+ceiling and concurrent-run limit. These values are the defaults. An episode
+can run one long command at a time.
+
+Mint a session with the profile and `--grant Workspace.ExecLong=worktree:3`
+in addition to any other explicit grants it needs. The default se-tools
+preset grants the short lane. A start uses one unit of the long-run grant.
+Polls and cancellation use zero units and each admitted call is recorded.
+
+The commands below use the bearer-token file minted for that session. Set
+`WORLD_URL` to the daemon address and `SESSION_FILE` to that file.
+
+```bash
+mcp_call() {
+  curl -fsS -H "Authorization: Bearer $(cat "$SESSION_FILE")" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    --data "$1" "$WORLD_URL/mcp/" |
+    sed -n 's/^data: //p' | jq -e '.result.structuredContent'
+}
+start=$(mcp_call '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"workspace-exec-start","arguments":{"command":"test","args":["./..."]}}}')
+RUN_ID=$(printf '%s\n' "$start" | jq -er '.run_id')
+```
+
+Keep working while the command runs on its snapshot. Then collect using the
+returned id. `wait_ms` defaults to 0 and can be set up to 8000.
+
+```bash
+request=$(jq -nc --arg run_id "$RUN_ID" \
+  '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"workspace-exec-collect",arguments:{run_id:$run_id,wait_ms:8000}}}')
+mcp_call "$request"
+```
+
+Repeat while the status is `running`. Include `"cancel": true` in the
+collect arguments to cancel the run. Terminal results include bounded streams
+and any snapshot worktree delta and protected-path proof. A run interrupted
+by a daemon restart reports `abandoned` with no partial result. The live
+worktree stays untouched and loopback is denied inside the command.
+
+
 ### 11. Projects with a module root and registry packages
 
 **Written in row 141 M3; the attended verbatim run is pending.**
