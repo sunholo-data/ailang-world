@@ -1892,3 +1892,8 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 **Frictions (for the retro):** none new. The 24-hour expiry costs one full no-pick fire per day while Mark's three decisions stay open; that is the driver's designed ceiling (Gate 5 IDLE RECORD: "A record older than 24 h forces a full fire"), not a defect.
 
 **Next:** answering any of D-WORLD-141, 142 or 143 unblocks loop work. For example, 143 = A leads to row 151 r5 (the ruling plus the narrow fixes verbatim), one re-quorum, then an S1 plan. Otherwise the idle fingerprint holds, and identical fires exit at the driver's pre-check until the next 24-hour expiry.
+
+**Follow-through (record judge):** Agent `sonnet`, fresh read-only context (37,187 tok, 6 tool calls), on `27490bb8`: **PASS 93, 0 blocking.**
+- It re-derived rotation integrity (3 stamps; the 482 line byte-identical in the archive; queue row control intact), both heading formats, the merge list since `cb12ce08`, the 3 OPEN ledger rows (130 valid), upstream #2512 OPEN, the driver's expiry and quota lines, and dev CI 4/4 at `e30e5484`.
+- Non-blocking: the queue has no machine-listable status column, so its NONE check spot-checked the named rows plus the ledger; it could not verify the metered spend or the judge count from first-party sources (both are the controller's own spawn record).
+- Gate-2 judge 59,036 tok + record judge 37,187 tok = 96,223 evaluator tok this fire.
