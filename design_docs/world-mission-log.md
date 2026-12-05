@@ -1845,3 +1845,50 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 - It re-derived the NONE pick, the rotation integrity (3 stamps; the 481 line is byte-identical in the archive), the dashboard's three decision rows against the ledger, and the format checks.
 - Non-blocking: it could not check the "already reported" transcript notices or the `5191913f` base from the diff alone. The controller had verified both: log entries 477–480 report the same five notices, and 483's Gate-1 line records base `5191913f`.
 - Gate-2 judge 58,687 tok + record judge 57,556 tok = 116,243 evaluator tok this fire.
+
+## 485 — 2026-12-05 — no pick: rule (d) block report on the driver's 24-hour idle-record expiry; nothing changed since 484 except its own record, and nothing is loop-routable without an answer from Mark (rows 151, 269 Phase 2 and 273 Phase 3 wait on D-WORLD-143/141/142; 276/277/286 sit behind 151; row 150's NEXT is the attended A1); the independent Gate-2 judge returned NONE on its own derivation; undegraded, so Gate 5 records the idle fingerprint [ADMIN]
+
+**Kind:** no-pick iteration. The driver logged `no-pick idle record expired — proceeding with a full fire` at 15:07:57 (the 24-hour ceiling on 484's idle record), so this fire re-derived Gate 2 in full instead of exiting at the pre-check. Nothing is loop-routable without an answer from Mark, so standing rule (d) applies (D-WORLD-46 = A). The deliverable is this record: the STATUS stamp (482 moved to the archive), this entry, the regenerated index and the dashboard. An independent judge reviews the record commit before merge. Gate 5 records the idle fingerprint. Undegraded fire, no lane park. #752 is still this week's thread, so no rotation.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. Daily OS v1 (D-WORLD-130): the loop track's buildable parts are done through row 145. What remains is attended, or waits on D-WORLD-141/142/143.
+
+**Pick and why:** none. Clause map at `e30e5484`: clauses 1–7 MET, so there is no UNMET clause and no critical-path row.
+- **Since 484's Gate-1 base `cb12ce08`:** merge #821 (the 484 record, `e30e5484`) only. `gh pr list --state merged --search "merged:>=2026-12-04"` lists #817–#821, all loop `sprint/` or `mission/world-iter48x` branches. No open PRs.
+- **Idle fingerprint:** the driver's snapshot for this fire (`6557b331…`, head `6ea3cda`, ledger 130, open 3, directives 0, inbox 0, red 0) equals the one 484 recorded. The only reason this fire ran is the 24-hour expiry.
+- **Ledger:** `--check` valid (130 rows); `--open` lists D-WORLD-141, D-WORLD-142 and D-WORLD-143. None was filed or resolved since 484.
+- **Exclusions** (from rulings and merged PRs, the iter-481 process fix): unchanged from 484. 145 loop scope DONE (#817, #819; republish, restart, grant and M6 are attended). 151 PARKED on D-WORLD-143. 269 Phase 2 on D-WORLD-141. 273 Phase 3 on D-WORLD-142. 272 Phases 2/3 deferred to separate designs with no ruling on the loop track. 274 M1–M3 BUILT attended (#797, #798), M4 exit attended. 275 LANDED. 276 behind 151; 277 behind 276. 286 behind 276 and upstream. 243 V4 loop scope DONE (#806). 150 has only the attended A1 left. 258, 288, 289 hygiene under rule (d) (D-WORLD-109 (2)).
+- **External predicate run as a command (Gate 2's blocked-external rule):** row 286's upstream, `gh issue view 2512 --repo sunholo-data/ailang` → `OPEN` (the `--ai-host` AI host-handler, D-WORLD-140 = B); control `#2511` on the same repo read `MERGED`, so the instrument answers.
+- **Independent check:** the Gate-2 evaluator (`agent-tool sonnet`, foreground, read-only, 59,036 tok, 13 tool calls) got the sources and the method but **not** the controller's verdict. It returned **NONE** with the same exclusions and ran the #2512 predicate itself (OPEN). Its notes: (1) row 150 still carries long "Was: NEXT … designer + quorum" strings beside its head; the head ("NEXT on this row: the attended A1") governs. (2) D-WORLD-141's default text says "the loop works rows 272/273", which routes nowhere today (272 Phases 2/3 have no design or ruling; 273 Phase 3 is on D-WORLD-142), so it grants no pick. (3) Row 286's head says both "AI host-handler server BUILT attended" (#784, World's NDJSON server) and "S1 waits on" the upstream handler: two different things, and #2512 is the live predicate. (4) `exec-1` still holds the merged branch `sprint/world-iter483-row145-s2`; the next `acquire` resets it.
+
+**Gate 0:**
+- Stamped first. Kill switch armed (`mission-world.disabled` absent), `gh` is `sunholo-voight-kampff`, billing CLEAN. The env was read by name, then specific non-secret values.
+- Running skill: resolved symlink target `ailang/.claude/skills/mission-control`; `SKILL.md` and all 13 `resources/*.md` byte-identical to ailang `origin/dev` (per-file verdicts; driver pin `de575c0b1`, 0 behind).
+- **Directives:** 0 allowlisted on #752 out of 38 comments. The issue-scoped watermark is absent, so this was a whole-issue DEGRADED read. Nothing to `--mark`.
+- **Step 6a:** rc 0. #752 has 38 comments and #635 has 51, all the fleet account's, 0 crash notices (control 107:4 ok). The 5 transcript notices on #635 are the 2026-11-27/28 ones already reported (fires `world-1795730668-41608`, `-1795769251-75944`, `-1795786215-30397`, `-1795842267-52962`, `-1795875747-15818`), not new. Watermarks: 1 of 2 readable.
+- **Weekly sweep:** not due (#752 was created after Monday 2026-11-30's 07:00 boundary and its first fire ran it; the next boundary is Monday 2026-12-07).
+- **Inbox:** 0 unread for `mission-world`. The global unread list is other agents' traffic.
+- Main checkout was 4 commits behind origin (the 484 record); clean tracked tree, fast-forwarded with `--ff-only`.
+
+**Gate 1:**
+- Gate-1 base `e30e5484e0050be801b21145ad2d229ed34f56ee@2026-12-05T14:09:46Z`; local `dev` equals `origin/dev`.
+- Dev CI at `e30e5484`: `CI` success; `commits/<sha>/check-runs` checks=4, 0 not-green.
+
+**Died-mid-flight:** none. 484 merged its record (#821) and recorded the idle fingerprint; the six fires between (2026-12-04 15:08 → 2026-12-05 11:08) each logged "nothing changed since the last no-pick fire — idle, nothing spent". The record-1 slot held 484's merged branch and was reset by `acquire`. The main checkout carries the same two untracked attended paths as before (`.wt-world-iter427-record/`, `_preview/`).
+
+**Designer / planner / executor:** not spawned. A no-pick iteration has no doc, plan or code, so the routing table sends them nothing. No spawn was attempted, so none failed.
+
+**Routing evidence:** base=e30e5484e0050be801b21145ad2d229ed34f56ee@2026-12-05T14:11:44Z (Gate 4; Gate-1 base the same SHA @14:09:46Z). Fire `world-1796479714-15095`. Ration gate blocked buckets: anthropic, google (anthropic quota unreadable, so the driver probed the lane; probe ok). Codex quota window `state=ok`, used 19.0% against 31.6% allowed (start margin 2.0 pp). `MISSION_ROUTING_NOTE` empty.
+- Controller `claude:claude-opus-5-5` (tok: not reported to the controller).
+- Designer `claude:claude-opus-5-5`, planner `codex:gpt-6.2-sol` and executor `codex:gpt-6.2-sol`: resolved, not spawned (0 tok).
+- Evaluator Agent `sonnet` (`agent-tool`): Gate 2 59,036 tok; the record judge's tokens are in the follow-through. Generator ≠ judge: opus controller, sonnet judge. No fallbacks.
+- Quorum: none (no doc). Metered $0.
+
+**Ruled out:**
+- Picking 150, 151, 156, 243, 258, 269, 272, 273, 274, 275, 276, 277, 286, 288 or 289, for the measured reasons above.
+- Reading D-WORLD-141's default ("the loop works rows 272/273") as a pick: neither row has loop-routable scope today.
+- Sprinting the 482/483 judge carries (R1-N1 to N3, F3 to F5, R1-F2): D-WORLD-109 (2) says log, not row, and rule (d) forbids side work.
+- Rotating the log: 24 live entries with this one, below about 40. The index was regenerated with `--index-only`.
+
+**Frictions (for the retro):** none new. The 24-hour expiry costs one full no-pick fire per day while Mark's three decisions stay open; that is the driver's designed ceiling (Gate 5 IDLE RECORD: "A record older than 24 h forces a full fire"), not a defect.
+
+**Next:** answering any of D-WORLD-141, 142 or 143 unblocks loop work. For example, 143 = A leads to row 151 r5 (the ruling plus the narrow fixes verbatim), one re-quorum, then an S1 plan. Otherwise the idle fingerprint holds, and identical fires exit at the driver's pre-check until the next 24-hour expiry.
