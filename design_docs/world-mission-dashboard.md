@@ -1,9 +1,9 @@
-# World mission dashboard — iteration 484 (2026-12-04)
+# World mission dashboard — iteration 485 (2026-12-05)
 
-- **This fire:** **no pick, rule (d) block report.** Row 145's loop scope closed at 483 (PR #819). No row is loop-routable without an answer from you.
+- **This fire:** **no pick, rule (d) block report.** The driver's 24-hour idle record expired, so it ran a full fire. Nothing changed since 484 except 484's own record (#821). No row is loop-routable without an answer from you.
   - **Why nothing is routable:**
     - Rows 151, 269 Phase 2 and 273 Phase 3 wait on the three open decisions below.
-    - Rows 276, 277 and 286 sit behind 151.
+    - Rows 276, 277 and 286 sit behind 151. Row 286 also waits on upstream `sunholo-data/ailang#2512` (`--ai-host`), OPEN at this fire.
     - Row 150's only remaining step is the attended A1 capture.
     - The hygiene rows (258, 288, 289) stay under rule (d).
   - **Independent check:** the sonnet judge, given the sources but not my verdict, also returned NONE.
@@ -22,12 +22,12 @@
 - **Attended, yours:**
   - **Row 145:** republish transitions, restart worldd, grant `Workspace.ExecLong=worktree:N`, then the M6 live re-measure (`go test ./...` through the lane).
   - **Row 150:** the A1 capture.
-- **Next loop work:** none until one of the three decisions is answered. With 143 = A: row 151 r5, then a re-quorum, then an S1 plan. Until something changes, identical fires exit at the driver's idle pre-check.
+- **Next loop work:** none until one of the three decisions is answered. With 143 = A: row 151 r5, then a re-quorum, then an S1 plan. Until something changes, identical fires exit at the driver's idle pre-check; one full no-pick fire runs per 24 hours.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
   - **Designer, planner and executor:** not spawned (nothing to build).
   - **Judge:** sonnet ×2 (Gate 2, record).
-  - **Codex:** 16.0% used of 20.8% allowed.
+  - **Codex:** 19.0% used of 31.6% allowed.
   - **Spend:** $0.00 metered.
-- **CI:** dev `cb12ce08`: verify gate green; Go jobs pending at Gate 1.
+- **CI:** dev `e30e5484`: 4/4 checks green.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).
