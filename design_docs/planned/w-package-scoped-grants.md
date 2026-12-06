@@ -427,7 +427,7 @@ CI ratchet. The broker owns scope issuance, vetoes, policy rendering and
 state binding; **it no longer owns any file mutation** — mutation authority
 lives in the pinned child.
 
-The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x` (false) and the bare root `packages/san` (false). The unrewritten frame is a Go-strip test, not a law row (§3.3a). As planned for S1 and verified on v0.64.1, `packageSourceContains` also refuses an empty remainder (`packages/san/`), which is stricter than the literal `startsWith(path, root + "/")` below and matches §3.3a.
+The contract identities, restored verbatim from r0 (`5034a94a`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x` (false) and the bare root `packages/san` (false). The unrewritten frame is a Go-strip test, not a law row (§3.3a). As planned for S1 and verified on v0.64.1, `packageSourceContains` also refuses an empty remainder (`packages/san/`), which is stricter than the literal `startsWith(path, root + "/")` below and matches §3.3a.
 
 | Law | Intended contract |
 |---|---|
@@ -517,8 +517,8 @@ existing World process.
 
 | Round | Doc | Artifact | Seats present | Verdict | Surface each objection named |
 |---|---|---|---|---|---|
-| r0 | `992e3945` (codex:gpt-6.2-sol) | `w-package-scoped-grants-2026-12-06T18-26-12Z` | claude-fable-5-2, gemini-4-carbon (oc-glm-5-3, oc-kimi-k3 absent: unreachable) | BLOCKED 2/2 | both: a second Go mutation engine beside the pinned child, re-rooting never weighed; unverified anchors |
-| r1 | `02180716` (pi:openrouter/z-ai/glm-5.3) | `w-package-scoped-grants-2026-12-06T18-35-52Z` | same two; same two absent | BLOCKED 2/2 | both: the path frame of option D (prefix strip, physical nested veto, per-request checks); fable also the leaf mkdir ordering and an inferred R9 |
+| r0 | `5034a94a` (codex:gpt-6.2-sol) | `w-package-scoped-grants-2026-12-06T18-26-12Z` | claude-fable-5-2, gemini-4-carbon (oc-glm-5-3, oc-kimi-k3 absent: unreachable) | BLOCKED 2/2 | both: a second Go mutation engine beside the pinned child, re-rooting never weighed; unverified anchors |
+| r1 | `57b57b11` (pi:openrouter/z-ai/glm-5.3) | `w-package-scoped-grants-2026-12-06T18-35-52Z` | same two; same two absent | BLOCKED 2/2 | both: the path frame of option D (prefix strip, physical nested veto, per-request checks); fable also the leaf mkdir ordering and an inferred R9 |
 | r2 | this revision (controller, narrow-refinement carve-out) | none — the carve-out routes to planning after the one re-quorum | — | — | applies both reviewers' `proposed_fix` text verbatim (§3.3a) after measuring V31, V32, R12, R13; neither objection disputes option D |
 
 The authors' vendor sat out every round (`--author codex:gpt-6.2-sol`, so the

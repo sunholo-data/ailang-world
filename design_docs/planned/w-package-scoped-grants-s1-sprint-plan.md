@@ -2,7 +2,7 @@
 
 Iteration 487 · planner `codex:gpt-6.2-sol` · design r2 · scope vocabulary and laws.
 
-**Apply parent** `a5bbfd69350904edeafba355bfde20721466b1d1` (clean detached HEAD). Implement [design r2](w-package-scoped-grants.md) §6 S1, using §3.1 for grant syntax, §3.2 for binding, §3.3a for the path-frame rows and §5 for the four law identities. The [repo instructions](../../CLAUDE.md) and [coding standards](../coding-standards.md) govern verification and mutations.
+**Apply parent** `8d72056af97c9d5ca691a9f0cfbc19046f114bd0` (clean detached HEAD). Implement [design r2](w-package-scoped-grants.md) §6 S1, using §3.1 for grant syntax, §3.2 for binding, §3.3a for the path-frame rows and §5 for the four law identities. The [repo instructions](../../CLAUDE.md) and [coding standards](../coding-standards.md) govern verification and mutations.
 
 ## Milestones
 
@@ -161,7 +161,7 @@ Socket bind failures containing `bind: operation not permitted` are **UNINFORMAT
 ## Controller note (iteration 487, outside the sandbox)
 
 The planner's in-sandbox run of the full pinned gate returned rc 1 on a PUB011 JSON `Extra data`
-parse. Re-run by the controller outside the sandbox on the same tree (`a5bbfd69`) with an isolated
+parse. Re-run by the controller outside the sandbox on the same tree (`8d72056a`) with an isolated
 state directory — `AILANG_STATE_DIR=/tmp/iso-state-iter487 AILANG_BIN=<pinned v0.64.1>
 WORLD_PKG_AILANG_BIN=<pinned v0.64.1> ./scripts/verify_ail.sh` — it returned **rc 0**: world package
 gate 9/9 steps, PUB011 ratchet passed (`uncontracted_exports=3`), 16 required identities verified,
@@ -169,9 +169,9 @@ gate 9/9 steps, PUB011 ratchet passed (`uncontracted_exports=3`), 16 required id
 `~/.ailang/state/observatory.db` writes warnings into captured JSON), not a red base. The executor
 and the controller's outside legs must run this gate with an isolated `AILANG_STATE_DIR`.
 
-The plan was written against design `a5bbfd69`; `f29a2682` then applied the judge's non-blocking
+The plan was written against design `8d72056a`; `6ea14db1` then applied the judge's non-blocking
 text fixes (no change to S1's scope). The plan's repeated-root law row (`packages/san/packages/san/x`
-→ true) already matches `f29a2682` §3.3a/§5.
+→ true) already matches `6ea14db1` §3.3a/§5.
 
 **S2-reversible staging (judge note, iteration 487).** `TestPackageScopeIssuanceDisabled` and
 `TestPackageScopeDescriptorStaysInert`, and the `host/authority` and `transitionreg` validator edits

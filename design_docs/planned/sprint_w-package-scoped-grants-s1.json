@@ -12,7 +12,7 @@
   "executor_lane": "codex:gpt-6.2-sol",
   "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
   "branch": "detached",
-  "base_commit": "a5bbfd69350904edeafba355bfde20721466b1d1",
+  "base_commit": "8d72056af97c9d5ca691a9f0cfbc19046f114bd0",
   "previous_sprint": "none (first sprint for queue row 291)",
   "executor_form": "Implement the three cumulative checkpoints in the Markdown plan, one executor run per checkpoint",
   "cap_changed_lines": 850,
@@ -1318,7 +1318,7 @@
   "results": {
     "iteration_487": {
       "measured_baseline": {
-        "base_commit": "a5bbfd69350904edeafba355bfde20721466b1d1",
+        "base_commit": "8d72056af97c9d5ca691a9f0cfbc19046f114bd0",
         "G1": {
           "rc": 0,
           "existing_tests_passed": 4,
