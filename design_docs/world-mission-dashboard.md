@@ -1,33 +1,29 @@
-# World mission dashboard — iteration 485 (2026-12-05)
+# World mission dashboard — iteration 486 (2026-12-06)
 
-- **This fire:** **no pick, rule (d) block report.** The driver's 24-hour idle record expired, so it ran a full fire. Nothing changed since 484 except 484's own record (#821). No row is loop-routable without an answer from you.
-  - **Why nothing is routable:**
-    - Rows 151, 269 Phase 2 and 273 Phase 3 wait on the three open decisions below.
-    - Rows 276, 277 and 286 sit behind 151. Row 286 also waits on upstream `sunholo-data/ailang#2512` (`--ai-host`), OPEN at this fire.
-    - Row 150's only remaining step is the attended A1 capture.
-    - The hygiene rows (258, 288, 289) stay under rule (d).
-  - **Independent check:** the sonnet judge, given the sources but not my verdict, also returned NONE.
-- **DECISIONS FOR MARK (3 open, unchanged):**
-  - **D-WORLD-143, row 151:** does World commit a standard A2UI v1.0 payload?
-    - A (recommended): a v1.0 flat list under a World catalog.
-    - B: a nested tree, with D-WORLD-64 amended.
-    - C: S1 laws first.
-    - If unanswered: parked.
+- **This fire:** **no pick, rule (d) block report.** Inputs changed, all attended: row 290 queued with D-WORLD-144 resolved (both A), and PRs #823, #824, #825 merged. None of it makes a row loop-routable.
+  - **Row 290 (external AILANG harness, six-hour PLE tasks):** M0 must run in a minted episode under a PLE exec profile with a Python command. The live daemon serves no such profile, and minting is a terminal step. M1–M4 follow M0.
+  - **Row 151:** PR #824 built path A ("D-WORLD-143 = A" in its body), but ledger row D-WORLD-143 is still OPEN. The loop cannot infer a ruling from code, so 151 stays parked until you record it.
+  - Rows 269 Phase 2 and 273 Phase 3 wait on D-WORLD-141/142. Row 286 also waits on upstream `sunholo-data/ailang#2512`, OPEN at this fire. Row 150's only step left is the attended A1. Hygiene rows 258, 288, 289 stay under rule (d).
+  - **Independent check:** the sonnet judge, given the sources but not my verdict, also returned NONE and raised the #824 / D-WORLD-143 mismatch itself.
+- **DECISIONS FOR MARK (3 open):**
+  - **D-WORLD-143, row 151:** record the ruling #824 already built.
+    - A (recommended, and built): a v1.0 flat list under a World catalog.
+    - B: a nested tree, with D-WORLD-64 amended (would mean reworking #824).
+    - If unanswered: 151 stays parked and #824's code sits unused by the loop.
   - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store?
-    - A (recommended): read + draft. B: mediated send. C: none.
-    - If unanswered: C.
+    - A (recommended): read + draft. B: mediated send. C: none. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** live profile activation.
-    - C (recommended): split it into its own design.
-    - If unanswered: parked.
+    - C (recommended): split it into its own design. If unanswered: parked.
 - **Attended, yours:**
-  - **Row 145:** republish transitions, restart worldd, grant `Workspace.ExecLong=worktree:N`, then the M6 live re-measure (`go test ./...` through the lane).
+  - **Row 290 setup:** a PLE exec profile with a `py` command loaded by the daemon, a launch preset, and a standing allowance so the harness mints without a TTY. M0 becomes runnable after that.
+  - **Row 145:** republish transitions, restart worldd, grant `Workspace.ExecLong=worktree:N`, then the M6 live re-measure.
   - **Row 150:** the A1 capture.
-- **Next loop work:** none until one of the three decisions is answered. With 143 = A: row 151 r5, then a re-quorum, then an S1 plan. Until something changes, identical fires exit at the driver's idle pre-check; one full no-pick fire runs per 24 hours.
+- **Next loop work:** with D-WORLD-143 recorded, the loop re-derives which row-151 slices #823/#824 cover and plans the rest (276 follows). With the row 290 setup, M0. Otherwise identical fires exit at the driver's idle pre-check; one full fire per 24 hours.
 - **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
   - **Designer, planner and executor:** not spawned (nothing to build).
   - **Judge:** sonnet ×2 (Gate 2, record).
-  - **Codex:** 19.0% used of 31.6% allowed.
+  - **Codex:** 21.0% used of 31.6% allowed.
   - **Spend:** $0.00 metered.
-- **CI:** dev `e30e5484`: 4/4 checks green.
+- **CI:** dev `0b418b8d`: 4/4 checks green.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).

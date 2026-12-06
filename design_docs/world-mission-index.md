@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 486 | 2026-12-06 | no pick: rule (d) block report; inputs changed attended (row 290 queued with D-WORLD-144 resolved both A; PRs #823–#825 merged), but row 290's M0 n... |
 | 485 | 2026-12-05 | no pick: rule (d) block report on the driver's 24-hour idle-record expiry; nothing changed since 484 except its own record, and nothing is loop-rou... |
 | 484 | 2026-12-04 | no pick: rule (d) block report; row 145's loop scope closed at 483 and nothing is loop-routable without an answer from Mark (rows 151, 269 Phase 2 ... |
 | 483 | 2026-12-04 | row 145 `w-workspace-exec-long-run-lane` S2 LANDED (PR #819, merge `201ecf3c`): `workspace-exec-start` / `workspace-exec-collect` end to end under ... |
