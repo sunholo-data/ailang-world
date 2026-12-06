@@ -2015,7 +2015,7 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 - **Executor:** `codex:gpt-6.2-sol`, one 30-minute-capped run per milestone, codex probe rc 0. M1 rc 0 (172,002 tok), M2 rc 0 (164,315 tok), M3 rc 0 (155,634 tok). Each run snapshotted to `.snap/M<k>/`. The controller committed each milestone after `cmp`-checking every file against its snapshot, because the codex sandbox cannot commit.
 - **Evaluator:** Agent `sonnet`, foreground, in its own `judge` slot at `604dc522` (126,907 tok, 31 tool calls, 7.1 min). generator ≠ judge: cross-vendor.
 - The standing request asked for every role as the routing table specifies, with the evaluator required. Every role this pick needed (executor and evaluator) ran on its resolved lane. The designer and planner had nothing to do. **No role was skipped, and the judge ran on everything that lands.**
-- Token use: controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 492,951 (three runs) · evaluator Agent `sonnet` 126,907.
+- Token use: controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 491,951 (three runs) · evaluator Agent `sonnet` 126,907.
 - **Metered:** $0. Codex 24.0% used of 31.6% allowed at Gate 3 (resets 2026-12-10).
 
 **Build** (branch `sprint/world-iter488-row291-s1`, PR #843):
@@ -2025,6 +2025,7 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 - **Judge follow-up** `80164937` (test only, +2): a legacy row `" /Tmp/B/ x "`. Measured red under JSON-decode `ToLower`, CLI `ToLower` and CLI `TrimSpace` of non-reserved scopes, then restored green.
 
 **Verification** (controller, outside the sandbox, pinned v0.64.1, isolated `AILANG_STATE_DIR`):
+- **Executor-side full-package runs are not evidence:** all three codex runs reported their full-package gate rc 1 as UNINFORMATIVE UNDER SANDBOX (loopback binds and `ps` denied; M1 also saw `TestOrdinaryOverflowCarriesNoESRCH` fail on base sources in the sandbox). Only the controller runs below count.
 - **Pristine base `4a6080ef` (rule 3e):** G1–G5 and G8 rc 0; G6 `verify_ail.sh` rc 0 (16 proofs, 42 kernel tests, 1,048 se-tools rows); full `./host/broker ./host/authority ./cmd/ailang-worldd` rc 0 (broker 284 s, cmd 364 s). Without `AILANG_BIN`, the cmd package refuses (`TestOutcomeRecordRefusals`: "AILANG_BIN unset … never skip"). That was a directive bug of mine, corrected before M1 ran.
 - **M1 `218f55e1`:** G1, G3 and G5 rc 0. A full `go test ./...` run *concurrent with the codex M2 run* timed out `cmd/ailang-worldd` at 10 m and timed out the `host/verifygate` default-flow fixture at its 10 s deadline. Both passed later on the quiet M3 run, so they were load, not code.
 - **M2 `dc011019`:** G1, G4, G5, G6 (1,072 rows), G8, G9a/b and `semantic_share.sh` all rc 0.

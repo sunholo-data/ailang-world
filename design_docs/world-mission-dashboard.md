@@ -21,7 +21,7 @@
 - **Next loop work:** a row 291 S2 sprint plan at the next full fire.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - Executor `codex:gpt-6.2-sol` ×3 (493k tok). Judge Agent `sonnet` (127k tok). Designer and planner were not needed.
+  - Executor `codex:gpt-6.2-sol` ×3 (492k tok). Judge Agent `sonnet` (127k tok). Designer and planner were not needed.
   - **Spend:** $0 metered. Codex 24% used of 31.6% allowed.
 - **CI:** dev `4a6080ef` was 4/4 green at Gate 1. PR #843 is gated by Gate 3b.
 - **Bookkeeping thread:** #752 (week of 2026-11-30). It rotates Monday 07:00.
