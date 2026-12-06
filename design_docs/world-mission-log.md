@@ -1897,3 +1897,59 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 - It re-derived rotation integrity (3 stamps; the 482 line byte-identical in the archive; queue row control intact), both heading formats, the merge list since `cb12ce08`, the 3 OPEN ledger rows (130 valid), upstream #2512 OPEN, the driver's expiry and quota lines, and dev CI 4/4 at `e30e5484`.
 - Non-blocking: the queue has no machine-listable status column, so its NONE check spot-checked the named rows plus the ledger; it could not verify the metered spend or the judge count from first-party sources (both are the controller's own spawn record).
 - Gate-2 judge 59,036 tok + record judge 37,187 tok = 96,223 evaluator tok this fire.
+
+## 486 — 2026-12-06 — no pick: rule (d) block report; inputs changed attended (row 290 queued with D-WORLD-144 resolved both A; PRs #823–#825 merged), but row 290's M0 needs Mark's World setup (a PLE exec profile with a Python command, a minted episode) and PR #824 built row 151's path A while D-WORLD-143 is still OPEN; the independent Gate-2 judge returned NONE on its own derivation; undegraded, so Gate 5 records the idle fingerprint [ADMIN]
+
+**Kind:** no-pick iteration. The driver logged `inputs changed since the last no-pick fire … proceeding with a full fire` at 15:08:03 (head `8cc99c8`, ledger 131, open 3). The changes were all attended. None makes a row loop-routable, so standing rule (d) applies (D-WORLD-46 = A). The deliverable is this record: the STATUS stamp (483 moved to the archive), this entry, the regenerated index and the dashboard. An independent judge reviews the record commit before merge. Gate 5 records the idle fingerprint. Undegraded fire, no lane park. #752 is still this week's thread (Monday 2026-12-07 07:00 local has not passed; 40 comments), so no rotation and no weekly sweep.
+
+**Progress:** 1.0 clauses 1–7 MET; goal unmoved. Daily OS v1 (D-WORLD-130): the loop track's buildable parts are done through row 145. Row 290 opens a new attended-first track (World under an external AILANG harness for six-hour PLE tasks).
+
+**Pick and why:** none. Clause map at `0b418b8d`: clauses 1–7 MET, so there is no UNMET clause and no critical-path row. Row 290 cites clauses 3, 4 and 5, all MET.
+- **Since 485's Gate-1 base `e30e5484`:** #822 (the 485 record), #823 `feat/app-chaining-from-outputs` (app chaining from outputs, A2UI view auto-fetch on the surface), #824 `feat/row151-agent-a2ui-views` (commits `3cc1ba3c`, `1acc7584`), #825 `world/world-agy-2612061332` (an agy episode: top navigation and URL routing in App Mode), and two direct commits, `c24b07c8` (row 290 design r0) and `1ec5f02c` (row 290 + D-WORLD-144). Open: #826 and #827, both `world/world-agy-*` episode branches from attended work, not this loop's; left alone (Gate 2 PR-attribution rule (c)).
+- **Row 290 (`w-external-harness-long-horizon`, D-WORLD-144 RESOLVED: D-EXT-1 = A, D-EXT-2 = A conditional on M0), per milestone:**
+  - **M0** must time the pilot's steps "through `workspace-exec` and `ailang-run` in a minted episode" with the task venv warmed (design §4). Measured this fire: the live daemon's `/v1/health` `exec_tools` are `ailang`, `go`, `gofmt`, `grep`, `ls`, `node`, `sh` (no Python), and `~/.ailang-world-exec/profiles/` holds 10 profiles (plus one `.bak` file), none for PLE. Minting is `session new` / `episode start` with a y/N, and QUICKSTART lists `allowance`, `approver`, `session`, `service`, `serve` among the commands that "stay at a terminal". The companion (`ailang` `m-eval-long-horizon-ple.md`, Phase 2) says the World backend "waits on the attended World setup (PLE exec profile with a `py` command, daemon restart, launch presets, allowance grants)". So M0 is not loop-runnable today.
+  - **M1** sizes its budgets from M0, and its AC2 smoke episode needs a mint. **M2** is a six-hour soak in a minted episode (the design sizes it for an attended session). **M3/M4** are conditional on M0, and M3 also needs row 145's attended long-lane activation.
+  - A proxy M0 (timing Python under `srt` outside World, on synthetic steps) was considered and ruled out below.
+- **Ledger and code disagree on D-WORLD-143 (row 151).** The ledger row is OPEN, "Default if unanswered: row 151 stays parked and nothing is built". PR #824 (merged 2026-12-06 12:22Z, attended) opens "Implements Row 151 (D-WORLD-143 = A)" and adds `host/surface/views.go` (the 15-component `world/a2ui-view/v1` catalog, caps, revisions), `host/daemon/surface_views.go` and the `POST /surface/episode-views.json` commit route (moved by `1acc7584` to keep the frozen `/v1/` table). No allowlisted directive and no ledger commit records the ruling. The recording contract forbids inferring a resolution from code, so D-WORLD-143 stays OPEN and row 151 stays PARKED. Mark is asked to record it (Gate 5).
+- **Exclusions,** re-derived from rulings and merged PRs: 145 loop scope DONE (#817, #819; republish, restart, grant and M6 are attended). 151 on D-WORLD-143 (above). 269 Phase 2 on D-WORLD-141. 273 Phase 3 on D-WORLD-142. 272 Phases 2/3 have no design or ruling on the loop track. 274 M1–M3 built attended, M4 exit attended. 275 LANDED. 276 behind 151; 277 behind 276. 286 behind 276 and upstream. 243 V4 loop scope DONE (#806). 150 has only the attended A1 left. 258, 288, 289 hygiene under rule (d) (D-WORLD-109 (2)). 290 as above.
+- **External predicate run as a command:** `gh issue view 2512 --repo sunholo-data/ailang` → `OPEN`; control #2511 → `MERGED`, so the instrument answers.
+- **Independent check:** the Gate-2 evaluator (`agent-tool sonnet`, foreground, read-only, 59,253 tok, 7 tool calls) got the sources and the method but **not** the controller's verdict. It returned **NONE** with the same exclusions, decomposed row 290 M0–M4 with the same prerequisites, ran the #2512 predicate itself (OPEN, control MERGED), and independently raised the #824 / D-WORLD-143 disagreement. It also called a proxy M0 scope the loop inventing scope.
+
+**Gate 0:**
+- Stamped first. Kill switch armed (`mission-world.disabled` absent), `gh` is `sunholo-voight-kampff`, billing CLEAN. The env was read by name, then specific non-secret values.
+- Running skill: resolved symlink target `ailang/.claude/skills/mission-control`; `SKILL.md` and all 13 `resources/*.md` byte-identical to ailang `origin/dev` (per-file verdicts; driver pin `e2e4c0afa`, 0 behind).
+- **Directives:** 0 allowlisted on #752 out of 40 comments. The issue-scoped watermark is absent, so this was a whole-issue DEGRADED read. Nothing to `--mark`.
+- **Attended ledger edit:** D-WORLD-144, created and RESOLVED in `1ec5f02c` (direct push to dev, 13:26 local). `mission_ledger_provenance.sh --id D-WORLD-144` → `verdict=fleet flip=1ec5f02c creation=1ec5f02c`. On this rig the fleet bot is also the identity of Mark's attended sessions, the commit body quotes Mark's ruling, and no World fire was live at 13:26, so the row is **not re-opened**; flagged here, as log 461 did for D-WORLD-140. Acknowledged in the report.
+- **Step 6a:** #752 has 40 comments and #635 has 51, all the fleet account's, 0 crash notices (control 107:4 ok). The 5 transcript notices on #635 are the 2026-11-27/28 ones already reported, not new. Watermarks: 1 of 2 readable.
+- **Inbox:** 0 unread for `mission-world`. The global unread list is other agents' traffic.
+- Main checkout was 2 commits behind origin (`1ec5f02c`, #825); clean tracked tree, fast-forwarded with `--ff-only`.
+
+**Gate 1:**
+- Gate-1 base `0b418b8da79b77ea1547cec373454967aa6db488@2026-12-06T14:11:04Z`; local `dev` equals `origin/dev`.
+- Dev CI at `0b418b8d`: `CI` success; `commits/<sha>/check-runs` checks=4, 0 not-green.
+
+**Died-mid-flight:** none. 485 merged its record (#822). The fires since logged idle exits until this one. The main checkout carries the same two untracked attended paths as before (`.wt-world-iter427-record/`, `_preview/`).
+
+**Designer / planner / executor:** not spawned. A no-pick iteration has no doc, plan or code, so the routing table sends them nothing. No spawn was attempted, so none failed.
+
+**Routing evidence:** base=0b418b8da79b77ea1547cec373454967aa6db488@2026-12-06T14:14:27Z (Gate 4; Gate-1 base the same SHA @14:11:04Z). Fire `world-1796566125-3759`. Ration gate blocked bucket: anthropic (quota unreadable, so the driver probed the lane; probe ok). Codex quota window `state=ok`, used 21.0% against 31.6% allowed (start margin 2.0 pp). `MISSION_ROUTING_NOTE` empty.
+- Controller `claude:claude-opus-5-5` (tok: not reported to the controller).
+- Designer `claude:claude-opus-5-5`, planner `codex:gpt-6.2-sol` and executor `codex:gpt-6.2-sol`: resolved, not spawned (0 tok).
+- Evaluator Agent `sonnet` (`agent-tool`): Gate 2 59,253 tok; the record judge's tokens are in the follow-through. Generator ≠ judge: opus controller, sonnet judge. No fallbacks.
+- Quorum: none (no doc routed; row 290's r0 was not picked, so quorum-at-pick did not run). Metered $0.
+
+**Ruled out:**
+- **A proxy M0 for row 290** (timing Python steps under `srt` outside World, or on synthetic steps). The row and design specify the measurement through `workspace-exec` and `ailang-run` in a minted episode; a proxy would be the loop inventing scope and would not measure the broker path the 9 s cap sits on. Also, building the task venv from PLE task files risks the pilot's fair-play rule (no person or agent reads grader files) without the pilot's own driver doing the copy.
+- **Treating #824 as resolving D-WORLD-143**: the ledger contract forbids inferring a ruling from code.
+- Picking 150, 151, 243, 258, 269, 272, 273, 274, 275, 276, 277, 286, 288 or 289, for the measured reasons above.
+- Touching open PRs #826/#827: attended agy episode branches, not attributable to this loop.
+- Rotating the log: 25 live entries with this one, below about 40. The index is regenerated with `--index-only`.
+
+**Frictions (for the retro):** none new for the skill. Process note: attended code landing under an OPEN ledger row (#824 under D-WORLD-143) is a new shape for this mission; the loop's only correct move is to ask for the ruling, which this record does.
+
+**Next:** Mark recording D-WORLD-143 (A, as #824 built) unparks row 151; the next fire then re-derives which row-151 slices #823/#824 already cover before planning the rest (and row 276 behind it). Mark's row 290 setup (PLE exec profile with a `py` command loaded by the daemon, a launch preset and a standing allowance) makes M0 runnable. Otherwise the idle fingerprint holds until the next 24-hour expiry.
+
+**Follow-through (record judge):** Agent `sonnet`, fresh read-only context (47,351 tok, 5 tool calls), on `1e34731f`: **PASS 90, 0 blocking.**
+- It re-derived rotation integrity (3 stamps; the 483 line byte-identical in the archive; charter 6,459 lines before and after; row `290.` present), both heading formats, the merges since `e30e5484`, #824's body and two commits, the 3 OPEN ledger rows (131 valid), D-WORLD-144's provenance (`verdict=fleet`, flip = creation = `1ec5f02c`), the log-461 precedent, #2512 OPEN (control #2511 MERGED), the daemon's `exec_tools` (no Python), dev CI 4/4 at `0b418b8d`, and the codex quota line.
+- Non-blocking, applied before push: the profiles directory holds 10 profiles plus one `.bak` file, not 11 profiles. Not verifiable first-party by the judge: "no World fire live at 13:26", metered $0 and the judge token counts (the controller's own spawn record).
+- Gate-2 judge 59,253 tok + record judge 47,351 tok = 106,604 evaluator tok this fire.
