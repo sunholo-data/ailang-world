@@ -123,3 +123,115 @@ func TestCredentialVariableIsListed(t *testing.T) {
 			CredentialVariable)
 	}
 }
+
+func TestAllowedForAgentStripsProviderKeysAndScopesAgentVars(t *testing.T) {
+	core := []string{
+		"PATH=/usr/bin:/bin",
+		"HOME=/tmp/home",
+		"USER=agent",
+		"LOGNAME=agent",
+		"LANG=en_US.UTF-8",
+		"LC_ALL=C.UTF-8",
+		"TMPDIR=/tmp/t",
+		"TERM=xterm-256color",
+		"SHELL=/bin/sh",
+		"XDG_CONFIG_HOME=/tmp/xdg/config",
+		"XDG_CACHE_HOME=/tmp/xdg/cache",
+		"XDG_DATA_HOME=/tmp/xdg/data",
+		"XDG_STATE_HOME=/tmp/xdg/state",
+	}
+	forbidden := []string{
+		"OPENAI_API_KEY=sk-openai",
+		"ANTHROPIC_API_KEY=sk-ant",
+		"GOOGLE_API_KEY=google-key",
+		"GEMINI_API_KEY=gemini-key",
+		"OPENROUTER_API_KEY=sk-or",
+		"AILANG_REGISTRY_API_KEY=reg-key",
+		"AILANG_REGISTRY=https://reg",
+		"GH_TOKEN=ghp_test",
+		"GITHUB_TOKEN=ghp_test2",
+		"GIT_PAT=pat_test",
+		"WORLD_SESSION=inherited-session",
+		"WORLD_AGY_MCP_READY=/tmp/stale",
+		"RANDOM_AMBIENT_SECRET=leak",
+	}
+	agentSpecific := []string{
+		"CLAUDE_CODE_OAUTH_TOKEN=oauth-claude-only",
+		"CLAUDE_CONFIG_DIR=/tmp/claude-cfg",
+		"CODEX_HOME=/tmp/codex-home",
+	}
+	environ := append(append(append([]string(nil), core...), forbidden...), agentSpecific...)
+
+	cases := []struct {
+		agent     string
+		wantExtra []string
+		denyExtra []string
+	}{
+		{
+			agent:     "claude",
+			wantExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"},
+			denyExtra: []string{"CODEX_HOME"},
+		},
+		{
+			agent:     "codex",
+			wantExtra: []string{"CODEX_HOME"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"},
+		},
+		{
+			agent:     "agy",
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME"},
+		},
+		{
+			agent:     "unknown",
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.agent, func(t *testing.T) {
+			got := AllowedForAgent(environ, tc.agent)
+			for _, kv := range core {
+				k, wantVal, _ := strings.Cut(kv, "=")
+				if val, ok := Lookup(got, k); !ok || val != wantVal {
+					t.Errorf("core var %s = (%q, %v), want (%q, true)", k, val, ok, wantVal)
+				}
+			}
+			for _, kv := range forbidden {
+				k, _, _ := strings.Cut(kv, "=")
+				if val, ok := Lookup(got, k); ok {
+					t.Errorf("forbidden var %s=%q leaked to %s", k, val, tc.agent)
+				}
+			}
+			for _, k := range tc.wantExtra {
+				wantVal, _ := Lookup(environ, k)
+				if val, ok := Lookup(got, k); !ok || val != wantVal {
+					t.Errorf("agent var %s = (%q, %v), want (%q, true)", k, val, ok, wantVal)
+				}
+			}
+			for _, k := range tc.denyExtra {
+				if val, ok := Lookup(got, k); ok {
+					t.Errorf("other agent var %s=%q leaked to %s", k, val, tc.agent)
+				}
+			}
+		})
+	}
+}
+
+func TestAllowedForAgentNeverReturnsNilAndSkipsEmpty(t *testing.T) {
+	for _, agent := range []string{"claude", "codex", "agy", ""} {
+		for _, input := range [][]string{
+			nil,
+			{},
+			{"OPENAI_API_KEY=secret", "ANTHROPIC_API_KEY=secret"},
+			{"PATH=", "CLAUDE_CODE_OAUTH_TOKEN="},
+		} {
+			got := AllowedForAgent(input, agent)
+			if got == nil {
+				t.Fatalf("AllowedForAgent(%v, %q) returned nil", input, agent)
+			}
+			if len(got) != 0 {
+				t.Fatalf("AllowedForAgent(%v, %q) = %v, want empty slice", input, agent, got)
+			}
+		}
+	}
+}

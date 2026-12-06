@@ -47,8 +47,7 @@ func TestStartLaunchHeadlessMintsAndLaunchesOnce(t *testing.T) {
 	home, bin, facts := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("LAUNCH_FACTS", facts)
-	script := "#!/bin/sh\nprintf 'started\\n' >> \"$LAUNCH_FACTS/started\"\nprintf '{\"type\":\"fixture\"}\\n'\n"
+	script := "#!/bin/sh\nLAUNCH_FACTS=" + shellQuote(facts) + "\nprintf 'started\\n' >> \"$LAUNCH_FACTS/started\"\nprintf '{\"type\":\"fixture\"}\\n'\n"
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

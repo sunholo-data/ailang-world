@@ -122,9 +122,7 @@ func TestHostTranscriptSizeCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WORLD_TEST_BINARY", binary)
-	t.Setenv("WORLD_TRANSCRIPT_SIZE_CHILD", "1")
-	script := claudeSessionScript + "\"$WORLD_TEST_BINARY\" -test.run=^TestHostTranscriptSizeChild$\n"
+	script := claudeSessionScript + "WORLD_TRANSCRIPT_SIZE_CHILD=1 LAUNCH_FACTS=\"$LAUNCH_FACTS\" " + shellQuote(binary) + " -test.run=^TestHostTranscriptSizeChild$\n"
 	f, hosts, _ := interactiveFixture(t, "claude", script)
 	if code, _, errOut := f.run("--hosts-dir", hosts); code != 0 {
 		t.Fatal(code, errOut)

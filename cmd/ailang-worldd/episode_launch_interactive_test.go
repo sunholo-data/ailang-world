@@ -27,7 +27,7 @@ func interactiveFixture(t *testing.T, agent, output string) (*launchFixture, str
 	hostsWorlddPath = func() string { return worldd }
 	hosts := filepath.Join(f.root, "hosts")
 	for _, name := range []string{"claude", "codex"} {
-		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo fixture; exit 0; fi\n" +
+		script := "#!/bin/sh\nLAUNCH_FACTS=" + shellQuote(f.facts) + "\nif [ \"$1\" = --version ]; then echo fixture; exit 0; fi\n" +
 			"pwd -P > \"$LAUNCH_FACTS/cwd\"\n/usr/bin/env > \"$LAUNCH_FACTS/env\"\nprintf '%s\\000' \"$@\" > \"$LAUNCH_FACTS/argv\"\necho started >> \"$LAUNCH_FACTS/started\"\n" + output
 		if err := os.WriteFile(filepath.Join(f.bin, name), []byte(script), 0o700); err != nil {
 			t.Fatal(err)
