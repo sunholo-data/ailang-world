@@ -1,10 +1,30 @@
-# w-package-scoped-grants — r1
+# w-package-scoped-grants — r2
 
 **Status** — Planned, design first. Row 291, clause 3, mission iteration 487.
 **Authority** — Mark, filed attended 2026-12-06. W2 and W8 from the AILANG swarm pilot.
 **Base** — World `dev` at `aa6e0bde`. The external pilot source was read at AILANG `9a7e18a08`.
 
-## 0. What r1 changes
+## 0. What r2 changes (narrow-refinement carve-out, controller-applied)
+
+The r1 re-quorum (artifact `w-package-scoped-grants-2026-12-06T18-35-52Z`)
+BLOCKED 2/2 present (claude-fable-5-2, gemini-4-carbon; oc-glm-5-3 and
+oc-kimi-k3 absent, unreachable). Neither reviewer disputes option D. Both
+objections land on one surface — the **path frame** between worktree-relative
+tool arguments and the re-rooted child — and both carry a concrete
+reviewer-authored fix. r2 applies those fixes verbatim (§3.3a, §3.4, §6 S2)
+and first measures every premise they name (V31, V32, R12, R13), all four
+confirming the reviewers:
+
+| Objection (reviewer) | r2 change |
+|---|---|
+| Path frame unspecified; an unrewritten `packages/san/x.ail` lands at `packages/san/packages/san/x.ail` (fable, gemini) | **Measured V31: it does.** New §3.3a (fable's text verbatim, with gemini's empty-remainder refusal). |
+| Textual nested-package veto bypassed by an in-root symlink or a case variant (fable catch 2, gemini catch 2) | **Measured R12, R13: both write into the nested package.** §3.3a makes the veto physical (`Lstat` walk, no-follow, V26 fold). |
+| Cached handler's root identity and nested census go stale when the lead changes the tree (gemini catch 1) | §3.3a: root identity and nested census re-checked per mutation request (gemini's fix 2 verbatim). |
+| `RebaseProtectedForSandbox` has no row (fable catch 3) | V32. |
+| R9 inferred a swap from two invocations (fable catch 4) | R9 relabelled INFERRED; the per-request identity check is the control. |
+| Leaf mkdir is not transactional (fable catch 5) | §3.4 states the ordering and the cleanup; a `TestAttendedPackageMintReuse` arm. |
+
+## 0.1 What r1 changed (history)
 
 The pick-time quorum (claude-fable-5-2, gemini-4-carbon) both rejected r0's
 strongest single point: §3.3 built a second, broker-native file-mutation
@@ -94,6 +114,8 @@ below; V25's fixture commands and outputs are the rows themselves.
 | V27 | Toolchain / no-follow API | `go.mod` declares `go 1.26.6` (toolchain go1.26.6 darwin/arm64). Upstream confinement is `os.Root` (`internal/fileguard/fileguard.go`: "A Root wraps os.Root"), so no Go mutation code and no custom openat syscalls are needed anywhere in this row. |
 | V28 | Frozen-core boundary | The frozen core is `tools/launchd/*` (CLAUDE.md:28; world-mission D-WORLD-DRIVER-1). Every file §3.2–§3.3 touches — `host/transitionreg/bind.go`, `host/broker/*`, `host/daemon/workspace*.go`, `host/coordinator/*`, `host/store/*`, `cmd/ailang-worldd/*`, `packages/se-tools/*` — is outside it. No frozen file changes. |
 | V29 | Credentials schema and hydration site | `session_credentials(credential_id, episode_id, grants_json, expires_at, created_at, project, profile_digest)` (`host/store/credentials.go:84,575–596`); `grants_json` is an opaque JSON `[]broker.Capability` the store never interprets. Hydration is per request: `host/daemon/middleware.go:56` calls `authority.Resolver.ResolveContext`, which returns the `SessionBinding` with grants. The package reservation rides `grants_json` (a structured scope form) plus an episode-keyed reservation record in the world store, both validated at this site. |
+| V31 | Path frame: worktree-relative argument sent unrewritten to the re-rooted child (r2, controller) | Policy rendered with World's own `broker.RenderEpisodePolicy(<fx>/wt/packages/san)` (a scratch `main` importing `host/broker`); child invoked as World does (cwd = root, `env -i PATH=/usr/bin:/bin`, JSON on stdin) with the pinned `/Users/voightkampff/.pinned-ailang/v0.64.1/ailang policy-tool --policy <state>/policy.toml`. `{"op":"write","path":"packages/san/x.ail"}` → accepted; `find <fx>/wt -name x.ail` → **`<fx>/wt/packages/san/packages/san/x.ail`**. A silent wrong-target write inside the grant: the host must rewrite (§3.3a). Control `ok.ail` → `<fx>/wt/packages/san/ok.ail`. |
+| V32 | `RebaseProtectedForSandbox` (r2, controller) | `host/broker/exec_protected.go:261` wraps `rebaseForSandbox` (:272–288; per entry `rebaseProtected` :291 ff.). A `D/**` strictly under the root loses the root segments; `D` equal to or an ancestor of the root renders `*` (the whole sandbox is protected); `D` outside the root is dropped; base-name forms pass unchanged; segments compare under `foldProtectedKey`. Pinned by `TestProtectedRebase` (`exec_protected_test.go:247`: `under-sub`, `ancestor`, `equal`, `disjoint`, `sibling-prefix`, `case`, `basename`, …), `go test -count=1 -run Rebase ./host/broker` → `ok` at base. Its only production caller today is `host/daemon/workspace.go:804` (module-root rebasing), which is the same call option D makes with `<dir>` as the module root. |
 | V30 | §6 anchors and test names | `scripts/verify_ail.sh`: module list at 177–215, `REQUIRED_VERIFIED` at 336–345, `SE_TEST_MODULES` at 844–846, `EXACT_SE_TESTS = 1048` at 913–915. All six §6 test names grep-verified: `TestEpisodeStartDefaultGrantsAndAllowedTools` (episode_test.go:377), `TestSeToolsManifestPublishes` (setools_manifest_test.go:25), `TestSeToolsPlansAdmittedByPlanLaw` (setools_package_test.go:258), `TestSeToolsDescriptorLiveExactEight` (setools_descriptor_test.go:16), plus `TestEpisodeToolEffectsMatchTheManifest` (:435), `TestSessionNewPresetEqualsDeclaredEffects` (session_new_test.go:263). |
 
 ### V25 fixture rows (pinned v0.64.1, `policy-tool --policy`, root at `packages/san`)
@@ -108,9 +130,11 @@ below; V25's fixture commands and outputs are the rows themselves.
 | R6 | write `sub/new.ail` where `sub/ailang.toml` exists | `ok:true` — **nested-package write succeeds**; the child has no nested-package veto. This veto is host-side. |
 | R7 | protected dir form `.github/workflows/x` under `fs_deny_write [".github/**",...]` | `ok:false` — `matches fs_deny_write ".github/**"`. |
 | R8 | base-name pattern `ATTR_TEST` at worktree-rooted control | `ok:false` — base-name forms match at any depth in both matchers. |
-| R9 | root swapped between resolve and spawn (alias repointed between two invocations) | Each invocation roots at whatever the policy's `fs_sandbox` names at spawn; there is no host-side pre-resolution in D. The pinned `os.Root` handle removes in-process resolve/use TOCTOU (one `Open` at process start); the build-time canonical check (R4) is the remaining host control, plus the recorded root identity. |
+| R9 | root swapped between resolve and spawn (alias repointed between two invocations) — **INFERRED, not a measured swap** (r2) | Each invocation roots at whatever the policy's `fs_sandbox` names at spawn; there is no host-side pre-resolution in D. The pinned `os.Root` handle removes in-process resolve/use TOCTOU (one `Open` at process start); the build-time canonical check (R4) is the remaining host control, plus the recorded root identity. |
 | R10 | normal in-root write `ok.ail` | `ok:true` — control. |
 | R11 | edit on a hard-linked file; write over `max_fs_transfer_bytes` | `ok:false` — `the file has more than one hard link, so another of its names may be protected`; `content exceeds the 10-byte transfer cap` (11-byte write refused, 9-byte control `ok:true`). Unique-match edit verified in source: `fs_ops.go:261–289` refuses `old_text` with count 0 or >1. |
+| R12 | (r2, controller, same harness as V31) in-root symlink `alias -> sub` where `sub/ailang.toml` exists; write `alias/y.ail` | accepted; the file lands at **`packages/san/sub/y.ail`** — the child follows the in-root link into the nested package. A textual veto on `alias/…` would pass it. |
+| R13 | (r2, controller, APFS case-insensitive volume) write `SUB/z.ail` with `sub/ailang.toml` present | accepted; lands at **`packages/san/sub/z.ail`**. A byte-compare veto on `sub/` would pass it; the V26 fold is required. |
 
 **UNMEASURED** — arm E merge overhead and relative performance (pilot records
 A versus D for chess only); the live daemon's feature flags; end-to-end
@@ -236,6 +260,58 @@ credential's bound scope. A lead (worktree credential) and workers
 (package credentials) in the same episode use distinct handlers; policies
 are per (episode, scope).
 
+### 3.3a Path frame and per-request preflight (r2 — reviewers' fixes, applied verbatim)
+
+V31, R12 and R13 measure why this section is required: an unrewritten
+worktree-relative path is written one level too deep, and the child follows
+both an in-root link and a case variant into a nested package.
+
+From claude-fable-5-2's proposed fix, verbatim: *"Tool arguments are
+worktree-relative. Before spawning, the host requires the argument to begin
+with the byte-exact canonical `<dir>/` of the bound scope. Any other path is
+refused with `PackageScopeDenied` (intent recorded, cost one, zero children
+spawned). The host strips that prefix and passes the package-relative
+remainder to the child; a worktree-relative path is never passed to a
+re-rooted child. Both the original argument and the package-relative target
+are recorded for replay. Under a package scope the host Lstat-walks each
+component of the remainder without following links, refuses any symlink
+component, and compares components to nested-package roots under the V26
+fold, so the veto is physical, not textual."*
+
+From gemini-4-carbon's proposed fix, verbatim: *"(1) Before invoking the
+re-rooted `policy-tool`, the scoped handler validates that the incoming
+worktree-relative `path` is lexically beneath `<dir>/` (or refuses with
+`PackageScopeDenied` before spawning the child) and strips `<dir>/` so the
+child receives a package-relative path (refusing empty remainder `.` so the
+package root directory itself cannot be deleted). (2) Run the root
+`EvalSymlinks == self` + `dev/ino` identity check and nested-package /
+reserved-subroot check per mutation request (or invalidate/re-verify against
+lead mutations), walking existing path components with `Lstat` so an
+in-root symlink cannot alias into a nested `ailang.toml` subtree."*
+
+Consequences for the rest of this doc, and the only host code the frame adds:
+
+- The prefix check, the strip and the `Lstat` walk are host-side **checks**,
+  not a mutation path; the child still performs every write, edit and delete.
+  This narrows §3.3's "the host adds only" list: it is now the root identity
+  check, the nested-package veto, the missing-leaf creation and this frame.
+- The checks run **per mutation request**, not once per cached handler build,
+  so a lead that renames the package root, creates `sub/ailang.toml` or plants
+  an in-root link after the worker's handler was built is seen on the next
+  call. The handler cache (§3.3, `workspace.go:789–845`) keeps the policy
+  file and child invocation only.
+- The `Lstat` walk refuses any symlink component of the remainder. That is
+  stricter than the child, which follows in-root links (R3, R12), and it is
+  the measured reason the veto cannot be textual.
+- Residual (kept from §8): the walk and the child are two steps, so a
+  concurrent writer with host access can still race them; the lead's own
+  brokered writes serialise on the episode lock (V13), and trusted host
+  writers are outside this guarantee.
+- The pure part — "is the canonical remainder strictly beneath `<dir>/` and
+  non-empty" — is `packageSourceContains` in §5, with prefix-lookalike rows
+  (`packages/san-extra/x`), the empty remainder and the unrewritten
+  `packages/san/packages/san/x` frame as named law rows.
+
 ### 3.4 W8 and attended issuance
 
 The lead proposes the directory, effect budgets and TTL using the task
@@ -258,7 +334,18 @@ parent such as `packages/`. If a symlink, file or case alias occupies the
 reservation, refuse without replacing it. Record the approved parent and
 leaf identity; refuse a replaced parent or root at use. A same-scope
 reissue reuses the reservation. Failed mint validation or a declined
-prompt changes no files or credentials. Persist the reservation and grant
+prompt changes no files or credentials.
+
+**Leaf creation ordering (r2, answers fable catch 5).** A directory create
+is not part of the credentials transaction. The order is: validate, approve,
+create the empty leaf with a no-follow exclusive create under the recorded
+parent identity, then commit the transaction. If the commit fails, the host
+removes the leaf it just created when it is still empty and still the same
+directory identity, and reports the failure; a non-empty or replaced leaf is
+left in place and reported, never removed. A crash between create and commit
+can leave one empty reserved-name directory and no credential; the next mint
+for that scope finds an existing empty leaf with no reservation and treats it
+as an existing directory, re-validated like any other. Persist the reservation and grant
 together in the credentials transaction (V29 schema); hydrate at the V29
 site.
 
@@ -333,6 +420,15 @@ CI ratchet. The broker owns scope issuance, vetoes, policy rendering and
 state binding; **it no longer owns any file mutation** — mutation authority
 lives in the pinned child.
 
+The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x`, the empty remainder, and the unrewritten `packages/san/packages/san/x`.
+
+| Law | Intended contract |
+|---|---|
+| `packageSourceContains(root, path)` | Given a nonempty canonical root and canonical resolved target, `result == startsWith(path, root + "/")`. Equality with the root itself returns false. Use the pinned string API and verify the slash in the law and named tests. |
+| `packageSourceAllowed(contains, protected, nested, regularTarget)` | `result == (contains && !protected && !nested && regularTarget)`. The host sets the last fact for a valid operation, including an unlink of a final link entry or a valid proposed new file. |
+| `packageEffectSelectable(effect, scope, canonicalPackage)` | `result == ((effect == "Workspace.Write" or effect == "Workspace.Delete") and (scope == "worktree" or canonicalPackage))`. The parser supplies `canonicalPackage` from the exact scope bytes. This predicate applies only to the selector. Ordinary scopes still use equality. |
+| `packageStateAllowed(bound, sameIdentity, kind, inCheckpointTree, exactLeaseName)` | `result == (bound and sameIdentity and ((kind == "checkpoint" and inCheckpointTree) or (kind == "lease" and exactLeaseName)))`. The name fact means record, lock or valid operation-owned temp. Source is a separate kind. |
+
 ## 6. Sprint slices and gates
 
 Each named gate has a positive arm and an independent negative assertion;
@@ -351,9 +447,9 @@ permission failure in the design sandbox is **UNINFORMATIVE UNDER SANDBOX**.
 
 | Test | Assertion | Mutant killed |
 |---|---|---|
-| `TestAttendedPackageMintReuse` | Two explicit scopes to an existing episode, including one absent leaf, are issued; the leaf directory is created exactly on approval. Decline, overlap, mixed broad grant, wrong module root, unattended draw refuse. | Create the leaf before approval, skip overlap under the lock, or coerce to the preset. |
-| `TestPackageScopedFileOps` | Write, edit and delete succeed in `packages/san` through the child; a sibling (`../san-extra`, symlink `link/…`), a nested package, root files, protected paths and hard-link aliases are unchanged (R1–R3, R6–R8, R11 reproduced as fixtures). Read sees the sibling. | Point the rendered policy's `fs_sandbox` at the worktree, drop a host veto, or skip the identity check. |
-| `TestPackageScopeVetoes` | Symlinked or swapped package root, non-canonical root, missing unreserved root, replaced parent: the handler build refuses (R4, R9). Nested `ailang.toml` creation and writes crossing a nested boundary are refused (R6). | Follow a symlinked root, skip the canonical check, or route a nested-boundary write to the child. |
+| `TestAttendedPackageMintReuse` | Two explicit scopes to an existing episode, including one absent leaf, are issued; the leaf directory is created exactly on approval. Decline, overlap, mixed broad grant, wrong module root, unattended draw refuse. **r2 arm:** an injected commit failure after the leaf create removes the empty leaf and issues no credential; a leaf made non-empty before the cleanup is left and reported. | Create the leaf before approval, skip overlap under the lock, coerce to the preset, or skip the post-commit-failure cleanup. |
+| `TestPackageScopedFileOps` | Write, edit and delete succeed in `packages/san` through the child; a sibling (`../san-extra`, symlink `link/…`), a nested package, root files, protected paths and hard-link aliases are unchanged (R1–R3, R6–R8, R11 reproduced as fixtures). Read sees the sibling. **r2 rows (V31):** `path: "packages/san/ok.ail"` writes `<wt>/packages/san/ok.ail`; `path: "ok.ail"` and `packages/san-extra/x.ail` are refused as outside `packages/san` with zero children spawned; the empty remainder (`packages/san` or `packages/san/`) is refused for delete. | Point the rendered policy's `fs_sandbox` at the worktree, drop a host veto, skip the identity check, or **pass the worktree-relative path unrewritten** (asserts `packages/san/packages/` is absent). |
+| `TestPackageScopeVetoes` | Symlinked or swapped package root, non-canonical root, missing unreserved root, replaced parent: refused (R4, R9). Nested `ailang.toml` creation and writes crossing a nested boundary are refused (R6). **r2 arms (R12, R13, gemini catch 1):** a write through `alias/` with `alias -> sub` and `sub/ailang.toml`; a case-variant `SUB/x.ail` on a case-insensitive fixture; a lead that creates `sub/ailang.toml`, plants a link or renames the root **after** the worker's first successful call — each refused on the next call. | Follow a symlinked root, skip the canonical check, route a nested-boundary write to the child, make the veto textual (byte compare, no `Lstat`), or run the root/nested checks only at handler build. |
 | `TestProtectedMatcherParity` | The Go matcher and the pinned child's matcher agree on the full two-form grammar fixture set (fold orbit, dir form at depth 0/1, base-name form, `.git` behavior), and `ParseProtectedPatterns` rejects out-of-grammar patterns. | Weaken one matcher's fold or form handling. |
 | `TestPackageScopedBrokerSurfaces` | MCP list/call, A2A and launch preapproval expose the three file tools when both write effects are granted; a sibling write is a recorded typed refusal of cost one; a blocked process tool spawns zero children. | Change listing alone, keep the access table literal, route a refused call to the legacy handler. |
 | `TestPackageA2ATaskScope` | The lead and two workers using the same client task ID each receive their own record; retries are idempotent with a single debit. | Derive the receipt key from episode+task alone. |
@@ -409,3 +505,15 @@ existing World process.
   are pinned by `TestProtectedMatcherParity` over the two-form grammar.
   Descriptor, plan-byte and MCP-description changes at activation are gated
   by the existing manifest and census tests.
+
+## 9. Quorum log
+
+| Round | Doc | Artifact | Seats present | Verdict | Surface each objection named |
+|---|---|---|---|---|---|
+| r0 | `992e3945` (codex:gpt-6.2-sol) | `w-package-scoped-grants-2026-12-06T18-26-12Z` | claude-fable-5-2, gemini-4-carbon (oc-glm-5-3, oc-kimi-k3 absent: unreachable) | BLOCKED 2/2 | both: a second Go mutation engine beside the pinned child, re-rooting never weighed; unverified anchors |
+| r1 | `02180716` (pi:openrouter/z-ai/glm-5.3) | `w-package-scoped-grants-2026-12-06T18-35-52Z` | same two; same two absent | BLOCKED 2/2 | both: the path frame of option D (prefix strip, physical nested veto, per-request checks); fable also the leaf mkdir ordering and an inferred R9 |
+| r2 | this revision (controller, narrow-refinement carve-out) | none — the carve-out routes to planning after the one re-quorum | — | — | applies both reviewers' `proposed_fix` text verbatim (§3.3a) after measuring V31, V32, R12, R13; neither objection disputes option D |
+
+The authors' vendor sat out every round (`--author codex:gpt-6.2-sol`, so the
+OpenAI seat was benched). The r1 co-author's seat (oc-glm-5-3) was absent on
+the Ollama weekly limit in both rounds, so no reviewer judged its own text.
