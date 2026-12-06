@@ -184,6 +184,9 @@ func (s *Session) invoke(
 	req EffectRequest,
 	payload []byte,
 ) (result []byte, recordRef hashref.HashRef, err error) {
+	if s.mode != Replay && IsReservedGrantScope(req.Scope) {
+		return nil, hashref.HashRef{}, fmt.Errorf("broker: reserved scope %q is disabled for live invocation", req.Scope)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -376,7 +379,7 @@ func (e *OutcomeWriteError) Error() string { return e.Err.Error() }
 func (e *OutcomeWriteError) Unwrap() error { return e.Err }
 
 func (s *Session) decide(req EffectRequest) (int, Decision) {
-	return decideOver(s.grants, req)
+	return decideOver(s.grants, req, Decide)
 }
 
 func denialRank(label string) int {

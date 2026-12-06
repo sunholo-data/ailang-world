@@ -96,9 +96,40 @@ func TestGuardedSessionRefusesUndeclaredEffect(t *testing.T) {
 		if _, err := Bind(descriptorSnapshot(d), d.ID, s.CapabilitySnapshot(1), recorder); err != nil {
 			t.Fatal(err)
 		}
-		want := broker.Manifest{Access: requirementOf(d.Access), Declared: requirementsOf(d.DeclaredEffects)}
+		want := broker.Manifest{TransitionID: d.ID, Access: requirementOf(d.Access), Declared: requirementsOf(d.DeclaredEffects)}
 		if !reflect.DeepEqual(recorder.manifest, want) {
 			t.Fatalf("target manifest = %+v, want %+v", recorder.manifest, want)
+		}
+	})
+}
+
+func TestPackageScopeDescriptorStaysInert(t *testing.T) {
+	for _, row := range []struct{ name, scope string }{
+		{"selector", "worktree-file"},
+		{"concrete_package", "package:packages/san"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			d := validDescriptor()
+			d.ID = "ailang-write"
+			d.Access = EffectRequirement{Effect: broker.EffectWorkspaceWrite, Scope: row.scope, Cost: 0}
+			d.DeclaredEffects = []EffectRequirement{{Effect: broker.EffectWorkspaceWrite, Scope: row.scope, Cost: 1}}
+			accessErr := d.Validate()
+			d.Access.Scope = "worktree"
+			declaredErr := d.Validate()
+			want := fmt.Sprintf("reserved scope %q is disabled in live descriptors", row.scope)
+			if fmt.Sprint(accessErr) != "access: "+want || fmt.Sprint(declaredErr) != "declared effect: "+want {
+				t.Fatalf("%s descriptor refused: got %v and %v, want %q for both requirements", row.name, accessErr, declaredErr, want)
+			}
+		})
+	}
+	t.Run("trusted_ID", func(t *testing.T) {
+		d := validDescriptor()
+		other := descriptorWithAccess("another-transition", "read")
+		grants := []broker.Capability{{Effect: d.Access.Effect, Scope: d.Access.Scope, ExpiresAt: 10, Budget: 5}}
+		target := &recordingBinder{target: broker.NewSession(nil, "", grants, nil)}
+		_, err := Bind(descriptorSnapshot(other, d), d.ID, broker.NewCapabilitySnapshot(grants, 1), target)
+		if err != nil || target.manifest.TransitionID != d.ID {
+			t.Fatalf("exact looked-up descriptor ID = %q, err = %v; want %q", target.manifest.TransitionID, err, d.ID)
 		}
 	})
 }

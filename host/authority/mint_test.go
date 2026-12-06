@@ -140,8 +140,8 @@ func TestMint_GrantsRoundTrip(t *testing.T) {
 	if out.Success == nil || len(out.Success.Caps) != 2 {
 		t.Fatalf("resolve = %#v, want 2 caps", out)
 	}
-	if out.Success.Caps[0].Effect != "fs.read" || out.Success.Caps[1].Effect != "repo.commit" {
-		t.Fatalf("caps = %+v, want fs.read and repo.commit in order", out.Success.Caps)
+	if out.Success.Caps[0] != grants[0] || out.Success.Caps[1] != grants[1] {
+		t.Fatalf("stored grant round-trip = %+v, want %+v", out.Success.Caps, grants)
 	}
 }
 

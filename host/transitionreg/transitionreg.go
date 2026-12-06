@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/sunholo-data/ailang-world/host/archive"
+	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
@@ -324,6 +325,10 @@ func (d Descriptor) Validate() error {
 func validateRequirement(e EffectRequirement) error {
 	if e.Cost < 0 {
 		return errors.New("cost is negative")
+	}
+	// S1 staging. S2 enables the file selector for the built-in descriptor shape.
+	if broker.IsReservedGrantScope(e.Scope) {
+		return fmt.Errorf("reserved scope %q is disabled in live descriptors", e.Scope)
 	}
 	return nil
 }

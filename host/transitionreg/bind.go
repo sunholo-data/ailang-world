@@ -71,8 +71,9 @@ func Bind(snap Snapshot, id string, caps broker.CapabilitySnapshot, target Binde
 		return nil, &AccessDeniedError{ID: id, Label: decision.Label}
 	}
 	invoker, err := target.Bind(broker.Manifest{
-		Access:   requirementOf(d.Access),
-		Declared: requirementsOf(d.DeclaredEffects),
+		TransitionID: d.ID,
+		Access:       requirementOf(d.Access),
+		Declared:     requirementsOf(d.DeclaredEffects),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("transition registry: bind %q: %w", id, err)
