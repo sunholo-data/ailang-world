@@ -1208,12 +1208,14 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/confirm.js", d.approvalRoute(d.handleSurfaceConfirmScript))
 	mux.HandleFunc("GET /surface/operator-card.js", d.approvalRoute(operatorScript))
 	mux.HandleFunc("GET /surface/confirmations/{id}", d.approvalRoute(d.handleSurfaceConfirmation))
-	mux.HandleFunc("GET /surface/verb.json", d.approvalRoute(d.handleSurfaceVerb))         // row 243 V1: the bar's verbs, read-only
-	mux.HandleFunc("GET /surface/profiles.json", d.approvalRoute(d.handleSurfaceProfiles)) // row 269 Phase 1: read-only exec profiles
-	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))   // row 269 Phase 1: read-only launch presets
-	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))         // row 274 M1: read-only app catalog
-	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))        // row 269 Phase 1: Repos & Presets UI
-	mux.HandleFunc("GET /surface/repos.js", d.approvalRoute(d.handleSurfaceReposScript))   // row 269 Phase 1: Repos & Presets script
+	mux.HandleFunc("GET /surface/verb.json", d.approvalRoute(d.handleSurfaceVerb))            // row 243 V1: the bar's verbs, read-only
+	mux.HandleFunc("GET /surface/profiles.json", d.approvalRoute(d.handleSurfaceProfiles))    // row 269 Phase 1: read-only exec profiles
+	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))      // row 269 Phase 1: read-only launch presets
+	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
+	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
+	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
+	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))           // row 269 Phase 1: Repos & Presets UI
+	mux.HandleFunc("GET /surface/repos.js", d.approvalRoute(d.handleSurfaceReposScript))      // row 269 Phase 1: Repos & Presets script
 	// The two A2A projection routes (w-a2a-session-projection P6.B-A2A-CARD)
 	// are ADDITIVE: the frozen /v1/ table above is untouched, and the routes
 	// are NOT in isProtected — the projection handler resolves the session

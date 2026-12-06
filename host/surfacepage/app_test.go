@@ -889,7 +889,6 @@ assert(kept.has('world.appearance'));
   assert(zeroHTML.includes('<h3 class="a2ui-card-title">New run</h3>'), 'left run-form card heading must be New run (not repeated app title)');
   assert(!zeroHTML.includes('<h3 class="a2ui-card-title">Repo health audit</h3>'), 'app title must not be duplicated in the run-form card heading');
   assert(zeroHTML.includes('Audit repository tests &amp; &lt;hygiene&gt;.') && !zeroHTML.includes('<hygiene>'));
-
   // URL hash routing helpers: #apps/<encoded-app-name> parsing and formatting.
   assert.equal(app.parseAppHash('#apps/docparse-convert'), 'docparse-convert');
   assert.equal(app.parseAppHash('#apps/my%20app'), 'my app');
@@ -904,11 +903,38 @@ assert(kept.has('world.appearance'));
   assert.equal(app.appHashURL('my app'), '/surface#apps/my%20app');
   assert.equal(app.parseAppHash(app.appHashURL('repo-health').slice('/surface'.length)), 'repo-health');
   assert.equal(app.appHashURL(''), '/surface#apps');
-  // Input picker, pre-filled output folder, removable chips, quick-add worktree chips, Launch run CTA.
+  // Input picker, local file chooser, drag-drop zone, repo browser toggle, pre-filled output folder, removable chips, quick-add worktree chips, Launch run CTA.
   assert(zeroHTML.includes('Input files or folder') && zeroHTML.includes('data-ws-input-field="1"') && zeroHTML.includes('data-ws-input-add="1"'));
+  assert(zeroHTML.includes('data-ws-dropzone="1"') && zeroHTML.includes('data-ws-choose-files="1"') && zeroHTML.includes('Choose files…'));
+  assert(zeroHTML.includes('type="file"') && zeroHTML.includes('data-ws-file-input="1"') && zeroHTML.includes('multiple'));
+  assert(zeroHTML.includes('data-ws-browse-repo="1"') && zeroHTML.includes('Browse repo…') && zeroHTML.includes('data-ws-upload-status="1"'));
   assert(zeroHTML.includes('data-ws-chip="docs/report.pdf"') && zeroHTML.includes('data-ws-input-remove="docs/report.pdf"'));
   assert(zeroHTML.includes('data-ws-input-quick="samples/invoice.pdf"') && !zeroHTML.includes('data-ws-input-quick="docs/report.pdf"') && !zeroHTML.includes('../bad'));
   assert(zeroHTML.includes('data-ws-output-dir="1" value="out/"'));
+
+  // Uploaded chip size badge + open repo browser with filter, multi-repo select, truncation note, and XSS escaping.
+  const pickerHTML = app.appWorkspaceHTML(pubZeroEntry, zeroRuns, '', null, {
+    inputs: ['inbox/invoice.pdf', 'docs/report.pdf'],
+    inputMeta: { 'inbox/invoice.pdf': { bytes: 15360, stagedRef: 'sha256:abcd' } },
+    repoBrowser: {
+      open: true,
+      repo: 'docparse',
+      repos: ['docparse', 'other<repo>'],
+      query: 'pdf',
+      files: ['docs/report.pdf', 'samples/scan.pdf', '../escape.pdf'],
+      total: 250,
+      truncated: true,
+    },
+  });
+  hollow(pickerHTML);
+  assert(pickerHTML.includes('data-ws-chip="inbox/invoice.pdf"') && pickerHTML.includes('15 KB'), 'uploaded chip must show size badge');
+  assert(pickerHTML.includes('data-ws-browse-repo="1" aria-expanded="true"'));
+  assert(pickerHTML.includes('data-ws-repo-filter="1" value="pdf"'));
+  assert(pickerHTML.includes('data-ws-repo-select="1"') && pickerHTML.includes('other&lt;repo&gt;') && !pickerHTML.includes('other<repo>'));
+  assert(pickerHTML.includes('data-ws-repo-file="docs/report.pdf" aria-pressed="true"'));
+  assert(pickerHTML.includes('data-ws-repo-file="samples/scan.pdf" aria-pressed="false"'));
+  assert(!pickerHTML.includes('../escape.pdf'), 'repo browser must strip unsafe paths');
+  assert(pickerHTML.includes('Showing first 2 of 250 files'));
   assert(zeroHTML.includes('Launch run →') && zeroHTML.includes('data-ws-launch="repo-health"'));
   // Collapsed Authority & config details (no open attribute).
   assert(zeroHTML.includes('<details class="ws-config">') && !zeroHTML.includes('<details class="ws-config" open'));
