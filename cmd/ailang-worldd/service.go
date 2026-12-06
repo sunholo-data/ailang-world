@@ -113,6 +113,9 @@ type serviceEnv struct {
 	// epochRegistry and worldPublish are install's nomination seams (service_nominate.go).
 	epochRegistry func(db string) (transitionreg.EpochRegistry, bool, error)
 	worldPublish  func(bin string, args []string, home string) ([]byte, error)
+
+	// hostsInit refreshes host launcher configs after upgrade (service_upgrade.go).
+	hostsInit func(binary string, args []string, home string) ([]byte, error)
 }
 
 func realServiceEnv() serviceEnv {
