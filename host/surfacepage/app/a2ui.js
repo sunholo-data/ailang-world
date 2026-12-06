@@ -586,6 +586,9 @@
 
   function renderWorldStripHTML(stripOpts = {}) {
     const appName = stripOpts.appName || 'World app';
+    const appTitle = typeof stripOpts.appTitle === 'string' && stripOpts.appTitle.trim()
+      ? stripOpts.appTitle.trim()
+      : appName;
     const appVersion = stripOpts.appVersion || '';
     const episodeId = stripOpts.episodeId || '';
     const actor = stripOpts.actor || '';
@@ -599,7 +602,7 @@
       : 0;
     const quitTitle = typeof stripOpts.quitTitle === 'string' && stripOpts.quitTitle.trim()
       ? stripOpts.quitTitle.trim()
-      : 'Return to episode card without stopping the episode (Esc)';
+      : 'Back to Apps (Esc)';
     const needsYouCount = Number.isInteger(stripOpts.needsYouCount) && stripOpts.needsYouCount > 0
       ? stripOpts.needsYouCount
       : (stripOpts.needsYou ? 1 : 0);
@@ -620,10 +623,14 @@
         `Needs you <span class="a2ui-strip-needs-count">${needsYouCount}</span></button>`
       : '';
 
-    return `<header class="a2ui-world-strip" data-world-strip="true" data-world-strip-state="${esc(liveState)}" role="banner" aria-label="World application strip">` +
+    return `<header class="a2ui-world-strip" data-world-strip="true" data-world-strip-state="${esc(liveState)}" aria-label="Application bar">` +
       `<div class="a2ui-strip-id">` +
-      `<span class="a2ui-strip-brand">World</span>` +
-      `<strong class="a2ui-strip-name">${esc(appName)}</strong>` +
+      `<button type="button" class="a2ui-strip-back" data-world-strip-quit="true" title="${esc(quitTitle)}">← Apps</button>` +
+      `<nav class="a2ui-strip-crumb" aria-label="Application breadcrumb">` +
+      `<span class="a2ui-strip-crumb-root">Apps</span>` +
+      `<span class="a2ui-strip-crumb-sep" aria-hidden="true">/</span>` +
+      `<strong class="a2ui-strip-name">${esc(appTitle)}</strong>` +
+      `</nav>` +
       `${appVersion ? `<span class="a2ui-strip-ver mono">${esc(appVersion)}</span>` : ''}` +
       `${metaHTML}` +
       `</div>` +
@@ -631,7 +638,6 @@
       `<span class="a2ui-strip-state a2ui-strip-state-${esc(liveState)}" data-world-strip-live-state="${esc(liveState)}">${esc(stateLabel)}</span>` +
       `${runningHTML}` +
       `${needsHTML}` +
-      `<button type="button" class="a2ui-strip-quit" data-world-strip-quit="true" title="${esc(quitTitle)}">Quit <kbd class="a2ui-kbd">Esc</kbd></button>` +
       `</div>` +
       `</header>`;
   }
@@ -1250,6 +1256,7 @@
     };
     const strip = {
       appName: name,
+      appTitle: title,
       appVersion: version,
       episodeId,
       actor: agent,

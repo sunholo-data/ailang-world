@@ -177,8 +177,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -885,7 +885,25 @@ assert(kept.has('world.appearance'));
   });
   hollow(zeroHTML);
   assert(zeroHTML.includes('Repo health audit') && zeroHTML.includes('Published · v2'));
+  assert(zeroHTML.includes('<h2 class="a2ui-view-title">Repo health audit</h2>'));
+  assert(zeroHTML.includes('<h3 class="a2ui-card-title">New run</h3>'), 'left run-form card heading must be New run (not repeated app title)');
+  assert(!zeroHTML.includes('<h3 class="a2ui-card-title">Repo health audit</h3>'), 'app title must not be duplicated in the run-form card heading');
   assert(zeroHTML.includes('Audit repository tests &amp; &lt;hygiene&gt;.') && !zeroHTML.includes('<hygiene>'));
+
+  // URL hash routing helpers: #apps/<encoded-app-name> parsing and formatting.
+  assert.equal(app.parseAppHash('#apps/docparse-convert'), 'docparse-convert');
+  assert.equal(app.parseAppHash('#apps/my%20app'), 'my app');
+  assert.equal(app.parseAppHash('#apps/foo%2Fbar'), 'foo/bar');
+  assert.equal(app.parseAppHash('#apps'), '');
+  assert.equal(app.parseAppHash('#apps/'), '');
+  assert.equal(app.parseAppHash('#heads'), '');
+  assert.equal(app.parseAppHash(''), '');
+  assert.equal(app.parseAppHash(null), '');
+  assert.equal(app.parseAppHash('#apps/%E0%A4%A'), '');
+  assert.equal(app.appHashURL('docparse-convert'), '/surface#apps/docparse-convert');
+  assert.equal(app.appHashURL('my app'), '/surface#apps/my%20app');
+  assert.equal(app.parseAppHash(app.appHashURL('repo-health').slice('/surface'.length)), 'repo-health');
+  assert.equal(app.appHashURL(''), '/surface#apps');
   // Input picker, pre-filled output folder, removable chips, quick-add worktree chips, Launch run CTA.
   assert(zeroHTML.includes('Input files or folder') && zeroHTML.includes('data-ws-input-field="1"') && zeroHTML.includes('data-ws-input-add="1"'));
   assert(zeroHTML.includes('data-ws-chip="docs/report.pdf"') && zeroHTML.includes('data-ws-input-remove="docs/report.pdf"'));
