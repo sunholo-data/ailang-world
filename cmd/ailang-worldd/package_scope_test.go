@@ -27,6 +27,8 @@ func TestPackageScopeGrammar(t *testing.T) {
 		{"episode", "Workspace.Read", "episode", true},
 		{"worktree", write, "worktree", true},
 		{"literal-delimiters", "fs.read", "registry:origin=local", true},
+		// Non-reserved scopes keep their exact bytes: case, slashes and spaces.
+		{"legacy-literal-bytes", "Fs.Read", " /Tmp/B/ x ", true},
 		{"component-64", write, "package:" + component, true},
 		{"directory-256", write, directory, true},
 		{"component-65", write, "package:" + component + "a", false},
