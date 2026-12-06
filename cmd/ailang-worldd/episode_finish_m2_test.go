@@ -367,6 +367,42 @@ esac
 	}
 }
 
+func TestFinishProductionPrepareLabelLookup(t *testing.T) {
+	cases := []struct {
+		name    string
+		stdout  string
+		want    bool
+		wantErr string
+	}{
+		{name: "empty stdout when label absent", stdout: "", want: false},
+		{name: "explicit false", stdout: "false\n", want: false},
+		{name: "explicit true", stdout: "true\n", want: true},
+		{name: "malformed output rejected", stdout: "<html>error</html>\n", wantErr: "invalid label lookup result"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			ghPath := filepath.Join(bin, "gh")
+			script := "#!/bin/sh\ncase \"$1 $2\" in\n  \"label list\") printf '%s' \"$FINISH_LABEL_OUT\" ;;\n  *) exit 21 ;;\nesac\n"
+			if err := os.WriteFile(ghPath, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("FINISH_LABEL_OUT", tc.stdout)
+			p := &productionFinishDispatch{gh: ghPath}
+			got, err := p.Prepare(boundedTestContext(t), bin, "fixture/repo")
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Prepare() = (%v, %v), want error containing %q", got, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("Prepare() = (%v, %v), want (%v, nil)", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestEpisodeFinishRecordFailureKeepsSession(t *testing.T) {
 	f := newFinishFixture(t)
 	f.recordFailure = true
