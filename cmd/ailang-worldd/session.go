@@ -502,6 +502,10 @@ func parseGrants(specs []string) ([]broker.Capability, error) {
 		if err != nil {
 			return nil, err
 		}
+		// S1 recognizes the syntax while issuance remains staged for S2.
+		if broker.IsReservedGrantScope(c.Scope) {
+			return nil, fmt.Errorf("invalid --grant %q: reserved scope cannot be issued", spec)
+		}
 		grants = append(grants, c)
 	}
 	return grants, nil
@@ -530,6 +534,9 @@ func parseGrant(spec string) (broker.Capability, error) {
 	}
 	if budget < 0 {
 		return broker.Capability{}, fmt.Errorf("invalid --grant %q: budget must be non-negative", spec)
+	}
+	if err := broker.ValidateGrantScope(effect, scope); err != nil {
+		return broker.Capability{}, fmt.Errorf("invalid --grant %q: %w", spec, err)
 	}
 	return broker.Capability{Effect: effect, Scope: scope, Budget: budget}, nil
 }
