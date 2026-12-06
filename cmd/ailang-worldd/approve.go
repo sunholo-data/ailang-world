@@ -272,6 +272,13 @@ func runApprove(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 		for _, r := range rows {
 			fmt.Fprintf(stdout, "%s  episode %s  digest %s  expires %s\n", r.RequestID, r.EpisodeID, r.Digest[:16],
 				time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			if p, perr := pollSurfaceApproval(credPath, r.RequestID, env.now()); perr == nil && p.recorded {
+				if p.signed != nil {
+					fmt.Fprintf(stdout, "  surface approval recorded by %s: run 'ailang-worldd approve %s --await' to mint\n", p.signed.ApprovedBy(), r.RequestID)
+				} else if p.refusal != "" {
+					fmt.Fprintf(stdout, "  surface approval refused: %s\n", p.refusal)
+				}
+			}
 		}
 		approveListDecisions(ctx, *db, env.now(), stdout, stderr) // row 201 A4 (design Q2)
 		return exitOK

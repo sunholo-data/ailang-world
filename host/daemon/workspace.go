@@ -23,6 +23,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -623,11 +624,22 @@ func verifyArchivedTool(path string, ref hashref.HashRef) error {
 // enabled reports whether both flags were given.
 func (w *workspaceTools) enabled() bool { return w != nil && w.root != "" && w.bin != "" }
 
+// ailangRefusalHandler answers every AILANG tool effect call with
+// {ok:false, refused: why} so external MCP clients see the real refusal reason
+// (for example a missing package in the workspace package cache) instead of a
+// bare JSON-RPC -32603 "host callback failed".
+type ailangRefusalHandler struct{ why string }
+
+func (r ailangRefusalHandler) Execute(_ context.Context, _ broker.EffectRequest, _ []byte) ([]byte, error) {
+	return json.Marshal(map[string]any{"ok": false, "refused": r.why})
+}
+
 // registry is workspaceRegistry(episodeID) of §4.3: Workspace.Exec bound to
 // the episode's own handler whenever the worktree resolves, plus the nine
 // AILANG tool effect names bound to the episode's AILANG handler when it can
-// be built. A flag missing or an unsafe worktree yields an empty registry; an
-// AILANG build failure prints its operator line and leaves only Workspace.Exec.
+// be built (or to ailangRefusalHandler carrying the operator refusal line on
+// an episodeRefusal). A flag missing or an unsafe worktree yields an empty
+// registry.
 func (w *workspaceTools) registry(episodeID string) broker.Registry {
 	if !w.enabled() {
 		return broker.Registry{}
@@ -642,6 +654,10 @@ func (w *workspaceTools) registry(episodeID string) broker.Registry {
 		var refusal *episodeRefusal
 		if errors.As(err, &refusal) {
 			fmt.Fprintln(w.errLog, refusal.line)
+			rh := ailangRefusalHandler{why: refusal.line}
+			for _, name := range ailangToolEffects {
+				reg[name] = rh
+			}
 		} else {
 			fmt.Fprintf(w.errLog, "ailang-worldd: workspace tools unavailable for episode %q: %v\n", episodeID, err)
 		}
