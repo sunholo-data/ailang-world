@@ -1,0 +1,36 @@
+package broker
+
+import "strings"
+
+// PackageSourceContains reports whether a canonical worktree-relative path has
+// the canonical package root as a prefix followed by a slash and a remainder.
+func PackageSourceContains(root, path string) bool {
+	prefix := root + "/"
+	return len(path) > len(prefix) && strings.HasPrefix(path, prefix)
+}
+
+// packageSourceRemainder rewrites a contained worktree path into the package frame.
+func packageSourceRemainder(root, path string) (string, bool) {
+	if !PackageSourceContains(root, path) {
+		return "", false
+	}
+	return path[len(root)+1:], true
+}
+
+// PackageSourceAllowed combines containment with the decoded operation facts.
+func PackageSourceAllowed(contains, protected, nested, regularTarget bool) bool {
+	return contains && !protected && !nested && regularTarget
+}
+
+// PackageEffectSelectable reports whether an effect and grant scope can satisfy
+// the file selector. The grant parser supplies canonicalPackage.
+func PackageEffectSelectable(effect, scope string, canonicalPackage bool) bool {
+	return (effect == EffectWorkspaceWrite || effect == EffectWorkspaceDelete) &&
+		(scope == "worktree" || canonicalPackage)
+}
+
+// PackageStateAllowed checks the bound identity and the fact for the target kind.
+func PackageStateAllowed(bound, sameIdentity bool, kind string, inCheckpointTree, exactLeaseName bool) bool {
+	return bound && sameIdentity &&
+		((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName))
+}
