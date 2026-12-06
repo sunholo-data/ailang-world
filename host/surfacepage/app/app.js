@@ -2176,7 +2176,8 @@
     const bar = `<div class="fbar"><span id="cb-tag" style="font-weight:700">${esc(tag)}</span><span class="sub" id="cb-when">${esc(`${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.glyph === 'circle' ? SHARED_INK : F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos">${esc(F.position)}</span></div>`;
     const summ = summaryOf(F);
     const title = cleanTitle(F.title) || F.label;
-    const head = `<div class="head"><div class="h">${esc(title)}</div>${summ ? `<div class="outcome">${esc(summ)}</div>` : ''}${recordedHeadingHTML(F, title, summ)}</div>`;
+    const reviewBtn = F.episode ? `<a class="ep-act-btn review-entry-btn" href="${esc(reviewHashURL(F.episode))}" data-review-episode="${esc(F.episode)}">Review &amp; approve →</a>` : '';
+    const head = `<div class="head"><div class="head-row"><div class="h">${esc(title)}</div>${reviewBtn ? `<div class="ep-actions">${reviewBtn}</div>` : ''}</div>${summ ? `<div class="outcome\">${esc(summ)}</div>` : ''}${recordedHeadingHTML(F, title, summ)}</div>`;
     // Inputs: the agent, the task, then what it came from and read.
     let grid = '';
     if (F.model) grid += `<span class="k">Agent</span><div>${esc(agentLine(F))}</div>`;
@@ -2232,6 +2233,7 @@
     const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
     const finishBtnClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
     const epActions = F.episode ? `<div class="ep-actions" data-episode-actions>
+      <a class="ep-act-btn review-entry-btn" href="${esc(reviewHashURL(F.episode))}" data-review-episode="${esc(F.episode)}">Review &amp; approve →</a>
       ${!F.pr ? `<button type="button" class="${finishBtnClass}" data-verb="episode finish ${esc(F.episode)}"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Finish &amp; review PR…</button>` : ''}
       <details class="ep-more" data-detail="ep-more">
         <summary class="ep-act-btn">More</summary>
@@ -2660,6 +2662,320 @@
     const clean = typeof name === 'string' ? name.trim() : '';
     return clean ? `/surface#apps/${encodeURIComponent(clean)}` : '/surface#apps';
   }
+  // parseReviewHash extracts the decoded episode id from a #review/<episode-id> location hash, or ''.
+  function parseReviewHash(hash) {
+    const raw = typeof hash === 'string' ? hash.trim() : '';
+    const m = /^#review\/([^/?#]+)$/.exec(raw);
+    if (!m) return '';
+    try {
+      return decodeURIComponent(m[1]).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+  function reviewHashURL(episodeId) {
+    const clean = typeof episodeId === 'string' ? episodeId.trim() : '';
+    return clean ? `/surface#review/${encodeURIComponent(clean)}` : '/surface';
+  }
+
+  // ---------- Evidence-Backed Approvals (#review/<episode-id>, Row 295 M1) ----------
+  const REVIEW_IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
+  const REVIEW_MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
+
+  function reviewStatusMeta(F, opts = {}) {
+    const pendingCount = Number(opts?.pendingCount || 0);
+    const aState = F ? agentStateOf(F) : '';
+    if (F?.pr) {
+      return { key: 'pr', label: 'PR OPEN', cls: 'is-pr', isWorking: false, canFinish: false, finishDisabledReason: '' };
+    }
+    if (aState === 'working') {
+      return {
+        key: 'working',
+        label: 'WORKING',
+        cls: 'is-working',
+        isWorking: true,
+        canFinish: false,
+        finishDisabledReason: 'Agent still working… wait until it finishes before opening a PR.',
+      };
+    }
+    if (aState === 'waiting-approval' || pendingCount > 0) {
+      return { key: 'needs-you', label: 'NEEDS YOU', cls: 'is-needs', isWorking: false, canFinish: true, finishDisabledReason: '' };
+    }
+    return { key: 'done', label: 'DONE', cls: 'is-done', isWorking: false, canFinish: true, finishDisabledReason: '' };
+  }
+
+  function reviewArtifactsOf(F, opts = {}) {
+    const out = [];
+    const seen = new Set();
+    const brane = F?.brane || '';
+    const at = F?.id || '';
+    const push = (raw, source = 'committed') => {
+      if (!raw) return;
+      const obj = typeof raw === 'string' ? { path: raw } : raw;
+      const p = String(obj.path || obj.file || '').trim();
+      if (!p || seen.has(p)) return;
+      seen.add(p);
+      const kind = obj.kind || (REVIEW_IMAGE_EXT.test(p) ? 'image' : REVIEW_MARKDOWN_EXT.test(p) ? 'markdown' : 'artifact');
+      const src = obj.source || source || 'committed';
+      const url = obj.url || (brane && at ? blobPath(brane, at, p, 'after', src) : '');
+      out.push({
+        path: p,
+        title: obj.title || p.split('/').pop() || p,
+        kind,
+        mime: obj.mime || '',
+        source: src,
+        url,
+        digest: obj.digest || '',
+      });
+    };
+    const explicitOutputs = Array.isArray(opts?.outputs) ? opts.outputs : (Array.isArray(F?.outputs) ? F.outputs : []);
+    for (const item of explicitOutputs) push(item, 'episode-write');
+    if (Array.isArray(opts?.liveData?.outputs)) {
+      for (const item of opts.liveData.outputs) push(item, 'episode-write');
+    }
+    const writes = opts?.activity?.writes || [];
+    const produced = opts?.activity?.produced || [];
+    for (const row of [...writes, ...produced]) {
+      const p = String(row?.path || '');
+      if (REVIEW_IMAGE_EXT.test(p) || REVIEW_MARKDOWN_EXT.test(p)) push(row, 'episode-write');
+    }
+    const landed = Array.isArray(F?.landedFiles) ? F.landedFiles : (Array.isArray(F?.files) ? F.files : []);
+    for (const row of landed) {
+      const p = String(row?.path || '');
+      if (REVIEW_IMAGE_EXT.test(p) || REVIEW_MARKDOWN_EXT.test(p)) push(row, 'committed');
+    }
+    return out;
+  }
+
+  function reviewTouchedCount(F, activity) {
+    const paths = new Set();
+    for (const r of (activity?.writes || [])) if (r?.path) paths.add(r.path);
+    for (const r of (activity?.produced || [])) if (r?.path) paths.add(r.path);
+    for (const r of (F?.landedFiles || [])) if (r?.path) paths.add(r.path);
+    for (const r of (F?.files || [])) if (r?.path) paths.add(r.path);
+    return Math.max(paths.size, Number(F?.landedFileCount || 0));
+  }
+
+  function reviewViewHTML(episodeId, state = {}) {
+    const ep = String(episodeId || '').trim();
+    const F = state.stack?.front || state.node || null;
+    const activeTab = ['evidence', 'files', 'conversation'].includes(state.tab) ? state.tab : 'evidence';
+    const activity = state.activity ?? null;
+    const conv = state.conv ?? null;
+    const liveData = state.liveData ?? null;
+    const reqs = state.requests || null;
+    const artifactPreviews = state.artifactPreviews || {};
+
+    const matchingPending = (reqs?.pending || []).filter(q => q.episode === ep && !q.refused);
+    const matchingConfirms = (reqs?.confirmations || []).filter(c => c.episode === ep && !c.refused && CONFIRM_ID.test(c.id || ''));
+    const pendingCount = matchingPending.length + matchingConfirms.length + Number(liveData?.pendingCount || 0);
+    const status = reviewStatusMeta(F, { pendingCount });
+
+    const a2uiViews = normalizeEpisodeViews(F, liveData, state.views);
+    const artifacts = reviewArtifactsOf(F, { activity, liveData, outputs: state.outputs });
+    const touchedCount = reviewTouchedCount(F, activity);
+    const convCount = Array.isArray(conv?.messages) ? Number(conv.total || conv.messages.length) : 0;
+
+    const backBar = `<div class="review-topbar">
+      <button type="button" class="review-back-btn" data-review-back>← Back</button>
+      <span class="review-crumb-sep" aria-hidden="true">/</span>
+      <span class="review-crumb-current mono">review / ${esc(ep)}</span>
+    </div>`;
+
+    if (!F && state.loading) {
+      return `<div class="review-view" data-review-view="${esc(ep)}">${backBar}<div class="review-loading" role="status">Loading review evidence for <code class="mono">${esc(ep)}</code>…</div></div>`;
+    }
+    if (!F) {
+      return `<div class="review-view" data-review-view="${esc(ep)}">${backBar}<div class="review-not-found">
+        <h1>Episode not found</h1>
+        <p class="muted">No episode matching <code class="mono">${esc(ep)}</code> is currently in the surface model.</p>
+        <div class="review-empty-actions">
+          <button type="button" class="review-secondary-btn" data-review-back>← Return to surface</button>
+          <button type="button" class="review-secondary-btn" data-verb="episode report ${esc(ep)}">Try episode report</button>
+        </div>
+      </div></div>`;
+    }
+
+    const title = cleanTitle(F.title) || F.episode || F.label || ep;
+    const repo = F.repo || F.repository || (String(F.brane || '').includes(':') ? String(F.brane).split(':')[0] : '');
+    const branch = F.open?.branch || F.branch || F.name || '';
+    const baseRef = F.open?.base || F.builtOn || '';
+    const headSHA = F.sha || F.commit || F.headSha || (F.commits?.[0]?.sha) || '';
+    const shownAgent = agentLine(F) || (F.run?.harness ? [prettyModel(F.run.harness), F.run.model ? prettyModel(F.run.model) : ''].filter(Boolean).join(' · ') : cap(F.agent || ''));
+
+    const ck = F.checks || {};
+    const verifiedBits = [];
+    if (ck.graders != null && ck.graders !== '') verifiedBits.push(`${ck.graders} graders`);
+    if (ck.calls != null && ck.calls !== '') verifiedBits.push(`${ck.calls} World calls`);
+    verifiedBits.push(`${touchedCount} file${touchedCount === 1 ? '' : 's'} touched`);
+    if (a2uiViews.length) verifiedBits.push(`${a2uiViews.length} A2UI view${a2uiViews.length === 1 ? '' : 's'}`);
+    if (artifacts.length) verifiedBits.push(`${artifacts.length} artifact${artifacts.length === 1 ? '' : 's'}`);
+
+    const claimedSummary = summaryOf(F) || (convCount ? `${convCount} conversation turn${convCount === 1 ? '' : 's'} recorded` : 'No agent narrative summary yet');
+
+    const headerHTML = `<header class="review-header">
+      <div class="review-header-top">
+        <span class="review-status-badge ${status.cls}" data-review-status="${esc(status.key)}">${esc(status.label)}</span>
+        <span class="review-ep-id mono">${esc(ep)}</span>
+        ${repo ? `<span class="review-meta-pill mono">${esc(repo)}</span>` : ''}
+        ${branch ? `<span class="review-meta-pill mono">${esc(branch)}</span>` : ''}
+        ${shownAgent ? `<span class="review-meta-pill">${esc(shownAgent)}</span>` : ''}
+      </div>
+      <h1 class="review-title">${esc(title)}</h1>
+      <div class="review-verify-strip" data-review-verify-strip>
+        <div class="review-verify-item is-verified">
+          <span class="review-verify-tag">VERIFIED</span>
+          <span class="review-verify-text">${esc(verifiedBits.join(' · '))}</span>
+        </div>
+        <div class="review-verify-item is-claimed">
+          <span class="review-verify-tag">CLAIMED</span>
+          <span class="review-verify-text">${esc(claimedSummary)}</span>
+        </div>
+      </div>
+    </header>`;
+
+    const evidenceCount = a2uiViews.length + artifacts.length;
+    const tabsHTML = `<nav class="review-tabs" role="tablist" aria-label="Review evidence">
+      <button type="button" role="tab" class="review-tab" data-review-tab="evidence" aria-selected="${activeTab === 'evidence'}">Evidence${evidenceCount ? ` <span class="review-tab-count">${evidenceCount}</span>` : ''}</button>
+      <button type="button" role="tab" class="review-tab" data-review-tab="files" aria-selected="${activeTab === 'files'}">Files &amp; Diff${touchedCount ? ` <span class="review-tab-count">${touchedCount}</span>` : ''}</button>
+      <button type="button" role="tab" class="review-tab" data-review-tab="conversation" aria-selected="${activeTab === 'conversation'}">Conversation &amp; Tools${convCount ? ` <span class="review-tab-count">${convCount}</span>` : ''}</button>
+    </nav>`;
+
+    // Evidence tab content
+    let evidencePanelBody = '';
+    if (a2uiViews.length) {
+      evidencePanelBody += `<section class="review-evidence-section" data-review-a2ui="1">
+        <h2 class="review-section-title">Interactive A2UI Views</h2>
+        <div class="review-a2ui-grid">${a2uiViews.map((v, idx) => `<div class="review-a2ui-card"><div class="review-a2ui-slot" data-review-a2ui-slot="${idx}"></div></div>`).join('')}</div>
+      </section>`;
+    }
+    if (artifacts.length) {
+      const cards = artifacts.map(art => {
+        const preview = artifactPreviews[art.path];
+        let body = '';
+        if (art.kind === 'image' && art.url) {
+          body = `<div class="review-artifact-media"><img class="review-artifact-img" src="${esc(art.url)}" alt="${esc(art.title)}" loading="lazy"></div>`;
+        } else if (art.kind === 'markdown' && preview?.text) {
+          body = `<div class="review-artifact-md">${renderMarkdownHTML(preview.text)}</div>`;
+        } else if (preview?.text) {
+          body = `<pre class="review-artifact-pre">${esc(preview.text.slice(0, 4000))}</pre>`;
+        } else if (art.url) {
+          body = `<div class="review-artifact-placeholder"><span class="muted">Verified output artifact ready to inspect.</span></div>`;
+        }
+        return `<article class="review-artifact-card" data-review-artifact="${esc(art.path)}" data-review-artifact-kind="${esc(art.kind)}">
+          <header class="review-artifact-head">
+            <span class="review-artifact-kind mono">${esc(art.kind)}</span>
+            <span class="review-artifact-path mono">${esc(art.path)}</span>
+            ${art.url ? `<a class="review-artifact-link" href="${esc(art.url)}" target="_blank" rel="noopener">Open blob ↗</a>` : ''}
+          </header>
+          ${body}
+        </article>`;
+      }).join('');
+      evidencePanelBody += `<section class="review-evidence-section" data-review-artifacts="1">
+        <h2 class="review-section-title">Verified Output Previews</h2>
+        <div class="review-artifacts-list">${cards}</div>
+      </section>`;
+    }
+    if (!a2uiViews.length && !artifacts.length) {
+      evidencePanelBody = `<div class="review-evidence-empty" data-review-evidence-empty="1">
+        <h2>No visual artifacts or A2UI views attached yet</h2>
+        <p class="muted">This episode has ${touchedCount} touched file${touchedCount === 1 ? '' : 's'}${ck.calls ? ` and ${ck.calls} recorded World calls` : ''}. Inspect the code diff or agent conversation before approving.</p>
+        <div class="review-empty-actions">
+          <button type="button" class="review-secondary-btn" data-review-tab="files">Inspect Files &amp; Diff →</button>
+          <button type="button" class="review-secondary-btn" data-review-tab="conversation">Read Conversation &amp; Tools →</button>
+        </div>
+      </div>`;
+    }
+
+    // Files & Diff tab content
+    const filesPanelBody = `<div class="review-files-wrap">${commitHTML(F)}${filesTabHTML(F, activity)}</div>`;
+
+    // Conversation & Tools tab content
+    const convPanelBody = `<div class="review-conv-wrap">${conversationTabHTML(F, conv, true)}</div>`;
+
+    const activePanelHTML = activeTab === 'files'
+      ? `<section class="review-tabpanel" role="tabpanel" data-review-panel="files">${filesPanelBody}</section>`
+      : activeTab === 'conversation'
+        ? `<section class="review-tabpanel" role="tabpanel" data-review-panel="conversation">${convPanelBody}</section>`
+        : `<section class="review-tabpanel" role="tabpanel" data-review-panel="evidence">${evidencePanelBody}</section>`;
+
+    // Right rail — Sticky Decision Card
+    const sessions = F.run?.permissions?.sessions || [];
+    const activeSess = sessions.find(s => s.current && s.state === 'active') || sessions.find(s => s.state === 'active');
+    const grantsCount = Array.isArray(F.run?.permissions?.grants) ? F.run.permissions.grants.length : 0;
+    const scopeRows = [
+      repo ? ['Repository', repo, true] : null,
+      branch ? ['Branch', branch, true] : null,
+      baseRef ? ['Base', baseRef, true] : null,
+      ['Files touched', `${touchedCount} file${touchedCount === 1 ? '' : 's'}`, false],
+      grantsCount ? ['Grants', `${grantsCount} active grant${grantsCount === 1 ? '' : 's'}`, false] : null,
+      activeSess?.expiresAt ? ['Session expires', exactOf(activeSess.expiresAt), false] : null,
+    ].filter(Boolean).map(([k, v, mono]) => `<div class="review-scope-row"><dt>${esc(k)}</dt><dd${mono ? ' class="mono"' : ''}>${esc(v)}</dd></div>`).join('');
+
+    const headBadgeHTML = headSHA
+      ? `<div class="review-head-badge" data-review-head-badge><span class="review-head-label">HEAD</span><code class="mono">${esc(String(headSHA).slice(0, 12))}</code></div>`
+      : '';
+
+    const pendingHTML = (matchingPending.length || matchingConfirms.length)
+      ? `<div class="review-pending-box" data-review-pending>
+          <div class="review-pending-title">Pending approvals (${matchingPending.length + matchingConfirms.length})</div>
+          ${matchingPending.map(q => `<a class="review-pending-link" href="/surface/approve/${esc(q.id)}">Approve mint · ${q.grants} grant${q.grants === 1 ? '' : 's'} ↗</a>`).join('')}
+          ${matchingConfirms.map(c => `<a class="review-pending-link" href="/surface/confirm/${esc(c.id)}">Confirm finish · ${esc(String(c.sha || '').slice(0, 12))} ↗</a>`).join('')}
+        </div>`
+      : '';
+
+    const primaryActionHTML = F.pr
+      ? `<div class="review-pr-done" data-review-pr-badge>PR #${esc(F.pr)} · waiting for merge</div>`
+      : status.isWorking
+        ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true" data-review-finish-btn>Finish &amp; review PR</button>
+           <p class="review-working-note" data-review-working-note>${esc(status.finishDisabledReason)}</p>`
+        : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}" data-review-finish-btn>Finish &amp; review PR</button>`;
+
+    const reviewURL = reviewHashURL(ep);
+    const railHTMLOut = `<aside class="review-rail" aria-label="Approval decision">
+      <div class="review-decision-card" data-review-decision-card>
+        <div class="review-card-head">
+          <h2>Decision</h2>
+          <span class="review-status-badge ${status.cls}">${esc(status.label)}</span>
+        </div>
+        ${headBadgeHTML}
+        <dl class="review-scope-list">${scopeRows}</dl>
+        ${pendingHTML}
+        <div class="review-card-actions">
+          ${primaryActionHTML}
+          <div class="review-secondary-row">
+            <button type="button" class="review-secondary-btn" data-review-copy-link="${esc(reviewURL)}">Copy review link</button>
+            <button type="button" class="review-secondary-btn" data-verb="episode report ${esc(ep)}">Episode report</button>
+          </div>
+        </div>
+      </div>
+    </aside>`;
+
+    const mobileBarHTML = `<div class="review-mobile-bar" data-review-mobile-bar>
+      <span class="review-status-badge ${status.cls}">${esc(status.label)}</span>
+      <div class="review-mobile-actions">
+        <button type="button" class="review-secondary-btn" data-review-copy-link="${esc(reviewURL)}">Copy link</button>
+        ${F.pr
+          ? `<span class="review-pr-done">PR #${esc(F.pr)}</span>`
+          : status.isWorking
+            ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true">Agent still working…</button>`
+            : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}">Finish &amp; review PR</button>`}
+      </div>
+    </div>`;
+
+    return `<div class="review-view" data-review-view="${esc(ep)}">
+      ${backBar}
+      <div class="review-layout">
+        <div class="review-main">
+          ${headerHTML}
+          ${tabsHTML}
+          ${activePanelHTML}
+        </div>
+        ${railHTMLOut}
+      </div>
+      ${mobileBarHTML}
+    </div>`;
+  }
   // addressTarget resolves what was typed after "world>" through parse (surface.js's parseAddress).
   function addressTarget(raw, index, parse) {
     const t = String(raw == null ? '' : raw).trim();
@@ -2806,7 +3122,7 @@
   // its decision card; a reserved one names its typed owner and a refused one its reason, with no link.
   // Row 243 V3 (design §2.5): then the pending finish confirmations, each a link to its card; a refused one
   // shows its reason with no link; confirmationsUnavailable is said, never hidden.
-  function needsYouHTML(r, now, permission, fromHeads = false) {
+  function needsYouHTML(r, now, permission, fromHeads = false, withReviewLinks = false) {
     const p = r && Array.isArray(r.pending) ? r.pending : [];
     const ds = r && Array.isArray(r.decisions) ? r.decisions : [];
     const cs = r && Array.isArray(r.confirmations) ? r.confirmations : [];
@@ -2815,9 +3131,10 @@
     const more = (r && r.confirmationsUnavailable ? `<div class="nl sub">Confirm · unavailable: ${esc(r.confirmationsUnavailable)}</div>` : '')
       + (r && r.decisionsTruncated ? '<div class="nl sub">Older approval requests are not listed; decide them at a terminal with ailang-worldd approve &lt;request-ref&gt;</div>' : '');
     if (!n) return `<div class="nsec" data-needs>${head}<div class="nl sub">${esc(r && r.unavailable || 'Nothing needs you')}</div>${more}${notifyHTML(permission)}</div>`;
+    const revLink = ep => withReviewLinks && ep ? ` · <a class="needs-review-link" href="${esc(reviewHashURL(ep))}" data-review-episode="${esc(ep)}">Review &amp; approve →</a>` : '';
     return `<div class="nsec" data-needs>${head}` + p.map(q => q.refused ? `<div class="nl sub">${esc(q.id)} · refused: ${esc(q.refused)}</div>`
       : `<div class="nl"><a id="needs-${esc(q.id)}" href="/surface/approve/${esc(q.id)}"><b>${esc(q.episode)}</b> · ${esc(q.agent)} · ${q.grants} grant${q.grants === 1 ? '' : 's'} · expires in ${Math.max(0, Math.ceil((q.expires - now) / 60))} min</a>`
-        + (q.recorded ? ` · approved by ${esc(q.recorded)}, waiting for the minter` : '') + '</div>').join('') + ds.map(decisionLineHTML).join('') + cs.map(c => confirmLineHTML(c, fromHeads)).join('')
+        + (q.recorded ? ` · approved by ${esc(q.recorded)}, waiting for the minter` : '') + revLink(q.episode) + '</div>').join('') + ds.map(decisionLineHTML).join('') + cs.map(c => confirmLineHTML(c, fromHeads, withReviewLinks)).join('')
       + more + notifyHTML(permission) + '</div>';
   }
   // RESERVED_OWNERS is the typed command that owns a reserved decision (design §2.6 L1).
@@ -2831,10 +3148,11 @@
   }
   // confirmLineHTML is one finish confirmation's Needs-you line (row 243 V3 §2.5): a link to its card only for
   // a summarised row whose id is a confirmation id (store.VerbRequestIDPattern); otherwise its reason, no link.
-  function confirmLineHTML(c, fromHeads) {
+  function confirmLineHTML(c, fromHeads, withReviewLinks = false) {
     if (c.refused || !CONFIRM_ID.test(c.id)) return `<div class="nl sub">Confirm · ${esc(c.id)} · refused: ${esc(c.refused || 'not a confirmation id')}</div>`;
+    const rev = withReviewLinks && c.episode ? ` · <a class="needs-review-link" href="${esc(reviewHashURL(c.episode))}" data-review-episode="${esc(c.episode)}">Review &amp; approve →</a>` : '';
     return `<div class="nl"><a id="confirm-${esc(c.id)}" href="/surface/confirm/${esc(c.id)}#${fromHeads ? 'heads/activity' : 'activity'}">Confirm · episode finish ${esc(c.episode)} · ${esc(c.repository)} ${esc(c.head)}@${esc(String(c.sha || '').slice(0, 12))}`
-      + ` · ${c.draft ? 'draft' : 'ready'} · expires ${hm(new Date(c.expires * 1000))}</a></div>`;
+      + ` · ${c.draft ? 'draft' : 'ready'} · expires ${hm(new Date(c.expires * 1000))}</a>${rev}</div>`;
   }
   // notifyHTML is the opt-in: "Notify me" while this browser has not been asked (permission "default"),
   // its answer once it has, and nothing where the browser has no notifications.
@@ -3067,7 +3385,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3144,6 +3462,208 @@
   // The published apps (GET /surface/apps.json), drawn as the Apps lane by withApps.
   let APPS = [], appsFilter = 'all';
   const appsViewActive = () => $('stage')?.dataset.view === 'apps';
+  const reviewViewActive = () => $('stage')?.dataset.view === 'review';
+  const reviewState = {
+    episodeId: '',
+    tab: 'evidence',
+    priorURL: '/surface',
+    views: [],
+    activity: null,
+    conv: null,
+    liveData: null,
+    stack: null,
+    artifactPreviews: {},
+    loading: false,
+    abort: null,
+    a2uiCtrls: [],
+  };
+
+  function findReviewNode(episodeId) {
+    const ep = String(episodeId || '').trim();
+    if (!ep) return null;
+    const all = Object.values(N);
+    return all.find(n => n.episode === ep || n.run?.episode === ep || n.trajectoryEpisode === ep)
+      || all.find(n => n.id === ep || n.label === ep)
+      || null;
+  }
+
+  function stopReviewA2UI() {
+    for (const ctrl of reviewState.a2uiCtrls) {
+      try { ctrl?.destroy?.(); } catch (_) {}
+    }
+    reviewState.a2uiCtrls = [];
+  }
+
+  function closeReviewView({ navigate = false } = {}) {
+    if (reviewState.abort) { reviewState.abort.abort(); reviewState.abort = null; }
+    stopReviewA2UI();
+    const space = $('review-space');
+    if (space) { space.hidden = true; space.inert = true; }
+    if (navigate) {
+      const target = reviewState.priorURL && !parseReviewHash(reviewState.priorURL.split('#')[1] ? '#' + reviewState.priorURL.split('#')[1] : '')
+        ? reviewState.priorURL
+        : '/surface';
+      if (target.includes('#apps')) {
+        openAppsView({ navigate: true });
+      } else if (target.includes('#heads')) {
+        chooseAngle(true, { navigate: true });
+      } else {
+        chooseAngle(false, { navigate: true });
+      }
+    }
+  }
+
+  function mountReviewA2UI(space, F) {
+    stopReviewA2UI();
+    if (!space || reviewState.tab !== 'evidence') return;
+    const A2UI = window.WorldA2UI;
+    if (!A2UI || typeof A2UI.mountView !== 'function') return;
+    const a2uiViews = normalizeEpisodeViews(F, reviewState.liveData, reviewState.views);
+    a2uiViews.forEach((viewObj, idx) => {
+      const slot = space.querySelector(`[data-review-a2ui-slot="${idx}"]`);
+      if (!slot) return;
+      try {
+        const ctrl = A2UI.mountView(slot, viewObj, {
+          mode: 'app',
+          hostContext: {
+            episodeId: reviewState.episodeId,
+            grades: {},
+            resolvedObjects: new Set(),
+            states: {},
+            outputs: {},
+          },
+        });
+        if (ctrl) reviewState.a2uiCtrls.push(ctrl);
+      } catch (_) {}
+    });
+  }
+
+  function renderReviewSpace() {
+    const space = $('review-space');
+    if (!space || !reviewState.episodeId) return;
+    const node = findReviewNode(reviewState.episodeId);
+    const F = reviewState.stack?.front || node || null;
+    space.innerHTML = reviewViewHTML(reviewState.episodeId, {
+      node,
+      stack: reviewState.stack,
+      tab: reviewState.tab,
+      views: reviewState.views,
+      activity: reviewState.activity,
+      conv: reviewState.conv,
+      liveData: reviewState.liveData,
+      requests: REQS,
+      artifactPreviews: reviewState.artifactPreviews,
+      loading: reviewState.loading,
+    });
+    mountReviewA2UI(space, F);
+  }
+
+  async function openReviewView(episodeId, { navigate = true } = {}) {
+    const ep = String(episodeId || '').trim();
+    if (!ep) return;
+    openSeq++;
+    if (appModeHost) closeAppPreview({ navigate: false });
+    hideAppPops();
+    $('stage').classList.remove('head-approach', 'head-return');
+    stackFlight?.cancel();
+    if (!reviewViewActive()) {
+      const cur = location.pathname + location.search + location.hash;
+      reviewState.priorURL = parseReviewHash(location.hash) ? '/surface' : (cur || '/surface');
+    }
+    if (st.d === 1) {
+      resetFinishLinks();
+      dismissFilePreview();
+      closeFile(false);
+      st.d = 0;
+      $('root').classList.remove('zoomed');
+      $('L1').inert = true;
+      renderCrumbs();
+    }
+    if (camera.active) camera.hide();
+    $('L0').inert = true;
+    $('head-space').hidden = true;
+    $('head-space').inert = true;
+    const appsEl = $('apps-space');
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
+    $('L1').inert = true;
+    $('tip').hidden = true;
+
+    if (reviewState.abort) reviewState.abort.abort();
+    const ctrl = new AbortController();
+    reviewState.abort = ctrl;
+    reviewState.episodeId = ep;
+    reviewState.tab = 'evidence';
+    reviewState.views = [];
+    reviewState.activity = null;
+    reviewState.conv = null;
+    reviewState.liveData = null;
+    reviewState.stack = null;
+    reviewState.artifactPreviews = {};
+    reviewState.loading = !findReviewNode(ep);
+
+    const space = $('review-space');
+    if (space) {
+      renderReviewSpace();
+      space.hidden = false;
+      space.inert = false;
+      space.scrollTop = 0;
+    }
+    setView('review');
+    markAngle(null);
+    if (navigate) cameraURL(reviewHashURL(ep), true);
+    fromHeads = false;
+    fromApps = false;
+
+    const node = findReviewNode(ep);
+    const viewsURL = episodeViewsPath(ep);
+    const liveURL = episodeLivePath(ep);
+    const filesURL = '/surface/files.json?' + new URLSearchParams({ episode: ep });
+    const stackURL = node?.brane && node?.id ? stackPath(node.brane, node.id) : '';
+    const convURL = node?.brane && node?.id ? '/surface/conversation.json?' + new URLSearchParams({ brane: node.brane, at: node.id }) : '';
+
+    await Promise.all([
+      viewsURL ? getJSON(viewsURL, ctrl.signal).then(res => {
+        if (res.ok && res.body?.schema === 'world/surface-episode-views/v1' && Array.isArray(res.body.views)) {
+          reviewState.views = res.body.views;
+        }
+      }).catch(() => {}) : Promise.resolve(),
+      liveURL ? getJSON(liveURL, ctrl.signal).then(res => {
+        if (res.ok && res.body?.schema === 'world/surface-episode-live/v1') reviewState.liveData = res.body;
+      }).catch(() => {}) : Promise.resolve(),
+      getJSON(filesURL, ctrl.signal).then(res => {
+        if (res.ok && res.body) reviewState.activity = res.body;
+      }).catch(() => {}),
+      stackURL ? getJSON(stackURL, ctrl.signal).then(res => {
+        if (res.ok && res.body?.front) reviewState.stack = res.body;
+      }).catch(() => {}) : Promise.resolve(),
+      convURL ? getJSON(convURL, ctrl.signal).then(res => {
+        if (res.ok && res.body?.schema === 'world/surface-conversation/v1') reviewState.conv = res.body;
+      }).catch(() => {}) : Promise.resolve(),
+    ]);
+
+    if (ctrl.signal.aborted || reviewState.episodeId !== ep) return;
+    reviewState.loading = false;
+    renderReviewSpace();
+
+    // Fetch inline Markdown previews from /surface/blob for up to 3 Markdown artifacts.
+    const F = reviewState.stack?.front || findReviewNode(ep);
+    const mdArtifacts = reviewArtifactsOf(F, { activity: reviewState.activity, liveData: reviewState.liveData })
+      .filter(a => a.kind === 'markdown' && a.url)
+      .slice(0, 3);
+    if (mdArtifacts.length) {
+      await Promise.all(mdArtifacts.map(art =>
+        fetch(art.url, { cache: 'no-store', signal: ctrl.signal })
+          .then(r => r.ok ? r.text() : '')
+          .then(text => {
+            if (text && !ctrl.signal.aborted) reviewState.artifactPreviews[art.path] = { text };
+          })
+          .catch(() => {})
+      ));
+      if (!ctrl.signal.aborted && reviewState.episodeId === ep && reviewViewActive()) {
+        renderReviewSpace();
+      }
+    }
+  }
   function currentAppsCatalog() { return appsCatalogOf(D, APPS); }
   function renderAppsSpace() {
     const space = $('apps-space');
@@ -3373,6 +3893,7 @@
   function openAppsView({navigate=true, keyboard=false} = {}) {
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
+    if (reviewViewActive()) closeReviewView({ navigate: false });
     hideAppPops();
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -3409,6 +3930,7 @@
     if (!T) return;
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
+    if (reviewViewActive()) closeReviewView({ navigate: false });
     hideAppPops();
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
@@ -4479,7 +5001,7 @@
     const running = ne.open ? openRunningHTML(ne.open) : ne.sessionsUnavailable ? `<div class="nsec" data-running><div class="nh">Live sessions</div><div class="nl sub">${esc(ne.sessionsUnavailable)}</div></div>`
       : `<div class="nsec" data-running><div class="nh">Live sessions · ${sess.length}</div>
         ${run ? `<div class="nl"><b>${esc(run.episode)}</b>${runLane ? ` · ${esc(nameOf(runLane))}` : ''}</div><div class="nl sub">started ${esc(run.started)}</div>` : '<div class="nl sub">No live sessions</div>'}</div>`;
-    const activity = running + needsYouHTML(REQS, REQS ? REQS.now : 0, notifyPermission(), !toolbar.hidden);
+    const activity = running + needsYouHTML(REQS, REQS ? REQS.now : 0, notifyPermission(), !toolbar.hidden, true);
     return `<div class="now" data-now style="left:${PR + NOW_GAP}px;top:56px">
       <button type="button" class="phone-view" id="activity-back">← Timeline</button>
       <div class="now-overview"><div class="now-clock"><div class="nh">Now</div><div style="font-size:15px;font-weight:700">${T.nowKnown ? DOW[now.getUTCDay()] + ' ' + dayOf(now) + ' · ' + hm(now) : 'Time unavailable'}</div></div>
@@ -6179,6 +6701,7 @@
     }
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
+    if (reviewViewActive()) closeReviewView({ navigate: false });
     if (tab != null || !was) selectedNodeTab = tab || 'overview';
     setStack(b);
     if (!was && T) { const sx = screenX(F.id), d = DISP[REP[F.id]]; setOrigin(sx != null ? Math.max(PL, Math.min(PR, sx)) : PL, d ? d.y : LY[T.GROUPS[0].shared]); }
@@ -6648,6 +7171,7 @@
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (appModeHost) { closeAppPreview({ navigate: false }); chooseAngle(false); return; }
+    if (reviewViewActive()) { closeReviewView({ navigate: false }); chooseAngle(false); return; }
     if (st.d === 1) out(); else if (camera.active || appsViewActive()) chooseAngle(false); else if (T) goNow();
   });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
@@ -6774,22 +7298,72 @@
     selectNodeTab(tabs[next].dataset.nodeTab);
     tabs[next].focus({preventScroll:true});
   });
+  $('review-space')?.addEventListener('click', event => {
+    const backBtn = event.target.closest('[data-review-back]');
+    if (backBtn) {
+      event.preventDefault();
+      closeReviewView({ navigate: true });
+      return;
+    }
+    const tabBtn = event.target.closest('[data-review-tab]');
+    if (tabBtn) {
+      event.preventDefault();
+      const nextTab = tabBtn.dataset.reviewTab;
+      if (nextTab && nextTab !== reviewState.tab) {
+        reviewState.tab = nextTab;
+        renderReviewSpace();
+      }
+      return;
+    }
+    const copyLinkBtn = event.target.closest('[data-review-copy-link]');
+    if (copyLinkBtn) {
+      event.preventDefault();
+      const rel = copyLinkBtn.dataset.reviewCopyLink || reviewHashURL(reviewState.episodeId);
+      const full = (location.origin && location.origin !== 'null' ? location.origin : '') + rel;
+      navigator.clipboard?.writeText?.(full)?.then(() => say('Copied review link'));
+      return;
+    }
+    const verbBtn = event.target.closest('[data-verb]');
+    if (verbBtn && !verbBtn.disabled) {
+      event.preventDefault();
+      return go(verbBtn.dataset.verb);
+    }
+  });
+  document.addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const revEl = event.target?.closest?.('[data-review-episode]');
+    if (!revEl) return;
+    const ep = revEl.dataset.reviewEpisode || '';
+    if (!ep) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openReviewView(ep, { navigate: true });
+  });
   function syncLocationFromHistory() {
     const q = parseAppQuery(location.search);
     const appName = parseAppHash(location.hash);
+    const reviewEp = parseReviewHash(location.hash);
     if (q?.brane) {
       if (appModeHost) closeAppPreview({ navigate: false });
+      if (reviewViewActive()) closeReviewView({ navigate: false });
       const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab);
+    } else if (reviewEp) {
+      if (!reviewViewActive() || reviewState.episodeId !== reviewEp) {
+        openReviewView(reviewEp, { navigate: false });
+      }
     } else if (appName) {
+      if (reviewViewActive()) closeReviewView({ navigate: false });
       if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
       if (!appModeHost || appModeAppName !== appName) {
         openAppPreview(appName, null, { navigate: false });
       }
     } else if (location.hash === '#apps') {
       if (appModeHost) closeAppPreview({ navigate: false });
+      if (reviewViewActive()) closeReviewView({ navigate: false });
       if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
     } else {
       if (appModeHost) closeAppPreview({ navigate: false });
+      if (reviewViewActive()) closeReviewView({ navigate: false });
       const activity = location.hash === '#activity' || location.hash === '#heads/activity';
       chooseAngle(location.hash === '#heads' || location.hash === '#heads/activity', {navigate:false, instant:activity});
       if (activity) focusActivity();
@@ -6815,13 +7389,13 @@
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
     if (e.target.matches?.('.stack-body, [role=tabpanel]') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
-    if ((camera.active || appsViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
+    if ((camera.active || appsViewActive() || reviewViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
     if (k === 'Enter' && e.target && e.target.id === 'home') return;   // the link's own activation: its click goes home
     if (k === 'Enter' && e.target && e.target.closest && e.target.closest('[data-now]')) return;   // the now card's links and buttons activate themselves
     if (k === '?') toggle('keys');
     else if (k === ',') toggle('look');
     else if (k === '/') $('addr').focus();
-    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
+    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (reviewViewActive()) closeReviewView({ navigate: true }); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
     else if (k === 'n' || k === 'N') {
       const a = document.querySelector('[data-needs] a');
       if (a) {
@@ -6882,6 +7456,7 @@
     $('L1').inert = true;
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
     const appHashName = parseAppHash(location.hash);
+    const reviewHashEp = parseReviewHash(location.hash);
     const appsHash = location.hash === '#apps' || Boolean(appHashName);
     const activity = location.hash === '#activity' || location.hash === '#heads/activity';
     if (heads || location.hash.startsWith('#draft=')) $('stage').classList.add('camera-loading');
@@ -6892,7 +7467,9 @@
     if (ok) startLive();
     if (followMode) schedulePoll();
     if (ok && q && q.brane != null) await openState(q.brane, q.at, true, tabLocation().tab);   // a deep link, or a reload inside a brane
-    if (!q?.brane && appsHash) {
+    if (!q?.brane && reviewHashEp) {
+      await openReviewView(reviewHashEp, { navigate: false });
+    } else if (!q?.brane && appsHash) {
       openAppsView({navigate:false});
       if (appHashName) openAppPreview(appHashName, null, {navigate:false});
     } else if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
