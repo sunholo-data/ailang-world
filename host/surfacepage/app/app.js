@@ -2800,7 +2800,9 @@
     const repo = F.repo || F.repository || (String(F.brane || '').includes(':') ? String(F.brane).split(':')[0] : '');
     const branch = F.open?.branch || F.branch || F.name || '';
     const baseRef = F.open?.base || F.builtOn || '';
-    const headSHA = F.sha || F.commit || F.headSha || (F.commits?.[0]?.sha) || '';
+    const commitId = String(F.commits?.[0]?.id || '');
+    const commitIdSHA = commitId.includes(':commit:') ? commitId.split(':commit:').pop() : '';
+    const headSHA = F.sha || F.commit || F.headSha || (F.commits?.[0]?.sha) || commitIdSHA || '';
     const shownAgent = agentLine(F) || (F.run?.harness ? [prettyModel(F.run.harness), F.run.model ? prettyModel(F.run.model) : ''].filter(Boolean).join(' · ') : cap(F.agent || ''));
 
     const ck = F.checks || {};
@@ -2916,7 +2918,7 @@
       ? `<div class="review-head-badge" data-review-head-badge><span class="review-head-label">HEAD</span><code class="mono">${esc(String(headSHA).slice(0, 12))}</code></div>`
       : '';
 
-    const pendingHTML = (matchingPending.length || matchingConfirms.length)
+    const pendingHTML = (!F.pr && (matchingPending.length || matchingConfirms.length))
       ? `<div class="review-pending-box" data-review-pending>
           <div class="review-pending-title">Pending approvals (${matchingPending.length + matchingConfirms.length})</div>
           ${matchingPending.map(q => `<a class="review-pending-link" href="/surface/approve/${esc(q.id)}">Approve mint · ${q.grants} grant${q.grants === 1 ? '' : 's'} ↗</a>`).join('')}
@@ -2924,8 +2926,11 @@
         </div>`
       : '';
 
+    const prLink = F.prUrl || F.prURL || '';
     const primaryActionHTML = F.pr
-      ? `<div class="review-pr-done" data-review-pr-badge>PR #${esc(F.pr)} · waiting for merge</div>`
+      ? (prLink
+          ? `<a class="review-pr-done" data-review-pr-badge href="${esc(prLink)}" target="_blank" rel="noopener">Approved · View PR #${esc(F.pr)} ↗</a>`
+          : `<div class="review-pr-done" data-review-pr-badge>Approved · PR #${esc(F.pr)} open</div>`)
       : status.isWorking
         ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true" data-review-finish-btn>Finish &amp; review PR</button>
            <p class="review-working-note" data-review-working-note>${esc(status.finishDisabledReason)}</p>`
@@ -3617,7 +3622,7 @@
     const node = findReviewNode(ep);
     const viewsURL = episodeViewsPath(ep);
     const liveURL = episodeLivePath(ep);
-    const filesURL = '/surface/files.json?' + new URLSearchParams({ episode: ep });
+    const filesURL = node?.brane && node?.id ? '/surface/episode-files.json?' + new URLSearchParams({ brane: node.brane, at: node.id }) : '';
     const stackURL = node?.brane && node?.id ? stackPath(node.brane, node.id) : '';
     const convURL = node?.brane && node?.id ? '/surface/conversation.json?' + new URLSearchParams({ brane: node.brane, at: node.id }) : '';
 
@@ -3630,9 +3635,9 @@
       liveURL ? getJSON(liveURL, ctrl.signal).then(res => {
         if (res.ok && res.body?.schema === 'world/surface-episode-live/v1') reviewState.liveData = res.body;
       }).catch(() => {}) : Promise.resolve(),
-      getJSON(filesURL, ctrl.signal).then(res => {
-        if (res.ok && res.body) reviewState.activity = res.body;
-      }).catch(() => {}),
+      filesURL ? getJSON(filesURL, ctrl.signal).then(res => {
+        if (res.ok && res.body?.schema === 'world/surface-episode-files/v1') reviewState.activity = res.body;
+      }).catch(() => {}) : Promise.resolve(),
       stackURL ? getJSON(stackURL, ctrl.signal).then(res => {
         if (res.ok && res.body?.front) reviewState.stack = res.body;
       }).catch(() => {}) : Promise.resolve(),
@@ -6628,7 +6633,17 @@
   });
 
   // Follow mode's poll is independent of the stream: hidden pauses it, visible fetches at once.
-  document.addEventListener('visibilitychange', () => { if (liveVisible()) schedulePoll(0); else { clearTimeout(pollTimer); pollTimer = null; } });
+  document.addEventListener('visibilitychange', () => {
+    if (liveVisible()) {
+      schedulePoll(0);
+      if (reviewViewActive() && reviewState.episodeId) openReviewView(reviewState.episodeId, { navigate: false });
+    } else { clearTimeout(pollTimer); pollTimer = null; }
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && reviewViewActive() && reviewState.episodeId) {
+      openReviewView(reviewState.episodeId, { navigate: false });
+    }
+  });
 
   let indexP = null;
   function loadIndex() {

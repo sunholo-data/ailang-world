@@ -1361,3 +1361,62 @@ func TestSurfaceAppTextIsSelectable(t *testing.T) {
 		t.Fatal("buttons must stay unselectable")
 	}
 }
+
+func TestSurfaceAppReviewPRAndEpisodeFiles(t *testing.T) {
+	scriptSrc := string(AppScript)
+	if strings.Contains(scriptSrc, "'/surface/files.json?'") {
+		t.Fatal("app.js must query /surface/episode-files.json, not /surface/files.json")
+	}
+	node := os.Getenv("WORLD_EXEC_NODE")
+	if node == "" {
+		var err error
+		node, err = exec.LookPath("node")
+		if err != nil {
+			t.Skip("node unavailable locally")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), AppScript, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const assert = require('node:assert/strict');
+const { reviewViewHTML } = require('./app.js');
+const html = reviewViewHTML('world-agy-2612061659', {
+  node: {
+    id: 'world:episode:world-agy-2612061659',
+    brane: 'world:brane:open',
+    title: 'Fix F8 label lookup',
+    pr: 835,
+    prUrl: 'https://github.com/sunholo-data/ailang-world/pull/835',
+    commits: [{ id: 'world:commit:f8f25baa8927694751ab6f1bba540ebf9fc18809', kinds: ['episode-finish'], subject: 'Fix F8 label lookup' }],
+  },
+  activity: {
+    writes: [
+      { path: 'cmd/ailang-worldd/episode_finish_dispatch.go', op: 'edit', count: 1 },
+      { path: 'cmd/ailang-worldd/episode_finish_m2_test.go', op: 'edit', count: 1 },
+    ],
+  },
+  requests: {
+    confirmations: [{ id: 'vr-2321f56b0fe59d0c', episode: 'world-agy-2612061659', sha: 'f8f25baa8927' }],
+  },
+});
+assert(html.includes('2 files touched'), 'expected live write count in VERIFIED strip');
+assert(html.includes('f8f25baa8927'), 'expected HEAD SHA extracted from world:commit: id');
+assert(html.includes('Approved · View PR #835'), 'expected approved PR link');
+assert(!html.includes('data-review-pending'), 'stale pending approvals must be hidden once PR is open');
+assert(!html.includes('data-review-finish-btn'), 'finish button must not appear once PR is open');
+process.stdout.write('REVIEW PR POLISH PASS\n');
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node review PR polish check: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "REVIEW PR POLISH PASS") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
