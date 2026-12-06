@@ -99,8 +99,34 @@
     return { TT, LX, timeIndex, undated, nowKnown, dated: nowKnown || times.length > 0, presentIndex, TNOW:present, NOW_D:new Date(present), NS:TT.length - 1 };
   }
 
-  // ---------- Canvas geometry (1600 × 936 design canvas, scaled to the window) ----------
-  let PL = 262, PR = 1262, PW = PR - PL;
+  // ---------- Canvas geometry (fluid desktop width × 936 height; mobile <= 700px) ----------
+  const DESIGN_H = 936;
+  const DESKTOP_PL = 262;
+  const NOW_GAP = 22;
+  const NOW_W = 302;
+  const NOW_MARGIN = 14;
+  const DESKTOP_RIGHT_RAIL = NOW_GAP + NOW_W + NOW_MARGIN; // 338
+  const MIN_DESKTOP_CW = 1200; // guarantees PW >= 600 on desktop
+  const DEFAULT_CW = 1600;
+
+  function computeTimelineGeometry(viewportWidth, viewportHeight = DESIGN_H, isNarrow = false) {
+    const w = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : DEFAULT_CW;
+    const h = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : DESIGN_H;
+    if (isNarrow) {
+      const PL = Math.min(128, Math.round(w * 0.32));
+      const PR = Math.max(PL + 1, Math.round(w));
+      const PW = PR - PL;
+      return { CW: PR, CH: DESIGN_H, PL, PR, PW, scale: 1, nowLeft: 0, nowWidth: 0, narrow: true };
+    }
+    const scale = Math.min(1, h / DESIGN_H, w / MIN_DESKTOP_CW);
+    const CW = Math.max(MIN_DESKTOP_CW, Math.floor(w / scale));
+    const PL = DESKTOP_PL;
+    const PR = CW - DESKTOP_RIGHT_RAIL;
+    const PW = Math.max(1, PR - PL);
+    return { CW, CH: DESIGN_H, PL, PR, PW, scale, nowLeft: PR + NOW_GAP, nowWidth: NOW_W, narrow: false };
+  }
+
+  let CW = DEFAULT_CW, PL = DESKTOP_PL, PR = DEFAULT_CW - DESKTOP_RIGHT_RAIL, PW = PR - PL;
   const TICK_T = 768, MINI_T = 818, MINI_H = 36, LEGEND_T = 892;
 
   const APP_TASK_RE = /\bWorld app:\s*[A-Za-z0-9._-]+/;
@@ -3041,7 +3067,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3206,18 +3232,23 @@
   let scale = 1;
   function fit() {
     const stg = $('stage'), w = stg.clientWidth, h = stg.clientHeight;
-    const right = narrow.matches ? w : 1262;
-    const left = narrow.matches ? Math.min(128, Math.round(w * 0.32)) : 262;
-    if (right !== PR || left !== PL) {
+    const g = computeTimelineGeometry(w, h, narrow.matches);
+    const changed = g.PL !== PL || g.PR !== PR || g.CW !== CW;
+    scale = g.scale;
+    const tl = $('tl');
+    tl.style.width = g.narrow ? '' : `${g.CW}px`;
+    tl.style.transform = scale === 1 ? '' : `scale(${scale})`;
+    if (changed) {
       const pinned = T && atNow();
-      PL = left; PR = right; PW = Math.max(1, PR - PL);
+      CW = g.CW; PL = g.PL; PR = g.PR; PW = g.PW;
       if (T) {
         renderTimeline(true);
         if (pinned) goNow(false); else applyView();
+      } else {
+        const v = tl.querySelector('[data-void]');
+        if (v) { v.style.left = `${PL}px`; v.style.width = `${PW}px`; }
       }
     }
-    scale = narrow.matches ? 1 : Math.min(w / 1600, h / 936, 1.25);
-    $('tl').style.transform = `scale(${scale})`;
     $('br').style.transform = '';
     $('L1').style.background = '';
     if (st.d === 1 && S) placeBars(false);
@@ -4449,7 +4480,7 @@
       : `<div class="nsec" data-running><div class="nh">Live sessions · ${sess.length}</div>
         ${run ? `<div class="nl"><b>${esc(run.episode)}</b>${runLane ? ` · ${esc(nameOf(runLane))}` : ''}</div><div class="nl sub">started ${esc(run.started)}</div>` : '<div class="nl sub">No live sessions</div>'}</div>`;
     const activity = running + needsYouHTML(REQS, REQS ? REQS.now : 0, notifyPermission(), !toolbar.hidden);
-    return `<div class="now" data-now style="left:${PR + 22}px;top:56px">
+    return `<div class="now" data-now style="left:${PR + NOW_GAP}px;top:56px">
       <button type="button" class="phone-view" id="activity-back">← Timeline</button>
       <div class="now-overview"><div class="now-clock"><div class="nh">Now</div><div style="font-size:15px;font-weight:700">${T.nowKnown ? DOW[now.getUTCDay()] + ' ' + dayOf(now) + ' · ' + hm(now) : 'Time unavailable'}</div></div>
       <div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:var(--ok)">${healthy ? 'Healthy' : esc(ne.health)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(ne.checked)}</span></div>
