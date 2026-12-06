@@ -177,7 +177,7 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
   'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
@@ -996,6 +996,76 @@ assert(kept.has('world.appearance'));
   const runningEmptyRun = { ...liveRuns[0], files: [], landedFiles: [] };
   const runningEmptyHTML = app.appWorkspaceLiveHTML(fullCat[0], runningEmptyRun, { ...wsLiveFeed, entries: [] });
   assert(runningEmptyHTML.includes('data-ws-active-tab="activity"'), 'active run with no outputs defaults to Live activity tab');
+
+  // Pure helper: episodeViewsPath encodes episode safely and returns empty string for blank input.
+  assert.equal(app.episodeViewsPath(''), '');
+  assert.equal(app.episodeViewsPath('   '), '');
+  assert.equal(app.episodeViewsPath('ap1'), '/surface/episode-views.json?episode=ap1');
+  assert.equal(app.episodeViewsPath('ep/a b?1'), '/surface/episode-views.json?episode=ep%2Fa+b%3F1');
+
+  // Pure helper: appChainBrief builds a clean brief referencing source episode and verified safe paths only.
+  const chainBrief = app.appChainBrief(
+    { name: 'docparse-convert', title: 'DocParse' },
+    'ap1',
+    { name: 'repo-health', title: 'Repo health audit', outputs: ['audit/**/*.md'] },
+    ['./out/report.md', 'out/page1.png', 'out/report.md', '../secret.txt', '/etc/passwd', 'https://evil.test/x', '-flag', { path: 'out/brief.md' }]
+  );
+  assert.equal(
+    chainBrief,
+    'Run Repo health audit (repo-health)\nChained from: DocParse (docparse-convert) · episode ap1\nInputs: out/report.md, out/page1.png, out/brief.md\nOutput folder: audit/'
+  );
+  const strChainBrief = app.appChainBrief('src-app', 'ep-42', 'dst-app', ['docs/a.md', '../bad']);
+  assert.equal(strChainBrief, 'Run dst-app\nChained from: src-app · episode ep-42\nInputs: docs/a.md');
+
+  // App chaining bar renders in Outputs panel when 1+ outputs and 1+ other apps exist, and hides otherwise.
+  const chainAppsList = [
+    fullCat[0],
+    { name: 'repo-health', title: 'Repo health <audit>', state: 'published' },
+    { name: 'draft-tool', title: 'Draft Tool', state: 'installed' },
+  ];
+  const chainWsHTML = app.appWorkspaceLiveHTML(fullCat[0], liveRuns[0], wsLiveFeed, {
+    activeTab: 'outputs',
+    chainApps: chainAppsList,
+    chainTarget: 'draft-tool',
+  });
+  hollow(chainWsHTML);
+  assert(chainWsHTML.includes('data-ws-chain="1"') && chainWsHTML.includes('Send outputs to app →'));
+  assert(chainWsHTML.includes('data-ws-chain-target="1"') && chainWsHTML.includes('data-ws-chain-run="1"') && chainWsHTML.includes('Chain run →'));
+  assert(chainWsHTML.includes('Repo health &lt;audit&gt; (repo-health)') && !chainWsHTML.includes('<audit>'));
+  assert(chainWsHTML.includes('<option value="draft-tool" selected>Draft Tool (draft-tool)</option>'));
+  assert(!chainWsHTML.includes('<option value="docparse-convert"'), 'current app must not appear as a chain target');
+
+  // No chain bar when there are no other apps or when a run has 0 outputs.
+  const noOtherAppsHTML = app.appWorkspaceLiveHTML(fullCat[0], liveRuns[0], wsLiveFeed, {
+    activeTab: 'outputs',
+    chainApps: [fullCat[0]],
+  });
+  assert(!noOtherAppsHTML.includes('data-ws-chain="1"'), 'chain bar hides when no other apps exist');
+  const noOutputsChainHTML = app.appWorkspaceLiveHTML(fullCat[0], runningEmptyRun, { ...wsLiveFeed, entries: [] }, {
+    activeTab: 'outputs',
+    chainApps: chainAppsList,
+  });
+  assert(!noOutputsChainHTML.includes('data-ws-chain="1"'), 'chain bar hides when run has 0 outputs');
+
+  // Dynamic A2UI views from /surface/episode-views.json render slots in Outputs tab and default activeTab to 'outputs'.
+  const viewsRunHTML = app.appWorkspaceLiveHTML(fullCat[0], runningEmptyRun, { ...wsLiveFeed, entries: [] }, {
+    episodeViews: [
+      { surfaceId: 'summary-v1', title: 'Summary', components: [] },
+      { view: { surfaceId: 'metrics-v1', title: 'Metrics', components: [] } },
+    ],
+  });
+  hollow(viewsRunHTML);
+  assert(viewsRunHTML.includes('data-ws-active-tab="outputs"'), 'run with dynamic A2UI views defaults to Outputs tab');
+  assert(viewsRunHTML.includes('data-ws-a2ui="1"') && viewsRunHTML.includes('data-ws-a2ui-slot="0"') && viewsRunHTML.includes('data-ws-a2ui-slot="1"'));
+
+  // preferReady keeps the right-hand pane on Ready to run with pre-populated chained inputs even when target app has prior runs.
+  const readyChainedHTML = app.appWorkspaceHTML(fullCat[0], liveRuns, '', null, {
+    inputs: ['out/report.md', 'out/page1.png'],
+    notes: 'Chained from Source · episode ap0',
+    preferReady: true,
+  });
+  hollow(readyChainedHTML);
+  assert(readyChainedHTML.includes('data-ws-ready="1"') && readyChainedHTML.includes('data-ws-chip="out/report.md"') && readyChainedHTML.includes('Chained from Source · episode ap0'));
 }
 
 console.log('APP HARNESS PASS');
