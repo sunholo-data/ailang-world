@@ -80,7 +80,7 @@ func TestEpisodeViewsCommitAndSurfaceRead(t *testing.T) {
 	}
 
 	postView := func(body string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(body))
+		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(body))
 		r.Header.Set("Authorization", auth)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -220,14 +220,14 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 	mux := d.Handler()
 
 	// isProtected must remain POST /v1/commit only.
-	if d.isProtected(httptest.NewRequest(http.MethodPost, "/v1/episodes/"+ep+"/views", nil)) {
+	if d.isProtected(httptest.NewRequest(http.MethodPost, "/surface/episode-views.json?episode="+ep, nil)) {
 		t.Fatal("isProtected must remain POST /v1/commit only")
 	}
 
 	validBody := `{"schema":"world/a2ui-view/v1","purpose":"plan","components":[{"id":"t1","type":"text","props":{"text":"ok"}}]}`
 
 	// Missing Authorization -> 401.
-	rNoAuth := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(validBody))
+	rNoAuth := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(validBody))
 	wNoAuth := httptest.NewRecorder()
 	mux.ServeHTTP(wNoAuth, rNoAuth)
 	if wNoAuth.Code != http.StatusUnauthorized {
@@ -235,7 +235,7 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 	}
 
 	// Session bound to a different episode -> 403.
-	rWrongEp := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/wa2/views", bytes.NewBufferString(validBody))
+	rWrongEp := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode=wa2", bytes.NewBufferString(validBody))
 	rWrongEp.Header.Set("Authorization", auth)
 	wWrongEp := httptest.NewRecorder()
 	mux.ServeHTTP(wWrongEp, rWrongEp)
@@ -252,7 +252,7 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 		`{"schema":"world/a2ui-view/v1","purpose":"plan","components":[{"id":"t1","type":"text","props":{"text":"ok","style":"position:fixed"}}]}`,
 	}
 	for i, bp := range badPayloads {
-		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(bp))
+		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(bp))
 		r.Header.Set("Authorization", auth)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
@@ -263,7 +263,7 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 
 	// Oversize payload (> 64 KiB) -> 413.
 	huge := fmt.Sprintf(`{"schema":"world/a2ui-view/v1","purpose":"plan","components":[{"id":"t1","type":"text","props":{"text":%q}}]}`, strings.Repeat("x", surface.MaxA2UIViewBytes+100))
-	rHuge := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(huge))
+	rHuge := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(huge))
 	rHuge.Header.Set("Authorization", auth)
 	wHuge := httptest.NewRecorder()
 	mux.ServeHTTP(wHuge, rHuge)
@@ -274,7 +274,7 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 	// Cap at 8 distinct purposes per episode; 9th distinct purpose rejected, updating existing still succeeds.
 	for i := 1; i <= surface.MaxA2UIViewsPerEpisode; i++ {
 		body := fmt.Sprintf(`{"schema":"world/a2ui-view/v1","purpose":"view-%d","components":[{"id":"t1","type":"text","props":{"text":"ok"}}]}`, i)
-		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(body))
+		r := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(body))
 		r.Header.Set("Authorization", auth)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
@@ -282,15 +282,15 @@ func TestEpisodeViewsAuthAndValidationRefusals(t *testing.T) {
 			t.Fatalf("purpose view-%d status = %d: %s", i, w.Code, w.Body.String())
 		}
 	}
-	r9 := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(`{"schema":"world/a2ui-view/v1","purpose":"view-9","components":[{"id":"t1","type":"text","props":{"text":"ok"}}]}`))
+	r9 := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json?episode="+ep, bytes.NewBufferString(`{"schema":"world/a2ui-view/v1","purpose":"view-9","components":[{"id":"t1","type":"text","props":{"text":"ok"}}]}`))
 	r9.Header.Set("Authorization", auth)
 	w9 := httptest.NewRecorder()
 	mux.ServeHTTP(w9, r9)
 	if w9.Code != http.StatusBadRequest {
 		t.Fatalf("9th distinct purpose status = %d, want 400: %s", w9.Code, w9.Body.String())
 	}
-	// Updating view-1 still succeeds.
-	rUpd := httptest.NewRequest(http.MethodPost, "http://localhost:7644/v1/episodes/"+ep+"/views", bytes.NewBufferString(`{"schema":"world/a2ui-view/v1","purpose":"view-1","components":[{"id":"t1","type":"text","props":{"text":"updated"}}]}`))
+	// Updating view-1 still succeeds (and omitting ?episode= defaults to session episode).
+	rUpd := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/episode-views.json", bytes.NewBufferString(`{"schema":"world/a2ui-view/v1","purpose":"view-1","components":[{"id":"t1","type":"text","props":{"text":"updated"}}]}`))
 	rUpd.Header.Set("Authorization", auth)
 	wUpd := httptest.NewRecorder()
 	mux.ServeHTTP(wUpd, rUpd)

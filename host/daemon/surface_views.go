@@ -19,7 +19,7 @@ import (
 // Row 151 (D-WORLD-143 = A): Agent-Generated A2UI v1.0 Views backend storage & API.
 //
 // Confined episodes commit validated flat-list A2UI v1.0 views via:
-//   POST /v1/episodes/{episode}/views
+//   POST /surface/episode-views.json?episode=<ep> (frozen /v1/ table stays untouched)
 //
 // The /surface frontend fetches the latest verified revision per purpose via:
 //   GET /surface/episode-views.json?episode=<ep> (or ?brane=<brane>&at=<at>)
@@ -63,17 +63,19 @@ func episodeViewPurposeHead(episode, purpose string) string {
 
 var errCorruptEpisodeView = errors.New("stored episode view failed fail-closed validation")
 
-// handleEpisodeViewsCommit serves POST /v1/episodes/{episode}/views.
+// handleEpisodeViewsCommit serves POST /surface/episode-views.json?episode=<ep>.
 // It authenticates the episode's session credential (self-resolving so
-// isProtected stays POST /v1/commit only), validates the flat-list A2UI v1.0
-// view against World's closed 15-component catalog, and persists an immutable
-// monotonic revision in the world store.
+// isProtected stays POST /v1/commit only and the frozen /v1/ route table stays
+// untouched), validates the flat-list A2UI v1.0 view against World's closed
+// 15-component catalog, and persists an immutable monotonic revision in the
+// world store. If ?episode= is omitted, the authenticated session's own episode
+// is used.
 func (d *Daemon) handleEpisodeViewsCommit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
-	episode := r.PathValue("episode")
-	if !surface.EpisodeGrammar.MatchString(episode) {
+	episode := r.URL.Query().Get("episode")
+	if episode != "" && !surface.EpisodeGrammar.MatchString(episode) {
 		writeAPIError(w, "BadRequest", "expected a valid episode id", http.StatusBadRequest)
 		return
 	}
@@ -95,7 +97,13 @@ func (d *Daemon) handleEpisodeViewsCommit(w http.ResponseWriter, r *http.Request
 		writeSessionDenial(w, *out.Denied)
 		return
 	}
-	if out.Success.EpisodeID != episode {
+	if episode == "" {
+		episode = out.Success.EpisodeID
+		if !surface.EpisodeGrammar.MatchString(episode) {
+			writeAPIError(w, "BadRequest", "expected a valid episode id", http.StatusBadRequest)
+			return
+		}
+	} else if out.Success.EpisodeID != episode {
 		writeAPIError(w, "Forbidden", "session credential is bound to a different episode", http.StatusForbidden)
 		return
 	}

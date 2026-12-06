@@ -1167,7 +1167,6 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/receipts/{id}", d.handleReceipt)
 	mux.HandleFunc("GET /v1/episodes/{episode}/report", d.handleEpisodeReport)
 	mux.HandleFunc("POST /v1/episodes/{episode}/finish", d.handleEpisodeFinish)
-	mux.HandleFunc("POST /v1/episodes/{episode}/views", d.handleEpisodeViewsCommit)
 	mux.HandleFunc("GET /workbench", d.handleWorkbench)
 	mux.HandleFunc("GET /workbench/live.js", d.handleWorkbenchScript)
 	mux.HandleFunc("GET /surface/index.json", d.handleSurfaceIndex)
@@ -1193,6 +1192,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/episode-live.json", d.approvalRoute(d.handleSurfaceEpisodeLive))
 	mux.HandleFunc("POST /surface/episode-live.json", d.approvalRoute(d.handleSurfaceEpisodeLiveNote))
 	mux.HandleFunc("GET /surface/episode-views.json", d.approvalRoute(d.handleSurfaceEpisodeViews))
+	mux.HandleFunc("POST /surface/episode-views.json", d.handleEpisodeViewsCommit)
 	// The approval routes (row 201 A3): Host-checked against the surface origin set; none under /v1.
 	mux.HandleFunc("GET /surface/requests.json", d.approvalRoute(d.handleSurfaceRequests))
 	mux.HandleFunc("GET /surface/requests/{id}", d.approvalRoute(d.handleSurfaceRequestCard))
