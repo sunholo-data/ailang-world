@@ -178,7 +178,7 @@ const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
 assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'prettyModel', 'projectHeadsModel', 'railHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -1164,6 +1164,83 @@ assert(kept.has('world.appearance'));
     assert.equal(row.children[1].tag, 'button');
     assert.equal(row.children[1].dataset.copy, 'ailang-worldd episode finish ep-live-1');
   }
+
+  // Row 295 M1: Evidence-Backed Approvals (#review/<episode-id>) hash routing and reviewViewHTML.
+  assert.equal(app.parseReviewHash('#review/world-agy-123'), 'world-agy-123');
+  assert.equal(app.parseReviewHash('#review/ep%2042'), 'ep 42');
+  assert.equal(app.parseReviewHash('#review/'), '');
+  assert.equal(app.parseReviewHash('#review/a/b'), '');
+  assert.equal(app.parseReviewHash('#apps/invoice'), '');
+  assert.equal(app.parseReviewHash(''), '');
+  assert.equal(app.parseReviewHash(null), '');
+  assert.equal(app.reviewHashURL('world-agy-123'), '/surface#review/world-agy-123');
+  assert.equal(app.reviewHashURL('ep 42'), '/surface#review/ep%2042');
+  assert.equal(app.reviewHashURL(''), '/surface');
+
+  // Open episode card and Needs-you (with review links enabled) surface "Review & approve →".
+  assert(idleHTML.includes('href="/surface#review/ep-live-1"') && idleHTML.includes('Review &amp; approve →'), 'open episode card links to #review/<id>');
+  const needsWithReview = app.needsYouHTML({ pending: [{ id: 'mr-1', episode: 'ep-live-1', agent: 'agy', grants: 2, expires: 120 }] }, 0, null, false, true);
+  assert(needsWithReview.includes('href="/surface#review/ep-live-1"') && needsWithReview.includes('Review &amp; approve →'), 'Needs you can include Review & approve deep-link');
+
+  const reviewNodeDone = {
+    id: 'ailang-world:episode:ep-rev-1',
+    brane: 'ailang-world:brane:ep-rev-1',
+    kind: 'open',
+    episode: 'ep-rev-1',
+    label: 'ep-rev-1',
+    title: 'Add evidence-backed review',
+    agent: 'agy',
+    agentState: 'idle',
+    sha: '9cc2263abcdef0123456',
+    repo: 'ailang-world',
+    open: { state: 'idle', branch: 'world/ep-rev-1', base: 'dev', sessionLive: true },
+    checks: { graders: '4/4', calls: 12 },
+    landedFiles: [{ path: 'host/surfacepage/app/app.js', status: 'M' }],
+  };
+  const reviewDoneHTML = app.reviewViewHTML('ep-rev-1', {
+    node: reviewNodeDone,
+    tab: 'evidence',
+    views: [{ surfaceId: 'surf-1', components: [] }],
+    outputs: ['out/screenshot.png', 'out/summary.md'],
+    artifactPreviews: { 'out/summary.md': { text: '# Verified\nAll checks green.' } },
+    activity: { status: 'complete', writes: [{ path: 'out/screenshot.png', count: 1, op: 'write' }], produced: [], reads: [] },
+    conv: { status: 'recorded', total: 2, messages: [{ role: 'user', text: 'Ship it' }, { role: 'assistant', text: 'Done!' }] },
+  });
+  hollow(reviewDoneHTML);
+  assert(reviewDoneHTML.includes('data-review-status="done"') && reviewDoneHTML.includes('>DONE<'), 'DONE status badge rendered');
+  assert(reviewDoneHTML.includes('VERIFIED') && reviewDoneHTML.includes('CLAIMED'), 'VERIFIED vs CLAIMED strip rendered');
+  assert(reviewDoneHTML.includes('data-review-a2ui-slot="0"'), 'A2UI mount slot rendered on Evidence tab');
+  assert(reviewDoneHTML.includes('/surface/blob?') && reviewDoneHTML.includes('out%2Fscreenshot.png'), 'image artifact uses /surface/blob preview');
+  assert(reviewDoneHTML.includes('data-review-artifact="out/summary.md"') && reviewDoneHTML.includes('All checks green.'), 'markdown artifact preview rendered inline');
+  assert(reviewDoneHTML.includes('data-review-head-badge') && reviewDoneHTML.includes('9cc2263abcde'), 'HEAD badge rendered');
+  assert(reviewDoneHTML.includes('data-verb="episode finish ep-rev-1"') && !reviewDoneHTML.includes('data-review-working-note'), 'DONE decision card enables Finish & review PR');
+  assert(reviewDoneHTML.includes('data-review-copy-link="/surface#review/ep-rev-1"'), 'Copy review link button rendered');
+
+  const reviewWorkingHTML = app.reviewViewHTML('ep-rev-1', {
+    node: { ...reviewNodeDone, agentState: 'working' },
+    tab: 'evidence',
+  });
+  hollow(reviewWorkingHTML);
+  assert(reviewWorkingHTML.includes('data-review-status="working"') && reviewWorkingHTML.includes('>WORKING<'), 'WORKING status badge rendered');
+  assert(reviewWorkingHTML.includes('disabled aria-disabled="true" data-review-finish-btn'), 'WORKING disables Finish & review PR');
+  assert(reviewWorkingHTML.includes('data-review-working-note') && reviewWorkingHTML.includes('Agent still working'), 'WORKING shows clear working note');
+  assert(reviewWorkingHTML.includes('data-review-evidence-empty="1"'), 'empty evidence fallback shown when no visual artifacts');
+
+  const reviewFilesHTML = app.reviewViewHTML('ep-rev-1', {
+    node: reviewNodeDone,
+    tab: 'files',
+    activity: { status: 'complete', writes: [{ path: 'host/surfacepage/app/app.js', count: 2, op: 'edit' }], produced: [], reads: [] },
+  });
+  hollow(reviewFilesHTML);
+  assert(reviewFilesHTML.includes('data-review-panel="files"') && reviewFilesHTML.includes('host/surfacepage/app/app.js'), 'Files & Diff tab renders touched files');
+
+  const reviewConvHTML = app.reviewViewHTML('ep-rev-1', {
+    node: reviewNodeDone,
+    tab: 'conversation',
+    conv: { status: 'recorded', total: 1, messages: [{ role: 'assistant', text: 'Verified all tests pass.' }] },
+  });
+  hollow(reviewConvHTML);
+  assert(reviewConvHTML.includes('data-review-panel="conversation"') && reviewConvHTML.includes('Verified all tests pass.'), 'Conversation & Tools tab renders agent conversation');
 }
 
 // ---- Fluid desktop timeline geometry: wide viewports stretch PW beyond the old 1000px cap.
