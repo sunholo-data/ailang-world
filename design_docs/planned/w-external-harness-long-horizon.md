@@ -1,8 +1,9 @@
 # w-external-harness-long-horizon — World as the tool and trace layer for an external AILANG harness on 6-hour engineering tasks — r0
 
-**Status:** r0 — drafted in an attended session, 2026-12-06. **NOT ratified and NOT on the queue.** A proposed
-queue row is in §8; adding it is Mark's call. Nothing here reopens a ruled decision: where a remedy would amend
-one (D-145-4), it is offered as a new, separately named decision (§7).
+**Status:** r0 — drafted and **RULED in the same attended session, 2026-12-06** (Mark: "I agree with all the
+recommended decisions. you can add them to the world queue"). Queue **row 290**; ledger **D-WORLD-144** RESOLVED
+(D-EXT-1 = A, D-EXT-2 = A conditional on M0). D-145-4 is not reopened: promotion (M3) is a separate, opt-in
+transition per grant, and the snapshot rule stays the default.
 **Authority:** Mark, attended 2026-12-06 (in the `ailang` repo session that planned the PLE pilot): build our own
 AILANG harness, use World as the substrate ("it has tracing etc that may make harness work better long term and
 would be a great first test eval for it"), no Docker, no API tokens.
@@ -116,12 +117,12 @@ through the long lane with promotion, or keep the 8 s cap and have the harness s
 | The rig is shared with the mission fleet and ollama | Rig lock; the pilot runs at most 2 episodes at once at first |
 | World's mission loop is idle pending three of Mark's decisions | This doc is sized for an attended session; M0 and M2 need no code |
 
-## §7 Decisions for Mark
+## §7 Decisions — RULED (D-WORLD-144, attended 2026-12-06: both A)
 
 - **D-EXT-1 — Queue this work?** A: add the row in §8, attended, at the position Mark chooses. B: leave it as a reference doc and run M0 and M2 attended, without a row.
 - **D-EXT-2 — If M0 shows G1 is real, which remedy?** A (recommended): promote on collect, opt-in, as a new decision amending D-145-4 for that grant only. B: harness-side splitting, with no World change.
 
-## §8 Proposed queue row (not added)
+## §8 Queue row (added as row 290, attended 2026-12-06)
 
 > **w-external-harness-long-horizon** · clauses 3, 4, 5 · **WORLD HAS NOT HOSTED A SIX-HOUR EPISODE OR A HARNESS
 > THAT IS NOT AN AGENT CLI.** The ailang-side PLE pilot (`m-eval-long-horizon-ple.md`) drives episodes from an AILANG
