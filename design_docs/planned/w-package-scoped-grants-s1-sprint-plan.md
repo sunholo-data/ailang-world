@@ -27,7 +27,7 @@ Use one executor run per checkpoint on the cumulative tree. Run the milestone's 
 - Keep lexical checks in the pure law. It asserts no filesystem identity, symlink, nested-package, or protection fact on its own. §5 supplies the abstract `regularTarget` fact, including a proposed valid new file. S2 owns all operation-specific facts and §3.3a preflight. Include a pure Go remainder operation guarded by containment and test that it strips exactly one prefix. No file operation calls it in S1.
 - Mirror the four laws in `host/broker/package_scope_laws.go`. Use `sketchtest.Load` on the actual package file with module `se_tools/package_scope`, then `Pick` the four identities and `Replay` each parsed row through a typed mirror adapter. Follow `isLoopbackHost` in [worlddapi.ail](../sketches/worlddapi.ail) and [sketch_laws_test.go](../../host/broker/sketch_laws_test.go). Bind the new dedicated test file and the four named identities in `design_docs/semantic-laws.json`. Add the mirror file to `ratchet.scope` so deleting its binding is caught by the existing CI law ratchet. The dedicated test file prevents a different binding from satisfying the ratchet's name lookup. Require all four laws and both outcomes per law, with 24 parsed rows as an instrument-health floor.
 - Update the design's AILANG enumeration sites in `scripts/verify_ail.sh`: `LEG1_MODULES` 38 → 39, `REQUIRED_VERIFIED` with the four names under the new module, and Leg 2b `SE_TEST_MODULES`, `SE_TESTS` and `EXACT_SE_TESTS`. Add the planned `6 + 5 + 6 + 7` named rows for 1,072 tests across 20 se-tools modules. Keep the kernel totals at 16 proofs and 42 named tests. In `host/verifygate/module_manifest_gate_test.go`, update the independent isolated-copy check to 41 files / 39 AILANG files, the pristine digest file count to 41, the checked banner and stray-module ai-check count to 39, and the empty-allowlist fixture's literal list. The World core package's hashes and golden are outside this module census.
-- Checkpoint gates G1, G4, G5, G6, G8 and G9. Run the named proof and row-loss mutations in a scratch copy. G6 has a known base failure after all of the S1-relevant checks.
+- Checkpoint gates G1, G4, G5, G6, G8 and G9. Run the named proof and row-loss mutations in a scratch copy. G6 is green at base when run with an isolated `AILANG_STATE_DIR` (controller note below); without it, shared-state pollution reds it.
 
 ### M3 · Bind-time selector and exact triples
 
@@ -120,9 +120,8 @@ GOCACHE="$cache" go test -count=1 ./host/lawratchet
 GOCACHE="$cache" go vet ./host/broker ./cmd/ailang-worldd ./host/transitionreg ./host/verifygate
 GOCACHE="$cache" go vet ./host/authority ./host/lawratchet
 
-# G6 · Pinned full AILANG gate
-AILANG_BIN="$pin" WORLD_PKG_AILANG_BIN="$pin" ./scripts/verify_ail.sh
-GOCACHE="$cache" AILANG_BIN="$pin" WORLD_PKG_AILANG_BIN="$pin" ./scripts/verify_ail.sh
+# G6 · Pinned full AILANG gate (isolated state dir; controller-corrected, iteration 487)
+iso=$(mktemp -d) && AILANG_STATE_DIR="$iso" GOCACHE="$cache" AILANG_BIN="$pin" WORLD_PKG_AILANG_BIN="$pin" ./scripts/verify_ail.sh
 
 # G7 · New registry staging-refusal test
 GOCACHE="$cache" go test -count=1 -v -run '^TestPackageScopeDescriptorStaysInert$' ./host/transitionreg
@@ -145,7 +144,7 @@ GOCACHE="$cache" AILANG_BIN="$pin" WORLD_PKG_AILANG_BIN="$pin" go test -count=1 
 | G3 | rc 0. Both existing controls passed. Require the new name and all entry-point subtests after M1. |
 | G4 | rc 0. Re-run with the isolated inventory deletion and require the specific uncovered-mirror diagnostic before restoring. |
 | G5 | rc 0 and rc 0, no diagnostics. |
-| G6 | **rc 1 and rc 1.** Both reached 38 modules, all 16 kernel proofs, 42 kernel tests and 1,048 se-tools rows across 19 modules. The default-cache run stopped at World package step 7 with Go cache `operation not permitted`. With the workspace's writable Go cache, all nine World package steps passed, then the existing PUB011 quality parser failed with `contract quality gate: Extra data: line 1 column 5 (char 4)`. Carry this red baseline to the evaluator and compare the first failing stage. Keep the existing quality parser, World package and gate criteria outside S1. |
+| G6 | **Controller-corrected: rc 0 at base with an isolated `AILANG_STATE_DIR`** (see the controller note at the end); the planner's in-sandbox readings follow and are NOT the baseline: **rc 1 and rc 1.** Both reached 38 modules, all 16 kernel proofs, 42 kernel tests and 1,048 se-tools rows across 19 modules. The default-cache run stopped at World package step 7 with Go cache `operation not permitted`. With the workspace's writable Go cache, all nine World package steps passed, then the existing PUB011 quality parser failed with `contract quality gate: Extra data: line 1 column 5 (char 4)`. (Superseded: the baseline is rc 0 under isolation; any G6 red after a milestone is a real finding.) Keep the existing quality parser, World package and gate criteria outside S1. |
 | G7 | rc 0, **not present at base**. Require the named test to run at M3. |
 | G8 | rc 0 and rc 0, 38-module pristine marker in both. These tests use the Leg 1 marker. A preliminary stray-module invocation with no pin supplied refused with rc 1 and `AILANG_BIN is unset`. |
 | G9 | rc 1 and rc 1 because the target file is absent at base (`IO_ERROR` and `lstat ... no such file or directory`). At M2 require the four verified names and the 24 passing named inline rows, using `verify.results[]` and `tests[]`. Contract properties are separate from the inline census. |
@@ -173,3 +172,11 @@ and the controller's outside legs must run this gate with an isolated `AILANG_ST
 The plan was written against design `a5bbfd69`; `f29a2682` then applied the judge's non-blocking
 text fixes (no change to S1's scope). The plan's repeated-root law row (`packages/san/packages/san/x`
 → true) already matches `f29a2682` §3.3a/§5.
+
+**S2-reversible staging (judge note, iteration 487).** `TestPackageScopeIssuanceDisabled` and
+`TestPackageScopeDescriptorStaysInert`, and the `host/authority` and `transitionreg` validator edits
+behind them, are S1 staging refusals that keep package grants unissuable and the selector unused. S2
+replaces them; they are not design rules. M1's `broker.Capability` decoder runs for every grant
+decode, so the legacy round-trip controls (`history`, `skills`, `worktree`) must pass before M1 is
+accepted, and the mixed package/worktree refusal stays inside the selector fixture, never in
+`Allows` for live listing.

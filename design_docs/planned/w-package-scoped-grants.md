@@ -427,7 +427,7 @@ CI ratchet. The broker owns scope issuance, vetoes, policy rendering and
 state binding; **it no longer owns any file mutation** — mutation authority
 lives in the pinned child.
 
-The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x` (false) and the bare root `packages/san` (false). The unrewritten frame is a Go-strip test, not a law row (§3.3a).
+The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x` (false) and the bare root `packages/san` (false). The unrewritten frame is a Go-strip test, not a law row (§3.3a). As planned for S1 and verified on v0.64.1, `packageSourceContains` also refuses an empty remainder (`packages/san/`), which is stricter than the literal `startsWith(path, root + "/")` below and matches §3.3a.
 
 | Law | Intended contract |
 |---|---|

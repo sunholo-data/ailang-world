@@ -17,7 +17,7 @@
   "executor_form": "Implement the three cumulative checkpoints in the Markdown plan, one executor run per checkpoint",
   "cap_changed_lines": 850,
   "outcome": "A",
-  "gate": "Named tests and mutation witnesses against the measured base. The full pinned AILANG gate is red at base.",
+  "gate": "Named tests and mutation witnesses against the measured base. The full pinned AILANG gate is green at base with an isolated AILANG_STATE_DIR (controller-corrected, iteration 487).",
   "outcome_reason": "Design r2 routes S1 on option A implemented as D. Implementation, activation and mutation results remain executor work.",
   "milestones": [
     {
@@ -52,7 +52,7 @@
       "increment": 254,
       "unfiltered_lines": 254,
       "sketch_lines": 0,
-      "executor_fence": "G1, G4–G6, G8, G9 and M2 mutation rows",
+      "executor_fence": "G1, G4\u2013G6, G8, G9 and M2 mutation rows",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "packages/se-tools/se_tools/package_scope.ail",
@@ -73,7 +73,7 @@
       "increment": 282,
       "unfiltered_lines": 282,
       "sketch_lines": 0,
-      "executor_fence": "G1–G5, G7 and M3 mutation rows, then the cumulative acceptance list",
+      "executor_fence": "G1\u2013G5, G7 and M3 mutation rows, then the cumulative acceptance list",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/broker/decide.go",
@@ -1357,7 +1357,7 @@
           "se_tools_rows": 1048,
           "se_tools_modules": 19,
           "default_cache": "World package step 7 Go cache: operation not permitted",
-          "workspace_cache": "World package steps 1–9 passed, then contract quality gate: Extra data: line 1 column 5 (char 4)"
+          "workspace_cache": "World package steps 1\u20139 passed, then contract quality gate: Extra data: line 1 column 5 (char 4)"
         },
         "G7": {
           "rc": 0,
