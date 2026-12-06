@@ -1,7 +1,7 @@
 /* Closed-catalog A2UI renderer and App Mode World strip (Rows 151 & 276). */
 
 .a2ui-appmode-shell {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 60;
   display: grid;
@@ -10,7 +10,7 @@
   color: var(--text);
 }
 
-/* The World strip sits outside and above the isolated app viewport so no app view can cover it. */
+/* The World breadcrumb strip sits outside and above the isolated app viewport so no app view can cover it. */
 .a2ui-world-strip-host {
   position: relative;
   z-index: 2;
@@ -22,9 +22,9 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 44px;
-  padding: 0 14px;
-  background: var(--hBar);
-  border-bottom: 1px solid var(--hLine);
+  padding: 0 16px;
+  background: var(--cardHead);
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
 
@@ -32,26 +32,53 @@
 .a2ui-strip-status {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
-.a2ui-strip-brand {
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: var(--sealConfinedBg);
-  border: 1px solid var(--sealConfinedBd);
-  color: var(--sealConfinedFg);
+.a2ui-strip-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--hBtn);
+  color: var(--hText);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.a2ui-strip-back:hover {
+  background: var(--hBtnHover);
+}
+
+.a2ui-strip-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.a2ui-strip-crumb-root {
+  color: var(--hSub);
+  font-weight: 500;
+}
+
+.a2ui-strip-crumb-sep {
+  color: var(--faint);
 }
 
 .a2ui-strip-name {
   font-weight: 650;
   color: var(--hText);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .a2ui-strip-ver,
@@ -740,7 +767,7 @@
 }
 
 .a2ui-preview-host {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 60;
 }
@@ -750,7 +777,7 @@
 }
 
 .a2ui-preview-receipt {
-  position: fixed;
+  position: absolute;
   left: 16px;
   right: 16px;
   bottom: 14px;

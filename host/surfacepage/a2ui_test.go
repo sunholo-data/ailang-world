@@ -28,6 +28,12 @@ func TestA2UIBundleEmbeddedInSurfaceAssets(t *testing.T) {
 	if !bytes.Contains(AppShell, []byte(".a2ui-appmode-shell")) {
 		t.Fatal("AppShell does not inline a2ui.css (.a2ui-appmode-shell)")
 	}
+	if !bytes.Contains(AppStyle, []byte(".a2ui-strip-back")) || !bytes.Contains(AppStyle, []byte(".a2ui-strip-crumb")) {
+		t.Fatal("AppStyle does not include App Mode breadcrumb bar styles (.a2ui-strip-back, .a2ui-strip-crumb)")
+	}
+	if bytes.Contains(AppStyle, []byte(".a2ui-appmode-shell {\n  position: fixed;")) || bytes.Contains(AppStyle, []byte(".a2ui-preview-host {\n  position: fixed;")) {
+		t.Fatal("App Mode overlay must not use position: fixed (would cover the top .hdr navigation bar)")
+	}
 }
 
 func TestA2UIRendererAndAppModeStrip(t *testing.T) {
@@ -212,9 +218,10 @@ const staticHTML = A2UI.renderViewHTML({
 assert(staticHTML.includes('Answer in the app'));
 assert(staticHTML.includes(' disabled'));
 
-// 7. App Mode World Strip HTML & interactive mounting (Quit never stops episode; proposals collect inputs).
+// 7. App Mode breadcrumb bar HTML & interactive mounting (back button / Esc never stops episode; proposals collect inputs).
 const stripHTML = A2UI.renderWorldStripHTML({
   appName: 'docparse-convert',
+  appTitle: 'DocParse Convert',
   appVersion: 'v1',
   episodeId: 'ep-42',
   actor: 'claude',
@@ -222,15 +229,22 @@ const stripHTML = A2UI.renderWorldStripHTML({
   needsYouCount: 2,
 });
 assert(stripHTML.includes('data-world-strip="true"'));
-assert(stripHTML.includes('docparse-convert'));
+assert(stripHTML.includes('← Apps'));
+assert(stripHTML.includes('a2ui-strip-back'));
+assert(stripHTML.includes('a2ui-strip-crumb'));
+assert(stripHTML.includes('>Apps<'));
+assert(stripHTML.includes('DocParse Convert'));
 assert(stripHTML.includes('v1'));
 assert(stripHTML.includes('data-world-strip-live-state="working"'));
 assert(stripHTML.includes('data-world-strip-needs-you="true"'));
 assert(stripHTML.includes('data-world-strip-quit="true"'));
+assert(!stripHTML.includes('a2ui-strip-brand'), 'breadcrumb bar should not duplicate the World brand pill');
+assert(!stripHTML.includes('>Quit '), 'breadcrumb bar should use ← Apps instead of a standalone Quit button');
 
-// Published app workspace strip shows Published · vN (and Running · N when live) — never preview.
+// Published app workspace strip shows ← Apps + Apps / <App Title> + Published · vN (and Running · N when live) — never preview.
 const pubStripHTML = A2UI.renderWorldStripHTML({
   appName: 'docparse-convert',
+  appTitle: 'DocParse Convert',
   appVersion: 'v2',
   actor: 'claude',
   liveState: 'published',
@@ -238,6 +252,8 @@ const pubStripHTML = A2UI.renderWorldStripHTML({
   runningCount: 2,
   needsYouCount: 0,
 });
+assert(pubStripHTML.includes('← Apps'));
+assert(pubStripHTML.includes('>Apps<') && pubStripHTML.includes('DocParse Convert'));
 assert(pubStripHTML.includes('data-world-strip-live-state="published"'));
 assert(pubStripHTML.includes('>Published · v2<'));
 assert(pubStripHTML.includes('data-world-strip-running="2"'));

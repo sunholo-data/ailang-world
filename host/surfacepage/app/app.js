@@ -1032,7 +1032,7 @@
         <div class="a2ui-column ws-left">
           <section class="a2ui-card ws-run-card">
             <header class="a2ui-card-head">
-              <h3 class="a2ui-card-title">${esc(title)}</h3>
+              <h3 class="a2ui-card-title">New run</h3>
               <span class="a2ui-card-sub">Published · v${esc(String(version))}</span>
             </header>
             <div class="a2ui-card-body">
@@ -2558,6 +2558,21 @@
     if (keys.length !== 2 || p.getAll('brane').length !== 1 || p.getAll('at').length !== 1) return null;
     return { brane: p.get('brane'), at: p.get('at') };
   }
+  // parseAppHash extracts the decoded app name from a #apps/<name> location hash, or ''.
+  function parseAppHash(hash) {
+    const raw = typeof hash === 'string' ? hash.trim() : '';
+    const m = /^#apps\/([^/?#]+)$/.exec(raw);
+    if (!m) return '';
+    try {
+      return decodeURIComponent(m[1]).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+  function appHashURL(name) {
+    const clean = typeof name === 'string' ? name.trim() : '';
+    return clean ? `/surface#apps/${encodeURIComponent(clean)}` : '/surface#apps';
+  }
   // addressTarget resolves what was typed after "world>" through parse (surface.js's parseAddress).
   function addressTarget(raw, index, parse) {
     const t = String(raw == null ? '' : raw).trim();
@@ -2927,7 +2942,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3227,6 +3242,7 @@
   }
   function openAppsView({navigate=true, keyboard=false} = {}) {
     openSeq++;
+    if (appModeHost) closeAppPreview({ navigate: false });
     hideAppPops();
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -3262,6 +3278,7 @@
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) return;
     openSeq++;
+    if (appModeHost) closeAppPreview({ navigate: false });
     hideAppPops();
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
@@ -3417,13 +3434,29 @@
     }, 160);
   }
   let appModeCtrl = null, appModeHost = null, appModeOpener = null, appWorkspaceCleanup = null;
-  function closeAppPreview() {
+  let appModeAppName = '', appModePriorURL = '';
+  function closeAppPreview(opts = {}) {
+    const navigate = opts.navigate !== false;
+    const toApps = Boolean(opts.toApps);
+    const hadHost = Boolean(appModeHost || appModeCtrl || appWorkspaceCleanup);
+    const priorURL = appModePriorURL;
     if (appWorkspaceCleanup) { try { appWorkspaceCleanup(); } catch (_) {} appWorkspaceCleanup = null; }
     if (appModeCtrl) { try { appModeCtrl.destroy(); } catch (_) {} appModeCtrl = null; }
     if (appModeHost) { appModeHost.remove(); appModeHost = null; }
+    appModeAppName = '';
+    appModePriorURL = '';
     const opener = appModeOpener;
     appModeOpener = null;
-    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    if (hadHost && navigate) {
+      if (toApps || !priorURL || priorURL === '/surface#apps') {
+        if (!appsViewActive()) openAppsView({ navigate: true });
+        else cameraURL('/surface#apps', true);
+      } else {
+        cameraURL(priorURL, true);
+        markAngle(camera.active ? 'heads' : (appsViewActive() ? 'apps' : 'timeline'));
+      }
+    }
+    if (opener && opener.isConnected && !toApps) opener.focus({ preventScroll: true });
   }
   function recentPreviewWorktreeFiles() {
     const out = [];
@@ -3442,8 +3475,11 @@
   }
   function openAppWorkspace(entry, openerEl, initOpts = {}) {
     const A2UI = window.WorldA2UI;
-    closeAppPreview();
+    const savedPriorURL = appModePriorURL || (parseAppHash(location.hash) ? '/surface#apps' : (location.pathname + location.search + location.hash || '/surface'));
+    closeAppPreview({ navigate: false });
     appModeOpener = openerEl || document.activeElement;
+    appModeAppName = entry.name || '';
+    appModePriorURL = savedPriorURL;
     const runs = appWorkspaceRunsOf(entry, D);
     const worktreeFiles = recentPreviewWorktreeFiles();
     const allApps = (() => {
@@ -3468,19 +3504,19 @@
     const version = entry.version || 1;
     const stripOpts = {
       appName: entry.name,
+      appTitle: entry.title || entry.name,
       appVersion: `v${version}`,
       actor: entry.agent || '',
       liveState: 'published',
       stateLabel: `Published · v${version}`,
       runningCount: liveCount,
       needsYouCount: 0,
-      quitTitle: 'Return to World (Esc)',
+      quitTitle: 'Back to Apps (Esc)',
     };
     const host = document.createElement('div');
     host.id = 'app-mode-host';
     host.className = 'a2ui-preview-host ws-host';
-    host.setAttribute('role', 'dialog');
-    host.setAttribute('aria-modal', 'true');
+    host.setAttribute('role', 'region');
     host.setAttribute('aria-label', `${entry.title || entry.name} workspace`);
 
     const shell = document.createElement('div');
@@ -3493,7 +3529,7 @@
       if (A2UI && typeof A2UI.renderWorldStripHTML === 'function') {
         stripHost.innerHTML = A2UI.renderWorldStripHTML(stripOpts);
       } else {
-        stripHost.innerHTML = `<header class="a2ui-world-strip" data-world-strip="true"><div class="a2ui-strip-id"><span class="a2ui-strip-brand">World</span><strong class="a2ui-strip-name">${esc(entry.name)}</strong></div><div class="a2ui-strip-status"><span class="a2ui-strip-state a2ui-strip-state-published">Published · v${esc(String(version))}</span><button type="button" class="a2ui-strip-quit" data-world-strip-quit="true">Quit <kbd class="a2ui-kbd">Esc</kbd></button></div></header>`;
+        stripHost.innerHTML = `<header class="a2ui-world-strip" data-world-strip="true"><div class="a2ui-strip-id"><button type="button" class="a2ui-strip-back" data-world-strip-quit="true" title="Back to Apps (Esc)">← Apps</button><nav class="a2ui-strip-crumb" aria-label="Application breadcrumb"><span class="a2ui-strip-crumb-root">Apps</span><span class="a2ui-strip-crumb-sep" aria-hidden="true">/</span><strong class="a2ui-strip-name">${esc(entry.title || entry.name)}</strong></nav></div><div class="a2ui-strip-status"><span class="a2ui-strip-state a2ui-strip-state-published">Published · v${esc(String(version))}</span></div></header>`;
       }
     };
     renderStrip();
@@ -3518,8 +3554,10 @@
     shell.appendChild(stripHost);
     shell.appendChild(viewport);
     host.appendChild(shell);
-    document.body.appendChild(host);
+    ($('stage') || document.body).appendChild(host);
     appModeHost = host;
+    markAngle('apps');
+    if (initOpts?.navigate !== false && entry.name) cameraURL(appHashURL(entry.name), true);
 
     let liveAbort = null;
     let previewAbort = null;
@@ -3735,12 +3773,12 @@
 
     const onHostClick = ev => {
       if (ev.target.closest('[data-world-strip-quit]')) {
-        closeAppPreview();
+        closeAppPreview({ navigate: true, toApps: true });
         return;
       }
       if (ev.target.closest('[data-world-strip-needs-you]')) {
-        closeAppPreview();
         const run = currentRun();
+        closeAppPreview({ navigate: !(run && (run.nodeId || run.id)) });
         if (run && (run.nodeId || run.id)) open(run.nodeId || run.id);
         return;
       }
@@ -3855,14 +3893,14 @@
       const tlBtn = ev.target.closest('[data-ws-open-timeline]');
       if (tlBtn) {
         const targetId = tlBtn.dataset.wsOpenTimeline || '';
-        closeAppPreview();
+        closeAppPreview({ navigate: !targetId });
         if (targetId) open(targetId);
         return;
       }
       const mockupBtn = ev.target.closest('[data-ws-mockup]');
       if (mockupBtn) {
         const name = mockupBtn.dataset.wsMockup || entry.name;
-        openAppPreview(name, openerEl, { forcePreview: true });
+        openAppPreview(name, openerEl, { forcePreview: true, navigate: false });
       }
     };
 
@@ -3916,20 +3954,22 @@
     const entry = cat.find(c => c.name === appName) || APPS.find(a => a && a.name === appName);
     if (!entry) { say(`App ${appName} not found`); return; }
     if (entry.state === 'published' && !opts.forcePreview) {
-      return openAppWorkspace(entry, openerEl);
+      return openAppWorkspace(entry, openerEl, opts);
     }
     if (!A2UI || typeof A2UI.mountAppMode !== 'function' || typeof A2UI.buildAppPreviewView !== 'function') {
       say('App Mode preview is unavailable');
       return;
     }
-    closeAppPreview();
+    const savedPriorURL = appModePriorURL || (parseAppHash(location.hash) ? '/surface#apps' : (location.pathname + location.search + location.hash || '/surface'));
+    closeAppPreview({ navigate: false });
     appModeOpener = openerEl || document.activeElement;
+    appModeAppName = entry.name || '';
+    appModePriorURL = savedPriorURL;
     const spec = A2UI.buildAppPreviewView(entry, { worktreeFiles: recentPreviewWorktreeFiles() });
     const host = document.createElement('div');
     host.id = 'app-mode-host';
     host.className = 'a2ui-preview-host';
-    host.setAttribute('role', 'dialog');
-    host.setAttribute('aria-modal', 'true');
+    host.setAttribute('role', 'region');
     host.setAttribute('aria-label', `${entry.title || entry.name} App Mode preview`);
     const mountEl = document.createElement('div');
     mountEl.className = 'a2ui-preview-mount';
@@ -3939,8 +3979,10 @@
     receiptEl.hidden = true;
     host.appendChild(mountEl);
     host.appendChild(receiptEl);
-    document.body.appendChild(host);
+    ($('stage') || document.body).appendChild(host);
     appModeHost = host;
+    markAngle('apps');
+    if (opts?.navigate !== false && entry.name) cameraURL(appHashURL(entry.name), true);
     const showReceipt = (badge, meta, payload) => {
       const json = JSON.stringify(payload, null, 2);
       receiptEl.innerHTML = `<div class="a2ui-receipt-head">` +
@@ -5554,8 +5596,12 @@
       setModel(r.model);
       st.focus = defaultFocus();
       renderTimeline(); renderCrumbs(); setView('timeline');
+      const appHash = parseAppHash(location.hash);
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
-      else if (location.hash === '#apps') openAppsView({navigate:false});
+      else if (location.hash === '#apps' || appHash) {
+        openAppsView({navigate:false});
+        if (appHash && !appModeHost) openAppPreview(appHash, null, {navigate:false});
+      }
       if (!liveStarted) startLive();
       return;
     }
@@ -6112,6 +6158,7 @@
   window.addEventListener('resize', placeFilePreview);
   let suppressClick = false;
   $('stage').addEventListener('click', e => {
+    if (e.target.closest?.('#app-mode-host')) return;
     if (suppressClick) { suppressClick = false; e.stopPropagation(); return; }
     if (e.target.closest('#phone-back')) return selectedFile ? closeFile() : out();
     if (e.target.closest('#phone-earlier')) return openRail(railIdx() - 1);
@@ -6189,7 +6236,7 @@
   // Drag to pan (the plot), drag/click the overview window.
   let drag = null;
   $('stage').addEventListener('pointerdown', e => {
-    if (!T || st.d !== 0 || camera.active || appsViewActive() || e.button !== 0) return;
+    if (appModeHost || !T || st.d !== 0 || camera.active || appsViewActive() || e.button !== 0) return;
     const plot = e.target.closest('#plot'), mini = e.target.closest('#mini');
     if (!plot && !mini) return;
     cancelAnimationFrame(anim);
@@ -6221,7 +6268,7 @@
   // Scroll / trackpad: sideways (or plain wheel) pans; ⌘/Ctrl-wheel and pinch zoom around the pointer.
   let wq = null;
   $('stage').addEventListener('wheel', e => {
-    if (!T || camera.active || appsViewActive() || st.d !== 0 || narrow.matches) return;
+    if (appModeHost || !T || camera.active || appsViewActive() || st.d !== 0 || narrow.matches) return;
     e.preventDefault();
     const r = $('tl').getBoundingClientRect(), ax = Math.max(PL, Math.min(PR, (e.clientX - r.left) / scale));
     const unit = e.deltaMode === 1 ? 16 : 1;
@@ -6245,18 +6292,21 @@
   $('home').addEventListener('click', e => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (appModeHost) { closeAppPreview({ navigate: false }); chooseAngle(false); return; }
     if (st.d === 1) out(); else if (camera.active || appsViewActive()) chooseAngle(false); else if (T) goNow();
   });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
     $(id).addEventListener('click', event => {
       if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if (appModeHost) closeAppPreview({ navigate: false });
       chooseAngle(heads, {keyboard:event.detail === 0});
     });
   }
   $('apps-angle')?.addEventListener('click', event => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (appModeHost) closeAppPreview({ navigate: false });
     openAppsView({keyboard:event.detail === 0});
   });
   $('apps-space')?.addEventListener('keydown', event => {
@@ -6369,17 +6419,29 @@
     selectNodeTab(tabs[next].dataset.nodeTab);
     tabs[next].focus({preventScroll:true});
   });
-  window.addEventListener('popstate', () => {
+  function syncLocationFromHistory() {
     const q = parseAppQuery(location.search);
-    if (q?.brane) { const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab); }
-    else if (location.hash === '#apps') {
-      openAppsView({navigate:false});
+    const appName = parseAppHash(location.hash);
+    if (q?.brane) {
+      if (appModeHost) closeAppPreview({ navigate: false });
+      const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab);
+    } else if (appName) {
+      if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
+      if (!appModeHost || appModeAppName !== appName) {
+        openAppPreview(appName, null, { navigate: false });
+      }
+    } else if (location.hash === '#apps') {
+      if (appModeHost) closeAppPreview({ navigate: false });
+      if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
     } else {
+      if (appModeHost) closeAppPreview({ navigate: false });
       const activity = location.hash === '#activity' || location.hash === '#heads/activity';
       chooseAngle(location.hash === '#heads' || location.hash === '#heads/activity', {navigate:false, instant:activity});
       if (activity) focusActivity();
     }
-  });
+  }
+  window.addEventListener('popstate', syncLocationFromHistory);
+  window.addEventListener('hashchange', syncLocationFromHistory);
   $('waiting-btn')?.addEventListener('click', jumpToWaitingEpisode);
   $('keys-btn').addEventListener('click', () => toggle('keys'));
   $('look-btn').addEventListener('click', () => toggle('look'));
@@ -6391,7 +6453,7 @@
   });
   const onRow = row => Object.keys(DISP).filter(id => DISP[id].row === row).sort((a, b) => DISP[a].x - DISP[b].x);
   document.addEventListener('keydown', e => {
-    if (appModeCtrl) return;
+    if (appModeCtrl || appModeHost) return;
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.closest?.('dialog, #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
     if (e.target.closest?.('.camera-angles') && k === 'Enter') return;
@@ -6464,7 +6526,8 @@
     applyLook();
     $('L1').inert = true;
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
-    const appsHash = location.hash === '#apps';
+    const appHashName = parseAppHash(location.hash);
+    const appsHash = location.hash === '#apps' || Boolean(appHashName);
     const activity = location.hash === '#activity' || location.hash === '#heads/activity';
     if (heads || location.hash.startsWith('#draft=')) $('stage').classList.add('camera-loading');
     try { await document.fonts.ready; } catch (_) {}
@@ -6476,6 +6539,7 @@
     if (ok && q && q.brane != null) await openState(q.brane, q.at, true, tabLocation().tab);   // a deep link, or a reload inside a brane
     if (!q?.brane && appsHash) {
       openAppsView({navigate:false});
+      if (appHashName) openAppPreview(appHashName, null, {navigate:false});
     } else if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
       chooseAngle(true, {navigate:false, instant:true});
       if (location.hash.startsWith('#draft=')) {
