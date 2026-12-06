@@ -1420,3 +1420,43 @@ process.stdout.write('REVIEW PR POLISH PASS\n');
 		t.Fatalf("unexpected output: %s", out)
 	}
 }
+
+func TestSurfaceAppReviewInlinePasskeyButton(t *testing.T) {
+	node := os.Getenv("WORLD_EXEC_NODE")
+	if node == "" {
+		var err error
+		node, err = exec.LookPath("node")
+		if err != nil {
+			t.Skip("node unavailable locally")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), AppScript, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const assert = require('node:assert/strict');
+const { reviewViewHTML } = require('./app.js');
+const pendingHTML = reviewViewHTML('world-agy-2612061659', {
+  node: { id: 'world:episode:world-agy-2612061659', brane: 'world:brane:open', title: 'Fix F8' },
+  requests: {
+    confirmations: [{ id: 'vr-2321f56b0fe59d0c', episode: 'world-agy-2612061659', sha: 'f8f25baa8927' }],
+  },
+});
+assert(pendingHTML.includes('data-review-inline-confirm="vr-2321f56b0fe59d0c"'), 'expected inline Passkey button for pending finish confirmation');
+assert(pendingHTML.includes('Approve &amp; sign PR with Passkey'), 'expected inline Passkey CTA label');
+assert(pendingHTML.includes('data-review-inline-status'), 'expected inline status region');
+process.stdout.write('INLINE PASSKEY REVIEW PASS\n');
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node inline passkey review check: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "INLINE PASSKEY REVIEW PASS") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
