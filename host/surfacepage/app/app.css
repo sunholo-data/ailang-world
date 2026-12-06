@@ -68,14 +68,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--you); outli
 .hbtn:hover { background: var(--hBtnHover); border-color: var(--ctl); }
 .hbtn[aria-expanded="true"] { background: var(--hSel); color: var(--hSelFg); }
 
-/* Stage, zoom layers, and the 1600 x 936 timeline canvas */
+/* Stage, zoom layers, and the fluid timeline canvas */
 .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--stageBg); }
 .layer { position: absolute; inset: 0; transition: var(--zoom); will-change: transform, opacity; transform: scale(1); opacity: 1; }
 #L0 { background: var(--bg); }
 #L1 { transform: scale(0.96); opacity: 0; pointer-events: none; background: var(--stageBg); }
 .zoomed #L0 { transform: scale(1.06); opacity: 0; pointer-events: none; }
 .zoomed #L1 { transform: scale(1); opacity: 1; pointer-events: auto; }
-.canvas { position: absolute; left: 0; top: 0; width: 1600px; height: 936px; transform-origin: 0 0; }
+.canvas { position: absolute; left: 0; top: 0; width: 100%; height: 936px; transform-origin: 0 0; }
 .reduced .layer { transition: opacity 120ms; }
 .reduced #L1, .reduced.zoomed #L0 { transform: scale(1); }
 
@@ -100,7 +100,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--you); outli
 .nowline { position: absolute; width: 2px; background: var(--ran); opacity: 0.65; }
 .tick-t { position: absolute; width: 60px; text-align: center; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
 .tick-d { position: absolute; width: 60px; text-align: center; font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--sub); }
-.legend { position: absolute; left: 24px; display: flex; gap: 18px; align-items: center; font-size: 12px; color: var(--sub); }
+.legend { position: absolute; left: 24px; right: 24px; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 12px; color: var(--sub); }
 .legend > span { display: inline-flex; align-items: center; gap: 7px; }
 .legend .off { opacity: 0.55; }
 .legend .off i { font-style: normal; font-size: 11.5px; }

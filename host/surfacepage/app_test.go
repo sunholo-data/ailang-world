@@ -1086,8 +1086,107 @@ assert(kept.has('world.appearance'));
   assert(readyChainedHTML.includes('data-ws-ready="1"') && readyChainedHTML.includes('data-ws-chip="out/report.md"') && readyChainedHTML.includes('Chained from Source · episode ap0'));
 }
 
+// ---- Fluid desktop timeline geometry: wide viewports stretch PW beyond the old 1000px cap.
+{
+  assert.equal(app.geometry.PL, 262);
+  assert.equal(app.geometry.PR, 1262);
+  assert.equal(app.geometry.PW, 1000);
+  const g1600 = app.geometry.compute(1600, 936, false);
+  assert.equal(g1600.CW, 1600);
+  assert.equal(g1600.PL, 262);
+  assert.equal(g1600.PR, 1262);
+  assert.equal(g1600.PW, 1000);
+  assert.equal(g1600.scale, 1);
+
+  const g1920 = app.geometry.compute(1920, 1080, false);
+  assert.equal(g1920.CW, 1920);
+  assert.equal(g1920.PL, 262);
+  assert.equal(g1920.PW, 1320);
+  assert.equal(g1920.nowLeft + g1920.nowWidth, g1920.CW - app.geometry.NOW_MARGIN);
+
+  const g2560 = app.geometry.compute(2560, 1440, false);
+  assert.equal(g2560.CW, 2560);
+  assert.equal(g2560.PL, 262);
+  assert(g2560.PW > 1000 && g2560.PW === g2560.PR - g2560.PL);
+  assert.equal(g2560.PW - g1920.PW, 2560 - 1920, 'PW stretches 1:1 with desktop width');
+  assert(g2560.nowLeft > g2560.PR && g2560.nowLeft + g2560.nowWidth <= g2560.CW);
+
+  // Short-wide desktop scales vertically to fit 936px while still filling 100% of viewport width.
+  const gShortWide = app.geometry.compute(1920, 800, false);
+  assert(gShortWide.scale < 1 && gShortWide.CW * gShortWide.scale <= 1920 && gShortWide.CW * gShortWide.scale >= 1919);
+  assert(gShortWide.PW > 1000);
+
+  // Mobile/narrow preserves compact left header and full-width plot without desktop Now sidebar.
+  const gMobile = app.geometry.compute(390, 844, true);
+  assert.equal(gMobile.scale, 1);
+  assert.equal(gMobile.PL, 125);
+  assert.equal(gMobile.PR, 390);
+  assert.equal(gMobile.PW, 265);
+  assert.equal(gMobile.narrow, true);
+}
+
 console.log('APP HARNESS PASS');
 `
+
+// TestSurfaceAppWideViewportGeometry verifies that desktop timeline geometry
+// stretches PW proportionally beyond the legacy 1000px cap on wide displays
+// while keeping PL and the right-docked Now sidebar within valid canvas bounds,
+// and that app.css no longer locks .canvas to a fixed 1600px box.
+func TestSurfaceAppWideViewportGeometry(t *testing.T) {
+	if bytes.Contains(AppStyle, []byte("width: 1600px")) {
+		t.Fatal("app.css still fixes .canvas to width: 1600px")
+	}
+	node := os.Getenv("WORLD_EXEC_NODE")
+	if node == "" {
+		var err error
+		node, err = exec.LookPath("node")
+		if err != nil {
+			t.Skip("node unavailable locally")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), AppScript, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const assert = require('node:assert/strict');
+const { geometry } = require('./app.js');
+assert.equal(typeof geometry.compute, 'function');
+const base = geometry.compute(1600, 936, false);
+const wide = geometry.compute(2560, 1200, false);
+const ultra = geometry.compute(3440, 1440, false);
+assert.equal(base.PL, 262);
+assert.equal(base.PW, 1000);
+assert.equal(wide.PL, 262);
+assert.equal(wide.PW, 1960);
+assert.equal(ultra.PL, 262);
+assert.equal(ultra.PW, 2840);
+assert.equal(wide.PW - base.PW, 2560 - 1600);
+assert.equal(ultra.PW - wide.PW, 3440 - 2560);
+for (const g of [base, wide, ultra]) {
+  assert(g.nowLeft > g.PR, 'Now sidebar must sit right of PR');
+  assert(g.nowWidth >= 280 && g.nowWidth <= 320, 'Now sidebar width stays in expected range');
+  assert(g.nowLeft + g.nowWidth <= g.CW, 'Now sidebar must stay inside canvas bounds');
+  assert(g.CW * g.scale <= g.CW, 'scaled canvas must not overflow viewport');
+}
+const mob = geometry.compute(375, 812, true);
+assert.equal(mob.scale, 1);
+assert.equal(mob.PR, 375);
+assert.equal(mob.PW, 375 - mob.PL);
+process.stdout.write('WIDE GEOMETRY PASS\n');
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node wide geometry check: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "WIDE GEOMETRY PASS") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
 
 // The operator must be able to select and copy request ids, hashes, and paths from the app while
 // buttons remain unselectable.
