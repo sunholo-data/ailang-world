@@ -1,0 +1,261 @@
+package connector
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+)
+
+// TruthClaimed is the honest truth label attached to every external connector
+// result: World verified what was sent and returned, not what the external
+// service did internally (w-world-app-model.md §14).
+const TruthClaimed = "CLAIMED"
+
+// Grant authorizes Mcp.Call invocations against one scope (either
+// "connector:<name>:read" or "connector:<name>:<tool>") up to Budget calls.
+type Grant struct {
+	Scope  string
+	Budget int
+}
+
+// ProjectedTool describes one MCP tool projected into an episode's tool list.
+type ProjectedTool struct {
+	FullName    string            `json:"name"`
+	Connector   string            `json:"connector"`
+	Tool        string            `json:"tool"`
+	Mode        string            `json:"mode"`
+	Description string            `json:"description,omitempty"`
+	PinArgs     map[string]string `json:"pin_args,omitempty"`
+}
+
+// DraftProposal is returned instead of invoking upstream when a tool has
+// mode == "draft", ready to be surfaced in #review/<id> (Row 295).
+type DraftProposal struct {
+	Connector       string         `json:"connector"`
+	ConnectorDigest string         `json:"connector_sha256"`
+	Tool            string         `json:"tool"`
+	EffectiveArgs   map[string]any `json:"args_effective"`
+	EpisodeID       string         `json:"episode_id"`
+}
+
+// CallRecord is the redacted provenance record of one connector invocation.
+type CallRecord struct {
+	Connector       string         `json:"connector"`
+	ConnectorDigest string         `json:"connector_sha256"`
+	Tool            string         `json:"tool"`
+	Mode            string         `json:"mode"`
+	EffectiveArgs   map[string]any `json:"args_effective"`
+	RequestSHA256   string         `json:"request_sha256"`
+	ResponseSHA256  string         `json:"response_sha256"`
+	Response        string         `json:"response"`
+	Truth           string         `json:"truth"`
+	DurationMS      int64          `json:"duration_ms"`
+	Draft           *DraftProposal `json:"draft,omitempty"`
+}
+
+// Gateway mediates all Mcp.Call invocations for one episode session.
+type Gateway struct {
+	mu         sync.Mutex
+	connectors map[string]*Config
+	budgets    map[string]int // scope -> remaining calls
+	ghRunner   GHRunner
+}
+
+// NewGateway constructs a Gateway from pinned connector configs and grants.
+func NewGateway(configs []*Config, grants []Grant) (*Gateway, error) {
+	conns := make(map[string]*Config, len(configs))
+	for _, c := range configs {
+		if c == nil {
+			continue
+		}
+		if _, dup := conns[c.Name]; dup {
+			return nil, fmt.Errorf("connector: duplicate connector %q", c.Name)
+		}
+		conns[c.Name] = c
+	}
+	budgets := make(map[string]int, len(grants))
+	for _, g := range grants {
+		if g.Budget < 0 {
+			return nil, fmt.Errorf("connector: negative budget for scope %q", g.Scope)
+		}
+		budgets[g.Scope] += g.Budget
+	}
+	return &Gateway{
+		connectors: conns,
+		budgets:    budgets,
+	}, nil
+}
+
+// SetGHRunner overrides the host `gh` executor (for unit tests).
+func (g *Gateway) SetGHRunner(r GHRunner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.ghRunner = r
+}
+
+// ProjectedTools returns the sorted list of allowlisted tools visible to this
+// session under its Mcp.Call grants.
+func (g *Gateway) ProjectedTools() []ProjectedTool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	names := make([]string, 0, len(g.connectors))
+	for name := range g.connectors {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var out []ProjectedTool
+	for _, name := range names {
+		cfg := g.connectors[name]
+		toolNames := make([]string, 0, len(cfg.Tools))
+		for tn := range cfg.Tools {
+			toolNames = append(toolNames, tn)
+		}
+		sort.Strings(toolNames)
+		for _, tn := range toolNames {
+			spec := cfg.Tools[tn]
+			if g.matchingScopeLocked(name, tn, spec.Mode) == "" {
+				continue
+			}
+			out = append(out, ProjectedTool{
+				FullName:    fmt.Sprintf("connector:%s:%s", name, tn),
+				Connector:   name,
+				Tool:        tn,
+				Mode:        spec.Mode,
+				Description: spec.Description,
+				PinArgs:     spec.PinArgs,
+			})
+		}
+	}
+	return out
+}
+
+func (g *Gateway) matchingScopeLocked(connName, toolName, mode string) string {
+	exact := fmt.Sprintf("connector:%s:%s", connName, toolName)
+	if _, ok := g.budgets[exact]; ok {
+		return exact
+	}
+	if mode == ModeRead {
+		readScope := fmt.Sprintf("connector:%s:read", connName)
+		if _, ok := g.budgets[readScope]; ok {
+			return readScope
+		}
+	}
+	return ""
+}
+
+// ErrBudgetExhausted is returned when a connector scope's call budget reaches 0.
+var ErrBudgetExhausted = errors.New("connector: grant budget exhausted")
+
+// Call enforces allowlist, grant, budget, pin_args (D-CONN-1 = A), blind secret
+// loading, and response redaction for a single connector tool invocation.
+func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, toolName string, rawArgs map[string]any) (*CallRecord, error) {
+	g.mu.Lock()
+	cfg, ok := g.connectors[connName]
+	if !ok {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("connector: unknown connector %q", connName)
+	}
+	spec, ok := cfg.Tools[toolName]
+	if !ok {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("connector %s: tool %q is not allowlisted", connName, toolName)
+	}
+	scope := g.matchingScopeLocked(connName, toolName, spec.Mode)
+	if scope == "" {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("connector %s/%s: not granted by session Mcp.Call scopes", connName, toolName)
+	}
+	if g.budgets[scope] <= 0 {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+	}
+	ghRunner := g.ghRunner
+	g.mu.Unlock()
+
+	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+
+	reqJSON, err := json.Marshal(effectiveArgs)
+	if err != nil {
+		return nil, fmt.Errorf("connector %s/%s: marshal args: %w", connName, toolName, err)
+	}
+	reqSum := sha256.Sum256(reqJSON)
+	reqHash := "sha256:" + hex.EncodeToString(reqSum[:])
+
+	// Debit budget fail-closed before dispatching upstream.
+	g.mu.Lock()
+	if g.budgets[scope] <= 0 {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+	}
+	g.budgets[scope]--
+	g.mu.Unlock()
+
+	if spec.Mode == ModeDraft {
+		draft := &DraftProposal{
+			Connector:       cfg.Name,
+			ConnectorDigest: cfg.Digest,
+			Tool:            toolName,
+			EffectiveArgs:   effectiveArgs,
+			EpisodeID:       epCtx.EpisodeID,
+		}
+		draftBytes, _ := json.Marshal(draft)
+		respSum := sha256.Sum256(draftBytes)
+		return &CallRecord{
+			Connector:       cfg.Name,
+			ConnectorDigest: cfg.Digest,
+			Tool:            toolName,
+			Mode:            spec.Mode,
+			EffectiveArgs:   effectiveArgs,
+			RequestSHA256:   reqHash,
+			ResponseSHA256:  "sha256:" + hex.EncodeToString(respSum[:]),
+			Response:        string(draftBytes),
+			Truth:           TruthClaimed,
+			Draft:           draft,
+		}, nil
+	}
+
+	secrets, err := cfg.ResolveSecrets(epCtx.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	start := time.Now()
+	var resp string
+	switch cfg.Transport {
+	case TransportStdio:
+		resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
+	case TransportGHRead:
+		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
+	default:
+		err = fmt.Errorf("connector %s: unsupported transport %q", cfg.Name, cfg.Transport)
+	}
+	durMS := time.Since(start).Milliseconds()
+	if err != nil {
+		return nil, err
+	}
+
+	respSum := sha256.Sum256([]byte(resp))
+	return &CallRecord{
+		Connector:       cfg.Name,
+		ConnectorDigest: cfg.Digest,
+		Tool:            toolName,
+		Mode:            spec.Mode,
+		EffectiveArgs:   effectiveArgs,
+		RequestSHA256:   reqHash,
+		ResponseSHA256:  "sha256:" + hex.EncodeToString(respSum[:]),
+		Response:        resp,
+		Truth:           TruthClaimed,
+		DurationMS:      durMS,
+	}, nil
+}
