@@ -28,6 +28,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/capsule"
 	"github.com/sunholo-data/ailang-world/host/checkrun"
 	"github.com/sunholo-data/ailang-world/host/childenv"
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/evidence"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/pkgproj"
@@ -1236,6 +1237,9 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// Row 201 A1b sprint 4: `approve --sign-with` runs ssh-keygen -Y sign through
 		// host/sshsign's one site.
 		"host/sshsign/sshsign.go": {driveSSHSign},
+		// Row 277 M1: host/connector's stdio MCP gateway launches external MCP
+		// servers in a minimal allowlisted environment.
+		"host/connector/stdio.go": {driveConnectorStdio},
 	}
 	if len(drivers) != len(files) {
 		t.Fatalf("AC10(a): %d files carry subprocess sites %v but %d have drivers; "+
@@ -1399,6 +1403,35 @@ func driveSSHSign(t *testing.T, probe string) {
 	if _, err := sshsign.Sign(boundedTestContext(t), probe, filepath.Join(t.TempDir(), "k"), []byte("message"), io.Discard); err != nil {
 		t.Fatalf("sshsign.Sign via the probe: %v", err)
 	}
+}
+
+func driveConnectorStdio(t *testing.T, probe string) {
+	t.Helper()
+	cfgJSON, err := json.Marshal(map[string]any{
+		"schema":    connector.SchemaV1,
+		"name":      "probe-conn",
+		"transport": connector.TransportStdio,
+		"command":   []string{probe},
+		"tools": map[string]any{
+			"ping": map[string]any{"mode": connector.ModeRead},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal connector config: %v", err)
+	}
+	cfg, err := connector.ParseConfig(cfgJSON)
+	if err != nil {
+		t.Fatalf("connector.ParseConfig: %v", err)
+	}
+	gw, err := connector.NewGateway([]*connector.Config{cfg}, []connector.Grant{
+		{Scope: "connector:probe-conn:read", Budget: 1},
+	})
+	if err != nil {
+		t.Fatalf("connector.NewGateway: %v", err)
+	}
+	// The probe exits after dumping its environment without speaking MCP JSON-RPC,
+	// so Call returns a read error after the subprocess has run and written the dump.
+	_, _ = gw.Call(boundedTestContext(t), connector.EpisodeContext{EpisodeID: "ac10"}, "probe-conn", "ping", nil)
 }
 
 func driveArchiveVersionProbe(t *testing.T, probe string) {

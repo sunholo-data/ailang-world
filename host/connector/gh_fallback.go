@@ -1,13 +1,14 @@
 package connector
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
 // GHRunner abstracts running `gh` so tests can exercise the gh-read fallback
@@ -19,18 +20,11 @@ func defaultGHRunner(ctx context.Context, args []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("gh binary not found on PATH: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, ghPath, args...)
-	var out, errBuf bytes.Buffer
-	cmd.Stdout = &limitedWriter{w: &out, limit: maxResponseBytes}
-	cmd.Stderr = &limitedWriter{w: &errBuf, limit: 64 << 10}
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(errBuf.String())
-		if msg != "" {
-			return "", fmt.Errorf("gh %s: %w (%s)", strings.Join(args[:min(2, len(args))], " "), err, msg)
-		}
+	out, err := toolprobe.OutputEnv(ctx, ghPath, "", buildConnectorEnv(nil), args...)
+	if err != nil {
 		return "", fmt.Errorf("gh %s: %w", strings.Join(args[:min(2, len(args))], " "), err)
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 // callGHRead implements the built-in D-CONN-2 = A read-only GitHub fallback
