@@ -151,6 +151,8 @@ type Config struct {
 	CallbackTimeout time.Duration
 	MaxCallbacks    int
 	WriteWait       time.Duration
+	// Connectors optionally projects Row 277 host-side MCP connectors onto /mcp/.
+	Connectors ConnectorProvider
 }
 
 // Handler serves the two projection routes. Both handlers run resolution and
@@ -172,6 +174,7 @@ type Handler struct {
 	credentialWait time.Duration
 	mcp            http.Handler
 	mintTask       func() (string, error)
+	connectors     ConnectorProvider
 }
 
 // New validates the config at startup (Decision 6: a zero/negative/omitted
@@ -209,6 +212,7 @@ func New(cfg Config) (*Handler, error) {
 		invokeWait:     cfg.InvokeWait,
 		coord:          cfg.Coordinator,
 		credentialWait: cfg.CredentialWait, mintTask: mintMCPTask,
+		connectors: cfg.Connectors,
 	}
 	var err error
 	h.mcp, err = newMCPHandler(h, cfg)
