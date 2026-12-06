@@ -562,6 +562,41 @@
     return lines.join('\n');
   }
 
+  // appChainBrief builds a clean, safe structured brief for chaining outputs from one app run into another app.
+  function appChainBrief(sourceApp, sourceEpisode, targetApp, outputs = []) {
+    const targetEntry = typeof targetApp === 'string' ? { name: targetApp, title: targetApp } : (targetApp || {});
+    const sourceEntry = typeof sourceApp === 'string' ? { name: sourceApp, title: sourceApp } : (sourceApp || {});
+    const targetTitle = String(targetEntry.title || targetEntry.name || 'World app').trim();
+    const targetName = String(targetEntry.name || '').trim();
+    const sourceTitle = String(sourceEntry.title || sourceEntry.name || '').trim();
+    const sourceName = String(sourceEntry.name || '').trim();
+    const ep = String(sourceEpisode || '').trim();
+    const safeOutputs = [];
+    for (const item of (Array.isArray(outputs) ? outputs : [])) {
+      const raw = typeof item === 'string' ? item : item?.path;
+      const clean = cleanWorkspacePath(raw);
+      if (clean && !safeOutputs.includes(clean)) safeOutputs.push(clean);
+    }
+    const head = targetName && targetTitle !== targetName
+      ? `Run ${targetTitle} (${targetName})`
+      : `Run ${targetTitle}`;
+    const lines = [head];
+    const sourceLabel = sourceName && sourceTitle && sourceTitle !== sourceName
+      ? `${sourceTitle} (${sourceName})`
+      : (sourceTitle || sourceName);
+    if (sourceLabel && ep) {
+      lines.push(`Chained from: ${sourceLabel} · episode ${ep}`);
+    } else if (ep) {
+      lines.push(`Chained from: episode ${ep}`);
+    } else if (sourceLabel) {
+      lines.push(`Chained from: ${sourceLabel}`);
+    }
+    if (safeOutputs.length) lines.push(`Inputs: ${safeOutputs.join(', ')}`);
+    const outDir = defaultOutputDirOf(targetEntry);
+    if (outDir) lines.push(`Output folder: ${outDir}`);
+    return lines.join('\n');
+  }
+
   // appWorkspaceRunsOf collects all real episodes in D belonging to a published app entry.
   function appWorkspaceRunsOf(entry, D) {
     if (!entry || !entry.name) return [];
@@ -757,6 +792,30 @@
     return `<span class="ws-quick-label">Recent files:</span>${candidates.map(p => `<button type="button" class="ws-quick-chip mono" data-ws-input-quick="${esc(p)}">+ ${esc(p)}</button>`).join('')}`;
   }
 
+  function normalizeEpisodeViews(run, liveData, fetchedViews) {
+    const out = [];
+    const seen = new Set();
+    const push = v => {
+      if (!v || typeof v !== 'object') return;
+      const viewObj = (v.view && typeof v.view === 'object') ? v.view : v;
+      if (!viewObj || typeof viewObj !== 'object') return;
+      const key = viewObj.surfaceId || v.surfaceId || v.id || '';
+      if (key && seen.has(key)) return;
+      if (key) seen.add(key);
+      out.push(viewObj);
+    };
+    if (Array.isArray(fetchedViews)) {
+      for (const item of fetchedViews) push(item);
+    }
+    push(run?.a2uiView);
+    push(liveData?.a2uiView);
+    push(liveData?.view);
+    if (Array.isArray(liveData?.views)) {
+      for (const item of liveData.views) push(item);
+    }
+    return out;
+  }
+
   // appWorkspaceLiveHTML renders the right-hand Live Outputs & Activity panel for a published app.
   function appWorkspaceLiveHTML(entry, run, liveData, opts = {}) {
     if (!run) {
@@ -803,10 +862,10 @@
       : '';
     const files = workspaceRunFilesOf(run, liveData);
     const checks = workspaceChecksOf(entry, run, liveData);
-    const a2uiView = run.a2uiView || liveData?.a2uiView || liveData?.view || null;
+    const a2uiViews = normalizeEpisodeViews(run, liveData, opts?.episodeViews);
     const activeTab = opts?.activeTab === 'outputs' || opts?.activeTab === 'activity'
       ? opts.activeTab
-      : (files.length > 0 || a2uiView ? 'outputs' : ((run.live || liveData?.live) ? 'activity' : 'outputs'));
+      : (files.length > 0 || a2uiViews.length > 0 ? 'outputs' : ((run.live || liveData?.live) ? 'activity' : 'outputs'));
 
     let tabBodyHTML = '';
     if (activeTab === 'outputs') {
@@ -815,13 +874,32 @@
         : (files[0]?.path || '');
       const selectedFileObj = files.find(f => f.path === selectedFilePath) || null;
       const previewObj = opts?.filePreview && opts.filePreview.path === selectedFilePath ? opts.filePreview : null;
-      const a2uiHTML = a2uiView ? '<div class="ws-a2ui-host" data-ws-a2ui="1"></div>' : '';
+      const a2uiHTML = a2uiViews.length
+        ? `<div class="ws-a2ui-host" data-ws-a2ui="1">${a2uiViews.map((_, i) => `<div class="ws-a2ui-slot" data-ws-a2ui-slot="${i}"></div>`).join('')}</div>`
+        : '';
       const filesHTML = files.length
         ? `<div class="ws-files-list" role="list">${files.slice(0, 16).map(f => {
             const isSel = f.path === selectedFilePath;
             return `<button type="button" class="ws-file-row${isSel ? ' is-selected' : ''}" data-ws-preview-file="${esc(f.path)}" data-ws-preview-source="${esc(f.source || 'committed')}" aria-pressed="${isSel ? 'true' : 'false'}"><code class="mono">${esc(f.path)}</code>${f.label ? `<span class="ws-file-tag">${esc(f.label)}</span>` : ''}</button>`;
           }).join('')}</div>${selectedFileObj ? workspaceOutputPreviewHTML(run, selectedFileObj, previewObj) : ''}`
         : '<p class="ws-muted">No output files recorded yet for this run.</p>';
+      const chainTargets = (Array.isArray(opts?.chainApps) ? opts.chainApps : (Array.isArray(opts?.apps) ? opts.apps : []))
+        .filter(a => a && a.name && a.name !== entry?.name);
+      const selectedChainTarget = opts?.chainTarget && chainTargets.some(a => a.name === opts.chainTarget)
+        ? opts.chainTarget
+        : (chainTargets[0]?.name || '');
+      const chainBarHTML = files.length > 0 && chainTargets.length > 0
+        ? `<div class="ws-chain-bar" data-ws-chain="1">
+            <label class="ws-chain-label" for="ws-chain-select">Send outputs to app →</label>
+            <div class="ws-chain-controls">
+              <select id="ws-chain-select" class="ws-chain-select" data-ws-chain-target="1" aria-label="Target app for chaining">${chainTargets.map(a => {
+                const lbl = a.title && a.title !== a.name ? `${a.title} (${a.name})` : (a.title || a.name);
+                return `<option value="${esc(a.name)}"${a.name === selectedChainTarget ? ' selected' : ''}>${esc(lbl)}</option>`;
+              }).join('')}</select>
+              <button type="button" class="a2ui-action-btn a2ui-btn-primary ws-chain-btn" data-ws-chain-run="1">Chain run →</button>
+            </div>
+          </div>`
+        : '';
       const checksHTML = checks.length
         ? `<div class="ws-subsec">
             <h4 class="ws-subsec-title">Checks</h4>
@@ -833,6 +911,7 @@
         <div class="ws-subsec">
           <h4 class="ws-subsec-title">Output files</h4>
           ${filesHTML}
+          ${chainBarHTML}
         </div>
         ${checksHTML}
       </div>`;
@@ -898,7 +977,9 @@
   // appWorkspaceHTML renders the calm 2-column Real App Workspace for a published app.
   function appWorkspaceHTML(entry, runs = [], selectedEpisode = '', liveData = null, opts = {}) {
     const list = Array.isArray(runs) ? runs : [];
-    const selectedRun = (selectedEpisode ? list.find(r => r.episode === selectedEpisode) : null) || list[0] || null;
+    const selectedRun = opts?.preferReady && !selectedEpisode
+      ? null
+      : ((selectedEpisode ? list.find(r => r.episode === selectedEpisode) : null) || list[0] || null);
     const version = entry?.version || 1;
     const title = entry?.title || entry?.name || 'World app';
     const pills = (xs, cls) => (xs || []).map(x => `<span class="app-card-pill${cls ? ' ' + cls : ''}">${esc(x)}</span>`).join('');
@@ -1772,6 +1853,12 @@
     if (episode) return '/surface/episode-live.json?' + new URLSearchParams({episode});
     if (brane && at) return '/surface/episode-live.json?' + new URLSearchParams({brane, at});
     return '';
+  }
+
+  function episodeViewsPath(episode) {
+    const ep = String(episode || '').trim();
+    if (!ep) return '';
+    return '/surface/episode-views.json?' + new URLSearchParams({episode: ep});
   }
 
   function liveElapsedText(startedAt, updatedAt) {
@@ -2840,7 +2927,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
 
@@ -3353,21 +3440,30 @@
     }
     return out;
   }
-  function openAppWorkspace(entry, openerEl) {
+  function openAppWorkspace(entry, openerEl, initOpts = {}) {
     const A2UI = window.WorldA2UI;
     closeAppPreview();
     appModeOpener = openerEl || document.activeElement;
     const runs = appWorkspaceRunsOf(entry, D);
     const worktreeFiles = recentPreviewWorktreeFiles();
-    let selectedInputs = [];
+    const allApps = (() => {
+      const cat = currentAppsCatalog();
+      return cat.length ? cat : (Array.isArray(APPS) ? APPS : []);
+    })();
+    const chainApps = allApps.filter(a => a && a.name && a.name !== entry.name);
+    let selectedInputs = (Array.isArray(initOpts?.inputs) ? initOpts.inputs : [])
+      .map(cleanWorkspacePath)
+      .filter((p, i, arr) => p && arr.indexOf(p) === i);
     let outputDir = defaultOutputDirOf(entry);
-    let notes = '';
-    let selectedEpisode = runs[0]?.episode || '';
+    let notes = typeof initOpts?.notes === 'string' ? initOpts.notes : '';
+    let selectedEpisode = initOpts?.preferReady ? '' : (runs[0]?.episode || '');
     let latestLiveData = null;
+    let latestEpisodeViews = [];
     let activeTab = '';
     let selectedFile = '';
     let filePreview = null;
-    let a2uiMountCtrl = null;
+    let selectedChainTarget = chainApps[0]?.name || '';
+    let a2uiMountCtrls = [];
     const liveCount = runs.filter(r => r.live).length;
     const version = entry.version || 1;
     const stripOpts = {
@@ -3413,6 +3509,10 @@
       activeTab,
       selectedFile,
       filePreview,
+      chainApps,
+      chainTarget: selectedChainTarget,
+      episodeViews: latestEpisodeViews,
+      preferReady: Boolean(initOpts?.preferReady),
     });
 
     shell.appendChild(stripHost);
@@ -3428,7 +3528,10 @@
       if (previewAbort) { previewAbort.abort(); previewAbort = null; }
     };
     const stopA2UI = () => {
-      if (a2uiMountCtrl) { try { a2uiMountCtrl.destroy(); } catch (_) {} a2uiMountCtrl = null; }
+      for (const ctrl of a2uiMountCtrls) {
+        try { ctrl?.destroy?.(); } catch (_) {}
+      }
+      a2uiMountCtrls = [];
     };
     const stopLive = () => {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
@@ -3449,6 +3552,9 @@
           activeTab,
           selectedFile,
           filePreview,
+          chainApps,
+          chainTarget: selectedChainTarget,
+          episodeViews: latestEpisodeViews,
         });
       }
       const sub = viewport.querySelector('.ws-right .a2ui-card-sub');
@@ -3458,18 +3564,28 @@
         stripOpts.needsYouCount = pendingCount;
         renderStrip();
       }
-      const a2uiView = run?.a2uiView || liveData?.a2uiView || liveData?.view || null;
-      const a2uiHost = panel?.querySelector('[data-ws-a2ui]');
-      if (a2uiView && a2uiHost && A2UI && typeof A2UI.mountView === 'function') {
-        try {
-          a2uiMountCtrl = A2UI.mountView(a2uiHost, a2uiView, {
-            episodeId: run.episode,
-            grades: {},
-            resolvedObjects: new Set(),
-            states: {},
-            outputs: {},
-          }, {});
-        } catch (_) {}
+      const a2uiViews = normalizeEpisodeViews(run, liveData, latestEpisodeViews);
+      if (a2uiViews.length && panel && A2UI && typeof A2UI.mountView === 'function') {
+        a2uiViews.forEach((viewObj, idx) => {
+          const slot = panel.querySelector(`[data-ws-a2ui-slot="${idx}"]`);
+          if (!slot) return;
+          try {
+            const ctrl = A2UI.mountView(slot, viewObj, {
+              mode: 'app',
+              hostContext: {
+                episodeId: run?.episode || '',
+                grades: {},
+                resolvedObjects: new Set(),
+                states: {},
+                outputs: {},
+              },
+              onOutputOpen: ({ outputRef } = {}) => {
+                if (run && outputRef) fetchOutputPreview(run, outputRef);
+              },
+            });
+            if (ctrl) a2uiMountCtrls.push(ctrl);
+          } catch (_) {}
+        });
       }
     };
 
@@ -3574,10 +3690,12 @@
     const fetchRunLive = async ep => {
       stopLive();
       const run = runs.find(r => r.episode === ep) || null;
-      if (!run) { latestLiveData = null; paintLivePanel(null, null); return; }
+      if (!run) { latestLiveData = null; latestEpisodeViews = []; paintLivePanel(null, null); return; }
       const path = episodeLivePath(run.episode);
+      const viewsPath = episodeViewsPath(run.episode);
       if (!path) {
         latestLiveData = { unavailable: true, reason: 'Live episode feed path unavailable.' };
+        latestEpisodeViews = [];
         paintLivePanel(run, latestLiveData);
         ensureInitialPreview(run, latestLiveData);
         return;
@@ -3585,14 +3703,27 @@
       const ctrl = new AbortController();
       liveAbort = ctrl;
       let data = null;
-      try {
-        const res = await getJSON(path, ctrl.signal);
-        if (res.ok && res.body?.schema === 'world/surface-episode-live/v1') data = res.body;
-        else if (res.body?.reason) data = { unavailable: true, reason: res.body.reason };
-      } catch (_) {}
+      let fetchedViews = [];
+      const livePromise = getJSON(path, ctrl.signal)
+        .then(res => {
+          if (res.ok && res.body?.schema === 'world/surface-episode-live/v1') data = res.body;
+          else if (res.body?.reason) data = { unavailable: true, reason: res.body.reason };
+        })
+        .catch(() => {});
+      const viewsPromise = viewsPath
+        ? getJSON(viewsPath, ctrl.signal)
+            .then(res => {
+              if (res.ok && res.body?.schema === 'world/surface-episode-views/v1' && Array.isArray(res.body.views)) {
+                fetchedViews = res.body.views;
+              }
+            })
+            .catch(() => {})
+        : Promise.resolve();
+      await Promise.all([livePromise, viewsPromise]);
       if (ctrl.signal.aborted || appModeHost !== host || selectedEpisode !== ep) return;
       data ||= { unavailable: true, reason: 'Live episode feed unavailable.' };
       latestLiveData = data;
+      latestEpisodeViews = fetchedViews;
       paintLivePanel(run, data);
       ensureInitialPreview(run, data);
       if (data.live || run.live) {
@@ -3644,8 +3775,38 @@
         const task = appRunTaskBrief(entry, { inputs: finalInputs, outputDir, notes });
         closeAppPreview();
         const composer = window.WorldComposer;
-        if (typeof composer?.openForApp === 'function') composer.openForApp(appToLaunch, { task });
-        else if (typeof composer?.openApp === 'function') composer.openApp(appToLaunch, { task });
+        if (typeof composer?.openForApp === 'function') composer.openForApp(appToLaunch, { task, inputs: finalInputs });
+        else if (typeof composer?.openApp === 'function') composer.openApp(appToLaunch, { task, inputs: finalInputs });
+        return;
+      }
+      if (ev.target.closest('[data-ws-chain-run]')) {
+        const selectEl = viewport.querySelector('[data-ws-chain-target]');
+        const targetName = selectEl?.value || selectedChainTarget || '';
+        const targetEntry = chainApps.find(a => a.name === targetName) || null;
+        const run = currentRun();
+        if (!targetName || !run) return;
+        const outputPaths = workspaceRunFilesOf(run, latestLiveData)
+          .map(f => cleanWorkspacePath(f.path))
+          .filter((p, i, arr) => p && arr.indexOf(p) === i);
+        if (!outputPaths.length) return;
+        const savedOpener = appModeOpener;
+        if (targetEntry && targetEntry.state === 'published') {
+          const srcLabel = entry.title && entry.title !== entry.name
+            ? `${entry.title} (${entry.name})`
+            : (entry.title || entry.name);
+          const chainNote = `Chained from ${srcLabel} · episode ${run.episode}`;
+          openAppWorkspace(targetEntry, savedOpener, {
+            inputs: outputPaths,
+            notes: chainNote,
+            preferReady: true,
+          });
+          return;
+        }
+        const task = appChainBrief(entry, run.episode, targetEntry || targetName, outputPaths);
+        closeAppPreview();
+        const composer = window.WorldComposer;
+        if (typeof composer?.openForApp === 'function') composer.openForApp(targetName, { task, inputs: outputPaths });
+        else if (typeof composer?.openApp === 'function') composer.openApp(targetName, { task, inputs: outputPaths });
         return;
       }
       const tabBtn = ev.target.closest('[data-ws-tab]');
@@ -3676,6 +3837,7 @@
         selectedFile = '';
         filePreview = null;
         latestLiveData = null;
+        latestEpisodeViews = [];
         viewport.querySelectorAll('[data-ws-run]').forEach(btn => {
           const sel = btn.dataset.wsRun === ep;
           btn.classList.toggle('is-selected', sel);
@@ -3715,6 +3877,12 @@
       }
     };
 
+    const onHostChange = ev => {
+      if (ev.target.matches('[data-ws-chain-target]')) {
+        selectedChainTarget = ev.target.value || selectedChainTarget;
+      }
+    };
+
     const onKeyDown = ev => {
       if (ev.key === 'Escape') {
         ev.preventDefault();
@@ -3729,11 +3897,13 @@
 
     host.addEventListener('click', onHostClick);
     host.addEventListener('input', onHostInput);
+    host.addEventListener('change', onHostChange);
     document.addEventListener('keydown', onKeyDown);
     appWorkspaceCleanup = () => {
       stopLive();
       host.removeEventListener('click', onHostClick);
       host.removeEventListener('input', onHostInput);
+      host.removeEventListener('change', onHostChange);
       document.removeEventListener('keydown', onKeyDown);
     };
 

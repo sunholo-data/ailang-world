@@ -638,7 +638,7 @@
         renderAppCards();
       }
     },
-    open({ mode: reqMode, appName, task: reqTask } = {}) {
+    open({ mode: reqMode, appName, task: reqTask, inputs: reqInputs } = {}) {
       edit();
       if (reqMode === 'app' || appName) {
         setMode('app', appName || '');
@@ -649,17 +649,25 @@
       } else if (apps.length) {
         setMode('app');
       }
-      if (typeof reqTask === 'string') {
-        task.value = reqTask;
+      const safeInputs = Array.isArray(reqInputs)
+        ? reqInputs.map(s => String(s || '').trim()).filter((s, i, arr) => s && arr.indexOf(s) === i)
+        : [];
+      let finalTask = typeof reqTask === 'string' ? reqTask : '';
+      if (safeInputs.length && !finalTask.includes('Inputs:')) {
+        const inputsLine = `Inputs: ${safeInputs.join(', ')}`;
+        finalTask = finalTask ? `${finalTask}\n${inputsLine}` : inputsLine;
+      }
+      if (finalTask || typeof reqTask === 'string') {
+        task.value = finalTask;
         task.setCustomValidity('');
       }
       if (!dialog.open) dialog.showModal();
     },
     openApp(appName, opts = {}) {
-      this.open({ mode: 'app', appName, task: opts?.task });
+      this.open({ mode: 'app', appName, task: opts?.task, inputs: opts?.inputs });
     },
     openForApp(appName, opts = {}) {
-      this.open({ mode: 'app', appName, task: opts?.task });
+      this.open({ mode: 'app', appName, task: opts?.task, inputs: opts?.inputs });
     },
     openPreset() {
       this.open({ mode: 'preset' });
