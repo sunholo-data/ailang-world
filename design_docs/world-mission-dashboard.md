@@ -1,27 +1,27 @@
-# World mission dashboard — iteration 487 (2026-12-06)
+# World mission dashboard — iteration 488 (2026-12-07)
 
-- **This fire:** **row 291 `w-package-scoped-grants` — design r2 and the S1 sprint plan landed** (docs only).
-  - Rows 291–295 were filed attended after 486. Rows 292 (#831), 294 (#830, design), 295 (#833/#836) and 277 (#837 design, #838 M1, merged during this fire) were built or designed attended the same day, leaving 291 the one loop-routable NEXT row. The independent Gate-2 judge picked the same row.
-  - **Design:** every scoped write still runs in the pinned `policy-tool` child, re-rooted at the package directory (option D); the host only checks (prefix strip, per-request no-follow walk, nested-package veto, root identity). Each premise was measured on the pinned v0.64.1 child, including three defects the reviewers predicted and the controller confirmed (a doubled path, and a symlink or case variant writing into a nested package).
-  - **Quorum:** BLOCKED 2/2 present on r0 and on r1 (the Ollama seats were absent on the weekly limit); r2 is the narrow-refinement carve-out (both reviewers' fixes applied verbatim).
-  - **Judge (sonnet):** design PASS 84, S1 plan PASS 80; 0 blocking; all non-blocking fixes applied.
+- **This fire:** **row 291 `w-package-scoped-grants` S1 (M1–M3) built and judged** (PR #843). It ran on D-WORLD-145's default A.
+  - **M1:** one scope grammar for `--grant` and JSON (`package:<dir>`, Write/Delete only). Issuance is refused at the CLI, at the three mint paths and in the resolver.
+  - **M2:** four Z3-verified `.ail` laws (`se_tools/package_scope`, 24 rows), Go mirrors and a drift test. The verify census is now 39 modules and 1,072 se-tools rows.
+  - **M3:** an inert bind-time selector with exact (effect, scope, cost) triples. It is refused at descriptor admission and at `Session.invoke` (replay exempt).
+  - **Nothing is live.** No tool, preset, descriptor or wire-format change.
+  - **Gates:** plan G1–G9 rc 0 outside the sandbox. In `go test ./...`, 45 packages ok and one known flake (row 265, 10/10 alone).
+  - **Judge (sonnet):** PASS 88, 0 blocking. It re-ran 40 mutants itself. Finding 1 is closed by a test row proven with three mutants.
 - **DECISIONS FOR MARK (4 open):**
-  - **D-WORLD-145 (new), row 291:** isolate a package swarm by package grants in one worktree (A, recommended) or one worktree per package (B)?
-    - A: one checkout identity for AILANG's checkpoint store; S1 is inert groundwork.
-    - B: no new scope, but each worker can write its whole copy and checkout IDs split.
-    - If unanswered: A, and the loop executes S1 at its next full fire.
-  - **D-WORLD-143, row 151:** record the ruling #824 already built (A recommended). If unanswered: 151 stays parked.
+  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1 built on it) or one worktree per package (B)?
+    - If unanswered: the loop plans S2 (issuance, re-rooted child dispatch, physical vetoes) at its next full fire.
+    - B parks S2 for a new design. S1 stays inert.
+  - **D-WORLD-143, row 151:** record the ruling that #824 already built (A recommended). If unanswered: 151 stays parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
 - **Attended, yours:**
-  - **Row 290 setup:** a PLE exec profile with a `py` command, a launch preset and a standing allowance; then M0.
-  - **Row 145:** republish, restart worldd, grant `Workspace.ExecLong=worktree:N`, M6 re-measure.
+  - **Row 290:** the `ple` profile is live (since 2026-12-06 19:16). The PLE side asks for tests of #839's two CLI lines, a mint-time lock-coverage check, and a fix to the `ple.json` preset shape (task repo, not ple-harness; no agent CLI).
+  - **Row 145:** republish, restart worldd, grant `Workspace.ExecLong=worktree:N`, then re-measure M6.
   - **Row 150:** the A1 capture.
-- **Next loop work:** row 291 S1 (M1 grammar, M2 `.ail` laws + drift tests, M3 inert selector) at the next full fire.
-- **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
+- **Next loop work:** a row 291 S2 sprint plan at the next full fire.
+- **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - **Designer:** `codex:gpt-6.2-sol` (r0). It was refused by OpenAI's content filter on r1, and both Ollama lanes hit the weekly limit, so r1 ran on `pi:openrouter/z-ai/glm-5.3`.
-  - **Planner:** `codex:gpt-6.2-sol`. **Executor:** not spawned. **Judge:** sonnet ×3.
-  - **Spend:** $0.56 metered (quorum $0.13, OpenRouter $0.44). Codex 22% used of 31.6% allowed.
-- **CI:** dev `aa6e0bde` verify success at Gate 1; this record's PR is gated by Gate 3b.
-- **Bookkeeping thread:** #752 (week of 2026-11-30).
+  - Executor `codex:gpt-6.2-sol` ×3 (493k tok). Judge Agent `sonnet` (127k tok). Designer and planner were not needed.
+  - **Spend:** $0 metered. Codex 24% used of 31.6% allowed.
+- **CI:** dev `4a6080ef` was 4/4 green at Gate 1. PR #843 is gated by Gate 3b.
+- **Bookkeeping thread:** #752 (week of 2026-11-30). It rotates Monday 07:00.

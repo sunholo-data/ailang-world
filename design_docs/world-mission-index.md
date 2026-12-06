@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 488 | 2026-12-07 | row 291 `w-package-scoped-grants` S1 (M1–M3) built under D-WORLD-145's default A: grammar + staged issuance refusals, four Z3-verified `.ail` laws ... |
 | 487 | 2026-12-06 | row 291 `w-package-scoped-grants` picked (filed attended NEXT, design first; rows 292/294/295/277 found built or designed attended since 486); desi... |
 | 486 | 2026-12-06 | no pick: rule (d) block report; inputs changed attended (row 290 queued with D-WORLD-144 resolved both A; PRs #823–#825 merged), but row 290's M0 n... |
 | 485 | 2026-12-05 | no pick: rule (d) block report on the driver's 24-hour idle-record expiry; nothing changed since 484 except its own record, and nothing is loop-rou... |
