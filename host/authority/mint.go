@@ -76,6 +76,19 @@ var (
 	ErrBadConsumeDigest = errors.New("authority: the consume's digest is not 64 hex")
 )
 
+// S1 staging guard for credential issuance and hydration. S2 enables package
+// grants once it can validate and bind the complete worker grant set.
+var errReservedGrantScope = errors.New("authority: reserved grant scope cannot be issued")
+
+func hasReservedGrantScope(grants []broker.Capability) bool {
+	for _, grant := range grants {
+		if broker.IsReservedGrantScope(grant.Scope) {
+			return true
+		}
+	}
+	return false
+}
+
 // requestConsume is what the store binds for rm (row 201 A1b §2.6): the caller's consume, with the
 // challenge from rm and approved_by (and, for a signature, the approver) derived here from rm.Signed,
 // the same field that decides whether the terminal was skipped.
@@ -125,6 +138,9 @@ func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, 
 	}
 	if len(grants) == 0 {
 		return "", "", store.SessionRow{}, fmt.Errorf("authority: mint: no grants")
+	}
+	if hasReservedGrantScope(grants) {
+		return "", "", store.SessionRow{}, errReservedGrantScope
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -203,6 +219,11 @@ func clampGrantExpiry(grants []broker.Capability, sessionExpiry int64) []broker.
 // runner recheck. The transaction revalidates proof, time and enrollment.
 func MintOperatorStart(ctx context.Context, st, ro *store.Credentials, in store.OperatorMintInput,
 	current approval.OperatorAction, row store.OperatorActionRow, clock func() int64) (string, error) {
+	for _, grant := range in.Grants {
+		if broker.IsReservedGrantScope(grant.Scope) {
+			return "", errReservedGrantScope
+		}
+	}
 	if len(row.Challenge) != 32 {
 		return "", approval.ErrNotVerified
 	}

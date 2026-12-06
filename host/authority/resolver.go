@@ -151,7 +151,8 @@ func (r *resolver) ResolveContext(ctx context.Context, header string, now int64)
 		return ResolveOutcome{Denied: &denied}, nil
 	}
 	grants, err := unmarshalGrants(row.GrantsJSON)
-	if err != nil {
+	// Inspect the whole grant set, including grants that have already expired.
+	if err != nil || hasReservedGrantScope(grants) {
 		denied := DenialUnknown
 		return ResolveOutcome{Denied: &denied}, nil
 	}

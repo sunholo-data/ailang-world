@@ -63,14 +63,14 @@ func Decide(c Capability, r EffectRequest) Decision {
 }
 
 // decideOver applies the broker's one ranked selection mechanism to a ledger.
-func decideOver(grants []Capability, r EffectRequest) (int, Decision) {
+func decideOver(grants []Capability, r EffectRequest, decide func(Capability, EffectRequest) Decision) (int, Decision) {
 	if len(grants) == 0 {
 		return -1, Decision{Label: LabelDeniedEffectName}
 	}
 	bestIndex := 0
-	best := Decide(grants[0], r)
+	best := decide(grants[0], r)
 	for i := 1; i < len(grants); i++ {
-		next := Decide(grants[i], r)
+		next := decide(grants[i], r)
 		if next.Allowed {
 			return i, next
 		}
@@ -85,7 +85,7 @@ func decideOver(grants []Capability, r EffectRequest) (int, Decision) {
 // r (row 172 D3: the packet deadline is that grant's expiry); ok is false when
 // no grant allows r.
 func AuthorizingGrant(grants []Capability, r EffectRequest) (Capability, bool) {
-	i, d := decideOver(grants, r)
+	i, d := decideOver(grants, r, Decide)
 	if !d.Allowed || i < 0 {
 		return Capability{}, false
 	}
@@ -94,13 +94,28 @@ func AuthorizingGrant(grants []Capability, r EffectRequest) (Capability, bool) {
 
 // Allows evaluates a descriptor requirement over a captured ledger snapshot.
 func Allows(snap CapabilitySnapshot, req Requirement) Decision {
+	decide := Decide
+	if req.Scope == worktreeFileScope {
+		decide = decideFileSelector
+	}
 	_, decision := decideOver(snap.grants, EffectRequest{
 		Effect: req.Effect,
 		Scope:  req.Scope,
 		Cost:   req.Cost,
 		Now:    snap.Now,
-	})
+	}, decide)
 	return decision
+}
+
+func decideFileSelector(grant Capability, req EffectRequest) Decision {
+	if !effectNameMatches(grant, req.Effect) {
+		return Decision{Label: LabelDeniedEffectName}
+	}
+	if req.Cost != 0 || !selectableFileGrant(grant) {
+		return Decision{Label: LabelDeniedScope}
+	}
+	req.Scope = grant.Scope
+	return Decide(grant, req)
 }
 
 func allowedLabel(remaining int64) string {

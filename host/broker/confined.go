@@ -9,8 +9,9 @@ import (
 
 // Manifest is one descriptor's authority envelope, copied out of the registry.
 type Manifest struct {
-	Access   Requirement
-	Declared []Requirement
+	TransitionID string
+	Access       Requirement
+	Declared     []Requirement
 }
 
 // BoundInvoker is the only dispatch surface intended for descriptor-bound
@@ -37,18 +38,50 @@ func (s *Session) Bind(m Manifest) (*BoundInvoker, error) {
 	if m.Access.Cost < 0 {
 		return nil, fmt.Errorf("broker: manifest access cost must be non-negative: %d", m.Access.Cost)
 	}
-	declared := append([]Requirement(nil), m.Declared...)
-	for i, req := range declared {
+	m.Declared = append([]Requirement(nil), m.Declared...)
+	for i, req := range m.Declared {
 		if req.Cost < 0 {
 			return nil, fmt.Errorf("broker: manifest declared cost at index %d must be non-negative: %d", i, req.Cost)
 		}
 		for j := 0; j < i; j++ {
-			if declared[j] == req {
+			if m.Declared[j] == req {
 				return nil, fmt.Errorf("broker: duplicate declared requirement at indexes %d and %d: effect %q scope %q cost %d", j, i, req.Effect, req.Scope, req.Cost)
 			}
 		}
 	}
-	return &BoundInvoker{s: s, declared: declared}, nil
+	if err := validateFileSelector(m); err != nil {
+		return nil, err
+	}
+	return &BoundInvoker{s: s, declared: m.Declared}, nil
+}
+
+func validateFileSelector(m Manifest) error {
+	hasSelector := m.Access.Scope == worktreeFileScope
+	for _, req := range m.Declared {
+		hasSelector = hasSelector || req.Scope == worktreeFileScope
+	}
+	if !hasSelector {
+		return nil
+	}
+	var effect string
+	switch m.TransitionID {
+	case "ailang-write", "ailang-edit":
+		effect = EffectWorkspaceWrite
+	case "ailang-delete":
+		effect = EffectWorkspaceDelete
+	default:
+		return fmt.Errorf("broker: file selector is unavailable for transition %q", m.TransitionID)
+	}
+	if m.Access != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 0}) ||
+		len(m.Declared) != 1 || m.Declared[0] != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 1}) {
+		return fmt.Errorf("broker: invalid file selector requirements for transition %q", m.TransitionID)
+	}
+	return nil
+}
+
+func selectableFileGrant(grant Capability) bool {
+	canonicalPackage := IsReservedGrantScope(grant.Scope) && ValidateGrantScope(grant.Effect, grant.Scope) == nil
+	return PackageEffectSelectable(grant.Effect, grant.Scope, canonicalPackage)
 }
 
 // Declared returns a fresh copy of the bound declaration set.
@@ -90,10 +123,51 @@ func (b *BoundInvoker) Request(
 	req EffectRequest,
 	payload []byte,
 ) ([]byte, hashref.HashRef, error) {
+	if err := b.checkDeclared(req); err != nil {
+		return nil, hashref.HashRef{}, err
+	}
+	// S1 sends the original request to the staging guard. Scoped dispatch
+	// will resolve the selector together with the S2 physical checks.
+	return b.s.invoke(ctx, req, payload)
+}
+
+func (b *BoundInvoker) checkDeclared(req EffectRequest) error {
 	for _, declared := range b.declared {
 		if declared.Effect == req.Effect && declared.Scope == req.Scope && declared.Cost == req.Cost {
-			return b.s.invoke(ctx, req, payload)
+			return nil
 		}
 	}
-	return nil, hashref.HashRef{}, &UndeclaredEffectError{Effect: req.Effect, Scope: req.Scope, Cost: req.Cost}
+	return &UndeclaredEffectError{Effect: req.Effect, Scope: req.Scope, Cost: req.Cost}
+}
+
+// resolveFileSelector checks the original declaration and resolves scope without
+// dispatching. Only live grants can establish the credential's concrete scope.
+func (b *BoundInvoker) resolveFileSelector(req EffectRequest) (EffectRequest, error) {
+	if err := b.checkDeclared(req); err != nil {
+		return EffectRequest{}, err
+	}
+	if req.Scope != worktreeFileScope {
+		return EffectRequest{}, fmt.Errorf("broker: expected file selector, got scope %q", req.Scope)
+	}
+	snap := b.s.CapabilitySnapshot(req.Now)
+	access := req
+	access.Cost = 0
+	var scope string
+	for _, grant := range snap.grants {
+		if !decideFileSelector(grant, access).Allowed {
+			continue
+		}
+		if scope != "" && scope != grant.Scope {
+			return EffectRequest{}, fmt.Errorf("broker: ambiguous file selector scope")
+		}
+		scope = grant.Scope
+	}
+	if scope == "" {
+		return EffectRequest{}, fmt.Errorf("broker: no live grant for file selector")
+	}
+	req.Scope = scope
+	if _, decision := decideOver(snap.grants, req, Decide); !decision.Allowed {
+		return EffectRequest{}, fmt.Errorf("broker: file selector %s", decision.Label)
+	}
+	return req, nil
 }

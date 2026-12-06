@@ -47,6 +47,9 @@ func MintFromAllowance(
 	if len(grants) == 0 {
 		return "", "", store.SessionRow{}, 0, "", fmt.Errorf("authority: mint from allowance: no grants")
 	}
+	if hasReservedGrantScope(grants) {
+		return "", "", store.SessionRow{}, 0, "", errReservedGrantScope
+	}
 
 	al, ok, err := st.GetActiveAllowance(ctx, req.PresetName)
 	if err != nil {

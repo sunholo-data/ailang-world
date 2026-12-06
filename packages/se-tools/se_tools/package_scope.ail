@@ -1,0 +1,78 @@
+module se_tools/package_scope
+
+import std/string (startsWith, endsWith, length, substring)
+
+-- A canonical worktree-relative descendant has a slash and a nonempty
+-- remainder after the canonical package root.
+export func packageSourceContains(root: string, path: string) -> bool ! {}
+requires { length(root) > 0, length(root) <= 256, not endsWith(root, "/") }
+ensures {
+  result == (startsWith(path, root) && length(path) > length(root) + 1 &&
+    substring(path, length(root), length(root) + 1) == "/")
+}
+tests [
+  (("packages/san", "packages/san/x"), true),
+  (("packages/san", "packages/san-extra/x"), false),
+  (("packages/san", "packages/san"), false),
+  (("packages/san", "x"), false),
+  (("packages/san", "packages/san/packages/san/x"), true),
+  (("packages/san", "packages/san/"), false)
+]
+{
+  let rootLength = length(root)
+  startsWith(path, root) && length(path) > rootLength + 1 &&
+    substring(path, rootLength, rootLength + 1) == "/"
+}
+
+-- The host supplies the operation facts, including valid proposed new files.
+export func packageSourceAllowed(contains: bool, protected: bool, nested: bool, regularTarget: bool) -> bool ! {}
+ensures { result == (contains && not protected && not nested && regularTarget) }
+tests [
+  ((true, false, false, true), true),
+  ((false, false, false, true), false),
+  ((true, true, false, true), false),
+  ((true, false, true, true), false),
+  ((true, false, false, false), false)
+]
+{
+  contains && not protected && not nested && regularTarget
+}
+
+-- The parser supplies canonicalPackage from the exact scope bytes.
+export func packageEffectSelectable(effect: string, scope: string, canonicalPackage: bool) -> bool ! {}
+ensures {
+  result == ((effect == "Workspace.Write" || effect == "Workspace.Delete") &&
+    (scope == "worktree" || canonicalPackage))
+}
+tests [
+  (("Workspace.Write", "worktree", false), true),
+  (("Workspace.Delete", "package:packages/san", true), true),
+  (("Workspace.Write", "package:packages/san", true), true),
+  (("Workspace.Read", "worktree", false), false),
+  (("Workspace.Delete", "package:Packages/san", false), false),
+  (("Workspace.Delete", "worktree-file", false), false)
+]
+{
+  (effect == "Workspace.Write" || effect == "Workspace.Delete") &&
+    (scope == "worktree" || canonicalPackage)
+}
+
+-- State access requires the bound identity and the fact for the target kind.
+export func packageStateAllowed(bound: bool, sameIdentity: bool, kind: string, inCheckpointTree: bool, exactLeaseName: bool) -> bool ! {}
+ensures {
+  result == (bound && sameIdentity &&
+    ((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName)))
+}
+tests [
+  ((true, true, "checkpoint", true, false), true),
+  ((true, true, "lease", false, true), true),
+  ((false, true, "checkpoint", true, false), false),
+  ((true, false, "checkpoint", true, false), false),
+  ((true, true, "checkpoint", false, true), false),
+  ((true, true, "lease", true, false), false),
+  ((true, true, "source", true, true), false)
+]
+{
+  bound && sameIdentity &&
+    ((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName))
+}
