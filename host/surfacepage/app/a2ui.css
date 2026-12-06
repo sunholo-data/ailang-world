@@ -1128,6 +1128,169 @@
   color: var(--sub);
 }
 
+.ws-dropzone {
+  padding: 10px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--line);
+  background: var(--bg);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.ws-dropzone.is-dragover {
+  border-color: var(--sealConfinedBd);
+  background: var(--sealConfinedBg);
+}
+
+.ws-input-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-picker-btn {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hCtl);
+  background: var(--btn);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-picker-btn:hover {
+  background: var(--hBtnHover);
+}
+
+.ws-picker-btn[aria-expanded="true"] {
+  border-color: var(--sealConfinedBd);
+  background: var(--sealConfinedBg);
+  color: var(--sealConfinedFg);
+}
+
+.ws-picker-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.ws-drop-hint {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.ws-upload-status {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.ws-upload-status[data-state="ok"] {
+  color: var(--sealConfinedFg);
+}
+
+.ws-chip-size {
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.ws-repo-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.ws-repo-browser-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-repo-filter {
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.ws-repo-select {
+  flex: none;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ws-repo-badge {
+  flex: none;
+  padding: 3px 7px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--sub);
+  font-size: 11.5px;
+}
+
+.ws-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.ws-repo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-repo-item:hover {
+  background: var(--hBtnHover);
+}
+
+.ws-repo-item.is-added {
+  border-color: var(--sealConfinedBd);
+  background: var(--sealConfinedBg);
+  color: var(--sealConfinedFg);
+}
+
+.ws-repo-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.ws-repo-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-repo-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.ws-repo-err {
+  color: var(--you);
+}
+
 .ws-input-row {
   display: flex;
   align-items: stretch;

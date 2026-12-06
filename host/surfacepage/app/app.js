@@ -776,10 +776,55 @@
     </div>`;
   }
 
-  function workspaceInputChipsHTML(inputs) {
+  function formatInputBytes(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 1024) return `${Math.round(n)} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function workspaceInputChipsHTML(inputs, inputMeta = null) {
     const list = Array.isArray(inputs) ? inputs.map(cleanWorkspacePath).filter(Boolean) : [];
     if (!list.length) return '';
-    return list.map(p => `<span class="ws-chip" data-ws-chip="${esc(p)}"><code class="mono">${esc(p)}</code><button type="button" class="ws-chip-x" data-ws-input-remove="${esc(p)}" aria-label="Remove ${esc(p)}">×</button></span>`).join('');
+    const metaMap = (inputMeta && typeof inputMeta === 'object') ? inputMeta : {};
+    return list.map(p => {
+      const meta = metaMap[p];
+      const sizeStr = meta && Number.isFinite(Number(meta.bytes)) ? formatInputBytes(meta.bytes) : '';
+      const sizeBadge = sizeStr ? `<span class="ws-chip-size mono">${esc(sizeStr)}</span>` : '';
+      return `<span class="ws-chip" data-ws-chip="${esc(p)}"><code class="mono">${esc(p)}</code>${sizeBadge}<button type="button" class="ws-chip-x" data-ws-input-remove="${esc(p)}" aria-label="Remove ${esc(p)}">×</button></span>`;
+    }).join('');
+  }
+
+  function workspaceRepoBrowserHTML(state, selectedInputs) {
+    const s = (state && typeof state === 'object') ? state : {};
+    const chosen = new Set((Array.isArray(selectedInputs) ? selectedInputs : []).map(cleanWorkspacePath).filter(Boolean));
+    const repos = Array.isArray(s.repos) ? s.repos.filter(Boolean) : [];
+    const repoSelect = repos.length > 1
+      ? `<select class="ws-repo-select mono" data-ws-repo-select="1" aria-label="Repository">${repos.map(r => `<option value="${esc(r)}"${r === s.repo ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`
+      : (s.repo ? `<span class="ws-repo-badge mono">${esc(s.repo)}</span>` : '');
+    const files = (Array.isArray(s.files) ? s.files : []).map(cleanWorkspacePath).filter(Boolean);
+    let bodyHTML = '';
+    if (s.loading) {
+      bodyHTML = '<p class="ws-repo-note">Loading repository files…</p>';
+    } else if (s.error) {
+      bodyHTML = `<p class="ws-repo-note ws-repo-err">${esc(s.error)}</p>`;
+    } else if (!files.length) {
+      bodyHTML = `<p class="ws-repo-note">${s.query ? 'No repository files match that filter.' : 'No repository files available.'}</p>`;
+    } else {
+      bodyHTML = `<div class="ws-repo-list" role="list">${files.map(p => {
+        const added = chosen.has(p);
+        return `<button type="button" class="ws-repo-item mono${added ? ' is-added' : ''}" data-ws-repo-file="${esc(p)}" aria-pressed="${added ? 'true' : 'false'}"><span class="ws-repo-mark" aria-hidden="true">${added ? '✓' : '+'}</span><span class="ws-repo-path">${esc(p)}</span></button>`;
+      }).join('')}</div>`;
+      if (s.truncated) {
+        bodyHTML += `<p class="ws-repo-note">Showing first ${files.length} of ${esc(String(s.total || files.length))} files — type to narrow results.</p>`;
+      }
+    }
+    return `<div class="ws-repo-browser-head">
+      <input type="search" class="ws-input ws-repo-filter mono" data-ws-repo-filter="1" value="${esc(s.query || '')}" placeholder="Filter repository files…" autocomplete="off" aria-label="Filter repository files">
+      ${repoSelect}
+    </div>
+    ${bodyHTML}`;
   }
 
   function workspaceQuickAddHTML(worktreeFiles, selectedInputs) {
@@ -1002,10 +1047,14 @@
         : 'Published in World registry — review grants before launching.'));
 
     const inputs = (Array.isArray(opts?.inputs) ? opts.inputs : []).map(cleanWorkspacePath).filter(Boolean);
+    const inputMeta = (opts?.inputMeta && typeof opts.inputMeta === 'object') ? opts.inputMeta : {};
+    const repoBrowser = (opts?.repoBrowser && typeof opts.repoBrowser === 'object') ? opts.repoBrowser : null;
+    const repoBrowserOpen = Boolean(repoBrowser?.open);
     const outputDir = cleanWorkspacePath(opts?.outputDir !== undefined ? opts.outputDir : defaultOutputDirOf(entry));
     const notes = typeof opts?.notes === 'string' ? opts.notes : '';
     const worktreeFiles = Array.isArray(opts?.worktreeFiles) ? opts.worktreeFiles : [];
-    const chipsHTML = workspaceInputChipsHTML(inputs);
+    const chipsHTML = workspaceInputChipsHTML(inputs, inputMeta);
+    const repoBrowserHTML = repoBrowserOpen ? workspaceRepoBrowserHTML(repoBrowser, inputs) : '';
     const quickHTML = workspaceQuickAddHTML(worktreeFiles, inputs);
     const configSummary = `Authority & config · ${grants.length} grant${grants.length === 1 ? '' : 's'}${entry?.agent ? ' · ' + entry.agent : ''}`;
 
@@ -1038,14 +1087,22 @@
             <div class="a2ui-card-body">
               ${entry?.summary ? `<p class="ws-summary">${esc(entry.summary)}</p>` : ''}
               <div class="ws-form">
-                <div class="ws-field">
+                <div class="ws-field ws-dropzone" data-ws-dropzone="1">
                   <label class="ws-label" for="ws-input-field">Input files or folder</label>
+                  <div class="ws-input-actions">
+                    <button type="button" class="ws-picker-btn" data-ws-choose-files="1">Choose files…</button>
+                    <input type="file" class="ws-file-input" data-ws-file-input="1" multiple hidden>
+                    <button type="button" class="ws-picker-btn" data-ws-browse-repo="1" aria-expanded="${repoBrowserOpen ? 'true' : 'false'}">Browse repo…</button>
+                    <span class="ws-drop-hint">or drop files here</span>
+                  </div>
                   <div class="ws-input-row">
                     <input id="ws-input-field" type="text" class="ws-input mono" data-ws-input-field="1" placeholder="e.g. docs/report.pdf or inbox/" autocomplete="off">
                     <button type="button" class="ws-add-btn" data-ws-input-add="1">+ Add</button>
                   </div>
+                  <div class="ws-upload-status" data-ws-upload-status="1" aria-live="polite" hidden></div>
                   <div class="ws-input-err" data-ws-input-err="1" role="alert" hidden></div>
                   <div class="ws-chips" data-ws-input-chips="1"${chipsHTML ? '' : ' hidden'}>${chipsHTML}</div>
+                  <div class="ws-repo-browser" data-ws-repo-browser="1"${repoBrowserOpen ? '' : ' hidden'}>${repoBrowserHTML}</div>
                   <div class="ws-quick-add" data-ws-quick-add="1"${quickHTML ? '' : ' hidden'}>${quickHTML}</div>
                 </div>
                 <div class="ws-field">
@@ -3562,6 +3619,22 @@
     let liveAbort = null;
     let previewAbort = null;
     let pollTimer = null;
+    let repoFetchAbort = null;
+    let repoFilterTimer = null;
+    let uploadInFlight = false;
+    const inputMeta = {};
+    const repoBrowser = {
+      open: false,
+      loaded: false,
+      loading: false,
+      repo: '',
+      repos: [],
+      query: '',
+      files: [],
+      total: 0,
+      truncated: false,
+      error: '',
+    };
     const stopPreview = () => {
       if (previewAbort) { previewAbort.abort(); previewAbort = null; }
     };
@@ -3571,10 +3644,15 @@
       }
       a2uiMountCtrls = [];
     };
+    const stopRepoBrowser = () => {
+      if (repoFilterTimer) { clearTimeout(repoFilterTimer); repoFilterTimer = null; }
+      if (repoFetchAbort) { repoFetchAbort.abort(); repoFetchAbort = null; }
+    };
     const stopLive = () => {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
       if (liveAbort) { liveAbort.abort(); liveAbort = null; }
       stopPreview();
+      stopRepoBrowser();
       stopA2UI();
     };
 
@@ -3627,10 +3705,33 @@
       }
     };
 
+    const syncRepoBrowser = () => {
+      const box = viewport.querySelector('[data-ws-repo-browser]');
+      const toggleBtn = viewport.querySelector('[data-ws-browse-repo]');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', repoBrowser.open ? 'true' : 'false');
+      if (!box) return;
+      box.hidden = !repoBrowser.open;
+      if (!repoBrowser.open) return;
+      const active = document.activeElement;
+      const wasFilter = Boolean(active && active.matches && active.matches('[data-ws-repo-filter]'));
+      const selStart = wasFilter ? active.selectionStart : null;
+      const selEnd = wasFilter ? active.selectionEnd : null;
+      box.innerHTML = workspaceRepoBrowserHTML(repoBrowser, selectedInputs);
+      if (wasFilter) {
+        const nextFilter = box.querySelector('[data-ws-repo-filter]');
+        if (nextFilter) {
+          nextFilter.focus({ preventScroll: true });
+          if (selStart !== null && selEnd !== null) {
+            try { nextFilter.setSelectionRange(selStart, selEnd); } catch (_) {}
+          }
+        }
+      }
+    };
+
     const syncInputControls = () => {
       const chipsEl = viewport.querySelector('[data-ws-input-chips]');
       if (chipsEl) {
-        const html = workspaceInputChipsHTML(selectedInputs);
+        const html = workspaceInputChipsHTML(selectedInputs, inputMeta);
         chipsEl.innerHTML = html;
         chipsEl.hidden = !html;
       }
@@ -3640,6 +3741,7 @@
         quickEl.innerHTML = html;
         quickEl.hidden = !html;
       }
+      if (repoBrowser.open) syncRepoBrowser();
       if (!selectedEpisode) paintLivePanel(null, null);
     };
 
@@ -3648,6 +3750,117 @@
       if (!errEl) return;
       errEl.textContent = msg || '';
       errEl.hidden = !msg;
+    };
+
+    const showUploadStatus = (msg, state = '') => {
+      const statusEl = viewport.querySelector('[data-ws-upload-status]');
+      if (!statusEl) return;
+      statusEl.textContent = msg || '';
+      statusEl.dataset.state = state;
+      statusEl.hidden = !msg;
+    };
+
+    const fetchRepoFiles = async (repo = repoBrowser.repo, query = repoBrowser.query) => {
+      if (repoFetchAbort) { repoFetchAbort.abort(); repoFetchAbort = null; }
+      repoBrowser.repo = repo || '';
+      repoBrowser.query = query || '';
+      repoBrowser.loading = true;
+      repoBrowser.error = '';
+      syncRepoBrowser();
+      const ctrl = new AbortController();
+      repoFetchAbort = ctrl;
+      try {
+        const params = new URLSearchParams();
+        if (repoBrowser.repo) params.set('repo', repoBrowser.repo);
+        if (repoBrowser.query.trim()) params.set('q', repoBrowser.query.trim());
+        const qs = params.toString();
+        const url = '/surface/repo-files.json' + (qs ? '?' + qs : '');
+        const res = await getJSON(url, ctrl.signal);
+        if (ctrl.signal.aborted || appModeHost !== host) return;
+        repoBrowser.loading = false;
+        repoBrowser.loaded = true;
+        if (!res.ok || !res.body) {
+          repoBrowser.error = res.body?.reason || 'Could not load repository files.';
+          repoBrowser.files = [];
+          repoBrowser.total = 0;
+          repoBrowser.truncated = false;
+        } else {
+          repoBrowser.repo = res.body.repo || repoBrowser.repo;
+          repoBrowser.repos = Array.isArray(res.body.repos) ? res.body.repos : [];
+          repoBrowser.files = Array.isArray(res.body.files) ? res.body.files : [];
+          repoBrowser.total = Number(res.body.total || repoBrowser.files.length);
+          repoBrowser.truncated = Boolean(res.body.truncated);
+          repoBrowser.error = '';
+        }
+        syncRepoBrowser();
+      } catch (_) {
+        if (ctrl.signal.aborted || appModeHost !== host) return;
+        repoBrowser.loading = false;
+        repoBrowser.error = 'Could not reach the World daemon to list repository files.';
+        syncRepoBrowser();
+      }
+    };
+
+    const uploadLocalFiles = async fileList => {
+      if (uploadInFlight) return;
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (!files.length) return;
+      if (files.length > 10) {
+        showInputError('Upload at most 10 files at a time.');
+        return;
+      }
+      const maxBytes = 25 * 1024 * 1024;
+      const oversized = files.find(f => Number(f.size) > maxBytes);
+      if (oversized) {
+        showInputError(`${oversized.name} exceeds the 25 MiB per-file upload limit.`);
+        return;
+      }
+      showInputError('');
+      uploadInFlight = true;
+      const chooseBtn = viewport.querySelector('[data-ws-choose-files]');
+      if (chooseBtn) chooseBtn.disabled = true;
+      showUploadStatus(`Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`, 'busy');
+      try {
+        const fd = new FormData();
+        for (const f of files) fd.append('files', f, f.name);
+        const res = await fetch('/surface/app-inputs', {
+          method: 'POST',
+          body: fd,
+        });
+        let body = null;
+        try { body = await res.json(); } catch (_) {}
+        if (appModeHost !== host) return;
+        if (!res.ok) {
+          showUploadStatus('', '');
+          showInputError(body?.reason || `Upload refused (HTTP ${res.status}).`);
+          return;
+        }
+        const returned = Array.isArray(body?.files) ? body.files : [];
+        let addedCount = 0;
+        for (const item of returned) {
+          const clean = cleanWorkspacePath(item?.path || '');
+          if (!clean) continue;
+          inputMeta[clean] = { bytes: Number(item?.bytes || 0), stagedRef: item?.staged_ref || '' };
+          if (!selectedInputs.includes(clean)) {
+            selectedInputs = [...selectedInputs, clean];
+            addedCount++;
+          }
+        }
+        syncInputControls();
+        showUploadStatus(
+          returned.length
+            ? `Uploaded ${returned.length} file${returned.length === 1 ? '' : 's'} to inbox/${addedCount < returned.length ? ' (updated existing)' : ''}.`
+            : 'No files were added.',
+          'ok'
+        );
+      } catch (_) {
+        if (appModeHost !== host) return;
+        showUploadStatus('', '');
+        showInputError('Could not reach the World daemon to upload files.');
+      } finally {
+        uploadInFlight = false;
+        if (chooseBtn) chooseBtn.disabled = false;
+      }
     };
 
     const addInputPath = raw => {
@@ -3782,6 +3995,30 @@
         if (run && (run.nodeId || run.id)) open(run.nodeId || run.id);
         return;
       }
+      if (ev.target.closest('[data-ws-choose-files]')) {
+        viewport.querySelector('[data-ws-file-input]')?.click();
+        return;
+      }
+      if (ev.target.closest('[data-ws-browse-repo]')) {
+        repoBrowser.open = !repoBrowser.open;
+        syncRepoBrowser();
+        if (repoBrowser.open && !repoBrowser.loaded && !repoBrowser.loading) {
+          fetchRepoFiles(repoBrowser.repo, repoBrowser.query);
+        }
+        return;
+      }
+      const repoFileBtn = ev.target.closest('[data-ws-repo-file]');
+      if (repoFileBtn) {
+        const target = cleanWorkspacePath(repoFileBtn.dataset.wsRepoFile || '');
+        if (!target) return;
+        if (selectedInputs.includes(target)) {
+          selectedInputs = selectedInputs.filter(p => p !== target);
+        } else {
+          selectedInputs = [...selectedInputs, target];
+        }
+        syncInputControls();
+        return;
+      }
       if (ev.target.closest('[data-ws-input-add]')) {
         const inputEl = viewport.querySelector('[data-ws-input-field]');
         addInputPath(inputEl?.value || '');
@@ -3912,13 +4149,50 @@
         notes = ev.target.value;
       } else if (ev.target.matches('[data-ws-input-field]')) {
         showInputError('');
+      } else if (ev.target.matches('[data-ws-repo-filter]')) {
+        const val = ev.target.value;
+        repoBrowser.query = val;
+        if (repoFilterTimer) clearTimeout(repoFilterTimer);
+        repoFilterTimer = setTimeout(() => {
+          repoFilterTimer = null;
+          fetchRepoFiles(repoBrowser.repo, val);
+        }, 180);
       }
     };
 
     const onHostChange = ev => {
       if (ev.target.matches('[data-ws-chain-target]')) {
         selectedChainTarget = ev.target.value || selectedChainTarget;
+      } else if (ev.target.matches('[data-ws-file-input]')) {
+        const files = ev.target.files;
+        if (files && files.length) uploadLocalFiles(files);
+        ev.target.value = '';
+      } else if (ev.target.matches('[data-ws-repo-select]')) {
+        fetchRepoFiles(ev.target.value || '', repoBrowser.query);
       }
+    };
+
+    const dropzoneOf = ev => ev.target && ev.target.closest ? ev.target.closest('[data-ws-dropzone]') : null;
+    const onHostDragOver = ev => {
+      const dz = dropzoneOf(ev);
+      if (!dz) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+      dz.classList.add('is-dragover');
+    };
+    const onHostDragLeave = ev => {
+      const dz = dropzoneOf(ev);
+      if (!dz) return;
+      if (ev.relatedTarget && dz.contains(ev.relatedTarget)) return;
+      dz.classList.remove('is-dragover');
+    };
+    const onHostDrop = ev => {
+      const dz = dropzoneOf(ev);
+      if (!dz) return;
+      ev.preventDefault();
+      dz.classList.remove('is-dragover');
+      const files = ev.dataTransfer?.files;
+      if (files && files.length) uploadLocalFiles(files);
     };
 
     const onKeyDown = ev => {
@@ -3936,12 +4210,20 @@
     host.addEventListener('click', onHostClick);
     host.addEventListener('input', onHostInput);
     host.addEventListener('change', onHostChange);
+    host.addEventListener('dragenter', onHostDragOver);
+    host.addEventListener('dragover', onHostDragOver);
+    host.addEventListener('dragleave', onHostDragLeave);
+    host.addEventListener('drop', onHostDrop);
     document.addEventListener('keydown', onKeyDown);
     appWorkspaceCleanup = () => {
       stopLive();
       host.removeEventListener('click', onHostClick);
       host.removeEventListener('input', onHostInput);
       host.removeEventListener('change', onHostChange);
+      host.removeEventListener('dragenter', onHostDragOver);
+      host.removeEventListener('dragover', onHostDragOver);
+      host.removeEventListener('dragleave', onHostDragLeave);
+      host.removeEventListener('drop', onHostDrop);
       document.removeEventListener('keydown', onKeyDown);
     };
 
