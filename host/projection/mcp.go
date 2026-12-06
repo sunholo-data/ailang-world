@@ -81,8 +81,17 @@ func (a mcpAdapter) Tools(ctx context.Context, session protocol.Session) ([]prot
 	tools, err := mcpDescriptors(ds)
 	if err != nil {
 		a.h.logRefusal("mcp", "tools/list", "-", err)
+		return nil, err
 	}
-	return tools, err
+	if a.h.connectors != nil {
+		ctools, cerr := connectorToolDescriptors(a.h.connectors.Tools(ctx, binding))
+		if cerr != nil {
+			a.h.logRefusal("mcp", "tools/list", "-", cerr)
+			return nil, cerr
+		}
+		tools = append(tools, ctools...)
+	}
+	return tools, nil
 }
 func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv protocol.Invocation) (protocol.InvocationResult, error) {
 	binding, ok := session.(*authority.SessionBinding)
@@ -93,6 +102,11 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return protocol.InvocationResult{}, err
+	}
+	if a.h.connectors != nil {
+		if connName, toolName, ok := parseConnectorMCPName(inv.Name); ok {
+			return a.invokeConnector(ctx, binding, connName, toolName, inv.Arguments)
+		}
 	}
 	id, err := decodeMCPName(inv.Name)
 	if err != nil {
