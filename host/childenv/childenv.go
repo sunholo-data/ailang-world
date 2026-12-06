@@ -96,3 +96,62 @@ func isRegistryAssignment(assignment string) bool {
 	}
 	return false
 }
+
+// AgentBaseVariables is the explicit allowlist of core POSIX/runtime
+// environment variables forwarded from the parent environment to a launched
+// agent CLI. Everything not listed here (or in AgentExtraVariables for that
+// specific agent) is dropped, so ambient provider API keys, git/GitHub tokens,
+// and registry credentials never travel by inheritance.
+var AgentBaseVariables = []string{
+	"PATH",
+	"HOME",
+	"USER",
+	"LOGNAME",
+	"LANG",
+	"LC_ALL",
+	"TMPDIR",
+	"TERM",
+	"SHELL",
+	"XDG_CONFIG_HOME",
+	"XDG_CACHE_HOME",
+	"XDG_DATA_HOME",
+	"XDG_STATE_HOME",
+}
+
+// AgentExtraVariables returns the agent-specific subscription/configuration
+// variables allowed from the parent environment for agent, and nil for unknown
+// agents. Credentials are scoped strictly to the agent that needs them (for
+// example, CLAUDE_CODE_OAUTH_TOKEN is allowed for "claude" only).
+func AgentExtraVariables(agent string) []string {
+	switch agent {
+	case "claude":
+		return []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"}
+	case "codex":
+		return []string{"CODEX_HOME"}
+	case "agy":
+		return nil
+	default:
+		return nil
+	}
+}
+
+// AllowedForAgent builds a fresh, non-nil environment slice for the named
+// agent CLI containing only the non-empty assignments from environ whose keys
+// appear in AgentBaseVariables or AgentExtraVariables(agent).
+//
+// Like Scrubbed, the return value is ALWAYS non-nil so exec.Cmd never treats
+// an empty result as "inherit the parent process environment".
+func AllowedForAgent(environ []string, agent string) []string {
+	extra := AgentExtraVariables(agent)
+	kept := make([]string, 0, len(AgentBaseVariables)+len(extra))
+	appendAllowed := func(names []string) {
+		for _, name := range names {
+			if value, ok := Lookup(environ, name); ok && value != "" {
+				kept = append(kept, name+"="+value)
+			}
+		}
+	}
+	appendAllowed(AgentBaseVariables)
+	appendAllowed(extra)
+	return kept
+}

@@ -77,6 +77,7 @@ func newLaunchFixture(t *testing.T, agent string) *launchFixture {
 func (f *launchFixture) fake(agent, output string) {
 	f.t.Helper()
 	script := "#!/bin/sh\n" +
+		"LAUNCH_FACTS=" + shellQuote(f.facts) + "\n" +
 		"pwd > \"$LAUNCH_FACTS/cwd\"\n" +
 		"/bin/ls -A > \"$LAUNCH_FACTS/listing\"\n" +
 		"/usr/bin/env > \"$LAUNCH_FACTS/env\"\n" +

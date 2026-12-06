@@ -530,18 +530,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	}
 	defer os.Remove(errStage.Name())
 	defer errStage.Close()
-	childEnv := []string{}
-	for _, kv := range childenv.Scrubbed(os.Environ()) {
-		if !strings.HasPrefix(kv, "WORLD_SESSION=") && !strings.Contains(kv, token) {
-			childEnv = append(childEnv, kv)
-		}
-	}
-	if mode == "interactive" || start.Agent == "codex" || start.Agent == "agy" {
-		childEnv = append(childEnv, "WORLD_SESSION="+token)
-	}
-	if mode == "headless" && start.Agent == "agy" {
-		childEnv = append(childEnv, "WORLD_AGY_MCP_READY="+filepath.Join(dir, ".agents", ".world-mcp-ready"))
-	}
+	childEnv := launchChildEnv(os.Environ(), start.Agent, mode, token, dir)
 	redacted := redactLaunchArgv(argv, prompt, token)
 	argv[0] = host
 	runCtx, runCancel := context.WithTimeout(context.Background(), wall+time.Minute)
@@ -614,6 +603,28 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		return 1
 	}
 	return exitOK
+}
+
+// launchChildEnv builds the allowlisted environment for a launched agent CLI.
+// Only core POSIX/runtime vars and the specific agent's allowlisted vars are
+// carried from parentEnv; any assignment containing the session token is
+// dropped, and launcher-owned WORLD_* session vars are appended explicitly.
+func launchChildEnv(parentEnv []string, agent, mode, token, dir string) []string {
+	allowed := childenv.AllowedForAgent(parentEnv, agent)
+	childEnv := make([]string, 0, len(allowed)+2)
+	for _, kv := range allowed {
+		if token != "" && strings.Contains(kv, token) {
+			continue
+		}
+		childEnv = append(childEnv, kv)
+	}
+	if mode == "interactive" || agent == "codex" || agent == "agy" {
+		childEnv = append(childEnv, "WORLD_SESSION="+token)
+	}
+	if mode == "headless" && agent == "agy" {
+		childEnv = append(childEnv, "WORLD_AGY_MCP_READY="+filepath.Join(dir, ".agents", ".world-mcp-ready"))
+	}
+	return childEnv
 }
 
 // containsLaunchToken uses a sliding window; agent output never accumulates in
