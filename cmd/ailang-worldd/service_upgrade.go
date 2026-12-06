@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -36,6 +37,51 @@ func serviceVersionOutput(binary, home string) ([]byte, error) {
 	ctx, cancel := budgetContext(5 * time.Second)
 	defer cancel()
 	return toolprobe.OutputEnv(ctx, binary, "", []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + home}, "version", "--json")
+}
+
+func serviceHostsInit(binary string, args []string, home string) ([]byte, error) {
+	ctx, cancel := budgetContext(15 * time.Second)
+	defer cancel()
+	out, err := toolprobe.OutputEnv(ctx, binary, "", []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + home}, args...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		out = append(out, exit.Stderr...)
+	}
+	return out, err
+}
+
+func (e serviceEnv) hostsDir() string {
+	if e.paths.Home != "" {
+		return filepath.Join(e.paths.Home, ".ailang-world", "hosts")
+	}
+	return defaultHostsDir()
+}
+
+func (e serviceEnv) refreshHostsAfterUpgrade(serviceAddr string, out, errOut io.Writer) {
+	hostsDir := e.hostsDir()
+	info, err := os.Stat(hostsDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	addr := serviceAddr
+	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
+		addr = "http://" + addr
+	}
+	args := []string{"hosts", "init", "--out-dir", hostsDir, "--addr", addr, "--replace"}
+	run := e.hostsInit
+	if run == nil {
+		run = serviceHostsInit
+	}
+	output, err := run(e.paths.Binary, args, e.paths.Home)
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail == "" {
+			detail = err.Error()
+		}
+		fmt.Fprintf(errOut, "warning: could not refresh host launchers in %s: %s\n  fix: ailang-worldd hosts init --out-dir %s --replace\n", hostsDir, detail, shellQuote(hostsDir))
+		return
+	}
+	fmt.Fprintf(out, "ailang-worldd service upgrade: refreshed host launchers in %s\n", hostsDir)
 }
 
 func (e serviceEnv) version(binary, sum string) (serviceVersion, error) {
@@ -289,6 +335,7 @@ func (e serviceEnv) swapUpgrade(r serviceRecord, source []byte, candidate, from,
 			}
 			if err == nil {
 				fmt.Fprintf(out, "upgraded %s → %s\n", serviceShort(from), serviceShort(to))
+				e.refreshHostsAfterUpgrade(r.Address, out, errOut)
 				return 0
 			}
 		}

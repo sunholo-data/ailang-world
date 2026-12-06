@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -374,5 +375,105 @@ func TestHomeServiceUpgradeStatusVerbose(t *testing.T) {
 	}
 	if len(f.writes) != 0 {
 		t.Fatal(f.writes)
+	}
+}
+
+func TestHomeServiceUpgradeRefreshesHostsWhenDirExists(t *testing.T) {
+	f, candidate, _ := upgradeFixture(t)
+	to := serviceFileHash(candidate)
+	hostsDir := filepath.Join(f.home, ".ailang-world", "hosts")
+	if err := os.MkdirAll(hostsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := readServiceRecord(f.env.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var called bool
+	var gotBinary, gotHome, gotBinaryHash string
+	var gotArgs []string
+	f.env.hostsInit = func(binary string, args []string, home string) ([]byte, error) {
+		called = true
+		gotBinary = binary
+		gotArgs = append([]string(nil), args...)
+		gotHome = home
+		gotBinaryHash = serviceFileHash(binary)
+		return []byte("World hosts ready in " + hostsDir + "\n"), nil
+	}
+	var out, errOut bytes.Buffer
+	code := runServiceWith([]string{"upgrade", "--binary", candidate}, &out, &errOut, f.env)
+	if code != 0 {
+		t.Fatalf("code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
+	if !called {
+		t.Fatal("expected hosts init to be invoked")
+	}
+	if gotBinary != f.env.paths.Binary {
+		t.Fatalf("binary = %q, want %q", gotBinary, f.env.paths.Binary)
+	}
+	if gotBinaryHash != to {
+		t.Fatalf("invoked binary hash = %s, want newly installed %s", gotBinaryHash, to)
+	}
+	if gotHome != f.home {
+		t.Fatalf("home = %q, want %q", gotHome, f.home)
+	}
+	wantArgs := []string{"hosts", "init", "--out-dir", hostsDir, "--addr", "http://" + r.Address, "--replace"}
+	if !slices.Equal(gotArgs, wantArgs) {
+		t.Fatalf("args = %q, want %q", gotArgs, wantArgs)
+	}
+	wantMsg := "ailang-worldd service upgrade: refreshed host launchers in " + hostsDir
+	if !strings.Contains(out.String(), wantMsg) {
+		t.Fatalf("stdout missing %q:\n%s", wantMsg, out.String())
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("unexpected stderr: %s", errOut.String())
+	}
+}
+
+func TestHomeServiceUpgradeSkipsHostsWhenDirMissing(t *testing.T) {
+	f, candidate, _ := upgradeFixture(t)
+	called := false
+	f.env.hostsInit = func(binary string, args []string, home string) ([]byte, error) {
+		called = true
+		return nil, nil
+	}
+	var out, errOut bytes.Buffer
+	code := runServiceWith([]string{"upgrade", "--binary", candidate}, &out, &errOut, f.env)
+	if code != 0 {
+		t.Fatalf("code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
+	if called {
+		t.Fatal("hosts init must not be invoked when hostsDir does not exist")
+	}
+	if strings.Contains(out.String(), "refreshed host launchers") || errOut.Len() != 0 {
+		t.Fatalf("unexpected output: out=%q err=%q", out.String(), errOut.String())
+	}
+	hostsDir := filepath.Join(f.home, ".ailang-world", "hosts")
+	if _, err := os.Stat(hostsDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("hostsDir should not have been created: %v", err)
+	}
+}
+
+func TestHomeServiceUpgradeHostsRefreshErrorWarnsWithoutRollback(t *testing.T) {
+	f, candidate, _ := upgradeFixture(t)
+	to := serviceFileHash(candidate)
+	hostsDir := filepath.Join(f.home, ".ailang-world", "hosts")
+	if err := os.MkdirAll(hostsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.env.hostsInit = func(binary string, args []string, home string) ([]byte, error) {
+		return []byte("ailang-worldd hosts init: permission denied\n"), errors.New("exit status 2")
+	}
+	var out, errOut bytes.Buffer
+	code := runServiceWith([]string{"upgrade", "--binary", candidate}, &out, &errOut, f.env)
+	if code != 0 {
+		t.Fatalf("expected upgrade to succeed despite hosts init error; code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
+	if serviceFileHash(f.env.paths.Binary) != to || f.ctl.running != to || f.ctl.kicks != 1 {
+		t.Fatalf("upgrade rolled back unexpectedly: binary=%s running=%s kicks=%d", serviceFileHash(f.env.paths.Binary), f.ctl.running, f.ctl.kicks)
+	}
+	wantFix := "ailang-worldd hosts init --out-dir " + shellQuote(hostsDir) + " --replace"
+	if !strings.Contains(errOut.String(), "warning:") || !strings.Contains(errOut.String(), "permission denied") || !strings.Contains(errOut.String(), wantFix) {
+		t.Fatalf("stderr missing warning or manual fix %q:\n%s", wantFix, errOut.String())
 	}
 }
