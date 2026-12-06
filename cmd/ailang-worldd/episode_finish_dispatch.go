@@ -68,10 +68,16 @@ func (p *productionFinishDispatch) Prepare(ctx context.Context, wt, repo string)
 	if err != nil {
 		return false, err
 	}
-	if out != "true" && out != "false" {
+	// gh label list --search ... --json name --jq ... exits 0 with empty stdout
+	// when no labels match, so treat "" the same as "false".
+	switch out {
+	case "true":
+		return true, nil
+	case "false", "":
+		return false, nil
+	default:
 		return false, fmt.Errorf("invalid label lookup result")
 	}
-	return out == "true", nil
 }
 
 func (p *productionFinishDispatch) RemoteHead(ctx context.Context, git, wt, remote, branch string) (string, error) {
