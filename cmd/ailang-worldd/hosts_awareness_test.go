@@ -58,7 +58,7 @@ func TestWorldContextAndStatusline(t *testing.T) {
 		return string(out)
 	}
 	context := invoke("world-context", "0")
-	for _, want := range []string{"inside AILANG World (confined)", "Base abcdef0 (2026-10-28T09:00:00Z, \"base fixture\") · dev is 3 commits ahead of it", "Episode w223d · worktree /work/w223d · session 1h1m", worldToolMap, "Grants left: Workspace.Read 9/10", worldBoundary} {
+	for _, want := range []string{"inside AILANG World (confined)", "Base abcdef0 (2026-10-28T09:00:00Z, \"base fixture\") · dev is 3 commits ahead of it", "Episode w223d · worktree /work/w223d · session 1h1m", worldToolMap, "Grants left: Workspace.Read 9/10", worldOfflineBoundary, worldBoundary} {
 		if !strings.Contains(context, want) {
 			t.Fatalf("missing %q: %s", want, context)
 		}
@@ -154,5 +154,58 @@ func TestHostsAwarenessCallsTheInitBinary(t *testing.T) {
 	}
 	if want := "no ailang-worldd at " + missing; !strings.Contains(string(out), want) || strings.Contains(string(out), "daemon down") {
 		t.Fatalf("want %q, got %s", want, out)
+	}
+}
+
+func TestHostsAwarenessOfflineBoundary(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	writeTestPiAdapter(t, defaultPiMCPAdapter())
+	dir := filepath.Join(t.TempDir(), "hosts")
+	if code, out := hostsInitTest(t, dir); code != 0 {
+		t.Fatalf("%d: %s", code, out)
+	}
+	wantPhrases := []string{
+		worldOfflineBoundary,
+		"offline",
+		"gh",
+		"git push",
+		"curl",
+		"worktree",
+		"PR",
+	}
+	for _, rel := range []string{"codex/AGENTS.md", "agy-plugin/rules/AGENTS.md"} {
+		b, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(b)
+		for _, want := range wantPhrases {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s missing %q:\n%s", rel, want, text)
+			}
+		}
+	}
+	// Claude, pi, codex, and agy all receive dynamic session awareness from bin/world-context.
+	ctxScript, err := os.ReadFile(filepath.Join(dir, "bin", "world-context"))
+	if err != nil {
+		t.Fatalf("read bin/world-context: %v", err)
+	}
+	if !strings.Contains(string(ctxScript), shellQuote(worldOfflineBoundary)) {
+		t.Errorf("bin/world-context missing offline boundary:\n%s", ctxScript)
+	}
+	worldContextPath := filepath.Join(dir, "bin", "world-context")
+	for _, rel := range []string{
+		"claude-plugin/hooks/hooks.json",
+		"bin/pi-world",
+		"bin/codex-world",
+		"bin/agy-world-session-start",
+	} {
+		b, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		if !strings.Contains(string(b), worldContextPath) {
+			t.Errorf("%s does not wire %s:\n%s", rel, worldContextPath, b)
+		}
 	}
 }
