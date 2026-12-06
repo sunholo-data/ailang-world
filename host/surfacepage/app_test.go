@@ -1110,6 +1110,60 @@ assert(kept.has('world.appearance'));
   });
   hollow(readyChainedHTML);
   assert(readyChainedHTML.includes('data-ws-ready="1"') && readyChainedHTML.includes('data-ws-chip="out/report.md"') && readyChainedHTML.includes('Chained from Source · episode ap0'));
+
+  // Finish & review PR UX while WORKING: muted hint + softened Finish button; idle keeps is-primary.
+  const baseOpenFront = {
+    id: 'ep-live-1', kind: 'open', episode: 'ep-live-1', label: 'ep-live-1',
+    title: 'Fix live UX', agent: 'agy', rel: '1m ago', exact: '2026-12-06 13:47',
+    glyph: 'circle', colour: '#0f766e', name: 'ep-live-1', row: 0,
+    open: { state: 'live', label: 'live', sessionLive: true },
+  };
+  const workingHTML = app.frontHTML({ front: { ...baseOpenFront, agentState: 'working' }, rail: [] }, null, null);
+  hollow(workingHTML);
+  assert(workingHTML.includes('Agent is still working — wait until it finishes before opening a PR'), 'working episode shows muted finish hint');
+  assert(workingHTML.includes('class="ep-act-btn is-working-soft"'), 'working episode softens Finish button');
+  assert(!workingHTML.includes('class="ep-act-btn is-primary"'), 'working episode does not style Finish as primary CTA');
+
+  const idleHTML = app.frontHTML({ front: { ...baseOpenFront, agentState: 'idle' }, rail: [] }, null, null);
+  hollow(idleHTML);
+  assert(!idleHTML.includes('Agent is still working'), 'idle episode hides working hint');
+  assert(idleHTML.includes('class="ep-act-btn is-primary"'), 'idle episode keeps primary Finish CTA');
+
+  // Browser Finish CLI fallback tucks raw ailang-worldd episode finish inside collapsed <details> with plain-English lead.
+  const fakeDoc = () => {
+    const doc = {
+      made: [],
+      createElement(tag) {
+        const el = { tag, children: [], dataset: {}, style: {}, attrs: {}, textContent: '', setAttribute(k, v) { this.attrs[k] = v; }, append(...c) { this.children.push(...c); } };
+        Object.defineProperty(el, 'innerHTML', { get() { throw new Error('innerHTML read'); }, set() { throw new Error('innerHTML set'); } });
+        doc.made.push(el);
+        return el;
+      },
+    };
+    return doc;
+  };
+  {
+    const doc = fakeDoc();
+    const el = app.verbPanel(doc, {
+      head: '$ ailang-worldd episode finish ep-live-1',
+      body: 'finish blocked: github-auth\nAt a terminal: ailang-worldd episode finish ep-live-1',
+      copy: 'ailang-worldd episode finish ep-live-1',
+    });
+    assert.equal(el.className, 'pop verb-sheet is-cli-fallback');
+    assert.equal(el.children[0].textContent, 'Finish in terminal');
+    assert.equal(el.children[1].tag, 'p');
+    assert(el.children[1].textContent.includes('Browser finish is blocked (github-auth)'), 'plain-English explanation shown first');
+    assert(!el.children[1].textContent.includes('ailang-worldd episode finish'), 'raw CLI is not dumped in explanation');
+    const details = el.children[2];
+    assert.equal(details.tag, 'details');
+    assert.equal(details.attrs.open, undefined, 'details starts collapsed');
+    assert.equal(details.children[0].tag, 'summary');
+    assert.equal(details.children[0].textContent, 'Run in terminal ▾');
+    const row = details.children[1];
+    assert.equal(row.children[0].textContent, 'ailang-worldd episode finish ep-live-1');
+    assert.equal(row.children[1].tag, 'button');
+    assert.equal(row.children[1].dataset.copy, 'ailang-worldd episode finish ep-live-1');
+  }
 }
 
 console.log('APP HARNESS PASS');

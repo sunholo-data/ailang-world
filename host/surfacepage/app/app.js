@@ -2202,8 +2202,11 @@
     const posHidden = o.sessionLive ? ' hidden' : '';
     const bar = `<div class="fbar">${stateBadge}${liveBadge}<span id="cb-tag" style="font-weight:700">${esc(F.episode || F.label)}</span><span class="sub" id="cb-when">${esc(`started ${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos" data-open-state="${esc(o.state)}"${posHidden}>${esc(o.label)}</span></div>`;
     const headTitle = F.title || (o.sessionLive ? (shownAgent ? `Interactive session · ${shownAgent}` : 'Interactive session') : F.episode);
+    const isWorking = aState === 'working';
+    const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
+    const finishBtnClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
     const epActions = F.episode ? `<div class="ep-actions" data-episode-actions>
-      ${!F.pr ? `<button type="button" class="ep-act-btn is-primary" data-verb="episode finish ${esc(F.episode)}">Finish &amp; review PR…</button>` : ''}
+      ${!F.pr ? `<button type="button" class="${finishBtnClass}" data-verb="episode finish ${esc(F.episode)}"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Finish &amp; review PR…</button>` : ''}
       <details class="ep-more" data-detail="ep-more">
         <summary class="ep-act-btn">More</summary>
         <div class="ep-more-menu">
@@ -2214,7 +2217,8 @@
       </details>
     </div>` : '';
     const endedSub = o.ended ? `Ended ${o.ended}` : (!o.sessionLive && o.label ? o.label : '');
-    const head = `<div class="head"><div class="head-row"><div class="h">${esc(headTitle)}</div>${epActions}</div>${endedSub ? `<div class="outcome">${esc(endedSub)}</div>` : ''}</div>`;
+    const workingSub = finishHint ? `<div class="ep-working-hint" data-working-hint>${esc(finishHint)}</div>` : '';
+    const head = `<div class="head"><div class="head-row"><div class="h">${esc(headTitle)}</div>${epActions}</div>${workingSub}${endedSub ? `<div class="outcome">${esc(endedSub)}</div>` : ''}</div>`;
 
     const finish = finishPlaceholder(F);
     const task = taskHTML(F);
@@ -2987,10 +2991,48 @@
     if (r.open) return fx.openState(r.open.brane, r.open.at);
     fx.say(r.error);
   }
+  function finishFallbackExplain(body) {
+    const raw = String(body || '').replace(/\nAt a terminal:[\s\S]*$/, '').trim();
+    if (!raw) return 'Browser finish is unavailable — finish this episode from a terminal instead.';
+    if (/^finish blocked:/i.test(raw)) {
+      const detail = raw.replace(/^finish blocked:\s*/i, '').trim();
+      return detail
+        ? `Browser finish is blocked (${detail}) — finish this episode from a terminal instead.`
+        : 'Browser finish is blocked — finish this episode from a terminal instead.';
+    }
+    if (raw === 'changes World' || /runner|unavailable/i.test(raw)) {
+      return `Browser finish is unavailable (${raw}) — finish this episode from a terminal instead.`;
+    }
+    return `Browser finish could not run (${raw}) — finish this episode from a terminal instead.`;
+  }
   // verbPanel builds the panel's nodes with textContent only: a report or a reason is never markup.
   function verbPanel(doc, p) {
-    const el = doc.createElement('div'), head = doc.createElement('div'), body = doc.createElement('pre');
+    const el = doc.createElement('div'), head = doc.createElement('div');
     el.id = 'verb'; el.className = 'pop verb-sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Verb');
+    if (p.copy && /^ailang-worldd episode finish\b/.test(p.copy)) {
+      el.className = 'pop verb-sheet is-cli-fallback';
+      head.className = 'verb-head'; head.textContent = 'Finish in terminal';
+      const explain = doc.createElement('p');
+      explain.className = 'verb-explain';
+      explain.textContent = finishFallbackExplain(p.body);
+      const details = doc.createElement('details');
+      details.className = 'verb-cli-details';
+      const summary = doc.createElement('summary');
+      summary.className = 'verb-cli-summary';
+      summary.textContent = 'Run in terminal ▾';
+      const row = doc.createElement('div');
+      row.className = 'verb-cli-row';
+      const body = doc.createElement('pre');
+      body.className = 'verb-body verb-cli-cmd';
+      body.textContent = p.copy;
+      const b = doc.createElement('button');
+      b.type = 'button'; b.className = 'verb-copy-btn'; b.textContent = 'Copy command'; b.dataset.copy = p.copy;
+      row.append(body, b);
+      details.append(summary, row);
+      el.append(head, explain, details);
+      return el;
+    }
+    const body = doc.createElement('pre');
     head.className = 'mono verb-head'; head.textContent = p.head;
     body.className = 'verb-body'; body.textContent = p.body;
     el.append(head, body);

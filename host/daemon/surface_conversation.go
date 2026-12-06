@@ -328,6 +328,68 @@ func pathWithinRoot(candidate, root string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// agyTranscriptBelongsToEpisode reports whether an Antigravity transcript's
+// opening USER_INPUT turn (step 0) belongs to episode. It intentionally stops
+// at the first USER_INPUT line so a parent conversation that later mentions a
+// child episode in tool output (e.g. type "GENERIC") or an assistant turn never
+// bleeds into the child episode's live transcript.
+func agyTranscriptBelongsToEpisode(data []byte, episode, taskTitle string) bool {
+	if episode == "" {
+		return false
+	}
+	title := strings.TrimSpace(taskTitle)
+	for offset := 0; offset < len(data); {
+		line, rest, _ := bytes.Cut(data[offset:], []byte{'\n'})
+		offset = len(data) - len(rest)
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || bytes.HasPrefix(line, []byte(`{"world_launch":`)) {
+			continue
+		}
+		var env struct {
+			Type    string `json:"type"`
+			Content string `json:"content"`
+		}
+		if json.Unmarshal(line, &env) != nil {
+			continue
+		}
+		if env.Type != "USER_INPUT" {
+			continue
+		}
+		if containsEpisodeToken(env.Content, episode) {
+			return true
+		}
+		if title != "" && strings.Contains(env.Content, title) {
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+func containsEpisodeToken(s, episode string) bool {
+	if episode == "" {
+		return false
+	}
+	isWord := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+	}
+	for start := 0; start <= len(s)-len(episode); {
+		idx := strings.Index(s[start:], episode)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		beforeOK := pos == 0 || !isWord(s[pos-1])
+		afterPos := pos + len(episode)
+		afterOK := afterPos == len(s) || !isWord(s[afterPos])
+		if beforeOK && afterOK {
+			return true
+		}
+		start = pos + len(episode)
+	}
+	return false
+}
+
 func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
 	ailangDir := filepath.Dir(worldDir)
 	homeDir := filepath.Dir(ailangDir)
@@ -394,9 +456,12 @@ func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
 			if len(cands) > 20 {
 				cands = cands[:20]
 			}
-			needle := []byte("/" + start.Episode)
+			taskTitle := ""
+			if start.Task != nil {
+				taskTitle = start.Task.Title
+			}
 			for _, c := range cands {
-				if data := readRegularNoFollow(c.path, maxConversationBytes); len(data) > 0 && bytes.Contains(data, needle) {
+				if data := readRegularNoFollow(c.path, maxConversationBytes); len(data) > 0 && agyTranscriptBelongsToEpisode(data, start.Episode, taskTitle) {
 					return readAgy(c.path)
 				}
 			}
@@ -670,13 +735,12 @@ func (d *Daemon) handleSurfaceConversationMedia(w http.ResponseWriter, r *http.R
 	}
 	if convDir == "" {
 		if entries, err := os.ReadDir(brainRoot); err == nil {
-			needle := []byte("/" + ep)
 			for _, e := range entries {
 				if !e.IsDir() {
 					continue
 				}
 				txPath := filepath.Join(brainRoot, e.Name(), ".system_generated", "logs", "transcript.jsonl")
-				if data := readRegularNoFollow(txPath, maxConversationBytes); len(data) > 0 && bytes.Contains(data, needle) {
+				if data := readRegularNoFollow(txPath, maxConversationBytes); len(data) > 0 && agyTranscriptBelongsToEpisode(data, ep, "") {
 					convDir = filepath.Join(brainRoot, e.Name())
 					break
 				}
