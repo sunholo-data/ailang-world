@@ -2926,15 +2926,19 @@
         </div>`
       : '';
 
+    const primaryConfirm = (!F.pr && matchingConfirms.length) ? matchingConfirms[0] : null;
     const prLink = F.prUrl || F.prURL || '';
     const primaryActionHTML = F.pr
       ? (prLink
           ? `<a class="review-pr-done" data-review-pr-badge href="${esc(prLink)}" target="_blank" rel="noopener">Approved · View PR #${esc(F.pr)} ↗</a>`
           : `<div class="review-pr-done" data-review-pr-badge>Approved · PR #${esc(F.pr)} open</div>`)
-      : status.isWorking
-        ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true" data-review-finish-btn>Finish &amp; review PR</button>
-           <p class="review-working-note" data-review-working-note>${esc(status.finishDisabledReason)}</p>`
-        : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}" data-review-finish-btn>Finish &amp; review PR</button>`;
+      : primaryConfirm
+        ? `<button type="button" class="review-primary-btn" data-review-inline-confirm="${esc(primaryConfirm.id)}" data-review-finish-btn>Approve &amp; sign PR with Passkey</button>
+           <div class="review-working-note" data-review-inline-status role="status" aria-live="polite"></div>`
+        : status.isWorking
+          ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true" data-review-finish-btn>Finish &amp; review PR</button>
+             <p class="review-working-note" data-review-working-note>${esc(status.finishDisabledReason)}</p>`
+          : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}" data-review-finish-btn>Finish &amp; review PR</button>`;
 
     const reviewURL = reviewHashURL(ep);
     const railHTMLOut = `<aside class="review-rail" aria-label="Approval decision">
@@ -2962,9 +2966,11 @@
         <button type="button" class="review-secondary-btn" data-review-copy-link="${esc(reviewURL)}">Copy link</button>
         ${F.pr
           ? `<span class="review-pr-done">PR #${esc(F.pr)}</span>`
-          : status.isWorking
-            ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true">Agent still working…</button>`
-            : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}">Finish &amp; review PR</button>`}
+          : primaryConfirm
+            ? `<button type="button" class="review-primary-btn" data-review-inline-confirm="${esc(primaryConfirm.id)}">Approve with Passkey</button>`
+            : status.isWorking
+              ? `<button type="button" class="review-primary-btn is-disabled" disabled aria-disabled="true">Agent still working…</button>`
+              : `<button type="button" class="review-primary-btn" data-verb="episode finish ${esc(ep)}">Finish &amp; review PR</button>`}
       </div>
     </div>`;
 
@@ -7338,12 +7344,117 @@
       navigator.clipboard?.writeText?.(full)?.then(() => say('Copied review link'));
       return;
     }
+    const inlineConfirmBtn = event.target.closest('[data-review-inline-confirm]');
+    if (inlineConfirmBtn && !inlineConfirmBtn.disabled) {
+      event.preventDefault();
+      confirmFinishInlineWithPasskey(inlineConfirmBtn.dataset.reviewInlineConfirm, inlineConfirmBtn);
+      return;
+    }
     const verbBtn = event.target.closest('[data-verb]');
     if (verbBtn && !verbBtn.disabled) {
       event.preventDefault();
       return go(verbBtn.dataset.verb);
     }
   });
+
+  // Row 295 M2: inline WebAuthn Passkey confirmation directly inside #review/<id>
+  // using the exact 86-byte world-verb/v1 message and /surface/confirm/<id> contract.
+  async function confirmFinishInlineWithPasskey(confirmId, triggerBtn) {
+    const space = $('review-space');
+    const statusEl = space?.querySelector('[data-review-inline-status]');
+    const setNote = (msg) => {
+      if (statusEl) statusEl.textContent = msg;
+      say(msg);
+    };
+    const b64u = (buf) => {
+      let s = '';
+      for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const unhex = (s) => (typeof s === 'string' && /^[0-9a-f]{64}$/.test(s) ? Uint8Array.from(s.match(/../g), x => parseInt(x, 16)) : null);
+    const hex = (b) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+
+    if (!navigator.credentials?.get || !crypto?.subtle?.digest) {
+      location.assign('/surface/confirm/' + encodeURIComponent(confirmId));
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    setNote('Loading confirmation digest…');
+    try {
+      const res = await fetch('/surface/confirmations/' + encodeURIComponent(confirmId), {
+        cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' },
+      });
+      const s = await res.json().catch(() => null);
+      if (!res.ok || !s || s.state !== 'pending') {
+        setNote(s?.state ? `Request is ${s.state}. Refreshing…` : 'Confirmation unavailable; opening standalone card…');
+        if (reviewState.episodeId) openReviewView(reviewState.episodeId, { navigate: false });
+        return;
+      }
+      const reqBytes = unb64u(s.request);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', reqBytes));
+      if (hex(digest) !== s.digest) {
+        setNote('Digest mismatch — refused locally.');
+        if (triggerBtn) triggerBtn.disabled = false;
+        return;
+      }
+      const challenge = unhex(s.challenge);
+      const group = (s.passkeys || []).find(g => g.origin === location.origin) || null;
+      if (!challenge || !group) {
+        location.assign('/surface/confirm/' + encodeURIComponent(confirmId));
+        return;
+      }
+      const msg = new Uint8Array(86);
+      msg.set(new TextEncoder().encode('world-verb/v1'), 0);
+      msg.set(digest, 14);
+      msg.set(challenge, 46);
+      new DataView(msg.buffer).setBigUint64(78, BigInt(s.expires));
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
+
+      setNote('Waiting for Passkey / TouchID…');
+      const cred = await navigator.credentials.get({
+        publicKey: {
+          challenge: hash,
+          rpId: group.rp,
+          allowCredentials: (group.allow || []).map(a => ({ type: 'public-key', id: unb64u(a) })),
+          userVerification: 'required',
+          timeout: 240000,
+        },
+      });
+      const webauthn = {
+        id: cred.id,
+        rawId: b64u(cred.rawId),
+        type: cred.type,
+        response: {
+          clientDataJSON: b64u(cred.response.clientDataJSON),
+          authenticatorData: b64u(cred.response.authenticatorData),
+          signature: b64u(cred.response.signature),
+          userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null,
+        },
+      };
+      setNote('Submitting Passkey approval…');
+      const post = await fetch('/surface/confirm/' + encodeURIComponent(confirmId), {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ v: 1, digest: s.digest, webauthn }),
+      });
+      const b = await post.json().catch(() => ({}));
+      if (post.ok && b.confirmed === true) {
+        setNote(`Approved by ${b.approvedBy} — opening PR…`);
+        if (reviewState.episodeId) {
+          setTimeout(() => openReviewView(reviewState.episodeId, { navigate: false }), 1500);
+        }
+      } else {
+        setNote(`Not confirmed (${post.status}): ${b.reason || b.error || 'refused'}`);
+        if (triggerBtn) triggerBtn.disabled = false;
+      }
+    } catch (e) {
+      setNote(`Passkey cancelled or failed (${e?.name || 'error'}).`);
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
   document.addEventListener('click', event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const revEl = event.target?.closest?.('[data-review-episode]');
