@@ -223,15 +223,18 @@ protected matching (R7, R8, R11). **No Go mutation code is added to World.**
 The host adds only what V25 shows the child cannot decide:
 
 - **Symlinked / swapped root** (R4, R9): the child follows whatever
-  `fs_sandbox` names. At handler build the daemon applies the `sandboxRoot`
+  `fs_sandbox` names. On every mutation request (§3.3a; r1 said "at handler
+  build") the daemon applies the `sandboxRoot`
   rule — the package root must resolve to itself, be a real directory, and
   match the identity (dev/ino pair) recorded at reservation — refusing
   otherwise. Policy bytes are host-written in the state directory, outside
   the worktree.
 - **Nested package veto** (R6): the child has no notion of packages. The
-  host scans the granted tree for `ailang.toml` below the root (cached per
-  handler build, no-follow walk) and vetoes (a) any request whose textual
-  path passes through or into a nested package boundary and (b) any
+  host finds `ailang.toml` below the root per mutation request with a
+  no-follow `Lstat` walk of the request's components (§3.3a; r1 said a
+  textual check cached per handler build, which R12 and R13 show is
+  bypassable) and vetoes (a) any request whose physical path passes
+  through or into a nested package boundary and (b) any
   write/edit/delete whose target basename is `ailang.toml` at depth > 0,
   so a parent worker cannot create a nested package or write through one.
   This is a check-only walk; the mutation stays in the child.
@@ -307,10 +310,14 @@ Consequences for the rest of this doc, and the only host code the frame adds:
   concurrent writer with host access can still race them; the lead's own
   brokered writes serialise on the episode lock (V13), and trusted host
   writers are outside this guarantee.
-- The pure part — "is the canonical remainder strictly beneath `<dir>/` and
-  non-empty" — is `packageSourceContains` in §5, with prefix-lookalike rows
-  (`packages/san-extra/x`), the empty remainder and the unrewritten
-  `packages/san/packages/san/x` frame as named law rows.
+- The pure part — "is the canonical worktree-relative argument strictly
+  beneath `<dir>/`" — is `packageSourceContains` in §5, with the prefix
+  lookalike (`packages/san-extra/x`) and the bare root (`packages/san`, the
+  empty remainder) as named law rows. The unrewritten-frame defect (V31) is
+  NOT a law row: `packages/san/packages/san/x` is genuinely beneath
+  `packages/san/`, so the law correctly answers true; what V31 guards is that
+  the host passes the child the stripped remainder, which only the Go
+  strip and `TestPackageScopedFileOps`'s unrewritten-path mutant can pin.
 
 ### 3.4 W8 and attended issuance
 
@@ -336,7 +343,7 @@ leaf identity; refuse a replaced parent or root at use. A same-scope
 reissue reuses the reservation. Failed mint validation or a declined
 prompt changes no files or credentials.
 
-**Leaf creation ordering (r2, answers fable catch 5).** A directory create
+**Leaf creation ordering (r2, answers fable catch 5; the crash-recovery sentence at the end of this paragraph is a CONTROLLER-ADDED choice beyond the reviewer's fix, flagged for the S2 planner and the next quorum).** A directory create
 is not part of the credentials transaction. The order is: validate, approve,
 create the empty leaf with a no-follow exclusive create under the recorded
 parent identity, then commit the transaction. If the commit fails, the host
@@ -400,7 +407,7 @@ has since appeared. [V13]
 | **A. (r0 form) shared worktree, broker-native Go mutation engine** | Local control of every syscall. | A second file-mutation implementation parallel to the pinned child: unbounded parity surface (r0 never measured it), duplicate Darwin/Linux descriptor code, and the upstream route ignored. **Rejected by measurement and by quorum.** |
 | **B. Worktree per package (pilot arm E)** | Existing grants and exec profiles, no new scope. | Each checkout gives write access to the whole copy; AILANG derives a different checkout ID per Git top level; shared dependency view and checkpoint HEADs split. Comparison cost UNMEASURED. [V10, V15, V17] |
 | **C. Per-agent OS profile alone** | Closest to the pilot; one profile covers native tools and subprocesses. | The daemon-side child and exec sandbox still write the whole tree; an agent profile cannot narrow them. [V06, V07, V10, V16] |
-| **D. Re-root the pinned policy-tool child at the granted package directory** | One mutation implementation; transfer bounds, unique-match edit, hard-link refusal, case-folded protections and syscall-level containment come from the pinned, released child (V25). No parity surface: scoped and worktree mutations are the same code. | The child follows symlinked/alias roots (R4, R9), cannot root at a missing leaf (R5) and has no nested-package veto (R6) — the host adds exactly those checks. |
+| **D. Re-root the pinned policy-tool child at the granted package directory** | One mutation implementation; transfer bounds, unique-match edit, hard-link refusal, case-folded protections and syscall-level containment come from the pinned, released child (V25). No parity surface: scoped and worktree mutations are the same code. | The child follows symlinked/alias roots (R4, R9), cannot root at a missing leaf (R5) and has no nested-package veto (R6) — the host adds those checks plus, in r2, the §3.3a path frame (prefix check, strip, per-request no-follow walk). All are checks; none mutates. |
 
 **Choose A implemented as D.** The upstream route: no AILANG change is
 required; the three host vetoes use World domain knowledge (reservations,
@@ -420,7 +427,7 @@ CI ratchet. The broker owns scope issuance, vetoes, policy rendering and
 state binding; **it no longer owns any file mutation** — mutation authority
 lives in the pinned child.
 
-The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x`, the empty remainder, and the unrewritten `packages/san/packages/san/x`.
+The contract identities, restored verbatim from r0 (`992e3945`) so the doc stands alone. r2 adds named rows to `packageSourceContains` for the path frame (§3.3a): the prefix lookalike `packages/san-extra/x` (false) and the bare root `packages/san` (false). The unrewritten frame is a Go-strip test, not a law row (§3.3a).
 
 | Law | Intended contract |
 |---|---|
@@ -492,7 +499,7 @@ existing World process.
 - The nested-package veto's check-only preflight has a residual TOCTOU
   against a worker creating a nested manifest and racing the walk; the
   basename veto on `ailang.toml` closes the creation path, and the manifest
-  census is re-derived at handler build. Residual exposure is confined to
+  check runs per mutation request (§3.3a). Residual exposure is confined to
   the worker's own granted tree (its own writes), not to siblings.
 - The AILANG pin, argv, package-store release and native launch stack
   remain separate sources of capability; a launch setup giving an agent
@@ -517,3 +524,10 @@ existing World process.
 The authors' vendor sat out every round (`--author codex:gpt-6.2-sol`, so the
 OpenAI seat was benched). The r1 co-author's seat (oc-glm-5-3) was absent on
 the Ollama weekly limit in both rounds, so no reviewer judged its own text.
+
+**Post-r2 judge (sonnet evaluator, iteration 487): PASS 84, 0 blocking.** It reproduced V31, R12 and
+R13 on its own fixture and confirmed V32's anchors. Its non-blocking fixes are applied in this
+revision: §3.3, §4 (option D) and §8 no longer describe a textual or build-time-cached veto; §3.3a
+and §5 no longer claim the unrewritten frame is a `packageSourceContains` row (it is beneath the
+root, so the law is true there; only the Go strip catches V31); the §3.4 crash-recovery sentence is
+marked controller-added.
