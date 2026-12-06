@@ -148,7 +148,8 @@ func createMintRequest(r *mintRequest, build daemon.BuildIdentity, addr, agent, 
 	}
 	fmt.Fprint(stdout, renderRequest(id, mr, row.Digest, row.ExpiresAt, now))
 	fmt.Fprintf(stdout, "next: ailang-worldd approve %s --db %s --credentials-db %s\n", id, mr.WorldDB, mr.CredentialsDB)
-	fmt.Fprintf(stdout, "nothing is minted until a person approves it at a terminal; it expires in %s\n", approval.RequestLifetime)
+	fmt.Fprintf(stdout, "after approval on the surface, run: ailang-worldd approve %s --await --db %s --credentials-db %s\n", id, mr.WorldDB, mr.CredentialsDB)
+	fmt.Fprintf(stdout, "nothing is minted until a person approves it at a terminal or via --await after surface approval; it expires in %s\n", approval.RequestLifetime)
 	return exitOK
 }
 

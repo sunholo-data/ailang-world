@@ -8,6 +8,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -141,8 +142,30 @@ func configureStubExec(t *testing.T, d *Daemon, f wsFixture) {
 // AILANG family is refused and the exec family is bound (row 152 AC1.5).
 func requireOnlyExec(t *testing.T, reg broker.Registry) {
 	t.Helper()
-	if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec+","+broker.EffectWorkspaceExecLong {
-		t.Fatalf("registry = %v, want exactly [%s %s]", names, broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
+	if _, ok := reg[broker.EffectWorkspaceExec]; !ok {
+		t.Fatalf("registry = %v, missing %s", registryNames(reg), broker.EffectWorkspaceExec)
+	}
+	if _, ok := reg[broker.EffectWorkspaceExecLong]; !ok {
+		t.Fatalf("registry = %v, missing %s", registryNames(reg), broker.EffectWorkspaceExecLong)
+	}
+	for name, h := range reg {
+		if name == broker.EffectWorkspaceExec || name == broker.EffectWorkspaceExecLong {
+			continue
+		}
+		// An episodeRefusal binds the AILANG effects to ailangRefusalHandler (possibly
+		// wrapped by workspaceReadRouter) so clients receive {ok:false, refused:...}
+		// instead of JSON-RPC -32603. Verify it returns a refusal payload and runs nothing.
+		out, err := h.Execute(context.Background(), broker.EffectRequest{Effect: name, Scope: broker.WorkspaceScope}, nil)
+		if err != nil {
+			t.Fatalf("refused effect %s returned error %v, want {ok:false, refused:...}", name, err)
+		}
+		var body struct {
+			OK      bool   `json:"ok"`
+			Refused string `json:"refused"`
+		}
+		if err := json.Unmarshal(out, &body); err != nil || body.OK || body.Refused == "" {
+			t.Fatalf("refused effect %s returned %q, want {ok:false, refused:<non-empty>}", name, string(out))
+		}
 	}
 }
 
@@ -1051,9 +1074,9 @@ func TestWorkspacePackageCacheLockFIFOIsRefusedPromptly(t *testing.T) {
 	go func() { done <- d.workspace.registry("ep1") }()
 	select {
 	case reg := <-done:
-		if names := registryNames(reg); strings.Join(names, ",") != broker.EffectWorkspaceExec+","+broker.EffectWorkspaceExecLong ||
-			!strings.Contains(log.String(), `does not cover episode "ep1": lock `) || !strings.Contains(log.String(), "is not a regular file") {
-			t.Fatalf("registry %v, log %q, want only the exec effects and a not-a-regular-file refusal", names, log.String())
+		requireOnlyExec(t, reg)
+		if !strings.Contains(log.String(), `does not cover episode "ep1": lock `) || !strings.Contains(log.String(), "is not a regular file") {
+			t.Fatalf("log %q, want a not-a-regular-file refusal", log.String())
 		}
 		requireExecRunsIn(t, reg, filepath.Join(f.root, "ep1"))
 	case <-time.After(2 * time.Second):
