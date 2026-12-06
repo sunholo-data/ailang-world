@@ -1,29 +1,27 @@
-# World mission dashboard — iteration 486 (2026-12-06)
+# World mission dashboard — iteration 487 (2026-12-06)
 
-- **This fire:** **no pick, rule (d) block report.** Inputs changed, all attended: row 290 queued with D-WORLD-144 resolved (both A), and PRs #823, #824, #825 merged. None of it makes a row loop-routable.
-  - **Row 290 (external AILANG harness, six-hour PLE tasks):** M0 must run in a minted episode under a PLE exec profile with a Python command. The live daemon serves no such profile, and minting is a terminal step. M1–M4 follow M0.
-  - **Row 151:** PR #824 built path A ("D-WORLD-143 = A" in its body), but ledger row D-WORLD-143 is still OPEN. The loop cannot infer a ruling from code, so 151 stays parked until you record it.
-  - Rows 269 Phase 2 and 273 Phase 3 wait on D-WORLD-141/142. Row 286 also waits on upstream `sunholo-data/ailang#2512`, OPEN at this fire. Row 150's only step left is the attended A1. Hygiene rows 258, 288, 289 stay under rule (d).
-  - **Independent check:** the sonnet judge, given the sources but not my verdict, also returned NONE and raised the #824 / D-WORLD-143 mismatch itself.
-- **DECISIONS FOR MARK (3 open):**
-  - **D-WORLD-143, row 151:** record the ruling #824 already built.
-    - A (recommended, and built): a v1.0 flat list under a World catalog.
-    - B: a nested tree, with D-WORLD-64 amended (would mean reworking #824).
-    - If unanswered: 151 stays parked and #824's code sits unused by the loop.
-  - **D-WORLD-142, row 273 Phase 3:** may a confined episode touch the shared `ailang messages` store?
-    - A (recommended): read + draft. B: mediated send. C: none. If unanswered: C.
-  - **D-WORLD-141, row 269 Phase 2:** live profile activation.
-    - C (recommended): split it into its own design. If unanswered: parked.
+- **This fire:** **row 291 `w-package-scoped-grants` — design r2 and the S1 sprint plan landed** (docs only).
+  - Rows 291–295 were filed attended after 486. Rows 292 (#831), 294 (#830, design), 295 (#833/#836) and 277 (#837 design, #838 M1, merged during this fire) were built or designed attended the same day, leaving 291 the one loop-routable NEXT row. The independent Gate-2 judge picked the same row.
+  - **Design:** every scoped write still runs in the pinned `policy-tool` child, re-rooted at the package directory (option D); the host only checks (prefix strip, per-request no-follow walk, nested-package veto, root identity). Each premise was measured on the pinned v0.64.1 child, including three defects the reviewers predicted and the controller confirmed (a doubled path, and a symlink or case variant writing into a nested package).
+  - **Quorum:** BLOCKED 2/2 present on r0 and on r1 (the Ollama seats were absent on the weekly limit); r2 is the narrow-refinement carve-out (both reviewers' fixes applied verbatim).
+  - **Judge (sonnet):** design PASS 84, S1 plan PASS 80; 0 blocking; all non-blocking fixes applied.
+- **DECISIONS FOR MARK (4 open):**
+  - **D-WORLD-145 (new), row 291:** isolate a package swarm by package grants in one worktree (A, recommended) or one worktree per package (B)?
+    - A: one checkout identity for AILANG's checkpoint store; S1 is inert groundwork.
+    - B: no new scope, but each worker can write its whole copy and checkout IDs split.
+    - If unanswered: A, and the loop executes S1 at its next full fire.
+  - **D-WORLD-143, row 151:** record the ruling #824 already built (A recommended). If unanswered: 151 stays parked.
+  - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
+  - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
 - **Attended, yours:**
-  - **Row 290 setup:** a PLE exec profile with a `py` command loaded by the daemon, a launch preset, and a standing allowance so the harness mints without a TTY. M0 becomes runnable after that.
-  - **Row 145:** republish transitions, restart worldd, grant `Workspace.ExecLong=worktree:N`, then the M6 live re-measure.
+  - **Row 290 setup:** a PLE exec profile with a `py` command, a launch preset and a standing allowance; then M0.
+  - **Row 145:** republish, restart worldd, grant `Workspace.ExecLong=worktree:N`, M6 re-measure.
   - **Row 150:** the A1 capture.
-- **Next loop work:** with D-WORLD-143 recorded, the loop re-derives which row-151 slices #823/#824 cover and plans the rest (276 follows). With the row 290 setup, M0. Otherwise identical fires exit at the driver's idle pre-check; one full fire per 24 hours.
-- **Bar:** 1.0 clauses 1–7 MET; no UNMET clause. Release: `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
+- **Next loop work:** row 291 S1 (M1 grammar, M2 `.ail` laws + drift tests, M3 inert selector) at the next full fire.
+- **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - **Designer, planner and executor:** not spawned (nothing to build).
-  - **Judge:** sonnet ×2 (Gate 2, record).
-  - **Codex:** 21.0% used of 31.6% allowed.
-  - **Spend:** $0.00 metered.
-- **CI:** dev `0b418b8d`: 4/4 checks green.
+  - **Designer:** `codex:gpt-6.2-sol` (r0). It was refused by OpenAI's content filter on r1, and both Ollama lanes hit the weekly limit, so r1 ran on `pi:openrouter/z-ai/glm-5.3`.
+  - **Planner:** `codex:gpt-6.2-sol`. **Executor:** not spawned. **Judge:** sonnet ×3.
+  - **Spend:** $0.56 metered (quorum $0.13, OpenRouter $0.44). Codex 22% used of 31.6% allowed.
+- **CI:** dev `aa6e0bde` verify success at Gate 1; this record's PR is gated by Gate 3b.
 - **Bookkeeping thread:** #752 (week of 2026-11-30).

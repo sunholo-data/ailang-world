@@ -1,0 +1,1406 @@
+{
+  "design_doc": "design_docs/planned/w-package-scoped-grants.md",
+  "design_revision": "r2",
+  "queue_row": 291,
+  "phase": "sprint-plan",
+  "iteration": 487,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-package-scoped-grants-s1",
+  "sprint_plan": "design_docs/planned/w-package-scoped-grants-s1-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "8d72056af97c9d5ca691a9f0cfbc19046f114bd0",
+  "previous_sprint": "none (first sprint for queue row 291)",
+  "executor_form": "Implement the three cumulative checkpoints in the Markdown plan, one executor run per checkpoint",
+  "cap_changed_lines": 850,
+  "outcome": "A",
+  "gate": "Named tests and mutation witnesses against the measured base. The full pinned AILANG gate is green at base with an isolated AILANG_STATE_DIR (controller-corrected, iteration 487).",
+  "outcome_reason": "Design r2 routes S1 on option A implemented as D. Implementation, activation and mutation results remain executor work.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Grant grammar and issuance refusals",
+      "files": 7,
+      "added": 230,
+      "deleted": 3,
+      "changed_lines_cumulative": 233,
+      "increment": 233,
+      "unfiltered_lines": 233,
+      "sketch_lines": 0,
+      "executor_fence": "G1, G3, G5 and M1 mutation rows",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "cmd/ailang-worldd/session.go",
+        "cmd/ailang-worldd/package_scope_test.go",
+        "host/broker/package_scope_codec.go",
+        "host/authority/mint.go",
+        "host/authority/allowance.go",
+        "host/authority/resolver.go",
+        "host/authority/package_scope_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "AILANG contracts, Go mirrors and verification censuses",
+      "files": 6,
+      "added": 250,
+      "deleted": 4,
+      "changed_lines_cumulative": 487,
+      "increment": 254,
+      "unfiltered_lines": 254,
+      "sketch_lines": 0,
+      "executor_fence": "G1, G4\u2013G6, G8, G9 and M2 mutation rows",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go",
+        "host/broker/package_scope_law_drift_test.go",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/verifygate/module_manifest_gate_test.go"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Bind-time selector and exact triples",
+      "files": 7,
+      "added": 270,
+      "deleted": 12,
+      "changed_lines_cumulative": 769,
+      "increment": 282,
+      "unfiltered_lines": 282,
+      "sketch_lines": 0,
+      "executor_fence": "G1\u2013G5, G7 and M3 mutation rows, then the cumulative acceptance list",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/broker/decide.go",
+        "host/broker/confined.go",
+        "host/broker/broker.go",
+        "host/broker/package_scope_bind_test.go",
+        "host/transitionreg/bind.go",
+        "host/transitionreg/transitionreg.go",
+        "host/transitionreg/transitionreg_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-FIRST-COLON",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Split the budget at the first colon",
+      "marker": "canonical CLI round-trip",
+      "covers": [
+        "cmd/ailang-worldd/session.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-REWRITE-SCOPE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Rewrite the canonical scope during decoding",
+      "marker": "exact scope bytes",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-RESERVED-ONLY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Refuse an existing literal scope",
+      "marker": "history and skills round-trip",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-CLEAN",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Clean dot segments prior to validation",
+      "marker": "dot-segment alias refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-FOLD",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Fold the directory to lower case before validation",
+      "marker": "uppercase alias refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-UNICODE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Accept non-ASCII letters in a component",
+      "marker": "non-ASCII refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-LEADING-PUNCT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Accept a leading hyphen or underscore",
+      "marker": "component first byte refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-NORMALIZE-SEPARATOR",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Normalize a noncanonical separator",
+      "marker": "backslash or absolute alias refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-SKIP-EMPTY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Skip empty path components",
+      "marker": "empty component refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-ANY-EFFECT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Accept a package scope on Read",
+      "marker": "non-mutation effect refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-ISSUE-SELECTOR",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Accept the selector as a grant scope",
+      "marker": "worktree-file grant refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-COMPONENT-LIMIT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Permit a 65-byte component",
+      "marker": "component boundary",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-TOTAL-LIMIT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Permit a 257-byte directory",
+      "marker": "directory boundary",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRAMMAR-JSON-BYPASS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Bypass the package grammar in JSON decoding",
+      "marker": "JSON lookalike refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "ISSUE-CLI-BYPASS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageScopeGrammar",
+      "selector": "^TestPackageScopeGrammar$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove the live CLI grant-list refusal",
+      "marker": "candidate parsed but not issuable",
+      "covers": [
+        "cmd/ailang-worldd/session.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "ISSUE-RECORDED-BYPASS",
+      "pkg": "host/authority",
+      "name": "TestPackageScopeIssuanceDisabled",
+      "selector": "^TestPackageScopeIssuanceDisabled$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Bypass the recorded staging refusal",
+      "marker": "recorded mint refusal",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "ISSUE-ALLOWANCE-BYPASS",
+      "pkg": "host/authority",
+      "name": "TestPackageScopeIssuanceDisabled",
+      "selector": "^TestPackageScopeIssuanceDisabled$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Bypass the allowance staging refusal",
+      "marker": "allowance mint refusal",
+      "covers": [
+        "host/authority/allowance.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "ISSUE-OPERATOR-BYPASS",
+      "pkg": "host/authority",
+      "name": "TestPackageScopeIssuanceDisabled",
+      "selector": "^TestPackageScopeIssuanceDisabled$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Bypass the operator staging refusal",
+      "marker": "operator mint refusal",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "ISSUE-RESOLVER-BYPASS",
+      "pkg": "host/authority",
+      "name": "TestPackageScopeIssuanceDisabled",
+      "selector": "^TestPackageScopeIssuanceDisabled$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Bypass the resolver staging refusal",
+      "marker": "reserved persisted credential refused",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-REQUIRE-TWO-LEVELS",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_1",
+      "selector": "packageSourceContains_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Require an additional slash in the remainder",
+      "marker": "packageSourceContains_test_1; TestPackageScopeLawDrift: packageSourceContains parsed row 1",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-DROP-SLASH",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_2",
+      "selector": "packageSourceContains_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Use a bare root prefix",
+      "marker": "packageSourceContains_test_2; TestPackageScopeLawDrift: packageSourceContains parsed row 2",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-ALLOW-ROOT",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_3",
+      "selector": "packageSourceContains_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept root equality",
+      "marker": "packageSourceContains_test_3; TestPackageScopeLawDrift: packageSourceContains parsed row 3",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-ALLOW-BARE",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_4",
+      "selector": "packageSourceContains_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept a bare child path",
+      "marker": "packageSourceContains_test_4; TestPackageScopeLawDrift: packageSourceContains parsed row 4",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-BAN-REPEATED-ROOT",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_5",
+      "selector": "packageSourceContains_test_5",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Reject a repeated root prefix in the remainder",
+      "marker": "packageSourceContains_test_5; TestPackageScopeLawDrift: packageSourceContains parsed row 5",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CONTAINS-DROP-NONEMPTY",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceContains_test_6",
+      "selector": "packageSourceContains_test_6",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Allow an empty remainder",
+      "marker": "packageSourceContains_test_6; TestPackageScopeLawDrift: packageSourceContains parsed row 6",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SOURCE-DENY-ALL",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceAllowed_test_1",
+      "selector": "packageSourceAllowed_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Refuse valid targets",
+      "marker": "packageSourceAllowed_test_1; TestPackageScopeLawDrift: packageSourceAllowed parsed row 1",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SOURCE-DROP-CONTAINS",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceAllowed_test_2",
+      "selector": "packageSourceAllowed_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Drop the containment fact",
+      "marker": "packageSourceAllowed_test_2; TestPackageScopeLawDrift: packageSourceAllowed parsed row 2",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SOURCE-DROP-PROTECTED",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceAllowed_test_3",
+      "selector": "packageSourceAllowed_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Drop the protection veto",
+      "marker": "packageSourceAllowed_test_3; TestPackageScopeLawDrift: packageSourceAllowed parsed row 3",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SOURCE-DROP-NESTED",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceAllowed_test_4",
+      "selector": "packageSourceAllowed_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Drop the nested-package veto",
+      "marker": "packageSourceAllowed_test_4; TestPackageScopeLawDrift: packageSourceAllowed parsed row 4",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SOURCE-DROP-REGULAR",
+      "pkg": "packages/se-tools",
+      "name": "packageSourceAllowed_test_5",
+      "selector": "packageSourceAllowed_test_5",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Drop the regular target fact",
+      "marker": "packageSourceAllowed_test_5; TestPackageScopeLawDrift: packageSourceAllowed parsed row 5",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-DROP-WORKTREE",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_1",
+      "selector": "packageEffectSelectable_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Refuse a worktree grant",
+      "marker": "packageEffectSelectable_test_1; TestPackageScopeLawDrift: packageEffectSelectable parsed row 1",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-DROP-DELETE",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_2",
+      "selector": "packageEffectSelectable_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Refuse the Delete effect",
+      "marker": "packageEffectSelectable_test_2; TestPackageScopeLawDrift: packageEffectSelectable parsed row 2",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-WRITE-WORKTREE-ONLY",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_3",
+      "selector": "packageEffectSelectable_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Refuse package Write",
+      "marker": "packageEffectSelectable_test_3; TestPackageScopeLawDrift: packageEffectSelectable parsed row 3",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-ANY-EFFECT",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_4",
+      "selector": "packageEffectSelectable_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept Read",
+      "marker": "packageEffectSelectable_test_4; TestPackageScopeLawDrift: packageEffectSelectable parsed row 4",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-TRUST-PREFIX",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_5",
+      "selector": "packageEffectSelectable_test_5",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Trust the package prefix without the canonical fact",
+      "marker": "packageEffectSelectable_test_5; TestPackageScopeLawDrift: packageEffectSelectable parsed row 5",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "SELECT-ALLOW-SELECTOR-GRANT",
+      "pkg": "packages/se-tools",
+      "name": "packageEffectSelectable_test_6",
+      "selector": "packageEffectSelectable_test_6",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept worktree-file as a concrete scope",
+      "marker": "packageEffectSelectable_test_6; TestPackageScopeLawDrift: packageEffectSelectable parsed row 6",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-DROP-CHECKPOINT",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_1",
+      "selector": "packageStateAllowed_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove checkpoint selection",
+      "marker": "packageStateAllowed_test_1; TestPackageScopeLawDrift: packageStateAllowed parsed row 1",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-DROP-LEASE",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_2",
+      "selector": "packageStateAllowed_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove lease selection",
+      "marker": "packageStateAllowed_test_2; TestPackageScopeLawDrift: packageStateAllowed parsed row 2",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-DROP-BOUND",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_3",
+      "selector": "packageStateAllowed_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Omit binding",
+      "marker": "packageStateAllowed_test_3; TestPackageScopeLawDrift: packageStateAllowed parsed row 3",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-DROP-IDENTITY",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_4",
+      "selector": "packageStateAllowed_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Omit identity",
+      "marker": "packageStateAllowed_test_4; TestPackageScopeLawDrift: packageStateAllowed parsed row 4",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-LEASE-FACT-ON-CHECKPOINT",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_5",
+      "selector": "packageStateAllowed_test_5",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Allow a lease fact to satisfy checkpoint",
+      "marker": "packageStateAllowed_test_5; TestPackageScopeLawDrift: packageStateAllowed parsed row 5",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-CHECKPOINT-FACT-ON-LEASE",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_6",
+      "selector": "packageStateAllowed_test_6",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Allow a checkpoint fact to satisfy lease",
+      "marker": "packageStateAllowed_test_6; TestPackageScopeLawDrift: packageStateAllowed parsed row 6",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATE-ANY-KIND",
+      "pkg": "packages/se-tools",
+      "name": "packageStateAllowed_test_7",
+      "selector": "packageStateAllowed_test_7",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept the source kind",
+      "marker": "packageStateAllowed_test_7; TestPackageScopeLawDrift: packageStateAllowed parsed row 7",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "FRAME-PASS-THROUGH",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeLawDrift",
+      "selector": "^TestPackageScopeLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Pass the original path through",
+      "marker": "packages/san/x becomes x",
+      "covers": [
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "FRAME-STRIP-REPEATEDLY",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeLawDrift",
+      "selector": "^TestPackageScopeLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Strip the root more than once",
+      "marker": "packages/san/packages/san/x becomes packages/san/x",
+      "covers": [
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DRIFT-DROP-LAW",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeLawDrift",
+      "selector": "^TestPackageScopeLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove one listed mirror or rename its source law",
+      "marker": "required law or mirror missing",
+      "covers": [
+        "host/broker/package_scope_law_drift_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "RATCHET-REMOVE-BINDING",
+      "pkg": "host/lawratchet",
+      "name": "TestLawRatchetHoldsAtHEAD",
+      "selector": "^TestLawRatchetHoldsAtHEAD$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Delete the package law binding",
+      "marker": "no drift test and no exemption",
+      "covers": [
+        "design_docs/semantic-laws.json"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "RATCHET-LOSE-SCOPE",
+      "pkg": "host/lawratchet",
+      "name": "TestLawRatchetHoldsAtHEAD",
+      "selector": "^TestLawRatchetHoldsAtHEAD$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Exclude the package mirror from the scanned file set in the deletion control",
+      "marker": "missing expected uncovered-mirror diagnostic in binding deletion arm",
+      "covers": [
+        "design_docs/semantic-laws.json"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-OMIT-MODULE",
+      "pkg": "scripts",
+      "name": "verify_ail.sh",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "Omit the package module from the allowlist",
+      "marker": "LEG1_MODULES diff names package_scope.ail",
+      "covers": [
+        "scripts/verify_ail.sh"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-DROP-CONTRACT",
+      "pkg": "scripts",
+      "name": "verify_ail.sh",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "Drop a required postcondition",
+      "marker": "required identity MISSING from verify.results[]",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-DROP-ROW",
+      "pkg": "scripts",
+      "name": "verify_ail.sh",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "Drop the final containment row",
+      "marker": "packageSourceContains_test_6=MISSING",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-STRAY-MODULE",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestRejectsStrayModule",
+      "selector": "^TestModuleManifestRejectsStrayModule$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Add an unexpected module to the isolated tree",
+      "marker": "+world/_stray_manifest_probe.ail",
+      "covers": [
+        "host/verifygate/module_manifest_gate_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-EMPTY-LIST",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestEmptyAllowlistFailsLoudly",
+      "selector": "^TestModuleManifestEmptyAllowlistFailsLoudly$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Empty the isolated allowlist",
+      "marker": "LEG1_MODULES allowlist is empty",
+      "covers": [
+        "host/verifygate/module_manifest_gate_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-STALE-PRISTINE-COUNT",
+      "pkg": "host/verifygate",
+      "name": "TestModuleManifestRejectsStrayModule",
+      "selector": "^TestModuleManifestRejectsStrayModule$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Keep the old 38-module pristine marker",
+      "marker": "pristine isolated control missing",
+      "covers": [
+        "host/verifygate/module_manifest_gate_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-UNLISTED-ID",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove the built-in ID check",
+      "marker": "unlisted ID refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-UNPAIRED-SELECTOR",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Allow mismatched access and declaration",
+      "marker": "unpaired selector refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-EXTRA-DECLARATION",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Allow a second declared effect",
+      "marker": "extra declaration refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-IGNORE-EXPIRY",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Skip grant expiry for selector eligibility",
+      "marker": "expired grant refused",
+      "covers": [
+        "host/broker/decide.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-ALLOW-MALFORMED",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Trust a package prefix without canonical validation",
+      "marker": "malformed scope refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-PICK-AMBIGUOUS",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Pick from ambiguous matching concrete scopes",
+      "marker": "mixed scopes refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-WIDEN-LITERAL",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Apply selector matching to an ordinary requirement",
+      "marker": "literal worktree denies package grant",
+      "covers": [
+        "host/broker/decide.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-CALLER-SCOPE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Let the caller choose the concrete scope",
+      "marker": "concrete request undeclared",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-IGNORE-EFFECT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Drop the original effect comparison",
+      "marker": "changed effect undeclared",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-IGNORE-COST",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Drop the original cost comparison",
+      "marker": "changed cost undeclared",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-FORWARD-RESERVED",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Forward a reserved scope to the live pipeline",
+      "marker": "staging refusal and zero intent, debit and handler",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-PUBLISH-SELECTOR",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorStaysInert",
+      "selector": "^TestPackageScopeDescriptorStaysInert$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Admit the reserved selector in a live descriptor",
+      "marker": "selector descriptor refused",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-PUBLISH-CONCRETE",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorStaysInert",
+      "selector": "^TestPackageScopeDescriptorStaysInert$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Admit a package scope in a live descriptor",
+      "marker": "concrete package descriptor refused",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "BIND-DROP-TRUSTED-ID",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorStaysInert",
+      "selector": "^TestPackageScopeDescriptorStaysInert$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Omit the registry ID from the bind envelope",
+      "marker": "exact looked-up descriptor ID",
+      "covers": [
+        "host/transitionreg/bind.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-CHANGE-DEFAULT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeStartDefaultGrantsAndAllowedTools",
+      "selector": "^TestEpisodeStartDefaultGrantsAndAllowedTools$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change a default grant's scope",
+      "marker": "default worktree grants",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-CHANGE-ACCESS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeToolEffectsMatchTheManifest",
+      "selector": "^TestEpisodeToolEffectsMatchTheManifest$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change the live write access triple",
+      "marker": "worktree access triple",
+      "covers": [
+        "cmd/ailang-worldd/episode.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-CHANGE-PRESET",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Change preset Write scope",
+      "marker": "preset matches declared effects",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "LEGACY-LOOPBACK-PREFIX",
+      "pkg": "host/broker",
+      "name": "TestLoopbackLawSketchRows",
+      "selector": "^TestLoopbackLawSketchRows$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Treat all 127. prefix strings as loopback",
+      "marker": "127.example.com refused",
+      "covers": [
+        "host/broker/registry_publish.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-IGNORE-SCOPE",
+      "pkg": "host/broker",
+      "name": "TestAllowsUsesDecideAllFourDenials",
+      "selector": "^TestAllowsUsesDecideAllFourDenials$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Ignore exact scope",
+      "marker": "scope denial",
+      "covers": [
+        "host/broker/decide.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-SKIP-EXACT-BOUND",
+      "pkg": "host/broker",
+      "name": "TestBoundInvokerRefusesUndeclaredRequest",
+      "selector": "^TestBoundInvokerRefusesUndeclaredRequest$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Skip bound triple equality",
+      "marker": "undeclared triple refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-SKIP-GRANT",
+      "pkg": "host/broker",
+      "name": "TestBoundInvokerRequestStillRunsTheLandedPipeline",
+      "selector": "^TestBoundInvokerRequestStillRunsTheLandedPipeline$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Skip the existing broker grant recheck",
+      "marker": "missing live grant refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-ALLOW-NEGATIVE-MANIFEST",
+      "pkg": "host/broker",
+      "name": "TestBindRefusesMalformedManifest",
+      "selector": "^TestBindRefusesMalformedManifest$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Allow negative declared cost",
+      "marker": "negative declaration refused",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-SKIP-REQUIRED-CAPS",
+      "pkg": "host/transitionreg",
+      "name": "TestProposalDescriptorAgreementRefusals",
+      "selector": "^TestProposalDescriptorAgreementRefusals$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Skip proposal requirement equality",
+      "marker": "required capabilities mismatch",
+      "covers": [
+        "host/transitionreg/bind.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "LEGACY-ALLOW-NEGATIVE-DESCRIPTOR",
+      "pkg": "host/transitionreg",
+      "name": "TestDescriptorValidationRefusals",
+      "selector": "^TestDescriptorValidationRefusals$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Allow negative descriptor cost",
+      "marker": "negative descriptor cost refused",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "LEGACY-MINT-EMPTY",
+      "pkg": "host/authority",
+      "name": "TestMint_RejectsBadInputs",
+      "selector": "^TestMint_RejectsBadInputs$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Allow empty grants at mint",
+      "marker": "no grants refused",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "LEGACY-MINT-CHANGE-ROUNDTRIP",
+      "pkg": "host/authority",
+      "name": "TestMint_GrantsRoundTrip",
+      "selector": "^TestMint_GrantsRoundTrip$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Rewrite an ordinary scope",
+      "marker": "stored grant round-trip",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "iteration_487": {
+      "measured_baseline": {
+        "base_commit": "8d72056af97c9d5ca691a9f0cfbc19046f114bd0",
+        "G1": {
+          "rc": 0,
+          "existing_tests_passed": 4,
+          "new_tests_present": false,
+          "transitionreg": "no tests to run"
+        },
+        "G2": {
+          "rc": [
+            0,
+            0
+          ],
+          "existing_tests_passed": 8
+        },
+        "G3": {
+          "rc": 0,
+          "existing_tests_passed": 2,
+          "new_test_present": false
+        },
+        "G4": {
+          "rc": 0
+        },
+        "G5": {
+          "rc": [
+            0,
+            0
+          ]
+        },
+        "G6": {
+          "rc": [
+            1,
+            1
+          ],
+          "modules": 38,
+          "kernel_proofs": 16,
+          "kernel_rows": 42,
+          "se_tools_rows": 1048,
+          "se_tools_modules": 19,
+          "default_cache": "World package step 7 Go cache: operation not permitted",
+          "workspace_cache": "World package steps 1\u20139 passed, then contract quality gate: Extra data: line 1 column 5 (char 4)"
+        },
+        "G7": {
+          "rc": 0,
+          "new_test_present": false
+        },
+        "G8": {
+          "rc": [
+            0,
+            0
+          ],
+          "pristine_modules": 38,
+          "unconfigured_preflight_rc": 1,
+          "unconfigured_preflight": "AILANG_BIN is unset"
+        },
+        "G9": {
+          "rc": [
+            1,
+            1
+          ],
+          "result": "new module absent at base"
+        },
+        "socket_bind_failures": 0
+      },
+      "prefix_probe": {
+        "version": "v0.64.1",
+        "direct_concat_rc": 1,
+        "direct_concat_reason": "unsupported_encoding: std/string.concat and std/list.concat bare-name collision",
+        "interpolation_rc": 1,
+        "interpolation_reason": "unsupported application: $builtin.show([root])",
+        "bounded_equivalent_ai_check_rc": 0,
+        "verified": [
+          "packageSourceContains"
+        ],
+        "skipped": 0,
+        "bounded_equivalent_inline_test_rc": 0,
+        "named_rows_passed": 6,
+        "contract_properties_passed": 4,
+        "drop_slash_ai_check_rc": 1,
+        "drop_slash_ai_check_outcome": "counterexample",
+        "drop_slash_inline_test_rc": 1,
+        "drop_slash_failed_row": "packageSourceContains_test_2"
+      }
+    }
+  },
+  "resumed_from_iteration": null
+}
