@@ -136,3 +136,84 @@ func TestSurfaceConversationVerifiedAndLiveAgy(t *testing.T) {
 		t.Fatalf("unexpected claude assistant turn: %+v", sealedOut.Messages[1])
 	}
 }
+
+func TestSurfaceConversationLiveAgyIgnoresParentChatBleed(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	fakeHome, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	worldDir := filepath.Join(fakeHome, ".ailang", "world")
+	if err := os.MkdirAll(worldDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DBPath = filepath.Join(worldDir, "world.db")
+	cfg.SurfaceOrigins = []string{"http://localhost:7644"}
+
+	d := newFollowDaemon(t, cfg)
+	injectFollow(d, followSnapshotFor(t, "conversation-parent-bleed", []string{"repo0"}, nil))
+
+	childEp := "ep-child"
+	startChild := overlayStart(childEp, d.follow.config.Repos[0].Repo, time.Now())
+	startChild.Agent = "agy"
+	startChild.Task = &store.StartTask{Title: "Fix live agy transcript matching"}
+	mintSurfaceTaskStart(t, d, startChild)
+
+	brainRoot := filepath.Join(fakeHome, ".gemini", "antigravity-cli", "brain")
+
+	// Older child conversation whose step 0 USER_INPUT starts the ep-child task.
+	childLogDir := filepath.Join(brainRoot, "conv-child", ".system_generated", "logs")
+	if err := os.MkdirAll(childLogDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	childTx := filepath.Join(childLogDir, "transcript.jsonl")
+	childRaw := `{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-26T16:00:00Z","content":"<USER_REQUEST>\nFix live agy transcript matching for ep-child\n</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-26T16:00:05Z","content":"Child episode reply for ep-child."}
+`
+	if err := os.WriteFile(childTx, []byte(childRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	older := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(childTx, older, older); err != nil {
+		t.Fatal(err)
+	}
+
+	// Newer parent conversation that launched ep-child and mentions /launch/ep-child in a GENERIC tool output.
+	parentLogDir := filepath.Join(brainRoot, "conv-parent", ".system_generated", "logs")
+	if err := os.MkdirAll(parentLogDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	parentTx := filepath.Join(parentLogDir, "transcript.jsonl")
+	parentRaw := `{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-26T15:55:00Z","content":"<USER_REQUEST>\nLaunch a child episode to fix the UX bugs\n</USER_REQUEST>"}
+{"step_index":1,"type":"GENERIC","created_at":"2026-11-26T16:00:01Z","content":"Started episode ep-child at /Users/test/.ailang/world/launch/ep-child"}
+{"step_index":2,"type":"PLANNER_RESPONSE","created_at":"2026-11-26T16:00:06Z","content":"Parent chat launched ep-child and is waiting."}
+`
+	if err := os.WriteFile(parentTx, []byte(parentRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newer := time.Now()
+	if err := os.Chtimes(parentTx, newer, newer); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify readEpisodeConversation returns the child's conversation, NEVER the parent's.
+	got := d.readEpisodeConversation(t.Context(), startChild, childEp, time.Time{})
+	if got.Status != "live" || len(got.Messages) != 2 {
+		t.Fatalf("unexpected conversation: %+v", got)
+	}
+	if !strings.Contains(got.Messages[0].Text, "Fix live agy transcript matching") {
+		t.Fatalf("expected child user turn, got: %+v", got.Messages[0])
+	}
+	if got.Messages[1].Text != "Child episode reply for ep-child." {
+		t.Fatalf("expected child assistant turn, got parent bleed or wrong text: %+v", got.Messages[1])
+	}
+
+	// Remove child transcript: parent must still NEVER match.
+	if err := os.Remove(childTx); err != nil {
+		t.Fatal(err)
+	}
+	gotMissing := d.readEpisodeConversation(t.Context(), startChild, childEp, time.Time{})
+	if len(gotMissing.Messages) != 0 {
+		t.Fatalf("parent conversation bled into ep-child when child transcript absent: %+v", gotMissing)
+	}
+}
