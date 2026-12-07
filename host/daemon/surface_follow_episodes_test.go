@@ -136,8 +136,11 @@ func TestSurfaceFollowOpenEpisodes(t *testing.T) {
 	for _, e := range o.Episodes {
 		got[e.Episode] = e
 	}
-	if o.Status != surface.OpenComplete || len(o.Episodes) != 4 || o.Unconfigured != 1 {
+	if o.Status != surface.OpenComplete || len(o.Episodes) != 5 || o.Unconfigured != 1 {
 		t.Fatalf("%s %q episodes=%d unconfigured=%d", o.Status, o.Reason, len(o.Episodes), o.Unconfigured)
+	}
+	if e := got["w2"]; e.ID != "unconfigured:episode:w2" || e.Repo != surface.UnconfiguredRepoID || e.State != surface.OpenRunning || !e.BaseOutsideWindow || e.Anchor != "" {
+		t.Fatalf("w2 unconfigured episode: %+v", e)
 	}
 	if e := got["w1"]; e.ID != "repo0:episode:w1" || e.State != surface.OpenRunning || e.Anchor != "repo0:commit:"+strings.Repeat("3", 40) ||
 		e.Agent != "claude" || e.Model != "opus" || e.Branch != "trial/w1" || e.Task != "Ask [email] about w1" || !e.SessionLive ||
@@ -153,14 +156,14 @@ func TestSurfaceFollowOpenEpisodes(t *testing.T) {
 	if e := got["late"]; e.State != surface.OpenRunning || e.LastRun != nil {
 		t.Fatalf("row past the 500-row page not joined: %+v", e)
 	}
-	want := `[{legacy start record unavailable} {w2 repo not configured}]`
+	want := `[{legacy start record unavailable}]`
 	if fmt.Sprint(o.Running) != want {
 		t.Fatalf("running %v", o.Running)
 	}
 	status := followRequest(d, "/surface/follow-status.json")
 	var doc surfacefollow.StatusDocument
 	if json.Unmarshal(status.Body.Bytes(), &doc) != nil || doc.Open == nil || doc.Open.Status != surface.OpenComplete ||
-		doc.Open.Episodes != 4 || doc.Open.Running != 2 || doc.Generation != ix.Generation {
+		doc.Open.Episodes != 5 || doc.Open.Running != 1 || doc.Generation != ix.Generation {
 		t.Fatalf("status %s", status.Body)
 	}
 	for _, out := range []string{body.Body.String(), status.Body.String()} {

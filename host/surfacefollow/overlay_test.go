@@ -130,10 +130,11 @@ func TestOverlayMissingStartAndUnconfiguredRepo(t *testing.T) {
 	gone := SessionFact{Episode: "legacy-old", CreatedAt: 1, ExpiresAt: 2}
 	o := build(t, worldParts(t), facts([]SessionFact{liveSession("legacy"), gone, liveSession("elsewhere")},
 		[]StartFact{startFact("elsewhere", "")}, nil), false)
-	if len(o.Episodes) != 0 {
-		t.Fatalf("guessed a repo: %+v", o.Episodes)
+	if len(o.Episodes) != 1 || o.Episodes[0].ID != "unconfigured:episode:elsewhere" ||
+		o.Episodes[0].Repo != surface.UnconfiguredRepoID || !o.Episodes[0].BaseOutsideWindow || o.Episodes[0].Anchor != "" {
+		t.Fatalf("unconfigured episode not projected onto unconfigured lane: %+v", o.Episodes)
 	}
-	want := []surface.RunningEntry{{Episode: "elsewhere", Reason: "repo not configured"}, {Episode: "legacy", Reason: "start record unavailable"}}
+	want := []surface.RunningEntry{{Episode: "legacy", Reason: "start record unavailable"}}
 	if fmt.Sprint(o.Running) != fmt.Sprint(want) || o.Unconfigured != 1 {
 		t.Fatalf("running %+v unconfigured %d", o.Running, o.Unconfigured)
 	}

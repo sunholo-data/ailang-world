@@ -133,19 +133,14 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 		}
 	}
 
-	// Finish lookups: configured repos only, live sessions first, newest next.
+	// Finish lookups: live sessions first, newest next.
 	live := map[string]bool{}
 	for _, s := range facts.Sessions {
 		if now.Unix() < s.ExpiresAt {
 			live[s.Episode] = true
 		}
 	}
-	var lookups []surfacefollow.StartFact
-	for _, s := range facts.Starts {
-		if s.RepoID != "" {
-			lookups = append(lookups, s)
-		}
-	}
+	lookups := append([]surfacefollow.StartFact(nil), facts.Starts...)
 	sort.SliceStable(lookups, func(i, j int) bool {
 		if live[lookups[i].Episode] != live[lookups[j].Episode] {
 			return live[lookups[i].Episode]

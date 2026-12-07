@@ -239,23 +239,21 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 		if !retained {
 			continue
 		}
-		if start.RepoID == "" {
+		repoID := start.RepoID
+		if repoID == "" {
 			o.Unconfigured++
-			if live[ep] {
-				o.Running = append(o.Running, surface.RunningEntry{Episode: ep, Reason: surface.ReasonNoRepo})
-			}
-			continue
+			repoID = surface.UnconfiguredRepoID
 		}
-		id, err := surface.QualifyID(start.RepoID, "episode", ep)
+		id, err := surface.QualifyID(repoID, "episode", ep)
 		if err != nil {
 			invalid++
 			continue
 		}
 		if prOpen {
 			landed := ""
-			for _, s := range steps[start.RepoID] {
+			for _, s := range steps[repoID] {
 				if matchesStep(s, finish) {
-					landed = start.RepoID + ":commit:" + s.ID
+					landed = repoID + ":commit:" + s.ID
 					break
 				}
 			}
@@ -268,7 +266,7 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 		if appName == "" || appVersion <= 0 {
 			appName, appVersion = "", 0
 		}
-		e := surface.OpenEpisode{AppName: appName, AppVersion: appVersion, ID: id, Repo: start.RepoID, Episode: ep, SessionLive: live[ep], LastRun: start.LastRun,
+		e := surface.OpenEpisode{AppName: appName, AppVersion: appVersion, ID: id, Repo: repoID, Episode: ep, SessionLive: live[ep], LastRun: start.LastRun,
 			Branch: surface.SanitizeOpenText(start.Branch, 120), Task: surface.SanitizeOpenText(start.TaskTitle, 120),
 			Agent: surface.SanitizeOpenText(start.Agent, 64), Model: surface.SanitizeOpenText(start.Model, 64)}
 		if t, err := time.Parse(time.RFC3339, start.StartedAt); err == nil {
@@ -277,14 +275,14 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 			invalid++
 			continue
 		}
-		if _, err := surface.QualifyID(start.RepoID, "commit", start.BaseSHA); err == nil {
+		if _, err := surface.QualifyID(repoID, "commit", start.BaseSHA); err == nil {
 			e.Base = start.BaseSHA
-			if _, ok := states[start.RepoID][e.Base]; ok {
-				e.Anchor = start.RepoID + ":commit:" + e.Base
+			if _, ok := states[repoID][e.Base]; ok {
+				e.Anchor = repoID + ":commit:" + e.Base
 			} else if facts.BaseAncestors != nil {
-				for _, anc := range facts.BaseAncestors[start.RepoID+":"+e.Base] {
-					if _, ok := states[start.RepoID][anc]; ok {
-						e.Anchor = start.RepoID + ":commit:" + anc
+				for _, anc := range facts.BaseAncestors[repoID+":"+e.Base] {
+					if _, ok := states[repoID][anc]; ok {
+						e.Anchor = repoID + ":commit:" + anc
 						break
 					}
 				}

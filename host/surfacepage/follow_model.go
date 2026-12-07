@@ -327,6 +327,9 @@ func sortedKeys(m map[string]int) []string {
 // added after the repo's own, with the slate glyph.
 func (m *FollowModel) openLane(repo, branch string) int {
 	local, name := "open", "Open episodes"
+	if repo == surface.UnconfiguredRepoID {
+		name = "Other repos"
+	}
 	var row *int
 	if k, r, _, ok := surface.BraneOf(branch); ok {
 		local, name, row = k, fmt.Sprintf("row %d", r), &r
@@ -424,7 +427,7 @@ func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now
 		return eps[i].ID < eps[j].ID
 	})
 	for _, e := range eps {
-		if _, ok := m.parts[e.Repo]; !ok {
+		if _, ok := m.parts[e.Repo]; !ok && e.Repo != surface.UnconfiguredRepoID {
 			continue // its partition is not published; validation forbids this
 		}
 		li := m.openLane(e.Repo, e.Branch)
@@ -552,7 +555,7 @@ func resolveFollow(env surface.FollowIndex, brane, at string) (followTarget, err
 		return followTarget{}, fmt.Errorf("this address names a state in %d repos; choose one of: %s", len(hits), strings.Join(choices, ", "))
 	}
 	p, ok := parts[repo]
-	if !ok {
+	if !ok && !(kind == "episode" && repo == surface.UnconfiguredRepoID) {
 		return followTarget{}, fmt.Errorf("repo %s has no accepted graph in this generation", repo)
 	}
 	if kind == "episode" {

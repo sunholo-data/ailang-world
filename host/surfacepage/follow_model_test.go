@@ -552,3 +552,44 @@ func TestFollowModelAgentStatesAndAttentionSummary(t *testing.T) {
 		t.Fatalf("after unblock attention = %+v", *m2.NowEdge.Attention)
 	}
 }
+
+func TestFollowModelUnconfiguredRepoEpisodeLane(t *testing.T) {
+	env := followEnv(t)
+	env.Open.Unconfigured = 1
+	env.Open.Episodes = append(env.Open.Episodes, surface.OpenEpisode{
+		ID:                "unconfigured:episode:ple-smoke-1",
+		Repo:              surface.UnconfiguredRepoID,
+		Episode:           "ple-smoke-1",
+		State:             surface.OpenRunning,
+		Label:             surface.OpenLabel(surface.OpenRunning),
+		SessionLive:       true,
+		StartedAt:         "2026-10-21T08:55:00Z",
+		Base:              strings.Repeat("b", 40),
+		BaseOutsideWindow: true,
+		Branch:            "ple-smoke-1",
+		Task:              "PLE smoke task",
+		Agent:             "claude",
+		Model:             "opus",
+	})
+	if err := surface.ValidateFollow(env); err != nil {
+		t.Fatalf("ValidateFollow refused unconfigured-repo episode: %v", err)
+	}
+	m := BuildFollowModel(env, followSources(), Now{At: fixedNow})
+	var foundLane *ModelLane
+	for i := range m.Lanes {
+		if m.Lanes[i].Key == "unconfigured:brane:open" {
+			foundLane = &m.Lanes[i]
+			break
+		}
+	}
+	if foundLane == nil || foundLane.Name != "Other repos" || len(foundLane.States) != 1 || foundLane.States[0].Episode != "ple-smoke-1" {
+		t.Fatalf("unconfigured lane = %+v", foundLane)
+	}
+	st, err := BuildFollowStack(env, "unconfigured:brane:open", "unconfigured:episode:ple-smoke-1", fixedNow)
+	if err != nil {
+		t.Fatalf("BuildFollowStack on unconfigured episode: %v", err)
+	}
+	if st.Repo != surface.UnconfiguredRepoID || st.Front.ID != "unconfigured:episode:ple-smoke-1" || st.Front.Name != "Other repos" {
+		t.Fatalf("stack = %+v", st.Front)
+	}
+}
