@@ -18,6 +18,16 @@ type PackageReservationReview struct {
 	existing            bool
 }
 
+// String renders the saved physical facts for the attended mint prompt.
+func (r PackageReservationReview) String() string {
+	state := "missing"
+	if r.existing {
+		state = fmt.Sprintf("existing (device %d, inode %d)", r.rootID.dev, r.rootID.ino)
+	}
+	return fmt.Sprintf("physical parent %q (device %d, inode %d), package root %q, leaf %s",
+		r.parent, r.parentID.dev, r.parentID.ino, filepath.Join(r.parent, r.leaf), state)
+}
+
 // ReviewPackageReservation inspects the prospective reservation without creating it.
 func ReviewPackageReservation(worktree, scope, moduleRoot string) (PackageReservationReview, error) {
 	return reviewPackageReservation(worktree, scope, moduleRoot, fs.ReadDir)

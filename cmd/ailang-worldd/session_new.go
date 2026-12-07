@@ -708,7 +708,11 @@ func hasGrant(grants []broker.Capability, effect string) bool {
 
 // writeTokenFile writes the token once at mode 0600, refusing to overwrite.
 func writeTokenFile(path, token string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return writeTokenFileWith(os.OpenFile, path, token)
+}
+
+func writeTokenFileWith(open func(string, int, os.FileMode) (*os.File, error), path, token string) error {
+	f, err := open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("write the token to %s: %w", path, errors.Unwrap(err))
 	}
