@@ -673,7 +673,7 @@ func demoSpend(t *testing.T, db string) map[store.EffectKey]int64 {
 
 func TestDemoSeedReadTestCheck(t *testing.T) {
 	interp, tool := cliSeBins(t)
-	requireBinaryRelease(t, interp, "v1.0.0-rc.4")
+	requireBinaryRelease(t, interp, "v1.0.0-rc.5")
 	requireBinaryRelease(t, tool, daemon.ToolBinaryRelease)
 	r := newDemoSeRig(t, interp, tool)
 	source, err := os.ReadFile(filepath.Join("..", "..", demoLogepochPath))
@@ -745,7 +745,7 @@ func TestDemoSeedRejectsToolReportRefusals(t *testing.T) {
 
 func testDemoRealRefusalArms(t *testing.T) {
 	interp, tool := cliSeBins(t)
-	requireBinaryRelease(t, interp, "v1.0.0-rc.4")
+	requireBinaryRelease(t, interp, "v1.0.0-rc.5")
 	requireBinaryRelease(t, tool, daemon.ToolBinaryRelease)
 	r := newDemoSeRig(t, interp, tool)
 	bad := filepath.Join(r.ws, "demo", "bad")

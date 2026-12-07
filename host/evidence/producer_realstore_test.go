@@ -36,7 +36,7 @@ func (w busyWriter) BusyTimeout() time.Duration { return w.busy }
 // the producer's two object timeouts against the REAL store windows of both
 // seams. Every window below comes from a real store or a forwarding wrapper.
 func TestProducerConstructorPinsBusyTimeoutBelowBothTimeouts(t *testing.T) {
-	checker := evidence.CheckerConfig{ExecPath: "/nonexistent/ailang", Compiler: testCompiler, CompilerVersion: "AILANG v1.0.0-rc.4"}
+	checker := evidence.CheckerConfig{ExecPath: "/nonexistent/ailang", Compiler: testCompiler, CompilerVersion: "AILANG v1.0.0-rc.5"}
 
 	construct := func(reader evidence.ObjectReader, writer evidence.ObjectWriter, read, write time.Duration) error {
 		_, err := evidence.NewProducer(testKey, reader, writer, checker, evidence.ProducerConfig{
@@ -124,20 +124,20 @@ func pinnedChecker(t *testing.T) evidence.CheckerConfig {
 	t.Helper()
 	bin := os.Getenv("AILANG_BIN")
 	if bin == "" {
-		t.Fatal("AILANG_BIN unset: the producer's binary arms need the pinned v1.0.0-rc.4 release; never skip")
+		t.Fatal("AILANG_BIN unset: the producer's binary arms need the pinned v1.0.0-rc.5 release; never skip")
 	}
 	out, err := exec.Command(bin, "--version").Output()
 	if err != nil {
 		t.Fatalf("pinned binary --version: %v", err)
 	}
-	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v1.0.0-rc.4" {
-		t.Fatalf("AILANG_BIN reports %q; want AILANG v1.0.0-rc.4", line)
+	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v1.0.0-rc.5" {
+		t.Fatalf("AILANG_BIN reports %q; want AILANG v1.0.0-rc.5", line)
 	}
 	data, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return evidence.CheckerConfig{ExecPath: bin, Compiler: hashref.SumSHA256(data), CompilerVersion: "AILANG v1.0.0-rc.4"}
+	return evidence.CheckerConfig{ExecPath: bin, Compiler: hashref.SumSHA256(data), CompilerVersion: "AILANG v1.0.0-rc.5"}
 }
 
 // countingWriter forwards to a real store and counts attempts. A non-nil fail is
@@ -240,7 +240,7 @@ func TestProducerEndToEndMintsEnvelopeValidatorAccepts(t *testing.T) {
 			t.Fatalf("the verified source must mint once: ref=%s err=%v calls=%d", ref, err, writer.calls.Load())
 		}
 		v, err := evidence.NewValidator(testKey, s, evidence.CompilerConfig{
-			Compiler: pinned.Compiler, CompilerVersion: "AILANG v1.0.0-rc.4", ObjectReadTimeout: 3 * time.Second,
+			Compiler: pinned.Compiler, CompilerVersion: "AILANG v1.0.0-rc.5", ObjectReadTimeout: 3 * time.Second,
 		}, required)
 		if err != nil {
 			t.Fatal(err)
@@ -346,7 +346,7 @@ func TestProducerMintsValidatorReadableEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("report must decode: %v", err)
 	}
-	if report.Subject != srcRef || report.Compiler != pinned.Compiler || report.CompilerVersion != "AILANG v1.0.0-rc.4" ||
+	if report.Subject != srcRef || report.Compiler != pinned.Compiler || report.CompilerVersion != "AILANG v1.0.0-rc.5" ||
 		strings.Join(report.Verified, ",") != "twicePlusOne" || report.Errors != 0 || report.Counterexamples != 0 ||
 		!report.CheckPassed || !report.ProofSucceeded {
 		t.Fatalf("minted report fields are wrong: %+v", report)

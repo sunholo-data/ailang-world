@@ -25,16 +25,37 @@
       }
     },
     {
+      "release": "v1.0.0-rc.5",
+      "version": "AILANG v1.0.0-rc.5",
+      "commit": "109f119",
+      "roles": [
+        {"role": "interpreter", "since": "2026-12-07", "evidence": "attended 2026-12-07 (Mark: \"you need to use rc5\", list-type fix + package checkpoints): serve --ailang-bin; installed by ailang-worldd setup; digests verified against published v1.0.0-rc.5 SHA256SUMS"},
+        {"role": "proof", "since": "2026-12-07", "evidence": "attended 2026-12-07: demo proof checker (cmd/ailang-worldd/demo_proof.go); 16/16 required world/ identities verify on v1.0.0-rc.5"},
+        {"role": "frozen-compiler", "since": "2026-12-07", "evidence": "attended 2026-12-07: world/core@0.1.4 re-projected on v1.0.0-rc.5 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (only compilerVersion moved)"},
+        {"role": "gate-primary", "since": "2026-12-07", "evidence": "attended 2026-12-07: verify_ail.sh (39 modules, 16/16 Z3 proofs, all inline tests, world/core nine-step gate) passes cleanly on v1.0.0-rc.5; CI AILANG_BIN and WORLD_PKG_AILANG_BIN"},
+        {"role": "observed", "since": "2026-12-07", "evidence": "published v1.0.0-rc.5 release (commit 109f119); listed in scripts/testdata/ailang_release_observed.txt"},
+        {"role": "tool", "since": "2026-12-07", "evidence": "attended 2026-12-07: workspace tool binary moved to v1.0.0-rc.5 alongside interpreter/proof/frozen-compiler/gate-primary; digests verified against published SHA256SUMS"}
+      ],
+      "assets": {
+        "darwin/arm64": {
+          "asset": "darwin.arm64.ailang.tar.gz",
+          "tarball_sha256": "580ff069dcef4cab05d79b416bd91977e7bd50f4f42bcfd17c2ad00401c75e1a",
+          "binary_sha256": "7e01f825fbd2e1dc56b7e1b57cff20a1ec12f1be43d935adb5c7770012a1667b"
+        },
+        "linux/amd64": {
+          "asset": "linux.x64.ailang.tar.gz",
+          "tarball_sha256": "15a3bd204cbb8005b316aa05d0eb82f66be6706a13ad81951fff059a8af6deb0",
+          "binary_sha256": "e1326c67a356616f0d715dd1859a86313e9f6cc392e3723480698322b70ffea9"
+        }
+      }
+    },
+    {
       "release": "v1.0.0-rc.4",
       "version": "AILANG v1.0.0-rc.4",
       "commit": "a3572ea",
       "roles": [
-        {"role": "interpreter", "since": "2026-12-07", "evidence": "attended 2026-12-07 (Mark: \"we need to pin to rc.4\"): serve --ailang-bin; installed by ailang-worldd setup; digests verified against published v1.0.0-rc.4 .sha256 files"},
-        {"role": "proof", "since": "2026-12-07", "evidence": "attended 2026-12-07: demo proof checker (cmd/ailang-worldd/demo_proof.go); 16/16 required world/ identities verify on v1.0.0-rc.4"},
-        {"role": "frozen-compiler", "since": "2026-12-07", "evidence": "attended 2026-12-07: world/core@0.1.4 re-projected on v1.0.0-rc.4 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (only compilerVersion moved)"},
-        {"role": "gate-primary", "since": "2026-12-07", "evidence": "attended 2026-12-07: verify_ail.sh (39 modules, 16/16 Z3 proofs, 1,919 inline tests, world/core nine-step gate) passes cleanly on v1.0.0-rc.4; CI AILANG_BIN and WORLD_PKG_AILANG_BIN"},
-        {"role": "observed", "since": "2026-12-07", "evidence": "published v1.0.0-rc.4 release (commit a3572ea); listed in scripts/testdata/ailang_release_observed.txt"},
-        {"role": "tool", "since": "2026-12-07", "evidence": "attended 2026-12-07: workspace tool binary moved to v1.0.0-rc.4 alongside interpreter/proof/frozen-compiler/gate-primary; digests verified against published .sha256 files"}
+        {"role": "retired", "since": "2026-12-07", "evidence": "held all five roles (interpreter, proof, frozen-compiler, gate-primary, tool) briefly on 2026-12-07 (#848) until moving to v1.0.0-rc.5 for the list-type fix and package checkpoints; kept for history: stores archive it and replay resolves it by digest"},
+        {"role": "observed", "since": "2026-12-07", "evidence": "published v1.0.0-rc.4 release (commit a3572ea); listed in scripts/testdata/ailang_release_observed.txt"}
       ],
       "assets": {
         "darwin/arm64": {

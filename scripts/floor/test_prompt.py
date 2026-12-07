@@ -122,7 +122,7 @@ class ArmDiff(unittest.TestCase):
 
 
 REPO = os.environ.get('FLOOR_AILANG_REPO')
-TOOL = os.environ.get('FLOOR_TOOL_BIN', os.path.expanduser('~/.pinned-ailang-tools/v1.0.0-rc.4/ailang'))
+TOOL = os.environ.get('FLOOR_TOOL_BIN', os.path.expanduser('~/.pinned-ailang-tools/v1.0.0-rc.5/ailang'))
 
 
 @unittest.skipUnless(REPO and os.path.isfile(TOOL), 'rig-only: FLOOR_AILANG_REPO and the pinned tool binary')

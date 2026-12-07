@@ -1318,7 +1318,7 @@ protected: not checked — <error>
 protected: none declared
 ```
 
-On the v1.0.0-rc.4 tool pin (as since v0.54.15; re-run by its compatibility gate), `ailang-write` and `ailang-edit` refuse symlink and hard-link
+On the v1.0.0-rc.5 tool pin (as since v0.54.15; re-run by its compatibility gate), `ailang-write` and `ailang-edit` refuse symlink and hard-link
 aliases upstream. They refuse any multiply-linked file, even unprotected ones.
 World's own alias pre-check is not built. `ailang-run` FS aliases are unmeasured on this pin;
 a write through one is detected at the next exec call. An episode can end without that call.
