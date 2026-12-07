@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
 	"github.com/sunholo-data/ailang-world/host/verbs"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 const (
@@ -673,11 +673,11 @@ func readWorktreeDiffStat(ctx context.Context, worktreeDir string, start *store.
 	} else {
 		args = append(args, "HEAD")
 	}
-	out, err := exec.CommandContext(dctx, "git", args...).Output()
+	out, err := worktree.Output(dctx, "git", args)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(out)
 }
 
 var (
