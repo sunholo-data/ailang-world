@@ -29,6 +29,7 @@ const approveHelp = `usage: ailang-worldd approve <request-id> [--db <path>] [--
        ailang-worldd approve <request-id> --webauthn-link [--db <path>] [--credentials-db <path>]
        ailang-worldd approve <request-id> --webauthn-assertion <file> [--db <path>] [--credentials-db <path>]
        ailang-worldd approve <request-id> --await [--await-for <duration>] [--db <path>] [--credentials-db <path>]
+       ailang-worldd approve <request-id> --dismiss [--db <path>] [--credentials-db <path>]
        ailang-worldd approve --list [--decided] [--db <path>] [--credentials-db <path>]
        ailang-worldd approve <request-ref> [--deny] [--daemon <host:port>] [--db <path>] [--credentials-db <path>]
        ailang-worldd approve <request-ref> [--deny] --sign-with <key> [--daemon <host:port>] [--db <path>] [--credentials-db <path>]
@@ -171,6 +172,7 @@ func runApprove(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 	assertion := fs.String("webauthn-assertion", "", "approve with an enrolled passkey's assertion file (no terminal)")
 	await := fs.Bool("await", false, "wait for an approval recorded by the daemon's surface, judge it, and mint (no terminal)")
 	awaitFor := fs.Duration("await-for", 0, "with --await: stop waiting after this long (default: the request's expiry)")
+	dismiss := fs.Bool("dismiss", false, "with a mint request id: dismiss it so it cannot be minted")
 	deny := fs.Bool("deny", false, "with a request ref: deny it instead of approving it")
 	daemonAddr := fs.String("daemon", "", "with a request ref: the daemon serving --db (default: the installed service's address)")
 	expiry := fs.Int64("expiry", 0, "with a request ref and --signature or --webauthn-assertion: the expiry the signed decision message carries")
@@ -188,7 +190,7 @@ func runApprove(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 		return exitUsage
 	}
 	modes := 0
-	for _, on := range []bool{*sigPath != "", *signWith != "", *msgPath != "", *passkeyLink, *assertion != "", *await} {
+	for _, on := range []bool{*sigPath != "", *signWith != "", *msgPath != "", *passkeyLink, *assertion != "", *await, *dismiss} {
 		if on {
 			modes++
 		}
@@ -213,6 +215,9 @@ func runApprove(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 	}
 	if (*deny || *daemonAddr != "" || *expiry != 0) && (*list || !decisionRefPattern.MatchString(positional[0])) { // CD3: they decide a request ref
 		return refuse("--deny, --daemon and --expiry take a Human.Approve request ref (sha256: and 64 hex); a mint request has no deny: it expires")
+	}
+	if *dismiss && (*list || !store.MintRequestIDPattern.MatchString(positional[0])) {
+		return refuse("--dismiss takes a mint request id (mr- and 16 lowercase hex)")
 	}
 	id := ""
 	if !*list {
@@ -281,6 +286,19 @@ func runApprove(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 			}
 		}
 		approveListDecisions(ctx, *db, env.now(), stdout, stderr) // row 201 A4 (design Q2)
+		return exitOK
+	}
+	if *dismiss {
+		_ = ro.Close()
+		wr, err := store.OpenCredentials(credPath)
+		if err != nil {
+			return refuse("cannot open credentials store %s: %v", credPath, err)
+		}
+		defer func() { _ = wr.Close() }()
+		if err := wr.DismissMintRequest(ctx, id, "", "dismissed:cli", env.now()); err != nil {
+			return refuse("cannot dismiss %s: %v", id, err)
+		}
+		fmt.Fprintf(stdout, "dismissed %s\n", id)
 		return exitOK
 	}
 	row, ok, err := ro.MintRequest(ctx, id)

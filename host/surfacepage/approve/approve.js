@@ -176,7 +176,7 @@
 
   const id = (location.pathname.match(/^\/surface\/approve\/(mr-[0-9a-f]{16})$/) || [])[1];
   let card = null, digest = '', message = null, challenge = null, group = null, again = null;
-  const buttons = (on) => { $('go').disabled = !on; $('post-sig').disabled = !on; };
+  const buttons = (on) => { $('go').disabled = !on; $('dismiss').disabled = !on; $('post-sig').disabled = !on; };
   const offer = (label, action) => { again = action; $('again').textContent = label; $('again').hidden = false; $('again').disabled = false; };
   const refuse = (text) => { setState('refused'); $('what').textContent = text; };
 
@@ -231,9 +231,11 @@
     $('what').textContent = `Approve request ${id} for episode ${obj.episode}, expires ${new Date(card.expires * 1000).toLocaleString()}, message hash ${hex(challenge.slice(0, 8))}`;
     if (card.consumed) {
       setState('used');
-      say(`Already used: approved by ${card.approvedBy}.`, false);
+      const by = card.approvedBy || '';
+      say(by.startsWith('dismissed:') ? `Already dismissed (${by}).` : `Already used: approved by ${by}.`, false);
       return;
     }
+    $('dismiss').hidden = false;
     group = (card.passkeys || []).find((p) => p.origin === location.origin) || null;
     if (group) {
       $('go').hidden = false;
@@ -281,7 +283,7 @@
   async function post(body) {
     buttons(false);
     setState('posting');
-    say('Recording the approval…', false);
+    say(body.dismiss ? 'Dismissing the request…' : 'Recording the approval…', false);
     for (let attempt = 0; ; attempt++) {
       let res;
       try {
@@ -299,8 +301,8 @@
         continue;
       }
       if (res.status === 200) {
-        setState('recorded');
-        say(`Approved by ${b.approvedBy}: ${b.next}.`, false);
+        setState(body.dismiss ? 'dismissed' : 'recorded');
+        say(body.dismiss ? `Dismissed (${b.approvedBy}): ${b.next}.` : `Approved by ${b.approvedBy}: ${b.next}.`, false);
         return;
       }
       setState('rejected');
@@ -344,6 +346,7 @@
   }
 
   $('go').addEventListener('click', () => { approvePasskey(); });
+  $('dismiss').addEventListener('click', () => { post({ v: 1, digest, dismiss: true }); });
   $('post-sig').addEventListener('click', () => { post({ v: 1, digest, sshsig: $('sig').value }); });
   $('again').addEventListener('click', () => { if (again) again(); });
   load(); // the daemon serves this page only at /surface/approve/mr-<16 hex>
