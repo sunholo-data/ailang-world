@@ -69,7 +69,8 @@ type logEntryResponse struct {
 }
 
 type logRangeResponse struct {
-	Items []logEntryResponse `json:"items"`
+	Items      []logEntryResponse `json:"items"`
+	NextCursor *int64             `json:"next_cursor,omitempty"`
 }
 
 type registryResponse struct {
@@ -610,22 +611,23 @@ func (d *Daemon) handleLogEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLogRange serves GET /v1/log?from=N&limit=M (Decision 3): the surface's
-// ONLY deliberate N+1.
+// ONLY deliberate N+1, and GET /v1/log?after_entry=N&limit=M for incremental
+// cursor polling over store.LogEntriesAfter.
 //
-// It is a bounded loop over the EXISTING store.GetLogEntry and adds no store
-// method. That is a recorded trade, not an oversight — the alternative is a new
-// range query in the kernel, and M2 declines to grow the kernel for a read the
-// daemon can compose. What makes the trade honest is that it is MEASURED:
-// BenchmarkLogRange runs at limit=100 (the default page) and limit=500 (the
-// clamp max) and both rows are in bench/BASELINE.md, so if the N+1 ever becomes
-// the reason to add a range method, the numbers will say so first.
-//
-// The loop is bounded twice over: by clampLimit (<= 500, the Z3-proven ceiling)
-// and by the first absent index, so a `from` past the end returns an empty item
-// list rather than scanning.
+// When after_entry is omitted, it runs the bounded loop over store.GetLogEntry
+// unchanged (and omits next_cursor). When after_entry is supplied, it queries
+// committed entries with entry_index > after_entry and returns next_cursor
+// (the highest returned entry index, or after_entry when no newer entries exist).
 func (d *Daemon) handleLogRange(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	hasFrom := q.Has("from")
+	hasAfterEntry := q.Has("after_entry")
+	if hasFrom && hasAfterEntry {
+		writeAPIError(w, "BadRequest", "from and after_entry cannot be combined", http.StatusBadRequest)
+		return
+	}
 	from := int64(0)
-	if text := r.URL.Query().Get("from"); text != "" {
+	if text := q.Get("from"); text != "" {
 		parsed, err := strconv.ParseInt(text, 10, 64)
 		if err != nil || parsed < 0 {
 			writeAPIError(w, "BadRequest", "from must be a non-negative integer", http.StatusBadRequest)
@@ -633,8 +635,17 @@ func (d *Daemon) handleLogRange(w http.ResponseWriter, r *http.Request) {
 		}
 		from = parsed
 	}
+	var afterEntry int64
+	if hasAfterEntry {
+		parsed, err := strconv.ParseInt(q.Get("after_entry"), 10, 64)
+		if err != nil || parsed < 0 {
+			writeAPIError(w, "BadRequest", "after_entry must be a non-negative integer", http.StatusBadRequest)
+			return
+		}
+		afterEntry = parsed
+	}
 	requested := 0
-	if text := r.URL.Query().Get("limit"); text != "" {
+	if text := q.Get("limit"); text != "" {
 		parsed, err := strconv.Atoi(text)
 		_ = err // keep the parse result bound in the branch mutation
 		if err != nil {
@@ -649,6 +660,30 @@ func (d *Daemon) handleLogRange(w http.ResponseWriter, r *http.Request) {
 	// at the end), so the error response replaces the page cleanly.
 	ctx, cancel := d.readCtx(r)
 	defer cancel()
+	if hasAfterEntry {
+		entries, err := d.reads.LogEntriesAfter(ctx, afterEntry, limit)
+		if err != nil {
+			if timedOut(ctx, err) {
+				writeReadTimeout(w, d.readDeadline)
+				return
+			}
+			d.writeInternalError(w, r, err)
+			return
+		}
+		items := make([]logEntryResponse, 0, len(entries))
+		nextCursor := afterEntry
+		for _, entry := range entries {
+			items = append(items, logJSON(entry))
+			if entry.Header.EntryIndex > nextCursor {
+				nextCursor = entry.Header.EntryIndex
+			}
+		}
+		writeJSON(w, http.StatusOK, logRangeResponse{
+			Items:      items,
+			NextCursor: &nextCursor,
+		})
+		return
+	}
 	items := make([]logEntryResponse, 0, limit)
 	for offset := 0; offset < limit; offset++ {
 		entry, ok, err := d.reads.GetLogEntry(ctx, from+int64(offset))
