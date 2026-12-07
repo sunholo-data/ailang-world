@@ -174,7 +174,7 @@ func (c *Credentials) ListConsumedMintRequestStartSummaries(ctx context.Context,
   json_extract(CAST(request AS TEXT), '$.model'),
   json_extract(CAST(request AS TEXT), '$.ttl_s')
 FROM mint_requests
-WHERE consumed_at IS NOT NULL AND episode_id > ?
+WHERE consumed_at IS NOT NULL AND credential_id != 'dismissed' AND episode_id > ?
 ORDER BY episode_id, consumed_at DESC
 LIMIT ?;`, after, limit)
 	if err != nil {

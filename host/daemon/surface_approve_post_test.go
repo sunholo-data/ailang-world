@@ -225,3 +225,52 @@ func TestApprovePOSTRecordsAVerifiedPasskey(t *testing.T) {
 		t.Fatalf("requests.json does not show the approver: %s", body)
 	}
 }
+
+func TestSurfaceApproveDismiss(t *testing.T) {
+	a := newApprovalRig(t)
+	row := a.putRequest("mr-00000000000000d1", "w201d", apT0-10)
+	body := []byte(`{"v":1,"digest":"` + row.Digest + `","dismiss":true}`)
+
+	// Wrong digest is refused before writing.
+	bad := []byte(`{"v":1,"digest":"` + strings.Repeat("0", 64) + `","dismiss":true}`)
+	requireRefusal(t, "wrong digest", a.post(row.RequestID, bad), 409, "Conflict")
+
+	// Valid dismiss succeeds and removes it from pending without minting any session.
+	rec := a.post(row.RequestID, body)
+	if rec.Code != 200 {
+		t.Fatalf("dismiss status %d body %s", rec.Code, rec.Body)
+	}
+	var got surfacepage.ApproveRecorded
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Recorded || got.Request != row.RequestID || got.ApprovedBy != "dismissed:surface" {
+		t.Fatalf("dismiss response = %+v", got)
+	}
+	if n, s := a.recordedAndSessions(); n != 0 || s != 0 {
+		t.Fatalf("dismiss wrote %d approvals, %d sessions; want 0 and 0", n, s)
+	}
+	reqs := a.serve("GET", "/surface/requests.json", apLoopback, nil).Body.String()
+	if strings.Contains(reqs, `"pending":[{`) {
+		t.Fatalf("dismissed request still pending: %s", reqs)
+	}
+	if !strings.Contains(reqs, `"approvedBy":"dismissed:surface"`) {
+		t.Fatalf("dismissed request missing from decided: %s", reqs)
+	}
+	// Second dismiss is refused as already consumed, and dismissed requests never project as started episodes.
+	requireRefusal(t, "already dismissed", a.post(row.RequestID, body), 409, "Conflict")
+	ro, err := store.OpenCredentialsReadOnly(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ro.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5e9)
+	defer cancel()
+	starts, err := ro.ListConsumedMintRequestStartSummaries(ctx, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(starts) != 0 {
+		t.Fatalf("dismissed request projected as episode start: %+v", starts)
+	}
+}

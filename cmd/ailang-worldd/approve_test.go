@@ -1212,3 +1212,47 @@ func TestEpisodeStartRequestRefusesWhenSixteenArePending(t *testing.T) {
 		}
 	}
 }
+
+func TestApproveDismissMintRequest(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "world.db")
+	credPath := filepath.Join(dir, store.CredentialsFileName)
+	st, err := store.OpenCredentials(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	row := store.MintRequestRow{
+		RequestID: "mr-00000000000000d2",
+		Request:   []byte(`{"schema":"world/mint-request/v1","episode":"ep-dismiss"}`),
+		Digest:    strings.Repeat("a", 64),
+		Challenge: strings.Repeat("b", 64),
+		EpisodeID: "ep-dismiss",
+		CreatedAt: approveT0 - 10,
+		ExpiresAt: approveT0 + 590,
+	}
+	if err := st.PutMintRequest(ctx, row, approveT0); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	var stdout, stderr bytes.Buffer
+	var opened bool
+	env := approveEnv(nil, &opened, func() int64 { return approveT0 })
+	if code := runApprove([]string{row.RequestID, "--dismiss", "--db", dbPath}, &stdout, &stderr, env); code != exitOK {
+		t.Fatalf("rc %d stderr %s", code, stderr.String())
+	}
+	if opened {
+		t.Fatal("--dismiss opened a terminal")
+	}
+	if !strings.Contains(stdout.String(), "dismissed "+row.RequestID) {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	// Second dismiss refuses.
+	stdout.Reset()
+	stderr.Reset()
+	if code := runApprove([]string{row.RequestID, "--dismiss", "--db", dbPath}, &stdout, &stderr, env); code == exitOK {
+		t.Fatalf("second dismiss succeeded: %s", stdout.String())
+	}
+}

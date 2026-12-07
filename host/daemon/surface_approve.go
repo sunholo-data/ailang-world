@@ -273,6 +273,30 @@ func (d *Daemon) handleSurfaceApprove(w http.ResponseWriter, r *http.Request, o 
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "the request changed since the card was shown; reload it")
 		return
 	}
+	if body.Dismiss {
+		wr, err := store.OpenCredentials(d.credentialsPath) // R13: non-waiting, closed at once
+		if err != nil {
+			d.approvalStoreError(w, r, err)
+			return
+		}
+		err = wr.DismissMintRequest(ctx, id, row.Digest, "dismissed:surface", d.approveNow())
+		_ = wr.Close()
+		switch {
+		case isRequestRace(err):
+			writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+" changed while it was dismissed: "+err.Error())
+		case err != nil:
+			d.approvalStoreError(w, r, err)
+		default:
+			writeApprovalJSON(w, http.StatusOK, surfacepage.ApproveRecorded{
+				V:          1,
+				Recorded:   true,
+				Request:    id,
+				ApprovedBy: "dismissed:surface",
+				Next:       "request dismissed; nothing will be minted",
+			})
+		}
+		return
+	}
 	challenge, _ := hex.DecodeString(row.Challenge) // R10 (the table's CHECK holds it to 64 characters)
 	if len(challenge) != 32 {
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+"'s stored challenge is not 64 hex; make a new request")

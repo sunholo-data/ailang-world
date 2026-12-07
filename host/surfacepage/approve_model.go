@@ -200,19 +200,20 @@ func RequestCard(r StoredRequest, passkeys []CardPasskey) Card {
 }
 
 // ApproveBody is a POST /surface/approve/{id} body: v 1, the digest the page displayed, and
-// exactly one of a WebAuthn assertion envelope (A2 §2.7) and an armored SSHSIG.
+// exactly one of a WebAuthn assertion envelope (A2 §2.7), an armored SSHSIG, or dismiss: true.
 type ApproveBody struct {
 	V        int             `json:"v"`
 	Digest   string          `json:"digest"`
 	WebAuthn json.RawMessage `json:"webauthn"`
 	SSHSIG   *string         `json:"sshsig"`
+	Dismiss  bool            `json:"dismiss,omitempty"`
 }
 
 // ErrApproveBody refuses a body that is not ApproveBody's grammar (R6).
-var ErrApproveBody = errors.New("the body is not {\"v\":1,\"digest\":<64 hex>} with exactly one of webauthn and sshsig")
+var ErrApproveBody = errors.New("the body is not {\"v\":1,\"digest\":<64 hex>} with exactly one of webauthn, sshsig, or dismiss")
 
 // ParseApproveBody is R6's grammar: strict JSON (no unknown field, exactly one value), v 1,
-// exactly one format, the digest 64 lowercase hex.
+// exactly one action, the digest 64 lowercase hex.
 func ParseApproveBody(b []byte) (ApproveBody, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -223,11 +224,21 @@ func ParseApproveBody(b []byte) (ApproveBody, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return ApproveBody{}, fmt.Errorf("%w: more than one JSON value", ErrApproveBody)
 	}
+	actions := 0
+	if body.WebAuthn != nil {
+		actions++
+	}
+	if body.SSHSIG != nil {
+		actions++
+	}
+	if body.Dismiss {
+		actions++
+	}
 	switch {
 	case body.V != 1:
 		return ApproveBody{}, fmt.Errorf("%w: v is %d", ErrApproveBody, body.V)
-	case (body.WebAuthn != nil) == (body.SSHSIG != nil):
-		return ApproveBody{}, fmt.Errorf("%w: it has %s", ErrApproveBody, map[bool]string{true: "both", false: "neither"}[body.SSHSIG != nil])
+	case actions != 1:
+		return ApproveBody{}, fmt.Errorf("%w: it has %s", ErrApproveBody, map[bool]string{true: "both", false: "neither"}[actions > 1])
 	case !lowerHex64(body.Digest):
 		return ApproveBody{}, fmt.Errorf("%w: digest is not 64 lowercase hex", ErrApproveBody)
 	}

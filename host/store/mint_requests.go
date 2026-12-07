@@ -411,3 +411,73 @@ func classifyConsume(ctx context.Context, tx *sql.Tx, rc RequestConsume, at int6
 	}
 	return fmt.Errorf("store: mint request %s: the guarded update changed %d rows", rc.ID, changed)
 }
+
+// DismissedCredentialID is the sentinel stored in mint_requests.credential_id
+// when an operator dismisses a pending mint request instead of minting it.
+const DismissedCredentialID = "dismissed"
+
+// DismissMintRequest marks a live, unconsumed mint request as dismissed so it
+// disappears from PendingMintRequests, cannot be minted, and wakes up any
+// waiting `approve --await` caller. When digest is non-empty, the stored
+// digest must also match.
+func (c *Credentials) DismissMintRequest(ctx context.Context, id, digest, dismissedBy string, now int64) error {
+	if err := requireDeadline(ctx); err != nil {
+		return err
+	}
+	if c.version < mintRequestsSchemaVersion {
+		return &OlderCredentialsStoreError{Path: c.display, Version: c.version, Need: mintRequestsSchemaVersion, Feature: "mint requests"}
+	}
+	if !MintRequestIDPattern.MatchString(id) || dismissedBy == "" || now <= 0 {
+		return errors.New("store: dismiss mint request needs a valid id, dismissed_by and positive timestamp")
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: dismiss mint request: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var res sql.Result
+	if digest != "" {
+		res, err = tx.ExecContext(ctx,
+			`UPDATE mint_requests SET consumed_at = ?, approved_by = ?, credential_id = ?
+			 WHERE request_id = ? AND digest = ? AND consumed_at IS NULL AND expires_at > ?`,
+			now, dismissedBy, DismissedCredentialID, id, digest, now)
+	} else {
+		res, err = tx.ExecContext(ctx,
+			`UPDATE mint_requests SET consumed_at = ?, approved_by = ?, credential_id = ?
+			 WHERE request_id = ? AND consumed_at IS NULL AND expires_at > ?`,
+			now, dismissedBy, DismissedCredentialID, id, now)
+	}
+	if err != nil {
+		return fmt.Errorf("store: dismiss mint request: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: dismiss mint request: rows: %w", err)
+	}
+	if n != 1 {
+		var storedDigest string
+		var expAt int64
+		var consumed bool
+		qerr := tx.QueryRowContext(ctx, `SELECT digest, expires_at, consumed_at IS NOT NULL FROM mint_requests WHERE request_id = ?`, id).
+			Scan(&storedDigest, &expAt, &consumed)
+		if errors.Is(qerr, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %s", ErrRequestUnknown, id)
+		}
+		if qerr != nil {
+			return fmt.Errorf("store: dismiss mint request: classify: %w", qerr)
+		}
+		switch {
+		case consumed:
+			return fmt.Errorf("%w: %s", ErrRequestConsumed, id)
+		case now >= expAt:
+			return fmt.Errorf("%w: %s", ErrRequestExpired, id)
+		case digest != "" && storedDigest != digest:
+			return fmt.Errorf("%w: %s", ErrRequestDigestChanged, id)
+		}
+		return fmt.Errorf("store: dismiss mint request %s: updated %d rows", id, n)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: dismiss mint request: commit: %w", err)
+	}
+	return nil
+}
