@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 41 || ailFiles != 39 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 41 / 39", files, ailFiles)
+	if files != 42 || ailFiles != 40 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 42 / 40", files, ailFiles)
 	}
 	return nil
 }

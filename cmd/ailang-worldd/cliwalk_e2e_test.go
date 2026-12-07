@@ -215,7 +215,7 @@ func TestCLIAgainstSeToolsDaemon(t *testing.T) {
 	t.Logf("$ ailang-worldd tools list --session <file>")
 	code, stdout, stderr := runCLI(t, r.url, "tools", "list", "--session", r.session)
 	t.Logf("%s", stdout)
-	if code != exitOK || !strings.HasSuffix(stdout, "12 tool(s)\n") {
+	if code != exitOK || !strings.HasSuffix(stdout, "13 tool(s)\n") {
 		t.Fatalf("AC1.3 tools list: exit %d %q %q", code, stdout, stderr)
 	}
 	var names []string
