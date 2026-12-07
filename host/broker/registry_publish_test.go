@@ -1233,7 +1233,7 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// (go env, uv python find) through host/toolprobe's one exec site.
 		"host/toolprobe/toolprobe.go": {driveToolprobeOutput},
 		"host/checkrun/checkrun.go":   {driveCheckrun},
-		"host/agentrun/agentrun.go":   {driveAgentrun, driveAgentrunWorker},
+		"host/agentrun/agentrun.go":   {driveAgentrun, driveAgentrunWorker, driveAgentrunDetached},
 		// Row 201 A1b sprint 4: `approve --sign-with` runs ssh-keygen -Y sign through
 		// host/sshsign's one site.
 		"host/sshsign/sshsign.go": {driveSSHSign},
@@ -2759,6 +2759,31 @@ func driveAgentrun(t *testing.T, probe string) {
 	defer errout.Close()
 	if r, err := agentrun.Run(boundedTestContext(t), []string{probe}, dir, childenv.Scrubbed(os.Environ()), out, errout, probeRunCap); err != nil || r.ExitCode != 0 {
 		t.Fatalf("agentrun.Run via the probe: %+v, %v", r, err)
+	}
+}
+
+func driveAgentrunDetached(t *testing.T, probe string) {
+	t.Helper()
+	logPath := filepath.Join(t.TempDir(), "detached.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatalf("open detached log: %v", err)
+	}
+	defer logFile.Close()
+	cmd, err := agentrun.StartDetached(probe, nil, logFile)
+	if err != nil {
+		t.Fatalf("agentrun.StartDetached via the probe: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("detached probe: %v", err)
+		}
+	case <-time.After(probeRunCap):
+		_ = cmd.Process.Kill()
+		t.Fatal("detached probe timed out")
 	}
 }
 

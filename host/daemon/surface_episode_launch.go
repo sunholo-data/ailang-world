@@ -10,13 +10,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
@@ -56,12 +55,8 @@ func defaultEpisodeLauncher(req episodeLaunchExec) error {
 	if err != nil {
 		return fmt.Errorf("open launch log %s: %w", req.LogPath, err)
 	}
-	cmd := exec.Command(req.Binary, req.Args...)
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	cmd, err := agentrun.StartDetached(req.Binary, req.Args, logFile)
+	if err != nil {
 		_ = logFile.Close()
 		return fmt.Errorf("start episode launcher: %w", err)
 	}
