@@ -1,0 +1,1818 @@
+{
+  "design_doc": "design_docs/planned/w-package-scoped-grants.md",
+  "design_revision": "r2",
+  "queue_row": 291,
+  "phase": "sprint-plan",
+  "iteration": 494,
+  "sprint": "S2c",
+  "sprint_number": 2,
+  "sprint_id": "w-package-scoped-grants-s2c",
+  "sprint_plan": "design_docs/planned/w-package-scoped-grants-s2c-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "4ed2a9d87b1f343b9d03da73bd35b203044d692e",
+  "previous_sprint": "w-package-scoped-grants-s2b",
+  "executor_form": "Seven cumulative checkpoints, one 30-minute executor run and at most 250 changed lines per checkpoint. M1 is B9 test-only and at most 150 changed lines. No Git writes.",
+  "cap_changed_lines": 1500,
+  "outcome": "A",
+  "gate": "See named gates and measured baselines. Controller resolves all PENDING-OUTSIDE legs on the base, then repeats as required before every subsequent executor. All four public cut arms remain closed through M7.",
+  "outcome_reason": "Default A using the pinned child. 1,337 changed lines stage scoped dispatch, ledger and replay. Measured full estimate of 1,821 exceeds the 1,500-line cap. S2d D2 enables together after D1 fixtures and rollout documentation; installed activation stays attended.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "B9 test witnesses",
+      "files": 4,
+      "added": 138,
+      "deleted": 8,
+      "changed_lines_cumulative": 146,
+      "increment": 146,
+      "unfiltered_lines": 146,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut b9 authority physical compile vet vet-linux fmt-M1 cli-package floor trial. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs default-tmp and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "cmd/ailang-worldd/session_new_package_test.go",
+        "host/authority/package_mint_test.go",
+        "host/broker/package_scope_tool_test.go",
+        "host/transitionreg/transitionreg_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Descriptor shape and private bound invocation",
+      "files": 5,
+      "added": 159,
+      "deleted": 17,
+      "changed_lines_cumulative": 322,
+      "increment": 176,
+      "unfiltered_lines": 176,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut bind b9 rats compile vet vet-linux fmt-M2. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs the required whole touched packages and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/broker/confined.go",
+        "host/broker/broker.go",
+        "host/transitionreg/transitionreg.go",
+        "host/broker/package_scope_dispatch_test.go",
+        "host/authority/package_mint_callers_test.go"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Missing Write suffix and typed child refusal",
+      "files": 6,
+      "added": 138,
+      "deleted": 15,
+      "changed_lines_cumulative": 475,
+      "increment": 153,
+      "unfiltered_lines": 153,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut b9 physical rats child-probe compile vet vet-linux fmt-M3 cli-package floor trial. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs default-tmp ci-real and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/broker/package_scope_preflight.go",
+        "host/broker/package_scope_preflight_test.go",
+        "host/broker/package_scope_tool.go",
+        "host/broker/package_scope_tool_test.go",
+        "host/broker/failure.go",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "Trusted daemon registry, isolated policy and lazy read",
+      "files": 5,
+      "added": 210,
+      "deleted": 9,
+      "changed_lines_cumulative": 694,
+      "increment": 219,
+      "unfiltered_lines": 219,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut physical authority rats compile vet vet-linux fmt-M4 cli-package floor trial. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs default-tmp ci-real and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/daemon/workspace_package.go",
+        "host/daemon/workspace.go",
+        "host/broker/package_scope_tool.go",
+        "host/daemon/workspace_package_test.go",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Concrete spend and effect provenance",
+      "files": 5,
+      "added": 197,
+      "deleted": 13,
+      "changed_lines_cumulative": 904,
+      "increment": 210,
+      "unfiltered_lines": 210,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut bind ledger physical rats compile vet vet-linux fmt-M5. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs the required whole touched packages and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/broker/broker.go",
+        "host/broker/record.go",
+        "host/broker/package_scope_tool.go",
+        "host/broker/package_scope_ledger_test.go",
+        "host/coordinator/package_scope_a2a_test.go"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "Captured registry and archived descriptor validation",
+      "files": 6,
+      "added": 191,
+      "deleted": 14,
+      "changed_lines_cumulative": 1109,
+      "increment": 205,
+      "unfiltered_lines": 205,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut bind ledger census rats compile vet vet-linux fmt-M6. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs the required whole touched packages and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/transitionreg/transitionreg.go",
+        "host/coordinator/coordinator.go",
+        "host/coordinator/plan.go",
+        "host/coordinator/effectful.go",
+        "host/coordinator/package_scope_archive.go",
+        "host/coordinator/package_scope_archive_test.go"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "Staged selector replay and legacy compatibility",
+      "files": 5,
+      "added": 211,
+      "deleted": 17,
+      "changed_lines_cumulative": 1337,
+      "increment": 228,
+      "unfiltered_lines": 228,
+      "sketch_lines": 0,
+      "executor_fence": "Run fast gate keys cut ledger authority rats compile vet vet-linux fmt-M7 comments law-inventory. Apply owned mutants runnable in the sandbox.",
+      "commit_fence": "Controller repeats blocked fast legs and runs default-tmp ci-unset ci-race-unset ci-real build repo-vet whole sockets verify-ail and outside mutants. Review incremental numstat and exact paths before the next executor.",
+      "changed_files": [
+        "host/broker/broker.go",
+        "host/broker/confined.go",
+        "host/coordinator/package_scope_replay.go",
+        "host/coordinator/effectful.go",
+        "host/coordinator/package_scope_replay_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "B9-CENSUS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^census\\-changed\\-after\\-prompt$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — !slices.Equal(census, latest) → false",
+      "marker": "CLI reviewed-census refusal; no new state after the injected unrelated reservation",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-INODE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^worktree\\-inode\\-changed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — !os.SameFile(worktree, current) → false",
+      "marker": "Same-name linked replacement refuses at writer seam; unchanged relocated package parent and store",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-LATE-GIT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^git\\-marker\\-lost\\-after\\-prompt$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — openWriter's !isGitWorktree(r.dir) → false",
+      "marker": "Writer recheck refuses with original directory inode; no leaf or token",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-EARLY-GIT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^git\\-marker\\-lost\\-before\\-review$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — initial guard's !isGitWorktree(r.dir) → false",
+      "marker": "Controller runs outside if sandbox denies the fixture. Exact linked-Git refusal before opening tty; no additional state changes",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-OUT-MODE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^out\\-privacy\\-changed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — deliver's info.Mode().Perm()&0o077 != 0 → false",
+      "marker": "Delivery privacy error; approved leaf and reservation durable, new credential revoked, token absent",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-PRESET",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^preset\\-forbidden$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — preset != \"\" → false",
+      "marker": "Exact no-preset refusal before tty with no state changes",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-NO-SCOPE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^explicit\\-package\\-required$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — scope == \"\" → false",
+      "marker": "Explicit scope refusal before tty and no state changes",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-EXCL",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageTokenFileExclusive",
+      "selector": "^TestPackageTokenFileExclusive$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go — os.O_WRONLY|os.O_CREATE|os.O_EXCL → os.O_WRONLY|os.O_CREATE",
+      "marker": "Direct opener returns os.ErrExist and existing bytes and mode survive",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-CANONICAL",
+      "pkg": "host/transitionreg",
+      "name": "TestDecodeRevisionCanonical",
+      "selector": "^TestDecodeRevisionCanonical$/^typed\\-decode\\-skew$",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/codec.go — !bytes.Equal(canonical, reencoded) → false; both fault legs perturb d.Access.Cost after decode",
+      "marker": "See the paired typed decode fault protocol. Exact canonical error versus zero error in the same skewed build; unskewed round-trip positive",
+      "covers": [
+        "host/transitionreg/codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-REVIEW",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^review\\-changed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — review != approved.review → false",
+      "marker": "Authority review-change reason, not the later Create parent-identity error; both parents and store unchanged",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "B9-FINAL-TYPE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$/^delete\\-final\\-directory$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — (final && !info.Mode().IsRegular()) → false",
+      "marker": "Run with pinned tool and prove PASS on restore. UnverifiedPath with exact unchanged sentinel and zero summary or mutation spawns",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CALLER",
+      "pkg": "host/authority",
+      "name": "TestPackageMintCallerCensus",
+      "selector": "^TestPackageMintCallerCensus$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/mint.go — inject a reference to MintStagedPackageWorker from generic authority Mint (use an imported alias at the additional CLI test site if needed)",
+      "marker": "Unexpected reference reported with owner and position; existing sole allowed owner found",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CALLER-PATH",
+      "pkg": "host/authority",
+      "name": "TestPackageMintCallerCensus",
+      "selector": "^TestPackageMintCallerCensus$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go — inject a reference to runStagedPackageSessionNew before D2",
+      "marker": "Reachability reference appears in the wrong checkpoint; staged adapter positive found",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DESC-ID",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^unlisted\\-id$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — validateFileSelector default branch returns nil",
+      "marker": "Typed shape rejection and unchanged archive snapshot; adjacent ailang-delete still validates",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DESC-ACCESS",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^access\\-effect\\-and\\-cost$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — m.Access != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 0}) → false",
+      "marker": "Each mismatch at access refuses independently",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DESC-DECLARED",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^declared\\-triple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — m.Declared[0] != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 1}) → false",
+      "marker": "Wrong scope/effect/cost each refuses even when access is selector",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DESC-ARITY",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^extra\\-declaration$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — len(m.Declared) != 1 → len(m.Declared) == 0",
+      "marker": "Extra declaration refuses without a bound descriptor",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "DESC-CONCRETE",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^concrete\\-and\\-alias$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/transitionreg.go — remove staged requirement check for IsReservedGrantScope(scope) && scope != \"worktree-file\"",
+      "marker": "Concrete and alias bytes refuse in access and declarations; state unchanged",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "BIND-TRIPLE",
+      "pkg": "host/broker",
+      "name": "TestPackageStagedSelectorDispatch",
+      "selector": "^TestPackageStagedSelectorDispatch$/^original\\-triple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — skip checkDeclared(req) in the private selector path",
+      "marker": "Effect, cost and caller scope mutations separately refused before handler/ledger",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "BIND-SELECTION",
+      "pkg": "host/broker",
+      "name": "TestPackageStagedSelectorDispatch",
+      "selector": "^TestPackageStagedSelectorDispatch$/^concrete\\-grant$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — req.Scope = scope → req.Scope = \"worktree\"",
+      "marker": "Worker exact tuple and positive lead request reach their distinct paths, no broadened spend",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "BIND-BUDGET",
+      "pkg": "host/broker",
+      "name": "TestPackageStagedSelectorDispatch",
+      "selector": "^TestPackageStagedSelectorDispatch$/^exhausted$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — bypass decision.Allowed after binding the concrete tuple",
+      "marker": "Exact budget refusal and no child, intent or debit",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "WRITE-SUFFIX",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$/^first\\-write\\-with\\-missing\\-suffix$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — permit ENOENT only at final component, dropping op == \"write\" for intermediate absence",
+      "marker": "Run with pinned tool and prove PASS on restore. New leaf gains src/x.ail exactly once in the package frame",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "SUFFIX-NESTED",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$/^missing\\-suffix\\-veto$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — return at first permitted ENOENT before checking remaining reserved roots and final manifest",
+      "marker": "Independent folded reserved root and nested-manifest denials; full suffix absent",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "SUFFIX-FOLD",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$/^missing\\-suffix\\-fold$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — skip packageExactEntry on first missing component in existing parent",
+      "marker": "Injected folded DirEntry invalidates the first candidate on insensitive or sensitive hosts; unchanged",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "SUFFIX-PROTECTED",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$/^missing\\-suffix\\-protected$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — skip matchProtected for a prospective suffix",
+      "marker": "Protected reason and no child/write on proposed path",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "SUFFIX-OP",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$/^edit\\-delete\\-missing\\-parent$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go — op == \"write\" → true in the intermediate ENOENT allowance only",
+      "marker": "Edit and Delete retain UnverifiedPath with all missing paths absent",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "TYPED-REFUSAL",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$/^typed\\-refusal$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/failure.go — remove PackageScopeDenied from failureClasses",
+      "marker": "Run with pinned tool and prove PASS on restore. Exact bounded failure class with unchanged file and zero children",
+      "covers": [
+        "host/broker/failure.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "FRAME-REWRITE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$/^first\\-write\\-with\\-missing\\-suffix$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go — fields[\"path\"], _ = json.Marshal(remainder) → fields[\"path\"], _ = json.Marshal(in.requestPath)",
+      "marker": "Run with pinned tool and prove PASS on restore. No double prefix; exact leaf-relative path and bytes",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-ROOT",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^module\\-root$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — replace effective sandboxRoot result with worktree unconditionally",
+      "marker": "Run with pinned tool and prove PASS on restore. Incompatible override admitted only to a one-unit failure; no summary or file",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-ROW",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^reservation\\-recheck$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — reuse cached reservation rather than current matching durable census row",
+      "marker": "Run with pinned tool and prove PASS on restore. Changed/missing scope identity refuses with zero new spawns and unchanged tree",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-HANDLER",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^worker\\-and\\-lead$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — map scoped Write/Delete to the existing worktree family handler",
+      "marker": "Run with pinned tool and prove PASS on restore. Scoped sibling path refuses and positive mutations are rooted distinctly",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-KEY",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^worker\\-and\\-lead$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — drop canonical scope from the (episode, scope) private handler and policy/cache key",
+      "marker": "Run with pinned tool and prove PASS on restore. Sibling policy/cache roots remain distinct and each only mutates its own target",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-LAZY",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^module\\-root$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — construct ailangFamily eagerly for the worker's read/discovery route",
+      "marker": "Run with pinned tool and prove PASS on restore. No legacy constructor summary on unrelated denied scoped mutation",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "DAEMON-VISIBILITY",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedDispatch",
+      "selector": "^TestPackageScopedDispatch$/^no\\-process\\-handler$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace_package.go — attach process handler at worker registry construction",
+      "marker": "Run with pinned tool and prove PASS on restore. No process/collect handler; ledger, tree and launches unchanged",
+      "covers": [
+        "host/daemon/workspace_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "SPEND-KEY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$/^concrete\\-spend\\-seed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go — Scope: seeded[i].Scope → Scope: \"worktree\" within seedGrants",
+      "marker": "Two workers and lead get separate mutation balances; renewal inherits existing scope debits",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "LEDGER-SCOPE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedLedger",
+      "selector": "^TestPackageScopedLedger$/^intent\\-and\\-original\\-request$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — Scope: req.Scope → Scope: \"worktree\" only in the selector effect intent",
+      "marker": "Durable intent and recorded exact debit keyed by canonical scope",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "LEDGER-ORDER",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedLedger",
+      "selector": "^TestPackageScopedLedger$/^intent\\-and\\-original\\-request$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — move AppendNextEffectIntent below handler.Execute in scoped path",
+      "marker": "Handler observes durable one-unit intent at entry; refused mutation unchanged",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "LEDGER-REQUEST",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedLedger",
+      "selector": "^TestPackageScopedLedger$/^intent\\-and\\-original\\-request$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — requestObject(req, payload) passed the rewritten child payload for the scoped path",
+      "marker": "Stored request bytes and hash require original worktree path",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "LEDGER-REMAINDER",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedLedger",
+      "selector": "^TestPackageScopedLedger$/^intent\\-and\\-original\\-request$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/record.go — omit the new optional recorded resolved remainder in EncodeRecord",
+      "marker": "Exact child frame survives durable decode and legacy bytes match existing golden",
+      "covers": [
+        "host/broker/record.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "LEDGER-REFUSAL",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedLedger",
+      "selector": "^TestPackageScopedLedger$/^refused\\-with\\-debit$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — omit Failure: reason on the scoped failed effect record",
+      "marker": "One failed outcome and one-unit spend, PackageScopeDenied at the broker output and no source changes",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "ARCHIVE-LIVE-HEAD",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayArchivedDescriptor",
+      "selector": "^TestPackageScopedReplayArchivedDescriptor$/^moved\\-live\\-head$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/transitionreg.go — use GetRegistryHead instead of immutable ref on historical read",
+      "marker": "Historical positive control succeeds with the original ref; current head read counter stays zero",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "ARCHIVE-HASH",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayArchivedDescriptor",
+      "selector": "^TestPackageScopedReplayArchivedDescriptor$/^hash\\-and\\-kind$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/transitionreg.go — omit recomputed hash or stored ref equality in the historical object loader",
+      "marker": "Wrong bytes/hash and wrong semantic/interface identity fail before parsing or mutation",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "ARCHIVE-TUPLE",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayArchivedDescriptor",
+      "selector": "^TestPackageScopedReplayArchivedDescriptor$/^descriptor\\-fields$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/package_scope_archive.go — omit the corresponding equality to receipt ID, source, interpreter, epoch, access or declaration",
+      "marker": "Each mismatch independently refuses with unchanged head/effects; matching archive accepted",
+      "covers": [
+        "host/coordinator/package_scope_archive.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "ARCHIVE-CAPTURE",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayArchivedDescriptor",
+      "selector": "^TestPackageScopedReplayArchivedDescriptor$/^record\\-ref$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/plan.go — omit selector invocation's RegistryRef from the encoded recordV2",
+      "marker": "Record carries captured hash only for selector plans and old record bytes stay stable",
+      "covers": [
+        "host/coordinator/plan.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-LOOKUP",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayOriginalRequestRef",
+      "selector": "^TestPackageScopedReplayOriginalRequestRef$/^missing\\-object$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — skip GetObject(ctx, rec.RequestRef) in selector replay",
+      "marker": "Missing original object fails before outcome or ledger movement",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-KIND",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayOriginalRequestRef",
+      "selector": "^TestPackageScopedReplayOriginalRequestRef$/^wrong\\-kind$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — omit EffectRequestV1 semantic/interface check in selector replay",
+      "marker": "Wrong object type fails without receipt changes",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-BYTES",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayOriginalRequestRef",
+      "selector": "^TestPackageScopedReplayOriginalRequestRef$/^changed\\-hash\\-and\\-bytes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go — drop exact requestObject(req, originalPayload) bytes/ref comparison",
+      "marker": "Different valid object and altered raw bytes each fail; original path still succeeds",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-FRAME",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayOriginalRequestRef",
+      "selector": "^TestPackageScopedReplayOriginalRequestRef$/^worktree\\-frame$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/package_scope_replay.go — compare historical remainder to a re-encoded child payload instead of original plan path and concrete scope",
+      "marker": "Archived original path accepted and incoherent remainder refused, ledger unchanged",
+      "covers": [
+        "host/coordinator/package_scope_replay.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-SCOPE",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedConcurrentBudgetReplay",
+      "selector": "^TestPackageScopedConcurrentBudgetReplay$/^illegal\\-concrete\\-tuple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/package_scope_replay.go — bypass PackageEffectSelectable effect/scope validation",
+      "marker": "Illegal concrete selector target rejected before seed/consume; unchanged state",
+      "covers": [
+        "host/coordinator/package_scope_replay.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-PREFLIGHT",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedConcurrentBudgetReplay",
+      "selector": "^TestPackageScopedConcurrentBudgetReplay$/^removed\\-live\\-state$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/package_scope_replay.go — consult physical preflight before accepting recorded package refusal",
+      "marker": "Historical typed refusal and one-unit accounting replay after tree and credentials are gone",
+      "covers": [
+        "host/coordinator/package_scope_replay.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M7",
+      "id": "REPLAY-LEGACY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayLegacyPlan",
+      "selector": "^TestPackageScopedReplayLegacyPlan$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go — route selector-free archived plan through mandatory new archive/request validation",
+      "marker": "Actual historical committed output is recovered unchanged without the new fields",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "iteration_494": {
+      "plan_status": "FINAL",
+      "estimated_changed_lines": 1337,
+      "full_outline_changed_lines": 1821,
+      "remaining_s2d_changed_lines": 484,
+      "measured_baseline": {
+        "base_commit": "4ed2a9d87b1f343b9d03da73bd35b203044d692e",
+        "prompt": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/prompt.log"
+        },
+        "cut": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/cut.log"
+        },
+        "b9": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/b9.log"
+        },
+        "bind": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/bind.log"
+        },
+        "authority": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/authority.log"
+        },
+        "physical": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/physical.log"
+        },
+        "ledger": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/ledger.log"
+        },
+        "census": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/census.log"
+        },
+        "rats": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.rgjPRj/base/rats.log"
+        },
+        "sockets": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.bJ5S30/base/sockets.log"
+        },
+        "default-tmp": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/default-tmp.log"
+        },
+        "child-probe": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.qs1XQL/base/child-probe.log"
+        },
+        "verify-ail": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.yAqKYP/base/verify-ail.log"
+        },
+        "ail-write-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-write-check.log"
+        },
+        "ail-write-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-write-verify.log"
+        },
+        "ail-write-test": {
+          "rc": 0,
+          "existing_tests_passed": 36,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-write-test.log"
+        },
+        "ail-edit-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-edit-check.log"
+        },
+        "ail-edit-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-edit-verify.log"
+        },
+        "ail-edit-test": {
+          "rc": 0,
+          "existing_tests_passed": 37,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-edit-test.log"
+        },
+        "ail-delete-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-delete-check.log"
+        },
+        "ail-delete-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-delete-verify.log"
+        },
+        "ail-delete-test": {
+          "rc": 0,
+          "existing_tests_passed": 41,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ail-delete-test.log"
+        },
+        "floor": {
+          "rc": 1,
+          "existing_tests_passed": 169,
+          "existing_tests_skipped": 5,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.bJ5S30/base/floor.log"
+        },
+        "trial": {
+          "rc": 1,
+          "existing_tests_passed": 48,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.bJ5S30/base/trial.log"
+        },
+        "fmt": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "RED AT BASE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.jmtsed/base/fmt.log"
+        },
+        "fmt-M1": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M1.log"
+        },
+        "fmt-M2": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M2.log"
+        },
+        "fmt-M3": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M3.log"
+        },
+        "fmt-M4": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M4.log"
+        },
+        "fmt-M5": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M5.log"
+        },
+        "fmt-M6": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M6.log"
+        },
+        "fmt-M7": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-M7.log"
+        },
+        "fmt-D1": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-D1.log"
+        },
+        "fmt-D2": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "RED AT BASE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/fmt-D2.log"
+        },
+        "build": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.jmtsed/base/build.log"
+        },
+        "compile": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.jmtsed/base/compile.log"
+        },
+        "vet": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.jmtsed/base/vet.log"
+        },
+        "vet-linux": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.jmtsed/base/vet-linux.log"
+        },
+        "repo-vet": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/repo-vet.log"
+        },
+        "cli-package": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.xg7zgG/base/cli-package.log"
+        },
+        "whole": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/whole.log"
+        },
+        "comments": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.LDUy4n/base/comments.log"
+        },
+        "law-inventory": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/law-inventory.log"
+        },
+        "census-scan": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.LDUy4n/base/census-scan.log"
+        },
+        "help": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.z34QnP/base/help.log"
+        },
+        "ci-unset": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.sb1Yh4/base/ci-unset.log"
+        },
+        "ci-race-unset": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.A3O5Y3/base/ci-race-unset.log"
+        },
+        "ci-real": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.FyhG2Q/base/ci-real.log"
+        },
+        "flake-receipt": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-receipt.log"
+        },
+        "flake-bind": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-bind.log"
+        },
+        "flake-confirm": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-confirm.log"
+        },
+        "flake-flow": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-flow.log"
+        },
+        "flake-delegate": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-delegate.log"
+        },
+        "flake-notice": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-notice.log"
+        },
+        "flake-decide": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-decide.log"
+        },
+        "flake-port": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/gates.R4YUQA/base/flake-port.log"
+        }
+      },
+      "mutation_profiles": {
+        "B9-CENSUS": "fast",
+        "B9-INODE": "fast",
+        "B9-LATE-GIT": "fast",
+        "B9-EARLY-GIT": "outside",
+        "B9-OUT-MODE": "fast",
+        "B9-PRESET": "fast",
+        "B9-NO-SCOPE": "fast",
+        "B9-EXCL": "fast",
+        "B9-CANONICAL": "coupled",
+        "B9-REVIEW": "fast",
+        "B9-FINAL-TYPE": "real-binary",
+        "CALLER": "fast",
+        "CALLER-PATH": "fast",
+        "DESC-ID": "fast",
+        "DESC-ACCESS": "fast",
+        "DESC-DECLARED": "fast",
+        "DESC-ARITY": "fast",
+        "DESC-CONCRETE": "fast",
+        "BIND-TRIPLE": "fast",
+        "BIND-SELECTION": "fast",
+        "BIND-BUDGET": "fast",
+        "WRITE-SUFFIX": "real-binary",
+        "SUFFIX-NESTED": "fast",
+        "SUFFIX-FOLD": "fast",
+        "SUFFIX-PROTECTED": "fast",
+        "SUFFIX-OP": "fast",
+        "TYPED-REFUSAL": "real-binary",
+        "FRAME-REWRITE": "real-binary",
+        "DAEMON-ROOT": "real-binary",
+        "DAEMON-ROW": "real-binary",
+        "DAEMON-HANDLER": "real-binary",
+        "DAEMON-KEY": "real-binary",
+        "DAEMON-LAZY": "real-binary",
+        "DAEMON-VISIBILITY": "real-binary",
+        "SPEND-KEY": "fast",
+        "LEDGER-SCOPE": "fast",
+        "LEDGER-ORDER": "fast",
+        "LEDGER-REQUEST": "fast",
+        "LEDGER-REMAINDER": "fast",
+        "LEDGER-REFUSAL": "fast",
+        "ARCHIVE-LIVE-HEAD": "fast",
+        "ARCHIVE-HASH": "fast",
+        "ARCHIVE-TUPLE": "fast",
+        "ARCHIVE-CAPTURE": "fast",
+        "REPLAY-LOOKUP": "fast",
+        "REPLAY-KIND": "fast",
+        "REPLAY-BYTES": "fast",
+        "REPLAY-FRAME": "fast",
+        "REPLAY-SCOPE": "fast",
+        "REPLAY-PREFLIGHT": "fast",
+        "REPLAY-LEGACY": "fast",
+        "DOC-FRAME": "real-binary",
+        "ENABLE-CLI": "fast",
+        "ENABLE-TTY": "fast",
+        "ENABLE-RESOLVE": "fast",
+        "ENABLE-RESERVATION": "fast",
+        "ENABLE-DESCRIPTOR": "fast",
+        "ENABLE-DECODE": "fast",
+        "ENABLE-DISPATCH": "fast",
+        "ENABLE-DIRECT": "fast",
+        "ENABLE-DAEMON": "real-binary",
+        "ENABLE-REPLAY": "real-binary",
+        "ENUM-ACCESS": "fast",
+        "ENUM-PRESET": "fast",
+        "ENUM-PUBLISH": "fast",
+        "ENUM-MCP": "real-binary",
+        "ENUM-A2A": "real-binary",
+        "ENUM-COLLECT": "real-binary",
+        "ENUM-GUIDANCE": "fast",
+        "ENUM-STDIO": "fast",
+        "PLAN-WRITE": "ailang",
+        "PLAN-EDIT": "ailang",
+        "PLAN-DELETE": "ailang"
+      },
+      "outside_runner": "/Users/voightkampff/.ailang/state/world-iter494/plan-scratch/outside.sh",
+      "planner_resolver": "recipe codex:gpt-6.2-sol declared:planner-lane-default-pin",
+      "s2d_outline": {
+        "milestones": [
+          {
+            "id": "D1",
+            "title": "Activation fixtures, census helpers and worker docs",
+            "files": 6,
+            "added": 228,
+            "deleted": 8,
+            "changed_lines_cumulative": 236,
+            "increment": 236,
+            "unfiltered_lines": 236,
+            "sketch_lines": 0,
+            "executor_fence": "Run fast gate keys cut census census-scan cli-package floor trial compile vet vet-linux fmt-D1. Apply owned mutants runnable in the sandbox.",
+            "commit_fence": "Controller repeats blocked fast legs and runs sockets and outside mutants. Review incremental numstat and exact paths before the next executor.",
+            "changed_files": [
+              "host/daemon/package_scope_surfaces_test.go",
+              "cmd/ailang-worldd/session_new_package_test.go",
+              "cmd/ailang-worldd/session_new_test.go",
+              "cmd/ailang-worldd/mcp_stdio_test.go",
+              "docs/QUICKSTART.md",
+              "docs/presets.md"
+            ]
+          },
+          {
+            "id": "D2",
+            "title": "Coherent enablement",
+            "files": 29,
+            "added": 184,
+            "deleted": 64,
+            "changed_lines_cumulative": 484,
+            "increment": 248,
+            "unfiltered_lines": 248,
+            "sketch_lines": 0,
+            "executor_fence": "Run fast gate keys cut b9 authority census census-scan physical ledger bind help prompt ail-write ail-edit ail-delete rats cli-package floor trial compile vet vet-linux fmt-D2 comments law-inventory. Apply owned mutants runnable in the sandbox.",
+            "commit_fence": "Controller repeats blocked fast legs and runs sockets default-tmp verify-ail build ci-unset ci-race-unset ci-real repo-vet whole and outside mutants. Review incremental numstat and exact paths before the next executor.",
+            "changed_files": [
+              "cmd/ailang-worldd/session_new.go",
+              "cmd/ailang-worldd/session_new_package.go",
+              "cmd/ailang-worldd/session_new_package_test.go",
+              "host/authority/resolver.go",
+              "host/authority/package_worker_hydration_test.go",
+              "host/authority/package_mint_callers_test.go",
+              "host/broker/confined.go",
+              "host/broker/package_scope_bind_test.go",
+              "host/transitionreg/transitionreg.go",
+              "host/transitionreg/transitionreg_test.go",
+              "host/daemon/daemon.go",
+              "host/coordinator/effectful.go",
+              "packages/se-tools/transitions.json",
+              "packages/se-tools/se_tools/write.ail",
+              "packages/se-tools/se_tools/edit.ail",
+              "packages/se-tools/se_tools/delete.ail",
+              "cmd/ailang-worldd/episode.go",
+              "cmd/ailang-worldd/episode_test.go",
+              "cmd/ailang-worldd/session_new_test.go",
+              "cmd/ailang-worldd/hosts_awareness.go",
+              "cmd/ailang-worldd/mcp_stdio.go",
+              "cmd/world-publish/setools_manifest_test.go",
+              "host/coordinator/setools_package_test.go",
+              "host/coordinator/setools_descriptor_test.go",
+              "host/daemon/package_scope_surfaces_test.go",
+              "host/daemon/setools_e2e_test.go",
+              "cmd/ailang-worldd/cliwalk_e2e_test.go",
+              ".github/workflows/ci.yml",
+              "docs/QUICKSTART.md"
+            ]
+          }
+        ],
+        "named_mutants": [
+          {
+            "stage": "D2",
+            "id": "DOC-FRAME",
+            "pkg": "host/daemon",
+            "name": "TestSeToolsQuickstartPayloadsVerbatim",
+            "selector": "^TestSeToolsQuickstartPayloadsVerbatim$/^worker$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "docs/QUICKSTART.md — drop packages/san/ from the worker example's edit or delete public payload path",
+            "marker": "Run with pinned tool and prove PASS on restore. Verbatim worktree frame must mutate the expected path with the correct budget",
+            "covers": [
+              "docs/QUICKSTART.md"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-CLI",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageGrantCutCLIFence",
+            "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go — remove explicit package branch before sessionNewGrants",
+            "marker": "Real reviewed CLI issuance required, ordinary and preset no-op controls retained",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-TTY",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageGrantCutCLIFence",
+            "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new_package.go — bypass !isYes(answer)",
+            "marker": "Decline must leave no new token, credential, reservation or leaf",
+            "covers": [
+              "cmd/ailang-worldd/session_new_package.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-RESOLVE",
+            "pkg": "host/authority",
+            "name": "TestPackageWorkerHydration",
+            "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/authority/resolver.go — restore reserved-scope refusal before worker hydration",
+            "marker": "Persisted matching reservation must resolve; malformed and missing evidence remains refused",
+            "covers": [
+              "host/authority/resolver.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-RESERVATION",
+            "pkg": "host/authority",
+            "name": "TestPackageWorkerHydration",
+            "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/authority/resolver.go — bypass exact scope match to persisted reservation",
+            "marker": "Missing or mismatched evidence returns DenialUnknown and credentials do not change",
+            "covers": [
+              "host/authority/resolver.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DESCRIPTOR",
+            "pkg": "host/transitionreg",
+            "name": "TestPackageGrantCutDescriptorFence",
+            "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/transitionreg/transitionreg.go — restore blanket IsReservedGrantScope refusal",
+            "marker": "Exact selector revision loads beside legacy control",
+            "covers": [
+              "host/transitionreg/transitionreg.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DECODE",
+            "pkg": "host/transitionreg",
+            "name": "TestPackageGrantCutDescriptorFence",
+            "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/transitionreg/codec.go — return r immediately after decodeRevisionValue, bypassing Validate and EncodeRevision checks",
+            "marker": "Mismatched stored descriptor refused and no entries exposed",
+            "covers": [
+              "host/transitionreg/codec.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DISPATCH",
+            "pkg": "host/broker",
+            "name": "TestPackageGrantCutBrokerFence",
+            "selector": "^TestPackageGrantCutBrokerFence$/^lead\\-delete\\-bound\\-only$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/confined.go — restore return b.s.invoke(ctx, req, payload) for bound selector",
+            "marker": "Lead Delete performs legacy count-one dispatch and raw selector stays inert",
+            "covers": [
+              "host/broker/confined.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DIRECT",
+            "pkg": "host/broker",
+            "name": "TestPackageScopeBindExactTriple",
+            "selector": "^TestPackageScopeBindExactTriple$/^bound\\-worker\\-and\\-direct\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/broker.go — bypass IsReservedGrantScope(req.Scope) in direct Session invocation",
+            "marker": "Both supplied reserved forms refuse with zero raw intents/debits/handler calls",
+            "covers": [
+              "host/broker/broker.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DAEMON",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/daemon/daemon.go — always call d.workspace.registry for selector-backed worker",
+            "marker": "Run with pinned tool and prove PASS on restore. Exact scoped effects run; sibling denial is typed with unchanged source",
+            "covers": [
+              "host/daemon/daemon.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-REPLAY",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go — restore legacy Declared-only binding for selector archived plan",
+            "marker": "Run with pinned tool and prove PASS on restore. Historical success and refusal replay with moved live head and no source writes",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-ACCESS",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestEpisodeToolEffectsMatchTheManifest",
+            "selector": "^TestEpisodeToolEffectsMatchTheManifest$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/episode.go — only Edit's worktree-file access → worktree",
+            "marker": "Exact Edit access mismatch; other names retain their expected scopes",
+            "covers": [
+              "cmd/ailang-worldd/episode.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-PRESET",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestSessionNewPresetEqualsDeclaredEffects",
+            "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go — change sePresetGrants Write Scope: \"worktree\" independently to selector or concrete scope",
+            "marker": "Issued literal scope set must still equal independent lead requirements",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-PUBLISH",
+            "pkg": "cmd/world-publish",
+            "name": "TestSeToolsManifestPublishes",
+            "selector": "^TestSeToolsManifestPublishes$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/transitions.json — change only Delete declaredEffects scope back to worktree under selector access",
+            "marker": "Disposable publication rejects the mismatched triple without advancing the head",
+            "covers": [
+              "packages/se-tools/transitions.json"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-MCP",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/projection/mcp.go — filter out ailang-delete only from allowed MCP tool names",
+            "marker": "Run with pinned tool and prove PASS on restore. Worker MCP exact names and calls require Delete",
+            "covers": [
+              "host/projection/mcp.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-A2A",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^a2a$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/projection/projection.go — filter out ailang-delete only from A2A discovery",
+            "marker": "Run with pinned tool and prove PASS on restore. Exact A2A discover/call agreement and distinct receipt, no unrelated names changed",
+            "covers": [
+              "host/projection/projection.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-COLLECT",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^worker\\-process\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/decide.go — allow cost-zero Workspace.ExecLong worktree admission for a worker's mutation grant",
+            "marker": "Run with pinned tool and prove PASS on restore. No listing or callable process/collect, no spawn or debit",
+            "covers": [
+              "host/broker/decide.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-GUIDANCE",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageWorkerHostAwareness",
+            "selector": "^TestPackageWorkerHostAwareness$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/hosts_awareness.go — remove worker's worktree path / MCP-only guidance from the generated host map",
+            "marker": "Generated map retains stable mutations and the package worker's frame",
+            "covers": [
+              "cmd/ailang-worldd/hosts_awareness.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-STDIO",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageWorkerHostAwareness",
+            "selector": "^TestPackageWorkerHostAwareness$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/mcp_stdio.go — remove worker path guidance in the staged stdio host output",
+            "marker": "Stdio output agrees with the installed host guidance and retains tool names",
+            "covers": [
+              "cmd/ailang-worldd/mcp_stdio.go"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-WRITE",
+            "pkg": "packages/se-tools",
+            "name": "main_test_1",
+            "selector": "se_tools/write.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/write.ail — kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "Named row fails while expected selector bytes remain",
+            "covers": [
+              "packages/se-tools/se_tools/write.ail"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-EDIT",
+            "pkg": "packages/se-tools",
+            "name": "main_test_1",
+            "selector": "se_tools/edit.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/edit.ail — kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "Named row fails while expected selector bytes remain",
+            "covers": [
+              "packages/se-tools/se_tools/edit.ail"
+            ],
+            "disposition": "PLANNED"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-DELETE",
+            "pkg": "packages/se-tools",
+            "name": "main_test_1",
+            "selector": "se_tools/delete.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/delete.ail — kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "Named row fails while expected selector bytes remain",
+            "covers": [
+              "packages/se-tools/se_tools/delete.ail"
+            ],
+            "disposition": "PLANNED"
+          }
+        ],
+        "enablement_checkpoint": "D2",
+        "public_cut_open_in_s2c": false
+      }
+    }
+  }
+}
