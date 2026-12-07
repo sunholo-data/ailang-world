@@ -232,6 +232,9 @@ func (f *finishFixture) serve(w http.ResponseWriter, r *http.Request) {
 		payload, _ := json.Marshal(map[string]any{"exit_code": rc, "stderr": "fixture stderr"})
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", string(payload))
+	case "/surface/episode-views.json":
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"ok":true}`))
 	default:
 		f.t.Errorf("unexpected request %s", r.URL.Path)
 		w.WriteHeader(404)

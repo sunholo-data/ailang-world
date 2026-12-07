@@ -73,6 +73,8 @@ usage: ailang-worldd episode start <episode> --repo <dir> [--branch <name>] [--p
            [--sessions-dir <dir>] [--exec-profiles-dir <dir>] [--addr 127.0.0.1:7644 (or service.json's address)] [--request]
        ailang-worldd [--addr <url>] episode report <episode> [--json] [--follow] [--interval 2s]
            (a client verb: see 'ailang-worldd episode report --help')
+       ailang-worldd [--addr <url>] episode present <episode> [--json]
+           (publish a deterministic A2UI Review Brief: see 'ailang-worldd episode present --help')
 
 ATTENDED, like session new: start one World episode on a repo and print the
 launch line for its agent. In order:
@@ -194,6 +196,8 @@ func runEpisode(addr string, args []string, stdout, stderr io.Writer) int {
 		return runEpisodeFinish(args[1:], stdout, stderr, realSessionEnv())
 	case "report":
 		return runEpisodeReport(addr, args[1:], stdout, stderr)
+	case "present":
+		return runEpisodePresent(addr, args[1:], stdout, stderr)
 	case "gc":
 		return runEpisodeGC(args[1:], stdout, stderr)
 	case "--help", "-help", "-h", "help":
