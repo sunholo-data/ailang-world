@@ -126,7 +126,7 @@ func MintForRequest(ctx context.Context, st *store.Credentials, episodeID string
 	return mintRecorded(ctx, st, episodeID, binding, grants, ttl, now, out, nil, nil, &rm)
 }
 
-func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, binding ProfileBinding, grants []broker.Capability, ttl, now int64, out io.Writer, start *store.EpisodeStart, resume *store.EpisodeResume, rm *RequestMint) (rawToken, credentialID string, row store.SessionRow, err error) {
+func newMintSession(episodeID string, binding ProfileBinding, grants []broker.Capability, ttl, now int64, guard func() error) (rawToken, credentialID string, row store.SessionRow, err error) {
 	if (binding.Project == "") != (binding.Digest == "") {
 		return "", "", store.SessionRow{}, fmt.Errorf("authority: mint: a profile binding needs both the project and its digest")
 	}
@@ -139,13 +139,8 @@ func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, 
 	if len(grants) == 0 {
 		return "", "", store.SessionRow{}, fmt.Errorf("authority: mint: no grants")
 	}
-	if rm == nil {
-		if err := broker.ValidatePackageWorkerGrantSet(grants); err != nil {
-			return "", "", store.SessionRow{}, err
-		}
-	}
-	if hasReservedGrantScope(grants) {
-		return "", "", store.SessionRow{}, errReservedGrantScope
+	if err := guard(); err != nil {
+		return "", "", store.SessionRow{}, err
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -172,6 +167,24 @@ func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, 
 		CreatedAt:     now,
 		Project:       binding.Project,
 		ProfileDigest: binding.Digest,
+	}
+	return rawToken, credentialID, row, nil
+}
+
+func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, binding ProfileBinding, grants []broker.Capability, ttl, now int64, out io.Writer, start *store.EpisodeStart, resume *store.EpisodeResume, rm *RequestMint) (rawToken, credentialID string, row store.SessionRow, err error) {
+	rawToken, credentialID, row, err = newMintSession(episodeID, binding, grants, ttl, now, func() error {
+		if rm == nil {
+			if err := broker.ValidatePackageWorkerGrantSet(grants); err != nil {
+				return err
+			}
+		}
+		if hasReservedGrantScope(grants) {
+			return errReservedGrantScope
+		}
+		return nil
+	})
+	if err != nil {
+		return "", "", store.SessionRow{}, err
 	}
 	switch {
 	case rm != nil:
