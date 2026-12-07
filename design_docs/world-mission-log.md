@@ -2108,3 +2108,57 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 3. **Running the judge concurrently with the controller's `go test ./...` reproduced 488's friction 2** (load-timed reds). That makes 2 instances, so it gets a process fix: one line under the charter's World-local evidence hygiene says to run the whole-repo suite only on a quiet rig and to treat a concurrent timeout red as load until the package passes alone.
 
 **Next:** a row 291 S2b sprint plan (planner) at the next full fire: issuance, scoped dispatch, provenance/replay and rollout, carrying NB-1, NB-2, NB-4 and the plan's design findings 1–4. Activation stays attended. D-WORLD-145 = B would park S2b for a worktree-per-package design.
+
+## 491 — 2026-12-07 — row 291 `w-package-scoped-grants` S2b sprint plan landed: six milestones that stage the reservation, the attended reuse mint and worker hydration behind the existing fences (package grants still unusable end-to-end), plus an S2c outline; judge sonnet PASS 77, 0 blocking; seven findings reproduced and applied as controller amendments B1–B7 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 now has an executable S2b contract. Nothing new is live.
+
+**Pick:** row 291 S2b sprint plan, which was 490's **Next**. D-WORLD-145 is still OPEN, so its default A applies again; that is a default, not a ruling.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 132 rows (`--check` valid), 4 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143, D-WORLD-145).
+- **Since 490's base `0f202d05`:** #844 and #847 (490's sprint and record), then attended #846 (row 277 M1c), #848 (all six AILANG binary roles moved from v0.64.1 to **v1.0.0-rc.4**), #849, #850, #851, and #852 (mint-request dismiss; merged during this fire). #852 touches `cmd/ailang-worldd/approve.go`, `host/daemon/surface_approve.go` and `host/store/mint_requests.go`; none of the plan's M1–M6 files. Every directive and gate this fire uses the rc.4 pin at `~/.pinned-ailang/v1.0.0-rc.4/ailang` (`AILANG v1.0.0-rc.4`, commit `a3572ea`). CLAUDE.md still names v0.64.1; `pins/ailang-releases.json` is authoritative.
+- **Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. 0 allowlisted directives on #845 (2 comments) and, for the rotation week, on #752 (46 comments); no watermark files, so both issues were read whole. Step 6a rc 0: 0 crash notices on #845/#752 (control 107:4), 0 transcript notices. Weekly sweep already done by 490.
+- **Inbox:** 3 unread messages on `mission-world` from attended PLE-harness sessions (one on the stub run end to end plus the `ple-run` preset proposal; one on the first real run, grade 0.136, with four asks; one carrying two follow-ons on #839 (refusals carry no MCP `isError`; provenance records a refused call as `status: "ok"`). All are recorded on row 290, not routed. None is a directive, and none outranks the queue.
+- **Gate 1:** base `b70b6ec1` (= origin/dev). All 14 skill files match `ailang` origin/dev, and the pin copy matches the resolved copy. Dev `b70b6ec1`: 4/4 checks success. No open PR from this loop; #852 was attended (merged mid-fire).
+- **Orphan traces:** none. The `exec-1` slot holds only 489/490's `.snap/`, and `plan-1` holds 489's two S2a plan files (both landed in #844).
+
+**Routing evidence:** base=712d1dcf3c3127148822d2b921d4f0b5506aa843@2026-12-07T10:37:35Z
+- **Resolver:** planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (and `derive-planner-lane.sh` returned the same lane); executor `recipe codex:gpt-6.2-sol declared:provider-pin` (not spawned); evaluator `agent-tool sonnet declared:alias-pin`.
+- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1` (detached at `b70b6ec1`). Probe rc 0; run rc 0 in about 20 min under a 30-min cap; 258,686 tok. Directive `/tmp/codex_planner_directive_iter491.txt` (≥200 B asserted, stdin closed). Post-run checks: `jq -e` ok, no `MILESTONE_ID`/`auto-parse failed` placeholders, the plan names the design doc, scratch removed.
+- **Evaluator:** Agent `sonnet` in slot `judge-1` at `42fc5294`, background with a bounded controller poll; 121,398 tok, 36 tool calls, 4.4 min. generator ≠ judge: cross-vendor.
+- The standing request asked for every role as the routing table specifies, with the evaluator required. Both roles this pick needed (planner and evaluator) ran on their resolved lanes. The designer was not needed (design r2 is quorum-reviewed), and no executor runs on a planning fire. **The judge ran on everything that lands, and the record judge reviews the controller-authored amendments and record.**
+- Token use: controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` 258,686 · evaluator Agent `sonnet` 121,398 (plan) + 63,426 (record judge, slot `judge-2` at `72ba846c`, foreground, 12 tool calls: **ACCURATE**, 0 blocking; its notes 1, 3 and 4 applied in the follow-up commit).
+- **Metered:** $0. Codex 34.0% used of 40.9% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 10:10Z). Anthropic usage was unreadable (HTTP 429, `[ENFORCED]` unknown).
+
+**The plan** (`42fc5294`, `design_docs/planned/w-package-scoped-grants-s2b-sprint-plan.md` + `sprint_w-package-scoped-grants-s2b.json`), apply parent `b70b6ec1`:
+- **M1** credentials schema v12 with an episode- and scope-keyed reservation table, written in the SAME credentials transaction as the credential (design finding 1 resolved: `host/store/credentials.go:531` `BeginTx` … `:555` `Commit`). **M2** physical leaf review, exclusive `os.Root.Mkdir` create and identity-checked cleanup. **M3** the pure `packageReservationOverlap` law (Z3, Go mirror, drift rows; se-tools rows 1,086 → 1,090) and a staged transactional worker mint. **M4** a staged attended `session new` reuse path (fake terminal in tests). **M5** staged worker hydration. **M6** NB-1, NB-2 (scoped policy fences and atomic 0600), NB-4 (comments) and the cut-witness tests.
+- **The cut:** S2b ends with package grants unusable end-to-end. The CLI `parseGrants` fence, `mintRecorded`'s reserved-scope guard, the resolver refusal, the descriptor refusal and the broker refusal all stay closed. `TestPackageGrantCutCLIFence`, `TestPackageWorkerHydration/live-resolver-closed`, `TestPackageGrantCutDescriptorFence` and `TestPackageGrantCutBrokerFence` witness each at a public boundary with a positive control.
+- **S2c outline:** selector descriptor admission and bound dispatch, handler and per-scope ledger, archived-descriptor and original-request replay (design finding 4), enumeration and coherent enablement, help and docs.
+- **Design findings 2, 3 and 4** were settled as directed: a final symlink is refused on Delete (§3.3a); A3 closes episode status; replay validates the archived descriptor and request hash, and selector-free plans replay the legacy way. **New findings 5 and 6:** the terminal lock (file) and the dispatch lock (in-process channel) are different domains; and the landed preflight refuses a missing INTERMEDIATE directory (`packageUnverifiedPath`), so a first write to `packages/san/src/x.ail` under a fresh leaf needs an S2c witness.
+
+**Verification** (controller, outside the sandbox, pinned rc.4, isolated `AILANG_STATE_DIR`):
+- **G9** (the planner's `UNINFORMATIVE UNDER SANDBOX` socket gate) at `b70b6ec1`: rc 0, 5/5 PASS, 0 SKIP (`TestEpisodeStatusListsPackageGrants`, `TestSeToolsDescriptorLiveExactEight`, `TestSeToolsMCPEndToEnd`, `TestSeToolsA2AEndToEnd`, `TestCLIAgainstSeToolsDaemon`).
+- **G7** `verify_ail.sh`: rc 0; 39 modules, 16/16 identities, 42 kernel rows, 1,086 se-tools rows, PUB011 `uncontracted_exports=3`. This matches the plan's baseline.
+- **G13:** red at base as the plan says (`anchor=1 scoped=0` at `episode_report.go:19` and `invocation_intents.go:46`).
+- **Instrument failure first:** my first G9/G7 script wrapped both in `timeout`, which this Mac does not have. Both exited 127 having run nothing, while the background task notified exit 0; the per-gate rc files showed it. Re-run with `go test -timeout`.
+
+**Judge (sonnet), round 1: PASS 77, 0 blocking.** It found no refutation of rulings 1–4, re-ran V2, V4, V5, V6, V7, V9 and V10 (all CONFIRMED) and the G1, G8 and G13 baselines, and found no half-wired cut and no unsafe write. Seven non-blocking findings, each reproduced by the controller before it was applied as an amendment (`658d1ca8`):
+- **B1:** `host/store/credentials_test.go:121–122` pins `want 11`, so M1's bump reds G1 unless M1 also lists that file. Added. The upgrade-review tests go in M1's check; baselined at `42fc5294`: rc 0, 4 PASS, 0 SKIP.
+- **B2:** the rig's volume is case-insensitive (`touch aB; ls ab` resolves), so `REVIEW-SPELLING` is equivalent here. It needs an injected listing seam, and a skip in a new arm counts as a fail.
+- **B3:** M3 and M4 run as a/b pairs (the plan's V11 S2a comparators were 223–255 lines for simpler logic).
+- **B4:** `DELETE-FINAL-LINK` targets `walkPackageScopeTarget` (`package_scope_preflight.go:94`), and `delete-final-symlink` is a NEW subtest (none exists today). `RESERVED-FOLD` uses the Kelvin sign U+212A.
+- **B5:** design finding 6 joins S2c item 2, and S2c needs its own plan (≈1,230 lines).
+- **B6:** G13's anchor must stay unique.
+- **B7:** credentials v12 is one-way for the installed daemon, and arrives only at Mark's next attended upgrade.
+
+**Ruled out:**
+- Executing S2b in this fire. Planning took this slot's budget; iteration 489 died planning and building in one fire; the plan's eight runs are a full fire on their own.
+- Re-judging the amendments with a second plan judge. The record judge reviews them, since they are controller-authored text.
+- My first B1 gate (`TestOperatorUpgrade|TestOperatorPairUpgrade`). Those names do not exist, and `go test` answered `[no tests to run]` with rc 0. It was caught by baselining with `-v` and replaced with `TestOperatorServiceUpgrade|TestOperatorPairedUpgradeRefusals`.
+- Treating #852 as a collision. Its files are disjoint from M1–M6's. M3's request-mint refusal arm reads `host/store/mint_requests.go`, which #852 extended with dismissal; the executor rebases onto it.
+
+**Frictions (for the retro):**
+1. **`timeout` is absent on this rig.** A background gate exited 127 and notified exit 0. That is standing rule 7's launcher-vs-work class, caught by the per-gate rc file.
+2. **A controller-written gate selected zero tests and returned rc 0.** That is codex-lane false-green (4) aimed at an amendment, caught by baselining.
+Both are the controller's own instruments in one fire, so they get one process-fix line under the charter's evidence hygiene: count `--- PASS` against the names selected, and never use `timeout`.
+
+**Next:** execute row 291 S2b M1–M6 (M3 and M4 as a/b pairs: eight `codex:gpt-6.2-sol` runs) at the next full fire, unless D-WORLD-145 = B. The apply parent rebases onto current dev (`712d1dcf` or later). After M1 lands, the live credentials store moves to v12 only at Mark's next attended daemon upgrade.

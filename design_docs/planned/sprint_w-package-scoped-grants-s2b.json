@@ -1,0 +1,998 @@
+{
+  "design_doc": "design_docs/planned/w-package-scoped-grants.md",
+  "design_revision": "r2",
+  "queue_row": 291,
+  "phase": "sprint-plan",
+  "iteration": 491,
+  "sprint": "S2b",
+  "sprint_number": 2,
+  "sprint_id": "w-package-scoped-grants-s2b",
+  "sprint_plan": "design_docs/planned/w-package-scoped-grants-s2b-sprint-plan.md",
+  "planner_lane": "codex:gpt-6",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "b70b6ec170dac3758cddfe2f990aeef24e6ac7ad",
+  "previous_sprint": "w-package-scoped-grants-s2",
+  "executor_form": "Six cumulative checkpoints. One 30-minute executor run and at most 250 changed lines per checkpoint.",
+  "cap_changed_lines": 1500,
+  "outcome": "A",
+  "gate": "G1–G13 and named mutations. G9 requires a controller rerun outside the sandbox. Public issuance, hydration, descriptor admission, and live dispatch remain fenced.",
+  "outcome_reason": "Use option A implemented as D. The 1,325-line S2b stages atomic reservation, approved reuse and worker hydration. Package grants remain unusable end-to-end. S2c carries scoped dispatch, concrete accounting, archived-descriptor and request replay, enumeration, coherent enablement and docs. Live activation stays attended.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Atomic credentials reservation",
+      "files": 4,
+      "added": 217,
+      "deleted": 13,
+      "changed_lines_cumulative": 230,
+      "increment": 230,
+      "unfiltered_lines": 230,
+      "sketch_lines": 0,
+      "executor_fence": "G1, G8, G11 and M1 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "host/store/credentials.go",
+        "host/store/credentials_package_reservations.sql",
+        "host/store/package_reservations.go",
+        "host/store/package_reservations_test.go",
+        "host/store/credentials_test.go"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Physical leaf review, create and recovery",
+      "files": 3,
+      "added": 233,
+      "deleted": 3,
+      "changed_lines_cumulative": 466,
+      "increment": 236,
+      "unfiltered_lines": 236,
+      "sketch_lines": 0,
+      "executor_fence": "G2, G8, G11 and M2 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "host/broker/package_reservation.go",
+        "host/broker/package_reservation_test.go",
+        "host/broker/package_scope_preflight.go"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Staged worker mint and overlap law",
+      "files": 8,
+      "added": 224,
+      "deleted": 19,
+      "changed_lines_cumulative": 709,
+      "increment": 243,
+      "unfiltered_lines": 243,
+      "sketch_lines": 0,
+      "executor_fence": "G1–G3, G7, G8, G11 and M3 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "host/authority/mint.go",
+        "host/authority/package_mint.go",
+        "host/authority/package_mint_test.go",
+        "host/broker/package_scope_laws.go",
+        "host/broker/package_scope_law_drift_test.go",
+        "packages/se-tools/se_tools/package_scope.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "Attended reuse, staged CLI wiring",
+      "files": 3,
+      "added": 221,
+      "deleted": 17,
+      "changed_lines_cumulative": 947,
+      "increment": 238,
+      "unfiltered_lines": 238,
+      "sketch_lines": 0,
+      "executor_fence": "G3, G4, G8, G11 and M4 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "cmd/ailang-worldd/session_new.go",
+        "cmd/ailang-worldd/session_new_package.go",
+        "cmd/ailang-worldd/session_new_package_test.go"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Staged worker hydration and live refusal",
+      "files": 3,
+      "added": 162,
+      "deleted": 5,
+      "changed_lines_cumulative": 1114,
+      "increment": 167,
+      "unfiltered_lines": 167,
+      "sketch_lines": 0,
+      "executor_fence": "G1, G3, G6, G8, G9 (controller), G11 and M5 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "host/authority/resolver.go",
+        "host/authority/readonly.go",
+        "host/authority/package_worker_hydration_test.go"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "Judge follow-ups and dispatch cut tests",
+      "files": 7,
+      "added": 196,
+      "deleted": 15,
+      "changed_lines_cumulative": 1325,
+      "increment": 211,
+      "unfiltered_lines": 211,
+      "sketch_lines": 0,
+      "executor_fence": "G1–G13; G9 and the full Go merge check on the controller rig and M6 named mutations",
+      "commit_fence": "Review the incremental file list and changed lines, named mutation witnesses, and restored controls.",
+      "changed_files": [
+        "host/approval/grant_scope_test.go",
+        "host/broker/package_scope_tool.go",
+        "host/broker/package_scope_tool_test.go",
+        "host/broker/package_scope_bind_test.go",
+        "host/transitionreg/transitionreg_test.go",
+        "host/daemon/episode_report.go",
+        "host/store/invocation_intents.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "RESERVATION-ATOMIC",
+      "pkg": "host/store",
+      "name": "TestPackageScopeReservationAtomic",
+      "selector": "^TestPackageScopeReservationAtomic$/^late-insert-fails$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/store/credentials.go — Commit the reservation independently before attempting the credential insert.",
+      "marker": "Duplicate credential error leaves no reservation for the attempt, read from a fresh handle.",
+      "covers": [
+        "host/store/credentials.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "RESERVATION-IDENTITY",
+      "pkg": "host/store",
+      "name": "TestPackageScopeReservationAtomic",
+      "selector": "^TestPackageScopeReservationAtomic$/^identity-conflict$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/store/package_reservations.go — Allow same-scope lookup to succeed without comparing the persisted identities.",
+      "marker": "Attempt fails before a new credential row becomes visible.",
+      "covers": [
+        "host/store/package_reservations.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "RESERVATION-RETENTION",
+      "pkg": "host/store",
+      "name": "TestPackageScopeReservationAtomic",
+      "selector": "^TestPackageScopeReservationAtomic$/^revoke-reissue$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/store/credentials.go — Delete the reservation as part of revoking the last credential for that worker.",
+      "marker": "Reservation persists after revoke and reissue uses the same identities.",
+      "covers": [
+        "host/store/credentials.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "RESERVATION-MIGRATION",
+      "pkg": "host/store",
+      "name": "TestPackageReservationUpgrade",
+      "selector": "^TestPackageReservationUpgrade$/^v11-to-v12$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/store/credentials.go — Omit the v12 schema statement from upgrade while still bumping the version.",
+      "marker": "Explicit upgrade yields the same physical reservation table as fresh v12.",
+      "covers": [
+        "host/store/credentials.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "REVIEW-PARENT",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^missing-parent$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Let an absent intermediate parent proceed as an absent leaf.",
+      "marker": "Review refuses immediately, with no directory created.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "REVIEW-SPELLING",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^folded-leaf-occupied$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Ignore folded competitors differing in case during missing-leaf review.",
+      "marker": "Refuse an existing San entry for reviewed san on both case-sensitive and insensitive volumes.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "REVIEW-SYMLINK",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^leaf-symlink$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Accept an exactly named link to a safe in-tree directory as the approved existing leaf.",
+      "marker": "The staged review refuses it before approval.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CREATE-PARENT-IDENTITY",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^swapped-parent-handle$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Create under the opened path without comparing the handle's identity to the reviewed one.",
+      "marker": "No directory in either parent, with a specific identity refusal.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "CREATE-EXCLUSIVE",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^leaf-appeared$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Treat occupancy after the missing-leaf review as permission to use that directory.",
+      "marker": "Approval to create refuses an intervening directory and keeps its identity intact.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "RECOVERY-CLEANUP-IDENTITY",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^cleanup-replaced$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Remove the current empty leaf without comparing to the created identity.",
+      "marker": "Replacement directory survives and refusal is reported.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "RECOVERY-CLEANUP-EMPTY",
+      "pkg": "host/broker",
+      "name": "TestPackageReservationLeaf",
+      "selector": "^TestPackageReservationLeaf$/^cleanup-populated$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_reservation.go — Replace the single removal with recursive removal.",
+      "marker": "Populated leaf and its file survive, with a cleanup error.",
+      "covers": [
+        "host/broker/package_reservation.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-CENSUS",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^expired-and-revoked-overlap$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Filter reservation candidates by current live credential rows.",
+      "marker": "Ancestor and descendant still conflict after expiry/revoke.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-SET",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^mixed-grants$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Skip the whole-set validator in the staged entry while keeping canonical root extraction.",
+      "marker": "Scoped Write plus worktree Delete refuses before creating anything.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-ROLLBACK-CALL",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^commit-failure$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Swallow the new cleanup call when commit reports a rolled-back insert.",
+      "marker": "Newly created empty leaf is absent and no credential is returned.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-TOKEN-AFTER-COMMIT",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^commit-failure$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Pass the token to the caller before the reservation transaction returns.",
+      "marker": "No raw token or credential identity emitted on failed commit.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-RECOVER-COMMIT",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^interrupted-create$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Require every existing leaf to have a prior reservation.",
+      "marker": "Staged mint of the orphan empty leaf commits, keeping the already-existing identity.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-AMBIGUOUS",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^commit-readback-inconclusive$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/package_mint.go — Treat a failed readback as proof of rollback and remove the leaf.",
+      "marker": "Leaf remains, error is reported and no token leaves the authority call.",
+      "covers": [
+        "host/authority/package_mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "MINT-REQUEST-FENCE",
+      "pkg": "host/authority",
+      "name": "TestPackageMintTransaction",
+      "selector": "^TestPackageMintTransaction$/^pending-request-closed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/mint.go — Exempt only the pending-request lane from the reserved-scope refusal.",
+      "marker": "Valid pending worker request stays pending, with zero row, token and leaf changes.",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "OVERLAP-DRIFT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeLawDrift",
+      "selector": "^TestPackageScopeLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_laws.go — Drop the right-root-as-ancestor term from the new mirror.",
+      "marker": "Parsed packageReservationOverlap_test_2 expects true.",
+      "covers": [
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-CREATE-LATE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^declined$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Call the staged writer before the tty answer.",
+      "marker": "On decline the missing leaf, credentials, reservation and token file are all absent.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-PHYSICAL-FACTS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^review-and-approve$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go — Omit the new worker review line at the prompt.",
+      "marker": "Terminal sees the physical parent and missing leaf before answering.",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-DUPLICATES",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^duplicate-raw-spec$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Merge duplicate raw effect/scope pairs before validation.",
+      "marker": "Duplicate explicit worker grant refuses before the tty step.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-LOCK",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^review-lock-held$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go — Release the held lock early for the staged worker just before prompting.",
+      "marker": "A competing identical episode lock attempt fails while the terminal is waiting.",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-RECHECK",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^parent-changed-during-review$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Replace the saved review with fresh parent/root facts after the answer.",
+      "marker": "The staged mint refuses the changed parent identity.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-MODULE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^incompatible-daemon-root$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Discard a nonempty trusted module root before passing facts to physical review.",
+      "marker": "Known different module root refuses before the tty.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-REUSE-ONLY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^new-and-non-git$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Accept new or degraded episodes into the staged preparation path.",
+      "marker": "Valid package specs with these episode origins get a reuse-only denial and zero tty opens.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "PROMPT-PRIVATE-OUT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestAttendedPackageMintReuse",
+      "selector": "^TestAttendedPackageMintReuse$/^missing-private-out$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go — Accept worker review with an empty --out or world-readable output parent.",
+      "marker": "Both variants refuse before the tty.",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CUT-CLI",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageGrantCutCLIFence",
+      "selector": "^TestPackageGrantCutCLIFence$/^actual-session-new$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go — Connect the staged worker entry to the production command.",
+      "marker": "Valid package args get the staging error and open no tty, despite the available positive answer.",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "HYDRATE-SET",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^stored-mixed-grants$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go — Remove the full-set validation from staged hydration.",
+      "marker": "Expired scoped Write plus live broad Write is refused.",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "HYDRATE-EPISODE",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^other-episode$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go — Read the fixture's other-episode reservation instead of the row's episode.",
+      "marker": "Same scope from a different episode cannot yield a binding.",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "HYDRATE-RESERVATION",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^missing-or-other-scope$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go — Build binding from grant text when the lookup lacks an exact scope match.",
+      "marker": "Same-episode wrong-root and missing evidence each refuse.",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "HYDRATE-EXPIRED-CLASS",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^expired-worker-live-read$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go — Filter expired scoped grants out before deriving the binding's scope.",
+      "marker": "Binding retains the package identity and the independent live Read grant.",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "CUT-HYDRATION",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^live-resolver-closed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go — Replace the reserved-scope refusal with the staged worker hydrator.",
+      "marker": "Public resolver refuses a complete committed package row that the staged reader can hydrate.",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "RESERVED-FOLD",
+      "pkg": "host/approval",
+      "name": "TestIsReservedGrantScopeSpelling",
+      "selector": "^TestIsReservedGrantScopeSpelling$/^simplefold$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/approval/grant_scope.go — Restrict EqualFold to ASCII namespaces.",
+      "marker": "PaCKaGe:packages/san is caught as reserved and refused by the exact codec.",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "RESERVED-TRIM",
+      "pkg": "host/approval",
+      "name": "TestIsReservedGrantScopeSpelling",
+      "selector": "^TestIsReservedGrantScopeSpelling$/^non-ascii-space$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/approval/grant_scope.go — Trim ASCII spaces only, replacing TrimSpace with strings.Trim(namespace, \" \").",
+      "marker": "Tab and non-breaking-space namespace edges are reserved.",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "POLICY-FENCE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedPolicyStateFence",
+      "selector": "^TestPackageScopedPolicyStateFence$/^policy$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go — Remove only the policy path from the full-worktree fence.",
+      "marker": "Both worktree-local policy paths refuse with zero writes and spawns.",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "CACHE-FENCE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedPolicyStateFence",
+      "selector": "^TestPackageScopedPolicyStateFence$/^cache$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go — Remove only the cache path from the full-worktree fence.",
+      "marker": "Both cache paths refuse before child construction and the policy file is absent.",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "POLICY-MODE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedPolicyStateFence",
+      "selector": "^TestPackageScopedPolicyStateFence$/^replaces-permissive$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go — Restore os.WriteFile(path, policy, 0o600) at the new atomic writer call.",
+      "marker": "Existing 0644 file is replaced with exact 0600 mode.",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "DELETE-FINAL-LINK",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$/^delete-final-symlink$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go — For Delete only, suppress the preflight symlink refusal on a final link and pass the stripped in-scope basename to the child.",
+      "marker": "Exact typed symlink refusal and unchanged spawn count even if the child independently refuses.",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "CUT-DESCRIPTOR",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageGrantCutDescriptorFence",
+      "selector": "^TestPackageGrantCutDescriptorFence$/^stored-selector$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/codec.go — Return the typed revision immediately after decodeRevisionValue, bypassing both validation and validating re-encode on the read path only.",
+      "marker": "Forged stored revision is refused, while the ordinary revision decodes.",
+      "covers": [
+        "host/transitionreg/codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "CUT-BROKER",
+      "pkg": "host/broker",
+      "name": "TestPackageGrantCutBrokerFence",
+      "selector": "^TestPackageGrantCutBrokerFence$/^lead-delete-selector$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go — Instantiate selector Delete under a live worktree grant and forward it to the ordinary handler.",
+      "marker": "Scope refusal and zero intent, debit and handler calls on this selector despite the valid lead grant.",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M6",
+      "id": "GATE-ID-COMMENTS",
+      "pkg": ".",
+      "name": "ScopedInvocationIDComments",
+      "selector": "G13",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "host/daemon/episode_report.go and host/store/invocation_intents.go — Restore each legacy-only comment independently.",
+      "marker": "The mutated file reports scoped=0 and the control file reports scoped=1.",
+      "covers": [
+        "host/daemon/episode_report.go",
+        "host/store/invocation_intents.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "OVERLAP-AIL-1",
+      "pkg": "packages/se-tools",
+      "name": "packageReservationOverlap_test_1",
+      "selector": "packageReservationOverlap_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Drop left-root-as-ancestor. packages/san, packages/san/sub expects true.",
+      "marker": "packages/san, packages/san/sub expects true.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "OVERLAP-AIL-2",
+      "pkg": "packages/se-tools",
+      "name": "packageReservationOverlap_test_2",
+      "selector": "packageReservationOverlap_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Drop right-root-as-ancestor. packages/san/sub, packages/san expects true.",
+      "marker": "packages/san/sub, packages/san expects true.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "OVERLAP-AIL-3",
+      "pkg": "packages/se-tools",
+      "name": "packageReservationOverlap_test_3",
+      "selector": "packageReservationOverlap_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Include equality in overlap. packages/san, packages/san expects false so reissue can reuse the identity.",
+      "marker": "packages/san, packages/san expects false so reissue can reuse the identity.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "OVERLAP-AIL-4",
+      "pkg": "packages/se-tools",
+      "name": "packageReservationOverlap_test_4",
+      "selector": "packageReservationOverlap_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Substitute a longer-string raw-prefix check for the first containment term. packages/san, packages/san-extra expects false.",
+      "marker": "packages/san, packages/san-extra expects false.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "GATE-OMIT-OVERLAP-PROOF",
+      "pkg": "scripts",
+      "name": "packageReservationOverlap",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Remove only its ensures. Require the missing package-qualified proof identity.",
+      "marker": "Require the missing package-qualified proof identity.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "GATE-OMIT-OVERLAP-ROW",
+      "pkg": "scripts",
+      "name": "packageReservationOverlap_test_4",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/package_scope.ail — Drop only that inline row. Require the missing named identity with the census manifest intact.",
+      "marker": "Require the missing named identity with the census manifest intact.",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "GATE-OMIT-OVERLAP-BINDING",
+      "pkg": "host/lawratchet",
+      "name": "TestLawRatchetHoldsAtHEAD",
+      "selector": "^TestLawRatchetHoldsAtHEAD$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "design_docs/semantic-laws.json — Remove only packageReservationOverlap from the existing package-scope laws array. Require the individual Go mirror to be flagged.",
+      "marker": "Require the individual Go mirror to be flagged.",
+      "covers": [
+        "design_docs/semantic-laws.json"
+      ],
+      "disposition": "PLANNED"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "iteration_491": {
+      "estimated_changed_lines": 1325,
+      "measured_baseline": {
+        "base_commit": "b70b6ec170dac3758cddfe2f990aeef24e6ac7ad",
+        "G1": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0
+        },
+        "G2": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0,
+          "subtests_passed": 67
+        },
+        "G3": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0
+        },
+        "G4": {
+          "rc": 0,
+          "existing_tests_passed": 4,
+          "existing_tests_skipped": 0
+        },
+        "G5": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0
+        },
+        "G6": {
+          "rc": 0,
+          "existing_tests_passed": 6,
+          "existing_tests_skipped": 0
+        },
+        "G7": {
+          "rc": 0,
+          "modules": 39,
+          "kernel_proofs": 16,
+          "kernel_rows": 42,
+          "se_tools_rows": 1086,
+          "se_tools_modules": 20,
+          "package_steps_passed": 9,
+          "pub011_uncontracted_exports": 3
+        },
+        "G8": {
+          "rc": 0,
+          "existing_tests_passed": 4,
+          "existing_tests_skipped": 0,
+          "parsed_package_scope_rows": 38,
+          "package_scope_laws": 5,
+          "policy_files": 59,
+          "exemptions": 82,
+          "ratchet_problems": 0
+        },
+        "G9": {
+          "rc": 1,
+          "classification": "UNINFORMATIVE UNDER SANDBOX",
+          "existing_tests_started": 3,
+          "socket_bind_panics": 2,
+          "diagnostic": "listen tcp6 [::1]:0: bind: operation not permitted"
+        },
+        "G10": {
+          "rc": 0,
+          "existing_tests_passed": 2,
+          "existing_tests_skipped": 0,
+          "plan_law_subtests": 19
+        },
+        "G11": {
+          "rc": 0,
+          "diagnostics": 0
+        },
+        "G12": {
+          "rc": 0,
+          "diagnostics": 0
+        },
+        "G13": {
+          "rc": 1,
+          "classification": "RED AT BASE",
+          "anchor_lines": [
+            19,
+            46
+          ],
+          "anchors_per_file": [
+            1,
+            1
+          ],
+          "scoped_markers_per_file": [
+            0,
+            0
+          ]
+        }
+      },
+      "prompt_probe": {
+        "binary": "v1.0.0-rc.4",
+        "active_prompt": "v0.16.21",
+        "rc": [
+          0,
+          0
+        ]
+      },
+      "child_fixture_probe": {
+        "rc": 0,
+        "matches_committed_bytes": true,
+        "stdout": "{\n  \"ok\": true\n}\n"
+      },
+      "later_origin_dev": "712d1dcf3c3127148822d2b921d4f0b5506aa843"
+    }
+  },
+  "resumed_from_iteration": 490,
+  "controller_amendments_iter489": "Inherit A1–A8 per the S2b plan. See its Design findings for the controller for the four iteration 491 rulings and additional evidence.",
+  "outcome_iteration_490": "S2a landed at PR #844 with judge round 2 PASS 90 after the ratchet fix. The S1 live fences remain closed. S2b carries NB-1/NB-2/NB-4.",
+  "controller_amendments_iter491": "## Controller amendments (iteration 491, after judge round 1 — sonnet PASS 77, 0 blocking)\n\nThe controller reproduced each finding below first-party at `42fc5294` before applying it. These amendments bind the executor and override the text above where they differ.\n\n- **B1 · M1 file list (judge finding 1).** `host/store/credentials_test.go:121–122` pins `version != 11 … want 11 (row 224)` inside G1's `TestCredentialsSchemaMatchesCanonicalDDL`, so the v12 bump reds G1 unless M1 also updates it. Add `host/store/credentials_test.go` to M1 (≈2 lines). Before finishing M1, run `grep -rnE 'user_version|credentialsSchemaVersion|CredentialsSchemaVersion' --include='*.go' host cmd` and update every test that pins the literal version, behaviourally (no weakened assertion). The schema bump also reaches `cmd/ailang-worldd/version.go:30` (`CredentialsSchema: store.CredentialsSchemaVersion`) and the attended upgrade review in `cmd/ailang-worldd/service_upgrade.go:257,355,359`. So M1's controller check adds `go test -count=1 -v -run '^(TestOperatorServiceUpgrade|TestOperatorPairedUpgradeRefusals|TestCredentialsNewerThanTenIsRefused|TestCredentialsSchemaMatchesCanonicalDDL)$' ./cmd/ailang-worldd ./host/store` (pinned `AILANG_BIN`), outside the sandbox; baseline at `42fc5294`: rc 0, 4 top-level PASS, 0 SKIP (controller, iteration 491). `TestOperatorPairedUpgradeRefusals` builds its newer-store arm from `store.CredentialsSchemaVersion+1`, so it follows the bump; any arm that hard-codes 11 must be updated.\n- **B2 · REVIEW-SPELLING on this rig (judge finding 2).** The rig's volume is case-INSENSITIVE (`touch aB; ls ab` resolves, measured here), and the existing preflight arms `t.Skip` on that probe (`host/broker/package_scope_preflight_test.go:109,196`). So the mutant is equivalent on this rig. Build `TestPackageReservationLeaf/folded-leaf-occupied` over an injected directory-listing seam that does not depend on the volume's case behaviour, so it runs and kills the mutant on both volume kinds. A `t.Skip` in any NEW arm named by this plan counts as a FAIL of its gate, not as a pass: each gate's exit condition also requires `grep -c -- '--- SKIP' <gate log>` = 0 for the newly owned names.\n- **B3 · Sizing (judge finding 3).** M3 and M4 each run as TWO executor runs on the cumulative tree, so no run exceeds ~250 changed lines: **M3a** = the `packageReservationOverlap` law, its Go mirror, law binding, drift rows and `verify_ail.sh` counts (G7, G8); **M3b** = the staged transactional mint (`package_mint.go`, `TestPackageMintTransaction`, the request-mint refusal arm). **M4a** = raw-spec parse, episode/`--out` checks and pre-prompt refusals plus `TestPackageGrantCutCLIFence`; **M4b** = review, prompt, lock hold, revalidation and mint wiring plus `TestAttendedPackageMintReuse`. The JSON keeps six checkpoints; each a/b pair is committed as its own commit. If any run still exceeds 250 lines, stop at a green boundary and move the rest to S2c with its switch closed.\n- **B4 · Mutation rows (judge finding 4).** (a) **DELETE-FINAL-LINK** targets `walkPackageScopeTarget` in `host/broker/package_scope_preflight.go:94` (where the symlink veto lives), not `package_scope_tool.go`; add `host/broker/package_scope_preflight.go` to M6's files only if the arm needs a change there (it should not: M6 adds a TEST). There is no `TestPackageScopedFileOps/delete-final-symlink` subtest today (its subtests are frame, root, outside-and-empty, cached-then-changed, wire-keys, wrong-operation, rebase, child-reply; the existing final-link arm is `package_scope_preflight_test.go:87`). M6 ADDS `delete-final-symlink` as a new subtest of `TestPackageScopedFileOps` (link to an in-scope regular file, plus a regular-file Delete control; zero child spawns for the link; both link and target survive). (b) **RESERVED-FOLD**'s example must be non-ASCII to kill an ASCII-only fold: use the Kelvin sign U+212A for the `k` (`pacKage:packages/san`) alongside the ASCII case.\n- **B5 · S2c completeness (judge finding 5).** Design finding 6 (`first-write-with-missing-suffix`) is S2c item 2's work: `TestPackageScopedFileOps/first-write-with-missing-suffix` kills restoring the final-entry-only check for Write. S2c's V11 estimate (≈1,230 lines, replay and enumeration each above 250) means S2c gets its own plan with more than six runs or a re-cut; it is not executed from this outline.\n- **B6 · G13 anchor uniqueness (judge finding 6).** The corrected comments must keep exactly one line containing the anchor (`coordinator.InvocationID` in `episode_report.go`, `coordinator ids` in `invocation_intents.go`); G13's `len(hits) == 1` is deliberate.\n- **B7 · Schema blast radius (judge finding 7).** Landing credentials schema v12 is one-way for the installed daemon: an older binary refuses a newer store, and serve upgrades on start. Nothing in S2b restarts the live daemon, so the live store stays v11 until Mark's next attended upgrade. S2c's QUICKSTART/activation text must say that after that upgrade a rollback needs a v12-aware binary. The controller reports this in the iteration digest so the next attended upgrade is a known step.\n\n"
+}
