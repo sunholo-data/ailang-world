@@ -181,6 +181,8 @@ var seToolsCases = []seToolsCase{
 		`{"path":"data.txt","old":"hello","new":"howdy"}`, "old"},
 	{"ailang-check", `{"path":"bad.ail"}`, `{"op":"ai_check","path":"bad.ail"}`, true,
 		`{"path":"bad.ail","flags":{"json":""}}`, "flags"},
+	{"ailang-verify", `{"path":"src/main.ail","timeout_s":15,"strict":true}`, `{"op":"verify","path":"src/main.ail","timeout_s":15,"strict":true}`, false,
+		`{"path":"src/main.ail","flags":{"json":""}}`, "flags"},
 	{"ailang-run", `{"path":"args.ail","args_json":"\"data.txt\""}`, `{"path":"args.ail","args_json":"\"data.txt\""}`, false,
 		`{"path":"args.ail","env":{"K":"V"}}`, "env"},
 	{"builtins-search", `{"query":"readFile","module":"std/fs"}`, `{"op":"builtins_list"}`, true,
@@ -264,8 +266,8 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 		}
 		seen[c.id] = true
 	}
-	if len(manifest) != 19 || len(seen) != 19 {
-		t.Fatalf("manifest has %d tools, cases cover %d, want nineteen exact named cases", len(manifest), len(seen))
+	if len(manifest) != 20 || len(seen) != 20 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want twenty exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -370,6 +372,7 @@ func TestSeToolsPathPredicateRefusesBeforeAnyEffect(t *testing.T) {
 		"ailang-write":     `{"path":%q,"content":"x"}`,
 		"ailang-edit":      `{"path":%q,"old_text":"a","new_text":"b"}`,
 		"ailang-check":     `{"path":%q}`,
+		"ailang-verify":    `{"path":%q}`,
 		"ailang-run":       `{"path":%q}`,
 		"ailang-cli":       `{"op":"check","path":%q}`,
 		"workspace-search": `{"pattern":"x","path":%q}`,

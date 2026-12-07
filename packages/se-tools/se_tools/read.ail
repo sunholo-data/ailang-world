@@ -26,7 +26,7 @@ module se_tools/read
 -- every se_tools module; host/coordinator's se-tools test holds the copies
 -- byte-identical. argKeyAllowed is each tool's own schema.
 
-import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, Json)
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, asBool, Json)
 import std/string (length as strLength, startsWith, endsWith, contains)
 import std/option (Option, Some, None)
 import std/result (Result, Ok, Err)
@@ -79,12 +79,15 @@ tests [
 -- typed refusal plan, never silently dropped. (v0.54.15 refuses unknown keys
 -- itself; the plan still refuses first, so the refusal names the tool.)
 export func argKeyAllowed(k: string) -> bool ! {}
-ensures { result == (k == "path" || k == "offset" || k == "limit" || k == "max_chars") }
+ensures { result == (k == "path" || k == "offset" || k == "limit" || k == "max_chars" || k == "offset_line" || k == "limit_lines" || k == "allow_truncate") }
 tests [
   ("path", true),
   ("offset", true),
   ("limit", true),
   ("max_chars", true),
+  ("offset_line", true),
+  ("limit_lines", true),
+  ("allow_truncate", true),
   ("MAX_CHARS", false),
   ("Path", false),
   ("Offset", false),
@@ -92,7 +95,7 @@ tests [
   ("", false)
 ]
 {
-  k == "path" || k == "offset" || k == "limit" || k == "max_chars"
+  k == "path" || k == "offset" || k == "limit" || k == "max_chars" || k == "offset_line" || k == "limit_lines" || k == "allow_truncate"
 }
 
 -- Row 190: a range value the plan admits. offset is 1-based and limit counts
@@ -205,6 +208,18 @@ func optionalLine(args: Json, k: string) -> Result[Option[int], string] =
     }
   }
 
+export func limitLinesOk(n: int) -> bool ! {}
+ensures { result == (n >= 0) }
+tests [
+  (-1, false),
+  (0, true),
+  (1, true),
+  (200, true)
+]
+{
+  n >= 0
+}
+
 export func maxCharsOk(n: int) -> bool ! {}
 ensures { result == (n >= 1000 && n <= 200000) }
 tests [(999, false), (1000, true), (40000, true), (200000, true), (200001, false)]
@@ -218,9 +233,38 @@ func optionalMaxChars(args: Json) -> Result[Option[int], string] =
       else Err("argument \"max_chars\" must be an integer from 1000 to 200000")
   }
 
+func optionalLimitLines(args: Json) -> Result[Option[int], string] =
+  match get(args, "limit_lines") {
+    None => Ok(None),
+    Some(v) => match asNumber(v) {
+      Some(x) => {
+        let n = floatToInt(x);
+        if intToFloat(n) != x then Err("argument \"limit_lines\" must be an integer")
+        else if limitLinesOk(n) then Ok(Some(n))
+        else Err("argument \"limit_lines\" must be an integer >= 0 (got ${show(n)})")
+      },
+      None => Err("argument \"limit_lines\" must be an integer")
+    }
+  }
+
+func optionalAllowTruncate(args: Json) -> Result[Option[bool], string] =
+  match get(args, "allow_truncate") {
+    None => Ok(None),
+    Some(v) => match asBool(v) {
+      Some(b) => Ok(Some(b)),
+      None => Err("argument \"allow_truncate\" must be a boolean")
+    }
+  }
+
 func optionalField(k: string, v: Option[int], rest: [{key: string, value: Json}]) -> [{key: string, value: Json}] =
   match v {
     Some(n) => kv(k, jint(n)) :: rest,
+    None => rest
+  }
+
+func optionalBoolField(k: string, v: Option[bool], rest: [{key: string, value: Json}]) -> [{key: string, value: Json}] =
+  match v {
+    Some(b) => kv(k, jb(b)) :: rest,
     None => rest
   }
 
@@ -236,10 +280,22 @@ func planTool(args: Json) -> string =
           Err(why) => refusal(why),
           Ok(limit) => match optionalMaxChars(args) {
             Err(why) => refusal(why),
-            Ok(maxChars) => effectPlan("Workspace.Read",
-              jo(kv("op", js("read")) :: kv("path", js(path)) ::
-                optionalField("offset", offset, optionalField("limit", limit,
-                  optionalField("max_chars", maxChars, [])))), false)
+            Ok(maxChars) => match optionalLine(args, "offset_line") {
+              Err(why) => refusal(why),
+              Ok(offsetLine) => match optionalLimitLines(args) {
+                Err(why) => refusal(why),
+                Ok(limitLines) => match optionalAllowTruncate(args) {
+                  Err(why) => refusal(why),
+                  Ok(allowTruncate) => effectPlan("Workspace.Read",
+                    jo(kv("op", js("read")) :: kv("path", js(path)) ::
+                      optionalField("offset", offset, optionalField("limit", limit,
+                        optionalField("max_chars", maxChars,
+                          optionalField("offset_line", offsetLine,
+                            optionalField("limit_lines", limitLines,
+                              optionalBoolField("allow_truncate", allowTruncate, []))))))), false)
+                }
+              }
+            }
           }
         }
       }
@@ -251,7 +307,7 @@ func planPhase(doc: Json) -> string =
     Some(args) => match asObject(args) {
       None => refusal("arguments must be a JSON object"),
       Some(es) => match firstUnknownArg(es) {
-        Some(k) => refusal("unknown argument \"${k}\"; ailang-read admits only: path, offset, limit, max_chars"),
+        Some(k) => refusal("unknown argument \"${k}\"; ailang-read admits only: path, offset, limit, max_chars, offset_line, limit_lines, allow_truncate"),
         None => planTool(args)
       }
     }
@@ -284,8 +340,18 @@ tests [
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"read\",\"path\":\"docs/big.md\",\"limit\":50}}],\"finish\":false,\"result\":null}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"docs/big.md\",\"offset\":2.0}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"read\",\"path\":\"docs/big.md\",\"offset\":2}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"docs/big.md\",\"offset_line\":10,\"limit_lines\":50}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"read\",\"path\":\"docs/big.md\",\"offset_line\":10,\"limit_lines\":50}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"docs/big.md\",\"limit_lines\":0,\"allow_truncate\":true}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"read\",\"path\":\"docs/big.md\",\"limit_lines\":0,\"allow_truncate\":true}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"offset_line\":-1}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"offset_line\\\" must be an integer >= 1 (got -1)\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"limit_lines\":-5}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"limit_lines\\\" must be an integer >= 0 (got -5)\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"allow_truncate\":\"yes\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"allow_truncate\\\" must be a boolean\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"lines\":5}}",
-   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"lines\\\"; ailang-read admits only: path, offset, limit, max_chars\"}}"),
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"lines\\\"; ailang-read admits only: path, offset, limit, max_chars, offset_line, limit_lines, allow_truncate\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"offset\":1.5}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"offset\\\" must be an integer\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"src/main.ail\",\"limit\":\"5\"}}",

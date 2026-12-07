@@ -59,7 +59,7 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 	}
 	want := map[string]string{
 		"ailang-read": "Workspace.Read", "ailang-write": "Workspace.Write", "ailang-edit": "Workspace.Write", "ailang-delete": "Workspace.Delete",
-		"ailang-check": "Ailang.Check", "ailang-run": "Ailang.Run", "builtins-search": "Ailang.Discover",
+		"ailang-check": "Ailang.Check", "ailang-verify": "Ailang.Check", "ailang-run": "Ailang.Run", "builtins-search": "Ailang.Discover",
 		"examples-search": "Ailang.Discover", "ailang-cli": "Ailang.CLI", "workspace-exec": "Workspace.Exec",
 		"workspace-search": "Workspace.Read", "workspace-list": "Workspace.Read",
 		"skill-list": "Ailang.Discover", "skill-read": "Ailang.Discover",

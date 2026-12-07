@@ -211,6 +211,7 @@ LEG1_MODULES=(
   packages/se-tools/se_tools/search.ail
   packages/se-tools/se_tools/skill_list.ail
   packages/se-tools/se_tools/skill_read.ail
+  packages/se-tools/se_tools/verify.ail
   packages/se-tools/se_tools/workspace_diff.ail
   packages/se-tools/se_tools/world_history.ail
   packages/se-tools/se_tools/write.ail
@@ -415,12 +416,13 @@ REQUIRED_VERIFIED = {
     # input-key law. Outside world/, so excluded from the total below: gated by name
     # without moving the S8 floor.
     # Row 190: ailang-read's range-value law.
-    "packages/se-tools/se_tools/read.ail":            SE_CORE | {"lineArgOk", "maxCharsOk"},
+    "packages/se-tools/se_tools/read.ail":            SE_CORE | {"lineArgOk", "limitLinesOk", "maxCharsOk"},
     "packages/se-tools/se_tools/write.ail":           SE_CORE,
     # Row 191a: ailang-delete, the Workspace.Delete tool.
     "packages/se-tools/se_tools/delete.ail":          SE_CORE,
     "packages/se-tools/se_tools/edit.ail":            SE_CORE,
     "packages/se-tools/se_tools/check.ail":           SE_CORE,
+    "packages/se-tools/se_tools/verify.ail":          SE_CORE | {"timeoutSOk"},
     "packages/se-tools/se_tools/run.ail":             SE_CORE | {"capAllowed", "runEffect", "stdinBytesOk",
                                                                  "argvCountOk", "argBytesOk"},
     "packages/se-tools/se_tools/examples_search.ail": SE_CORE,
@@ -849,7 +851,7 @@ PY
 # status pass, failed_tests==0, and len(tests[]) equal to the sum (no extra, none missing).
 # `main_test_*` pins each tool's exact plan / refusal / finish bytes.
 echo "── Leg 2b: se-tools named inline tests (per module)"
-SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec exec_start exec_collect list package_scope read run search skill_list skill_read workspace_diff world_history write)
+SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec exec_start exec_collect list package_scope read run search skill_list skill_read verify workspace_diff world_history write)
 se_tests_total=0
 for se_mod in "${SE_TEST_MODULES[@]}"; do
   ( cd packages/se-tools && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json "se_tools/$se_mod.ail" )
@@ -878,7 +880,7 @@ SE_TESTS = {  # per module: function -> number of named inline tests
     "list":            dict(SE_CORE_TESTS, argKeyAllowed=8, depthOk=5, maxEntriesOk=5, main=9),
     "package_scope":   dict(packageSourceContains=6, packageReservationOverlap=4, packageSourceAllowed=5,
                             packageEffectSelectable=6, packageStateAllowed=7, packageWorkerGrantAllowed=14),
-    "read":            dict(SE_CORE_TESTS, argKeyAllowed=9, lineArgOk=5, maxCharsOk=5, main=17),
+    "read":            dict(SE_CORE_TESTS, argKeyAllowed=12, lineArgOk=5, limitLinesOk=4, maxCharsOk=5, main=22),
     "run":             dict(SE_CORE_TESTS, argKeyAllowed=8, capAllowed=8, runEffect=3, stdinBytesOk=3,
                             argvCountOk=3, argBytesOk=3, main=30),
     "search":          dict(SE_CORE_TESTS, argKeyAllowed=10, maxResultsOk=5, patternLenOk=4, main=8),
@@ -886,6 +888,7 @@ SE_TESTS = {  # per module: function -> number of named inline tests
                             descriptionBytesOk=4, contentBytesOk=4, catalogCountOk=4, main=4),
     "skill_read":      dict(SE_CORE_TESTS, argKeyAllowed=3, nameOk=9, frontmatterOk=5, grantsClaimFree=4,
                             descriptionBytesOk=4, contentBytesOk=4, maxCharsOk=5, main=8),
+    "verify":          dict(SE_CORE_TESTS, argKeyAllowed=7, timeoutSOk=5, main=10),
     "episode_status": dict(budgetLeft=4, grantLive=4, secondsLeft=3, argKeyAllowed=2, inputKeyAllowed=5, main=6),
     "workspace_diff": dict(noDotDotSegment=7, pathOk=8, argKeyAllowed=4, baseShaShapeOk=4, changeCountOk=4, maxCharsOk=4, inputKeyAllowed=5, main=11),
     "world_history": dict(exactlyOne=3, digitOrEnd=4, rowOk=11, prOk=5, pathOk=9, sameRepo=3, resultCount=5, before=5, argKeyAllowed=8, opAllowed=3, episodeOk=3, completeFileList=3, sourceRefusal=8, matchStatus=5, main=53),
@@ -920,7 +923,7 @@ PY
   ) || exit 1
   se_tests_total=$((se_tests_total + se_n))
 done
-EXACT_SE_TESTS=1093
+EXACT_SE_TESTS=1147
 if [ "$se_tests_total" -ne "$EXACT_SE_TESTS" ]; then
   echo "✗ se-tools test leg: expected exactly $EXACT_SE_TESTS named tests across ${#SE_TEST_MODULES[@]} modules, got $se_tests_total" >&2
   exit 1

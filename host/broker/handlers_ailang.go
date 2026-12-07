@@ -141,7 +141,7 @@ var fixedToolOps = map[string][]string{
 	EffectWorkspaceRead:   {"read", "search", "list"},
 	EffectWorkspaceWrite:  {"write", "edit"},
 	EffectWorkspaceDelete: {"delete"},
-	EffectAilangCheck:     {"ai_check"},
+	EffectAilangCheck:     {"ai_check", "verify"},
 	EffectAilangDiscover:  {"builtins_list", "examples_search", "skill_list", "skill_read"},
 }
 
@@ -167,7 +167,7 @@ var cliWriteFlags = map[string][]string{
 // the guard is defence in depth.) Row 190's offset and limit stay out: the
 // handler neither reads nor polices them, so an alias of either bypasses no
 // check here (TestPolicyToolRefusesCaseVariantRangeKeysItself).
-var policyToolRequestKeys = []string{"op", "flags", "max_chars"}
+var policyToolRequestKeys = []string{"op", "flags", "max_chars", "offset_line", "limit_lines", "allow_truncate"}
 
 // RenderEpisodePolicy renders the per-episode AILANG operator policy with
 // exactly the §4.3 key set (measured admitted on v0.51.0, V39). root is the
@@ -484,13 +484,43 @@ func (h *AilangToolHandler) Execute(ctx context.Context, req EffectRequest, payl
 	if req.Effect == EffectWorkspaceRead && op == "list" {
 		return h.executeList(ctx, fields)
 	}
+	if req.Effect == EffectAilangCheck && op == "verify" {
+		return h.executeVerify(ctx, fields)
+	}
 	readCap := defaultReadMaxChars
+	var sliceOpts readSliceOptions
 	if req.Effect == EffectWorkspaceRead {
 		if raw, exists := fields["max_chars"]; exists {
 			if json.Unmarshal(raw, &readCap) != nil || readCap < 1000 || readCap > 200000 {
 				return nil, &AilangToolRefusalError{Effect: req.Effect, Why: "max_chars must be an integer from 1000 to 200000"}
 			}
 			delete(fields, "max_chars")
+		}
+		if raw, exists := fields["offset_line"]; exists {
+			var f float64
+			if json.Unmarshal(raw, &f) != nil || float64(int(f)) != f || int(f) < 1 {
+				return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: "offset_line must be an integer >= 1"}
+			}
+			sliceOpts.hasOffsetLine = true
+			sliceOpts.offsetLine = int(f)
+			delete(fields, "offset_line")
+		}
+		if raw, exists := fields["limit_lines"]; exists {
+			var f float64
+			if json.Unmarshal(raw, &f) != nil || float64(int(f)) != f || int(f) < 0 {
+				return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: "limit_lines must be an integer >= 0"}
+			}
+			sliceOpts.hasLimitLines = true
+			sliceOpts.limitLines = int(f)
+			delete(fields, "limit_lines")
+		}
+		if raw, exists := fields["allow_truncate"]; exists {
+			var b bool
+			if json.Unmarshal(raw, &b) != nil {
+				return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: "allow_truncate must be a boolean"}
+			}
+			sliceOpts.allowTruncate = b
+			delete(fields, "allow_truncate")
 		}
 	}
 	// Re-encode what was checked, so the bytes policy-tool reads are the
@@ -524,7 +554,7 @@ func (h *AilangToolHandler) Execute(ctx context.Context, req EffectRequest, payl
 		}
 	}
 	if req.Effect == EffectWorkspaceRead && ok {
-		resp = capReadResponse(resp, fields, readCap)
+		resp = applyReadSliceAndCap(resp, fields, readCap, sliceOpts)
 	}
 	if probe != nil {
 		if d := probe.finish(ctx); d != nil {

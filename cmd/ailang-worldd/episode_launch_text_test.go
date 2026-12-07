@@ -82,6 +82,10 @@ func TestLaunchArgvFloorGoldens(t *testing.T) {
 			got = append([]string(nil), got...)
 			for i := 0; i+1 < len(got); i++ {
 				if got[i] == "--allowedTools" {
+					if !strings.Contains(got[i+1], ",mcp__world__ailang-verify") {
+						t.Fatalf("claude --allowedTools missing ailang-verify: %s", got[i+1])
+					}
+					got[i+1] = strings.ReplaceAll(got[i+1], ",mcp__world__ailang-verify", "")
 					if !strings.Contains(got[i+1], ",mcp__world__workspace-search,mcp__world__workspace-list") {
 						t.Fatalf("claude --allowedTools missing row 228 tools: %s", got[i+1])
 					}

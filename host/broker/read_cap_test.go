@@ -127,3 +127,122 @@ func TestReadCharacterCap(t *testing.T) {
 		t.Fatal("read did not spend its budget")
 	}
 }
+
+func TestWorkspaceReadRangedAndTruncate(t *testing.T) {
+	h, tool, _ := newFakeToolHandler(t, "readcap")
+	setResponse := func(content string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"ok": true, "content": content})
+		if err := os.WriteFile(filepath.Join(tool.dir, "response"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(payload string) map[string]json.RawMessage {
+		t.Helper()
+		raw, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectWorkspaceRead, Scope: WorkspaceScope}, []byte(payload))
+		if err != nil {
+			t.Fatalf("payload %s: %v", payload, err)
+		}
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// Build a 100-line file > 40,000 runes (each line is 1000 runes including \n).
+	var b strings.Builder
+	for i := 1; i <= 100; i++ {
+		prefix := fmt.Sprintf("L%03d:", i)
+		b.WriteString(prefix)
+		b.WriteString(strings.Repeat("é", 1000-len(prefix)-1))
+		b.WriteByte('\n')
+	}
+	bigContent := b.String()
+	setResponse(bigContent)
+
+	// Without slicing or allow_truncate, still refuses identically to before.
+	got := read(`{"op":"read","path":"big.txt"}`)
+	if string(got["ok"]) != "false" {
+		t.Fatalf("expected refusal for unsliced big file, got %v", got)
+	}
+
+	// Slicing BEFORE max_chars succeeds and returns exact metadata.
+	got = read(`{"op":"read","path":"big.txt","offset_line":2,"limit_lines":3}`)
+	if string(got["ok"]) != "true" {
+		t.Fatalf("ranged read failed: %v", got)
+	}
+	var content string
+	_ = json.Unmarshal(got["content"], &content)
+	if !strings.HasPrefix(content, "L002:") || !strings.Contains(content, "L003:") || !strings.Contains(content, "L004:") || strings.Contains(content, "L005:") {
+		t.Fatalf("unexpected sliced content prefix/range")
+	}
+	if string(got["start_line"]) != "2" || string(got["end_line"]) != "4" ||
+		string(got["total_lines"]) != "100" || string(got["total_chars"]) != "100000" ||
+		string(got["truncated"]) != "false" {
+		t.Fatalf("unexpected slice metadata: start=%s end=%s total_lines=%s total_chars=%s truncated=%s",
+			got["start_line"], got["end_line"], got["total_lines"], got["total_chars"], got["truncated"])
+	}
+	// Verify offset_line / limit_lines / allow_truncate are stripped before policy-tool.
+	stdinBytes, err := os.ReadFile(filepath.Join(tool.dir, "stdin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"offset_line", "limit_lines", "allow_truncate"} {
+		if strings.Contains(string(stdinBytes), k) {
+			t.Fatalf("forwarded %q to policy-tool: %s", k, stdinBytes)
+		}
+	}
+
+	// limit_lines: 0 means all remaining lines from offset_line to EOF.
+	got = read(`{"op":"read","path":"big.txt","offset_line":99,"limit_lines":0}`)
+	if string(got["ok"]) != "true" || string(got["start_line"]) != "99" || string(got["end_line"]) != "100" || string(got["truncated"]) != "false" {
+		t.Fatalf("limit_lines=0 failed: %v", got)
+	}
+
+	// offset_line past EOF returns empty content cleanly.
+	got = read(`{"op":"read","path":"big.txt","offset_line":200}`)
+	_ = json.Unmarshal(got["content"], &content)
+	if string(got["ok"]) != "true" || content != "" || string(got["start_line"]) != "200" || string(got["end_line"]) != "0" || string(got["total_lines"]) != "100" {
+		t.Fatalf("past-EOF read failed: %v", got)
+	}
+
+	// Sliced range still exceeding max_chars without allow_truncate refuses.
+	got = read(`{"op":"read","path":"big.txt","offset_line":1,"limit_lines":10,"max_chars":5000}`)
+	if string(got["ok"]) != "false" {
+		t.Fatalf("expected refusal when slice exceeds max_chars without allow_truncate, got %v", got)
+	}
+
+	// allow_truncate: true truncates cleanly at UTF-8 rune boundary instead of refusing.
+	got = read(`{"op":"read","path":"big.txt","max_chars":1500,"allow_truncate":true}`)
+	if string(got["ok"]) != "true" || string(got["truncated"]) != "true" ||
+		string(got["total_lines"]) != "100" || string(got["total_chars"]) != "100000" {
+		t.Fatalf("allow_truncate failed: ok=%s truncated=%s total_lines=%s total_chars=%s",
+			got["ok"], got["truncated"], got["total_lines"], got["total_chars"])
+	}
+	_ = json.Unmarshal(got["content"], &content)
+	if !utf8.ValidString(content) || utf8.RuneCountInString(content) != 1500 {
+		t.Fatalf("truncated content invalid UTF-8 or wrong rune count: valid=%v runes=%d", utf8.ValidString(content), utf8.RuneCountInString(content))
+	}
+
+	// Invalid negative / bad types / case-folded aliases are rejected cleanly before dispatch.
+	before := tool.dispatches(t)
+	for _, bad := range []string{
+		`{"op":"read","path":"a","offset_line":0}`,
+		`{"op":"read","path":"a","offset_line":-1}`,
+		`{"op":"read","path":"a","offset_line":1.5}`,
+		`{"op":"read","path":"a","limit_lines":-1}`,
+		`{"op":"read","path":"a","limit_lines":"5"}`,
+		`{"op":"read","path":"a","allow_truncate":"yes"}`,
+		`{"op":"read","path":"a","OFFSET_LINE":2}`,
+		`{"op":"read","path":"a","LIMIT_LINES":5}`,
+		`{"op":"read","path":"a","ALLOW_TRUNCATE":true}`,
+	} {
+		if _, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectWorkspaceRead, Scope: WorkspaceScope}, []byte(bad)); err == nil {
+			t.Fatalf("expected error for invalid payload %s", bad)
+		}
+	}
+	if tool.dispatches(t) != before {
+		t.Fatalf("invalid payloads dispatched to policy-tool: before=%d after=%d", before, tool.dispatches(t))
+	}
+}
