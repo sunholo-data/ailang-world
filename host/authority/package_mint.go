@@ -26,8 +26,21 @@ type packageMintStore interface {
 
 type lockPackageMint func(episode string) (packageMintStore, func(), error)
 
-// mintPackageWorker holds the terminal episode and credentials writer locks
-// through revalidation, commit, and delivery to the private token file.
+// MintStagedPackageWorker is the staged adapter, unreachable from production
+// commands. The caller must hold the terminal episode lock through delivery.
+func MintStagedPackageWorker(ctx context.Context, episode, worktree, moduleRoot string, review broker.PackageReservationReview,
+	binding ProfileBinding, grants []broker.Capability, ttl, now int64, deliver func(string) error,
+	openWriter func() (*store.Credentials, error)) (store.SessionRow, error) {
+	_, _, row, err := mintPackageWorker(ctx, approvedPackageMint{episode, worktree, moduleRoot, review},
+		binding, grants, ttl, now, deliver, func(string) (packageMintStore, func(), error) {
+			st, err := openWriter()
+			return st, func() { _ = st.Close() }, err
+		})
+	return row, err
+}
+
+// mintPackageWorker takes the credentials writer while the caller holds the
+// terminal episode lock through revalidation, commit, and delivery.
 func mintPackageWorker(ctx context.Context, approved approvedPackageMint, binding ProfileBinding,
 	grants []broker.Capability, ttl, now int64, deliver func(string) error, lock lockPackageMint) (string, string, store.SessionRow, error) {
 	raw, id, row, err := newMintSession(approved.episode, binding, grants, ttl, now, func() error {

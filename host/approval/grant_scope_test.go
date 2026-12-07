@@ -7,6 +7,40 @@ import (
 	"testing"
 )
 
+func TestIsReservedGrantScopeSpelling(t *testing.T) {
+	check := func(t *testing.T, scopes []string, reserved, valid bool) {
+		t.Helper()
+		for _, scope := range scopes {
+			if got := IsReservedGrantScope(scope); got != reserved {
+				t.Errorf("IsReservedGrantScope(%q) = %t, want %t", scope, got, reserved)
+			}
+			r := fixtureRequest()
+			r.Grants = []Grant{{Effect: "Workspace.Write", Scope: scope, Budget: 20}}
+			wire, err := Canonical(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := Decode(wire)
+			if valid {
+				if err != nil || len(decoded.Grants) != 1 || decoded.Grants[0].Scope != scope {
+					t.Errorf("Decode(%q) = %+v, %v, want the original scope", scope, decoded.Grants, err)
+				}
+			} else if !errors.Is(err, ErrDecode) {
+				t.Errorf("Decode(%q) = %v, want ErrDecode", scope, err)
+			}
+		}
+	}
+	t.Run("simplefold", func(t *testing.T) {
+		check(t, []string{"pacKage:packages/san", "pacKage:packages/san"}, true, false)
+	})
+	t.Run("non-ascii-space", func(t *testing.T) {
+		check(t, []string{"\tpackage\t:packages/san", "\u00a0package\u00a0:packages/san"}, true, false)
+	})
+	check(t, []string{"package:packages/san"}, true, true)
+	check(t, []string{"worktree-file"}, true, false)
+	check(t, []string{"worktree", "worktree-file ", "package", "packages:san"}, false, true)
+}
+
 func TestApprovalGrantScopeDecode(t *testing.T) {
 	t.Run("malformed-package", func(t *testing.T) {
 		const createdAt, expiresAt = 1000, 1060

@@ -15,14 +15,12 @@ package daemon
 //	    allowed/failed/denial
 //	  → effect result (allowed, not failed): the handler's own JSON
 //
-// THE SCAN IS EPISODE-SCOPED. The coordinator journals every invocation under
-// "<surface>:<episode>:<task>" (coordinator.InvocationID), and the journal's
-// UNIQUE (invocation_id, kind) index makes [prefix, prefix with ";") one key
-// range (store.InvocationIntents, the access path store.EffectSpend uses). So
-// a report reads only that episode's journal rows, then a handful of
-// primary-key lookups per call (record, world, plan or effect records, the
-// effect result); the log and every other episode are never walked. The cost
-// is linear in the episode's own call count, under the route's read deadline.
+// THE SCAN IS EPISODE-SCOPED. Invocation IDs use
+// "<surface>:<episode>:<task>" (coordinator.InvocationID) or the scoped A2A
+// form "a2a:<episode>:package:<dir>:<task>". Each scan uses "<surface>:<episode>:"
+// as a journal index prefix (store.InvocationIntents). Since a longer episode
+// ID can share that prefix, the report checks the committed record's episode ID
+// for equality before aggregating the call within the route's read deadline.
 //
 // Why not a package (S3)? It is a read projection over host-layer records
 // (journal rows, broker effect records), served by the daemon that owns the

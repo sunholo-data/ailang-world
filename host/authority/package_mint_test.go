@@ -27,9 +27,19 @@ func (packageMintFault) ResolveSession(context.Context, string) (store.SessionRo
 	return store.SessionRow{}, false, sql.ErrConnDone
 }
 
+type packageMintCommitFault struct {
+	packageMintStore
+	commit func(context.Context, store.SessionRow, store.PackageReservation) error
+}
+
+func (f packageMintCommitFault) MintSessionWithPackageReservation(ctx context.Context, row store.SessionRow, reservation store.PackageReservation) error {
+	return f.commit(ctx, row, reservation)
+}
+
 func TestPackageMintTransaction(t *testing.T) {
 	for _, name := range []string{"disjoint-roots", "expired-and-revoked-overlap", "same-root-reissue", "mixed-grants",
-		"commit-failure", "interrupted-create", "commit-readback-inconclusive", "pending-request-closed"} {
+		"commit-failure", "interrupted-create", "commit-readback-inconclusive", "pending-request-closed",
+		"commit-error-durable-credential", "commit-error-census-changed", "delivery-failure", "review-changed"} {
 		t.Run(name, func(t *testing.T) {
 			must := func(err error) {
 				t.Helper()
@@ -123,6 +133,72 @@ func TestPackageMintTransaction(t *testing.T) {
 				writer = packageMintFault{st}
 				mint(a, sql.ErrConnDone.Error())
 				wantLeaves = 1
+			case "commit-error-durable-credential", "commit-error-census-changed":
+				writer = packageMintCommitFault{st, func(ctx context.Context, row store.SessionRow, reservation store.PackageReservation) error {
+					// Change one readback observation at a time.
+					if name == "commit-error-durable-credential" {
+						must(st.MintSession(ctx, row))
+					} else {
+						must(st.MintSessionWithPackageReservation(ctx, row, reservation))
+						must(st.RevokeSession(ctx, row.CredentialID))
+					}
+					return sql.ErrTxDone
+				}}
+				mint(a, sql.ErrTxDone.Error())
+				leaf, err := os.Lstat(filepath.Join(root, a))
+				if os.IsNotExist(err) {
+					t.Fatal("commit error removed the newly created leaf")
+				}
+				must(err)
+				if !leaf.IsDir() {
+					t.Fatal("commit error left a non-directory at the package leaf")
+				}
+				wantLeaves = 1
+				if name == "commit-error-durable-credential" {
+					wantRows = 1
+				} else {
+					wantReservations = 1
+				}
+			case "delivery-failure":
+				var credentialID string
+				deliver = func(token string) error {
+					credentialID = hashHexToken(token)
+					_, found, err := st.ResolveSession(ctx, credentialID)
+					must(err)
+					if !found {
+						t.Fatal("delivery started before the credential was committed")
+					}
+					return fmt.Errorf("fixture delivery failed")
+				}
+				mint(a, "fixture delivery failed")
+				reader, err := store.OpenCredentialsReadOnly(dbPath)
+				must(err)
+				defer reader.Close()
+				_, found, err := reader.ResolveSession(ctx, credentialID)
+				must(err)
+				if found {
+					t.Fatal("delivery failure left the committed credential live")
+				}
+				reservations, err := reader.ListPackageReservations(ctx, episode)
+				must(err)
+				if len(reservations) != 1 || reservations[0].Scope != g.Scope {
+					t.Fatalf("delivery failure must retain the reservation for %q: %v", g.Scope, reservations)
+				}
+				wantReservations, wantLeaves = 1, 1
+			case "review-changed":
+				review, err := broker.ReviewPackageReservation(root, g.Scope, root)
+				must(err)
+				parent := filepath.Join(root, "packages")
+				must(os.Rename(parent, parent+"-old"))
+				must(os.Mkdir(parent, 0700))
+				token, id, row, err := mintPackageWorker(ctx, approvedPackageMint{episode, root, root, review},
+					ProfileBinding{}, []broker.Capability{g}, 10, now, deliver, lock)
+				refused(token, id, row, err, "approved package review changed")
+				entries, err := os.ReadDir(parent + "-old")
+				must(err)
+				if len(entries) != 0 {
+					t.Fatalf("mint changed the original parent: %v", entries)
+				}
 			case "pending-request-closed":
 				request, row := au1Request(t, st)
 				request.Grants = []approval.Grant{{Effect: g.Effect, Scope: g.Scope, Budget: g.Budget}}

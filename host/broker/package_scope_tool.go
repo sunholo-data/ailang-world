@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -77,7 +76,7 @@ func (s *packageScopeTool) scopedHandler(ctx context.Context) (*AilangToolHandle
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(cfg.PolicyPath, policy, 0o600); err != nil {
+	if err := writeFileAtomic(cfg.PolicyPath, policy); err != nil {
 		return nil, err
 	}
 	s.handler, err = NewAilangToolHandler(ctx, cfg)
