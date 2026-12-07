@@ -217,3 +217,26 @@ func TestSurfaceConversationLiveAgyIgnoresParentChatBleed(t *testing.T) {
 		t.Fatalf("parent conversation bled into ep-child when child transcript absent: %+v", gotMissing)
 	}
 }
+
+func TestParseTranscriptTurnsAgyStreamJSON(t *testing.T) {
+	raw := `{"event":"init","conversation_id":"conv-1"}
+{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ToolName":"ailang-read"}}}}
+{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ToolName":"ailang-read"}}}}
+{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ToolName":"ailang-edit"}}}}
+{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"Implemented "}}
+{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"consistent navigation."}}
+{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response"}}
+{"event":"result","result":{"status":"SUCCESS","response":"Implemented consistent navigation."}}
+`
+	turns := parseTranscriptTurns(t.Context(), []byte(raw), "ep-agy", time.Time{})
+	if len(turns) != 1 {
+		t.Fatalf("expected 1 merged assistant turn, got %d: %+v", len(turns), turns)
+	}
+	if turns[0].Role != "assistant" || turns[0].Text != "Implemented consistent navigation." {
+		t.Fatalf("unexpected turn: %+v", turns[0])
+	}
+	if len(turns[0].Tools) != 2 || turns[0].Tools[0] != "ailang-read" || turns[0].Tools[1] != "ailang-edit" {
+		t.Fatalf("expected [ailang-read ailang-edit], got %v", turns[0].Tools)
+	}
+}
