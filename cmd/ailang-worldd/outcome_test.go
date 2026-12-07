@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -274,5 +275,92 @@ func TestOutcomeStdin(t *testing.T) {
 	canonical, _, _ := parseTaskOutcome(mustJSON(t, validOutcome()))
 	if !bytes.Equal(sent.Payload, canonical) || !strings.Contains(out.String(), "entry 7") {
 		t.Fatalf("sent %q out %q", sent.Payload, out.String())
+	}
+}
+
+func TestOutcomeCostValidation(t *testing.T) {
+	// Omitted cost remains 100% valid and emits no "cost" key in canonical JSON.
+	baseBytes, baseObj, err := parseTaskOutcome(mustJSON(t, validOutcome()))
+	if err != nil {
+		t.Fatalf("omitted cost refused: %v", err)
+	}
+	if baseObj.Cost != nil {
+		t.Fatalf("omitted cost decoded as %+v, want nil", baseObj.Cost)
+	}
+	if bytes.Contains(baseBytes, []byte(`"cost"`)) {
+		t.Fatalf("omitted cost appeared in canonical JSON: %s", baseBytes)
+	}
+
+	// Valid cost with each accepted billing_source parses cleanly and produces key-sorted canonical JSON.
+	for _, src := range []string{"", "metered", "flat-rate", "unknown"} {
+		m := validOutcome()
+		m["cost"] = map[string]any{
+			"tokens_in":        12000,
+			"tokens_out":       4500,
+			"tokens_cached":    3000,
+			"model_calls":      12,
+			"list_price_usd":   0.1234,
+			"billed_usd":       0.05,
+			"billing_source":   src,
+			"grading_cost_usd": 0.01,
+		}
+		canon, parsed, err := parseTaskOutcome(mustJSON(t, m))
+		if err != nil {
+			t.Fatalf("billing_source %q: refused: %v", src, err)
+		}
+		if parsed.Cost == nil || parsed.Cost.TokensIn != 12000 || parsed.Cost.TokensOut != 4500 ||
+			parsed.Cost.TokensCached != 3000 || parsed.Cost.ModelCalls != 12 ||
+			parsed.Cost.ListPriceUSD != 0.1234 || parsed.Cost.BilledUSD != 0.05 ||
+			parsed.Cost.BillingSource != src || parsed.Cost.GradingCostUSD != 0.01 {
+			t.Fatalf("billing_source %q: decoded %+v", src, parsed.Cost)
+		}
+		var generic any
+		if err := json.Unmarshal(canon, &generic); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(canon, mustJSON(t, generic)) {
+			t.Fatalf("billing_source %q: canonical bytes not key-sorted:\n%s", src, canon)
+		}
+		// Fixed-point check.
+		reCanon, _, err := parseTaskOutcome(canon)
+		if err != nil || !bytes.Equal(canon, reCanon) {
+			t.Fatalf("billing_source %q: canonical form not a fixed point: %v", src, err)
+		}
+	}
+
+	// Invalid cost JSON cases must be refused with clear errors.
+	badCases := map[string]map[string]any{
+		"negative tokens_in":      {"tokens_in": -1},
+		"negative tokens_out":     {"tokens_out": -5},
+		"negative tokens_cached":  {"tokens_cached": -2},
+		"negative model_calls":    {"model_calls": -1},
+		"negative list_price_usd": {"list_price_usd": -0.01},
+		"negative billed_usd":     {"billed_usd": -0.5},
+		"negative grading_cost":   {"grading_cost_usd": -0.001},
+		"bad billing_source":      {"billing_source": "subscription"},
+		"unknown cost field":      {"currency": "USD"},
+	}
+	for name, costMap := range badCases {
+		m := validOutcome()
+		m["cost"] = costMap
+		if _, _, err := parseTaskOutcome(mustJSON(t, m)); err == nil {
+			t.Errorf("%s: accepted, want refusal", name)
+		}
+	}
+
+	// Non-finite USD values (NaN / +Inf / -Inf) must be refused by OutcomeCost.Validate.
+	nonFinite := []OutcomeCost{
+		{ListPriceUSD: math.NaN()},
+		{ListPriceUSD: math.Inf(1)},
+		{ListPriceUSD: math.Inf(-1)},
+		{BilledUSD: math.NaN()},
+		{BilledUSD: math.Inf(1)},
+		{GradingCostUSD: math.NaN()},
+		{GradingCostUSD: math.Inf(-1)},
+	}
+	for i, c := range nonFinite {
+		if err := c.Validate(); err == nil {
+			t.Errorf("nonFinite[%d] (%+v): accepted, want refusal", i, c)
+		}
 	}
 }
