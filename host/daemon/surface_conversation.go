@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -275,8 +276,90 @@ func (d *Daemon) readEpisodeConversation(ctx context.Context, start *store.Episo
 		turns := parseTranscriptTurns(ctx, liveData, start.Episode, through)
 		return finalizeConversation(out, "live", "", turns)
 	}
+
+	// 3. External-harness fallback (e.g. PLE, Ollama Cloud, pkg-swarm attached via /mcp/
+	// without a launcher transcript file): synthesize a readable activity summary from
+	// World's own committed log entries for this episode.
+	if turns := d.synthesizeCommittedLogTurns(ctx, start); len(turns) > 0 {
+		return finalizeConversation(out, "live", "", turns)
+	}
 	out.Reason = "no transcript lines recorded yet for this episode"
 	return out
+}
+
+func (d *Daemon) synthesizeCommittedLogTurns(ctx context.Context, start *store.EpisodeStart) []conversationTurn {
+	if d == nil || start == nil {
+		return nil
+	}
+	rep, ok, err := d.episodeReport(ctx, start.Episode)
+	if err != nil || !ok || rep.TotalCalls == 0 {
+		return nil
+	}
+	var turns []conversationTurn
+
+	// Opening context turn (task brief or external-harness header).
+	var promptLines []string
+	if start.Task != nil && strings.TrimSpace(start.Task.Title) != "" {
+		promptLines = append(promptLines, strings.TrimSpace(start.Task.Title))
+	}
+	var meta []string
+	if start.Preset.Name != "" {
+		meta = append(meta, "preset "+start.Preset.Name)
+	}
+	if start.Model != "" {
+		meta = append(meta, "model "+start.Model)
+	} else if start.Agent != "" {
+		meta = append(meta, "agent "+start.Agent)
+	}
+	if start.Repo != "" {
+		meta = append(meta, "repo "+filepath.Base(start.Repo))
+	}
+	if len(meta) > 0 {
+		promptLines = append(promptLines, strings.Join(meta, " · "))
+	}
+	if len(promptLines) > 0 {
+		turns = append(turns, conversationTurn{
+			Role: "user",
+			Text: strings.Join(promptLines, "\n"),
+			At:   start.StartedAt,
+		})
+	}
+
+	// Tool activity turn from committed World log entries.
+	toolNames := make([]string, 0, len(rep.CallsByTool))
+	for k := range rep.CallsByTool {
+		toolNames = append(toolNames, k)
+	}
+	sort.Strings(toolNames)
+	var pills []string
+	for _, name := range toolNames {
+		if len(pills) >= maxToolPillsPerMessage {
+			break
+		}
+		pills = append(pills, fmt.Sprintf("%s ×%d", name, rep.CallsByTool[name]))
+	}
+	var summary []string
+	summary = append(summary, fmt.Sprintf("External harness session (%d committed World calls, entries %d–%d).", rep.TotalCalls, rep.Entries[0], rep.Entries[1]))
+	if len(rep.Writes.Written) > 0 || len(rep.Writes.Produced) > 0 {
+		summary = append(summary, fmt.Sprintf("Writes: %d written, %d produced.", len(rep.Writes.Written), len(rep.Writes.Produced)))
+	}
+	if rep.Reads.Count > 0 {
+		summary = append(summary, fmt.Sprintf("Reads: %d calls across %d files.", rep.Reads.Count, len(rep.Reads.Files)))
+	}
+	if rep.PlanRefusals.Count > 0 || rep.HandlerRefusals.Count > 0 {
+		summary = append(summary, fmt.Sprintf("Refusals: %d plan, %d handler.", rep.PlanRefusals.Count, rep.HandlerRefusals.Count))
+	}
+	if rep.Cost != nil {
+		totalTokens := rep.Cost.TokensIn + rep.Cost.TokensOut
+		summary = append(summary, fmt.Sprintf("Cost: %d tokens · %d calls · $%.2f list.", totalTokens, rep.Cost.ModelCalls, rep.Cost.ListPriceUSD))
+	}
+	turns = append(turns, conversationTurn{
+		Role:  "assistant",
+		Text:  strings.Join(summary, "\n"),
+		Tools: pills,
+		At:    rep.LastAt,
+	})
+	return turns
 }
 
 func finalizeConversation(out surfaceConversation, status, digest string, turns []conversationTurn) surfaceConversation {
