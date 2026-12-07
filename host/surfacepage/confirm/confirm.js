@@ -54,18 +54,45 @@
     $('evidence-files').hidden = true;
     $('evidence-files-list').textContent = '';
     $('evidence-files-count').textContent = '';
+    if ($('evidence-files-empty')) $('evidence-files-empty').hidden = false;
+    if ($('glance-files')) { $('glance-files').hidden = true; $('glance-files').textContent = ''; }
+    if ($('tab-files')) $('tab-files').textContent = 'Files';
     $('evidence-views').hidden = true;
     $('evidence-views-list').textContent = '';
     $('evidence-views-count').textContent = '';
+    if ($('glance-views')) { $('glance-views').hidden = true; $('glance-views').textContent = ''; }
     $('evidence-media').hidden = true;
     $('evidence-media-list').textContent = '';
     $('evidence-media-count').textContent = '';
   };
+  const selectTab = (name) => {
+    const shown = $('shown');
+    if (shown) shown.dataset.activeTab = name;
+    for (const tabName of ['overview', 'files', 'technical']) {
+      const btn = $('tab-' + tabName);
+      if (btn && btn.attrs) btn.attrs['aria-selected'] = tabName === name ? 'true' : 'false';
+      if (btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-selected', tabName === name ? 'true' : 'false');
+    }
+  };
+  for (const tabName of ['overview', 'files', 'technical']) {
+    const btn = $('tab-' + tabName);
+    if (btn) btn.addEventListener('click', () => selectTab(tabName));
+  }
+  if ($('glance-files')) $('glance-files').addEventListener('click', () => selectTab('files'));
+  if ($('body-toggle')) {
+    $('body-toggle').addEventListener('click', () => {
+      const wrap = $('pr-body-wrap');
+      const clamped = wrap && wrap.dataset.clamped === 'true';
+      if (wrap) wrap.dataset.clamped = clamped ? 'false' : 'true';
+      $('body-toggle').textContent = clamped ? 'Show less' : 'Show full description';
+    });
+  }
   const refuse = (state, detail) => {
     $('shown').hidden = true;
     $('overview').hidden = true;
     $('pr-badge').hidden = true;
     $('branch-bar').hidden = true;
+    if ($('glance-strip')) $('glance-strip').hidden = true;
     $('controls').hidden = true;
     $('receipt-actions').hidden = true;
     clearEvidence();
@@ -304,6 +331,12 @@
     const suffix = (omitted > 0 ? ` (${omitted} omitted)` : '') + (data.status === 'partial' ? ' · partial' : '');
     $('evidence-files-count').textContent = `${total} ${total === 1 ? 'file' : 'files'} changed${suffix}`;
     $('evidence-files').hidden = false;
+    if ($('evidence-files-empty')) $('evidence-files-empty').hidden = true;
+    if ($('tab-files')) $('tab-files').textContent = `Files (${total})`;
+    if ($('glance-files')) {
+      $('glance-files').textContent = `${total} ${total === 1 ? 'file' : 'files'} changed`;
+      $('glance-files').hidden = false;
+    }
   }
 
   function summarizeViewComponents(components, mediaOut) {
@@ -387,6 +420,10 @@
     if (rendered > 0) {
       $('evidence-views-count').textContent = `${rendered} ${rendered === 1 ? 'view' : 'views'}`;
       $('evidence-views').hidden = false;
+      if ($('glance-views')) {
+        $('glance-views').textContent = `${rendered} ${rendered === 1 ? 'view' : 'views'}`;
+        $('glance-views').hidden = false;
+      }
     }
   }
 
@@ -510,7 +547,19 @@
     }
     paths.hidden = r.protected.length === 0;
     $('no-protected').hidden = !paths.hidden;
+    if ($('glance-protected')) {
+      const n = r.protected.length;
+      $('glance-protected').textContent = n === 0 ? '0 protected paths' : `${n} protected ${n === 1 ? 'path' : 'paths'}`;
+      $('glance-protected').dataset.tone = n === 0 ? 'good' : 'warn';
+    }
+    if ($('glance-strip')) $('glance-strip').hidden = false;
     renderMarkdown($('pr-body-rendered'), r.body);
+    const bodyLong = r.body.length > 650 || r.body.split('\n').length > 12;
+    if ($('pr-body-wrap')) $('pr-body-wrap').dataset.clamped = bodyLong ? 'true' : 'false';
+    if ($('body-toggle')) {
+      $('body-toggle').hidden = !bodyLong;
+      $('body-toggle').textContent = 'Show full description';
+    }
     $('f-body').textContent = r.body;
     $('f-body-size').textContent = `(${new TextEncoder().encode(r.body).length} bytes)`;
     $('argv').textContent = quote(r.argv);
@@ -527,6 +576,7 @@
       if (f.key === 'body') continue; // Raw signed PR body is shown in Verification details beside the rendered summary.
       row(dl, 'f-' + f.key, f.label, f.type === 'strings' ? v.join('\n') : v);
     }
+    selectTab('overview');
     $('shown').hidden = false;
     document.body.dataset.requestState = s.state;
     $('review-facts').open = s.state === 'pending';
