@@ -42,11 +42,12 @@ ORDER BY j.seq LIMIT ?`
 
 // InvocationIntents returns up to limit invocation intents whose id starts
 // with prefix and whose journal seq is after afterSeq, ascending by seq, each
-// with its outcome when one exists (row 198: one episode's calls are the
-// coordinator ids "<surface>:<episode>:<task>"). prefix must end with ":", so
-// the range [prefix, prefix with ";" for its last byte) holds exactly the ids
-// that start with it; callers that need an exact episode still check the
-// record, since an episode id may itself contain ":".
+// with its outcome when one exists. The episode prefix "<surface>:<episode>:"
+// covers coordinator ids "<surface>:<episode>:<task>" and
+// "a2a:<episode>:package:<dir>:<task>". The final ":" bounds the range by
+// replacing that byte with ";" for the exclusive upper bound. Callers that
+// need an exact episode check the committed record's episode ID for equality,
+// since a longer episode ID can share the prefix.
 func (s *Store) InvocationIntents(ctx context.Context, prefix string, afterSeq int64, limit int) ([]InvocationIntent, error) {
 	if err := s.checkQuarantine(); err != nil {
 		return nil, err

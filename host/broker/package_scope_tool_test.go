@@ -1,7 +1,7 @@
 package broker
 
 // Generate testdata/package_scope_policy_write.json from the repo root with .plan-scratch present.
-//	pin="$HOME/.pinned-ailang/v0.64.1/ailang"; fx="$(mktemp -d "$PWD/.plan-scratch/child.XXXXXX")"
+//	pin="$HOME/.pinned-ailang/v1.0.0-rc.5/ailang"; fx="$(mktemp -d "$PWD/.plan-scratch/child.XXXXXX")"
 //	mkdir -p "$fx/home" "$fx/wt/packages/san"
 //	printf 'security_mode = "restricted"\nallowed_caps = ["FS", "IO"]\nfs_sandbox = "%s"\ntimeout_ms = 8000\nfs_deny_write = []\nentry = "main"\n\n[budgets]\nFS = 0\n' "$fx/wt/packages/san" > "$fx/policy.toml"
 //	(cd "$fx/wt/packages/san" && printf '%s\n' '{"op":"write","path":"ok.ail","content":"X\n"}' | env -i HOME="$fx/home" TMPDIR="$fx" PATH=/usr/bin:/bin LANG=C LC_ALL=C "$pin" policy-tool --policy "$fx/policy.toml" > "$fx/write.json")
@@ -11,12 +11,24 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func trackPackageToolLaunches(t *testing.T, base, bin string) (hook, launches string) {
+	t.Helper()
+	hook, launches = filepath.Join(base, "tool"), filepath.Join(base, "launches")
+	mustWrite(t, launches, "")
+	// Count every invocation, including the constructor summary, before exec.
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nset -e\nprintf x >> "+shellQuote(launches)+"\nexec "+shellQuote(bin)+" \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return hook, launches
+}
 
 func TestPackageScopedFileOps(t *testing.T) {
 	bin := toolBinary(t)
@@ -54,10 +66,7 @@ func TestPackageScopedFileOps(t *testing.T) {
 		observe(t, sibling)
 		parentID, _ := packageDirectoryIdentity(filepath.Dir(root))
 		rootID, _ := packageDirectoryIdentity(root)
-		launches, hook := filepath.Join(base, "launches"), filepath.Join(base, "tool")
-		mustWrite(t, launches, "")
-		// Count every invocation, including the constructor summary, before exec.
-		must(t, os.WriteFile(hook, []byte("#!/bin/sh\nset -e\nprintf x >> "+shellQuote(launches)+"\nexec "+shellQuote(bin)+" \"$@\"\n"), 0o700))
+		hook, launches := trackPackageToolLaunches(t, base, bin)
 		return &packageScopeTool{
 			binding: packageScopePreflightInput{worktree: wt, moduleRoot: wt, scope: "package:" + dir, parentIdentity: parentID, rootIdentity: rootID},
 			config:  AilangToolConfig{Bin: hook, BinRef: ref, PolicyPath: filepath.Join(base, "policy.toml"), CacheDir: filepath.Join(base, "cache")},
@@ -117,6 +126,24 @@ func TestPackageScopedFileOps(t *testing.T) {
 			denied(t, s, launches, EffectWorkspaceDelete, fmt.Sprintf(`{"op":"delete","path":%q}`, path), packagePathPrefix, 0)
 		}
 	})
+	t.Run("delete-final-symlink", func(t *testing.T) {
+		s, root, launches := fixture(t)
+		target, link := filepath.Join(root, "ok.ail"), filepath.Join(root, "link.ail")
+		mustWrite(t, target, "keep\n")
+		must(t, os.Symlink("ok.ail", link))
+		denied(t, s, launches, EffectWorkspaceDelete, strings.Replace(remove, "ok.ail", "link.ail", 1), packageSymlink, 0)
+		got, err := os.Readlink(link)
+		if err != nil || got != "ok.ail" || string(mustRead(t, target)) != "keep\n" {
+			t.Fatalf("refusal must preserve both link and target: link=%q, err=%v", got, err)
+		}
+		control := filepath.Join(root, "regular.ail")
+		mustWrite(t, control, "delete\n")
+		reply(t, run(t, s, EffectWorkspaceDelete, strings.Replace(remove, "ok.ail", "regular.ail", 1)), "")
+		requireAbsent(t, control)
+		if n := len(mustRead(t, launches)); n != 2 {
+			t.Fatalf("regular Delete launched %d children, want summary and Delete", n)
+		}
+	})
 	t.Run("cached-then-changed", func(t *testing.T) {
 		s, root, launches := fixture(t)
 		reply(t, run(t, s, EffectWorkspaceWrite, write), "")
@@ -159,4 +186,87 @@ func TestPackageScopedFileOps(t *testing.T) {
 		reply(t, run(t, s, EffectWorkspaceWrite, `{"op":"write","path":"packages/san/sub/x.ail","content":"`+strings.Repeat("x", (8<<20)+1)+`"}`), "transfer cap")
 		reply(t, run(t, s, EffectWorkspaceWrite, `{"op":"edit","path":"packages/san/sub/x.ail","old_text":"X","new_text":"Y"}`), "occurs 2 times")
 	})
+}
+
+func TestPackageScopedPolicyStateFence(t *testing.T) {
+	bin := os.Getenv(toolBinEnv)
+	if bin == "" {
+		t.Fatalf("%s must name the pinned AILANG child", toolBinEnv)
+	}
+	ref := realBinRef(t, bin)
+	const body = `{"op":"write","path":"packages/san/ok.ail","content":"X\n"}`
+	fixture := func(t *testing.T) (*packageScopeTool, string, string) {
+		t.Helper()
+		base, root := pinnedSandbox(t, "wt/packages/san", "ok.ail")
+		wt := filepath.Join(base, "wt")
+		parentID, _ := packageDirectoryIdentity(filepath.Dir(root))
+		rootID, _ := packageDirectoryIdentity(root)
+		hook, launches := trackPackageToolLaunches(t, base, bin)
+		return &packageScopeTool{
+			binding: packageScopePreflightInput{worktree: wt, moduleRoot: wt, scope: "package:packages/san", parentIdentity: parentID, rootIdentity: rootID},
+			config:  AilangToolConfig{Bin: hook, BinRef: ref, PolicyPath: filepath.Join(base, "policy.toml"), CacheDir: filepath.Join(base, "cache")},
+		}, filepath.Join(root, "ok.ail"), launches
+	}
+	for _, field := range []string{"policy", "cache"} {
+		t.Run(field, func(t *testing.T) {
+			for _, position := range []string{"lexical", "symlink-resolved"} {
+				t.Run(position, func(t *testing.T) {
+					s, target, launches := fixture(t)
+					state := filepath.Join(s.binding.worktree, "state")
+					mustMkdir(t, state)
+					parent := state
+					if position == "symlink-resolved" {
+						parent = filepath.Join(filepath.Dir(s.config.PolicyPath), "alias")
+						if err := os.Symlink(state, parent); err != nil {
+							t.Fatal(err)
+						}
+					}
+					unsafePath := filepath.Join(parent, field)
+					if field == "policy" {
+						s.config.PolicyPath = unsafePath
+					} else {
+						s.config.CacheDir = unsafePath
+					}
+					raw, err := s.execute(boundedTestContext(t), EffectWorkspaceWrite, []byte(body))
+					var refusal *PolicyInsideWorkspaceError
+					if !errors.As(err, &refusal) || refusal.Path != unsafePath || refusal.Root != s.binding.worktree ||
+						raw != nil || len(mustRead(t, launches)) != 0 {
+						t.Errorf("%s fence must refuse before any child launch: reply=%q err=%v launches=%q", field, raw, err, mustRead(t, launches))
+					}
+					if resolved, err := filepath.EvalSymlinks(parent); err != nil || resolved != state {
+						t.Errorf("denied %s changed the state directory: resolved=%q err=%v", field, resolved, err)
+					}
+					for _, path := range []string{s.config.PolicyPath, s.config.CacheDir, target} {
+						if !absent(path) {
+							t.Errorf("denied %s created state at %s", field, path)
+						}
+					}
+				})
+			}
+		})
+	}
+	for _, name := range []string{"fresh", "replaces-permissive"} {
+		t.Run(name, func(t *testing.T) {
+			s, target, launches := fixture(t)
+			if name == "replaces-permissive" {
+				mustWrite(t, s.config.PolicyPath, "old permissive policy\n")
+				if err := os.Chmod(s.config.PolicyPath, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			raw, err := s.execute(boundedTestContext(t), EffectWorkspaceWrite, []byte(body))
+			var reply policyToolReply
+			if err != nil || json.Unmarshal(raw, &reply) != nil || !reply.Ok ||
+				len(mustRead(t, launches)) != 2 || string(mustRead(t, target)) != "X\n" {
+				t.Fatalf("scoped write must launch summary and Write successfully: reply=%s, err=%v", raw, err)
+			}
+			info, err := os.Lstat(s.config.PolicyPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode() != 0o600 {
+				t.Fatalf("policy mode = %04o, want 0600", info.Mode())
+			}
+		})
+	}
 }

@@ -134,6 +134,31 @@ func TestPackageScopeDescriptorStaysInert(t *testing.T) {
 	})
 }
 
+func TestPackageGrantCutDescriptorFence(t *testing.T) {
+	t.Run("stored-selector", func(t *testing.T) {
+		d := validDescriptor()
+		d.ID = "ailang-delete"
+		d.Access = EffectRequirement{Effect: broker.EffectWorkspaceDelete, Scope: "worktree", Cost: 0}
+		d.DeclaredEffects = []EffectRequirement{{Effect: broker.EffectWorkspaceDelete, Scope: "worktree", Cost: 1}}
+		legacy := validRevision(d)
+		raw, err := EncodeRevision(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := DecodeRevision(raw); err != nil || !reflect.DeepEqual(got, legacy) {
+			t.Fatalf("legacy stored revision = %+v, %v, want %+v", got, err, legacy)
+		}
+		for _, scope := range []string{"worktree-file", "package:packages/san"} {
+			forged := bytes.ReplaceAll(raw, []byte(`"scope":"worktree"`), []byte(fmt.Sprintf(`"scope":%q`, scope)))
+			got, err := DecodeRevision(forged)
+			want := fmt.Sprintf("reserved scope %q is disabled in live descriptors", scope)
+			if len(got.Entries) != 0 || err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("stored scope %q: DecodeRevision returned %d entries, err=%v, want refusal %q", scope, len(got.Entries), err, want)
+			}
+		}
+	})
+}
+
 func TestGuardedSessionStillRequiresBrokerGrant(t *testing.T) {
 	d := validDescriptor()
 	denials := []struct {

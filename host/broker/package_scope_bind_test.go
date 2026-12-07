@@ -11,6 +11,48 @@ import (
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
+func TestPackageGrantCutBrokerFence(t *testing.T) {
+	t.Run("lead-delete-selector", func(t *testing.T) {
+		const now, episode = 10, "lead-delete"
+		const effect, payload = EffectWorkspaceDelete, `{"op":"delete","path":"packages/san/ok.ail"}`
+		st := openTestStore(t)
+		ctx := boundedTestContext(t)
+		calls := 0
+		s := NewSession(st, episode, []Capability{{effect, "worktree", 20, 2}}, Registry{
+			effect: HandlerFunc(func(_ context.Context, req EffectRequest, body []byte) ([]byte, error) {
+				calls++
+				if req != (EffectRequest{effect, "worktree", 1, now}) || string(body) != payload {
+					t.Errorf("legacy handler received %+v, %s", req, body)
+				}
+				return []byte("deleted"), nil
+			}),
+		})
+		for _, scope := range []string{worktreeFileScope, "worktree"} {
+			m := Manifest{TransitionID: "ailang-delete", Access: Requirement{effect, scope, 0},
+				Declared: []Requirement{{effect, scope, 1}}}
+			if got := Allows(s.CapabilitySnapshot(now), m.Access); !got.Allowed || got.Remaining != 2 {
+				t.Fatalf("lead Delete access for %q = %+v", scope, got)
+			}
+			bound, err := s.Bind(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, ref, err := bound.Request(ctx, EffectRequest{effect, scope, 1, now}, []byte(payload))
+			spend, spendErr := st.EffectSpend(ctx, episode)
+			epoch := s.CapabilitySnapshot(now).Epoch
+			if scope == worktreeFileScope {
+				want := fmt.Sprintf("broker: reserved scope %q is disabled for live invocation", scope)
+				if fmt.Sprint(err) != want || out != nil || !ref.IsZero() || calls != 0 || epoch != 0 || len(spend) != 0 || spendErr != nil {
+					t.Fatalf("selector Delete must refuse before intent, debit and handler: err=%v, ref=%v, calls=%d, epoch=%d, spend=%v, spendErr=%v", err, ref, calls, epoch, spend, spendErr)
+				}
+			} else if err != nil || string(out) != "deleted" || ref.IsZero() || calls != 1 || epoch != 1 ||
+				spendErr != nil || len(spend) != 1 || spend[store.EffectKey{Effect: effect, Scope: scope}] != 1 {
+				t.Fatalf("legacy Delete must run once: out=%s, err=%v, ref=%v, calls=%d, epoch=%d, spend=%v, spendErr=%v", out, err, ref, calls, epoch, spend, spendErr)
+			}
+		}
+	})
+}
+
 func TestPackageScopeBindExactTriple(t *testing.T) {
 	const now, packageScope = 10, "package:packages/a-b_0"
 	write := EffectWorkspaceWrite
