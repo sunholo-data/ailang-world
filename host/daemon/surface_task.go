@@ -47,6 +47,19 @@ func (d *Daemon) readFollowEpisodeStart(ctx context.Context, env surface.FollowI
 	if d.follow == nil || !surface.EpisodeGrammar.MatchString(episode) {
 		return nil
 	}
+	if repo == surface.UnconfiguredRepoID {
+		start, err := d.readEpisodeStart(ctx, episode)
+		if err != nil || start == nil || start.Episode != episode || !filepath.IsAbs(start.Repo) {
+			return nil
+		}
+		canon := canonicalRepo(start.Repo)
+		for _, r := range d.follow.config.Repos {
+			if r.Repo == canon {
+				return nil
+			}
+		}
+		return start
+	}
 	var configured string
 	for _, r := range d.follow.config.Repos {
 		if r.ID == repo {
