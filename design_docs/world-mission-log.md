@@ -2069,7 +2069,7 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 - **Evaluator:** Agent `sonnet`, foreground, twice, each in its own `judge` slot. Round 1 in `judge-1` at `24859022`: 131,689 tok, 41 tool calls, 13.7 min. Round 2 in `judge-2` at `6077d41d`: 46,050 tok, 8 tool calls, 6.9 min. generator ≠ judge: cross-vendor.
 - The standing request asked for every role as the routing table specifies, with the evaluator required. Both roles this pick needed (executor and evaluator) ran on their resolved lanes. **No role was skipped, and the judge ran on everything that lands.**
 - Token use: controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 96,132 · evaluator Agent `sonnet` 177,739 (two rounds). Iteration 489's spend, for the record: planner 217,276 and executor 630,773 (six runs).
-- **Metered:** $0. Codex 27.0% used of 38.3% allowed (resets 2026-12-10).
+- **Metered:** $0. Codex 27.0% used of 38.3% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota --bucket codex`, observed 07:07Z). The driver's 06:08Z banner read 37.5% allowed.
 
 **Build** (branch `sprint/world-iter489-row291-s2a`, PR #844):
 - **489's commits, verified rather than re-done:** M1 `115b25d9`, M2 `e058baad`, M3a `74297947`, M3b `ea448cd9`, M4a `8e228e23`, plus 489's controller test commit `6c167d01`.

@@ -15,7 +15,7 @@
 - **Attended, yours:** row 290's PLE follow-ups (#839 CLI-line tests, mint-time lock coverage, `ple.json` shape); row 145 (republish, restart worldd, `Workspace.ExecLong` grant, re-measure M6); row 150 A1.
 - **Next loop work:** a row 291 S2b sprint plan at the next full fire.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Harness:** ticket `driver:late-kill-misreads-ff-pulled-record-as-landed` filed. The driver called iteration 489's crash "work landed", so no crash notice was posted.
+- **Harness:** ticket `driver:late-kill-misreads-ff-pulled-record-as-landed` filed. The driver filed iteration 489's crash as a "late kill, work landed" notice, then deduplicated it, so no crash alert reached the thread.
 - **Routing this fire:**
   - Executor `codex:gpt-6.2-sol` (M5, 96k tok). Judge Agent `sonnet` ×2 (132k + 46k tok). Designer and planner were not needed (the plan is from 489).
   - **Spend:** $0 metered. Codex 27% used of 38.3% allowed.
