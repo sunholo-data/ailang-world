@@ -294,6 +294,18 @@ The controller reproduced each finding below first-party at `42fc5294` before ap
 
   Judge finding 6 (the ancestor folded-spelling walk runs to `/`, which fails closed) and finding 7 (a residual empty-directory TOCTOU in cleanup, which is non-recursive) go to S2c's review as design questions. They are not test gaps.
 
+- **B9 · Carried to S2c (iteration 493 judge, PASS 88/100, all non-blocking).** S2b finished in iteration 493 (PR #881). The judge's surviving mutants below are in staged code with no production caller, so they are S2c's FIRST test-only run, before any dispatch wiring (≤150 lines, no production change unless an arm finds a real defect):
+  1. `TestAttendedPackageMintReuse` arms for the CLI-layer rechecks inside the staged `openWriter`/`deliver` closures in `cmd/ailang-worldd/session_new_package.go`: census changed after the prompt (kills `!slices.Equal(census, latest)` → `false`; the controller reproduced this one surviving), worktree replaced by a same-name directory (`os.SameFile`), episode no longer a Git worktree (`isGitWorktree`, at the top of the function and in `openWriter`), and `--out` directory made group/world-readable after prepare (the privacy recheck in `deliver`).
+  2. `preparePackageSessionNew`'s `preset != ""` and `scope == ""` branches each need a named arm.
+  3. `writeTokenFile`'s `O_EXCL` (defence in depth behind the `Lstat` refusal) needs an arm that bypasses the `Lstat`.
+  4. Pre-existing, not shipped by S2b: `host/transitionreg/codec.go` `DecodeRevision`'s canonical re-encode check (`!bytes.Equal(canonical, reencoded)`) survives the whole package.
+  5. `TestPackageMintTransaction/review-changed` proves the outcome, not the refusing layer (`Create()`'s parent-identity check refuses first); `delete-final-symlink` does not pin the `final && !IsRegular` clause.
+  6. S2c's review must also decide how no future production caller can reach the exported staged adapter `authority.MintStagedPackageWorker` (a caller-census test or an `internal/` move), and whether CI adds a `deadcode` linter that would flag `runStagedPackageSessionNew`.
+
+  7. CI never sets `WORLD_TOOL_AILANG_BIN`, so `TestPackageScopedPolicyStateFence` (now gated by `toolBinary`, `d37bc831`) runs only on the rig, like the AC4 confinement matrix. S2c decides whether CI installs the tool-role child so that both run there.
+
+  Fixed before landing, not carried: judge finding 3 (six CLI arms failed under macOS's default `/var/folders` TMPDIR), `5bcc2545`.
+
 ## Design findings for the controller
 
 1. **Reservation transaction location confirmed.** Design V29's world-store placement conflicts with §3.4's one-commit requirement. The credentials database is already a separate file with its own writer. `host/store/credentials.go:518–555` begins and commits the credential there, the session insert is at :578–589, and authority returns the token after that call (V2, V3). The reservation is feasible in that same transaction as a schema v12 table. It lives alongside credentials with its own episode lifetime. Keep the r2 interrupted-create recovery and fail-closed cleanup. The v12 bump uses the existing attended binary/serve workflow because historical binaries refuse a newer version (V2). No world-store reservation or two-phase persistence.
