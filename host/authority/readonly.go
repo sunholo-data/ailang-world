@@ -36,3 +36,20 @@ func (p ReadOnlyAt) ResolveSession(ctx context.Context, credentialID string) (st
 	defer func() { _ = c.Close() }()
 	return c.ResolveSession(ctx, credentialID)
 }
+
+// ListPackageReservations reads one episode's reservations through a bounded
+// read-only reopen for staged worker hydration.
+func (p ReadOnlyAt) ListPackageReservations(ctx context.Context, episode string) ([]store.PackageReservation, error) {
+	if ctx == nil {
+		return nil, store.ErrNoDeadline
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, store.ErrNoDeadline
+	}
+	c, err := store.OpenCredentialsReadOnlyContext(ctx, string(p))
+	if err != nil {
+		return nil, fmt.Errorf("authority: open the credentials store read-only: %w", err)
+	}
+	defer func() { _ = c.Close() }()
+	return c.ListPackageReservations(ctx, episode)
+}

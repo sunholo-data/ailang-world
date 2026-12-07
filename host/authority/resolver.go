@@ -21,9 +21,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
 // DenialKind is the typed, fail-closed classification of why a credential did
@@ -74,6 +76,9 @@ type SessionBinding struct {
 	ExpiresAt int64
 	CreatedAt int64
 	Profile   ProfileBinding
+
+	// PackageReservation carries the durable directory identities for a staged worker.
+	PackageReservation *store.PackageReservation `json:"-"`
 }
 
 // ResolveOutcome is the typed result of credential resolution. Exactly one of
@@ -89,6 +94,11 @@ type ResolveOutcome struct {
 // test can inject a counting observer over exactly the one resolve query.
 type CredentialStore interface {
 	ResolveSession(ctx context.Context, credentialID string) (store.SessionRow, bool, error)
+}
+
+type packageWorkerReader interface {
+	CredentialStore
+	ListPackageReservations(ctx context.Context, episode string) ([]store.PackageReservation, error)
 }
 
 // Resolver maps an opaque Authorization: Bearer credential to a binding.
@@ -123,6 +133,22 @@ const tokenHexLen = 64
 // connection (store.SetMaxOpenConns(1)), and a store error surfaces as an
 // error, not a credential denial.
 func (r *resolver) ResolveContext(ctx context.Context, header string, now int64) (ResolveOutcome, error) {
+	// Refuse reserved scopes at the live decode boundary.
+	return r.resolveContext(ctx, header, now, func(store.SessionRow, []broker.Capability) (ResolveOutcome, error) {
+		return unknownSession(), nil
+	})
+}
+
+// resolvePackageWorker is the staged entry for committed package credentials.
+func resolvePackageWorker(ctx context.Context, st packageWorkerReader, header string, now int64) (ResolveOutcome, error) {
+	r := resolver{st: st}
+	return r.resolveContext(ctx, header, now, func(row store.SessionRow, grants []broker.Capability) (ResolveOutcome, error) {
+		return hydratePackageWorker(ctx, st, row, grants)
+	})
+}
+
+func (r *resolver) resolveContext(ctx context.Context, header string, now int64,
+	resolveReserved func(store.SessionRow, []broker.Capability) (ResolveOutcome, error)) (ResolveOutcome, error) {
 	if header == "" {
 		denied := DenialAbsent
 		return ResolveOutcome{Denied: &denied}, nil
@@ -143,26 +169,57 @@ func (r *resolver) ResolveContext(ctx context.Context, header string, now int64)
 		return ResolveOutcome{}, fmt.Errorf("authority: resolve: %w", err)
 	}
 	if !ok {
-		denied := DenialUnknown
-		return ResolveOutcome{Denied: &denied}, nil
+		return unknownSession(), nil
 	}
 	if now > row.ExpiresAt {
 		denied := DenialExpired
 		return ResolveOutcome{Denied: &denied}, nil
 	}
 	grants, err := unmarshalGrants(row.GrantsJSON)
-	// Inspect the whole grant set, including grants that have already expired.
-	if err != nil || hasReservedGrantScope(grants) {
-		denied := DenialUnknown
-		return ResolveOutcome{Denied: &denied}, nil
+	if err != nil {
+		return unknownSession(), nil
 	}
+	// Inspect the whole grant set, including grants that have already expired.
+	if hasReservedGrantScope(grants) {
+		return resolveReserved(row, grants)
+	}
+	return bindSession(row, grants, nil), nil
+}
+
+func hydratePackageWorker(ctx context.Context, st packageWorkerReader, row store.SessionRow, grants []broker.Capability) (ResolveOutcome, error) {
+	if broker.ValidatePackageWorkerGrantSet(grants) != nil || !verbs.EpisodeIDPattern.MatchString(row.EpisodeID) {
+		return unknownSession(), nil
+	}
+	index := slices.IndexFunc(grants, func(grant broker.Capability) bool { return broker.IsReservedGrantScope(grant.Scope) })
+	if index < 0 {
+		return unknownSession(), nil
+	}
+	reservations, err := st.ListPackageReservations(ctx, row.EpisodeID)
+	if err != nil {
+		return ResolveOutcome{}, fmt.Errorf("authority: resolve package reservation: %w", err)
+	}
+	for _, reservation := range reservations {
+		if reservation.Scope == grants[index].Scope {
+			return bindSession(row, grants, &reservation), nil
+		}
+	}
+	return unknownSession(), nil
+}
+
+func unknownSession() ResolveOutcome {
+	denied := DenialUnknown
+	return ResolveOutcome{Denied: &denied}
+}
+
+func bindSession(row store.SessionRow, grants []broker.Capability, reservation *store.PackageReservation) ResolveOutcome {
 	return ResolveOutcome{Success: &SessionBinding{
-		EpisodeID: row.EpisodeID,
-		Caps:      grants,
-		ExpiresAt: row.ExpiresAt,
-		CreatedAt: row.CreatedAt,
-		Profile:   ProfileBinding{Project: row.Project, Digest: row.ProfileDigest},
-	}}, nil
+		EpisodeID:          row.EpisodeID,
+		Caps:               grants,
+		ExpiresAt:          row.ExpiresAt,
+		CreatedAt:          row.CreatedAt,
+		Profile:            ProfileBinding{Project: row.Project, Digest: row.ProfileDigest},
+		PackageReservation: reservation,
+	}}
 }
 
 // splitHeader tokenizes the Authorization header value.
