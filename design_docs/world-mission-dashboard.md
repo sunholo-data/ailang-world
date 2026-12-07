@@ -1,24 +1,39 @@
-# World mission dashboard — iteration 490 (2026-12-07)
+# World mission dashboard — iteration 491 (2026-12-07)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2a (M1–M5) verified, finished and judged** (PR #844). It ran on D-WORLD-145's default A.
-  - **Iteration 489 died mid-Gate-3.** Its controller hit the Anthropic weekly limit after building M1–M4a (8 unpushed commits) plus an uncommitted M4b. This fire verified and committed M4b, ran M5, and landed all of it.
-  - **M1:** one shared grant-scope codec in `host/approval`. **M2:** a Z3-verified worker grant-set law (`packageWorkerGrantAllowed`, 14 rows; 1,086 se-tools rows). **M3:** a per-request path preflight. **M4:** a test-only adapter over the pinned `policy-tool` child, and Go-vs-child matcher parity. **M5:** A2A receipts keyed by package scope (`a2a:<ep>:package:<dir>:<task>`, legacy IDs unchanged).
-  - **Nothing is live.** Package grants still cannot be issued or dispatched.
-  - **Gates:** plan G1–G14 all rc 0 outside the sandbox. `go test ./...`: 45 ok. `cmd/ailang-worldd` hit the 600 s cap under load, then passed alone in 457 s (untouched package).
-  - **Judge (sonnet):** round 1 scored 78 and failed on one blocker (law ratchet, fixed). Round 2 **PASS 90**, 0 blocking. Four non-blocking test and doc gaps carry to S2b.
+- **This fire:** **row 291 `w-package-scoped-grants` S2b sprint plan landed** (`42fc5294`, amendments `658d1ca8`). It ran on D-WORLD-145's default A.
+  - **Six milestones, ~1,325 lines:**
+    - **M1:** credentials schema v12, with the package reservation written in the same transaction as the credential.
+    - **M2:** physical leaf review, create and cleanup.
+    - **M3:** the overlap law (Z3) plus a staged worker mint.
+    - **M4:** a staged attended `session new` reuse path.
+    - **M5:** staged hydration.
+    - **M6:** the judge's NB-1, NB-2 and NB-4, plus the cut-witness tests.
+  - **S2b ends with package grants still unusable end-to-end.** S2c (dispatch, ledger, replay, enumeration, docs) needs its own plan.
+  - **Judge (sonnet): PASS 77, 0 blocking.** Its 7 findings were reproduced and applied as amendments B1–B7. Two notable ones:
+    - The rig's volume is case-insensitive, so one mutant needs an injected listing seam.
+    - M3 and M4 each split into two runs.
+  - **Controller gates (rc.4, outside the sandbox):** G9 socket gate 5/5 PASS; G7 verify_ail rc 0 (1,086 se-tools rows).
+- **Pin:** all AILANG roles moved to **v1.0.0-rc.4** (attended #848). The loop now uses `~/.pinned-ailang/v1.0.0-rc.4/ailang`.
+- **Heads-up for your next attended daemon upgrade:** once S2b M1 lands, credentials schema v12 is one-way. Rolling back after that upgrade needs a v12-aware binary.
 - **DECISIONS FOR MARK (4 open, unchanged):**
-  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1 and S2a built on it) or one worktree per package (B)?
-    - If unanswered: the loop plans S2b (issuance, scoped dispatch, replay) at its next full fire. Activation stays attended.
-  - **D-WORLD-143, row 151:** record the ruling that #824 already built (A recommended). If unanswered: 151 stays parked.
+  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a and the S2b plan build on it) or one worktree per package (B)?
+    - If unanswered: the loop executes S2b next fire. Activation stays attended.
+  - **D-WORLD-143, row 151:** record the ruling that #824 already built (A recommended). If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
-- **Attended, yours:** row 290's PLE follow-ups (#839 CLI-line tests, mint-time lock coverage, `ple.json` shape); row 145 (republish, restart worldd, `Workspace.ExecLong` grant, re-measure M6); row 150 A1.
-- **Next loop work:** a row 291 S2b sprint plan at the next full fire.
-- **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`; the v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Harness:** ticket `driver:late-kill-misreads-ff-pulled-record-as-landed` filed. The driver filed iteration 489's crash as a "late kill, work landed" notice, then deduplicated it, so no crash alert reached the thread.
-- **Routing this fire:**
-  - Executor `codex:gpt-6.2-sol` (M5, 96k tok). Judge Agent `sonnet` ×2 (132k + 46k tok). Designer and planner were not needed (the plan is from 489).
-  - **Spend:** $0 metered. Codex 27% used of 38.3% allowed.
-- **CI:** PR #844's head `d7b1ce2b` was 4/4 jobs green. Merge `7f4060a4` is on dev; its CI verdict is in the report.
-- **Weekly sweep:** 2 open issues; #792 (exec-probe CI flake) had no charter mention and is now queue row 296.
-- **Bookkeeping thread:** #845 (week of 2026-12-07). #752 is closed with a pointer.
+- **Attended, yours:**
+  - **Row 290 PLE follow-ups, now on the row:**
+    - first real run graded 0.136;
+    - `ple-run` preset proposal;
+    - restart-during-upgrade behaviour;
+    - superseding an outcome;
+    - `workspace-list` on a missing path;
+    - agent name at mint;
+    - a refusal carries no MCP `isError`;
+    - a refused call is recorded as `ok`.
+  - **Row 145:** republish, restart, `Workspace.ExecLong` grant, M6.
+  - **Row 150:** A1.
+- **Next loop work:** execute row 291 S2b, as eight `codex:gpt-6.2-sol` runs.
+- **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
+- **Routing this fire:** planner `codex:gpt-6.2-sol` (259k tok); judge Agent `sonnet` (121k tok); $0 metered; codex 34% used of 40.9% allowed.
+- **Bookkeeping thread:** #845 (week of 2026-12-07).
