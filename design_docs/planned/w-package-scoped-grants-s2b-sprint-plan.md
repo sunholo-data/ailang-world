@@ -290,7 +290,7 @@ The controller reproduced each finding below first-party at `42fc5294` before ap
   2. `.../commit-error-census-changed`: a census that differs after the error keeps the leaf. Kills dropping `slices.Equal(census, after)`.
   3. `.../delivery-failure`: a failing `deliver` revokes the credential, emits no token and keeps the reservation. Kills a no-op `RevokeSession` at `package_mint.go:79-82`.
   4. `.../review-changed`: a reviewed fact changed before the lock gives a refusal and no leaf, credential or reservation. Kills neutering `review != approved.review` at `package_mint.go:50`.
-  5. `TestPackageReservationLeaf/module-root-differs` and `/ancestor-symlink`: these kill replacing the module-root check at `host/broker/package_reservation.go:26` with `false`, and `os.Stat` replacing the no-follow ancestor check at `:47`.
+  5. `TestPackageReservationLeaf/module-root-differs` and `/ancestor-symlink`: these kill replacing the module-root check at `host/broker/package_reservation.go:27` with `false`, and `os.Stat` replacing the no-follow ancestor check at `:48`.
 
   Judge finding 6 (the ancestor folded-spelling walk runs to `/`, which fails closed) and finding 7 (a residual empty-directory TOCTOU in cleanup, which is non-recursive) go to S2c's review as design questions. They are not test gaps.
 
