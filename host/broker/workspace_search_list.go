@@ -47,11 +47,12 @@ var (
 		"max_results": true,
 	}
 	listAllowedKeys = map[string]bool{
-		"op":          true,
-		"path":        true,
-		"depth":       true,
-		"max_entries": true,
-		"include":     true,
+		"op":            true,
+		"path":          true,
+		"depth":         true,
+		"max_entries":   true,
+		"include":       true,
+		"allow_missing": true,
 	}
 )
 
@@ -178,11 +179,20 @@ func isGitSegment(name string) bool {
 // path, the clean slash-relative path from h.root ("." for the root), and the
 // os.FileInfo from Lstat.
 func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (string, string, os.FileInfo, map[string]json.RawMessage) {
+	fullPath, cleanRel, info, _, ref := h.resolveWorktreeTargetOpt(relPath, toolName, false)
+	return fullPath, cleanRel, info, ref
+}
+
+// resolveWorktreeTargetOpt resolves relPath strictly inside h.root without
+// following symlinks. When allowMissing is true and a path component does not
+// exist (os.IsNotExist) after all sandbox/symlink checks pass, it reports
+// missing=true instead of returning a refusal.
+func (h *AilangToolHandler) resolveWorktreeTargetOpt(relPath, toolName string, allowMissing bool) (string, string, os.FileInfo, bool, map[string]json.RawMessage) {
 	if relPath == "" {
 		relPath = "."
 	}
 	if strings.ContainsRune(relPath, 0) || strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, `\`) || filepath.IsAbs(relPath) || strings.HasPrefix(relPath, "-") {
-		return "", "", nil, threePartRefusal(
+		return "", "", nil, false, threePartRefusal(
 			fmt.Sprintf("path %q escapes or violates the worktree sandbox", relPath),
 			"paths must be relative to the worktree root with no leading '/', '\\', '-' or NUL",
 			fmt.Sprintf("retry %s with a relative path inside the worktree (default \".\")", toolName),
@@ -192,14 +202,14 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 	parts := strings.Split(filepath.ToSlash(relPath), "/")
 	for _, seg := range parts {
 		if seg == ".." {
-			return "", "", nil, threePartRefusal(
+			return "", "", nil, false, threePartRefusal(
 				fmt.Sprintf("path %q contains \"..\" and escapes the worktree sandbox", relPath),
 				"\"..\" segments are forbidden so reads stay inside the episode worktree",
 				fmt.Sprintf("retry %s with a relative path without \"..\" segments", toolName),
 			)
 		}
 		if isGitSegment(seg) {
-			return "", "", nil, threePartRefusal(
+			return "", "", nil, false, threePartRefusal(
 				fmt.Sprintf("path %q touches .git metadata", relPath),
 				".git is excluded from workspace search and list",
 				fmt.Sprintf("retry %s on a non-.git path inside the worktree", toolName),
@@ -209,7 +219,7 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 
 	cleaned := path.Clean(filepath.ToSlash(relPath))
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return "", "", nil, threePartRefusal(
+		return "", "", nil, false, threePartRefusal(
 			fmt.Sprintf("path %q escapes the worktree sandbox", relPath),
 			"target resolves outside the episode worktree",
 			fmt.Sprintf("retry %s with a path inside the worktree", toolName),
@@ -218,13 +228,13 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 	if cleaned == "." {
 		info, err := os.Lstat(h.root)
 		if err != nil {
-			return "", "", nil, threePartRefusal(
+			return "", "", nil, false, threePartRefusal(
 				fmt.Sprintf("cannot stat worktree root: %v", err),
 				"the worktree root is not accessible",
 				"check the episode worktree state",
 			)
 		}
-		return h.root, ".", info, nil
+		return h.root, ".", info, false, nil
 	}
 
 	// Walk every component from h.root with Lstat so no symlink is ever followed.
@@ -237,20 +247,23 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 		info, err := os.Lstat(cur)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return "", "", nil, threePartRefusal(
+				if allowMissing {
+					return "", cleaned, nil, true, nil
+				}
+				return "", "", nil, false, threePartRefusal(
 					fmt.Sprintf("path %q does not exist", relPath),
 					"no file or directory exists at that worktree path",
 					fmt.Sprintf("call workspace-list {path: \".\"} to inspect existing paths"),
 				)
 			}
-			return "", "", nil, threePartRefusal(
+			return "", "", nil, false, threePartRefusal(
 				fmt.Sprintf("cannot access %q: %v", relPath, err),
 				"lstat failed on the target path",
 				fmt.Sprintf("retry %s on an accessible worktree path", toolName),
 			)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return "", "", nil, threePartRefusal(
+			return "", "", nil, false, threePartRefusal(
 				fmt.Sprintf("path %q is or traverses a symlink", relPath),
 				fmt.Sprintf("%s never follows symlinks so reads stay confined to the worktree", toolName),
 				fmt.Sprintf("call %s on the containing directory or a real worktree path", toolName),
@@ -260,7 +273,7 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 
 	resolved, err := filepath.EvalSymlinks(cur)
 	if err != nil || !within(resolved, h.root) {
-		return "", "", nil, threePartRefusal(
+		return "", "", nil, false, threePartRefusal(
 			fmt.Sprintf("path %q resolves outside the worktree sandbox", relPath),
 			"symlink-resolved path is not inside the episode worktree",
 			fmt.Sprintf("retry %s with a path inside the worktree", toolName),
@@ -268,13 +281,13 @@ func (h *AilangToolHandler) resolveWorktreeTarget(relPath, toolName string) (str
 	}
 	info, err := os.Lstat(cur)
 	if err != nil {
-		return "", "", nil, threePartRefusal(
+		return "", "", nil, false, threePartRefusal(
 			fmt.Sprintf("cannot stat %q: %v", relPath, err),
 			"the target path could not be stated",
 			fmt.Sprintf("retry %s with a valid worktree path", toolName),
 		)
 	}
-	return cur, cleaned, info, nil
+	return cur, cleaned, info, false, nil
 }
 
 type searchMatch struct {
@@ -588,10 +601,24 @@ func (h *AilangToolHandler) executeList(ctx context.Context, fields map[string]j
 	if ref != nil {
 		return h.stamp(ref)
 	}
-
-	fullPath, cleanRel, info, ref := h.resolveWorktreeTarget(relPath, "workspace-list")
+	allowMissing, ref := parseOptionalBool(fields, "allow_missing", "workspace-list")
 	if ref != nil {
 		return h.stamp(ref)
+	}
+
+	fullPath, cleanRel, info, missing, ref := h.resolveWorktreeTargetOpt(relPath, "workspace-list", allowMissing)
+	if ref != nil {
+		return h.stamp(ref)
+	}
+	if missing {
+		resp := map[string]json.RawMessage{
+			"ok":        json.RawMessage("true"),
+			"entries":   json.RawMessage("[]"),
+			"total":     json.RawMessage("0"),
+			"truncated": json.RawMessage("false"),
+			"missing":   json.RawMessage("true"),
+		}
+		return h.stamp(resp)
 	}
 
 	entries := make([]listEntry, 0)

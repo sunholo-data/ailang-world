@@ -105,3 +105,51 @@ func TestFinishMarkdownCLIRefusalsLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestReportMarkdownAgentModelFallback(t *testing.T) {
+	tests := []struct {
+		name  string
+		start *store.EpisodeStart
+		want  string
+	}{
+		{
+			name:  "nil start falls back to unknown agent",
+			start: nil,
+			want:  "Episode ep1: unknown agent working through AILANG World only.",
+		},
+		{
+			name:  "empty agent and empty model falls back to unknown agent",
+			start: &store.EpisodeStart{},
+			want:  "Episode ep1: unknown agent working through AILANG World only.",
+		},
+		{
+			name:  "empty agent uses model",
+			start: &store.EpisodeStart{Model: "ollama-cloud/glm-5-3-flash"},
+			want:  "Episode ep1: ollama-cloud/glm-5-3-flash working through AILANG World only.",
+		},
+		{
+			name:  "agent only",
+			start: &store.EpisodeStart{Agent: "codex"},
+			want:  "Episode ep1: codex working through AILANG World only.",
+		},
+		{
+			name:  "both agent and model",
+			start: &store.EpisodeStart{Agent: "codex", Model: "fixture-model"},
+			want:  "Episode ep1: codex fixture-model working through AILANG World only.",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := ac5Report()
+			r.Start = tc.start
+			body, err := renderReportMarkdown(r, "/fixture/world.db", reportAdditions{})
+			if err != nil {
+				t.Fatalf("renderReportMarkdown: %v", err)
+			}
+			firstLine, _, _ := strings.Cut(body, "\n")
+			if firstLine != tc.want {
+				t.Fatalf("first line = %q, want %q", firstLine, tc.want)
+			}
+		})
+	}
+}

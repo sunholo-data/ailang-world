@@ -304,3 +304,69 @@ func TestWorkspaceListBoundedSymlinkSafeAndRecorded(t *testing.T) {
 		t.Fatal("expected Workspace.Read budget exhaustion after 2 calls")
 	}
 }
+
+func TestWorkspaceListAllowMissing(t *testing.T) {
+	h, _, _ := newFakeToolHandler(t, "ok")
+	root := h.root
+
+	outsideDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "one.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "linkdir")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default (omitted) and explicit allow_missing:false still refuse missing paths.
+	assertThreePartRefusal(t, execReadOp(t, h, map[string]any{"op": "list", "path": "no-such-dir"}), "does not exist")
+	assertThreePartRefusal(t, execReadOp(t, h, map[string]any{"op": "list", "path": "no-such-dir", "allow_missing": false}), "does not exist")
+
+	// allow_missing:true returns clean empty listing with missing:true for missing paths.
+	for _, rel := range []string{"no-such-dir", "no-such-dir/nested/path", "a/missing-child"} {
+		out := execReadOp(t, h, map[string]any{"op": "list", "path": rel, "allow_missing": true})
+		if out["ok"] != true {
+			t.Fatalf("path %q: expected ok:true, got %v", rel, out)
+		}
+		if out["missing"] != true {
+			t.Fatalf("path %q: expected missing:true, got %v", rel, out)
+		}
+		if out["truncated"] != false {
+			t.Fatalf("path %q: expected truncated:false, got %v", rel, out)
+		}
+		if got, ok := out["total"].(float64); !ok || got != 0 {
+			t.Fatalf("path %q: expected total:0, got %v", rel, out["total"])
+		}
+		entries, ok := out["entries"].([]any)
+		if !ok || len(entries) != 0 {
+			t.Fatalf("path %q: expected empty entries slice, got %v", rel, out["entries"])
+		}
+	}
+
+	// allow_missing:true on an existing path returns normal listing without missing:true.
+	out := execReadOp(t, h, map[string]any{"op": "list", "path": "a", "allow_missing": true})
+	if out["ok"] != true || out["missing"] != nil {
+		t.Fatalf("existing path with allow_missing:true got %v", out)
+	}
+	if entries := out["entries"].([]any); len(entries) != 1 {
+		t.Fatalf("expected 1 entry in existing dir, got %v", entries)
+	}
+
+	// allow_missing:true still refuses path traversal, symlink traversal, .git, non-directory parent, and bad type.
+	for _, tc := range []struct {
+		payload map[string]any
+		want    string
+	}{
+		{map[string]any{"op": "list", "path": "../outside", "allow_missing": true}, ".."},
+		{map[string]any{"op": "list", "path": "/tmp/missing", "allow_missing": true}, "sandbox"},
+		{map[string]any{"op": "list", "path": "linkdir/missing", "allow_missing": true}, "symlink"},
+		{map[string]any{"op": "list", "path": "linkdir", "allow_missing": true}, "symlink"},
+		{map[string]any{"op": "list", "path": ".git/missing", "allow_missing": true}, ".git"},
+		{map[string]any{"op": "list", "path": "a/one.go/sub", "allow_missing": true}, "cannot access"},
+		{map[string]any{"op": "list", "path": "no-such-dir", "allow_missing": "yes"}, "boolean"},
+	} {
+		assertThreePartRefusal(t, execReadOp(t, h, tc.payload), tc.want)
+	}
+}
