@@ -311,7 +311,7 @@ func TestOutcomeCostValidation(t *testing.T) {
 		if parsed.Cost == nil || parsed.Cost.TokensIn != 12000 || parsed.Cost.TokensOut != 4500 ||
 			parsed.Cost.TokensCached != 3000 || parsed.Cost.ModelCalls != 12 ||
 			parsed.Cost.ListPriceUSD != 0.1234 || parsed.Cost.BilledUSD != 0.05 ||
-			parsed.Cost.BillingSource != src || parsed.Cost.GradingCostUSD != 0.01 {
+			parsed.Cost.BillingSource != src || parsed.Cost.GradingCostUSD == nil || *parsed.Cost.GradingCostUSD != 0.01 {
 			t.Fatalf("billing_source %q: decoded %+v", src, parsed.Cost)
 		}
 		var generic any
@@ -349,14 +349,15 @@ func TestOutcomeCostValidation(t *testing.T) {
 	}
 
 	// Non-finite USD values (NaN / +Inf / -Inf) must be refused by OutcomeCost.Validate.
+	nanVal, negInfVal := math.NaN(), math.Inf(-1)
 	nonFinite := []OutcomeCost{
 		{ListPriceUSD: math.NaN()},
 		{ListPriceUSD: math.Inf(1)},
 		{ListPriceUSD: math.Inf(-1)},
 		{BilledUSD: math.NaN()},
 		{BilledUSD: math.Inf(1)},
-		{GradingCostUSD: math.NaN()},
-		{GradingCostUSD: math.Inf(-1)},
+		{GradingCostUSD: &nanVal},
+		{GradingCostUSD: &negInfVal},
 	}
 	for i, c := range nonFinite {
 		if err := c.Validate(); err == nil {

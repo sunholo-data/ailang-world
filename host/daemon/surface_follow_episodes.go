@@ -31,6 +31,10 @@ func episodeCostSummary(c *OutcomeCost) *surface.EpisodeCost {
 	if c == nil {
 		return nil
 	}
+	var gradingUSD float64
+	if c.GradingCostUSD != nil {
+		gradingUSD = *c.GradingCostUSD
+	}
 	return &surface.EpisodeCost{
 		Tokens:        c.TokensIn + c.TokensOut + c.TokensCached,
 		TokensIn:      c.TokensIn,
@@ -39,7 +43,7 @@ func episodeCostSummary(c *OutcomeCost) *surface.EpisodeCost {
 		ModelCalls:    c.ModelCalls,
 		ListPriceUSD:  c.ListPriceUSD,
 		BilledUSD:     c.BilledUSD,
-		GradingUSD:    c.GradingCostUSD,
+		GradingUSD:    gradingUSD,
 		BillingSource: c.BillingSource,
 	}
 }
@@ -289,7 +293,14 @@ func (e *followEpisodes) readEpisodeCosts(ctx context.Context, wanted map[string
 			cur.ModelCalls += o.Cost.ModelCalls
 			cur.ListPriceUSD += o.Cost.ListPriceUSD
 			cur.BilledUSD += o.Cost.BilledUSD
-			cur.GradingCostUSD += o.Cost.GradingCostUSD
+			if o.Cost.GradingCostUSD != nil {
+				if cur.GradingCostUSD == nil {
+					v := *o.Cost.GradingCostUSD
+					cur.GradingCostUSD = &v
+				} else {
+					*cur.GradingCostUSD += *o.Cost.GradingCostUSD
+				}
+			}
 			if o.Cost.BillingSource != "" {
 				if cur.BillingSource == "" {
 					cur.BillingSource = o.Cost.BillingSource

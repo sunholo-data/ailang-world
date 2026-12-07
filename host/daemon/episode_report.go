@@ -752,11 +752,15 @@ func (d *Daemon) handleEpisodeReport(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, "BadRequest", fmt.Sprintf("episode must be 1..%d bytes", maxReportEpisodeBytes), http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := d.readCtx(r)
+	reportDeadline := d.readDeadline
+	if reportDeadline >= time.Second {
+		reportDeadline = 3 * reportDeadline
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), reportDeadline)
 	defer cancel()
 	rep, found, err := d.episodeReport(ctx, episode)
 	if reportTimedOut(ctx, err) {
-		writeReadTimeout(w, d.readDeadline)
+		writeReadTimeout(w, reportDeadline)
 		return
 	}
 	if err != nil {
