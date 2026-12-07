@@ -7,6 +7,16 @@ import (
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
 )
 
+func TestPackageScopeContainsRejectsEmptyRoot(t *testing.T) {
+	if !PackageSourceContains("packages/san", "packages/san/x") {
+		t.Fatal("canonical descendant was refused")
+	}
+	// The empty root is outside the AILANG law's precondition.
+	if PackageSourceContains("", "/x") {
+		t.Fatal(`PackageSourceContains("", "/x") = true, want false`)
+	}
+}
+
 func TestPackageScopeLawDrift(t *testing.T) {
 	path := filepath.Join("..", "..", "packages", "se-tools", "se_tools", "package_scope.ail")
 	laws := sketchtest.Pick(t, sketchtest.Load(t, path, "se_tools/package_scope"),

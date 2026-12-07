@@ -77,6 +77,8 @@
       {"go": "host/approval/cose.go", "func": "COSEKey.Canonical", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (CTAP2 canonical CBOR)"},
       {"go": "host/approval/cose.go", "func": "ParseCOSEKey", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (COSE key judgement Q1-Q8 over CBOR)"},
       {"go": "host/approval/cose.go", "func": "ParseStoredCOSEKey", "why": "codec (class A): byte-exact encoding/decoding, stays in Go"},
+      {"go": "host/approval/grant_scope.go", "func": "IsReservedGrantScope", "why": "lexical codec (class A): recognizes reserved wire spellings for grant decoding"},
+      {"go": "host/approval/grant_scope.go", "func": "ValidateGrantScope", "why": "lexical codec (class A): checks reserved grant wire spellings, leaving ordinary scope bytes literal"},
       {"go": "host/approval/decision.go", "func": "DecisionMessage", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/decision.go", "func": "DecisionMessageHash", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/decision.go", "func": "DecisionVerb", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (a decision word to its signed byte)"},

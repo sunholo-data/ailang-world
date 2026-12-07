@@ -6,7 +6,7 @@ import "strings"
 // the canonical package root as a prefix followed by a slash and a remainder.
 func PackageSourceContains(root, path string) bool {
 	prefix := root + "/"
-	return len(path) > len(prefix) && strings.HasPrefix(path, prefix)
+	return root != "" && len(path) > len(prefix) && strings.HasPrefix(path, prefix)
 }
 
 // packageSourceRemainder rewrites a contained worktree path into the package frame.
