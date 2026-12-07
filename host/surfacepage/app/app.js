@@ -6,6 +6,29 @@
 // look are those seams (window.WorldSurface).
 (() => {
   'use strict';
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && typeof fetch === 'function') {
+    let lastClientErr = '', lastClientErrAt = 0;
+    const reportClientErr = (kind, msg) => {
+      const text = String(msg || '').trim().slice(0, 300);
+      if (!text) return;
+      const now = Date.now();
+      if (text === lastClientErr && now - lastClientErrAt < 5000) return;
+      lastClientErr = text; lastClientErrAt = now;
+      try {
+        const path = (typeof location !== 'undefined' && location.pathname) ? location.pathname : '/surface';
+        fetch('/surface/client-error', {
+          method: 'POST', credentials: 'omit', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind, path, message: text }),
+        }).catch(() => {});
+      } catch (_) {}
+    };
+    window.addEventListener('error', (ev) => reportClientErr('error', (ev && ev.message) || 'script error'));
+    window.addEventListener('unhandledrejection', (ev) => {
+      const r = ev && ev.reason;
+      reportClientErr('unhandledrejection', (r && r.message) ? r.message : String(r || 'unhandled rejection'));
+    });
+  }
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

@@ -82,7 +82,17 @@ func (d *Daemon) approvalRoute(h func(http.ResponseWriter, *http.Request, []stri
 			writeApprovalRefusal(w, http.StatusMisdirectedRequest, "MisdirectedRequest", misdirectedReason(r.Host))
 			return
 		}
-		h(w, r, o)
+		cw := &statusCaptureWriter{ResponseWriter: w}
+		h(cw, r, o)
+		if cw.status >= 400 && cw.status != http.StatusMisdirectedRequest && r.URL.Path != "/surface/client-error" {
+			d.recordSurfaceUIError(surfaceUIError{
+				Source:  "server",
+				Method:  r.Method,
+				Path:    r.URL.Path,
+				Status:  cw.status,
+				Message: extractSurfaceErrorReason(cw.buf.Bytes(), cw.status),
+			})
+		}
 	}
 }
 
