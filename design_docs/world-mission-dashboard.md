@@ -1,28 +1,29 @@
-# World mission dashboard — iteration 492 (2026-12-07)
+# World mission dashboard — iteration 493 (2026-12-07)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2b M1–M3b landed** (PR #874, merge `ea86ed02`). It ran on D-WORLD-145's default A. That is 4 of S2b's 8 executor runs.
-  - **M1:** credentials schema **v12**. The package reservation is written in the same transaction as the credential and survives revoke.
-  - **M2:** physical leaf review, exclusive create, and identity-checked cleanup.
-  - **M3a:** the `packageReservationOverlap` law (Z3, 4 rows; 1,093 se-tools rows after merging #869).
-  - **M3b:** a private staged worker mint. The token is withheld until commit, and a commit error triggers a readback before any cleanup.
-  - **Nothing is live.** No production path reaches the new code.
-  - **Judge (sonnet): PASS 84, 0 blocking.** It re-ran 20 named mutations, and all went red. Six of its own mutations survived, so B8 carries them as the next fire's first, test-only run.
-  - **Caught before CI reported it:** M3b's two new `WithoutCancel` roots broke the repo-wide context-roots census in `host/store`. Executor, judge and controller had all run only `host/authority`. The roots are now pinned (`e0be1bab`), and the process fix is to run the full `go test ./...` after the last milestone.
-  - **Gates (rc.5, outside the sandbox):** G1/G2/G3/G7/G8/G11/G12, SHARE, KERNEL and QUALITY green on the merged tree. PR CI was 4/4 green.
-- **Pin:** all AILANG roles moved to **v1.0.0-rc.5** (attended #860).
-- **Heads-up for your next attended daemon upgrade:** credentials schema v12 is now on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
+- **This fire:** **row 291 `w-package-scoped-grants` S2b is complete** (PR #881, merge `576fb143`). It ran on D-WORLD-145's default A. The last five executor runs:
+  - **B8:** six test-only arms that kill 492's surviving judge mutants.
+  - **M4a:** a private `preparePackageSessionNew` that makes every refusal before a terminal opens. The real `session new` still refuses reserved scopes.
+  - **M4b:** the staged attended prompt. It reviews under the episode lock, revalidates on `y`, mints, and writes the token only to the 0600 `--out`.
+  - **M5:** staged worker hydration, bound to an exact durable reservation. The public resolver still refuses.
+  - **M6:** reserved-scope spelling, policy-file fences, and descriptor and broker cut witnesses. G13 went from red to green.
+  - **Nothing is live.** No production path reaches the new code; S2c wires dispatch and activation.
+  - **Judge (sonnet): PASS 88, 0 blocking.** Every named mutation it re-ran went red. Its surviving non-blocking mutants are carried to S2c as amendment B9 (a test-only first run).
+  - **Fixed before landing:** six new CLI arms failed under macOS's default `/var/folders` TMPDIR, which the gates and CI never use (`5bcc2545`). New process line: run every new filesystem-review test once under the default TMPDIR.
+  - **Gates (rc.5, outside the sandbox):** G1–G13, CTXROOTS, SHARE, KERNEL and QUALITY green on the merged tree, with 0 SKIP.
+- **CI:** a GitHub Actions outage gave #881 and dev's `2f065dab` push a `startup_failure` with no jobs. The re-triggered run then went red on M6's new policy-fence test, which required `WORLD_TOOL_AILANG_BIN` (only CI's real-binary job sets it). It was fixed forward in `d37bc831` with the repo's skip-if-unset gate, so it now runs in that job, and #881 merged on 4/4 green.
+- **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
 - **DECISIONS FOR MARK (4 open, unchanged):**
-  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a and S2b M1–M3b build on it) or one worktree per package (B)?
-    - If unanswered: the loop continues S2b (B8, M4a, M4b, M5, M6) next fire. Activation stays attended.
+  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a and S2b build on it) or one worktree per package (B)?
+    - If unanswered: the loop plans S2c next fire. Activation stays attended.
   - **D-WORLD-143, row 151:** record the ruling that #824 already built (A recommended). If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
 - **Attended, yours:**
-  - **Row 290 PLE:** #855, #857 and #869 merged, and the `ple-run` standing allowance was granted. The PLE trust-feature ranking and cost addendum are on the row.
+  - **Row 290 PLE:** inbox items (i)–(l) are recorded on the row. They cover the Run 2 merges, #855's `allow_missing` (fixed by #869), swarm run 1 (5/5, row 293 unblocked), and PLE runs 3–4 with four World asks.
   - **Row 145:** republish, restart, `Workspace.ExecLong` grant, M6.
   - **Row 150:** A1.
-- **Next loop work:** row 291 S2b: B8, then M4a, M4b, M5, M6 (five `codex:gpt-6.2-sol` runs).
+- **Next loop work:** row 291 S2c sprint PLAN (planner `codex:gpt-6.2-sol`). It covers scoped dispatch, replay, enumeration and activation, and carries B5 and B9.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` ×4 (544k tok); judge Agent `sonnet` (135k tok); $0 metered; codex 36% used of 45.8% allowed.
-- **Flakes seen:** dev `ba9fa859` race job red on row 288's `TestAppsVerbSlowConfirmation`. Locally, under the full parallel run, `TestRegistryPhaseHasItsOwnClock` and the surfacepage approve/decide node scripts failed; both pass alone.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` ×5 (510k tok); judge Agent `sonnet` (123k tok); $0 metered; codex 38% used of 48.6% allowed.
+- **Flakes seen:** under the full parallel run, surfacepage `TestDecidePageScript` (second fire running) and verifygate `TestKnownPositiveDelegates`/`TestReleaseChangeNotice` failed. All pass alone, and the verifygate pair also passes on pristine dev.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
