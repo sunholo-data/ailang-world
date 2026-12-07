@@ -182,3 +182,60 @@ func TestFollowEpisodesSourceFailsClosed(t *testing.T) {
 		t.Fatal("a missing credentials store read as zero running")
 	}
 }
+
+func TestFollowEpisodesReadsConsumedMintRequestsWithoutStartRecord(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 10, 0, 0, time.UTC)
+	dir := t.TempDir()
+	credPath := filepath.Join(dir, store.CredentialsFileName)
+	creds, err := store.OpenCredentials(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := boundedTestContext(t)
+	reqJSON := []byte(`{"schema":"world/mint-request/v1","episode":"ple-live-1","repo":"/tmp/ephemeral-task-repo","branch":"world/ple-live-1","agent":"claude","model":"opus","ttl_s":3600}`)
+	reqRow := store.MintRequestRow{
+		RequestID: "mr-0123456789abcdef",
+		Request:   reqJSON,
+		Digest:    strings.Repeat("a", 64),
+		Challenge: strings.Repeat("b", 64),
+		EpisodeID: "ple-live-1",
+		CreatedAt: now.Add(-2 * time.Minute).Unix(),
+		ExpiresAt: now.Add(8 * time.Minute).Unix(),
+	}
+	if err := creds.PutMintRequest(ctx, reqRow, now.Add(-2*time.Minute).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	sess := store.SessionRow{
+		CredentialID: strings.Repeat("c", 64),
+		EpisodeID:    "ple-live-1",
+		GrantsJSON:   "[]",
+		CreatedAt:    now.Add(-time.Minute).Unix(),
+		ExpiresAt:    now.Add(59 * time.Minute).Unix(),
+	}
+	if err := creds.MintSessionForRequest(ctx, sess, store.RequestConsume{
+		ID:         reqRow.RequestID,
+		Digest:     reqRow.Digest,
+		Challenge:  reqRow.Challenge,
+		ApprovedBy: "tty",
+		Clock:      func() int64 { return now.Add(-time.Minute).Unix() },
+		Check:      func(int64) error { return nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = creds.Close()
+
+	src := newFollowEpisodes(credPath, nil)
+	facts, err := src.ReadEpisodes(ctx, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := surfacefollow.BuildOverlay(nil, &facts, false)
+	if o == nil || len(o.Episodes) != 1 || o.Unconfigured != 1 || len(o.Running) != 0 {
+		t.Fatalf("overlay = %+v", o)
+	}
+	ep := o.Episodes[0]
+	if ep.ID != "unconfigured:episode:ple-live-1" || ep.State != surface.OpenRunning || !ep.SessionLive ||
+		ep.Agent != "claude" || ep.Model != "opus" || ep.Branch != "world/ple-live-1" {
+		t.Fatalf("episode = %+v", ep)
+	}
+}

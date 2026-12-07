@@ -151,3 +151,56 @@ FROM episode_starts WHERE episode > ? ORDER BY episode LIMIT ?;`, after, limit)
 	}
 	return out, nil
 }
+
+// ListConsumedMintRequestStartSummaries synthesizes EpisodeStartSummary rows
+// from consumed mint_requests (version >= 4) so episodes minted via
+// `episode start --request` + `approve` (which do not write episode_starts)
+// still project onto the Surface overlay with their recorded repo, branch,
+// agent, model, TTL, and mint time.
+func (c *Credentials) ListConsumedMintRequestStartSummaries(ctx context.Context, after string, limit int) ([]EpisodeStartSummary, error) {
+	if err := requireDeadline(ctx); err != nil {
+		return nil, err
+	}
+	if c.version < 4 {
+		return nil, nil
+	}
+	if limit <= 0 || limit > MaxOverlayPage {
+		limit = MaxOverlayPage
+	}
+	rows, err := c.db.QueryContext(ctx, `SELECT episode_id, consumed_at,
+  json_extract(CAST(request AS TEXT), '$.repo'),
+  json_extract(CAST(request AS TEXT), '$.branch'),
+  json_extract(CAST(request AS TEXT), '$.agent'),
+  json_extract(CAST(request AS TEXT), '$.model'),
+  json_extract(CAST(request AS TEXT), '$.ttl_s')
+FROM mint_requests
+WHERE consumed_at IS NOT NULL AND episode_id > ?
+ORDER BY episode_id, consumed_at DESC
+LIMIT ?;`, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list consumed mint requests: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []EpisodeStartSummary
+	lastEp := ""
+	for rows.Next() {
+		var s EpisodeStartSummary
+		var consumedAt int64
+		var repo, branch, agent, model sql.NullString
+		var ttl sql.NullInt64
+		if err := rows.Scan(&s.Episode, &consumedAt, &repo, &branch, &agent, &model, &ttl); err != nil {
+			return nil, fmt.Errorf("store: list consumed mint requests: scan: %w", err)
+		}
+		if s.Episode == lastEp {
+			continue
+		}
+		lastEp = s.Episode
+		s.StartedAt = time.Unix(consumedAt, 0).UTC().Format(time.RFC3339)
+		s.Repo, s.Branch, s.Agent, s.Model, s.TTLS = repo.String, branch.String, agent.String, model.String, ttl.Int64
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list consumed mint requests: %w", err)
+	}
+	return out, nil
+}
