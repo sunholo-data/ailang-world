@@ -586,6 +586,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	skillsDir := fs.String("skills-dir", "", "operator knowledge skills corpus (opt-in)")
 	examplesDir := fs.String("examples-dir", "", "AILANG examples corpus for examples-search (default ~/.ailang/examples when it exists)")
 	appsDir := fs.String("apps-dir", appmanifest.DefaultDir(), "local app catalog directory for GET /surface/apps.json (default ~/.ailang-world/apps)")
+	connectorsDir := fs.String("connectors-dir", defaultConnectorsDir(), "host-side MCP connector configs directory (default ~/.ailang-world/connectors)")
 	surfaceIndex := fs.String("surface-index", "", "generated surface index outside --workspace-root (optional; may be built later)")
 	surfaceFollow := fs.String("surface-follow", "", "follow config outside --workspace-root; mutually exclusive with --surface-index")
 	var surfacePresets []string
@@ -718,6 +719,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		ExecProfiles: execProfiles, ExecProfilesDir: resolveProfilesDirDefault(*execProfilesDir, execProfiles, *execSandbox),
 		PresetsDir:          defaultPresetsDir(),
 		AppsDir:             *appsDir,
+		ConnectorsDir:       *connectorsDir,
 		ExecEpisodeProjects: execEpisodeProjects, ExecSandbox: *execSandbox,
 		ExecNode: *execNode, ExecMaxOutputBytes: execMaxOutput,
 		ExecLongMaxMS: execLongMaxMS, ExecLongMaxConcurrent: execLongMaxConcurrent,
