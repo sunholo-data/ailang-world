@@ -4479,6 +4479,8 @@
         for (const f of files) fd.append('files', f, f.name);
         const res = await fetch('/surface/app-inputs', {
           method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
           body: fd,
         });
         let body = null;
@@ -5960,6 +5962,8 @@
     try {
       const response = await fetch('/surface/episode-live.json', {
         method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ episode: ep, message }),
       });
