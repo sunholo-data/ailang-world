@@ -88,9 +88,16 @@ var contextRootPins = map[string]int{
 	// ceiling); round 3 also cancels it through ExecToolState.Close on daemon
 	// shutdown. No Store call.
 	"host/broker/exec_tools.go|resolve|WithoutCancel": 1,
-	"host/capsule/capsule.go|Run|Background":          1,
-	"host/daemon/daemon.go|drain|Background":          1,
-	"host/daemon/auto_gc.go|runAutoGCPass|Background": 1, // built-in periodic auto-gc pass bounded by autoGCPassBudget (2 min); Git only, no Store call
+	// Row 291 S2b M3b: the staged worker mint detaches two post-failure store
+	// calls from the caller's cancellation and feeds each context.WithTimeout
+	// directly (3 s). One is the readback after a commit error, which decides
+	// whether a new leaf is safe to remove. The other is the revoke after a
+	// token-delivery failure. Both run under the held writer lock. Test-only
+	// entry; no production caller.
+	"host/authority/package_mint.go|mintPackageWorker|WithoutCancel": 2,
+	"host/capsule/capsule.go|Run|Background":                         1,
+	"host/daemon/daemon.go|drain|Background":                         1,
+	"host/daemon/auto_gc.go|runAutoGCPass|Background":                1, // built-in periodic auto-gc pass bounded by autoGCPassBudget (2 min); Git only, no Store call
 	// Background one-shot re-probe for directory exec profiles that ran out of the 9 s startup budget under load; bounded (30 s..3 min), no Store call.
 	"host/daemon/workspace.go|reprobeOutOfTimeProfiles|Background": 1,
 	// Row 134 M4b: an episode's tool handler is built inside the coordinator's

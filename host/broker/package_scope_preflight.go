@@ -1,11 +1,11 @@
 package broker
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/unix"
+	"syscall"
 )
 
 type packageFileIdentity struct{ dev, ino uint64 }
@@ -75,7 +75,7 @@ func preflightPackageScope(in packageScopePreflightInput) (string, error) {
 	}
 	current := in.worktree
 	for _, part := range strings.Split(dir, "/") {
-		if err := packageExactEntry(current, part); err != nil {
+		if err := packageExactEntry(os.DirFS(current), part, fs.ReadDir, false); err != nil {
 			return "", err
 		}
 		current = filepath.Join(current, part)
@@ -121,7 +121,7 @@ func walkPackageScopeTarget(current, dir string, parts, reservedSubroots []strin
 				return err
 			}
 		}
-		if err := packageExactEntry(current, part); err != nil {
+		if err := packageExactEntry(os.DirFS(current), part, fs.ReadDir, false); err != nil {
 			return err
 		}
 		if (!final && !info.IsDir()) || (final && !info.Mode().IsRegular()) {
@@ -146,23 +146,33 @@ func checkPackageManifest(dir string) error {
 }
 
 func packageDirectoryIdentity(path string) (packageFileIdentity, bool) {
-	var stat unix.Stat_t
-	if err := unix.Lstat(path, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+	return packageDirectoryIdentityInfo(os.Lstat(path))
+}
+
+func packageDirectoryIdentityInfo(info os.FileInfo, err error) (packageFileIdentity, bool) {
+	if err != nil || !info.IsDir() {
 		return packageFileIdentity{}, false
 	}
+	stat := info.Sys().(*syscall.Stat_t)
 	return packageFileIdentity{dev: uint64(stat.Dev), ino: uint64(stat.Ino)}, true
 }
 
 // Directory lookup can accept an alias spelling even when Lstat succeeds.
-func packageExactEntry(dir, name string) error {
-	entries, err := os.ReadDir(dir)
+func packageExactEntry(dir fs.FS, name string, list func(fs.FS, string) ([]fs.DirEntry, error), rejectFolded bool) error {
+	entries, err := list(dir, ".")
 	if err != nil {
 		return packageUnverifiedPath
 	}
+	err = packageEntrySpelling
+	if rejectFolded {
+		err = fs.ErrNotExist
+	}
 	for _, entry := range entries {
 		if entry.Name() == name {
-			return nil
+			err = nil
+		} else if rejectFolded && foldProtectedKey(entry.Name()) == foldProtectedKey(name) {
+			return packageEntrySpelling
 		}
 	}
-	return packageEntrySpelling
+	return err
 }

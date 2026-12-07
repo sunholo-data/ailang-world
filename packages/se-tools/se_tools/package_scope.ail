@@ -24,6 +24,25 @@ tests [
     substring(path, rootLength, rootLength + 1) == "/"
 }
 
+-- A reservation overlaps when either canonical dir strictly contains the other.
+export func packageReservationOverlap(left: string, right: string) -> bool ! {}
+requires {
+  length(left) > 0, length(left) <= 256, not endsWith(left, "/"),
+  length(right) > 0, length(right) <= 256, not endsWith(right, "/")
+}
+ensures {
+  result == (packageSourceContains(left, right) || packageSourceContains(right, left))
+}
+tests [
+  (("packages/san", "packages/san/sub"), true),
+  (("packages/san/sub", "packages/san"), true),
+  (("packages/san", "packages/san"), false),
+  (("packages/san", "packages/san-extra"), false)
+]
+{
+  packageSourceContains(left, right) || packageSourceContains(right, left)
+}
+
 -- The host supplies the operation facts, including valid proposed new files.
 export func packageSourceAllowed(contains: bool, protected: bool, nested: bool, regularTarget: bool) -> bool ! {}
 ensures { result == (contains && not protected && not nested && regularTarget) }

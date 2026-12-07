@@ -9,6 +9,12 @@ func PackageSourceContains(root, path string) bool {
 	return root != "" && len(path) > len(prefix) && strings.HasPrefix(path, prefix)
 }
 
+// PackageReservationOverlap reports whether either canonical package dir
+// strictly contains the other.
+func PackageReservationOverlap(left, right string) bool {
+	return PackageSourceContains(left, right) || PackageSourceContains(right, left)
+}
+
 // packageSourceRemainder rewrites a contained worktree path into the package frame.
 func packageSourceRemainder(root, path string) (string, bool) {
 	if !PackageSourceContains(root, path) {

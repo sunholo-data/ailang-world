@@ -20,11 +20,14 @@ func TestPackageScopeContainsRejectsEmptyRoot(t *testing.T) {
 func TestPackageScopeLawDrift(t *testing.T) {
 	path := filepath.Join("..", "..", "packages", "se-tools", "se_tools", "package_scope.ail")
 	laws := sketchtest.Pick(t, sketchtest.Load(t, path, "se_tools/package_scope"),
-		"packageSourceContains", "packageSourceAllowed", "packageEffectSelectable", "packageStateAllowed",
-		"packageWorkerGrantAllowed")
+		"packageSourceContains", "packageReservationOverlap", "packageSourceAllowed",
+		"packageEffectSelectable", "packageStateAllowed", "packageWorkerGrantAllowed")
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"packageSourceContains": func(tb testing.TB, a []any) any {
 			return PackageSourceContains(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1))
+		},
+		"packageReservationOverlap": func(tb testing.TB, a []any) any {
+			return PackageReservationOverlap(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1))
 		},
 		"packageSourceAllowed": func(tb testing.TB, a []any) any {
 			return PackageSourceAllowed(sketchtest.Bool(tb, a, 0), sketchtest.Bool(tb, a, 1),
@@ -41,7 +44,7 @@ func TestPackageScopeLawDrift(t *testing.T) {
 			return PackageWorkerGrantAllowed(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1),
 				sketchtest.Bool(tb, a, 2), sketchtest.Bool(tb, a, 3))
 		},
-	}, 38)
+	}, 42)
 	t.Logf("replayed %d inline rows across %d laws", count, len(laws))
 	if t.Failed() {
 		return // The frame rewrite depends on the containment law.

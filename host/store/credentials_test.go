@@ -118,8 +118,8 @@ func TestCredentialsSchemaMatchesCanonicalDDL(t *testing.T) {
 		t.Fatalf("v4 world table differs from the version-1 credentials table: %s", got)
 	}
 	var version int
-	if err := c.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 11 {
-		t.Fatalf("credentials user_version = %d %v, want 11 (row 224)", version, err)
+	if err := c.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 12 {
+		t.Fatalf("credentials user_version = %d %v, want 12 (row 291)", version, err)
 	}
 }
 
@@ -290,6 +290,8 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	}
 	_, _, errs["ResolveSession"] = c.ResolveSession(ctx, "x")
 	_, errs["ListSessions"] = c.ListSessions(ctx, "", 1)
+	errs["MintSessionWithPackageReservation"] = c.MintSessionWithPackageReservation(ctx, row, PackageReservation{})
+	_, errs["ListPackageReservations"] = c.ListPackageReservations(ctx, row.EpisodeID)
 	errs["PutMintRequest"] = c.PutMintRequest(ctx, testMintRequestRow(1, 1000), 1000)
 	_, _, errs["MintRequest"] = c.MintRequest(ctx, "mr-0000000000000001")
 	_, errs["PendingMintRequests"] = c.PendingMintRequests(ctx, 1000, 0)
