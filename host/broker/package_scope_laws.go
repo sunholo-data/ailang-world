@@ -6,7 +6,7 @@ import "strings"
 // the canonical package root as a prefix followed by a slash and a remainder.
 func PackageSourceContains(root, path string) bool {
 	prefix := root + "/"
-	return len(path) > len(prefix) && strings.HasPrefix(path, prefix)
+	return root != "" && len(path) > len(prefix) && strings.HasPrefix(path, prefix)
 }
 
 // packageSourceRemainder rewrites a contained worktree path into the package frame.
@@ -33,4 +33,12 @@ func PackageEffectSelectable(effect, scope string, canonicalPackage bool) bool {
 func PackageStateAllowed(bound, sameIdentity bool, kind string, inCheckpointTree, exactLeaseName bool) bool {
 	return bound && sameIdentity &&
 		((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName))
+}
+
+// PackageWorkerGrantAllowed evaluates the allowlist over validated scope facts.
+func PackageWorkerGrantAllowed(effect, scope string, samePackage, duplicateScoped bool) bool {
+	return !duplicateScoped &&
+		((samePackage && (effect == EffectWorkspaceWrite || effect == EffectWorkspaceDelete)) ||
+			(effect == EffectWorkspaceRead && (scope == WorkspaceScope || scope == "episode" || scope == "history")) ||
+			(effect == EffectAilangDiscover && (scope == WorkspaceScope || scope == SkillScope)))
 }

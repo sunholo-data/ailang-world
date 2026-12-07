@@ -139,6 +139,11 @@ func mintRecorded(ctx context.Context, st *store.Credentials, episodeID string, 
 	if len(grants) == 0 {
 		return "", "", store.SessionRow{}, fmt.Errorf("authority: mint: no grants")
 	}
+	if rm == nil {
+		if err := broker.ValidatePackageWorkerGrantSet(grants); err != nil {
+			return "", "", store.SessionRow{}, err
+		}
+	}
 	if hasReservedGrantScope(grants) {
 		return "", "", store.SessionRow{}, errReservedGrantScope
 	}

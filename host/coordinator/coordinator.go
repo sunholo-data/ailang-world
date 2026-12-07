@@ -102,6 +102,7 @@ const (
 
 // Call is one invocation. Request is the ONE registry + capability snapshot
 // pair the caller admitted against; Dispatch never re-reads the registry.
+// Grants is the authenticated binding's full, validated grant set.
 // Surface is required: an empty or unknown surface is an InvalidCallError.
 type Call struct {
 	Surface   Surface
@@ -135,6 +136,29 @@ type Result struct {
 // "effect:" namespace or /v1/commit's "rest:".
 func InvocationID(surface Surface, episodeID, taskID string) string {
 	return string(surface) + ":" + episodeID + ":" + taskID
+}
+
+// ScopedInvocationID inserts the canonical package scope after the episode.
+// Neither the episode nor the task may contain a colon. Within the scope,
+// only the fixed "package:" prefix contains a colon.
+func ScopedInvocationID(surface Surface, episodeID, taskID, scope string) string {
+	if scope != "" {
+		episodeID += ":" + scope
+	}
+	return InvocationID(surface, episodeID, taskID)
+}
+
+// InvocationScope returns the authenticated binding's canonical scope for A2A.
+// Expired grants still identify the package while the credential is live.
+func (call Call) InvocationScope() string {
+	if call.Surface == SurfaceA2A {
+		for _, grant := range call.Grants {
+			if broker.IsReservedGrantScope(grant.Scope) && broker.ValidateGrantScope(grant.Effect, grant.Scope) == nil {
+				return grant.Scope
+			}
+		}
+	}
+	return ""
 }
 
 func validTaskID(id string) bool {
@@ -296,7 +320,7 @@ func (c *Coordinator) dispatch(ctx context.Context, call Call) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	id := InvocationID(call.Surface, call.EpisodeID, call.TaskID)
+	id := ScopedInvocationID(call.Surface, call.EpisodeID, call.TaskID, call.InvocationScope())
 	if _, loaded := c.inFlight.LoadOrStore(id, struct{}{}); loaded {
 		return Result{}, &InFlightError{InvocationID: id} // R17
 	}

@@ -393,7 +393,8 @@ func (h *Handler) A2A(w http.ResponseWriter, r *http.Request) {
 				}
 				code, msg := dispatchError(err)
 				if msg == notAvailableMessage {
-					h.logRefusal("a2a", req.Method, coordinator.InvocationID(coordinator.SurfaceA2A, out.Success.EpisodeID, params.ID), err)
+					id := coordinator.ScopedInvocationID(call.Surface, call.EpisodeID, call.TaskID, call.InvocationScope())
+					h.logRefusal("a2a", req.Method, id, err)
 				}
 				protocol.A2AError(w, req.ID, code, msg)
 				return

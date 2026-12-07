@@ -76,3 +76,35 @@ tests [
   bound && sameIdentity &&
     ((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName))
 }
+
+-- The host validates scope syntax and supplies facts from the complete set.
+export func packageWorkerGrantAllowed(effect: string, scope: string, samePackage: bool, duplicateScoped: bool) -> bool ! {}
+ensures {
+  result == (not duplicateScoped &&
+    ((samePackage && (effect == "Workspace.Write" || effect == "Workspace.Delete")) ||
+     (effect == "Workspace.Read" && (scope == "worktree" || scope == "episode" || scope == "history")) ||
+     (effect == "Ailang.Discover" && (scope == "worktree" || scope == "skills"))))
+}
+tests [
+  (("Workspace.Write", "worktree", false, false), false),
+  (("Workspace.Write", "package:packages/san", true, false), true),
+  (("Workspace.Delete", "package:packages/san", true, false), true),
+  (("Workspace.Delete", "package:packages/game", false, false), false),
+  (("Workspace.Write", "package:packages/san", true, true), false),
+  (("Workspace.Read", "worktree", false, false), true),
+  (("Workspace.Read", "episode", false, false), true),
+  (("Workspace.Read", "history", false, false), true),
+  (("Ailang.Discover", "skills", false, false), true),
+  (("Ailang.Discover", "worktree", false, false), true),
+  (("Workspace.Read", "arbitrary", false, false), false),
+  (("Ailang.Check", "worktree", false, false), false),
+  (("Workspace.Write", "package:packages/game", false, false), false),
+  (("Workspace.Delete", "worktree", false, false), false)
+]
+{
+  let unique = not duplicateScoped
+  let scopedMutation = (effect == "Workspace.Write" && samePackage) || (effect == "Workspace.Delete" && samePackage)
+  let readGrant = effect == "Workspace.Read" && (scope == "worktree" || scope == "episode" || scope == "history")
+  let discoverGrant = effect == "Ailang.Discover" && (scope == "worktree" || scope == "skills")
+  unique && (scopedMutation || readGrant || discoverGrant)
+}

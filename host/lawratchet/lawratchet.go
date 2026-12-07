@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -40,7 +41,9 @@ import (
 // Inventory is the slice of design_docs/semantic-laws.json the ratchet reads.
 type Inventory struct {
 	Bindings []struct {
-		Test string `json:"test"`
+		Test string          `json:"test"`
+		Go   string          `json:"go,omitempty"`
+		Laws json.RawMessage `json:"laws"`
 	} `json:"bindings"`
 	Ratchet struct {
 		Scope  []string    `json:"scope"`
@@ -190,6 +193,7 @@ func Check(root string, inv Inventory, extra map[string][]byte) ([]string, error
 		return nil, err
 	}
 	var tests strings.Builder
+	explicitLaws := map[string][]string{} // A Go file can require explicit AILANG identities.
 	for _, b := range inv.Bindings {
 		body, err := os.ReadFile(filepath.Join(root, b.Test))
 		if err != nil {
@@ -197,6 +201,13 @@ func Check(root string, inv Inventory, extra map[string][]byte) ([]string, error
 		}
 		tests.Write(body)
 		tests.WriteByte('\n')
+		if b.Go != "" {
+			var laws []string
+			if err := json.Unmarshal(b.Laws, &laws); err != nil {
+				return nil, fmt.Errorf("binding %s explicit laws: %w", b.Test, err)
+			}
+			explicitLaws[b.Go] = append(explicitLaws[b.Go], laws...)
+		}
 	}
 	testText := tests.String()
 	named := func(word string) bool {
@@ -248,6 +259,11 @@ func Check(root string, inv Inventory, extra map[string][]byte) ([]string, error
 			covered := named(c.Name)
 			if c.Recv != "" {
 				covered = covered && named(c.Recv)
+			}
+			if laws, ok := explicitLaws[c.File]; ok {
+				covered = covered && slices.ContainsFunc(laws, func(law string) bool {
+					return strings.EqualFold(law, c.Name)
+				})
 			}
 			if !covered {
 				problems = append(problems, fmt.Sprintf("%s is an exported pure function in a policy file with no drift test and no exemption: bind it to an .ail law, or add {\"go\": %q, \"func\": %q, \"why\": ...} to ratchet.exempt in design_docs/semantic-laws.json",

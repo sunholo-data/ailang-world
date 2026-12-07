@@ -1,0 +1,1102 @@
+{
+  "design_doc": "design_docs/planned/w-package-scoped-grants.md",
+  "design_revision": "r2",
+  "queue_row": 291,
+  "phase": "sprint-plan",
+  "iteration": 489,
+  "sprint": "S2a",
+  "sprint_number": 2,
+  "sprint_id": "w-package-scoped-grants-s2",
+  "sprint_plan": "design_docs/planned/w-package-scoped-grants-s2-sprint-plan.md",
+  "planner_lane": "codex:gpt-6",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "0f202d056716afc1f34893acc3278927b41fbca6",
+  "previous_sprint": "w-package-scoped-grants-s1",
+  "executor_form": "Implement five cumulative S2a checkpoints with one 30-minute executor run and at most 250 changed lines per checkpoint. S2b is outlined only.",
+  "cap_changed_lines": 1200,
+  "outcome": "A",
+  "gate": "G1–G14, named source and Go mutations, and retained S1 issuance and dispatch refusals. Daemon legs require controller verification outside the sandbox.",
+  "outcome_reason": "Design r2 routes S2 on option A implemented as D. The 1,114-line S2a ends with package grants unusable end-to-end. S2b enables attended issuance and scoped dispatch, completes ledger/replay, and aligns enumeration and docs. Live activation stays attended.",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Shared grant decoding and containment drift",
+      "files": 6,
+      "added": 121,
+      "deleted": 41,
+      "changed_lines_cumulative": 162,
+      "increment": 162,
+      "unfiltered_lines": 162,
+      "sketch_lines": 0,
+      "executor_fence": "G1, G6, G8, G12–G14 and M1 named mutations",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/approval/grant_scope.go",
+        "host/approval/grant_scope_test.go",
+        "host/broker/package_scope_codec.go",
+        "host/broker/package_scope_laws.go",
+        "host/broker/package_scope_law_drift_test.go",
+        "design_docs/semantic-laws.json"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Worker-set validation and status regression",
+      "files": 9,
+      "added": 224,
+      "deleted": 14,
+      "changed_lines_cumulative": 400,
+      "increment": 238,
+      "unfiltered_lines": 238,
+      "sketch_lines": 0,
+      "executor_fence": "G2, G3, G6–G8, G12–G14 and M2 named mutations",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/broker/package_scope_codec.go",
+        "host/broker/package_scope_laws.go",
+        "host/broker/package_scope_law_drift_test.go",
+        "host/authority/mint.go",
+        "host/authority/package_worker_test.go",
+        "host/daemon/episode_context_test.go",
+        "packages/se-tools/se_tools/package_scope.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Per-request package path preflight",
+      "files": 2,
+      "added": 238,
+      "deleted": 0,
+      "changed_lines_cumulative": 638,
+      "increment": 238,
+      "unfiltered_lines": 238,
+      "sketch_lines": 0,
+      "executor_fence": "G4, G6, G12 and M3 named mutations",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/broker/package_scope_preflight.go",
+        "host/broker/package_scope_preflight_test.go"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "Scoped pinned child and protection parity",
+      "files": 4,
+      "added": 231,
+      "deleted": 12,
+      "changed_lines_cumulative": 881,
+      "increment": 243,
+      "unfiltered_lines": 243,
+      "sketch_lines": 0,
+      "executor_fence": "G4, G6, G12, pinned fixture recipe and M4 named mutations",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/broker/package_scope_tool.go",
+        "host/broker/package_scope_tool_test.go",
+        "host/broker/exec_protected_test.go",
+        "host/broker/testdata/package_scope_policy_write.json"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Scope-keyed A2A reconciliation",
+      "files": 4,
+      "added": 220,
+      "deleted": 13,
+      "changed_lines_cumulative": 1114,
+      "increment": 233,
+      "unfiltered_lines": 233,
+      "sketch_lines": 0,
+      "executor_fence": "G6, G11, G12, then G1–G14 cumulatively and M5 named mutations",
+      "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
+      "changed_files": [
+        "host/coordinator/coordinator.go",
+        "host/coordinator/package_scope_a2a_test.go",
+        "host/projection/projection.go",
+        "host/projection/projection_test.go"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "M1",
+      "id": "GRANT-FACT-DECODE",
+      "pkg": "host/approval",
+      "name": "TestApprovalGrantScopeDecode",
+      "selector": "^TestApprovalGrantScopeDecode$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "approval.FactGrant malformed-package: Return success after decoding FactGrant without calling ValidateGrantScope",
+      "marker": "matching malformed FactGrant fixture rejected at decode",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRANT-REQUEST-DECODE",
+      "pkg": "host/approval",
+      "name": "TestApprovalGrantScopeDecode",
+      "selector": "^TestApprovalGrantScopeDecode$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "approval.Grant wrong-effect: Return success after decoding Grant without calling ValidateGrantScope",
+      "marker": "Workspace.Read with a canonical package scope rejected at decode",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRANT-STRICT-KEYS",
+      "pkg": "host/approval",
+      "name": "TestApprovalGrantScopeDecode",
+      "selector": "^TestApprovalGrantScopeDecode$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "unknown-key: Use json.Unmarshal in the Grant wire-alias decode instead of the strict decoder",
+      "marker": "unknown nested field rejected",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "GRANT-LEGACY-BYTES",
+      "pkg": "host/approval",
+      "name": "TestApprovalGrantScopeDecode",
+      "selector": "^TestApprovalGrantScopeDecode$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "ordinary-scope: Trim or lowercase the decoded scope before assignment",
+      "marker": "legacy case and whitespace bytes round-trip exactly",
+      "covers": [
+        "host/approval/grant_scope.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M1",
+      "id": "EMPTY-ROOT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeContainsRejectsEmptyRoot",
+      "selector": "^TestPackageScopeContainsRejectsEmptyRoot$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "empty root: Remove the nonempty-root guard returning the old prefix-only result",
+      "marker": "empty-root /x returns false",
+      "covers": [
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-EXPIRED-CLASS",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerGrantSet",
+      "selector": "^TestPackageWorkerGrantSet$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "expired-worker: Ignore expired package grants in the classification scan",
+      "marker": "expired package plus live worktree Write is refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-SECOND-ROOT",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerGrantSet",
+      "selector": "^TestPackageWorkerGrantSet$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "two-roots: Treat any canonical package scope as same-package during fact extraction",
+      "marker": "Write@san and Delete@game are refused together",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-DUPLICATE",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerGrantSet",
+      "selector": "^TestPackageWorkerGrantSet$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "duplicate: Pass false for duplicate-scoped during fact extraction",
+      "marker": "repeated Write grant for one root is refused",
+      "covers": [
+        "host/broker/package_scope_codec.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-PROCESS",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerGrantSet",
+      "selector": "^TestPackageWorkerGrantSet$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "process-grants: OR ExecLong/worktree into the worker allowlist result",
+      "marker": "zero-budget ExecLong grant is refused with a valid package grant",
+      "covers": [
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-MINT-LINK",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerGrantSet",
+      "selector": "^TestPackageWorkerGrantSet$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "mint-validation-order: Skip full-set validation before the existing staging guard",
+      "marker": "invalid worker set gets its validation error before the staging refusal",
+      "covers": [
+        "host/authority/mint.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "STATUS-LIST",
+      "pkg": "host/daemon",
+      "name": "TestEpisodeStatusListsPackageGrants",
+      "selector": "^TestEpisodeStatusListsPackageGrants$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "stored valid worker and lead: After the Capability decode add the reserved-scope refusal from the resolver to the status path",
+      "marker": "status returns both rows including the package scope with concrete spend",
+      "covers": [
+        "host/daemon/episode_context.go",
+        "host/daemon/episode_context_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-MODULE-ROOT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "module-override: Drop the module-root/worktree equality check",
+      "marker": "incompatible module root is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-ROOT-IDENTITY",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "root-replaced: Compare root path alone and drop root identity equality",
+      "marker": "same-spelling replacement root is refused on the next call",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-PARENT-IDENTITY",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "parent-replaced: Drop identity comparison of the recorded parent",
+      "marker": "replaced parent holding the original leaf is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-NONCANONICAL",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "alias-root: Accept EvalSymlinks output even when it differs from the grant path",
+      "marker": "alias root is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-FOLLOW",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "in-root-link: Use Stat in the component walk and omit the mode symlink veto",
+      "marker": "in-root alias into sub is refused as a link before any following",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-CACHE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "late-manifest: Skip nested manifest checks on a second request to a known preflight target",
+      "marker": "manifest planted after a successful call blocks the next call",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-RESERVATION",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "reserved-subroot: Drop the reserved-subroot predicate while retaining the manifest check",
+      "marker": "reserved unmanifested child is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-FOLD",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "case-variant: Replace folded manifest/subroot name comparisons with byte equality",
+      "marker": "case-variant nested entry is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-CREATE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "nested-manifest-create: Omit the depth>0 ailang.toml basename veto",
+      "marker": "missing sub/ailang.toml target is refused while the root manifest is admitted",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M3",
+      "id": "VETO-PROTECTED",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeVetoes",
+      "selector": "^TestPackageScopeVetoes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "prospective-protection: Supply protected=false to the pure source law",
+      "marker": "protected missing write target is refused",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-FRAME",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "frame: Keep the original path in the JSON forwarded to the scoped child",
+      "marker": "child wrote san/ok.ail and doubled san/packages is absent",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-ROOT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "root: Render and invoke at the original worktree using the stripped request",
+      "marker": "worktree/ok.ail is absent and san/ok.ail exists",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-EARLY-SPAWN",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "outside-and-empty: Obtain or build the policy-tool handler before preflight",
+      "marker": "zero children including summary and PackageScopeDenied for outside, prefix lookalike, bare root and root slash",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-CACHED-PREFLIGHT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cached-then-changed: Skip preflight on an already-built child handler",
+      "marker": "root swap, new link or nested manifest after success refuses with no additional spawn",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-KEYS",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "wire-keys: Ignore an unknown or case-aliased key and pass it through",
+      "marker": "PATH alias, duplicate path and scope/flags injection refuse before spawn",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-OP",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "wrong-operation: Allow delete payloads under Workspace.Write",
+      "marker": "scoped Delete under Write refuses before spawn",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-REBASE",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "rebase: Use raw worktree patterns when rendering the package policy",
+      "marker": "pinned child denies rebased directory and ancestor forms but permits disjoint target",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "CHILD-REPLY",
+      "pkg": "host/broker",
+      "name": "TestPackageScopedFileOps",
+      "selector": "^TestPackageScopedFileOps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "child-reply: Drop the child reply and always report ok:true",
+      "marker": "hard-link, over-transfer and non-unique edit refusals propagate and targets stay unchanged",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M4",
+      "id": "MATCHER-PARITY",
+      "pkg": "host/broker",
+      "name": "TestProtectedMatcherParity",
+      "selector": "^TestProtectedMatcherParity$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "matched-and-control: Remove NFC normalization in foldProtectedKey while retaining case fold",
+      "marker": "composed/decomposed expected match differs from the real pinned child",
+      "covers": [
+        "host/broker/exec_protected.go",
+        "host/broker/exec_protected_test.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "A2A-RECEIPT-KEY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "three-distinct-receipts: Use legacy InvocationID for the receipt id after deriving a scoped id",
+      "marker": "three same-task fixtures commit distinct records",
+      "covers": [
+        "host/coordinator/coordinator.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "A2A-INFLIGHT-KEY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "in-flight: Use episode+task alone in the in-flight map",
+      "marker": "second root clears in-flight gate while same-root retry gets InFlightError",
+      "covers": [
+        "host/coordinator/coordinator.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "A2A-LEGACY-KEY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "lead-key: Add a synthetic empty-scope segment to legacy IDs",
+      "marker": "lead's exact legacy receipt ID is preserved",
+      "covers": [
+        "host/coordinator/coordinator.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "A2A-RENEWAL-KEY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "replacement: Append grant expiry or budget to the scope discriminator",
+      "marker": "changed expiry or budget for same-root credential reconciles without an extra effect intent",
+      "covers": [
+        "host/coordinator/coordinator.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-OMIT-WORKER-PROOF",
+      "pkg": "scripts",
+      "name": "verify_ail.sh",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "packageWorkerGrantAllowed: Delete only the new ensures block and keep the module compiling",
+      "marker": "required identity (packages/se-tools/se_tools/package_scope.ail, packageWorkerGrantAllowed) MISSING from verify.results[]",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-OMIT-WORKER-ROW",
+      "pkg": "scripts",
+      "name": "verify_ail.sh",
+      "selector": "verify_ail.sh",
+      "mode": "script",
+      "expect": "KILLED",
+      "reason": "packageWorkerGrantAllowed_test_14: Delete the last worker row without lowering the named census",
+      "marker": "packageWorkerGrantAllowed_test_14=MISSING",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "GATE-OMIT-WORKER-BINDING",
+      "pkg": "host/lawratchet",
+      "name": "TestLawRatchetHoldsAtHEAD",
+      "selector": "^TestLawRatchetHoldsAtHEAD$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "worker-mirror: Delete ONLY the packageWorkerGrantAllowed identity from the package-scope binding's laws list, keeping the S1 identities and the Go mirror (iteration 489 amendment A6)",
+      "marker": "worker mirror reported with no drift test and no exemption",
+      "covers": [
+        "design_docs/semantic-laws.json"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M5",
+      "id": "A2A-REFUSAL-KEY",
+      "pkg": "host/projection",
+      "name": "TestPackageA2ARefusalUsesScopedID",
+      "selector": "^TestPackageA2ARefusalUsesScopedID$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "refusal log: Replace the scoped Call ID with the ordinary episode/task ID in the refusal log",
+      "marker": "logged refusal ID equals the attempted scoped receipt ID",
+      "covers": [
+        "host/projection/projection.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-1",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_1",
+      "selector": "packageWorkerGrantAllowed_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept worktree Write outright for worker law row (Workspace.Write, worktree, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_1 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-2",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_2",
+      "selector": "packageWorkerGrantAllowed_test_2",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove the Write arm for worker law row (Workspace.Write, package:packages/san, true, false)",
+      "marker": "packageWorkerGrantAllowed_test_2 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-3",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_3",
+      "selector": "packageWorkerGrantAllowed_test_3",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove the Delete arm for worker law row (Workspace.Delete, package:packages/san, true, false)",
+      "marker": "packageWorkerGrantAllowed_test_3 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-4",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_4",
+      "selector": "packageWorkerGrantAllowed_test_4",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Ignore same-package for Delete for worker law row (Workspace.Delete, package:packages/game, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_4 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-5",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_5",
+      "selector": "packageWorkerGrantAllowed_test_5",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Ignore the duplicate-scoped fact for worker law row (Workspace.Write, package:packages/san, true, true)",
+      "marker": "packageWorkerGrantAllowed_test_5 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-6",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_6",
+      "selector": "packageWorkerGrantAllowed_test_6",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove worktree Read for worker law row (Workspace.Read, worktree, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_6 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-7",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_7",
+      "selector": "packageWorkerGrantAllowed_test_7",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove episode Read for worker law row (Workspace.Read, episode, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_7 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-8",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_8",
+      "selector": "packageWorkerGrantAllowed_test_8",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove history Read for worker law row (Workspace.Read, history, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_8 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-9",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_9",
+      "selector": "packageWorkerGrantAllowed_test_9",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove skills Discover for worker law row (Ailang.Discover, skills, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_9 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-10",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_10",
+      "selector": "packageWorkerGrantAllowed_test_10",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Remove worktree Discover for worker law row (Ailang.Discover, worktree, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_10 fails expected true",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-11",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_11",
+      "selector": "packageWorkerGrantAllowed_test_11",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Allow Read for every scope for worker law row (Workspace.Read, arbitrary, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_11 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-12",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_12",
+      "selector": "packageWorkerGrantAllowed_test_12",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Admit Check at worktree for worker law row (Ailang.Check, worktree, false, false)",
+      "marker": "packageWorkerGrantAllowed_test_12 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-13",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_13",
+      "selector": "packageWorkerGrantAllowed_test_13",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Ignore same-package for Write (Workspace.Write, package:packages/game, false, false) — iteration 489 amendment A5",
+      "marker": "packageWorkerGrantAllowed_test_13 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-14",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_14",
+      "selector": "packageWorkerGrantAllowed_test_14",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept worktree Delete outright (Workspace.Delete, worktree, false, false) — iteration 489 amendment A5",
+      "marker": "packageWorkerGrantAllowed_test_14 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "iteration_489": {
+      "measured_baseline": {
+        "base_commit": "0f202d056716afc1f34893acc3278927b41fbca6",
+        "G1": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "new_tests_present": false
+        },
+        "G2": {
+          "rc": 0,
+          "existing_tests_passed": 2,
+          "new_tests_present": false
+        },
+        "G3": {
+          "rc": 0,
+          "classification": "UNINFORMATIVE UNDER SANDBOX",
+          "existing_tests_executed": 2,
+          "new_tests_present": false
+        },
+        "G4": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "pinned_matcher_subtests": 22,
+          "initial_without_tool_pin_rc": 0,
+          "initial_without_tool_pin_skips": 1,
+          "new_tests_present": false
+        },
+        "G5": {
+          "rc": 0,
+          "existing_tests_passed": 2,
+          "new_tests_present": false
+        },
+        "G6": {
+          "rc": 0,
+          "existing_tests_passed": 5
+        },
+        "G7": {
+          "rc": 0,
+          "modules": 39,
+          "kernel_proofs": 16,
+          "kernel_rows": 42,
+          "se_tools_rows": 1072,
+          "se_tools_modules": 20,
+          "package_steps_passed": 9,
+          "pub011_uncontracted_exports": 3
+        },
+        "G8": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "pristine_modules": 39
+        },
+        "G9": {
+          "rc": 0,
+          "existing_tests_passed": 5,
+          "plan_law_subtests": 19
+        },
+        "G10": {
+          "rc": 1,
+          "classification": "UNINFORMATIVE UNDER SANDBOX",
+          "existing_tests_executed": 2,
+          "initial_without_tool_pin_rc": 0,
+          "initial_without_tool_pin_skips": 4,
+          "diagnostic": "listen tcp6 [::1]:0: bind: operation not permitted"
+        },
+        "G11": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "new_tests_present": false
+        },
+        "G12": {
+          "rc": 0,
+          "diagnostics": 0
+        },
+        "G13": {
+          "rc": 0,
+          "verified": [
+            "packageSourceContains",
+            "packageSourceAllowed",
+            "packageEffectSelectable",
+            "packageStateAllowed"
+          ],
+          "skipped": 0,
+          "errors": 0
+        },
+        "G14": {
+          "rc": 0,
+          "named_rows_passed": 24,
+          "total_passed": 31
+        },
+        "socket_bind_failures": 2
+      },
+      "prompt_probe": {
+        "binary": "v0.64.1",
+        "active_prompt": "v0.16.20",
+        "rc": [
+          0,
+          0
+        ]
+      },
+      "status_probe": {
+        "rc": 0,
+        "classification": "UNINFORMATIVE UNDER SANDBOX",
+        "observed_sessions": 2,
+        "scopes": [
+          "worktree",
+          "package:packages/san"
+        ]
+      },
+      "child_fixture_probe": {
+        "rc": 0,
+        "stdout": "{\n  \"ok\": true\n}\n"
+      }
+    },
+    "iteration_490": {
+      "commits": {
+        "M1": "115b25d9",
+        "M2": "e058baad",
+        "M3a": "74297947",
+        "M3b": "ea448cd9",
+        "M4a": "8e228e23",
+        "iter489_controller_test": "6c167d01",
+        "M4b": "634bc628",
+        "M5": "24859022",
+        "judge_r1_fix": "6077d41d"
+      },
+      "controller_gates_at_6077d41d": {
+        "G1": "rc 0, 5 PASS",
+        "G2": "rc 0, 3 PASS",
+        "G3": "rc 0, 3 PASS (outside sandbox)",
+        "G4": "rc 0, 6 PASS, 0 SKIP",
+        "G5": "rc 0, 2 PASS",
+        "G6": "rc 0, 5 PASS",
+        "G7": "rc 0, 16 required identities, 42 kernel rows, 1086 se-tools rows, package gate 9/9, PUB011 uncontracted_exports=3",
+        "G8": "rc 0, 3 PASS, ratchet 59 files 82 exemptions 0 problems",
+        "G9": "rc 0, 5 PASS",
+        "G10": "rc 0, 4 PASS (outside sandbox)",
+        "G11": "rc 0, 5 PASS",
+        "G12": "rc 0",
+        "G13": "rc 0, 5 verified identities",
+        "G14": "rc 0, tests[] 38",
+        "go_build": "rc 0",
+        "go_vet_all": "rc 0",
+        "gofmt_changed": "clean",
+        "go_test_all": "45 ok; cmd/ailang-worldd hit the 600 s default package timeout at load 12-13, then ok alone in 457 s (no file in that package changed)"
+      },
+      "judge": {
+        "round1": {
+          "model": "sonnet",
+          "score": 78,
+          "verdict": "FAIL",
+          "blocking": [
+            "TestLawRatchetHoldsAtHEAD red: ScopedInvocationID and Call.InvocationScope unexempted"
+          ]
+        },
+        "round2": {
+          "model": "sonnet",
+          "score": 90,
+          "verdict": "PASS",
+          "open_nonblocking": [
+            "NB-1 IsReservedGrantScope case-fold/trim untested",
+            "NB-2 package_scope_tool CheckPolicyOutsideRoot fences and 0600 mode untested",
+            "NB-4 stale ID-shape comments episode_report.go/invocation_intents.go",
+            "NB-5 plan named exec_protected_test.go, implementation used protected_parity_test.go"
+          ]
+        }
+      },
+      "controller_mutations": {
+        "M4b rebase identity": "red scoped-rebase ancestor/disjoint/in-scope",
+        "InvocationScope surface guard": "red mcp-keeps-legacy",
+        "InvocationScope ValidateGrantScope conjunct": "red a2a-wrong-effect, a2a-misspelled-namespace"
+      }
+    }
+  },
+  "resumed_from_iteration": 489,
+  "controller_amendments_iter489": "See the plan's 'Controller amendments (iteration 489)' section: A1 M3/M4 run as a/b pairs; A2 G2@M1, G1@M2, full go test at M5; A3 episode-status malformed-row arm; A4 TestProtectedMatcherParity is new; A5 worker rows 13-14 (1,086 se-tools rows, 38 package-scope rows); A6 binding mutant narrowed; A7 rm -rf .plan-scratch; A8 ScopedInvocationID helper.",
+  "outcome_iteration_490": "S2a DONE: M1-M5 built (M1-M4b by iteration 489 executor, M5 by iteration 490 executor), judged PASS 90 round 2 (sonnet; round 1 78 FAIL on one blocker, fixed in 6077d41d). Package grants remain unusable end to end; S2b (issuance, dispatch, replay, rollout) needs its own plan."
+}
