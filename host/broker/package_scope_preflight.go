@@ -13,6 +13,8 @@ type packageFileIdentity struct{ dev, ino uint64 }
 type packageScopePreflightInput struct {
 	worktree, scope, moduleRoot, requestPath string
 	parentIdentity, rootIdentity             packageFileIdentity
+	reservedSubroots                         []string // Worktree-relative package directories.
+	protected                                []string // Canonical worktree-relative protected set.
 }
 
 type packageScopeRefusal string
@@ -27,7 +29,11 @@ const (
 	packageEntrySpelling  packageScopeRefusal = "entry-spelling"
 	packageSymlink        packageScopeRefusal = "symlink"
 	packageUnverifiedPath packageScopeRefusal = "unverified-path"
+	packageNestedBoundary packageScopeRefusal = "nested-package"
+	packageProtectedPath  packageScopeRefusal = "protected-path"
 )
+
+const packageManifestName = "ailang.toml"
 
 func (r packageScopeRefusal) Error() string { return "PackageScopeDenied: " + string(r) }
 
@@ -74,28 +80,69 @@ func preflightPackageScope(in packageScopePreflightInput) (string, error) {
 		}
 		current = filepath.Join(current, part)
 	}
+	pathErr := walkPackageScopeTarget(root, dir, parts, in.reservedSubroots)
+	protected := matchProtected(RebaseProtectedForSandbox(in.protected, dir), remainder)
+	if PackageSourceAllowed(true, protected, pathErr == packageNestedBoundary, pathErr == nil) {
+		return remainder, nil
+	}
+	if pathErr != nil {
+		return "", pathErr
+	}
+	return "", packageProtectedPath
+}
+
+func walkPackageScopeTarget(current, dir string, parts, reservedSubroots []string) error {
 	for i, part := range parts {
 		next := filepath.Join(current, part)
 		info, err := os.Lstat(next)
 		final := i == len(parts)-1
+		if err != nil && !(final && os.IsNotExist(err)) {
+			return packageUnverifiedPath
+		}
+		if info != nil && info.Mode()&os.ModeSymlink != 0 {
+			return packageSymlink
+		}
+		dir += "/" + part
+		for _, reserved := range reservedSubroots {
+			if foldProtectedKey(dir) == foldProtectedKey(reserved) {
+				return packageNestedBoundary
+			}
+		}
+		if final && i > 0 && foldProtectedKey(part) == foldProtectedKey(packageManifestName) {
+			return packageNestedBoundary
+		}
 		if final && os.IsNotExist(err) {
-			return remainder, nil
+			return nil
 		}
-		if err != nil {
-			return "", packageUnverifiedPath
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return "", packageSymlink
+		if info.IsDir() {
+			// Check the physical directory before exact spelling, so a filesystem
+			// case alias cannot hide the nested package boundary.
+			if err := checkPackageManifest(next); err != nil {
+				return err
+			}
 		}
 		if err := packageExactEntry(current, part); err != nil {
-			return "", err
+			return err
 		}
 		if (!final && !info.IsDir()) || (final && !info.Mode().IsRegular()) {
-			return "", packageUnverifiedPath
+			return packageUnverifiedPath
 		}
 		current = next
 	}
-	return remainder, nil
+	return nil
+}
+
+func checkPackageManifest(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return packageUnverifiedPath
+	}
+	for _, entry := range entries {
+		if foldProtectedKey(entry.Name()) == foldProtectedKey(packageManifestName) {
+			return packageNestedBoundary
+		}
+	}
+	return nil
 }
 
 func packageDirectoryIdentity(path string) (packageFileIdentity, bool) {

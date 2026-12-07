@@ -94,6 +94,97 @@ func TestPackageScopeVetoes(t *testing.T) {
 			check(t, in, "", packageSymlink)
 		})
 	}
+	t.Run("nested-package-alias", func(t *testing.T) {
+		in, root := fixture(t)
+		makeChild(t, root, "sub/ailang.toml")
+		must(t, os.Symlink("sub", filepath.Join(root, "alias")))
+		in.requestPath = dir + "/alias/file.ail"
+		check(t, in, "", packageSymlink)
+	})
+	t.Run("case-variant", func(t *testing.T) {
+		in, root := fixture(t)
+		makeChild(t, root, "case-probe")
+		variant, err := os.Lstat(filepath.Join(root, "CASE-PROBE"))
+		if os.IsNotExist(err) {
+			t.Skip("case probe: CASE-PROBE did not resolve to case-probe on this volume")
+		}
+		must(t, err)
+		original, err := os.Lstat(filepath.Join(root, "case-probe"))
+		must(t, err)
+		if !os.SameFile(original, variant) {
+			t.Fatal("case probe: CASE-PROBE resolved to a different file")
+		}
+		t.Log("case probe: CASE-PROBE and case-probe resolve to the same file")
+		makeChild(t, root, "sub/AILANG.TOML")
+		makeChild(t, root, "sub/x.ail")
+		in.requestPath = dir + "/SUB/x.ail"
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("folded-manifest", func(t *testing.T) {
+		in, root := fixture(t)
+		makeChild(t, root, "sub/AILANG.TOML")
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("manifested-subroot", func(t *testing.T) {
+		in, root := fixture(t)
+		makeChild(t, root, "sub/deep/ailang.toml")
+		in.requestPath = dir + "/sub/deep/new.ail"
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("late-manifest", func(t *testing.T) {
+		in, root := fixture(t)
+		check(t, in, child, nil)
+		makeChild(t, root, "sub/ailang.toml")
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("reserved-subroot", func(t *testing.T) {
+		in, _ := fixture(t)
+		in.reservedSubroots = []string{dir + "/sub"}
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("folded-reservation", func(t *testing.T) {
+		in, root := fixture(t)
+		const rel = "caf\u00e9/sub/x.ail"
+		makeChild(t, root, rel)
+		in.requestPath = dir + "/" + rel
+		in.reservedSubroots = []string{dir + "/cafe\u0301/\u017fub"}
+		check(t, in, "", packageNestedBoundary)
+	})
+	t.Run("nested-manifest-create", func(t *testing.T) {
+		in, root := fixture(t)
+		for _, rel := range []string{"sub/ailang.toml", "sub/AILANG.TOML"} {
+			in.requestPath = dir + "/" + rel
+			check(t, in, "", packageNestedBoundary)
+		}
+		in.requestPath = dir + "/ailang.toml"
+		check(t, in, "ailang.toml", nil)
+		makeChild(t, root, "ailang.toml")
+		check(t, in, "ailang.toml", nil)
+	})
+	t.Run("prospective-protection", func(t *testing.T) {
+		in, _ := fixture(t)
+		const rel = "sub/new.ail"
+		in.requestPath = dir + "/" + rel
+		for _, row := range []struct {
+			name, pattern string
+		}{
+			{"rebased-directory", "PACKAGES/SAN/SUB/**"},
+			{"basename", "NEW.*"},
+			{"ancestor", "packages/**"},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				in := in
+				var err error
+				in.protected, err = ParseProtectedPatterns([]string{row.pattern})
+				must(t, err)
+				check(t, in, "", packageProtectedPath)
+			})
+		}
+		var err error
+		in.protected, err = ParseProtectedPatterns([]string{"sub/**"})
+		must(t, err)
+		check(t, in, rel, nil)
+	})
 	t.Run("entry-spelling", func(t *testing.T) {
 		in := in
 		in.requestPath = dir + "/sub/File.ail"
