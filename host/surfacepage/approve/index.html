@@ -3,39 +3,183 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AILANG World: approve a mint request</title>
+<title>Approve a session request · World</title>
 <style>
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
-h1 { font-size: 1.4rem; }
-h2 { font-size: 1.05rem; margin: 1.2rem 0 0.3rem; }
-#what, #status { white-space: pre-wrap; }
-#status[data-error] { color: #b00020; font-weight: 600; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 1rem; margin: 0; }
-dt { color: #555; }
-dd { margin: 0; font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
-dd:empty::after { content: "(none)"; color: #888; }
-section[data-group="what"] dd { font-size: 16px; font-weight: 600; }
-#sshline { font: 13px ui-monospace, monospace; overflow-wrap: anywhere; }
-#sig { font: 12px ui-monospace, monospace; width: 100%; height: 7rem; }
-button, #save { font-size: 1rem; padding: 0.4rem 1rem; }
+@font-face { font-family: Montserrat; src: url('/surface/fonts/Montserrat-Variable.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('/surface/fonts/IBMPlexMono-Regular.ttf') format('truetype'); font-display: swap; }
+:root {
+  color-scheme: light;
+  --font: Montserrat, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --stage: #edf1f4; --card: #fff; --text: #2c3e50; --sub: #526677; --line: #dce3e8;
+  --panel: #f6f8fa; --accent: #bd3012; --action: #314352; --on-action: #fff;
+  --good: #2f5f48; --good-panel: #eaf3ee; --warn: #7c4d03; --warn-panel: #fef7e7;
+  --elevated: #8f2410; --elevated-panel: #fdf0ed; --elevated-line: #f0c9c0;
+  --edge: #8496a5; --r: 6px; --r-sm: 3px;
+  --header: #314352; --header-line: #2c3e50; --header-text: #fff; --header-sub: #dce3e8; --header-focus: #f9a697;
+  font: 14px/1.55 var(--font); background: var(--stage); color: var(--text);
+}
+:root[data-theme="slate"] {
+  color-scheme: dark;
+  --stage: #2c3e50; --card: #314352; --text: #fff; --sub: #dce3e8; --line: #54697c;
+  --panel: #263544; --accent: #f9a697; --action: #dce3e8; --on-action: #263544;
+  --good: #bce3cc; --good-panel: #263f35; --warn: #f8d486; --warn-panel: #423722;
+  --elevated: #f9a697; --elevated-panel: #462a26; --elevated-line: #7a463f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+.world-header { border-bottom: 1px solid var(--header-line); background: var(--header); color: var(--header-text); }
+.world-header-inner { min-height: 64px; padding: 6px 16px; display: flex; align-items: center; gap: 14px; }
+.world-brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; flex: none; color: inherit; text-decoration: none; font-size: 17px; font-weight: 700; }
+.world-logo { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #dce3e8; border-radius: var(--r-sm); background: #fff; }
+.world-crumb { min-width: 0; font: 13px/1.3 var(--mono); color: var(--header-sub); }
+.world-header :focus-visible { outline-color: var(--header-focus); }
+#back { color: inherit; margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; font-size: 12px; }
+main { max-width: 896px; margin: clamp(14px, 4vw, 36px) auto; padding-inline: clamp(12px, 3vw, 24px); }
+.review-card { background: var(--card); border: 1px solid var(--edge); border-radius: var(--r); overflow: hidden; }
+.request-head, #shown { padding: clamp(16px, 3vw, 28px); }
+.request-head { border-bottom: 1px solid var(--line); }
+#shown { padding-top: 18px; display: flex; flex-direction: column; gap: 18px; }
+.head-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 8px; }
+.badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; background: var(--good-panel); color: var(--good); border: 1px solid var(--line); }
+.badge[data-tone="warn"] { background: var(--warn-panel); color: var(--warn); }
+.badge[data-tone="neutral"] { background: var(--panel); color: var(--sub); }
+h1 { font-size: clamp(1.4rem, 3.4vw, 1.95rem); line-height: 1.25; margin: 0; white-space: pre-wrap; }
+h2 { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.01em; margin: 0; }
+p { margin: 0.45rem 0; }
+a { color: inherit; }
+#overview { color: var(--sub); margin: 0; font-size: 13px; }
+#overview code { font: 12.5px/1.3 var(--mono); }
+.hero-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 14px 0 0; }
+.meta-tile { min-width: 0; padding: 9px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.meta-tile small { display: block; color: var(--sub); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 2px; }
+.meta-tile .meta-val { display: block; font: 600 13px/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.meta-tile .meta-sub { display: block; font-size: 11.5px; color: var(--sub); margin-top: 2px; overflow-wrap: anywhere; }
+.notice { margin: 14px 0 0; padding: 10px 14px; background: var(--panel); border-left: 3px solid var(--sub); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+body[data-state="ready"] .notice { border-left-color: var(--accent); }
+body[data-state="recorded"] .notice { background: var(--good-panel); color: var(--good); border-left-color: var(--good); }
+body[data-state="used"] .notice, body[data-state="dismissed"] .notice { border-left-color: var(--edge); }
+#what, #status { white-space: pre-wrap; margin: 0; }
+#what { font-size: 13px; color: var(--sub); }
+#status { font-weight: 600; margin-top: 4px; }
+#status:empty, #what:empty { display: none; }
+#status[data-error] { color: var(--accent); }
+#origin-note { margin: 8px 0 0; padding: 8px 11px; background: var(--warn-panel); color: var(--warn); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13px; }
+.section-block { display: flex; flex-direction: column; gap: 10px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.section-meta { font: 12px/1.3 var(--mono); color: var(--sub); }
+.grant-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.grant-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); font-size: 12.5px; line-height: 1.3; max-width: 100%; }
+.grant-pill[data-tier="read"] { background: var(--good-panel); border-color: var(--line); color: var(--good); }
+.grant-pill[data-tier="write"] { background: var(--warn-panel); border-color: var(--line); color: var(--warn); }
+.grant-pill[data-tier="elevated"] { background: var(--elevated-panel); border-color: var(--elevated-line); color: var(--elevated); }
+.grant-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; opacity: 0.8; }
+.grant-effect { font: 650 12.5px/1.3 var(--mono); }
+.grant-scope { font: 11.5px/1.3 var(--mono); opacity: 0.85; padding: 1px 6px; border-radius: var(--r-sm); background: var(--card); color: var(--text); border: 1px solid var(--line); }
+.grant-budget { font: 600 11.5px/1.3 var(--mono); opacity: 0.9; }
+#controls { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; background: var(--action); color: var(--on-action); text-decoration: none; border: 1px solid transparent; border-radius: var(--r-sm); font: 650 14px var(--font); cursor: pointer; }
+#go { background: var(--accent); color: var(--card); }
+.action-secondary { background: var(--card); color: var(--text); border-color: var(--edge); }
+#go:disabled, button:disabled { background: var(--panel); color: var(--sub); cursor: default; border-color: var(--line); }
+#again { margin-top: 10px; }
+details { border-top: 1px solid var(--line); }
+#controls details { border-top: 1px solid var(--line); margin-top: 2px; }
+summary { cursor: pointer; min-height: 44px; padding: 0.65rem 0; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+summary .summary-meta { font: 12px/1.3 var(--mono); font-weight: 400; color: var(--sub); }
+details[open] { padding-bottom: 0.7rem; }
+#save { display: inline-flex; align-items: center; min-height: 40px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+#sshline { font: 12.5px/1.5 var(--mono); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0 10px; }
+#sig { display: block; width: 100%; min-height: 6.5rem; padding: 8px; color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: var(--r-sm); font: 12px/1.4 var(--mono); margin: 0.35rem 0 0.7rem; }
+#card { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
+#card section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px 14px; }
+#card section h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--sub); margin: 0 0 8px; }
+dl { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0; }
+dt { color: var(--sub); font-size: 13px; }
+dd { margin: 0; min-width: 0; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+dd:empty::after { content: "(none)"; color: var(--sub); opacity: 0.7; }
+section[data-group="what"] dd { font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 32rem) {
+  .world-header-inner { min-height: 54px; gap: 10px; }
+  .world-logo { width: 38px; height: 38px; }
+  .world-logo svg { width: 26px; height: 26px; }
+  .world-crumb { display: none; }
+  dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  dd + dt { margin-top: 0.55rem; }
+  .btn-row .action { width: 100%; }
+}
 </style>
 </head>
 <body data-state="loading">
-<h1>Approve a mint request</h1>
-<p id="what">Reading the request…</p>
-<div id="card" hidden></div>
-<p id="origin-note" hidden></p>
-<p><button id="go" type="button" hidden disabled>Approve with passkey</button> <button id="dismiss" type="button" hidden disabled>Dismiss request</button></p>
-<p id="status"></p>
-<p><button id="again" type="button" hidden>Check again</button></p>
-<div id="ssh" hidden>
-<h2>Or approve with an SSH key</h2>
-<p><a id="save" hidden>Save the message</a></p>
-<p id="sshline"></p>
-<p><label for="sig">Paste the signature</label><br><textarea id="sig"></textarea></p>
-<p><button id="post-sig" type="button" disabled>Approve with this signature</button></p>
-</div>
+<header class="world-header">
+  <nav class="world-header-inner" aria-label="World">
+    <a class="world-brand" href="/surface"><span class="world-logo"><svg viewBox="0 0 512 512" width="32" height="32" aria-hidden="true">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e73c17"/>
+      <stop offset="100%" stop-color="#c08015"/>
+    </linearGradient>
+  </defs>
+  <polygon points="488,256 372,457 140,457 24,256 140,55 372,55" fill="url(#g1)"/>
+  <polygon points="456,256 356,429 156,429 56,256 156,83 356,83" fill="#0f1420"/>
+  <text x="256" y="252" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-size="290" font-weight="400" fill="#fff" opacity="0.95">&#x03BB;</text>
+  <rect x="195" y="398" width="122" height="12" rx="2" fill="#dd6b20" opacity="0.5"/>
+  <path d="M 163 128 L 163 103 L 188 103" fill="none" stroke="#dd6b20" stroke-width="5" stroke-linecap="square" opacity="0.55"/>
+  <path d="M 349 128 L 349 103 L 324 103" fill="none" stroke="#dd6b20" stroke-width="5" stroke-linecap="square" opacity="0.55"/>
+</svg></span><span>World</span></a>
+    <span class="world-crumb" aria-current="page">Session approval</span>
+    <a id="back" href="/surface">← Back to World</a>
+  </nav>
+</header>
+<main>
+  <article class="review-card" aria-labelledby="hero-title">
+    <div class="request-head">
+      <div class="head-top">
+        <span id="mode-badge" class="badge" hidden></span>
+        <span id="reuse-badge" class="badge" data-tone="neutral" hidden></span>
+        <span id="profile-badge" class="badge" data-tone="neutral" hidden></span>
+        <p id="overview" hidden></p>
+      </div>
+      <h1 id="hero-title" dir="auto">Approve a mint request</h1>
+      <div id="hero-meta" class="hero-meta" hidden></div>
+      <div class="notice" role="status" aria-atomic="true">
+        <p id="what">Reading the request…</p>
+        <p id="status"></p>
+      </div>
+      <p id="origin-note" hidden></p>
+      <p><button id="again" class="action action-secondary" type="button" hidden>Check again</button></p>
+    </div>
+    <div id="shown" hidden>
+      <section id="grants-section" class="section-block" hidden>
+        <div class="section-head">
+          <h2>Requested capabilities</h2>
+          <span id="grants-count" class="section-meta"></span>
+        </div>
+        <div id="grants-pills" class="grant-grid"></div>
+      </section>
+      <div id="controls" hidden>
+        <div class="btn-row">
+          <button id="go" class="action" type="button" hidden disabled>Approve with passkey</button>
+          <button id="dismiss" class="action action-secondary" type="button" hidden disabled>Dismiss request</button>
+        </div>
+        <details id="ssh" hidden>
+          <summary>Or approve with an SSH key</summary>
+          <p><a id="save" hidden>Save the message</a></p>
+          <p id="sshline"></p>
+          <p><label for="sig">Paste the signature</label><textarea id="sig" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></p>
+          <p><button id="post-sig" class="action" type="button" disabled>Approve with this signature</button></p>
+        </details>
+      </div>
+      <details id="signed-details">
+        <summary>Full signed request fields <span class="summary-meta">(all 28 canonical fields)</span></summary>
+        <div id="card" hidden></div>
+      </details>
+    </div>
+  </article>
+</main>
 <script src="/surface/approve.js"></script>
 </body>
 </html>
