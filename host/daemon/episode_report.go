@@ -55,6 +55,7 @@ type EpisodeReport struct {
 	Schema  string              `json:"schema"`
 	App     *ReportApp          `json:"app,omitempty"`
 	Outputs []ReportOutput      `json:"outputs,omitempty"`
+	Cost    *OutcomeCost        `json:"cost,omitempty"`
 	Finish  *EpisodeFinish      `json:"finish,omitempty"`
 	Start   *store.EpisodeStart `json:"start,omitempty"`
 	Episode string              `json:"episode"`
@@ -209,6 +210,7 @@ var reportNotes = map[string]string{
 	"first_at":         "coordinator logical time (unix seconds) of the first and last committed call, UTC",
 	"reads":            "committed ailang-read calls with a v2 record whose every effect was allowed and did not fail and whose handler result is not ok:false; the path is the record input's \"path\" (a ranged read counts); a path that is not local and relative counts in unlisted and is never shown; files are ordered by first entry, at most 1000",
 	"outputs":          "declared app output globs resolved safely inside the episode worktree (regular files only, no symlinks, capped); check_result comes from recorded finish check outcomes (passed, failed, or not_run)",
+	"cost":             "optional cost telemetry aggregated from world/task-outcome/v1 records for this episode (tokens, model calls, list-price/billed/grading USD, billing source)",
 }
 
 // intentReader is the report's journal seam; *store.Store satisfies it.
@@ -799,6 +801,7 @@ func (d *Daemon) episodeReport(ctx context.Context, episode string) (EpisodeRepo
 	}
 	rep.App = episodeStartApp(start)
 	rep.Outputs = d.episodeOutputs(ctx, episode, rep.App, rep.Finish)
+	rep.Cost = d.episodeOutcomeCost(ctx, episode, rep.Finish)
 	rep.ExecCache = d.workspace.execCacheStatus(episode)
-	return rep, ok || start != nil || rep.Finish != nil || len(rep.ExecCache) > 0, nil
+	return rep, ok || start != nil || rep.Finish != nil || rep.Cost != nil || len(rep.ExecCache) > 0, nil
 }

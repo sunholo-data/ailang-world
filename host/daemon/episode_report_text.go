@@ -38,6 +38,9 @@ func WriteEpisodeReportText(w io.Writer, r EpisodeReport) {
 	if r.Uncommitted > 0 {
 		fmt.Fprintf(w, "uncommitted intents: %d\n", r.Uncommitted)
 	}
+	if r.Cost != nil {
+		fmt.Fprintln(w, costLine(*r.Cost))
+	}
 	if len(r.Outputs) > 0 {
 		fmt.Fprintln(w, "outputs:")
 		for _, o := range r.Outputs {
@@ -51,6 +54,17 @@ func WriteEpisodeReportText(w io.Writer, r EpisodeReport) {
 	for _, e := range r.ExecCache {
 		fmt.Fprintln(w, execCacheLine(e))
 	}
+}
+
+// costLine is the one-line cost summary rendered when an episode's outcomes
+// carry cost telemetry.
+func costLine(c OutcomeCost) string {
+	billed := fmt.Sprintf("$%.4f", c.BilledUSD)
+	if c.BillingSource != "" {
+		billed += " (" + c.BillingSource + ")"
+	}
+	return fmt.Sprintf("cost: tokens %d in / %d cached / %d out, %d calls, list $%.4f, billed %s, grading $%.4f",
+		c.TokensIn, c.TokensCached, c.TokensOut, c.ModelCalls, c.ListPriceUSD, billed, c.GradingCostUSD)
 }
 
 // execCacheLine is one exec_cache entry of the report table (row 257).

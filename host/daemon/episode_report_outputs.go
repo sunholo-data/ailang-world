@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,6 +23,59 @@ import (
 )
 
 const taskOutcomeV1 = "world/task-outcome/v1"
+
+// OutcomeCost is the optional cost section of world/task-outcome/v1 and
+// world/episode-report/v1. Fields are declared in json-name order so
+// encoding/json emits sorted keys for canonical outcome payloads.
+type OutcomeCost struct {
+	BilledUSD      float64 `json:"billed_usd"`
+	BillingSource  string  `json:"billing_source"`
+	GradingCostUSD float64 `json:"grading_cost_usd"`
+	ListPriceUSD   float64 `json:"list_price_usd"`
+	ModelCalls     int     `json:"model_calls"`
+	TokensCached   int64   `json:"tokens_cached"`
+	TokensIn       int64   `json:"tokens_in"`
+	TokensOut      int64   `json:"tokens_out"`
+}
+
+// Validate checks that all OutcomeCost fields are non-negative, finite, and
+// use a recognized billing_source.
+func (c *OutcomeCost) Validate() error {
+	if c == nil {
+		return nil
+	}
+	if c.TokensIn < 0 {
+		return fmt.Errorf("cost.tokens_in must be >= 0 (got %d)", c.TokensIn)
+	}
+	if c.TokensOut < 0 {
+		return fmt.Errorf("cost.tokens_out must be >= 0 (got %d)", c.TokensOut)
+	}
+	if c.TokensCached < 0 {
+		return fmt.Errorf("cost.tokens_cached must be >= 0 (got %d)", c.TokensCached)
+	}
+	if c.ModelCalls < 0 {
+		return fmt.Errorf("cost.model_calls must be >= 0 (got %d)", c.ModelCalls)
+	}
+	if math.IsNaN(c.ListPriceUSD) || math.IsInf(c.ListPriceUSD, 0) || c.ListPriceUSD < 0 {
+		return fmt.Errorf("cost.list_price_usd must be finite and >= 0 (got %v)", c.ListPriceUSD)
+	}
+	if math.IsNaN(c.BilledUSD) || math.IsInf(c.BilledUSD, 0) || c.BilledUSD < 0 {
+		return fmt.Errorf("cost.billed_usd must be finite and >= 0 (got %v)", c.BilledUSD)
+	}
+	if math.IsNaN(c.GradingCostUSD) || math.IsInf(c.GradingCostUSD, 0) || c.GradingCostUSD < 0 {
+		return fmt.Errorf("cost.grading_cost_usd must be finite and >= 0 (got %v)", c.GradingCostUSD)
+	}
+	switch c.BillingSource {
+	case "", "metered", "flat-rate", "unknown":
+	default:
+		return fmt.Errorf("cost.billing_source %q must be empty, metered, flat-rate, or unknown", c.BillingSource)
+	}
+	return nil
+}
+
+// reportOutcomeScanMax bounds how many world/task-outcome/v1 objects an
+// episode report scans when aggregating cost across the store.
+var reportOutcomeScanMax = 2000
 
 // Bounds for resolving declared app outputs inside an episode worktree.
 // Variables (not consts) so tests can lower them without writing gigabytes.
@@ -112,6 +167,110 @@ func (d *Daemon) finishCheckVerdicts(ctx context.Context, episode string, finish
 		}
 	}
 	return verdicts
+}
+
+// episodeOutcomeCost aggregates optional cost sections from world/task-outcome/v1
+// objects belonging to episode (referenced by finish.Checks or indexed by
+// semantic ID). Returns nil when no valid cost section is recorded.
+func (d *Daemon) episodeOutcomeCost(ctx context.Context, episode string, finish *EpisodeFinish) *OutcomeCost {
+	if d.reads == nil || episode == "" {
+		return nil
+	}
+	seen := make(map[hashref.HashRef]struct{})
+	var agg OutcomeCost
+	found := false
+
+	addObj := func(obj store.Object, allowEmptyEpisode bool) {
+		if obj.SemanticID != taskOutcomeV1 {
+			return
+		}
+		if _, dup := seen[obj.Hash]; dup {
+			return
+		}
+		seen[obj.Hash] = struct{}{}
+		var o struct {
+			EpisodeID string       `json:"episodeId"`
+			Cost      *OutcomeCost `json:"cost"`
+		}
+		if json.Unmarshal(obj.Payload, &o) != nil || o.Cost == nil {
+			return
+		}
+		if o.EpisodeID != episode && !(allowEmptyEpisode && o.EpisodeID == "") {
+			return
+		}
+		if o.Cost.Validate() != nil {
+			return
+		}
+		if !found {
+			agg = *o.Cost
+			found = true
+			return
+		}
+		agg.TokensIn += o.Cost.TokensIn
+		agg.TokensOut += o.Cost.TokensOut
+		agg.TokensCached += o.Cost.TokensCached
+		agg.ModelCalls += o.Cost.ModelCalls
+		agg.ListPriceUSD += o.Cost.ListPriceUSD
+		agg.BilledUSD += o.Cost.BilledUSD
+		agg.GradingCostUSD += o.Cost.GradingCostUSD
+		if o.Cost.BillingSource != "" {
+			if agg.BillingSource == "" {
+				agg.BillingSource = o.Cost.BillingSource
+			} else if agg.BillingSource != o.Cost.BillingSource {
+				agg.BillingSource = "unknown"
+			}
+		}
+	}
+
+	if finish != nil {
+		for _, refText := range finish.Checks {
+			ref, err := hashref.Parse(refText)
+			if err != nil {
+				continue
+			}
+			obj, ok, err := d.reads.GetObject(ctx, ref)
+			if err != nil || !ok {
+				continue
+			}
+			addObj(obj, true)
+		}
+	}
+
+	after := ""
+	scanned := 0
+	for scanned < reportOutcomeScanMax {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
+		pageSize := store.MaxSemanticIDPage
+		if rem := reportOutcomeScanMax - scanned; rem < pageSize {
+			pageSize = rem
+		}
+		page, err := d.reads.ObjectsBySemanticID(ctx, taskOutcomeV1, after, pageSize)
+		if err != nil || len(page) == 0 {
+			break
+		}
+		for _, meta := range page {
+			after = meta.Hash.String()
+			scanned++
+			if _, dup := seen[meta.Hash]; dup {
+				continue
+			}
+			obj, ok, err := d.reads.GetObject(ctx, meta.Hash)
+			if err != nil || !ok {
+				continue
+			}
+			addObj(obj, false)
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+
+	if !found {
+		return nil
+	}
+	return &agg
 }
 
 // resolveAppOutputs walks worktree safely (never following symlinks, never

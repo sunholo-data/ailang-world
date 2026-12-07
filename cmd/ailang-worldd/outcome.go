@@ -21,9 +21,13 @@ import (
 	"io"
 	"os"
 
+	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
+
+// OutcomeCost is the optional cost telemetry section of world/task-outcome/v1.
+type OutcomeCost = daemon.OutcomeCost
 
 const (
 	taskOutcomeSemanticID = "world/task-outcome/v1"
@@ -44,6 +48,7 @@ const (
 type taskOutcome struct {
 	Agent     string          `json:"agent"`
 	Arm       string          `json:"arm"`
+	Cost      *OutcomeCost    `json:"cost,omitempty"`
 	Entries   *outcomeEntries `json:"entries"`
 	EpisodeID string          `json:"episodeId"`
 	Grading   outcomeGrading  `json:"grading"`
@@ -142,6 +147,11 @@ func parseTaskOutcome(data []byte) ([]byte, taskOutcome, error) {
 		o.Grading.ExpectedStdout}, o.Grading.Argv...), o.Grading.InputFiles...) {
 		if len(s) > maxOutcomeFieldBytes {
 			return nil, o, fmt.Errorf("outcome: a field exceeds %d bytes", maxOutcomeFieldBytes)
+		}
+	}
+	if o.Cost != nil {
+		if err := o.Cost.Validate(); err != nil {
+			return nil, o, fmt.Errorf("outcome: %v", err)
 		}
 	}
 	canonical, err := json.Marshal(o)

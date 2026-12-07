@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -284,5 +286,151 @@ func TestMatchOutputGlob(t *testing.T) {
 		if got := matchOutputGlob(tc.pattern, tc.rel); got != tc.want {
 			t.Errorf("matchOutputGlob(%q, %q) = %v, want %v", tc.pattern, tc.rel, got, tc.want)
 		}
+	}
+}
+
+func TestEpisodeReportCostAndRendering(t *testing.T) {
+	s := seedTwoEpisodes(t)
+	ctx := boundedTestContext(t)
+
+	// 1. Episode with no outcome cost: JSON omits "cost" and text omits "cost:".
+	rec := requestRecorder(t, s.d, http.MethodGet, "/v1/episodes/ep-a/report", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+	var rawNoCost map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &rawNoCost); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := rawNoCost["cost"]; has {
+		t.Fatalf("report without cost unexpectedly included cost: %v", rawNoCost["cost"])
+	}
+	var repNoCost EpisodeReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &repNoCost); err != nil {
+		t.Fatal(err)
+	}
+	var textNoCost bytes.Buffer
+	WriteEpisodeReportText(&textNoCost, repNoCost)
+	if strings.Contains(textNoCost.String(), "cost:") {
+		t.Fatalf("text report without cost unexpectedly printed cost line:\n%s", textNoCost.String())
+	}
+
+	// 2. Commit a world/task-outcome/v1 with cost for ep-a, plus another episode's cost (must be ignored).
+	costA1 := reportObject(taskOutcomeV1, mustMarshal(t, map[string]any{
+		"episodeId": "ep-a",
+		"task":      "ple-task-1",
+		"label":     "ple-run",
+		"outcome":   map[string]any{"class": "PASS"},
+		"cost": map[string]any{
+			"tokens_in":        12000,
+			"tokens_out":       4500,
+			"tokens_cached":    3000,
+			"model_calls":      12,
+			"list_price_usd":   0.1234,
+			"billed_usd":       0.05,
+			"billing_source":   "metered",
+			"grading_cost_usd": 0.01,
+		},
+	}))
+	otherEp := reportObject(taskOutcomeV1, mustMarshal(t, map[string]any{
+		"episodeId": "ep-b",
+		"task":      "other-task",
+		"label":     "ple-run",
+		"outcome":   map[string]any{"class": "PASS"},
+		"cost": map[string]any{
+			"tokens_in":      99999,
+			"billed_usd":     9.99,
+			"billing_source": "flat-rate",
+		},
+	}))
+	for _, obj := range []store.Object{costA1, otherEp} {
+		if err := s.d.store.PutObject(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Also reference costA1 in ep-a's EpisodeFinish.Checks to prove deduplication (no double-counting).
+	finishObj := reportObject(EpisodeFinishV1, mustMarshal(t, EpisodeFinish{
+		Episode: "ep-a", Branch: "trial/ep-a", Base: strings.Repeat("a", 40),
+		Commit: strings.Repeat("b", 40), Outcome: "done",
+		Checks: []string{costA1.Hash.String()},
+	}))
+	if err := s.d.store.PutObject(ctx, finishObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.d.store.CompareAndSetRegistryHead(ctx, finishHead("ep-a"), hashref.HashRef{}, finishObj.Hash); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = requestRecorder(t, s.d, http.MethodGet, "/v1/episodes/ep-a/report", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+	var repWithCost EpisodeReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &repWithCost); err != nil {
+		t.Fatal(err)
+	}
+	wantCost := &OutcomeCost{
+		TokensIn:       12000,
+		TokensOut:      4500,
+		TokensCached:   3000,
+		ModelCalls:     12,
+		ListPriceUSD:   0.1234,
+		BilledUSD:      0.05,
+		BillingSource:  "metered",
+		GradingCostUSD: 0.01,
+	}
+	if !reflect.DeepEqual(repWithCost.Cost, wantCost) {
+		t.Fatalf("report cost = %+v, want %+v", repWithCost.Cost, wantCost)
+	}
+
+	var textWithCost bytes.Buffer
+	WriteEpisodeReportText(&textWithCost, repWithCost)
+	wantLine := "cost: tokens 12000 in / 3000 cached / 4500 out, 12 calls, list $0.1234, billed $0.0500 (metered), grading $0.0100"
+	if !strings.Contains(textWithCost.String(), wantLine) {
+		t.Fatalf("text report missing expected cost line %q:\n%s", wantLine, textWithCost.String())
+	}
+
+	// 3. Second distinct outcome for ep-a with differing billing_source aggregates and marks source "unknown".
+	costA2 := reportObject(taskOutcomeV1, mustMarshal(t, map[string]any{
+		"episodeId": "ep-a",
+		"task":      "ple-task-2",
+		"label":     "ple-run",
+		"outcome":   map[string]any{"class": "PASS"},
+		"cost": map[string]any{
+			"tokens_in":        8000,
+			"tokens_out":       1500,
+			"tokens_cached":    1000,
+			"model_calls":      4,
+			"list_price_usd":   0.05,
+			"billed_usd":       0.0,
+			"billing_source":   "flat-rate",
+			"grading_cost_usd": 0.005,
+		},
+	}))
+	if err := s.d.store.PutObject(ctx, costA2); err != nil {
+		t.Fatal(err)
+	}
+	rec = requestRecorder(t, s.d, http.MethodGet, "/v1/episodes/ep-a/report", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+	var repAgg EpisodeReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &repAgg); err != nil {
+		t.Fatal(err)
+	}
+	if repAgg.Cost == nil || repAgg.Cost.TokensIn != 20000 || repAgg.Cost.TokensOut != 6000 ||
+		repAgg.Cost.TokensCached != 4000 || repAgg.Cost.ModelCalls != 16 ||
+		math.Abs(repAgg.Cost.ListPriceUSD-0.1734) > 1e-9 ||
+		math.Abs(repAgg.Cost.BilledUSD-0.05) > 1e-9 ||
+		math.Abs(repAgg.Cost.GradingCostUSD-0.015) > 1e-9 ||
+		repAgg.Cost.BillingSource != "unknown" {
+		t.Fatalf("aggregated cost = %+v", repAgg.Cost)
+	}
+
+	// 4. Empty billing_source renders without empty parentheses.
+	gotEmptySrc := costLine(OutcomeCost{TokensIn: 100, TokensOut: 50, ModelCalls: 1, ListPriceUSD: 0.001, BilledUSD: 0.001})
+	if strings.Contains(gotEmptySrc, "()") || !strings.Contains(gotEmptySrc, "billed $0.0010,") {
+		t.Fatalf("costLine with empty billing_source = %q", gotEmptySrc)
 	}
 }
