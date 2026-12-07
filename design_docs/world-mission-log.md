@@ -2162,3 +2162,98 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 Both are the controller's own instruments in one fire, so they get one process-fix line under the charter's evidence hygiene: count `--- PASS` against the names selected, and never use `timeout`.
 
 **Next:** execute row 291 S2b M1–M6 (M3 and M4 as a/b pairs: eight `codex:gpt-6.2-sol` runs) at the next full fire, unless D-WORLD-145 = B. The apply parent rebases onto current dev (`712d1dcf` or later). After M1 lands, the live credentials store moves to v12 only at Mark's next attended daemon upgrade.
+
+## 492 — 2026-12-07 — row 291 `w-package-scoped-grants` S2b M1–M3b landed: credentials v12 package reservations, physical leaf review/create/cleanup, the `packageReservationOverlap` law and a staged transactional worker mint, all still unreachable from production; judge sonnet PASS 84, 0 blocking; six surviving judge mutations carried as plan amendment B8 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2b is 4 of 8 executor runs done (M1, M2, M3a, M3b), plus B8. Nothing new is live.
+
+**Pick:** row 291 S2b execution, which was 491's **Next**. D-WORLD-145 is still OPEN, so its default A applies again; that is a default, not a ruling.
+- **Scope:** M1–M3b only. The codex budget and fire length make the remaining four runs (M4a, M4b, M5, M6) the next fire's work.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 132 rows (`--check` valid), 4 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143, D-WORLD-145).
+- **Since 491's record:** attended #854 (standing-allowances Surface UI), #855 (PLE `allow_missing` and model name; row 290 ask 7b), #856 (connectors-dir in service install), #857 (outcome cost section; row 290 cost ask (a)), #858, #859, #861, #862, #863, #864, #865, #866, #867, #868 (Surface UI and PLE ergonomics), **#860 (all AILANG roles pinned to v1.0.0-rc.5)**, #869 (se-tools `workspace-list` `allow_missing`).
+  - The plan was written for rc.4. Every directive and gate this fire used `~/.pinned-ailang/v1.0.0-rc.5/ailang`. CLAUDE.md still names v0.64.1; `pins/ailang-releases.json` is authoritative.
+  - #869 and M3a both moved `scripts/verify_ail.sh`'s `EXACT_SE_TESTS` (1086 → 1089, and 1086 → 1090). The merge `09f22b50` resolves it to 1093, and G7 on the merged tree counts 1093.
+  - #857 touches `episode_report.go`, which is M6's G13 file, so M6 rebases over it.
+- **Gate 0:** `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845 had 0 allowlisted directives (3 comments, no watermark file, read whole). Step 6a rc 0: 0 crash notices (control 107:4). The weekly sweep was already done by 490.
+- **Inbox:** 6 unread on `mission-world`, none a directive, none outranking the queue. All are recorded on row 290 except the harness-resolved ticket:
+  - The harness-resolved ticket `driver:late-kill-misreads-ff-pulled-record-as-landed` (fixed upstream by ailang #2669). No World row is tagged with it; acked.
+  - studio-ops: #855 and #857 merged.
+  - Standing allowance `sa-984bdea5aa89ea0a` granted for `ple-run`.
+  - Two PLE feedback messages: trust features ranked 1–7, and a cost addendum (a)–(c).
+  - Attended answers to the four PLE asks plus the `ple-run` preset.
+- **Gate 1:** base `769c8b8f` (= origin/dev). 0 of the 28 skill files differ, and the negative control fires. Dev's last 4 completed runs were success; the earlier `e8c505c1` red is the row 265 race flake `TestCommitInvocationReceiptIdentity`. No open PR from this loop.
+- **Orphan traces:** none.
+
+**Routing evidence:** base=769c8b8fd79a876fb0e0fdefc52e60207adb34d3@2026-12-07T14:11:16Z
+- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. Designer and planner were not needed: design r2 is quorum-reviewed and the S2b plan landed in 491.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1`, branch `sprint/world-iter492-row291-s2b`. There were four runs, each a probe plus a 30-min-capped `codex exec --sandbox workspace-write`, with stdin closed and the directive asserted at ≥200 B. All four exited rc 0:
+  - M1: 162,133 tok.
+  - M2: 161,881 tok.
+  - M3a: 92,467 tok.
+  - M3b: 127,520 tok.
+  - The executor made no git writes. It snapshotted to `.snap/M<k>/`, and the controller committed after `cmp` against the snapshot.
+- **Evaluator:** Agent `sonnet` in slot `judge-1`, detached at `1454d118`, run in the foreground: 135,270 tok, 33 tool calls, 8.4 min. generator ≠ judge: cross-vendor.
+- The standing request asked for every role as the routing table specifies, with the evaluator required. Both roles this pick needed (executor and evaluator) ran on their resolved lanes, with no fallback. **The judge ran on all four milestone commits.** The B8 amendment, the merge resolution and the census pin are controller-authored, so the record judge reviews them.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 544,001 · evaluator Agent `sonnet` 135,270, plus the record judge (below).
+- **Metered:** $0. Codex was 36.0% used of 45.8% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 16:08Z). Anthropic usage was unreadable (HTTP 429, `[ENFORCED]` unknown).
+
+**The landing** (PR #874):
+- **`aa353b74` M1:** credentials schema **v12**.
+  - Adds `package_reservations`, keyed by episode and scope, with dev/ino stored as decimal TEXT (round-trips `MaxUint64`).
+  - `MintSessionWithPackageReservation` writes the reservation in the SAME transaction as the credential, through an identity-checked `ON CONFLICT … RETURNING` upsert. `RevokeSession` leaves it in place.
+  - Upgrade v11 → v12 is idempotent. 11 legacy-schema fixtures also drop the new table (amendment B1).
+  - 268 changed lines against a 250 cap; accepted by the judge.
+- **`3296ee50` M2:** `ReviewPackageReservation`.
+  - Walks every ancestor with no-follow directory checks and exact plus folded spelling over an injected listing seam (B2). Then `os.OpenRoot` with an identity check.
+  - `Create` revalidates and calls `Mkdir(leaf, 0o700)`. Cleanup is identity-checked `unlinkat(AT_REMOVEDIR)`, returned only for a NEW leaf.
+  - The landed preflight's `packageExactEntry` now takes an `fs.FS` and a listing function. The judge confirmed the S1/S2a callers behave as before.
+  - 265 lines.
+- **`f9ba303b` M3a:** `packageReservationOverlap` in `packages/se-tools/se_tools/package_scope.ail`.
+  - Strict slash-bounded containment in either order; equality is the reissue case. Z3 `ensures`, 4 inline rows.
+  - Go mirror `PackageReservationOverlap`, bound in `semantic-laws.json`.
+  - Drift replay 42 rows / 6 laws; se-tools rows 1086 → 1090.
+- **`1454d118` M3b:** private `mintPackageWorker` in `host/authority/package_mint.go`.
+  - Validates the whole set and builds the session through the shared `newMintSession` core; `mintRecorded` was refactored onto it with unchanged order and messages.
+  - Under the episode and writer locks it re-checks the approved review, applies the overlap law to the episode census, creates or reuses the leaf, commits, and only then delivers the token.
+  - A commit error reads back the credential and census before any cleanup. A delivery failure revokes the credential and keeps the reservation.
+  - 268 lines. No production caller.
+- **`eb4e8521` B8**, **`09f22b50`** merge of dev `ba9fa859`, and **`e0be1bab`**, the census pin (below).
+
+**Verification** (controller, outside the sandbox, pinned rc.5, isolated `AILANG_STATE_DIR`/`TMPDIR`, from a copied gate script):
+- **Merged tree:** G1 5/5, G2 4, G3 4 (the 4 of its 5 names that exist before M5), G8 4 (`replayed 42 inline rows across 6 laws`; `ratchet: 59 policy files, 82 exemptions, 0 problems`). G7 rc 0 (1093 se-tools rows, 16 identities, 42 kernel rows, package gate 9/9, PUB011 3). G11, G12, SHARE, KERNEL, and QUALITY (`RATCHET_PR_BASE=ba9fa859`, monotonic 3 → 3) all pass. 0 SKIP everywhere.
+- **Whole packages:** `host/store` (M1, and the final tree), `host/broker` and `host/verifygate` (M2/M3a trees, unchanged since), and `host/authority`, `host/daemon` and `cmd/ailang-worldd` (M3b tree) all ok. `host/coordinator` and `host/projection` ok; compile fence `go test -run '^$' ./...` rc 0; Linux cross-vet ok. Full `go test ./...` on the final tree: rc 1 under the full parallel run, from 3 load flakes in packages this sprint did not touch: `host/verifygate` `TestMissionConfigDefaultFlowIntegration` (row 289); `host/daemon` `TestRegistryPhaseHasItsOwnClock/probe-spends-the-startup-clock` (`node --version` timed out after 5 s); and `host/surfacepage` `TestApprovePageScript`/`TestDecidePageScript` (`'loading' !== 'ready'`). Each passes alone on the same tree, surfacepage twice. That is iteration 490's quiet-rig rule. PR CI on `e0be1bab`: 4/4 success.
+- **Executor mutations:** every named plan mutation for its milestone was killed and restored byte-identically (M1 4, M2 7, M3a 8, M3b 7). The executor's in-sandbox whole-package runs were UNINFORMATIVE (TMPDIR inside the worktree), so the controller re-ran them outside.
+
+**Judge (sonnet), round 1: PASS 84/100, 0 blocking.**
+- **Named mutations:** it re-ran 20, all red on their own assertion, including RESERVATION-ATOMIC, -RETENTION, REVIEW-SPELLING, CREATE-PARENT-IDENTITY, RECOVERY-CLEANUP-EMPTY, OVERLAP-AIL-3, GATE-OMIT-OVERLAP-BINDING, MINT-CENSUS, MINT-ROLLBACK-CALL, MINT-AMBIGUOUS and MINT-REQUEST-FENCE.
+- **Deviations accepted:** rc.5, the three cap overages, the preflight refactor, and `newMintSession`.
+- **Reachability:** confirmed nothing is reachable from production.
+- **Six of its own mutations survived** (findings 1–5). The controller reproduced finding 1 (`(found || !found)` stays green). These are carried as **B8**, the next fire's first, test-only run:
+  - readback `!found`;
+  - readback `slices.Equal(census, after)`;
+  - the delivery-failure revoke;
+  - the `review != approved.review` recheck;
+  - M2's module-root refusal;
+  - M2's ancestor `Lstat`.
+- **Findings 6 and 7** go to S2c's review as design questions: the folded-spelling walk runs to `/` and fails closed, and cleanup has a residual empty-directory TOCTOU.
+
+**A red caught before CI reported it:** M3b's two `context.WithoutCancel` roots tripped `host/store`'s `TestProductionContextRoots`, the repo-wide census that charter rule (iter-292) names.
+- The executor, the judge and the controller each ran only `host/authority` after M3b, so all three missed it. It surfaced while writing this record, when that rule was re-read.
+- Fixed in `e0be1bab`: both roots are pinned with their 3 s bound. `host/store` ok; PR head re-polled.
+
+**Ruled out:**
+- Running M4a–M6 this fire (budget and fire length).
+- A second codex round for the judge's test gaps. The staged code is unreachable, and B8 orders them first next fire.
+- Rebasing the judged commits onto dev. A merge keeps the judged SHAs.
+
+**Frictions (for the retro):**
+1. I edited `gates.sh` while a run was reading it, which left a stray `BROKER rc=126` line (the real log was ok). Every later run used a copied script.
+2. zsh did not split an unquoted `$F`, so the first M3a commit staged nothing (memory `controller-shell-is-zsh`, again). The commit was re-run under `/bin/bash -c`.
+3. The QUALITY leg answers rc 1 `missing ratchet base` without `RATCHET_PR_BASE`.
+4. My close-keyword regex's control (the word `fixes`, a space, then an issue reference) did not match (`[sd]?` misses `es`). The control caught it and the scan was re-run with a firing control.
+5. I passed `mission-worktree.sh wait` the role instead of the slot PATH: 20 polls of `failed:unknown_worktree`.
+6. The context-roots census miss above. That is the third controller-instrument slip in one fire, and the one that would have shipped a red.
+
+Frictions 6 and 1 get one process-fix line in the charter's evidence hygiene, after the 491 line: run the full `go test ./...` after the last milestone, and never edit a running gate script.
+
+**Next:** S2b's B8 test-gap run first, then M4a, M4b, M5 and M6 (G13 rebases over #857's `episode_report.go`), unless D-WORLD-145 = B. After M1 lands, the live credentials store moves to v12, one-way, only at Mark's next attended daemon upgrade (B7).

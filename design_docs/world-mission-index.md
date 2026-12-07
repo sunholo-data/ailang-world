@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 492 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b M1–M3b landed: credentials v12 package reservations, physical leaf review/create/cleanup, the `packageReserva... |
 | 491 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b sprint plan landed: six milestones that stage the reservation, the attended reuse mint and worker hydration b... |
 | 490 | 2026-12-07 | row 291 `w-package-scoped-grants` S2a (M1–M5) landed: iteration 489's orphaned build (M1–M4b, dead on the Anthropic weekly limit) verified and comm... |
 | 488 | 2026-12-07 | row 291 `w-package-scoped-grants` S1 (M1–M3) built under D-WORLD-145's default A: grammar + staged issuance refusals, four Z3-verified `.ail` laws ... |
