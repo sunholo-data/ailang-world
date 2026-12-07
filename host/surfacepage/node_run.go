@@ -5,6 +5,7 @@ type NodeRun struct {
 	Episode     string           `json:"episode"`
 	Harness     string           `json:"harness"`
 	Model       string           `json:"model,omitempty"`
+	Preset      string           `json:"preset,omitempty"`
 	Launches    int              `json:"launches"`
 	Runtime     *int64           `json:"runtime,omitempty"`
 	Elapsed     *int64           `json:"elapsed,omitempty"`

@@ -19,7 +19,7 @@ module se_tools/list
 -- every se_tools module; host/coordinator's se-tools test holds the copies
 -- byte-identical. argKeyAllowed is each tool's own schema.
 
-import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, Json)
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asNumber, asBool, Json)
 import std/string (length as strLength, startsWith, endsWith, contains)
 import std/option (Option, Some, None)
 import std/result (Result, Ok, Err)
@@ -69,18 +69,19 @@ tests [
 
 -- L-ARGS (§4.1, §4.2): the argument keys this tool admits.
 export func argKeyAllowed(k: string) -> bool ! {}
-ensures { result == (k == "path" || k == "depth" || k == "max_entries" || k == "include") }
+ensures { result == (k == "path" || k == "depth" || k == "max_entries" || k == "include" || k == "allow_missing") }
 tests [
   ("path", true),
   ("depth", true),
   ("max_entries", true),
   ("include", true),
+  ("allow_missing", true),
   ("Path", false),
   ("recursive", false),
   ("", false)
 ]
 {
-  k == "path" || k == "depth" || k == "max_entries" || k == "include"
+  k == "path" || k == "depth" || k == "max_entries" || k == "include" || k == "allow_missing"
 }
 
 export func depthOk(n: int) -> bool ! {}
@@ -198,6 +199,15 @@ func optionalInclude(args: Json) -> Result[Option[string], string] =
     }
   }
 
+func optionalAllowMissing(args: Json) -> Result[Option[bool], string] =
+  match get(args, "allow_missing") {
+    None => Ok(None),
+    Some(v) => match asBool(v) {
+      Some(b) => Ok(Some(b)),
+      None => Err("argument \"allow_missing\" must be a boolean")
+    }
+  }
+
 func stringField(doc: Json, k: string) -> string =
   match get(doc, k) {
     Some(v) => match asString(v) {
@@ -219,6 +229,12 @@ func optIntField(k: string, v: Option[int], rest: [{key: string, value: Json}]) 
     None => rest
   }
 
+func optBoolField(k: string, v: Option[bool], rest: [{key: string, value: Json}]) -> [{key: string, value: Json}] =
+  match v {
+    Some(b) => kv(k, jb(b)) :: rest,
+    None => rest
+  }
+
 -- ── The tool ─────────────────────────────────────────────────────────────
 
 func planTool(args: Json) -> string =
@@ -230,12 +246,16 @@ func planTool(args: Json) -> string =
         Err(why) => refusal(why),
         Ok(me) => match optionalInclude(args) {
           Err(why) => refusal(why),
-          Ok(inc) => effectPlan("Workspace.Read",
-            jo(kv("op", js("list")) ::
-              optStrField("path", p,
-              optIntField("depth", d,
-              optIntField("max_entries", me,
-              optStrField("include", inc, []))))), false)
+          Ok(inc) => match optionalAllowMissing(args) {
+            Err(why) => refusal(why),
+            Ok(am) => effectPlan("Workspace.Read",
+              jo(kv("op", js("list")) ::
+                optStrField("path", p,
+                optIntField("depth", d,
+                optIntField("max_entries", me,
+                optStrField("include", inc,
+                optBoolField("allow_missing", am, [])))))), false)
+          }
         }
       }
     }
@@ -247,7 +267,7 @@ func planPhase(doc: Json) -> string =
     Some(args) => match asObject(args) {
       None => refusal("arguments must be a JSON object"),
       Some(es) => match firstUnknownArg(es) {
-        Some(k) => refusal("unknown argument \"${k}\"; workspace-list admits only: path, depth, max_entries, include"),
+        Some(k) => refusal("unknown argument \"${k}\"; workspace-list admits only: path, depth, max_entries, include, allow_missing"),
         None => planTool(args)
       }
     }
@@ -273,8 +293,12 @@ tests [
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"list\"}}],\"finish\":false,\"result\":null}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"host\",\"depth\":3,\"max_entries\":50,\"include\":\"*.go\"}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"list\",\"path\":\"host\",\"depth\":3,\"max_entries\":50,\"include\":\"*.go\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"absent\",\"allow_missing\":true}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Workspace.Read\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"op\":\"list\",\"path\":\"absent\",\"allow_missing\":true}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"allow_missing\":\"yes\"}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"allow_missing\\\" must be a boolean\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"recursive\":true}}",
-   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"recursive\\\"; workspace-list admits only: path, depth, max_entries, include\"}}"),
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"recursive\\\"; workspace-list admits only: path, depth, max_entries, include, allow_missing\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"../secret\"}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"path \\\"../secret\\\" refused: it must be relative and non-empty, with no \\\"..\\\" segment and no leading \\\"-\\\"\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"depth\":7}}",

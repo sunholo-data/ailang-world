@@ -111,8 +111,27 @@ summary { cursor: pointer; min-height: 44px; padding: 0.65rem 0; font-weight: 60
 details[open] { padding-bottom: 0.7rem; }
 #verification section + section { margin-top: 12px; }
 #verification h3 { font-size: 13px; margin: 0 0 5px; }
-#controls { display: flex; flex-direction: column; align-items: start; gap: 6px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
-#controls details { align-self: stretch; margin-top: 4px; }
+#controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+#controls details { flex: 1 1 100%; margin-top: 2px; border-top: 1px solid var(--line); }
+#controls summary { font-size: 12.5px; color: var(--sub); min-height: 36px; padding: 0.4rem 0; }
+.glance-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.glance-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font: 12px/1.3 var(--mono); background: var(--panel); color: var(--sub); border: 1px solid var(--line); }
+.glance-pill[data-tone="good"] { background: var(--good-panel); color: var(--good); }
+.glance-pill[data-tone="warn"] { background: var(--warn-panel); color: var(--warn); }
+button.glance-pill { cursor: pointer; }
+.review-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 0; margin-top: 2px; }
+.review-tab { appearance: none; background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; margin-bottom: -1px; font: 600 13.5px var(--font); color: var(--sub); cursor: pointer; min-height: 40px; }
+.review-tab:hover { color: var(--text); }
+.review-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab-panel { display: flex; flex-direction: column; gap: 16px; }
+#shown[data-active-tab="overview"] .tab-panel:not([data-tab="overview"]),
+#shown[data-active-tab="files"] .tab-panel:not([data-tab="files"]),
+#shown[data-active-tab="technical"] .tab-panel:not([data-tab="technical"]) { display: none; }
+.md-body-wrap { position: relative; }
+.md-body-wrap[data-clamped="true"] { max-height: 240px; overflow: hidden; }
+.md-body-wrap[data-clamped="true"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
+.text-toggle { align-self: flex-start; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 12px; font: 600 12.5px var(--font); cursor: pointer; min-height: 36px; }
+.text-toggle:hover { border-color: var(--edge); }
 .action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; background: var(--action); color: var(--on-action); text-decoration: none; border: 1px solid transparent; border-radius: var(--r-sm); font: 650 14px var(--font); cursor: pointer; }
 #go { background: var(--accent); color: var(--card); }
 #go:disabled, button:disabled { background: var(--panel); color: var(--sub); cursor: default; border-color: var(--line); }
@@ -201,52 +220,72 @@ textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: v
         <div class="branch-arrow" aria-hidden="true"></div>
         <div class="branch"><small>Base branch</small><code id="base" class="exact" dir="auto"></code></div>
       </div>
+      <div id="glance-strip" hidden class="glance-strip" aria-label="At a glance">
+        <button id="glance-files" hidden class="glance-pill" type="button"></button>
+        <span id="glance-protected" class="glance-pill" data-tone="good">0 protected paths</span>
+        <span id="glance-views" hidden class="glance-pill"></span>
+      </div>
       <div class="notice" role="status" aria-atomic="true"><strong id="status" tabindex="-1">Reading the request…</strong><p id="what"></p></div>
       <p id="answer" role="status"></p>
       <div id="receipt-actions" hidden><a id="receipt-back" class="action" href="/surface">Return to World</a><a id="receipt-pr" hidden target="_blank" rel="noopener noreferrer">Open pull request on GitHub</a></div>
     </div>
-    <div id="shown" hidden>
-      <section id="pr-summary" class="evidence-section">
-        <div class="section-head">
-          <h2>Pull request summary</h2>
-          <span id="f-body-size" class="section-meta"></span>
-        </div>
-        <div id="pr-body-rendered" class="md-body" dir="auto"></div>
-      </section>
-      <section id="evidence-files" hidden class="evidence-section">
-        <div class="section-head">
-          <h2>Changed files</h2>
-          <span id="evidence-files-count" class="section-meta"></span>
-        </div>
-        <ul id="evidence-files-list" class="file-list"></ul>
-      </section>
-      <section id="evidence-views" hidden class="evidence-section">
-        <div class="section-head">
-          <h2>Episode views</h2>
-          <span id="evidence-views-count" class="section-meta"></span>
-        </div>
-        <div id="evidence-views-list" class="views-grid"></div>
-      </section>
-      <section id="evidence-media" hidden class="evidence-section">
-        <div class="section-head">
-          <h2>Illustrations &amp; media</h2>
-          <span id="evidence-media-count" class="section-meta"></span>
-        </div>
-        <div id="evidence-media-list" class="media-grid"></div>
-      </section>
-      <details id="review-facts" open>
-        <summary>Pull request details</summary>
-        <dl id="review">
-          <dt>Head commit</dt><dd><code id="head-commit"></code></dd>
-          <dt>Requested PR state</dt><dd id="pr-state"></dd>
-          <dt>Label</dt><dd id="label"></dd>
-          <dt>Protected paths changed</dt><dd><span id="no-protected" hidden>None</span><ul id="review-protected" hidden></ul></dd>
-        </dl>
-      </details>
+    <div id="shown" hidden data-active-tab="overview">
+      <div id="review-tabs" class="review-tabs" role="tablist" aria-label="Review sections">
+        <button id="tab-overview" class="review-tab" role="tab" type="button" aria-selected="true" data-tab="overview">Summary</button>
+        <button id="tab-files" class="review-tab" role="tab" type="button" aria-selected="false" data-tab="files">Files</button>
+        <button id="tab-technical" class="review-tab" role="tab" type="button" aria-selected="false" data-tab="technical">Technical &amp; signed</button>
+      </div>
+      <div class="tab-panel" data-tab="overview" role="tabpanel" aria-labelledby="tab-overview">
+        <section id="evidence-media" hidden class="evidence-section">
+          <div class="section-head">
+            <h2>Illustrations &amp; media</h2>
+            <span id="evidence-media-count" class="section-meta"></span>
+          </div>
+          <div id="evidence-media-list" class="media-grid"></div>
+        </section>
+        <section id="evidence-views" hidden class="evidence-section">
+          <div class="section-head">
+            <h2>Episode views</h2>
+            <span id="evidence-views-count" class="section-meta"></span>
+          </div>
+          <div id="evidence-views-list" class="views-grid"></div>
+        </section>
+        <section id="pr-summary" class="evidence-section">
+          <div class="section-head">
+            <h2>What changed</h2>
+            <span id="f-body-size" class="section-meta"></span>
+          </div>
+          <div id="pr-body-wrap" class="md-body-wrap">
+            <div id="pr-body-rendered" class="md-body" dir="auto"></div>
+          </div>
+          <button id="body-toggle" hidden class="text-toggle" type="button">Show full description</button>
+        </section>
+      </div>
+      <div class="tab-panel" data-tab="files" role="tabpanel" aria-labelledby="tab-files">
+        <section id="evidence-files" hidden class="evidence-section">
+          <div class="section-head">
+            <h2>Changed files</h2>
+            <span id="evidence-files-count" class="section-meta"></span>
+          </div>
+          <ul id="evidence-files-list" class="file-list"></ul>
+        </section>
+        <p id="evidence-files-empty" class="md-empty">No changed file list recorded for this request.</p>
+      </div>
+      <div class="tab-panel" data-tab="technical" role="tabpanel" aria-labelledby="tab-technical">
+        <details id="review-facts" open>
+          <summary>Pull request details</summary>
+          <dl id="review">
+            <dt>Head commit</dt><dd><code id="head-commit"></code></dd>
+            <dt>Requested PR state</dt><dd id="pr-state"></dd>
+            <dt>Label</dt><dd id="label"></dd>
+            <dt>Protected paths changed</dt><dd><span id="no-protected" hidden>None</span><ul id="review-protected" hidden></ul></dd>
+          </dl>
+        </details>
+      </div>
       <div id="controls" hidden>
         <button id="go" class="action" hidden type="button" disabled>Confirm with passkey</button>
         <details id="ssh-fallback">
-          <summary>Approve with an SSH signature</summary>
+          <summary>Or approve with an SSH signature</summary>
           <a id="save">Download the message to sign</a>
           <pre id="sshline"></pre>
           <label for="sig">Paste the SSH signature</label>
@@ -254,25 +293,27 @@ textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: v
           <button id="post-sig" class="action" type="button" disabled>Approve with this signature</button>
         </details>
       </div>
-      <details id="verification">
-        <summary>Verification details</summary>
-        <section>
-          <h3>Raw signed PR body</h3>
-          <pre id="f-body" dir="auto"></pre>
-        </section>
-        <section>
-          <h3>Terminal prompt</h3>
-          <pre id="prompt" dir="auto"></pre>
-        </section>
-        <section>
-          <h3>Command</h3>
-          <pre id="argv"></pre>
-        </section>
-        <section>
-          <h3>Message hash and signed details</h3>
-          <dl id="signed"></dl>
-        </section>
-      </details>
+      <div class="tab-panel" data-tab="technical" role="tabpanel" aria-labelledby="tab-technical">
+        <details id="verification">
+          <summary>Verification details</summary>
+          <section>
+            <h3>Raw signed PR body</h3>
+            <pre id="f-body" dir="auto"></pre>
+          </section>
+          <section>
+            <h3>Terminal prompt</h3>
+            <pre id="prompt" dir="auto"></pre>
+          </section>
+          <section>
+            <h3>Command</h3>
+            <pre id="argv"></pre>
+          </section>
+          <section>
+            <h3>Message hash and signed details</h3>
+            <dl id="signed"></dl>
+          </section>
+        </details>
+      </div>
     </div>
   </article>
 </main>

@@ -876,6 +876,10 @@
         "include": {
           "type": "string",
           "description": "Basename glob filter, e.g. \"*.go\" or \"*.md\""
+        },
+        "allow_missing": {
+          "type": "boolean",
+          "description": "When true, a missing target path returns {ok:true, missing:true, entries:[]} instead of a refusal (default false)"
         }
       },
       "additionalProperties": false

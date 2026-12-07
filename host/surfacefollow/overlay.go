@@ -99,6 +99,8 @@ type EpisodeFacts struct {
 	InFlight      map[string]bool
 	LastActivity  map[string]time.Time
 	WorkingWindow time.Duration
+	// Costs holds optional aggregated world/task-outcome/v1 cost telemetry per episode.
+	Costs map[string]*surface.EpisodeCost
 }
 
 // EpisodeSource reads facts at the host boundary. It must not write.
@@ -268,7 +270,8 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 		}
 		e := surface.OpenEpisode{AppName: appName, AppVersion: appVersion, ID: id, Repo: repoID, Episode: ep, SessionLive: live[ep], LastRun: start.LastRun,
 			Branch: surface.SanitizeOpenText(start.Branch, 120), Task: surface.SanitizeOpenText(start.TaskTitle, 120),
-			Agent: surface.SanitizeOpenText(start.Agent, 64), Model: surface.SanitizeOpenText(start.Model, 64)}
+			Agent: surface.SanitizeOpenText(start.Agent, 64), Model: surface.SanitizeOpenText(start.Model, 64),
+			Cost: facts.Costs[ep]}
 		if t, err := time.Parse(time.RFC3339, start.StartedAt); err == nil {
 			e.StartedAt = t.UTC().Format(time.RFC3339)
 		} else {

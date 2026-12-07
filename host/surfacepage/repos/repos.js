@@ -1,4 +1,5 @@
 (function () {
+  const resourcesEl = document.getElementById('resources');
   const presetsEl = document.getElementById('presets');
   const profilesEl = document.getElementById('profiles');
   const statusEl = document.getElementById('status');
@@ -216,19 +217,85 @@
     }
   }
 
+  function fmtBytes(n) {
+    const v = Number(n) || 0;
+    if (v >= 1073741824) return (v / 1073741824).toFixed(2) + ' GiB';
+    if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MiB';
+    if (v >= 1024) return (v / 1024).toFixed(1) + ' KiB';
+    return v + ' B';
+  }
+
+  function renderResources(data) {
+    if (!resourcesEl) return;
+    resourcesEl.textContent = '';
+    if (!data || !Array.isArray(data.buckets)) {
+      resourcesEl.appendChild(el('div', { className: 'card' }, [
+        el('div', { className: 'meta', text: 'System resource telemetry unavailable.' })
+      ]));
+      return;
+    }
+    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    const summaryCard = el('div', { className: 'card' }, [
+      el('div', { className: 'row' }, [
+        el('div', { className: 'title', text: 'World Storage · ' + fmtBytes(data.total_bytes) + (data.truncated ? '+' : '') }),
+        el('span', { className: warnings.length ? 'pill warn' : 'pill ok', text: warnings.length ? warnings.length + ' warning' + (warnings.length === 1 ? '' : 's') : 'healthy' }),
+      ]),
+    ]);
+    const bucketPills = el('div', { className: 'pills' });
+    for (const b of data.buckets) {
+      const countText = b.entry_count ? ' (' + b.entry_count + ')' : '';
+      bucketPills.appendChild(el('span', { className: 'pill', text: b.label + ': ' + fmtBytes(b.bytes) + countText }));
+    }
+    summaryCard.appendChild(bucketPills);
+    for (const w of warnings) {
+      summaryCard.appendChild(el('div', { className: 'meta', text: '⚠ ' + w }));
+    }
+    resourcesEl.appendChild(summaryCard);
+
+    if (data.daemon) {
+      const d = data.daemon;
+      const runtimeCard = el('div', { className: 'card' }, [
+        el('div', { className: 'row' }, [
+          el('div', { className: 'title', text: 'Daemon Runtime' }),
+          el('span', { className: 'pill ok', text: 'heap ' + fmtBytes(d.heap_alloc_bytes) }),
+        ]),
+        el('div', { className: 'pills' }, [
+          el('span', { className: 'pill', text: 'sys ' + fmtBytes(d.sys_bytes) }),
+          el('span', { className: 'pill', text: (d.goroutines || 0) + ' goroutines' }),
+          el('span', { className: 'pill', text: 'uptime ' + Math.floor((d.uptime_s || 0) / 60) + 'm' }),
+        ]),
+      ]);
+      resourcesEl.appendChild(runtimeCard);
+    }
+
+    if (Array.isArray(data.top_worktrees) && data.top_worktrees.length > 0) {
+      const wtCard = el('div', { className: 'card' }, [
+        el('div', { className: 'title', text: 'Largest Episode Worktrees' }),
+      ]);
+      const wtPills = el('div', { className: 'pills' });
+      for (const wt of data.top_worktrees) {
+        wtPills.appendChild(el('span', { className: 'pill', text: wt.name + ' · ' + fmtBytes(wt.bytes) }));
+      }
+      wtCard.appendChild(wtPills);
+      resourcesEl.appendChild(wtCard);
+    }
+  }
+
   async function load() {
     statusEl.textContent = 'Loading…';
     try {
-      const [presRes, profRes, alRes] = await Promise.all([
+      const [presRes, profRes, alRes, resRes] = await Promise.all([
         fetch('/surface/presets.json', { cache: 'no-store' }),
         fetch('/surface/profiles.json', { cache: 'no-store' }),
         fetch('/surface/allowances.json', { cache: 'no-store' }),
+        fetch('/surface/resources.json', { cache: 'no-store' }),
       ]);
       if (!presRes.ok || !profRes.ok) {
         throw new Error('HTTP ' + presRes.status + '/' + profRes.status);
       }
       const [presData, profData] = await Promise.all([presRes.json(), profRes.json()]);
       const alData = alRes.ok ? await alRes.json() : { allowances: [], passkeys: [] };
+      const resData = resRes.ok ? await resRes.json() : null;
       const profiles = profData.profiles || [];
       const presets = presData.presets || [];
       const allowances = alData.allowances || [];
@@ -241,6 +308,7 @@
       for (const a of allowances) {
         allowanceByPreset.set(a.preset_name, a);
       }
+      renderResources(resData);
       renderPresets(presets, byName, allowanceByPreset, passkeyGroup);
       renderProfiles(profiles);
       statusEl.textContent = presets.length + ' presets · ' + allowances.length + ' active allowances · ' + profiles.length + ' profiles';

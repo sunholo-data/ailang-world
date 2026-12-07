@@ -2,6 +2,7 @@ package surface
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -87,6 +88,40 @@ func (r *LaunchResult) valid() bool {
 	return err == nil && r.EndedAt == t.UTC().Format(time.RFC3339)
 }
 
+// EpisodeCost is the optional aggregated cost telemetry from world/task-outcome/v1
+// records for an episode. Omitted when absent.
+type EpisodeCost struct {
+	Tokens        int64   `json:"tokens"`
+	TokensIn      int64   `json:"tokens_in,omitempty"`
+	TokensOut     int64   `json:"tokens_out,omitempty"`
+	TokensCached  int64   `json:"tokens_cached,omitempty"`
+	ModelCalls    int     `json:"model_calls"`
+	ListPriceUSD  float64 `json:"list_price_usd"`
+	BilledUSD     float64 `json:"billed_usd"`
+	GradingUSD    float64 `json:"grading_usd"`
+	BillingSource string  `json:"billing_source,omitempty"`
+}
+
+func (c *EpisodeCost) valid() bool {
+	if c == nil {
+		return true
+	}
+	if c.Tokens < 0 || c.TokensIn < 0 || c.TokensOut < 0 || c.TokensCached < 0 || c.ModelCalls < 0 {
+		return false
+	}
+	if math.IsNaN(c.ListPriceUSD) || math.IsInf(c.ListPriceUSD, 0) || c.ListPriceUSD < 0 ||
+		math.IsNaN(c.BilledUSD) || math.IsInf(c.BilledUSD, 0) || c.BilledUSD < 0 ||
+		math.IsNaN(c.GradingUSD) || math.IsInf(c.GradingUSD, 0) || c.GradingUSD < 0 {
+		return false
+	}
+	switch c.BillingSource {
+	case "", "metered", "flat-rate", "unknown":
+		return true
+	default:
+		return false
+	}
+}
+
 // OpenEpisode holds only whitelisted start facts. It never carries preset
 // bytes, paths, remote URLs, checks, tokens or e-mail addresses.
 type OpenEpisode struct {
@@ -114,6 +149,7 @@ type OpenEpisode struct {
 	LastRun       *LaunchResult `json:"last_run,omitempty"`
 	AgentState    AgentState    `json:"agent_state,omitempty"`
 	BlockedReason BlockedReason `json:"blocked_reason,omitempty"`
+	Cost          *EpisodeCost  `json:"cost,omitempty"`
 }
 
 // EpisodeAlias keeps an episode address on its landed step after a merge.
@@ -253,6 +289,9 @@ func ValidateFollowOpen(o FollowOpen, parts []FollowPartition) error {
 		}
 		if !e.LastRun.valid() {
 			return fail("episodes[%d] %s: last run needs a UTC end time", i, e.ID)
+		}
+		if !e.Cost.valid() {
+			return fail("episodes[%d] %s: invalid cost telemetry", i, e.ID)
 		}
 		if e.AgentState != "" && !ValidAgentState(e.AgentState) {
 			return fail("episodes[%d] %s: invalid agent_state %q", i, e.ID, e.AgentState)
