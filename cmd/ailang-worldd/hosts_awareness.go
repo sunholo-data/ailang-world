@@ -174,10 +174,14 @@ printf '\n'
 			// root), and inject the launch directory into trustedWorkspaces.
 			settingsFile := filepath.Join(dir, "agy-world.settings.json")
 			agyPluginSrc := filepath.Join(dir, "agy-plugin")
-			mount := "if [ -z \"$(ls -A . 2>/dev/null)\" ] || [ \"${WORLD_AGY_MOUNT_PLUGIN:-}\" = 1 ]; then\n" +
+			mount := "if [ -z \"$(ls -A . 2>/dev/null)\" ] || [ \"${WORLD_AGY_MOUNT_PLUGIN:-}\" = 1 ] || { [ -n \"${WORLD_SESSION_FILE:-}\" ] && [ ! -e .agents/plugins/ailang-world ]; }; then\n" +
 				"  mkdir -p .agents/plugins\n" +
 				"  rm -rf .agents/plugins/ailang-world\n" +
 				"  cp -R " + shellQuote(agyPluginSrc) + " .agents/plugins/ailang-world\n" +
+				"  if world_git_exclude=$(git rev-parse --git-path info/exclude 2>/dev/null) && [ -n \"$world_git_exclude\" ]; then\n" +
+				"    mkdir -p \"$(dirname \"$world_git_exclude\")\"\n" +
+				"    grep -qxF '.agents/' \"$world_git_exclude\" 2>/dev/null || printf '\\n.agents/\\n' >> \"$world_git_exclude\"\n" +
+				"  fi\n" +
 				"fi\n" +
 				"world_agy_cwd=$(pwd -P 2>/dev/null || pwd)\n" +
 				"if [ -d \"$world_agy_cwd/.agents\" ] && [ ! -L \"$world_agy_cwd/.agents\" ]; then\n" +

@@ -511,10 +511,8 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		mcp = ""
 	}
 	if start.Agent == "agy" {
-		if mode == "headless" {
-			if err := stageAgyHeadlessPlugin(dir, p.Addr, contextText); err != nil {
-				return fail(err)
-			}
+		if err := stageAgyHeadlessPlugin(dir, p.Addr, contextText); err != nil {
+			return fail(err)
 		}
 		defer os.RemoveAll(filepath.Join(dir, ".agents"))
 	}
