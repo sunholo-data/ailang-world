@@ -17,7 +17,7 @@
   "executor_form": "Implement five cumulative S2a checkpoints with one 30-minute executor run and at most 250 changed lines per checkpoint. S2b is outlined only.",
   "cap_changed_lines": 1200,
   "outcome": "A",
-  "gate": "G1–G14, named source and Go mutations, and retained S1 issuance and dispatch refusals. Daemon legs require controller verification outside the sandbox.",
+  "gate": "G1\u2013G14, named source and Go mutations, and retained S1 issuance and dispatch refusals. Daemon legs require controller verification outside the sandbox.",
   "outcome_reason": "Design r2 routes S2 on option A implemented as D. The 1,114-line S2a ends with package grants unusable end-to-end. S2b enables attended issuance and scoped dispatch, completes ledger/replay, and aligns enumeration and docs. Live activation stays attended.",
   "milestones": [
     {
@@ -30,7 +30,7 @@
       "increment": 162,
       "unfiltered_lines": 162,
       "sketch_lines": 0,
-      "executor_fence": "G1, G6, G8, G12–G14 and M1 named mutations",
+      "executor_fence": "G1, G6, G8, G12\u2013G14 and M1 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/approval/grant_scope.go",
@@ -51,7 +51,7 @@
       "increment": 238,
       "unfiltered_lines": 238,
       "sketch_lines": 0,
-      "executor_fence": "G2, G3, G6–G8, G12–G14 and M2 named mutations",
+      "executor_fence": "G2, G3, G6\u2013G8, G12\u2013G14 and M2 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/broker/package_scope_codec.go",
@@ -111,7 +111,7 @@
       "increment": 233,
       "unfiltered_lines": 233,
       "sketch_lines": 0,
-      "executor_fence": "G6, G11, G12, then G1–G14 cumulatively and M5 named mutations",
+      "executor_fence": "G6, G11, G12, then G1\u2013G14 cumulatively and M5 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/coordinator/coordinator.go",
@@ -657,8 +657,8 @@
       "selector": "verify_ail.sh",
       "mode": "script",
       "expect": "KILLED",
-      "reason": "packageWorkerGrantAllowed_test_12: Delete the last worker row without lowering the named census",
-      "marker": "packageWorkerGrantAllowed_test_12=MISSING",
+      "reason": "packageWorkerGrantAllowed_test_14: Delete the last worker row without lowering the named census",
+      "marker": "packageWorkerGrantAllowed_test_14=MISSING",
       "covers": [
         "packages/se-tools/se_tools/package_scope.ail"
       ],
@@ -672,7 +672,7 @@
       "selector": "^TestLawRatchetHoldsAtHEAD$",
       "mode": "fast",
       "expect": "KILLED",
-      "reason": "worker-mirror: Delete the whole package-scope binding entry while retaining the exported Go mirror",
+      "reason": "worker-mirror: Delete ONLY the packageWorkerGrantAllowed identity from the package-scope binding's laws list, keeping the S1 identities and the Go mirror (iteration 489 amendment A6)",
       "marker": "worker mirror reported with no drift test and no exemption",
       "covers": [
         "design_docs/semantic-laws.json"
@@ -885,6 +885,38 @@
         "host/broker/package_scope_laws.go"
       ],
       "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-13",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_13",
+      "selector": "packageWorkerGrantAllowed_test_13",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Ignore same-package for Write (Workspace.Write, package:packages/game, false, false) \u2014 iteration 489 amendment A5",
+      "marker": "packageWorkerGrantAllowed_test_13 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
+    },
+    {
+      "stage": "M2",
+      "id": "WORKER-LAW-14",
+      "pkg": "packages/se-tools",
+      "name": "packageWorkerGrantAllowed_test_14",
+      "selector": "packageWorkerGrantAllowed_test_14",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Accept worktree Delete outright (Workspace.Delete, worktree, false, false) \u2014 iteration 489 amendment A5",
+      "marker": "packageWorkerGrantAllowed_test_14 fails expected false",
+      "covers": [
+        "packages/se-tools/se_tools/package_scope.ail",
+        "host/broker/package_scope_laws.go"
+      ],
+      "disposition": "PLANNED"
     }
   ],
   "explicit_git_identity_new_sites": [],
@@ -1005,5 +1037,6 @@
       }
     }
   },
-  "resumed_from_iteration": null
+  "resumed_from_iteration": null,
+  "controller_amendments_iter489": "See the plan's 'Controller amendments (iteration 489)' section: A1 M3/M4 run as a/b pairs; A2 G2@M1, G1@M2, full go test at M5; A3 episode-status malformed-row arm; A4 TestProtectedMatcherParity is new; A5 worker rows 13-14 (1,086 se-tools rows, 38 package-scope rows); A6 binding mutant narrowed; A7 rm -rf .plan-scratch; A8 ScopedInvocationID helper."
 }
