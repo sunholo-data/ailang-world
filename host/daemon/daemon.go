@@ -435,6 +435,7 @@ type Daemon struct {
 	presetsDir          string
 	allowanceChallenges allowanceChallengeStore
 	uiErrors            surfaceUIErrorLog
+	episodeLauncher     func(episodeLaunchExec) error
 	appsDir         string // row 274 M1: GET /surface/apps.json
 	connectors      *daemonConnectors
 
@@ -1223,6 +1224,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))      // row 269 Phase 1: read-only launch presets
 	mux.HandleFunc("GET /surface/allowances.json", d.approvalRoute(d.handleSurfaceAllowances))
 	mux.HandleFunc("POST /surface/allowances", d.approvalRoute(d.handleSurfaceAllowancesPost))
+	mux.HandleFunc("POST /surface/episode-launch", d.approvalRoute(d.handleSurfaceEpisodeLaunch))
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
 	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
 	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
