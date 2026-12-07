@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1078,6 +1079,66 @@ func testA2ADispatchRegistryMovedAfterAdmission(t *testing.T) {
 	}
 	if reader.calls != 1 {
 		t.Fatalf("snapshot read %d times, want one", reader.calls)
+	}
+}
+
+type scopedA2AResolver authority.SessionBinding
+
+func (b scopedA2AResolver) ResolveContext(context.Context, string, int64) (authority.ResolveOutcome, error) {
+	return authority.ResolveOutcome{Success: (*authority.SessionBinding)(&b)}, nil
+}
+
+type refusalReceiptStore struct {
+	*store.Store
+	attempted string
+}
+
+func (s *refusalReceiptStore) GetReceipt(_ context.Context, id string) (store.Receipt, bool, error) {
+	s.attempted = id
+	return store.Receipt{}, false, errors.New("injected receipt lookup failure")
+}
+
+func TestPackageA2ARefusalUsesScopedID(t *testing.T) {
+	st := openStore(t)
+	d := descriptor("tools.read", broker.EffectWorkspaceRead)
+	d.Access.Scope = "worktree"
+	d.DeclaredEffects = nil
+	seedRegistry(t, st, d)
+
+	// Inject a trusted binding while package credentials are staged.
+	read := liveGrant(broker.EffectWorkspaceRead)
+	read.Scope = "worktree"
+	write := liveGrant(broker.EffectWorkspaceWrite)
+	write.Scope = "package:packages/a"
+	grants := []broker.Capability{read, write}
+	if err := broker.ValidatePackageWorkerGrantSet(grants); err != nil {
+		t.Fatal(err)
+	}
+	receipts := &refusalReceiptStore{Store: st}
+	coord, err := coordinator.New(coordinator.Config{Store: receipts, Runner: unusedRunner{},
+		Binder: func(ep string, grants []broker.Capability) transitionreg.Binder {
+			return broker.OpenBinder(st, ep, grants, nil)
+		},
+		Now: func() int64 { return time.Now().Unix() }, MaxInput: 4096, MaxOutput: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	cfg := testConfig(st)
+	cfg.Resolver = scopedA2AResolver{EpisodeID: "ep-a", Caps: grants, ExpiresAt: read.ExpiresAt}
+	cfg.Coordinator, cfg.ErrorLog = coord, &log
+	h := mustHandler(t, cfg)
+	body := `{"jsonrpc":"2.0","id":7,"method":"tasks/send","params":{"id":"t1","metadata":{"skill_id":"tools.read"},"message":{"parts":[{"type":"data","data":{}}]}}}`
+	rec := postA2A(t, h, "Bearer fixture", body)
+	code, msg, _ := a2aErr(t, rec.Body.Bytes())
+	if code != codeInternal || msg != notAvailableMessage {
+		t.Fatalf("response = %d %q, want receipt lookup refusal", code, msg)
+	}
+	if receipts.attempted != "a2a:ep-a:package:packages/a:t1" {
+		t.Fatalf("attempted receipt ID = %q, want the scoped ID", receipts.attempted)
+	}
+	if want := "ailang-worldd: a2a refusal: tasks/send " + receipts.attempted + ": "; !strings.HasPrefix(log.String(), want) {
+		t.Fatalf("refusal log = %q, want prefix %q", log.String(), want)
 	}
 }
 
