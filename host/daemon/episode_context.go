@@ -107,11 +107,16 @@ type episodeStatusGrant struct {
 	Left   int64  `json:"left"`
 }
 
+type episodeStatusSessionReason string
+
+const malformedSessionGrants episodeStatusSessionReason = "MalformedSessionGrants"
+
 type episodeStatusSession struct {
-	CreatedAt   int64                `json:"created_at"`
-	ExpiresAt   int64                `json:"expires_at"`
-	SecondsLeft int64                `json:"seconds_left"`
-	Grants      []episodeStatusGrant `json:"grants"`
+	CreatedAt   int64                      `json:"created_at"`
+	ExpiresAt   int64                      `json:"expires_at"`
+	SecondsLeft int64                      `json:"seconds_left"`
+	Grants      []episodeStatusGrant       `json:"grants"`
+	Reason      episodeStatusSessionReason `json:"reason,omitempty"`
 }
 
 type episodeStatusFinish struct {
@@ -188,7 +193,8 @@ func (h episodeContextHandler) status(ctx context.Context, now int64) (episodeSt
 			SecondsLeft: episodeSecondsLeft(now, row.ExpiresAt), Grants: []episodeStatusGrant{}}
 		var grants []broker.Capability
 		if err := json.Unmarshal([]byte(row.GrantsJSON), &grants); err != nil {
-			return episodeStatusResult{}, err
+			session.Reason = malformedSessionGrants
+			grants = nil
 		}
 		for _, grant := range grants {
 			if episodeGrantLive(now, grant.ExpiresAt) {

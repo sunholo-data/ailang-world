@@ -204,6 +204,52 @@ func TestEpisodeStatusOmitsHostPathsAndCredentials(t *testing.T) {
 	}
 }
 
+func TestEpisodeStatusListsPackageGrants(t *testing.T) {
+	const scope = "package:packages/san"
+	const effect = broker.EffectWorkspaceWrite
+	for _, name := range []string{"stored valid worker and lead", "malformed-reserved-row"} {
+		t.Run(name, func(t *testing.T) {
+			d := newReportSeed(t).d
+			start := contextStart("ep-package", strings.Repeat("a", 40))
+			h := episodeContextHandler{d: d, episode: start.Episode, root: start.Repo}
+			token, leadID := contextSession(t, d, h.episode, 100, 200, start, contextGrant(effect, "worktree", 9, 200))
+			ctx, creds := boundedTestContext(t), testCreds(t, d)
+			insert := func(id, grants string, createdAt int64) {
+				t.Helper()
+				if err := creds.MintSession(ctx, store.SessionRow{CredentialID: id, EpisodeID: h.episode,
+					GrantsJSON: grants, CreatedAt: createdAt, ExpiresAt: 200}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			insert("worker-credential-hash", string(mustMarshal(t, []broker.Capability{contextGrant(effect, scope, 5, 200)})), 110)
+			want := []episodeStatusSession{{CreatedAt: 100, ExpiresAt: 200, SecondsLeft: 80,
+				Grants: []episodeStatusGrant{{effect, "worktree", 9, 0, 9}}}}
+			if name == "malformed-reserved-row" {
+				insert("malformed-credential-hash", `[{"Effect":"Workspace.Read","Scope":"/private/malformed-grant-path","ExpiresAt":200,"Budget":1},
+					{"Effect":"Workspace.Read","Scope":"package:packages/san","ExpiresAt":200,"Budget":1}]`, 105)
+				want = append(want, episodeStatusSession{CreatedAt: 105, ExpiresAt: 200, SecondsLeft: 80,
+					Grants: []episodeStatusGrant{}, Reason: "MalformedSessionGrants"})
+			}
+			want = append(want, episodeStatusSession{CreatedAt: 110, ExpiresAt: 200, SecondsLeft: 80,
+				Grants: []episodeStatusGrant{{effect, scope, 5, 1, 4}}})
+			if _, _, err := d.store.AppendNextEffectIntent(ctx, h.episode, store.EffectIntent{EpisodeID: h.episode,
+				Effect: effect, Scope: scope, Cost: 1, RequestRef: hashref.SumSHA256([]byte(scope)), LogicalTime: 111}); err != nil {
+				t.Fatal(err)
+			}
+			got, out := contextStatus(t, h)
+			if !reflect.DeepEqual(got.Sessions, want) {
+				t.Fatalf("status sessions or scoped spend differ: %s", out)
+			}
+			for _, secret := range []string{token, leadID, "worker-credential-hash", "malformed-credential-hash",
+				"credential_id", d.credentialsPath, start.Repo, start.Task.Path, start.Checks[0].Cwd, "/private/malformed-grant-path"} {
+				if bytes.Contains(out, []byte(secret)) {
+					t.Fatalf("status leaked host field %q", secret)
+				}
+			}
+		})
+	}
+}
+
 func TestEpisodeStatusStoreTimeoutIsTypedRefusal(t *testing.T) {
 	h := episodeContextHandler{d: newReportSeed(t).d, episode: "ep-a"}
 	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))

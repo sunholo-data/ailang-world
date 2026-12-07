@@ -34,3 +34,11 @@ func PackageStateAllowed(bound, sameIdentity bool, kind string, inCheckpointTree
 	return bound && sameIdentity &&
 		((kind == "checkpoint" && inCheckpointTree) || (kind == "lease" && exactLeaseName))
 }
+
+// PackageWorkerGrantAllowed evaluates the allowlist over validated scope facts.
+func PackageWorkerGrantAllowed(effect, scope string, samePackage, duplicateScoped bool) bool {
+	return !duplicateScoped &&
+		((samePackage && (effect == EffectWorkspaceWrite || effect == EffectWorkspaceDelete)) ||
+			(effect == EffectWorkspaceRead && (scope == WorkspaceScope || scope == "episode" || scope == "history")) ||
+			(effect == EffectAilangDiscover && (scope == WorkspaceScope || scope == SkillScope)))
+}
