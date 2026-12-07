@@ -215,6 +215,11 @@ func TestAgyHostInitLauncherGateAndStage(t *testing.T) {
 		{"run_command", `{"toolCall":{"name":"run_command"}}`, `"decision":"deny"`},
 		{"write_file", `{"toolCall":{"name":"write_file"}}`, `"decision":"deny"`},
 		{"read_file", `{"toolCall":{"name":"read_file"}}`, `"decision":"deny"`},
+		{"read_file mcp schema world plugin", `{"toolCall":{"name":"read_file","args":{"Path":"/Users/u/.gemini/antigravity-cli/mcp/ailang-world_world/workspace-search.json"}}}`, `"decision":"allow"`},
+		{"read_file mcp schema world", `{"toolCall":{"name":"read_file","args":{"Path":"/Users/u/.gemini/antigravity-cli/mcp/world/ailang-read.json"}}}`, `"decision":"allow"`},
+		{"read_file mcp schema foreign", `{"toolCall":{"name":"read_file","args":{"Path":"/Users/u/.gemini/antigravity-cli/mcp/other/tool.json"}}}`, `"decision":"deny"`},
+		{"read_file mcp schema traversal", `{"toolCall":{"name":"read_file","args":{"Path":"/Users/u/.gemini/antigravity-cli/mcp/ailang-world_world/../secret.json"}}}`, `"decision":"deny"`},
+		{"read_file spilled output", `{"toolCall":{"name":"read_file","args":{"Path":"/Users/u/.gemini/antigravity-cli/brain/conv1/.system_generated/steps/42/output.txt"}}}`, `"decision":"allow"`},
 	} {
 		wrapper := filepath.Join(t.TempDir(), "run-gate")
 		if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nprintf '%s' "+shellQuote(tc.payload)+" | "+shellQuote(gate)+"\n"), 0o700); err != nil {
