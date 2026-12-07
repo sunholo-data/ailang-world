@@ -514,12 +514,12 @@ func runCall(addr string, args []string, stdin io.Reader, stdout, stderr io.Writ
 		return exitUsage
 	}
 	text := res.Content[0].Text
-	if res.IsError {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(text), &fields)
+	if res.IsError && string(fields["ok"]) != "false" {
 		fmt.Fprintf(stderr, "ailang-worldd call: tool reported an error: %s\n", oneLine(text, 400))
 		return exitUsage
 	}
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal([]byte(text), &fields)
 	if *jsonOut {
 		io.WriteString(stdout, text+"\n")
 	} else {
