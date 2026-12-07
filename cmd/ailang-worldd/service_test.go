@@ -499,3 +499,68 @@ func TestHomeServiceInstallPassesThePackageCache(t *testing.T) {
 		t.Fatal("a refused install wrote the plist")
 	}
 }
+
+func TestServiceInstallConnectorsDir(t *testing.T) {
+	t.Run("omitted when unset", func(t *testing.T) {
+		f := newServiceFixture(t)
+		if code, msg := f.run(f.args...); code != 0 {
+			t.Fatalf("%d %s", code, msg)
+		}
+		b, err := os.ReadFile(f.env.paths.Plist)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "--connectors-dir") {
+			t.Fatalf("plist unexpectedly contains --connectors-dir:\n%s", b)
+		}
+	})
+
+	t.Run("included when set", func(t *testing.T) {
+		f := newServiceFixture(t)
+		dir := filepath.Join(f.home, "connectors")
+		if code, msg := f.run(append(append([]string(nil), f.args...), "--connectors-dir", dir)...); code != 0 {
+			t.Fatalf("%d %s", code, msg)
+		}
+		b, err := os.ReadFile(f.env.paths.Plist)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "<string>--connectors-dir</string>\n<string>" + dir + "</string>"
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("plist lacks %q:\n%s", want, b)
+		}
+	})
+
+	t.Run("relative path refused", func(t *testing.T) {
+		f := newServiceFixture(t)
+		code, msg := f.run(append(append([]string(nil), f.args...), "--connectors-dir", "connectors")...)
+		if code != 1 || !strings.Contains(msg, "relative --connectors-dir") {
+			t.Fatalf("relative connectors-dir: %d %s", code, msg)
+		}
+		if _, err := os.Stat(f.env.paths.Plist); err == nil {
+			t.Fatal("a refused install wrote the plist")
+		}
+	})
+
+	t.Run("inside workspace root refused", func(t *testing.T) {
+		for _, sub := range []string{"", "connectors"} {
+			f := newServiceFixture(t)
+			inside := filepath.Join(f.home, "workspaces", sub)
+			code, msg := f.run(append(append([]string(nil), f.args...), "--connectors-dir", inside)...)
+			if code != 1 || !strings.Contains(msg, "unsafe --connectors-dir") {
+				t.Fatalf("connectors-dir inside workspace root (%q): %d %s", inside, code, msg)
+			}
+			if _, err := os.Stat(f.env.paths.Plist); err == nil {
+				t.Fatal("a refused install wrote the plist")
+			}
+		}
+	})
+
+	t.Run("help documents flag", func(t *testing.T) {
+		f := newServiceFixture(t)
+		code, msg := f.run("install", "--help")
+		if code != 0 || !strings.Contains(msg, "[--connectors-dir DIR]") {
+			t.Fatalf("service install --help: %d %s", code, msg)
+		}
+	})
+}
