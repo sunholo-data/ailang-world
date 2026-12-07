@@ -370,6 +370,7 @@ func TestEpisodeReportCostAndRendering(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &repWithCost); err != nil {
 		t.Fatal(err)
 	}
+	wantGrading := 0.01
 	wantCost := &OutcomeCost{
 		TokensIn:       12000,
 		TokensOut:      4500,
@@ -378,7 +379,7 @@ func TestEpisodeReportCostAndRendering(t *testing.T) {
 		ListPriceUSD:   0.1234,
 		BilledUSD:      0.05,
 		BillingSource:  "metered",
-		GradingCostUSD: 0.01,
+		GradingCostUSD: &wantGrading,
 	}
 	if !reflect.DeepEqual(repWithCost.Cost, wantCost) {
 		t.Fatalf("report cost = %+v, want %+v", repWithCost.Cost, wantCost)
@@ -423,14 +424,14 @@ func TestEpisodeReportCostAndRendering(t *testing.T) {
 		repAgg.Cost.TokensCached != 4000 || repAgg.Cost.ModelCalls != 16 ||
 		math.Abs(repAgg.Cost.ListPriceUSD-0.1734) > 1e-9 ||
 		math.Abs(repAgg.Cost.BilledUSD-0.05) > 1e-9 ||
-		math.Abs(repAgg.Cost.GradingCostUSD-0.015) > 1e-9 ||
+		repAgg.Cost.GradingCostUSD == nil || math.Abs(*repAgg.Cost.GradingCostUSD-0.015) > 1e-9 ||
 		repAgg.Cost.BillingSource != "unknown" {
 		t.Fatalf("aggregated cost = %+v", repAgg.Cost)
 	}
 
-	// 4. Empty billing_source renders without empty parentheses.
+	// 4. Empty billing_source renders without empty parentheses; omitted grading_cost_usd renders as "grading unmeasured".
 	gotEmptySrc := costLine(OutcomeCost{TokensIn: 100, TokensOut: 50, ModelCalls: 1, ListPriceUSD: 0.001, BilledUSD: 0.001})
-	if strings.Contains(gotEmptySrc, "()") || !strings.Contains(gotEmptySrc, "billed $0.0010,") {
+	if strings.Contains(gotEmptySrc, "()") || !strings.Contains(gotEmptySrc, "billed $0.0010,") || !strings.Contains(gotEmptySrc, "grading unmeasured") {
 		t.Fatalf("costLine with empty billing_source = %q", gotEmptySrc)
 	}
 }

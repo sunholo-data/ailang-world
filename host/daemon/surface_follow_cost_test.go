@@ -70,6 +70,7 @@ func TestSurfaceFollowEpisodeCostTelemetryPresentAndAbsent(t *testing.T) {
 	mint("cred-ep-nocost", "ep-nocost", now.Unix()-10)
 	_ = w.Close()
 
+	g1, g2 := 0.02, 0.01
 	putTaskOutcomeCost(t, d, "ep-cost", "unit", &OutcomeCost{
 		TokensIn:       10000,
 		TokensCached:   4000,
@@ -77,7 +78,7 @@ func TestSurfaceFollowEpisodeCostTelemetryPresentAndAbsent(t *testing.T) {
 		ModelCalls:     7,
 		ListPriceUSD:   0.30,
 		BilledUSD:      0.28,
-		GradingCostUSD: 0.02,
+		GradingCostUSD: &g1,
 		BillingSource:  "metered",
 	})
 	putTaskOutcomeCost(t, d, "ep-cost", "vet", &OutcomeCost{
@@ -87,7 +88,7 @@ func TestSurfaceFollowEpisodeCostTelemetryPresentAndAbsent(t *testing.T) {
 		ModelCalls:     5,
 		ListPriceUSD:   0.15,
 		BilledUSD:      0.14,
-		GradingCostUSD: 0.01,
+		GradingCostUSD: &g2,
 		BillingSource:  "metered",
 	})
 	// Outcome without cost for ep-nocost must not fabricate a cost object.

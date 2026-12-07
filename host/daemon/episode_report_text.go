@@ -63,8 +63,12 @@ func costLine(c OutcomeCost) string {
 	if c.BillingSource != "" {
 		billed += " (" + c.BillingSource + ")"
 	}
-	return fmt.Sprintf("cost: tokens %d in / %d cached / %d out, %d calls, list $%.4f, billed %s, grading $%.4f",
-		c.TokensIn, c.TokensCached, c.TokensOut, c.ModelCalls, c.ListPriceUSD, billed, c.GradingCostUSD)
+	grading := "unmeasured"
+	if c.GradingCostUSD != nil {
+		grading = fmt.Sprintf("$%.4f", *c.GradingCostUSD)
+	}
+	return fmt.Sprintf("cost: tokens %d in / %d cached / %d out, %d calls, list $%.4f, billed %s, grading %s",
+		c.TokensIn, c.TokensCached, c.TokensOut, c.ModelCalls, c.ListPriceUSD, billed, grading)
 }
 
 // execCacheLine is one exec_cache entry of the report table (row 257).

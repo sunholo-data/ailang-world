@@ -28,10 +28,10 @@ const taskOutcomeV1 = "world/task-outcome/v1"
 // world/episode-report/v1. Fields are declared in json-name order so
 // encoding/json emits sorted keys for canonical outcome payloads.
 type OutcomeCost struct {
-	BilledUSD      float64 `json:"billed_usd"`
-	BillingSource  string  `json:"billing_source"`
-	GradingCostUSD float64 `json:"grading_cost_usd"`
-	ListPriceUSD   float64 `json:"list_price_usd"`
+	BilledUSD      float64  `json:"billed_usd"`
+	BillingSource  string   `json:"billing_source"`
+	GradingCostUSD *float64 `json:"grading_cost_usd,omitempty"`
+	ListPriceUSD   float64  `json:"list_price_usd"`
 	ModelCalls     int     `json:"model_calls"`
 	TokensCached   int64   `json:"tokens_cached"`
 	TokensIn       int64   `json:"tokens_in"`
@@ -62,8 +62,8 @@ func (c *OutcomeCost) Validate() error {
 	if math.IsNaN(c.BilledUSD) || math.IsInf(c.BilledUSD, 0) || c.BilledUSD < 0 {
 		return fmt.Errorf("cost.billed_usd must be finite and >= 0 (got %v)", c.BilledUSD)
 	}
-	if math.IsNaN(c.GradingCostUSD) || math.IsInf(c.GradingCostUSD, 0) || c.GradingCostUSD < 0 {
-		return fmt.Errorf("cost.grading_cost_usd must be finite and >= 0 (got %v)", c.GradingCostUSD)
+	if c.GradingCostUSD != nil && (math.IsNaN(*c.GradingCostUSD) || math.IsInf(*c.GradingCostUSD, 0) || *c.GradingCostUSD < 0) {
+		return fmt.Errorf("cost.grading_cost_usd must be finite and >= 0 (got %v)", *c.GradingCostUSD)
 	}
 	switch c.BillingSource {
 	case "", "metered", "flat-rate", "unknown":
@@ -212,7 +212,14 @@ func (d *Daemon) episodeOutcomeCost(ctx context.Context, episode string, finish 
 		agg.ModelCalls += o.Cost.ModelCalls
 		agg.ListPriceUSD += o.Cost.ListPriceUSD
 		agg.BilledUSD += o.Cost.BilledUSD
-		agg.GradingCostUSD += o.Cost.GradingCostUSD
+		if o.Cost.GradingCostUSD != nil {
+			if agg.GradingCostUSD == nil {
+				v := *o.Cost.GradingCostUSD
+				agg.GradingCostUSD = &v
+			} else {
+				*agg.GradingCostUSD += *o.Cost.GradingCostUSD
+			}
+		}
 		if o.Cost.BillingSource != "" {
 			if agg.BillingSource == "" {
 				agg.BillingSource = o.Cost.BillingSource
