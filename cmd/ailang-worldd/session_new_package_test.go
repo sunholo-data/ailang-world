@@ -24,6 +24,13 @@ func packageReuseFixture(t *testing.T) (episodeFixture, mintOptions) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatal(err)
 	}
+	// The physical review refuses symlinked ancestors, and macOS's default
+	// TMPDIR (/var/folders) sits under the /var -> /private/var link.
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
 	f := newEpisodeFixture(t)
 	var stderr bytes.Buffer
 	if rc := runSessionNew(f.args("ep1", "--grant", "Workspace.Read=worktree:1"),
