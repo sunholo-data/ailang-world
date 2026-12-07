@@ -31,7 +31,7 @@ func (d *Daemon) handleSurfaceConfirmPage(w http.ResponseWriter, r *http.Request
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", confirmIDReason)
 		return
 	}
-	setSurfaceHeaders(w)
+	setSurfaceAppHeaders(w)
 	_, _ = w.Write(surfacepage.ConfirmPage)
 }
 
