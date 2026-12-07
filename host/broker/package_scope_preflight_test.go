@@ -185,6 +185,35 @@ func TestPackageScopeVetoes(t *testing.T) {
 		must(t, err)
 		check(t, in, rel, nil)
 	})
+	t.Run("root-spelling", func(t *testing.T) {
+		// The grant grammar is lowercase, so the alias lives on disk: the grant
+		// names packages/san while the physical directory is Packages/san.
+		worktree, err := filepath.EvalSymlinks(t.TempDir())
+		must(t, err)
+		makeChild(t, filepath.Join(worktree, "Packages/san"), child)
+		root := filepath.Join(worktree, dir)
+		if _, err := os.Lstat(root); os.IsNotExist(err) {
+			t.Skip("case probe: packages did not resolve to Packages on this volume")
+		}
+		t.Log("case probe: packages resolves to Packages")
+		in := packageScopePreflightInput{
+			worktree: worktree, scope: "package:" + dir, moduleRoot: worktree, requestPath: dir + "/" + child,
+			parentIdentity: record(t, filepath.Dir(root)), rootIdentity: record(t, root),
+		}
+		check(t, in, "", packageEntrySpelling)
+	})
+	t.Run("fifo-final", func(t *testing.T) {
+		in, root := fixture(t)
+		must(t, syscall.Mkfifo(filepath.Join(root, "sub/pipe"), 0o600))
+		in.requestPath = dir + "/sub/pipe"
+		check(t, in, "", packageUnverifiedPath)
+	})
+	t.Run("manifested-directory-final", func(t *testing.T) {
+		in, root := fixture(t)
+		makeChild(t, root, "sub/ailang.toml")
+		in.requestPath = dir + "/sub"
+		check(t, in, "", packageNestedBoundary)
+	})
 	t.Run("entry-spelling", func(t *testing.T) {
 		in := in
 		in.requestPath = dir + "/sub/File.ail"
@@ -209,6 +238,10 @@ func TestPackageScopeVetoes(t *testing.T) {
 		{"bare-root", dir, "", packagePathPrefix},
 		{"empty-remainder", dir + "/", "", packagePathPrefix},
 		{"missing-intermediate", dir + "/missing/new.ail", "", packageUnverifiedPath},
+		{"backslash-component", dir + "/sub\\file.ail", "", packagePathSyntax},
+		{"colon-component", dir + "/sub/a:b.ail", "", packagePathSyntax},
+		{"nul-component", dir + "/sub/a\x00.ail", "", packagePathSyntax},
+		{"directory-final", dir + "/sub", "", packageUnverifiedPath},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			in := in
