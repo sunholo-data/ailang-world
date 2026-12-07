@@ -2,18 +2,16 @@ module fixtures/mixed
 
 -- Scratch fixture (row 26 design evidence): one verifiable contract + one
 -- verify-error contract in the same module (the error shape is encerror.ail's:
--- solver_unknown on AILANG v0.64.1, sunholo-data/ailang#2494).
+-- cubic Diophantine non-existence, solver_timeout -> outcome="error", errors=1).
 export func good(x: int) -> int ! {}
 ensures { result == x + 1 }
 tests [ ((1), 2) ]
 { x + 1 }
 
-export func countAllowed(xs: [string]) -> int ! {}
-ensures { result >= 0 }
-tests [ ((["ok", "no", "ok"]), 2) ]
+export func countAllowed(x: int, y: int, z: int) -> bool ! {}
+requires { x > 0 && y > 0 && z > 0 }
+ensures { result == true }
+tests [ ((1, 2, 3), true) ]
 {
-  match xs {
-    [] => 0,
-    x :: rest => (if x == "ok" then 1 else 0) + countAllowed(rest)
-  }
+  x * x * x + y * y * y != z * z * z
 }

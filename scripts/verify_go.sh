@@ -243,7 +243,7 @@ fi
 
 if [ -z "${AILANG_BIN:-}" ]; then
   echo "✗ AILANG_BIN is unset — host/replay and host/verifygate tests would t.Skip() silently and this gate would be false-green." >&2
-  echo "  Export the pinned released v0.64.1 binary, e.g. AILANG_BIN=$HOME/.pinned-ailang/v0.64.1/ailang" >&2
+  echo "  Export the pinned released v1.0.0-rc.4 binary, e.g. AILANG_BIN=$HOME/.pinned-ailang/v1.0.0-rc.4/ailang" >&2
   exit 1
 fi
 
@@ -265,8 +265,8 @@ ver="$("$AILANG_BIN" --version 2>/dev/null)" || {
 # tightening this cannot red CI. The world-package / verifygate pin moved v0.30.0→v0.41.0 on
 # 2026-09-21 (7a262c3, "with the world package").
 ver_tok="$(printf '%s\n' "$ver" | head -1 | awk '{print $2}')"
-if [ "$ver_tok" != 'v0.64.1' ]; then
-  echo "✗ AILANG_BIN=$AILANG_BIN does not report exactly v0.64.1 (got: ${ver_tok:-<none>}) — the world-package / verifygate pin moved to v0.64.1 on 2026-11-29." >&2
+if [ "$ver_tok" != 'v1.0.0-rc.4' ]; then
+  echo "✗ AILANG_BIN=$AILANG_BIN does not report exactly v1.0.0-rc.4 (got: ${ver_tok:-<none>}) — the world-package / verifygate pin moved to v1.0.0-rc.4 on 2026-12-07." >&2
   echo "  A -dirty or -N-g<sha> suffix is a REJECTION, not a match: dev builds are forbidden by CLAUDE.md." >&2
   exit 1
 fi

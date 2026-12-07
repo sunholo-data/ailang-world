@@ -25,6 +25,13 @@
     "errors": 0,
     "results": [
       {
+        "numeric_model": {
+          "float_sort": "Real",
+          "int_sort": "Int",
+          "runtime_equivalence": "not_established",
+          "int_overflow": "reported",
+          "float_nan": "operations_checked"
+        },
         "reason_code": "counterexample",
         "function": "notTwice",
         "status": "counterexample",
@@ -40,7 +47,7 @@
             "value": "1"
           }
         ],
-        "duration": 4646250
+        "duration": 5998959
       }
     ]
   }

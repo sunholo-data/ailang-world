@@ -6,7 +6,7 @@
     "errors": [
       {
         "code": "PAR_EXPORT_REQUIRES_FUNC",
-        "message": "module loading error: failed to load fixtures/loaderror.ail: parse errors in fixtures/loaderror.ail:\nPAR_EXPORT_REQUIRES_FUNC at fixtures/loaderror.ail:4:8: export must be followed by 'func' or 'type', got 'helper'\n\nSuggestion: Use 'export func name(...) { ... }' or 'export type Name = ...'",
+        "message": "module loading error: failed to load fixtures/loaderror.ail: parse errors in fixtures/loaderror.ail:\nPAR_EXPORT_REQUIRES_FUNC at fixtures/loaderror.ail:4:8: export must be followed by 'func', 'type' or (in the import header) 'import', got 'helper'\n\nSuggestion: Use 'export func name(...) { ... }', 'export type Name = ...' or 'export import module/path (Name)'",
         "file": "fixtures/loaderror.ail",
         "line": 4,
         "column": 8

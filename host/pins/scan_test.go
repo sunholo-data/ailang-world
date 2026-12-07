@@ -14,12 +14,13 @@ import (
 	"testing"
 )
 
-// releaseLit is an AILANG release literal. Every World release is v0.N.M, and
-// a dev-build suffix ("v0.30.0-205-g…-dirty") still names its base release.
+// releaseLit is an AILANG release literal. Every World release is vN.M.P or
+// vN.M.P-rc.K, and a dev-build suffix ("v0.30.0-205-g…-dirty") still names its
+// base release.
 // No leading \b: a release glued to a word character ("ailang_v0.41.0") still counts
 // (row 139 M1 judge r1, M9). Digits/dots on either side are excluded so "v0.41.0.1" and
 // "1v0.41.0" are not misread as releases.
-var releaseLit = regexp.MustCompile(`v0\.[0-9]+\.[0-9]+`)
+var releaseLit = regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?`)
 
 // releaseBoundary reports whether s[i:j] is a whole release: no digit or dot touches it
 // on either side. Nothing is consumed, so adjacent releases ("v0.41.0 v0.33.0") all count.

@@ -23,15 +23,14 @@ func TestEmbeddedManifestMatchesCanonical(t *testing.T) {
 	}
 }
 
-// Today's pins, restated independently of the manifest: the four roles row 139
-// M1 put on v0.41.0, all on v0.64.1 since row 275 S2 (D-WORLD-126 amended A -> C),
-// the tool role on v0.64.1 too since the attended tool move of 2026-11-29, and
-// v0.41.0, v0.54.15 (the tool from row 139 D7) and v0.52.1 (the tool from row 135
-// M0) kept as retired history with their assets.
+// Today's pins, restated independently of the manifest: all five exclusive roles
+// moved together to v1.0.0-rc.4 on 2026-12-07 (after v0.64.1 from row 275 S2 on
+// 2026-11-29), and v0.41.0, v0.64.1, v0.54.15 (the tool from row 139 D7) and
+// v0.52.1 (the tool from row 135 M0) are kept as retired history with their assets.
 func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	m := Current()
-	for role, want := range map[string]string{RoleInterpreter: "v0.64.1", RoleProof: "v0.64.1",
-		RoleFrozenCompiler: "v0.64.1", RoleGatePrimary: "v0.64.1", RoleTool: "v0.64.1"} {
+	for role, want := range map[string]string{RoleInterpreter: "v1.0.0-rc.4", RoleProof: "v1.0.0-rc.4",
+		RoleFrozenCompiler: "v1.0.0-rc.4", RoleGatePrimary: "v1.0.0-rc.4", RoleTool: "v1.0.0-rc.4"} {
 		if got := ReleaseFor(role).Release; got != want {
 			t.Errorf("role %s held by %s, want %s", role, got, want)
 		}
@@ -43,31 +42,34 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		retired = append(retired, r.Release)
 	}
-	if strings.Join(observed, " ") != "v0.41.0 v0.64.1 v0.33.0 v0.30.0 v0.60.4" {
+	if strings.Join(observed, " ") != "v0.41.0 v1.0.0-rc.4 v0.64.1 v0.33.0 v0.30.0 v0.60.4" {
 		t.Errorf("observed releases %v", observed)
 	}
-	if strings.Join(retired, " ") != "v0.41.0 v0.54.15 v0.52.1" {
-		t.Errorf("retired releases %v, want [v0.41.0 v0.54.15 v0.52.1] (D7 and row 275 S2: superseded binaries stay in the manifest for history)", retired)
+	if strings.Join(retired, " ") != "v0.41.0 v0.64.1 v0.54.15 v0.52.1" {
+		t.Errorf("retired releases %v, want [v0.41.0 v0.64.1 v0.54.15 v0.52.1] (D7 and row 275 S2: superseded binaries stay in the manifest for history)", retired)
 	}
-	if got := VersionLine(RoleTool); got != "AILANG v0.64.1" {
+	if got := VersionLine(RoleTool); got != "AILANG v1.0.0-rc.4" {
 		t.Errorf("tool version line %q", got)
 	}
-	if r := ReleaseFor(RoleTool); r.Commit != "f43d12e" {
-		t.Errorf("tool commit %q, want f43d12e", r.Commit)
+	if r := ReleaseFor(RoleTool); r.Commit != "a3572ea" {
+		t.Errorf("tool commit %q, want a3572ea", r.Commit)
 	}
 	// The pre-M1 digests (cmd/ailang-worldd/pins.go at c9ff55e), restated, and
 	// the v0.54.15 digests the operator measured from the published release
-	// and checked against its .sha256 files (row 139 D7, 2026-10-17), and the
-	// v0.64.1 digests measured the same way (row 275 S2 and the tool move, 2026-11-29).
+	// and checked against its .sha256 files (row 139 D7, 2026-10-17), the
+	// v0.64.1 digests measured the same way (row 275 S2 and the tool move, 2026-11-29),
+	// and the v1.0.0-rc.4 digests measured the same way (attended 2026-12-07).
 	want := map[string][2]string{
-		"v0.41.0 darwin/arm64":  {"b08f3cdea137222ea8df71c53d1a1353ef7c942fd2a307de5d7a17b8fb598e0b", "1a67b0146858450182f48082299956ea5b08cdf30131979b188b339fcedb5b9f"},
-		"v0.41.0 linux/amd64":   {"fa0045dee577942f91f045b2e52d324d34db6087d31802bdabeb4b30a26faa56", "8e7a275da6f26c38127352518ce7cdf855375dadff49547216ed90790ed25fb5"},
-		"v0.52.1 darwin/arm64":  {"576236fe152e8f6ee614529d2d12d7212b16743b0443e9774fa5f89c8fa7579e", "0dd70a1d00360be0b7b4c667054c71fdc4ea87aa3deb79710cf56f18ffe1a8f5"},
-		"v0.52.1 linux/amd64":   {"c682c30f629ca2305f5b09c49ee2b9d43bf73beb68b095b51e19fc31a46f883f", "97dcd4a51bd4197ef22be05fa0bff7b24591b1c7a2a6a2250413abfbc3070f30"},
-		"v0.54.15 darwin/arm64": {"710945da1baee47fea61bb2eeb9f2018a90c491fa2c6591d5f8dd7ce4e281382", "d821dad0d6e906604182a8b5bb29d60e57c872395ba11ad9e8a7f34e440ac043"},
-		"v0.54.15 linux/amd64":  {"877316981bdbf108dacacafc733720333e718a912e0d215564baa37c4cac4945", "db0f9dac038fbc99212c2d3effc30d1e8a98496c6a481384c1c21a8091ddd63c"},
-		"v0.64.1 darwin/arm64":  {"18ab6a938582689d8cd432793e12188c201d61c3b08c3969f1728aefcfd95f53", "67c2d9b602f8bc73358a69b1d02b56c32800fd4bf7610d2a960f59001949488b"},
-		"v0.64.1 linux/amd64":   {"f6fc21b471238bc2e7ea62535830e006d3455156485512d3dc6bea96c716cbca", "d3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d"},
+		"v0.41.0 darwin/arm64":     {"b08f3cdea137222ea8df71c53d1a1353ef7c942fd2a307de5d7a17b8fb598e0b", "1a67b0146858450182f48082299956ea5b08cdf30131979b188b339fcedb5b9f"},
+		"v0.41.0 linux/amd64":      {"fa0045dee577942f91f045b2e52d324d34db6087d31802bdabeb4b30a26faa56", "8e7a275da6f26c38127352518ce7cdf855375dadff49547216ed90790ed25fb5"},
+		"v0.52.1 darwin/arm64":     {"576236fe152e8f6ee614529d2d12d7212b16743b0443e9774fa5f89c8fa7579e", "0dd70a1d00360be0b7b4c667054c71fdc4ea87aa3deb79710cf56f18ffe1a8f5"},
+		"v0.52.1 linux/amd64":      {"c682c30f629ca2305f5b09c49ee2b9d43bf73beb68b095b51e19fc31a46f883f", "97dcd4a51bd4197ef22be05fa0bff7b24591b1c7a2a6a2250413abfbc3070f30"},
+		"v0.54.15 darwin/arm64":    {"710945da1baee47fea61bb2eeb9f2018a90c491fa2c6591d5f8dd7ce4e281382", "d821dad0d6e906604182a8b5bb29d60e57c872395ba11ad9e8a7f34e440ac043"},
+		"v0.54.15 linux/amd64":     {"877316981bdbf108dacacafc733720333e718a912e0d215564baa37c4cac4945", "db0f9dac038fbc99212c2d3effc30d1e8a98496c6a481384c1c21a8091ddd63c"},
+		"v0.64.1 darwin/arm64":     {"18ab6a938582689d8cd432793e12188c201d61c3b08c3969f1728aefcfd95f53", "67c2d9b602f8bc73358a69b1d02b56c32800fd4bf7610d2a960f59001949488b"},
+		"v0.64.1 linux/amd64":      {"f6fc21b471238bc2e7ea62535830e006d3455156485512d3dc6bea96c716cbca", "d3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d"},
+		"v1.0.0-rc.4 darwin/arm64": {"26508d2d594f47cf7ab86699b45f172858b15ea1a42b70efa0d67aced1b802cf", "770b3c59abfa077b22532b76e1ffd96716906057bb093ac5f00930b4f706c06e"},
+		"v1.0.0-rc.4 linux/amd64":  {"6ae86f8bf8530d5a5caf1d16cc42c8cc397a3626a50ddc25579ae7bec02de0e2", "4cfcb551fd9141d3c4c7a25d3b3b50fcabefc32c9878348e1a0db36e9ff02651"},
 	}
 	n := 0
 	for _, r := range m.Releases {
@@ -186,8 +188,8 @@ func TestParseRefusesMalformedManifests(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		names = append(names, r.Release)
 	}
-	if strings.Join(names, " ") != "v0.41.0 v0.54.15 v0.52.1 v0.33.0" {
-		t.Fatalf("control: retired holders %v, want [v0.41.0 v0.54.15 v0.52.1 v0.33.0]", names)
+	if strings.Join(names, " ") != "v0.41.0 v0.64.1 v0.54.15 v0.52.1 v0.33.0" {
+		t.Fatalf("control: retired holders %v, want [v0.41.0 v0.64.1 v0.54.15 v0.52.1 v0.33.0]", names)
 	}
 }
 
@@ -222,7 +224,7 @@ func TestCIInstallsMatchManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := Current()
-	base := regexp.MustCompile(`base="https://github.com/sunholo-data/ailang/releases/download/(v0\.[0-9]+\.[0-9]+)"`)
+	base := regexp.MustCompile(`base="https://github.com/sunholo-data/ailang/releases/download/(v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)"`)
 	asset := regexp.MustCompile(`"\$base/([a-z0-9.]+\.tar\.gz)"`)
 	var installed []string
 	lines := strings.Split(string(src), "\n")

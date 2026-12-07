@@ -25,9 +25,16 @@
     "errors": 0,
     "results": [
       {
+        "numeric_model": {
+          "float_sort": "Real",
+          "int_sort": "Int",
+          "runtime_equivalence": "not_established",
+          "int_overflow": "reported",
+          "float_nan": "operations_checked"
+        },
         "function": "twicePlusOne",
         "status": "verified",
-        "duration": 4652208,
+        "duration": 4953541,
         "caveats": [
           {
             "kind": "int_overflow",

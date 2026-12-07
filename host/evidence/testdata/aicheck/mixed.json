@@ -25,9 +25,16 @@
     "errors": 1,
     "results": [
       {
+        "numeric_model": {
+          "float_sort": "Real",
+          "int_sort": "Int",
+          "runtime_equivalence": "not_established",
+          "int_overflow": "reported",
+          "float_nan": "operations_checked"
+        },
         "function": "good",
         "status": "verified",
-        "duration": 4540583,
+        "duration": 5795708,
         "caveats": [
           {
             "kind": "int_overflow",
@@ -48,11 +55,18 @@
         ]
       },
       {
-        "reason_code": "solver_unknown",
+        "numeric_model": {
+          "float_sort": "Real",
+          "int_sort": "Int",
+          "runtime_equivalence": "not_established",
+          "int_overflow": "reported",
+          "float_nan": "operations_checked"
+        },
+        "reason_code": "solver_timeout",
         "function": "countAllowed",
         "status": "unknown",
-        "duration": 7148708,
-        "bounded_depth": 2
+        "reason": "solver timeout",
+        "duration": 5012172666
       }
     ]
   }

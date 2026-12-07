@@ -106,8 +106,8 @@ func newSeToolsRig(t *testing.T) *seToolsRig {
 		t.Fatal("AILANG_BIN unset: the se-tools plans must run under the pinned released interpreter; never skip")
 	}
 	out, err := exec.Command(bin, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.64.1") {
-		t.Fatalf("AILANG_BIN %q is not the pinned v0.64.1 interpreter: err=%v output=%q", bin, err, out)
+	if err != nil || !strings.HasPrefix(string(out), "AILANG v1.0.0-rc.4") {
+		t.Fatalf("AILANG_BIN %q is not the pinned v1.0.0-rc.4 interpreter: err=%v output=%q", bin, err, out)
 	}
 	a := archive.New(filepath.Join(t.TempDir(), "world.db"))
 	ref, err := a.Archive(bin)

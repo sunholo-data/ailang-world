@@ -266,20 +266,20 @@ func pinnedChecker(t *testing.T) CheckerConfig {
 	t.Helper()
 	bin := os.Getenv("AILANG_BIN")
 	if bin == "" {
-		t.Fatal("AILANG_BIN unset: the producer's binary arms need the pinned v0.64.1 release; never skip")
+		t.Fatal("AILANG_BIN unset: the producer's binary arms need the pinned v1.0.0-rc.4 release; never skip")
 	}
 	out, err := exec.Command(bin, "--version").Output()
 	if err != nil {
 		t.Fatalf("pinned binary --version: %v", err)
 	}
-	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v0.64.1" {
-		t.Fatalf("AILANG_BIN reports %q; want AILANG v0.64.1", line)
+	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v1.0.0-rc.4" {
+		t.Fatalf("AILANG_BIN reports %q; want AILANG v1.0.0-rc.4", line)
 	}
 	data, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return CheckerConfig{ExecPath: bin, Compiler: hashref.SumSHA256(data), CompilerVersion: "AILANG v0.64.1"}
+	return CheckerConfig{ExecPath: bin, Compiler: hashref.SumSHA256(data), CompilerVersion: "AILANG v1.0.0-rc.4"}
 }
 
 func pinnedProducer(t *testing.T, execTimeout time.Duration, maxOut int64) *Producer {
@@ -420,8 +420,8 @@ func TestProducerRefutesWrongCompilerVersion(t *testing.T) {
 	wrong := checker
 	wrong.CompilerVersion = "AILANG v9.9.9"
 	err := producerFor(t, wrong).verifyTool(ctx)
-	if !errors.Is(err, ErrUntrustedTool) || !strings.Contains(err.Error(), "AILANG v0.64.1") || !strings.Contains(err.Error(), "AILANG v9.9.9") {
-		t.Fatalf("a wrong version pin must name both lines: want ErrUntrustedTool with v0.64.1 and v9.9.9; got %v", err)
+	if !errors.Is(err, ErrUntrustedTool) || !strings.Contains(err.Error(), "AILANG v1.0.0-rc.4") || !strings.Contains(err.Error(), "AILANG v9.9.9") {
+		t.Fatalf("a wrong version pin must name both lines: want ErrUntrustedTool with v1.0.0-rc.4 and v9.9.9; got %v", err)
 	}
 	if err := producerFor(t, checker).verifyTool(ctx); err != nil {
 		t.Fatalf("control: the correct version must pass: %v", err)

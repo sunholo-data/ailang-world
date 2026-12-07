@@ -19,7 +19,7 @@ func pinnedAilang(t *testing.T) string {
 		t.Fatal("AILANG_BIN unset: never skip")
 	}
 	out, err := exec.Command(bin, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(out), "AILANG v0.64.1") {
+	if err != nil || !strings.HasPrefix(string(out), "AILANG v1.0.0-rc.4") {
 		t.Fatalf("pinned binary unusable: %v %q", err, out)
 	}
 	return bin

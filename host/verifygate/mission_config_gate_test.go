@@ -174,7 +174,7 @@ fi
 	}
 	writeFile(t, filepath.Join(root, "design_docs", "world-mission.md"), []byte(ledger), 0o644)
 	if controlledStop {
-		shim := "#!/bin/sh\nif [ \"${1:-}\" = --version ]; then echo 'AILANG v0.64.1'; exit 0; fi\nexit 0\n"
+		shim := "#!/bin/sh\nif [ \"${1:-}\" = --version ]; then echo 'AILANG v1.0.0-rc.4'; exit 0; fi\nexit 0\n"
 		writeFile(t, filepath.Join(root, "bin", "ailang"), []byte(shim), 0o755)
 		for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"}} {
 			rc, out, timedOut := runMissionCommand(t, root, missionEnv(), "git", args...)
@@ -453,7 +453,7 @@ func requireVerifyGoProductSequence(t *testing.T, label, src string, repaired bo
 	if repaired {
 		missionBanner = `echo "── World mission-input gate (decision ledger)"`
 		missionAnchor = `check_mission_config`
-		verTokAnchor = `if [ "$ver_tok" != 'v0.64.1' ]; then`
+		verTokAnchor = `if [ "$ver_tok" != 'v1.0.0-rc.4' ]; then`
 	}
 	// The evidence manifest count moves with each row-26 milestone, so the
 	// repaired arm tracks the live script and the historical fixture stays at 37.
