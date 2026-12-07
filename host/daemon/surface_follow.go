@@ -38,32 +38,65 @@ type surfaceFollow struct {
 }
 
 func newSurfaceFollow(cfg Config, root string) (*surfaceFollow, error) {
-	if cfg.SurfaceFollow == "" {
+	if cfg.SurfaceIndex != "" {
+		return nil, nil
+	}
+	if cfg.SurfaceFollow == "" && cfg.PresetsDir == "" {
 		return nil, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Errorf("surface follow refused: cannot resolve home; next: ailang-worldd serve --help")
+		if cfg.SurfaceFollow != "" {
+			return nil, fmt.Errorf("surface follow refused: cannot resolve home; next: ailang-worldd serve --help")
+		}
+		home = ""
 	}
 	var roots []string
 	if root != "" {
 		roots = []string{root}
 	}
-	config, err := surfacefollow.LoadConfig(cfg.SurfaceFollow, surfacefollow.LoadOptions{Home: home, ForbiddenRoots: roots})
-	if err != nil {
-		return nil, err
-	}
-	path := cfg.SurfaceFollow
-	if strings.HasPrefix(path, "~/") {
-		path = filepath.Join(home, path[2:])
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("surface follow refused: cannot read config bytes; next: ailang-worldd serve --help")
+	var (
+		config surfacefollow.Config
+		data   []byte
+	)
+	if cfg.SurfaceFollow != "" {
+		config, err = surfacefollow.LoadConfig(cfg.SurfaceFollow, surfacefollow.LoadOptions{Home: home, ForbiddenRoots: roots})
+		if err != nil {
+			return nil, err
+		}
+		path := cfg.SurfaceFollow
+		if strings.HasPrefix(path, "~/") {
+			path = filepath.Join(home, path[2:])
+		}
+		data, err = os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("surface follow refused: cannot read config bytes; next: ailang-worldd serve --help")
+		}
+	} else {
+		config = surfacefollow.Config{Schema: surfacefollow.ConfigSchema}
 	}
 	stateDir, err := canonicalStateDir(cfg.DBPath)
 	if err != nil {
-		return nil, fmt.Errorf("surface follow refused: cannot resolve state directory; next: ailang-worldd serve --help")
+		if cfg.SurfaceFollow != "" {
+			return nil, fmt.Errorf("surface follow refused: cannot resolve state directory; next: ailang-worldd serve --help")
+		}
+		return nil, nil
+	}
+	if cfg.PresetsDir != "" {
+		cacheDir := filepath.Join(stateDir, "surface-follow")
+		auto := discoverPresetFollowRepos(cfg.PresetsDir, home, cacheDir, config.Repos)
+		if len(auto) > 0 {
+			config.Repos = append(config.Repos, auto...)
+			if len(config.Repos) > maxFollowRepos {
+				config.Repos = config.Repos[:maxFollowRepos]
+			}
+			if merged, err := json.Marshal(config); err == nil {
+				data = merged
+			}
+		}
+	}
+	if len(config.Repos) == 0 {
+		return nil, nil
 	}
 	p, err := surfacefollow.NewPublisher(config, data, stateDir, roots, resolveErrorLog(cfg.ErrorLog))
 	if err != nil {
