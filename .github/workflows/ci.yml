@@ -74,15 +74,15 @@ jobs:
       # also fails that gate's own package-test step (measured on the rig: "5 properties never
       # ran (no generator)"). This installs the pin to a SEPARATE path and hands it to that leg
       # alone via WORLD_PKG_AILANG_BIN, leaving PATH `ailang` — and thus legs 1-2 — untouched.
-      - name: Install PINNED v1.0.0-rc.4 ailang for the world-package leg only
+      - name: Install PINNED v1.0.0-rc.5 ailang for the world-package leg only
         run: |
           set -euo pipefail
-          # v1.0.0-rc.4 since 2026-12-07 (attended): world/core@0.1.4 re-projects
+          # v1.0.0-rc.5 since 2026-12-07 (attended): world/core@0.1.4 re-projects
           # byte-identically on it (contentHash, interfaceHash, interfaceHashV2,
           # tarball), so only the golden's compilerVersion moved. Before that, v0.64.1
           # since 2026-11-29 (row 275 S2, D-WORLD-126 amended A -> C), and v0.41.0 since
           # 2026-09-21.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.4"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.5"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -102,8 +102,8 @@ jobs:
           pinned_ver="$("$HOME/.pinned-ailang/ailang" --version)"
           echo "$pinned_ver"
           case "$pinned_ver" in
-            *'AILANG v1.0.0-rc.4'*) ;;
-            *) echo "✗ pinned world-package binary is not v1.0.0-rc.4" >&2; exit 1 ;;
+            *'AILANG v1.0.0-rc.5'*) ;;
+            *) echo "✗ pinned world-package binary is not v1.0.0-rc.5" >&2; exit 1 ;;
           esac
           echo "WORLD_PKG_AILANG_BIN=$HOME/.pinned-ailang/ailang" >> "$GITHUB_ENV"
 
@@ -157,7 +157,7 @@ jobs:
             grep -qE -- "^ *--- PASS: $t " "$log" || { echo "::error::$t did not PASS (SKIP?)"; exit 1; }
           done
 
-      - name: Install PINNED v1.0.0-rc.4 ailang (AILANG_BIN — one pin, current AILANG)
+      - name: Install PINNED v1.0.0-rc.5 ailang (AILANG_BIN — one pin, current AILANG)
         run: |
           set -euo pipefail
           # ONE pin, and it tracks current AILANG. World was pinned to v0.30.0 because the
@@ -171,14 +171,14 @@ jobs:
           # world eleven releases of drift against the language it exists to exercise.
           # MEASURED AGAIN 2026-11-29 (row 275 S2): the goldens reproduce byte-exactly under
           # v0.64.1 too (15/15, control 13 SKIPs), and every role moved there together.
-          # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.4.
+          # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.5.
           #
           # Pin the TAG, not `latest`: a silent bump is how a goldens mismatch or a
           # world-package hash break arrives without a red step naming it. Moving this pin
           # is a deliberate edit, and host/replay re-verifies the goldens on the new tag.
           # Without AILANG_BIN, host/replay's pinnedBinary and verifygate's requirePinned
           # t.Skip() and CI is false-green — hence the loud assert below.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.4"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.5"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -196,8 +196,8 @@ jobs:
           ver="$("$HOME/.local/bin/ailang" --version)"
           echo "$ver"
           case "$ver" in
-            *'AILANG v1.0.0-rc.4'*) ;;
-            *) echo "✗ AILANG_BIN is not v1.0.0-rc.4" >&2; exit 1 ;;
+            *'AILANG v1.0.0-rc.5'*) ;;
+            *) echo "✗ AILANG_BIN is not v1.0.0-rc.5" >&2; exit 1 ;;
           esac
           echo "AILANG_BIN=$HOME/.local/bin/ailang" >> "$GITHUB_ENV"
 
@@ -427,25 +427,25 @@ jobs:
       # FLOOR_REQUIRE_TOOL=1 turns a missing binary into a red, not a skip. Besides the release's own
       # .sha256, the tarball and the extracted binary are checked against the manifest's linux/amd64
       # digests (host/pins TestCIInstallsMatchManifest binds them).
-      - name: Install PINNED v1.0.0-rc.4 ailang tool binary (floor grader $TOOL)
+      - name: Install PINNED v1.0.0-rc.5 ailang tool binary (floor grader $TOOL)
         run: &install_verified_ailang_tool |
           set -euo pipefail
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.4"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.5"
           curl -fsSL -o tool.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o tool.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           echo "$(cut -d' ' -f1 tool.tar.gz.sha256)  tool.tar.gz" | sha256sum -c -
-          echo "6ae86f8bf8530d5a5caf1d16cc42c8cc397a3626a50ddc25579ae7bec02de0e2  tool.tar.gz" | sha256sum -c -
-          dir="$HOME/.pinned-ailang-tools/v1.0.0-rc.4"
+          echo "15a3bd204cbb8005b316aa05d0eb82f66be6706a13ad81951fff059a8af6deb0  tool.tar.gz" | sha256sum -c -
+          dir="$HOME/.pinned-ailang-tools/v1.0.0-rc.5"
           mkdir -p "$dir"
           tar -xzf tool.tar.gz -C "$dir" ailang
           chmod +x "$dir/ailang"
-          echo "4cfcb551fd9141d3c4c7a25d3b3b50fcabefc32c9878348e1a0db36e9ff02651  $dir/ailang" | sha256sum -c -
+          echo "e1326c67a356616f0d715dd1859a86313e9f6cc392e3723480698322b70ffea9  $dir/ailang" | sha256sum -c -
           # no pipe (see the SIGPIPE note on the world-package install above)
           tool_ver="$("$dir/ailang" --version)"
           echo "$tool_ver"
           case "$tool_ver" in
-            *'AILANG v1.0.0-rc.4'*) ;;
-            *) echo "✗ floor tool binary is not v1.0.0-rc.4" >&2; exit 1 ;;
+            *'AILANG v1.0.0-rc.5'*) ;;
+            *) echo "✗ floor tool binary is not v1.0.0-rc.5" >&2; exit 1 ;;
           esac
           echo "WORLD_PINNED_TOOL_BIN=$dir/ailang" >> "$GITHUB_ENV"
 
@@ -483,7 +483,7 @@ jobs:
           go version
           go env GOVERSION
 
-      - name: Install PINNED v1.0.0-rc.4 ailang (AILANG_BIN — one pin, current AILANG)
+      - name: Install PINNED v1.0.0-rc.5 ailang (AILANG_BIN — one pin, current AILANG)
         run: |
           set -euo pipefail
           # ONE pin, and it tracks current AILANG. World was pinned to v0.30.0 because the
@@ -497,14 +497,14 @@ jobs:
           # world eleven releases of drift against the language it exists to exercise.
           # MEASURED AGAIN 2026-11-29 (row 275 S2): the goldens reproduce byte-exactly under
           # v0.64.1 too (15/15, control 13 SKIPs), and every role moved there together.
-          # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.4.
+          # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.5.
           #
           # Pin the TAG, not `latest`: a silent bump is how a goldens mismatch or a
           # world-package hash break arrives without a red step naming it. Moving this pin
           # is a deliberate edit, and host/replay re-verifies the goldens on the new tag.
           # Without AILANG_BIN, host/replay's pinnedBinary and verifygate's requirePinned
           # t.Skip() and CI is false-green — hence the loud assert below.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.4"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.0.0-rc.5"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -522,8 +522,8 @@ jobs:
           ver="$("$HOME/.local/bin/ailang" --version)"
           echo "$ver"
           case "$ver" in
-            *'AILANG v1.0.0-rc.4'*) ;;
-            *) echo "✗ AILANG_BIN is not v1.0.0-rc.4" >&2; exit 1 ;;
+            *'AILANG v1.0.0-rc.5'*) ;;
+            *) echo "✗ AILANG_BIN is not v1.0.0-rc.5" >&2; exit 1 ;;
           esac
           echo "AILANG_BIN=$HOME/.local/bin/ailang" >> "$GITHUB_ENV"
 

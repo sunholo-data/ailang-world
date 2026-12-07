@@ -50,7 +50,7 @@ func cliSeBins(t *testing.T) (string, string) {
 	t.Helper()
 	interp, tool := os.Getenv("AILANG_BIN"), os.Getenv(toolBinEnvVar)
 	if interp == "" || tool == "" {
-		t.Skipf("the CLI se-tools e2e needs both real binaries: AILANG_BIN (pinned AILANG v1.0.0-rc.4) and %s (%s); "+
+		t.Skipf("the CLI se-tools e2e needs both real binaries: AILANG_BIN (pinned AILANG v1.0.0-rc.5) and %s (%s); "+
 			"AILANG_BIN set=%t, %s set=%t; skipping", toolBinEnvVar, daemon.ToolBinaryRelease, interp != "", toolBinEnvVar, tool != "")
 	}
 	return interp, tool

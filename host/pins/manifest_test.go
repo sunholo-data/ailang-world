@@ -24,13 +24,13 @@ func TestEmbeddedManifestMatchesCanonical(t *testing.T) {
 }
 
 // Today's pins, restated independently of the manifest: all five exclusive roles
-// moved together to v1.0.0-rc.4 on 2026-12-07 (after v0.64.1 from row 275 S2 on
+// moved together to v1.0.0-rc.5 on 2026-12-07 (after v0.64.1 from row 275 S2 on
 // 2026-11-29), and v0.41.0, v0.64.1, v0.54.15 (the tool from row 139 D7) and
 // v0.52.1 (the tool from row 135 M0) are kept as retired history with their assets.
 func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	m := Current()
-	for role, want := range map[string]string{RoleInterpreter: "v1.0.0-rc.4", RoleProof: "v1.0.0-rc.4",
-		RoleFrozenCompiler: "v1.0.0-rc.4", RoleGatePrimary: "v1.0.0-rc.4", RoleTool: "v1.0.0-rc.4"} {
+	for role, want := range map[string]string{RoleInterpreter: "v1.0.0-rc.5", RoleProof: "v1.0.0-rc.5",
+		RoleFrozenCompiler: "v1.0.0-rc.5", RoleGatePrimary: "v1.0.0-rc.5", RoleTool: "v1.0.0-rc.5"} {
 		if got := ReleaseFor(role).Release; got != want {
 			t.Errorf("role %s held by %s, want %s", role, got, want)
 		}
@@ -42,23 +42,23 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		retired = append(retired, r.Release)
 	}
-	if strings.Join(observed, " ") != "v0.41.0 v1.0.0-rc.4 v0.64.1 v0.33.0 v0.30.0 v0.60.4" {
+	if strings.Join(observed, " ") != "v0.41.0 v1.0.0-rc.5 v1.0.0-rc.4 v0.64.1 v0.33.0 v0.30.0 v0.60.4" {
 		t.Errorf("observed releases %v", observed)
 	}
-	if strings.Join(retired, " ") != "v0.41.0 v0.64.1 v0.54.15 v0.52.1" {
-		t.Errorf("retired releases %v, want [v0.41.0 v0.64.1 v0.54.15 v0.52.1] (D7 and row 275 S2: superseded binaries stay in the manifest for history)", retired)
+	if strings.Join(retired, " ") != "v0.41.0 v1.0.0-rc.4 v0.64.1 v0.54.15 v0.52.1" {
+		t.Errorf("retired releases %v, want [v0.41.0 v1.0.0-rc.4 v0.64.1 v0.54.15 v0.52.1] (D7 and row 275 S2: superseded binaries stay in the manifest for history)", retired)
 	}
-	if got := VersionLine(RoleTool); got != "AILANG v1.0.0-rc.4" {
+	if got := VersionLine(RoleTool); got != "AILANG v1.0.0-rc.5" {
 		t.Errorf("tool version line %q", got)
 	}
-	if r := ReleaseFor(RoleTool); r.Commit != "a3572ea" {
-		t.Errorf("tool commit %q, want a3572ea", r.Commit)
+	if r := ReleaseFor(RoleTool); r.Commit != "109f119" {
+		t.Errorf("tool commit %q, want 109f119", r.Commit)
 	}
 	// The pre-M1 digests (cmd/ailang-worldd/pins.go at c9ff55e), restated, and
 	// the v0.54.15 digests the operator measured from the published release
 	// and checked against its .sha256 files (row 139 D7, 2026-10-17), the
 	// v0.64.1 digests measured the same way (row 275 S2 and the tool move, 2026-11-29),
-	// and the v1.0.0-rc.4 digests measured the same way (attended 2026-12-07).
+	// and the v1.0.0-rc.5 digests measured the same way (attended 2026-12-07).
 	want := map[string][2]string{
 		"v0.41.0 darwin/arm64":     {"b08f3cdea137222ea8df71c53d1a1353ef7c942fd2a307de5d7a17b8fb598e0b", "1a67b0146858450182f48082299956ea5b08cdf30131979b188b339fcedb5b9f"},
 		"v0.41.0 linux/amd64":      {"fa0045dee577942f91f045b2e52d324d34db6087d31802bdabeb4b30a26faa56", "8e7a275da6f26c38127352518ce7cdf855375dadff49547216ed90790ed25fb5"},
@@ -70,6 +70,8 @@ func TestCurrentManifestIsTodaysPins(t *testing.T) {
 		"v0.64.1 linux/amd64":      {"f6fc21b471238bc2e7ea62535830e006d3455156485512d3dc6bea96c716cbca", "d3fc8b1f8c14ca5c5724eca8241854b5b0a36be157b25a7bbfbffa735126b07d"},
 		"v1.0.0-rc.4 darwin/arm64": {"26508d2d594f47cf7ab86699b45f172858b15ea1a42b70efa0d67aced1b802cf", "770b3c59abfa077b22532b76e1ffd96716906057bb093ac5f00930b4f706c06e"},
 		"v1.0.0-rc.4 linux/amd64":  {"6ae86f8bf8530d5a5caf1d16cc42c8cc397a3626a50ddc25579ae7bec02de0e2", "4cfcb551fd9141d3c4c7a25d3b3b50fcabefc32c9878348e1a0db36e9ff02651"},
+		"v1.0.0-rc.5 darwin/arm64": {"580ff069dcef4cab05d79b416bd91977e7bd50f4f42bcfd17c2ad00401c75e1a", "7e01f825fbd2e1dc56b7e1b57cff20a1ec12f1be43d935adb5c7770012a1667b"},
+		"v1.0.0-rc.5 linux/amd64":  {"15a3bd204cbb8005b316aa05d0eb82f66be6706a13ad81951fff059a8af6deb0", "e1326c67a356616f0d715dd1859a86313e9f6cc392e3723480698322b70ffea9"},
 	}
 	n := 0
 	for _, r := range m.Releases {
@@ -188,8 +190,8 @@ func TestParseRefusesMalformedManifests(t *testing.T) {
 	for _, r := range m.Holders(RoleRetired) {
 		names = append(names, r.Release)
 	}
-	if strings.Join(names, " ") != "v0.41.0 v0.64.1 v0.54.15 v0.52.1 v0.33.0" {
-		t.Fatalf("control: retired holders %v, want [v0.41.0 v0.64.1 v0.54.15 v0.52.1 v0.33.0]", names)
+	if strings.Join(names, " ") != "v0.41.0 v1.0.0-rc.4 v0.64.1 v0.54.15 v0.52.1 v0.33.0" {
+		t.Fatalf("control: retired holders %v, want [v0.41.0 v1.0.0-rc.4 v0.64.1 v0.54.15 v0.52.1 v0.33.0]", names)
 	}
 }
 

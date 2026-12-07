@@ -44,7 +44,7 @@ const seToolsManifest = "../../packages/se-tools/transitions.json"
 
 // The two measured releases this e2e runs on.
 var (
-	seInterpreterRelease = "AILANG v1.0.0-rc.4"
+	seInterpreterRelease = "AILANG v1.0.0-rc.5"
 	seToolRelease        = ToolBinaryRelease
 )
 

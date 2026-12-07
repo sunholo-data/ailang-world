@@ -4,10 +4,10 @@
 # failure: a refuted or erroring module is a fixture too.
 set -euo pipefail
 cd "$(dirname "$0")"
-BIN="${AILANG_BIN:?AILANG_BIN must name the pinned v1.0.0-rc.4 binary}"
+BIN="${AILANG_BIN:?AILANG_BIN must name the pinned v1.0.0-rc.5 binary}"
 ver="$("$BIN" --version 2>/dev/null | head -1)"
-if [ "$ver" != "AILANG v1.0.0-rc.4" ]; then
-  echo "regen.sh: pinned binary reports '$ver'; want 'AILANG v1.0.0-rc.4'" >&2
+if [ "$ver" != "AILANG v1.0.0-rc.5" ]; then
+  echo "regen.sh: pinned binary reports '$ver'; want 'AILANG v1.0.0-rc.5'" >&2
   exit 1
 fi
 scratch="$(mktemp -d)"
