@@ -1,5 +1,6 @@
 (function () {
   const resourcesEl = document.getElementById('resources');
+  const directoryEl = document.getElementById('directory');
   const presetsEl = document.getElementById('presets');
   const profilesEl = document.getElementById('profiles');
   const statusEl = document.getElementById('status');
@@ -301,14 +302,126 @@
     resourcesEl.appendChild(errCard);
   }
 
+  function renderDirectory(data) {
+    if (!directoryEl) return;
+    directoryEl.textContent = '';
+    if (!data) {
+      const card = el('div', 'card');
+      card.appendChild(el('div', 'meta', 'Directory catalog unavailable.'));
+      directoryEl.appendChild(card);
+      return;
+    }
+
+    const apps = Array.isArray(data.apps) ? data.apps : [];
+    const connectors = Array.isArray(data.connectors) ? data.connectors : [];
+    const packages = Array.isArray(data.packages) ? data.packages : [];
+    const pkgsTruncated = Boolean(data.truncated && data.truncated.packages);
+
+    // 1. Installed World Apps
+    const appsCard = el('div', 'card');
+    const appsHead = el('div', 'row');
+    appsHead.appendChild(el('span', 'title', 'Installed Apps'));
+    appsHead.appendChild(el('span', apps.length ? 'pill ok' : 'pill', apps.length + ' installed'));
+    appsCard.appendChild(appsHead);
+    if (!apps.length) {
+      appsCard.appendChild(el('div', 'meta', 'No World Apps installed.'));
+    } else {
+      for (const app of apps) {
+        const item = el('div', 'item');
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'item-name', app.title || app.name));
+        const pills = el('div', 'pills');
+        if (app.version) pills.appendChild(el('span', 'pill', 'v' + app.version));
+        if (app.state) pills.appendChild(el('span', app.launchable ? 'pill ok' : 'pill', app.state));
+        if (app.agent) pills.appendChild(el('span', 'pill', app.agent));
+        if (app.mode) pills.appendChild(el('span', 'pill', app.mode));
+        row.appendChild(pills);
+        item.appendChild(row);
+        if (app.description) {
+          item.appendChild(el('div', 'meta', app.description));
+        }
+        const metaParts = [];
+        if (app.name && app.title && app.title !== app.name) metaParts.push(app.name);
+        if (app.inputs_summary) metaParts.push('inputs: ' + app.inputs_summary);
+        if (app.outputs_summary) metaParts.push('outputs: ' + app.outputs_summary);
+        if (metaParts.length) {
+          item.appendChild(el('div', 'meta', metaParts.join(' · ')));
+        }
+        appsCard.appendChild(item);
+      }
+    }
+    directoryEl.appendChild(appsCard);
+
+    // 2. Active MCP Connectors
+    const connCard = el('div', 'card');
+    const connHead = el('div', 'row');
+    connHead.appendChild(el('span', 'title', 'Active MCP Connectors'));
+    connHead.appendChild(el('span', connectors.length ? 'pill ok' : 'pill', connectors.length + ' configured'));
+    connCard.appendChild(connHead);
+    if (!connectors.length) {
+      connCard.appendChild(el('div', 'meta', 'No MCP connectors configured.'));
+    } else {
+      for (const conn of connectors) {
+        const item = el('div', 'item');
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'item-name', conn.name));
+        const pills = el('div', 'pills');
+        if (conn.transport) pills.appendChild(el('span', 'pill', conn.transport));
+        if (conn.command_summary && conn.command_summary !== conn.transport) {
+          pills.appendChild(el('span', 'pill', conn.command_summary));
+        }
+        pills.appendChild(el('span', 'pill ok', (conn.tool_count || 0) + ' tools'));
+        row.appendChild(pills);
+        item.appendChild(row);
+        if (Array.isArray(conn.tools) && conn.tools.length) {
+          const toolPills = el('div', 'pills');
+          for (const t of conn.tools) {
+            toolPills.appendChild(el('span', 'pill', t));
+          }
+          item.appendChild(toolPills);
+        }
+        connCard.appendChild(item);
+      }
+    }
+    directoryEl.appendChild(connCard);
+
+    // 3. Reusable AILANG Packages
+    const pkgCard = el('div', 'card');
+    const pkgHead = el('div', 'row');
+    pkgHead.appendChild(el('span', 'title', 'Reusable AILANG Packages'));
+    pkgHead.appendChild(el('span', packages.length ? 'pill ok' : 'pill', packages.length + (pkgsTruncated ? '+' : '') + ' packages'));
+    pkgCard.appendChild(pkgHead);
+    if (!packages.length) {
+      pkgCard.appendChild(el('div', 'meta', 'No cached AILANG packages configured.'));
+    } else {
+      for (const pkg of packages) {
+        const item = el('div', 'item');
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'item-name', pkg.name));
+        if (pkg.version) {
+          const pills = el('div', 'pills');
+          pills.appendChild(el('span', 'pill', 'v' + pkg.version));
+          row.appendChild(pills);
+        }
+        item.appendChild(row);
+        if (pkg.description) {
+          item.appendChild(el('div', 'meta', pkg.description));
+        }
+        pkgCard.appendChild(item);
+      }
+    }
+    directoryEl.appendChild(pkgCard);
+  }
+
   async function load() {
     statusEl.textContent = 'Loading…';
     try {
-      const [presRes, profRes, alRes, resRes] = await Promise.all([
+      const [presRes, profRes, alRes, resRes, dirRes] = await Promise.all([
         fetch('/surface/presets.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/profiles.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/allowances.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/resources.json', { cache: 'no-store', credentials: 'omit' }),
+        fetch('/surface/directory.json', { cache: 'no-store', credentials: 'omit' }),
       ]);
       if (!presRes.ok || !profRes.ok) {
         throw new Error('HTTP ' + presRes.status + '/' + profRes.status);
@@ -316,6 +429,7 @@
       const [presData, profData] = await Promise.all([presRes.json(), profRes.json()]);
       const alData = alRes.ok ? await alRes.json() : { allowances: [], passkeys: [] };
       const resData = resRes.ok ? await resRes.json() : null;
+      const dirData = dirRes.ok ? await dirRes.json() : null;
       const profiles = profData.profiles || [];
       const presets = presData.presets || [];
       const allowances = alData.allowances || [];
@@ -329,6 +443,7 @@
         allowanceByPreset.set(a.preset_name, a);
       }
       renderResources(resData);
+      renderDirectory(dirData);
       renderPresets(presets, byName, allowanceByPreset, passkeyGroup);
       renderProfiles(profiles);
       statusEl.textContent = presets.length + ' presets · ' + allowances.length + ' active allowances · ' + profiles.length + ' profiles';

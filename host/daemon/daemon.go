@@ -1228,6 +1228,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
 	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
 	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
+	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory))  // W3-3: unified component & app directory
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
 	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))           // row 269 Phase 1: Repos & Presets UI
