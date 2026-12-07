@@ -1,0 +1,85 @@
+package broker
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// packageScopeTool stages one trusted package binding and its private policy and
+// cache paths. Only the handler is cached; each operation gets a fresh preflight.
+type packageScopeTool struct {
+	binding packageScopePreflightInput
+	config  AilangToolConfig
+	mu      sync.Mutex
+	handler *AilangToolHandler
+}
+
+var packageFileKeys = map[string][]string{
+	"write":  {"op", "path", "content"},
+	"edit":   {"op", "path", "old_text", "new_text"},
+	"delete": {"op", "path"},
+}
+
+func (s *packageScopeTool) execute(ctx context.Context, effect string, payload []byte) ([]byte, error) {
+	fields, err := decodeExecLongObject(payload) // Rejects duplicate keys and trailing data.
+	if err != nil {
+		return nil, err
+	}
+	var op string
+	if err := json.Unmarshal(fields["op"], &op); err != nil || packageFileKeys[op] == nil || !slices.Contains(fixedToolOps[effect], op) {
+		return nil, fmt.Errorf("broker: invalid package file operation for %q", effect)
+	}
+	in := s.binding
+	keys := packageFileKeys[op]
+	if len(fields) != len(keys) || json.Unmarshal(fields["path"], &in.requestPath) != nil {
+		return nil, fmt.Errorf("broker: unexpected fields for package %s", op)
+	}
+	for _, key := range keys {
+		if raw := fields[key]; len(raw) == 0 || raw[0] != '"' {
+			return nil, fmt.Errorf("broker: package %s requires string field %q", op, key)
+		}
+	}
+	remainder, err := preflightPackageScope(in)
+	if err != nil {
+		return nil, err
+	}
+	fields["path"], _ = json.Marshal(remainder)
+	body, _ := json.Marshal(fields) // All fields contain validated JSON.
+	h, err := s.scopedHandler(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return h.policyTool(ctx, body)
+}
+
+func (s *packageScopeTool) scopedHandler(ctx context.Context) (*AilangToolHandler, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handler != nil {
+		return s.handler, nil
+	}
+	dir := strings.TrimPrefix(s.binding.scope, "package:")
+	cfg := s.config
+	cfg.Root = filepath.Join(s.binding.worktree, filepath.FromSlash(dir))
+	cfg.Protected = RebaseProtectedForSandbox(s.binding.protected, dir)
+	for _, path := range []string{cfg.PolicyPath, cfg.CacheDir} {
+		if err := CheckPolicyOutsideRoot(path, s.binding.worktree); err != nil {
+			return nil, err
+		}
+	}
+	policy, err := RenderEpisodePolicy(cfg.Root, cfg.Protected)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(cfg.PolicyPath, policy, 0o600); err != nil {
+		return nil, err
+	}
+	s.handler, err = NewAilangToolHandler(ctx, cfg)
+	return s.handler, err
+}

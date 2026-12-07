@@ -637,7 +637,10 @@ jobs:
               TestDemoSeedApprovalPacket/extra-effect-refused \
               TestDemoSeedWhyNamedLinks/real-stack \
               TestDemoSeedManifestReferences/real-stack \
-              TestDemoSeedRosterKindMismatchRefuses/real-store; do
+              TestDemoSeedRosterKindMismatchRefuses/real-store \
+              TestPackageScopedFileOps \
+              TestPackageScopedFileOps/rebase \
+              TestPackageScopedFileOps/child-reply; do
             if ! grep -Eq -- "^ *--- PASS: $test_name [(]" "$log" ||
                grep -Eq -- "^ *--- SKIP: $test_name [(]" "$log"; then
               echo "::error::$test_name did not PASS without SKIP"
