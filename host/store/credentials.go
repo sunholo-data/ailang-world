@@ -43,6 +43,9 @@ var operatorSchemaSQL string
 //go:embed allowance_schema.sql
 var allowanceSchemaSQL string
 
+//go:embed credentials_package_reservations.sql
+var packageReservationsSQL string
+
 // credentialsSchemaVersion is the credentials store's own user_version,
 // independent of the world store's currentSchemaVersion. Version 2 added
 // profile bindings; version 3 adds immutable attended episode start history;
@@ -50,8 +53,8 @@ var allowanceSchemaSQL string
 // passkeys (row 201 A2); version 7 adds the surface's recorded approvals (row 201 A3); version 8
 // adds the key decisions of Human.Approve requests (row 201 A4); version 9 adds the verb requests a
 // key confirms on the surface (row 243 V3); version 10 adds operator actions; version 11 adds
-// standing session allowances and draw ledger (row 224).
-const credentialsSchemaVersion = 11
+// standing session allowances and draw ledger (row 224); version 12 adds package reservations.
+const credentialsSchemaVersion = 12
 
 // CredentialsBindingWriteVersion preserves the existing floor for bound
 // session, start and resume writes on the previous schema.
@@ -86,6 +89,8 @@ const credentialsTable = "session_credentials"
 // credentialsTables is the exact, sorted application table set of a credentials store at version.
 func credentialsTables(version int) []string {
 	switch {
+	case version == packageReservationsVersion:
+		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "operator_action_steps", "operator_actions", "operator_runner_state", "package_reservations", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == 11:
 		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "operator_action_steps", "operator_actions", "operator_runner_state", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == 10:
@@ -449,6 +454,9 @@ func upgradeCredentials(display string, db *sql.DB, version int) error {
 	if version < 11 {
 		statements = append(statements, allowanceSchemaSQL)
 	}
+	if version < packageReservationsVersion {
+		statements = append(statements, packageReservationsSQL)
+	}
 	for _, stmt := range statements {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("store: upgrade credentials %q: %w", display, err)
@@ -470,7 +478,7 @@ func initCredentialsSchema(display string, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("store: initialize credentials %q: begin: %w", display, err)
 	}
-	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL); err != nil {
+	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store: initialize credentials %q: %w", display, err)
 	}
@@ -516,8 +524,22 @@ func (c *Credentials) MintSessionWithStart(ctx context.Context, row SessionRow, 
 }
 
 func (c *Credentials) mintSession(ctx context.Context, row SessionRow, start *EpisodeStart, resume *EpisodeResume) error {
+	return c.commitSession(ctx, row, start, resume, nil)
+}
+
+// MintSessionWithPackageReservation records a reused episode's credential and reservation in one commit.
+func (c *Credentials) MintSessionWithPackageReservation(ctx context.Context, row SessionRow, reservation PackageReservation) error {
+	return c.commitSession(ctx, row, nil, nil, &reservation)
+}
+
+func (c *Credentials) commitSession(ctx context.Context, row SessionRow, start *EpisodeStart, resume *EpisodeResume, reservation *PackageReservation) error {
 	if err := requireDeadline(ctx); err != nil {
 		return err
+	}
+	if reservation != nil {
+		if err := c.checkPackageReservations(row.EpisodeID); err != nil {
+			return err
+		}
 	}
 	if row.CredentialID == "" || row.EpisodeID == "" {
 		return fmt.Errorf("store: mint session: empty credential_id or episode_id")
@@ -538,6 +560,11 @@ func (c *Credentials) mintSession(ctx context.Context, row SessionRow, start *Ep
 			return err
 		}
 		resume.CredentialID = row.CredentialID
+	}
+	if reservation != nil {
+		if err := reservePackage(ctx, tx, row.EpisodeID, *reservation); err != nil {
+			return err
+		}
 	}
 	if err := insertSessionRow(ctx, tx, row); err != nil {
 		return err
