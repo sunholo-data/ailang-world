@@ -279,6 +279,23 @@
       wtCard.appendChild(wtPills);
       resourcesEl.appendChild(wtCard);
     }
+
+    const uiErrors = Array.isArray(data.recent_ui_errors) ? data.recent_ui_errors : [];
+    const errCard = el('div', { className: 'card' }, [
+      el('div', { className: 'row' }, [
+        el('div', { className: 'title', text: 'Recent UI & Surface Errors' }),
+        el('span', { className: uiErrors.length ? 'pill warn' : 'pill ok', text: uiErrors.length ? uiErrors.length + ' recent' : '0 errors' }),
+      ]),
+    ]);
+    if (uiErrors.length === 0) {
+      errCard.appendChild(el('div', { className: 'meta', text: 'No recent 4xx/5xx Surface refusals or browser errors.' }));
+    } else {
+      for (const e of uiErrors.slice(0, 8)) {
+        const prefix = '[' + (e.source || 'ui') + (e.status ? ' ' + e.status : '') + '] ' + (e.path || '');
+        errCard.appendChild(el('div', { className: 'meta', text: prefix.trim() + ': ' + (e.message || '') }));
+      }
+    }
+    resourcesEl.appendChild(errCard);
   }
 
   async function load() {

@@ -30,8 +30,9 @@ type surfaceResourcesResponse struct {
 	Truncated    bool                      `json:"truncated,omitempty"`
 	Buckets      []surfaceResourceBucket   `json:"buckets"`
 	TopWorktrees []surfaceWorktreeUsage    `json:"top_worktrees,omitempty"`
-	Daemon       surfaceDaemonRuntimeStats `json:"daemon"`
-	Warnings     []string                  `json:"warnings,omitempty"`
+	Daemon         surfaceDaemonRuntimeStats `json:"daemon"`
+	Warnings       []string                  `json:"warnings,omitempty"`
+	RecentUIErrors []surfaceUIError          `json:"recent_ui_errors,omitempty"`
 }
 
 type surfaceResourceBucket struct {
@@ -183,7 +184,8 @@ func (d *Daemon) measureSurfaceResources(ctx context.Context) surfaceResourcesRe
 			Goroutines:     runtime.NumGoroutine(),
 			UptimeSeconds:  int64(time.Since(daemonBootTime).Seconds()),
 		},
-		Warnings: warnings,
+		Warnings:       warnings,
+		RecentUIErrors: d.uiErrors.snapshot(),
 	}
 }
 

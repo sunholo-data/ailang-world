@@ -434,6 +434,7 @@ type Daemon struct {
 	execProfilesDir string
 	presetsDir          string
 	allowanceChallenges allowanceChallengeStore
+	uiErrors            surfaceUIErrorLog
 	appsDir         string // row 274 M1: GET /surface/apps.json
 	connectors      *daemonConnectors
 
@@ -1223,6 +1224,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/allowances.json", d.approvalRoute(d.handleSurfaceAllowances))
 	mux.HandleFunc("POST /surface/allowances", d.approvalRoute(d.handleSurfaceAllowancesPost))
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
+	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
 	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
