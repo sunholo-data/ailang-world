@@ -79,7 +79,7 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 		wantProps := []string{"ignore_case", "include", "max_results", "path", "pattern", "regex"}
 		if id == "workspace-list" {
 			wantFile = "packages/se-tools/se_tools/list.ail"
-			wantProps = []string{"depth", "include", "max_entries", "path"}
+			wantProps = []string{"allow_missing", "depth", "include", "max_entries", "path"}
 		}
 		if e["transitionFnFile"] != wantFile {
 			t.Errorf("%s transitionFnFile=%v, want %s", id, e["transitionFnFile"], wantFile)
