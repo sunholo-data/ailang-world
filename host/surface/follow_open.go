@@ -32,10 +32,11 @@ const (
 	OpenPushFailed  = "push-failed"
 	OpenPRFailed    = "pr-failed"
 	OpenAmbiguous   = "ambiguous"
-	ReasonNoStart   = "start record unavailable"
-	ReasonNoRepo    = "repo not configured"
-	openTextBound   = 120
-	openReasonBound = 200
+	ReasonNoStart      = "start record unavailable"
+	ReasonNoRepo       = "repo not configured"
+	UnconfiguredRepoID = "unconfigured"
+	openTextBound      = 120
+	openReasonBound    = 200
 )
 
 var openLabels = map[string]string{
