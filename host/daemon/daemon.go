@@ -295,7 +295,11 @@ type Config struct {
 	PresetsDir string
 	// AppsDir (row 274 M1) is the read-only local app catalog of <name>.json manifests
 	// surfaced on GET /surface/apps.json; World never writes here.
-	AppsDir               string
+	AppsDir string
+	// ConnectorsDir (row 277 M1c) is the optional operator directory of
+	// world/connector/v1 JSON configs projected onto /mcp/ for sessions holding
+	// Mcp.Call grants.
+	ConnectorsDir         string
 	ExecEpisodeProjects   []string
 	ExecSandbox           string
 	ExecNode              string
@@ -430,6 +434,7 @@ type Daemon struct {
 	execProfilesDir string
 	presetsDir      string
 	appsDir         string // row 274 M1: GET /surface/apps.json
+	connectors      *daemonConnectors
 
 	// resolver maps an inbound Authorization: Bearer session credential to a
 	// binding (w-session-authority D5/D6). New wires it to authority.New over
@@ -893,6 +898,8 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	d.execProfilesDir = cfg.ExecProfilesDir
 	d.presetsDir = cfg.PresetsDir
 	d.appsDir = cfg.AppsDir
+	connectors := newDaemonConnectors(cfg.ConnectorsDir, workspace, d.errLog)
+	d.connectors = connectors
 	if (cfg.WorkspaceRoot == "") != (cfg.ToolAilangBin == "") {
 		fmt.Fprintln(d.errLog, "ailang-worldd: workspace tools disabled: --workspace-root and --tool-ailang-bin must both be set; "+
 			"every effect-declaring transition is refused")
@@ -976,6 +983,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		InvokeWait:     invokeDeadline,
 		CredentialWait: credentialBudget, CallbackTimeout: invokeDeadline, MaxCallbacks: procbound.MaxOutstanding, WriteWait: writeTimeout,
 		Coordinator: d.coord,
+		Connectors:  connectors,
 	})
 	if err != nil {
 		return nil, d.abort(StageConfig, "cannot construct the A2A projection", err)

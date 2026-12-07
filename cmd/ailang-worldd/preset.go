@@ -119,6 +119,10 @@ func defaultPresetsDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".ailang-world", "presets")
 }
+func defaultConnectorsDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ailang-world", "connectors")
+}
 func presetRefusal(what, why, next string) error {
 	return fmt.Errorf("%s\n  why: %s\n  next: %s", what, why, next)
 }
