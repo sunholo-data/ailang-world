@@ -1541,11 +1541,87 @@
       cmdPre.className = 'draft-launch-pre';
       cmdBox.append(cmdHead, cmdPre);
 
+      const launchStatus = doc.createElement('div');
+      launchStatus.id = 'draft-launch-status';
+      launchStatus.className = 'draft-launch-status';
+      launchStatus.setAttribute('role', 'status');
+      launchStatus.setAttribute('aria-live', 'polite');
+      launchStatus.hidden = true;
+
       const actions = doc.createElement('div');
       actions.className = 'draft-review-actions';
+
+      const launchBtn = text('button', 'Launch episode');
+      launchBtn.type = 'button';
+      launchBtn.id = 'draft-launch-btn';
+      launchBtn.className = 'draft-primary';
+      launchBtn.onclick = async () => {
+        const fetchFn = win?.fetch;
+        if (typeof fetchFn !== 'function') {
+          launchStatus.hidden = false;
+          launchStatus.dataset.tone = 'error';
+          launchStatus.replaceChildren(text('span', 'Browser fetch is unavailable — copy the terminal launch command above.'));
+          return;
+        }
+        launchBtn.disabled = true;
+        launchBtn.textContent = 'Launching…';
+        launchStatus.hidden = false;
+        launchStatus.dataset.tone = 'pending';
+        launchStatus.replaceChildren(text('span', 'Launching episode…'));
+        const payload = {
+          preset: preset.name,
+          task: promptText,
+        };
+        if (host) payload.agent = host;
+        if (chosenModel) payload.model = chosenModel;
+        try {
+          const res = await fetchFn('/surface/episode-launch', {
+            method: 'POST',
+            credentials: 'omit',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok) {
+            launchStatus.dataset.tone = 'ok';
+            const headsLink = text('a', 'Open Heads →');
+            headsLink.setAttribute('href', '/surface#heads');
+            headsLink.className = 'draft-launch-link';
+            headsLink.onclick = () => {
+              dialog.close();
+              edit();
+            };
+            launchStatus.replaceChildren(
+              text('span', 'Launched! Appearing on Heads shortly… '),
+              headsLink
+            );
+            launchBtn.textContent = 'Launched ✓';
+            return;
+          }
+          const reason = (data && (data.reason || data.error)) || `Launch refused (HTTP ${res.status})`;
+          launchStatus.dataset.tone = 'error';
+          const nodes = [text('span', reason)];
+          const errClass = data?.error || '';
+          if (res.status === 403 || errClass.startsWith('Allowance') || String(reason).includes('/surface/repos')) {
+            const reposLink = text('a', 'Manage standing allowances →');
+            reposLink.setAttribute('href', '/surface/repos');
+            reposLink.className = 'draft-launch-link';
+            nodes.push(text('span', ' '), reposLink);
+          }
+          launchStatus.replaceChildren(...nodes);
+          launchBtn.disabled = false;
+          launchBtn.textContent = 'Launch episode';
+        } catch (_) {
+          launchStatus.dataset.tone = 'error';
+          launchStatus.replaceChildren(text('span', 'Could not reach the World daemon — check that ailang-worldd is running.'));
+          launchBtn.disabled = false;
+          launchBtn.textContent = 'Launch episode';
+        }
+      };
+
       const copyBtn = text('button', 'Copy launch command');
       copyBtn.type = 'button';
-      copyBtn.className = 'draft-primary';
       copyBtn.onclick = () => {
         win?.navigator?.clipboard?.writeText?.(scriptText)?.then(() => {
           copyBtn.textContent = 'Copied launch command ✓';
@@ -1568,13 +1644,13 @@
       const editButton = text('button', 'Edit draft');
       editButton.type = 'button';
       editButton.onclick = edit;
-      actions.append(copyBtn, pinBtn, editButton);
+      actions.append(launchBtn, copyBtn, pinBtn, editButton);
 
       const note = text('p', al.covered
-        ? 'This preset is covered by an active standing allowance: paste the launch command in a Studio / Herdr pane to start immediately without a passkey prompt, or pin the draft on Heads.'
-        : 'Minting a session token is a human-attended act: paste the launch command in a Studio / Herdr pane (then approve with your passkey in Needs you), or pin the draft on Heads.');
+        ? 'This preset is covered by an active standing allowance: click Launch episode to start immediately from the browser, or copy the terminal command above.'
+        : 'Launching from the browser requires an active standing allowance on /surface/repos. You can also copy the terminal command above and approve with your passkey in Needs you.');
       note.className = 'draft-note';
-      review.replaceChildren(text('h2', promptText), summary, consent(preset), cmdBox, note, actions);
+      review.replaceChildren(text('h2', promptText), summary, consent(preset), cmdBox, note, launchStatus, actions);
       title.focus?.();
       if (review.parentElement) review.parentElement.scrollTop = 0;
       if (readbackEnabled) speakSummary();
