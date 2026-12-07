@@ -1970,3 +1970,97 @@ a.brand:hover { background: var(--hBtnHover); }
     transition: none;
   }
 }
+
+/* ---------- World Assistant context strip & intent routing banner (composer) ---------- */
+.draft-assistant-strip {
+  grid-column: 1 / -1;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--sub);
+}
+.draft-assistant-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.draft-assistant-counts {
+  font-weight: 600;
+  color: var(--text);
+}
+.draft-assistant-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.draft-assistant-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.draft-assistant-health {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.draft-assistant-health.is-ok {
+  border: 1px solid rgba(15, 118, 110, 0.32);
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--app);
+}
+.draft-assistant-health.is-warn {
+  border: 1px solid rgba(217, 119, 6, 0.4);
+  background: rgba(217, 119, 6, 0.1);
+  color: var(--ink);
+}
+.draft-assistant-health.is-warn:hover {
+  text-decoration: underline;
+}
+.draft-assistant-intent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  background: rgba(15, 118, 110, 0.06);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.draft-assistant-intent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.draft-assistant-intent-btn {
+  appearance: none;
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--app);
+  background: var(--card);
+  color: var(--app);
+  font: 600 12px/1.2 var(--font);
+  cursor: pointer;
+}
+.draft-assistant-intent-btn:hover {
+  background: var(--app);
+  color: #ffffff;
+}

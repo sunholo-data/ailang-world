@@ -40,6 +40,9 @@ func TestComposerAssetsSafetyAndCSP(t *testing.T) {
 	if !bytes.Contains(AppScript, []byte("draft-preview-card")) {
 		t.Fatal("AppScript missing composer launch preview card wiring")
 	}
+	if !bytes.Contains(AppScript, []byte("draft-assistant-strip")) {
+		t.Fatal("AppScript missing World Assistant context strip wiring")
+	}
 	for _, cssToken := range []string{
 		".draft-voice-btn",
 		".draft-voice-indicator",
@@ -47,6 +50,9 @@ func TestComposerAssetsSafetyAndCSP(t *testing.T) {
 		".draft-suggestions",
 		".draft-preview-card",
 		".draft-allowance-badge",
+		".draft-assistant-strip",
+		".draft-assistant-health",
+		".draft-assistant-intent",
 	} {
 		if !bytes.Contains(AppStyle, []byte(cssToken)) {
 			t.Fatalf("AppStyle missing %q", cssToken)
@@ -501,6 +507,129 @@ function createMockDOM(catalogData) {
   const reposLink = dom.findNode(launchStatus2, n => n.tagName === 'A' && n.getAttribute('href') === '/surface/repos');
   assert(reposLink, '403 refusal renders a link to /surface/repos');
   assert.equal(launchBtn2.disabled, false, 'Launch button re-enabled after error');
+
+  // 5d. World Assistant context strip (directory, health badge, and app/connector intent routing)
+  // with credentials: 'omit' and zero innerHTML.
+  const assistantCalls = [];
+  let resourcesPayload = {
+    schema: 'world/surface-resources/v1',
+    total_bytes: 1024,
+    warnings: [],
+    recent_ui_errors: [],
+  };
+  const directoryPayload = {
+    schema: 'world/surface-directory/v1',
+    apps: [
+      {
+        name: 'docparse-convert',
+        title: 'Convert documents',
+        description: 'Parse and convert PDF, DOCX, and PPTX documents to clean markdown.',
+        version: 1,
+        launchable: true,
+        valid: true,
+        agent: 'agy',
+      },
+      {
+        name: 'world-assistant',
+        title: 'World OS Assistant',
+        description: 'Calm voice, text, and file front door.',
+        version: 1,
+        launchable: true,
+        valid: true,
+        agent: 'agy',
+      },
+    ],
+    connectors: [
+      { name: 'ailang-messages', transport: 'ailang-messages', tool_count: 3, tools: ['list_inboxes', 'list_messages', 'read_message'] },
+      { name: 'github-read', transport: 'gh-read', tool_count: 2, tools: ['get_issue', 'list_issues'] },
+    ],
+    packages: [
+      { name: 'sunholo/docparse', version: '0.4.0' },
+      { name: 'sunholo/world-ui', version: '0.1.0' },
+      { name: 'sunholo/verify', version: '0.2.0' },
+    ],
+  };
+
+  const dom2 = createMockDOM(presets);
+  const win2 = {
+    async fetch(url, init) {
+      assistantCalls.push({ url, init });
+      if (url === '/surface/directory.json') {
+        return { ok: true, status: 200, async json() { return directoryPayload; } };
+      }
+      if (url === '/surface/resources.json') {
+        return { ok: true, status: 200, async json() { return resourcesPayload; } };
+      }
+      if (url === '/surface/presets.json') {
+        return { ok: true, status: 200, async json() { return { presets }; } };
+      }
+      if (url === '/surface/allowances.json') {
+        return { ok: true, status: 200, async json() { return { allowances }; } };
+      }
+      return { ok: false, status: 404, async json() { return {}; } };
+    },
+  };
+  const api2 = composer.mountComposer(dom2.doc, win2);
+  await api2.refreshLiveSurfaceData();
+
+  const dirFetch = assistantCalls.find(c => c.url === '/surface/directory.json');
+  const resFetch = assistantCalls.find(c => c.url === '/surface/resources.json');
+  assert(dirFetch, '/surface/directory.json fetched');
+  assert.equal(dirFetch.init.credentials, 'omit', 'directory fetch uses credentials: omit');
+  assert.equal(dirFetch.init.cache, 'no-store', 'directory fetch uses cache: no-store');
+  assert(resFetch, '/surface/resources.json fetched');
+  assert.equal(resFetch.init.credentials, 'omit', 'resources fetch uses credentials: omit');
+  assert.equal(resFetch.init.cache, 'no-store', 'resources fetch uses cache: no-store');
+
+  const strip = dom2.doc.getElementById('draft-assistant-strip');
+  const counts = dom2.doc.getElementById('draft-assistant-counts');
+  const healthOk = dom2.doc.getElementById('draft-assistant-health');
+  assert(strip && strip.hidden === false, 'World Assistant context strip visible');
+  assert(counts.textContent.includes('2 World Apps'), 'App count rendered');
+  assert(counts.textContent.includes('2 connectors'), 'Connector count rendered');
+  assert(counts.textContent.includes('3 packages'), 'Package count rendered');
+  assert(dom2.collectText(strip).includes('ailang-messages'), 'ailang-messages pill rendered');
+  assert(dom2.collectText(strip).includes('github-read'), 'github-read pill rendered');
+  assert.equal(healthOk.textContent, 'System healthy');
+  assert.equal(healthOk.dataset.healthTone, 'ok');
+
+  // Warning + UI error state renders warning pill linking to /surface/repos.
+  resourcesPayload = {
+    schema: 'world/surface-resources/v1',
+    total_bytes: 12 * 1024 * 1024 * 1024,
+    warnings: ['world.db is 1.2 GiB'],
+    recent_ui_errors: [{ kind: 'fetch', message: 'timeout' }],
+  };
+  await api2.refreshLiveSurfaceData();
+  const healthWarn = dom2.doc.getElementById('draft-assistant-health');
+  assert.equal(healthWarn.tagName, 'A', 'Warning health badge is a link');
+  assert.equal(healthWarn.getAttribute('href'), '/surface/repos');
+  assert.equal(healthWarn.textContent, '2 UI/storage notices');
+  assert.equal(healthWarn.dataset.healthTone, 'warn');
+
+  // Intent matching: World App by title/summary keywords + 1-click switch.
+  dom2.task.value = 'Convert these PDF documents to markdown';
+  dom2.task.dispatch('input');
+  const intentBanner = dom2.doc.getElementById('draft-assistant-intent');
+  assert.equal(intentBanner.hidden, false, 'Intent banner visible for app match');
+  assert(dom2.collectText(intentBanner).includes('Matches World App: Convert documents'));
+  const switchBtn = dom2.doc.getElementById('draft-assistant-switch-app');
+  assert(switchBtn, '1-click switch to app button rendered');
+  switchBtn.dispatch('click');
+  assert.equal(api2.getSummary().mode, 'app', 'Clicking switch button activates app mode');
+  assert.equal(api2.getSummary().appTitle, 'Convert documents', 'Clicking switch button selects matched app');
+
+  // Intent matching: ailang-messages connector.
+  dom2.task.value = 'Check my unread messages in the mission-world inbox';
+  dom2.task.dispatch('input');
+  assert.equal(intentBanner.hidden, false, 'Intent banner visible for ailang-messages');
+  assert(dom2.collectText(intentBanner).includes('Available MCP connector: ailang-messages'));
+
+  // Intent matching: github-read connector.
+  dom2.task.value = 'Summarize open GitHub issues on this repo';
+  dom2.task.dispatch('input');
+  assert.equal(intentBanner.hidden, false, 'Intent banner visible for github-read');
+  assert(dom2.collectText(intentBanner).includes('Available MCP connector: github-read'));
 })().catch(err => {
   console.error(err);
   process.exit(1);

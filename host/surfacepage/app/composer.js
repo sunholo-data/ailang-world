@@ -164,16 +164,31 @@
     return re.test(haystack);
   }
 
+  const INTENT_STOP_WORDS = new Set([
+    'that', 'with', 'from', 'this', 'into', 'your', 'have', 'will', 'make',
+    'uses', 'using', 'about', 'calm', 'text', 'voice', 'file', 'files',
+    'world', 'apps', 'routes', 'requests', 'confined', 'episodes', 'episode',
+    'front', 'door', 'then', 'when', 'what', 'where', 'which', 'some', 'more',
+  ]);
+
+  function tokenizeKeywords(s) {
+    return String(s || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(tok => tok.length >= 4 && !INTENT_STOP_WORDS.has(tok));
+  }
+
   function parseIntent(rawText, ctx = {}) {
     const text = String(rawText || '').trim();
     const presets = Array.isArray(ctx.presets) ? ctx.presets : [];
     const repos = Array.isArray(ctx.repos) ? ctx.repos : [];
     const apps = Array.isArray(ctx.apps) ? ctx.apps : [];
+    const connectors = Array.isArray(ctx.connectors) ? ctx.connectors : [];
     const allowances = Array.isArray(ctx.allowances) ? ctx.allowances : [];
     const hostsMap = ctx.hosts || HOSTS;
 
     if (!text) {
-      return { host: null, repo: null, preset: null, app: null, allowance: null, reasons: [] };
+      return { host: null, repo: null, preset: null, app: null, connector: null, allowance: null, reasons: [] };
     }
 
     const lower = text.toLowerCase();
@@ -261,22 +276,75 @@
       };
     }
 
-    // 4. Detect app
+    // 4. Detect app (exact name/title or distinctive title/summary keywords)
     let matchedApp = null;
     let bestAppScore = 0;
     for (const a of apps) {
       if (!a || !a.name) continue;
       const aName = String(a.name).toLowerCase();
       const aTitle = String(a.title || '').toLowerCase();
+      const aSummary = String(a.summary || a.description || '').toLowerCase();
       let score = 0;
-      if (hasToken(lower, aName)) score = 100 + aName.length;
-      else if (aTitle && hasToken(lower, aTitle)) score = 85 + aTitle.length;
-      if (score > bestAppScore) {
+      if (hasToken(lower, aName)) {
+        score = 100 + aName.length;
+      } else if (aTitle && hasToken(lower, aTitle)) {
+        score = 85 + aTitle.length;
+      } else {
+        const seen = new Set();
+        for (const kw of [...tokenizeKeywords(aName), ...tokenizeKeywords(aTitle)]) {
+          if (seen.has(kw)) continue;
+          seen.add(kw);
+          if (hasToken(lower, kw)) score += 35;
+        }
+        for (const kw of tokenizeKeywords(aSummary)) {
+          if (seen.has(kw)) continue;
+          seen.add(kw);
+          if (hasToken(lower, kw)) score += 18;
+        }
+      }
+      if (score >= 35 && score > bestAppScore) {
         bestAppScore = score;
         matchedApp = a;
       }
     }
     if (matchedApp) reasons.push(`App: ${matchedApp.title || matchedApp.name}`);
+
+    // 5. Detect active MCP connector
+    let matchedConnector = null;
+    let bestConnectorScore = 0;
+    for (const c of connectors) {
+      if (!c || !c.name) continue;
+      const cName = String(c.name).toLowerCase();
+      const cSpaced = cName.replace(/[-_]+/g, ' ');
+      const cTransport = String(c.transport || '').toLowerCase();
+      let score = 0;
+      if (hasToken(lower, cName) || (cSpaced !== cName && hasToken(lower, cSpaced))) {
+        score += 100 + cName.length;
+      }
+      if (cTransport === 'ailang-messages' || cName.includes('message')) {
+        for (const kw of ['messages', 'message', 'inbox', 'inboxes', 'unread', 'feedback', 'mission-world']) {
+          if (hasToken(lower, kw)) score += 45;
+        }
+      }
+      if (cTransport === 'gh-read' || cName.includes('github')) {
+        for (const kw of ['github', 'issue', 'issues', 'pull request', 'pull requests', 'pr', 'prs']) {
+          if (hasToken(lower, kw)) score += 45;
+        }
+      }
+      const tools = Array.isArray(c.tools) ? c.tools : [];
+      for (const toolName of tools) {
+        const tn = String(toolName || '').toLowerCase();
+        const tnSpaced = tn.replace(/[-_]+/g, ' ');
+        if ((tn && hasToken(lower, tn)) || (tnSpaced !== tn && tnSpaced.length >= 4 && hasToken(lower, tnSpaced))) {
+          score += 50;
+        }
+      }
+      if (score >= 45 && score > bestConnectorScore) {
+        bestConnectorScore = score;
+        matchedConnector = c;
+      }
+    }
+    if (matchedConnector) reasons.push(`Connector: ${matchedConnector.name}`);
 
     const allowance = matchedPreset ? allowanceStatus(matchedPreset.name, allowances) : null;
     return {
@@ -284,6 +352,7 @@
       repo: matchedRepo,
       preset: matchedPreset,
       app: matchedApp,
+      connector: matchedConnector,
       allowance,
       reasons,
     };
@@ -342,6 +411,8 @@
     let apps = [];
     let modelRepos = [];
     let liveAllowances = [];
+    let liveDirectory = null;
+    let liveResources = null;
     let liveLoaded = false;
     let mode = catalog.length ? 'preset' : 'app';
     let preset = catalog[0] || null;
@@ -760,11 +831,35 @@
     suggestionsBar.setAttribute('aria-label', 'Smart configuration suggestions');
     suggestionsBar.hidden = true;
 
+    // 3b. World Assistant intent routing banner (World Apps & active MCP Connectors)
+    const assistantIntentBar = doc.createElement('div');
+    assistantIntentBar.id = 'draft-assistant-intent';
+    assistantIntentBar.className = 'draft-assistant-intent';
+    assistantIntentBar.setAttribute('role', 'status');
+    assistantIntentBar.setAttribute('aria-live', 'polite');
+    assistantIntentBar.hidden = true;
+
+    // 3c. World Assistant context strip (Directory counts, Connector pills, Self-observability health)
+    const assistantStrip = doc.createElement('section');
+    assistantStrip.id = 'draft-assistant-strip';
+    assistantStrip.className = 'draft-assistant-strip';
+    assistantStrip.setAttribute('role', 'region');
+    assistantStrip.setAttribute('aria-label', 'World Assistant directory and health');
+    assistantStrip.hidden = true;
+
     // 4. Structured launch preview card (placed at top of .draft-boundary)
     const previewCard = doc.createElement('section');
     previewCard.id = 'draft-preview-card';
     previewCard.className = 'draft-preview-card';
     previewCard.setAttribute('aria-label', 'Launch configuration preview');
+
+    if (form) {
+      if (form.firstChild) {
+        form.insertBefore(assistantStrip, form.firstChild);
+      } else {
+        form.append(assistantStrip);
+      }
+    }
 
     if (task && task.parentElement) {
       const taskSection = task.parentElement;
@@ -781,6 +876,11 @@
         taskSection.insertBefore(suggestionsBar, task.nextSibling);
       } else {
         taskSection.append(suggestionsBar);
+      }
+      if (suggestionsBar.nextSibling) {
+        taskSection.insertBefore(assistantIntentBar, suggestionsBar.nextSibling);
+      } else {
+        taskSection.append(assistantIntentBar);
       }
     }
 
@@ -957,30 +1057,174 @@
       renderPreviewCard();
     }
 
+    function combinedApps() {
+      const byName = new Map();
+      for (const a of apps) {
+        if (a && a.name) byName.set(a.name, a);
+      }
+      const dirApps = Array.isArray(liveDirectory?.apps) ? liveDirectory.apps : [];
+      for (const da of dirApps) {
+        if (!da || !da.name || byName.has(da.name)) continue;
+        byName.set(da.name, {
+          name: da.name,
+          title: da.title || da.name,
+          summary: da.description || da.summary || '',
+          version: da.version || 1,
+          launchable: Boolean(da.launchable),
+          agent: da.agent || '',
+          mode: da.mode || '',
+          outputs: Array.isArray(da.outputs) ? da.outputs : [],
+          views: Array.isArray(da.views) ? da.views : [],
+        });
+      }
+      return [...byName.values()];
+    }
+
+    function switchToMatchedApp(targetApp) {
+      if (!targetApp || !targetApp.name) return;
+      if (!apps.some(a => a && a.name === targetApp.name)) {
+        apps = [...apps, targetApp];
+        syncModeTabs();
+        syncComposeButton();
+      }
+      setMode('app', targetApp.name);
+      renderSuggestions();
+      renderPreviewCard();
+    }
+
+    function renderAssistantStrip() {
+      assistantStrip.replaceChildren();
+      if (!liveDirectory && !liveResources) {
+        assistantStrip.hidden = true;
+        return;
+      }
+      assistantStrip.hidden = false;
+
+      const metaRow = doc.createElement('div');
+      metaRow.className = 'draft-assistant-meta';
+
+      const dirApps = Array.isArray(liveDirectory?.apps) ? liveDirectory.apps : apps;
+      const dirConnectors = Array.isArray(liveDirectory?.connectors) ? liveDirectory.connectors : [];
+      const dirPackages = Array.isArray(liveDirectory?.packages) ? liveDirectory.packages : [];
+
+      if (liveDirectory) {
+        const counts = doc.createElement('span');
+        counts.id = 'draft-assistant-counts';
+        counts.className = 'draft-assistant-counts';
+        const appLabel = `${dirApps.length} ${dirApps.length === 1 ? 'World App' : 'World Apps'}`;
+        const connLabel = `${dirConnectors.length} ${dirConnectors.length === 1 ? 'connector' : 'connectors'}`;
+        const pkgLabel = `${dirPackages.length} ${dirPackages.length === 1 ? 'package' : 'packages'}`;
+        counts.textContent = `${appLabel} · ${connLabel} · ${pkgLabel}`;
+        metaRow.append(counts);
+
+        if (dirConnectors.length) {
+          const pills = doc.createElement('div');
+          pills.id = 'draft-assistant-connectors';
+          pills.className = 'draft-assistant-pills';
+          for (const c of dirConnectors) {
+            if (!c || !c.name) continue;
+            const pill = text('span', c.name);
+            pill.className = 'draft-assistant-pill mono';
+            const toolCount = typeof c.tool_count === 'number'
+              ? c.tool_count
+              : (Array.isArray(c.tools) ? c.tools.length : 0);
+            pill.title = `${c.name}${toolCount ? ` (${toolCount} tools)` : ''}`;
+            pills.append(pill);
+          }
+          metaRow.append(pills);
+        }
+      }
+
+      if (liveResources) {
+        const warnings = Array.isArray(liveResources.warnings) ? liveResources.warnings : [];
+        const uiErrors = Array.isArray(liveResources.recent_ui_errors) ? liveResources.recent_ui_errors : [];
+        const noticeCount = warnings.length + uiErrors.length;
+        if (noticeCount > 0) {
+          const healthLink = text('a', `${noticeCount} UI/storage ${noticeCount === 1 ? 'notice' : 'notices'}`);
+          healthLink.id = 'draft-assistant-health';
+          healthLink.className = 'draft-assistant-health is-warn';
+          healthLink.setAttribute('href', '/surface/repos');
+          healthLink.dataset.healthTone = 'warn';
+          healthLink.title = [...warnings, ...uiErrors.map(e => e?.message || e?.kind || 'UI error')].slice(0, 4).join(' · ');
+          metaRow.append(healthLink);
+        } else {
+          const healthBadge = text('span', 'System healthy');
+          healthBadge.id = 'draft-assistant-health';
+          healthBadge.className = 'draft-assistant-health is-ok';
+          healthBadge.dataset.healthTone = 'ok';
+          metaRow.append(healthBadge);
+        }
+      }
+
+      assistantStrip.append(metaRow);
+    }
+
+    function renderAssistantIntentBanner(intent) {
+      assistantIntentBar.replaceChildren();
+      const matchedApp = intent?.app || null;
+      const matchedConnector = intent?.connector || null;
+      const showApp = Boolean(matchedApp && !(mode === 'app' && selectedApp?.name === matchedApp.name));
+      const showConn = Boolean(matchedConnector);
+
+      if (!showApp && !showConn) {
+        assistantIntentBar.hidden = true;
+        return;
+      }
+
+      assistantIntentBar.hidden = false;
+      if (showApp) {
+        const row = doc.createElement('div');
+        row.className = 'draft-assistant-intent-row';
+        row.append(text('span', `Matches World App: ${matchedApp.title || matchedApp.name}`));
+        const switchBtn = text('button', `Switch to ${matchedApp.title || matchedApp.name}`);
+        switchBtn.type = 'button';
+        switchBtn.id = 'draft-assistant-switch-app';
+        switchBtn.className = 'draft-assistant-intent-btn';
+        switchBtn.addEventListener('click', () => switchToMatchedApp(matchedApp));
+        row.append(switchBtn);
+        assistantIntentBar.append(row);
+      }
+
+      if (showConn) {
+        const row = doc.createElement('div');
+        row.className = 'draft-assistant-intent-row';
+        const tools = Array.isArray(matchedConnector.tools) ? matchedConnector.tools : [];
+        const label = `Available MCP connector: ${matchedConnector.name}`;
+        row.append(text('span', label));
+        if (tools.length) {
+          const toolHint = text('span', tools.slice(0, 4).join(', '));
+          toolHint.className = 'draft-assistant-pill mono';
+          row.append(toolHint);
+        }
+        assistantIntentBar.append(row);
+      }
+    }
+
     function renderSuggestions() {
+      const allApps = combinedApps();
+      const activeConnectors = Array.isArray(liveDirectory?.connectors) ? liveDirectory.connectors : [];
       const intent = parseIntent(task?.value || '', {
         presets: catalog,
         repos: availableRepos(),
-        apps,
+        apps: allApps,
+        connectors: activeConnectors,
         allowances: liveAllowances,
         hosts,
       });
 
+      renderAssistantIntentBanner(intent);
+
       const chips = [];
       const pendingApplies = [];
 
-      if (intent.app && apps.length) {
+      if (intent.app && allApps.length) {
         const already = mode === 'app' && selectedApp?.name === intent.app.name;
         chips.push({
           label: `App: ${intent.app.title || intent.app.name}`,
           applied: already,
-          onClick: () => {
-            setMode('app', intent.app.name);
-            renderSuggestions();
-            renderPreviewCard();
-          },
+          onClick: () => switchToMatchedApp(intent.app),
         });
-        if (!already) pendingApplies.push(() => setMode('app', intent.app.name));
+        if (!already) pendingApplies.push(() => switchToMatchedApp(intent.app));
       }
 
       if (intent.repo) {
@@ -1166,14 +1410,17 @@
       });
     }
 
-    // ---------- Live Surface Metadata Fetch (/surface/presets.json & /surface/allowances.json) ----------
+    // ---------- Live Surface Metadata Fetch (/surface/presets.json, /surface/allowances.json, /surface/directory.json, /surface/resources.json) ----------
     async function refreshLiveSurfaceData() {
       const fetchFn = win?.fetch;
       if (typeof fetchFn !== 'function') return;
+      const opts = { cache: 'no-store', credentials: 'omit' };
       try {
-        const [presRes, alRes] = await Promise.all([
-          fetchFn('/surface/presets.json', { cache: 'no-store' }).catch(() => null),
-          fetchFn('/surface/allowances.json', { cache: 'no-store' }).catch(() => null),
+        const [presRes, alRes, dirRes, resRes] = await Promise.all([
+          fetchFn('/surface/presets.json', opts).catch(() => null),
+          fetchFn('/surface/allowances.json', opts).catch(() => null),
+          fetchFn('/surface/directory.json', opts).catch(() => null),
+          fetchFn('/surface/resources.json', opts).catch(() => null),
         ]);
         let changed = false;
         if (presRes && presRes.ok) {
@@ -1191,8 +1438,27 @@
             changed = true;
           }
         }
+        if (dirRes && dirRes.ok) {
+          const data = await dirRes.json().catch(() => null);
+          if (data && typeof data === 'object') {
+            liveDirectory = {
+              apps: Array.isArray(data.apps) ? data.apps : [],
+              connectors: Array.isArray(data.connectors) ? data.connectors : [],
+              packages: Array.isArray(data.packages) ? data.packages : [],
+            };
+            changed = true;
+          }
+        }
+        if (resRes && resRes.ok) {
+          const data = await resRes.json().catch(() => null);
+          if (data && typeof data === 'object') {
+            liveResources = data;
+            changed = true;
+          }
+        }
         liveLoaded = true;
         if (changed) {
+          renderAssistantStrip();
           syncModeTabs();
           syncComposeButton();
           if (mode === 'preset' && preset && !form.hidden) {
@@ -1678,7 +1944,7 @@
         renderSuggestions();
         renderPreviewCard();
       },
-      setLiveSurfaceData({ presets, allowances } = {}) {
+      setLiveSurfaceData({ presets, allowances, directory, resources } = {}) {
         if (Array.isArray(presets)) {
           catalog = mergeLivePresets(catalog, presets);
           if (!preset && catalog.length) preset = catalog[0];
@@ -1686,6 +1952,17 @@
         if (Array.isArray(allowances)) {
           liveAllowances = allowances;
         }
+        if (directory && typeof directory === 'object') {
+          liveDirectory = {
+            apps: Array.isArray(directory.apps) ? directory.apps : [],
+            connectors: Array.isArray(directory.connectors) ? directory.connectors : [],
+            packages: Array.isArray(directory.packages) ? directory.packages : [],
+          };
+        }
+        if (resources && typeof resources === 'object') {
+          liveResources = resources;
+        }
+        renderAssistantStrip();
         syncModeTabs();
         syncComposeButton();
         if (mode === 'preset' && preset) {
@@ -1696,6 +1973,7 @@
           renderPreviewCard();
         }
       },
+      refreshLiveSurfaceData,
       open({ mode: reqMode, appName, task: reqTask, inputs: reqInputs } = {}) {
         edit();
         if (reqMode === 'app' || appName) {
