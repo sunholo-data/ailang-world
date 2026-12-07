@@ -442,6 +442,9 @@ func runEpisodeFinishWith(args []string, stdout, stderr io.Writer, env sessionEn
 		approval.Approval = rep.Finish.Approval
 		fmt.Fprintf(tty, "resuming under approval %s, expires in %d s\n", approval.Approval, scope.ExpiresAt-time.Now().Unix())
 	} else if *onSurface { // row 243 V3 §2.7 step 3: a key on the surface instead of the typed y
+		// Bridge 2: publish a deterministic A2UI Review Brief before staging the
+		// surface confirmation card (strictly fail-soft: never fail finish).
+		presentEpisodeReportBestEffort(ctx, c, rep, p.SessionsDir, wt, stderr)
 		ref, refusal := finishConfirmOnSurface(ctx, c, env, surfaceFinish{credentials: credentials, addr: p.Addr, ep: ep, sha: sha,
 			argv: canonicalFinishArgv(fs, allowed, ep), scope: scope, scopeText: scopeText, title: actualTitle, body: rendered,
 			committer: pinned.Committer, protected: protected}, tty, stdout)
