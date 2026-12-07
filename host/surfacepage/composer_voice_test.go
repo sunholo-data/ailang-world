@@ -43,6 +43,15 @@ func TestComposerAssetsSafetyAndCSP(t *testing.T) {
 	if !bytes.Contains(AppScript, []byte("draft-assistant-strip")) {
 		t.Fatal("AppScript missing World Assistant context strip wiring")
 	}
+	if !bytes.Contains(AppScript, []byte("draft-agent-select")) {
+		t.Fatal("AppScript missing review Agent selector wiring")
+	}
+	if !bytes.Contains(AppScript, []byte("draft-model-input")) {
+		t.Fatal("AppScript missing review Model input wiring")
+	}
+	if !bytes.Contains(AppScript, []byte("fix-ui-issue")) {
+		t.Fatal("AppScript missing Fix UI issue starter template")
+	}
 	for _, cssToken := range []string{
 		".draft-voice-btn",
 		".draft-voice-indicator",
@@ -53,6 +62,7 @@ func TestComposerAssetsSafetyAndCSP(t *testing.T) {
 		".draft-assistant-strip",
 		".draft-assistant-health",
 		".draft-assistant-intent",
+		".draft-launch-overrides",
 	} {
 		if !bytes.Contains(AppStyle, []byte(cssToken)) {
 			t.Fatalf("AppStyle missing %q", cssToken)
@@ -85,10 +95,10 @@ const assert = require('node:assert/strict');
 const composer = require(process.argv[1]);
 
 // 1. Starter templates & non-destructive template application.
-assert.equal(composer.STARTER_TEMPLATES.length, 4);
+assert.equal(composer.STARTER_TEMPLATES.length, 5);
 assert.deepEqual(
   composer.STARTER_TEMPLATES.map(t => t.label),
-  ['Feature PR', 'Bug fix + test', 'Design review', 'Package swarm']
+  ['Feature PR', 'Bug fix + test', 'Design review', 'Package swarm', 'Fix UI issue']
 );
 const featureTpl = composer.STARTER_TEMPLATES[0].template;
 const bugTpl = composer.STARTER_TEMPLATES[1].template;
@@ -630,6 +640,89 @@ function createMockDOM(catalogData) {
   dom2.task.dispatch('input');
   assert.equal(intentBanner.hidden, false, 'Intent banner visible for github-read');
   assert(dom2.collectText(intentBanner).includes('Available MCP connector: github-read'));
+
+  // 5e. Review Agent + Model override selectors propagate into POST /surface/episode-launch.
+  const overrideCalls = [];
+  const dom3 = createMockDOM(presets);
+  const win3 = {
+    location: { pathname: '/surface', hash: '#heads' },
+    async fetch(url, init) {
+      overrideCalls.push({ url, init });
+      return {
+        ok: true,
+        status: 202,
+        async json() {
+          return { schema: 'world/surface-episode-launch/v1', status: 'launched', preset: 'ailang-world-agy' };
+        },
+      };
+    },
+  };
+  const api3 = composer.mountComposer(dom3.doc, win3);
+  api3.setLiveSurfaceData({
+    presets: [
+      {
+        name: 'ailang-world-agy',
+        repo: 'sunholo-data/ailang-world',
+        base: 'dev',
+        agent: 'agy',
+        model: 'gemini-2.5-pro',
+        ttl_s: 3600,
+      },
+    ],
+    allowances,
+    resources: {
+      schema: 'world/surface-resources/v1',
+      warnings: ['world.db is 1.2 GiB'],
+      recent_ui_errors: [{ kind: 'console', message: 'TypeError: cannot read heads' }],
+    },
+  });
+
+  // 5f. "Fix UI issue" starter chip populates location, warnings, recent_ui_errors, and loopback_screenshot guidance.
+  const templatesBar3 = dom3.doc.getElementById('draft-templates');
+  const fixUiChip = templatesBar3.children.find(c => c.dataset?.templateId === 'fix-ui-issue');
+  assert(fixUiChip, 'Fix UI issue starter chip present');
+  dom3.task.value = '';
+  fixUiChip.dispatch('click');
+  assert(dom3.task.value.includes('Page: /surface#heads'), 'Fix UI issue includes current pathname + hash');
+  assert(dom3.task.value.includes('world.db is 1.2 GiB'), 'Fix UI issue includes resource warnings');
+  assert(dom3.task.value.includes('[console] TypeError: cannot read heads'), 'Fix UI issue includes recent_ui_errors');
+  assert(dom3.task.value.includes('loopback_screenshot'), 'Fix UI issue includes loopback_screenshot guidance');
+  assert(dom3.task.value.includes('out/review/'), 'Fix UI issue specifies out/review/ target');
+
+  // Submit to review screen and override Agent + Model before launching.
+  dom3.form.onsubmit({ preventDefault() {} });
+  const agentSelect = dom3.doc.getElementById('draft-agent-select');
+  const modelInput = dom3.doc.getElementById('draft-model-input');
+  const launchBtn3 = dom3.doc.getElementById('draft-launch-btn');
+  assert(agentSelect, 'draft-agent-select rendered in preset review');
+  assert(modelInput, 'draft-model-input rendered in preset review');
+  assert.equal(modelInput.placeholder, 'gemini-2.5-pro', 'model placeholder reflects preset default model');
+
+  agentSelect.value = 'codex';
+  agentSelect.dispatch('change');
+  modelInput.value = 'o3-mini';
+  modelInput.dispatch('input');
+  await launchBtn3.onclick();
+
+  assert.equal(overrideCalls.length, 1);
+  assert.equal(overrideCalls[0].url, '/surface/episode-launch');
+  assert.equal(overrideCalls[0].init.credentials, 'omit');
+  const sentOverride = JSON.parse(overrideCalls[0].init.body);
+  assert.equal(sentOverride.agent, 'codex', 'selected agent override propagated');
+  assert.equal(sentOverride.model, 'o3-mini', 'typed model override propagated');
+
+  // Clearing overrides falls back to preset defaults (agy + gemini-2.5-pro).
+  dom3.form.onsubmit({ preventDefault() {} });
+  const agentSelect2 = dom3.doc.getElementById('draft-agent-select');
+  const modelInput2 = dom3.doc.getElementById('draft-model-input');
+  const launchBtn4 = dom3.doc.getElementById('draft-launch-btn');
+  agentSelect2.value = '';
+  modelInput2.value = '';
+  await launchBtn4.onclick();
+  assert.equal(overrideCalls.length, 2);
+  const sentDefault = JSON.parse(overrideCalls[1].init.body);
+  assert.equal(sentDefault.agent, 'agy', 'empty agent select falls back to preset host');
+  assert.equal(sentDefault.model, 'gemini-2.5-pro', 'empty model input falls back to preset model');
 })().catch(err => {
   console.error(err);
   process.exit(1);

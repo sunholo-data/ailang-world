@@ -66,6 +66,8 @@ type Gateway struct {
 	budgets        map[string]int // scope -> remaining calls
 	ghRunner       GHRunner
 	messagesRunner MessagesRunner
+	inspectRunner  InspectRunner
+	inspectHTTP    InspectHTTP
 }
 
 // NewGateway constructs a Gateway from pinned connector configs and grants.
@@ -105,6 +107,20 @@ func (g *Gateway) SetMessagesRunner(r MessagesRunner) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.messagesRunner = r
+}
+
+// SetInspectRunner overrides the host subprocess executor for world-inspect (for unit tests).
+func (g *Gateway) SetInspectRunner(r InspectRunner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inspectRunner = r
+}
+
+// SetInspectHTTP overrides the loopback HTTP executor for world-inspect (for unit tests).
+func (g *Gateway) SetInspectHTTP(h InspectHTTP) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inspectHTTP = h
 }
 
 // ProjectedTools returns the sorted list of allowlisted tools visible to this
@@ -187,6 +203,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	}
 	ghRunner := g.ghRunner
 	messagesRunner := g.messagesRunner
+	inspectRunner := g.inspectRunner
+	inspectHTTP := g.inspectHTTP
 	g.mu.Unlock()
 
 	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
@@ -248,6 +266,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
 	case TransportAilangMessages:
 		resp, err = callAilangMessages(ctx, cfg, messagesRunner, toolName, effectiveArgs, secrets)
+	case TransportWorldInspect:
+		resp, err = callWorldInspect(ctx, cfg, epCtx, inspectRunner, inspectHTTP, toolName, effectiveArgs, secrets)
 	default:
 		err = fmt.Errorf("connector %s: unsupported transport %q", cfg.Name, cfg.Transport)
 	}
