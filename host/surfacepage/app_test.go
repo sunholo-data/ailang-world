@@ -177,8 +177,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'episodeLivePath', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -549,6 +549,53 @@ assert.equal(app.agentStateOf(null), '');
   assert.equal(app.waitingOnYouLabel(null, m207), 'Waiting on you (2)');
   assert.equal(app.waitingOnYouLabel({ blockedCount: 0, workingCount: 1, idleCount: 0, doneCount: 0 }, m207), '');
   assert.equal(app.waitingOnYouLabel(null, { lanes: [] }), '');
+
+  // Per-project accent palette & multi-repo main-thread prominence.
+  assert(Array.isArray(app.REPO_ACCENTS) && app.REPO_ACCENTS.length >= 4);
+  assert.equal(new Set(app.REPO_ACCENTS.slice(0, 4)).size, 4, 'first four repo accents are distinct');
+  assert.equal(app.repoAccentFor(0), app.REPO_ACCENTS[0]);
+  assert.equal(app.repoAccentFor(1), app.REPO_ACCENTS[1]);
+  assert.equal(app.repoAccentFor(app.REPO_ACCENTS.length), app.REPO_ACCENTS[0], 'palette wraps deterministically');
+  assert.equal(app.repoAccentFor(-1), app.REPO_ACCENTS[app.REPO_ACCENTS.length - 1]);
+  assert.equal(app.repoAccentFor(null), app.REPO_ACCENTS[0]);
+  const multiModel = app.adaptModel({
+    now: '2026-12-07T12:00:00Z',
+    repos: [
+      { id: 'world', shared: 'world:brane:shared' },
+      { id: 'ailang', shared: 'ailang:brane:shared' },
+      { id: 'ailang-parse', shared: 'ailang-parse:brane:shared' },
+      { id: 'sunholo-platform', shared: 'sunholo-platform:brane:shared' },
+    ],
+    lanes: [
+      { key: 'world:brane:shared', repo: 'world', name: 'world · dev', states: [{ id: 'w1', kind: 'shared', rank: 1, at: '2026-12-07T11:00:00Z' }] },
+      { key: 'world:brane:open', repo: 'world', name: 'Open episodes', states: [{ id: 'we1', kind: 'open', rank: 2, at: '2026-12-07T11:30:00Z', open: { state: 'running', sessionLive: true } }] },
+      { key: 'ailang:brane:shared', repo: 'ailang', name: 'ailang · dev', states: [{ id: 'a1', kind: 'shared', rank: 1, at: '2026-12-07T11:05:00Z' }] },
+      { key: 'ailang-parse:brane:shared', repo: 'ailang-parse', name: 'ailang-parse · main', states: [{ id: 'p1', kind: 'shared', rank: 1, at: '2026-12-07T11:10:00Z' }] },
+      { key: 'sunholo-platform:brane:shared', repo: 'sunholo-platform', name: 'sunholo-platform · dev', states: [{ id: 's1', kind: 'shared', rank: 1, at: '2026-12-07T11:15:00Z' }] },
+    ],
+    links: [],
+  });
+  assert.equal(multiModel.GROUPS.length, 4);
+  assert.deepEqual(multiModel.GROUPS.map(g => g.accent), app.REPO_ACCENTS.slice(0, 4));
+  assert.equal(multiModel.repoAccentOf('world:brane:open'), app.REPO_ACCENTS[0]);
+  assert.equal(multiModel.repoAccentOf('ailang:brane:shared'), app.REPO_ACCENTS[1]);
+  assert.equal(multiModel.repoAccentOf('ailang-parse:brane:shared'), app.REPO_ACCENTS[2]);
+  assert.equal(multiModel.repoAccentOf('sunholo-platform:brane:shared'), app.REPO_ACCENTS[3]);
+
+  // Vertical Z-axis elevation encoding activity: ground (0px), low (12px), high (26px).
+  assert.deepEqual(app.activityElevationOf(null), { level: 'ground', liftPx: 0 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'shared' }), { level: 'ground', liftPx: 0 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'step' }), { level: 'ground', liftPx: 0 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', agentState: 'done', open: { state: 'ended' } }), { level: 'ground', liftPx: 0 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', open: { state: 'ended' } }), { level: 'ground', liftPx: 0 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', agentState: 'idle', open: { state: 'running', sessionLive: true } }), { level: 'low', liftPx: 12 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', open: { state: 'pr-open' } }), { level: 'low', liftPx: 12 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'draft', draft: true }), { level: 'low', liftPx: 12 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', agentState: 'working', open: { state: 'running', sessionLive: true } }), { level: 'high', liftPx: 26 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', agentState: 'blocked', blockedReason: 'decision' }), { level: 'high', liftPx: 26 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'open', open: { sessionLive: true } }), { level: 'high', liftPx: 26 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'step' }, { attention: true }), { level: 'high', liftPx: 26 });
+  assert.deepEqual(app.activityElevationOf({ kind: 'step' }, { live: true }), { level: 'high', liftPx: 26 });
 }
 {
   const blockedCard = app.frontHTML({...bare, front:{...bare.front, kind:'open', episode:'w-wait', agentState:'blocked', blockedReason:'approval',

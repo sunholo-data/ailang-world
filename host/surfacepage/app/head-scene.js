@@ -20,12 +20,24 @@
     scene.className = 'hc-scene';
     scene.setAttribute('aria-label', 'Branch heads');
     scene.hidden = true;
-    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div></div></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
+    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div><div class="hc-repo-bands" aria-label="Projects" hidden></div></div></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
     container.append(scene);
 
     const scroll = scene.querySelector('.hc-scroll'), space = scene.querySelector('.hc-space'), canvas = scene.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const timeAxis = scene.querySelector('.hc-time-axis');
+    const repoBands = space.querySelector('.hc-repo-bands');
+    repoBands.addEventListener('click', event => {
+      const btn = event.target.closest('.hc-repo-band[data-repo-head]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const headID = btn.dataset.repoHead;
+      if (headID && model?.N?.[headID]) {
+        options.select?.(headID);
+        center(headID, true);
+      }
+    });
     const inspection = scene.querySelector('.hc-inspection'), tip = scene.querySelector('.hc-inspect-tip');
     const preview = WorldHeadNodePreview.create(scene, options);
     const nodeLink = '.hc-face[data-head-state], .hc-rear, [data-lineage-state]';
@@ -103,17 +115,23 @@
     function projectFace(entry, point, width, height, {displayed = {width,height}, yaw = 0, pane = false} = {}) {
       const {el, sides} = entry;
       const scaleX = displayed.width / width, scaleY = displayed.height / height;
-      const left = point.x - displayed.width / 2, top = point.y - displayed.height / 2;
-      const block = blockAt(point, displayed.width, displayed.height, pane);
+      const rawLift = !pane && entry.elevation?.liftPx ? entry.elevation.liftPx : 0;
+      const liftProgress = clamp((angle - .5) / .5, 0, 1);
+      const lift = rawLift * clamp(point.scale ?? 1, .45, 1.15) * liftProgress;
+      const renderPoint = lift > 0 ? {...point, y: point.y - lift} : point;
+      entry.lift = lift;
+      entry.groundPoint = point;
+      const left = renderPoint.x - displayed.width / 2, top = renderPoint.y - displayed.height / 2;
+      const block = blockAt(renderPoint, displayed.width, displayed.height, pane);
       entry.block = block;
       el.style.width = width + 'px';
       el.style.height = height + 'px';
-      el.style.transform = `translate3d(${point.x}px,${point.y}px,0) translate(-50%,-50%) perspective(800px) rotateY(${yaw}deg) scale(${scaleX}, ${scaleY})`;
+      el.style.transform = `translate3d(${renderPoint.x}px,${renderPoint.y}px,0) translate(-50%,-50%) perspective(800px) rotateY(${yaw}deg) scale(${scaleX}, ${scaleY})`;
       // A pane can be elevated above the street. Its true camera depth,
       // independent of the projected y or focus, determines what it occludes.
-      const depth = point.depth > 0 ? point.depth : block?.depth;
-      el.style.zIndex = String(Math.round(depth ? 1e6 / depth : (point.y + displayed.height / 2) * 100));
-      el.classList.toggle('hc-lit-cheek', Boolean(block?.side && point.x > layout.ground.vx));
+      const depth = renderPoint.depth > 0 ? renderPoint.depth : block?.depth;
+      el.style.zIndex = String(Math.round(depth ? 1e6 / depth : (renderPoint.y + displayed.height / 2) * 100));
+      el.classList.toggle('hc-lit-cheek', Boolean(block?.side && renderPoint.x > layout.ground.vx));
       placePlane(sides[0], block?.top, left, top, scaleX, scaleY);
       placePlane(sides[1], block?.side, left, top, scaleX, scaleY);
     }
@@ -293,6 +311,21 @@
         if (agentLabel) el.dataset.agentState = agentState;
         else delete el.dataset.agentState;
         el.classList.toggle('is-baseline', isMerge);
+        const isRepoMain = Boolean(model.GROUPS?.some(g => g.shared === head.lane));
+        const repoGroup = model.groupOf?.(head.lane);
+        const repoAccent = repoGroup?.accent || model.repoAccentOf?.(head.lane) || '';
+        el.classList.toggle('is-repo-main', isRepoMain);
+        if (repoGroup?.id) el.dataset.repo = repoGroup.id;
+        else delete el.dataset.repo;
+        if (repoAccent) el.style.setProperty('--hc-repo-accent', repoAccent);
+        else el.style.removeProperty('--hc-repo-accent');
+        const elev = model.activityElevationOf
+          ? model.activityElevationOf(node, {live: head.live, attention: head.attention || isBlocked})
+          : {level: 'ground', liftPx: 0};
+        entry.elevation = elev;
+        entry.isBlocked = Boolean(isBlocked || head.attention);
+        el.dataset.elevation = elev.level;
+        el.style.setProperty('--hc-lift', elev.liftPx + 'px');
         el.classList.toggle('is-world-attested', worldMerge || (isEpisode && !node.draft));
         el.classList.toggle('is-draft', Boolean(node.draft));
         el.classList.toggle('is-compact', compact);
@@ -303,8 +336,10 @@
         el.dataset.recordKind = record;
         const rawAccent = accent(lane);
         const cardAccent = head.attention ? '#e73c17'
-          : (node.kind === 'open' && (rawAccent === '#526677' || rawAccent === '#657b91')) ? '#2c7a7b'
+          : isRepoMain && repoAccent ? repoAccent
+          : (node.kind === 'open' && (rawAccent === '#526677' || rawAccent === '#657b91')) ? (repoAccent || '#2c7a7b')
           : rawAccent;
+        entry.accent = cardAccent;
         el.setAttribute('aria-label', [...new Set([rawLaneLabel, model.recordLabel(node), cleanedTitle,
           status && (head.live ? 'Session live' : status), model.activityLabel?.(node), node.open?.label, options.lastRunDetail?.(node.open?.lastRun), node.episode, node.pr && 'PR #' + node.pr, rel].filter(Boolean))].join(' · '));
         el.style.setProperty('--hc-lane', cardAccent);
@@ -518,31 +553,65 @@
       if (bottom <= horizon || eye <= 0) return;
       const project = (x, z) => WorldHeadCamera.project(ground, x, 0, z);
       const near = eye / (bottom - horizon);
-      const leftCurb = project(-street / 2, near), rightCurb = project(street / 2, near);
-      const fade = ctx.createLinearGradient(0, horizon, 0, streetY);
-      fade.addColorStop(0, 'transparent');
-      fade.addColorStop(.48, ink);
-      fade.addColorStop(1, ink);
-      ctx.fillStyle = ctx.strokeStyle = fade;
-      ctx.beginPath();
-      ctx.moveTo(vx, horizon);
-      ctx.lineTo(leftCurb.x, leftCurb.y);
-      ctx.lineTo(rightCurb.x, rightCurb.y);
-      ctx.closePath();
-      ctx.globalAlpha = opacity * .11;
-      ctx.fill();
 
-      ctx.beginPath();
-      ctx.moveTo(vx, horizon);
-      ctx.lineTo(leftCurb.x, leftCurb.y);
-      ctx.moveTo(vx, horizon);
-      ctx.lineTo(rightCurb.x, rightCurb.y);
-      ctx.globalAlpha = opacity * .63;
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
+      // Render a visible shaded runway/rail strip under EVERY repo's shared track
+      // so sibling projects read as first-class main threads, not just the center repo.
+      const repoRunways = (model?.GROUPS || []).map(g => {
+        const laneInfo = layout.plan?.lanes?.get(g.shared);
+        if (!laneInfo) return null;
+        const trackX = laneInfo.origin * layout.plan.pitch - cameraX;
+        const halfW = Math.max(street / 2, (laneInfo.width || street) * .52);
+        return {
+          trackX,
+          halfW,
+          accent: g.accent || model.repoAccentOf?.(g.shared) || ink,
+        };
+      }).filter(Boolean);
+      const runways = repoRunways.length ? repoRunways : [{trackX: 0, halfW: street / 2, accent: ink}];
 
+      for (const runway of runways) {
+        const leftCurb = project(runway.trackX - runway.halfW, near);
+        const rightCurb = project(runway.trackX + runway.halfW, near);
+        const centerNear = project(runway.trackX, near);
+        const fade = ctx.createLinearGradient(0, horizon, 0, streetY);
+        fade.addColorStop(0, 'transparent');
+        fade.addColorStop(.45, runway.accent);
+        fade.addColorStop(1, runway.accent);
+        ctx.fillStyle = ctx.strokeStyle = fade;
+        ctx.beginPath();
+        ctx.moveTo(vx, horizon);
+        ctx.lineTo(leftCurb.x, leftCurb.y);
+        ctx.lineTo(rightCurb.x, rightCurb.y);
+        ctx.closePath();
+        ctx.globalAlpha = opacity * .14;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(vx, horizon);
+        ctx.lineTo(leftCurb.x, leftCurb.y);
+        ctx.moveTo(vx, horizon);
+        ctx.lineTo(rightCurb.x, rightCurb.y);
+        ctx.globalAlpha = opacity * .68;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.setLineDash([4, 6]);
+        ctx.moveTo(vx, horizon);
+        ctx.lineTo(centerNear.x, centerNear.y);
+        ctx.globalAlpha = opacity * .24;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const gridFade = ctx.createLinearGradient(0, horizon, 0, streetY);
+      gridFade.addColorStop(0, 'transparent');
+      gridFade.addColorStop(.48, ink);
+      gridFade.addColorStop(1, ink);
+      ctx.strokeStyle = gridFade;
       ctx.lineWidth = 1;
-      ctx.globalAlpha = opacity * .28;
+      ctx.globalAlpha = opacity * .24;
       ctx.beginPath();
       for (const side of [-1, 1]) {
         for (let i = 1; i <= 3; i++) {
@@ -572,25 +641,70 @@
     function drawFootprint(head, point, trail, picked, opacity, colors) {
       const ground = layout.ground;
       const {width, height} = faceSizes.get(head.id) || head;
-      const solid = cards.get(head.id)?.block;
+      const entry = cards.get(head.id);
+      const solid = entry?.block;
       if (!solid) return;
       const {depth:z, backDepth:back, floor} = solid;
+      const lift = entry?.lift || 0;
+      const level = entry?.elevation?.level || 'ground';
       const project = (x, depth) => WorldHeadCamera.project(ground, x, 0, depth);
       const worldX = (point.x - ground.vx) * z;
       const left = worldX - width * z / 2, right = worldX + width * z / 2;
       // Parallel light above the left foreground casts every shadow to the
       // right and back on the ground, including the narrow end of each block.
-      const roofElevation = ground.streetY - ground.horizon - (point.y - height/2 - ground.horizon) * z;
+      const liftedY = point.y - lift;
+      const roofElevation = ground.streetY - ground.horizon - (liftedY - height/2 - ground.horizon) * z;
       const dx = roofElevation * .35, dz = roofElevation * .5 / ground.focal;
       const outline = [floor[0], floor[1], project(right + dx, z + dz),
         project(right + dx, back + dz), project(left + dx, back + dz), floor[3]];
       ctx.fillStyle = colors.shadow;
-      ctx.globalAlpha = .12 * opacity;
+      ctx.globalAlpha = (level === 'high' ? .20 : level === 'low' ? .15 : .12) * opacity;
       ctx.beginPath();
       ctx.moveTo(outline[0].x, outline[0].y);
       for (let i = 1; i < outline.length; i++) ctx.lineTo(outline[i].x, outline[i].y);
       ctx.closePath();
       ctx.fill();
+
+      // Elevated cards cast a grounded drop shadow on their lane footprint and,
+      // for high-lift (working / blocked) episodes, a vertical tether/stem to the ground anchor.
+      if (lift > 0.5) {
+        const foot = project(worldX, z);
+        if (level === 'high') {
+          const cardBottomY = liftedY + height / 2;
+          const tetherColor = entry.isBlocked ? '#e73c17' : (entry.accent || colors.edge);
+          if (foot.y > cardBottomY + 2) {
+            ctx.save();
+            ctx.strokeStyle = tetherColor;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = opacity * .72;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(point.x, cardBottomY);
+            ctx.lineTo(foot.x, foot.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // Ground anchor halo + dot
+            ctx.fillStyle = tetherColor;
+            ctx.globalAlpha = opacity * .22;
+            ctx.beginPath();
+            ctx.arc(foot.x, foot.y, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = opacity * .85;
+            ctx.beginPath();
+            ctx.arc(foot.x, foot.y, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        } else if (level === 'low') {
+          ctx.save();
+          ctx.fillStyle = entry.accent || colors.edge;
+          ctx.globalAlpha = opacity * .35;
+          ctx.beginPath();
+          ctx.arc(foot.x, foot.y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
 
       if (picked?.lane !== head.lane) return;
       let preceding = project(worldX, z);
@@ -862,6 +976,49 @@
         depthRatio:target && origin ? origin.depth / target.depth : 1};
     }
 
+    function syncRepoBands() {
+      const show = Boolean(model && layout && angle >= .94 && model.GROUPS?.length);
+      repoBands.hidden = !show;
+      if (!show) return;
+      const top = Math.max(50, Math.round((layout.ground?.horizon || 80) - 30));
+      const selectedGroup = model.N[selected] ? model.groupOf?.(model.N[selected].lane) : null;
+      const items = [];
+      for (const g of model.GROUPS) {
+        const head = headsByLane.get(g.shared) || layout.heads.find(h => model.groupOf?.(h.lane) === g);
+        if (!head) continue;
+        const point = points.get(head.id) || head;
+        const label = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
+        const openCount = layout.heads.filter(h => model.groupOf?.(h.lane) === g && model.N[h.id]?.kind === 'open' && model.N[h.id]?.open?.state !== 'ended').length;
+        const active = layout.ground?.centerLane === g.shared || selectedGroup === g;
+        items.push({
+          id: g.id || g.shared,
+          headID: head.id,
+          lane: g.shared,
+          label,
+          accent: g.accent || model.repoAccentOf?.(g.shared) || '#0d9488',
+          x: point.x,
+          openCount,
+          active,
+        });
+      }
+      if (!items.length) {
+        repoBands.hidden = true;
+        return;
+      }
+      items.sort((a, b) => a.x - b.x);
+      const minGap = 152;
+      for (let i = 1; i < items.length; i++) {
+        if (items[i].x - items[i - 1].x < minGap) items[i].x = items[i - 1].x + minGap;
+      }
+      const markup = items.map(item =>
+        `<button type="button" class="hc-repo-band${item.active ? ' is-active' : ''}" data-repo-band="${escape(item.id)}" data-repo-head="${escape(item.headID)}" data-repo-lane="${escape(item.lane)}" style="left:${Math.round(item.x)}px;top:${top}px;--hc-repo-accent:${escape(item.accent)}"><span class="hc-repo-dot" aria-hidden="true"></span><span class="hc-repo-title">${escape(item.label)}</span>${item.openCount ? `<span class="hc-repo-count">${item.openCount} open</span>` : ''}</button>`
+      ).join('');
+      if (repoBands.dataset.markup !== markup) {
+        repoBands.innerHTML = markup;
+        repoBands.dataset.markup = markup;
+      }
+    }
+
     function render(T, next, side, value, focused, travel) {
       angle = clamp(value, 0, 1);
       traveling = Boolean(travel);
@@ -870,6 +1027,7 @@
         inspectable = false;
         hovered = '';
         focusedByUser = '';
+        repoBands.hidden = true;
         preview.hide();
         updateSelection();
         return;
@@ -961,6 +1119,7 @@
         }
       }
       updateSelection();
+      syncRepoBands();
       if (inspectable && !preview.element.hidden) showPreview();
       // Project the grid and the DOM faces from the same camera frame.
       if (traveling) {
