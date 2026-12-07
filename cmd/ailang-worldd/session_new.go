@@ -238,6 +238,10 @@ type mintRequest struct {
 // prepareMint is step 1: it validates every input of a provisioning before
 // the fence and touches nothing. A non-nil error is a usage refusal.
 func prepareMint(o mintOptions) (*mintRequest, error) {
+	return prepareEpisodeMint(o, false)
+}
+
+func prepareEpisodeMint(o mintOptions, reuseOnly bool) (*mintRequest, error) {
 	if !workspaceEpisodePattern.MatchString(o.episode) {
 		return nil, fmt.Errorf("episode %q does not match %s", o.episode, workspaceEpisodePattern)
 	}
@@ -280,7 +284,7 @@ func prepareMint(o mintOptions) (*mintRequest, error) {
 		case !info.IsDir():
 			return nil, fmt.Errorf("%s exists and is not a directory (a symlink is refused too); remove it or pick another episode", r.dir)
 		case isGitWorktree(r.dir):
-		case !o.allowNonGit:
+		case !o.allowNonGit && !reuseOnly:
 			return nil, fmt.Errorf("%s exists and is not a git worktree: an episode without git has no own branch, "+
 				"no branch diff or provenance trailer, no reset to a base and no git-status worktree deltas. "+
 				"fix: remove it or pick another episode (session new --repo makes the worktree), "+
@@ -291,6 +295,9 @@ func prepareMint(o mintOptions) (*mintRequest, error) {
 		r.reuse = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%s: %v", r.dir, err)
+	}
+	if reuseOnly && (!r.reuse || r.degraded) {
+		return nil, fmt.Errorf("package worker mint is reuse-only: %s must be an existing linked Git episode", r.dir)
 	}
 	if o.outPath != "" {
 		if _, err := os.Lstat(o.outPath); err == nil {
