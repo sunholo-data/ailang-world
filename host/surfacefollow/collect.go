@@ -210,9 +210,12 @@ func (c *Collector) BuildPinned(ctx context.Context, r Repo, head string) (surfa
 	if err != nil || len(merges) > r.Limit {
 		return surface.FollowPartition{}, fmt.Errorf("candidate merge log refused")
 	}
-	charter, err := c.call(ctx, r, false, "cat-file", "blob", head+":"+r.Charter)
-	if err != nil {
-		return surface.FollowPartition{}, err
+	var charter string
+	if r.Charter != "" {
+		charter, err = c.call(ctx, r, false, "cat-file", "blob", head+":"+r.Charter)
+		if err != nil {
+			return surface.FollowPartition{}, err
+		}
 	}
 	bases := map[string]string{}
 	for _, m := range merges {
