@@ -302,8 +302,6 @@ The controller reproduced each finding below first-party at `42fc5294` before ap
   5. `TestPackageMintTransaction/review-changed` proves the outcome, not the refusing layer (`Create()`'s parent-identity check refuses first); `delete-final-symlink` does not pin the `final && !IsRegular` clause.
   6. S2c's review must also decide how no future production caller can reach the exported staged adapter `authority.MintStagedPackageWorker` (a caller-census test or an `internal/` move), and whether CI adds a `deadcode` linter that would flag `runStagedPackageSessionNew`.
 
-  7. CI never sets `WORLD_TOOL_AILANG_BIN`, so `TestPackageScopedPolicyStateFence` (now gated by `toolBinary`, `d37bc831`) runs only on the rig, like the AC4 confinement matrix. S2c decides whether CI installs the tool-role child so that both run there.
-
   Fixed before landing, not carried: judge finding 3 (six CLI arms failed under macOS's default `/var/folders` TMPDIR), `5bcc2545`.
 
 ## Design findings for the controller

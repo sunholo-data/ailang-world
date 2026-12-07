@@ -10,7 +10,7 @@
   - **Judge (sonnet): PASS 88, 0 blocking.** Every named mutation it re-ran went red. Its surviving non-blocking mutants are carried to S2c as amendment B9 (a test-only first run).
   - **Fixed before landing:** six new CLI arms failed under macOS's default `/var/folders` TMPDIR, which the gates and CI never use (`5bcc2545`). New process line: run every new filesystem-review test once under the default TMPDIR.
   - **Gates (rc.5, outside the sandbox):** G1–G13, CTXROOTS, SHARE, KERNEL and QUALITY green on the merged tree, with 0 SKIP.
-- **CI:** a GitHub Actions outage gave #881 and dev's `2f065dab` push a `startup_failure` with no jobs. The re-triggered run then went red on M6's new policy-fence test, which required `WORLD_TOOL_AILANG_BIN` (CI never sets it). It was fixed forward in `d37bc831`, matching the repo's skip-if-unset gate, and #881 merged on 4/4 green.
+- **CI:** a GitHub Actions outage gave #881 and dev's `2f065dab` push a `startup_failure` with no jobs. The re-triggered run then went red on M6's new policy-fence test, which required `WORLD_TOOL_AILANG_BIN` (only CI's real-binary job sets it). It was fixed forward in `d37bc831` with the repo's skip-if-unset gate, so it now runs in that job, and #881 merged on 4/4 green.
 - **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
 - **DECISIONS FOR MARK (4 open, unchanged):**
   - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a and S2b build on it) or one worktree per package (B)?
