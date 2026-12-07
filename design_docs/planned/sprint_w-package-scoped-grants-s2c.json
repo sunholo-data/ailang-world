@@ -171,7 +171,7 @@
       "selector": "^TestAttendedPackageMintReuse$/^census\\-changed\\-after\\-prompt$",
       "mode": "fast",
       "expect": "KILLED",
-      "reason": "cmd/ailang-worldd/session_new_package.go — !slices.Equal(census, latest) → false",
+      "reason": "cmd/ailang-worldd/session_new_package.go — !slices.Equal(census, latest) → false [amendment C3: apply as !(slices.Equal(census, latest) || true), the literal form does not compile]",
       "marker": "CLI reviewed-census refusal; no new state after the injected unrelated reservation",
       "covers": [
         "cmd/ailang-worldd/session_new_package.go"
@@ -289,14 +289,14 @@
       "pkg": "host/transitionreg",
       "name": "TestDecodeRevisionCanonical",
       "selector": "^TestDecodeRevisionCanonical$/^typed\\-decode\\-skew$",
-      "mode": "script",
-      "expect": "KILLED",
+      "mode": "scratch-overlay-experiment",
+      "expect": "EQUIVALENT-ON-REACHABLE-INPUTS",
       "reason": "host/transitionreg/codec.go — !bytes.Equal(canonical, reencoded) → false; both fault legs perturb d.Access.Cost after decode",
       "marker": "See the paired typed decode fault protocol. Exact canonical error versus zero error in the same skewed build; unskewed round-trip positive",
       "covers": [
         "host/transitionreg/codec.go"
       ],
-      "disposition": "PLANNED"
+      "disposition": "PLANNED (amendment C3: run-log experiment, not a committed subtest; committed test is the unskewed golden round trip)"
     },
     {
       "stage": "M1",
