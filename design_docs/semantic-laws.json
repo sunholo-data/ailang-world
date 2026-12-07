@@ -129,6 +129,8 @@
       {"go": "host/broker/registry_publish.go", "func": "EncodePublishPayload", "why": "codec (class A): byte-exact encoding/decoding, stays in Go"},
       {"go": "host/broker/registry_publish.go", "func": "PublishScope", "why": "rendering: a scope string whose grammar is the bound publishScopeRefusal law"},
       {"go": "host/coordinator/decisionpacket.go", "func": "EncodeDecisionPacket", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (the decision packet bytes and hash)"},
+      {"go": "host/coordinator/coordinator.go", "func": "Call.InvocationScope", "why": "selection over an authenticated grant set (row 291 S2a M5): it returns the first grant that passes the shared approval.ValidateGrantScope codec, and only on the A2A surface; a worker holds one package root by the bound packageWorkerGrantAllowed law, so there is no separable ordered law; both guards pinned by TestPackageA2AInvocationScope"},
+      {"go": "host/coordinator/coordinator.go", "func": "ScopedInvocationID", "why": "constructor (row 291 S2a M5): byte formatting of the A2A receipt key; it returns InvocationID unchanged for an empty scope, and collision-freedom rests on the episode, task and package-component grammars, none of which admits a colon; pinned by TestPackageA2ATaskScope (lead-key, three-distinct-receipts) and TestPackageA2AInvocationScope"},
       {"go": "host/store/journal.go", "func": "EffectInvocationID", "why": "constructor: its output shape is the bound effectInvocationShape law"},
       {"go": "host/store/journal.go", "func": "IsDuplicateInvocation", "why": "error predicate (errors.As), not a decision"},
       {"go": "host/store/journal.go", "func": "IsInvocationMismatch", "why": "error predicate (errors.As), not a decision"},

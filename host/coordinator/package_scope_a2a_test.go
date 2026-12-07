@@ -144,3 +144,36 @@ func TestPackageA2ATaskScope(t *testing.T) {
 		}
 	})
 }
+
+// TestPackageA2AInvocationScope pins the two guards in Call.InvocationScope that
+// the M5 rows do not reach: only an A2A call is scope-keyed (MCP keeps the
+// host-generated legacy ID), and a reserved scope that fails the shared codec
+// never becomes a key.
+func TestPackageA2AInvocationScope(t *testing.T) {
+	read := broker.Capability{Effect: "Workspace.Read", Scope: "worktree"}
+	write := broker.Capability{Effect: "Workspace.Write", Scope: "package:packages/a"}
+	for _, row := range []struct {
+		name    string
+		surface Surface
+		grants  []broker.Capability
+		want    string
+	}{
+		{"a2a-package", SurfaceA2A, []broker.Capability{read, write}, "package:packages/a"},
+		{"a2a-legacy", SurfaceA2A, []broker.Capability{read}, ""},
+		{"mcp-keeps-legacy", SurfaceMCP, []broker.Capability{read, write}, ""},
+		{"a2a-wrong-effect", SurfaceA2A, []broker.Capability{read, {Effect: "Workspace.Read", Scope: "package:packages/a"}}, ""},
+		{"a2a-misspelled-namespace", SurfaceA2A, []broker.Capability{read, {Effect: "Workspace.Write", Scope: "Package:packages/a"}}, ""},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			call := Call{Surface: row.surface, EpisodeID: fxEp, TaskID: "shared", Grants: row.grants}
+			if got := call.InvocationScope(); got != row.want {
+				t.Fatalf("InvocationScope() = %q; want %q", got, row.want)
+			}
+			id := ScopedInvocationID(call.Surface, call.EpisodeID, call.TaskID, call.InvocationScope())
+			legacy := InvocationID(call.Surface, call.EpisodeID, call.TaskID)
+			if (row.want == "") != (id == legacy) {
+				t.Fatalf("id %q vs legacy %q; want legacy iff no scope", id, legacy)
+			}
+		})
+	}
+}
