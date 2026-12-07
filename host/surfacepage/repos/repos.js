@@ -52,6 +52,7 @@
     try {
       const prepRes = await fetch('/surface/allowances', {
         method: 'POST',
+        credentials: 'omit',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ v: 1, action: 'prepare', preset: presetName, max_per_day: 10, valid_days: 30 }),
@@ -80,6 +81,7 @@
       statusEl.textContent = 'Recording standing allowance…';
       const grantRes = await fetch('/surface/allowances', {
         method: 'POST',
+        credentials: 'omit',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ v: 1, action: 'grant', challenge: prep.challenge, webauthn: assertionJSON(cred) }),
@@ -102,6 +104,7 @@
     try {
       const res = await fetch('/surface/allowances', {
         method: 'POST',
+        credentials: 'omit',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ v: 1, action: 'revoke', id: allowanceId, reason: 'revoked from /surface/repos' }),
@@ -302,10 +305,10 @@
     statusEl.textContent = 'Loading…';
     try {
       const [presRes, profRes, alRes, resRes] = await Promise.all([
-        fetch('/surface/presets.json', { cache: 'no-store' }),
-        fetch('/surface/profiles.json', { cache: 'no-store' }),
-        fetch('/surface/allowances.json', { cache: 'no-store' }),
-        fetch('/surface/resources.json', { cache: 'no-store' }),
+        fetch('/surface/presets.json', { cache: 'no-store', credentials: 'omit' }),
+        fetch('/surface/profiles.json', { cache: 'no-store', credentials: 'omit' }),
+        fetch('/surface/allowances.json', { cache: 'no-store', credentials: 'omit' }),
+        fetch('/surface/resources.json', { cache: 'no-store', credentials: 'omit' }),
       ]);
       if (!presRes.ok || !profRes.ok) {
         throw new Error('HTTP ' + presRes.status + '/' + profRes.status);
