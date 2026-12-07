@@ -228,8 +228,8 @@ func pristineControlCovers(root string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("shared pristine control could not run: %v", err)
 	}
-	if files != 41 {
-		return "", "", fmt.Errorf("shared pristine control digested %d files, want 41", files)
+	if files != 42 {
+		return "", "", fmt.Errorf("shared pristine control digested %d files, want 42", files)
 	}
 	mine, mineFiles, err := isolatedTreeDigest(root)
 	if err != nil {
