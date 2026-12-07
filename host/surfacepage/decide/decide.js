@@ -30,6 +30,12 @@
   const GROUPS = [['request', 'The request'], ['packet', 'The decision packet']];
 
   const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
   const setState = (s) => { document.body.dataset.state = s; };
   const say = (text, error) => {
     $('status').textContent = text;
@@ -71,6 +77,127 @@
   }
   const why = (e) => (e && e.name === 'AbortError' ? `no answer within ${NET_MS / 1000} s` : String(e && e.message || e));
 
+  // Safe DOM-only inline Markdown renderer: inline code (`...`) and bold (**...**),
+  // using createElement + textContent exclusively.
+  function renderInline(parent, text) {
+    const tokenRe = /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+    let last = 0;
+    let matched = false;
+    let m;
+    while ((m = tokenRe.exec(text)) !== null) {
+      matched = true;
+      if (m.index > last) parent.append(el('span', '', text.slice(last, m.index)));
+      if (m[1] !== undefined) parent.append(el('code', '', m[1]));
+      else parent.append(el('strong', '', m[2]));
+      last = m.index + m[0].length;
+    }
+    if (!matched) {
+      parent.textContent = text;
+    } else if (last < text.length) {
+      parent.append(el('span', '', text.slice(last)));
+    }
+  }
+
+  // Safe DOM-only block Markdown renderer: headings (#/##/###), bullet & numbered lists,
+  // fenced code blocks (```), and plain paragraphs.
+  function renderMarkdown(container, raw) {
+    container.textContent = '';
+    const src = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n') : '';
+    if (!src.trim()) {
+      container.append(el('p', 'md-empty', 'No scope description provided.'));
+      return;
+    }
+    const lines = src.split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      if (/^\s*```/.test(line)) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const pre = el('pre');
+        pre.append(el('code', '', codeLines.join('\n')));
+        container.append(pre);
+        continue;
+      }
+      const h = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
+      if (h) {
+        const tag = h[1].length === 1 ? 'h3' : h[1].length === 2 ? 'h4' : 'h5';
+        const heading = el(tag);
+        renderInline(heading, h[2]);
+        container.append(heading);
+        i++;
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const ul = el('ul');
+        while (i < lines.length) {
+          const item = /^\s*[-*+]\s+(.*)$/.exec(lines[i]);
+          if (!item) break;
+          const li = el('li');
+          renderInline(li, item[1]);
+          ul.append(li);
+          i++;
+        }
+        container.append(ul);
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const ol = el('ol');
+        while (i < lines.length) {
+          const item = /^\s*\d+\.\s+(.*)$/.exec(lines[i]);
+          if (!item) break;
+          const li = el('li');
+          renderInline(li, item[1]);
+          ol.append(li);
+          i++;
+        }
+        container.append(ol);
+        continue;
+      }
+      const paraLines = [];
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (!cur.trim() || /^\s*```/.test(cur) || /^#{1,3}\s+/.test(cur) || /^\s*[-*+]\s+/.test(cur) || /^\s*\d+\.\s+/.test(cur)) {
+          break;
+        }
+        paraLines.push(cur);
+        i++;
+      }
+      const p = el('p');
+      renderInline(p, paraLines.join('\n'));
+      container.append(p);
+    }
+  }
+
+  const shortRef = (s) => {
+    if (!s) return '(none)';
+    if (s.startsWith('sha256:') && s.length > 19) return s.slice(0, 19) + '…';
+    return s.length > 28 ? s.slice(0, 25) + '…' : s;
+  };
+  const metaTile = (label, value, sub, title) => {
+    const tile = el('div', 'meta-tile');
+    tile.append(el('small', '', label));
+    const val = el('span', 'meta-val', value || '(none)');
+    val.dir = 'auto';
+    if (title) val.title = title;
+    tile.append(val);
+    if (sub) {
+      const s = el('span', 'meta-sub', sub);
+      s.dir = 'auto';
+      tile.append(s);
+    }
+    return tile;
+  };
+
   // unshown is the first key of object name the card cannot show (unlisted, of another type, or
   // missing), or ''. A value that is not a JSON object is itself unshowable.
   function unshown(name, obj) {
@@ -95,6 +222,65 @@
     m.set(Q, 51);
     new DataView(m.buffer).setBigUint64(83, BigInt(expiry));
     return m;
+  }
+
+  function renderHero(objects, s, exp) {
+    const r = objects.request, p = objects.packet;
+    const eff = $('effect-badge');
+    eff.textContent = r.effect || 'Approval';
+    eff.dataset.tone = /(?:Delete|Exec|Break|Publish|Admin|Net)/i.test(r.effect || '') ? 'elevated' : 'warn';
+    eff.hidden = false;
+
+    const cost = $('cost-badge');
+    cost.textContent = `Cost ${r.cost}`;
+    cost.hidden = false;
+
+    const esc = $('escalations-badge');
+    esc.textContent = `${p.escalationsRemaining} ${p.escalationsRemaining === 1 ? 'escalation' : 'escalations'} left`;
+    esc.hidden = false;
+
+    const overview = $('overview');
+    overview.textContent = '';
+    overview.append(el('span', '', 'Requested by '), el('strong', '', r.requester || 'unknown'));
+    if (s.entry !== undefined && s.entry !== null) {
+      overview.append(el('span', '', ' · Entry '), el('code', '', String(s.entry)));
+    }
+    overview.hidden = false;
+
+    $('hero-title').textContent = r.effect ? `Approve ${r.effect}?` : 'Decide an approval request';
+
+    const meta = $('hero-meta');
+    meta.textContent = '';
+    meta.append(
+      metaTile('Effect', r.effect || '(none)', `cost ${r.cost}`),
+      metaTile('Requested by', r.requester || '(none)', new Date(r.now * 1000).toLocaleString()),
+      metaTile('Decision window', `Expires ${new Date(exp * 1000).toLocaleTimeString()}`, `Deadline ${new Date(p.deadlineAt * 1000).toLocaleString()}`),
+      metaTile('Policy', shortRef(p.policy), `Proposal ${shortRef(p.proposalHash)}`, p.policy || '')
+    );
+    meta.hidden = false;
+
+    const wb = $('workbench-link');
+    if (p.proposalHash) {
+      wb.href = '/workbench?object=' + encodeURIComponent(p.proposalHash);
+      wb.hidden = false;
+    } else {
+      wb.hidden = true;
+    }
+
+    const box = $('scope-rendered');
+    box.textContent = '';
+    const scopeText = r.scope || '';
+    const hasRichText = /\n|(?:^|\s)(?:#{1,3}\s|[-*+]\s|\d+\.\s|```|`[^`]+`|\*\*[^*]+\*\*)/.test(scopeText);
+    if (hasRichText) {
+      const md = el('div', 'md-body');
+      renderMarkdown(md, scopeText);
+      box.append(md);
+    } else if (scopeText.trim()) {
+      box.append(el('p', 'scope-code', scopeText));
+    } else {
+      box.append(el('p', 'md-empty', 'No scope provided.'));
+    }
+    $('scope-section').hidden = false;
   }
 
   function render(objects, entry) {
@@ -130,6 +316,7 @@
       card.append(section);
     }
     card.hidden = false;
+    $('shown').hidden = false;
   }
 
   const ref = (location.pathname.match(/^\/surface\/decide\/(sha256:[0-9a-f]{64})$/) || [])[1];
@@ -137,12 +324,22 @@
   let subject = null, P = null, Q = null, expiry = 0, messages = {}, group = null, renderedAt = 0, again = null;
   const buttons = (on) => { for (const b of ['go', 'deny', 'post-sig', 'post-sig-deny']) $(b).disabled = !on; };
   const offer = (label, action) => { again = action; $('again').textContent = label; $('again').hidden = false; $('again').disabled = false; };
-  const refuse = (text) => { setState('refused'); $('what').textContent = text; };
+  const refuse = (text) => {
+    $('shown').hidden = true;
+    $('controls').hidden = true;
+    $('hero-meta').hidden = true;
+    $('overview').hidden = true;
+    $('effect-badge').hidden = true;
+    $('cost-badge').hidden = true;
+    $('escalations-badge').hidden = true;
+    setState('refused');
+    $('what').textContent = text;
+  };
 
   // load reads the subject; keep leaves the status line as it is (after a decision).
   async function load(keep) {
     $('again').hidden = true;
-    for (const id of ['go', 'deny', 'ssh', 'save', 'save-deny', 'origin-note']) $(id).hidden = true;
+    for (const id of ['go', 'deny', 'ssh', 'save', 'save-deny', 'origin-note', 'controls']) $(id).hidden = true;
     buttons(false);
     setState('loading');
     let res;
@@ -188,6 +385,7 @@
     subject = s; P = p; Q = q; expiry = s.window.max; renderedAt = performance.now();
     messages = { approve: message('approve', P, Q, expiry), deny: message('deny', P, Q, expiry) };
     const h = { approve: await sha256(messages.approve), deny: await sha256(messages.deny) };
+    renderHero(objects, s, expiry);
     render(objects, s.entry);
     const r = objects.request;
     $('what').textContent = `Decide request ${ref}: ${r.effect} for ${r.scope}, requested by ${r.requester}; a decision made here expires ${new Date(expiry * 1000).toLocaleString()}; message hash approve ${hex(h.approve.slice(0, 8))}, deny ${hex(h.deny.slice(0, 8))}`;
@@ -222,6 +420,8 @@
     }
     $('sshline').textContent = ['approve', 'deny'].map((v) => `ssh-keygen -Y sign -n ${NAMESPACE} -f <key> world-decision-${v}-${ref16}.msg`).join('\n');
     $('ssh').hidden = false;
+    $('ssh').open = !group;
+    $('controls').hidden = false;
     buttons(true);
     setState('ready');
   }

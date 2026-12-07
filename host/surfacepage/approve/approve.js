@@ -45,6 +45,12 @@
   const TYPES = { string: 'string', bool: 'boolean', int: 'number' };
 
   const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
   const setState = (s) => { document.body.dataset.state = s; };
   const say = (text, error) => {
     $('status').textContent = text;
@@ -89,6 +95,45 @@
   }
   const why = (e) => (e && e.name === 'AbortError' ? `no answer within ${NET_MS / 1000} s` : String(e && e.message || e));
 
+  const pathBase = (p) => {
+    if (!p) return '';
+    const trimmed = p.replace(/\/+$/, '');
+    const idx = trimmed.lastIndexOf('/');
+    return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+  };
+  const formatTTL = (sec) => {
+    if (!Number.isFinite(sec) || sec < 0) return String(sec) + ' s';
+    if (sec >= 3600) {
+      const h = sec / 3600;
+      return (Number.isInteger(h) ? String(h) : h.toFixed(1)) + ' h';
+    }
+    if (sec >= 60) {
+      const m = sec / 60;
+      return (Number.isInteger(m) ? String(m) : m.toFixed(1)) + ' m';
+    }
+    return `${sec} s`;
+  };
+  const grantTier = (effect) => {
+    if (/(?:Delete|Exec|RunNet|RunEnv|Run|CLI|Net|Publish|Admin)/i.test(effect)) return 'elevated';
+    if (/(?:Write|Edit|Check|Create|Update|Modify)/i.test(effect)) return 'write';
+    if (/(?:Read|Discover|List|Search|Inspect|View)/i.test(effect)) return 'read';
+    return 'other';
+  };
+  const metaTile = (label, value, sub, title) => {
+    const tile = el('div', 'meta-tile');
+    tile.append(el('small', '', label));
+    const val = el('span', 'meta-val', value || '(none)');
+    val.dir = 'auto';
+    if (title) val.title = title;
+    tile.append(val);
+    if (sub) {
+      const s = el('span', 'meta-sub', sub);
+      s.dir = 'auto';
+      tile.append(s);
+    }
+    return tile;
+  };
+
   // leaves is every leaf of v: its key path pattern ([] for an element), its concrete path (the
   // element's index) and its value. An empty object or array has none, so its fields are missing.
   function leaves(v, pattern, concrete, out, index) {
@@ -115,6 +160,70 @@
     return '';
   }
   const shown = (f, v) => (f.type === 'bool' ? (v ? f.yes : f.no) : String(v));
+
+  function renderHero(obj, c) {
+    const mode = $('mode-badge');
+    mode.textContent = obj.degraded ? 'Non-git · degraded' : 'Git worktree';
+    mode.dataset.tone = obj.degraded ? 'warn' : 'good';
+    mode.hidden = false;
+
+    const reuse = $('reuse-badge');
+    reuse.textContent = obj.reuse ? 'Existing worktree' : 'New worktree';
+    reuse.hidden = false;
+
+    const prof = $('profile-badge');
+    if (obj.profile && obj.profile.project) {
+      prof.textContent = `Profile: ${obj.profile.project}`;
+      prof.hidden = false;
+    } else {
+      prof.hidden = true;
+    }
+
+    const overview = $('overview');
+    overview.textContent = '';
+    const who = [obj.agent || 'Agent', obj.model ? `(${obj.model})` : ''].filter(Boolean).join(' ');
+    overview.append(el('strong', '', who));
+    if (obj.episode) {
+      overview.append(el('span', '', ' · Episode '), el('code', '', obj.episode));
+    }
+    overview.hidden = false;
+
+    const repoShort = pathBase(obj.repo);
+    const agentName = obj.agent || 'AI agent';
+    $('hero-title').textContent = repoShort
+      ? `${agentName} wants access to ${repoShort}`
+      : (obj.episode ? `${agentName} session for ${obj.episode}` : 'Approve a mint request');
+
+    const meta = $('hero-meta');
+    meta.textContent = '';
+    meta.append(
+      metaTile('Repository', repoShort || obj.repo || '(none)', obj.branch ? `branch ${obj.branch}` : (obj.degraded ? 'non-git mode' : 'no branch'), obj.repo || ''),
+      metaTile('Worktree', pathBase(obj.worktree) || obj.worktree || '(none)', obj.reuse ? 'reusing existing worktree' : 'creating new worktree', obj.worktree || ''),
+      metaTile('Session lifetime', formatTTL(obj.ttl_s), `Expires ${new Date(c.expires * 1000).toLocaleString()}`),
+      metaTile(obj.task ? 'Task' : 'Exec profile', obj.task ? pathBase(obj.task) : ((obj.profile && obj.profile.project) || '(none)'), obj.task && obj.profile && obj.profile.project ? `profile ${obj.profile.project}` : '', obj.task || '')
+    );
+    meta.hidden = false;
+  }
+
+  function renderGrantPills(obj) {
+    const pills = $('grants-pills');
+    pills.textContent = '';
+    const grants = Array.isArray(obj.grants) ? obj.grants : [];
+    for (const g of grants) {
+      const pill = el('div', 'grant-pill');
+      pill.dataset.tier = grantTier(g.effect || '');
+      pill.append(el('span', 'grant-dot'));
+      pill.append(el('span', 'grant-effect', g.effect || '(empty)'));
+      if (g.scope) {
+        pill.append(el('span', 'grant-scope', g.scope));
+      }
+      pill.append(el('span', 'grant-budget', `×${g.budget}`));
+      pills.append(pill);
+    }
+    $('grants-count').textContent = `${grants.length} ${grants.length === 1 ? 'grant' : 'grants'}`;
+    $('grants-section').hidden = grants.length === 0;
+  }
+
   // A grant reads as one line in the CLI's own Effect=scope:budget form (operator, 2026-11-16: three
   // rows per grant was hard to check). Each value keeps its own element, id and textContent.
   const GRANT = ['grants[].effect', 'grants[].scope', 'grants[].budget'];
@@ -148,6 +257,7 @@
 
   function render(ls) {
     const card = $('card');
+    card.textContent = '';
     for (const [group, title] of GROUPS) {
       const section = document.createElement('section');
       section.dataset.group = group;
@@ -172,13 +282,24 @@
       card.append(section);
     }
     card.hidden = false;
+    $('shown').hidden = false;
   }
 
   const id = (location.pathname.match(/^\/surface\/approve\/(mr-[0-9a-f]{16})$/) || [])[1];
   let card = null, digest = '', message = null, challenge = null, group = null, again = null;
   const buttons = (on) => { $('go').disabled = !on; $('dismiss').disabled = !on; $('post-sig').disabled = !on; };
   const offer = (label, action) => { again = action; $('again').textContent = label; $('again').hidden = false; $('again').disabled = false; };
-  const refuse = (text) => { setState('refused'); $('what').textContent = text; };
+  const refuse = (text) => {
+    $('shown').hidden = true;
+    $('controls').hidden = true;
+    $('hero-meta').hidden = true;
+    $('overview').hidden = true;
+    $('mode-badge').hidden = true;
+    $('reuse-badge').hidden = true;
+    $('profile-badge').hidden = true;
+    setState('refused');
+    $('what').textContent = text;
+  };
 
   async function load() {
     $('again').hidden = true;
@@ -227,9 +348,12 @@
     message.set(unhex(card.challenge), 50);
     new DataView(message.buffer).setBigUint64(82, BigInt(card.expires));
     challenge = await sha256(message);
+    renderHero(obj, card);
+    renderGrantPills(obj);
     render(ls);
     $('what').textContent = `Approve request ${id} for episode ${obj.episode}, expires ${new Date(card.expires * 1000).toLocaleString()}, message hash ${hex(challenge.slice(0, 8))}`;
     if (card.consumed) {
+      $('controls').hidden = true;
       setState('used');
       const by = card.approvedBy || '';
       say(by.startsWith('dismissed:') ? `Already dismissed (${by}).` : `Already used: approved by ${by}.`, false);
@@ -250,6 +374,8 @@
     save.hidden = false;
     $('sshline').textContent = `ssh-keygen -Y sign -n ${NAMESPACE} -f <key> world-approval-${id}.msg`;
     $('ssh').hidden = false;
+    $('ssh').open = !group;
+    $('controls').hidden = false;
     buttons(true);
     setState('ready');
   }

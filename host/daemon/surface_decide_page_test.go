@@ -117,8 +117,8 @@ func TestDecidePageAssets(t *testing.T) {
 	}
 	for file, sum := range map[string]string{"passkey/index.html": "1695ebc2ae20f303dbfa3b617b3bec4c76035447ec290deba91e695fec9cc06d",
 		"passkey/passkey.js": "0064c6c90099a3565b178cf170618b80a67bbf1f3444a1018cc4ee29f51ed53f",
-		"approve/index.html": "85aacf1e3eaa8d71487b0816b58a872f6705f6d9940ceffbd90c358a46eda1f3",
-		"approve/approve.js": "5896e03e71ec86faceca0b4ec2d6ae0e49cda6f9f3b280d20c97989da1e80129"} {
+		"approve/index.html": "be07d5cd5a8fb9841130a52df358746cd8837b502412b936f9159579db1d7473",
+		"approve/approve.js": "20bb2f2e9c27c6000f7e4a2088fbe0c47364cd214f71e0d43843324ed355d87c"} {
 		b, err := os.ReadFile(filepath.Join("..", "surfacepage", file))
 		if h := sha256.Sum256(b); err != nil || hex.EncodeToString(h[:]) != sum {
 			t.Errorf("the A2/A3 page's %s changed (%v)", file, err)
