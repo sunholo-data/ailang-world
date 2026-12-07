@@ -621,6 +621,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
   packages/se-tools/se_tools/search.ail
   packages/se-tools/se_tools/skill_list.ail
   packages/se-tools/se_tools/skill_read.ail
+  packages/se-tools/se_tools/verify.ail
   packages/se-tools/se_tools/workspace_diff.ail
   packages/se-tools/se_tools/world_history.ail
   packages/se-tools/se_tools/write.ail
