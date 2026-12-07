@@ -189,10 +189,9 @@ func TestPackageScopedFileOps(t *testing.T) {
 }
 
 func TestPackageScopedPolicyStateFence(t *testing.T) {
-	bin := os.Getenv(toolBinEnv)
-	if bin == "" {
-		t.Fatalf("%s must name the pinned AILANG child", toolBinEnv)
-	}
+	// Same gate as the real-binary confinement matrix: CI does not install the
+	// tool-role child, so the arm runs wherever WORLD_TOOL_AILANG_BIN is set.
+	bin := toolBinary(t)
 	ref := realBinRef(t, bin)
 	const body = `{"op":"write","path":"packages/san/ok.ail","content":"X\n"}`
 	fixture := func(t *testing.T) (*packageScopeTool, string, string) {
