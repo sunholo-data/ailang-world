@@ -39,6 +39,7 @@ type mcpCallEnvelope struct {
 			Text string `json:"text"`
 		} `json:"content"`
 		StructuredContent map[string]any `json:"structuredContent"`
+		Meta              map[string]any `json:"_meta"`
 		IsError           bool           `json:"isError"`
 	} `json:"result"`
 	Error *struct {
@@ -142,9 +143,9 @@ func TestMCPBudgetRemainingAndBudgetExhaustedIsError(t *testing.T) {
 	if env1.Error != nil || env1.Result.IsError {
 		t.Fatalf("call 1: error=%+v isError=%v", env1.Error, env1.Result.IsError)
 	}
-	br1, ok := env1.Result.StructuredContent["budget_remaining"].(map[string]any)
+	br1, ok := env1.Result.Meta["budget_remaining"].(map[string]any)
 	if !ok {
-		t.Fatalf("call 1 missing budget_remaining: %+v", env1.Result.StructuredContent)
+		t.Fatalf("call 1 missing _meta.budget_remaining: %+v", env1.Result.Meta)
 	}
 	if br1["alpha@world"] != float64(1) || br1["beta@notes"] != float64(5) {
 		t.Fatalf("call 1 budget_remaining = %v, want alpha@world=1 beta@notes=5", br1)
@@ -152,7 +153,7 @@ func TestMCPBudgetRemainingAndBudgetExhaustedIsError(t *testing.T) {
 	if _, leaked := br1["secret@other"]; leaked {
 		t.Fatalf("cross-episode grant leaked into budget_remaining: %v", br1)
 	}
-	// Verify text content also carries budget_remaining.
+	// Verify committed output bytes in content[0].text are NOT mutated with budget_remaining.
 	if len(env1.Result.Content) != 1 {
 		t.Fatalf("call 1 content len = %d, want 1", len(env1.Result.Content))
 	}
@@ -160,16 +161,16 @@ func TestMCPBudgetRemainingAndBudgetExhaustedIsError(t *testing.T) {
 	if err := json.Unmarshal([]byte(env1.Result.Content[0].Text), &textObj1); err != nil {
 		t.Fatalf("call 1 content[0].text is not JSON: %v", err)
 	}
-	if tb, _ := textObj1["budget_remaining"].(map[string]any); tb["alpha@world"] != float64(1) {
-		t.Fatalf("call 1 text payload budget_remaining = %v, want 1", tb)
+	if _, injected := textObj1["budget_remaining"]; injected {
+		t.Fatalf("call 1 content[0].text must stay byte-identical to committed output (got budget_remaining injected)")
 	}
 
-	// 2. Second allowed call consumes last unit -> budget_remaining["alpha@world"] == 0, isError == false.
+	// 2. Second allowed call consumes last unit -> _meta.budget_remaining["alpha@world"] == 0, isError == false.
 	env2 := decodeMCPCallResult(t, postMCP(t, h, "Bearer "+tokA, callBody))
 	if env2.Error != nil || env2.Result.IsError {
 		t.Fatalf("call 2: error=%+v isError=%v", env2.Error, env2.Result.IsError)
 	}
-	if br2, _ := env2.Result.StructuredContent["budget_remaining"].(map[string]any); br2["alpha@world"] != float64(0) {
+	if br2, _ := env2.Result.Meta["budget_remaining"].(map[string]any); br2["alpha@world"] != float64(0) {
 		t.Fatalf("call 2 budget_remaining = %v, want alpha@world=0", br2)
 	}
 
@@ -190,7 +191,6 @@ func TestMCPBudgetRemainingAndBudgetExhaustedIsError(t *testing.T) {
 				Status string `json:"status"`
 			} `json:"effects"`
 		} `json:"world"`
-		BudgetRemaining map[string]int64 `json:"budget_remaining"`
 	}
 	if err := json.Unmarshal([]byte(env3.Result.Content[0].Text), &textObj3); err != nil {
 		t.Fatalf("call 3 content[0].text is not JSON: %v", err)
@@ -198,8 +198,8 @@ func TestMCPBudgetRemainingAndBudgetExhaustedIsError(t *testing.T) {
 	if len(textObj3.World.Effects) != 1 || textObj3.World.Effects[0].Status != coordinator.StatusDenied {
 		t.Fatalf("call 3 text payload lost denied status: %s", env3.Result.Content[0].Text)
 	}
-	if textObj3.BudgetRemaining["alpha@world"] != 0 {
-		t.Fatalf("call 3 budget_remaining = %v, want alpha@world=0", textObj3.BudgetRemaining)
+	if br3, _ := env3.Result.Meta["budget_remaining"].(map[string]any); br3["alpha@world"] != float64(0) {
+		t.Fatalf("call 3 _meta.budget_remaining = %v, want alpha@world=0", br3)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestMCPPlanAndHandlerRefusalsSetIsError(t *testing.T) {
 		if env.Result.StructuredContent["ok"] != false || env.Result.StructuredContent["refused"] != `unknown argument "bogus"` {
 			t.Fatalf("structured refusal lost: %+v", env.Result.StructuredContent)
 		}
-		if br, _ := env.Result.StructuredContent["budget_remaining"].(map[string]any); br["alpha@world"] != float64(4) {
+		if br, _ := env.Result.Meta["budget_remaining"].(map[string]any); br["alpha@world"] != float64(4) {
 			t.Fatalf("plan refusal should not deduct budget: %v", br)
 		}
 		var textObj map[string]any
@@ -263,7 +263,7 @@ func TestMCPPlanAndHandlerRefusalsSetIsError(t *testing.T) {
 		if env.Result.StructuredContent["ok"] != false || env.Result.StructuredContent["refused"] != "flag -count=1 refused" {
 			t.Fatalf("structured refusal lost: %+v", env.Result.StructuredContent)
 		}
-		if br, _ := env.Result.StructuredContent["budget_remaining"].(map[string]any); br["alpha@world"] != float64(3) {
+		if br, _ := env.Result.Meta["budget_remaining"].(map[string]any); br["alpha@world"] != float64(3) {
 			t.Fatalf("handler refusal budget_remaining = %v, want alpha@world=3", br)
 		}
 	})

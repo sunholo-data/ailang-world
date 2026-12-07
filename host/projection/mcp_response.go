@@ -2,50 +2,58 @@ package projection
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 )
 
 const mcpSSEMessagePrefix = "event: message\ndata: "
 
-// attachMCPBudgetRemaining adds the calling session's post-call remaining
-// grant budgets under "budget_remaining" to a JSON-object MCP tool reply
-// without mutating committed store bytes or overwriting an existing key.
-func attachMCPBudgetRemaining(output []byte, budget map[string]int64) json.RawMessage {
-	if len(budget) == 0 || len(output) == 0 {
-		return output
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(output, &obj); err != nil || obj == nil {
-		return output
-	}
-	if _, exists := obj["budget_remaining"]; exists {
-		return output
-	}
-	encoded, err := json.Marshal(budget)
-	if err != nil {
-		return output
-	}
-	obj["budget_remaining"] = encoded
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return output
-	}
-	return out
+type mcpBudgetContextKey struct{}
+
+type mcpBudgetRecorder struct {
+	mu      sync.Mutex
+	budgets []map[string]int64
 }
 
-// wrapMCPIsError wraps the upstream mcphttp handler so refused or failed MCP
-// tools/call results carry `"isError": true` per the MCP specification while
-// preserving the structured refusal JSON in `content` and `structuredContent`.
-// Non-refused responses (and non-tools/call traffic such as ping, initialize,
-// tools/list, and JSON-RPC errors) are written through byte-for-byte unchanged.
+func recordMCPBudget(ctx context.Context, budget map[string]int64) {
+	rec, ok := ctx.Value(mcpBudgetContextKey{}).(*mcpBudgetRecorder)
+	if !ok || rec == nil {
+		return
+	}
+	rec.mu.Lock()
+	rec.budgets = append(rec.budgets, budget)
+	rec.mu.Unlock()
+}
+
+func (r *mcpBudgetRecorder) next() map[string]int64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.budgets) == 0 {
+		return nil
+	}
+	b := r.budgets[0]
+	r.budgets = r.budgets[1:]
+	return b
+}
+
+// wrapMCPIsError wraps the upstream mcphttp handler so:
+//   - refused or failed MCP tools/call results carry `"isError": true` per the MCP spec;
+//   - post-call remaining grant budgets are attached under `result._meta.budget_remaining`
+//     (leaving `content` and `structuredContent` byte-identical to committed store output).
+// Non-tools/call traffic (ping, initialize, tools/list, JSON-RPC errors) passes through unchanged.
 func wrapMCPIsError(inner http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		budgets := &mcpBudgetRecorder{}
 		rec := &mcpResponseRecorder{header: make(http.Header)}
-		inner.ServeHTTP(rec, r)
+		inner.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), mcpBudgetContextKey{}, budgets)))
 		status := rec.status
 		if status == 0 {
 			status = http.StatusOK
@@ -53,7 +61,7 @@ func wrapMCPIsError(inner http.Handler) http.Handler {
 		out := rec.body.Bytes()
 		changed := false
 		if status == http.StatusOK {
-			out, changed = rewriteMCPEnvelope(out)
+			out, changed = rewriteMCPEnvelope(out, budgets)
 		}
 		dst := w.Header()
 		for k, vv := range rec.header {
@@ -92,7 +100,7 @@ func (r *mcpResponseRecorder) Write(p []byte) (int, error) {
 
 func (r *mcpResponseRecorder) Flush() {}
 
-func rewriteMCPEnvelope(raw []byte) ([]byte, bool) {
+func rewriteMCPEnvelope(raw []byte, budgets *mcpBudgetRecorder) ([]byte, bool) {
 	if !bytes.Contains(raw, []byte(`"structuredContent"`)) {
 		return raw, false
 	}
@@ -102,7 +110,7 @@ func rewriteMCPEnvelope(raw []byte) ([]byte, bool) {
 		isSSE = true
 		payload = raw[len(mcpSSEMessagePrefix):]
 	}
-	rewritten, changed := markMCPRefusalErrors(bytes.TrimSpace(payload))
+	rewritten, changed := markMCPRefusalErrors(bytes.TrimSpace(payload), budgets)
 	if !changed {
 		return raw, false
 	}
@@ -116,13 +124,13 @@ func rewriteMCPEnvelope(raw []byte) ([]byte, bool) {
 	return append(rewritten, '\n'), true
 }
 
-func markMCPRefusalErrors(payload []byte) ([]byte, bool) {
+func markMCPRefusalErrors(payload []byte, budgets *mcpBudgetRecorder) ([]byte, bool) {
 	if len(payload) == 0 {
 		return payload, false
 	}
 	switch payload[0] {
 	case '{':
-		return markSingleMCPResponse(payload)
+		return markSingleMCPResponse(payload, budgets)
 	case '[':
 		var items []json.RawMessage
 		if err := json.Unmarshal(payload, &items); err != nil {
@@ -130,7 +138,7 @@ func markMCPRefusalErrors(payload []byte) ([]byte, bool) {
 		}
 		changed := false
 		for i, item := range items {
-			if updated, ok := markSingleMCPResponse(item); ok {
+			if updated, ok := markSingleMCPResponse(item, budgets); ok {
 				items[i] = updated
 				changed = true
 			}
@@ -148,7 +156,7 @@ func markMCPRefusalErrors(payload []byte) ([]byte, bool) {
 	}
 }
 
-func markSingleMCPResponse(raw []byte) ([]byte, bool) {
+func markSingleMCPResponse(raw []byte, budgets *mcpBudgetRecorder) ([]byte, bool) {
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &env); err != nil || env == nil {
 		return raw, false
@@ -165,10 +173,30 @@ func markSingleMCPResponse(raw []byte) ([]byte, bool) {
 	if !ok || len(scRaw) == 0 {
 		return raw, false
 	}
-	if !isMCPToolRefusal(scRaw) {
+	changed := false
+	if isMCPToolRefusal(scRaw) {
+		res["isError"] = json.RawMessage("true")
+		changed = true
+	}
+	if budget := budgets.next(); len(budget) > 0 {
+		var meta map[string]json.RawMessage
+		if existing, ok := res["_meta"]; ok && len(existing) > 0 {
+			_ = json.Unmarshal(existing, &meta)
+		}
+		if meta == nil {
+			meta = map[string]json.RawMessage{}
+		}
+		if encoded, err := json.Marshal(budget); err == nil {
+			meta["budget_remaining"] = encoded
+			if metaRaw, err := json.Marshal(meta); err == nil {
+				res["_meta"] = metaRaw
+				changed = true
+			}
+		}
+	}
+	if !changed {
 		return raw, false
 	}
-	res["isError"] = json.RawMessage("true")
 	updatedRes, err := json.Marshal(res)
 	if err != nil {
 		return raw, false

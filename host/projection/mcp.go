@@ -159,7 +159,8 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 		return protocol.InvocationResult{}, err
 	}
 	a.h.logEffectFailures("mcp", result)
-	return protocol.InvocationResult{Value: attachMCPBudgetRemaining(result.OutputBytes, result.BudgetRemaining)}, nil
+	recordMCPBudget(ctx, result.BudgetRemaining)
+	return protocol.InvocationResult{Value: result.OutputBytes}, nil
 }
 
 const worldHistoryTool = "world-history"
