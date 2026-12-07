@@ -181,7 +181,7 @@ def trial_allowed_tools(served: tuple = ()) -> tuple:
 WORLD_TOOL_MAP = """Your only file and shell access is World's MCP tools:
   read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)
   run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)
-  AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
+  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search
   World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
   Episode context      -> episode-status / workspace-diff (requires Workspace.Read in scope episode)
   Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)
