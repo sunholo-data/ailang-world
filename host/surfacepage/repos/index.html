@@ -22,6 +22,8 @@
   section h2 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .item { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .item-name { font-weight: 600; font-size: 13px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .title { font-weight: 600; font-size: 15px; }
   .meta { color: var(--muted); font-size: 12px; word-break: break-all; }
@@ -47,6 +49,10 @@
   <section>
     <h2>System &amp; Storage</h2>
     <div id="resources" class="grid"></div>
+  </section>
+  <section>
+    <h2>Directory (Apps, Connectors &amp; Packages)</h2>
+    <div id="directory" class="grid"></div>
   </section>
   <section>
     <h2>Launch Presets</h2>

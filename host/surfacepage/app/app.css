@@ -836,6 +836,10 @@ a.brand:hover { background: var(--hBtnHover); }
 .draft-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 #episode-draft .draft-review-actions .draft-primary { margin-top: 0; background: var(--you); border-color: var(--you); color: var(--onYou); font-weight: 700; }
 .draft-note { margin: 8px 0 0; font-size: 13.5px; color: var(--sub); }
+.draft-launch-status { margin: 10px 0 0; padding: 9px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); font-size: 13.5px; color: var(--ink); }
+.draft-launch-status[data-tone="ok"] { border-color: #15803d; color: #166534; }
+.draft-launch-status[data-tone="error"] { border-color: #b91c1c; color: #991b1b; }
+.draft-launch-link { color: inherit; font-weight: 600; text-decoration: underline; }
 
 /* Live & Verified Episode Conversation Tab + Overview Thread */
 .conv-tab { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 980px; }

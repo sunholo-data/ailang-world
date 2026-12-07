@@ -31,6 +31,22 @@ func StartWorker(path string, args []string, stdin io.Reader, stderr io.Writer, 
 	return cmd, nil
 }
 
+// StartDetached starts a detached background subprocess in its own session with
+// a scrubbed environment, redirecting stdout and stderr to logFile. The caller
+// must wait on the returned command (e.g. in a goroutine) to reap it.
+func StartDetached(path string, args []string, logFile *os.File) (*exec.Cmd, error) {
+	cmd := exec.Command(path, args...)
+	cmd.Env = childenv.Scrubbed(os.Environ())
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return cmd, nil
+}
+
 type Result struct {
 	ExitCode int
 	Reason   string

@@ -438,4 +438,71 @@ function createMockDOM(catalogData) {
   bugChip.dispatch('click');
   assert(dom.task.value.includes('Regression test:'), 'Starter chip fills structured brief');
 }
+
+// 5c. Pure-UI Launch button calls POST /surface/episode-launch with credentials: 'omit'
+// and displays calm inline status on 202 Accepted and 403 allowance refusal with /surface/repos link.
+(async () => {
+  const calls = [];
+  let nextResponse = {
+    ok: true,
+    status: 202,
+    async json() {
+      return { schema: 'world/surface-episode-launch/v1', status: 'launched', preset: 'ailang-world-agy', task_file: '/tmp/t.md' };
+    },
+  };
+  const dom = createMockDOM(presets);
+  const win = {
+    async fetch(url, init) {
+      calls.push({ url, init });
+      return nextResponse;
+    },
+  };
+  const api = composer.mountComposer(dom.doc, win);
+  api.setLiveSurfaceData({ presets, allowances });
+
+  dom.task.value = 'Add unit tests for pure-UI launch';
+  dom.form.onsubmit({ preventDefault() {} });
+
+  const launchBtn = dom.doc.getElementById('draft-launch-btn');
+  const launchStatus = dom.doc.getElementById('draft-launch-status');
+  assert(launchBtn, 'Launch episode button rendered in review view');
+  assert(launchStatus, 'Launch status container rendered');
+  assert.equal(launchStatus.hidden, true);
+
+  await launchBtn.onclick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/surface/episode-launch');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.credentials, 'omit');
+  assert.equal(calls[0].init.cache, 'no-store');
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.preset, 'ailang-world-agy');
+  assert.equal(sent.task, 'Add unit tests for pure-UI launch');
+  assert.equal(sent.agent, 'agy');
+  assert.equal(launchStatus.hidden, false);
+  assert.equal(launchStatus.dataset.tone, 'ok');
+  assert(dom.collectText(launchStatus).includes('Launched! Appearing on Heads shortly'));
+
+  // 403 exhausted allowance shows error + link to /surface/repos.
+  nextResponse = {
+    ok: false,
+    status: 403,
+    async json() {
+      return { v: 1, error: 'AllowanceExhausted', reason: 'daily standing allowance is exhausted; renew at /surface/repos' };
+    },
+  };
+  dom.form.onsubmit({ preventDefault() {} });
+  const launchBtn2 = dom.doc.getElementById('draft-launch-btn');
+  const launchStatus2 = dom.doc.getElementById('draft-launch-status');
+  await launchBtn2.onclick();
+  assert.equal(launchStatus2.dataset.tone, 'error');
+  assert(dom.collectText(launchStatus2).includes('daily standing allowance is exhausted'));
+  const reposLink = dom.findNode(launchStatus2, n => n.tagName === 'A' && n.getAttribute('href') === '/surface/repos');
+  assert(reposLink, '403 refusal renders a link to /surface/repos');
+  assert.equal(launchBtn2.disabled, false, 'Launch button re-enabled after error');
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
 `
