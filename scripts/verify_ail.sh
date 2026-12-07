@@ -344,8 +344,8 @@ mod = sys.argv[1]
 SE_CORE = {"noDotDotSegment", "pathOk", "argKeyAllowed", "inputKeyAllowed"}
 REQUIRED_VERIFIED = {
     "packages/se-tools/se_tools/package_scope.ail": {
-        "packageSourceContains", "packageSourceAllowed", "packageEffectSelectable", "packageStateAllowed",
-        "packageWorkerGrantAllowed"},
+        "packageSourceContains", "packageReservationOverlap", "packageSourceAllowed",
+        "packageEffectSelectable", "packageStateAllowed", "packageWorkerGrantAllowed"},
     "packages/se-tools/se_tools/world_history.ail": {"exactlyOne", "digitOrEnd", "rowOk", "prOk", "pathOk", "sameRepo", "resultCount", "before", "argKeyAllowed", "opAllowed", "episodeOk", "completeFileList", "sourceRefusal", "matchStatus"},
     "world/transitions.ail": {"applyRevision", "plan", "verify"},
     "world/contracts.ail":   {"commitBoundaryHolds", "isValidNextWorld",
@@ -876,8 +876,8 @@ SE_TESTS = {  # per module: function -> number of named inline tests
     "exec_start": dict(SE_CORE_TESTS, argKeyAllowed=6, commandIdByteOk=13, commandIdOk=8, argOk=5, argsOk=4, main=23),
     "exec_collect": dict(SE_CORE_TESTS, argKeyAllowed=6, runIdByteOk=7, runIdLengthOk=4, waitMsOk=4, main=17),
     "list":            dict(SE_CORE_TESTS, argKeyAllowed=7, depthOk=5, maxEntriesOk=5, main=7),
-    "package_scope":   dict(packageSourceContains=6, packageSourceAllowed=5, packageEffectSelectable=6,
-                            packageStateAllowed=7, packageWorkerGrantAllowed=14),
+    "package_scope":   dict(packageSourceContains=6, packageReservationOverlap=4, packageSourceAllowed=5,
+                            packageEffectSelectable=6, packageStateAllowed=7, packageWorkerGrantAllowed=14),
     "read":            dict(SE_CORE_TESTS, argKeyAllowed=9, lineArgOk=5, maxCharsOk=5, main=17),
     "run":             dict(SE_CORE_TESTS, argKeyAllowed=8, capAllowed=8, runEffect=3, stdinBytesOk=3,
                             argvCountOk=3, argBytesOk=3, main=30),
@@ -920,7 +920,7 @@ PY
   ) || exit 1
   se_tests_total=$((se_tests_total + se_n))
 done
-EXACT_SE_TESTS=1086
+EXACT_SE_TESTS=1090
 if [ "$se_tests_total" -ne "$EXACT_SE_TESTS" ]; then
   echo "✗ se-tools test leg: expected exactly $EXACT_SE_TESTS named tests across ${#SE_TEST_MODULES[@]} modules, got $se_tests_total" >&2
   exit 1
