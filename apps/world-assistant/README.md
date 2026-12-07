@@ -23,3 +23,14 @@ cp apps/world-assistant/ailang-messages.connector.json ~/.ailang-world/connector
 ```
 
 This enables read-only tools (`list_messages`, `read_message`, `list_inboxes`) under `connector:ailang-messages:read` grants. To allow write actions (`ack_message` or `send_message`), explicitly add those tools with `"mode": "write"` (or `"mode": "draft"` for review-only proposals) and grant the exact `connector:ailang-messages:<tool>` scope on the episode.
+
+## Install the `world-inspect` MCP Connector
+
+Copy the built-in read-only `world-inspect` connector config into your connectors directory to expose safe World inspection commands and isolated loopback screenshots:
+
+```bash
+mkdir -p ~/.ailang-world/connectors
+cp apps/world-assistant/world-inspect.connector.json ~/.ailang-world/connectors/world-inspect.json
+```
+
+This enables 8 strictly read-only tools (`service_status`, `session_list`, `allowance_list`, `app_list`, `episode_report`, `why`, `surface_resources`, `loopback_screenshot`) under `connector:world-inspect:read` grants. `loopback_screenshot` restricts URLs strictly to `http://127.0.0.1` or `http://localhost`, uses an ephemeral `--user-data-dir` (never touching operator browser profiles or cookies), and writes PNGs only to relative paths inside the episode repository (default `out/review/screenshot.png`).

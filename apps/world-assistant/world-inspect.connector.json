@@ -1,0 +1,40 @@
+{
+  "schema": "world/connector/v1",
+  "name": "world-inspect",
+  "transport": "world-inspect",
+  "timeout_ms": 15000,
+  "tools": {
+    "service_status": {
+      "mode": "read",
+      "description": "Inspect local ailang-worldd service status."
+    },
+    "session_list": {
+      "mode": "read",
+      "description": "List recent and active World episode sessions."
+    },
+    "allowance_list": {
+      "mode": "read",
+      "description": "List configured standing allowances."
+    },
+    "app_list": {
+      "mode": "read",
+      "description": "List installed World apps as JSON."
+    },
+    "episode_report": {
+      "mode": "read",
+      "description": "Read the JSON report for a specific episode ID."
+    },
+    "why": {
+      "mode": "read",
+      "description": "Inspect audit journal reasoning for a positive integer entry ID."
+    },
+    "surface_resources": {
+      "mode": "read",
+      "description": "Fetch loopback /surface/resources.json health, storage warnings, and recent UI errors."
+    },
+    "loopback_screenshot": {
+      "mode": "read",
+      "description": "Capture an isolated headless Chrome PNG screenshot of a loopback http://127.0.0.1 or http://localhost URL into the episode worktree."
+    }
+  }
+}

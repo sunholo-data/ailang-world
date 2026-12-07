@@ -31,7 +31,46 @@
       summary: 'Parallel multi-package workflow',
       template: 'Package / goal:\n\nWorkstreams:\n1. \n2. \n\nVerification:\n- Build and test all touched packages',
     },
+    {
+      id: 'fix-ui-issue',
+      label: 'Fix UI issue',
+      summary: 'Diagnose a Surface UI issue with errors & loopback screenshots',
+      template: 'UI issue:\n\nPage: /surface\n\nVerification:\n- Capture before/after screenshots via loopback_screenshot into out/review/',
+    },
   ];
+
+  function buildFixUIIssueTemplate(win, resources) {
+    const loc = win?.location;
+    const pagePath = (loc ? `${loc.pathname || ''}${loc.hash || ''}` : '') || '/surface';
+    const warnings = Array.isArray(resources?.warnings) ? resources.warnings : [];
+    const uiErrors = Array.isArray(resources?.recent_ui_errors) ? resources.recent_ui_errors : [];
+    const lines = [
+      'UI issue:',
+      '',
+      `Page: ${pagePath}`,
+    ];
+    if (warnings.length) {
+      lines.push('', 'Warnings:');
+      for (const w of warnings.slice(0, 5)) {
+        lines.push(`- ${String(w)}`);
+      }
+    }
+    if (uiErrors.length) {
+      lines.push('', 'Recent UI errors:');
+      for (const e of uiErrors.slice(0, 5)) {
+        const kind = e?.kind ? `[${e.kind}] ` : '';
+        const msg = e?.message || (typeof e === 'string' ? e : 'UI error');
+        lines.push(`- ${kind}${msg}`);
+      }
+    }
+    lines.push(
+      '',
+      'Verification:',
+      '- Capture before/after screenshots via loopback_screenshot into out/review/ (e.g. out/review/before.png and out/review/after.png)',
+      '- Confirm zero recent UI errors and run surfacepage tests'
+    );
+    return lines.join('\n');
+  }
 
   const repoShortName = p => String(p?.repo || p?.id || 'workspace').split('/').filter(Boolean).pop() || 'workspace';
 
@@ -328,6 +367,11 @@
       }
       if (cTransport === 'gh-read' || cName.includes('github')) {
         for (const kw of ['github', 'issue', 'issues', 'pull request', 'pull requests', 'pr', 'prs']) {
+          if (hasToken(lower, kw)) score += 45;
+        }
+      }
+      if (cTransport === 'world-inspect' || cName.includes('inspect')) {
+        for (const kw of ['screenshot', 'screenshots', 'loopback_screenshot', 'service status', 'world-inspect']) {
           if (hasToken(lower, kw)) score += 45;
         }
       }
@@ -815,7 +859,10 @@
       chip.dataset.templateId = tpl.id;
       chip.title = tpl.summary;
       chip.addEventListener('click', () => {
-        task.value = applyTemplateText(task.value, tpl.template);
+        const tplText = tpl.id === 'fix-ui-issue'
+          ? buildFixUIIssueTemplate(win, liveResources)
+          : tpl.template;
+        task.value = applyTemplateText(task.value, tplText);
         task.setCustomValidity('');
         onTaskChanged();
         task.focus?.();
@@ -1427,7 +1474,11 @@
           const data = await presRes.json().catch(() => null);
           if (data && Array.isArray(data.presets)) {
             catalog = mergeLivePresets(catalog, data.presets);
-            if (!preset && catalog.length) preset = catalog[0];
+            if (preset?.name) {
+              preset = catalog.find(p => p.name === preset.name) || catalog[0] || preset;
+            } else if (!preset && catalog.length) {
+              preset = catalog[0];
+            }
             changed = true;
           }
         }
@@ -1788,6 +1839,7 @@
       title.textContent = 'Review & launch episode';
       const al = allowanceStatus(preset.name, liveAllowances);
       const summary = text('dl', '');
+      let agentSummaryDd = null;
       for (const [label, value] of [
         ['Repository', preset.repo],
         ['Base', preset.base + ' @ ' + (preset.commit || 'HEAD')],
@@ -1797,15 +1849,80 @@
         ['Lifetime', seconds + ' seconds'],
         ['Exec profile', preset.profile || 'None'],
       ]) {
-        summary.append(text('dt', label), text('dd', value));
+        const dd = text('dd', value);
+        if (label === 'Agent') agentSummaryDd = dd;
+        summary.append(text('dt', label), dd);
       }
-      const scriptText = buildLaunchScript(preset, host, chosenModel, seconds, promptText);
+
+      const overridesBox = doc.createElement('div');
+      overridesBox.className = 'draft-launch-overrides';
+
+      const agentField = doc.createElement('div');
+      agentField.className = 'draft-override-field';
+      const agentLabel = text('label', 'Agent');
+      agentLabel.setAttribute('for', 'draft-agent-select');
+      const agentSelect = doc.createElement('select');
+      agentSelect.id = 'draft-agent-select';
+      agentSelect.className = 'draft-override-select';
+      const presetDefaultText = preset.host && hosts[preset.host]
+        ? `Preset default (${hosts[preset.host]})`
+        : 'Preset default';
+      for (const [val, label] of [
+        ['', presetDefaultText],
+        ['agy', 'Antigravity (agy)'],
+        ['claude', 'Claude Code'],
+        ['codex', 'Codex'],
+      ]) {
+        const opt = text('option', label);
+        opt.value = val;
+        agentSelect.append(opt);
+      }
+      agentSelect.value = host && host !== preset.host ? host : '';
+      agentField.append(agentLabel, agentSelect);
+
+      const modelField = doc.createElement('div');
+      modelField.className = 'draft-override-field';
+      const modelLabel = text('label', 'Model');
+      modelLabel.setAttribute('for', 'draft-model-input');
+      const modelInput = doc.createElement('input');
+      modelInput.id = 'draft-model-input';
+      modelInput.type = 'text';
+      modelInput.className = 'draft-override-input';
+      modelInput.placeholder = preset.model || 'Model override (optional)';
+      modelInput.value = chosenModel && chosenModel !== (preset.model || '') ? chosenModel : '';
+      modelField.append(modelLabel, modelInput);
+
+      overridesBox.append(agentField, modelField);
+
+      const effectiveLaunchAgent = () => (agentSelect.value || '').trim() || preset.host || '';
+      const effectiveLaunchModel = () => (modelInput.value || '').trim() || preset.model || '';
+      const currentLaunchScript = () => buildLaunchScript(
+        preset,
+        effectiveLaunchAgent() || host,
+        effectiveLaunchModel(),
+        seconds,
+        promptText
+      );
+
+      let scriptText = currentLaunchScript();
       const cmdBox = doc.createElement('div');
       cmdBox.className = 'draft-launch-box';
       const cmdHead = text('h3', 'Attended terminal launch command');
       const cmdPre = text('pre', scriptText);
       cmdPre.className = 'draft-launch-pre';
       cmdBox.append(cmdHead, cmdPre);
+
+      const syncLaunchOverrides = () => {
+        const effAgent = effectiveLaunchAgent() || host;
+        const effModel = effectiveLaunchModel();
+        if (agentSummaryDd) {
+          agentSummaryDd.textContent = (hosts[effAgent] || effAgent) + ' · ' + (effModel || 'Host default');
+        }
+        scriptText = currentLaunchScript();
+        cmdPre.textContent = scriptText;
+      };
+      agentSelect.addEventListener('change', syncLaunchOverrides);
+      modelInput.addEventListener('input', syncLaunchOverrides);
 
       const launchStatus = doc.createElement('div');
       launchStatus.id = 'draft-launch-status';
@@ -1838,8 +1955,10 @@
           preset: preset.name,
           task: promptText,
         };
-        if (host) payload.agent = host;
-        if (chosenModel) payload.model = chosenModel;
+        const selectedAgent = effectiveLaunchAgent();
+        const selectedModel = effectiveLaunchModel();
+        if (selectedAgent) payload.agent = selectedAgent;
+        if (selectedModel) payload.model = selectedModel;
         try {
           const res = await fetchFn('/surface/episode-launch', {
             method: 'POST',
@@ -1916,7 +2035,7 @@
         ? 'This preset is covered by an active standing allowance: click Launch episode to start immediately from the browser, or copy the terminal command above.'
         : 'Launching from the browser requires an active standing allowance on /surface/repos. You can also copy the terminal command above and approve with your passkey in Needs you.');
       note.className = 'draft-note';
-      review.replaceChildren(text('h2', promptText), summary, consent(preset), cmdBox, note, launchStatus, actions);
+      review.replaceChildren(text('h2', promptText), summary, overridesBox, consent(preset), cmdBox, note, launchStatus, actions);
       title.focus?.();
       if (review.parentElement) review.parentElement.scrollTop = 0;
       if (readbackEnabled) speakSummary();
@@ -1947,7 +2066,11 @@
       setLiveSurfaceData({ presets, allowances, directory, resources } = {}) {
         if (Array.isArray(presets)) {
           catalog = mergeLivePresets(catalog, presets);
-          if (!preset && catalog.length) preset = catalog[0];
+          if (preset?.name) {
+            preset = catalog.find(p => p.name === preset.name) || catalog[0] || preset;
+          } else if (!preset && catalog.length) {
+            preset = catalog[0];
+          }
         }
         if (Array.isArray(allowances)) {
           liveAllowances = allowances;
@@ -2030,6 +2153,7 @@
   if (typeof module === 'object' && module.exports && Object.keys(module.exports).length === 0) {
     module.exports = {
       STARTER_TEMPLATES,
+      buildFixUIIssueTemplate,
       applyTemplateText,
       mergeLivePresets,
       allowanceStatus,

@@ -25,6 +25,7 @@ const (
 	TransportStdio          = "stdio"
 	TransportGHRead         = "gh-read"
 	TransportAilangMessages = "ailang-messages"
+	TransportWorldInspect   = "world-inspect"
 )
 
 // Tool modes supported by world/connector/v1.
@@ -117,8 +118,10 @@ func ParseConfig(raw []byte) (*Config, error) {
 		// Built-in gh-backed read-only GitHub fallback (D-CONN-2 = A).
 	case TransportAilangMessages:
 		// Built-in ailang-messages connector (W3-4).
+	case TransportWorldInspect:
+		// Built-in read-only world-inspect + loopback screenshot connector (W3-5).
 	default:
-		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages)
+		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect)
 	}
 	if cfg.TimeoutMS < 0 || cfg.TimeoutMS > 60000 {
 		return nil, fmt.Errorf("timeout_ms %d outside 0..60000", cfg.TimeoutMS)
@@ -148,6 +151,9 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 		if cfg.Transport == TransportGHRead && tool.Mode != ModeRead {
 			return nil, fmt.Errorf("gh-read tool %q must have mode %q", toolName, ModeRead)
+		}
+		if cfg.Transport == TransportWorldInspect && tool.Mode != ModeRead {
+			return nil, fmt.Errorf("world-inspect tool %q must have mode %q", toolName, ModeRead)
 		}
 	}
 	sum := sha256.Sum256(raw)
