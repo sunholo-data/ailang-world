@@ -273,72 +273,71 @@ func (d *Daemon) handleSurfaceApprove(w http.ResponseWriter, r *http.Request, o 
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "the request changed since the card was shown; reload it")
 		return
 	}
-	if body.Dismiss {
-		wr, err := store.OpenCredentials(d.credentialsPath) // R13: non-waiting, closed at once
+	var (
+		format   string
+		artifact []byte
+		signed   *approval.SignedApproval
+	)
+	if !body.Dismiss {
+		challenge, _ := hex.DecodeString(row.Challenge) // R10 (the table's CHECK holds it to 64 characters)
+		if len(challenge) != 32 {
+			writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+"'s stored challenge is not 64 hex; make a new request")
+			return
+		}
+		var what string
+		format, artifact, what = approval.FormatWebAuthn, []byte(body.WebAuthn), "the passkey's assertion"
+		if body.SSHSIG != nil {
+			format, artifact, what = approval.FormatSSH, []byte(*body.SSHSIG), "the SSH signature"
+		}
+		if format == approval.FormatSSH { // R11: the law, before anything is recorded
+			signed, err = authority.JudgeSSHSignature(ctx, ro, row, artifact, now)
+		} else {
+			signed, err = authority.JudgeAssertion(ctx, ro, row, artifact, now)
+		}
 		if err != nil {
-			d.approvalStoreError(w, r, err)
+			var je *authority.JudgeError
+			if errors.As(err, &je) && je.Step == authority.JudgeStepStore {
+				d.approvalStoreError(w, r, err)
+				return
+			}
+			writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", what+" does not approve request "+id+": "+err.Error())
 			return
 		}
-		err = wr.DismissMintRequest(ctx, id, row.Digest, "dismissed:surface", d.approveNow())
-		_ = wr.Close()
-		switch {
-		case isRequestRace(err):
-			writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+" changed while it was dismissed: "+err.Error())
-		case err != nil:
-			d.approvalStoreError(w, r, err)
-		default:
-			writeApprovalJSON(w, http.StatusOK, surfacepage.ApproveRecorded{
-				V:          1,
-				Recorded:   true,
-				Request:    id,
-				ApprovedBy: "dismissed:surface",
-				Next:       "request dismissed; nothing will be minted",
-			})
-		}
-		return
-	}
-	challenge, _ := hex.DecodeString(row.Challenge) // R10 (the table's CHECK holds it to 64 characters)
-	if len(challenge) != 32 {
-		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+"'s stored challenge is not 64 hex; make a new request")
-		return
-	}
-	format, artifact, what := approval.FormatWebAuthn, []byte(body.WebAuthn), "the passkey's assertion"
-	if body.SSHSIG != nil {
-		format, artifact, what = approval.FormatSSH, []byte(*body.SSHSIG), "the SSH signature"
-	}
-	var signed *approval.SignedApproval
-	if format == approval.FormatSSH { // R11: the law, before anything is recorded
-		signed, err = authority.JudgeSSHSignature(ctx, ro, row, artifact, now)
-	} else {
-		signed, err = authority.JudgeAssertion(ctx, ro, row, artifact, now)
-	}
-	if err != nil {
-		var je *authority.JudgeError
-		if errors.As(err, &je) && je.Step == authority.JudgeStepStore {
-			d.approvalStoreError(w, r, err)
+		digest, _ := hex.DecodeString(row.Digest)                                                  // R8 has shown it is 64 hex
+		if err := signed.Binds([32]byte(digest), [32]byte(challenge), row.ExpiresAt); err != nil { // R12
+			writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "the verified approval is not bound to request "+id+": "+err.Error())
 			return
 		}
-		writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", what+" does not approve request "+id+": "+err.Error())
-		return
-	}
-	digest, _ := hex.DecodeString(row.Digest)                                                  // R8 has shown it is 64 hex
-	if err := signed.Binds([32]byte(digest), [32]byte(challenge), row.ExpiresAt); err != nil { // R12
-		writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "the verified approval is not bound to request "+id+": "+err.Error())
-		return
 	}
 	wr, err := store.OpenCredentials(d.credentialsPath) // R13: non-waiting, closed at once
 	if err != nil {
 		d.approvalStoreError(w, r, err)
 		return
 	}
-	err = wr.RecordSurfaceApproval(ctx, store.SurfaceApprovalRow{RequestID: id, Format: format, Approver: signed.ApprovedBy(),
-		Artifact: artifact, Digest: row.Digest}, d.approveNow()) // R14, at the time it is received
+	if body.Dismiss {
+		err = wr.DismissMintRequest(ctx, id, row.Digest, "dismissed:surface", d.approveNow())
+	} else {
+		err = wr.RecordSurfaceApproval(ctx, store.SurfaceApprovalRow{RequestID: id, Format: format, Approver: signed.ApprovedBy(),
+			Artifact: artifact, Digest: row.Digest}, d.approveNow()) // R14, at the time it is received
+	}
 	_ = wr.Close()
 	switch {
 	case isRequestRace(err):
-		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+" changed while it was approved: "+err.Error())
+		verb := "approved"
+		if body.Dismiss {
+			verb = "dismissed"
+		}
+		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "request "+id+" changed while it was "+verb+": "+err.Error())
 	case err != nil:
 		d.approvalStoreError(w, r, err)
+	case body.Dismiss:
+		writeApprovalJSON(w, http.StatusOK, surfacepage.ApproveRecorded{
+			V:          1,
+			Recorded:   true,
+			Request:    id,
+			ApprovedBy: "dismissed:surface",
+			Next:       "request dismissed; nothing will be minted",
+		})
 	default:
 		writeApprovalJSON(w, http.StatusOK, surfacepage.Recorded(id, signed.ApprovedBy()))
 	}
