@@ -245,7 +245,7 @@ case "$name" in
     path=$(printf '%s' "$payload" | jq -r '.toolCall.args.Path // .toolCall.args.path // ""' 2>/dev/null)
     case "$path" in
       *../*|*/../*|*/..) ;;
-      */.gemini/antigravity-cli/brain/*/.system_generated/steps/*/output.txt)
+      */.gemini/antigravity-cli/brain/*/.system_generated/steps/*/output.txt|*/.gemini/antigravity-cli/mcp/ailang-world_world/*.json|*/.gemini/antigravity-cli/mcp/world/*.json)
         printf '{"decision":"allow"}\n'
         exit 0
         ;;
