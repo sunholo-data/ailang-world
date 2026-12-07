@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 const reportMarkdownMax = 60000
@@ -54,15 +55,29 @@ type reportAdditions struct {
 	Finish       bool
 }
 
+func reportAgentLabel(start *store.EpisodeStart) string {
+	if start == nil {
+		return "unknown agent"
+	}
+	agent := strings.TrimSpace(start.Agent)
+	model := strings.TrimSpace(start.Model)
+	switch {
+	case agent != "" && model != "":
+		return agent + " " + model
+	case agent != "":
+		return agent
+	case model != "":
+		return model
+	default:
+		return "unknown agent"
+	}
+}
+
 // renderReportMarkdown buffers everything, scrubs before truncation, and keeps
 // the provenance trailer intact as the last line.
 func renderReportMarkdown(r daemon.EpisodeReport, db string, add reportAdditions) (string, error) {
 	var b strings.Builder
-	agent := "unknown agent"
-	if r.Start != nil {
-		agent = strings.TrimSpace(r.Start.Agent + " " + r.Start.Model)
-	}
-	fmt.Fprintf(&b, "Episode %s: %s working through AILANG World only.\n\n", r.Episode, agent)
+	fmt.Fprintf(&b, "Episode %s: %s working through AILANG World only.\n\n", r.Episode, reportAgentLabel(r.Start))
 	if add.Finish {
 		b.WriteString("## Checks\n\n")
 		for _, c := range add.Checks {
