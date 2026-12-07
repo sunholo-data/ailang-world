@@ -22,8 +22,9 @@ const SchemaV1 = "world/connector/v1"
 
 // Transport types supported by M1.
 const (
-	TransportStdio  = "stdio"
-	TransportGHRead = "gh-read"
+	TransportStdio          = "stdio"
+	TransportGHRead         = "gh-read"
+	TransportAilangMessages = "ailang-messages"
 )
 
 // Tool modes supported by world/connector/v1.
@@ -114,8 +115,10 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 	case TransportGHRead:
 		// Built-in gh-backed read-only GitHub fallback (D-CONN-2 = A).
+	case TransportAilangMessages:
+		// Built-in ailang-messages connector (W3-4).
 	default:
-		return nil, fmt.Errorf("unsupported transport %q (want %q or %q)", cfg.Transport, TransportStdio, TransportGHRead)
+		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages)
 	}
 	if cfg.TimeoutMS < 0 || cfg.TimeoutMS > 60000 {
 		return nil, fmt.Errorf("timeout_ms %d outside 0..60000", cfg.TimeoutMS)

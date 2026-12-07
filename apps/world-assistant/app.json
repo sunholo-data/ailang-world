@@ -1,0 +1,54 @@
+{
+  "schema": "world/app/v1",
+  "name": "world-assistant",
+  "title": "World OS Assistant",
+  "summary": "Calm voice, text, and file front door that routes requests to World Apps, MCP connectors, or confined episodes.",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 1800
+    },
+    "ttl_s": 14400,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 2000
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Ailang.Check",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Ailang.Run",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Ailang.Discover",
+        "scope": "worktree",
+        "budget": 500
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.md"
+    }
+  ],
+  "views": [
+    "card",
+    "checklist",
+    "grade-badge",
+    "list",
+    "action-button"
+  ]
+}

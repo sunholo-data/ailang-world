@@ -1,0 +1,20 @@
+{
+  "schema": "world/connector/v1",
+  "name": "ailang-messages",
+  "transport": "ailang-messages",
+  "timeout_ms": 10000,
+  "tools": {
+    "list_messages": {
+      "mode": "read",
+      "description": "List recent messages from AILANG inboxes (supports optional inbox, unread, and limit)."
+    },
+    "read_message": {
+      "mode": "read",
+      "description": "Read a specific AILANG message by ID."
+    },
+    "list_inboxes": {
+      "mode": "read",
+      "description": "List available AILANG message inboxes."
+    }
+  }
+}

@@ -61,10 +61,11 @@ type CallRecord struct {
 
 // Gateway mediates all Mcp.Call invocations for one episode session.
 type Gateway struct {
-	mu         sync.Mutex
-	connectors map[string]*Config
-	budgets    map[string]int // scope -> remaining calls
-	ghRunner   GHRunner
+	mu             sync.Mutex
+	connectors     map[string]*Config
+	budgets        map[string]int // scope -> remaining calls
+	ghRunner       GHRunner
+	messagesRunner MessagesRunner
 }
 
 // NewGateway constructs a Gateway from pinned connector configs and grants.
@@ -97,6 +98,13 @@ func (g *Gateway) SetGHRunner(r GHRunner) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.ghRunner = r
+}
+
+// SetMessagesRunner overrides the host `ailang messages` executor (for unit tests).
+func (g *Gateway) SetMessagesRunner(r MessagesRunner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.messagesRunner = r
 }
 
 // ProjectedTools returns the sorted list of allowlisted tools visible to this
@@ -178,6 +186,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
 	}
 	ghRunner := g.ghRunner
+	messagesRunner := g.messagesRunner
 	g.mu.Unlock()
 
 	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
@@ -237,6 +246,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
 	case TransportGHRead:
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
+	case TransportAilangMessages:
+		resp, err = callAilangMessages(ctx, cfg, messagesRunner, toolName, effectiveArgs, secrets)
 	default:
 		err = fmt.Errorf("connector %s: unsupported transport %q", cfg.Name, cfg.Transport)
 	}

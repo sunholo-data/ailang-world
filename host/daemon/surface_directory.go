@@ -188,6 +188,8 @@ func safeConnectorCommandSummary(cfg *connector.Config) string {
 		return "stdio"
 	case connector.TransportGHRead:
 		return "gh-read"
+	case connector.TransportAilangMessages:
+		return "ailang messages"
 	default:
 		return cfg.Transport
 	}
