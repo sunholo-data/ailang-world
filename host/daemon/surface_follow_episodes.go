@@ -19,6 +19,31 @@ type finishReader interface {
 	GetObject(context.Context, hashref.HashRef) (store.Object, bool, error)
 }
 
+// outcomeCostScanner is the optional world-store index read used to aggregate
+// world/task-outcome/v1 cost telemetry across open episodes in a single scan.
+type outcomeCostScanner interface {
+	ObjectsBySemanticID(context.Context, string, string, int) ([]store.Object, error)
+}
+
+// episodeCostSummary projects an aggregated OutcomeCost into the Surface
+// EpisodeCost summary. Returns nil when absent.
+func episodeCostSummary(c *OutcomeCost) *surface.EpisodeCost {
+	if c == nil {
+		return nil
+	}
+	return &surface.EpisodeCost{
+		Tokens:        c.TokensIn + c.TokensOut + c.TokensCached,
+		TokensIn:      c.TokensIn,
+		TokensOut:     c.TokensOut,
+		TokensCached:  c.TokensCached,
+		ModelCalls:    c.ModelCalls,
+		ListPriceUSD:  c.ListPriceUSD,
+		BilledUSD:     c.BilledUSD,
+		GradingUSD:    c.GradingCostUSD,
+		BillingSource: c.BillingSource,
+	}
+}
+
 // finishProvenance is the only provenance handleEpisodeFinish writes: the
 // operator route, after its proof and approval checks (D-WORLD-100 R6).
 const finishProvenance = "operator:episode-finish"
@@ -195,7 +220,96 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 			facts.Finishes[s.Episode] = *f
 		}
 	}
+	facts.Costs = e.readEpisodeCosts(ctx, seenStarts)
 	return facts, nil
+}
+
+// readEpisodeCosts aggregates optional cost telemetry from world/task-outcome/v1
+// objects belonging to any episode in wanted, in a single bounded store scan.
+func (e *followEpisodes) readEpisodeCosts(ctx context.Context, wanted map[string]bool) map[string]*surface.EpisodeCost {
+	if len(wanted) == 0 || e.finishes == nil {
+		return nil
+	}
+	scanner, ok := e.finishes.(outcomeCostScanner)
+	if !ok {
+		return nil
+	}
+	seen := make(map[hashref.HashRef]struct{})
+	agg := make(map[string]*OutcomeCost)
+	after := ""
+	scanned := 0
+	for scanned < reportOutcomeScanMax {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
+		pageSize := store.MaxSemanticIDPage
+		if rem := reportOutcomeScanMax - scanned; rem < pageSize {
+			pageSize = rem
+		}
+		page, err := scanner.ObjectsBySemanticID(ctx, taskOutcomeV1, after, pageSize)
+		if err != nil || len(page) == 0 {
+			break
+		}
+		for _, obj := range page {
+			after = obj.Hash.String()
+			scanned++
+			if _, dup := seen[obj.Hash]; dup {
+				continue
+			}
+			seen[obj.Hash] = struct{}{}
+			if len(obj.Payload) == 0 {
+				var found bool
+				obj, found, err = e.finishes.GetObject(ctx, obj.Hash)
+				if err != nil || !found {
+					continue
+				}
+			}
+			if obj.SemanticID != taskOutcomeV1 {
+				continue
+			}
+			var o struct {
+				EpisodeID string       `json:"episodeId"`
+				Cost      *OutcomeCost `json:"cost"`
+			}
+			if json.Unmarshal(obj.Payload, &o) != nil || o.Cost == nil || !wanted[o.EpisodeID] {
+				continue
+			}
+			if o.Cost.Validate() != nil {
+				continue
+			}
+			cur, exists := agg[o.EpisodeID]
+			if !exists {
+				cp := *o.Cost
+				agg[o.EpisodeID] = &cp
+				continue
+			}
+			cur.TokensIn += o.Cost.TokensIn
+			cur.TokensOut += o.Cost.TokensOut
+			cur.TokensCached += o.Cost.TokensCached
+			cur.ModelCalls += o.Cost.ModelCalls
+			cur.ListPriceUSD += o.Cost.ListPriceUSD
+			cur.BilledUSD += o.Cost.BilledUSD
+			cur.GradingCostUSD += o.Cost.GradingCostUSD
+			if o.Cost.BillingSource != "" {
+				if cur.BillingSource == "" {
+					cur.BillingSource = o.Cost.BillingSource
+				} else if cur.BillingSource != o.Cost.BillingSource {
+					cur.BillingSource = "unknown"
+				}
+			}
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+	if len(agg) == 0 {
+		return nil
+	}
+	out := make(map[string]*surface.EpisodeCost, len(agg))
+	for ep, c := range agg {
+		out[ep] = episodeCostSummary(c)
+	}
+	return out
 }
 
 // trustedFinish returns the episode's current finish record only when the
