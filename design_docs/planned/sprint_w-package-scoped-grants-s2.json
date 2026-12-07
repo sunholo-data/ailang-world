@@ -17,7 +17,7 @@
   "executor_form": "Implement five cumulative S2a checkpoints with one 30-minute executor run and at most 250 changed lines per checkpoint. S2b is outlined only.",
   "cap_changed_lines": 1200,
   "outcome": "A",
-  "gate": "G1\u2013G14, named source and Go mutations, and retained S1 issuance and dispatch refusals. Daemon legs require controller verification outside the sandbox.",
+  "gate": "G1–G14, named source and Go mutations, and retained S1 issuance and dispatch refusals. Daemon legs require controller verification outside the sandbox.",
   "outcome_reason": "Design r2 routes S2 on option A implemented as D. The 1,114-line S2a ends with package grants unusable end-to-end. S2b enables attended issuance and scoped dispatch, completes ledger/replay, and aligns enumeration and docs. Live activation stays attended.",
   "milestones": [
     {
@@ -30,7 +30,7 @@
       "increment": 162,
       "unfiltered_lines": 162,
       "sketch_lines": 0,
-      "executor_fence": "G1, G6, G8, G12\u2013G14 and M1 named mutations",
+      "executor_fence": "G1, G6, G8, G12–G14 and M1 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/approval/grant_scope.go",
@@ -51,7 +51,7 @@
       "increment": 238,
       "unfiltered_lines": 238,
       "sketch_lines": 0,
-      "executor_fence": "G2, G3, G6\u2013G8, G12\u2013G14 and M2 named mutations",
+      "executor_fence": "G2, G3, G6–G8, G12–G14 and M2 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/broker/package_scope_codec.go",
@@ -111,7 +111,7 @@
       "increment": 233,
       "unfiltered_lines": 233,
       "sketch_lines": 0,
-      "executor_fence": "G6, G11, G12, then G1\u2013G14 cumulatively and M5 named mutations",
+      "executor_fence": "G6, G11, G12, then G1–G14 cumulatively and M5 named mutations",
       "commit_fence": "Checkpoint review after named tests, matching mutation failures and restored controls",
       "changed_files": [
         "host/coordinator/coordinator.go",
@@ -894,7 +894,7 @@
       "selector": "packageWorkerGrantAllowed_test_13",
       "mode": "ailang",
       "expect": "KILLED",
-      "reason": "Ignore same-package for Write (Workspace.Write, package:packages/game, false, false) \u2014 iteration 489 amendment A5",
+      "reason": "Ignore same-package for Write (Workspace.Write, package:packages/game, false, false) — iteration 489 amendment A5",
       "marker": "packageWorkerGrantAllowed_test_13 fails expected false",
       "covers": [
         "packages/se-tools/se_tools/package_scope.ail",
@@ -910,7 +910,7 @@
       "selector": "packageWorkerGrantAllowed_test_14",
       "mode": "ailang",
       "expect": "KILLED",
-      "reason": "Accept worktree Delete outright (Workspace.Delete, worktree, false, false) \u2014 iteration 489 amendment A5",
+      "reason": "Accept worktree Delete outright (Workspace.Delete, worktree, false, false) — iteration 489 amendment A5",
       "marker": "packageWorkerGrantAllowed_test_14 fails expected false",
       "covers": [
         "packages/se-tools/se_tools/package_scope.ail",
@@ -1035,8 +1035,68 @@
         "rc": 0,
         "stdout": "{\n  \"ok\": true\n}\n"
       }
+    },
+    "iteration_490": {
+      "commits": {
+        "M1": "115b25d9",
+        "M2": "e058baad",
+        "M3a": "74297947",
+        "M3b": "ea448cd9",
+        "M4a": "8e228e23",
+        "iter489_controller_test": "6c167d01",
+        "M4b": "634bc628",
+        "M5": "24859022",
+        "judge_r1_fix": "6077d41d"
+      },
+      "controller_gates_at_6077d41d": {
+        "G1": "rc 0, 5 PASS",
+        "G2": "rc 0, 3 PASS",
+        "G3": "rc 0, 3 PASS (outside sandbox)",
+        "G4": "rc 0, 6 PASS, 0 SKIP",
+        "G5": "rc 0, 2 PASS",
+        "G6": "rc 0, 5 PASS",
+        "G7": "rc 0, 16 required identities, 42 kernel rows, 1086 se-tools rows, package gate 9/9, PUB011 uncontracted_exports=3",
+        "G8": "rc 0, 3 PASS, ratchet 59 files 82 exemptions 0 problems",
+        "G9": "rc 0, 5 PASS",
+        "G10": "rc 0, 4 PASS (outside sandbox)",
+        "G11": "rc 0, 5 PASS",
+        "G12": "rc 0",
+        "G13": "rc 0, 5 verified identities",
+        "G14": "rc 0, tests[] 38",
+        "go_build": "rc 0",
+        "go_vet_all": "rc 0",
+        "gofmt_changed": "clean",
+        "go_test_all": "45 ok; cmd/ailang-worldd hit the 600 s default package timeout at load 12-13, then ok alone in 457 s (no file in that package changed)"
+      },
+      "judge": {
+        "round1": {
+          "model": "sonnet",
+          "score": 78,
+          "verdict": "FAIL",
+          "blocking": [
+            "TestLawRatchetHoldsAtHEAD red: ScopedInvocationID and Call.InvocationScope unexempted"
+          ]
+        },
+        "round2": {
+          "model": "sonnet",
+          "score": 90,
+          "verdict": "PASS",
+          "open_nonblocking": [
+            "NB-1 IsReservedGrantScope case-fold/trim untested",
+            "NB-2 package_scope_tool CheckPolicyOutsideRoot fences and 0600 mode untested",
+            "NB-4 stale ID-shape comments episode_report.go/invocation_intents.go",
+            "NB-5 plan named exec_protected_test.go, implementation used protected_parity_test.go"
+          ]
+        }
+      },
+      "controller_mutations": {
+        "M4b rebase identity": "red scoped-rebase ancestor/disjoint/in-scope",
+        "InvocationScope surface guard": "red mcp-keeps-legacy",
+        "InvocationScope ValidateGrantScope conjunct": "red a2a-wrong-effect, a2a-misspelled-namespace"
+      }
     }
   },
-  "resumed_from_iteration": null,
-  "controller_amendments_iter489": "See the plan's 'Controller amendments (iteration 489)' section: A1 M3/M4 run as a/b pairs; A2 G2@M1, G1@M2, full go test at M5; A3 episode-status malformed-row arm; A4 TestProtectedMatcherParity is new; A5 worker rows 13-14 (1,086 se-tools rows, 38 package-scope rows); A6 binding mutant narrowed; A7 rm -rf .plan-scratch; A8 ScopedInvocationID helper."
+  "resumed_from_iteration": 489,
+  "controller_amendments_iter489": "See the plan's 'Controller amendments (iteration 489)' section: A1 M3/M4 run as a/b pairs; A2 G2@M1, G1@M2, full go test at M5; A3 episode-status malformed-row arm; A4 TestProtectedMatcherParity is new; A5 worker rows 13-14 (1,086 se-tools rows, 38 package-scope rows); A6 binding mutant narrowed; A7 rm -rf .plan-scratch; A8 ScopedInvocationID helper.",
+  "outcome_iteration_490": "S2a DONE: M1-M5 built (M1-M4b by iteration 489 executor, M5 by iteration 490 executor), judged PASS 90 round 2 (sonnet; round 1 78 FAIL on one blocker, fixed in 6077d41d). Package grants remain unusable end to end; S2b (issuance, dispatch, replay, rollout) needs its own plan."
 }
