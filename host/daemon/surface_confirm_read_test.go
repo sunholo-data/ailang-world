@@ -116,10 +116,10 @@ func TestConfirmRoutesRegistered(t *testing.T) {
 // under surfaceCSP and the surface headers; a bad id is 400.
 func TestConfirmPageAssetsServed(t *testing.T) {
 	a := newApprovalRig(t)
-	for _, tc := range []struct{ target, file, contentType string }{
-		{"/surface/confirm/vr-0123456789abcdef", "index.html", "text/html; charset=utf-8"},
-		{"/surface/confirm/vr-0000000000000000", "index.html", "text/html; charset=utf-8"},
-		{"/surface/confirm.js", "confirm.js", "text/javascript; charset=utf-8"},
+	for _, tc := range []struct{ target, file, contentType, csp string }{
+		{"/surface/confirm/vr-0123456789abcdef", "index.html", "text/html; charset=utf-8", surfaceAppCSP},
+		{"/surface/confirm/vr-0000000000000000", "index.html", "text/html; charset=utf-8", surfaceAppCSP},
+		{"/surface/confirm.js", "confirm.js", "text/javascript; charset=utf-8", surfaceCSP},
 	} {
 		want, err := os.ReadFile(filepath.Join("..", "surfacepage", "confirm", tc.file))
 		if err != nil {
@@ -129,7 +129,7 @@ func TestConfirmPageAssetsServed(t *testing.T) {
 		if rec.Code != 200 || len(want) == 0 || !bytes.Equal(rec.Body.Bytes(), want) {
 			t.Errorf("GET %s: %d, or not the bytes of host/surfacepage/confirm/%s", tc.target, rec.Code, tc.file)
 		}
-		for k, v := range map[string]string{"Content-Security-Policy": surfaceCSP, "Content-Type": tc.contentType,
+		for k, v := range map[string]string{"Content-Security-Policy": tc.csp, "Content-Type": tc.contentType,
 			"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
 			if got := rec.Header().Get(k); got != v {
 				t.Errorf("GET %s: %s = %q, want %q", tc.target, k, got, v)

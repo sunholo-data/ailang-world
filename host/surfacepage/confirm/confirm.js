@@ -33,19 +33,42 @@
   // Match the broker's canonical finish scope. Review fields come from the scope,
   // since an argv flag may be omitted and the prompt includes free-form text.
   const FINISH_SCOPE = /^github-pr:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#remote=[^&#= \t\n\v\f\r]+&head=([^&#= \t\n\v\f\r]+)&sha=([0-9a-f]{40})&base=([^&#= \t\n\v\f\r]+)&title-sha256=[0-9a-f]{64}&body-sha256=[0-9a-f]{64}&label=ailang-world&draft=(true|false)&create-label=(true|false)&expires=[1-9][0-9]*(?![\s\S])/;
+  const IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/i;
+  const VIDEO_EXT = /\.(?:mp4|webm)$/i;
+  const MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|mp4|webm)$/i;
 
   const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
   const setState = (s) => { document.body.dataset.state = s; };
   const status = (title, detail = '', error = false) => {
     $('status').textContent = title;
     $('what').textContent = detail;
     $('what').toggleAttribute('data-error', error);
   };
+  const clearEvidence = () => {
+    $('evidence-files').hidden = true;
+    $('evidence-files-list').textContent = '';
+    $('evidence-files-count').textContent = '';
+    $('evidence-views').hidden = true;
+    $('evidence-views-list').textContent = '';
+    $('evidence-views-count').textContent = '';
+    $('evidence-media').hidden = true;
+    $('evidence-media-list').textContent = '';
+    $('evidence-media-count').textContent = '';
+  };
   const refuse = (state, detail) => {
     $('shown').hidden = true;
     $('overview').hidden = true;
+    $('pr-badge').hidden = true;
+    $('branch-bar').hidden = true;
     $('controls').hidden = true;
     $('receipt-actions').hidden = true;
+    clearEvidence();
     delete document.body.dataset.requestState;
     $('review-title').textContent = 'Review pull request';
     status(state === 'failed' ? 'Request unavailable' : 'Request refused', detail, true);
@@ -110,6 +133,347 @@
     return m;
   }
 
+  // Safe DOM-only inline Markdown renderer: inline code (`...`) and bold (**...**),
+  // using createElement + textContent exclusively.
+  function renderInline(parent, text) {
+    const tokenRe = /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+    let last = 0;
+    let matched = false;
+    let m;
+    while ((m = tokenRe.exec(text)) !== null) {
+      matched = true;
+      if (m.index > last) parent.append(el('span', '', text.slice(last, m.index)));
+      if (m[1] !== undefined) parent.append(el('code', '', m[1]));
+      else parent.append(el('strong', '', m[2]));
+      last = m.index + m[0].length;
+    }
+    if (!matched) {
+      parent.textContent = text;
+    } else if (last < text.length) {
+      parent.append(el('span', '', text.slice(last)));
+    }
+  }
+
+  // Safe DOM-only block Markdown renderer: headings (#/##/###), bullet & numbered lists,
+  // fenced code blocks (```), and plain paragraphs.
+  function renderMarkdown(container, raw) {
+    container.textContent = '';
+    const src = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n') : '';
+    if (!src.trim()) {
+      container.append(el('p', 'md-empty', 'No pull request description provided.'));
+      return;
+    }
+    const lines = src.split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      // Fenced code block
+      if (/^\s*```/.test(line)) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const pre = el('pre');
+        pre.append(el('code', '', codeLines.join('\n')));
+        container.append(pre);
+        continue;
+      }
+      // Headings (#, ##, ###)
+      const h = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
+      if (h) {
+        const tag = h[1].length === 1 ? 'h3' : h[1].length === 2 ? 'h4' : 'h5';
+        const heading = el(tag);
+        renderInline(heading, h[2]);
+        container.append(heading);
+        i++;
+        continue;
+      }
+      // Unordered list
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const ul = el('ul');
+        while (i < lines.length) {
+          const item = /^\s*[-*+]\s+(.*)$/.exec(lines[i]);
+          if (!item) break;
+          const li = el('li');
+          renderInline(li, item[1]);
+          ul.append(li);
+          i++;
+        }
+        container.append(ul);
+        continue;
+      }
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const ol = el('ol');
+        while (i < lines.length) {
+          const item = /^\s*\d+\.\s+(.*)$/.exec(lines[i]);
+          if (!item) break;
+          const li = el('li');
+          renderInline(li, item[1]);
+          ol.append(li);
+          i++;
+        }
+        container.append(ol);
+        continue;
+      }
+      // Plain paragraph
+      const paraLines = [];
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (!cur.trim() || /^\s*```/.test(cur) || /^#{1,3}\s+/.test(cur) || /^\s*[-*+]\s+/.test(cur) || /^\s*\d+\.\s+/.test(cur)) {
+          break;
+        }
+        paraLines.push(cur);
+        i++;
+      }
+      const p = el('p');
+      renderInline(p, paraLines.join('\n'));
+      container.append(p);
+    }
+  }
+
+  // Strict same-origin media URL validation: only /surface/... paths with an allowed image/video extension.
+  function mediaKindFromURL(u) {
+    if (typeof u !== 'string' || u.length === 0 || u.length > 2048) return '';
+    if (!u.startsWith('/surface/') || u.startsWith('//')) return '';
+    if (/[\s\u0000-\u001f\u007f]/.test(u)) return '';
+    const qIdx = u.indexOf('?');
+    const pathPart = qIdx >= 0 ? u.slice(0, qIdx) : u;
+    if (pathPart.includes('..')) return '';
+    let candidate = pathPart;
+    if (qIdx >= 0) {
+      const q = new URLSearchParams(u.slice(qIdx + 1));
+      const named = q.get('file') || q.get('path') || '';
+      if (named) candidate = named;
+    }
+    if (IMAGE_EXT.test(candidate)) return 'image';
+    if (VIDEO_EXT.test(candidate)) return 'video';
+    return '';
+  }
+
+  function renderChangedFiles(data, episodeParams, mediaOut) {
+    if (!data || typeof data !== 'object') return;
+    const seen = new Map();
+    const addEntry = (path, op) => {
+      if (typeof path !== 'string' || !path) return;
+      if (!seen.has(path)) seen.set(path, op || 'changed');
+    };
+    if (Array.isArray(data.produced)) {
+      for (const f of data.produced) addEntry(f && f.path, 'produced');
+    }
+    if (Array.isArray(data.writes)) {
+      for (const f of data.writes) addEntry(f && f.path, (f && f.op) || 'write');
+    }
+    if (Array.isArray(data.files)) {
+      for (const f of data.files) addEntry(f && f.path, (f && (f.status || f.op)) || 'changed');
+    }
+    if (seen.size === 0) return;
+
+    const list = $('evidence-files-list');
+    list.textContent = '';
+    for (const [path, op] of seen.entries()) {
+      const li = el('li', 'file-item');
+      const badge = el('span', 'file-badge', op);
+      badge.dataset.op = op;
+      const p = el('span', 'file-path', path);
+      p.dir = 'auto';
+      li.append(badge, p);
+      list.append(li);
+
+      if (episodeParams && MEDIA_EXT.test(path)) {
+        const blobURL = '/surface/blob?' + new URLSearchParams({
+          brane: episodeParams.brane,
+          at: episodeParams.at,
+          path,
+          source: 'episode-write'
+        });
+        mediaOut.push({ name: path, url: blobURL });
+      }
+    }
+    const omitted = data.omitted && typeof data.omitted === 'object'
+      ? (Number(data.omitted.writes) || 0) + (Number(data.omitted.produced) || 0)
+      : 0;
+    const total = seen.size + omitted;
+    const suffix = (omitted > 0 ? ` (${omitted} omitted)` : '') + (data.status === 'partial' ? ' · partial' : '');
+    $('evidence-files-count').textContent = `${total} ${total === 1 ? 'file' : 'files'} changed${suffix}`;
+    $('evidence-files').hidden = false;
+  }
+
+  function summarizeViewComponents(components, mediaOut) {
+    const badges = [];
+    const items = [];
+    if (!Array.isArray(components)) return { badges, items };
+    for (const c of components) {
+      if (!c || typeof c !== 'object') continue;
+      const props = c.props && typeof c.props === 'object' ? c.props : {};
+      if (c.type === 'grade-badge') {
+        const label = typeof props.label === 'string' ? props.label : '';
+        const grade = typeof props.grade === 'string' ? props.grade : (typeof props.value === 'string' ? props.value : '');
+        const text = [label, grade].filter(Boolean).join(': ');
+        if (text && badges.length < 6) badges.push(text);
+      } else if (c.type === 'checklist' && Array.isArray(props.items)) {
+        for (const it of props.items) {
+          if (items.length >= 5) break;
+          if (!it || typeof it !== 'object') continue;
+          const mark = it.state === 'done' ? '✓' : it.state === 'blocked' ? '✕' : it.state === 'working' ? '…' : '○';
+          const lbl = typeof it.label === 'string' ? it.label : (typeof it.text === 'string' ? it.text : '');
+          if (lbl) items.push(`${mark} ${lbl}`);
+        }
+      } else if ((c.type === 'text' || c.type === 'card') && items.length < 5) {
+        const txt = typeof props.text === 'string' ? props.text : (typeof props.title === 'string' ? props.title : '');
+        if (txt) items.push(txt.length > 140 ? txt.slice(0, 137) + '…' : txt);
+      } else if (c.type === 'list' && Array.isArray(props.items)) {
+        for (const it of props.items) {
+          if (items.length >= 5) break;
+          const lbl = typeof it === 'string' ? it : (it && typeof it.label === 'string' ? it.label : (it && typeof it.text === 'string' ? it.text : ''));
+          if (lbl) items.push(lbl);
+        }
+      } else if (c.type === 'table' && items.length < 5) {
+        const rows = Array.isArray(props.rows) ? props.rows.length : 0;
+        const cols = Array.isArray(props.columns) ? props.columns.length : 0;
+        if (rows || cols) items.push(`Table: ${rows} ${rows === 1 ? 'row' : 'rows'}${cols ? `, ${cols} cols` : ''}`);
+      } else if (c.type === 'chart' && items.length < 5) {
+        const title = typeof props.title === 'string' ? props.title : 'Chart';
+        const series = Array.isArray(props.series) ? props.series.length : 0;
+        items.push(series ? `${title} (${series} series)` : title);
+      } else if (c.type === 'media') {
+        const src = typeof props.src === 'string' ? props.src : (typeof props.url === 'string' ? props.url : '');
+        const caption = typeof props.caption === 'string' ? props.caption : (typeof props.alt === 'string' ? props.alt : 'Media');
+        if (src && mediaKindFromURL(src)) mediaOut.push({ name: caption, url: src });
+      }
+    }
+    return { badges, items };
+  }
+
+  function renderViews(data, mediaOut) {
+    if (!data || !Array.isArray(data.views) || data.views.length === 0) return;
+    const grid = $('evidence-views-list');
+    grid.textContent = '';
+    let rendered = 0;
+    for (const rev of data.views) {
+      if (!rev || typeof rev !== 'object') continue;
+      const view = rev.view && typeof rev.view === 'object' ? rev.view : rev;
+      const purpose = typeof rev.purpose === 'string' ? rev.purpose : (typeof view.purpose === 'string' ? view.purpose : 'view');
+      const title = typeof view.title === 'string' && view.title ? view.title : purpose;
+      const comps = Array.isArray(view.components) ? view.components : [];
+      const card = el('div', 'view-card');
+      const head = el('div', 'view-head');
+      head.append(el('span', 'view-title', title));
+      const meta = [purpose, rev.revision ? `r${rev.revision}` : '', comps.length ? `${comps.length} items` : ''].filter(Boolean).join(' · ');
+      head.append(el('span', 'view-kind', meta));
+      card.append(head);
+
+      const { badges, items } = summarizeViewComponents(comps, mediaOut);
+      if (badges.length) {
+        const rowEl = el('div', 'view-badges');
+        for (const b of badges) rowEl.append(el('span', 'view-pill', b));
+        card.append(rowEl);
+      }
+      if (items.length) {
+        const ul = el('ul', 'view-items');
+        for (const it of items) ul.append(el('li', '', it));
+        card.append(ul);
+      }
+      grid.append(card);
+      rendered++;
+    }
+    if (rendered > 0) {
+      $('evidence-views-count').textContent = `${rendered} ${rendered === 1 ? 'view' : 'views'}`;
+      $('evidence-views').hidden = false;
+    }
+  }
+
+  function collectConversationMedia(data, mediaOut) {
+    if (!data || !Array.isArray(data.messages)) return;
+    for (const turn of data.messages) {
+      if (!turn || !Array.isArray(turn.media)) continue;
+      for (const m of turn.media) {
+        if (!m || typeof m.url !== 'string') continue;
+        mediaOut.push({ name: typeof m.name === 'string' && m.name ? m.name : 'Attachment', url: m.url });
+      }
+    }
+  }
+
+  function renderMedia(items) {
+    const seen = new Set();
+    const valid = [];
+    for (const item of items) {
+      if (!item || typeof item.url !== 'string' || seen.has(item.url)) continue;
+      const kind = mediaKindFromURL(item.url);
+      if (!kind) continue;
+      seen.add(item.url);
+      valid.push({ name: item.name || 'Attachment', url: item.url, kind });
+    }
+    if (valid.length === 0) return;
+    const grid = $('evidence-media-list');
+    grid.textContent = '';
+    for (const item of valid) {
+      const fig = el('figure', 'media-frame');
+      if (item.kind === 'video') {
+        const vid = el('video', 'media-asset');
+        vid.src = item.url;
+        vid.controls = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        fig.append(vid);
+      } else {
+        const img = el('img', 'media-asset');
+        img.src = item.url;
+        img.alt = item.name;
+        img.loading = 'lazy';
+        fig.append(img);
+      }
+      fig.append(el('figcaption', 'media-caption', item.name));
+      grid.append(fig);
+    }
+    $('evidence-media-count').textContent = `${valid.length} ${valid.length === 1 ? 'attachment' : 'attachments'}`;
+    $('evidence-media').hidden = false;
+  }
+
+  function episodeAddress(href, episode) {
+    const verified = verifiedEpisodeHref(href, episode);
+    if (verified) {
+      const q = new URLSearchParams(verified.slice('/surface?'.length));
+      return { brane: q.get('brane'), at: q.get('at') };
+    }
+    return null;
+  }
+
+  let evidenceLoadedFor = '';
+  async function loadEvidence(episode, episodeHref) {
+    if (!episode || evidenceLoadedFor === episode) return;
+    evidenceLoadedFor = episode;
+    const addr = episodeAddress(episodeHref, episode);
+    const addrQuery = addr ? new URLSearchParams({ brane: addr.brane, at: addr.at }) : new URLSearchParams({ episode });
+    const viewsQuery = new URLSearchParams({ episode });
+    const safeGet = async (url) => {
+      try {
+        const r = await net(url);
+        return r.status === 200 && r.body ? r.body : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const [filesData, viewsData, convData] = await Promise.all([
+      safeGet('/surface/episode-files.json?' + addrQuery),
+      safeGet('/surface/episode-views.json?' + viewsQuery),
+      safeGet('/surface/conversation.json?' + addrQuery)
+    ]);
+    if (evidenceLoadedFor !== episode) return;
+    const media = [];
+    renderChangedFiles(filesData, addr, media);
+    renderViews(viewsData, media);
+    collectConversationMedia(convData, media);
+    renderMedia(media);
+  }
+
   const row = (dl, id, label, text) => {
     const dt = document.createElement('dt');
     dt.textContent = label;
@@ -121,14 +485,19 @@
   function render(r, s, h, scope) {
     const [, repository, head, sha, base, draft, createLabel] = scope;
     const mode = draft === 'true' ? 'Draft' : 'Ready for review';
+    $('pr-badge').textContent = mode;
+    $('pr-badge').dataset.draft = draft;
+    $('pr-badge').hidden = false;
     $('action').textContent = draft === 'true' ? 'Open a draft pull request' : 'Open a pull request';
     $('repository').textContent = repository;
     $('episode').textContent = r.episode;
+    $('episode-link').href = '/surface#review/' + encodeURIComponent(r.episode);
     $('overview').hidden = false;
     $('review-title').textContent = r.title;
     $('head').textContent = head;
     $('head-commit').textContent = sha;
     $('base').textContent = base;
+    $('branch-bar').hidden = false;
     $('pr-state').textContent = mode;
     $('label').textContent = createLabel === 'true' ? 'ailang-world (will be created)' : 'ailang-world';
     const paths = $('review-protected');
@@ -141,6 +510,7 @@
     }
     paths.hidden = r.protected.length === 0;
     $('no-protected').hidden = !paths.hidden;
+    renderMarkdown($('pr-body-rendered'), r.body);
     $('f-body').textContent = r.body;
     $('f-body-size').textContent = `(${new TextEncoder().encode(r.body).length} bytes)`;
     $('argv').textContent = quote(r.argv);
@@ -154,7 +524,7 @@
     row(dl, 'm-hash', 'Message hash (the passkey challenge)', hex(h));
     for (const f of CONFIRM_FIELDS) {
       const v = r[f.key];
-      if (f.key === 'body') continue; // Full PR body is its own disclosure beside the review.
+      if (f.key === 'body') continue; // Raw signed PR body is shown in Verification details beside the rendered summary.
       row(dl, 'f-' + f.key, f.label, f.type === 'strings' ? v.join('\n') : v);
     }
     $('shown').hidden = false;
@@ -278,6 +648,7 @@
         : `Request state: ${s.state}. Check the episode finish at the terminal.`;
       status(pullRequest ? 'Pull request opened' : CLOSED.get(s.state) || 'Request closed', detail);
       setState('closed');
+      void loadEvidence(r.episode, s.episodeHref);
       return;
     }
     $('save').href = URL.createObjectURL(new Blob([m], { type: 'application/octet-stream' }));
@@ -294,6 +665,7 @@
     status('Awaiting approval', 'Expires ' + expiry + ' UTC.' + fallback);
     buttons(true);
     setState('ready');
+    void loadEvidence(r.episode, s.episodeHref);
   }
 
   // submit POSTs one key format; the answer or the refusal stays shown while the card is read again.

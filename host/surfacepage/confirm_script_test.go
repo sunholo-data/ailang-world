@@ -79,6 +79,9 @@ func TestConfirmPageShowsRefusals(t *testing.T) { runConfirmHarness(t, "answers"
 // CP10 (sprint 4): the pasted SSH signature is POSTed in ParseApproveBody's grammar, {v, digest, sshsig}.
 func TestConfirmPageSubmitsAnSSHSIG(t *testing.T) { runConfirmHarness(t, "sshsig") }
 
+// Expanded DOM-only Markdown rendering and fail-soft inline rich evidence (changed files, A2UI views, same-origin media).
+func TestConfirmPageMarkdownAndEvidence(t *testing.T) { runConfirmHarness(t, "rich") }
+
 const confirmHarness = `
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -129,7 +132,7 @@ async function open(path, fetch, fire, navigator, hash = '') {
   vm.runInNewContext(SRC, { document: doc, URLSearchParams, localStorage: {getItem: () => JSON.stringify({theme: 'slate'})}, location: { pathname: path, hash, origin: 'http://localhost:1' }, crypto: globalThis.crypto, TextEncoder, TextDecoder, atob, btoa, Blob, AbortController, console, navigator,
     URL: { createObjectURL: (b) => { blobs.push(b); return 'blob:http://localhost:1/' + blobs.length; } },
     setTimeout: (f, ms) => timers.push({ f, ms, cleared: false }), clearTimeout: (n) => { if (timers[n - 1]) timers[n - 1].cleared = true; },
-    fetch: (url, init) => { fetches.push({ url, init }); return fetch(init); } });
+    fetch: (url, init) => { fetches.push({ url, init }); return fetch(init, url); } });
   for (const end = Date.now() + 10000; doc.body.dataset.state === 'loading' && Date.now() < end;) {
     if (fire && fetches.length && timers.length) { fire = false; for (const t of timers) if (!t.cleared) t.f(); }
     await new Promise((r) => setTimeout(r, 2)); // node's own timer: the page's are the stubs above
@@ -145,9 +148,13 @@ async function until(ok, name) {
     await new Promise((r) => setTimeout(r, 2));
   }
 }
-// daemon answers the card's GETs with cards in turn (the last repeats) and its POSTs with post.
-const daemon = (cards, post) => (init) => (init.method === 'POST' ? post(init) : answer(200, cards.length > 1 ? cards.shift() : cards[0])());
+// daemon answers the card's GETs with cards in turn (the last repeats) and its POSTs with post;
+// auxiliary evidence GETs fail soft with 404 unless handled explicitly.
+const daemon = (cards, post) => (init, url) => (init.method === 'POST' ? post(init)
+  : (url && !url.startsWith('/surface/confirmations/')) ? answer(404, { reason: 'not found' })()
+  : answer(200, cards.length > 1 ? cards.shift() : cards[0])());
 const posts = (p) => p.fetches.filter((f) => f.init.method === 'POST');
+const confirmFetches = (p) => p.fetches.filter((f) => f.url.startsWith('/surface/confirm'));
 const CRED = { id: 'Bwc', rawId: new Uint8Array([7, 7]).buffer, type: 'public-key',
   response: { clientDataJSON: Buffer.from('cd'), authenticatorData: Buffer.from('ad'), signature: Buffer.from('sg'), userHandle: null } };
 // refused asserts a fail-closed page: state, the reason, nothing shown, no controls, no message made.
@@ -163,7 +170,7 @@ const sections = {
     const c = G.draft.card, other = G.hostile.card;
     const ok = await open(card(c), answer(200, c));
     assert.equal(ok.state, 'ready', ok.what);
-    assert.equal(ok.fetches.length, 1);
+    assert.equal(confirmFetches(ok).length, 1);
     assert.equal(ok.doc.documentElement.dataset.theme, 'slate');
     for (const [fragment, target] of [['#activity', '/surface#activity'], ['#heads/activity','/surface#heads/activity'], ['#heads','/surface#heads'],
       ['#brane=row-218&at=step%2F1&return=https://elsewhere.invalid', '/surface?brane=row-218&at=step%2F1'],
@@ -174,7 +181,7 @@ const sections = {
     }
     assert.equal(ok.fetches[0].url, '/surface/confirmations/' + c.id);
     assert(ok.fetches[0].init.cache === 'no-store' && ok.fetches[0].init.credentials === 'omit' && ok.fetches[0].init.signal);
-    assert(ok.timers.length === 1 && ok.timers[0].ms === 10000 && ok.timers[0].cleared, JSON.stringify(ok.timers));
+    assert(ok.timers.length >= 1 && ok.timers[0].ms === 10000 && ok.timers[0].cleared, JSON.stringify(ok.timers));
     refused(await open(card(c), () => Promise.reject(new TypeError('Failed to fetch'))), 'failed', 'The request could not be read (Failed to fetch).', 'network');
     const slow = await open(card(c), hang, true);
     refused(slow, 'failed', 'The request could not be read (no answer within 10 s).', 'timeout');
@@ -335,7 +342,7 @@ const sections = {
       response: { clientDataJSON: 'Y2Q', authenticatorData: 'YWQ', signature: 'c2c', userHandle: null } } });
     assert.equal(p.$('approval-decision').textContent, approved.decision);
     assert.equal(p.$('answer').textContent, '');
-    assert(p.$('controls').hidden && p.fetches.length === 3 && p.$('status').textContent === 'Approval recorded', p.$('status').textContent);
+    assert(p.$('controls').hidden && confirmFetches(p).length === 3 && p.$('status').textContent === 'Approval recorded', p.$('status').textContent);
     assert.equal(p.doc.activeElement, p.$('status'));
     const elsewhere = [{ origin: 'https://other.tail0.ts.net', rp: 'other.tail0.ts.net', allow: ['Bwc'] }]; // a group for another origin only
     const none = await open(card(c), answer(200, Object.assign({}, c, { passkeys: elsewhere })), false, nav);
@@ -371,7 +378,7 @@ const sections = {
       await until(() => posts(p).length === 1 && p.$('answer').textContent !== '' && p.doc.body.dataset.state === 'ready', name);
       assert.equal(p.$('answer').textContent, text, name);
       assert.equal(p.doc.activeElement, p.$('status'), name);
-      assert(!p.$('controls').hidden && !p.$('post-sig').disabled && p.fetches.length === 3, name);
+      assert(!p.$('controls').hidden && !p.$('post-sig').disabled && confirmFetches(p).length === 3, name);
     }
   },
   async sshsig() {
@@ -391,6 +398,118 @@ const sections = {
     assert(sent.length === 1 && sent[0].url === '/surface/confirm/' + c.id && sent[0].init.credentials === 'omit');
     assert.deepEqual(JSON.parse(sent[0].init.body), { v: 1, digest: c.digest, sshsig: armored });
     assert.equal(p.$('answer').textContent, 'Approval recorded by ssh:mark. Decision sha256:' + '6f'.repeat(32) + '. Check the episode finish at the terminal for the PR outcome.');
+  },
+  async rich() {
+    const base = G.draft.card, r = reqOf(base);
+    const mdBody = [
+      '# Overview',
+      '',
+      'Upgrade **confirm** with ` + "`" + `safe` + "`" + ` rendering and <script>alert(1)</script>.',
+      '',
+      '## Changes',
+      '- Added **Markdown** parser',
+      '- Added ` + "`" + `episode-files.json` + "`" + ` summary',
+      '',
+      '### Verification',
+      '1. Run tests',
+      '2. Check CSP',
+      '',
+      '` + "```" + `go',
+      'fmt.Println("<ok>")',
+      '` + "```" + `'
+    ].join('\n');
+    const richCard = Object.assign(withBytes(base, Buffer.from(JSON.stringify(Object.assign({}, r, { body: mdBody })), 'utf8')), {
+      episodeHref: '/surface?brane=world%3Abrane%3Ashared&at=world%3Aepisode%3Aw1'
+    });
+    const filesPayload = {
+      schema: 'world/surface-episode-files/v1', episode: 'w1', status: 'complete',
+      writes: [{ path: 'host/surfacepage/confirm/confirm.js', op: 'edit', count: 2, firstEntry: 1 }],
+      produced: [{ path: 'docs/preview.png', op: 'write', count: 1, firstEntry: 2 }]
+    };
+    const viewsPayload = {
+      schema: 'world/surface-episode-views/v1', episode: 'w1', viewCount: 1,
+      views: [{
+        purpose: 'verification', revision: 2,
+        view: {
+          title: 'Verification Summary',
+          components: [
+            { id: 'g1', type: 'grade-badge', props: { label: 'Tests', grade: 'pass' } },
+            { id: 'c1', type: 'checklist', props: { items: [{ label: 'CSP clean', state: 'done' }] } },
+            { id: 'm1', type: 'media', props: { src: 'https://evil.example/leak.png', caption: 'Blocked external' } }
+          ]
+        }
+      }]
+    };
+    const convPayload = {
+      schema: 'world/surface-conversation/v1', episode: 'w1', status: 'live',
+      messages: [{
+        role: 'user', text: 'See screenshot',
+        media: [
+          { name: 'shot.png', url: '/surface/conversation-media?ep=w1&file=shot.png' },
+          { name: 'demo.webm', url: '/surface/conversation-media?ep=w1&file=demo.webm' },
+          { name: 'evil.png', url: 'https://evil.example/x.png' },
+          { name: 'xss.png', url: 'javascript:alert(1)' }
+        ]
+      }]
+    };
+    const router = (init, url) => {
+      if (url.startsWith('/surface/confirmations/')) return answer(200, richCard)();
+      if (url.startsWith('/surface/episode-files.json?')) return answer(200, filesPayload)();
+      if (url.startsWith('/surface/episode-views.json?')) return answer(200, viewsPayload)();
+      if (url.startsWith('/surface/conversation.json?')) return answer(200, convPayload)();
+      return answer(404, {})();
+    };
+    const p = await open(card(richCard), router);
+    assert.equal(p.state, 'ready', p.what);
+    await until(() => !p.$('evidence-files').hidden && !p.$('evidence-views').hidden && !p.$('evidence-media').hidden, 'rich evidence loaded');
+
+    // Header badge & episode link
+    assert(!p.$('pr-badge').hidden && p.$('pr-badge').textContent === 'Draft');
+    assert.equal(p.$('episode-link').href, '/surface#review/w1');
+    assert(!p.$('branch-bar').hidden);
+
+    // Safe DOM-only Markdown rendering (expanded, zero HTML sinks)
+    const md = p.$('pr-body-rendered');
+    assert.deepEqual(md.kids.map((k) => k.tagName), ['h3', 'p', 'h4', 'ul', 'h5', 'ol', 'pre']);
+    assert.equal(md.kids[0].textContent, 'Overview');
+    assert(md.kids[1].kids.some((k) => k.tagName === 'strong' && k.textContent === 'confirm'));
+    assert(md.kids[1].kids.some((k) => k.tagName === 'code' && k.textContent === 'safe'));
+    assert(md.kids[1].textContent.includes('<script>alert(1)</script>'));
+    assert.equal(md.kids[3].kids.length, 2);
+    assert.equal(md.kids[5].kids.length, 2);
+    assert.equal(md.kids[6].kids[0].tagName, 'code');
+    assert.equal(md.kids[6].kids[0].textContent, 'fmt.Println("<ok>")');
+    assert.equal(p.$('f-body').textContent, mdBody);
+    assert.deepEqual(p.doc.sinks, []);
+
+    // Changed files
+    assert.equal(p.$('evidence-files-count').textContent, '2 files changed');
+    assert.equal(p.$('evidence-files-list').kids.length, 2);
+    assert(p.$('evidence-files-list').textContent.includes('host/surfacepage/confirm/confirm.js'));
+
+    // A2UI views
+    assert.equal(p.$('evidence-views-count').textContent, '1 view');
+    assert(p.$('evidence-views-list').textContent.includes('Verification Summary'));
+    assert(p.$('evidence-views-list').textContent.includes('Tests: pass'));
+    assert(p.$('evidence-views-list').textContent.includes('✓ CSP clean'));
+
+    // Same-origin media only (blob png + conversation png + conversation webm = 3; external/javascript rejected)
+    assert.equal(p.$('evidence-media-count').textContent, '3 attachments');
+    const frames = p.$('evidence-media-list').kids;
+    assert.equal(frames.length, 3);
+    assert(frames.every((f) => f.kids[0].src.startsWith('/surface/')));
+    assert(frames.some((f) => f.kids[0].tagName === 'img' && f.kids[0].src.includes('/surface/blob?')));
+    assert(frames.some((f) => f.kids[0].tagName === 'img' && f.kids[0].src === '/surface/conversation-media?ep=w1&file=shot.png'));
+    assert(frames.some((f) => f.kids[0].tagName === 'video' && f.kids[0].src === '/surface/conversation-media?ep=w1&file=demo.webm'));
+
+    // Fail-soft when evidence endpoints are unavailable
+    const failSoft = await open(card(base), (init, url) => (
+      url.startsWith('/surface/confirmations/') ? answer(200, base)() : Promise.reject(new TypeError('offline'))
+    ));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(failSoft.state, 'ready');
+    assert(failSoft.$('evidence-files').hidden && failSoft.$('evidence-views').hidden && failSoft.$('evidence-media').hidden);
+    assert.deepEqual(failSoft.doc.sinks, []);
   },
 };
 const which = process.argv[2];

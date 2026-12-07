@@ -13,15 +13,16 @@
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --stage: #edf1f4; --card: #fff; --text: #2c3e50; --sub: #526677; --line: #dce3e8;
   --panel: #f6f8fa; --accent: #bd3012; --action: #314352; --on-action: #fff;
-  --good: #2f5f48; --good-panel: #eaf3ee; --edge: #8496a5; --r: 3px;
+  --good: #2f5f48; --good-panel: #eaf3ee; --warn: #7c4d03; --warn-panel: #fef7e7;
+  --edge: #8496a5; --r: 6px; --r-sm: 3px;
   --header: #314352; --header-line: #2c3e50; --header-text: #fff; --header-sub: #dce3e8; --header-focus: #f9a697;
-  font: 14px/1.5 var(--font); background: var(--stage); color: var(--text);
+  font: 14px/1.55 var(--font); background: var(--stage); color: var(--text);
 }
 :root[data-theme="slate"] {
   color-scheme: dark;
-  --stage: #2c3e50; --card: #314352; --text: #fff; --sub: #dce3e8; --line: #667b8e;
+  --stage: #2c3e50; --card: #314352; --text: #fff; --sub: #dce3e8; --line: #54697c;
   --panel: #263544; --accent: #f9a697; --action: #dce3e8; --on-action: #263544;
-  --good: #bce3cc; --good-panel: #263f35;
+  --good: #bce3cc; --good-panel: #263f35; --warn: #f8d486; --warn-panel: #423722;
 }
 * { box-sizing: border-box; }
 body { margin: 0; overflow-wrap: anywhere; }
@@ -29,64 +30,104 @@ body { margin: 0; overflow-wrap: anywhere; }
 .world-header { border-bottom: 1px solid var(--header-line); background: var(--header); color: var(--header-text); }
 .world-header-inner { min-height: 64px; padding: 6px 16px; display: flex; align-items: center; gap: 14px; }
 .world-brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; flex: none; color: inherit; text-decoration: none; font-size: 17px; font-weight: 700; }
-.world-logo { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #dce3e8; border-radius: var(--r); background: #fff; }
+.world-logo { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #dce3e8; border-radius: var(--r-sm); background: #fff; }
 .world-crumb { min-width: 0; font: 13px/1.3 var(--mono); color: var(--header-sub); }
 .world-header :focus-visible { outline-color: var(--header-focus); }
 #back { color: inherit; margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; font-size: 12px; }
-main { max-width: 872px; margin: clamp(12px, 4vw, 36px) auto; padding-inline: clamp(12px, 3vw, 24px); }
-.review-card { background: var(--card); border: 1px solid var(--edge); border-radius: var(--r); }
-.request-head, #shown { padding: clamp(14px, 3vw, 24px); }
+main { max-width: 896px; margin: clamp(14px, 4vw, 36px) auto; padding-inline: clamp(12px, 3vw, 24px); }
+.review-card { background: var(--card); border: 1px solid var(--edge); border-radius: var(--r); overflow: hidden; }
+.request-head, #shown { padding: clamp(16px, 3vw, 28px); }
 .request-head { border-bottom: 1px solid var(--line); }
-#shown { padding-top: 0; }
-h1 { font-size: clamp(1.65rem, 4vw, 2.3rem); line-height: 1.2; margin: 0; white-space: pre-wrap; }
-h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+#shown { padding-top: 18px; display: flex; flex-direction: column; gap: 18px; }
+.head-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; background: var(--good-panel); color: var(--good); border: 1px solid var(--line); }
+.badge[data-draft="true"] { background: var(--warn-panel); color: var(--warn); }
+h1 { font-size: clamp(1.45rem, 3.6vw, 2.05rem); line-height: 1.25; margin: 0; white-space: pre-wrap; }
+h2 { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.01em; margin: 0; }
 p { margin: 0.45rem 0; }
 a { color: inherit; }
-#overview { color: var(--sub); margin: 8px 0 0; }
+#overview { color: var(--sub); margin: 0; font-size: 13px; }
 #overview code, #receipt-actions code { font-size: 0.94em; }
-.notice { margin: 14px 0 0; padding: 8px 12px; background: var(--panel); border-left: 3px solid var(--sub); }
+.episode-link { text-decoration: underline; text-underline-offset: 2px; }
+.notice { margin: 14px 0 0; padding: 10px 14px; background: var(--panel); border-left: 3px solid var(--sub); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 body[data-state="ready"] .notice { border-left-color: var(--accent); }
 body[data-request-state="approved"] .notice { background: var(--good-panel); color: var(--good); border-left-color: var(--good); }
 #status { display: block; }
 #what:empty, #answer:empty { display: none; }
 #what[data-error] { color: var(--accent); }
-.branch-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(34px, 0.25fr) minmax(0, 1fr); align-items: center; margin: 16px 0; }
-.branch { min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: var(--r); }
+.branch-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(30px, 0.2fr) minmax(0, 1fr); align-items: center; margin: 14px 0 0; }
+.branch { min-width: 0; padding: 8px 11px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .branch small { display: block; color: var(--sub); font-size: 11px; }
 .branch code { display: block; font-size: 13px; overflow-wrap: anywhere; }
 .branch code::before { display: inline-block; width: 6px; height: 6px; margin: 0 7px 2px 0; border-radius: 50%; background: var(--edge); content: ''; }
 .branch:first-child code::before { background: var(--accent); }
-.branch-arrow { position: relative; border-top: 1px dashed var(--edge); margin-inline: 5px; }
+.branch-arrow { position: relative; border-top: 1px dashed var(--edge); margin-inline: 6px; }
 .branch-arrow::after { position: absolute; top: -4px; right: 1px; width: 7px; height: 7px; border: solid var(--edge); border-width: 1px 1px 0 0; transform: rotate(45deg); content: ''; }
-dl { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 3fr); gap: 0.3rem 0.8rem; margin: 0; }
-dt { color: var(--sub); }
+.evidence-section { display: flex; flex-direction: column; gap: 10px; }
+.evidence-section + .evidence-section { padding-top: 16px; border-top: 1px solid var(--line); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.section-meta { font: 12px/1.3 var(--mono); color: var(--sub); }
+.md-body { line-height: 1.65; }
+.md-body > :first-child { margin-top: 0; }
+.md-body > :last-child { margin-bottom: 0; }
+.md-body h3 { font-size: 1.15rem; margin: 1.1rem 0 0.4rem; }
+.md-body h4 { font-size: 1.02rem; margin: 0.95rem 0 0.35rem; }
+.md-body h5 { font-size: 0.92rem; margin: 0.8rem 0 0.3rem; color: var(--sub); }
+.md-body p { margin: 0.5rem 0; }
+.md-body ul, .md-body ol { margin: 0.45rem 0; padding-inline-start: 1.4rem; }
+.md-body li { margin: 0.25rem 0; }
+.md-body code { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.08rem 0.32rem; font: 12.5px/1.4 var(--mono); }
+.md-body pre { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.75rem 0.9rem; overflow-x: auto; margin: 0.65rem 0; }
+.md-body pre code { background: none; border: 0; padding: 0; font-size: 12.5px; line-height: 1.5; }
+.md-empty { color: var(--sub); font-style: italic; }
+.file-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; max-height: 280px; overflow-y: auto; }
+.file-item { display: flex; align-items: center; gap: 10px; padding: 7px 11px; border-bottom: 1px solid var(--line); font: 12.5px/1.4 var(--mono); }
+.file-item:last-child { border-bottom: 0; }
+.file-badge { flex: none; padding: 1px 6px; border-radius: var(--r-sm); font-size: 10.5px; font-weight: 700; text-transform: uppercase; background: var(--panel); color: var(--sub); border: 1px solid var(--line); }
+.file-badge[data-op="produced"], .file-badge[data-op="write"] { background: var(--good-panel); color: var(--good); }
+.file-badge[data-op="delete"] { background: var(--warn-panel); color: var(--warn); }
+.file-path { min-width: 0; overflow-wrap: anywhere; }
+.views-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.view-card { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 8px; }
+.view-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.view-title { font-weight: 700; font-size: 13.5px; }
+.view-kind { font: 11px/1.3 var(--mono); color: var(--sub); }
+.view-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--sub); }
+.view-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.view-pill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font: 11px/1.3 var(--mono); background: var(--card); border: 1px solid var(--line); color: var(--text); }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.media-frame { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; }
+.media-asset { display: block; width: 100%; max-height: 280px; object-fit: contain; background: var(--card); }
+.media-caption { padding: 7px 10px; font: 12px/1.35 var(--mono); color: var(--sub); border-top: 1px solid var(--line); }
+dl { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 3fr); gap: 0.35rem 0.9rem; margin: 0; }
+dt { color: var(--sub); font-size: 13px; }
 dd { margin: 0; min-width: 0; }
 .exact, pre, #signed dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre, code, #signed dd { font: 13px/1.5 var(--mono); }
-pre { background: var(--panel); padding: 0.65rem; margin: 0.4rem 0 0; border-radius: var(--r); }
+pre { background: var(--panel); padding: 0.65rem; margin: 0.4rem 0 0; border-radius: var(--r-sm); }
 #review-protected { margin: 0; padding-inline-start: 1.25rem; }
 details { border-top: 1px solid var(--line); }
 summary { cursor: pointer; min-height: 44px; padding: 0.65rem 0; font-weight: 600; }
 details[open] { padding-bottom: 0.7rem; }
 #verification section + section { margin-top: 12px; }
 #verification h3 { font-size: 13px; margin: 0 0 5px; }
-#controls { display: flex; flex-direction: column; align-items: start; margin: 14px 0; }
-#controls details { align-self: stretch; }
-.action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 7px 14px; background: var(--action); color: var(--on-action); text-decoration: none; border: 1px solid transparent; border-radius: var(--r); font: 650 14px var(--font); cursor: pointer; }
-#go { background: var(--accent); color: var(--card); margin-bottom: 8px; }
-#go:disabled, button:disabled { background: var(--panel); color: var(--sub); cursor: default; }
+#controls { display: flex; flex-direction: column; align-items: start; gap: 6px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+#controls details { align-self: stretch; margin-top: 4px; }
+.action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; background: var(--action); color: var(--on-action); text-decoration: none; border: 1px solid transparent; border-radius: var(--r-sm); font: 650 14px var(--font); cursor: pointer; }
+#go { background: var(--accent); color: var(--card); }
+#go:disabled, button:disabled { background: var(--panel); color: var(--sub); cursor: default; border-color: var(--line); }
 #receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; }
 #receipt-pr { display: inline-flex; align-items: center; min-height: 44px; }
 #save { display: inline-flex; align-items: center; min-height: 44px; }
-textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: var(--r); font: inherit; margin: 0.35rem 0 0.7rem; }
+textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: var(--r-sm); font: inherit; margin: 0.35rem 0 0.7rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 32rem) {
   .world-header-inner { min-height: 54px; gap: 10px; }
   .world-logo { width: 38px; height: 38px; }
   .world-logo svg { width: 26px; height: 26px; }
   .world-crumb { display: none; }
-  #signed { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  #signed dd + dt { margin-top: 0.55rem; }
+  #signed, #review { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #signed dd + dt, #review dd + dt { margin-top: 0.55rem; }
   #controls .action { width: 100%; }
 }
 </style>
@@ -150,18 +191,49 @@ textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: v
 <main>
   <article class="review-card" aria-labelledby="review-title">
     <div class="request-head">
+      <div class="head-top">
+        <span id="pr-badge" hidden class="badge"></span>
+        <p id="overview" hidden><strong id="action"></strong> in <span id="repository"></span> · Episode <a id="episode-link" class="episode-link" href="/surface"><code id="episode"></code></a></p>
+      </div>
       <h1 id="review-title" dir="auto">Review pull request</h1>
-      <p id="overview" hidden><strong id="action"></strong> in <span id="repository"></span> · Episode <code id="episode"></code></p>
+      <div id="branch-bar" hidden class="branch-map" role="group" aria-label="Pull request branch direction">
+        <div class="branch"><small>Head branch</small><code id="head" class="exact" dir="auto"></code></div>
+        <div class="branch-arrow" aria-hidden="true"></div>
+        <div class="branch"><small>Base branch</small><code id="base" class="exact" dir="auto"></code></div>
+      </div>
       <div class="notice" role="status" aria-atomic="true"><strong id="status" tabindex="-1">Reading the request…</strong><p id="what"></p></div>
       <p id="answer" role="status"></p>
       <div id="receipt-actions" hidden><a id="receipt-back" class="action" href="/surface">Return to World</a><a id="receipt-pr" hidden target="_blank" rel="noopener noreferrer">Open pull request on GitHub</a></div>
     </div>
     <div id="shown" hidden>
-      <div class="branch-map" role="group" aria-label="Pull request branch direction">
-        <div class="branch"><small>Head branch</small><code id="head" class="exact" dir="auto"></code></div>
-        <div class="branch-arrow" aria-hidden="true"></div>
-        <div class="branch"><small>Base branch</small><code id="base" class="exact" dir="auto"></code></div>
-      </div>
+      <section id="pr-summary" class="evidence-section">
+        <div class="section-head">
+          <h2>Pull request summary</h2>
+          <span id="f-body-size" class="section-meta"></span>
+        </div>
+        <div id="pr-body-rendered" class="md-body" dir="auto"></div>
+      </section>
+      <section id="evidence-files" hidden class="evidence-section">
+        <div class="section-head">
+          <h2>Changed files</h2>
+          <span id="evidence-files-count" class="section-meta"></span>
+        </div>
+        <ul id="evidence-files-list" class="file-list"></ul>
+      </section>
+      <section id="evidence-views" hidden class="evidence-section">
+        <div class="section-head">
+          <h2>Episode views</h2>
+          <span id="evidence-views-count" class="section-meta"></span>
+        </div>
+        <div id="evidence-views-list" class="views-grid"></div>
+      </section>
+      <section id="evidence-media" hidden class="evidence-section">
+        <div class="section-head">
+          <h2>Illustrations &amp; media</h2>
+          <span id="evidence-media-count" class="section-meta"></span>
+        </div>
+        <div id="evidence-media-list" class="media-grid"></div>
+      </section>
       <details id="review-facts" open>
         <summary>Pull request details</summary>
         <dl id="review">
@@ -171,12 +243,8 @@ textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: v
           <dt>Protected paths changed</dt><dd><span id="no-protected" hidden>None</span><ul id="review-protected" hidden></ul></dd>
         </dl>
       </details>
-      <details>
-        <summary>Full PR body <span id="f-body-size"></span></summary>
-        <pre id="f-body" dir="auto"></pre>
-      </details>
       <div id="controls" hidden>
-        <button id="go" class="action" hidden type="button" disabled>Approve with your passkey</button>
+        <button id="go" class="action" hidden type="button" disabled>Confirm with passkey</button>
         <details id="ssh-fallback">
           <summary>Approve with an SSH signature</summary>
           <a id="save">Download the message to sign</a>
@@ -188,6 +256,10 @@ textarea { display: block; width: 100%; min-height: 6rem; padding: 8px; color: v
       </div>
       <details id="verification">
         <summary>Verification details</summary>
+        <section>
+          <h3>Raw signed PR body</h3>
+          <pre id="f-body" dir="auto"></pre>
+        </section>
         <section>
           <h3>Terminal prompt</h3>
           <pre id="prompt" dir="auto"></pre>
