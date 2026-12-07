@@ -128,7 +128,8 @@ export func main() -> unit ! {IO} {
 	if !errors.As(err, &execErr) {
 		t.Fatalf("denied run error = %T %v, want *ExecError", err, err)
 	}
-	if !strings.Contains(string(execErr.Stderr), "effect 'IO' requires capability") {
+	if !strings.Contains(string(execErr.Stderr), "requires capability IO") &&
+		!strings.Contains(string(execErr.Stderr), "effect 'IO' requires capability") {
 		t.Fatalf("denied stderr = %q, want IO capability denial", execErr.Stderr)
 	}
 

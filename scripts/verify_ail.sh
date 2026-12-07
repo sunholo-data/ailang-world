@@ -138,11 +138,15 @@ _ail_expected_releases="$(grep -vE '^[[:space:]]*(#|$)' scripts/testdata/ailang_
   echo "verify_ail.sh: FATAL: scripts/testdata/ailang_release_observed.txt lists no releases — an empty set would silence this notice forever rather than firing it." >&2
   exit 1
 }
-if ! printf '%s\n' "$_ail_expected_releases" | grep -qxF "$_ail_version_tok"; then
-  echo "ℹ UNRECOGNISED RELEASE: legs 1-2 resolved '$_ail_version_tok', which is not among the"
-  echo "  releases this repo expects ($(printf '%s' "$_ail_expected_releases" | tr '\n' ' ')). The primary"
-  echo "  .ail gate has switched compiler — review it, then update scripts/testdata/ailang_release_observed.txt."
-fi
+_ail_expected_list="$(printf '%s' "$_ail_expected_releases" | tr '\n' ' ')"
+case " $_ail_expected_list " in
+  *" $_ail_version_tok "*) ;;
+  *)
+    echo "ℹ UNRECOGNISED RELEASE: legs 1-2 resolved '$_ail_version_tok', which is not among the"
+    echo "  releases this repo expects (${_ail_expected_list% }). The primary"
+    echo "  .ail gate has switched compiler — review it, then update scripts/testdata/ailang_release_observed.txt."
+    ;;
+esac
 
 command -v python3 >/dev/null 2>&1 || {
   echo "✗ python3 not found — the gate parses JSON with python3 and cannot run without it" >&2
