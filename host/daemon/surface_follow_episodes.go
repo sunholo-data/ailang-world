@@ -100,6 +100,7 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 	for _, r := range repos {
 		byPath[r.Repo] = r.ID
 	}
+	seenStarts := map[string]bool{}
 	after := ""
 	for {
 		page, err := ro.ListEpisodeStartSummaries(ctx, after, store.MaxOverlayPage)
@@ -119,6 +120,7 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 			if !s.RunEndedAt.IsZero() {
 				lastRun = &surface.LaunchResult{EndedAt: s.RunEndedAt.Format(time.RFC3339), Failed: s.RunFailed}
 			}
+			seenStarts[s.Episode] = true
 			facts.Starts = append(facts.Starts, surfacefollow.StartFact{AppName: s.AppName, AppVersion: s.AppVersion, Episode: s.Episode, RepoID: byPath[canon],
 				StartedAt: s.StartedAt, BaseSHA: s.BaseSHA, Branch: s.Branch, Agent: s.Agent, Model: s.Model,
 				TaskTitle: s.TaskTitle, LastExpiry: lastScheduledExpiry(s), LastRun: lastRun})
@@ -130,6 +132,39 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 		if len(facts.Starts) >= surfacefollow.MaxOverlayStarts {
 			facts.Incomplete = append(facts.Incomplete, surfacefollow.ReasonStartBound)
 			break
+		}
+	}
+	if len(facts.Starts) < surfacefollow.MaxOverlayStarts {
+		afterMR := ""
+		for {
+			page, err := ro.ListConsumedMintRequestStartSummaries(ctx, afterMR, store.MaxOverlayPage)
+			if err != nil {
+				return facts, err
+			}
+			for _, s := range page {
+				afterMR = s.Episode
+				if seenStarts[s.Episode] {
+					continue
+				}
+				canon, ok := e.canonCache[s.Repo]
+				if !ok {
+					if len(e.canonCache) >= 4096 {
+						e.canonCache = map[string]string{}
+					}
+					canon = e.canonical(s.Repo)
+					e.canonCache[s.Repo] = canon
+				}
+				seenStarts[s.Episode] = true
+				facts.Starts = append(facts.Starts, surfacefollow.StartFact{Episode: s.Episode, RepoID: byPath[canon],
+					StartedAt: s.StartedAt, Branch: s.Branch, Agent: s.Agent, Model: s.Model, LastExpiry: lastScheduledExpiry(s)})
+				if len(facts.Starts) >= surfacefollow.MaxOverlayStarts {
+					facts.Incomplete = append(facts.Incomplete, surfacefollow.ReasonStartBound)
+					break
+				}
+			}
+			if len(page) < store.MaxOverlayPage || len(facts.Starts) >= surfacefollow.MaxOverlayStarts {
+				break
+			}
 		}
 	}
 
@@ -166,6 +201,9 @@ func (e *followEpisodes) ReadEpisodes(ctx context.Context, now time.Time, repos 
 // trustedFinish returns the episode's current finish record only when the
 // operator route wrote it. Any other object under the head is not a finish.
 func (e *followEpisodes) trustedFinish(ctx context.Context, episode string) (*surfacefollow.FinishFact, error) {
+	if e.finishes == nil {
+		return nil, nil
+	}
 	ref, ok, err := e.finishes.GetRegistryHead(ctx, finishHead(episode))
 	if err != nil || !ok {
 		return nil, err
