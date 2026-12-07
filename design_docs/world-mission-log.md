@@ -2104,7 +2104,7 @@ Rows 151, 269 Phase 2 and 273 Phase 3 are parked on D-WORLD-143, D-WORLD-141 and
 
 **Frictions (for the retro):**
 1. **A dead fire was reported as landed.** This is the ticket above, and the second time the self-notice read was blind to a death (step 6a counted 0).
-2. **`mission_evidence_secret_scan.sh` returns `verdict=instrument-failure scanned=0` for a 26-path call while each path scans clean alone (26/26).** I published on the per-file verdicts. One instance so far.
-3. **Running the judge concurrently with the controller's `go test ./...` reproduced 488's friction 2** (load-timed reds). That is now 2 instances: the full suite belongs on a quiet machine.
+2. **My own secret-scan call was the instrument failure, not the scanner.** I passed the 26 branch paths as an unquoted `$files` in the zsh tool shell. zsh does not word-split, so the scanner got one newline-joined argument and correctly answered `verdict=instrument-failure scanned=0`. With a bash array the same 26 paths scan `verdict=clean scanned=26 hits=0 control=ok` in one call, and each also scanned clean alone. Known class (controller shell is zsh); no scanner ticket.
+3. **Running the judge concurrently with the controller's `go test ./...` reproduced 488's friction 2** (load-timed reds). That makes 2 instances, so it gets a process fix: one line under the charter's World-local evidence hygiene says to run the whole-repo suite only on a quiet rig and to treat a concurrent timeout red as load until the package passes alone.
 
 **Next:** a row 291 S2b sprint plan (planner) at the next full fire: issuance, scoped dispatch, provenance/replay and rollout, carrying NB-1, NB-2, NB-4 and the plan's design findings 1–4. Activation stays attended. D-WORLD-145 = B would park S2b for a worktree-per-package design.

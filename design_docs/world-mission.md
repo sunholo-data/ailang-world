@@ -976,6 +976,10 @@ watermark. Never infer resolution from related code landing.
   controller transcription and preserve the evaluator's actual numerical judgement.
 - Use observed lifecycle timestamps and identify their source; never guess start/end
   times. Preserve measured driver routing exports when invoking resolvers in worktrees.
+- Run the controller's whole-repo `go test ./...` only while no executor or judge runs on the
+  rig, and read a package-timeout or fixture-timeout red from a concurrent run as load until
+  the package passes alone (iterations 488 and 490: `cmd/ailang-worldd` 600 s, `host/daemon`
+  600 s and the `host/verifygate` 10 s fixture, each green when re-run quiet).
 
 <!-- decision-ledger:start -->
 | ID | Status | Decision / recorded answer | Evidence |
