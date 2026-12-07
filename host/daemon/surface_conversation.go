@@ -511,6 +511,9 @@ func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
 
 func parseTranscriptTurns(ctx context.Context, data []byte, episode string, through time.Time) []conversationTurn {
 	var turns []conversationTurn
+	agyStreamDeltas := map[int]*strings.Builder{}
+	seenAgyToolStep := map[int]bool{}
+	lastAgyStreamText := ""
 	appendOrMergeAssistant := func(text string, tools []string, at string) {
 		if text == "" && len(tools) == 0 {
 			return
@@ -545,6 +548,19 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 		}
 		turns = append(turns, conversationTurn{Role: "assistant", Text: text, Tools: tools, At: at})
 	}
+	flushAgyDelta := func(stepIdx int, at string) {
+		sb := agyStreamDeltas[stepIdx]
+		if sb == nil {
+			return
+		}
+		delete(agyStreamDeltas, stepIdx)
+		txt := strings.TrimSpace(sb.String())
+		if txt == "" {
+			return
+		}
+		lastAgyStreamText = txt
+		appendOrMergeAssistant(truncateRunes(scrubConversationText(txt), maxMessageTextRunes), nil, at)
+	}
 
 	for offset := 0; offset < len(data); {
 		if ctx.Err() != nil {
@@ -557,10 +573,25 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 			continue
 		}
 		var env struct {
-			Type      string `json:"type"`
-			Timestamp string `json:"timestamp"`
-			CreatedAt string `json:"created_at"`
-			Content   string `json:"content"`
+			Type       string `json:"type"`
+			Event      string `json:"event"`
+			Timestamp  string `json:"timestamp"`
+			CreatedAt  string `json:"created_at"`
+			Content    string `json:"content"`
+			StepUpdate *struct {
+				StepIndex int    `json:"step_index"`
+				State     string `json:"state"`
+				StepType  string `json:"step_type"`
+				TextDelta string `json:"text_delta"`
+				ToolName  string `json:"tool_name"`
+				ToolInfo  *struct {
+					Name       string          `json:"name"`
+					Parameters json.RawMessage `json:"parameters"`
+				} `json:"tool_info"`
+			} `json:"step_update"`
+			Result *struct {
+				Response string `json:"response"`
+			} `json:"result"`
 			ToolCalls []struct {
 				Name      string          `json:"name"`
 				Arguments json.RawMessage `json:"arguments"`
@@ -667,6 +698,60 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 					}
 				}
 			}
+		case "":
+			switch env.Event {
+			case "step_update": // Antigravity (agy) headless stream-json
+				su := env.StepUpdate
+				if su == nil {
+					continue
+				}
+				switch su.StepType {
+				case "agent_response":
+					if su.TextDelta != "" {
+						sb := agyStreamDeltas[su.StepIndex]
+						if sb == nil {
+							sb = &strings.Builder{}
+							agyStreamDeltas[su.StepIndex] = sb
+						}
+						sb.WriteString(su.TextDelta)
+					}
+					if su.State == "DONE" {
+						flushAgyDelta(su.StepIndex, at)
+					}
+				case "tool":
+					if (su.State == "DONE" || su.State == "ERROR") && !seenAgyToolStep[su.StepIndex] {
+						seenAgyToolStep[su.StepIndex] = true
+						name := su.ToolName
+						var params json.RawMessage
+						if su.ToolInfo != nil {
+							if name == "" {
+								name = su.ToolInfo.Name
+							}
+							params = su.ToolInfo.Parameters
+						}
+						if label := unpackAgyToolLabel(name, params, nil); label != "" {
+							appendOrMergeAssistant("", []string{label}, at)
+						}
+					}
+				}
+			case "result": // Antigravity (agy) headless stream-json final summary
+				if env.Result != nil {
+					if resp := strings.TrimSpace(env.Result.Response); resp != "" && resp != lastAgyStreamText {
+						lastAgyStreamText = resp
+						appendOrMergeAssistant(truncateRunes(scrubConversationText(resp), maxMessageTextRunes), nil, at)
+					}
+				}
+			}
+		}
+	}
+	if len(agyStreamDeltas) > 0 {
+		keys := make([]int, 0, len(agyStreamDeltas))
+		for k := range agyStreamDeltas {
+			keys = append(keys, k)
+		}
+		sort.Ints(keys)
+		for _, k := range keys {
+			flushAgyDelta(k, "")
 		}
 	}
 	return turns
