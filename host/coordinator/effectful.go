@@ -123,6 +123,31 @@ func (c *Coordinator) seedGrants(ctx context.Context, episodeID string, grants [
 	return seeded, nil
 }
 
+// remainingBudgets returns the calling session's post-call remaining budget
+// keyed by "<effect>@<scope>" (or "<effect>" when scope is empty), derived
+// strictly from that session's own grants and episode durable spend.
+// If grants are empty or the spend lookup fails after commit, it returns nil.
+func (c *Coordinator) remainingBudgets(ctx context.Context, episodeID string, grants []broker.Capability) map[string]int64 {
+	if len(grants) == 0 {
+		return nil
+	}
+	seeded, err := c.seedGrants(ctx, episodeID, grants)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]int64, len(seeded))
+	for _, g := range seeded {
+		key := g.Effect
+		if g.Scope != "" {
+			key += "@" + g.Scope
+		}
+		if prev, ok := out[key]; !ok || g.Budget > prev {
+			out[key] = g.Budget
+		}
+	}
+	return out
+}
+
 // handlerBudget is min(HandlerCap, remaining − HandlerHeadroom).
 func handlerBudget(ctx context.Context) time.Duration {
 	dl, ok := ctx.Deadline()

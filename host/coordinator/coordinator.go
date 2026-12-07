@@ -129,6 +129,9 @@ type Result struct {
 	// Reconciled is true when the result was read back from the journal for
 	// a resent task id rather than produced by this call (nothing re-ran).
 	Reconciled bool
+	// BudgetRemaining maps each of the calling session's grants ("<effect>@<scope>")
+	// to its post-call remaining budget when available.
+	BudgetRemaining map[string]int64
 }
 
 // InvocationID names the journal row for one session's task on one surface.
@@ -382,7 +385,14 @@ func (c *Coordinator) dispatch(ctx context.Context, call Call) (Result, error) {
 		return Result{}, err
 	}
 	if len(d.DeclaredEffects) != 0 {
-		return c.dispatchEffectful(ctx, call.Surface, id, call.EpisodeID, input, bound, d, grants)
+		res, err := c.dispatchEffectful(ctx, call.Surface, id, call.EpisodeID, input, bound, d, grants)
+		if err != nil {
+			return Result{}, err
+		}
+		bctx, cancelBudget := detached(ctx, PostEffectBudget)
+		res.BudgetRemaining = c.remainingBudgets(bctx, call.EpisodeID, call.Grants)
+		cancelBudget()
+		return res, nil
 	}
 	src, world, err := c.loadSourceAndWorld(ctx, d)
 	if err != nil {
@@ -403,7 +413,12 @@ func (c *Coordinator) dispatch(ctx context.Context, call Call) (Result, error) {
 		return Result{}, err
 	}
 	pl := planInvocation(world, call.Surface, id, call.EpisodeID, d, input, outBytes, c.cfg.Now())
-	return c.appendAndCommit(ctx, id, pl, outBytes, outObj)
+	committed, err := c.appendAndCommit(ctx, id, pl, outBytes, outObj)
+	if err != nil {
+		return Result{}, err
+	}
+	committed.BudgetRemaining = c.remainingBudgets(ctx, call.EpisodeID, call.Grants)
+	return committed, nil
 }
 
 // loadSourceAndWorld reads the descriptor's verified source (R6) and the
