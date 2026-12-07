@@ -397,3 +397,125 @@
   opacity: 0.15;
 }
 
+/* ---------- Per-project main-thread prominence in #heads ---------- */
+.hc-repo-bands {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.hc-repo-bands[hidden] { display: none; }
+.hc-repo-band {
+  position: absolute;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 10px 4px 8px;
+  border: 1.5px solid color-mix(in srgb, var(--hc-repo-accent, var(--edge)) 55%, var(--cardEdge));
+  border-top: 3px solid var(--hc-repo-accent, var(--edge));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--card) 94%, var(--stageBg));
+  color: var(--ink);
+  font: 700 11px/1.15 var(--font);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+.hc-repo-band:hover,
+.hc-repo-band:focus-visible {
+  border-color: var(--hc-repo-accent, var(--ink));
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%) translateY(-1px);
+}
+.hc-repo-band:focus-visible {
+  outline: 2px solid var(--hc-repo-accent, var(--you));
+  outline-offset: 2px;
+}
+.hc-repo-band.is-active {
+  background: color-mix(in srgb, var(--hc-repo-accent, var(--edge)) 14%, var(--card));
+  border-color: var(--hc-repo-accent, var(--ink));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--hc-repo-accent, var(--ink)) 24%, transparent);
+}
+.hc-repo-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hc-repo-accent, var(--edge));
+}
+.hc-repo-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hc-repo-count {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-repo-accent, var(--edge)) 16%, var(--panel));
+  color: var(--ink);
+  font: 600 9.5px/1.2 var(--mono);
+}
+
+/* First-class main-thread shared head cards (every repo, not just center) */
+.hc-face.is-repo-main .hc-front-content {
+  background: var(--card);
+  border: 1.5px solid color-mix(in srgb, var(--hc-repo-accent, var(--hc-lane)) 72%, var(--cardEdge));
+  border-top: 3px solid var(--hc-repo-accent, var(--hc-lane));
+  box-shadow: var(--shadow-sm);
+}
+.hc-face.is-repo-main .hc-face-bar {
+  background: color-mix(in srgb, var(--hc-repo-accent, var(--hc-lane)) 18%, var(--cardHead));
+  color: var(--ink);
+  border-bottom: 1px solid color-mix(in srgb, var(--hc-repo-accent, var(--hc-lane)) 38%, var(--cardEdge));
+  font-weight: 700;
+}
+.hc-face.is-repo-main .hc-lane-name {
+  color: var(--ink);
+  font-weight: 700;
+}
+.hc-face.is-repo-main .hc-front-content > strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.hc-face.is-repo-main .hc-plane {
+  opacity: 0.72;
+}
+/* Keep every repo's front/head label legible even when another repo is selected/inspected */
+.hc-face.is-repo-main.is-muted:not(:hover, :focus-visible, .is-selected) .hc-front-content > .hc-face-bar {
+  opacity: 1;
+}
+.hc-face.is-repo-main.is-compact .hc-face-bar {
+  background: color-mix(in srgb, var(--hc-repo-accent, var(--hc-lane)) 14%, var(--card));
+  color: var(--ink);
+}
+
+/* ---------- Vertical Z-axis activity elevation ---------- */
+.hc-face[data-elevation="ground"] .hc-front-content {
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+.hc-face[data-elevation="low"] .hc-front-content {
+  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.16), var(--shadow-sm);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+.hc-face[data-elevation="high"] .hc-front-content {
+  box-shadow: 0 16px 32px -6px rgba(15, 23, 42, 0.28), 0 4px 10px -2px rgba(15, 23, 42, 0.14);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+.hc-face[data-elevation="high"].needs-human .hc-front-content {
+  box-shadow: 0 16px 32px -4px color-mix(in srgb, var(--you) 34%, transparent), 0 4px 12px rgba(15, 23, 42, 0.16);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc-face,
+  .hc-face .hc-front-content,
+  .hc-repo-band {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+

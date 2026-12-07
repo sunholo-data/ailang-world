@@ -1189,9 +1189,12 @@
     (D.links || []).forEach(k => { if (N[k.from] && N[k.to]) addEdge(k.from, k.to); }); // links run parent (from) → child (to)
     // Groups: follow mode's repos in config order, each with its own shared world and branes; else the one world.
     const repos = Array.isArray(D.repos) ? D.repos.filter(r => r.shared && LANES[r.shared]) : [];
-    const GROUPS = repos.length ? repos.map(r => ({ id: r.id, shared: r.shared, repo: r })) : [{ id: '', shared: 'shared', repo: null }];
+    const GROUPS = repos.length
+      ? repos.map((r, i) => ({ id: r.id, shared: r.shared, repo: r, index: i, accent: repoAccentFor(i) }))
+      : [{ id: '', shared: 'shared', repo: null, index: 0, accent: repoAccentFor(0) }];
     const multi = GROUPS.length > 1;
     const groupOf = key => { const l = LANES[key]; return (l && l.repo && GROUPS.find(g => g.id === l.repo)) || GROUPS[0]; };
+    const repoAccentOf = key => groupOf(key)?.accent || REPO_ACCENTS[0];
     const dipOf = g => multi ? 'dip|' + g.id : 'dip', otherOf = g => multi ? 'other|' + g.id : 'other';
     const SH = Object.values(N).filter(n => n.kind === 'shared').sort((a, b) => a.rank - b.rank).map(n => n.id);
     GROUPS.forEach(g => {   // each shared world's own first-parent line; no edge joins two repos
@@ -1279,7 +1282,7 @@
     const aliasOf = {}; (D.aliases || []).forEach(a => { if (N[a.target]) aliasOf[a.id] = a.target; });
     const ranLinks = (D.links || []).filter(k => k.ran && N[k.from] && N[k.to]).length;
     return { D, LANES, N, parents, kids, SH, ...axis, MAXU: axis.LX.length - 1, STEPS, OPEN, above, below, quiet, LY, ROWS,
-      GROUPS, multi, GAP, QUIET, groupOf, isDip, isOther, homeRow, aliasOf, appsKey, ranLinks,
+      GROUPS, multi, GAP, QUIET, groupOf, repoAccentOf, activityElevationOf, isDip, isOther, homeRow, aliasOf, appsKey, ranLinks,
       nameOf, laneTitle, glyphOf, glyphOfNode, recordKind, recordLabel, isWorldMerge, activityLabel, mergeOf, rowOf, rowY, lastStep, lastState };
   }
 
@@ -3078,6 +3081,48 @@
     }
     return out;
   }
+  // Deterministic per-project accent palette for multi-repo main threads.
+  const REPO_ACCENTS = Object.freeze([
+    '#0d9488', // repo 0: deep teal
+    '#4f46e5', // repo 1: indigo
+    '#b45309', // repo 2: amber / ochre
+    '#be185d', // repo 3: plum / rose
+    '#2563eb', // repo 4: royal blue
+    '#047857', // repo 5: emerald
+    '#7c3aed', // repo 6: violet
+    '#c2410c', // repo 7: burnt sienna
+  ]);
+  function repoAccentFor(index) {
+    const i = Number.isInteger(index) ? index : 0;
+    const len = REPO_ACCENTS.length;
+    return REPO_ACCENTS[((i % len) + len) % len];
+  }
+
+  // Vertical activity elevation (Y/Z lift off the ground plane):
+  //   ground (0px)  : settled shared commits, done/ended episodes, quiet steps
+  //   low    (12px) : idle or pr-open open episodes, drafts
+  //   high   (26px) : working (live tool activity) or blocked (needs you) episodes
+  const ACTIVITY_ELEVATIONS = Object.freeze({
+    ground: Object.freeze({ level: 'ground', liftPx: 0 }),
+    low: Object.freeze({ level: 'low', liftPx: 12 }),
+    high: Object.freeze({ level: 'high', liftPx: 26 }),
+  });
+  function activityElevationOf(node, opts = {}) {
+    if (!node) return ACTIVITY_ELEVATIONS.ground;
+    if (node.kind === 'shared') return ACTIVITY_ELEVATIONS.ground;
+    const state = agentStateOf(node);
+    if (state === 'blocked' || opts.attention) return ACTIVITY_ELEVATIONS.high;
+    if (state === 'working') return ACTIVITY_ELEVATIONS.high;
+    if (state === 'done') return ACTIVITY_ELEVATIONS.ground;
+    if (state === 'idle') return ACTIVITY_ELEVATIONS.low;
+    const openState = node.open?.state || '';
+    if (openState === 'ended') return ACTIVITY_ELEVATIONS.ground;
+    const live = Boolean(opts.live || node.open?.sessionLive || node.sessionLive);
+    if (live) return ACTIVITY_ELEVATIONS.high;
+    if (node.kind === 'open' || node.draft) return ACTIVITY_ELEVATIONS.low;
+    return ACTIVITY_ELEVATIONS.ground;
+  }
+
   function waitingOnYouLabel(attention, model = null) {
     const count = attention && Number.isFinite(attention.blockedCount) ? attention.blockedCount : blockedEpisodesOf(model).length;
     return count > 0 ? `Waiting on you (${count})` : '';
@@ -3395,7 +3440,7 @@
     return el;
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
   if (typeof document === 'undefined') return;
@@ -4928,8 +4973,12 @@
   function laneHead(key, y) {
     const l = LANES[key];
     if (l.apps) return appsHead(key, y);
-    return `<button type="button" class="lhead" data-lane="${esc(key)}" data-brane="${esc(key)}" style="top:${y - 32}px">
-      <span class="l1">${glyphOf(key, 11)}<span class="nm"${T.multi && l.goal ? ` data-tip="goal:${esc(key)}"` : ''}>${esc(nameOf(key))}</span></span>
+    const repoMain = isSharedKey(key);
+    const repoAccent = repoMain ? T.repoAccentOf(key) : '';
+    const style = repoMain ? `top:${y - 32}px;--repo-accent:${repoAccent}` : `top:${y - 32}px`;
+    const dot = repoMain ? `<span class="repo-accent-dot" style="background:${repoAccent}" aria-hidden="true"></span>` : glyphOf(key, 11);
+    return `<button type="button" class="lhead${repoMain ? ' is-repo-main' : ''}" data-lane="${esc(key)}" data-brane="${esc(key)}"${repoMain ? ` data-repo-main="${esc(T.groupOf(key)?.id || '')}"` : ''} style="${style}">
+      <span class="l1">${dot}<span class="nm"${T.multi && l.goal ? ` data-tip="goal:${esc(key)}"` : ''}>${esc(nameOf(key))}</span></span>
       ${l.goal && !T.multi ? `<span class="goal" data-tip="goal:${esc(key)}">${esc(l.goal)}</span>` : ''}
       ${progressOf(key).replace('</div>', statusOf(key) + '</div>')}</button>`;
   }
@@ -4946,10 +4995,14 @@
     let h = '';
     ROWS.forEach((key, k) => {
       const y = LY[key], tall = T.multi ? T.GAP : T.isOther(key) ? 72 : 98;
+      const repoMain = isSharedKey(key);
+      const repoAccent = repoMain ? T.repoAccentOf(key) : '';
       h += key === T.appsKey
         ? `<div class="band apps-band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px"></div>`
-        : `<div class="band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px;background:${k % 2 === 0 ? 'var(--laneBand)' : 'transparent'}"></div>`;
-      h += `<div class="lrule" style="top:${y}px;left:${PL}px;width:${PW}px"></div>`;
+        : repoMain
+          ? `<div class="band repo-main-band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px;--repo-accent:${repoAccent}"></div>`
+          : `<div class="band" style="top:${y - tall / 2 - 4}px;height:${tall}px;width:${PR}px;background:${k % 2 === 0 ? 'var(--laneBand)' : 'transparent'}"></div>`;
+      h += `<div class="lrule${repoMain ? ' repo-main-rule' : ''}" style="top:${y}px;left:${PL}px;width:${PW}px${repoMain ? `;--repo-accent:${repoAccent}` : ''}"></div>`;
       h += T.isOther(key) ? otherHead(y, key) : laneHead(key, y);
     });
     h += `<div class="pedge" style="left:${PL - 1}px;top:96px;height:${TICK_T + 36 - 96}px"></div><div class="pedge" style="left:${PR}px;top:96px;height:${TICK_T + 36 - 96}px"></div>`;
@@ -5088,9 +5141,10 @@
       const what = [T.recordLabel(n), aState ? AGENT_STATES[aState] : '', T.activityLabel(n), opened && n.open?.label, lastRunDetail(n.open?.lastRun), title, pr].filter(Boolean).join(', ');
       const isLiveNode = Boolean(opened && (n.open?.sessionLive || n.sessionLive));
       const worldMerge = Boolean(shared && T.isWorldMerge(n));
+      const elev = T.activityElevationOf(n, { live: isLiveNode, attention: aState === 'blocked' });
       const stateAttr = aState ? ` data-agent-state="${aState}"` : '';
       const blockedAttr = aState === 'blocked' && bReason ? ` data-blocked-reason="${esc(bReason)}"` : '';
-      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}${aState === 'blocked' ? ' is-blocked-ep' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${stateAttr}${blockedAttr}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span></button>`;
+      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}${aState === 'blocked' ? ' is-blocked-ep' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}" data-elevation="${elev.level}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${stateAttr}${blockedAttr}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span></button>`;
       if (n.badge > 0) h += `<div class="nb" style="left:${x + 6}px;top:${y - 19}px">${n.badge}</div>`;
       if (LABELED.has(id) || aState === 'blocked') {
         const pill = opened ? agentStatePillHTML(aState, bReason) : '';
@@ -5149,7 +5203,7 @@
     let e = '';
     const W = XS[NS] + 260;
     T.GROUPS.forEach(g => {
-      if (LANES[g.shared]) e += `<path d="M 0 ${LY[g.shared]} L ${XS[0]} ${LY[g.shared]}" fill="none" stroke="var(--edge)" stroke-width="1.4" stroke-dasharray="3 5"></path>`;
+      if (LANES[g.shared]) e += `<path d="M 0 ${LY[g.shared]} L ${XS[0]} ${LY[g.shared]}" fill="none" stroke="${T.multi ? g.accent : 'var(--edge)'}" stroke-width="${T.multi ? '1.8' : '1.4'}" stroke-dasharray="3 5" opacity="${T.multi ? '0.65' : '1'}"></path>`;
     });
     const seen = new Set();
     Object.keys(POS).forEach(c => {
@@ -5165,8 +5219,8 @@
         const stepish = k => k === 'step' || k === 'open';
         const ownKey = stepish(n.kind) ? n.lane : stepish(N[p].kind) ? N[p].lane : 'shared';
         const ran = Boolean(N[p].appRun && !n.app);   // an app run → the episode that ran it
-        const col = L ? 'var(--lit)' : ran ? 'var(--ran)' : isSharedKey(ownKey) ? 'var(--edge)' : LANES[ownKey].colour;
-        const w = L ? 2.6 : 1.6, op = L || ran || isSharedKey(ownKey) ? 1 : 0.6;
+        const col = L ? 'var(--lit)' : ran ? 'var(--ran)' : isSharedKey(ownKey) ? (T.multi ? T.repoAccentOf(n.lane) : 'var(--edge)') : LANES[ownKey].colour;
+        const w = L ? 2.6 : isSharedKey(ownKey) && T.multi ? 2.0 : 1.6, op = L || ran || isSharedKey(ownKey) ? 1 : 0.6;
         let d;
         const brk = (n.kind === 'shared' && N[p].kind === 'shared' && breaksBetween(T.timeIndex.get(p), T.timeIndex.get(c))) || n.kind === 'open' || ran;
         if (x1 === x2 || y1 === y2) d = `M ${x1} ${y1} L ${x2} ${y2}`;
