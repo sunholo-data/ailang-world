@@ -44,7 +44,7 @@ const seToolsManifest = "../../packages/se-tools/transitions.json"
 
 // The two measured releases this e2e runs on.
 var (
-	seInterpreterRelease = "AILANG v0.64.1"
+	seInterpreterRelease = "AILANG v1.0.0-rc.4"
 	seToolRelease        = ToolBinaryRelease
 )
 
@@ -1063,8 +1063,9 @@ func TestSeToolsPackageCacheResolvesRegistryImports(t *testing.T) {
 	}
 	d, _ := setup(t, false)
 	resp := wsToolRun(t, d, "ep1", broker.EffectAilangCheck, `{"op":"ai_check","path":"a.ail"}`)
-	if _, passed, errs := aiCheckOf(t, resp); passed || !strings.Contains(fmt.Sprint(errs), "failed to hash registry dependency acme/util") {
-		t.Fatalf("without the cache: passed=%v errors=%v, want a `failed to hash registry dependency acme/util` failure", passed, errs)
+	if _, passed, errs := aiCheckOf(t, resp); passed || (!strings.Contains(fmt.Sprint(errs), "acme/util") ||
+		(!strings.Contains(fmt.Sprint(errs), "not in the cache") && !strings.Contains(fmt.Sprint(errs), "failed to hash registry dependency acme/util"))) {
+		t.Fatalf("without the cache: passed=%v errors=%v, want an uncached/confined registry dependency acme/util refusal", passed, errs)
 	}
 	d, f := setup(t, true)
 	before := ownDigest(t, f.pkgcacheDir())

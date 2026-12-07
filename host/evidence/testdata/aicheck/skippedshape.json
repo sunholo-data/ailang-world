@@ -28,13 +28,13 @@
         "reason_code": "unsupported_encoding",
         "function": "usesSibling",
         "status": "skipped",
-        "reason": "Function \"usesSibling\" uses an unencodable builtin: bitwiseXor_Int",
+        "reason": "unsupported construct in SMT encoding: cannot encode ensures clause: unsupported construct in SMT encoding: unsupported application: $builtin.show([result])",
         "rejections": [
           {
             "Code": "UNENCODABLE_TYPE",
-            "Message": "Function \"usesSibling\" uses an unencodable builtin: bitwiseXor_Int",
+            "Message": "Function \"usesSibling\" uses a construct the SMT encoder cannot represent",
             "Location": "",
-            "Hint": "Z3 has no SMT-LIB encoding for bitwiseXor_Int. Either remove its use, refactor to use a supported builtin, or narrow the function's contracts."
+            "Hint": "The construct named in the reason is outside the decodable fragment. Rewrite it with constructs the encoder supports (e.g. length/element access instead of a list pattern nested in a record pattern), or verify a version without it."
           }
         ]
       }

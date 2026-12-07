@@ -100,7 +100,7 @@ type Manifest struct {
 }
 
 var (
-	releaseRe = regexp.MustCompile(`^v0\.[0-9]+\.[0-9]+$`)
+	releaseRe = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`)
 	hex64     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	dateRe    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	knownRole = map[string]bool{RoleInterpreter: true, RoleProof: true, RoleFrozenCompiler: true,

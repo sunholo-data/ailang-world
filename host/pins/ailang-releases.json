@@ -25,16 +25,37 @@
       }
     },
     {
+      "release": "v1.0.0-rc.4",
+      "version": "AILANG v1.0.0-rc.4",
+      "commit": "a3572ea",
+      "roles": [
+        {"role": "interpreter", "since": "2026-12-07", "evidence": "attended 2026-12-07 (Mark: \"we need to pin to rc.4\"): serve --ailang-bin; installed by ailang-worldd setup; digests verified against published v1.0.0-rc.4 .sha256 files"},
+        {"role": "proof", "since": "2026-12-07", "evidence": "attended 2026-12-07: demo proof checker (cmd/ailang-worldd/demo_proof.go); 16/16 required world/ identities verify on v1.0.0-rc.4"},
+        {"role": "frozen-compiler", "since": "2026-12-07", "evidence": "attended 2026-12-07: world/core@0.1.4 re-projected on v1.0.0-rc.4 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (only compilerVersion moved)"},
+        {"role": "gate-primary", "since": "2026-12-07", "evidence": "attended 2026-12-07: verify_ail.sh (39 modules, 16/16 Z3 proofs, 1,919 inline tests, world/core nine-step gate) passes cleanly on v1.0.0-rc.4; CI AILANG_BIN and WORLD_PKG_AILANG_BIN"},
+        {"role": "observed", "since": "2026-12-07", "evidence": "published v1.0.0-rc.4 release (commit a3572ea); listed in scripts/testdata/ailang_release_observed.txt"},
+        {"role": "tool", "since": "2026-12-07", "evidence": "attended 2026-12-07: workspace tool binary moved to v1.0.0-rc.4 alongside interpreter/proof/frozen-compiler/gate-primary; digests verified against published .sha256 files"}
+      ],
+      "assets": {
+        "darwin/arm64": {
+          "asset": "darwin.arm64.ailang.tar.gz",
+          "tarball_sha256": "26508d2d594f47cf7ab86699b45f172858b15ea1a42b70efa0d67aced1b802cf",
+          "binary_sha256": "770b3c59abfa077b22532b76e1ffd96716906057bb093ac5f00930b4f706c06e"
+        },
+        "linux/amd64": {
+          "asset": "linux.x64.ailang.tar.gz",
+          "tarball_sha256": "6ae86f8bf8530d5a5caf1d16cc42c8cc397a3626a50ddc25579ae7bec02de0e2",
+          "binary_sha256": "4cfcb551fd9141d3c4c7a25d3b3b50fcabefc32c9878348e1a0db36e9ff02651"
+        }
+      }
+    },
+    {
       "release": "v0.64.1",
       "version": "AILANG v0.64.1",
       "commit": "f43d12e",
       "roles": [
-        {"role": "interpreter", "since": "2026-11-29", "evidence": "row 275 S2 (D-WORLD-126 amended A -> C, attended 2026-11-29, Mark: \"we are moving to 0.64.1 as that is right before the 1.0.0 release candidate\"): serve --ailang-bin; installed by ailang-worldd setup; the Go suites pass with AILANG_BIN on it"},
-        {"role": "proof", "since": "2026-11-29", "evidence": "row 275 S2: the demo proof checker (cmd/ailang-worldd/demo_proof.go); world/logepoch.ail's sameRef and servesEntry verify on it"},
-        {"role": "frozen-compiler", "since": "2026-11-29", "evidence": "row 275 S2: world/core@0.1.2 re-projected on v0.64.1 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (scripts/world_package_ready_packet.golden.json; only compilerVersion moved)"},
-        {"role": "gate-primary", "since": "2026-11-29", "evidence": "row 275 S2: all 190 contracts verify identically on v0.41.0 and v0.64.1 (29 modules, ailang verify --json); the replay goldens reproduce byte-exact; CI AILANG_BIN and WORLD_PKG_AILANG_BIN (ci.yml, scripts/verify_go.sh, scripts/verify_world_package.sh)"},
-        {"role": "observed", "since": "2026-11-29", "evidence": "upstream releases/latest on CI PATH from 2026-11-26 (the ailang-verify job's legs 1-2) and the local pin from 2026-11-29 (row 275 S2)"},
-        {"role": "tool", "since": "2026-11-29", "evidence": "attended 2026-11-29 (Mark: \"we need to update world run interpreter\"; \"lets move the tool pin now\"): ailang-parse 0.61.0 uses AILANG 1.0 stdlib names and does not compile on v0.54.15; D4 compatibility gate (go test -p 1 ./host/broker ./host/daemon ./host/projection ./cmd/ailang-worldd ./host/pins with WORLD_TOOL_AILANG_BIN on v0.64.1) found no confinement change (a Net run still reaches only its allowlisted host:port; the other loopback port saw no request) and three fixture or message differences, fixed: pure refused on a function with an effect row, LDR006 (a package must declare the registry packages it imports), and DisallowedHost now quotes the host; the 14 tests still red are red identically on pristine origin/dev with v0.54.15 (pre-existing, not this move); the tool role only: interpreter, proof, frozen-compiler and gate-primary stay on v0.41.0 for row 275 S2; digests checked against the release's .sha256 files"}
+        {"role": "retired", "since": "2026-12-07", "evidence": "held all five roles (interpreter, proof, frozen-compiler, gate-primary, tool) from 2026-11-29 (row 275 S2) until 2026-12-07 when all five roles moved to v1.0.0-rc.4; kept for history: stores archive it and replay resolves it by digest"},
+        {"role": "observed", "since": "2026-11-29", "evidence": "upstream releases/latest on CI PATH from 2026-11-26 (the ailang-verify job's legs 1-2) and the local pin from 2026-11-29 (row 275 S2)"}
       ],
       "assets": {
         "darwin/arm64": {

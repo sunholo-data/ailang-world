@@ -35,15 +35,15 @@ func worldDemoPin(t *testing.T) string {
 	t.Helper()
 	bin := os.Getenv("AILANG_BIN")
 	if bin == "" {
-		t.Fatal("AILANG_BIN unset: world-demo requires the pinned v0.64.1 release; never skip")
+		t.Fatal("AILANG_BIN unset: world-demo requires the pinned v1.0.0-rc.4 release; never skip")
 	}
 	absolute, err := filepath.Abs(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := worldDemoCommand(t, absolute, seToolsRepoRoot(t), "--version")
-	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v0.64.1" {
-		t.Fatalf("AILANG_BIN reports %q; want AILANG v0.64.1", line)
+	if line := strings.SplitN(string(out), "\n", 2)[0]; line != "AILANG v1.0.0-rc.4" {
+		t.Fatalf("AILANG_BIN reports %q; want AILANG v1.0.0-rc.4", line)
 	}
 	return absolute
 }

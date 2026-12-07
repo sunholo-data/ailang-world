@@ -1,13 +1,11 @@
 module fixtures/skippedshape
 
 -- Scratch fixture (row 26 design evidence): a contract ai-check SKIPS rather than
--- proves. Until row 275 S2 the shape was an ensures calling a sibling user function
--- (the cacheKey shape in world/logepoch.ail), which v0.41.0 could not encode;
--- AILANG v0.64.1 verifies that shape, so the fixture now uses a builtin v0.64.1 still
--- cannot encode (bitwise XOR: "uses an unencodable builtin: bitwiseXor_Int").
-export func usesSibling(a: int, b: int) -> int ! {}
-ensures { result == (a ^ b) }
-tests [ ((6, 3), 5) ]
+-- proves. On v1.0.0-rc.4 bitwise XOR verifies, so the fixture now uses
+-- $builtin.show in ensures ("unsupported application: $builtin.show([result])").
+export func usesSibling(a: int) -> int ! {}
+ensures { show(result) == show(a) }
+tests [ ((1), 1) ]
 {
-  a ^ b
+  a
 }

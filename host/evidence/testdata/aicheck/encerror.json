@@ -25,11 +25,18 @@
     "errors": 1,
     "results": [
       {
-        "reason_code": "solver_unknown",
+        "numeric_model": {
+          "float_sort": "Real",
+          "int_sort": "Int",
+          "runtime_equivalence": "not_established",
+          "int_overflow": "reported",
+          "float_nan": "operations_checked"
+        },
+        "reason_code": "solver_timeout",
         "function": "countAllowed",
         "status": "unknown",
-        "duration": 7447375,
-        "bounded_depth": 2
+        "reason": "solver timeout",
+        "duration": 5009409209
       }
     ]
   }

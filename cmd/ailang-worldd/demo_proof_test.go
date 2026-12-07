@@ -36,9 +36,9 @@ func requireProofPin(t *testing.T) string {
 	t.Helper()
 	pin := os.Getenv("AILANG_BIN")
 	if pin == "" {
-		t.Fatal("AILANG_BIN unset: the proof adapters need the pinned v0.64.1 release; never skip")
+		t.Fatal("AILANG_BIN unset: the proof adapters need the pinned v1.0.0-rc.4 release; never skip")
 	}
-	requireBinaryRelease(t, pin, "v0.64.1")
+	requireBinaryRelease(t, pin, "v1.0.0-rc.4")
 	return pin
 }
 
@@ -545,19 +545,19 @@ func TestDemoProofAdapterGuards(t *testing.T) {
 	pinBytes := []byte("pinned interpreter bytes")
 	t.Run("checker-version-refused", func(t *testing.T) {
 		_, err := demoProofChecker(daemon.HealthResponse{InterpreterVersion: "AILANG v0.99.0\n", InterpreterRef: hashref.SumSHA256(pinBytes).String()})
-		if err == nil || !strings.Contains(err.Error(), "is not AILANG v0.64.1") {
+		if err == nil || !strings.Contains(err.Error(), "is not AILANG v1.0.0-rc.4") {
 			t.Fatalf("a non-pinned interpreter version must be refused: err=%v", err)
 		}
 	})
 	t.Run("checker-ref-malformed-refused", func(t *testing.T) {
-		_, err := demoProofChecker(daemon.HealthResponse{InterpreterVersion: "AILANG v0.64.1\n", InterpreterRef: "not-a-ref"})
+		_, err := demoProofChecker(daemon.HealthResponse{InterpreterVersion: "AILANG v1.0.0-rc.4\n", InterpreterRef: "not-a-ref"})
 		if err == nil || !strings.Contains(err.Error(), "interpreter ref") {
 			t.Fatalf("a malformed interpreter ref must be refused: err=%v", err)
 		}
 	})
 	t.Run("checker-archive-absent-refused", func(t *testing.T) {
 		db := filepath.Join(t.TempDir(), "world.db")
-		_, err := demoProofChecker(daemon.HealthResponse{DBPath: db, InterpreterVersion: "AILANG v0.64.1\n", InterpreterRef: hashref.SumSHA256(pinBytes).String()})
+		_, err := demoProofChecker(daemon.HealthResponse{DBPath: db, InterpreterVersion: "AILANG v1.0.0-rc.4\n", InterpreterRef: hashref.SumSHA256(pinBytes).String()})
 		if err == nil || !strings.Contains(err.Error(), "proof checker: archived interpreter:") {
 			t.Fatalf("an absent archived interpreter must be refused: err=%v", err)
 		}
@@ -592,7 +592,7 @@ func TestDemoProofAdapterGuards(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "ailang"), []byte("tampered bytes"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		_, err := demoProofChecker(daemon.HealthResponse{DBPath: db, InterpreterVersion: "AILANG v0.64.1\n", InterpreterRef: want.String()})
+		_, err := demoProofChecker(daemon.HealthResponse{DBPath: db, InterpreterVersion: "AILANG v1.0.0-rc.4\n", InterpreterRef: want.String()})
 		if err == nil || !strings.Contains(err.Error(), "archived pin bytes hash to") {
 			t.Fatalf("archived bytes that miss the health ref must be refused: err=%v", err)
 		}

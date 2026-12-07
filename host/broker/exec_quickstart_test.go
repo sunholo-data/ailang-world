@@ -343,7 +343,7 @@ func TestQuickstartProtectedContract(t *testing.T) {
 		if got := strings.ReplaceAll(m[1], " ", ""); got != strconv.FormatInt(protectedCheckTimeout.Milliseconds(), 10) {
 			t.Errorf("documented after-check reserve %s ms, protectedCheckTimeout %v", m[1], protectedCheckTimeout)
 		}
-		if m = find(`On the (v[0-9.]+) tool pin`); m[1] != pins.ReleaseFor(pins.RoleTool).Release {
+		if m = find(`On the (v[0-9.]+(?:-rc\.[0-9]+)?) tool pin`); m[1] != pins.ReleaseFor(pins.RoleTool).Release {
 			t.Errorf("documented tool pin %s, manifest %s", m[1], pins.ReleaseFor(pins.RoleTool).Release)
 		}
 		m = find("with module root `([^`]+)`, `([^`]+)` becomes `([^`]+)`")
