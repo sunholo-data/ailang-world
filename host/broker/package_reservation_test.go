@@ -11,7 +11,6 @@ import (
 )
 
 func TestPackageReservationLeaf(t *testing.T) {
-	const scope = "package:packages/san"
 	for _, test := range []struct {
 		name                   string
 		wantReview, wantCreate error
@@ -19,6 +18,8 @@ func TestPackageReservationLeaf(t *testing.T) {
 		{"missing-parent", packageUnverifiedPath, nil},
 		{"folded-leaf-occupied", packageEntrySpelling, nil},
 		{"leaf-symlink", packageUnverifiedPath, nil},
+		{"module-root-differs", packageModuleRoot, nil},
+		{"ancestor-symlink", packageUnverifiedPath, nil},
 		{"swapped-parent-handle", nil, packageParentIdentity},
 		{"leaf-appeared", nil, packageRootIdentity},
 		{"cleanup-replaced", nil, nil},
@@ -36,6 +37,7 @@ func TestPackageReservationLeaf(t *testing.T) {
 			v24Must(t, err)
 			parent := filepath.Join(worktree, "packages")
 			leaf := filepath.Join(parent, "san")
+			scope, moduleRoot := "package:packages/san", ""
 			if test.name != "missing-parent" {
 				v24Must(t, os.Mkdir(parent, 0o700))
 			}
@@ -49,6 +51,14 @@ func TestPackageReservationLeaf(t *testing.T) {
 			case "leaf-symlink":
 				v24Must(t, os.Mkdir(filepath.Join(parent, "target"), 0o700))
 				v24Must(t, os.Symlink("target", leaf))
+			case "module-root-differs":
+				moduleRoot = filepath.Join(worktree, "other-module")
+				v24Must(t, os.Mkdir(moduleRoot, 0o700))
+			case "ancestor-symlink":
+				v24Must(t, os.MkdirAll(filepath.Join(worktree, "target", "inner"), 0o700))
+				v24Must(t, os.Symlink("../target", filepath.Join(parent, "alias")))
+				scope = "package:packages/alias/inner/san"
+				leaf = filepath.Join(worktree, "target", "inner", "san")
 			case "swapped-parent-handle":
 				afterReview = func() {
 					v24Must(t, os.Rename(parent, parent+"-old"))
@@ -59,11 +69,14 @@ func TestPackageReservationLeaf(t *testing.T) {
 			case "interrupted-create":
 				v24Must(t, os.Mkdir(leaf, 0o700))
 			}
-			review, err := reviewPackageReservation(worktree, scope, "", list)
+			review, err := reviewPackageReservation(worktree, scope, moduleRoot, list)
 			v24Need(t, err == test.wantReview, "review error = %v, want %v", err, test.wantReview)
 			if test.wantReview != nil {
 				if test.name == "missing-parent" {
 					absent(parent)
+				}
+				if test.name == "module-root-differs" || test.name == "ancestor-symlink" {
+					absent(leaf)
 				}
 				return
 			}
