@@ -23,7 +23,11 @@ func newMCPHandler(h *Handler, cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 	adapter := mcpAdapter{h}
-	return mcphttp.NewHandler(mcphttp.Config{Agent: cfg.Agent, Resolver: adapter, Tools: adapter, Invoker: adapter, Runner: runner})
+	inner, err := mcphttp.NewHandler(mcphttp.Config{Agent: cfg.Agent, Resolver: adapter, Tools: adapter, Invoker: adapter, Runner: runner})
+	if err != nil {
+		return nil, err
+	}
+	return wrapMCPIsError(inner), nil
 }
 
 // MCP supplies the single aggregate request deadline; the released handler owns
@@ -155,7 +159,7 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 		return protocol.InvocationResult{}, err
 	}
 	a.h.logEffectFailures("mcp", result)
-	return protocol.InvocationResult{Value: result.OutputBytes}, nil
+	return protocol.InvocationResult{Value: attachMCPBudgetRemaining(result.OutputBytes, result.BudgetRemaining)}, nil
 }
 
 const worldHistoryTool = "world-history"
