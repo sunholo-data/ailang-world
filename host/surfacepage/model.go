@@ -177,6 +177,8 @@ type ModelState struct {
 	BlockedReason surface.BlockedReason `json:"blockedReason,omitempty"`
 	// LandedFileCount describes the shared merge, including on its linked step.
 	LandedFileCount *int `json:"landedFileCount,omitempty"`
+	// Cost holds optional aggregated world/task-outcome/v1 cost telemetry for this episode.
+	Cost *surface.EpisodeCost `json:"cost,omitempty"`
 }
 
 var (

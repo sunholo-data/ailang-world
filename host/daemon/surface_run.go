@@ -27,7 +27,7 @@ func (d *Daemon) surfaceRun(ctx context.Context, start *store.EpisodeStart) (*su
 	}
 	run := &surfacepage.NodeRun{
 		Episode: start.Episode, Harness: surface.SanitizeOpenText(start.Agent, 64),
-		Model: surface.SanitizeOpenText(start.Model, 96), Launches: len(start.Launches),
+		Model: surface.SanitizeOpenText(start.Model, 96), Preset: surface.SanitizeOpenText(start.Preset.Name, 64), Launches: len(start.Launches),
 	}
 	run.Turns, run.CostUSD, run.Tokens = d.surfaceRunUsage(start)
 	run.Permissions = d.surfacePermissions(ctx, start, time.Now().Unix())

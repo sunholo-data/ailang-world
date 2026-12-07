@@ -174,6 +174,15 @@ func (d *Daemon) handleFollowStack(w http.ResponseWriter, r *http.Request, q url
 	st.Front.TaskBody, st.Front.TaskRedacted = d.readSurfaceTask(start)
 	var finish *EpisodeFinish
 	st.Front.Run, finish = d.surfaceRun(ctx, start)
+	if st.Front.Cost == nil {
+		ep := st.Front.Episode
+		if start != nil && start.Episode != "" {
+			ep = start.Episode
+		}
+		if ep != "" {
+			st.Front.Cost = episodeCostSummary(d.episodeOutcomeCost(ctx, ep, finish))
+		}
+	}
 	st.Front.Commits = d.readSurfaceCommits(ctx, st, finish)
 	if start != nil && start.Task != nil && st.Front.Task == "" {
 		st.Front.Task = surface.SanitizeOpenText(start.Task.Title, 120)

@@ -1694,7 +1694,7 @@
       }
       if (run.runtime != null) metrics.push(['Harness runtime',runTime(run.runtime)]);
       if (run.elapsed != null) metrics.push(['Start to finish',runTime(run.elapsed)]);
-      html += section('Session & harness', rows(metrics));
+      html += section('Session & harness', rows(metrics) + (F.cost ? '<div data-episode-cost-breakdown-mount hidden></div>' : ''));
       if (run.permissions) html += section('Permissions & budgets', permissionsHTML(run.permissions));
       if (run.checks?.length) {
         html += section('World finish checks · ' + run.checks.length, rows(run.checks.map(c => [c.name, c.result === 'PASS' ? 'Passed' : 'Failed'])));
@@ -2275,7 +2275,8 @@
     const contextSect = metaGrid ? `<div class="sect"><div class="l">Session context</div><div class="ingrid is-compact">${metaGrid}</div></div>` : '';
 
     const impactEmpty = !filesSummary && !commits && !prBadge ? '<div class="muted">No worktree changes recorded yet.</div>' : '';
-    const sideCol = `<section class="col g6 open-side-col"><h2 class="colh">Impact &amp; context</h2><div data-overview-files>${filesSummary || impactEmpty}</div>${commits}${prBadge}${decisions}${budgets}${contextSect}</section>`;
+    const costMount = F.cost ? '<div data-episode-cost-mount hidden></div>' : '';
+    const sideCol = `<section class="col g6 open-side-col"><h2 class="colh">Impact &amp; context</h2>${costMount}<div data-overview-files>${filesSummary || impactEmpty}</div>${commits}${prBadge}${decisions}${budgets}${contextSect}</section>`;
 
     return nodeLayout(F, bar, head, `<div class="node-overview node-open-clean">${mainCol}${sideCol}</div>`, tab, activity, trustStripHTML(F, T), conv, convNewest, liveFeed);
   }
@@ -3904,6 +3905,8 @@
     model:() => currentHeadGraph(), timeXs:() => (currentHeadGraph() || T)?.LX?.[1] || XS, sidePoints, attention:attentionLanes, reduced,
     glyph:(n, size) => glyphOfNode(n, size), title:n => cleanTitle(n.title) || n.episode || n.label || n.id,
     summary:summaryOf, agent:agentLine, headAgent, tag:tagOf, lastRunLabel, lastRunDetail, mergeFileSummary, stops:() => miniStops,
+    confirmations:() => (Array.isArray(REQS?.confirmations) ? REQS.confirmations : []),
+    copy:text => navigator.clipboard?.writeText?.(text)?.then(() => say('Copied CLI command')),
     open:id => open(id),
     select:id => { if (N[id]) { st.focus = id; camera.select(id); } },
     placeStatus:placeNow,
@@ -5743,19 +5746,71 @@
     finishCheck = null;
   }
 
+  function hydrateEpisodeCost(front, node) {
+    if (!front || !node?.cost || typeof WorldHeadNodePreview === 'undefined') return;
+    const strip = front.querySelector('[data-trust-strip]');
+    if (strip && !strip.querySelector('[data-cost-pill]')) {
+      const pill = WorldHeadNodePreview.createCostPill(document, node.cost);
+      if (pill) strip.append(pill);
+    }
+    const mount = front.querySelector('[data-episode-cost-mount]');
+    if (mount) {
+      const breakdown = WorldHeadNodePreview.createCostBreakdown(document, node.cost);
+      if (breakdown) {
+        mount.replaceChildren(breakdown);
+        mount.hidden = false;
+      } else {
+        mount.replaceChildren();
+        mount.hidden = true;
+      }
+    }
+    const auditMount = front.querySelector('[data-episode-cost-breakdown-mount]');
+    if (auditMount) {
+      const breakdown = WorldHeadNodePreview.createCostBreakdown(document, node.cost);
+      if (breakdown) {
+        auditMount.replaceChildren(breakdown);
+        auditMount.hidden = false;
+      } else {
+        auditMount.replaceChildren();
+        auditMount.hidden = true;
+      }
+    }
+  }
+
   function paintFinishLinks(rows) {
     const section = $('front')?.querySelector('[data-node-confirmations]');
     if (!section || st.d !== 1) return;
     const links = section.querySelector('[data-finish-links]');
+    const heading = section.querySelector('h3');
     const href = finishReturnFragment(F);
-    const html = rows.map(c =>
-      `<a class="finish-link" id="node-confirm-${esc(c.id)}" href="/surface/confirm/${esc(c.id)}${esc(href)}">Review ${c.draft ? 'draft pull request' : 'pull request'}<small>${esc(c.repository)} · ${esc(c.head)} @ ${esc(String(c.sha || '').slice(0, 8))}</small></a>`
-    ).join('');
-    if (links.dataset.markup !== html) {
-      links.innerHTML = html;
-      links.dataset.markup = html;
+    const copyFn = text => navigator.clipboard?.writeText?.(text)?.then(() => say('Copied CLI command'));
+    const key = JSON.stringify([F?.id, F?.pr || 0, F?.open?.state || '', F?.run?.preset || '', rows.map(c => c.id)]);
+    if (links.dataset.markup !== key) {
+      const nodes = [];
+      if (typeof WorldHeadNodePreview !== 'undefined') {
+        if (rows.length) {
+          for (const c of rows) {
+            const el = WorldHeadNodePreview.createFinishAction(document, F, {
+              confirmations: [c],
+              returnFragment: href,
+              copy: copyFn,
+            });
+            if (el) nodes.push(el);
+          }
+        } else {
+          const el = WorldHeadNodePreview.createFinishAction(document, F, {
+            confirmations: [],
+            returnFragment: href,
+            copy: copyFn,
+          });
+          if (el) nodes.push(el);
+        }
+      }
+      links.replaceChildren(...nodes);
+      links.dataset.markup = key;
     }
-    section.hidden = !rows.length;
+    if (heading) heading.hidden = !rows.length;
+    section.hidden = !links.childNodes.length;
     const history = section.closest('[data-finish-history-only]');
     if (history) history.hidden = section.hidden;
   }
@@ -6175,6 +6230,7 @@
     fork.addEventListener('click', () => drafts.edit(N[F.id]));
     if (N[F.id]) $('front').querySelector('.fbar')?.append(fork);
     $('front').dataset.front = F.id;
+    hydrateEpisodeCost($('front'), F);
     showFinishRequests();
     $('front').setAttribute('aria-label', cleanTitle(F.title) || F.label);
     const pos = railIdx();
