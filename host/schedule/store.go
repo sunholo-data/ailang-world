@@ -1,0 +1,489 @@
+// Package schedule manages the durable standing-schedule and multi-window quota
+// ledger for AILANG World (design_docs/planned/w-standing-schedules-and-quotas.md).
+//
+// It stores schedules and bounded run history atomically (temp file + rename,
+// mode 0600) in a dedicated JSON file (e.g. <worldDir>/schedules.json) so it
+// never alters credentials.db schema versions.
+package schedule
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+)
+
+const (
+	// StoreSchema is the on-disk schema version of schedules.json.
+	StoreSchema = "world/schedules-store/v1"
+
+	// MaxRunHistory caps retained run records so schedules.json stays bounded.
+	MaxRunHistory = 500
+
+	// Run outcome values recorded in RunRecord.Outcome.
+	OutcomeRunning = "running"
+	OutcomeOK      = "ok"
+	OutcomeFailed  = "failed"
+	OutcomeSkipped = "skipped"
+)
+
+var (
+	// ErrNotFound is returned when a schedule ID does not exist in the store.
+	ErrNotFound = errors.New("schedule: not found")
+)
+
+// ScheduleRecord combines a validated ScheduleSpec with its runtime state.
+type ScheduleRecord struct {
+	Spec          approval.ScheduleSpec        `json:"spec"`
+	Paused        bool                         `json:"paused,omitempty"`
+	PauseReason   string                       `json:"pause_reason,omitempty"`
+	Breaker       approval.CircuitBreakerState `json:"breaker,omitempty"`
+	ActiveEpisode string                       `json:"active_episode,omitempty"`
+	LastRunAtUnix int64                        `json:"last_run_at_unix,omitempty"`
+	LastOutcome   string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
+	CreatedAtUnix int64                        `json:"created_at_unix"`
+	UpdatedAtUnix int64                        `json:"updated_at_unix"`
+}
+
+// RunRecord captures one scheduled run (or skipped trigger) for quota accounting.
+type RunRecord struct {
+	ScheduleID     string  `json:"schedule_id"`
+	EpisodeID      string  `json:"episode_id,omitempty"`
+	StartedAtUnix  int64   `json:"started_at_unix"`
+	FinishedAtUnix int64   `json:"finished_at_unix,omitempty"`
+	Outcome        string  `json:"outcome"`
+	CostUSD        float64 `json:"cost_usd,omitempty"`
+	Reason         string  `json:"reason,omitempty"`
+}
+
+type storeFile struct {
+	Schema    string                    `json:"schema"`
+	Schedules map[string]ScheduleRecord `json:"schedules"`
+	Runs      []RunRecord               `json:"runs,omitempty"`
+}
+
+// Store provides thread-safe, atomically persisted access to standing schedules
+// and their rolling multi-window quota ledger.
+type Store struct {
+	mu   sync.RWMutex
+	path string
+	data storeFile
+}
+
+// Open loads an existing schedules.json or initializes an empty in-memory store
+// when path does not exist yet.
+func Open(path string) (*Store, error) {
+	s := &Store{
+		path: path,
+		data: storeFile{
+			Schema:    StoreSchema,
+			Schedules: map[string]ScheduleRecord{},
+		},
+	}
+	if path == "" {
+		return s, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return s, nil
+		}
+		return nil, fmt.Errorf("schedule: read %s: %w", path, err)
+	}
+	if len(raw) == 0 {
+		return s, nil
+	}
+	var parsed storeFile
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("schedule: parse %s: %w", path, err)
+	}
+	if parsed.Schema != "" && parsed.Schema != StoreSchema {
+		return nil, fmt.Errorf("schedule: unsupported schema %q (want %q)", parsed.Schema, StoreSchema)
+	}
+	if parsed.Schedules == nil {
+		parsed.Schedules = map[string]ScheduleRecord{}
+	}
+	parsed.Schema = StoreSchema
+	s.data = parsed
+	return s, nil
+}
+
+// Path returns the backing file path of the store.
+func (s *Store) Path() string {
+	return s.path
+}
+
+// List returns all schedules sorted deterministically by ID.
+func (s *Store) List() []ScheduleRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]ScheduleRecord, 0, len(s.data.Schedules))
+	for _, rec := range s.data.Schedules {
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Spec.ID < out[j].Spec.ID })
+	return out
+}
+
+// Get returns a single schedule by ID.
+func (s *Store) Get(id string) (ScheduleRecord, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rec, ok := s.data.Schedules[id]
+	return rec, ok
+}
+
+// Runs returns a copy of recent run records (optionally filtered to scheduleID
+// when non-empty).
+func (s *Store) Runs(scheduleID string) []RunRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]RunRecord, 0, len(s.data.Runs))
+	for _, r := range s.data.Runs {
+		if scheduleID != "" && r.ScheduleID != scheduleID {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Upsert validates spec, inserts or updates the schedule, recomputes its next
+// scheduled wakeup, and persists atomically.
+func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecord, error) {
+	if spec.Schema == "" {
+		spec.Schema = approval.ScheduleSchema
+	}
+	if spec.OverlapPolicy == "" {
+		spec.OverlapPolicy = "skip"
+	}
+	if err := spec.Validate(); err != nil {
+		return ScheduleRecord{}, err
+	}
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec, exists := s.data.Schedules[spec.ID]
+	if !exists {
+		rec = ScheduleRecord{
+			CreatedAtUnix: nowUnix,
+		}
+	}
+	rec.Spec = spec
+	rec.UpdatedAtUnix = nowUnix
+	rec.NextRunAtUnix = computeNextRun(spec, rec.LastRunAtUnix, nowUTC)
+
+	s.data.Schedules[spec.ID] = rec
+	if err := s.saveLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
+	return rec, nil
+}
+
+// Remove deletes a schedule by ID.
+func (s *Store) Remove(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.Schedules[id]; !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	delete(s.data.Schedules, id)
+	return s.saveLocked()
+}
+
+// SetPaused pauses or resumes a schedule. Resuming clears any circuit-breaker
+// pause and resets consecutive failures so the operator explicitly regains control.
+func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) (ScheduleRecord, error) {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.data.Schedules[id]
+	if !ok {
+		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	rec.Paused = paused
+	if paused {
+		rec.PauseReason = reason
+	} else {
+		rec.PauseReason = ""
+		rec.Breaker.Paused = false
+		rec.Breaker.PauseReason = ""
+		rec.Breaker.PausedAtUnix = 0
+		rec.Breaker.CooldownUntilUnix = 0
+		rec.Breaker.ConsecutiveFailures = 0
+		rec.NextRunAtUnix = computeNextRun(rec.Spec, rec.LastRunAtUnix, nowUTC)
+	}
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[id] = rec
+	if err := s.saveLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
+	return rec, nil
+}
+
+// Usage computes rolling UTC daily (since 00:00 UTC today), 7-day weekly, and
+// 30-day monthly run counts and USD spend for scheduleID, ignoring skipped runs.
+func (s *Store) Usage(scheduleID string, now time.Time) approval.QuotaUsage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.usageLocked(scheduleID, now)
+}
+
+func (s *Store) usageLocked(scheduleID string, now time.Time) approval.QuotaUsage {
+	u := now.UTC()
+	dayStart := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC).Unix()
+	weekStart := u.Add(-7 * 24 * time.Hour).Unix()
+	monthStart := u.Add(-30 * 24 * time.Hour).Unix()
+
+	var usage approval.QuotaUsage
+	for _, r := range s.data.Runs {
+		if r.ScheduleID != scheduleID || r.Outcome == OutcomeSkipped {
+			continue
+		}
+		if r.StartedAtUnix >= monthStart {
+			usage.MonthlyRuns++
+			usage.MonthlyCostUSD += r.CostUSD
+		}
+		if r.StartedAtUnix >= weekStart {
+			usage.WeeklyRuns++
+			usage.WeeklyCostUSD += r.CostUSD
+		}
+		if r.StartedAtUnix >= dayStart {
+			usage.DailyRuns++
+			usage.DailyCostUSD += r.CostUSD
+		}
+	}
+	return usage
+}
+
+// EvaluateDue checks whether schedule id is eligible and due to fire at now.
+// It checks: existence, pause state, overlap guard, preset digest drift,
+// circuit breaker, multi-window quotas, and trigger timing.
+//
+// If preset drift triggers PauseOnDrift, the schedule is auto-paused and persisted.
+func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool, now time.Time) (bool, string) {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec, ok := s.data.Schedules[id]
+	if !ok {
+		return false, "schedule not found"
+	}
+	if rec.Paused {
+		if rec.PauseReason != "" {
+			return false, "paused: " + rec.PauseReason
+		}
+		return false, "paused"
+	}
+	if activeLive && rec.Spec.OverlapPolicy != "allow" {
+		return false, "previous episode is still live"
+	}
+	presetDrifted := rec.Spec.PresetSHA256 != "" && currentPresetSHA != "" && rec.Spec.PresetSHA256 != currentPresetSHA
+	if okBreaker, reason := approval.EvaluateCircuitBreaker(rec.Spec.CircuitBreaker, rec.Breaker, presetDrifted, nowUnix); !okBreaker {
+		if presetDrifted && rec.Spec.CircuitBreaker.PauseOnDrift {
+			rec.Paused = true
+			rec.PauseReason = reason
+			rec.Breaker.Paused = true
+			rec.Breaker.PauseReason = reason
+			rec.Breaker.PausedAtUnix = nowUnix
+			rec.UpdatedAtUnix = nowUnix
+			s.data.Schedules[id] = rec
+			_ = s.saveLocked()
+		}
+		return false, reason
+	}
+	usage := s.usageLocked(id, nowUTC)
+	if q := approval.EvaluateQuota(rec.Spec.Quotas, usage); !q.Allowed {
+		return false, q.Reason
+	}
+	switch rec.Spec.TriggerKind {
+	case "event":
+		return false, "event-triggered schedule requires an explicit trigger"
+	case "cron", "interval":
+		if rec.NextRunAtUnix == 0 {
+			return false, "no next scheduled run"
+		}
+		if nowUnix < rec.NextRunAtUnix {
+			return false, "not yet due"
+		}
+		return true, ""
+	default:
+		return false, fmt.Sprintf("unsupported trigger kind %q", rec.Spec.TriggerKind)
+	}
+}
+
+// RecordStart records the start of an episode for scheduleID, advances
+// LastRunAtUnix and NextRunAtUnix, and persists atomically.
+func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.data.Schedules[scheduleID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	rec.ActiveEpisode = episodeID
+	rec.LastRunAtUnix = nowUnix
+	rec.LastOutcome = OutcomeRunning
+	rec.NextRunAtUnix = computeNextRun(rec.Spec, nowUnix, nowUTC)
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[scheduleID] = rec
+
+	s.data.Runs = append(s.data.Runs, RunRecord{
+		ScheduleID:    scheduleID,
+		EpisodeID:     episodeID,
+		StartedAtUnix: nowUnix,
+		Outcome:       OutcomeRunning,
+	})
+	s.pruneRunsLocked()
+	return s.saveLocked()
+}
+
+// RecordFinish records completion of a scheduled episode, updates cost and
+// circuit-breaker state (auto-pausing if max consecutive failures is reached),
+// and persists atomically.
+func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costUSD float64, reason string, now time.Time) error {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.data.Schedules[scheduleID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	outcome := OutcomeOK
+	if !succeeded {
+		outcome = OutcomeFailed
+	}
+	if rec.ActiveEpisode == episodeID || episodeID == "" {
+		rec.ActiveEpisode = ""
+	}
+	rec.LastOutcome = outcome
+	rec.Breaker = approval.RecordOutcome(rec.Spec.CircuitBreaker, rec.Breaker, succeeded, reason, nowUnix)
+	if rec.Breaker.Paused {
+		rec.Paused = true
+		rec.PauseReason = rec.Breaker.PauseReason
+	}
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[scheduleID] = rec
+
+	updated := false
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := &s.data.Runs[i]
+		if r.ScheduleID == scheduleID && (episodeID == "" || r.EpisodeID == episodeID) && r.Outcome == OutcomeRunning {
+			r.FinishedAtUnix = nowUnix
+			r.Outcome = outcome
+			r.CostUSD = costUSD
+			r.Reason = reason
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		s.data.Runs = append(s.data.Runs, RunRecord{
+			ScheduleID:     scheduleID,
+			EpisodeID:      episodeID,
+			StartedAtUnix:  nowUnix,
+			FinishedAtUnix: nowUnix,
+			Outcome:        outcome,
+			CostUSD:        costUSD,
+			Reason:         reason,
+		})
+	}
+	s.pruneRunsLocked()
+	return s.saveLocked()
+}
+
+func (s *Store) pruneRunsLocked() {
+	if len(s.data.Runs) > MaxRunHistory {
+		s.data.Runs = append([]RunRecord(nil), s.data.Runs[len(s.data.Runs)-MaxRunHistory:]...)
+	}
+}
+
+func computeNextRun(spec approval.ScheduleSpec, lastRunAtUnix int64, nowUTC time.Time) int64 {
+	switch spec.TriggerKind {
+	case "cron":
+		expr, err := approval.ParseCron(spec.CronExpr)
+		if err != nil {
+			return 0
+		}
+		next, ok := expr.NextAfter(nowUTC)
+		if !ok {
+			return 0
+		}
+		return next.Unix()
+	case "interval":
+		if spec.EverySeconds <= 0 {
+			return 0
+		}
+		base := lastRunAtUnix
+		if base <= 0 {
+			return nowUTC.Unix() + spec.EverySeconds
+		}
+		return base + spec.EverySeconds
+	default:
+		return 0
+	}
+}
+
+func (s *Store) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("schedule: mkdir %s: %w", dir, err)
+	}
+	raw, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("schedule: marshal: %w", err)
+	}
+	raw = append(raw, '\n')
+	tmp, err := os.CreateTemp(dir, ".schedules-*.tmp")
+	if err != nil {
+		return fmt.Errorf("schedule: create temp: %w", err)
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("schedule: chmod temp: %w", err)
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("schedule: write temp: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("schedule: sync temp: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("schedule: close temp: %w", err)
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("schedule: rename: %w", err)
+	}
+	return nil
+}

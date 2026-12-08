@@ -1,0 +1,198 @@
+package schedule
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+)
+
+func testSpec(id string) approval.ScheduleSpec {
+	return approval.ScheduleSpec{
+		Schema:       approval.ScheduleSchema,
+		ID:           id,
+		Name:         "Companion Digest",
+		Preset:       "world-agy",
+		PresetSHA256: strings.Repeat("a", 64),
+		Task:         "Check unread messages and summarize health",
+		TriggerKind:  "interval",
+		EverySeconds: 3600,
+		Quotas: approval.QuotaPolicy{
+			Daily:   approval.QuotaWindow{MaxRuns: 2, MaxCostUSD: 5.0},
+			Weekly:  approval.QuotaWindow{MaxRuns: 5, MaxCostUSD: 15.0},
+			Monthly: approval.QuotaWindow{MaxRuns: 20, MaxCostUSD: 50.0},
+		},
+		CircuitBreaker: approval.CircuitBreakerPolicy{
+			MaxConsecutiveFailures: 2,
+			CooldownSeconds:        1800,
+			PauseOnDrift:           true,
+		},
+	}
+}
+
+func TestStorePersistenceAndReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open missing: %v", err)
+	}
+	if len(st.List()) != 0 {
+		t.Fatalf("expected empty store")
+	}
+
+	t0 := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	rec, err := st.Upsert(testSpec("morning-digest"), t0)
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if rec.NextRunAtUnix != t0.Unix()+3600 {
+		t.Fatalf("NextRunAtUnix = %d, want %d", rec.NextRunAtUnix, t0.Unix()+3600)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("file mode = %o, want 0600", perm)
+	}
+
+	reloaded, err := Open(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	got, ok := reloaded.Get("morning-digest")
+	if !ok || got.Spec.Preset != "world-agy" {
+		t.Fatalf("reloaded schedule mismatch: %+v ok=%v", got, ok)
+	}
+}
+
+func TestStoreMultiWindowUsageAndQuotas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	if _, err := st.Upsert(testSpec("q1"), base); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 1 yesterday (counts in weekly & monthly, not daily).
+	yest := base.Add(-24 * time.Hour)
+	if err := st.RecordStart("q1", "ep-y1", yest); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("q1", "ep-y1", true, 3.0, "", yest.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 2 ten days ago (counts in monthly only).
+	old := base.Add(-10 * 24 * time.Hour)
+	if err := st.RecordStart("q1", "ep-m1", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("q1", "ep-m1", true, 4.0, "", old.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 3 today ($2.50) + Run 4 today ($2.50 -> hits daily $5.00 & daily 2 runs).
+	if err := st.RecordStart("q1", "ep-d1", base); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("q1", "ep-d1", true, 2.5, "", base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordStart("q1", "ep-d2", base.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("q1", "ep-d2", true, 2.5, "", base.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	usage := st.Usage("q1", base.Add(2*time.Hour))
+	if usage.DailyRuns != 2 || usage.WeeklyRuns != 3 || usage.MonthlyRuns != 4 {
+		t.Fatalf("unexpected run counts: %+v", usage)
+	}
+	if usage.DailyCostUSD != 5.0 || usage.WeeklyCostUSD != 8.0 || usage.MonthlyCostUSD != 12.0 {
+		t.Fatalf("unexpected cost totals: %+v", usage)
+	}
+
+	due, reason := st.EvaluateDue("q1", strings.Repeat("a", 64), false, base.Add(2*time.Hour))
+	if due || !strings.Contains(reason, "daily") {
+		t.Fatalf("expected daily quota refusal, got due=%v reason=%q", due, reason)
+	}
+}
+
+func TestStoreOverlapDriftAndCircuitBreaker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	if _, err := st.Upsert(testSpec("cb1"), t0); err != nil {
+		t.Fatal(err)
+	}
+	dueAt := t0.Add(2 * time.Hour)
+
+	// Overlap blocks launch when previous episode is still live.
+	if due, reason := st.EvaluateDue("cb1", strings.Repeat("a", 64), true, dueAt); due || !strings.Contains(reason, "live") {
+		t.Fatalf("expected overlap refusal, got due=%v reason=%q", due, reason)
+	}
+
+	// Due when idle and matching SHA.
+	if due, reason := st.EvaluateDue("cb1", strings.Repeat("a", 64), false, dueAt); !due {
+		t.Fatalf("expected due, got reason=%q", reason)
+	}
+
+	// Two consecutive failures auto-pause via circuit breaker.
+	_ = st.RecordStart("cb1", "ep-f1", dueAt)
+	_ = st.RecordFinish("cb1", "ep-f1", false, 0.1, "timeout", dueAt.Add(time.Minute))
+	_ = st.RecordStart("cb1", "ep-f2", dueAt.Add(2*time.Hour))
+	_ = st.RecordFinish("cb1", "ep-f2", false, 0.1, "crash", dueAt.Add(2*time.Hour+time.Minute))
+
+	rec, _ := st.Get("cb1")
+	if !rec.Paused || !rec.Breaker.Paused || rec.Breaker.ConsecutiveFailures != 2 {
+		t.Fatalf("expected auto-paused breaker, got %+v", rec)
+	}
+
+	// Operator resume clears pause and resets failures.
+	rec, err = st.SetPaused("cb1", false, "", dueAt.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Paused || rec.Breaker.Paused || rec.Breaker.ConsecutiveFailures != 0 {
+		t.Fatalf("resume did not clear breaker: %+v", rec)
+	}
+
+	// Preset digest drift auto-pauses when PauseOnDrift is true.
+	if due, reason := st.EvaluateDue("cb1", strings.Repeat("b", 64), false, dueAt.Add(5*time.Hour)); due || !strings.Contains(reason, "drift") {
+		t.Fatalf("expected drift auto-pause, got due=%v reason=%q", due, reason)
+	}
+	rec, _ = st.Get("cb1")
+	if !rec.Paused {
+		t.Fatalf("expected schedule auto-paused after drift")
+	}
+}
+
+func TestStorePrunesBoundedRunHistory(t *testing.T) {
+	st, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	if _, err := st.Upsert(testSpec("hist"), t0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxRunHistory+50; i++ {
+		ts := t0.Add(time.Duration(i) * time.Second)
+		_ = st.RecordStart("hist", fmt.Sprintf("ep-%d", i), ts)
+	}
+	if got := len(st.Runs("hist")); got != MaxRunHistory {
+		t.Fatalf("run history len = %d, want %d", got, MaxRunHistory)
+	}
+}
