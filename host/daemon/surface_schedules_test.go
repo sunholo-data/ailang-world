@@ -13,6 +13,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/surface"
 )
 
 func postSurfaceSchedules(a approvalRig, body []byte, extraHeaders ...string) *httptest.ResponseRecorder {
@@ -289,5 +290,200 @@ func TestSchedulerTickBehavior(t *testing.T) {
 	}
 	if recDrifted.LastOutcome != schedule.OutcomeOK || recDrifted.ActiveEpisode != "" {
 		t.Fatalf("expected previous active episode reconciled to ok, got %+v", recDrifted)
+	}
+}
+
+func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+
+	spec := approval.ScheduleSpec{
+		Schema:       approval.ScheduleSchema,
+		ID:           "nightly-audit",
+		Name:         "Nightly Audit",
+		Preset:       "demo-preset",
+		PresetSHA256: presetSHA,
+		Task:         "Audit repo health",
+		TriggerKind:  approval.TriggerInterval,
+		EverySeconds: 3600,
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+	const epID = "sched-20261208t120000z-a1b2c3d4"
+	if err := a.d.schedules.RecordStart("nightly-audit", epID, base); err != nil {
+		t.Fatal(err)
+	}
+
+	// No live session in credentials.db -> runSchedulerTick reconciles epID as
+	// finished and automatically synthesizes + persists a review-brief view.
+	ctx := boundedTestContext(t)
+	a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+	rec, ok := a.d.schedules.Get("nightly-audit")
+	if !ok {
+		t.Fatal("schedule nightly-audit not found")
+	}
+	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK {
+		t.Fatalf("expected reconciled ok schedule, got %+v", rec)
+	}
+
+	views, err := a.d.readEpisodeViews(ctx, epID)
+	if err != nil {
+		t.Fatalf("readEpisodeViews: %v", err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("views len = %d, want 1", len(views))
+	}
+	rev := views[0]
+	if rev.Purpose != "review-brief" {
+		t.Fatalf("purpose = %q, want review-brief", rev.Purpose)
+	}
+	if rev.Revision != 1 {
+		t.Fatalf("revision = %d, want 1", rev.Revision)
+	}
+	if rev.Actor != "scheduler" {
+		t.Fatalf("actor = %q, want scheduler", rev.Actor)
+	}
+	if rev.View.Title != "Review Brief · Nightly Audit" {
+		t.Fatalf("title = %q, want %q", rev.View.Title, "Review Brief · Nightly Audit")
+	}
+
+	raw, err := json.Marshal(rev.View)
+	if err != nil {
+		t.Fatalf("marshal view: %v", err)
+	}
+	if _, err := surface.ValidateA2UIView(raw); err != nil {
+		t.Fatalf("ValidateA2UIView failed: %v", err)
+	}
+
+	// Verify expected components and export-patch hint.
+	byID := map[string]surface.A2UIComponent{}
+	for _, c := range rev.View.Components {
+		byID[c.ID] = c
+	}
+	for _, id := range []string{"badge-outcome", "badge-calls", "badge-files", "badge-refusals", "checklist"} {
+		if _, exists := byID[id]; !exists {
+			t.Fatalf("missing expected component %q in review-brief", id)
+		}
+	}
+	if tone, _ := byID["badge-outcome"].Props["tone"].(string); tone != "good" {
+		t.Fatalf("badge-outcome tone = %q, want good", tone)
+	}
+	if !strings.Contains(string(raw), "ailang-worldd episode export-patch "+epID) {
+		t.Fatalf("expected export-patch hint in review-brief payload: %s", string(raw))
+	}
+
+	// Calling presentFinishedScheduledEpisode again must skip (no duplicate rev 2).
+	a.d.presentFinishedScheduledEpisode(ctx, rec, epID, schedule.OutcomeOK)
+	viewsAfter, err := a.d.readEpisodeViews(ctx, epID)
+	if err != nil {
+		t.Fatalf("readEpisodeViews after dedup: %v", err)
+	}
+	if len(viewsAfter) != 1 || viewsAfter[0].Revision != 1 {
+		t.Fatalf("expected review-brief to stay at revision 1, got %+v", viewsAfter)
+	}
+}
+
+func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+
+	spec := approval.ScheduleSpec{
+		Schema:       approval.ScheduleSchema,
+		ID:           "nil-store-sched",
+		Name:         "Nil Store Check",
+		Preset:       "demo-preset",
+		PresetSHA256: presetSHA,
+		Task:         "Check fail-soft behavior",
+		TriggerKind:  approval.TriggerInterval,
+		EverySeconds: 3600,
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordStart("nil-store-sched", "sched-20261208t120500z-deadbeef", base); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate unavailable store: tick must still reconcile cleanly without panicking.
+	origStore := a.d.store
+	a.d.store = nil
+	defer func() { a.d.store = origStore }()
+	ctx := boundedTestContext(t)
+	a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+	a.d.runSchedulerTick(ctx, base.Add(4*time.Minute))
+
+	rec, ok := a.d.schedules.Get("nil-store-sched")
+	if !ok {
+		t.Fatal("schedule nil-store-sched not found")
+	}
+	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK {
+		t.Fatalf("expected schedule reconciled even with nil store, got %+v", rec)
+	}
+}
+
+func TestBuildScheduledReviewBriefViewFilesCapAndCost(t *testing.T) {
+	rec := schedule.ScheduleRecord{
+		Spec: approval.ScheduleSpec{
+			ID:     "mission-loop",
+			Name:   "Mission Loop",
+			Preset: "demo-preset",
+		},
+	}
+	written := make([]ReportWrite, 0, 15)
+	for i := 1; i <= 15; i++ {
+		written = append(written, ReportWrite{
+			Path: "pkg/file_" + strings.Repeat("a", 2) + "_" + string(rune('a'+i-1)) + ".go",
+			Op:   "edit",
+		})
+	}
+	rep := EpisodeReport{
+		Episode:    "sched-20261208t121000z-01020304",
+		TotalCalls: 7,
+		Writes:     ReportWrites{Written: written},
+		PlanRefusals: ReportRefusals{
+			Count: 1,
+		},
+		Cost: &OutcomeCost{
+			TokensIn:     1200,
+			TokensOut:    300,
+			ModelCalls:   2,
+			ListPriceUSD: 0.05,
+		},
+	}
+
+	view := buildScheduledReviewBriefView(rec, rep, schedule.OutcomeFailed)
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if _, err := surface.ValidateA2UIView(raw); err != nil {
+		t.Fatalf("ValidateA2UIView: %v", err)
+	}
+
+	byID := map[string]surface.A2UIComponent{}
+	for _, c := range view.Components {
+		byID[c.ID] = c
+	}
+	if tone, _ := byID["badge-outcome"].Props["tone"].(string); tone != "warn" {
+		t.Fatalf("badge-outcome tone = %q, want warn", tone)
+	}
+	if tone, _ := byID["badge-refusals"].Props["tone"].(string); tone != "warn" {
+		t.Fatalf("badge-refusals tone = %q, want warn", tone)
+	}
+	if _, hasCost := byID["badge-cost"]; !hasCost {
+		t.Fatal("expected badge-cost when rep.Cost != nil")
+	}
+	filesComp, hasFiles := byID["files"]
+	if !hasFiles {
+		t.Fatal("expected files list component")
+	}
+	items, _ := filesComp.Props["items"].([]any)
+	if len(items) != maxScheduledReviewBriefFiles+1 {
+		t.Fatalf("files list len = %d, want %d (12 + '+3 more')", len(items), maxScheduledReviewBriefFiles+1)
+	}
+	if last, _ := items[len(items)-1].(string); last != "+3 more" {
+		t.Fatalf("last files item = %q, want '+3 more'", last)
 	}
 }

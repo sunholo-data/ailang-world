@@ -344,7 +344,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if rec.ActiveEpisode != "" {
 			activeLive = d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix)
 			if !activeLive && rec.LastOutcome == schedule.OutcomeRunning {
-				_ = d.schedules.RecordFinish(rec.Spec.ID, rec.ActiveEpisode, true, 0, "episode completed", nowUTC)
+				finishedEpisode := rec.ActiveEpisode
+				_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
+				d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
 			}
 		}
 
@@ -561,7 +563,9 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 					return
 				}
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
-				_ = st.RecordFinish(id, rec.ActiveEpisode, true, 0, "episode completed", now)
+				finishedEpisode := rec.ActiveEpisode
+				_ = st.RecordFinish(id, finishedEpisode, true, 0, "episode completed", now)
+				d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
 				rec, _ = st.Get(id)
 			}
 		}

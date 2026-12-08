@@ -61,7 +61,122 @@ func episodeViewPurposeHead(episode, purpose string) string {
 	return "world/episode-view/" + episode + "/" + purpose
 }
 
-var errCorruptEpisodeView = errors.New("stored episode view failed fail-closed validation")
+var (
+	errCorruptEpisodeView          = errors.New("stored episode view failed fail-closed validation")
+	errEpisodeViewStoreUnavailable = errors.New("world store is unavailable")
+	errEpisodeViewLimitExceeded    = errors.New("episode view limit exceeded")
+	errInvalidEpisodeView          = errors.New("invalid episode view")
+)
+
+// persistEpisodeView persists a validated A2UI view for (episode, view.Purpose)
+// as the next immutable revision in d.store, updating both the purpose head and
+// the episode views index head under d.humanMu.
+func (d *Daemon) persistEpisodeView(ctx context.Context, episode string, view surface.A2UIView, actor string) (surface.A2UIViewRevision, hashref.HashRef, error) {
+	if d.store == nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, errEpisodeViewStoreUnavailable
+	}
+	if !surface.EpisodeGrammar.MatchString(episode) {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, fmt.Errorf("%w: invalid episode id %q", errInvalidEpisodeView, episode)
+	}
+
+	d.humanMu.Lock()
+	defer d.humanMu.Unlock()
+
+	budget := d.commitBudget
+	if budget <= 0 {
+		budget = commitBudget
+	}
+	pctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
+	// Load existing index (if any).
+	indexHeadName := episodeViewsIndexHead(episode)
+	prevIndexRef, hasIndex, err := d.store.GetRegistryHead(pctx, indexHeadName)
+	if err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	purposes := map[string]string{}
+	if hasIndex {
+		existingIdx, err := d.readEpisodeViewsIndexObject(pctx, episode, prevIndexRef)
+		if err != nil {
+			return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+		}
+		for k, v := range existingIdx.Purposes {
+			purposes[k] = v
+		}
+	}
+
+	// Enforce maximum distinct purposes per episode (8).
+	if _, exists := purposes[view.Purpose]; !exists && len(purposes) >= surface.MaxA2UIViewsPerEpisode {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, fmt.Errorf("%w: episode %s already has %d named views (cap %d)",
+			errEpisodeViewLimitExceeded, episode, len(purposes), surface.MaxA2UIViewsPerEpisode)
+	}
+
+	// Load previous revision for (episode, purpose), if any.
+	purposeHeadName := episodeViewPurposeHead(episode, view.Purpose)
+	prevPurposeRef, hasPurpose, err := d.store.GetRegistryHead(pctx, purposeHeadName)
+	if err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	var prevRev *surface.A2UIViewRevision
+	if hasPurpose {
+		loaded, err := d.readEpisodeViewRevisionObject(pctx, episode, view.Purpose, prevPurposeRef)
+		if err != nil {
+			return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+		}
+		prevRev = &loaded
+	}
+
+	now := time.Unix(d.approveNow(), 0).UTC()
+	rev, err := surface.NextA2UIViewRevision(episode, view, prevRev, now, actor)
+	if err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, fmt.Errorf("%w: %v", errInvalidEpisodeView, err)
+	}
+	revPayload, err := json.Marshal(rev)
+	if err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	revObj := store.Object{
+		Hash:          hashref.SumSHA256(revPayload),
+		InterfaceHash: hashref.SumSHA256([]byte(EpisodeViewRevisionV1)),
+		SemanticID:    EpisodeViewRevisionV1,
+		Provenance:    episodeViewProvenance,
+		Payload:       revPayload,
+	}
+	if err := d.store.PutObject(pctx, revObj); err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	if err := d.store.CompareAndSetRegistryHead(pctx, purposeHeadName, prevPurposeRef, revObj.Hash); err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+
+	purposes[view.Purpose] = revObj.Hash.String()
+	nextIndex := episodeViewsIndex{
+		Schema:    EpisodeViewsIndexV1,
+		Episode:   episode,
+		Purposes:  purposes,
+		Previous:  prevIndexRef.String(),
+		UpdatedAt: now.Format(time.RFC3339),
+	}
+	indexPayload, err := json.Marshal(nextIndex)
+	if err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	indexObj := store.Object{
+		Hash:          hashref.SumSHA256(indexPayload),
+		InterfaceHash: hashref.SumSHA256([]byte(EpisodeViewsIndexV1)),
+		SemanticID:    EpisodeViewsIndexV1,
+		Provenance:    episodeViewProvenance,
+		Payload:       indexPayload,
+	}
+	if err := d.store.PutObject(pctx, indexObj); err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	if err := d.store.CompareAndSetRegistryHead(pctx, indexHeadName, prevIndexRef, indexObj.Hash); err != nil {
+		return surface.A2UIViewRevision{}, hashref.HashRef{}, err
+	}
+	return rev, revObj.Hash, nil
+}
 
 // handleEpisodeViewsCommit serves POST /surface/episode-views.json?episode=<ep>.
 // It authenticates the episode's session credential (self-resolving so
@@ -124,120 +239,20 @@ func (d *Daemon) handleEpisodeViewsCommit(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, "InvalidView", err.Error(), http.StatusBadRequest)
 		return
 	}
-	if d.store == nil {
-		writeAPIError(w, "Unavailable", "world store is unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	d.humanMu.Lock()
-	defer d.humanMu.Unlock()
-
-	ctx, cancel := context.WithTimeout(r.Context(), d.commitBudget)
-	defer cancel()
-
-	// Load existing index (if any).
-	indexHeadName := episodeViewsIndexHead(episode)
-	prevIndexRef, hasIndex, err := d.store.GetRegistryHead(ctx, indexHeadName)
+	rev, revHash, err := d.persistEpisodeView(r.Context(), episode, view, "agent")
 	if err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	purposes := map[string]string{}
-	if hasIndex {
-		existingIdx, err := d.readEpisodeViewsIndexObject(ctx, episode, prevIndexRef)
-		if err != nil {
-			d.writeInternalError(w, r, err)
-			return
-		}
-		for k, v := range existingIdx.Purposes {
-			purposes[k] = v
-		}
-	}
-
-	// Enforce maximum distinct purposes per episode (8).
-	if _, exists := purposes[view.Purpose]; !exists && len(purposes) >= surface.MaxA2UIViewsPerEpisode {
-		writeAPIError(w, "ViewLimitExceeded", fmt.Sprintf("episode %s already has %d named views (cap %d)", episode, len(purposes), surface.MaxA2UIViewsPerEpisode), http.StatusBadRequest)
-		return
-	}
-
-	// Load previous revision for (episode, purpose), if any.
-	purposeHeadName := episodeViewPurposeHead(episode, view.Purpose)
-	prevPurposeRef, hasPurpose, err := d.store.GetRegistryHead(ctx, purposeHeadName)
-	if err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	var prevRev *surface.A2UIViewRevision
-	if hasPurpose {
-		loaded, err := d.readEpisodeViewRevisionObject(ctx, episode, view.Purpose, prevPurposeRef)
-		if err != nil {
-			d.writeInternalError(w, r, err)
-			return
-		}
-		prevRev = &loaded
-	}
-
-	now := time.Unix(d.approveNow(), 0).UTC()
-	rev, err := surface.NextA2UIViewRevision(episode, view, prevRev, now, "agent")
-	if err != nil {
-		writeAPIError(w, "InvalidView", err.Error(), http.StatusBadRequest)
-		return
-	}
-	revPayload, err := json.Marshal(rev)
-	if err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	revObj := store.Object{
-		Hash:          hashref.SumSHA256(revPayload),
-		InterfaceHash: hashref.SumSHA256([]byte(EpisodeViewRevisionV1)),
-		SemanticID:    EpisodeViewRevisionV1,
-		Provenance:    episodeViewProvenance,
-		Payload:       revPayload,
-	}
-	if err := d.store.PutObject(ctx, revObj); err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	if err := d.store.CompareAndSetRegistryHead(ctx, purposeHeadName, prevPurposeRef, revObj.Hash); err != nil {
-		if store.IsRegistryCASConflict(err) {
+		switch {
+		case errors.Is(err, errEpisodeViewStoreUnavailable):
+			writeAPIError(w, "Unavailable", "world store is unavailable", http.StatusServiceUnavailable)
+		case errors.Is(err, errEpisodeViewLimitExceeded):
+			writeAPIError(w, "ViewLimitExceeded", err.Error(), http.StatusBadRequest)
+		case errors.Is(err, errInvalidEpisodeView):
+			writeAPIError(w, "InvalidView", err.Error(), http.StatusBadRequest)
+		case store.IsRegistryCASConflict(err):
 			writeAPIError(w, "Conflict", "the episode view head changed while recording; try again", http.StatusConflict)
-			return
+		default:
+			d.writeInternalError(w, r, err)
 		}
-		d.writeInternalError(w, r, err)
-		return
-	}
-
-	purposes[view.Purpose] = revObj.Hash.String()
-	nextIndex := episodeViewsIndex{
-		Schema:    EpisodeViewsIndexV1,
-		Episode:   episode,
-		Purposes:  purposes,
-		Previous:  prevIndexRef.String(),
-		UpdatedAt: now.Format(time.RFC3339),
-	}
-	indexPayload, err := json.Marshal(nextIndex)
-	if err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	indexObj := store.Object{
-		Hash:          hashref.SumSHA256(indexPayload),
-		InterfaceHash: hashref.SumSHA256([]byte(EpisodeViewsIndexV1)),
-		SemanticID:    EpisodeViewsIndexV1,
-		Provenance:    episodeViewProvenance,
-		Payload:       indexPayload,
-	}
-	if err := d.store.PutObject(ctx, indexObj); err != nil {
-		d.writeInternalError(w, r, err)
-		return
-	}
-	if err := d.store.CompareAndSetRegistryHead(ctx, indexHeadName, prevIndexRef, indexObj.Hash); err != nil {
-		if store.IsRegistryCASConflict(err) {
-			writeAPIError(w, "Conflict", "the episode views index changed while recording; try again", http.StatusConflict)
-			return
-		}
-		d.writeInternalError(w, r, err)
 		return
 	}
 
@@ -246,7 +261,7 @@ func (d *Daemon) handleEpisodeViewsCommit(w http.ResponseWriter, r *http.Request
 		Episode:  episode,
 		Purpose:  rev.Purpose,
 		Revision: rev.Revision,
-		Ref:      revObj.Hash.String(),
+		Ref:      revHash.String(),
 		View:     rev,
 	})
 }
