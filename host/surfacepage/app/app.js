@@ -3464,9 +3464,537 @@
     return el;
   }
 
+  // ---------- Project Filter Bar, Pinned Projects, Quiet Projects Tray & Routine Scheduled Toggle ----------
+  const PINNED_PROJECTS_STORAGE_KEY = 'world.pinnedProjects.v1';
+  const HIDE_SCHEDULED_STORAGE_KEY = 'world.hideScheduled.v1';
+  const PROJECT_FILTER_ACTIVE_THRESHOLD = 4;
+  const PROJECT_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+  const ROUTINE_SCHEDULED_PREFIXES = Object.freeze(['docs-mission', 'mission-', 'heartbeat', 'ple-']);
+
+  function resolveStorage(storage) {
+    if (storage !== undefined) return storage;
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; }
+  }
+
+  function loadPinnedProjects(storage) {
+    const out = new Set();
+    const store = resolveStorage(storage);
+    if (!store || typeof store.getItem !== 'function') return out;
+    try {
+      const raw = store.getItem(PINNED_PROJECTS_STORAGE_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === 'string' && item.trim()) out.add(item.trim());
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function savePinnedProjects(pinned, storage) {
+    const store = resolveStorage(storage);
+    if (!store || typeof store.setItem !== 'function') return false;
+    try {
+      const list = [...new Set([...(pinned || [])].filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))].sort();
+      store.setItem(PINNED_PROJECTS_STORAGE_KEY, JSON.stringify(list));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function togglePinnedProject(pinned, projectId, storage) {
+    const next = new Set(pinned || []);
+    const id = typeof projectId === 'string' ? projectId.trim() : '';
+    if (!id) return next;
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    savePinnedProjects(next, storage);
+    return next;
+  }
+
+  function loadHideScheduled(storage) {
+    const store = resolveStorage(storage);
+    if (!store || typeof store.getItem !== 'function') return false;
+    try { return store.getItem(HIDE_SCHEDULED_STORAGE_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function saveHideScheduled(hide, storage) {
+    const store = resolveStorage(storage);
+    if (!store || typeof store.setItem !== 'function') return false;
+    try { store.setItem(HIDE_SCHEDULED_STORAGE_KEY, hide ? '1' : '0'); return true; } catch (_) { return false; }
+  }
+
+  function isLiveEpisodeState(s) {
+    if (!s || typeof s !== 'object') return false;
+    return Boolean(s.open?.sessionLive || s.sessionLive || agentStateOf(s) === 'working');
+  }
+
+  function isPendingEpisodeState(s, pendingEpisodes = new Set()) {
+    if (!s || typeof s !== 'object') return false;
+    const ep = typeof s.episode === 'string' ? s.episode : '';
+    return Boolean((ep && pendingEpisodes && pendingEpisodes.has(ep)) || agentStateOf(s) === 'blocked' || s.open?.state === 'pr-open');
+  }
+
+  function isFailedEpisodeState(s) {
+    if (!s || typeof s !== 'object') return false;
+    const st = s.open?.state || s.state || '';
+    return Boolean(
+      st === 'push-failed' || st === 'pr-failed' || st === 'ambiguous' || st === 'failed' ||
+      s.failed === true || s.lastRun?.failed === true
+    );
+  }
+
+  function isProtectedEpisodeState(s, pendingEpisodes = new Set()) {
+    return isLiveEpisodeState(s) || isPendingEpisodeState(s, pendingEpisodes) || isFailedEpisodeState(s);
+  }
+
+  function isRoutineScheduledEpisode(s) {
+    if (!s || typeof s !== 'object') return false;
+    if (s.scheduled === true || s.routine === true) return true;
+    const fields = [s.episode, s.title, s.label, s.id];
+    for (const raw of fields) {
+      if (typeof raw !== 'string') continue;
+      const lower = raw.trim().toLowerCase();
+      if (!lower) continue;
+      for (const prefix of ROUTINE_SCHEDULED_PREFIXES) {
+        if (lower.startsWith(prefix)) return true;
+      }
+    }
+    return false;
+  }
+
+  function shouldHideScheduledState(s, pendingEpisodes = new Set()) {
+    if (!s || typeof s !== 'object') return false;
+    if (s.kind === 'shared') return false;
+    if (isProtectedEpisodeState(s, pendingEpisodes)) return false;
+    return isRoutineScheduledEpisode(s);
+  }
+
+  function summarizeProjects(D, opts = {}) {
+    const pendingEpisodes = opts.pendingEpisodes instanceof Set ? opts.pendingEpisodes : new Set(opts.pendingEpisodes || []);
+    const pinned = opts.pinned instanceof Set ? opts.pinned : new Set(opts.pinned || []);
+    const hideScheduled = Boolean(opts.hideScheduled);
+    const recentWindowMs = Number.isFinite(opts.recentWindowMs) ? opts.recentWindowMs : PROJECT_RECENT_WINDOW_MS;
+    const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.parse(D?.now || '');
+    const lanes = Array.isArray(D?.lanes) ? D.lanes : [];
+    const activityUntil = D?.nowEdge?.activityUntil || {};
+
+    const rawRepos = Array.isArray(D?.repos) && D.repos.length
+      ? D.repos.filter(r => r && typeof r.id === 'string' && r.id.trim())
+      : [];
+
+    const specs = [];
+    const seenIds = new Set();
+    if (rawRepos.length) {
+      rawRepos.forEach((r, idx) => {
+        const id = r.id.trim();
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+        specs.push({
+          id,
+          name: (typeof r.name === 'string' && r.name.trim()) || (typeof r.label === 'string' && r.label.trim()) || id,
+          shared: r.shared || '',
+          accent: repoAccentFor(idx),
+        });
+      });
+    } else {
+      let idx = 0;
+      for (const lane of lanes) {
+        if (!lane || lane.draft || lane.apps || lane.key === APPS_KEY) continue;
+        const id = typeof lane.repo === 'string' && lane.repo.trim() ? lane.repo.trim() : '';
+        if (!id || seenIds.has(id)) continue;
+        seenIds.add(id);
+        specs.push({
+          id,
+          name: id,
+          shared: isSharedKey(lane.key) ? lane.key : '',
+          accent: repoAccentFor(idx++),
+        });
+      }
+    }
+
+    let activeCount = 0, pinnedCount = 0, quietCount = 0, scheduledHiddenTotal = 0;
+    const projects = specs.map(spec => {
+      const ownedLanes = lanes.filter(l => l && !l.draft && !l.apps && l.key !== APPS_KEY && (l.repo === spec.id || (spec.shared && l.key === spec.shared)));
+      let liveCount = 0, pendingCount = 0, failedCount = 0, recentCount = 0, scheduledHiddenCount = 0;
+      for (const lane of ownedLanes) {
+        for (const s of lane.states || []) {
+          const routineHide = shouldHideScheduledState(s, pendingEpisodes);
+          if (routineHide) scheduledHiddenCount++;
+          if (hideScheduled && routineHide) continue;
+          const live = isLiveEpisodeState(s);
+          const pending = isPendingEpisodeState(s, pendingEpisodes);
+          const failed = isFailedEpisodeState(s);
+          if (live) liveCount++;
+          if (pending) pendingCount++;
+          if (failed) failedCount++;
+          if (s.kind !== 'shared') {
+            const hasToolAct = Boolean(activityUntil[s.id]);
+            const ts = Date.parse(s.at || '');
+            const withinWindow = Number.isFinite(nowMs) && Number.isFinite(ts) && (nowMs - ts) <= recentWindowMs;
+            if (hasToolAct || withinWindow || (!Number.isFinite(nowMs) && s.kind === 'open')) {
+              recentCount++;
+            }
+          }
+        }
+      }
+      const isActive = liveCount > 0 || pendingCount > 0 || failedCount > 0 || recentCount > 0;
+      const isPinned = pinned.has(spec.id);
+      const status = (pendingCount > 0 || failedCount > 0) ? 'pending'
+        : liveCount > 0 ? 'live'
+        : recentCount > 0 ? 'recent'
+        : 'quiet';
+      if (isActive) activeCount++; else quietCount++;
+      if (isPinned) pinnedCount++;
+      scheduledHiddenTotal += scheduledHiddenCount;
+      return {
+        ...spec,
+        liveCount,
+        pendingCount,
+        failedCount,
+        recentCount,
+        scheduledHiddenCount,
+        isActive,
+        isPinned,
+        status,
+      };
+    });
+
+    return { projects, activeCount, pinnedCount, quietCount, scheduledHiddenTotal };
+  }
+
+  function filterProjectsAndModel(D, filterState = {}, opts = {}) {
+    const pendingEpisodes = opts.pendingEpisodes instanceof Set ? opts.pendingEpisodes : new Set(opts.pendingEpisodes || []);
+    const pinned = filterState.pinned instanceof Set ? filterState.pinned : new Set(filterState.pinned || []);
+    const hideScheduled = Boolean(filterState.hideScheduled);
+    const query = String(filterState.query || '').trim();
+    const qLower = query.toLowerCase();
+    const summary = summarizeProjects(D, { ...opts, pendingEpisodes, pinned, hideScheduled });
+
+    const requestedMode = filterState.mode;
+    const effectiveMode = (requestedMode === 'active' || requestedMode === 'pinned' || requestedMode === 'all')
+      ? requestedMode
+      : (summary.projects.length > PROJECT_FILTER_ACTIVE_THRESHOLD ? 'active' : 'all');
+
+    const projectById = new Map(summary.projects.map(p => [p.id, p]));
+    const focusedProject = filterState.focusedProject && projectById.has(filterState.focusedProject) ? filterState.focusedProject : '';
+
+    const matchesQuery = p => !qLower || p.id.toLowerCase().includes(qLower) || p.name.toLowerCase().includes(qLower);
+    const searched = summary.projects.filter(matchesQuery);
+
+    let visibleProjects = [];
+    let quietProjects = [];
+    if (effectiveMode === 'active') {
+      visibleProjects = searched.filter(p => p.isActive || p.id === focusedProject);
+      quietProjects = searched.filter(p => !p.isActive && p.id !== focusedProject);
+    } else if (effectiveMode === 'pinned') {
+      visibleProjects = searched.filter(p => p.isPinned || p.id === focusedProject);
+      quietProjects = [];
+    } else {
+      visibleProjects = searched;
+      quietProjects = [];
+    }
+
+    const includedProjectIds = focusedProject && (!qLower || matchesQuery(projectById.get(focusedProject)))
+      ? new Set([focusedProject])
+      : new Set(visibleProjects.map(p => p.id));
+
+    if (!D || !Array.isArray(D.lanes)) {
+      return { model: D, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled };
+    }
+
+    const filterByProject = summary.projects.length > 0;
+    const sharedToRepo = new Map();
+    for (const p of summary.projects) {
+      if (p.shared) sharedToRepo.set(p.shared, p.id);
+    }
+
+    const keptStateIds = new Set();
+    const keptLaneKeys = new Set();
+    const nextLanes = [];
+    for (const lane of D.lanes) {
+      if (!lane) continue;
+      if (lane.apps || lane.key === APPS_KEY || lane.draft) {
+        const states = Array.isArray(lane.states) ? lane.states : [];
+        nextLanes.push(lane);
+        keptLaneKeys.add(lane.key);
+        for (const s of states) if (s && s.id) keptStateIds.add(s.id);
+        continue;
+      }
+      const laneRepo = (typeof lane.repo === 'string' && lane.repo.trim()) || sharedToRepo.get(lane.key) || '';
+      if (filterByProject && laneRepo && !includedProjectIds.has(laneRepo)) {
+        continue;
+      }
+      const rawStates = Array.isArray(lane.states) ? lane.states : [];
+      const states = hideScheduled ? rawStates.filter(s => !shouldHideScheduledState(s, pendingEpisodes)) : rawStates;
+      if (hideScheduled && !isSharedKey(lane.key) && states.length === 0 && rawStates.length > 0) {
+        continue;
+      }
+      nextLanes.push(states === rawStates ? lane : { ...lane, states });
+      keptLaneKeys.add(lane.key);
+      for (const s of states) if (s && s.id) keptStateIds.add(s.id);
+    }
+
+    const nextRepos = Array.isArray(D.repos)
+      ? D.repos.filter(r => !filterByProject || (r && includedProjectIds.has(r.id)))
+      : D.repos;
+    const nextLinks = Array.isArray(D.links)
+      ? D.links.filter(k => k && keptStateIds.has(k.from) && keptStateIds.has(k.to))
+      : D.links;
+
+    let nextNowEdge = D.nowEdge;
+    if (D.nowEdge?.open?.live && Array.isArray(D.nowEdge.open.live)) {
+      const live = D.nowEdge.open.live.filter(sess => sess && (keptStateIds.has(sess.id) || (sess.lane && keptLaneKeys.has(sess.lane))));
+      nextNowEdge = { ...D.nowEdge, open: { ...D.nowEdge.open, live } };
+    }
+
+    const model = { ...D, repos: nextRepos, lanes: nextLanes, links: nextLinks, nowEdge: nextNowEdge };
+    return { model, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled };
+  }
+
+  function clearChildren(el) {
+    while (el && el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function buildProjectPillEl(doc, project, { focused = false, onFocus, onPin } = {}) {
+    const wrap = doc.createElement('span');
+    wrap.className = 'pfb-pill-wrap' + (focused ? ' is-focused' : '') + (project.isPinned ? ' is-pinned' : '');
+    wrap.setAttribute('data-pfb-project-wrap', project.id);
+
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pfb-pill';
+    btn.setAttribute('data-pfb-project', project.id);
+    btn.setAttribute('aria-pressed', String(Boolean(focused)));
+    btn.setAttribute('title', focused ? `Clear focus on ${project.name}` : `Focus ${project.name}`);
+
+    const dot = doc.createElement('span');
+    dot.className = `pfb-dot is-${project.status}`;
+    dot.setAttribute('aria-hidden', 'true');
+    btn.appendChild(dot);
+
+    const name = doc.createElement('span');
+    name.className = 'pfb-pill-name';
+    name.textContent = project.name;
+    btn.appendChild(name);
+
+    const badgeCount = project.pendingCount > 0 ? project.pendingCount : project.liveCount;
+    if (badgeCount > 0) {
+      const count = doc.createElement('span');
+      count.className = 'pfb-pill-count' + (project.pendingCount > 0 ? ' is-pending' : ' is-live');
+      count.textContent = String(badgeCount);
+      btn.appendChild(count);
+    }
+
+    if (typeof onFocus === 'function') {
+      btn.addEventListener('click', () => onFocus(project.id));
+    }
+
+    const pin = doc.createElement('button');
+    pin.type = 'button';
+    pin.className = 'pfb-pin' + (project.isPinned ? ' is-pinned' : '');
+    pin.setAttribute('data-pfb-pin', project.id);
+    pin.setAttribute('aria-pressed', String(Boolean(project.isPinned)));
+    pin.setAttribute('aria-label', project.isPinned ? `Unpin ${project.name}` : `Pin ${project.name}`);
+    pin.setAttribute('title', project.isPinned ? `Unpin ${project.name}` : `Pin ${project.name}`);
+    pin.textContent = project.isPinned ? '★' : '☆';
+    if (typeof onPin === 'function') {
+      pin.addEventListener('click', e => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        onPin(project.id);
+      });
+    }
+
+    wrap.appendChild(btn);
+    wrap.appendChild(pin);
+    return wrap;
+  }
+
+  function renderProjectFilterBar(container, doc, result, handlers = {}) {
+    if (!container || !doc || !result) return;
+    container._pfbHandlers = handlers;
+
+    let controls = container._pfbControls;
+    let modesWrap = container._pfbModes;
+    let searchInput = container._pfbSearchInput;
+    let schedBtn = container._pfbSchedBtn;
+    let quietSlot = container._pfbQuietSlot;
+    let pillsWrap = container._pfbPills;
+
+    if (!controls || controls.parentNode !== container) {
+      clearChildren(container);
+      controls = doc.createElement('div');
+      controls.className = 'pfb-controls';
+
+      modesWrap = doc.createElement('div');
+      modesWrap.className = 'pfb-modes';
+      modesWrap.setAttribute('role', 'group');
+      modesWrap.setAttribute('aria-label', 'Project scope');
+
+      const searchWrap = doc.createElement('label');
+      searchWrap.className = 'pfb-search-wrap';
+      searchInput = doc.createElement('input');
+      searchInput.type = 'search';
+      searchInput.id = 'project-filter-search';
+      searchInput.className = 'pfb-search';
+      searchInput.setAttribute('placeholder', 'Filter projects…');
+      searchInput.setAttribute('aria-label', 'Filter projects');
+      searchInput.setAttribute('autocomplete', 'off');
+      searchInput.setAttribute('spellcheck', 'false');
+      searchInput.addEventListener('input', () => {
+        container._pfbHandlers?.onSearch?.(searchInput.value);
+      });
+      searchInput.addEventListener('keydown', e => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && e.key === 'Escape' && searchInput.value) {
+          searchInput.value = '';
+          container._pfbHandlers?.onSearch?.('');
+        }
+      });
+      searchWrap.appendChild(searchInput);
+
+      schedBtn = doc.createElement('button');
+      schedBtn.type = 'button';
+      schedBtn.className = 'pfb-toggle-btn';
+      schedBtn.setAttribute('data-pfb-toggle-scheduled', '1');
+      schedBtn.addEventListener('click', () => {
+        container._pfbHandlers?.onToggleScheduled?.();
+      });
+
+      quietSlot = doc.createElement('div');
+      quietSlot.className = 'pfb-quiet-slot';
+
+      controls.appendChild(modesWrap);
+      controls.appendChild(searchWrap);
+      controls.appendChild(schedBtn);
+      controls.appendChild(quietSlot);
+
+      pillsWrap = doc.createElement('div');
+      pillsWrap.className = 'pfb-pills';
+      pillsWrap.setAttribute('role', 'group');
+      pillsWrap.setAttribute('aria-label', 'Projects');
+
+      container.appendChild(controls);
+      container.appendChild(pillsWrap);
+
+      container._pfbControls = controls;
+      container._pfbModes = modesWrap;
+      container._pfbSearchInput = searchInput;
+      container._pfbSchedBtn = schedBtn;
+      container._pfbQuietSlot = quietSlot;
+      container._pfbPills = pillsWrap;
+    }
+
+    // 1. Mode pills: Active, Pinned, All
+    clearChildren(modesWrap);
+    const modeDefs = [
+      ['active', 'Active', result.summary.activeCount],
+      ['pinned', 'Pinned', result.summary.pinnedCount],
+      ['all', 'All', result.summary.projects.length],
+    ];
+    for (const [modeId, label, count] of modeDefs) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pfb-mode-btn';
+      btn.setAttribute('data-pfb-mode', modeId);
+      btn.setAttribute('aria-pressed', String(result.effectiveMode === modeId));
+      const lbl = doc.createElement('span');
+      lbl.textContent = label;
+      const cnt = doc.createElement('span');
+      cnt.className = 'pfb-mode-count';
+      cnt.textContent = String(count);
+      btn.appendChild(lbl);
+      btn.appendChild(cnt);
+      btn.addEventListener('click', () => {
+        container._pfbHandlers?.onMode?.(modeId);
+      });
+      modesWrap.appendChild(btn);
+    }
+
+    // 2. Sync search input without disturbing focus
+    if (doc.activeElement !== searchInput && searchInput.value !== result.query) {
+      searchInput.value = result.query;
+    }
+
+    // 3. Hide routine scheduled runs toggle
+    schedBtn.setAttribute('aria-pressed', String(Boolean(result.hideScheduled)));
+    schedBtn.textContent = result.summary.scheduledHiddenTotal > 0
+      ? `Hide scheduled (${result.summary.scheduledHiddenTotal})`
+      : 'Hide scheduled';
+
+    // 4. Collapsible Quiet projects (N) tray
+    const wasQuietOpen = Boolean(quietSlot._pfbQuietDetails && quietSlot._pfbQuietDetails.open);
+    clearChildren(quietSlot);
+    quietSlot._pfbQuietDetails = null;
+    if (result.effectiveMode === 'active' && result.quietProjects.length > 0) {
+      const details = doc.createElement('details');
+      details.className = 'pfb-quiet';
+      details.setAttribute('data-pfb-quiet', '1');
+      if (wasQuietOpen) details.open = true;
+
+      const summaryEl = doc.createElement('summary');
+      summaryEl.className = 'pfb-quiet-summary';
+      summaryEl.textContent = `Quiet projects (${result.quietProjects.length})`;
+      details.appendChild(summaryEl);
+
+      const tray = doc.createElement('div');
+      tray.className = 'pfb-quiet-tray';
+      for (const qp of result.quietProjects) {
+        tray.appendChild(buildProjectPillEl(doc, qp, {
+          focused: qp.id === result.focusedProject,
+          onFocus: id => container._pfbHandlers?.onFocusProject?.(id),
+          onPin: id => container._pfbHandlers?.onTogglePin?.(id),
+        }));
+      }
+      details.appendChild(tray);
+      quietSlot.appendChild(details);
+      quietSlot._pfbQuietDetails = details;
+    }
+
+    // 5. Per-project pills
+    clearChildren(pillsWrap);
+    if (result.visibleProjects.length > 0) {
+      for (const proj of result.visibleProjects) {
+        pillsWrap.appendChild(buildProjectPillEl(doc, proj, {
+          focused: proj.id === result.focusedProject,
+          onFocus: id => container._pfbHandlers?.onFocusProject?.(id),
+          onPin: id => container._pfbHandlers?.onTogglePin?.(id),
+        }));
+      }
+    } else {
+      const empty = doc.createElement('span');
+      empty.className = 'pfb-empty';
+      empty.textContent = result.effectiveMode === 'pinned'
+        ? 'No pinned projects yet'
+        : result.query
+          ? `No projects matching "${result.query}"`
+          : 'No active projects right now';
+      pillsWrap.appendChild(empty);
+
+      const reset = doc.createElement('button');
+      reset.type = 'button';
+      reset.className = 'pfb-reset-btn';
+      reset.setAttribute('data-pfb-reset', '1');
+      reset.textContent = 'Show all';
+      reset.addEventListener('click', () => {
+        container._pfbHandlers?.onReset?.();
+      });
+      pillsWrap.appendChild(reset);
+    }
+  }
+
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
-    VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview };
+    VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
+    projectFilter: {
+      PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
+      loadPinnedProjects, savePinnedProjects, togglePinnedProject, loadHideScheduled, saveHideScheduled,
+      isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState,
+      summarizeProjects, filterProjectsAndModel, renderProjectFilterBar,
+    } };
   if (typeof document === 'undefined') return;
 
   // ================= The page =================
@@ -3744,7 +4272,7 @@
       }
     }
   }
-  function currentAppsCatalog() { return appsCatalogOf(D, APPS); }
+  function currentAppsCatalog() { return appsCatalogOf(unfilteredModel || D, APPS); }
   function renderAppsSpace() {
     const space = $('apps-space');
     if (!space) return;
@@ -3766,7 +4294,7 @@
       badge.textContent = String(cat.length);
       badge.classList.toggle('has-live', live);
     }
-    window.WorldComposer?.setApps?.(cat, D?.repos || []);
+    window.WorldComposer?.setApps?.(cat, (unfilteredModel || D)?.repos || []);
     if (appsViewActive()) renderAppsSpace();
     renderHeadAppsDock();
   }
@@ -3774,16 +4302,91 @@
     try { const r = await getJSON('/surface/apps.json'); APPS = r.ok && r.body && Array.isArray(r.body.apps) ? r.body.apps : []; } catch (_) { APPS = []; }
     syncAppsUI();
   }
+  let unfilteredModel = null, lastProjectFilterResult = null;
+  const projectFilterState = {
+    mode: 'auto',
+    query: '',
+    focusedProject: '',
+    pinned: loadPinnedProjects(),
+    hideScheduled: loadHideScheduled(),
+  };
+  function syncProjectFilterBarVisibility(viewName) {
+    const bar = $('project-filter-bar');
+    if (!bar) return;
+    const v = viewName || $('stage')?.dataset.view || '';
+    const hasProjects = Boolean(lastProjectFilterResult && lastProjectFilterResult.summary.projects.length > 0);
+    const show = Boolean(unfilteredModel && hasProjects && st.d === 0 && (v === 'timeline' || v === 'heads' || v === 'turning'));
+    const changed = bar.hidden === show;
+    bar.hidden = !show;
+    if (changed && T) {
+      fit();
+      if (camera.active) camera.update();
+    }
+  }
+  function syncProjectFilterBar() {
+    const bar = $('project-filter-bar');
+    if (!bar || !lastProjectFilterResult) {
+      syncProjectFilterBarVisibility();
+      return;
+    }
+    renderProjectFilterBar(bar, document, lastProjectFilterResult, {
+      onMode: mode => {
+        projectFilterState.mode = mode;
+        projectFilterState.focusedProject = '';
+        reapplyProjectFilter();
+      },
+      onSearch: q => {
+        projectFilterState.query = q;
+        reapplyProjectFilter();
+      },
+      onFocusProject: id => {
+        projectFilterState.focusedProject = projectFilterState.focusedProject === id ? '' : id;
+        reapplyProjectFilter();
+      },
+      onTogglePin: id => {
+        projectFilterState.pinned = togglePinnedProject(projectFilterState.pinned, id);
+        reapplyProjectFilter();
+      },
+      onToggleScheduled: () => {
+        projectFilterState.hideScheduled = !projectFilterState.hideScheduled;
+        saveHideScheduled(projectFilterState.hideScheduled);
+        reapplyProjectFilter();
+      },
+      onReset: () => {
+        projectFilterState.mode = 'all';
+        projectFilterState.query = '';
+        projectFilterState.focusedProject = '';
+        reapplyProjectFilter();
+      },
+    });
+    syncProjectFilterBarVisibility();
+  }
+  function applyFilteredModel() {
+    lastProjectFilterResult = filterProjectsAndModel(unfilteredModel, projectFilterState, {
+      pendingEpisodes: pendingEpisodeSet(),
+    });
+    // Apps on top, the episodes that ran them right under, then each repo: the order is fixed, not a setting.
+    T = adaptModel(lastProjectFilterResult.model, { group: 'app' });
+    ({ D, LANES, N, parents, kids, SH, NS, TT, LX, MAXU, STEPS, TNOW, NOW_D, quiet, LY, ROWS, nameOf, laneTitle, glyphOf, glyphOfNode, lastStep, lastState } = T);
+    headModelCache = null;
+    measureStops();
+    computeXS(view.u);
+    syncProjectFilterBar();
+  }
+  function reapplyProjectFilter() {
+    if (!unfilteredModel) return;
+    applyFilteredModel();
+    if (st.focus && !N[st.focus]) st.focus = defaultFocus();
+    renderTimeline(true);
+    repaintHeadTriage();
+    if (camera.active) camera.update();
+  }
   function setModel(m) {
     updateArrivals(m);
     showRecentCalls(m);
     recordedModel = m;
-    const laned = withApps(drafts.project(m), APPS);
-    // Apps on top, the episodes that ran them right under, then each repo: the order is fixed, not a setting.
-    T = adaptModel(laned, { group: 'app' });
-    ({ D, LANES, N, parents, kids, SH, NS, TT, LX, MAXU, STEPS, TNOW, NOW_D, quiet, LY, ROWS, nameOf, laneTitle, glyphOf, glyphOfNode, lastStep, lastState } = T);
-    measureStops();
-    computeXS(view.u);
+    unfilteredModel = withApps(drafts.project(m), APPS);
+    applyFilteredModel();
     syncAppsUI();
   }
   function measureMini(width) {
@@ -3797,6 +4400,7 @@
   const setView = v => {
     $('stage').dataset.view = v;
     if (v === 'brane' || v === 'apps' || !T) { showHeadRibbon(false); placeNow(false); }
+    syncProjectFilterBarVisibility(v);
   };
 
   const isBreak = i => breakAt(TT, i);
@@ -4056,6 +4660,7 @@
     if (heads) timelineAnchor = '';
     camera.turn(heads, id, {instant:instant || wasStack && heads, keyboard, frameNode});
     if (!heads && !camera.active) { setView('timeline'); $('L0').inert = false; }
+    syncProjectFilterBarVisibility(heads ? 'heads' : 'timeline');
     if ($('stage').classList.contains('head-return')) {
       const face = faceFor(st.focus)?.getBoundingClientRect();
       const flight = animateStack(face, true);
@@ -6295,6 +6900,7 @@
   async function loadRequests() {
     try { REQS = (await getJSON('/surface/requests.json')).body; } catch (_) { REQS = null; }
     showFinishRequests(true);
+    if (unfilteredModel) reapplyProjectFilter();
     const n = notifications(REQS, seenIds, notifyPermission());
     seenIds = n.seen;
     n.notes.forEach(x => { const note = new Notification(x.title, { body: x.body, tag: x.tag }); note.onclick = () => { window.focus(); location.assign(x.href); }; });
@@ -7649,6 +8255,7 @@
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.closest?.('dialog, #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
     if (e.target.closest?.('.camera-angles') && k === 'Enter') return;
+    if (e.target.closest?.('#project-filter-bar') && (k === 'Enter' || k === ' ')) return;
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
     if (e.target.matches?.('.stack-body, [role=tabpanel]') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
