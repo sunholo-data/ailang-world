@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -16,7 +17,8 @@ import (
 func TestPackageScopedDispatch(t *testing.T) {
 	bin := realToolBin(t)
 	const ep, write, lead = "ep1", broker.EffectWorkspaceWrite, broker.WorkspaceScope
-	for _, name := range []string{"module-root", "reservation-recheck", "worker-and-lead", "no-process-handler"} {
+	for _, name := range []string{"module-root", "reservation-recheck", "worker-and-lead", "no-process-handler",
+		"scope-mismatch", "episode-root-changed", "unlinked-worktree", "nested-reservation"} {
 		t.Run(name, func(t *testing.T) {
 			ok := func(err error) {
 				t.Helper()
@@ -46,7 +48,11 @@ func TestPackageScopedDispatch(t *testing.T) {
 			grant := func(scope string) broker.Capability {
 				return broker.Capability{Effect: write, Scope: scope, Budget: 1, ExpiresAt: 2}
 			}
-			for _, dir := range []string{"packages/a", "packages/b"} {
+			dirs := []string{"packages/a", "packages/b"}
+			if name == "nested-reservation" {
+				dirs = append(dirs, "packages/a/nested")
+			}
+			for _, dir := range dirs {
 				r, err := broker.ReviewPackageReservation(wt, "package:"+dir, wt)
 				ok(err)
 				row, _, err := r.Create()
@@ -73,9 +79,49 @@ func TestPackageScopedDispatch(t *testing.T) {
 					t.Fatalf("mutation refusal = %v, launches = %d, want scoped refusal %q and %d launches", err, got, reason, count)
 				}
 			}
+			checkLedger := func(g broker.Capability, handlers broker.Registry, want int) error {
+				t.Helper()
+				st, err := store.Open(f.db)
+				ok(err)
+				defer st.Close()
+				s := broker.NewSession(st, ep, []broker.Capability{g}, handlers)
+				_, ref, invokeErr := s.Invoke(ctx, broker.EffectRequest{Effect: g.Effect, Scope: g.Scope, Cost: 1}, nil)
+				spend, err := st.EffectSpend(ctx, ep)
+				ok(err)
+				receipts, err := st.EpisodeEffectReceipts(ctx, ep, 2)
+				ok(err)
+				if len(spend) != want || len(receipts) != want || spend[store.EffectKey{Effect: g.Effect, Scope: g.Scope}] != int64(want) ||
+					s.CapabilitySnapshot(0).Grants()[0].Budget != g.Budget-int64(want) {
+					t.Fatalf("want %d durable intents and debits: spend=%v receipts=%+v", want, spend, receipts)
+				}
+				if want == 1 && (receipts[0].EffectOutcome == nil || receipts[0].EffectOutcome.Status != "failed" || ref.IsZero() || receipts[0].EffectOutcome.RecordRef != ref) {
+					t.Fatalf("admitted refusal must retain its failed outcome: %+v", receipts[0])
+				}
+				return invokeErr
+			}
 			switch name {
 			case "module-root":
 				denied(call(reg, a, "packages/a/x.ail", "changed"), "module-root", 0)
+				// Bridge the enabled broker ledger to the staged package handler while the selector is closed.
+				handlers := broker.Registry{write: broker.HandlerFunc(func(_ context.Context, _ broker.EffectRequest, _ []byte) ([]byte, error) {
+					return nil, call(reg, a, "packages/a/x.ail", "changed")
+				})}
+				denied(checkLedger(grant(lead), handlers, 1), "module-root", 0)
+			case "scope-mismatch":
+				denied(call(reg, b, "packages/a/x.ail", "escaped"), "scope-mismatch", 0)
+			case "episode-root-changed":
+				w.root = f.outside
+				replacement := filepath.Join(w.root, ep)
+				mkdirs(t, replacement)
+				writeFile(t, filepath.Join(replacement, ".git"), "gitdir: fixture\n")
+				denied(call(reg, a, "packages/a/x.ail", "escaped"), "worktree", 0)
+			case "unlinked-worktree":
+				ok(os.Remove(filepath.Join(wt, ".git")))
+				denied(call(reg, a, "packages/a/x.ail", "escaped"), "worktree", 0)
+			case "nested-reservation":
+				path := "packages/a/nested/x.ail"
+				denied(call(reg, a, path, "escaped"), "nested-package", 0)
+				want[path] = "before"
 			case "reservation-recheck":
 				ok(call(reg, a, "packages/a/x.ail", "first"))
 				setVersion(t, d.credentialsPath, "UPDATE package_reservations SET root_ino = '0' WHERE scope = 'package:packages/a'")
@@ -102,6 +148,10 @@ func TestPackageScopedDispatch(t *testing.T) {
 			case "no-process-handler":
 				if strings.Join(registryNames(reg), ",") != "Ailang.Discover,Workspace.Delete,Workspace.Read,Workspace.Write" || countLines(t, launches) != 0 {
 					t.Fatalf("worker registry exposed process or collect handlers, or launched: %v", registryNames(reg))
+				}
+				process := broker.Capability{Effect: broker.EffectWorkspaceExecLong, Scope: lead, Budget: 1, ExpiresAt: 2}
+				if err := checkLedger(process, reg, 0); err == nil || err.Error() != fmt.Sprintf("broker: no handler registered for %q", process.Effect) {
+					t.Fatalf("pre-dispatch refusal must report the missing handler: %v", err)
 				}
 			}
 			for path, content := range want {

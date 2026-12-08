@@ -20,8 +20,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
 	"github.com/sunholo-data/ailang-world/host/hashref"
@@ -303,7 +305,7 @@ func (c *Coordinator) composeEffectOutput(finishCtx context.Context, interp hash
 // dispatchEffectful runs an effectful descriptor's invocation. The caller
 // holds the episode lock and bound the descriptor over seeded grants.
 func (c *Coordinator) dispatchEffectful(ctx context.Context, surface Surface, id, episodeID string, input []byte,
-	bound *transitionreg.Bound, d transitionreg.Descriptor, grants []broker.Capability) (Result, error) {
+	bound *transitionreg.Bound, d transitionreg.Descriptor, grants []broker.Capability, registryRef hashref.HashRef) (Result, error) {
 	// R8: every declared effect must have a handler in this binder, decided
 	// before any effect — or the plan — runs.
 	if missing := bound.Unhandled(); len(missing) != 0 {
@@ -329,7 +331,7 @@ func (c *Coordinator) dispatchEffectful(ctx context.Context, surface Surface, id
 		if err != nil {
 			return Result{}, err
 		}
-		return c.commitEffectInvocation(ctx, surface, id, episodeID, d, input, outBytes, outObj, pl.Canonical, nil, now, nil)
+		return c.commitEffectInvocation(ctx, surface, id, episodeID, d, input, outBytes, outObj, pl.Canonical, registryRef, nil, now, nil)
 	}
 
 	hctx, cancelHandler := context.WithTimeout(ctx, handlerBudget(ctx))
@@ -373,7 +375,7 @@ func (c *Coordinator) dispatchEffectful(ctx context.Context, surface Surface, id
 	}
 	pctx, cancelPost := detached(ctx, PostEffectBudget)
 	defer cancelPost()
-	res, err := c.commitEffectInvocation(pctx, surface, id, episodeID, d, input, outBytes, outObj, pl.Canonical, records, now, packet)
+	res, err := c.commitEffectInvocation(pctx, surface, id, episodeID, d, input, outBytes, outObj, pl.Canonical, registryRef, records, now, packet)
 	if err != nil {
 		return unrecorded(err)
 	}
@@ -387,7 +389,7 @@ func (c *Coordinator) dispatchEffectful(ctx context.Context, surface Surface, id
 func (c *Coordinator) commitEffectInvocation(
 	ctx context.Context, surface Surface, id, episodeID string,
 	d transitionreg.Descriptor, input, outBytes []byte, outObj map[string]any,
-	planCanonical []byte, records []hashref.HashRef, now int64, packet *store.Object,
+	planCanonical []byte, registryRef hashref.HashRef, records []hashref.HashRef, now int64, packet *store.Object,
 ) (Result, error) {
 	c.commitMu.Lock()
 	defer c.commitMu.Unlock()
@@ -395,7 +397,7 @@ func (c *Coordinator) commitEffectInvocation(
 	if err != nil {
 		return Result{}, err
 	}
-	p := planEffectInvocation(world, surface, id, episodeID, d, input, outBytes, planCanonical, records, now)
+	p := planEffectInvocation(world, surface, id, episodeID, d, input, outBytes, planCanonical, records, now, registryRef)
 	if packet != nil {
 		p = withPacket(p, *packet)
 	}
@@ -414,6 +416,10 @@ type ReplayBinderFor func(grants []broker.Capability, records []hashref.HashRef)
 // output must equal the committed output byte for byte. It returns the
 // replayed output bytes.
 func (c *Coordinator) Replay(ctx context.Context, invocationID string, open ReplayBinderFor) ([]byte, error) {
+	return c.replay(ctx, invocationID, open, nil)
+}
+
+func (c *Coordinator) replay(ctx context.Context, invocationID string, open ReplayBinderFor, archive *transitionreg.StoreReader) ([]byte, error) {
 	diverged := func(stage, format string, args ...any) error {
 		return &ReplayDivergenceError{InvocationID: invocationID, Stage: stage, Reason: fmt.Sprintf(format, args...)}
 	}
@@ -470,12 +476,21 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 		return nil, diverged("record", "interpreter ref: %v", err)
 	}
 
+	declared := planRequirements(recordedPlan)
+	selector := slices.ContainsFunc(declared, func(r transitionreg.EffectRequirement) bool { return r.Scope == approval.WorktreeFileScope })
+	if selector {
+		if archive == nil {
+			return nil, diverged("plan", "file selector replay is disabled")
+		}
+		if err := verifyArchivedDescriptor(ctx, archive, rec, recordedPlan); err != nil {
+			return nil, diverged("plan", "%v", err)
+		}
+	}
 	// (1) the plan phase reproduces the recorded plan object.
 	planOut, err := c.runPhase(ctx, c.planBudget, interp, src, phaseInput{Phase: "plan", Args: input})
 	if err != nil {
 		return nil, err
 	}
-	declared := planRequirements(recordedPlan)
 	pl, err := parsePlan(planOut, declared)
 	if err != nil {
 		return nil, err
@@ -500,6 +515,12 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 		if err != nil {
 			return nil, diverged("effects", "effect record %d: %v", i, err)
 		}
+		if selector {
+			if err := validateReplayFileTarget(pl.Effects[i], er); err != nil {
+				return nil, diverged("effects", "%v", err)
+			}
+			declared[i].Scope = er.Scope
+		}
 		refs[i] = hashref.MustParse(text)
 		if key := (store.EffectKey{Effect: er.Effect, Scope: er.Scope}); !seeded[key] {
 			seeded[key] = true
@@ -516,7 +537,12 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 	}
 	var results []EffectResult
 	for i, e := range pl.Effects {
-		res, ref, _, err := requestEffect(ctx, inv, e, rc.Intent.LogicalTime)
+		var target requester = inv
+		if selector {
+			e.Requirement.Scope = declared[i].Scope
+			target = selectorReplayRequest{inv, c.cfg.Store}
+		}
+		res, ref, _, err := requestEffect(ctx, target, e, rc.Intent.LogicalTime)
 		if err != nil {
 			return nil, diverged("effects", "effect %s: %v", e.ID, err)
 		}

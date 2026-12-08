@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sunholo-data/ailang-world/host/hashref"
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 // Manifest is one descriptor's authority envelope, copied out of the registry.
@@ -173,6 +174,22 @@ func (b *BoundInvoker) requestFileSelector(ctx context.Context, req EffectReques
 		return nil, hashref.HashRef{}, err
 	}
 	return b.s.invokeResolved(ctx, req, payload)
+}
+
+// ReplayFileSelector consumes archived selector evidence on a replay-only ledger.
+func (b *BoundInvoker) ReplayFileSelector(ctx context.Context, req EffectRequest, payload []byte,
+	readRequest func(context.Context, hashref.HashRef) (store.Object, bool, error),
+) ([]byte, hashref.HashRef, error) {
+	if b.s.mode != Replay || readRequest == nil {
+		return nil, hashref.HashRef{}, fmt.Errorf("broker: file selector replay requires an archive reader and replay session")
+	}
+	if err := b.checkDeclared(req); err != nil {
+		return nil, hashref.HashRef{}, err
+	}
+	b.s.mu.Lock()
+	defer b.s.mu.Unlock()
+	_, decision := b.s.decide(req)
+	return b.s.invokeReplay(ctx, req, decision, payload, readRequest)
 }
 
 func (b *BoundInvoker) bindFileSelector(req EffectRequest, grants []Capability) (EffectRequest, error) {

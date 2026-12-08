@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -36,6 +37,26 @@ func TestPackageScopeDescriptorShape(t *testing.T) {
 func TestPackageStagedSelectorDispatch(t *testing.T) {
 	const write, pkg, payload = EffectWorkspaceWrite, "package:packages/a-b_0", `{"path":"packages/a-b_0/x.ail"}`
 	selector := EffectRequest{write, worktreeFileScope, 1, 10}
+	t.Run("replay-mode", func(t *testing.T) {
+		st, ctx := openTestStore(t), boundedTestContext(t)
+		grants := []Capability{{write, pkg, 20, 2}}
+		reg := Registry{write: HandlerFunc(func(context.Context, EffectRequest, []byte) ([]byte, error) {
+			return []byte("written"), nil
+		})}
+		_, recorded, err := NewSession(st, "replay-mode", grants, reg).invokeResolved(ctx, EffectRequest{write, pkg, 1, 10}, []byte(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay := NewReplaySession(st, grants, nil, []hashref.HashRef{recorded})
+		bound, err := replay.Bind(Manifest{"ailang-write", Requirement{write, worktreeFileScope, 0}, []Requirement{{write, worktreeFileScope, 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, ref, err := bound.requestFileSelector(ctx, selector, []byte(payload))
+		if err == nil || err.Error() != "broker: staged file selector requires a live session" || out != nil || !ref.IsZero() || replay.next != 0 || replay.epoch != 0 {
+			t.Fatalf("replay selector must refuse before consuming a record: out=%q ref=%v err=%v next=%d epoch=%d", out, ref, err, replay.next, replay.epoch)
+		}
+	})
 	for _, arm := range []struct {
 		name, scope  string
 		budget, want int64

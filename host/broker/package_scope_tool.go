@@ -50,6 +50,19 @@ var packageFileKeys = map[string][]string{
 	"delete": {"op", "path"},
 }
 
+// scopedRemainderKey carries a per-dispatch evidence slot across Handler.Execute.
+type scopedRemainderKey struct{}
+
+// selectorTarget reads the original target for a successful worktree handler.
+func selectorTarget(payload []byte) string {
+	fields, err := decodeExecLongObject(payload)
+	var path string
+	if err != nil || json.Unmarshal(fields["path"], &path) != nil {
+		return ""
+	}
+	return path
+}
+
 // Execute gives the staged adapter the broker's bounded failure line.
 func (s *packageScopeTool) Execute(ctx context.Context, req EffectRequest, payload []byte) ([]byte, error) {
 	raw, err := s.execute(ctx, req.Effect, payload)
@@ -103,7 +116,12 @@ func (s *packageScopeTool) execute(ctx context.Context, effect string, payload [
 	if err != nil {
 		return nil, err
 	}
-	return h.policyTool(ctx, body)
+	raw, err := h.policyTool(ctx, body)
+	if resolved, ok := ctx.Value(scopedRemainderKey{}).(*string); ok && err == nil {
+		// Record a completed child's frame before classifying its reply.
+		*resolved = remainder
+	}
+	return raw, err
 }
 
 func (s *packageScopeTool) scopedHandler(ctx context.Context) (*AilangToolHandler, error) {

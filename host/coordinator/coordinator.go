@@ -385,7 +385,7 @@ func (c *Coordinator) dispatch(ctx context.Context, call Call) (Result, error) {
 		return Result{}, err
 	}
 	if len(d.DeclaredEffects) != 0 {
-		res, err := c.dispatchEffectful(ctx, call.Surface, id, call.EpisodeID, input, bound, d, grants)
+		res, err := c.dispatchEffectful(ctx, call.Surface, id, call.EpisodeID, input, bound, d, grants, call.Request.Registry.Head)
 		if err != nil {
 			return Result{}, err
 		}

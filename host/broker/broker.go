@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -187,16 +188,21 @@ func (s *Session) invoke(
 	if s.mode != Replay && IsReservedGrantScope(req.Scope) {
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: reserved scope %q is disabled for live invocation", req.Scope)
 	}
-	return s.invokeResolved(ctx, req, payload)
+	return s.invokeEffect(ctx, req, payload, "")
 }
 
+// invokeResolved is the staged selector entry with an already concrete request.
 func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload []byte) (result []byte, recordRef hashref.HashRef, err error) {
+	return s.invokeEffect(ctx, req, payload, worktreeFileScope)
+}
+
+func (s *Session) invokeEffect(ctx context.Context, req EffectRequest, payload []byte, selector string) (result []byte, recordRef hashref.HashRef, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	grantIndex, decision := s.decide(req)
 	if s.mode == Replay {
-		return s.invokeReplay(ctx, req, decision)
+		return s.invokeReplay(ctx, req, decision, nil, nil)
 	}
 	requestObj := requestObject(req, payload)
 	requestRef := requestObj.Hash
@@ -205,10 +211,15 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		budgetBefore = s.grants[grantIndex].Budget
 	}
 	if !decision.Allowed {
+		if selector != "" {
+			if err := s.store.PutObject(ctx, requestObj); err != nil {
+				return nil, hashref.HashRef{}, fmt.Errorf("broker: put effect request: %w", err)
+			}
+		}
 		rec := EffectRecord{
 			Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 			BudgetBefore: budgetBefore, BudgetAfter: budgetBefore,
-			Denial: decision.Label, RequestRef: requestRef,
+			Denial: decision.Label, RequestRef: requestRef, Selector: selector,
 		}
 		ref, putErr := s.putRecord(ctx, rec)
 		if putErr != nil {
@@ -271,7 +282,15 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: append effect intent: %w", err)
 	}
 	s.debitGrant(grantIndex, decision.Remaining)
-	result, err = handler.Execute(ctx, req, payload)
+	var remainder string
+	handlerCtx := ctx
+	if selector != "" && req.Scope != WorkspaceScope {
+		handlerCtx = context.WithValue(ctx, scopedRemainderKey{}, &remainder)
+	}
+	result, err = handler.Execute(handlerCtx, req, payload)
+	if selector != "" && req.Scope == WorkspaceScope && err == nil {
+		remainder = selectorTarget(payload)
+	}
 	// The handler has run. Every write below records an effect that already
 	// happened, so it runs on a detached context with its own bound
 	// (postDispatchContext): an expired or cancelled caller context can never
@@ -320,6 +339,7 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 			Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 			BudgetBefore: budgetBefore, BudgetAfter: decision.Remaining,
 			Allowed: true, Failed: true, RequestRef: requestRef, Failure: reason,
+			Selector: selector, ResolvedRemainder: remainder,
 		}
 		ref, putErr := s.putRecord(post, rec)
 		if putErr != nil {
@@ -344,6 +364,7 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 		BudgetBefore: budgetBefore, BudgetAfter: decision.Remaining, Allowed: true,
 		RequestRef: requestRef, ResultRef: resultObj.Hash,
+		Selector: selector, ResolvedRemainder: remainder,
 	}
 	recordRef, err = s.putRecord(post, rec)
 	if err != nil {
@@ -429,6 +450,8 @@ func (s *Session) invokeReplay(
 	ctx context.Context,
 	req EffectRequest,
 	decision Decision,
+	payload []byte,
+	readRequest func(context.Context, hashref.HashRef) (store.Object, bool, error),
 ) ([]byte, hashref.HashRef, error) {
 	index := s.next
 	if index >= len(s.replay) {
@@ -448,6 +471,24 @@ func (s *Session) invokeReplay(
 	rec, err := DecodeRecord(obj.Payload)
 	if err != nil {
 		return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: err.Error()}
+	}
+	if readRequest != nil {
+		if obj.Hash != recordRef || hashref.SumSHA256(obj.Payload) != recordRef ||
+			obj.InterfaceHash != hashref.SumSHA256([]byte(EffectRecordV1)) || rec.Selector != worktreeFileScope {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "invalid selector effect record"}
+		}
+		want := requestObject(req, payload)
+		original, ok, err := readRequest(ctx, rec.RequestRef)
+		if err != nil || !ok {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request object unavailable"}
+		}
+		if original.SemanticID != want.SemanticID || original.InterfaceHash != want.InterfaceHash {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request object identity mismatch"}
+		}
+		if original.Hash != rec.RequestRef || hashref.SumSHA256(original.Payload) != rec.RequestRef ||
+			rec.RequestRef != want.Hash || !bytes.Equal(original.Payload, want.Payload) {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request ref or bytes mismatch"}
+		}
 	}
 	grantIndex, _ := s.decide(req)
 	expectedBudget := int64(0)
@@ -476,6 +517,10 @@ func (s *Session) invokeReplay(
 		}
 		if !ok {
 			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "result object is missing"}
+		}
+		if readRequest != nil && (resultObj.SemanticID != EffectResultV1 || resultObj.InterfaceHash != hashref.SumSHA256([]byte(EffectResultV1)) ||
+			resultObj.Hash != rec.ResultRef || hashref.SumSHA256(resultObj.Payload) != rec.ResultRef) {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "invalid selector result object"}
 		}
 		s.debitGrant(grantIndex, decision.Remaining)
 		s.next++
