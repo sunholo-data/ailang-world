@@ -72,9 +72,12 @@ type storeFile struct {
 // Store provides thread-safe, atomically persisted access to standing schedules
 // and their rolling multi-window quota ledger.
 type Store struct {
-	mu   sync.RWMutex
-	path string
-	data storeFile
+	mu          sync.Mutex
+	path        string
+	data        storeFile
+	fileLoaded  bool
+	fileModTime time.Time
+	fileSize    int64
 }
 
 // Open loads an existing schedules.json or initializes an empty in-memory store
@@ -90,29 +93,75 @@ func Open(path string) (*Store, error) {
 	if path == "" {
 		return s, nil
 	}
-	raw, err := os.ReadFile(path)
+	if err := s.loadLocked(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) loadLocked() error {
+	info, err := os.Stat(s.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return s, nil
+			s.fileLoaded = false
+			s.fileModTime = time.Time{}
+			s.fileSize = 0
+			s.data = storeFile{
+				Schema:    StoreSchema,
+				Schedules: map[string]ScheduleRecord{},
+			}
+			return nil
 		}
-		return nil, fmt.Errorf("schedule: read %s: %w", path, err)
+		return fmt.Errorf("schedule: stat %s: %w", s.path, err)
+	}
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		return fmt.Errorf("schedule: read %s: %w", s.path, err)
 	}
 	if len(raw) == 0 {
-		return s, nil
+		s.fileLoaded = true
+		s.fileModTime = info.ModTime()
+		s.fileSize = info.Size()
+		s.data = storeFile{
+			Schema:    StoreSchema,
+			Schedules: map[string]ScheduleRecord{},
+		}
+		return nil
 	}
 	var parsed storeFile
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("schedule: parse %s: %w", path, err)
+		return fmt.Errorf("schedule: parse %s: %w", s.path, err)
 	}
 	if parsed.Schema != "" && parsed.Schema != StoreSchema {
-		return nil, fmt.Errorf("schedule: unsupported schema %q (want %q)", parsed.Schema, StoreSchema)
+		return fmt.Errorf("schedule: unsupported schema %q (want %q)", parsed.Schema, StoreSchema)
 	}
 	if parsed.Schedules == nil {
 		parsed.Schedules = map[string]ScheduleRecord{}
 	}
 	parsed.Schema = StoreSchema
 	s.data = parsed
-	return s, nil
+	s.fileLoaded = true
+	s.fileModTime = info.ModTime()
+	s.fileSize = info.Size()
+	return nil
+}
+
+// reloadIfChangedLocked hot-reloads schedules.json whenever an external writer
+// (e.g. `ailang-worldd schedule add`) creates, updates, or removes the file.
+func (s *Store) reloadIfChangedLocked() {
+	if s.path == "" {
+		return
+	}
+	info, err := os.Stat(s.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && s.fileLoaded {
+			_ = s.loadLocked()
+		}
+		return
+	}
+	if !s.fileLoaded || !info.ModTime().Equal(s.fileModTime) || info.Size() != s.fileSize {
+		_ = s.loadLocked()
+	}
 }
 
 // Path returns the backing file path of the store.
@@ -122,8 +171,9 @@ func (s *Store) Path() string {
 
 // List returns all schedules sorted deterministically by ID.
 func (s *Store) List() []ScheduleRecord {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	out := make([]ScheduleRecord, 0, len(s.data.Schedules))
 	for _, rec := range s.data.Schedules {
 		out = append(out, rec)
@@ -134,8 +184,9 @@ func (s *Store) List() []ScheduleRecord {
 
 // Get returns a single schedule by ID.
 func (s *Store) Get(id string) (ScheduleRecord, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	rec, ok := s.data.Schedules[id]
 	return rec, ok
 }
@@ -143,8 +194,9 @@ func (s *Store) Get(id string) (ScheduleRecord, bool) {
 // Runs returns a copy of recent run records (optionally filtered to scheduleID
 // when non-empty).
 func (s *Store) Runs(scheduleID string) []RunRecord {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	out := make([]RunRecord, 0, len(s.data.Runs))
 	for _, r := range s.data.Runs {
 		if scheduleID != "" && r.ScheduleID != scheduleID {
@@ -172,6 +224,7 @@ func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecor
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 
 	rec, exists := s.data.Schedules[spec.ID]
 	if !exists {
@@ -194,6 +247,7 @@ func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecor
 func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	if _, ok := s.data.Schedules[id]; !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
@@ -209,6 +263,7 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	rec, ok := s.data.Schedules[id]
 	if !ok {
 		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -236,8 +291,9 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 // Usage computes rolling UTC daily (since 00:00 UTC today), 7-day weekly, and
 // 30-day monthly run counts and USD spend for scheduleID, ignoring skipped runs.
 func (s *Store) Usage(scheduleID string, now time.Time) approval.QuotaUsage {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	return s.usageLocked(scheduleID, now)
 }
 
@@ -279,6 +335,7 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 
 	rec, ok := s.data.Schedules[id]
 	if !ok {
@@ -335,6 +392,7 @@ func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
@@ -365,6 +423,7 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
@@ -484,6 +543,11 @@ func (s *Store) saveLocked() error {
 	if err := os.Rename(tmpName, s.path); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("schedule: rename: %w", err)
+	}
+	if info, err := os.Stat(s.path); err == nil {
+		s.fileLoaded = true
+		s.fileModTime = info.ModTime()
+		s.fileSize = info.Size()
 	}
 	return nil
 }

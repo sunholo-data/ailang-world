@@ -199,6 +199,46 @@ func TestStorePrunesBoundedRunHistory(t *testing.T) {
 	}
 }
 
+func TestStoreHotReloadsExternalWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	// Simulate daemon opening schedules.json before the file exists.
+	daemonStore, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := daemonStore.List(); len(got) != 0 {
+		t.Fatalf("initial daemon list = %d, want 0", len(got))
+	}
+
+	// Simulate CLI creating schedules.json and adding a schedule.
+	cliStore, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	if _, err := cliStore.Upsert(testSpec("cli-added"), t0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Daemon store must immediately see the CLI-added schedule without restart.
+	got := daemonStore.List()
+	if len(got) != 1 || got[0].Spec.ID != "cli-added" {
+		t.Fatalf("hot-reloaded list = %+v, want [cli-added]", got)
+	}
+	if _, ok := daemonStore.Get("cli-added"); !ok {
+		t.Fatal("hot-reloaded Get(cli-added) returned false")
+	}
+
+	// Simulate CLI pausing the schedule.
+	if _, err := cliStore.SetPaused("cli-added", true, "operator check", t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := daemonStore.Get("cli-added")
+	if !ok || !rec.Paused {
+		t.Fatalf("expected hot-reloaded paused=true, got %+v", rec)
+	}
+}
+
 func TestWorldAssistantScheduleTemplatesValidate(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
