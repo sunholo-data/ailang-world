@@ -151,9 +151,20 @@ func (d *Daemon) presetSHA256(preset string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// schedulerLaunchGraceSeconds is the startup window after RecordStart during
+// which a freshly spawned `ailang-worldd run` may not yet have minted its
+// session row in credentials.db. After this window, 0 minted sessions means the
+// launch crashed before minting and must be reconciled as failed.
+const schedulerLaunchGraceSeconds int64 = 15
+
 func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix int64) bool {
+	live, _ := d.episodeSessionState(ctx, episodeID, nowUnix)
+	return live
+}
+
+func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live bool, everMinted bool) {
 	if episodeID == "" || d.credentialsPath == "" {
-		return false
+		return false, false
 	}
 	readCtx := ctx
 	var cancel context.CancelFunc
@@ -167,20 +178,23 @@ func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix in
 	}
 	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer func() { _ = ro.Close() }()
 
 	rows, err := ro.ListSessions(readCtx, episodeID, 100)
 	if err != nil {
-		return false
+		return false, false
+	}
+	if len(rows) == 0 {
+		return false, false
 	}
 	for _, r := range rows {
 		if r.ExpiresAt > nowUnix {
-			return true
+			return true, true
 		}
 	}
-	return false
+	return false, true
 }
 
 func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, presetSHA string, nowUnix int64) (status int, class, reason string, ok bool) {
@@ -342,11 +356,21 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
 		if rec.ActiveEpisode != "" {
-			activeLive = d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix)
-			if !activeLive && rec.LastOutcome == schedule.OutcomeRunning {
+			live, everMinted := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
+			if live {
+				activeLive = true
+			} else if !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
+				// Freshly launched subprocess may still be minting its session.
+				activeLive = true
+			} else if rec.LastOutcome == schedule.OutcomeRunning {
 				finishedEpisode := rec.ActiveEpisode
-				_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
-				d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
+				if everMinted {
+					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
+					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
+				} else {
+					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, false, 0, "episode launch failed before session mint (check launch log)", nowUTC)
+					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeFailed)
+				}
 			}
 		}
 
