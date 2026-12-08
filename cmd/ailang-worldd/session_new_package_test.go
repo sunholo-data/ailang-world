@@ -62,6 +62,68 @@ func countingPackageTerminal() (sessionEnv, *int) {
 	return env, &opens
 }
 
+func retireGitMarkerOnRead(t *testing.T, marker string) func() {
+	t.Helper()
+	if err := os.Remove(marker); err != nil {
+		t.Fatalf("remove Git marker: %v", err)
+	}
+	if err := syscall.Mkfifo(marker, 0o600); err != nil {
+		t.Fatalf("mkfifo Git marker: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	readDone, writerDone := make(chan struct{}), make(chan error, 1)
+	go func() {
+		retry := time.NewTicker(time.Millisecond)
+		defer retry.Stop()
+		// A nonblocking write-only open succeeds only once the real reader is opening the FIFO.
+		var writer *os.File
+		var err error
+		for ctx.Err() == nil {
+			writer, err = os.OpenFile(marker, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if !errors.Is(err, syscall.ENXIO) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-retry.C:
+			}
+		}
+		header := "gitdir: "
+		if writer == nil {
+			// Release any reader arriving at the deadline with an invalid header.
+			fallback, openErr := os.OpenFile(marker, os.O_RDWR|syscall.O_NONBLOCK, 0)
+			writer, header, err = fallback, "invalid\n", errors.Join(ctx.Err(), err, openErr)
+		}
+		if removeErr := os.Remove(marker); removeErr != nil {
+			header, err = "invalid\n", errors.Join(err, removeErr)
+		}
+		if writer != nil {
+			_, writeErr := writer.WriteString(header)
+			// Keep the writer open until the reader returns from open and read.
+			select {
+			case <-readDone:
+			case <-time.After(5 * time.Second):
+				err = errors.Join(err, errors.New("Git marker reader did not return"))
+			}
+			err = errors.Join(err, writeErr, writer.Close())
+		}
+		writerDone <- err
+	}()
+	return func() {
+		t.Helper()
+		close(readDone)
+		cancel()
+		select {
+		case err := <-writerDone:
+			if err != nil {
+				t.Fatalf("serve one-read Git marker: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Git marker writer did not finish")
+		}
+	}
+}
+
 func TestPackageGrantCutCLIFence(t *testing.T) {
 	t.Run("actual-session-new", func(t *testing.T) {
 		f, o := packageReuseFixture(t)
@@ -177,6 +239,7 @@ func TestAttendedPackageMintReuse(t *testing.T) {
 		{"census-changed-after-prompt", "y\n", "reviewed worktree or reservation census changed"},
 		{"worktree-inode-changed", "y\n", "reviewed worktree or reservation census changed"},
 		{"git-marker-lost-after-prompt", "y\n", "reviewed worktree or reservation census changed"},
+		{"git-marker-lost-before-review", "n\n", ""},
 		{"out-privacy-changed", "y\n", "the --out directory must be private"},
 		{"preset-forbidden", "n\n", "package worker grants require explicit --grant specs without --preset"},
 		{"explicit-package-required", "n\n", "package worker needs an explicit package scope"},
@@ -269,7 +332,18 @@ func TestAttendedPackageMintReuse(t *testing.T) {
 				return term, nil
 			}}
 			var stdout bytes.Buffer
+			var joinMarkerWriter func()
+			if tc.name == "git-marker-lost-before-review" {
+				tc.refusal, wantOpens = fmt.Sprintf("cannot verify linked Git episode %q", dir), 0
+				joinMarkerWriter = retireGitMarkerOnRead(t, marker)
+			}
 			err = runStagedPackageSessionNew(o, preset, grants, moduleRoot, &stdout, env)
+			if joinMarkerWriter != nil {
+				joinMarkerWriter()
+				if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("review changed the retired Git marker: stat error %v", err)
+				}
+			}
 			reservations, readErr := ro.ListPackageReservations(ctx, o.episode)
 			must(readErr)
 			rows := f.rows(t)
@@ -281,10 +355,10 @@ func TestAttendedPackageMintReuse(t *testing.T) {
 				if !slices.Equal(rows, before) || (!retained && !slices.Equal(reservations, census)) {
 					t.Fatal("refusal changed credentials or the reservation census")
 				}
-				if tc.name == "worktree-inode-changed" {
+				if tc.name == "worktree-inode-changed" || tc.name == "git-marker-lost-before-review" {
 					current, err := os.Stat(parent)
 					if err != nil || !os.SameFile(info, current) {
-						t.Fatalf("relocated package parent changed: %v", err)
+						t.Fatalf("package parent changed: %v", err)
 					}
 				}
 				for _, path := range []string{leaf, o.outPath, filepath.Join(parent+"-old", "san")} {
