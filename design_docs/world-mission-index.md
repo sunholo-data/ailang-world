@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 498 | 2026-12-08 | dev census red fixed (#907, attended tranche list read as rows 1–5); row 291 S2d plan landed (#908): D1+D1b loop, D2 attended only; judge PASS 74; E1–E6 ... |
 | 497 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M7b landed, S2c complete: REPLAY-PREFLIGHT/REPLAY-LEGACY witnesses + arms for 496's survivors; C11; judge PASS 86 ... |
 | 496 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed: C9 gap run, staged concrete ledger, archived descriptor ref + verifier, staged selector replay; S2c cap crossed at M6 → C10; judge PASS 83 ... |
 | 495 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M1–M4 landed: B9 witnesses, staged descriptor shape + bound dispatch, missing-suffix Write + PackageScopeDenied, staged ... |
