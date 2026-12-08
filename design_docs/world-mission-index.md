@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 495 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M1–M4 landed: B9 witnesses, staged descriptor shape + bound dispatch, missing-suffix Write + PackageScopeDenied, staged ... |
 | 494 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c sprint plan landed: B9 test witnesses then staged descriptor shape, missing-suffix Write, scoped daemon handl... |
 | 493 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b complete: B8 judge test gaps, M4a/M4b staged attended reuse (prepare, review, prompt, mint), M5 staged worker... |
 | 492 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b M1–M3b landed: credentials v12 package reservations, physical leaf review/create/cleanup, the `packageReserva... |
