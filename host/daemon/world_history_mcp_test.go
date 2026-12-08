@@ -60,7 +60,7 @@ func TestWorldHistoryMCP(t *testing.T) {
 		tools  []string
 	}{
 		{"default", defaults, seDefaultToolNames},
-		{"episode", []broker.Capability{grant("episode", 1)}, []string{"episode-status", "workspace-diff"}},
+		{"episode", []broker.Capability{grant("episode", 1)}, []string{"episode-status", "workspace-diff", "world-status"}},
 		{"wildcard", []broker.Capability{grant("*", 1)}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
