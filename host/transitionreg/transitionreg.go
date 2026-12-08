@@ -288,12 +288,11 @@ func (d Descriptor) validateStagedDescriptor() error {
 	if err := d.validate(true); err != nil {
 		return err
 	}
-	_, err := (&broker.Session{}).Bind(broker.Manifest{
+	return broker.ValidateManifest(broker.Manifest{
 		TransitionID: d.ID,
 		Access:       requirementOf(d.Access),
 		Declared:     requirementsOf(d.DeclaredEffects),
 	})
-	return err
 }
 
 func (d Descriptor) validate(staged bool) error {

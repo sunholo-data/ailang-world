@@ -35,24 +35,30 @@ func (e *UndeclaredEffectError) Error() string {
 
 // Bind validates and copies a descriptor authority envelope.
 func (s *Session) Bind(m Manifest) (*BoundInvoker, error) {
-	if m.Access.Cost < 0 {
-		return nil, fmt.Errorf("broker: manifest access cost must be non-negative: %d", m.Access.Cost)
-	}
 	m.Declared = append([]Requirement(nil), m.Declared...)
-	for i, req := range m.Declared {
-		if req.Cost < 0 {
-			return nil, fmt.Errorf("broker: manifest declared cost at index %d must be non-negative: %d", i, req.Cost)
-		}
-		for j := 0; j < i; j++ {
-			if m.Declared[j] == req {
-				return nil, fmt.Errorf("broker: duplicate declared requirement at indexes %d and %d: effect %q scope %q cost %d", j, i, req.Effect, req.Scope, req.Cost)
-			}
-		}
-	}
-	if err := validateFileSelector(m); err != nil {
+	if err := ValidateManifest(m); err != nil {
 		return nil, err
 	}
 	return &BoundInvoker{s: s, declared: m.Declared}, nil
+}
+
+// ValidateManifest applies Bind's envelope checks without a session, so a
+// registry can vet a descriptor shape without constructing a raw broker binding.
+func ValidateManifest(m Manifest) error {
+	if m.Access.Cost < 0 {
+		return fmt.Errorf("broker: manifest access cost must be non-negative: %d", m.Access.Cost)
+	}
+	for i, req := range m.Declared {
+		if req.Cost < 0 {
+			return fmt.Errorf("broker: manifest declared cost at index %d must be non-negative: %d", i, req.Cost)
+		}
+		for j := 0; j < i; j++ {
+			if m.Declared[j] == req {
+				return fmt.Errorf("broker: duplicate declared requirement at indexes %d and %d: effect %q scope %q cost %d", j, i, req.Effect, req.Scope, req.Cost)
+			}
+		}
+	}
+	return validateFileSelector(m)
 }
 
 type fileSelectorShapeError struct{ error }
