@@ -174,6 +174,36 @@ func isGitSegment(name string) bool {
 	return strings.EqualFold(name, ".git")
 }
 
+func denyReadRefusal(relPath string) map[string]json.RawMessage {
+	return threePartRefusal(
+		"path is hidden by exec profile deny_read",
+		fmt.Sprintf("path %q matches the episode exec profile's deny_read rules", relPath),
+		"work only with non-hidden workspace paths",
+	)
+}
+
+func (h *AilangToolHandler) isDeniedRead(relPath string) bool {
+	if len(h.denyRead) == 0 || relPath == "" {
+		return false
+	}
+	cleaned := path.Clean(filepath.ToSlash(relPath))
+	if matchProtected(h.denyRead, cleaned) {
+		return true
+	}
+	if h.root != "" && !filepath.IsAbs(relPath) && cleaned != "." {
+		abs := filepath.Join(h.root, filepath.FromSlash(cleaned))
+		resolved := resolveExistingPrefix(abs)
+		if within(resolved, h.root) {
+			if rel, err := filepath.Rel(h.root, resolved); err == nil && rel != "." {
+				if matchProtected(h.denyRead, filepath.ToSlash(rel)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // resolveWorktreeTarget validates relPath and resolves it strictly inside
 // h.root without following any symlink along the path. It returns the absolute
 // path, the clean slash-relative path from h.root ("." for the root), and the
@@ -224,6 +254,9 @@ func (h *AilangToolHandler) resolveWorktreeTargetOpt(relPath, toolName string, a
 			"target resolves outside the episode worktree",
 			fmt.Sprintf("retry %s with a path inside the worktree", toolName),
 		)
+	}
+	if h.isDeniedRead(cleaned) {
+		return "", "", nil, false, denyReadRefusal(relPath)
 	}
 	if cleaned == "." {
 		info, err := os.Lstat(h.root)
@@ -486,6 +519,9 @@ func (h *AilangToolHandler) executeSearch(ctx context.Context, fields map[string
 				if relDir != "." {
 					childRel = relDir + "/" + name
 				}
+				if h.isDeniedRead(childRel) {
+					continue
+				}
 				if ent.IsDir() {
 					if err := walk(childAbs, childRel); err != nil {
 						return err
@@ -671,6 +707,9 @@ func (h *AilangToolHandler) executeList(ctx context.Context, fields map[string]j
 				childRel := name
 				if relDir != "." {
 					childRel = relDir + "/" + name
+				}
+				if h.isDeniedRead(childRel) {
+					continue
 				}
 				fi, err := ent.Info()
 				if err != nil {

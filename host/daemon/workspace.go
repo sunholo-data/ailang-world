@@ -145,6 +145,7 @@ type workspaceTools struct {
 type ailangBuild struct {
 	root      string
 	protected []string // copied rebased set used by this build
+	denyRead  []string // copied rebased set used by this build
 	done      chan struct{}
 	tool      broker.Handler
 	err       error
@@ -443,6 +444,7 @@ type episodeTool struct {
 	// AILANG handler): a new binding for the episode builds a new handler.
 	profile   *broker.ExecProfile
 	protected []string // copied rebased set for an AILANG handler
+	denyRead  []string // copied rebased set for an AILANG handler
 }
 
 // WorkspaceStateError is the AC4.5 daemon-half refusal: the daemon's own
@@ -805,7 +807,7 @@ func (w *workspaceTools) degradedEpisodes() []string {
 // held across it. A failure is returned to every caller joined to that build
 // and is not cached.
 func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handler, error) {
-	var protected []string
+	var protected, denyRead []string
 	if w.exec != nil {
 		var b execBinding
 		if w.bindingFor != nil {
@@ -819,16 +821,18 @@ func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handl
 			if err != nil {
 				return nil, err
 			}
-			protected = broker.RebaseProtectedForSandbox(profile.Protected, filepath.ToSlash(rel))
+			slashRel := filepath.ToSlash(rel)
+			protected = broker.RebaseProtectedForSandbox(profile.Protected, slashRel)
+			denyRead = broker.RebaseProtectedForSandbox(profile.DenyRead, slashRel)
 		}
 	}
 	w.mu.Lock()
-	if cached, ok := w.handler[episodeID]; ok && cached.root == sandbox && slices.Equal(cached.protected, protected) {
+	if cached, ok := w.handler[episodeID]; ok && cached.root == sandbox && slices.Equal(cached.protected, protected) && slices.Equal(cached.denyRead, denyRead) {
 		w.mu.Unlock()
 		return cached.h, nil
 	}
 	if b, ok := w.ailangBuild[episodeID]; ok {
-		if b.root != sandbox || !slices.Equal(b.protected, protected) {
+		if b.root != sandbox || !slices.Equal(b.protected, protected) || !slices.Equal(b.denyRead, denyRead) {
 			// Different policies share a path: finish the old build before replacing it.
 			w.mu.Unlock()
 			<-b.done
@@ -839,7 +843,7 @@ func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handl
 		<-b.done
 		return b.tool, b.err
 	}
-	b := &ailangBuild{root: sandbox, protected: slices.Clone(protected), done: make(chan struct{})}
+	b := &ailangBuild{root: sandbox, protected: slices.Clone(protected), denyRead: slices.Clone(denyRead), done: make(chan struct{})}
 	if w.ailangBuild == nil {
 		w.ailangBuild = map[string]*ailangBuild{}
 	}
@@ -850,7 +854,7 @@ func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handl
 	// subprocess. The root context stays in this function: the production
 	// context-root census (host/store/context_roots_test.go) pins it here.
 	ctx, cancel := context.WithTimeout(context.Background(), workspaceHandlerBudget)
-	tool, err := w.buildAilangHandler(ctx, episodeID, sandbox, protected)
+	tool, err := w.buildAilangHandler(ctx, episodeID, sandbox, protected, denyRead)
 	cancel()
 
 	w.mu.Lock()
@@ -858,7 +862,7 @@ func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handl
 		if w.handler == nil {
 			w.handler = map[string]episodeTool{}
 		}
-		w.handler[episodeID] = episodeTool{root: sandbox, h: tool, protected: slices.Clone(protected)}
+		w.handler[episodeID] = episodeTool{root: sandbox, h: tool, protected: slices.Clone(protected), denyRead: slices.Clone(denyRead)}
 	}
 	if w.ailangBuild[episodeID] == b {
 		delete(w.ailangBuild, episodeID)
@@ -872,7 +876,7 @@ func (w *workspaceTools) episodeHandler(episodeID, sandbox string) (broker.Handl
 // buildAilangHandler is the lock-free body of the build: directories, package
 // cache link, lock coverage, policy render and write, and the constructor's
 // one policy-tool summary subprocess, bounded by ctx.
-func (w *workspaceTools) buildAilangHandler(ctx context.Context, episodeID, sandbox string, protected []string) (broker.Handler, error) {
+func (w *workspaceTools) buildAilangHandler(ctx context.Context, episodeID, sandbox string, protected, denyRead []string) (broker.Handler, error) {
 	policyDir := filepath.Join(w.stateDir, "policies")
 	cacheDir := filepath.Join(w.stateDir, "cache", episodeID)
 	for _, dir := range []string{policyDir, cacheDir} {
@@ -896,7 +900,7 @@ func (w *workspaceTools) buildAilangHandler(ctx context.Context, episodeID, sand
 	}
 	h, err := broker.NewAilangToolHandler(ctx, broker.AilangToolConfig{
 		Bin: w.bin, BinRef: w.binRef, PolicyPath: policyPath, Root: sandbox, CacheDir: cacheDir,
-		Protected: protected, ExamplesDir: w.examplesDir, SkillsDir: w.skillsDir, RunCaps: w.runCaps, PackageCacheDigest: w.packageCacheDigest,
+		Protected: protected, DenyRead: denyRead, ExamplesDir: w.examplesDir, SkillsDir: w.skillsDir, RunCaps: w.runCaps, PackageCacheDigest: w.packageCacheDigest,
 	})
 	if err != nil {
 		return nil, err
