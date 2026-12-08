@@ -31,6 +31,10 @@ type EffectRecord struct {
 	// failed record whose handler returned a *HandlerFailure. It is omitted
 	// from the wire when empty, so every other record keeps its bytes.
 	Failure string
+	// Selector is the declared scope before binding. ResolvedRemainder is
+	// the target in the dispatched tool's path frame, when established.
+	Selector          string
+	ResolvedRemainder string
 }
 
 type recordWire struct {
@@ -45,6 +49,9 @@ type recordWire struct {
 	RequestRef   string `json:"requestRef"`
 	ResultRef    string `json:"resultRef"`
 	Failure      string `json:"failure,omitempty"`
+
+	Selector          string `json:"selector,omitempty"`
+	ResolvedRemainder string `json:"resolvedRemainder,omitempty"`
 }
 
 // EncodeRecord is the single fixed-field-order record codec.
@@ -52,6 +59,7 @@ func EncodeRecord(rec EffectRecord) []byte {
 	payload, err := json.Marshal(recordWire{
 		rec.Effect, rec.Scope, rec.Cost, rec.BudgetBefore, rec.BudgetAfter,
 		rec.Allowed, rec.Failed, rec.Denial, rec.RequestRef.String(), rec.ResultRef.String(), rec.Failure,
+		rec.Selector, rec.ResolvedRemainder,
 	})
 	if err != nil {
 		panic("broker: fixed effect record cannot fail JSON encoding: " + err.Error())
@@ -81,6 +89,7 @@ func DecodeRecord(payload []byte) (EffectRecord, error) {
 	rec := EffectRecord{
 		wire.Effect, wire.Scope, wire.Cost, wire.BudgetBefore, wire.BudgetAfter,
 		wire.Allowed, wire.Failed, wire.Denial, requestRef, resultRef, wire.Failure,
+		wire.Selector, wire.ResolvedRemainder,
 	}
 	if !FailureConsistent(rec) {
 		return EffectRecord{}, fmt.Errorf("broker: decode effect record failure: %q is not a bounded failure line of a failed record", wire.Failure)

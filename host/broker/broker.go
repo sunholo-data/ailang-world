@@ -187,10 +187,15 @@ func (s *Session) invoke(
 	if s.mode != Replay && IsReservedGrantScope(req.Scope) {
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: reserved scope %q is disabled for live invocation", req.Scope)
 	}
-	return s.invokeResolved(ctx, req, payload)
+	return s.invokeEffect(ctx, req, payload, "")
 }
 
+// invokeResolved is the staged selector entry with an already concrete request.
 func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload []byte) (result []byte, recordRef hashref.HashRef, err error) {
+	return s.invokeEffect(ctx, req, payload, worktreeFileScope)
+}
+
+func (s *Session) invokeEffect(ctx context.Context, req EffectRequest, payload []byte, selector string) (result []byte, recordRef hashref.HashRef, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -205,10 +210,15 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		budgetBefore = s.grants[grantIndex].Budget
 	}
 	if !decision.Allowed {
+		if selector != "" {
+			if err := s.store.PutObject(ctx, requestObj); err != nil {
+				return nil, hashref.HashRef{}, fmt.Errorf("broker: put effect request: %w", err)
+			}
+		}
 		rec := EffectRecord{
 			Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 			BudgetBefore: budgetBefore, BudgetAfter: budgetBefore,
-			Denial: decision.Label, RequestRef: requestRef,
+			Denial: decision.Label, RequestRef: requestRef, Selector: selector,
 		}
 		ref, putErr := s.putRecord(ctx, rec)
 		if putErr != nil {
@@ -271,7 +281,15 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: append effect intent: %w", err)
 	}
 	s.debitGrant(grantIndex, decision.Remaining)
-	result, err = handler.Execute(ctx, req, payload)
+	var remainder string
+	handlerCtx := ctx
+	if selector != "" && req.Scope != WorkspaceScope {
+		handlerCtx = context.WithValue(ctx, scopedRemainderKey{}, &remainder)
+	}
+	result, err = handler.Execute(handlerCtx, req, payload)
+	if selector != "" && req.Scope == WorkspaceScope && err == nil {
+		remainder = selectorTarget(payload)
+	}
 	// The handler has run. Every write below records an effect that already
 	// happened, so it runs on a detached context with its own bound
 	// (postDispatchContext): an expired or cancelled caller context can never
@@ -320,6 +338,7 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 			Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 			BudgetBefore: budgetBefore, BudgetAfter: decision.Remaining,
 			Allowed: true, Failed: true, RequestRef: requestRef, Failure: reason,
+			Selector: selector, ResolvedRemainder: remainder,
 		}
 		ref, putErr := s.putRecord(post, rec)
 		if putErr != nil {
@@ -344,6 +363,7 @@ func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload
 		Effect: req.Effect, Scope: req.Scope, Cost: req.Cost,
 		BudgetBefore: budgetBefore, BudgetAfter: decision.Remaining, Allowed: true,
 		RequestRef: requestRef, ResultRef: resultObj.Hash,
+		Selector: selector, ResolvedRemainder: remainder,
 	}
 	recordRef, err = s.putRecord(post, rec)
 	if err != nil {

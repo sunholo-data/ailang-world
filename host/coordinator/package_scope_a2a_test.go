@@ -9,6 +9,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 func packageA2ACall(t *testing.T, r *rig, dir string, expires, budget int64) Call {
@@ -102,6 +103,46 @@ func TestPackageA2ATaskScope(t *testing.T) {
 			assertRetry(t, first, retry)
 		})
 	}
+	t.Run("concrete-spend-seed", func(t *testing.T) {
+		r, c := fixture(t, &probe{})
+		ctx := boundedTestContext(t)
+		lead := packageA2ACall(t, r, "", 0, 0)
+		lead.Grants = append(lead.Grants, broker.Capability{Effect: fxWrite, Scope: fxScope, ExpiresAt: now + 100, Budget: 3})
+		a := packageA2ACall(t, r, "packages/a", now+100, 1)
+		b := packageA2ACall(t, r, "packages/b", now+100, 1)
+		renewed := packageA2ACall(t, r, "packages/a", now+200, 3)
+		for _, call := range []Call{lead, a} {
+			scope := call.Grants[1].Scope
+			_, _, err := r.st.AppendNextEffectIntent(ctx, fxEp, store.EffectIntent{
+				EpisodeID: fxEp, Effect: fxWrite, Scope: scope, Cost: 1, LogicalTime: now,
+				RequestRef: hashref.SumSHA256([]byte(scope)),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		first := dispatch(t, c, a)
+		for _, row := range []struct {
+			call Call
+			want int64
+		}{{lead, 2}, {a, 0}, {b, 1}, {renewed, 2}} {
+			got, err := c.seedGrants(ctx, fxEp, row.call.Grants)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got[1].Budget != row.want {
+				t.Fatalf("concrete %s mutation budget (grant %d) = %d, want %d", got[1].Scope, row.call.Grants[1].Budget, got[1].Budget, row.want)
+			}
+			if got[0].Budget != 9 {
+				t.Fatalf("shared worktree read budget for %s = %d, want 9", got[1].Scope, got[0].Budget)
+			}
+		}
+		assertRetry(t, first, dispatch(t, c, renewed))
+		rows, err := r.st.EpisodeEffectReceipts(ctx, fxEp, 10)
+		if err != nil || len(rows) != 3 {
+			t.Fatalf("retry must retain two seeded writes and one dispatched read, got %d intents, err=%v", len(rows), err)
+		}
+	})
 	t.Run("in-flight", func(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		h := &probe{delay: func(ctx context.Context) error {
