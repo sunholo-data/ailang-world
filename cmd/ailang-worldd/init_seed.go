@@ -22,8 +22,8 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/canon"
+	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/hashref"
-	"github.com/sunholo-data/ailang-world/host/registry"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
@@ -160,7 +160,7 @@ func runInitSeed(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "ailang-worldd init-seed: read interpreter manifest: %v\n", err)
 			return exitFatal
 		}
-		if _, _, err := registry.Bootstrap(ctx, db, m.Version); err != nil {
+		if err := daemon.BootstrapEpoch(ctx, db, m.Version); err != nil {
 			_ = db.Close()
 			fmt.Fprintf(stderr, "ailang-worldd init-seed: bootstrap epoch registry: %v\n", err)
 			return exitFatal

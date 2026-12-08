@@ -749,6 +749,13 @@ func New(ctx context.Context, cfg Config) (*Daemon, error) {
 	return newDaemon(ctx, ctx, registryPhaseBudget, cfg)
 }
 
+// BootstrapEpoch seeds epoch 1 in a fresh world store for the given archived
+// interpreter version string (used by `ailang-worldd init-seed`).
+func BootstrapEpoch(ctx context.Context, s *store.Store, releaseString string) error {
+	_, _, err := registry.Bootstrap(ctx, s, releaseString)
+	return err
+}
+
 // containerGateCheck is the runtime container gate (w-ple M1). Production
 // always uses container.CheckRuntimeGate; tests may override it to exercise
 // ephemeral container mode on non-Linux hosts.
