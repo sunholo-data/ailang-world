@@ -72,10 +72,10 @@ func TestLookup(t *testing.T) {
 			t.Errorf("Lookup(%q) = %+v, %q", c.line, v, rest)
 		}
 	}
-	// The shadow set: every one of the 31 words is a verb, bare and with an argument; never an address.
+	// The shadow set: every one of the 32 words is a verb, bare and with an argument; never an address.
 	all := append(append(append([]string{}, OperatorWords...), NeverWords...), OtherWords...)
-	if len(all) != 31 {
-		t.Fatalf("shadow set has %d words, want 31", len(all))
+	if len(all) != 32 {
+		t.Fatalf("shadow set has %d words, want 32", len(all))
 	}
 	for _, w := range all {
 		for _, argv := range [][]string{{w}, {w, "zzz"}, {Binary, w, "zzz"}} {
