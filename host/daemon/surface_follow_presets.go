@@ -17,7 +17,7 @@ import (
 const (
 	// maxFollowRepos matches the surface.ValidateFollow partition cap so
 	// auto-discovered preset repos never cause the publisher to reject snapshots.
-	maxFollowRepos = 4
+	maxFollowRepos = surface.MaxFollowRepos
 
 	defaultPresetFollowBranch = "main"
 	defaultPresetFollowLimit  = 200

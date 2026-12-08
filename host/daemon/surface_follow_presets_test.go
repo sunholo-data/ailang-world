@@ -249,6 +249,89 @@ func TestSurfaceFollowPresetIDCollisionsAndSlugs(t *testing.T) {
 	}
 }
 
+func TestSurfaceFollowSixPlusReposDistinctLanes(t *testing.T) {
+	// 4 explicit repos (repo0..repo3) + 3 auto-discovered preset repos = 7 repos,
+	// verifying that 5th+ repos get their own named lanes instead of being dropped.
+	cfg, root := followFixture(t, 4)
+	presetsDir := filepath.Join(root, "presets")
+	if err := os.Mkdir(presetsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	extraNames := []string{"beta-app", "gamma-cli", "zeta-lib"}
+	for _, name := range extraNames {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writePresetFile(t, presetsDir, name+"-agy.json", `{"name":`+mustJSON(t, name+"-agy")+`,"repo":`+mustJSON(t, dir)+`,"base":"main"}`)
+	}
+
+	cfg.PresetsDir = presetsDir
+	d := newFollowDaemon(t, cfg)
+	if d.follow == nil {
+		t.Fatal("expected follow to be enabled")
+	}
+
+	wantIDs := []string{"repo0", "repo1", "repo2", "repo3", "beta-app", "gamma-cli", "zeta-lib"}
+	if len(d.follow.config.Repos) != len(wantIDs) {
+		t.Fatalf("got %d repos, want %d: %+v", len(d.follow.config.Repos), len(wantIDs), d.follow.config.Repos)
+	}
+	for i, want := range wantIDs {
+		if d.follow.config.Repos[i].ID != want {
+			t.Fatalf("config.Repos[%d].ID = %q, want %q", i, d.follow.config.Repos[i].ID, want)
+		}
+	}
+
+	startFollowTest(t, d, &followGit{})
+	waitFollow(t, func() bool {
+		e := d.follow.publisher.Snapshot().Envelope
+		return len(e.Repos) == len(wantIDs) && e.Open != nil
+	})
+	if err := surface.ValidateFollow(d.follow.publisher.Snapshot().Envelope); err != nil {
+		t.Fatalf("7-repo envelope failed ValidateFollow: %v", err)
+	}
+
+	w := followRequest(d, "/surface/follow-status.json")
+	if w.Code != 200 {
+		t.Fatalf("follow-status: %d %s", w.Code, w.Body)
+	}
+	var status surfacefollow.StatusDocument
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Repos) != len(wantIDs) {
+		t.Fatalf("follow-status repos: got %d, want %d", len(status.Repos), len(wantIDs))
+	}
+
+	mw := followRequest(d, "/surface/model.json")
+	if mw.Code != 200 {
+		t.Fatalf("model.json: %d %s", mw.Code, mw.Body)
+	}
+	m := decodeFollowModel(t, mw.Body)
+	if len(m.Repos) != len(wantIDs) {
+		t.Fatalf("model.Repos: got %d, want %d", len(m.Repos), len(wantIDs))
+	}
+	laneByKey := make(map[string]string, len(m.Lanes))
+	for _, lane := range m.Lanes {
+		laneByKey[lane.Key] = lane.Repo
+	}
+	seenShared := make(map[string]bool, len(wantIDs))
+	for i, want := range wantIDs {
+		r := m.Repos[i]
+		if r.ID != want {
+			t.Fatalf("model.Repos[%d].ID = %q, want %q", i, r.ID, want)
+		}
+		if r.Shared == "" || seenShared[r.Shared] {
+			t.Fatalf("repo %q missing distinct shared lane key: %+v", want, r)
+		}
+		seenShared[r.Shared] = true
+		if laneRepo, ok := laneByKey[r.Shared]; !ok || laneRepo != want {
+			t.Fatalf("repo %q shared lane %q not present in model.Lanes (got repo %q, ok=%v)", want, r.Shared, laneRepo, ok)
+		}
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

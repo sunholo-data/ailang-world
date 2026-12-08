@@ -14,6 +14,10 @@ import (
 // read, the separately validated open-episode overlay (follow_open.go).
 const FollowSchema = "world/surface-follow-index/v1"
 
+// MaxFollowRepos bounds the number of followed repo partitions in a single
+// FollowIndex envelope (and matching follow config / preset auto-discovery).
+const MaxFollowRepos = 16
+
 var repoSlug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // FollowIndex preserves configuration order; generation identifies the whole set.
@@ -79,8 +83,8 @@ func ValidateFollow(ix FollowIndex) error {
 	if ix.Generation == "" {
 		return fmt.Errorf("surface follow: generation is empty")
 	}
-	if len(ix.Repos) < 1 || len(ix.Repos) > 4 {
-		return fmt.Errorf("surface follow: repos must contain 1–4 partitions")
+	if len(ix.Repos) < 1 || len(ix.Repos) > MaxFollowRepos {
+		return fmt.Errorf("surface follow: repos must contain 1–%d partitions", MaxFollowRepos)
 	}
 	seen, total := map[string]bool{}, 0
 	for i, p := range ix.Repos {

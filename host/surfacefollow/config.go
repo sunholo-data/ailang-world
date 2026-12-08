@@ -145,8 +145,8 @@ func LoadConfig(path string, opts LoadOptions) (Config, error) {
 	if c.Schema != ConfigSchema {
 		return fail("schema", "must be world/surface-follow-config/v1")
 	}
-	if len(c.Repos) < 1 || len(c.Repos) > 4 {
-		return fail("repos", "must contain 1–4 repos")
+	if len(c.Repos) < 1 || len(c.Repos) > surface.MaxFollowRepos {
+		return fail("repos", fmt.Sprintf("must contain 1–%d repos", surface.MaxFollowRepos))
 	}
 	var presence struct {
 		Repos []map[string]json.RawMessage `json:"repos"`
