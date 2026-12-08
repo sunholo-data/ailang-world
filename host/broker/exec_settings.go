@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 )
 
 // execSettingsSpec is everything one rendering depends on; every path is
@@ -29,6 +30,7 @@ type execSettingsSpec struct {
 	StateDir      string   // World's state dir: denied for reading
 	WorkspaceRoot string   // every episode's parent: denied, so siblings are unreadable
 	Protected     []string // canonical profile patterns
+	DenyRead      []string // canonical profile hidden-path patterns
 	ReadRoots     []string // the profile's read_roots plus each one's realpath
 	SeccompDir    string   // linux only: the archived seccomp helper dir [M0, V43/V44]
 	GOOS          string
@@ -108,9 +110,15 @@ func renderExecSettings(spec execSettingsSpec) ([]byte, error) {
 		}
 		allowRead = append(allowRead, spec.SeccompDir)
 	}
+	denyRead := []string{spec.OperatorHome, spec.StateDir, spec.WorkspaceRoot}
+	if len(spec.DenyRead) > 0 {
+		extra := dedupe(renderSrtProtected(spec.DenyRead, spec.Worktree, spec.GOOS))
+		sort.Strings(extra)
+		denyRead = dedupe(append(denyRead, extra...))
+	}
 	s := execSettings{
 		Filesystem: execSettingsFS{
-			DenyRead:   []string{spec.OperatorHome, spec.StateDir, spec.WorkspaceRoot},
+			DenyRead:   denyRead,
 			AllowRead:  allowRead,
 			AllowWrite: []string{spec.Worktree, spec.Cache},
 			DenyWrite:  denyWrite,

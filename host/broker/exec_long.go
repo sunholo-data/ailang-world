@@ -531,6 +531,7 @@ func (m *ExecLongManager) Start(ctx context.Context, req ExecLongStartRequest) (
 		WorkspaceRoot: workspaceRoot,
 		ReadRoots:     dedupe(readRoots),
 		Protected:     profile.Protected,
+		DenyRead:      profile.DenyRead,
 		SeccompDir:    sandbox.SeccompDir(hostGOOS(), hostGOARCH()),
 		GOOS:          hostGOOS(),
 	})

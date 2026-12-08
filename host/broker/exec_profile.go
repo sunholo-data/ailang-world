@@ -76,6 +76,8 @@ type ExecProfile struct {
 	// Protected is the canonical optional pattern set (row 156 §4.1).
 	Protected       []string
 	ProtectedDigest string // separate set digest; empty means no protected set
+	// DenyRead is the canonical optional hidden-path pattern set.
+	DenyRead []string `json:"deny_read,omitempty"`
 	// Probe is the startup probe's toolchain argv (§4.6 arm 7, row 140 M3):
 	// the `probe` key, or by default the argv[0] of the first command (in
 	// byte order of id) with --version. Its argv[0] is resolved like a
@@ -175,9 +177,36 @@ func (p *ExecProfile) ValidateLongTimeoutCap(maxLongMS int) error {
 	return nil
 }
 
+func parsePatternListField(field string, raw json.RawMessage) ([]string, error) {
+	// Decode elements separately: encoding/json accepts null for both a
+	// slice and a string, but this field requires an array of strings.
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil, profileErr(field, "must be an array of strings")
+	}
+	var entries []json.RawMessage
+	if err := decodeField(field, raw, &entries); err != nil {
+		return nil, err
+	}
+	patterns := make([]string, len(entries))
+	for i, entry := range entries {
+		elemField := fmt.Sprintf("%s[%d]", field, i)
+		if len(entry) == 0 || entry[0] != '"' {
+			return nil, profileErr(elemField, "must be a string")
+		}
+		if err := decodeField(elemField, entry, &patterns[i]); err != nil {
+			return nil, err
+		}
+	}
+	canonical, err := ParseProtectedPatterns(patterns)
+	if err != nil {
+		return nil, profileErr(field, "%v", err)
+	}
+	return canonical, nil
+}
+
 func parseExecProfile(data []byte, maxLongMS int) (*ExecProfile, error) {
 	top, err := strictObject("profile", data, "profile", "project", "root", "path", "env", "read_roots", "caches",
-		"timeout_ms", "commands", "probe", "protected")
+		"timeout_ms", "commands", "probe", "protected", "deny_read")
 	if err != nil {
 		return nil, err
 	}
@@ -197,30 +226,17 @@ func parseExecProfile(data []byte, maxLongMS int) (*ExecProfile, error) {
 	p := &ExecProfile{Root: ".", Env: map[string]string{}, Caches: map[string]ExecCache{},
 		Commands: map[string]ExecProfileCommand{}, Digest: "sha256:" + hex.EncodeToString(sum[:])}
 	if raw, ok := top["protected"]; ok {
-		// Decode elements separately: encoding/json accepts null for both a
-		// slice and a string, but this field requires an array of strings.
-		if len(raw) == 0 || raw[0] != '[' {
-			return nil, profileErr("protected", "must be an array of strings")
-		}
-		var entries []json.RawMessage
-		if err := decodeField("protected", raw, &entries); err != nil {
+		p.Protected, err = parsePatternListField("protected", raw)
+		if err != nil {
 			return nil, err
 		}
-		patterns := make([]string, len(entries))
-		for i, entry := range entries {
-			field := fmt.Sprintf("protected[%d]", i)
-			if len(entry) == 0 || entry[0] != '"' {
-				return nil, profileErr(field, "must be a string")
-			}
-			if err := decodeField(field, entry, &patterns[i]); err != nil {
-				return nil, err
-			}
-		}
-		p.Protected, err = ParseProtectedPatterns(patterns)
-		if err != nil {
-			return nil, profileErr("protected", "%v", err)
-		}
 		p.ProtectedDigest = protectedDigest(p.Protected)
+	}
+	if raw, ok := top["deny_read"]; ok {
+		p.DenyRead, err = parsePatternListField("deny_read", raw)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := decodeField("project", top["project"], &p.Project); err != nil {
 		return nil, err

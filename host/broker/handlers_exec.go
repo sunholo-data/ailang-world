@@ -195,7 +195,7 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 	}
 	data, err := renderExecSettings(execSettingsSpec{Worktree: cfg.Worktree, Cache: h.cache, OperatorHome: home,
 		StateDir: cfg.StateDir, WorkspaceRoot: cfg.WorkspaceRoot, ReadRoots: dedupe(readRoots), Protected: cfg.Profile.Protected,
-		SeccompDir: cfg.Sandbox.SeccompDir(hostGOOS(), hostGOARCH()), GOOS: hostGOOS()})
+		DenyRead: cfg.Profile.DenyRead, SeccompDir: cfg.Sandbox.SeccompDir(hostGOOS(), hostGOARCH()), GOOS: hostGOOS()})
 	if err != nil {
 		return nil, err
 	}

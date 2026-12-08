@@ -264,6 +264,7 @@ type AilangToolConfig struct {
 	ExecTimeout    time.Duration
 	MaxOutputBytes int64
 	Protected      []string // Already rebased to Root for AILANG fileguard.
+	DenyRead       []string // Already rebased to Root for hidden-path enforcement.
 	RunCaps        RunCapsConfig
 	// PackageCacheDigest (row 141) is the startup digest of the read-only
 	// registry package snapshot linked into the episode's HOME. When set it
@@ -285,6 +286,7 @@ type AilangToolHandler struct {
 	bounds       handlerBounds
 	cliOps       map[string]bool
 	protected    []string
+	denyRead     []string
 	policyDigest string
 	// packageCacheDigest is AilangToolConfig.PackageCacheDigest.
 	packageCacheDigest string
@@ -340,6 +342,7 @@ func NewAilangToolHandler(ctx context.Context, cfg AilangToolConfig) (*AilangToo
 	}
 	h := &AilangToolHandler{
 		protected: append([]string(nil), cfg.Protected...),
+		denyRead:  append([]string(nil), cfg.DenyRead...),
 		bin:       cfg.Bin, binRef: cfg.BinRef, policyPath: cfg.PolicyPath, root: root,
 		cacheDir: cfg.CacheDir, examplesDir: cfg.ExamplesDir, skillsDir: cfg.SkillsDir, runCaps: cfg.RunCaps, packageCacheDigest: cfg.PackageCacheDigest,
 		bounds: handlerBounds{
@@ -486,6 +489,20 @@ func (h *AilangToolHandler) Execute(ctx context.Context, req EffectRequest, payl
 	}
 	if req.Effect == EffectAilangCheck && op == "verify" {
 		return h.executeVerify(ctx, fields)
+	}
+	if len(h.denyRead) > 0 {
+		for key, rawPath := range fields {
+			if !strings.EqualFold(key, "path") {
+				continue
+			}
+			if key != "path" {
+				return nil, &AilangToolRefusalError{Effect: req.Effect, Op: op, Why: fmt.Sprintf("key %q aliases %q", key, "path")}
+			}
+			var target string
+			if json.Unmarshal(rawPath, &target) == nil && h.isDeniedRead(target) {
+				return h.stamp(denyReadRefusal(target))
+			}
+		}
 	}
 	readCap := defaultReadMaxChars
 	var sliceOpts readSliceOptions
@@ -702,6 +719,9 @@ func (h *AilangToolHandler) executeRun(ctx context.Context, effect string, paylo
 	req, err := parseRunPayload(effect, payload)
 	if err != nil {
 		return nil, err
+	}
+	if h.isDeniedRead(req.path) {
+		return nil, &AilangToolRefusalError{Effect: effect, Why: "refused: path is hidden by exec profile deny_read"}
 	}
 	if why := h.operatorRefusal(req.caps); why != "" {
 		return nil, &AilangToolRefusalError{Effect: effect, Why: why}
