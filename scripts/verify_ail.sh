@@ -187,6 +187,7 @@ LEG1_MODULES=(
   design_docs/sketches/effectplan.ail
   design_docs/sketches/execargs.ail
   design_docs/sketches/logepoch.ail
+  design_docs/sketches/narrow.ail
   design_docs/sketches/operatoraction.ail
   design_docs/sketches/policylaw.ail
   design_docs/sketches/storejournal.ail
@@ -411,6 +412,13 @@ REQUIRED_VERIFIED = {
     "design_docs/sketches/decisionpacket.ail": {
         "policyCode", "scheduleWellFormed", "mintable", "mintedScheduleWellFormed",
         "producerFieldsOk", "sameRef", "packetRefusal", "samePair", "lifecycleOk"},
+    # Session narrow attenuation & budget conservation law (w-ple M3): mirrored in
+    # host/approval/narrow.go, bound by host/approval/narrow_test.go.
+    "design_docs/sketches/narrow.ail": {
+        "narrowExpiryAllowed", "narrowProfileMatches", "narrowScopeAttenuated",
+        "narrowPackageDirsDisjoint", "narrowBudgetConserved",
+        "narrowParentRemainingAfterDebit", "narrowReclaimUnused",
+        "narrowParentAfterReclaim"},
     # The software-engineering transitions (queue row 134 M5): each self-contained module
     # carries the contracted path predicate, its own L-ARGS key law and the convention-v2
     # input-key law. Outside world/, so excluded from the total below: gated by name
