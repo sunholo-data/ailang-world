@@ -241,6 +241,18 @@ func TestPackageScopeVetoes(t *testing.T) {
 			t.Fatalf("absent ancestor with a folded competitor: got %v, want entry-spelling with no creation", err)
 		}
 	})
+	t.Run("entry-appeared-after-lstat", func(t *testing.T) {
+		_, root := fixture(t)
+		target := filepath.Join(root, "appeared.ail")
+		list := func(dir fs.FS, name string) ([]fs.DirEntry, error) {
+			must(t, os.WriteFile(target, []byte("appeared"), 0o600))
+			return fs.ReadDir(dir, name)
+		}
+		err := walkPackageScopeTarget(root, dir, "write", []string{"appeared.ail"}, nil, list)
+		if err != packageUnverifiedPath || string(mustRead(t, target)) != "appeared" {
+			t.Fatalf("entry appearing after Lstat must be unverified: got %v", err)
+		}
+	})
 	t.Run("missing-suffix-protected", func(t *testing.T) {
 		in := in
 		in.requestPath = dir + "/missing/deep/x.ail"

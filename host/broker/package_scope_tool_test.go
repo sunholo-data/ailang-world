@@ -282,6 +282,59 @@ func TestPackageScopedFileOps(t *testing.T) {
 		}
 		requireAbsent(t, filepath.Join(root, "ok.ail"))
 	})
+	stage := func(t *testing.T, s *StagedPackageFileTool, in packageScopePreflightInput, body string) ([]byte, error) {
+		t.Helper()
+		row := store.PackageReservation{Scope: in.scope, ParentDev: in.parentIdentity.dev, ParentIno: in.parentIdentity.ino,
+			RootDev: in.rootIdentity.dev, RootIno: in.rootIdentity.ino}
+		return s.Execute(boundedTestContext(t), EffectRequest{Effect: EffectWorkspaceWrite, Scope: row.Scope}, []byte(body),
+			in.worktree, in.moduleRoot, row, in.reservedSubroots, in.protected)
+	}
+	for _, row := range []struct{ name, reply string }{
+		{"reply-ok-with-refused", `{"ok":true,"refused":"denied"}`},
+		{"reply-refusal-with-extra-key", `{"ok":false,"refused":"denied","extra":true}`},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s, root, _ := fixture(t)
+			ctx := boundedTestContext(t)
+			_, err := s.scopedHandler(ctx)
+			must(t, err)
+			mustWrite(t, s.config.Bin, "#!/bin/sh\nprintf '%s' "+shellQuote(row.reply)+"\n")
+			staged := &StagedPackageFileTool{Config: s.config, handler: s.handler}
+			out, err := stage(t, staged, s.binding, write)
+			if out != nil || err == nil || err.Error() != "broker: malformed scoped policy-tool reply" {
+				t.Fatalf("contradictory or extended child reply must be malformed: out=%q err=%v", out, err)
+			}
+			requireAbsent(t, filepath.Join(root, "ok.ail"))
+		})
+	}
+	t.Run("cache-binding-changed", func(t *testing.T) {
+		s, _, launches := fixture(t)
+		staged, in := &StagedPackageFileTool{Config: s.config}, s.binding
+		raw, err := stage(t, staged, in, write)
+		must(t, err)
+		reply(t, raw, "")
+		first := staged.handler
+		in.protected = []string{dir + "/sub/**"}
+		raw, err = stage(t, staged, in, write)
+		must(t, err)
+		reply(t, raw, "")
+		second := staged.handler
+		if second == first || len(second.protected) != 1 || second.protected[0] != "sub/**" {
+			t.Errorf("changed protected set must rebuild the handler: protected=%q", second.protected)
+		}
+		other := filepath.Join(in.worktree, "packages/san-extra")
+		in.scope, in.protected = "package:packages/san-extra", []string{"packages/san-extra/sub/**"}
+		in.rootIdentity, _ = packageDirectoryIdentity(other)
+		raw, err = stage(t, staged, in, strings.Replace(write, dir, "packages/san-extra", 1))
+		must(t, err)
+		reply(t, raw, "")
+		if staged.handler == second || staged.handler.root != other || !bytes.Equal(mustRead(t, filepath.Join(other, "ok.ail")), []byte("X\n")) {
+			t.Errorf("changed root must rebuild the handler and write under the new root: root=%q", staged.handler.root)
+		}
+		if n := len(mustRead(t, launches)); n != 6 {
+			t.Errorf("expected three summaries and three writes, got %d launches", n)
+		}
+	})
 }
 
 func TestPackageScopedPolicyStateFence(t *testing.T) {
