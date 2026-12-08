@@ -26,7 +26,8 @@
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["revokeRefusal", "enrolRefusal", "approverNameOk", "ceremonyOrigin", "originHostOk"], "test": "host/approval/trustlaw_drift_test.go", "func": "TestTrustLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishReconcilable", "pendingPublishes"], "test": "host/broker/trustlaw_drift_test.go", "func": "TestPublishRecoveryLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operationIdOk"], "test": "host/store/operatorid_drift_test.go", "func": "TestOperatorOperationIDLaw"},
-    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishPushLine", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"}
+    {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishPushLine", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"},
+    {"source": "design_docs/sketches/narrow.ail", "laws": ["narrowExpiryAllowed", "narrowProfileMatches", "narrowScopeAttenuated", "narrowPackageDirsDisjoint", "narrowBudgetConserved", "narrowParentRemainingAfterDebit", "narrowReclaimUnused", "narrowParentAfterReclaim"], "test": "host/approval/narrow_test.go", "func": "TestNarrowSketchDrift", "go": "host/approval/narrow.go"}
   ],
   "unbound": [
   ],
@@ -43,6 +44,7 @@
     {"path": "design_docs/sketches/approvallaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/policylaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/narrow.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/logepoch.ail", "role": "history", "note": "predecessor of world/logepoch.ail; proof-only, no Go mirror"},
     {"path": "design_docs/sketches/transitions.ail", "role": "history", "note": "predecessor of world/transitions.ail; proof-only"},
     {"path": "design_docs/sketches/worldkernel.ail", "role": "history", "note": "predecessor of the world/ kernel; proof-only"},
@@ -79,6 +81,7 @@
       {"go": "host/approval/cose.go", "func": "ParseStoredCOSEKey", "why": "codec (class A): byte-exact encoding/decoding, stays in Go"},
       {"go": "host/approval/grant_scope.go", "func": "IsReservedGrantScope", "why": "lexical codec (class A): recognizes reserved wire spellings for grant decoding"},
       {"go": "host/approval/grant_scope.go", "func": "ValidateGrantScope", "why": "lexical codec (class A): checks reserved grant wire spellings, leaving ordinary scope bytes literal"},
+      {"go": "host/approval/narrow.go", "func": "ValidateNarrowRequest", "why": "wrapper: folds the bound sketches/narrow laws (narrowExpiryAllowed, narrowProfileMatches, narrowScopeAttenuated, narrowPackageDirsDisjoint, narrowBudgetConserved, narrowParentRemainingAfterDebit) over grant slices, pinned by host/approval/narrow_test.go"},
       {"go": "host/approval/decision.go", "func": "DecisionMessage", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/decision.go", "func": "DecisionMessageHash", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/decision.go", "func": "DecisionVerb", "why": "codec (class A): byte-exact encoding/decoding, stays in Go (a decision word to its signed byte)"},

@@ -479,6 +479,11 @@ type Daemon struct {
 	// humanMu serializes Human.Approve across episodes (row 172 D4): the
 	// broker's approvals-head append reads then sets without compare-and-set.
 	humanMu sync.Mutex
+	// narrowLocks serializes POST /v1/session/narrow and revoke-child per episode.
+	narrowLocks sync.Map
+	// credWriteMu serializes short-lived writable opens of credentials.db from
+	// daemon HTTP handlers (session narrow / revoke-child).
+	credWriteMu sync.Mutex
 	// human is the Human.Approve handler d.binder binds: serializedHandler
 	// over broker.NewHumanHandler(store). A field so AC8 can wrap a probe.
 	human broker.Handler
@@ -1205,6 +1210,8 @@ func releaseFromVersion(version string) string {
 func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/session/self", d.handleSessionSelf)
+	mux.HandleFunc("POST /v1/session/narrow", d.handleSessionNarrow)
+	mux.HandleFunc("POST /v1/session/revoke-child", d.handleSessionRevokeChild)
 	mux.HandleFunc("GET /v1/health", d.handleHealth)
 	mux.HandleFunc("GET /v1/head", d.handleHead)
 	mux.HandleFunc("GET /v1/worlds/{ref}", d.handleWorld)
