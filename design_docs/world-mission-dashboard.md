@@ -12,7 +12,7 @@
     - Round 2 was **PASS 84, 0 blocking**. C8 applies its notes.
   - **Controller base gates** (rc.5, outside the sandbox, default macOS TMPDIR): all targeted legs green with 0 SKIP, including real-socket and default-TMPDIR runs; verify-ail 16/42/1093.
 - **Findings:**
-  - `host/daemon/daemon.go` has been gofmt-dirty on dev since attended #877/#878. CI has no gofmt step, so it never surfaced; S2c M4 formats it.
+  - Nine files, including `host/daemon/daemon.go`, are gofmt-dirty on dev from attended work. CI has no gofmt step, so they never surfaced. S2c M4 formats `daemon.go`; the other eight are a small hygiene item.
   - Codex shells don't inherit `GOCACHE`, so planners and executors can't run Go gates in the sandbox. Filed as fleet ticket `recipe:codex-role-gocache-not-forwarded`; World directives now export it.
 - **CI on #887:** one red, from the known FakeChrome capture flake (`scripts/marketingcheck`, fixed 120 s context; rows 247/258). The PR is docs-only, and that job was green on dev. The re-run went green, so #887 merged on 4/4 green.
 - **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
