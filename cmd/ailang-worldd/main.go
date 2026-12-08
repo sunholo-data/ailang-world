@@ -97,6 +97,7 @@ Usage:
                       [--exec-profile <file> ... --exec-sandbox <dir>] [--exec-profiles-dir <dir>]
                       [--exec-episode-project EP=PROJECT ...] [--exec-node <path>]
                       [--exec-max-output-bytes N] [--exec-long-max-ms N] [--exec-long-max-concurrent N]
+                      [--ephemeral-container]
                       [--proof-key-file <file> --proof-required-identity NAME ...]
   ailang-worldd [--addr <url>] health
   ailang-worldd [--addr <url>] head
@@ -118,6 +119,7 @@ Usage:
                     [--result <file>] [--scan N] [--json]
   ailang-worldd [--addr <url>] provenance [--since <entry>] [--episode <ep>] [--scan N]
   ailang-worldd setup [--interpreter-dir <dir>] [--tools-dir <dir>] [--db <path>]
+  ailang-worldd init-seed --out <dir> [--manifest <file>] [--ailang-bin <path>] [--replace]
                     [--workspace-root <dir>] [--from-dir <dir>] [--replace]
   ailang-worldd [--addr <url>] doctor [--db <path>] [--workspace-root <dir>]
                     [--interpreter-dir <dir>] [--tools-dir <dir>]
@@ -484,6 +486,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runSetup(rest[1:], stdout, stderr)
 
+	case "init-seed":
+		if addrGiven {
+			fmt.Fprintln(stderr, "ailang-worldd: --addr is a client flag and is not valid for 'init-seed'")
+			return exitUsage
+		}
+		return runInitSeed(rest[1:], stdout, stderr)
+
 	case "session":
 		// (w-session-authority D1/D4) session mint|revoke speak directly to the
 		// store DB path via --db, never to a daemon HTTP endpoint, so --addr is
@@ -650,8 +659,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return nil
 	})
 	execProfilesDir := fs.String("exec-profiles-dir", "", "a directory of <project>.json exec profiles (default ~/.ailang-world-exec/profiles with --exec-sandbox and no --exec-profile)")
-	execSandbox := fs.String("exec-sandbox", "", "node_modules holding the pinned @anthropic-ai/sandbox-runtime")
+	execSandbox := fs.String("exec-sandbox", "", "node_modules holding the pinned @anthropic-ai/sandbox-runtime (or 'outer-container' under --ephemeral-container)")
 	execNode := fs.String("exec-node", "", "the node that runs srt (default: node on PATH)")
+	ephemeralContainer := fs.Bool("ephemeral-container", false, "Linux-only single-episode container mode (refused on host checkouts)")
 	var execMaxOutput int64
 	fs.Func("exec-max-output-bytes", "per-stream output kill for workspace-exec (default 67108864)", func(v string) error {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -732,6 +742,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		ExecEpisodeProjects: execEpisodeProjects, ExecSandbox: *execSandbox,
 		ExecNode: *execNode, ExecMaxOutputBytes: execMaxOutput,
 		ExecLongMaxMS: execLongMaxMS, ExecLongMaxConcurrent: execLongMaxConcurrent,
+		EphemeralContainer:  *ephemeralContainer,
 		WorkspaceModuleRoot: moduleRoot, WorkspaceEpisodeModuleRoots: episodeModuleRoots, WorkspacePackageCache: *packageCache,
 		ProofKeyFile: *proofKeyFile, ProofRequiredIdentities: proofIdentities}
 	if len(surfacePresets) > 0 {
@@ -751,7 +762,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 // directory, that directory. A serve without --exec-sandbox never picks it
 // up, so exec stays off unless the operator turns it on.
 func resolveProfilesDirDefault(flagValue string, profiles []string, sandbox string) string {
-	if flagValue != "" || len(profiles) > 0 || sandbox == "" {
+	if flagValue != "" || len(profiles) > 0 || sandbox == "" || sandbox == broker.ExecSandboxOuterContainer {
 		return flagValue
 	}
 	dir := defaultExecProfilesDir()
@@ -801,7 +812,7 @@ func serveResult(err error, stderr io.Writer) int {
 var ownHelpVerbs = map[string]bool{
 	"version": true, "service": true,
 	"tools": true, "call": true, "why": true, "provenance": true,
-	"setup": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
+	"setup": true, "init-seed": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
 	"profile": true, "surface-index": true, "hosts": true, "whoami": true,
 }
 

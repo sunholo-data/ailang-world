@@ -49,6 +49,8 @@ type ExecStartupConfig struct {
 	Pin ExecSandboxPin
 	// ProbeClient overrides the probe client (a test seam; "" = the node).
 	ProbeClient string
+	// EphemeralContainer gates --exec-sandbox=outer-container (w-ple M1).
+	EphemeralContainer bool
 }
 
 // configured reports whether any exec flag was given.
@@ -78,6 +80,7 @@ type ExecStartup struct {
 	LongMaxTimeoutMS  int
 	LongMaxConcurrent int
 	OperatorHome      string
+	OuterContainer    bool
 }
 
 // ExecProfileExclusion is one profile of --exec-profiles-dir that `serve` left
@@ -183,24 +186,39 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 	forbidden := []namedRoot{{"an exec cache", filepath.Join(paths.StateDir, "exec-cache")},
 		{"the state dir", paths.StateDir}, {"the workspace root", paths.WorkspaceRoot}}
 
-	configuredNode := cfg.Node
-	if configuredNode == "" {
+	outerContainer := cfg.SandboxDir == ExecSandboxOuterContainer
+	if outerContainer {
+		if !cfg.EphemeralContainer {
+			return nil, startupErr("--exec-sandbox", cfg.SandboxDir, "outer-container is only admitted with --ephemeral-container")
+		}
+		if cfg.Node != "" {
+			return nil, startupErr("--exec-node", cfg.Node, "cannot be combined with --exec-sandbox=outer-container")
+		}
+	}
+
+	var configuredNode, node, nodeModules string
+	if !outerContainer {
+		configuredNode = cfg.Node
+		if configuredNode == "" {
+			var err error
+			configuredNode, err = execNodePath("")
+			if err != nil {
+				return nil, err
+			}
+		}
 		var err error
-		configuredNode, err = execNodePath("")
+		node, err = resolveExecNode(ctx, configuredNode, forbidden)
+		if err != nil {
+			return nil, err
+		}
+		nodeModules, err = resolveExecSandboxDir(cfg.SandboxDir, forbidden)
 		if err != nil {
 			return nil, err
 		}
 	}
-	node, err := resolveExecNode(ctx, configuredNode, forbidden)
-	if err != nil {
-		return nil, err
-	}
-	nodeModules, err := resolveExecSandboxDir(cfg.SandboxDir, forbidden)
-	if err != nil {
-		return nil, err
-	}
 	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, EpisodeProjects: map[string]string{}, Sources: map[string]string{},
-		MaxOutputBytes: maxOut, LongMaxTimeoutMS: longMaxMS, LongMaxConcurrent: longMaxConc, OperatorHome: paths.OperatorHome}
+		MaxOutputBytes: maxOut, LongMaxTimeoutMS: longMaxMS, LongMaxConcurrent: longMaxConc, OperatorHome: paths.OperatorHome,
+		OuterContainer: outerContainer}
 	var order []*ExecProfile
 	flaggedFiles := map[string]string{} // realpath -> the flag value
 	for _, file := range cfg.ProfileFiles {
@@ -251,10 +269,19 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 		}
 		st.EpisodeProjects[ep] = project
 	}
+	if outerContainer {
+		if len(st.Profiles) == 1 && len(st.Excluded) == 0 {
+			for _, p := range st.Profiles {
+				st.Only = p
+			}
+		}
+		return st, nil
+	}
 	pin := cfg.Pin
 	if pin == (ExecSandboxPin{}) {
 		pin = ExecSandboxPin{Version: ExecSandboxRelease, CLISHA256: ExecSandboxCLISHA256}
 	}
+	var err error
 	st.Sandbox, err = ArchiveExecSandbox(ExecSandboxConfig{NodeModules: nodeModules, Node: node, StateDir: paths.StateDir, Pin: pin})
 	if err != nil {
 		return nil, &ExecStartupError{Flag: "--exec-sandbox", Value: cfg.SandboxDir, Err: err}

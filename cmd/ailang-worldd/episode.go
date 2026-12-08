@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/container"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/pins"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -215,6 +216,10 @@ func runEpisode(addr string, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+// episodeContainerGate is the container gate check for `episode start --ephemeral-container`
+// (w-ple M1). Production always uses container.CheckRuntimeGate; tests may override it.
+var episodeContainerGate = container.CheckRuntimeGate
+
 // episodeFlagSetSeen, when set (tests only), is shown each episode start and finish flag set as built,
 // before any parse: row 243 V4 S1's TestOperatorFlagParity holds host/verbs' mirror to them.
 var episodeFlagSetSeen func(fs *flag.FlagSet)
@@ -249,6 +254,7 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	budget := fs.Int64("budget", 50, "budget of each preset grant")
 	sessionsDir := fs.String("sessions-dir", defaultSessionsDir(), "where the session file and the MCP config are written")
 	addr := fs.String("addr", defaultServiceBind(), "the serving daemon, host:port")
+	ephemeralContainer := fs.Bool("ephemeral-container", false, "unattended single-episode container mint (Linux-only, gated by container fence)")
 	if episodeFlagSetSeen != nil {
 		episodeFlagSetSeen(fs)
 	}
@@ -274,6 +280,30 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 
 	resumeSet := false
 	fs.Visit(func(f *flag.Flag) { resumeSet = resumeSet || f.Name == "resume" })
+	if *ephemeralContainer {
+		switch {
+		case *request:
+			return fail("--ephemeral-container cannot be combined with --request")
+		case resumeSet:
+			return fail("--ephemeral-container cannot be combined with --resume")
+		case *fromAllowance:
+			return fail("--ephemeral-container cannot be combined with --from-allowance")
+		case *launch || *headless || *interactive:
+			return fail("--ephemeral-container cannot be combined with --launch, --headless, or --interactive")
+		}
+		credPath := *credsDB
+		if credPath == "" {
+			var cerr error
+			credPath, cerr = store.DefaultCredentialsPath(*db)
+			if cerr != nil {
+				return fail("refusing: %v", cerr)
+			}
+		}
+		if err := episodeContainerGate(*addr, *db, credPath, *wsRoot); err != nil {
+			return fail("refusing: %v", err)
+		}
+	}
+
 	if *request {
 		why := "a request carries no launch callbacks or start records (row 201 §2.5)"
 		switch {
@@ -379,6 +409,7 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	if err != nil {
 		return fail("%v", err)
 	}
+	req.ephemeralContainer = *ephemeralContainer
 	// ...then the daemon (AC3), still before the fence.
 	homeService, isService := homeServiceRecord()
 	isService = isService && serviceAddressMatches(hostPort, homeService)

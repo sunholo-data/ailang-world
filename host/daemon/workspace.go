@@ -175,6 +175,7 @@ type workspaceExec struct {
 	outOfTimeSources  map[string]string
 	probeConfig       broker.ExecProbeConfig
 	sandbox           *broker.ExecSandbox
+	outerContainer    bool
 	maxOutputBytes    int64  // 0 = broker.DefaultExecMaxOutputBytes
 	operatorHome      string // "" = os.UserHomeDir, as the probe resolved it
 }
@@ -259,7 +260,8 @@ var execStartupHook func(*broker.ExecStartupConfig)
 func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 	sc := broker.ExecStartupConfig{ProfileFiles: cfg.ExecProfiles, ProfilesDir: cfg.ExecProfilesDir,
 		EpisodeProjects: cfg.ExecEpisodeProjects, SandboxDir: cfg.ExecSandbox, Node: cfg.ExecNode, MaxOutputBytes: cfg.ExecMaxOutputBytes,
-		LongMaxTimeoutMS: cfg.ExecLongMaxMS, LongMaxConcurrent: cfg.ExecLongMaxConcurrent}
+		LongMaxTimeoutMS: cfg.ExecLongMaxMS, LongMaxConcurrent: cfg.ExecLongMaxConcurrent,
+		EphemeralContainer: cfg.EphemeralContainer}
 	if len(sc.ProfileFiles)+len(sc.EpisodeProjects) == 0 && sc.ProfilesDir == "" && sc.SandboxDir == "" && sc.Node == "" && sc.MaxOutputBytes == 0 &&
 		sc.LongMaxTimeoutMS == 0 && sc.LongMaxConcurrent == 0 {
 		return nil
@@ -300,7 +302,7 @@ func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 	w.exec = &workspaceExec{long: long, toolState: st.Tools, profile: st.Only, byProject: st.Profiles, episodeProject: st.EpisodeProjects,
 		sources: st.Sources, excluded: st.Excluded, excludedWhy: map[string]string{},
 		outOfTimeProfiles: st.OutOfTimeProfiles, outOfTimeSources: st.OutOfTimeSources, probeConfig: st.ProbeConfig,
-		sandbox: st.Sandbox, maxOutputBytes: st.MaxOutputBytes, operatorHome: st.OperatorHome}
+		sandbox: st.Sandbox, outerContainer: st.OuterContainer, maxOutputBytes: st.MaxOutputBytes, operatorHome: st.OperatorHome}
 	w.exec.tools = captureExecTools(w.exec)
 	// Row 189 M2: a left-out directory profile does not stop the daemon; it
 	// is named here and in /v1/health, and a mint or an exec naming it
@@ -738,9 +740,14 @@ func (w *workspaceTools) execHandler(episodeID, epRoot string) broker.Handler {
 		return cached.h
 	}
 	var h broker.Handler
+	mode := ""
+	if w.exec.outerContainer {
+		mode = broker.ExecSandboxOuterContainer
+	}
 	eh, err := broker.NewExecHandler(broker.ExecHandlerConfig{Tools: w.exec.toolState, Profile: profile, Sandbox: w.exec.sandbox,
 		Episode: episodeID, Worktree: epRoot, WorkspaceRoot: w.root, StateDir: w.stateDir,
-		OperatorHome: w.exec.operatorHome, MaxOutputBytes: w.exec.maxOutputBytes, Log: w.errLog})
+		OperatorHome: w.exec.operatorHome, MaxOutputBytes: w.exec.maxOutputBytes, Log: w.errLog,
+		EphemeralContainer: w.exec.outerContainer, ExecSandboxMode: mode})
 	if err != nil {
 		fmt.Fprintf(w.errLog, "ailang-worldd: workspace-exec unavailable for episode %q: %v\n", episodeID, err)
 		return execFailedHandler{err: err}

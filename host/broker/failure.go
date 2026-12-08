@@ -121,6 +121,9 @@ func (h *ExecHandler) disclosed(sb *ExecSandbox, cmd ExecProfileCommand) execDis
 	if sb == nil {
 		sb = h.sandbox
 	}
+	if sb == nil {
+		return execDisclosed{paths: []string{cmd.Argv0, cmd.ConfiguredArgv0}}
+	}
 	return execDisclosed{archive: sb.Dir, paths: []string{sb.Node, sb.NodeConfigured, cmd.Argv0, cmd.ConfiguredArgv0}}
 }
 
