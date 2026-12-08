@@ -1,26 +1,26 @@
-# World mission dashboard — iteration 496 (2026-12-08)
+# World mission dashboard — iteration 497 (2026-12-08)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed** (PR #891, merge `e79dc15f`). It ran on D-WORLD-145's default A, with executor `codex:gpt-6.2-sol` making four runs.
-  - **C9** is test-only. It adds killing arms for nine of the previous judge's surviving mutants.
-  - **M5** adds staged concrete spend: one debit before the handler, the original-payload request object, and the selector plus remainder on the effect record. Legacy record bytes are unchanged.
-  - **M6** puts the archived registry revision ref on a selector plan's record, adds a hash-addressed archive read with no head lookup, and adds a staged descriptor verifier.
-  - **M7** adds staged selector replay from archived evidence.
-  - **Package grants stay unusable end to end.** `d.binder` is unchanged and the four public cut witnesses stay green.
-- **Cap overrun, recorded rather than waved through:**
-  - S2c is 1,906 changed lines against its plan's 1,500 cap. M6 crossed it.
-  - Most of the overrun is M1–M4: 1,035 lines against 694 planned.
-  - The judge ruled it non-blocking with an explicit amendment. Amendment C10 re-baselines the cap to 2,060 and adds a running-total check before each checkpoint.
-- **Judge (sonnet): PASS 83, 0 blocking.** Its five surviving mutants on M6/M7 lines, plus the two carried replay rows, are **M7b**, the next fire's test-only run. The controller reproduced one of the five.
-- **CI:** the PR was 4/4 green on `5c84f6e1`. Dev `e79dc15f` was 4/4 green at attempt 1.
-- **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
+- **This fire:** **row 291 `w-package-scoped-grants` S2c M7b landed, so S2c is complete** (PR #898, merge `9d4d469e`). It ran on D-WORLD-145's default A, with one test-only executor run on `codex:gpt-6.2-sol`.
+  - **REPLAY-PREFLIGHT:** a recorded package refusal replays with its typed failure and its one-unit accounting after the package directory is moved and the credential revoked.
+  - **REPLAY-LEGACY:** a selector-free plan committed through real dispatch replays byte-for-byte, with no new record fields.
+  - **Survivors:** killing arms for all five of the previous judge's surviving mutants (result integrity, replay-only guard, record-selector clause, archived-descriptor verifier, multi-effect `registryRef`).
+  - **Still unusable end to end:** package grants stay closed. `d.binder` is unchanged and the four public cut witnesses are green.
+- **Size:** M7b is 150 lines, at its cap. S2c totals 2,056 against C10's 2,060.
+- **Judge (sonnet): PASS 86, 0 blocking.** Its four non-blocking findings go to the S2d plan as amendment C11. The biggest one: two of the arm's "never called" probes were wired to paths replay never takes. The controller reproduced it, and D2 must use probes that actually observe.
+- **CI:** the PR was 4/4 green on `8d4a41dd`. Dev on `9d4d469e`: 4/4 green at attempt 2. Attempt 1 was race-leg red on the known row 266 flake (instance 11) in a package M7b does not touch.
+- **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store one-way. The studio's #885 also needs a `world-publish` pass afterwards to make `ailang-verify` live (row 290 (m)).
 - **DECISIONS FOR MARK (4 open, unchanged):**
   - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1–S2c build on it) or one worktree per package (B)?
-    - If unanswered: the loop runs M7b, then plans S2d. Activation (D2) stays attended.
+    - If unanswered: the loop plans S2d. Activation (D2) stays attended.
   - **D-WORLD-143, row 151:** record the ruling #824 already built (A recommended). If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
-- **Attended, yours:** row 290 PLE follow-ups (i)–(l); row 145 (republish, restart, `Workspace.ExecLong` grant, M6); row 150 A1.
-- **Next loop work:** row 291 S2c M7b (test-only), then the S2d plan.
+- **Attended, yours:**
+  - row 290 PLE follow-ups (i)–(m);
+  - PR #897 (exec-profile `deny_read`), merged mid-fire as `61d7f963`;
+  - row 145 (republish, restart, `Workspace.ExecLong` grant, M6);
+  - row 150 A1.
+- **Next loop work:** the row 291 S2d sprint plan: D1 census/docs, then D2 as the single enablement commit.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` ×4 (565k tok); judge Agent `sonnet` (110k tok); $0 metered; codex 40% used of 57.5% allowed.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` (138k tok); judge Agent `sonnet` (57k tok); $0 metered; codex 41% used of 60.9% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
