@@ -63,7 +63,7 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 		"examples-search": "Ailang.Discover", "ailang-cli": "Ailang.CLI", "workspace-exec": "Workspace.Exec",
 		"workspace-search": "Workspace.Read", "workspace-list": "Workspace.Read",
 		"skill-list": "Ailang.Discover", "skill-read": "Ailang.Discover",
-		"episode-status": "Workspace.Read", "workspace-diff": "Workspace.Read", "world-history": "Workspace.Read",
+		"episode-status": "Workspace.Read", "workspace-diff": "Workspace.Read", "world-status": "Workspace.Read", "world-history": "Workspace.Read",
 		"workspace-exec-start": "Workspace.ExecLong", "workspace-exec-collect": "Workspace.ExecLong",
 	}
 	if len(rev.Entries) != len(want) {
@@ -83,7 +83,7 @@ func TestSeToolsManifestPublishes(t *testing.T) {
 		switch d.ID {
 		case "skill-list", "skill-read":
 			scope = "skills"
-		case "episode-status", "workspace-diff":
+		case "episode-status", "workspace-diff", "world-status":
 			scope = "episode"
 		case "world-history":
 			scope = "history"

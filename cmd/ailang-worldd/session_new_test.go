@@ -306,7 +306,7 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 		t.Fatalf("opt-in long descriptors: got %v", longTools)
 	}
 	sort.Strings(episodeTools)
-	if strings.Join(episodeTools, ",") != "episode-status,workspace-diff" {
+	if strings.Join(episodeTools, ",") != "episode-status,workspace-diff,world-status" {
 		t.Fatalf("opt-in episode descriptors: got %v", episodeTools)
 	}
 	sort.Strings(skills)

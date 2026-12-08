@@ -22,7 +22,7 @@ var descriptorFloorIDs = []string{"ailang-check", "ailang-cli", "ailang-edit", "
 // descriptorAddedIDs are the tools added after the baseline: row 191a's
 // ailang-delete, row 228's workspace tools, row 272's skills, and row 273's episode context. Each is
 // checked field by field in TestSeToolsDescriptorCompaction.
-var descriptorAddedIDs = []string{"ailang-delete", "ailang-verify", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-exec-collect", "workspace-exec-start", "workspace-list", "workspace-search", "world-history"}
+var descriptorAddedIDs = []string{"ailang-delete", "ailang-verify", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-exec-collect", "workspace-exec-start", "workspace-list", "workspace-search", "world-history", "world-status"}
 
 // applyPostBaselineRows patches the immutable baseline with the reviewed
 // non-description changes made after it, each written out here independently
@@ -59,6 +59,37 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 	t.Helper()
 	id, _ := e["id"].(string)
 	switch id {
+	case "world-status":
+		wantAccess := map[string]any{"effect": "Workspace.Read", "scope": "episode", "cost": float64(0)}
+		wantDeclared := []any{map[string]any{"effect": "Workspace.Read", "scope": "episode", "cost": float64(1)}}
+		if !reflect.DeepEqual(e["access"], wantAccess) || !reflect.DeepEqual(e["declaredEffects"], wantDeclared) {
+			t.Errorf("%s descriptor triple: %v / %v", id, e["access"], e["declaredEffects"])
+		}
+		if e["transitionFnFile"] != "packages/se-tools/se_tools/status.ail" ||
+			!strings.Contains(fmt.Sprint(e["description"]), "Workspace.Read/episode") {
+			t.Errorf("%s descriptor source or description: %v", id, e)
+		}
+		schema, _ := e["inputSchema"].(map[string]any)
+		propsMap, _ := schema["properties"].(map[string]any)
+		var gotProps []string
+		for k := range propsMap {
+			gotProps = append(gotProps, k)
+		}
+		sort.Strings(gotProps)
+		wantProps := []string{"declared_outputs", "recent_limit"}
+		if schema["additionalProperties"] != false || !reflect.DeepEqual(gotProps, wantProps) {
+			t.Errorf("%s inputSchema props=%v additionalProperties=%v", id, gotProps, schema["additionalProperties"])
+		}
+		out := e["outputSchema"].(map[string]any)
+		outProps := out["properties"].(map[string]any)
+		for _, k := range []string{"ok", "refused", "world", "episode", "budgets", "dirty_files", "declared_outputs", "recent_anomalies"} {
+			if outProps[k] == nil {
+				t.Errorf("%s outputSchema missing %q", id, k)
+			}
+		}
+		if !reflect.DeepEqual(out["required"], []any{"world"}) {
+			t.Errorf("%s outputSchema required=%v", id, out["required"])
+		}
 	case "ailang-verify":
 		wantAccess := map[string]any{"effect": "Ailang.Check", "scope": "worktree", "cost": float64(0)}
 		wantDeclared := []any{map[string]any{"effect": "Ailang.Check", "scope": "worktree", "cost": float64(1)}}

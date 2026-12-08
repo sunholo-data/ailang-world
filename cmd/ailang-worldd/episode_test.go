@@ -406,7 +406,7 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	checkTools("default plus skills", withSkills, append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read"))
 	withEpisode := append(slices.Clone(withSkills), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "episode", Budget: 50})
 	checkTools("default plus skills and episode", withEpisode,
-		append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read", "episode-status", "workspace-diff"))
+		append(slices.Clone(cliDefaultSeToolNames), "skill-list", "skill-read", "episode-status", "workspace-diff", "world-status"))
 	withHistory := append(slices.Clone(withEpisode), broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "history", Budget: 50})
 	onlyLong, err := episodeStartGrants("", []string{"Workspace.ExecLong=worktree:3"}, 50, true)
 	if err != nil || len(onlyLong) != 1 || onlyLong[0].Budget != 3 {
@@ -422,7 +422,7 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	}
 	checkTools("history only", onlyHistory, []string{"world-history"})
 	onlyEpisode, _ := episodeStartGrants("", []string{"Workspace.Read=episode:3"}, 50, true)
-	checkTools("episode only", onlyEpisode, []string{"episode-status", "workspace-diff"})
+	checkTools("episode only", onlyEpisode, []string{"episode-status", "workspace-diff", "world-status"})
 	// Explicit grants are taken exactly, as session new takes them.
 	only, _ := episodeStartGrants("", []string{"Workspace.Read=worktree:3"}, 50, true)
 	if len(only) != 1 || strings.Join(allowedTools(only), ",") != "mcp__world__ailang-read,mcp__world__workspace-search,mcp__world__workspace-list" {

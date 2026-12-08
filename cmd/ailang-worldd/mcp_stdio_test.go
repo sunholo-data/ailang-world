@@ -376,7 +376,7 @@ func TestAgyGatesAdmitSkillTools(t *testing.T) {
 }
 
 func TestAgyGatesAdmitEpisodeContextTools(t *testing.T) {
-	checkAgyToolGates(t, map[string]string{"episode-status": "allow", "workspace-diff": "allow", "episode-context-unlisted": "deny"})
+	checkAgyToolGates(t, map[string]string{"episode-status": "allow", "workspace-diff": "allow", "world-status": "allow", "episode-context-unlisted": "deny"})
 }
 
 func TestAgyGatesAdmitWorldHistory(t *testing.T) {

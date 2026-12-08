@@ -70,7 +70,7 @@ class WorldArmToolSet(unittest.TestCase):
         man = served()
         self.assertEqual(set(man) - set(EIGHT),
                          {EXEC_TOOL, DELETE_TOOL, 'ailang-verify', 'workspace-search', 'workspace-list', 'skill-list', 'skill-read',
-                          'episode-status', 'workspace-diff', 'world-history', 'workspace-exec-start', 'workspace-exec-collect'})
+                          'episode-status', 'workspace-diff', 'world-status', 'world-history', 'workspace-exec-start', 'workspace-exec-collect'})
         self.assertEqual(man[EXEC_TOOL], (EXEC_EFFECT,))
         self.assertEqual(man[DELETE_TOOL], (DELETE_EFFECT,))
         self.assertEqual(man['workspace-search'], ('Workspace.Read',))
