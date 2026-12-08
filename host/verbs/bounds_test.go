@@ -19,8 +19,8 @@ func TestNeverAndOtherReasonsEndWithTheCLILine(t *testing.T) {
 			n++
 		}
 	}
-	if n != 58 {
-		t.Fatalf("%d rows, want 58 (29 words, bare and with an argument)", n)
+	if n != 60 {
+		t.Fatalf("%d rows, want 60 (30 words, bare and with an argument)", n)
 	}
 }
 

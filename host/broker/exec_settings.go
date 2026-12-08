@@ -21,6 +21,13 @@ import (
 	"sort"
 )
 
+// ExecSandboxOuterContainer is the --exec-sandbox mode admitted only when
+// --ephemeral-container is active (w-ple-competition-container-and-workers §4 M1):
+// the outer read-only container + egress proxy supplies OS/network isolation, so
+// World runs matched exec-profile commands directly through runBounded without
+// Node.js, srt, or bwrap.
+const ExecSandboxOuterContainer = "outer-container"
+
 // execSettingsSpec is everything one rendering depends on; every path is
 // canonical (symlinks resolved) and absolute.
 type execSettingsSpec struct {

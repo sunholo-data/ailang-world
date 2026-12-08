@@ -231,6 +231,9 @@ type mintRequest struct {
 	// fromAllowance is set only by episode start --from-allowance (row 224): draws from an
 	// approved standing allowance without prompting /dev/tty.
 	fromAllowance *authority.AllowanceMintRequest
+	// ephemeralContainer is set only by episode start --ephemeral-container (w-ple M1)
+	// after passing host/container.CheckRuntimeGate.
+	ephemeralContainer bool
 	// answerBy bounds the y/N to this Unix time; 0 (every caller but approve) is unbounded.
 	answerBy int64
 }
@@ -416,7 +419,7 @@ func provisionEpisode(r *mintRequest, held *os.File, stdout, stderr io.Writer, e
 	prefix := "ailang-worldd " + r.verb + ": "
 	// 2. The mint fence, unchanged, before any side effect, unless a verified signature approved
 	// this request (row 201 A1b §2.8: Signed is set only by approve, from ApproveBySignature).
-	signed := (r.consume != nil && r.consume.Signed != nil) || r.fromAllowance != nil
+	signed := (r.consume != nil && r.consume.Signed != nil) || r.fromAllowance != nil || r.ephemeralContainer
 	var term io.ReadWriteCloser
 	if !signed { // V1
 		var err error
@@ -480,6 +483,8 @@ func provisionEpisode(r *mintRequest, held *os.File, stdout, stderr io.Writer, e
 			approver = r.consume.Signed.ApprovedBy()
 		} else if r.fromAllowance != nil {
 			approver = "standing allowance (" + r.fromAllowance.PresetName + ")"
+		} else if r.ephemeralContainer {
+			approver = "ephemeral container gate"
 		}
 		fmt.Fprintf(stdout, "%s and mint a session for episode %s with %d grant(s) [%s]%s, expiry +%ds: approved by %s\n",
 			action, r.episode, len(grants), grantList(grants), bound, r.ttl, approver)

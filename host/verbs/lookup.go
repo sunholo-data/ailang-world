@@ -35,7 +35,7 @@ const Binary = "ailang-worldd"
 var (
 	OperatorWords = []string{"why", "episode", "approve"}
 	NeverWords    = []string{"allowance", "approver", "session", "service", "serve", "setup"}
-	OtherWords    = []string{"app", "commit", "outcome", "call", "demo", "doctor", "head", "health", "help", "hosts", "log", "mcp-stdio", "object",
+	OtherWords    = []string{"app", "commit", "outcome", "call", "demo", "doctor", "head", "health", "help", "hosts", "init-seed", "log", "mcp-stdio", "object",
 		"preset", "profile", "provenance", "registry", "run", "schedule", "surface-index", "tools", "version", "whoami"}
 )
 

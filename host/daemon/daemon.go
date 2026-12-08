@@ -55,6 +55,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
+	"github.com/sunholo-data/ailang-world/host/container"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/procbound"
@@ -307,6 +308,10 @@ type Config struct {
 	ExecMaxOutputBytes    int64
 	ExecLongMaxMS         int
 	ExecLongMaxConcurrent int
+	// EphemeralContainer (`--ephemeral-container`, w-ple M1) enables single-episode
+	// container mode and gates `--exec-sandbox=outer-container`. Refused before
+	// opening any DB unless host/container.CheckRuntimeGate passes.
+	EphemeralContainer bool
 	// WorkspaceModuleRoot and WorkspaceEpisodeModuleRoots
 	// (`--workspace-module-root REL`, `--workspace-episode-module-root EP=REL`;
 	// row 141 M1) make <workspace-root>/<episode>/REL the AILANG sandbox and
@@ -744,6 +749,18 @@ func New(ctx context.Context, cfg Config) (*Daemon, error) {
 	return newDaemon(ctx, ctx, registryPhaseBudget, cfg)
 }
 
+// BootstrapEpoch seeds epoch 1 in a fresh world store for the given archived
+// interpreter version string (used by `ailang-worldd init-seed`).
+func BootstrapEpoch(ctx context.Context, s *store.Store, releaseString string) error {
+	_, _, err := registry.Bootstrap(ctx, s, releaseString)
+	return err
+}
+
+// containerGateCheck is the runtime container gate (w-ple M1). Production
+// always uses container.CheckRuntimeGate; tests may override it to exercise
+// ephemeral container mode on non-Linux hosts.
+var containerGateCheck = container.CheckRuntimeGate
+
 // newDaemon is New with the registry phase's clock started from phaseParent
 // rather than from ctx. Run passes serve's own context as phaseParent and,
 // as ctx, the startup clock it derived from it, so the registry phase never
@@ -770,6 +787,16 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	}
 	if cfg.DBPath == "" {
 		return nil, &StartupError{Stage: StageConfig, Detail: "no database path configured (--db is required)"}
+	}
+	if cfg.EphemeralContainer {
+		credPath, err := resolveCredentialsPath(cfg)
+		if err != nil {
+			return nil, &StartupError{Stage: StageConfig, Detail: "ephemeral-container refused: cannot resolve credentials path", Err: err}
+		}
+		addr := net.JoinHostPort(cfg.BindHost, strconv.Itoa(cfg.BindPort))
+		if err := containerGateCheck(addr, cfg.DBPath, credPath, cfg.WorkspaceRoot); err != nil {
+			return nil, &StartupError{Stage: StageConfig, Detail: "ephemeral-container gate refused", Err: err}
+		}
 	}
 	if cfg.WorkspaceRoot == "" && (cfg.WorkspaceModuleRoot != "" || len(cfg.WorkspaceEpisodeModuleRoots) > 0 || cfg.WorkspacePackageCache != "") {
 		return nil, &StartupError{Stage: StageConfig, Detail: "--workspace-module-root, --workspace-episode-module-root and --workspace-package-cache need --workspace-root"}

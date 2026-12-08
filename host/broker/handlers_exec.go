@@ -128,6 +128,11 @@ type ExecHandlerConfig struct {
 	// MaxOutputBytes is the per-stream hard cap; 0 = DefaultExecMaxOutputBytes.
 	MaxOutputBytes int64
 	Log            io.Writer // nil = no log; one line per finished seed attempt (row 257)
+	// EphemeralContainer and ExecSandboxMode gate --exec-sandbox=outer-container
+	// (w-ple-competition-container-and-workers §4 M1): admitted ONLY when
+	// EphemeralContainer == true && ExecSandboxMode == ExecSandboxOuterContainer.
+	EphemeralContainer bool
+	ExecSandboxMode    string
 }
 
 // ExecHandler serves Workspace.Exec for one episode × project (§4.5).
@@ -135,6 +140,7 @@ type ExecHandler struct {
 	tools          *ExecToolState
 	profile        *ExecProfile
 	sandbox        *ExecSandbox
+	outerContainer bool
 	worktree       string
 	workspaceRoot  string
 	stateDir       string
@@ -157,10 +163,25 @@ type ExecHandler struct {
 }
 
 // NewExecHandler renders the episode's srt settings and verifies the file it
-// wrote (§4.4 "Verification at render").
+// wrote (§4.4 "Verification at render"), or configures outer-container mode
+// when EphemeralContainer && ExecSandboxMode == ExecSandboxOuterContainer.
 func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
-	if cfg.Profile == nil || cfg.Sandbox == nil {
-		return nil, fmt.Errorf("broker: exec handler needs a profile and a verified sandbox")
+	outer := false
+	switch cfg.ExecSandboxMode {
+	case "":
+		if cfg.Profile == nil || cfg.Sandbox == nil {
+			return nil, fmt.Errorf("broker: exec handler needs a profile and a verified sandbox")
+		}
+	case ExecSandboxOuterContainer:
+		if !cfg.EphemeralContainer {
+			return nil, fmt.Errorf("broker: exec handler: --exec-sandbox=%s is only admitted with --ephemeral-container", ExecSandboxOuterContainer)
+		}
+		if cfg.Profile == nil {
+			return nil, fmt.Errorf("broker: exec handler needs a profile")
+		}
+		outer = true
+	default:
+		return nil, fmt.Errorf("broker: exec handler: unknown exec sandbox mode %q", cfg.ExecSandboxMode)
 	}
 	// The daemon's episode grammar, which the project grammar shares: both
 	// name one path component of the cache and settings paths.
@@ -177,15 +198,7 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 			return nil, fmt.Errorf("broker: exec handler: operator HOME: %w", err)
 		}
 	}
-	readRoots := []string{}
-	for _, r := range cfg.Profile.ReadRoots {
-		real, err := filepath.EvalSymlinks(r)
-		if err != nil {
-			return nil, fmt.Errorf("broker: exec handler: read_root %q: %w", r, err)
-		}
-		readRoots = append(readRoots, r, real)
-	}
-	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, worktree: cfg.Worktree,
+	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, outerContainer: outer, worktree: cfg.Worktree,
 		workspaceRoot: cfg.WorkspaceRoot, stateDir: cfg.StateDir, operatorHome: home, maxOutput: cfg.MaxOutputBytes,
 		episode: cfg.Episode, log: cfg.Log, seedBudget: execSeedBindBudget, seedCommand: defaultSeedCommand, incarnation: seedIncarnation,
 		cache:        filepath.Join(cfg.StateDir, "exec-cache", cfg.Episode, cfg.Profile.Project),
@@ -193,19 +206,29 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 	if h.maxOutput <= 0 {
 		h.maxOutput = DefaultExecMaxOutputBytes
 	}
-	data, err := renderExecSettings(execSettingsSpec{Worktree: cfg.Worktree, Cache: h.cache, OperatorHome: home,
-		StateDir: cfg.StateDir, WorkspaceRoot: cfg.WorkspaceRoot, ReadRoots: dedupe(readRoots), Protected: cfg.Profile.Protected,
-		DenyRead: cfg.Profile.DenyRead, SeccompDir: cfg.Sandbox.SeccompDir(hostGOOS(), hostGOARCH()), GOOS: hostGOOS()})
-	if err != nil {
-		return nil, err
+	if !outer {
+		readRoots := []string{}
+		for _, r := range cfg.Profile.ReadRoots {
+			real, err := filepath.EvalSymlinks(r)
+			if err != nil {
+				return nil, fmt.Errorf("broker: exec handler: read_root %q: %w", r, err)
+			}
+			readRoots = append(readRoots, r, real)
+		}
+		data, err := renderExecSettings(execSettingsSpec{Worktree: cfg.Worktree, Cache: h.cache, OperatorHome: home,
+			StateDir: cfg.StateDir, WorkspaceRoot: cfg.WorkspaceRoot, ReadRoots: dedupe(readRoots), Protected: cfg.Profile.Protected,
+			DenyRead: cfg.Profile.DenyRead, SeccompDir: cfg.Sandbox.SeccompDir(hostGOOS(), hostGOARCH()), GOOS: hostGOOS()})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(h.settingsPath), 0o700); err != nil {
+			return nil, err
+		}
+		if h.settingsDigest, err = writeExecSettings(h.settingsPath, data); err != nil {
+			return nil, err
+		}
+		h.settings = data
 	}
-	if err := os.MkdirAll(filepath.Dir(h.settingsPath), 0o700); err != nil {
-		return nil, err
-	}
-	if h.settingsDigest, err = writeExecSettings(h.settingsPath, data); err != nil {
-		return nil, err
-	}
-	h.settings = data
 	if len(cfg.Profile.Protected) > 0 {
 		// The handler is built inside the ctx-less BinderFor; the capture's
 		// one construction bound is fed directly from this root.
@@ -305,17 +328,26 @@ func (h *ExecHandler) Execute(ctx context.Context, req EffectRequest, payload []
 		cmd = profile.Commands[id]
 	}
 	emitted := EmitExecArgs(cmd.ExecCommand, normalized)
+	if h.outerContainer {
+		if why := h.checkDenyReadArgs(emitted); why != "" {
+			return execRefusal(why)
+		}
+	}
 	// §4.6: the stack that sets up the fence is re-verified before EACH call;
 	// a mismatch is a failure naming the file, with nothing spawned.
 	seen := h.disclosed(sandbox, cmd)
-	if err := sandbox.Verify(); err != nil {
-		return nil, execFailure(FailExecStackDrift, "unreadable", err, seen)
+	if !h.outerContainer {
+		if err := sandbox.Verify(); err != nil {
+			return nil, execFailure(FailExecStackDrift, "unreadable", err, seen)
+		}
 	}
 	if err := verifyFileDigest(cmd.Argv0, cmd.Argv0SHA256); err != nil {
 		return nil, execFailure(FailExecStackDrift, "unreadable", err, seen)
 	}
-	if err := verifyExecSettings(h.settingsPath, h.settings); err != nil {
-		return nil, execFailure(FailExecSettingsDrift, "unreadable", err, seen)
+	if !h.outerContainer {
+		if err := verifyExecSettings(h.settingsPath, h.settings); err != nil {
+			return nil, execFailure(FailExecSettingsDrift, "unreadable", err, seen)
+		}
 	}
 	cwd, err := h.projectDir()
 	if err != nil {
@@ -336,44 +368,68 @@ func (h *ExecHandler) Execute(ctx context.Context, req EffectRequest, payload []
 		return nil, execFailure(FailTimeBudgetSpent, fmt.Sprintf("the call's time was spent before %q could start", id),
 			fmt.Errorf("broker: exec handler: the call's budget is spent before %q could start", id), seen)
 	}
-	launch := h.launch(append(append([]string{cmd.Argv0}, cmd.Argv[1:]...), emitted...), true)
 	capture := newCaptureHeadTail(execHeadBytes, execTailBytes, h.maxOutput)
 	// Row 184 D1: the worktree before the command, outside its budget.
 	probe := beginWorktreeDelta(ctx, h.worktree)
 	start := time.Now()
 	h.spawns.Add(1)
-	_, runErr := runBounded(ctx, handlerBounds{execTimeout: budget, maxOutputBytes: h.maxOutput}, handlerCommand{
-		path: sandbox.Node, args: launch, dir: cwd, env: execHostEnv(), capture: capture,
-	})
-	if code, exited := handlerExitStatus(runErr); exited && code == 134 && !cleanupIncomplete(runErr) {
-		if err := checkExecNodeVersion(ctx, sandbox.Node); err != nil {
-			if ctx.Err() != nil {
-				return execRefusal("the re-check after node moved was interrupted; retry")
+	var hc handlerCommand
+	if h.outerContainer {
+		hc = handlerCommand{
+			path:    cmd.Argv0,
+			args:    append(append([]string(nil), cmd.Argv[1:]...), emitted...),
+			dir:     cwd,
+			env:     h.outerContainerEnv(),
+			capture: capture,
+		}
+	} else {
+		launch := h.launch(append(append([]string{cmd.Argv0}, cmd.Argv[1:]...), emitted...), true)
+		hc = handlerCommand{
+			path: sandbox.Node, args: launch, dir: cwd, env: execHostEnv(), capture: capture,
+		}
+	}
+	_, runErr := runBounded(ctx, handlerBounds{execTimeout: budget, maxOutputBytes: h.maxOutput}, hc)
+	if !h.outerContainer {
+		if code, exited := handlerExitStatus(runErr); exited && code == 134 && !cleanupIncomplete(runErr) {
+			if err := checkExecNodeVersion(ctx, sandbox.Node); err != nil {
+				if ctx.Err() != nil {
+					return execRefusal("the re-check after node moved was interrupted; retry")
+				}
+				why := err.Error()
+				if h.tools != nil {
+					return execRefusal(h.tools.nodeFailed(sandbox, why))
+				}
+				t := execAcceptedTool{name: "node", configured: sandbox.Node}
+				next := execToolNext(t.configured, sandbox.Node, "", "", false)
+				return execRefusal(execToolF15(t, sandbox.Node, why, "--version failed", next))
 			}
-			why := err.Error()
-			if h.tools != nil {
-				return execRefusal(h.tools.nodeFailed(sandbox, why))
-			}
-			t := execAcceptedTool{name: "node", configured: sandbox.Node}
-			next := execToolNext(t.configured, sandbox.Node, "", "", false)
-			return execRefusal(execToolF15(t, sandbox.Node, why, "--version failed", next))
 		}
 	}
 	configuredArgv0 := cmd.ConfiguredArgv0
 	if configuredArgv0 == "" {
 		configuredArgv0 = cmd.Argv0
 	}
-	configuredNode := sandbox.NodeConfigured
-	if configuredNode == "" {
-		configuredNode = sandbox.Node
+	var resSandbox execResultSandbox
+	if h.outerContainer {
+		resSandbox = execResultSandbox{
+			Runtime:   ExecSandboxOuterContainer,
+			ReadFence: false,
+			Network:   ExecSandboxOuterContainer,
+		}
+	} else {
+		configuredNode := sandbox.NodeConfigured
+		if configuredNode == "" {
+			configuredNode = sandbox.Node
+		}
+		resSandbox = execResultSandbox{Node: configuredNode, NodeTarget: sandbox.Node, NodeSHA256: sandbox.NodeSHA256,
+			Runtime: ExecSandboxPackage, Version: sandbox.Version, CLISHA256: sandbox.CLISHA256,
+			SettingsDigest: h.settingsDigest, ReadFence: true, Network: "none"}
 	}
 	res := execResult{DurationMS: time.Since(start).Milliseconds(),
 		Argv: append(append([]string(nil), cmd.Argv...), emitted...),
 		Profile: execResultProfile{Project: h.profile.Project, Digest: h.profile.Digest, Command: id,
 			Argv0: configuredArgv0, Argv0Target: cmd.Argv0, Argv0SHA256: cmd.Argv0SHA256},
-		Sandbox: execResultSandbox{Node: configuredNode, NodeTarget: sandbox.Node, NodeSHA256: sandbox.NodeSHA256,
-			Runtime: ExecSandboxPackage, Version: sandbox.Version, CLISHA256: sandbox.CLISHA256,
-			SettingsDigest: h.settingsDigest, ReadFence: true, Network: "none"}}
+		Sandbox: resSandbox}
 	if cleanupIncomplete(runErr) {
 		return nil, execFailure(FailCleanupIncomplete, "the command's processes were not all reaped", runErr, seen)
 	}
@@ -405,7 +461,11 @@ func (h *ExecHandler) Execute(ctx context.Context, req EffectRequest, payload []
 			}
 			after = h.checkProtected(afterCtx)
 		}
-		record := buildProtectedRecord(*h.baseline, h.profile.Protected, protectedEnforced(hostGOOS()), before, after)
+		enforced := protectedEnforced(hostGOOS())
+		if h.outerContainer {
+			enforced = "detect-only"
+		}
+		record := buildProtectedRecord(*h.baseline, h.profile.Protected, enforced, before, after)
 		res.Protected = &record
 	}
 	res.WorktreeDelta = probe.finish(ctx)
@@ -536,6 +596,59 @@ func (h *ExecHandler) childEnv() []string {
 		kv = append(kv, name+"="+filepath.Join(h.cache, name))
 	}
 	return kv
+}
+
+// outerContainerEnv builds the scrubbed env -i environment for outer-container
+// mode: starts from execHostEnv() so PATH has a minimal fallback when the
+// profile declares none, and layers the profile's childEnv() without inheriting
+// any ambient host environment variables.
+func (h *ExecHandler) outerContainerEnv() []string {
+	if len(h.profile.Path) > 0 {
+		return h.childEnv()
+	}
+	base := execHostEnv()
+	var out []string
+	out = append(out, base...)
+	for _, entry := range h.childEnv() {
+		if strings.HasPrefix(entry, "PATH=") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// checkDenyReadArgs refuses any emitted argument that names a worktree path
+// hidden by the profile's deny_read rules in outer-container mode (where srt's
+// filesystem read fence is absent).
+func (h *ExecHandler) checkDenyReadArgs(args []string) string {
+	if len(h.profile.DenyRead) == 0 {
+		return ""
+	}
+	for _, a := range args {
+		if a == "" || strings.HasPrefix(a, "-") {
+			continue
+		}
+		cleaned := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(a)), "./")
+		if cleaned == "" || cleaned == "." {
+			continue
+		}
+		candidates := []string{cleaned}
+		if h.profile.Root != "" && h.profile.Root != "." {
+			candidates = append(candidates, filepath.ToSlash(filepath.Clean(filepath.Join(h.profile.Root, cleaned))))
+		}
+		if filepath.IsAbs(a) {
+			if rel, err := filepath.Rel(h.worktree, a); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+				candidates = append(candidates, filepath.ToSlash(rel))
+			}
+		}
+		for _, c := range candidates {
+			if matchProtected(h.profile.DenyRead, c) {
+				return fmt.Sprintf("refused: path %q is hidden by exec profile deny_read", a)
+			}
+		}
+	}
+	return ""
 }
 
 // prepareCache makes the episode's exec cache (D-140-3 = A): World's own
