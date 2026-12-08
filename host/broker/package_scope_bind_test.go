@@ -53,6 +53,39 @@ func TestPackageGrantCutBrokerFence(t *testing.T) {
 	})
 }
 
+func packageDeleteSelector() (Manifest, EffectRequest) {
+	const effect = EffectWorkspaceDelete
+	return Manifest{TransitionID: "ailang-delete", Access: Requirement{effect, worktreeFileScope, 0},
+		Declared: []Requirement{{effect, worktreeFileScope, 1}}}, EffectRequest{effect, worktreeFileScope, 1, 10}
+}
+
+func TestPackageScopeBindFixtures(t *testing.T) {
+	const scope, payload = "package:packages/san", `{"op":"delete","path":"packages/san/ok.ail"}`
+	st, ctx := openTestStore(t), boundedTestContext(t)
+	want := EffectRequest{EffectWorkspaceDelete, scope, 1, 10}
+	s := NewSession(st, "worker-delete", []Capability{{want.Effect, scope, 20, 2}}, Registry{
+		want.Effect: HandlerFunc(func(_ context.Context, req EffectRequest, body []byte) ([]byte, error) {
+			if req != want || string(body) != payload {
+				t.Fatalf("bound Delete = %+v %s, want %+v %s", req, body, want, payload)
+			}
+			return []byte("deleted"), nil
+		}),
+	})
+	m, req := packageDeleteSelector()
+	bound, err := s.Bind(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := s.CapabilitySnapshot(want.Now)
+	out, ref, err := bound.requestFileSelector(ctx, req, []byte(payload))
+	after := s.CapabilitySnapshot(want.Now)
+	spend, spendErr := st.EffectSpend(ctx, "worker-delete")
+	if err != nil || string(out) != "deleted" || ref.IsZero() || before.Epoch != 0 || before.Grants()[0].Budget != 2 ||
+		after.Epoch != 1 || after.Grants()[0].Budget != 1 || spendErr != nil || len(spend) != 1 || spend[store.EffectKey{Effect: want.Effect, Scope: scope}] != 1 {
+		t.Fatalf("staged Delete = %q, %v, %v, ledger = %v (%v)", out, ref, err, spend, spendErr)
+	}
+}
+
 func TestPackageScopeBindExactTriple(t *testing.T) {
 	const now, packageScope = 10, "package:packages/a-b_0"
 	write := EffectWorkspaceWrite

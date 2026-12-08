@@ -3,8 +3,7 @@ package coordinator
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,11 +15,6 @@ import (
 
 func replayRig(t *testing.T, plan string) (*rig, hashref.HashRef) {
 	t.Helper()
-	bin := os.Getenv("WORLD_TOOL_AILANG_BIN")
-	if bin == "" {
-		t.Skip("WORLD_TOOL_AILANG_BIN is unset: archived replay needs the pinned interpreter")
-	}
-	t.Setenv("AILANG_BIN", bin)
 	r := newRig(t, true)
 	r.genesis()
 	return r, r.source(fmt.Sprintf("module transitions/replay\n\nexport func main(input: string) -> string = %q\n", plan))
@@ -31,7 +25,11 @@ const replayPath, replayChild, replayScope = "packages/san/example.ail", "exampl
 func checkSelectorReplay(t *testing.T, scope, remainder, fault, wantError string) {
 	t.Helper()
 	payload := func(path string) string { return fmt.Sprintf(`{"content":"new","op":"write","path":%q}`, path) }
-	plan := mustCanon(t, planJSON(effectJSON("e1", fxWrite, "worktree-file", "1", payload(replayPath)), "false", "null"))
+	effects := effectJSON("e1", fxWrite, "worktree-file", "1", payload(replayPath))
+	if fault == "multi-effect" {
+		effects += "," + effectJSON("e2", fxWrite, fxScope, "1", payload(replayPath))
+	}
+	plan := mustCanon(t, planJSON(effects, "false", "null"))
 	r, source := replayRig(t, string(plan))
 	ctx := boundedTestContext(t)
 	must := func(err error) {
@@ -88,8 +86,6 @@ func checkSelectorReplay(t *testing.T, scope, remainder, fault, wantError string
 	}
 	refs := []hashref.HashRef{ref}
 	if fault == "multi-effect" {
-		second := effectJSON("e2", fxWrite, fxScope, "1", payload(replayPath))
-		plan = mustCanon(t, planJSON(effectJSON("e1", fxWrite, "worktree-file", "1", payload(replayPath))+","+second, "true", "null"))
 		record.Scope, record.Selector, record.ResolvedRemainder = fxScope, "", ""
 		record.RequestRef = put(object("fixture", broker.EffectRequestV1, []byte(fmt.Sprintf("15:Workspace.Write8:worktree1:%d:%s", now, payload(replayPath)))))
 		refs = append(refs, put(object("fixture", broker.EffectRecordV1, broker.EncodeRecord(record))))
@@ -98,29 +94,20 @@ func checkSelectorReplay(t *testing.T, scope, remainder, fault, wantError string
 	res, err := c.commitEffectInvocation(ctx, SurfaceMCP, "replay", fxEp, d, []byte("{}"), outBytes, nil, plan, archiveRef, refs, now, nil)
 	must(err)
 	if fault == "multi-effect" {
-		obj, ok, err := r.st.GetObject(ctx, res.RecordRef)
-		if err != nil || !ok || obj.SemanticID != RecordV2 || strings.Contains(string(obj.Payload), `"registryRef":`) {
-			t.Fatalf("committed multi-effect record must omit registryRef: %s (%v)", obj.Payload, err)
+		before := snapshotReplayState(t, r, res)
+		if before.record.SemanticID != RecordV2 || strings.Contains(string(before.record.Payload), `"registryRef":`) {
+			t.Fatalf("committed multi-effect record must omit registryRef: %s", before.record.Payload)
+		}
+		got, err := c.replay(ctx, res.InvocationID, r.replayBinder(), transitionreg.NewReader(objects))
+		var divergence *ReplayDivergenceError
+		if got != nil || !errors.As(err, &divergence) || divergence.Stage != "plan" ||
+			!strings.Contains(divergence.Reason, "archived registry reference") {
+			t.Fatalf("mixed plan replay = %q, %v, want plan divergence at archived registry reference", got, err)
+		}
+		if !reflect.DeepEqual(snapshotReplayState(t, r, res), before) || objects.headReads != 0 {
+			t.Fatal("rejected mixed plan changed state or read the live registry head")
 		}
 		return
-	}
-	if fault == "removed-live-state" {
-		root, err := filepath.EvalSymlinks(t.TempDir())
-		must(err)
-		packageDir := filepath.Join(root, filepath.Dir(replayPath))
-		must(os.MkdirAll(packageDir, 0o700))
-		creds, err := store.OpenCredentials(filepath.Join(root, "credentials.db"))
-		must(err)
-		t.Cleanup(func() { must(creds.Close()) })
-		must(creds.MintSession(ctx, store.SessionRow{CredentialID: "old", EpisodeID: fxEp,
-			GrantsJSON: string(mustJSON([]broker.Capability{broker.ReplayGrant(record, now)})), ExpiresAt: now + 1, CreatedAt: now}))
-		must(os.Rename(packageDir, filepath.Join(root, "retired")))
-		must(creds.RevokeSession(ctx, "old"))
-		t.Setenv("WORLD_REPLAY_TEST_WORKTREE", root)
-		c.cfg.Binder = func(string, []broker.Capability) transitionreg.Binder {
-			t.Fatal("replay entered live dispatch (credentials, tree, preflight, policy or child)")
-			return nil
-		}
 	}
 	objects.corrupt = func(o *store.Object) {
 		if fault == "corrupt-bytes" && o.Hash == req.Hash {
@@ -199,15 +186,44 @@ func TestPackageScopedConcurrentBudgetReplay(t *testing.T) {
 	})
 	t.Run("multi-effect-plan", func(t *testing.T) {
 		checkSelectorReplay(t, replayScope, replayChild, "multi-effect", "")
+		// L1 caps v1 plans at one effect.
+		checkPackageReplayLegacy(t, false)
 	})
 }
 
+type replayState struct {
+	receipt store.Receipt
+	effects []store.Receipt
+	spend   map[store.EffectKey]int64
+	record  store.Object
+}
+
+func snapshotReplayState(t *testing.T, r *rig, res Result) replayState {
+	t.Helper()
+	r.assertHead(res.WorldRef)
+	ctx := boundedTestContext(t)
+	receipt, found, receiptErr := r.st.GetReceipt(ctx, res.InvocationID)
+	effects, effectsErr := r.st.EpisodeEffectReceipts(ctx, fxEp, 3)
+	spend, spendErr := r.st.EffectSpend(ctx, fxEp)
+	record, stored, objectErr := r.st.GetObject(ctx, res.RecordRef)
+	if !found || !stored || errors.Join(receiptErr, effectsErr, spendErr, objectErr) != nil {
+		t.Fatalf("replay snapshot: receipt=%t record=%t errors=%v", found, stored, errors.Join(receiptErr, effectsErr, spendErr, objectErr))
+	}
+	return replayState{receipt, effects, spend, record}
+}
+
 func TestPackageScopedReplayLegacyPlan(t *testing.T) {
+	checkPackageReplayLegacy(t, true)
+}
+
+func checkPackageReplayLegacy(t *testing.T, withArchive bool) {
+	t.Helper()
 	r, source := replayRig(t, readPlan(false))
 	r.describe("legacy", source, "Invoke", fxReadReq)
 	r.publish()
 	ctx := boundedTestContext(t)
-	c := r.fxCoordinator(r.st, r.runner, broker.Registry{fxRead: &probe{}})
+	handler := &probe{}
+	c := r.fxCoordinator(r.st, r.runner, broker.Registry{fxRead: handler})
 	res, err := c.Dispatch(ctx, r.call("legacy", "legacy", append(fxGrants(2), grants...)))
 	if err != nil {
 		t.Fatal(err)
@@ -221,8 +237,20 @@ func TestPackageScopedReplayLegacyPlan(t *testing.T) {
 			t.Fatalf("expected committed legacy record shape: %s (found=%v, err=%v)", raw, ok, err)
 		}
 	}
-	out, err := c.replay(ctx, res.InvocationID, r.replayBinder(), transitionreg.NewReader(r.st))
+	before := snapshotReplayState(t, r, res)
+	if len(before.effects) != 1 || r.spend() != 1 || handler.n.Load() != 1 {
+		t.Fatalf("Read did not commit one effect: receipts=%d, spend=%d, calls=%d", len(before.effects), r.spend(), handler.n.Load())
+	}
+	var out []byte
+	if withArchive {
+		out, err = c.replay(ctx, res.InvocationID, r.replayBinder(), transitionreg.NewReader(r.st))
+	} else {
+		out, err = c.Replay(ctx, res.InvocationID, r.replayBinder())
+	}
 	if err != nil || string(out) != string(res.OutputBytes) {
 		t.Fatalf("committed legacy output: got %q (%v), want %q", out, err, res.OutputBytes)
+	}
+	if handler.n.Load() != 1 || !reflect.DeepEqual(snapshotReplayState(t, r, res), before) {
+		t.Fatal("selector-free replay changed receipts, spend, record, or handler calls")
 	}
 }
