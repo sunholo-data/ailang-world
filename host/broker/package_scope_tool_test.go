@@ -144,6 +144,17 @@ func TestPackageScopedFileOps(t *testing.T) {
 			t.Fatalf("regular Delete launched %d children, want summary and Delete", n)
 		}
 	})
+	t.Run("delete-final-directory", func(t *testing.T) {
+		s, root, launches := fixture(t)
+		target := filepath.Join(root, "sub")
+		before, err := os.Stat(target)
+		must(t, err)
+		denied(t, s, launches, EffectWorkspaceDelete, strings.Replace(remove, "ok.ail", "sub", 1), packageUnverifiedPath, 0)
+		after, err := os.Lstat(target)
+		if err != nil || !after.IsDir() || !os.SameFile(before, after) || string(mustRead(t, filepath.Join(target, "x.ail"))) != "XX\n" {
+			t.Fatalf("refusal changed the final directory or its sentinel: %v", err)
+		}
+	})
 	t.Run("cached-then-changed", func(t *testing.T) {
 		s, root, launches := fixture(t)
 		reply(t, run(t, s, EffectWorkspaceWrite, write), "")
