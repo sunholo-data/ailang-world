@@ -1,6 +1,7 @@
 (function () {
   const resourcesEl = document.getElementById('resources');
   const directoryEl = document.getElementById('directory');
+  const schedulesEl = document.getElementById('schedules');
   const presetsEl = document.getElementById('presets');
   const profilesEl = document.getElementById('profiles');
   const statusEl = document.getElementById('status');
@@ -413,15 +414,161 @@
     directoryEl.appendChild(pkgCard);
   }
 
+  async function mutateSchedule(payload, label, btn) {
+    btn.disabled = true;
+    statusEl.textContent = label + '…';
+    try {
+      const res = await fetch('/surface/schedules', {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.reason || ('HTTP ' + res.status));
+      }
+      await load();
+      statusEl.textContent = label + ' succeeded';
+    } catch (err) {
+      statusEl.textContent = label + ' failed: ' + (err && err.message ? err.message : String(err));
+      btn.disabled = false;
+    }
+  }
+
+  function fmtQuotaWindow(label, runs, maxRuns, cost, maxCost) {
+    const r = Number(runs) || 0;
+    const mr = Number(maxRuns) || 0;
+    const c = Number(cost) || 0;
+    const mc = Number(maxCost) || 0;
+    let out = label + ': ' + (mr > 0 ? r + '/' + mr : String(r));
+    if (mc > 0) {
+      out += ' · $' + c.toFixed(2) + '/$' + mc.toFixed(2);
+    } else if (c > 0) {
+      out += ' · $' + c.toFixed(2);
+    }
+    return out;
+  }
+
+  function fmtTrigger(spec) {
+    if (!spec) return '';
+    if (spec.trigger_kind === 'cron') return 'cron: ' + (spec.cron_expr || '');
+    if (spec.trigger_kind === 'interval') return 'every ' + (spec.every_seconds || 0) + 's';
+    if (spec.trigger_kind === 'event') return 'event: ' + (spec.event_source || '');
+    return spec.trigger_kind || '';
+  }
+
+  function renderSchedules(schedules) {
+    if (!schedulesEl) return;
+    schedulesEl.textContent = '';
+    if (!schedules.length) {
+      const card = el('div', 'card');
+      card.appendChild(el('div', 'meta', 'No standing schedules configured. Add one with ailang-worldd schedule add ...'));
+      schedulesEl.appendChild(card);
+      return;
+    }
+    for (const s of schedules) {
+      const spec = s.spec || {};
+      const usage = s.usage || {};
+      const quotas = spec.quotas || {};
+      const breaker = s.breaker || {};
+
+      const card = el('div', 'card');
+      const top = el('div', 'row');
+      top.appendChild(el('span', 'title', spec.name || spec.id || 'schedule'));
+      const pills = el('div', 'pills');
+      if (spec.preset) pills.appendChild(el('span', 'pill', spec.preset));
+      const trig = fmtTrigger(spec);
+      if (trig) pills.appendChild(el('span', 'pill', trig));
+      if (spec.allow_autonomous) pills.appendChild(el('span', 'pill ok', 'autonomous'));
+      if (s.paused) {
+        const label = breaker.paused ? 'breaker paused' : 'paused';
+        pills.appendChild(el('span', breaker.paused ? 'pill err' : 'pill warn', label));
+      } else if (s.active_episode) {
+        pills.appendChild(el('span', 'pill ok', 'running'));
+      } else {
+        pills.appendChild(el('span', 'pill ok', 'active'));
+      }
+      top.appendChild(pills);
+      card.appendChild(top);
+
+      const reasonText = s.pause_reason || breaker.pause_reason || '';
+      if (reasonText) {
+        card.appendChild(el('div', 'meta', 'Status: ' + reasonText));
+      }
+
+      const qDaily = quotas.daily || {};
+      const qWeekly = quotas.weekly || {};
+      const qMonthly = quotas.monthly || {};
+      const usagePills = el('div', 'pills');
+      usagePills.appendChild(el('span', 'pill', fmtQuotaWindow('Today', usage.daily_runs, qDaily.max_runs, usage.daily_cost_usd, qDaily.max_cost_usd)));
+      usagePills.appendChild(el('span', 'pill', fmtQuotaWindow('Week', usage.weekly_runs, qWeekly.max_runs, usage.weekly_cost_usd, qWeekly.max_cost_usd)));
+      usagePills.appendChild(el('span', 'pill', fmtQuotaWindow('Month', usage.monthly_runs, qMonthly.max_runs, usage.monthly_cost_usd, qMonthly.max_cost_usd)));
+      card.appendChild(usagePills);
+
+      const metaParts = [];
+      if (spec.id) metaParts.push('id: ' + spec.id);
+      if (s.next_run_at_unix > 0) {
+        metaParts.push('next: ' + new Date(s.next_run_at_unix * 1000).toISOString().replace('.000Z', 'Z'));
+      }
+      if (s.last_outcome) metaParts.push('last: ' + s.last_outcome);
+      if (s.active_episode) metaParts.push('episode: ' + s.active_episode);
+      if (metaParts.length) {
+        card.appendChild(el('div', 'meta', metaParts.join(' · ')));
+      }
+
+      const actions = el('div', 'row');
+      const btnGroup = el('div', 'pills');
+      const toggleBtn = el('button', '', s.paused ? 'Resume' : 'Pause');
+      toggleBtn.type = 'button';
+      toggleBtn.addEventListener('click', () => {
+        mutateSchedule(
+          { v: 1, action: s.paused ? 'resume' : 'pause', id: spec.id },
+          (s.paused ? 'Resuming ' : 'Pausing ') + spec.id,
+          toggleBtn
+        );
+      });
+      btnGroup.appendChild(toggleBtn);
+
+      const runBtn = el('button', '', 'Run now');
+      runBtn.type = 'button';
+      runBtn.addEventListener('click', () => {
+        mutateSchedule(
+          { v: 1, action: 'run-now', id: spec.id },
+          'Launching ' + spec.id,
+          runBtn
+        );
+      });
+      btnGroup.appendChild(runBtn);
+
+      const rmBtn = el('button', '', 'Remove');
+      rmBtn.type = 'button';
+      rmBtn.addEventListener('click', () => {
+        mutateSchedule(
+          { v: 1, action: 'remove', id: spec.id },
+          'Removing ' + spec.id,
+          rmBtn
+        );
+      });
+      btnGroup.appendChild(rmBtn);
+
+      actions.appendChild(btnGroup);
+      card.appendChild(actions);
+      schedulesEl.appendChild(card);
+    }
+  }
+
   async function load() {
     statusEl.textContent = 'Loading…';
     try {
-      const [presRes, profRes, alRes, resRes, dirRes] = await Promise.all([
+      const [presRes, profRes, alRes, resRes, dirRes, schedRes] = await Promise.all([
         fetch('/surface/presets.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/profiles.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/allowances.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/resources.json', { cache: 'no-store', credentials: 'omit' }),
         fetch('/surface/directory.json', { cache: 'no-store', credentials: 'omit' }),
+        fetch('/surface/schedules.json', { cache: 'no-store', credentials: 'omit' }),
       ]);
       if (!presRes.ok || !profRes.ok) {
         throw new Error('HTTP ' + presRes.status + '/' + profRes.status);
@@ -430,9 +577,11 @@
       const alData = alRes.ok ? await alRes.json() : { allowances: [], passkeys: [] };
       const resData = resRes.ok ? await resRes.json() : null;
       const dirData = dirRes.ok ? await dirRes.json() : null;
+      const schedData = schedRes.ok ? await schedRes.json() : { schedules: [] };
       const profiles = profData.profiles || [];
       const presets = presData.presets || [];
       const allowances = alData.allowances || [];
+      const schedules = schedData.schedules || [];
       const passkeyGroup = (alData.passkeys || []).find((g) => g.origin === location.origin) || null;
       const byName = new Map();
       for (const pr of profiles) {
@@ -444,9 +593,10 @@
       }
       renderResources(resData);
       renderDirectory(dirData);
+      renderSchedules(schedules);
       renderPresets(presets, byName, allowanceByPreset, passkeyGroup);
       renderProfiles(profiles);
-      statusEl.textContent = presets.length + ' presets · ' + allowances.length + ' active allowances · ' + profiles.length + ' profiles';
+      statusEl.textContent = schedules.length + ' schedules · ' + presets.length + ' presets · ' + allowances.length + ' active allowances · ' + profiles.length + ' profiles';
     } catch (err) {
       statusEl.textContent = 'Error: ' + err.message;
     }

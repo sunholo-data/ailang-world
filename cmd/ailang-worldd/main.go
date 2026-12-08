@@ -143,6 +143,7 @@ Usage:
   ailang-worldd allowance grant --preset <name> [--max-per-day 10] [--valid-days 30] [--credentials-db <path>]
   ailang-worldd allowance list [--all] [--json] [--credentials-db <path>]
   ailang-worldd allowance revoke <allowance-id|preset> [--reason <text>] [--credentials-db <path>]
+  ailang-worldd schedule <list|add|pause|resume|remove|run-now> [--schedules-file <path>] [--json]
   ailang-worldd [--addr <url>] episode report <episode> [--json | --markdown] [--follow] [--interval 2s] [--addr <url>]
   ailang-worldd episode finish <episode> --preset <name> [--presets-dir D] [--title TEXT]
                         [--allow-failing CHECK]... [--include-unattributed] [--dry-run]
@@ -521,6 +522,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runAllowance(rest[1:], stdout, stderr, realSessionEnv())
 
+	case "schedule":
+		if addrGiven {
+			fmt.Fprintln(stderr, "ailang-worldd: --addr is a client flag and is not valid for 'schedule'; "+
+				"schedules live in schedules.json beside --db, not on a running daemon")
+			return exitUsage
+		}
+		return runSchedule(rest[1:], stdout, stderr, realSessionEnv())
+
 	// Row 189 M3: one attended act starts an episode on a serving daemon.
 	// Row 198: `episode report` is a client verb like why, so it takes the
 	// global --addr; `episode start` keeps its own --addr only.
@@ -792,7 +801,7 @@ func serveResult(err error, stderr io.Writer) int {
 var ownHelpVerbs = map[string]bool{
 	"version": true, "service": true,
 	"tools": true, "call": true, "why": true, "provenance": true,
-	"setup": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "episode": true, "run": true,
+	"setup": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
 	"profile": true, "surface-index": true, "hosts": true, "whoami": true,
 }
 

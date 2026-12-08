@@ -1,0 +1,30 @@
+{
+  "schema": "world/schedule/v1",
+  "id": "world-mission-loop",
+  "name": "Bounded Autonomous Mission Loop",
+  "preset": "world-agy",
+  "task": "Run one bounded mission-loop iteration against the highest-priority open work item, verify tests and invariants, and stop cleanly with a concise summary for operator review.",
+  "trigger_kind": "interval",
+  "every_seconds": 3600,
+  "allow_autonomous": true,
+  "overlap_policy": "skip",
+  "quotas": {
+    "daily": {
+      "max_runs": 8,
+      "max_cost_usd": 20.0
+    },
+    "weekly": {
+      "max_runs": 40,
+      "max_cost_usd": 80.0
+    },
+    "monthly": {
+      "max_runs": 120,
+      "max_cost_usd": 250.0
+    }
+  },
+  "circuit_breaker": {
+    "max_consecutive_failures": 2,
+    "cooldown_seconds": 3600,
+    "pause_on_drift": true
+  }
+}

@@ -1,0 +1,607 @@
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/schedule"
+	"github.com/sunholo-data/ailang-world/host/store"
+)
+
+const (
+	// SurfaceSchedulesSchema is the response schema for GET /surface/schedules.json.
+	SurfaceSchedulesSchema = "world/surface-schedules/v1"
+
+	maxSchedulesPostBytes = 64 * 1024 // 64 KiB
+	schedulerTickInterval = 30 * time.Second
+)
+
+type surfaceScheduleItem struct {
+	Spec          approval.ScheduleSpec        `json:"spec"`
+	Paused        bool                         `json:"paused"`
+	PauseReason   string                       `json:"pause_reason,omitempty"`
+	Breaker       approval.CircuitBreakerState `json:"breaker"`
+	ActiveEpisode string                       `json:"active_episode,omitempty"`
+	LastRunAtUnix int64                        `json:"last_run_at_unix,omitempty"`
+	LastOutcome   string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
+	Usage         approval.QuotaUsage          `json:"usage"`
+}
+
+type surfaceSchedulesResponse struct {
+	Schema    string                `json:"schema"`
+	Now       int64                 `json:"now"`
+	Schedules []surfaceScheduleItem `json:"schedules"`
+}
+
+type surfaceSchedulesPostBody struct {
+	V      int                    `json:"v,omitempty"`
+	Action string                 `json:"action"`
+	ID     string                 `json:"id,omitempty"`
+	Reason string                 `json:"reason,omitempty"`
+	Spec   *approval.ScheduleSpec `json:"spec,omitempty"`
+}
+
+func (d *Daemon) schedulesPath() string {
+	if strings.TrimSpace(d.cfg.DBPath) == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(filepath.Clean(d.cfg.DBPath)), "schedules.json")
+}
+
+func (d *Daemon) scheduleStore() (*schedule.Store, error) {
+	d.schedulerMu.Lock()
+	defer d.schedulerMu.Unlock()
+	if d.schedules != nil {
+		return d.schedules, nil
+	}
+	path := d.schedulesPath()
+	if path == "" {
+		return nil, errors.New("schedules store path is not configured")
+	}
+	st, err := schedule.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	d.schedules = st
+	return st, nil
+}
+
+func (d *Daemon) startScheduler(ctx context.Context) {
+	d.schedulerMu.Lock()
+	if d.schedules == nil || d.schedulerCancel != nil {
+		d.schedulerMu.Unlock()
+		return
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	d.schedulerCancel = cancel
+	d.schedulerDone = done
+	d.schedulerMu.Unlock()
+
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(schedulerTickInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-loopCtx.Done():
+				return
+			case <-ticker.C:
+				now := time.Unix(d.approveNow(), 0).UTC()
+				d.runSchedulerTick(loopCtx, now)
+			}
+		}
+	}()
+}
+
+func (d *Daemon) stopScheduler() {
+	d.schedulerMu.Lock()
+	cancel, done := d.schedulerCancel, d.schedulerDone
+	d.schedulerCancel = nil
+	d.schedulerDone = nil
+	d.schedulerMu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	if done == nil {
+		return
+	}
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		fmt.Fprintln(d.errLog, "ailang-worldd: scheduler loop did not stop within 2s")
+	}
+}
+
+func (d *Daemon) presetSHA256(preset string) string {
+	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
+		return ""
+	}
+	absPresetsDir, err := filepath.Abs(d.presetsDir)
+	if err != nil {
+		return ""
+	}
+	presetPath := filepath.Join(absPresetsDir, preset+".json")
+	rel, err := filepath.Rel(absPresetsDir, presetPath)
+	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	raw, err := os.ReadFile(presetPath)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix int64) bool {
+	if episodeID == "" || d.credentialsPath == "" {
+		return false
+	}
+	readCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := readCtx.Deadline(); !hasDeadline {
+		deadline := d.readDeadline
+		if deadline <= 0 {
+			deadline = readDeadline
+		}
+		readCtx, cancel = context.WithTimeout(readCtx, deadline)
+		defer cancel()
+	}
+	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = ro.Close() }()
+
+	rows, err := ro.ListSessions(readCtx, episodeID, 100)
+	if err != nil {
+		return false
+	}
+	for _, r := range rows {
+		if r.ExpiresAt > nowUnix {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, presetSHA string, nowUnix int64) (status int, class, reason string, ok bool) {
+	if d.credentialsPath == "" {
+		return http.StatusForbidden, "AllowanceRequired", fmt.Sprintf("no active standing allowance covers preset %q", preset), false
+	}
+	readCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := readCtx.Deadline(); !hasDeadline {
+		deadline := d.readDeadline
+		if deadline <= 0 {
+			deadline = readDeadline
+		}
+		readCtx, cancel = context.WithTimeout(readCtx, deadline)
+		defer cancel()
+	}
+	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	if err != nil {
+		return http.StatusInternalServerError, "Internal", err.Error(), false
+	}
+	defer func() { _ = ro.Close() }()
+
+	al, found, err := ro.GetActiveAllowance(readCtx, preset)
+	if err != nil {
+		if isOlderStore(err) {
+			found = false
+		} else {
+			return http.StatusInternalServerError, "Internal", err.Error(), false
+		}
+	}
+	if !found || al.RevokedAt != nil || nowUnix >= al.ExpiresAt {
+		return http.StatusForbidden, "AllowanceRequired",
+			fmt.Sprintf("no active standing allowance covers preset %q; grant one at /surface/repos", preset), false
+	}
+	if al.PresetSHA256 != "" && presetSHA != "" && al.PresetSHA256 != presetSHA {
+		return http.StatusForbidden, "AllowanceDrift",
+			fmt.Sprintf("standing allowance for preset %q does not match the current preset file; renew it at /surface/repos", preset), false
+	}
+	dayKey := approval.AllowanceDayKey(nowUnix)
+	drawsToday, err := ro.CountAllowanceDraws(readCtx, al.AllowanceID, dayKey)
+	if err != nil && !isOlderStore(err) {
+		return http.StatusInternalServerError, "Internal", err.Error(), false
+	}
+	if al.MaxPerDay > 0 && drawsToday >= al.MaxPerDay {
+		return http.StatusForbidden, "AllowanceExhausted",
+			fmt.Sprintf("daily standing allowance for preset %q is exhausted (%d/%d used today); adjust or renew it at /surface/repos", preset, drawsToday, al.MaxPerDay), false
+	}
+	return http.StatusOK, "", "", true
+}
+
+func (d *Daemon) spawnScheduledEpisode(spec approval.ScheduleSpec, now time.Time) (episodeID, taskPath string, err error) {
+	preset := strings.TrimSpace(spec.Preset)
+	if !isValidLaunchPresetName(preset) {
+		return "", "", fmt.Errorf("invalid preset name %q", preset)
+	}
+	task := strings.TrimSpace(spec.Task)
+	if task == "" || !utf8.ValidString(task) || strings.ContainsRune(task, 0) {
+		return "", "", errors.New("invalid task brief")
+	}
+	agent := strings.TrimSpace(spec.Agent)
+	if agent != "" && !appLaunchAgentOk(agent) {
+		return "", "", fmt.Errorf("invalid agent %q", agent)
+	}
+	model := strings.TrimSpace(spec.Model)
+	if !isValidLaunchModel(model) {
+		return "", "", fmt.Errorf("invalid model %q", model)
+	}
+
+	worldDir := filepath.Dir(filepath.Clean(d.cfg.DBPath))
+	sessionsDir := filepath.Join(worldDir, "sessions")
+	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		return "", "", err
+	}
+	launchDir := filepath.Join(worldDir, "launch")
+	if err := os.MkdirAll(launchDir, 0o700); err != nil {
+		return "", "", err
+	}
+
+	tmpTask, err := os.CreateTemp(sessionsDir, "sched-launch-*.task.md")
+	if err != nil {
+		return "", "", err
+	}
+	taskPath = tmpTask.Name()
+	if err := tmpTask.Chmod(0o600); err != nil {
+		_ = tmpTask.Close()
+		_ = os.Remove(taskPath)
+		return "", "", err
+	}
+	if _, err := io.WriteString(tmpTask, task+"\n"); err != nil {
+		_ = tmpTask.Close()
+		_ = os.Remove(taskPath)
+		return "", "", err
+	}
+	if err := tmpTask.Close(); err != nil {
+		_ = os.Remove(taskPath)
+		return "", "", err
+	}
+
+	nowUTC := now.UTC()
+	var randSuffix [4]byte
+	_, _ = rand.Read(randSuffix[:])
+	randHex := hex.EncodeToString(randSuffix[:])
+	episodeID = fmt.Sprintf("sched-%s-%s", nowUTC.Format("20060102t150405z"), randHex)
+	logName := fmt.Sprintf("sched-%s-%s-%s.log",
+		preset,
+		nowUTC.Format("20060102T150405Z"),
+		randHex,
+	)
+	logPath := filepath.Join(launchDir, logName)
+
+	bin, err := os.Executable()
+	if err != nil || strings.TrimSpace(bin) == "" {
+		bin = "ailang-worldd"
+	}
+	args := []string{"run", preset, "--headless", "--episode", episodeID, "--task", taskPath}
+	if agent != "" {
+		args = append(args, "--agent", agent)
+	}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if d.presetsDir != "" {
+		args = append(args, "--presets-dir", d.presetsDir)
+	}
+	if d.execProfilesDir != "" {
+		args = append(args, "--exec-profiles-dir", d.execProfilesDir)
+	}
+
+	launcher := d.episodeLauncher
+	if launcher == nil {
+		launcher = defaultEpisodeLauncher
+	}
+	if err := launcher(episodeLaunchExec{
+		Binary:   bin,
+		Args:     args,
+		LogPath:  logPath,
+		TaskFile: taskPath,
+		Preset:   preset,
+	}); err != nil {
+		_ = os.Remove(taskPath)
+		return "", "", err
+	}
+	return episodeID, taskPath, nil
+}
+
+// runSchedulerTick reconciles finished scheduled episodes and launches any due
+// schedules whose standing allowance, quotas, and circuit breaker permit execution.
+func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
+	if d.schedules == nil {
+		return
+	}
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	for _, rec := range d.schedules.List() {
+		if ctx.Err() != nil {
+			return
+		}
+		currentSHA := d.presetSHA256(rec.Spec.Preset)
+		activeLive := false
+		if rec.ActiveEpisode != "" {
+			activeLive = d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix)
+			if !activeLive && rec.LastOutcome == schedule.OutcomeRunning {
+				_ = d.schedules.RecordFinish(rec.Spec.ID, rec.ActiveEpisode, true, 0, "episode completed", nowUTC)
+			}
+		}
+
+		due, _ := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
+		if !due {
+			continue
+		}
+		if _, _, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
+			continue
+		}
+		episodeID, _, err := d.spawnScheduledEpisode(rec.Spec, nowUTC)
+		if err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s failed: %v\n", rec.Spec.ID, err)
+			_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, err.Error(), nowUTC)
+			continue
+		}
+		if err := d.schedules.RecordStart(rec.Spec.ID, episodeID, nowUTC); err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record start %s failed: %v\n", rec.Spec.ID, err)
+		}
+	}
+}
+
+func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem {
+	return surfaceScheduleItem{
+		Spec:          rec.Spec,
+		Paused:        rec.Paused,
+		PauseReason:   rec.PauseReason,
+		Breaker:       rec.Breaker,
+		ActiveEpisode: rec.ActiveEpisode,
+		LastRunAtUnix: rec.LastRunAtUnix,
+		LastOutcome:   rec.LastOutcome,
+		NextRunAtUnix: rec.NextRunAtUnix,
+		Usage:         st.Usage(rec.Spec.ID, now),
+	}
+}
+
+// handleSurfaceSchedules serves GET /surface/schedules.json behind approvalRoute.
+func (d *Daemon) handleSurfaceSchedules(w http.ResponseWriter, r *http.Request, _ []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "schedules endpoint does not accept cookies or authorization headers")
+		return
+	}
+	nowUnix := d.approveNow()
+	now := time.Unix(nowUnix, 0).UTC()
+	resp := surfaceSchedulesResponse{
+		Schema:    SurfaceSchedulesSchema,
+		Now:       nowUnix,
+		Schedules: []surfaceScheduleItem{},
+	}
+	st, err := d.scheduleStore()
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	for _, rec := range st.List() {
+		resp.Schedules = append(resp.Schedules, buildSurfaceScheduleItem(st, rec, now))
+	}
+	writeApprovalJSON(w, http.StatusOK, resp)
+}
+
+// handleSurfaceSchedulesPost serves POST /surface/schedules behind approvalRoute.
+// Supported actions: "upsert", "pause", "resume", "remove", "run-now".
+func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Request, origins []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "schedules mutation does not accept cookies or authorization headers")
+		return
+	}
+	origin := r.Header.Values("Origin")
+	if len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins) {
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", crossOriginReason(r.Header.Get("Origin")))
+		return
+	}
+	fetch := r.Header.Values("Sec-Fetch-Site")
+	if len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")) {
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", "Sec-Fetch-Site must be same-origin when sent")
+		return
+	}
+	if !jsonMediaType(r.Header.Get("Content-Type")) {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "the body must be application/json")
+		return
+	}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSchedulesPostBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", fmt.Sprintf("the body is over %d bytes", maxSchedulesPostBytes))
+			return
+		}
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "could not read request body")
+		return
+	}
+
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	var body surfaceSchedulesPostBody
+	if err := dec.Decode(&body); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON body: "+err.Error())
+		return
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON body: unexpected trailing data")
+		return
+	}
+	if body.V != 0 && body.V != 1 {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", fmt.Sprintf("unsupported version v=%d", body.V))
+		return
+	}
+
+	st, err := d.scheduleStore()
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	nowUnix := d.approveNow()
+	now := time.Unix(nowUnix, 0).UTC()
+
+	switch body.Action {
+	case "upsert":
+		if body.Spec == nil {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "upsert requires spec")
+			return
+		}
+		spec := *body.Spec
+		if spec.Schema == "" {
+			spec.Schema = approval.ScheduleSchema
+		}
+		if spec.PresetSHA256 == "" {
+			spec.PresetSHA256 = d.presetSHA256(spec.Preset)
+		}
+		rec, err := st.Upsert(spec, now)
+		if err != nil {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
+			return
+		}
+		writeApprovalJSON(w, http.StatusOK, map[string]any{
+			"v":        1,
+			"schedule": buildSurfaceScheduleItem(st, rec, now),
+		})
+
+	case "pause", "resume":
+		id := strings.TrimSpace(body.ID)
+		if id == "" {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", body.Action+" requires id")
+			return
+		}
+		reason := strings.TrimSpace(body.Reason)
+		if body.Action == "pause" && reason == "" {
+			reason = "paused from surface"
+		}
+		rec, err := st.SetPaused(id, body.Action == "pause", reason, now)
+		if err != nil {
+			if errors.Is(err, schedule.ErrNotFound) {
+				writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "schedule not found: "+id)
+				return
+			}
+			d.approvalInternal(w, r, err)
+			return
+		}
+		writeApprovalJSON(w, http.StatusOK, map[string]any{
+			"v":        1,
+			"schedule": buildSurfaceScheduleItem(st, rec, now),
+		})
+
+	case "remove":
+		id := strings.TrimSpace(body.ID)
+		if id == "" {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "remove requires id")
+			return
+		}
+		if err := st.Remove(id); err != nil {
+			if errors.Is(err, schedule.ErrNotFound) {
+				writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "schedule not found: "+id)
+				return
+			}
+			d.approvalInternal(w, r, err)
+			return
+		}
+		writeApprovalJSON(w, http.StatusOK, map[string]any{
+			"v":       1,
+			"removed": true,
+			"id":      id,
+		})
+
+	case "run-now":
+		id := strings.TrimSpace(body.ID)
+		if id == "" {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "run-now requires id")
+			return
+		}
+		rec, ok := st.Get(id)
+		if !ok {
+			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "schedule not found: "+id)
+			return
+		}
+		ctx, cancel := d.readCtx(r)
+		defer cancel()
+
+		if rec.ActiveEpisode != "" {
+			if d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix) {
+				if rec.Spec.OverlapPolicy != "allow" {
+					writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous scheduled episode is still live")
+					return
+				}
+			} else if rec.LastOutcome == schedule.OutcomeRunning {
+				_ = st.RecordFinish(id, rec.ActiveEpisode, true, 0, "episode completed", now)
+				rec, _ = st.Get(id)
+			}
+		}
+
+		usage := st.Usage(id, now)
+		if q := approval.EvaluateQuota(rec.Spec.Quotas, usage); !q.Allowed {
+			writeApprovalRefusal(w, http.StatusForbidden, "QuotaExceeded", q.Reason)
+			return
+		}
+
+		currentSHA := d.presetSHA256(rec.Spec.Preset)
+		if status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !allowed {
+			if status == http.StatusInternalServerError {
+				d.approvalInternal(w, r, errors.New(reason))
+				return
+			}
+			writeApprovalRefusal(w, status, class, reason)
+			return
+		}
+
+		episodeID, taskFile, err := d.spawnScheduledEpisode(rec.Spec, now)
+		if err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		if err := st.RecordStart(id, episodeID, now); err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		updated, _ := st.Get(id)
+		writeApprovalJSON(w, http.StatusAccepted, map[string]any{
+			"v":          1,
+			"status":     "launched",
+			"id":         id,
+			"episode_id": episodeID,
+			"task_file":  taskFile,
+			"schedule":   buildSurfaceScheduleItem(st, updated, now),
+		})
+
+	default:
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "action must be upsert, pause, resume, remove, or run-now")
+	}
+}
