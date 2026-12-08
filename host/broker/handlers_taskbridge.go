@@ -176,10 +176,10 @@ func parseTaskHTTPPayload(payload []byte) (taskHTTPRequest, string) {
 // Execute answers one Task.HTTP call.
 func (h *TaskHTTPHandler) Execute(ctx context.Context, req EffectRequest, payload []byte) ([]byte, error) {
 	if req.Effect != EffectTaskHTTP {
-		return nil, &HandlerFailure{Class: FailTaskBridge, Detail: "misrouted effect", Err: fmt.Errorf("broker: task-http handler does not implement %q", req.Effect)}
+		return nil, &HandlerFailure{Class: FailExecMisrouted, Detail: "misrouted task-http effect", Err: fmt.Errorf("broker: task-http handler does not implement %q", req.Effect)}
 	}
 	if req.Scope != WorkspaceScope {
-		return nil, &HandlerFailure{Class: FailTaskBridge, Detail: "invalid scope", Err: fmt.Errorf("broker: task-http handler: scope %q is not %q", req.Scope, WorkspaceScope)}
+		return nil, &HandlerFailure{Class: FailExecMisrouted, Detail: "invalid task-http scope", Err: fmt.Errorf("broker: task-http handler: scope %q is not %q", req.Scope, WorkspaceScope)}
 	}
 	parsed, why := parseTaskHTTPPayload(payload)
 	if why != "" {
@@ -208,7 +208,7 @@ func (h *TaskHTTPHandler) Execute(ctx context.Context, req EffectRequest, payloa
 
 	res, err := h.bridge.HTTP(ctx, parsed.port, parsed.method, parsed.path, parsed.headers, parsed.body)
 	if err != nil {
-		return nil, &HandlerFailure{Class: FailTaskBridge, Detail: "remote taskbridge http failed", Err: err}
+		return nil, &HandlerFailure{Class: FailSandboxStart, Detail: "remote taskbridge http failed", Err: err}
 	}
 	bodyText := res.Body
 	bodyTrunc := res.BodyTruncated
@@ -241,7 +241,7 @@ func (h *ExecHandler) executeTaskBridge(ctx context.Context, id string, cmd Exec
 	fullArgv := append(append([]string(nil), cmd.Argv...), emitted...)
 	tbRes, err := h.taskBridge.Exec(ctx, fullArgv, int(budget.Milliseconds()))
 	if err != nil {
-		return nil, execFailure(FailTaskBridge, "remote taskbridge exec failed", err, seen)
+		return nil, execFailure(FailSandboxStart, "remote taskbridge exec failed", err, seen)
 	}
 	configuredArgv0 := cmd.ConfiguredArgv0
 	if configuredArgv0 == "" {

@@ -244,8 +244,8 @@ func TestTaskBridgeExecDispatchesAndAccountsDigests(t *testing.T) {
 	fb.execErr = errors.New("websocket disconnected")
 	_, err = h.Execute(context.Background(), EffectRequest{Effect: EffectWorkspaceExec, Scope: WorkspaceScope}, okPayload)
 	var hf *HandlerFailure
-	if !errors.As(err, &hf) || hf.Class != FailTaskBridge {
-		t.Fatalf("expected FailTaskBridge HandlerFailure, got %v", err)
+	if !errors.As(err, &hf) || hf.Class != FailSandboxStart {
+		t.Fatalf("expected FailSandboxStart HandlerFailure, got %v", err)
 	}
 }
 

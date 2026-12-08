@@ -84,7 +84,7 @@ var ailangToolEffects = []string{
 // declares only it). With no exec profile configured its handler is
 // broker.ExecUnconfiguredHandler: a typed refusal that spawns nothing, never
 // an unregistered name; with one, the episode's broker.ExecHandler.
-var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong, broker.EffectTaskHTTP)
+var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
 
 // workspaceTools is the resolved --workspace-root/--tool-ailang-bin pair.
 // The zero value (either half missing) serves no effect.
@@ -683,7 +683,9 @@ func (w *workspaceTools) registry(episodeID string) broker.Registry {
 	short := w.execHandler(episodeID, epRoot)
 	reg[broker.EffectWorkspaceExec] = short
 	reg[broker.EffectWorkspaceExecLong] = w.execLongHandler(short)
-	reg[broker.EffectTaskHTTP] = w.taskHTTPHandler()
+	if w.ephemeralContainer && w.taskBridge != nil {
+		reg[broker.EffectTaskHTTP] = w.taskHTTPHandler()
+	}
 	return reg
 }
 
