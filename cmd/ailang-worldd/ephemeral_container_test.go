@@ -139,3 +139,47 @@ func TestInitSeed_ManifestRequiresAilangBin(t *testing.T) {
 		t.Fatalf("stderr = %q, want mention of --ailang-bin", errw.String())
 	}
 }
+
+func TestTaskBridgeServeRefusesWithoutEphemeralContainer(t *testing.T) {
+	tmp := t.TempDir()
+	wsRoot := filepath.Join(tmp, "ws")
+	if err := os.MkdirAll(wsRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		db   string
+	}{
+		{
+			name: "ws-flag",
+			db:   filepath.Join(tmp, "never-ws.db"),
+			args: []string{"serve", "--db", filepath.Join(tmp, "never-ws.db"), "--workspace-root", wsRoot, "--taskbridge-ws", "ws://127.0.0.1:8765/bridge"},
+		},
+		{
+			name: "unix-flag",
+			db:   filepath.Join(tmp, "never-unix.db"),
+			args: []string{"serve", "--db", filepath.Join(tmp, "never-unix.db"), "--workspace-root", wsRoot, "--taskbridge-ws", "unix:///tmp/ple.sock"},
+		},
+		{
+			name: "ports-flag",
+			db:   filepath.Join(tmp, "never-ports.db"),
+			args: []string{"serve", "--db", filepath.Join(tmp, "never-ports.db"), "--workspace-root", wsRoot, "--taskbridge-mcp-ports", "8001,8002"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errw bytes.Buffer
+			code := run(tc.args, &out, &errw)
+			if code == exitOK {
+				t.Fatalf("serve %v unexpectedly succeeded without --ephemeral-container", tc.args)
+			}
+			if !strings.Contains(errw.String(), "ephemeral-container") {
+				t.Fatalf("stderr = %q, want ephemeral-container refusal", errw.String())
+			}
+			if _, err := os.Stat(tc.db); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("serve touched DB %s before refusing taskbridge flag (err=%v)", tc.db, err)
+			}
+		})
+	}
+}

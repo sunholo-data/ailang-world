@@ -39,6 +39,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/pins"
+	"github.com/sunholo-data/ailang-world/host/taskbridge"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
@@ -83,7 +84,7 @@ var ailangToolEffects = []string{
 // declares only it). With no exec profile configured its handler is
 // broker.ExecUnconfiguredHandler: a typed refusal that spawns nothing, never
 // an unregistered name; with one, the episode's broker.ExecHandler.
-var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong)
+var workspaceEffects = append(append([]string(nil), ailangToolEffects...), broker.EffectWorkspaceExec, broker.EffectWorkspaceExecLong, broker.EffectTaskHTTP)
 
 // workspaceTools is the resolved --workspace-root/--tool-ailang-bin pair.
 // The zero value (either half missing) serves no effect.
@@ -115,6 +116,9 @@ type workspaceTools struct {
 	packageCache       string
 	packageCacheDigest string
 	errLog             io.Writer
+	ephemeralContainer bool
+	taskBridge         *taskbridge.Client
+	taskBridgeMCPPorts []int
 
 	// mu guards handler and ailangBuild only. It is never held across the
 	// AILANG build's subprocess, so one episode's stuck build blocks neither
@@ -679,7 +683,23 @@ func (w *workspaceTools) registry(episodeID string) broker.Registry {
 	short := w.execHandler(episodeID, epRoot)
 	reg[broker.EffectWorkspaceExec] = short
 	reg[broker.EffectWorkspaceExecLong] = w.execLongHandler(short)
+	reg[broker.EffectTaskHTTP] = w.taskHTTPHandler()
 	return reg
+}
+
+func (w *workspaceTools) taskHTTPHandler() broker.Handler {
+	if w.taskBridge == nil || len(w.taskBridgeMCPPorts) == 0 {
+		return broker.TaskHTTPUnconfiguredHandler{}
+	}
+	h, err := broker.NewTaskHTTPHandler(broker.TaskHTTPHandlerConfig{
+		Bridge:             w.taskBridge,
+		AllowedPorts:       w.taskBridgeMCPPorts,
+		EphemeralContainer: w.ephemeralContainer,
+	})
+	if err != nil {
+		return execFailedHandler{err: err}
+	}
+	return h
 }
 
 func (w *workspaceTools) execLongHandler(short broker.Handler) broker.Handler {
@@ -744,10 +764,14 @@ func (w *workspaceTools) execHandler(episodeID, epRoot string) broker.Handler {
 	if w.exec.outerContainer {
 		mode = broker.ExecSandboxOuterContainer
 	}
+	var tb broker.TaskBridgeClient
+	if w.taskBridge != nil {
+		tb = w.taskBridge
+	}
 	eh, err := broker.NewExecHandler(broker.ExecHandlerConfig{Tools: w.exec.toolState, Profile: profile, Sandbox: w.exec.sandbox,
 		Episode: episodeID, Worktree: epRoot, WorkspaceRoot: w.root, StateDir: w.stateDir,
 		OperatorHome: w.exec.operatorHome, MaxOutputBytes: w.exec.maxOutputBytes, Log: w.errLog,
-		EphemeralContainer: w.exec.outerContainer, ExecSandboxMode: mode})
+		EphemeralContainer: w.exec.outerContainer, ExecSandboxMode: mode, TaskBridge: tb})
 	if err != nil {
 		fmt.Fprintf(w.errLog, "ailang-worldd: workspace-exec unavailable for episode %q: %v\n", episodeID, err)
 		return execFailedHandler{err: err}

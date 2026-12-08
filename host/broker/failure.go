@@ -33,6 +33,7 @@ const (
 	FailTimeBudgetSpent   = "time-budget-spent"
 	FailCleanupIncomplete = "cleanup-incomplete"
 	FailSandboxStart      = "sandbox-start"
+	FailTaskBridge        = "taskbridge"
 )
 
 // FailEpisodeContext carries the context tools' fixed refusal reason to MCP.
@@ -45,7 +46,7 @@ var failureClasses = map[string]bool{
 	FailEpisodeContext: true,
 	FailExecMisrouted:  true, FailExecTools: true, FailExecStackDrift: true, FailExecSettingsDrift: true,
 	FailProjectRoot: true, FailExecCache: true, FailSeedCache: true, FailTimeBudgetSpent: true,
-	FailCleanupIncomplete: true, FailSandboxStart: true,
+	FailCleanupIncomplete: true, FailSandboxStart: true, FailTaskBridge: true,
 
 	FailPackageScopeDenied: true,
 }

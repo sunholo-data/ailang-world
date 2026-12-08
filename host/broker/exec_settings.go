@@ -28,6 +28,11 @@ import (
 // Node.js, srt, or bwrap.
 const ExecSandboxOuterContainer = "outer-container"
 
+// ExecSandboxTaskBridge is recorded in execResult.Sandbox.Runtime when
+// Workspace.Exec dispatches normalized argv over the PLE taskbridge WebSocket
+// (w-ple-competition-container-and-workers §4 M2).
+const ExecSandboxTaskBridge = "taskbridge"
+
 // execSettingsSpec is everything one rendering depends on; every path is
 // canonical (symlinks resolved) and absolute.
 type execSettingsSpec struct {

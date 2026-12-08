@@ -287,6 +287,16 @@ serve flags:
   --exec-long-max-ms N       Ceiling for long exec profile timeouts in ms (default 1800000).
   --exec-long-max-concurrent N
                             Process-wide long exec pool size (default 2).
+  --ephemeral-container
+                       Linux-only single-episode container mode (refused on
+                       host checkouts before opening any DB)
+  --taskbridge-ws <url>
+                       PLE taskbridge endpoint (ws://127.0.0.1:PORT[/path] or
+                       unix:///tmp/...); only admitted with --ephemeral-container
+  --taskbridge-mcp-ports <p1,p2,...>
+                       comma-separated localhost ports in the remote task
+                       container reachable via Task.HTTP over --taskbridge-ws
+                       (repeatable; only admitted with --ephemeral-container)
   --surface-index <file>
                        generated index served at GET /surface/index.json;
                        optional, may be built later, must be outside
@@ -662,6 +672,22 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	execSandbox := fs.String("exec-sandbox", "", "node_modules holding the pinned @anthropic-ai/sandbox-runtime (or 'outer-container' under --ephemeral-container)")
 	execNode := fs.String("exec-node", "", "the node that runs srt (default: node on PATH)")
 	ephemeralContainer := fs.Bool("ephemeral-container", false, "Linux-only single-episode container mode (refused on host checkouts)")
+	taskBridgeWS := fs.String("taskbridge-ws", "", "PLE taskbridge endpoint (ws://127.0.0.1:PORT[/path] or unix:///tmp/...); requires --ephemeral-container")
+	var taskBridgeMCPPorts []int
+	fs.Func("taskbridge-mcp-ports", "comma-separated localhost ports allowed for Task.HTTP over --taskbridge-ws (repeatable; requires --ephemeral-container)", func(v string) error {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				return fmt.Errorf("empty port in %q", v)
+			}
+			p, err := strconv.Atoi(part)
+			if err != nil || p < 1 || p > 65535 {
+				return fmt.Errorf("invalid port %q (must be 1..65535)", part)
+			}
+			taskBridgeMCPPorts = append(taskBridgeMCPPorts, p)
+		}
+		return nil
+	})
 	var execMaxOutput int64
 	fs.Func("exec-max-output-bytes", "per-stream output kill for workspace-exec (default 67108864)", func(v string) error {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -743,6 +769,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		ExecNode: *execNode, ExecMaxOutputBytes: execMaxOutput,
 		ExecLongMaxMS: execLongMaxMS, ExecLongMaxConcurrent: execLongMaxConcurrent,
 		EphemeralContainer:  *ephemeralContainer,
+		TaskBridgeWS:        *taskBridgeWS,
+		TaskBridgeMCPPorts:  taskBridgeMCPPorts,
 		WorkspaceModuleRoot: moduleRoot, WorkspaceEpisodeModuleRoots: episodeModuleRoots, WorkspacePackageCache: *packageCache,
 		ProofKeyFile: *proofKeyFile, ProofRequiredIdentities: proofIdentities}
 	if len(surfacePresets) > 0 {

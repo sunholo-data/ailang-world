@@ -133,6 +133,10 @@ type ExecHandlerConfig struct {
 	// EphemeralContainer == true && ExecSandboxMode == ExecSandboxOuterContainer.
 	EphemeralContainer bool
 	ExecSandboxMode    string
+	// TaskBridge dispatches validated exec-profile commands over PLE's
+	// taskbridge WebSocket (w-ple M2). Admitted ONLY when EphemeralContainer
+	// && ExecSandboxMode == ExecSandboxOuterContainer.
+	TaskBridge TaskBridgeClient
 }
 
 // ExecHandler serves Workspace.Exec for one episode × project (§4.5).
@@ -141,6 +145,7 @@ type ExecHandler struct {
 	profile        *ExecProfile
 	sandbox        *ExecSandbox
 	outerContainer bool
+	taskBridge     TaskBridgeClient
 	worktree       string
 	workspaceRoot  string
 	stateDir       string
@@ -183,6 +188,9 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 	default:
 		return nil, fmt.Errorf("broker: exec handler: unknown exec sandbox mode %q", cfg.ExecSandboxMode)
 	}
+	if cfg.TaskBridge != nil && (!cfg.EphemeralContainer || !outer) {
+		return nil, fmt.Errorf("broker: exec handler: taskbridge is only admitted with --ephemeral-container and --exec-sandbox=%s", ExecSandboxOuterContainer)
+	}
 	// The daemon's episode grammar, which the project grammar shares: both
 	// name one path component of the cache and settings paths.
 	if !execProjectPattern.MatchString(cfg.Episode) {
@@ -198,7 +206,7 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 			return nil, fmt.Errorf("broker: exec handler: operator HOME: %w", err)
 		}
 	}
-	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, outerContainer: outer, worktree: cfg.Worktree,
+	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, outerContainer: outer, taskBridge: cfg.TaskBridge, worktree: cfg.Worktree,
 		workspaceRoot: cfg.WorkspaceRoot, stateDir: cfg.StateDir, operatorHome: home, maxOutput: cfg.MaxOutputBytes,
 		episode: cfg.Episode, log: cfg.Log, seedBudget: execSeedBindBudget, seedCommand: defaultSeedCommand, incarnation: seedIncarnation,
 		cache:        filepath.Join(cfg.StateDir, "exec-cache", cfg.Episode, cfg.Profile.Project),
@@ -336,6 +344,9 @@ func (h *ExecHandler) Execute(ctx context.Context, req EffectRequest, payload []
 	// §4.6: the stack that sets up the fence is re-verified before EACH call;
 	// a mismatch is a failure naming the file, with nothing spawned.
 	seen := h.disclosed(sandbox, cmd)
+	if h.taskBridge != nil {
+		return h.executeTaskBridge(ctx, id, cmd, emitted, seen)
+	}
 	if !h.outerContainer {
 		if err := sandbox.Verify(); err != nil {
 			return nil, execFailure(FailExecStackDrift, "unreadable", err, seen)
