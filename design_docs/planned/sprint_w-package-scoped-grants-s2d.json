@@ -1,0 +1,1990 @@
+{
+  "design_doc": "design_docs/planned/w-package-scoped-grants.md",
+  "design_revision": "r2",
+  "queue_row": 291,
+  "phase": "sprint-plan",
+  "iteration": 498,
+  "sprint": "S2d",
+  "sprint_number": 2,
+  "sprint_id": "w-package-scoped-grants-s2d",
+  "sprint_plan": "design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "2f9d1b69c5c286248f9f853bc3c599fb8a6bf831",
+  "previous_sprint": "w-package-scoped-grants-s2c",
+  "executor_form": "D1 and D1b are loop-executable, one 30-minute run each. D2 is the only enablement commit, attended only, one 30-minute checkpoint. Each increment is at most 250 changed lines. No executor Git writes. Controller verifies snapshots and creates commits.",
+  "cap_changed_lines": 750,
+  "outcome": "A",
+  "gate": "The four cut witnesses stay closed through D1 and D1b. D2 requires Mark present or explicit allowlisted authorization. Controller resolves all pending outside baselines before execution. Installed service upgrade, descriptor publication and mint stay attended.",
+  "outcome_reason": "D-WORLD-145 resolves A. Mechanical comparator 159 lines; re-estimated pre-split D2 501 lines. Move 247 lines to the test-only D1b and 4 lines of help prose to D1, leaving D2 at 250 with coherent switches. Total 727 estimated changed lines.",
+  "milestones": [
+    {
+      "id": "D1",
+      "title": "Activation fixtures, census, help and docs",
+      "files": 9,
+      "added": 228,
+      "deleted": 2,
+      "changed_lines_cumulative": 230,
+      "increment": 230,
+      "unfiltered_lines": 230,
+      "sketch_lines": 0,
+      "executor_fence": "S2D_PHASE=D1 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current cut b9 census census-scan help prep compile vet vet-linux fmt-D1 comments law-inventory",
+      "commit_fence": "S2D_PHASE=D1 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current rats sockets default-tmp cli-package pkg-daemon floor trial. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+      "changed_files": [
+        "host/daemon/package_scope_surfaces_test.go",
+        "cmd/ailang-worldd/session_new.go",
+        "cmd/ailang-worldd/session_new_package_test.go",
+        "cmd/ailang-worldd/session_new_test.go",
+        "cmd/ailang-worldd/mcp_stdio_test.go",
+        "cmd/ailang-worldd/hosts_awareness.go",
+        "cmd/ailang-worldd/mcp_stdio.go",
+        "docs/QUICKSTART.md",
+        "docs/presets.md"
+      ]
+    },
+    {
+      "id": "D1b",
+      "title": "Additional fixture and replay preparation",
+      "files": 6,
+      "added": 220,
+      "deleted": 27,
+      "changed_lines_cumulative": 477,
+      "increment": 247,
+      "unfiltered_lines": 247,
+      "sketch_lines": 0,
+      "executor_fence": "S2D_PHASE=D1b \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current cut b9 bind authority ledger census census-scan prep compile vet vet-linux fmt-D1b comments law-inventory",
+      "commit_fence": "S2D_PHASE=D1b \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current rats sockets default-tmp probe-control cli-package pkg-daemon pkg-coordinator pkg-broker pkg-transitionreg floor trial. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+      "changed_files": [
+        "host/daemon/package_scope_surfaces_test.go",
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "host/coordinator/package_scope_replay_test.go",
+        "host/transitionreg/transitionreg_test.go",
+        "host/broker/package_scope_bind_test.go",
+        "cmd/ailang-worldd/episode_test.go"
+      ]
+    },
+    {
+      "id": "D2",
+      "title": "Coherent enablement (attended)",
+      "files": 27,
+      "added": 170,
+      "deleted": 80,
+      "changed_lines_cumulative": 727,
+      "increment": 250,
+      "unfiltered_lines": 250,
+      "sketch_lines": 0,
+      "executor_fence": "ATTENDED ONLY. S2D_PHASE=D2 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current prompt ail-write ail-edit ail-delete cut b9 bind authority physical ledger census census-scan rats help prep comments law-inventory compile vet vet-linux fmt-D2 hot-reload-schedules",
+      "commit_fence": "S2D_PHASE=D2 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current sockets probe-control default-tmp child-probe floor trial verify-ail build repo-vet cli-package pkg-publish pkg-authority pkg-broker pkg-coordinator pkg-daemon pkg-transitionreg whole ci-unset ci-race-unset ci-real. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+      "changed_files": [
+        "cmd/ailang-worldd/session_new.go",
+        "cmd/ailang-worldd/session_new_package.go",
+        "cmd/ailang-worldd/session_new_package_test.go",
+        "cmd/ailang-worldd/session_new_test.go",
+        "host/authority/resolver.go",
+        "host/authority/package_worker_hydration_test.go",
+        "host/authority/package_mint_callers_test.go",
+        "host/broker/confined.go",
+        "host/broker/package_scope_bind_test.go",
+        "host/transitionreg/transitionreg.go",
+        "host/transitionreg/transitionreg_test.go",
+        "host/daemon/daemon.go",
+        "host/coordinator/effectful.go",
+        "host/coordinator/package_scope_replay_test.go",
+        "packages/se-tools/transitions.json",
+        "packages/se-tools/se_tools/write.ail",
+        "packages/se-tools/se_tools/edit.ail",
+        "packages/se-tools/se_tools/delete.ail",
+        "cmd/ailang-worldd/episode.go",
+        "cmd/ailang-worldd/episode_test.go",
+        "cmd/ailang-worldd/cliwalk_e2e_test.go",
+        "cmd/world-publish/setools_manifest_test.go",
+        "host/coordinator/setools_package_test.go",
+        "host/coordinator/setools_descriptor_test.go",
+        "host/daemon/package_scope_surfaces_test.go",
+        "host/daemon/setools_e2e_test.go",
+        ".github/workflows/ci.yml"
+      ]
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "D1",
+      "id": "HELP-OUT",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageWorkerHelp",
+      "selector": "^TestPackageWorkerHelp$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go · private --out → --out",
+      "marker": "private --out",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" HELP-OUT"
+    },
+    {
+      "stage": "D1",
+      "id": "GUIDANCE-INSTALLED",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageWorkerHostAwareness",
+      "selector": "^TestPackageWorkerHostAwareness$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/hosts_awareness.go · worktree-relative → package-relative",
+      "marker": "installed guidance",
+      "covers": [
+        "cmd/ailang-worldd/hosts_awareness.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" GUIDANCE-INSTALLED"
+    },
+    {
+      "stage": "D1",
+      "id": "GUIDANCE-STDIO",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageWorkerHostAwareness",
+      "selector": "^TestPackageWorkerHostAwareness$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/mcp_stdio.go · worktree-relative → package-relative",
+      "marker": "stdio guidance",
+      "covers": [
+        "cmd/ailang-worldd/mcp_stdio.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" GUIDANCE-STDIO"
+    },
+    {
+      "stage": "D1",
+      "id": "PRESET-ELIGIBILITY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_test.go · Scope: \"worktree-file\", Cost: 0 → Scope: \"worktree-file\", Cost: 1",
+      "marker": "lead selector eligibility",
+      "covers": [
+        "cmd/ailang-worldd/session_new_test.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PRESET-ELIGIBILITY"
+    },
+    {
+      "stage": "D1",
+      "id": "ENUM-CLI",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestCLIAgainstSeToolsDaemon",
+      "selector": "^TestCLIAgainstSeToolsDaemon$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/mcpclient.go · for _, t := range res.Tools { → for _, t := range res.Tools { if t.Name == \"ailang-delete\" { continue }",
+      "marker": "default-grant CLI census",
+      "covers": [
+        "cmd/ailang-worldd/mcpclient.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-CLI"
+    },
+    {
+      "stage": "D1",
+      "id": "DOC-FRAME",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopeActivationFixtures",
+      "selector": "^TestPackageScopeActivationFixtures$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "docs/QUICKSTART.md · \"name\":\"ailang-edit\",\"arguments\":{\"path\":\"packages/san/src/example.ail\" → \"name\":\"ailang-edit\",\"arguments\":{\"path\":\"src/example.ail\"",
+      "marker": "worker payload frame",
+      "covers": [
+        "docs/QUICKSTART.md"
+      ],
+      "disposition": "PLANNED · Sole killer no, D2's Quickstart arm also kills. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" DOC-FRAME"
+    },
+    {
+      "stage": "D1b",
+      "id": "REPLAY-LEGACY",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedReplayLegacyPlan",
+      "selector": "^TestPackageScopedReplayLegacyPlan$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · if selector { → if selector || archive != nil {",
+      "marker": "committed legacy output",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-LEGACY"
+    },
+    {
+      "stage": "D1b",
+      "id": "REPLAY-MULTI-RECORD",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedConcurrentBudgetReplay",
+      "selector": "^TestPackageScopedConcurrentBudgetReplay$/^multi\\-effect\\-plan$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/plan.go · len(declared) == 1 → len(declared) >= 1",
+      "marker": "committed multi-effect record must omit registryRef",
+      "covers": [
+        "host/coordinator/plan.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-MULTI-RECORD"
+    },
+    {
+      "stage": "D1b",
+      "id": "REPLAY-MULTI-RUN",
+      "pkg": "host/coordinator",
+      "name": "TestPackageScopedConcurrentBudgetReplay",
+      "selector": "^TestPackageScopedConcurrentBudgetReplay$/^multi\\-effect\\-plan$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · if len(rec.Effects) != len(pl.Effects) { → if len(rec.Effects) != len(pl.Effects) || len(rec.Effects) == 2 {",
+      "marker": "two-effect replay",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-MULTI-RUN"
+    },
+    {
+      "stage": "D1b",
+      "id": "SHAPE-TRIPLE",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageScopeDescriptorShape",
+      "selector": "^TestPackageScopeDescriptorShape$/^declared\\-triple$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go · m.Declared[0] != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 1}) → false",
+      "marker": "declared-triple",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, bound shape and stored descriptor also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" SHAPE-TRIPLE"
+    },
+    {
+      "stage": "D1b",
+      "id": "WORKER-SPEND",
+      "pkg": "host/coordinator",
+      "name": "TestPackageA2ATaskScope",
+      "selector": "^TestPackageA2ATaskScope$/^concrete\\-spend\\-seed$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · Scope: seeded[i].Scope → Scope: \"worktree\"",
+      "marker": "scope",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, D2 A2A concurrent budget also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" WORKER-SPEND"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-CLI",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageGrantCutCLIFence",
+      "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go · err == nil && broker.IsReservedGrantScope(grant.Scope) → err == nil && broker.IsReservedGrantScope(grant.Scope) && false",
+      "marker": "attended worker",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, worker CLI-list mint may also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-CLI"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-TTY",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageGrantCutCLIFence",
+      "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go · err != nil || !isYes(answer) → err != nil || (!isYes(answer) && false)",
+      "marker": "declined worker",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, TestAttendedPackageMintReuse also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-TTY"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-PRESET",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestPackageGrantCutCLIFence",
+      "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new_package.go · if preset != \"\" { → if preset != \"\" && false {",
+      "marker": "package worker grants require explicit",
+      "covers": [
+        "cmd/ailang-worldd/session_new_package.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, TestAttendedPackageMintReuse/preset-forbidden also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-PRESET"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-RESOLVE",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go · return hydratePackageWorker(ctx, st, row, grants) → if st != nil { return unknownSession(), nil }; return hydratePackageWorker(ctx, st, row, grants)",
+      "marker": "worker binding",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, public worker HTTP and CLI also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-RESOLVE"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-RESERVATION",
+      "pkg": "host/authority",
+      "name": "TestPackageWorkerHydration",
+      "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/authority/resolver.go · reservation.Scope == grants[index].Scope → (reservation.Scope == grants[index].Scope || true)",
+      "marker": "DenialUnknown",
+      "covers": [
+        "host/authority/resolver.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes, live mismatch arm. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-RESERVATION"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-DESCRIPTOR",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageGrantCutDescriptorFence",
+      "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/transitionreg.go · broker.IsReservedGrantScope(e.Scope) && (!staged || e.Scope != \"worktree-file\") → broker.IsReservedGrantScope(e.Scope) && (!staged || e.Scope != \"worktree-file\" || true)",
+      "marker": "exact selector",
+      "covers": [
+        "host/transitionreg/transitionreg.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, publisher, snapshot and protocol tests also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DESCRIPTOR"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-DECODE",
+      "pkg": "host/transitionreg",
+      "name": "TestPackageGrantCutDescriptorFence",
+      "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/transitionreg/codec.go · if err := r.Validate(); err != nil { return Revision{}, err } reencoded, err := EncodeRevision(r) if err != nil { return Revision{}, err } if !bytes.Equal(canonical, reencoded) { return Revision{}, errors.New(\"revision is not canonical for its typed schema\") } return r, nil → return r, nil",
+      "marker": "stored selector refusal",
+      "covers": [
+        "host/transitionreg/codec.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, malformed-revision tests can also kill. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DECODE"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-DISPATCH",
+      "pkg": "host/broker",
+      "name": "TestPackageGrantCutBrokerFence",
+      "selector": "^TestPackageGrantCutBrokerFence$/^lead\\-delete\\-bound\\-only$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/confined.go · return b.requestFileSelector(ctx, req, payload) → return b.s.invoke(ctx, req, payload)",
+      "marker": "bound selector",
+      "covers": [
+        "host/broker/confined.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, worker and daemon tests also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DISPATCH"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-DIRECT",
+      "pkg": "host/broker",
+      "name": "TestPackageScopeBindExactTriple",
+      "selector": "^TestPackageScopeBindExactTriple$/^bound\\-worker\\-and\\-direct\\-fence$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/broker/broker.go · s.mode != Replay && IsReservedGrantScope(req.Scope) → s.mode != Replay && IsReservedGrantScope(req.Scope) && false",
+      "marker": "raw reserved",
+      "covers": [
+        "host/broker/broker.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, lead cut tests raw refusal too. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DIRECT"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-DAEMON",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/daemon/daemon.go · if broker.IsReservedGrantScope(grant.Scope) { → if broker.IsReservedGrantScope(grant.Scope) && false {",
+      "marker": "scoped",
+      "covers": [
+        "host/daemon/daemon.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, A2A and replay setup also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DAEMON"
+    },
+    {
+      "stage": "D2",
+      "id": "ENABLE-REPLAY",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · archive = c.archiveReader() → archive = nil",
+      "marker": "selector replay",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, public replay coordinator rows also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-REPLAY"
+    },
+    {
+      "stage": "D2",
+      "id": "REF-CAPTURE",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/coordinator/coordinator.go · d, grants, call.Request.Registry.Head) → d, grants, hashref.HashRef{})",
+      "marker": "captured archive",
+      "covers": [
+        "host/coordinator/coordinator.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, public selector live calls can also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-CAPTURE"
+    },
+    {
+      "stage": "D2",
+      "id": "REF-LIVE-HEAD",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · reader := c.archiveReader() → reader := c.archiveReader() if objects, ok := c.cfg.Store.(transitionreg.ObjectStore); ok { registryRef, _, _ = objects.GetRegistryHead(ctx, store.TransitionRegistryV1); record.RegistryRef = registryRef.String() }",
+      "marker": "captured archive",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-LIVE-HEAD"
+    },
+    {
+      "stage": "D2",
+      "id": "REF-EFFECTFUL",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · pl.Canonical, registryRef, records, now, packet) → pl.Canonical, hashref.HashRef{}, records, now, packet)",
+      "marker": "registryRef",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-EFFECTFUL"
+    },
+    {
+      "stage": "D2",
+      "id": "REF-RECORD",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/coordinator/effectful.go · records, now, registryRef) → records, now, hashref.HashRef{}) _ = registryRef",
+      "marker": "registryRef",
+      "covers": [
+        "host/coordinator/effectful.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-RECORD"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-ACCESS",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestEpisodeToolEffectsMatchTheManifest",
+      "selector": "^TestEpisodeToolEffectsMatchTheManifest$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/episode.go · \"ailang-edit\", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: \"worktree-file\" → \"ailang-edit\", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\"",
+      "marker": "ailang-edit",
+      "covers": [
+        "cmd/ailang-worldd/episode.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, worker launch enumeration also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-ACCESS"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-PRESET-SELECTOR",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go · Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\" → Effect: broker.EffectWorkspaceWrite, Scope: \"worktree-file\"",
+      "marker": "preset",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, ordinary session grants and episode tests also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PRESET-SELECTOR"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-PRESET-CONCRETE",
+      "pkg": "cmd/ailang-worldd",
+      "name": "TestSessionNewPresetEqualsDeclaredEffects",
+      "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "cmd/ailang-worldd/session_new.go · Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\" → Effect: broker.EffectWorkspaceWrite, Scope: \"package:packages/san\"",
+      "marker": "preset",
+      "covers": [
+        "cmd/ailang-worldd/session_new.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, ordinary session grants and episode tests also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PRESET-CONCRETE"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-PUBLISH",
+      "pkg": "cmd/world-publish",
+      "name": "TestSeToolsManifestPublishes",
+      "selector": "^TestSeToolsManifestPublishes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/transitions.json · \"effect\": \"Workspace.Delete\", \"scope\": \"worktree-file\" → \"effect\": \"Workspace.Delete\", \"scope\": \"worktree\"",
+      "marker": "publish",
+      "covers": [
+        "packages/se-tools/transitions.json"
+      ],
+      "disposition": "PLANNED · Sole killer no, descriptor and plan-law census also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PUBLISH"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-MCP",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/projection/mcp.go · return tools, nil → for i, tool := range tools { if tool.Name == \"ailang-delete\" { tools = append(tools[:i], tools[i+1:]...); break } } return tools, nil",
+      "marker": "worker MCP tools",
+      "covers": [
+        "host/projection/mcp.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, existing MCP and CLI exact lists also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-MCP"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-A2A",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^a2a$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/projection/projection.go · for _, d := range allowed { → for _, d := range allowed { if d.ID == \"ailang-delete\" { continue }",
+      "marker": "worker A2A skills",
+      "covers": [
+        "host/projection/projection.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, existing full discovery may also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-A2A"
+    },
+    {
+      "stage": "D2",
+      "id": "ENUM-COLLECT",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^worker\\-process\\-fence$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/broker/decide.go · func Allows(snap CapabilitySnapshot, req Requirement) Decision { → func Allows(snap CapabilitySnapshot, req Requirement) Decision { if req.Effect == EffectWorkspaceExecLong && req.Scope == \"worktree\" && req.Cost == 0 { for _, grant := range snap.grants { if IsReservedGrantScope(grant.Scope) && grant.Effect == EffectWorkspaceWrite { return Decision{Allowed: true} } } }",
+      "marker": "process tools",
+      "covers": [
+        "host/broker/decide.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, exact worker list also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-COLLECT"
+    },
+    {
+      "stage": "D2",
+      "id": "HIDDEN-READ",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/daemon/workspace.go · DenyRead: denyRead → DenyRead: nil",
+      "marker": "hidden sibling",
+      "covers": [
+        "host/daemon/workspace.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, existing deny_read integration may also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" HIDDEN-READ"
+    },
+    {
+      "stage": "D2",
+      "id": "WRITE-SUFFIX",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go · os.IsNotExist(err) && (final || op == \"write\") → os.IsNotExist(err) && final",
+      "marker": "first scoped write",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, existing pinned broker fixture kills. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" WRITE-SUFFIX"
+    },
+    {
+      "stage": "D2",
+      "id": "FINAL-LINK",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_preflight.go · case info.Mode()&os.ModeSymlink != 0: → case info.Mode()&os.ModeSymlink != 0 && !final:",
+      "marker": "symlink",
+      "covers": [
+        "host/broker/package_scope_preflight.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, staged fixture and reasons also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" FINAL-LINK"
+    },
+    {
+      "stage": "D2",
+      "id": "SIBLING-FRAME",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+      "mode": "real-binary",
+      "expect": "KILLED",
+      "reason": "host/broker/package_scope_tool.go · json.Marshal(remainder) → json.Marshal(in.requestPath)",
+      "marker": "first scoped write",
+      "covers": [
+        "host/broker/package_scope_tool.go"
+      ],
+      "disposition": "PLANNED · Sole killer no, Quickstart and broker fixture also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" SIBLING-FRAME"
+    },
+    {
+      "stage": "D2",
+      "id": "REPLAY-PROBE",
+      "pkg": "host/daemon",
+      "name": "TestPackageScopedBrokerSurfaces",
+      "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+      "mode": "probe",
+      "expect": "KILLED",
+      "reason": "host/daemon/package_scope_surfaces_test.go · println(\"S2D_REPLAY_BEGIN\") → println(\"S2D_REPLAY_BEGIN\") r.d.workspace.episodeRoot(\"ep1\")",
+      "marker": "REPLAY LIVE DEPENDENCY: TREE",
+      "covers": [
+        "host/daemon/package_scope_surfaces_test.go"
+      ],
+      "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-PROBE"
+    },
+    {
+      "stage": "D2",
+      "id": "PLAN-WRITE",
+      "pkg": "packages/se-tools",
+      "name": "se_tools",
+      "selector": "se_tools/write.ail/main_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/write.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+      "marker": "main_test_1",
+      "covers": [
+        "packages/se-tools/se_tools/write.ail"
+      ],
+      "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-WRITE"
+    },
+    {
+      "stage": "D2",
+      "id": "PLAN-EDIT",
+      "pkg": "packages/se-tools",
+      "name": "se_tools",
+      "selector": "se_tools/edit.ail/main_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/edit.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+      "marker": "main_test_1",
+      "covers": [
+        "packages/se-tools/se_tools/edit.ail"
+      ],
+      "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-EDIT"
+    },
+    {
+      "stage": "D2",
+      "id": "PLAN-DELETE",
+      "pkg": "packages/se-tools",
+      "name": "se_tools",
+      "selector": "se_tools/delete.ail/main_test_1",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "packages/se-tools/se_tools/delete.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+      "marker": "main_test_1",
+      "covers": [
+        "packages/se-tools/se_tools/delete.ail"
+      ],
+      "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-DELETE"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 0,
+  "results": {
+    "iteration_498": {
+      "plan_status": "PARTIAL",
+      "estimated_changed_lines": 727,
+      "full_outline_changed_lines": 501,
+      "remaining_s2d_changed_lines": 727,
+      "measured_baseline": {
+        "base_commit": "2f9d1b69c5c286248f9f853bc3c599fb8a6bf831",
+        "cut": {
+          "rc": 0,
+          "existing_tests_passed": 50,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/cut.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base cut"
+        },
+        "b9": {
+          "rc": 0,
+          "existing_tests_passed": 52,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/b9.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base b9"
+        },
+        "census": {
+          "rc": 0,
+          "existing_tests_passed": 28,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.Hd9KPE/base/census.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base census"
+        },
+        "census-scan": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/census-scan.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base census-scan"
+        },
+        "help": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/help.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base help"
+        },
+        "prep": {
+          "rc": 0,
+          "existing_tests_passed": 10,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/prep.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base prep"
+        },
+        "compile": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/compile.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base compile"
+        },
+        "vet": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/vet.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base vet"
+        },
+        "vet-linux": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/vet-linux.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base vet-linux"
+        },
+        "fmt-D1": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.841v0S/base/fmt-D1.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base fmt-D1"
+        },
+        "comments": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/comments.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base comments"
+        },
+        "law-inventory": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/law-inventory.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base law-inventory"
+        },
+        "bind": {
+          "rc": 0,
+          "existing_tests_passed": 53,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/bind.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base bind"
+        },
+        "authority": {
+          "rc": 0,
+          "existing_tests_passed": 40,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/authority.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base authority"
+        },
+        "ledger": {
+          "rc": 0,
+          "existing_tests_passed": 44,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ledger.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ledger"
+        },
+        "fmt-D1b": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.841v0S/base/fmt-D1b.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base fmt-D1b"
+        },
+        "prompt": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/prompt.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base prompt"
+        },
+        "physical": {
+          "rc": 0,
+          "existing_tests_passed": 112,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/physical.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base physical"
+        },
+        "rats": {
+          "rc": 1,
+          "existing_tests_passed": 41,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.Hd9KPE/base/rats.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base rats"
+        },
+        "fmt-D2": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "RED AT BASE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.841v0S/base/fmt-D2.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base fmt-D2"
+        },
+        "hot-reload-schedules": {
+          "rc": 0,
+          "existing_tests_passed": 14,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/hot-reload-schedules.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base hot-reload-schedules"
+        },
+        "sockets": {
+          "rc": 1,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/sockets.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base sockets"
+        },
+        "default-tmp": {
+          "rc": 1,
+          "existing_tests_passed": 128,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/default-tmp.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base default-tmp"
+        },
+        "cli-package": {
+          "rc": 1,
+          "existing_tests_passed": 28,
+          "existing_tests_skipped": 3,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/cli-package.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base cli-package"
+        },
+        "pkg-daemon": {
+          "rc": 1,
+          "existing_tests_passed": 19,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-daemon.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-daemon"
+        },
+        "floor": {
+          "rc": 1,
+          "existing_tests_passed": 172,
+          "existing_tests_skipped": 5,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/floor.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base floor"
+        },
+        "trial": {
+          "rc": 1,
+          "existing_tests_passed": 51,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/trial.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base trial"
+        },
+        "probe-control": {
+          "rc": 0,
+          "existing_tests_passed": 2,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.Hd9KPE/base/probe-control.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base probe-control"
+        },
+        "pkg-coordinator": {
+          "rc": 0,
+          "existing_tests_passed": 369,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-coordinator.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-coordinator"
+        },
+        "pkg-broker": {
+          "rc": 1,
+          "existing_tests_passed": 848,
+          "existing_tests_skipped": 10,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-broker.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-broker"
+        },
+        "pkg-transitionreg": {
+          "rc": 0,
+          "existing_tests_passed": 128,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-transitionreg.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-transitionreg"
+        },
+        "child-probe": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/child-probe.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base child-probe"
+        },
+        "verify-ail": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/verify-ail.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base verify-ail"
+        },
+        "build": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/build.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base build"
+        },
+        "repo-vet": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/repo-vet.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base repo-vet"
+        },
+        "pkg-publish": {
+          "rc": 1,
+          "existing_tests_passed": 95,
+          "existing_tests_skipped": 1,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-publish.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-publish"
+        },
+        "pkg-authority": {
+          "rc": 0,
+          "existing_tests_passed": 247,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/pkg-authority.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base pkg-authority"
+        },
+        "whole": {
+          "rc": 1,
+          "existing_tests_passed": 3613,
+          "existing_tests_skipped": 22,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.qkkSID/base/whole.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base whole"
+        },
+        "ci-unset": {
+          "rc": 1,
+          "existing_tests_passed": 4656,
+          "existing_tests_skipped": 40,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/ci-unset.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ci-unset"
+        },
+        "ci-race-unset": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/ci-race-unset.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ci-race-unset"
+        },
+        "ci-real": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.uT3mkS/base/ci-real.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ci-real"
+        },
+        "flake-receipt": {
+          "rc": 0,
+          "existing_tests_passed": 5,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-receipt.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-receipt"
+        },
+        "flake-bind": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-bind.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-bind"
+        },
+        "flake-confirm": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-confirm.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-confirm"
+        },
+        "flake-flow": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-flow.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-flow"
+        },
+        "flake-delegate": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-delegate.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-delegate"
+        },
+        "flake-notice": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-notice.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-notice"
+        },
+        "flake-decide": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-decide.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-decide"
+        },
+        "flake-port": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-port.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-port"
+        },
+        "flake-net6": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-net6.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-net6"
+        },
+        "flake-finish-race": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.tOelN9/base/flake-finish-race.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base flake-finish-race"
+        },
+        "ail-write-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-write-check.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-write"
+        },
+        "ail-write-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-write-verify.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-write"
+        },
+        "ail-write-test": {
+          "rc": 0,
+          "existing_tests_passed": 36,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-write-test.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-write"
+        },
+        "ail-edit-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-edit-check.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-edit"
+        },
+        "ail-edit-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-edit-verify.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-edit"
+        },
+        "ail-edit-test": {
+          "rc": 0,
+          "existing_tests_passed": 37,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-edit-test.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-edit"
+        },
+        "ail-delete-check": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-delete-check.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-delete"
+        },
+        "ail-delete-verify": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-delete-verify.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-delete"
+        },
+        "ail-delete-test": {
+          "rc": 0,
+          "existing_tests_passed": 41,
+          "existing_tests_skipped": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/gates.rXXEgC/base/ail-delete-test.log",
+          "command": "\"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" base ail-delete"
+        }
+      },
+      "mutation_profiles": {
+        "HELP-OUT": "fast",
+        "GUIDANCE-INSTALLED": "fast",
+        "GUIDANCE-STDIO": "fast",
+        "PRESET-ELIGIBILITY": "fast",
+        "ENUM-CLI": "real-binary",
+        "DOC-FRAME": "real-binary",
+        "REPLAY-LEGACY": "fast",
+        "REPLAY-MULTI-RECORD": "fast",
+        "REPLAY-MULTI-RUN": "fast",
+        "SHAPE-TRIPLE": "fast",
+        "WORKER-SPEND": "fast",
+        "ENABLE-CLI": "fast",
+        "ENABLE-TTY": "fast",
+        "ENABLE-PRESET": "fast",
+        "ENABLE-RESOLVE": "fast",
+        "ENABLE-RESERVATION": "fast",
+        "ENABLE-DESCRIPTOR": "fast",
+        "ENABLE-DECODE": "fast",
+        "ENABLE-DISPATCH": "fast",
+        "ENABLE-DIRECT": "fast",
+        "ENABLE-DAEMON": "real-binary",
+        "ENABLE-REPLAY": "real-binary",
+        "REF-CAPTURE": "real-binary",
+        "REF-LIVE-HEAD": "real-binary",
+        "REF-EFFECTFUL": "real-binary",
+        "REF-RECORD": "real-binary",
+        "ENUM-ACCESS": "fast",
+        "ENUM-PRESET-SELECTOR": "fast",
+        "ENUM-PRESET-CONCRETE": "fast",
+        "ENUM-PUBLISH": "fast",
+        "ENUM-MCP": "real-binary",
+        "ENUM-A2A": "real-binary",
+        "ENUM-COLLECT": "real-binary",
+        "HIDDEN-READ": "real-binary",
+        "WRITE-SUFFIX": "real-binary",
+        "FINAL-LINK": "real-binary",
+        "SIBLING-FRAME": "real-binary",
+        "REPLAY-PROBE": "probe",
+        "PLAN-WRITE": "ailang",
+        "PLAN-EDIT": "ailang",
+        "PLAN-DELETE": "ailang"
+      },
+      "outside_runner": "/Users/voightkampff/.ailang/state/world-iter498/plan-scratch/outside-s2d.sh",
+      "planner_resolver": "recipe codex:gpt-6.2-sol declared:planner-lane-default-pin",
+      "s2d_outline": {
+        "milestones": [
+          {
+            "id": "D1",
+            "title": "Activation fixtures, census, help and docs",
+            "files": 9,
+            "added": 228,
+            "deleted": 2,
+            "changed_lines_cumulative": 230,
+            "increment": 230,
+            "unfiltered_lines": 230,
+            "sketch_lines": 0,
+            "executor_fence": "S2D_PHASE=D1 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current cut b9 census census-scan help prep compile vet vet-linux fmt-D1 comments law-inventory",
+            "commit_fence": "S2D_PHASE=D1 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current rats sockets default-tmp cli-package pkg-daemon floor trial. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+            "changed_files": [
+              "host/daemon/package_scope_surfaces_test.go",
+              "cmd/ailang-worldd/session_new.go",
+              "cmd/ailang-worldd/session_new_package_test.go",
+              "cmd/ailang-worldd/session_new_test.go",
+              "cmd/ailang-worldd/mcp_stdio_test.go",
+              "cmd/ailang-worldd/hosts_awareness.go",
+              "cmd/ailang-worldd/mcp_stdio.go",
+              "docs/QUICKSTART.md",
+              "docs/presets.md"
+            ]
+          },
+          {
+            "id": "D1b",
+            "title": "Additional fixture and replay preparation",
+            "files": 6,
+            "added": 220,
+            "deleted": 27,
+            "changed_lines_cumulative": 477,
+            "increment": 247,
+            "unfiltered_lines": 247,
+            "sketch_lines": 0,
+            "executor_fence": "S2D_PHASE=D1b \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current cut b9 bind authority ledger census census-scan prep compile vet vet-linux fmt-D1b comments law-inventory",
+            "commit_fence": "S2D_PHASE=D1b \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current rats sockets default-tmp probe-control cli-package pkg-daemon pkg-coordinator pkg-broker pkg-transitionreg floor trial. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+            "changed_files": [
+              "host/daemon/package_scope_surfaces_test.go",
+              "cmd/ailang-worldd/cliwalk_e2e_test.go",
+              "host/coordinator/package_scope_replay_test.go",
+              "host/transitionreg/transitionreg_test.go",
+              "host/broker/package_scope_bind_test.go",
+              "cmd/ailang-worldd/episode_test.go"
+            ]
+          },
+          {
+            "id": "D2",
+            "title": "Coherent enablement (attended)",
+            "files": 27,
+            "added": 170,
+            "deleted": 80,
+            "changed_lines_cumulative": 727,
+            "increment": 250,
+            "unfiltered_lines": 250,
+            "sketch_lines": 0,
+            "executor_fence": "ATTENDED ONLY. S2D_PHASE=D2 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current prompt ail-write ail-edit ail-delete cut b9 bind authority physical ledger census census-scan rats help prep comments law-inventory compile vet vet-linux fmt-D2 hot-reload-schedules",
+            "commit_fence": "S2D_PHASE=D2 \"$S/outside-s2d.sh\" \"$BASE\" \"$CURRENT\" current sockets probe-control default-tmp child-probe floor trial verify-ail build repo-vet cli-package pkg-publish pkg-authority pkg-broker pkg-coordinator pkg-daemon pkg-transitionreg whole ci-unset ci-race-unset ci-real. Repeat denied fast legs outside; run the owned mutants, verify measured increment and cumulative cap.",
+            "changed_files": [
+              "cmd/ailang-worldd/session_new.go",
+              "cmd/ailang-worldd/session_new_package.go",
+              "cmd/ailang-worldd/session_new_package_test.go",
+              "cmd/ailang-worldd/session_new_test.go",
+              "host/authority/resolver.go",
+              "host/authority/package_worker_hydration_test.go",
+              "host/authority/package_mint_callers_test.go",
+              "host/broker/confined.go",
+              "host/broker/package_scope_bind_test.go",
+              "host/transitionreg/transitionreg.go",
+              "host/transitionreg/transitionreg_test.go",
+              "host/daemon/daemon.go",
+              "host/coordinator/effectful.go",
+              "host/coordinator/package_scope_replay_test.go",
+              "packages/se-tools/transitions.json",
+              "packages/se-tools/se_tools/write.ail",
+              "packages/se-tools/se_tools/edit.ail",
+              "packages/se-tools/se_tools/delete.ail",
+              "cmd/ailang-worldd/episode.go",
+              "cmd/ailang-worldd/episode_test.go",
+              "cmd/ailang-worldd/cliwalk_e2e_test.go",
+              "cmd/world-publish/setools_manifest_test.go",
+              "host/coordinator/setools_package_test.go",
+              "host/coordinator/setools_descriptor_test.go",
+              "host/daemon/package_scope_surfaces_test.go",
+              "host/daemon/setools_e2e_test.go",
+              ".github/workflows/ci.yml"
+            ]
+          }
+        ],
+        "named_mutants": [
+          {
+            "stage": "D1",
+            "id": "HELP-OUT",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageWorkerHelp",
+            "selector": "^TestPackageWorkerHelp$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go · private --out → --out",
+            "marker": "private --out",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" HELP-OUT"
+          },
+          {
+            "stage": "D1",
+            "id": "GUIDANCE-INSTALLED",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageWorkerHostAwareness",
+            "selector": "^TestPackageWorkerHostAwareness$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/hosts_awareness.go · worktree-relative → package-relative",
+            "marker": "installed guidance",
+            "covers": [
+              "cmd/ailang-worldd/hosts_awareness.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" GUIDANCE-INSTALLED"
+          },
+          {
+            "stage": "D1",
+            "id": "GUIDANCE-STDIO",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageWorkerHostAwareness",
+            "selector": "^TestPackageWorkerHostAwareness$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/mcp_stdio.go · worktree-relative → package-relative",
+            "marker": "stdio guidance",
+            "covers": [
+              "cmd/ailang-worldd/mcp_stdio.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" GUIDANCE-STDIO"
+          },
+          {
+            "stage": "D1",
+            "id": "PRESET-ELIGIBILITY",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestSessionNewPresetEqualsDeclaredEffects",
+            "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new_test.go · Scope: \"worktree-file\", Cost: 0 → Scope: \"worktree-file\", Cost: 1",
+            "marker": "lead selector eligibility",
+            "covers": [
+              "cmd/ailang-worldd/session_new_test.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PRESET-ELIGIBILITY"
+          },
+          {
+            "stage": "D1",
+            "id": "ENUM-CLI",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestCLIAgainstSeToolsDaemon",
+            "selector": "^TestCLIAgainstSeToolsDaemon$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/mcpclient.go · for _, t := range res.Tools { → for _, t := range res.Tools { if t.Name == \"ailang-delete\" { continue }",
+            "marker": "default-grant CLI census",
+            "covers": [
+              "cmd/ailang-worldd/mcpclient.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-CLI"
+          },
+          {
+            "stage": "D1",
+            "id": "DOC-FRAME",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopeActivationFixtures",
+            "selector": "^TestPackageScopeActivationFixtures$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "docs/QUICKSTART.md · \"name\":\"ailang-edit\",\"arguments\":{\"path\":\"packages/san/src/example.ail\" → \"name\":\"ailang-edit\",\"arguments\":{\"path\":\"src/example.ail\"",
+            "marker": "worker payload frame",
+            "covers": [
+              "docs/QUICKSTART.md"
+            ],
+            "disposition": "PLANNED · Sole killer no, D2's Quickstart arm also kills. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" DOC-FRAME"
+          },
+          {
+            "stage": "D1b",
+            "id": "REPLAY-LEGACY",
+            "pkg": "host/coordinator",
+            "name": "TestPackageScopedReplayLegacyPlan",
+            "selector": "^TestPackageScopedReplayLegacyPlan$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · if selector { → if selector || archive != nil {",
+            "marker": "committed legacy output",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-LEGACY"
+          },
+          {
+            "stage": "D1b",
+            "id": "REPLAY-MULTI-RECORD",
+            "pkg": "host/coordinator",
+            "name": "TestPackageScopedConcurrentBudgetReplay",
+            "selector": "^TestPackageScopedConcurrentBudgetReplay$/^multi\\-effect\\-plan$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/coordinator/plan.go · len(declared) == 1 → len(declared) >= 1",
+            "marker": "committed multi-effect record must omit registryRef",
+            "covers": [
+              "host/coordinator/plan.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-MULTI-RECORD"
+          },
+          {
+            "stage": "D1b",
+            "id": "REPLAY-MULTI-RUN",
+            "pkg": "host/coordinator",
+            "name": "TestPackageScopedConcurrentBudgetReplay",
+            "selector": "^TestPackageScopedConcurrentBudgetReplay$/^multi\\-effect\\-plan$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · if len(rec.Effects) != len(pl.Effects) { → if len(rec.Effects) != len(pl.Effects) || len(rec.Effects) == 2 {",
+            "marker": "two-effect replay",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-MULTI-RUN"
+          },
+          {
+            "stage": "D1b",
+            "id": "SHAPE-TRIPLE",
+            "pkg": "host/transitionreg",
+            "name": "TestPackageScopeDescriptorShape",
+            "selector": "^TestPackageScopeDescriptorShape$/^declared\\-triple$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/confined.go · m.Declared[0] != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 1}) → false",
+            "marker": "declared-triple",
+            "covers": [
+              "host/broker/confined.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, bound shape and stored descriptor also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" SHAPE-TRIPLE"
+          },
+          {
+            "stage": "D1b",
+            "id": "WORKER-SPEND",
+            "pkg": "host/coordinator",
+            "name": "TestPackageA2ATaskScope",
+            "selector": "^TestPackageA2ATaskScope$/^concrete\\-spend\\-seed$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · Scope: seeded[i].Scope → Scope: \"worktree\"",
+            "marker": "scope",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, D2 A2A concurrent budget also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" WORKER-SPEND"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-CLI",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageGrantCutCLIFence",
+            "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go · err == nil && broker.IsReservedGrantScope(grant.Scope) → err == nil && broker.IsReservedGrantScope(grant.Scope) && false",
+            "marker": "attended worker",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, worker CLI-list mint may also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-CLI"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-TTY",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageGrantCutCLIFence",
+            "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new_package.go · err != nil || !isYes(answer) → err != nil || (!isYes(answer) && false)",
+            "marker": "declined worker",
+            "covers": [
+              "cmd/ailang-worldd/session_new_package.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, TestAttendedPackageMintReuse also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-TTY"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-PRESET",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestPackageGrantCutCLIFence",
+            "selector": "^TestPackageGrantCutCLIFence$/^attended\\-worker\\-and\\-preset\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new_package.go · if preset != \"\" { → if preset != \"\" && false {",
+            "marker": "package worker grants require explicit",
+            "covers": [
+              "cmd/ailang-worldd/session_new_package.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, TestAttendedPackageMintReuse/preset-forbidden also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-PRESET"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-RESOLVE",
+            "pkg": "host/authority",
+            "name": "TestPackageWorkerHydration",
+            "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/authority/resolver.go · return hydratePackageWorker(ctx, st, row, grants) → if st != nil { return unknownSession(), nil }; return hydratePackageWorker(ctx, st, row, grants)",
+            "marker": "worker binding",
+            "covers": [
+              "host/authority/resolver.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, public worker HTTP and CLI also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-RESOLVE"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-RESERVATION",
+            "pkg": "host/authority",
+            "name": "TestPackageWorkerHydration",
+            "selector": "^TestPackageWorkerHydration$/^live\\-resolver\\-scoped$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/authority/resolver.go · reservation.Scope == grants[index].Scope → (reservation.Scope == grants[index].Scope || true)",
+            "marker": "DenialUnknown",
+            "covers": [
+              "host/authority/resolver.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes, live mismatch arm. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-RESERVATION"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DESCRIPTOR",
+            "pkg": "host/transitionreg",
+            "name": "TestPackageGrantCutDescriptorFence",
+            "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/transitionreg/transitionreg.go · broker.IsReservedGrantScope(e.Scope) && (!staged || e.Scope != \"worktree-file\") → broker.IsReservedGrantScope(e.Scope) && (!staged || e.Scope != \"worktree-file\" || true)",
+            "marker": "exact selector",
+            "covers": [
+              "host/transitionreg/transitionreg.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, publisher, snapshot and protocol tests also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DESCRIPTOR"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DECODE",
+            "pkg": "host/transitionreg",
+            "name": "TestPackageGrantCutDescriptorFence",
+            "selector": "^TestPackageGrantCutDescriptorFence$/^stored\\-selector\\-shape$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/transitionreg/codec.go · if err := r.Validate(); err != nil { return Revision{}, err } reencoded, err := EncodeRevision(r) if err != nil { return Revision{}, err } if !bytes.Equal(canonical, reencoded) { return Revision{}, errors.New(\"revision is not canonical for its typed schema\") } return r, nil → return r, nil",
+            "marker": "stored selector refusal",
+            "covers": [
+              "host/transitionreg/codec.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, malformed-revision tests can also kill. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DECODE"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DISPATCH",
+            "pkg": "host/broker",
+            "name": "TestPackageGrantCutBrokerFence",
+            "selector": "^TestPackageGrantCutBrokerFence$/^lead\\-delete\\-bound\\-only$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/confined.go · return b.requestFileSelector(ctx, req, payload) → return b.s.invoke(ctx, req, payload)",
+            "marker": "bound selector",
+            "covers": [
+              "host/broker/confined.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, worker and daemon tests also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DISPATCH"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DIRECT",
+            "pkg": "host/broker",
+            "name": "TestPackageScopeBindExactTriple",
+            "selector": "^TestPackageScopeBindExactTriple$/^bound\\-worker\\-and\\-direct\\-fence$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "host/broker/broker.go · s.mode != Replay && IsReservedGrantScope(req.Scope) → s.mode != Replay && IsReservedGrantScope(req.Scope) && false",
+            "marker": "raw reserved",
+            "covers": [
+              "host/broker/broker.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, lead cut tests raw refusal too. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DIRECT"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-DAEMON",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/daemon/daemon.go · if broker.IsReservedGrantScope(grant.Scope) { → if broker.IsReservedGrantScope(grant.Scope) && false {",
+            "marker": "scoped",
+            "covers": [
+              "host/daemon/daemon.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, A2A and replay setup also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-DAEMON"
+          },
+          {
+            "stage": "D2",
+            "id": "ENABLE-REPLAY",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · archive = c.archiveReader() → archive = nil",
+            "marker": "selector replay",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, public replay coordinator rows also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENABLE-REPLAY"
+          },
+          {
+            "stage": "D2",
+            "id": "REF-CAPTURE",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/coordinator/coordinator.go · d, grants, call.Request.Registry.Head) → d, grants, hashref.HashRef{})",
+            "marker": "captured archive",
+            "covers": [
+              "host/coordinator/coordinator.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, public selector live calls can also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-CAPTURE"
+          },
+          {
+            "stage": "D2",
+            "id": "REF-LIVE-HEAD",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · reader := c.archiveReader() → reader := c.archiveReader() if objects, ok := c.cfg.Store.(transitionreg.ObjectStore); ok { registryRef, _, _ = objects.GetRegistryHead(ctx, store.TransitionRegistryV1); record.RegistryRef = registryRef.String() }",
+            "marker": "captured archive",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-LIVE-HEAD"
+          },
+          {
+            "stage": "D2",
+            "id": "REF-EFFECTFUL",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · pl.Canonical, registryRef, records, now, packet) → pl.Canonical, hashref.HashRef{}, records, now, packet)",
+            "marker": "registryRef",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-EFFECTFUL"
+          },
+          {
+            "stage": "D2",
+            "id": "REF-RECORD",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/coordinator/effectful.go · records, now, registryRef) → records, now, hashref.HashRef{}) _ = registryRef",
+            "marker": "registryRef",
+            "covers": [
+              "host/coordinator/effectful.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REF-RECORD"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-ACCESS",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestEpisodeToolEffectsMatchTheManifest",
+            "selector": "^TestEpisodeToolEffectsMatchTheManifest$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/episode.go · \"ailang-edit\", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: \"worktree-file\" → \"ailang-edit\", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\"",
+            "marker": "ailang-edit",
+            "covers": [
+              "cmd/ailang-worldd/episode.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, worker launch enumeration also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-ACCESS"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-PRESET-SELECTOR",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestSessionNewPresetEqualsDeclaredEffects",
+            "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go · Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\" → Effect: broker.EffectWorkspaceWrite, Scope: \"worktree-file\"",
+            "marker": "preset",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, ordinary session grants and episode tests also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PRESET-SELECTOR"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-PRESET-CONCRETE",
+            "pkg": "cmd/ailang-worldd",
+            "name": "TestSessionNewPresetEqualsDeclaredEffects",
+            "selector": "^TestSessionNewPresetEqualsDeclaredEffects$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "cmd/ailang-worldd/session_new.go · Effect: broker.EffectWorkspaceWrite, Scope: \"worktree\" → Effect: broker.EffectWorkspaceWrite, Scope: \"package:packages/san\"",
+            "marker": "preset",
+            "covers": [
+              "cmd/ailang-worldd/session_new.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, ordinary session grants and episode tests also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PRESET-CONCRETE"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-PUBLISH",
+            "pkg": "cmd/world-publish",
+            "name": "TestSeToolsManifestPublishes",
+            "selector": "^TestSeToolsManifestPublishes$",
+            "mode": "fast",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/transitions.json · \"effect\": \"Workspace.Delete\", \"scope\": \"worktree-file\" → \"effect\": \"Workspace.Delete\", \"scope\": \"worktree\"",
+            "marker": "publish",
+            "covers": [
+              "packages/se-tools/transitions.json"
+            ],
+            "disposition": "PLANNED · Sole killer no, descriptor and plan-law census also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-PUBLISH"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-MCP",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/projection/mcp.go · return tools, nil → for i, tool := range tools { if tool.Name == \"ailang-delete\" { tools = append(tools[:i], tools[i+1:]...); break } } return tools, nil",
+            "marker": "worker MCP tools",
+            "covers": [
+              "host/projection/mcp.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, existing MCP and CLI exact lists also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-MCP"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-A2A",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^a2a$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/projection/projection.go · for _, d := range allowed { → for _, d := range allowed { if d.ID == \"ailang-delete\" { continue }",
+            "marker": "worker A2A skills",
+            "covers": [
+              "host/projection/projection.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, existing full discovery may also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-A2A"
+          },
+          {
+            "stage": "D2",
+            "id": "ENUM-COLLECT",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^worker\\-process\\-fence$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/broker/decide.go · func Allows(snap CapabilitySnapshot, req Requirement) Decision { → func Allows(snap CapabilitySnapshot, req Requirement) Decision { if req.Effect == EffectWorkspaceExecLong && req.Scope == \"worktree\" && req.Cost == 0 { for _, grant := range snap.grants { if IsReservedGrantScope(grant.Scope) && grant.Effect == EffectWorkspaceWrite { return Decision{Allowed: true} } } }",
+            "marker": "process tools",
+            "covers": [
+              "host/broker/decide.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, exact worker list also covers. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" ENUM-COLLECT"
+          },
+          {
+            "stage": "D2",
+            "id": "HIDDEN-READ",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/daemon/workspace.go · DenyRead: denyRead → DenyRead: nil",
+            "marker": "hidden sibling",
+            "covers": [
+              "host/daemon/workspace.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, existing deny_read integration may also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" HIDDEN-READ"
+          },
+          {
+            "stage": "D2",
+            "id": "WRITE-SUFFIX",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/broker/package_scope_preflight.go · os.IsNotExist(err) && (final || op == \"write\") → os.IsNotExist(err) && final",
+            "marker": "first scoped write",
+            "covers": [
+              "host/broker/package_scope_preflight.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, existing pinned broker fixture kills. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" WRITE-SUFFIX"
+          },
+          {
+            "stage": "D2",
+            "id": "FINAL-LINK",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/broker/package_scope_preflight.go · case info.Mode()&os.ModeSymlink != 0: → case info.Mode()&os.ModeSymlink != 0 && !final:",
+            "marker": "symlink",
+            "covers": [
+              "host/broker/package_scope_preflight.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, staged fixture and reasons also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" FINAL-LINK"
+          },
+          {
+            "stage": "D2",
+            "id": "SIBLING-FRAME",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^mcp$",
+            "mode": "real-binary",
+            "expect": "KILLED",
+            "reason": "host/broker/package_scope_tool.go · json.Marshal(remainder) → json.Marshal(in.requestPath)",
+            "marker": "first scoped write",
+            "covers": [
+              "host/broker/package_scope_tool.go"
+            ],
+            "disposition": "PLANNED · Sole killer no, Quickstart and broker fixture also cover. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" SIBLING-FRAME"
+          },
+          {
+            "stage": "D2",
+            "id": "REPLAY-PROBE",
+            "pkg": "host/daemon",
+            "name": "TestPackageScopedBrokerSurfaces",
+            "selector": "^TestPackageScopedBrokerSurfaces$/^replay$",
+            "mode": "probe",
+            "expect": "KILLED",
+            "reason": "host/daemon/package_scope_surfaces_test.go · println(\"S2D_REPLAY_BEGIN\") → println(\"S2D_REPLAY_BEGIN\") r.d.workspace.episodeRoot(\"ep1\")",
+            "marker": "REPLAY LIVE DEPENDENCY: TREE",
+            "covers": [
+              "host/daemon/package_scope_surfaces_test.go"
+            ],
+            "disposition": "PLANNED · Sole killer yes. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" REPLAY-PROBE"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-WRITE",
+            "pkg": "packages/se-tools",
+            "name": "se_tools",
+            "selector": "se_tools/write.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/write.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "main_test_1",
+            "covers": [
+              "packages/se-tools/se_tools/write.ail"
+            ],
+            "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-WRITE"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-EDIT",
+            "pkg": "packages/se-tools",
+            "name": "se_tools",
+            "selector": "se_tools/edit.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/edit.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "main_test_1",
+            "covers": [
+              "packages/se-tools/se_tools/edit.ail"
+            ],
+            "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-EDIT"
+          },
+          {
+            "stage": "D2",
+            "id": "PLAN-DELETE",
+            "pkg": "packages/se-tools",
+            "name": "se_tools",
+            "selector": "se_tools/delete.ail/main_test_1",
+            "mode": "ailang",
+            "expect": "KILLED",
+            "reason": "packages/se-tools/se_tools/delete.ail · kv(\"scope\", js(\"worktree-file\")) → kv(\"scope\", js(\"worktree\"))",
+            "marker": "main_test_1",
+            "covers": [
+              "packages/se-tools/se_tools/delete.ail"
+            ],
+            "disposition": "PLANNED · Sole killer no, plan-law test and corresponding live operation also fail. Command python3 \"$S/mutate-s2d.py\" \"$CURRENT\" PLAN-DELETE"
+          }
+        ],
+        "enablement_checkpoint": "D2",
+        "public_cut_open_in_s2c": false
+      }
+    }
+  },
+  "controller_amendments": {
+    "iteration": 498,
+    "judge": "sonnet PASS 74/100, 0 blocking for D1",
+    "items": {
+      "E1": "every D1b helper is called by a named pre-switch test with a positive observation; the runner's D1b prep list is amended (new hash recorded) before D1b runs; otherwise the helper moves to D2/D1c",
+      "E2": "print each checkpoint's own numstat and the running sum; D1b overflow -> test-only D1c with a written re-baseline; D2 stays one commit, overrun recorded, never split",
+      "E3": "attended packet adds a world-publish --dry-run of the 3-entry manifest on a scratch store copy, asserts the source path per entry and states merge-into-head; version --json exists (cmd/ailang-worldd/version.go)",
+      "E4": "outside base readings on 2f9d1b69 supersede sandbox diagnostics (see plan section)",
+      "E5": "test-file mutants are instrument checks only; D1 help is static prose; verify_go.sh:12 stale prose out of scope; REPLAY-LEGACY and REPLAY-MULTI-RECORD confirmed by judge",
+      "E6": "runner whole leg: -timeout 35m -p 2, bound 2400 s; outside-s2d.sh sha256 200aac47... (r1 ad351c0b...)",
+      "execution": "loop executes D1, then D1b after E1; D2 attended only (D-WORLD-145 = A)"
+    }
+  }
+}
