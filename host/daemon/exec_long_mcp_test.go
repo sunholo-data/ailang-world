@@ -122,8 +122,8 @@ func TestExecLongMCPEndToEnd(t *testing.T) {
 	}
 	additive := r.mint("ep1", append(append([]string(nil), seGrantEffects...), broker.EffectWorkspaceExecLong)...)
 	got := r.toolsList(additive)
-	want := append(append([]string(nil), seDefaultToolNames[:10]...), execLongCollectTool, execLongStartTool)
-	want = append(want, seDefaultToolNames[10:]...)
+	want := append(append([]string(nil), seDefaultToolNames[:11]...), execLongCollectTool, execLongStartTool)
+	want = append(want, seDefaultToolNames[11:]...)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("additive long tools/list: got %v, want %v", got, want)
 	}

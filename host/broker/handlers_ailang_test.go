@@ -166,6 +166,8 @@ case "$mode" in
   writes) printf 'made by run\n' > made.txt; echo out; echo 'policy: {"ok":true,"decision":{"ok":true,"function":"main"}}' >&2; exit 0 ;;
   admitted) echo out; echo 'policy: {"ok":true,"decision":{"ok":true,"function":"main"}}' >&2; exit 0 ;;
   nodecision) echo 'some output'; echo 'no decision here' >&2; exit 0 ;;
+  verify-ok) printf '{"outcome":"verified","verified":2,"counterexample":0}\n'; exit 0 ;;
+  verify-fail) printf '{"outcome":"counterexample","verified":1,"counterexample":1}\n'; printf 'z3 counterexample\n' >&2; exit 1 ;;
 esac
 exit 0
 `

@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 41 || ailFiles != 39 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 41 / 39", files, ailFiles)
+	if files != 42 || ailFiles != 40 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 42 / 40", files, ailFiles)
 	}
 	return nil
 }
@@ -218,7 +218,7 @@ func requirePristineControl(t *testing.T, root string) string {
 	return out
 }
 
-const pristineMarker = "✓ 16/16 required world/ identities verified across 39 module(s)"
+const pristineMarker = "✓ 16/16 required world/ identities verified across 40 module(s)"
 
 // pristineControlCovers is requirePristineControl's contract as a predicate: it returns the shared
 // control's output only when that run carries the marker AND root is digest-identical to the root
@@ -228,8 +228,8 @@ func pristineControlCovers(root string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("shared pristine control could not run: %v", err)
 	}
-	if files != 41 {
-		return "", "", fmt.Errorf("shared pristine control digested %d files, want 41", files)
+	if files != 42 {
+		return "", "", fmt.Errorf("shared pristine control digested %d files, want 42", files)
 	}
 	mine, mineFiles, err := isolatedTreeDigest(root)
 	if err != nil {
@@ -332,8 +332,8 @@ func TestModuleManifestRejectsStrayModule(t *testing.T) {
 	t.Parallel()
 	root := newIsolatedGateRoot(t)
 	control := requirePristineControl(t, root)
-	if got := strings.Count(control, "\n   ai-check "); got != 39 {
-		t.Fatalf("pristine control emitted %d ai-check lines, want 39", got)
+	if got := strings.Count(control, "\n   ai-check "); got != 40 {
+		t.Fatalf("pristine control emitted %d ai-check lines, want 40", got)
 	}
 	probe := filepath.Join(root, "world", "_stray_manifest_probe.ail")
 	const source = "module world/_stray_manifest_probe\n\nexport func strayId(x: int) -> int = x\n"
@@ -448,7 +448,7 @@ func TestSeToolsGateArmsAreLoadBearing(t *testing.T) {
 	arms := []struct {
 		name, old, replacement, want string
 	}{
-		{"contract", "ensures { result == (k == \"path\" || k == \"offset\" || k == \"limit\" || k == \"max_chars\") }\n", "",
+		{"contract", "ensures { result == (k == \"path\" || k == \"offset\" || k == \"limit\" || k == \"max_chars\" || k == \"offset_line\" || k == \"limit_lines\" || k == \"allow_truncate\") }\n", "",
 			"argKeyAllowed) MISSING from verify.results[]"},
 		// Anchored on main_test_1's own payload: since row 190 three more
 		// admitted plans (the ranged reads) carry the same cost bytes.
@@ -621,6 +621,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
   packages/se-tools/se_tools/search.ail
   packages/se-tools/se_tools/skill_list.ail
   packages/se-tools/se_tools/skill_read.ail
+  packages/se-tools/se_tools/verify.ail
   packages/se-tools/se_tools/workspace_diff.ail
   packages/se-tools/se_tools/world_history.ail
   packages/se-tools/se_tools/write.ail

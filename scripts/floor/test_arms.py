@@ -69,7 +69,7 @@ class WorldArmToolSet(unittest.TestCase):
         # (row 228), operator skills (row 272) and episode context (row 273) are outside the floor arm.
         man = served()
         self.assertEqual(set(man) - set(EIGHT),
-                         {EXEC_TOOL, DELETE_TOOL, 'workspace-search', 'workspace-list', 'skill-list', 'skill-read',
+                         {EXEC_TOOL, DELETE_TOOL, 'ailang-verify', 'workspace-search', 'workspace-list', 'skill-list', 'skill-read',
                           'episode-status', 'workspace-diff', 'world-history', 'workspace-exec-start', 'workspace-exec-collect'})
         self.assertEqual(man[EXEC_TOOL], (EXEC_EFFECT,))
         self.assertEqual(man[DELETE_TOOL], (DELETE_EFFECT,))

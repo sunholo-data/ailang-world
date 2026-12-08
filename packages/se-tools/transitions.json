@@ -26,6 +26,20 @@
           "minimum": 1000,
           "maximum": 200000,
           "description": "Character cap, default 40000; oversized reads refuse with suggested ranges"
+        },
+        "offset_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "First line to return, 1-based (default 1)"
+        },
+        "limit_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Max lines to return (0 = all)"
+        },
+        "allow_truncate": {
+          "type": "boolean",
+          "description": "Truncate at max_chars instead of refusing (default false)"
         }
       },
       "required": [
@@ -41,6 +55,18 @@
         },
         "total_lines": {
           "type": "integer"
+        },
+        "total_chars": {
+          "type": "integer"
+        },
+        "start_line": {
+          "type": "integer"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
         },
         "offset": {
           "type": "integer"
@@ -292,6 +318,82 @@
         },
         "ok": {
           "type": "boolean"
+        },
+        "refused": {
+          "type": "string",
+          "description": "Why the call was refused (plan, policy or handler)"
+        },
+        "world": {
+          "type": "object",
+          "description": "World's provenance: the plan ref and the effect record refs"
+        }
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Ailang.Check",
+      "scope": "worktree",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Ailang.Check",
+        "scope": "worktree",
+        "cost": 1
+      }
+    ]
+  },
+  {
+    "id": "ailang-verify",
+    "title": "AILANG Verify",
+    "description": "Z3-verify contracts of an episode-worktree AILANG file or package directory (`ailang verify --json`). Path: non-empty, relative, no `..` segments or leading `-`; symlinks and `.git` are refused. Optional timeout_s (1..60, default 10), strict and relax_modules. Unknown keys refuse. Returns {ok, exit_code, stdout, stderr, path} plus World plan/effect refs; costs one Ailang.Check and commits one entry.",
+    "transitionFnFile": "packages/se-tools/se_tools/verify.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path to the .ail file or package directory, relative to the worktree root"
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "Per-function Z3 timeout in seconds (1 to 60, default 10)"
+        },
+        "strict": {
+          "type": "boolean",
+          "description": "Fail when any contract is skipped or inconclusive (default false)"
+        },
+        "relax_modules": {
+          "type": "boolean",
+          "description": "Relax MOD010 module path validation (default false)"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
         },
         "refused": {
           "type": "string",

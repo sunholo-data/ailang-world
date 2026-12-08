@@ -150,6 +150,7 @@ var worldToolAccess = []struct {
 	{"ailang-edit", broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"}},
 	{"ailang-delete", broker.Requirement{Effect: broker.EffectWorkspaceDelete, Scope: "worktree"}},
 	{"ailang-check", broker.Requirement{Effect: broker.EffectAilangCheck, Scope: "worktree"}},
+	{"ailang-verify", broker.Requirement{Effect: broker.EffectAilangCheck, Scope: "worktree"}},
 	{"ailang-run", broker.Requirement{Effect: broker.EffectAilangRun, Scope: "worktree"}},
 	{"builtins-search", broker.Requirement{Effect: broker.EffectAilangDiscover, Scope: "worktree"}},
 	{"examples-search", broker.Requirement{Effect: broker.EffectAilangDiscover, Scope: "worktree"}},

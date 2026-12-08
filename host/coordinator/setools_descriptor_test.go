@@ -22,7 +22,7 @@ var descriptorFloorIDs = []string{"ailang-check", "ailang-cli", "ailang-edit", "
 // descriptorAddedIDs are the tools added after the baseline: row 191a's
 // ailang-delete, row 228's workspace tools, row 272's skills, and row 273's episode context. Each is
 // checked field by field in TestSeToolsDescriptorCompaction.
-var descriptorAddedIDs = []string{"ailang-delete", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-exec-collect", "workspace-exec-start", "workspace-list", "workspace-search", "world-history"}
+var descriptorAddedIDs = []string{"ailang-delete", "ailang-verify", "episode-status", "skill-list", "skill-read", "workspace-diff", "workspace-exec-collect", "workspace-exec-start", "workspace-list", "workspace-search", "world-history"}
 
 // applyPostBaselineRows patches the immutable baseline with the reviewed
 // non-description changes made after it, each written out here independently
@@ -38,13 +38,17 @@ func applyPostBaselineRows(t *testing.T, base []map[string]any) {
 	}
 	for _, e := range base {
 		switch e["id"] {
-		case "ailang-read": // rows 190 and 228: ranged reads and character cap
+		case "ailang-read": // rows 190, 228, and PLE ranged read / truncate
 			patch(e, "inputSchema", "max_chars", `{"type":"integer","minimum":1000,"maximum":200000,"description":"Character cap, default 40000; oversized reads refuse with suggested ranges"}`)
 			patch(e, "inputSchema", "offset", `{"type":"integer","minimum":1,"description":"First line, 1-based"}`)
 			patch(e, "inputSchema", "limit", `{"type":"integer","minimum":1,"description":"Line count, at most 2000"}`)
-			for _, p := range []string{"total_lines", "offset", "limit"} {
+			patch(e, "inputSchema", "offset_line", `{"type":"integer","minimum":1,"description":"First line to return, 1-based (default 1)"}`)
+			patch(e, "inputSchema", "limit_lines", `{"type":"integer","minimum":0,"description":"Max lines to return (0 = all)"}`)
+			patch(e, "inputSchema", "allow_truncate", `{"type":"boolean","description":"Truncate at max_chars instead of refusing (default false)"}`)
+			for _, p := range []string{"total_lines", "total_chars", "start_line", "end_line", "offset", "limit"} {
 				patch(e, "outputSchema", p, `{"type":"integer"}`)
 			}
+			patch(e, "outputSchema", "truncated", `{"type":"boolean"}`)
 		}
 	}
 }
@@ -55,6 +59,38 @@ func checkAddedDescriptor(t *testing.T, e map[string]any, byID map[string]map[st
 	t.Helper()
 	id, _ := e["id"].(string)
 	switch id {
+	case "ailang-verify":
+		wantAccess := map[string]any{"effect": "Ailang.Check", "scope": "worktree", "cost": float64(0)}
+		wantDeclared := []any{map[string]any{"effect": "Ailang.Check", "scope": "worktree", "cost": float64(1)}}
+		if !reflect.DeepEqual(e["access"], wantAccess) || !reflect.DeepEqual(e["declaredEffects"], wantDeclared) {
+			t.Errorf("%s descriptor triple: %v / %v", id, e["access"], e["declaredEffects"])
+		}
+		if e["transitionFnFile"] != "packages/se-tools/se_tools/verify.ail" ||
+			!strings.Contains(fmt.Sprint(e["description"]), "Ailang.Check") {
+			t.Errorf("%s descriptor source or description: %v", id, e)
+		}
+		schema, _ := e["inputSchema"].(map[string]any)
+		propsMap, _ := schema["properties"].(map[string]any)
+		var gotProps []string
+		for k := range propsMap {
+			gotProps = append(gotProps, k)
+		}
+		sort.Strings(gotProps)
+		wantProps := []string{"path", "relax_modules", "strict", "timeout_s"}
+		if schema["additionalProperties"] != false || !reflect.DeepEqual(gotProps, wantProps) ||
+			!reflect.DeepEqual(schema["required"], []any{"path"}) {
+			t.Errorf("%s inputSchema props=%v required=%v additionalProperties=%v", id, gotProps, schema["required"], schema["additionalProperties"])
+		}
+		out := e["outputSchema"].(map[string]any)
+		outProps := out["properties"].(map[string]any)
+		for _, k := range []string{"ok", "exit_code", "stdout", "stderr", "path", "refused", "world"} {
+			if outProps[k] == nil {
+				t.Errorf("%s outputSchema missing %q", id, k)
+			}
+		}
+		if !reflect.DeepEqual(out["required"], []any{"world"}) {
+			t.Errorf("%s outputSchema required=%v", id, out["required"])
+		}
 	case "ailang-delete":
 		want := map[string]any{
 			"id": "ailang-delete", "title": "Delete (sandboxed)", "transitionFnFile": "packages/se-tools/se_tools/delete.ail",
@@ -287,14 +323,15 @@ func TestSeToolsDescriptorCompaction(t *testing.T) {
 	// range is described by the schema, not the description.
 	// Row 228 adds max_chars: 200 bytes for the new schema and guidance.
 	// The prose budget, immutable baseline and equivalence stay pinned.
+	// PLE Run 3 & 4 adds offset_line, limit_lines, allow_truncate and slice metadata to ailang-read (+400 bytes).
 	floor := []map[string]any{}
 	for _, e := range candidate {
 		if !slices.Contains(descriptorAddedIDs, e["id"].(string)) {
 			floor = append(floor, e)
 		}
 	}
-	if size, prose := descriptorBytes(t, floor); size > 10800 || prose > 3800 {
-		t.Errorf("candidate byte budget: %d/%d exceeds 10800/3800", size, prose)
+	if size, prose := descriptorBytes(t, floor); size > 11200 || prose > 3800 {
+		t.Errorf("candidate byte budget: %d/%d exceeds 11200/3800", size, prose)
 	} else {
 		all, allProse := descriptorBytes(t, candidate)
 		t.Logf("canonical eight-tool bytes=%d; description UTF-8 bytes=%d (with added tools %d/%d)", size, prose, all, allProse)
@@ -333,7 +370,7 @@ func TestSeToolsDescriptorSourceEquality(t *testing.T) {
 	// Moved since, each by its own row: read.ail by rows 190/228 (ranges/cap) and PR #545 (asNumber);
 	// delete.ail is row 191a's new module.
 	hashes := map[string]string{
-		"packages/se-tools/se_tools/read.ail":            "92dd55361b50608693e92532cfbade413cd28bdc1e9089d2cef3d350ea6c3d24",
+		"packages/se-tools/se_tools/read.ail":            "e16de22b470c0722ad2ad1005e757224d1d6fc3d18a2cfdc11bb018149c7db7f",
 		"packages/se-tools/se_tools/delete.ail":          "084d90f35b3184af04d77893309d8453b2360dc1eb070947cb5b4d1fda47c834",
 		"packages/se-tools/se_tools/write.ail":           "2d90757c61274f6f172551f179b254178f3ccfcedd21ee7955ab2e47d364deda",
 		"packages/se-tools/se_tools/edit.ail":            "2d12856ab07f987c1d26c82b9320503e830817f27b625e7a80320b22ae32f286",
