@@ -12,7 +12,7 @@ const worldToolMap = `Your only file and shell access is World's MCP tools:
   run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)
   AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search
   World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
-  Episode context      -> episode-status / workspace-diff (requires Workspace.Read in scope episode)
+  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)
   Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)
   Merged history       -> world-history (requires Workspace.Read in scope history)
 `
@@ -251,7 +251,7 @@ case "$name" in
         ;;
     esac
     ;;
-  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-verify|ailang-run|ailang-cli|workspace-exec|workspace-exec-start|workspace-exec-collect|workspace-search|workspace-list|builtins-search|examples-search|skill-list|skill-read|episode-status|workspace-diff|world-history|update_steps|ask_question|AskQuestion)
+  mcp_ailang-world_world_*|ailang-world_world_*|mcp_world_*|mcp__world__*|world_*|mcp:world/*|mcp:ailang-world_world/*|ailang-read|ailang-write|ailang-edit|ailang-delete|ailang-check|ailang-verify|ailang-run|ailang-cli|workspace-exec|workspace-exec-start|workspace-exec-collect|workspace-search|workspace-list|builtins-search|examples-search|skill-list|skill-read|episode-status|workspace-diff|world-status|world-history|update_steps|ask_question|AskQuestion)
     printf '{"decision":"allow"}\n'
     exit 0
     ;;

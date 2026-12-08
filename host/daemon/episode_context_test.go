@@ -419,7 +419,7 @@ func TestEpisodeContextToolsAbsentUnderWorktreeReadOnly(t *testing.T) {
 	}
 	h := episodeContextHandler{d: d, episode: "ep1", root: root}
 	before := contextFixtureState(t, h)
-	for _, name := range []string{"episode-status", "workspace-diff"} {
+	for _, name := range []string{"episode-status", "workspace-diff", "world-status"} {
 		wire := contextMCP(t, d, token, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, name))
 		if wire.Error == nil || wire.Error.Code != -32602 || wire.Error.Message != fmt.Sprintf("unknown tool %q", name) {
 			t.Fatalf("worktree-only direct %s did not get authorization refusal: %+v / %+v", name, wire.Error, wire.Result)
@@ -464,7 +464,7 @@ func TestEpisodeContextToolsEndToEnd(t *testing.T) {
 	writeFile(t, filepath.Join(root, "data.txt"), "updated data\n")
 	token, _ := contextSession(t, d, "ep1", 100, contextFarFuture, contextStart("ep1", base),
 		contextGrant(broker.EffectWorkspaceRead, episodeScope, 10, contextFarFuture))
-	if got := contextMCPNames(t, d, token); !slices.Equal(got, []string{"episode-status", "workspace-diff"}) {
+	if got := contextMCPNames(t, d, token); !slices.Equal(got, []string{"episode-status", "workspace-diff", "world-status"}) {
 		t.Fatalf("episode-only tools/list: %v", got)
 	}
 	guide, err := os.ReadFile("../../docs/QUICKSTART.md")
@@ -517,5 +517,45 @@ func TestEpisodeContextToolsEndToEnd(t *testing.T) {
 	spend, err := d.store.EffectSpend(boundedTestContext(t), "ep1")
 	if err != nil || !reflect.DeepEqual(spend, map[store.EffectKey]int64{{Effect: broker.EffectWorkspaceRead, Scope: episodeScope}: 2}) {
 		t.Fatalf("episode spend: %v %v", spend, err)
+	}
+}
+
+func TestWorldStatusEndToEndMCP(t *testing.T) {
+	d, root, base := contextMCPFixture(t)
+	writeFile(t, filepath.Join(root, "data.txt"), "updated data\n")
+	writeFile(t, filepath.Join(root, "deliverable.json"), `{"answer":42}`)
+	token, _ := contextSession(t, d, "ep1", 100, contextFarFuture, contextStart("ep1", base),
+		contextGrant(broker.EffectWorkspaceRead, episodeScope, 10, contextFarFuture))
+
+	// First trigger a plan refusal so recent_anomalies sees a policy refusal.
+	bad := contextMCP(t, d, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"world-status","arguments":{"episode":"other"}}}`)
+	if bad.Error != nil || bad.Result.StructuredContent["ok"] != false {
+		t.Fatalf("unknown arg should return ok:false refusal: %+v", bad)
+	}
+
+	// Now call world-status with declared_outputs and recent_limit.
+	wire := contextMCP(t, d, token, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"world-status","arguments":{"declared_outputs":["deliverable.json","missing.csv"],"recent_limit":5}}}`)
+	if wire.Error != nil || wire.Result.IsError {
+		t.Fatalf("world-status MCP call failed: %+v %+v", wire.Error, wire.Result)
+	}
+	out := wire.Result.StructuredContent
+	if out["ok"] != true || out["episode"] != "ep1" {
+		t.Fatalf("world-status header mismatch: %+v", out)
+	}
+	budgets, _ := out["budgets"].([]any)
+	if len(budgets) != 1 {
+		t.Fatalf("budgets = %v, want 1 entry", budgets)
+	}
+	dirty, _ := out["dirty_files"].([]any)
+	if len(dirty) != 2 {
+		t.Fatalf("dirty_files = %v, want 2 entries (data.txt, deliverable.json)", dirty)
+	}
+	outputs, _ := out["declared_outputs"].([]any)
+	if len(outputs) != 2 {
+		t.Fatalf("declared_outputs = %v, want 2 entries", outputs)
+	}
+	anomalies, _ := out["recent_anomalies"].(map[string]any)
+	if anomalies["window"] != float64(5) || anomalies["policy_refusals"] != float64(1) {
+		t.Fatalf("recent_anomalies = %v, want window=5 and policy_refusals=1", anomalies)
 	}
 }

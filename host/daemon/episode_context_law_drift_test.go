@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/broker"
 )
 
 func TestEpisodeContextLawDrift(t *testing.T) {
@@ -29,6 +31,15 @@ func TestEpisodeContextLawDrift(t *testing.T) {
 		}},
 		{"workspace_diff", "argKeyAllowed", `\(` + key + `, (true|false)\)`, 4, func(a []string) bool {
 			return workspaceDiffArgumentOK(driftString(t, a[1])) == (a[3] == "true")
+		}},
+		{"status", "argKeyAllowed", `\(` + key + `, (true|false)\)`, 5, func(a []string) bool {
+			return broker.WorldStatusArgumentOK(driftString(t, a[1])) == (a[3] == "true")
+		}},
+		{"status", "recentLimitOk", `\(` + number + `, (true|false)\)`, 5, func(a []string) bool {
+			return broker.WorldStatusRecentLimitOK(int(driftNumber(t, a[1]))) == (a[2] == "true")
+		}},
+		{"status", "declaredOutputsCountOk", `\(` + number + `, (true|false)\)`, 5, func(a []string) bool {
+			return broker.WorldStatusDeclaredOutputsCountOK(int(driftNumber(t, a[1]))) == (a[2] == "true")
 		}},
 	} {
 		src, err := os.ReadFile("../../packages/se-tools/se_tools/" + fixture.module + ".ail")

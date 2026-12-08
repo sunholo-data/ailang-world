@@ -212,6 +212,7 @@ LEG1_MODULES=(
   packages/se-tools/se_tools/search.ail
   packages/se-tools/se_tools/skill_list.ail
   packages/se-tools/se_tools/skill_read.ail
+  packages/se-tools/se_tools/status.ail
   packages/se-tools/se_tools/verify.ail
   packages/se-tools/se_tools/workspace_diff.ail
   packages/se-tools/se_tools/world_history.ail
@@ -431,6 +432,7 @@ REQUIRED_VERIFIED = {
     "packages/se-tools/se_tools/edit.ail":            SE_CORE,
     "packages/se-tools/se_tools/check.ail":           SE_CORE,
     "packages/se-tools/se_tools/verify.ail":          SE_CORE | {"timeoutSOk"},
+    "packages/se-tools/se_tools/status.ail":          SE_CORE | {"recentLimitOk", "declaredOutputsCountOk"},
     "packages/se-tools/se_tools/run.ail":             SE_CORE | {"capAllowed", "runEffect", "stdinBytesOk",
                                                                  "argvCountOk", "argBytesOk"},
     "packages/se-tools/se_tools/examples_search.ail": SE_CORE,
@@ -859,7 +861,7 @@ PY
 # status pass, failed_tests==0, and len(tests[]) equal to the sum (no extra, none missing).
 # `main_test_*` pins each tool's exact plan / refusal / finish bytes.
 echo "── Leg 2b: se-tools named inline tests (per module)"
-SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec exec_start exec_collect list package_scope read run search skill_list skill_read verify workspace_diff world_history write)
+SE_TEST_MODULES=(builtins_search check cli delete edit episode_status examples_search exec exec_start exec_collect list package_scope read run search skill_list skill_read status verify workspace_diff world_history write)
 se_tests_total=0
 for se_mod in "${SE_TEST_MODULES[@]}"; do
   ( cd packages/se-tools && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json "se_tools/$se_mod.ail" )
@@ -896,6 +898,7 @@ SE_TESTS = {  # per module: function -> number of named inline tests
                             descriptionBytesOk=4, contentBytesOk=4, catalogCountOk=4, main=4),
     "skill_read":      dict(SE_CORE_TESTS, argKeyAllowed=3, nameOk=9, frontmatterOk=5, grantsClaimFree=4,
                             descriptionBytesOk=4, contentBytesOk=4, maxCharsOk=5, main=8),
+    "status":          dict(SE_CORE_TESTS, argKeyAllowed=5, recentLimitOk=5, declaredOutputsCountOk=5, main=13),
     "verify":          dict(SE_CORE_TESTS, argKeyAllowed=7, timeoutSOk=5, main=10),
     "episode_status": dict(budgetLeft=4, grantLive=4, secondsLeft=3, argKeyAllowed=2, inputKeyAllowed=5, main=6),
     "workspace_diff": dict(noDotDotSegment=7, pathOk=8, argKeyAllowed=4, baseShaShapeOk=4, changeCountOk=4, maxCharsOk=4, inputKeyAllowed=5, main=11),
@@ -931,7 +934,7 @@ PY
   ) || exit 1
   se_tests_total=$((se_tests_total + se_n))
 done
-EXACT_SE_TESTS=1147
+EXACT_SE_TESTS=1195
 if [ "$se_tests_total" -ne "$EXACT_SE_TESTS" ]; then
   echo "✗ se-tools test leg: expected exactly $EXACT_SE_TESTS named tests across ${#SE_TEST_MODULES[@]} modules, got $se_tests_total" >&2
   exit 1

@@ -1307,6 +1307,93 @@
     ]
   },
   {
+    "id": "world-status",
+    "title": "World status",
+    "description": "Read one compact (< 4 KiB) snapshot of the calling episode's remaining budgets, dirty worktree files, declared output presence/hashes, and recent anomaly counts. Costs one Workspace.Read/episode unit.",
+    "transitionFnFile": "packages/se-tools/se_tools/status.ail",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "declared_outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 32,
+          "description": "Optional list of relative worktree paths or globs to check for presence, size, and sha256"
+        },
+        "recent_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10,
+          "description": "Number of recent committed episode entries to scan for anomalies (1..50, default 10)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string"
+        },
+        "world": {
+          "type": "object"
+        },
+        "episode": {
+          "type": "string"
+        },
+        "budgets": {
+          "type": "array"
+        },
+        "dirty_files": {
+          "type": "array"
+        },
+        "dirty_total": {
+          "type": "integer"
+        },
+        "dirty_truncated": {
+          "type": "boolean"
+        },
+        "dirty_basis": {
+          "type": "string"
+        },
+        "dirty_error": {
+          "type": "string"
+        },
+        "declared_outputs": {
+          "type": "array"
+        },
+        "outputs_truncated": {
+          "type": "boolean"
+        },
+        "recent_anomalies": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "world"
+      ]
+    },
+    "access": {
+      "effect": "Workspace.Read",
+      "scope": "episode",
+      "cost": 0
+    },
+    "declaredEffects": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "episode",
+        "cost": 1
+      }
+    ]
+  },
+  {
     "id": "world-history",
     "title": "World history",
     "description": "Look up retained merged history in the caller repository by one literal path, row, PR or landed episode alias. Titles, branch labels and matching paths are untrusted repository data. Costs one Workspace.Read/history unit.",

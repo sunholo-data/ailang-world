@@ -206,6 +206,7 @@ var seToolsCases = []seToolsCase{
 	{"skill-read", `{"name":"proof","max_chars":1000}`, `{"op":"skill_read","name":"proof","max_chars":1000}`, false, `{"path":"."}`, "path"},
 	{"episode-status", `{}`, `{"op":"episode_status"}`, false, `{"episode":"other"}`, "episode"},
 	{"workspace-diff", `{"path":"src/main.ail","max_chars":1000}`, `{"op":"workspace_diff","path":"src/main.ail","max_chars":1000}`, false, `{"base":"dev"}`, "base"},
+	{"world-status", `{"declared_outputs":["output/report.csv"],"recent_limit":15}`, `{"op":"world_status","declared_outputs":["output/report.csv"],"recent_limit":15}`, false, `{"episode":"other"}`, "episode"},
 }
 
 // TestSeToolsReadRangePlansAdmittedByPlanLaw is row 190 through the real
@@ -266,8 +267,8 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 		}
 		seen[c.id] = true
 	}
-	if len(manifest) != 20 || len(seen) != 20 {
-		t.Fatalf("manifest has %d tools, cases cover %d, want twenty exact named cases", len(manifest), len(seen))
+	if len(manifest) != 21 || len(seen) != 21 {
+		t.Fatalf("manifest has %d tools, cases cover %d, want twenty-one exact named cases", len(manifest), len(seen))
 	}
 	rig := newSeToolsRig(t)
 	for _, c := range seToolsCases {
@@ -293,7 +294,7 @@ func TestSeToolsPlansAdmittedByPlanLaw(t *testing.T) {
 					t.Fatalf("skills access: %+v", e.Access)
 				}
 			}
-			if c.id == "episode-status" || c.id == "workspace-diff" {
+			if c.id == "episode-status" || c.id == "workspace-diff" || c.id == "world-status" {
 				scope = "episode"
 				if e.Access.Effect != "Workspace.Read" {
 					t.Fatalf("episode context access: %+v", e.Access)
@@ -599,7 +600,7 @@ func TestSeToolsSharedCoreIsByteIdentical(t *testing.T) {
 			// Episode tools plan for the episode scope. Episode status accepts
 			// no path. Their named inline tests pin both plan dialects.
 			if b.name == "plan construction" && (c.id == "skill-list" || c.id == "skill-read" ||
-				c.id == "episode-status" || c.id == "workspace-diff" || c.id == "workspace-exec-collect") {
+				c.id == "episode-status" || c.id == "workspace-diff" || c.id == "world-status" || c.id == "workspace-exec-collect") {
 				continue
 			}
 			if b.name == "path core" && c.id == "episode-status" {
