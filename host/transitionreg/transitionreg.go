@@ -102,7 +102,17 @@ func (r *StoreReader) ReadSnapshot(ctx context.Context) (Snapshot, error) {
 	if found {
 		return cloneSnapshot(cached), nil
 	}
+	return r.readRevision(ctx, head, nil)
+}
 
+// ReadArchivedRevision verifies the immutable registry object and returns its
+// canonical bytes as replay evidence. No bindable Snapshot is returned.
+func (r *StoreReader) ReadArchivedRevision(ctx context.Context, ref hashref.HashRef) (raw []byte, err error) {
+	_, err = r.readRevision(ctx, ref, &raw)
+	return raw, err
+}
+
+func (r *StoreReader) readRevision(ctx context.Context, head hashref.HashRef, archived *[]byte) (Snapshot, error) {
 	object, ok, err := r.store.GetObject(ctx, head)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("read transition registry object: %w", err)
@@ -119,7 +129,7 @@ func (r *StoreReader) ReadSnapshot(ctx context.Context) (Snapshot, error) {
 	if object.InterfaceHash != InterfaceHashV1 {
 		return Snapshot{}, fmt.Errorf("read transition registry: interface hash %q is not %q", object.InterfaceHash, InterfaceHashV1)
 	}
-	revision, err := DecodeRevision(object.Payload)
+	revision, err := decodeStoredRevision(object.Payload, archived != nil)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("read transition registry revision: %w", err)
 	}
@@ -129,7 +139,10 @@ func (r *StoreReader) ReadSnapshot(ctx context.Context) (Snapshot, error) {
 	if revision.Revision > 0 && revision.Parent.IsZero() && revision.Revision != 1 {
 		return Snapshot{}, errors.New("read transition registry revision: revision after 1 must have a parent")
 	}
-
+	if archived != nil {
+		*archived = object.Payload
+		return Snapshot{}, nil
+	}
 	parsed := Snapshot{Head: head, Revision: revision.Revision, entries: cloneDescriptors(revision.Entries)}
 	r.mu.Lock()
 	if existing, exists := r.cache[head]; exists {
@@ -139,6 +152,32 @@ func (r *StoreReader) ReadSnapshot(ctx context.Context) (Snapshot, error) {
 	}
 	r.mu.Unlock()
 	return cloneSnapshot(parsed), nil
+}
+
+func decodeStoredRevision(raw []byte, staged bool) (Revision, error) {
+	v, err := parseJSON(raw, maxRevisionRaw)
+	if err != nil {
+		return Revision{}, err
+	}
+	if v.kind != kindObject {
+		return Revision{}, errors.New("revision root must be an object")
+	}
+	canonical := appendJSON(nil, v)
+	if len(canonical) > maxRevisionCanonical {
+		return Revision{}, fmt.Errorf("canonical revision is %d bytes; limit is %d", len(canonical), maxRevisionCanonical)
+	}
+	rev, err := decodeRevisionValue(v)
+	if err != nil {
+		return Revision{}, err
+	}
+	if err := rev.validate(staged); err != nil {
+		return Revision{}, err
+	}
+	encoded, err := revisionValue(rev)
+	if err != nil || !bytes.Equal(canonical, appendJSON(nil, encoded)) || staged && !bytes.Equal(raw, canonical) {
+		return Revision{}, errors.New("revision is not canonical for its typed schema")
+	}
+	return rev, nil
 }
 
 func (s Snapshot) Lookup(id string) (Descriptor, bool) {
@@ -373,6 +412,10 @@ func validateID(id string) error {
 	return nil
 }
 func (r Revision) Validate() error {
+	return r.validate(false)
+}
+
+func (r Revision) validate(staged bool) error {
 	if r.SemanticID != SemanticIDV1 {
 		return fmt.Errorf("semanticID %q is not %q", r.SemanticID, SemanticIDV1)
 	}
@@ -386,7 +429,7 @@ func (r Revision) Validate() error {
 		return fmt.Errorf("entries exceeds %d", maxEntries)
 	}
 	for i := range r.Entries {
-		if err := r.Entries[i].Validate(); err != nil {
+		if err := r.Entries[i].validate(staged); err != nil {
 			return fmt.Errorf("entry %d: %w", i, err)
 		}
 		if i > 0 && CompareID(r.Entries[i-1].ID, r.Entries[i].ID) >= 0 {

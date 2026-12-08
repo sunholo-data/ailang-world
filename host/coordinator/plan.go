@@ -3,6 +3,7 @@ package coordinator
 import (
 	"encoding/json"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
@@ -48,6 +49,7 @@ type recordV2 struct {
 	Output         string   `json:"output"`
 	Plan           string   `json:"plan"`
 	Effects        []string `json:"effects"`
+	RegistryRef    string   `json:"registryRef,omitempty"`
 }
 
 type entryWire struct {
@@ -117,18 +119,22 @@ func planInvocation(w store.World, surface Surface, id, episodeID string, d tran
 // plan object's ref and the ordered effect-record refs — and the plan object
 // is committed alongside input and output. The world laws are unchanged.
 func planEffectInvocation(w store.World, surface Surface, id, episodeID string, d transitionreg.Descriptor,
-	input, output, planObject []byte, effects []hashref.HashRef, logicalTime int64) plan {
+	input, output, planObject []byte, effects []hashref.HashRef, logicalTime int64, captured ...hashref.HashRef) plan {
 	by := writtenBy(surface)
 	in, out, po := object(by, InputV1, input), object(by, OutputV1, output), object(by, EffectPlanV1, planObject)
 	refs := make([]string, len(effects))
 	for i, e := range effects {
 		refs[i] = e.String()
 	}
+	var registryRef string
+	if declared := planRequirements(planObject); len(captured) == 1 && len(declared) == 1 && declared[0].Scope == approval.WorktreeFileScope {
+		registryRef = captured[0].String()
+	}
 	rec := object(by, RecordV2, mustJSON(recordV2{
 		InvocationID: id, EpisodeID: episodeID, SkillID: d.ID,
 		TransitionFn: d.TransitionFn.String(), Interpreter: d.Interpreter.String(),
 		SemanticsEpoch: d.SemanticsEpoch, Input: in.Hash.String(), Output: out.Hash.String(),
-		Plan: po.Hash.String(), Effects: refs,
+		Plan: po.Hash.String(), Effects: refs, RegistryRef: registryRef,
 	}))
 	return planCommit(w, by, id, d, []store.Object{in, out, po, rec}, rec, out, logicalTime)
 }
