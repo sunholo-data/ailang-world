@@ -1,0 +1,30 @@
+{
+  "schema": "world/schedule/v1",
+  "id": "world-assistant-heartbeat",
+  "name": "World OS Assistant Morning Digest",
+  "preset": "world-assistant",
+  "task": "Inspect unread ailang-messages inboxes, active episodes, standing allowances, and Surface resource health via read-only world-inspect tools. Produce a concise weekday morning digest highlighting anything needing operator attention.",
+  "trigger_kind": "cron",
+  "cron_expr": "0 9 * * 1-5",
+  "allow_autonomous": true,
+  "overlap_policy": "skip",
+  "quotas": {
+    "daily": {
+      "max_runs": 3,
+      "max_cost_usd": 3.0
+    },
+    "weekly": {
+      "max_runs": 15,
+      "max_cost_usd": 12.0
+    },
+    "monthly": {
+      "max_runs": 50,
+      "max_cost_usd": 40.0
+    }
+  },
+  "circuit_breaker": {
+    "max_consecutive_failures": 2,
+    "cooldown_seconds": 1800,
+    "pause_on_drift": true
+  }
+}

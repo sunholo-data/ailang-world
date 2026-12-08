@@ -1,9 +1,11 @@
 package schedule
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +196,44 @@ func TestStorePrunesBoundedRunHistory(t *testing.T) {
 	}
 	if got := len(st.Runs("hist")); got != MaxRunHistory {
 		t.Fatalf("run history len = %d, want %d", got, MaxRunHistory)
+	}
+}
+
+func TestWorldAssistantScheduleTemplatesValidate(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	templates := []struct {
+		rel         string
+		wantTrigger string
+	}{
+		{"apps/world-assistant/heartbeat.schedule.json", approval.TriggerCron},
+		{"apps/world-assistant/mission-loop.schedule.json", approval.TriggerInterval},
+	}
+	for _, tc := range templates {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, tc.rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", tc.rel, err)
+		}
+		var spec approval.ScheduleSpec
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&spec); err != nil {
+			t.Fatalf("decode %s: %v", tc.rel, err)
+		}
+		if err := spec.Validate(); err != nil {
+			t.Fatalf("validate %s: %v", tc.rel, err)
+		}
+		if spec.TriggerKind != tc.wantTrigger {
+			t.Fatalf("%s trigger_kind = %q, want %q", tc.rel, spec.TriggerKind, tc.wantTrigger)
+		}
+		if !spec.AllowAutonomous {
+			t.Fatalf("%s expected allow_autonomous=true", tc.rel)
+		}
+		if !spec.CircuitBreaker.PauseOnDrift || spec.CircuitBreaker.MaxConsecutiveFailures != 2 {
+			t.Fatalf("%s unexpected circuit_breaker: %+v", tc.rel, spec.CircuitBreaker)
+		}
 	}
 }

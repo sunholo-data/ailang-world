@@ -60,6 +60,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/procbound"
 	"github.com/sunholo-data/ailang-world/host/projection"
 	"github.com/sunholo-data/ailang-world/host/registry"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
@@ -436,6 +437,10 @@ type Daemon struct {
 	allowanceChallenges allowanceChallengeStore
 	uiErrors            surfaceUIErrorLog
 	episodeLauncher     func(episodeLaunchExec) error
+	schedules           *schedule.Store
+	schedulerMu         sync.Mutex
+	schedulerCancel     context.CancelFunc
+	schedulerDone       chan struct{}
 	appsDir         string // row 274 M1: GET /surface/apps.json
 	connectors      *daemonConnectors
 
@@ -901,6 +906,13 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	d.execProfilesDir = cfg.ExecProfilesDir
 	d.presetsDir = cfg.PresetsDir
 	d.appsDir = cfg.AppsDir
+	if schedPath := d.schedulesPath(); schedPath != "" {
+		if st, err := schedule.Open(schedPath); err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: schedules store %s unavailable: %v\n", schedPath, err)
+		} else {
+			d.schedules = st
+		}
+	}
 	connectors := newDaemonConnectors(cfg.ConnectorsDir, workspace, d.errLog)
 	d.connectors = connectors
 	if (cfg.WorkspaceRoot == "") != (cfg.ToolAilangBin == "") {
@@ -1224,6 +1236,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))      // row 269 Phase 1: read-only launch presets
 	mux.HandleFunc("GET /surface/allowances.json", d.approvalRoute(d.handleSurfaceAllowances))
 	mux.HandleFunc("POST /surface/allowances", d.approvalRoute(d.handleSurfaceAllowancesPost))
+	mux.HandleFunc("GET /surface/schedules.json", d.approvalRoute(d.handleSurfaceSchedules))
+	mux.HandleFunc("POST /surface/schedules", d.approvalRoute(d.handleSurfaceSchedulesPost))
 	mux.HandleFunc("POST /surface/episode-launch", d.approvalRoute(d.handleSurfaceEpisodeLaunch))
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
 	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
@@ -1372,6 +1386,7 @@ func (d *Daemon) Shutdown() error {
 // cross-process writer lock).
 func (d *Daemon) Close() error {
 	d.closeWorkspaceExec()
+	d.stopScheduler()
 	d.stopSurfaceFollow()
 	d.stopTemplateMaintenance()
 	return d.store.Close()
@@ -1515,6 +1530,7 @@ func Run(ctx context.Context, cfg Config, announce io.Writer) error {
 	// and announced; the goroutine is cancelled and joined by Close.
 	d.startTemplateMaintenance(ctx)
 	d.startSurfaceFollow(ctx)
+	d.startScheduler(ctx)
 
 	served := make(chan error, 1)
 	go func() { served <- d.Serve() }()

@@ -1,0 +1,482 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/schedule"
+)
+
+const scheduleHelp = `usage: ailang-worldd schedule <list|add|pause|resume|remove|run-now> [flags]
+
+Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
+  ailang-worldd schedule list [--schedules-file P] [--json]
+  ailang-worldd schedule add --file <schedule.json> [--schedules-file P] [--json]
+  ailang-worldd schedule add --id <id> --name <name> --preset <preset> --task <text>
+      (--cron "<expr>" | --every <seconds>)
+      [--max-day N] [--max-week N] [--max-month N]
+      [--max-cost-day USD] [--max-cost-week USD] [--max-cost-month USD]
+      [--allow-autonomous] [--schedules-file P] [--json]
+  ailang-worldd schedule pause <id> [--reason TEXT] [--schedules-file P] [--json]
+  ailang-worldd schedule resume <id> [--schedules-file P] [--json]
+  ailang-worldd schedule remove <id> [--schedules-file P] [--json]
+  ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D]
+`
+
+func defaultSchedulesFile() string {
+	return filepath.Join(filepath.Dir(filepath.Clean(defaultWorldPaths().db)), "schedules.json")
+}
+
+func runSchedule(args []string, stdout, stderr io.Writer, env sessionEnv) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+	switch args[0] {
+	case "list":
+		return runScheduleList(args[1:], stdout, stderr, env)
+	case "add":
+		return runScheduleAdd(args[1:], stdout, stderr, env)
+	case "pause":
+		return runScheduleSetPaused(args[1:], true, stdout, stderr, env)
+	case "resume":
+		return runScheduleSetPaused(args[1:], false, stdout, stderr, env)
+	case "remove":
+		return runScheduleRemove(args[1:], stdout, stderr)
+	case "run-now":
+		return runScheduleRunNow(args[1:], stdout, stderr, env)
+	case "--help", "-help", "-h", "help":
+		fmt.Fprint(stdout, scheduleHelp)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "ailang-worldd schedule: unknown subcommand %q\n\n", args[0])
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+}
+
+type scheduleCLIItem struct {
+	Spec          approval.ScheduleSpec        `json:"spec"`
+	Paused        bool                         `json:"paused"`
+	PauseReason   string                       `json:"pause_reason,omitempty"`
+	Breaker       approval.CircuitBreakerState `json:"breaker"`
+	ActiveEpisode string                       `json:"active_episode,omitempty"`
+	LastRunAtUnix int64                        `json:"last_run_at_unix,omitempty"`
+	LastOutcome   string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
+	Usage         approval.QuotaUsage          `json:"usage"`
+}
+
+func makeScheduleCLIItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) scheduleCLIItem {
+	return scheduleCLIItem{
+		Spec:          rec.Spec,
+		Paused:        rec.Paused,
+		PauseReason:   rec.PauseReason,
+		Breaker:       rec.Breaker,
+		ActiveEpisode: rec.ActiveEpisode,
+		LastRunAtUnix: rec.LastRunAtUnix,
+		LastOutcome:   rec.LastOutcome,
+		NextRunAtUnix: rec.NextRunAtUnix,
+		Usage:         st.Usage(rec.Spec.ID, now),
+	}
+}
+
+func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) int {
+	fs := flag.NewFlagSet("ailang-worldd schedule list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
+	asJSON := fs.Bool("json", false, "emit JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, scheduleHelp)
+			return exitOK
+		}
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+
+	st, err := schedule.Open(*schedFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule list: %v\n", err)
+		return exitFatal
+	}
+	now := time.Unix(env.now(), 0).UTC()
+	recs := st.List()
+	items := make([]scheduleCLIItem, 0, len(recs))
+	for _, r := range recs {
+		items = append(items, makeScheduleCLIItem(st, r, now))
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(items)
+		return exitOK
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(stdout, "no schedules configured")
+		return exitOK
+	}
+	for _, it := range items {
+		state := "active"
+		if it.Paused {
+			state = "paused"
+		}
+		trigger := it.Spec.TriggerKind
+		switch it.Spec.TriggerKind {
+		case approval.TriggerCron:
+			trigger = "cron:" + it.Spec.CronExpr
+		case approval.TriggerInterval:
+			trigger = fmt.Sprintf("every:%ds", it.Spec.EverySeconds)
+		case approval.TriggerEvent:
+			trigger = "event:" + it.Spec.EventSource
+		}
+		fmt.Fprintf(stdout, "%-20s %-16s %-8s %-18s today=%d/%d week=%d/%d month=%d/%d\n",
+			it.Spec.ID, it.Spec.Preset, state, trigger,
+			it.Usage.DailyRuns, it.Spec.Quotas.Daily.MaxRuns,
+			it.Usage.WeeklyRuns, it.Spec.Quotas.Weekly.MaxRuns,
+			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns)
+	}
+	return exitOK
+}
+
+func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int {
+	fs := flag.NewFlagSet("ailang-worldd schedule add", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
+	specFile := fs.String("file", "", "path to schedule JSON spec file")
+	id := fs.String("id", "", "schedule ID")
+	name := fs.String("name", "", "human-readable schedule name")
+	preset := fs.String("preset", "", "launch preset name")
+	task := fs.String("task", "", "task prompt text")
+	cronExpr := fs.String("cron", "", "5-field UTC cron expression")
+	every := fs.Int64("every", 0, "interval in seconds")
+	agent := fs.String("agent", "", "optional agent override (agy|claude|codex)")
+	model := fs.String("model", "", "optional model override")
+	maxDay := fs.Int("max-day", 0, "max runs per UTC day")
+	maxWeek := fs.Int("max-week", 0, "max runs per rolling 7 days")
+	maxMonth := fs.Int("max-month", 0, "max runs per rolling 30 days")
+	maxCostDay := fs.Float64("max-cost-day", 0, "max USD cost per UTC day")
+	maxCostWeek := fs.Float64("max-cost-week", 0, "max USD cost per rolling 7 days")
+	maxCostMonth := fs.Float64("max-cost-month", 0, "max USD cost per rolling 30 days")
+	allowAutonomous := fs.Bool("allow-autonomous", false, "opt into bounded autonomous scheduling")
+	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "presets directory used to resolve preset_sha256 when omitted")
+	asJSON := fs.Bool("json", false, "emit JSON")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, scheduleHelp)
+			return exitOK
+		}
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+
+	var spec approval.ScheduleSpec
+	if *specFile != "" {
+		raw, err := os.ReadFile(*specFile)
+		if err != nil {
+			fmt.Fprintf(stderr, "ailang-worldd schedule add: read %s: %v\n", *specFile, err)
+			return exitUsage
+		}
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&spec); err != nil {
+			fmt.Fprintf(stderr, "ailang-worldd schedule add: parse %s: %v\n", *specFile, err)
+			return exitUsage
+		}
+	} else {
+		spec = approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              strings.TrimSpace(*id),
+			Name:            strings.TrimSpace(*name),
+			Preset:          strings.TrimSpace(*preset),
+			Task:            strings.TrimSpace(*task),
+			Agent:           strings.TrimSpace(*agent),
+			Model:           strings.TrimSpace(*model),
+			AllowAutonomous: *allowAutonomous,
+			Quotas: approval.QuotaPolicy{
+				Daily:   approval.QuotaWindow{MaxRuns: *maxDay, MaxCostUSD: *maxCostDay},
+				Weekly:  approval.QuotaWindow{MaxRuns: *maxWeek, MaxCostUSD: *maxCostWeek},
+				Monthly: approval.QuotaWindow{MaxRuns: *maxMonth, MaxCostUSD: *maxCostMonth},
+			},
+			CircuitBreaker: approval.CircuitBreakerPolicy{
+				MaxConsecutiveFailures: 2,
+				PauseOnDrift:           true,
+			},
+		}
+		switch {
+		case strings.TrimSpace(*cronExpr) != "" && *every > 0:
+			fmt.Fprintln(stderr, "ailang-worldd schedule add: --cron and --every are mutually exclusive")
+			return exitUsage
+		case strings.TrimSpace(*cronExpr) != "":
+			spec.TriggerKind = approval.TriggerCron
+			spec.CronExpr = strings.TrimSpace(*cronExpr)
+		case *every > 0:
+			spec.TriggerKind = approval.TriggerInterval
+			spec.EverySeconds = *every
+		default:
+			fmt.Fprintln(stderr, "ailang-worldd schedule add: specify --cron or --every (or --file)")
+			return exitUsage
+		}
+	}
+
+	if spec.Schema == "" {
+		spec.Schema = approval.ScheduleSchema
+	}
+	if spec.PresetSHA256 == "" && *presetsDir != "" && spec.Preset != "" {
+		if raw, err := os.ReadFile(filepath.Join(*presetsDir, spec.Preset+".json")); err == nil {
+			sum := sha256.Sum256(raw)
+			spec.PresetSHA256 = hex.EncodeToString(sum[:])
+		}
+	}
+
+	st, err := schedule.Open(*schedFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule add: %v\n", err)
+		return exitFatal
+	}
+	now := time.Unix(env.now(), 0).UTC()
+	rec, err := st.Upsert(spec, now)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule add: %v\n", err)
+		return exitUsage
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(makeScheduleCLIItem(st, rec, now))
+		return exitOK
+	}
+	fmt.Fprintf(stdout, "saved schedule %s (preset %s, next run %s)\n",
+		rec.Spec.ID, rec.Spec.Preset, formatUnixOrNone(rec.NextRunAtUnix))
+	return exitOK
+}
+
+func splitScheduleTargetAndFlags(args []string, valueFlags map[string]bool) (string, []string) {
+	var target string
+	var flagArgs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flagArgs = append(flagArgs, a)
+			if valueFlags[a] && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else if target == "" {
+			target = a
+		} else {
+			flagArgs = append(flagArgs, a)
+		}
+	}
+	return target, flagArgs
+}
+
+func runScheduleSetPaused(args []string, paused bool, stdout, stderr io.Writer, env sessionEnv) int {
+	verb := "pause"
+	if !paused {
+		verb = "resume"
+	}
+	fs := flag.NewFlagSet("ailang-worldd schedule "+verb, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
+	reason := fs.String("reason", "", "optional pause reason")
+	asJSON := fs.Bool("json", false, "emit JSON")
+
+	target, flagArgs := splitScheduleTargetAndFlags(args, map[string]bool{
+		"--schedules-file": true, "-schedules-file": true,
+		"--reason": true, "-reason": true,
+	})
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, scheduleHelp)
+			return exitOK
+		}
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	if target == "" {
+		fmt.Fprintf(stderr, "ailang-worldd schedule %s: <id> is required\n", verb)
+		return exitUsage
+	}
+
+	st, err := schedule.Open(*schedFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule %s: %v\n", verb, err)
+		return exitFatal
+	}
+	now := time.Unix(env.now(), 0).UTC()
+	rec, err := st.SetPaused(target, paused, strings.TrimSpace(*reason), now)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule %s: %v\n", verb, err)
+		return exitUsage
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(makeScheduleCLIItem(st, rec, now))
+		return exitOK
+	}
+	if paused {
+		fmt.Fprintf(stdout, "paused schedule %s\n", rec.Spec.ID)
+	} else {
+		fmt.Fprintf(stdout, "resumed schedule %s (next run %s)\n", rec.Spec.ID, formatUnixOrNone(rec.NextRunAtUnix))
+	}
+	return exitOK
+}
+
+func runScheduleRemove(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ailang-worldd schedule remove", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
+	asJSON := fs.Bool("json", false, "emit JSON")
+
+	target, flagArgs := splitScheduleTargetAndFlags(args, map[string]bool{
+		"--schedules-file": true, "-schedules-file": true,
+	})
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, scheduleHelp)
+			return exitOK
+		}
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	if target == "" {
+		fmt.Fprintln(stderr, "ailang-worldd schedule remove: <id> is required")
+		return exitUsage
+	}
+
+	st, err := schedule.Open(*schedFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule remove: %v\n", err)
+		return exitFatal
+	}
+	if err := st.Remove(target); err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule remove: %v\n", err)
+		return exitUsage
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"removed": true, "id": target})
+		return exitOK
+	}
+	fmt.Fprintf(stdout, "removed schedule %s\n", target)
+	return exitOK
+}
+
+func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) int {
+	fs := flag.NewFlagSet("ailang-worldd schedule run-now", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
+	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "launch presets directory")
+
+	target, flagArgs := splitScheduleTargetAndFlags(args, map[string]bool{
+		"--schedules-file": true, "-schedules-file": true,
+		"--presets-dir": true, "-presets-dir": true,
+	})
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, scheduleHelp)
+			return exitOK
+		}
+		fmt.Fprint(stderr, scheduleHelp)
+		return exitUsage
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	if target == "" {
+		fmt.Fprintln(stderr, "ailang-worldd schedule run-now: <id> is required")
+		return exitUsage
+	}
+
+	st, err := schedule.Open(*schedFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
+		return exitFatal
+	}
+	rec, ok := st.Get(target)
+	if !ok {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: schedule not found: %s\n", target)
+		return exitUsage
+	}
+
+	now := time.Unix(env.now(), 0).UTC()
+	if q := approval.EvaluateQuota(rec.Spec.Quotas, st.Usage(target, now)); !q.Allowed {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %s\n", q.Reason)
+		return exitUsage
+	}
+
+	sessionsDir := filepath.Join(filepath.Dir(filepath.Clean(*schedFile)), "sessions")
+	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
+		return exitFatal
+	}
+	tmpTask, err := os.CreateTemp(sessionsDir, "sched-cli-*.task.md")
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
+		return exitFatal
+	}
+	taskPath := tmpTask.Name()
+	_ = tmpTask.Chmod(0o600)
+	_, _ = io.WriteString(tmpTask, rec.Spec.Task+"\n")
+	_ = tmpTask.Close()
+
+	var randSuffix [4]byte
+	_, _ = rand.Read(randSuffix[:])
+	episodeID := fmt.Sprintf("sched-%s-%s", now.Format("20060102t150405z"), hex.EncodeToString(randSuffix[:]))
+	if err := st.RecordStart(target, episodeID, now); err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
+		return exitFatal
+	}
+
+	runArgs := []string{rec.Spec.Preset, "--episode", episodeID, "--task", taskPath}
+	if *presetsDir != "" {
+		runArgs = append(runArgs, "--presets-dir", *presetsDir)
+	}
+	if rec.Spec.Agent != "" {
+		runArgs = append(runArgs, "--agent", rec.Spec.Agent)
+	}
+	if rec.Spec.Model != "" {
+		runArgs = append(runArgs, "--model", rec.Spec.Model)
+	}
+	code := runWrapper(runArgs, stdout, stderr, env)
+	finishNow := time.Unix(env.now(), 0).UTC()
+	if code == exitOK {
+		_ = st.RecordFinish(target, episodeID, true, 0, "", finishNow)
+	} else {
+		_ = st.RecordFinish(target, episodeID, false, 0, fmt.Sprintf("exit %d", code), finishNow)
+	}
+	return code
+}
+
+func formatUnixOrNone(ts int64) string {
+	if ts <= 0 {
+		return "none"
+	}
+	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
+}
