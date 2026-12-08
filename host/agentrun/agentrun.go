@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,9 +36,14 @@ func StartWorker(path string, args []string, stdin io.Reader, stderr io.Writer, 
 // StartDetached starts a detached background subprocess in its own session with
 // a scrubbed environment, redirecting stdout and stderr to logFile. The caller
 // must wait on the returned command (e.g. in a goroutine) to reap it.
+//
+// When launched from a launchd/systemd daemon whose PATH is minimal
+// (/usr/bin:/bin:/usr/sbin:/sbin), StartDetached appends standard user and
+// Homebrew bin directories so headless agent CLIs (codex, claude, agy, ailang)
+// remain discoverable without mutating the daemon's own environment.
 func StartDetached(path string, args []string, logFile *os.File) (*exec.Cmd, error) {
 	cmd := exec.Command(path, args...)
-	cmd.Env = childenv.Scrubbed(os.Environ())
+	cmd.Env = childenv.Scrubbed(enrichDetachedPath(os.Environ()))
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Stdin = nil
@@ -45,6 +52,73 @@ func StartDetached(path string, args []string, logFile *os.File) (*exec.Cmd, err
 		return nil, err
 	}
 	return cmd, nil
+}
+
+// enrichDetachedPath ensures PATH contains standard Homebrew and user bin
+// directories that launchd strips, preserving any existing PATH order first.
+func enrichDetachedPath(env []string) []string {
+	home := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok && v != "" {
+			home = v
+		}
+	}
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	extras := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	if home != "" {
+		extras = append(extras,
+			filepath.Join(home, ".local", "bin"),
+			filepath.Join(home, "go", "bin"),
+		)
+	}
+
+	out := make([]string, 0, len(env)+1)
+	foundPath := false
+	for _, kv := range env {
+		if val, ok := strings.CutPrefix(kv, "PATH="); ok {
+			foundPath = true
+			out = append(out, "PATH="+appendMissingPathDirs(val, extras))
+			continue
+		}
+		out = append(out, kv)
+	}
+	if !foundPath {
+		base := "/usr/bin:/bin:/usr/sbin:/sbin"
+		out = append(out, "PATH="+appendMissingPathDirs(base, extras))
+	}
+	return out
+}
+
+func appendMissingPathDirs(current string, extras []string) string {
+	seen := make(map[string]struct{})
+	parts := make([]string, 0, len(extras)+4)
+	for _, dir := range filepath.SplitList(current) {
+		if dir == "" {
+			continue
+		}
+		clean := filepath.Clean(dir)
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		parts = append(parts, dir)
+	}
+	for _, dir := range extras {
+		if dir == "" {
+			continue
+		}
+		clean := filepath.Clean(dir)
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		parts = append(parts, dir)
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
 }
 
 type Result struct {

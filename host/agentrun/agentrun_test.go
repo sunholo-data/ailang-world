@@ -288,3 +288,94 @@ func warmAgent(t *testing.T, agent, dir string, env []string) {
 		t.Fatalf("warm-up run: %+v %v", r, err)
 	}
 }
+
+func TestEnrichDetachedPath(t *testing.T) {
+	home := "/Users/example"
+	in := []string{
+		"HOME=" + home,
+		"PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+		"OTHER=1",
+	}
+	got := enrichDetachedPath(in)
+	var gotPath string
+	for _, kv := range got {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			gotPath = v
+		}
+	}
+	wantParts := []string{
+		"/usr/bin",
+		"/bin",
+		"/usr/sbin",
+		"/sbin",
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, "go", "bin"),
+	}
+	want := strings.Join(wantParts, string(os.PathListSeparator))
+	if gotPath != want {
+		t.Fatalf("PATH = %q, want %q", gotPath, want)
+	}
+
+	// Existing dirs keep precedence and are not duplicated.
+	inDup := []string{
+		"HOME=" + home,
+		"PATH=/opt/homebrew/bin:/custom/bin:/usr/bin",
+	}
+	gotDup := enrichDetachedPath(inDup)
+	var dupPath string
+	for _, kv := range gotDup {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			dupPath = v
+		}
+	}
+	if !strings.HasPrefix(dupPath, "/opt/homebrew/bin:/custom/bin:/usr/bin:") {
+		t.Fatalf("existing PATH precedence lost: %q", dupPath)
+	}
+	if strings.Count(dupPath, "/opt/homebrew/bin") != 1 {
+		t.Fatalf("duplicate /opt/homebrew/bin in %q", dupPath)
+	}
+
+	// Missing PATH gets populated with system + extra dirs.
+	gotMissing := enrichDetachedPath([]string{"HOME=" + home})
+	var missingPath string
+	for _, kv := range gotMissing {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			missingPath = v
+		}
+	}
+	if missingPath != want {
+		t.Fatalf("missing PATH = %q, want %q", missingPath, want)
+	}
+}
+
+func TestStartDetachedEnrichesPathAndScrubsRegistryVars(t *testing.T) {
+	for _, name := range childenv.RegistryVariables {
+		t.Setenv(name, "canary-secret")
+	}
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	t.Setenv("HOME", "/Users/detached-test")
+
+	logFile := testOutputFile(t, t.TempDir())
+	cmd, err := StartDetached("/bin/sh", []string{"-c", "printf '%s' \"$PATH\"; env"}, logFile)
+	if err != nil {
+		t.Fatalf("StartDetached: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("cmd.Wait: %v", err)
+	}
+	outBytes, err := os.ReadFile(logFile.Name())
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	out := string(outBytes)
+	for _, want := range []string{"/opt/homebrew/bin", "/Users/detached-test/.local/bin", "/Users/detached-test/go/bin"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("detached env missing %q in output:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "canary-secret") {
+		t.Fatalf("detached env leaked registry credential:\n%s", out)
+	}
+}

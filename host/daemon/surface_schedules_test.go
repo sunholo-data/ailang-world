@@ -274,7 +274,25 @@ func TestSchedulerTickBehavior(t *testing.T) {
 		t.Fatalf("due-ok should be recorded running, got %+v", recDue)
 	}
 
-	// On next tick after due-ok's episode is no longer live (no session in credentials.db),
+	// Seed an expired session for due-ok's active episode so reconciliation sees
+	// it as a completed (minted + expired) episode rather than a pre-mint crash.
+	wrDone, err := store.OpenCredentials(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrDone.MintSession(boundedTestContext(t), store.SessionRow{
+		CredentialID: strings.Repeat("3", 64),
+		EpisodeID:    recDue.ActiveEpisode,
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+		CreatedAt:    dueAt.Unix(),
+		ExpiresAt:    dueAt.Add(5 * time.Minute).Unix(),
+	}); err != nil {
+		_ = wrDone.Close()
+		t.Fatal(err)
+	}
+	_ = wrDone.Close()
+
+	// On next tick after due-ok's episode is no longer live (session expired),
 	// due-ok should reconcile to finished, then fire again if due.
 	// First test drift: modify preset file on disk so currentSHA != presetSHA -> auto-pauses due-ok!
 	if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), []byte(testLaunchPresetJSON+"\n// drifted"), 0o600); err != nil {
@@ -315,9 +333,25 @@ func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// No live session in credentials.db -> runSchedulerTick reconciles epID as
-	// finished and automatically synthesizes + persists a review-brief view.
+	// Seed an expired session row in credentials.db -> runSchedulerTick
+	// reconciles epID as completed (ok) and synthesizes + persists a review-brief view.
 	ctx := boundedTestContext(t)
+	wr, err := store.OpenCredentials(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.MintSession(ctx, store.SessionRow{
+		CredentialID: strings.Repeat("4", 64),
+		EpisodeID:    epID,
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+		CreatedAt:    base.Unix(),
+		ExpiresAt:    base.Add(30 * time.Second).Unix(),
+	}); err != nil {
+		_ = wr.Close()
+		t.Fatal(err)
+	}
+	_ = wr.Close()
+
 	a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
 
 	rec, ok := a.d.schedules.Get("nightly-audit")
@@ -405,6 +439,21 @@ func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
 	if err := a.d.schedules.RecordStart("nil-store-sched", "sched-20261208t120500z-deadbeef", base); err != nil {
 		t.Fatal(err)
 	}
+	wrNil, err := store.OpenCredentials(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrNil.MintSession(boundedTestContext(t), store.SessionRow{
+		CredentialID: strings.Repeat("5", 64),
+		EpisodeID:    "sched-20261208t120500z-deadbeef",
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+		CreatedAt:    base.Unix(),
+		ExpiresAt:    base.Add(30 * time.Second).Unix(),
+	}); err != nil {
+		_ = wrNil.Close()
+		t.Fatal(err)
+	}
+	_ = wrNil.Close()
 
 	// Simulate unavailable store: tick must still reconcile cleanly without panicking.
 	origStore := a.d.store
@@ -485,5 +534,80 @@ func TestBuildScheduledReviewBriefViewFilesCapAndCost(t *testing.T) {
 	}
 	if last, _ := items[len(items)-1].(string); last != "+3 more" {
 		t.Fatalf("last files item = %q, want '+3 more'", last)
+	}
+}
+
+func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+	ctx := boundedTestContext(t)
+
+	spec := approval.ScheduleSpec{
+		Schema:       approval.ScheduleSchema,
+		ID:           "broken-launch",
+		Name:         "Broken Launch",
+		Preset:       "demo-preset",
+		PresetSHA256: presetSHA,
+		Task:         "Verify zero-session launch fails",
+		TriggerKind:  approval.TriggerInterval,
+		EverySeconds: 3600,
+		CircuitBreaker: approval.CircuitBreakerPolicy{
+			MaxConsecutiveFailures: 2,
+		},
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+
+	const ep1 = "sched-20261208t150000z-11111111"
+	if err := a.d.schedules.RecordStart("broken-launch", ep1, base); err != nil {
+		t.Fatal(err)
+	}
+
+	// Within the 15s startup grace window, 0 minted sessions must not prematurely fail.
+	a.d.runSchedulerTick(ctx, base.Add(5*time.Second))
+	rec, _ := a.d.schedules.Get("broken-launch")
+	if rec.ActiveEpisode != ep1 || rec.LastOutcome != schedule.OutcomeRunning {
+		t.Fatalf("expected schedule to remain running during startup grace window, got %+v", rec)
+	}
+
+	// After the grace window with still 0 minted sessions, reconcile as failed
+	// (never false-green ok), increment breaker failures, and present a warn Review Brief.
+	a.d.runSchedulerTick(ctx, base.Add(30*time.Second))
+	rec, _ = a.d.schedules.Get("broken-launch")
+	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeFailed {
+		t.Fatalf("expected failed outcome for zero-session launch, got %+v", rec)
+	}
+	if rec.Breaker.ConsecutiveFailures != 1 {
+		t.Fatalf("ConsecutiveFailures = %d, want 1", rec.Breaker.ConsecutiveFailures)
+	}
+	views, err := a.d.readEpisodeViews(ctx, ep1)
+	if err != nil {
+		t.Fatalf("readEpisodeViews: %v", err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("views len = %d, want 1", len(views))
+	}
+	for _, c := range views[0].View.Components {
+		if c.ID == "badge-outcome" {
+			if tone, _ := c.Props["tone"].(string); tone != "warn" {
+				t.Fatalf("badge-outcome tone = %q, want warn", tone)
+			}
+		}
+	}
+
+	// Second zero-session crash trips the circuit breaker (MaxConsecutiveFailures=2).
+	const ep2 = "sched-20261208t150100z-22222222"
+	t2 := base.Add(time.Minute)
+	if err := a.d.schedules.RecordStart("broken-launch", ep2, t2); err != nil {
+		t.Fatal(err)
+	}
+	a.d.runSchedulerTick(ctx, t2.Add(30*time.Second))
+	rec, _ = a.d.schedules.Get("broken-launch")
+	if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 2 {
+		t.Fatalf("expected 2 consecutive failures, got %+v", rec)
+	}
+	if !rec.Breaker.Paused || !rec.Paused {
+		t.Fatalf("expected circuit breaker to pause schedule after 2 consecutive zero-session crashes, got paused=%v breaker=%+v", rec.Paused, rec.Breaker)
 	}
 }
