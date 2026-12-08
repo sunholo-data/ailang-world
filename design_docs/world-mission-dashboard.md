@@ -1,23 +1,21 @@
-# World mission dashboard — iteration 498 (2026-12-08)
+# World mission dashboard — iteration 499 (2026-12-08)
 
-- **This fire:** two landings.
-  - **Dev red fixed (PR #907, merge `66a2c939`).** Your attended refill-tranche commits put a `1.`–`5.` list under `## Queue`. `queue_census.sh` read those lines as duplicate rows 1–5, so dev's host gate went red. The fix changes only the list markers, to `- (n)`; your text is unchanged.
-  - **Row 291 S2d sprint plan (PR #908, merge `a1a1b286`).** D1 (230 lines) and D1b (247, test-only) are loop work. **D2 (250 lines, the single enablement commit) is planned in full and runs attended only**, from the plan's "D2 attended execution packet". The total is 727 of 750.
-- **Judge (sonnet): PASS 74, 0 blocking for D1.** Three findings became amendments E1–E3: D1b helpers must actually run before the switch, a stop rule at the cap, and a publish dry run in the packet. One judge claim was wrong: `ailang-worldd version --json` exists. E6 fixes the gate runner's `whole` leg, which timed out under parallel load.
-- **Your rulings recorded:** D-WORLD-141 = C, 142 = A, 143 = A, 145 = A (attended `2d2897e8`). Provenance reads `fleet` because it is your sessions' identity, so the rows were not re-opened.
-- **Tranche notes for you (no decision needed yet):**
-  - Item 1 is labelled "296", but row 296 already exists: the exec-probe flake hygiene row.
-  - Item 1(a), schedules hot-reload, already landed as #899.
-  - No row 297 exists yet.
-- **Charter-edit tip:** run `bash scripts/queue_census.sh --doc design_docs/world-mission.md --control-closed 1 --control-open 79` before pushing a charter edit. Only CI runs it today.
+- **This fire:** row 291 S2d **D1 landed** (PR #915, merge `a98f1800`).
+  - Activation fixtures, static release guidance in `session new --help` and both generated gate messages, the preset census's selector controls, and Quickstart §23's three worker MCP bodies.
+  - Package-worker issuance is still refused on every public path. The four cut arms are unchanged.
+  - Dev CI on the merge was 4/4 green at attempt 2. Attempt 1 hit an exec-long teardown flake (`TestDaemonBindsExecLongAndShutsItDown/close`, 20/20 locally). Your #913/#914 merged just before #915, so the combined tree had no CI before it reached dev.
+  - 250 lines, exactly at the checkpoint cap (plan 230). The sprint is at 250 of 750, so D1b (247) + D2 (250) leave 3 lines of slack.
+- **Judge (sonnet): PASS 90, 0 blocking.** Eight mutations, each caught. Note for D2: the help and docs say "D1 builds refuse issuance", so D2 must update `session_new.go`, QUICKSTART §23 and `presets.md` together.
+- **Dev was red on arrival** at your #912 merge (`357c1940`). It was the known flake row 266 (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`), now at its 12th instance and the first in the real-binary job. A rerun was green. Row 266 now names the likely one-line fix; it still needs a scope grant under rule (d).
+- **Runner re-pinned (E7):** the plan's gate runner hard-pins its base. Dev had moved nine commits, including your #911/#912, so the loop re-pinned a copy to `357c1940`.
 - **DECISIONS FOR MARK:** none open.
 - **Attended, yours:**
   - row 291 D2 (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`);
   - credentials v12 is one-way at your next daemon upgrade;
-  - row 290 PLE follow-ups (i)–(n);
+  - row 290 PLE follow-ups;
   - row 145;
   - row 150 A1.
-- **Next loop work:** row 291 S2d D1, then D1b. After that, rows 151, 273 Phase 3 and 269 Phase 2 split, now unblocked by your rulings.
+- **Next loop work:** row 291 E1 (name a pre-switch test for every D1b helper), then D1b. After that, rows 151, 273 Phase 3 and 269 Phase 2 split.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** planner `codex:gpt-6.2-sol` (314k tok); judge Agent `sonnet` (147k tok); $0 metered; codex 42% used of 64.7% allowed.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` (167k tok); judge Agent `sonnet` (43k tok); $0 metered; codex 43% used of 67.6% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
