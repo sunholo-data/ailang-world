@@ -643,7 +643,12 @@ jobs:
               TestPackageScopedFileOps/delete-final-directory \
               TestPackageScopedFileOps/first-write-with-missing-suffix \
               TestPackageScopedFileOps/typed-refusal \
-              TestPackageScopedPolicyStateFence; do
+              TestPackageScopedPolicyStateFence \
+              TestPackageScopedDispatch \
+              TestPackageScopedDispatch/module-root \
+              TestPackageScopedDispatch/reservation-recheck \
+              TestPackageScopedDispatch/worker-and-lead \
+              TestPackageScopedDispatch/no-process-handler; do
             if ! grep -Eq -- "^ *--- PASS: $test_name [(]" "$log" ||
                grep -Eq -- "^ *--- SKIP: $test_name [(]" "$log"; then
               echo "::error::$test_name did not PASS without SKIP"
