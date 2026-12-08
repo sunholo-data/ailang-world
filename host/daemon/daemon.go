@@ -63,6 +63,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/registry"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/taskbridge"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
 )
 
@@ -312,6 +313,14 @@ type Config struct {
 	// container mode and gates `--exec-sandbox=outer-container`. Refused before
 	// opening any DB unless host/container.CheckRuntimeGate passes.
 	EphemeralContainer bool
+	// TaskBridgeWS (`--taskbridge-ws`, w-ple M2) binds a PLE taskbridge endpoint
+	// (ws://127.0.0.1:PORT[/path] or unix:///tmp/...) for split-container runs.
+	// Strictly refused before opening any DB unless EphemeralContainer is true.
+	TaskBridgeWS string
+	// TaskBridgeMCPPorts (`--taskbridge-mcp-ports`, w-ple M2) is the explicit
+	// allowlist of localhost ports in the remote task container that Task.HTTP
+	// may reach over TaskBridgeWS. Refused unless EphemeralContainer && TaskBridgeWS.
+	TaskBridgeMCPPorts []int
 	// WorkspaceModuleRoot and WorkspaceEpisodeModuleRoots
 	// (`--workspace-module-root REL`, `--workspace-episode-module-root EP=REL`;
 	// row 141 M1) make <workspace-root>/<episode>/REL the AILANG sandbox and
@@ -793,6 +802,22 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	if cfg.DBPath == "" {
 		return nil, &StartupError{Stage: StageConfig, Detail: "no database path configured (--db is required)"}
 	}
+	if cfg.TaskBridgeWS != "" || len(cfg.TaskBridgeMCPPorts) > 0 {
+		if !cfg.EphemeralContainer {
+			return nil, &StartupError{Stage: StageConfig, Detail: "--taskbridge-ws and --taskbridge-mcp-ports are only admitted with --ephemeral-container"}
+		}
+		if cfg.TaskBridgeWS == "" {
+			return nil, &StartupError{Stage: StageConfig, Detail: "--taskbridge-mcp-ports requires --taskbridge-ws"}
+		}
+		if _, err := taskbridge.ValidateEndpoint(cfg.TaskBridgeWS); err != nil {
+			return nil, &StartupError{Stage: StageConfig, Detail: "invalid --taskbridge-ws endpoint", Err: err}
+		}
+		for _, p := range cfg.TaskBridgeMCPPorts {
+			if p < 1 || p > 65535 {
+				return nil, &StartupError{Stage: StageConfig, Detail: fmt.Sprintf("invalid --taskbridge-mcp-ports value %d (must be 1..65535)", p)}
+			}
+		}
+	}
 	if cfg.EphemeralContainer {
 		credPath, err := resolveCredentialsPath(cfg)
 		if err != nil {
@@ -811,7 +836,18 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	}
 	// Row 134 AC4.5: refuse a workspace root that contains the daemon's own
 	// state BEFORE taking writer authority, like the bind policy.
-	workspace := &workspaceTools{errLog: resolveErrorLog(cfg.ErrorLog)}
+	workspace := &workspaceTools{errLog: resolveErrorLog(cfg.ErrorLog), ephemeralContainer: cfg.EphemeralContainer}
+	if cfg.TaskBridgeWS != "" {
+		tb, err := taskbridge.NewClient(taskbridge.Config{
+			Endpoint:     cfg.TaskBridgeWS,
+			AllowedPorts: cfg.TaskBridgeMCPPorts,
+		})
+		if err != nil {
+			return nil, &StartupError{Stage: StageConfig, Detail: "taskbridge client init refused", Err: err}
+		}
+		workspace.taskBridge = tb
+		workspace.taskBridgeMCPPorts = append([]int(nil), cfg.TaskBridgeMCPPorts...)
+	}
 	if cfg.WorkspaceRoot != "" {
 		root, stateDir, err := resolveWorkspaceRoot(cfg.WorkspaceRoot, cfg.DBPath)
 		if err != nil {
@@ -1427,7 +1463,13 @@ func (d *Daemon) Close() error {
 }
 
 func (d *Daemon) closeWorkspaceExec() {
-	if d.workspace == nil || d.workspace.exec == nil {
+	if d.workspace == nil {
+		return
+	}
+	if d.workspace.taskBridge != nil {
+		_ = d.workspace.taskBridge.Close()
+	}
+	if d.workspace.exec == nil {
 		return
 	}
 	exec := d.workspace.exec
