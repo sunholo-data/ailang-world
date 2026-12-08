@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -201,7 +202,7 @@ func (s *Session) invokeEffect(ctx context.Context, req EffectRequest, payload [
 
 	grantIndex, decision := s.decide(req)
 	if s.mode == Replay {
-		return s.invokeReplay(ctx, req, decision)
+		return s.invokeReplay(ctx, req, decision, nil, nil)
 	}
 	requestObj := requestObject(req, payload)
 	requestRef := requestObj.Hash
@@ -449,6 +450,8 @@ func (s *Session) invokeReplay(
 	ctx context.Context,
 	req EffectRequest,
 	decision Decision,
+	payload []byte,
+	readRequest func(context.Context, hashref.HashRef) (store.Object, bool, error),
 ) ([]byte, hashref.HashRef, error) {
 	index := s.next
 	if index >= len(s.replay) {
@@ -468,6 +471,24 @@ func (s *Session) invokeReplay(
 	rec, err := DecodeRecord(obj.Payload)
 	if err != nil {
 		return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: err.Error()}
+	}
+	if readRequest != nil {
+		if obj.Hash != recordRef || hashref.SumSHA256(obj.Payload) != recordRef ||
+			obj.InterfaceHash != hashref.SumSHA256([]byte(EffectRecordV1)) || rec.Selector != worktreeFileScope {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "invalid selector effect record"}
+		}
+		want := requestObject(req, payload)
+		original, ok, err := readRequest(ctx, rec.RequestRef)
+		if err != nil || !ok {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request object unavailable"}
+		}
+		if original.SemanticID != want.SemanticID || original.InterfaceHash != want.InterfaceHash {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request object identity mismatch"}
+		}
+		if original.Hash != rec.RequestRef || hashref.SumSHA256(original.Payload) != rec.RequestRef ||
+			rec.RequestRef != want.Hash || !bytes.Equal(original.Payload, want.Payload) {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "original request ref or bytes mismatch"}
+		}
 	}
 	grantIndex, _ := s.decide(req)
 	expectedBudget := int64(0)
@@ -496,6 +517,10 @@ func (s *Session) invokeReplay(
 		}
 		if !ok {
 			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "result object is missing"}
+		}
+		if readRequest != nil && (resultObj.SemanticID != EffectResultV1 || resultObj.InterfaceHash != hashref.SumSHA256([]byte(EffectResultV1)) ||
+			resultObj.Hash != rec.ResultRef || hashref.SumSHA256(resultObj.Payload) != rec.ResultRef) {
+			return nil, hashref.HashRef{}, &ReplayGapError{Index: index, Why: "invalid selector result object"}
 		}
 		s.debitGrant(grantIndex, decision.Remaining)
 		s.next++

@@ -20,8 +20,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
 	"github.com/sunholo-data/ailang-world/host/hashref"
@@ -414,6 +416,10 @@ type ReplayBinderFor func(grants []broker.Capability, records []hashref.HashRef)
 // output must equal the committed output byte for byte. It returns the
 // replayed output bytes.
 func (c *Coordinator) Replay(ctx context.Context, invocationID string, open ReplayBinderFor) ([]byte, error) {
+	return c.replay(ctx, invocationID, open, nil)
+}
+
+func (c *Coordinator) replay(ctx context.Context, invocationID string, open ReplayBinderFor, archive *transitionreg.StoreReader) ([]byte, error) {
 	diverged := func(stage, format string, args ...any) error {
 		return &ReplayDivergenceError{InvocationID: invocationID, Stage: stage, Reason: fmt.Sprintf(format, args...)}
 	}
@@ -470,12 +476,21 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 		return nil, diverged("record", "interpreter ref: %v", err)
 	}
 
+	declared := planRequirements(recordedPlan)
+	selector := slices.ContainsFunc(declared, func(r transitionreg.EffectRequirement) bool { return r.Scope == approval.WorktreeFileScope })
+	if selector {
+		if archive == nil {
+			return nil, diverged("plan", "file selector replay is disabled")
+		}
+		if err := verifyArchivedDescriptor(ctx, archive, rec, recordedPlan); err != nil {
+			return nil, diverged("plan", "%v", err)
+		}
+	}
 	// (1) the plan phase reproduces the recorded plan object.
 	planOut, err := c.runPhase(ctx, c.planBudget, interp, src, phaseInput{Phase: "plan", Args: input})
 	if err != nil {
 		return nil, err
 	}
-	declared := planRequirements(recordedPlan)
 	pl, err := parsePlan(planOut, declared)
 	if err != nil {
 		return nil, err
@@ -500,6 +515,12 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 		if err != nil {
 			return nil, diverged("effects", "effect record %d: %v", i, err)
 		}
+		if selector {
+			if err := validateReplayFileTarget(pl.Effects[i], er); err != nil {
+				return nil, diverged("effects", "%v", err)
+			}
+			declared[i].Scope = er.Scope
+		}
 		refs[i] = hashref.MustParse(text)
 		if key := (store.EffectKey{Effect: er.Effect, Scope: er.Scope}); !seeded[key] {
 			seeded[key] = true
@@ -516,7 +537,12 @@ func (c *Coordinator) Replay(ctx context.Context, invocationID string, open Repl
 	}
 	var results []EffectResult
 	for i, e := range pl.Effects {
-		res, ref, _, err := requestEffect(ctx, inv, e, rc.Intent.LogicalTime)
+		var target requester = inv
+		if selector {
+			e.Requirement.Scope = declared[i].Scope
+			target = selectorReplayRequest{inv, c.cfg.Store}
+		}
+		res, ref, _, err := requestEffect(ctx, target, e, rc.Intent.LogicalTime)
 		if err != nil {
 			return nil, diverged("effects", "effect %s: %v", e.ID, err)
 		}
