@@ -7,7 +7,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -118,7 +117,7 @@ func runEpisodeExportPatch(args []string, stdout, stderr io.Writer) int {
 		return fail("worktree %s is not a git repository", wt)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), worktree.Timeout)
+	ctx, cancel := budgetContext(worktree.Timeout)
 	defer cancel()
 
 	headOut, err := worktree.Output(ctx, "git", []string{"-C", wt, "-c", "core.fsmonitor=false", "rev-parse", "HEAD"})
