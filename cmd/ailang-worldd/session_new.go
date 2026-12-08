@@ -128,6 +128,14 @@ controlling terminal (an agent, cron, CI) it refuses before touching anything.
 
 The credential_id (the hash 'session revoke' takes) goes to stderr; the token
 never does. If the mint fails, the worktree this run created is removed.
+
+Package workers require an attended upgrade to a World release with S2d D2
+enabled and its matching transition registry revision. D1 builds refuse issuance.
+On a supported release, reuse an existing linked episode and one canonical
+package path. Grant Read separately and repeat --grant for explicit Write/Delete
+budgets with --ttl and a distinct private --out file (0600) in an existing private directory.
+Use MCP from outside the checkout with worktree-relative paths. The daemon module root
+must equal the worktree root, even if the review says "module root unresolved".
 `
 
 const sessionListHelp = `usage: ailang-worldd session list [--db <path>] [--credentials-db <path>] [--workspace-root <dir>] [--episode <ep>] [--json]

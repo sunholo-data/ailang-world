@@ -345,6 +345,34 @@ func TestAgyInteractiveTranscriptCaptureAndGuards(t *testing.T) {
 	}
 }
 
+func TestPackageWorkerHostAwareness(t *testing.T) {
+	const guidance = "S2d D2 World upgrade and matching transition registry revision. Use MCP from outside the checkout with worktree-relative paths"
+	t.Setenv("HOME", t.TempDir())
+	hosts, launch := filepath.Join(t.TempDir(), "hosts"), t.TempDir()
+	if rc, out := hostsInitTest(t, hosts); rc != 0 {
+		t.Fatalf("hosts init: %d %s", rc, out)
+	}
+	if err := stageAgyHeadlessPlugin(launch, "127.0.0.1:7644", "Package worker fixture"); err != nil {
+		t.Fatal(err)
+	}
+	for _, gate := range []struct{ label, path string }{
+		{"installed guidance", filepath.Join(hosts, "bin", "agy-world-gate")},
+		{"stdio guidance", filepath.Join(launch, ".agents", "plugins", "ailang-world", "gate.sh")},
+	} {
+		ctx, cancel := budgetContext(5 * time.Second)
+		for _, server := range []string{"ailang-world_world", "world", "other-mcp"} {
+			payload := `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"` + server + `","ToolName":"ailang-edit"}}}`
+			out, err := toolprobe.OutputEnv(ctx, "/bin/sh", "", []string{"PATH=" + os.Getenv("PATH")},
+				"-c", `printf '%s' "$1" | "$2"`, "run-gate", payload, gate.path)
+			if admitted := bytes.Contains(out, []byte(`"decision":"allow"`)); err != nil || admitted != (server != "other-mcp") ||
+				(!admitted && (!bytes.Contains(out, []byte(`"decision":"deny"`)) || !bytes.Contains(out, []byte(guidance)))) {
+				t.Errorf("%s for %s: %s (%v)", gate.label, server, out, err)
+			}
+		}
+		cancel()
+	}
+}
+
 func TestAgyGatesAdmitSkillTools(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	hosts := filepath.Join(t.TempDir(), "hosts")

@@ -256,7 +256,7 @@ case "$name" in
     exit 0
     ;;
 esac
-printf '{"decision":"deny","reason":"Confined to AILANG World: use World MCP tools (ailang-read, ailang-edit, ailang-write, workspace-exec)."}\n'
+printf '{"decision":"deny","reason":"Confined to AILANG World: use World MCP tools (ailang-read, ailang-edit, ailang-write, workspace-exec). Package workers require an attended S2d D2 World upgrade and matching transition registry revision. Use MCP from outside the checkout with worktree-relative paths for worker mutations. See session new --help."}\n'
 `)
 	files["pi/world-status.ts"] = []byte(`import { execFile } from "node:child_process";
 export default function (pi: any) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -318,6 +319,9 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, g := range sePresetGrants {
+		if g.Scope != "worktree" {
+			t.Fatalf("preset grant must be literal worktree: %+v", g)
+		}
 		if got[g.Effect+"@"+g.Scope] {
 			t.Fatalf("preset repeats %s@%s", g.Effect, g.Scope)
 		}
@@ -336,6 +340,37 @@ func TestSessionNewPresetEqualsDeclaredEffects(t *testing.T) {
 	}
 	if len(got) != 10 {
 		t.Fatalf("preset has %d grants, want 10", len(got))
+	}
+	for _, effect := range []string{"Workspace.Write", "Workspace.Delete"} {
+		req := broker.Requirement{Effect: effect, Scope: "worktree-file", Cost: 0}
+		lead := broker.Capability{Effect: effect, Scope: "worktree", Budget: 50, ExpiresAt: 60}
+		if d := broker.Allows(broker.NewCapabilitySnapshot([]broker.Capability{lead}, 1), req); !d.Allowed {
+			t.Fatalf("lead selector eligibility for %s: %+v", effect, d)
+		}
+		worker := broker.Capability{Effect: effect, Scope: "package:packages/san", Budget: 20, ExpiresAt: 60}
+		if snap := broker.NewCapabilitySnapshot([]broker.Capability{worker}, 1); !broker.Allows(snap, req).Allowed ||
+			broker.Allows(snap, broker.Requirement{Effect: effect, Scope: "worktree"}).Allowed {
+			t.Fatalf("staged worker selector eligibility for %s differs from literal access", effect)
+		}
+	}
+}
+
+func TestPackageWorkerHelp(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	f, o := packageReuseFixture(t)
+	var stdout, stderr bytes.Buffer
+	env := sessionEnv{openTerminal: func() (io.ReadWriteCloser, error) { panic("help opened a terminal") }}
+	state, tree := launchFileSnapshot(t, filepath.Dir(f.db)), launchFileSnapshot(t, f.ws)
+	if rc := runSessionNew(append(packageWorkerArgs(o, nil), "--help"), &stdout, &stderr, env); rc != exitOK || stderr.Len() != 0 {
+		t.Fatalf("session new --help: rc %d, stderr %s", rc, &stderr)
+	}
+	for _, want := range []string{"S2d D2", "matching transition registry revision", "D1 builds refuse issuance", "private --out", "worktree-relative", "module root unresolved"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("worker help missing %q", want)
+		}
+	}
+	if !maps.Equal(state, launchFileSnapshot(t, filepath.Dir(f.db))) || !maps.Equal(tree, launchFileSnapshot(t, f.ws)) {
+		t.Fatal("session new --help changed the fixture store or worktree")
 	}
 }
 

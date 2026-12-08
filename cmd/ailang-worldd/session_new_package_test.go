@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,6 +50,14 @@ func packageReuseFixture(t *testing.T) (episodeFixture, mintOptions) {
 	}
 	return f, mintOptions{verb: "session new", db: f.db, wsRoot: f.ws, episode: "ep1",
 		outPath: filepath.Join(outDir, "worker.session"), ttl: 60}
+}
+
+func packageWorkerArgs(o mintOptions, specs []string) []string {
+	args := []string{o.episode, "--db", o.db, "--workspace-root", o.wsRoot, "--out", o.outPath, "--ttl", strconv.FormatInt(o.ttl, 10)}
+	for _, spec := range specs {
+		args = append(args, "--grant", spec)
+	}
+	return args
 }
 
 func countingPackageTerminal() (sessionEnv, *int) {
@@ -180,7 +189,22 @@ func TestPackageGrantCutCLIFence(t *testing.T) {
 
 func TestAttendedPackageMintReuse(t *testing.T) {
 	f, o := packageReuseFixture(t)
-	specs := []string{"Workspace.Read=worktree:50", packageWriteSpec}
+	specs := []string{"Workspace.Read=worktree:50", packageWriteSpec, "Workspace.Delete=package:packages/san:5"}
+	guide, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	docOpts := mintOptions{episode: `"$PACKAGE_EPISODE"`, db: `"$WORLD_DB"`, wsRoot: `"$WORLD_WS"`, outPath: `"$WORKER_SESSION"`, ttl: o.ttl}
+	command := "ailang-worldd session new " + strings.Join(packageWorkerArgs(docOpts, specs), " ")
+	if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(string(guide), "\\\n", "")), " "), "```sh "+command+" ```") {
+		t.Fatalf("Quickstart worker command differs from fixture: %s", command)
+	}
+	env, opens := countingPackageTerminal()
+	var publicErr bytes.Buffer
+	if rc := runSessionNew(packageWorkerArgs(o, specs), io.Discard, &publicErr, env); rc != exitUsage || *opens != 0 ||
+		!strings.Contains(publicErr.String(), "reserved scope cannot be issued") {
+		t.Fatalf("documented worker request escaped the public cut: rc=%d opens=%d stderr=%s", rc, *opens, &publicErr)
+	}
 	refusedBeforeTerminal := func(t *testing.T, o mintOptions, specs []string, want string) {
 		t.Helper()
 		env, opens := countingPackageTerminal()
