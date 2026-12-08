@@ -1,28 +1,26 @@
-# World mission dashboard — iteration 495 (2026-12-08)
+# World mission dashboard — iteration 496 (2026-12-08)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2c M1–M4 landed** (PR #889, merge `7467059e`), on D-WORLD-145's default A with executor `codex:gpt-6.2-sol` (five runs).
-  - **M1 + M1b:** B9's test witnesses (test-only). Ten named mutants killed. B9-CANONICAL is equivalent on reachable inputs, as C3 records.
-  - **M2:**
-    - Staged selector descriptor shape.
-    - Private bound dispatch, which binds the concrete scope from the live grant.
-    - `TestPackageMintCallerCensus`, which pins the only callers of the staged mint.
-  - **M3:** operation-aware missing-suffix Write, plus a typed `PackageScopeDenied` failure class.
-  - **M4:** staged daemon package registry with per-(episode, scope) policy isolation and no process handler.
+- **This fire:** **row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed** (PR #891, merge `e79dc15f`). It ran on D-WORLD-145's default A, with executor `codex:gpt-6.2-sol` making four runs.
+  - **C9** is test-only. It adds killing arms for nine of the previous judge's surviving mutants.
+  - **M5** adds staged concrete spend: one debit before the handler, the original-payload request object, and the selector plus remainder on the effect record. Legacy record bytes are unchanged.
+  - **M6** puts the archived registry revision ref on a selector plan's record, adds a hash-addressed archive read with no head lookup, and adds a staged descriptor verifier.
+  - **M7** adds staged selector replay from archived evidence.
   - **Package grants stay unusable end to end.** `d.binder` is unchanged and the four public cut witnesses stay green.
-- **Two reds the controller caught, both fixed:**
-  - M2 put a raw `broker.Session` binding into `host/transitionreg`. The executor's named-test legs missed it, and the controller's next whole-`host/broker` leg caught it. Fix `b715cf00` adds a session-free `broker.ValidateManifest`.
-  - M4's dispatch test was green on macOS but red on Linux CI. The shared fixture's `ws/ep1` and `ws/EP1` are one directory on macOS and two on Linux, and the reservation correctly refuses the case-folded alias. Fix `b5bcd3e5` is test-only and was reproduced on a case-sensitive scratch volume.
-- **CI:** the PR was 4/4 green on `b5bcd3e5`. Dev `7467059e` was 4/4 green after one rerun of the race job for row 265's known `TestCommitInvocationReceiptIdentity` flake (instance 7).
-- **Judge (sonnet): PASS 82, 0 blocking.** It found survivors from its own mutants in the M4 handler, the staged tool and the live-mode guard; the controller reproduced the scope-mismatch one. All are carried as **amendment C9**, a test-only run before M5.
+- **Cap overrun, recorded rather than waved through:**
+  - S2c is 1,906 changed lines against its plan's 1,500 cap. M6 crossed it.
+  - Most of the overrun is M1–M4: 1,035 lines against 694 planned.
+  - The judge ruled it non-blocking with an explicit amendment. Amendment C10 re-baselines the cap to 2,060 and adds a running-total check before each checkpoint.
+- **Judge (sonnet): PASS 83, 0 blocking.** Its five surviving mutants on M6/M7 lines, plus the two carried replay rows, are **M7b**, the next fire's test-only run. The controller reproduced one of the five.
+- **CI:** the PR was 4/4 green on `5c84f6e1`. Dev `e79dc15f` was 4/4 green at attempt 1.
 - **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
 - **DECISIONS FOR MARK (4 open, unchanged):**
   - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1–S2c build on it) or one worktree per package (B)?
-    - If unanswered: the loop runs S2c's C9 gap run, then M5. Activation stays attended.
+    - If unanswered: the loop runs M7b, then plans S2d. Activation (D2) stays attended.
   - **D-WORLD-143, row 151:** record the ruling #824 already built (A recommended). If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
 - **Attended, yours:** row 290 PLE follow-ups (i)–(l); row 145 (republish, restart, `Workspace.ExecLong` grant, M6); row 150 A1.
-- **Next loop work:** row 291 S2c C9 gap run (test-only), then M5–M7 (executor `codex:gpt-6.2-sol`).
+- **Next loop work:** row 291 S2c M7b (test-only), then the S2d plan.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` ×5 (626k tok); judge Agent `sonnet` (116k tok); $0 metered; codex 39% used of 55.1% allowed.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` ×4 (565k tok); judge Agent `sonnet` (110k tok); $0 metered; codex 40% used of 57.5% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
