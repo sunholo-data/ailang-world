@@ -159,6 +159,35 @@ func TestPackageGrantCutDescriptorFence(t *testing.T) {
 	})
 }
 
+func storedDeleteSelector(t *testing.T) []byte {
+	t.Helper()
+	d := validDescriptor()
+	d.ID = "ailang-delete"
+	d.Access = EffectRequirement{Effect: broker.EffectWorkspaceDelete, Scope: "worktree"}
+	d.DeclaredEffects = []EffectRequirement{{Effect: broker.EffectWorkspaceDelete, Scope: "worktree", Cost: 1}}
+	return bytes.ReplaceAll(storedRevision(t, validRevision(d)).Payload, []byte(`"worktree"`), []byte(`"worktree-file"`))
+}
+
+func TestPackageScopeStoredSelectorFixtures(t *testing.T) {
+	raw := storedDeleteSelector(t)
+	for i, body := range [][]byte{raw, bytes.ReplaceAll(raw, []byte(`"worktree-file"`), []byte(`"package:packages/san"`))} {
+		ref := hashref.SumSHA256(body)
+		obj := store.Object{Hash: ref, Payload: body, SemanticID: SemanticIDV1, InterfaceHash: InterfaceHashV1}
+		st := &fakeObjectStore{head: testFn, hasHead: true, object: obj, hasObject: true}
+		got, err := NewReader(st).ReadArchivedRevision(boundedTestContext(t), ref)
+		if i == 0 {
+			if err != nil || !bytes.Equal(got, raw) {
+				t.Fatalf("archived selector = %s (%v), want %s", got, err, raw)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), `reserved scope "package:packages/san"`) || got != nil {
+			t.Fatalf("archived concrete scope = %s (%v), want reserved scope refusal", got, err)
+		}
+		if st.headReads != 0 || st.head != testFn || st.objectReads != 1 || hashref.SumSHA256(st.object.Payload) != ref {
+			t.Fatalf("archived read changed prior state or looked up the current head: %+v", st)
+		}
+	}
+}
+
 func TestGuardedSessionStillRequiresBrokerGrant(t *testing.T) {
 	d := validDescriptor()
 	denials := []struct {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,13 @@ func newPackageScopeRig(t *testing.T, episode, scope string) (*seRig, string) {
 		contextGit(t, repo, "worktree", "add", "--detach", wt, "HEAD")
 		mkdirs(t, filepath.Join(wt, "packages"))
 	})
+	token, _ := r.mintScopeWorker(episode, scope, 1)
+	return r, token
+}
+
+func (r *seRig) mintScopeWorker(episode, scope string, wantReservations int) (string, []broker.Capability) {
+	t := r.t
+	t.Helper()
 	wt := filepath.Join(r.f.root, episode)
 	ctx, now := boundedTestContext(t), time.Now().Unix()
 	review, err := broker.ReviewPackageReservation(wt, scope, wt)
@@ -93,8 +101,32 @@ func newPackageScopeRig(t *testing.T, episode, scope string) (*seRig, string) {
 		t.Fatalf("staged worker mint or world head: %v", err)
 	}
 	rows, err := authority.ReadOnlyAt(r.d.credentialsPath).ListPackageReservations(ctx, episode)
-	if err != nil || len(rows) != 1 || rows[0].Scope != scope || rows[0].RootIno == 0 {
+	if err != nil || len(rows) != wantReservations || !slices.ContainsFunc(rows, func(row store.PackageReservation) bool {
+		return row.Scope == scope && row.RootIno != 0
+	}) {
 		t.Fatalf("staged reservation: %+v (%v)", rows, err)
 	}
-	return r, token
+	return token, grants
+}
+
+func TestPackageScopeWorkerScenarioHelpers(t *testing.T) {
+	const episode, scope, path = "ep-package", "package:packages/game", "packages/game/src/example.ail"
+	r, san := newPackageScopeRig(t, episode, "package:packages/san")
+	game, grants := r.mintScopeWorker(episode, scope, 2)
+	wt, before := filepath.Join(r.f.root, episode), r.entryCount()
+	if _, err := os.Lstat(filepath.Join(wt, path)); !os.IsNotExist(err) || san == game {
+		t.Fatalf("worker twins or prior target: %v", err)
+	}
+	handler := r.d.packageRegistry(episode, grants)[broker.EffectWorkspaceWrite]
+	if handler == nil {
+		t.Fatal("staged worker Write handler missing")
+	}
+	req := broker.EffectRequest{Effect: broker.EffectWorkspaceWrite, Scope: scope, Cost: 1}
+	body := mustMarshal(t, map[string]string{"op": "write", "path": path, "content": "worker\n"})
+	out, err := handler.Execute(boundedTestContext(t), req, body)
+	var reply struct{ OK bool }
+	if err != nil || json.Unmarshal(out, &reply) != nil || !reply.OK ||
+		string(protectedRead(t, filepath.Join(wt, path))) != "worker\n" || r.entryCount() != before {
+		t.Fatalf("staged write %s = %s (%v), world entries %d→%d", path, out, err, before, r.entryCount())
+	}
 }

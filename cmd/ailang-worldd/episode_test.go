@@ -483,6 +483,43 @@ func TestAllowedToolsFollowTheAccessEffect(t *testing.T) {
 	}
 }
 
+func stagedPackageToolNames(grants []broker.Capability) []string {
+	snap := broker.NewCapabilitySnapshot(grants, 1)
+	var names []string
+	for _, row := range worldToolAccess {
+		switch row.tool {
+		case "ailang-write", "ailang-edit", "ailang-delete":
+			row.access.Scope = "worktree-file"
+		}
+		if broker.Allows(snap, row.access).Allowed {
+			names = append(names, row.tool)
+		}
+	}
+	return names
+}
+
+func TestPackageWorkerExpectedNameTables(t *testing.T) {
+	const scope = "package:packages/san"
+	read := broker.Capability{Effect: "Workspace.Read", Scope: "worktree", Budget: 2, ExpiresAt: 10}
+	write := broker.Capability{Effect: "Workspace.Write", Scope: scope, Budget: 2, ExpiresAt: 10}
+	del := broker.Capability{Effect: "Workspace.Delete", Scope: scope, Budget: 2, ExpiresAt: 10}
+	episode := broker.Capability{Effect: "Workspace.Read", Scope: "episode", Budget: 2, ExpiresAt: 10}
+	for _, row := range []struct {
+		grants []broker.Capability
+		names  string
+	}{
+		{[]broker.Capability{read, write, del}, "ailang-read,ailang-write,ailang-edit,ailang-delete,workspace-search,workspace-list"},
+		{[]broker.Capability{write}, "ailang-write,ailang-edit"},
+		{[]broker.Capability{del}, "ailang-delete"},
+		{[]broker.Capability{episode}, "episode-status,workspace-diff,world-status"},
+	} {
+		before := slices.Clone(row.grants)
+		if got := strings.Join(stagedPackageToolNames(row.grants), ","); got != row.names || !slices.Equal(row.grants, before) {
+			t.Errorf("staged access for %+v = %q, want %q and unchanged grants (%+v)", before, got, row.names, row.grants)
+		}
+	}
+}
+
 // D-189-2 A at the mint: session new --profile names the project and its
 // digest on the y/N line, records both, and session list shows them.
 // Control: a session minted without --profile is unbound everywhere.

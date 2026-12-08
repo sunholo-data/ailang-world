@@ -10,6 +10,7 @@ package main
 // the coordinator-shaped mirror in why_test.go.
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -293,6 +294,25 @@ func TestCLIAgainstSeToolsDaemon(t *testing.T) {
 		!strings.Contains(stdout, "#1 ") || !strings.Contains(stdout, "ep1 ailang-read [Workspace.Read ok]") ||
 		!strings.Contains(stdout, "ep1 ailang-read [no effects]") {
 		t.Fatalf("log tail: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestCLIPackageWorkerRigStaged(t *testing.T) {
+	f, opts := packageReuseFixture(t)
+	specs := []string{"Workspace.Read=worktree:50", packageWriteSpec, "Workspace.Delete=package:packages/san:5"}
+	before := f.rows(t)
+	env, opens := countingPackageTerminal()
+	var stdout bytes.Buffer
+	if err := runStagedPackageSessionNew(opts, "", specs, filepath.Join(f.ws, "ep1"), &stdout, env); err != nil {
+		t.Fatal(err)
+	}
+	token, err := os.ReadFile(opts.outPath)
+	info, statErr := os.Stat(opts.outPath)
+	rows := f.rows(t)
+	want := "session for episode ep1 expires epoch 1060, token written to " + opts.outPath + "\n"
+	if *opens != 1 || err != nil || !isHex64(string(token)) || statErr != nil || info.Mode().Perm() != 0o600 ||
+		stdout.String() != want || len(before) != 1 || len(rows) != 2 || !slices.Contains(rows, before[0]) {
+		t.Fatalf("staged CLI mint = %q, terminal opens=%d, credential rows=%d→%d, file errors=%v/%v", &stdout, *opens, len(before), len(rows), err, statErr)
 	}
 }
 
