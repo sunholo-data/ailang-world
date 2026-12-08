@@ -1903,13 +1903,13 @@ mission in `~/.config/ailang/mission-world.env`:
 ### REFILL TRANCHE 2026-12-08 (Mark, attended) — POST-S2d & WORLD-NATIVE MISSIONS
 Ordered immediately after row **291** (`w-package-scoped-grants` S2d D1; D2 activation stays attended) and the freshly unblocked rows **151** (`D-WORLD-143 = A`), **273 Phase 3** (`D-WORLD-142 = A`), and **269 Phase 2 split** (`D-WORLD-141 = C`):
 
-1. `[NEXT]` **292 · Schedule hot-reload + `[ROADMAP-GAP]` high-signal notifications.**
+1. `[NEXT]` **296 · Schedule hot-reload + `[ROADMAP-GAP]` high-signal notifications.**
    (a) Reload `schedules.json` on mtime change in `host/daemon/surface_schedules.go` so CLI `ailang-worldd schedule add|pause|resume` appears immediately in `GET /surface/schedules.json` and the daemon scheduler loop without needing a restart or `POST /surface/schedules`.
    (b) Add a high-signal notification filter/tag on scheduled episode Review Briefs (`[ROADMAP-GAP]` / `[DECISION]`) so Mark is notified prominently when a loop needs new roadmap features or human rulings, while routine `[fyi]` runs stay quiet in the Surface timeline.
-2. `[NEXT]` **293 · `w-world-os-assistant.md`** — OS assistant / companion scheduled heartbeats, durable scoped state across short-TTL episodes, and calm Review Brief cards on `/surface/repos`.
-3. `[NEXT]` **294 · `w-evidence-backed-approvals.md`** — evidence-backed approval flows on the Surface.
-4. `[NEXT]` **295 · `w-credential-egress-proxy.md`** — credential egress proxy for confined episodes.
-5. `[NEXT]` **296 · `w-world-connectors.md` (expanded/write phases) & `w-external-harness-long-horizon.md`** — expanded connector phases and long-horizon external harness continuity.
+2. `[NEXT]` **297 · `w-world-os-assistant.md`** (Draft r0, 2026-12-07) — OS assistant / companion scheduled heartbeats, durable scoped state across short-TTL episodes, and calm Review Brief cards on `/surface/repos`.
+3. `[NEXT]` **295 · `w-evidence-backed-approvals.md`** (r0 + M1 MVP in progress) — evidence-backed approval flows on the Surface.
+4. `[NEXT]` **294 · `w-credential-egress-proxy.md`** (r0, pending §7 decisions) — blind secret management & credential egress proxy for confined episodes.
+5. `[NEXT]` **277 · `w-world-connectors.md`** (r0) & **290 · `w-external-harness-long-horizon.md`** (r0, D-WORLD-144) — expanded connector phases and long-horizon external harness continuity.
 
 <!-- Every open item carries a clause tag. Estimates are honest guesses at bootstrap;
      iteration 0 re-scores. NEW-DOC items start with design-doc-creator. -->
