@@ -81,6 +81,20 @@ summary. Revoke ends the credential and retains start history. A schema-2
 credentials store must first be upgraded by serve; the CLI never upgrades it.
 The fixture tests in preset_test.go exercise this workflow in temporary dirs.
 
+## Explicit package workers
+
+Package workers require an attended upgrade to a World release with S2d D2
+enabled and the matching transition registry revision. D1 builds refuse issuance.
+On a supported release, use attended `session new` on an existing linked episode
+with explicit Write/Delete budgets for one canonical `package:<dir>`, a separate
+Read grant, a TTL and a distinct 0600 token file in an existing private directory.
+Use MCP from outside the checkout with worktree-relative paths and a daemon module
+root equal to the worktree root. [Quickstart](QUICKSTART.md#23-use-an-attended-package-worker)
+
+Launch presets, published Apps, allowances, pending requests and generic mint
+exclude package worker grants. Worker mutation grants cover package source files.
+Process execution, checkpoints and leases are outside that authority.
+
 ## Headless launch (M2)
 
 Mint and launch together at the attended terminal:

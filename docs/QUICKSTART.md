@@ -2680,3 +2680,36 @@ The retire also needs the service stopped. A service installed before row 274 M1
 the app routes.
 
 If another write lands while you are typing, nothing is written. Run the command again.
+
+## 23. Use an attended package worker
+
+Use this example after an attended upgrade to a World release with S2d D2 enabled
+and its matching transition registry revision. D1 builds refuse issuance.
+
+Set `PACKAGE_EPISODE` to an existing linked episode and `WORLD_DB`, `WORLD_WS` and
+`WORLD_ADDR` to its store, workspace root and HTTP base URL. The canonical package
+`packages/san` needs an existing `packages/` parent. Set `WORKER_SESSION` to a new file
+in an existing private directory outside the checkout. Confirm with `y` to write the 0600 token.
+
+```sh
+ailang-worldd session new "$PACKAGE_EPISODE" --db "$WORLD_DB" --workspace-root "$WORLD_WS" \
+  --out "$WORKER_SESSION" --ttl 60 --grant Workspace.Read=worktree:50 \
+  --grant Workspace.Write=package:packages/san:20 --grant Workspace.Delete=package:packages/san:5
+```
+
+Read is independent of Write and Delete. Edit spends Write. The daemon requires its
+module root to equal the worktree root on each admitted mutation, even when review says
+`module root unresolved`. Run these MCP calls from outside the checkout against a
+disposable episode with an absent `src/` parent. All paths are worktree-relative.
+
+```sh
+curl -fsS "$WORLD_ADDR/mcp/" -H "Authorization: Bearer $(cat "$WORKER_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ailang-write","arguments":{"path":"packages/san/src/example.ail","content":"-- original\n"}}}'
+curl -fsS "$WORLD_ADDR/mcp/" -H "Authorization: Bearer $(cat "$WORKER_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ailang-edit","arguments":{"path":"packages/san/src/example.ail","old_text":"original","new_text":"revised"}}}'
+curl -fsS "$WORLD_ADDR/mcp/" -H "Authorization: Bearer $(cat "$WORKER_SESSION")" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ailang-delete","arguments":{"path":"packages/san/src/example.ail"}}}'
+```
