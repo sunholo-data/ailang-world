@@ -2618,3 +2618,92 @@ Frictions 6 and 1 get one process-fix line in the charter's evidence hygiene, af
 2. Finding 2. C10's running-total rule names a diff range that stops being sprint-only as soon as attended work lands between checkpoints.
 
 **Next:** row 291 S2d sprint PLAN (planner `codex:gpt-6.2-sol`): D1 census/docs, then D2 as the single enablement commit, re-measured on the post-M7b tree (C5). D2 carries C10's registry-ref forwarding witnesses and C11's four findings. This runs unless D-WORLD-145 = B. Credentials v12 reaches the live store only at Mark's next attended daemon upgrade, and that is one-way.
+
+## 498 — 2026-12-08 — dev census red fixed (PR #907) and row 291 `w-package-scoped-grants` S2d sprint plan landed (PR #908): D1 + D1b loop checkpoints, D2 the single enablement commit run attended only; judge sonnet PASS 74, 0 blocking for D1; amendments E1–E6 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 now has an executable S2d plan. Package grants stay unusable end to end until the attended D2.
+
+**Pick:** two items.
+- **(1) Dev was red**, which outranks the queue for the owning mission. The fix was formatting-only bookkeeping, so it allowed a second pick.
+- **(2) Row 291 S2d sprint plan**, which was 497's **Next**. D-WORLD-145 is now RESOLVED = A (attended), so the plan runs on a ruling, not a default.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 0 OPEN (`mission_decisions.sh --open` printed nothing; `--check` valid, 132 rows).
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent.
+  - #845 and #752: 0 allowlisted directives. The mission watermark `mission-world-last-seen` is LEGACY (bare timestamp).
+  - Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4; no issue-scoped watermark files, so whole issues were read).
+  - No rotation due (#845 opened after Monday's boundary).
+- **Inbox:** 1 unread `mission-world` message, the studio-ops note that 497 left unread (#897 `deny_read`, #893/#894/#896 standing schedules, #895 `episode export-patch`, the `ailang-docs` profile staged on the studio). Recorded on row 290 as (n) and acked.
+- **Attended ledger edits:** `2d2897e8` (13:08Z, between fires) resolved D-WORLD-141 = C, 142 = A, 143 = A and 145 = A, each stamped "Mark Edmondson, attended 2026-12-08". `mission_ledger_provenance.sh` read:
+  - `verdict=fleet` (flip `2d2897e8`, non-squash) for 141, 142 and 145;
+  - `verdict=instrument-failure` ("creation addition unavailable") for 143.
+  
+  On this rig the fleet bot is also the identity of Mark's attended sessions, the rows quote his rulings, and no World fire was live at 13:08Z. So the rows are **not re-opened** (log-461 precedent) and are flagged here. The 143 instrument failure is reported, not acted on.
+- **Gate 1:** base `2f9d1b69` (= origin/dev = local dev). All skill files in both copies match origin. No open PRs from this account. Orphan traces: none; 497's slots held only merged branches.
+
+**Red first (PR #907, merge `66a2c939`):**
+- Dev's `go host build + test gate` was red on both attended commits (runs 48066905406 and 48067623073). `queue_census.sh` exits 2 with `duplicate row number: 1..5 (lines 1906–1912 vs 2160…3052)`. The cause is the new refill tranche's `1.`–`5.` ordered list under `## Queue`, because the census reads every `^[0-9]+\. ` line there as a row.
+- **Fix `32cb3702`:** the five markers become `- (n)`; nothing else changes. The census exits 2 on origin and 0 on the fix (controls row 1 closed, row 79 open).
+- PR CI 4/4. Dev `66a2c939` 4/4 green.
+- The plan judge's verdict on it: formatting only, no change of meaning.
+
+**Routing evidence:** base=2f9d1b69c5c286248f9f853bc3c599fb8a6bf831@2026-12-08T14:09:52Z
+- **Resolver:** planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh`: `codex:gpt-6.2-sol declared:planner-lane-default-pin`); evaluator `agent-tool sonnet declared:alias-pin`.
+- No designer: design r2 is quorum-reviewed. No executor: this pick is the plan.
+- The standing request asked that every role run as the routing table specifies and that the evaluator be present. Both roles this pick needed (planner, evaluator) ran on their resolved lanes, with no fallback.
+- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1` (detached at `2f9d1b69`):
+  - probe rc 0; directive `/tmp/codex_planner_directive_iter498.txt` (≥200 B asserted, stdin closed, `GOCACHE`/`GOMODCACHE` exported, scratch `--add-dir`);
+  - 313,537 tok, rc 0, about 25 minutes; `PLAN_STATUS: PARTIAL`, because the sandbox denied 15 base legs.
+- **Evaluator:** Agent `sonnet`, background, in slot `judge-1` at `2f9d1b69` with the plan files copied in: 146,757 tok, 35 tool calls, 4.8 min. generator ≠ judge: cross-vendor.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` 313,537 · evaluator Agent `sonnet` 146,757.
+- **Metered:** $0. Codex 42.0% used of 64.7% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 14:46Z).
+
+**The plan** (PR #908, merge `a1a1b286`; commit `89df7b0c`):
+- **D1**, 230 lines: activation fixtures, census helpers, worker docs and static help, with prose-only production edits.
+- **D1b**, 247 lines: test-only fixtures split out of D2 under C5.
+- **D2**, 250 lines over 27 files: the single enablement commit.
+- **Total** 727 of 750, summed over the checkpoints' own numstats.
+- The planner's post-M7b scratch diff measured D2's mechanical part at 159 lines. The outline's 248 rose to 501 before the split.
+- D2 is **attended-only**, from a "D2 attended execution packet": gates, mutants, candidate build from a clean clone, service upgrade, descriptor publication and the PLE mint path.
+- **Cut handoff:** four arms, re-verified green at base.
+- **C10:** a real registry-head move.
+- **C11:**
+  - (1) the `if selector || archive != nil` sole-killer form;
+  - (2) seven observing live positives before replay asserts zero;
+  - (3) today's Dispatch receipt kept, with its provenance stated;
+  - (4) multi-effect replay.
+- **C9:** host walk kept, no new `.ail` law.
+- **Census now:** 20 descriptors, 13 default CLI tools, 1,147 se-tools rows (judge confirmed).
+- **Planner finding:** no production Go caller of `Coordinator.Replay` exists in `cmd/` or `host/`.
+
+**Controller base legs, outside the sandbox** (planner's runner `outside-s2d.sh` r1 `ad351c0b…`, `bounded.py` `63656c4d…`, pinned rc.5, default macOS `TMPDIR`, isolated AILANG state per leg):
+- rc 0 legs: rats 71, sockets 16, default-tmp 161, cli-package 2,381/48 SKIP, pkg-daemon 1,431/10, floor 196/5, trial 54, pkg-broker 1,511/22, pkg-publish 96/1, flake-port 4, flake-net6 2, ci-real 5,494/80 (CI pass check included), ci-unset 9,342/172.
+- **`whole` rc 1 is an instrument finding:**
+  - `cmd/ailang-worldd` (602 s) and `host/daemon` (600 s) hit `panic: test timed out after 10m0s` with twelve packages in parallel;
+  - `host/verifygate` failed only on the known flake `TestMissionConfigDefaultFlowIntegration`;
+  - the same packages are green alone and inside `ci-unset`. Fixed by E6.
+- `ci-race-unset` was stopped at the background task's ceiling. Its base stand-in is dev CI's race job on `66a2c939`, which succeeded.
+
+**Judge (sonnet): PASS 74/100, 0 blocking for D1.** Rubric: spec 17/20, switch-free 16/20, sizing 8/15, mutants 14/15, census/CI 9/10, facts 5/5, packet 5/10. It ran REPLAY-LEGACY and REPLAY-MULTI-RECORD itself; each reddened only its named arm. Findings A1–A3 were reproduced by the controller and adopted:
+- **E1 (A1):** D1b's 126 worker-scenario helper lines are never run before the switch. The public resolver returns `unknownSession()` (`resolver.go:138`; staged `resolvePackageWorker` at :143), and the runner's non-base `prep` list (`outside-s2d.sh:140–141`) names only D1 tests. Each helper now needs a named pre-switch test with a positive observation, or it moves to D2/D1c.
+- **E2 (A2):** stop rule at each cap, the running sum printed per snapshot, a pre-authorized test-only D1c with a written re-baseline, and D2 never split.
+- **E3 (A3):** the packet gets a `world-publish --dry-run` on a scratch store copy (the flag exists, `fences.go:156–161`) and states that `PublishSet` merges incrementally (`TestPublishSetGenesisThenGrowth`).
+  - **Judge corrected:** its "no `version --json` emitter" claim is false. `cmd/ailang-worldd/version.go:14–38` emits `build.vcs_revision`, `vcs_modified`, `executable_sha256` and `credentials_schema`.
+- **E4:** the outside base table above.
+- **E5:** the non-blocking findings (test-file mutants are instrument checks; D1 help is static prose; `verify_go.sh:12` stale prose).
+- **E6:** the runner's `whole` leg becomes `-timeout 35m -p 2`, bound 2,400 s (`outside-s2d.sh` `200aac47…`).
+
+**PR CI:** head `89df7b0c` 4/4 green at attempt 2 (attempt 1: race job red only on the charter-listed load-sensitive `scripts/marketingcheck` `TestMarketingSupervisorFakeDaemonCleanup/shell-wait`, run 48097664696; `rerun --failed`). **Dev CI on `a1a1b286`:** 4/4 green at attempt 1. Attended #909 (`cb5e3ae3`) merged on top during the fire.
+
+**Ruled out:**
+- That `whole`'s rc 1 is a code red: the same packages pass alone (cli-package, pkg-daemon) and in `ci-unset` minutes later.
+- That the census red came from #901–#903: the census passes on `5d9e03fe` (dev CI green) and fails only from `2d2897e8`.
+
+**Frictions:**
+1. An attended charter edit reddened dev through the census, a check that only CI runs. Charter edits outside the loop have no local census step.
+2. The controller edited the runner while it was executing (line 111, +31 bytes, mid-`ci-unset`). It restored the original bytes within seconds, before bash read past the running compound command, and installed the amended runner only after stopping the run. This is the third instance of "never edit a running bash script" (iterations 492 and 498 in this mission).
+3. The planner's `whole` leg inherited C1's mistake, a bound with no measurement behind it, this time in Go's own default timeout.
+
+**Process fix:** the S2d plan's E6 and the E1 `prep` rule. No charter process line this fire: friction 1 goes to Mark as a note, because an attended habit is his to set.
+
+**Record judge (Agent `sonnet`, 57,835 tok, 10 tools):** ACCURATE WITH CORRECTIONS, 93/100. It re-derived both PRs' head and merge SHAs, run 48097664696 attempt by attempt, dev check-runs on both merges, the two census-red dev runs, rotation integrity (3 stamps; the 495 stamp byte-identical in the archive; 6,488 lines before and after), the plan sizes and E1–E6, E3's `version --json` correction, and every base-leg number against `gates.GhnQEb/base/*.result`. Its corrections: a double period, fixed; the 602 s and 600 s figures come from Go's `FAIL` lines; the plan's superseded sandbox table stays, because E4 overrides it. It could not check the tranche notes, which the controller had verified (#899 = `1e58c636`; row 296 = `w-exec-probe-reverse-listener-hello-window-flake`).
+
+**Next:** row 291 S2d **D1** (executor `codex:gpt-6.2-sol`; first re-measure `whole` and `ci-race-unset` on base with the E6 runner, hash `200aac47…`), then D1b after E1's `prep` list lands. D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C). Credentials v12 is one-way at Mark's next attended daemon upgrade.

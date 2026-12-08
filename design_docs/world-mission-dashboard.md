@@ -1,26 +1,23 @@
-# World mission dashboard — iteration 497 (2026-12-08)
+# World mission dashboard — iteration 498 (2026-12-08)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2c M7b landed, so S2c is complete** (PR #898, merge `9d4d469e`). It ran on D-WORLD-145's default A, with one test-only executor run on `codex:gpt-6.2-sol`.
-  - **REPLAY-PREFLIGHT:** a recorded package refusal replays with its typed failure and its one-unit accounting after the package directory is moved and the credential revoked.
-  - **REPLAY-LEGACY:** a selector-free plan committed through real dispatch replays byte-for-byte, with no new record fields.
-  - **Survivors:** killing arms for all five of the previous judge's surviving mutants (result integrity, replay-only guard, record-selector clause, archived-descriptor verifier, multi-effect `registryRef`).
-  - **Still unusable end to end:** package grants stay closed. `d.binder` is unchanged and the four public cut witnesses are green.
-- **Size:** M7b is 150 lines, at its cap. S2c totals 2,056 against C10's 2,060.
-- **Judge (sonnet): PASS 86, 0 blocking.** Its four non-blocking findings go to the S2d plan as amendment C11. The biggest one: two of the arm's "never called" probes were wired to paths replay never takes. The controller reproduced it, and D2 must use probes that actually observe.
-- **CI:** the PR was 4/4 green on `8d4a41dd`. Dev on `9d4d469e`: 4/4 green at attempt 2. Attempt 1 was race-leg red on the known row 266 flake (instance 11) in a package M7b does not touch.
-- **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store one-way. The studio's #885 also needs a `world-publish` pass afterwards to make `ailang-verify` live (row 290 (m)).
-- **DECISIONS FOR MARK (4 open, unchanged):**
-  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1–S2c build on it) or one worktree per package (B)?
-    - If unanswered: the loop plans S2d. Activation (D2) stays attended.
-  - **D-WORLD-143, row 151:** record the ruling #824 already built (A recommended). If unanswered: parked.
-  - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
-  - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
+- **This fire:** two landings.
+  - **Dev red fixed (PR #907, merge `66a2c939`).** Your attended refill-tranche commits put a `1.`–`5.` list under `## Queue`. `queue_census.sh` read those lines as duplicate rows 1–5, so dev's host gate went red. The fix changes only the list markers, to `- (n)`; your text is unchanged.
+  - **Row 291 S2d sprint plan (PR #908, merge `a1a1b286`).** D1 (230 lines) and D1b (247, test-only) are loop work. **D2 (250 lines, the single enablement commit) is planned in full and runs attended only**, from the plan's "D2 attended execution packet". The total is 727 of 750.
+- **Judge (sonnet): PASS 74, 0 blocking for D1.** Three findings became amendments E1–E3: D1b helpers must actually run before the switch, a stop rule at the cap, and a publish dry run in the packet. One judge claim was wrong: `ailang-worldd version --json` exists. E6 fixes the gate runner's `whole` leg, which timed out under parallel load.
+- **Your rulings recorded:** D-WORLD-141 = C, 142 = A, 143 = A, 145 = A (attended `2d2897e8`). Provenance reads `fleet` because it is your sessions' identity, so the rows were not re-opened.
+- **Tranche notes for you (no decision needed yet):**
+  - Item 1 is labelled "296", but row 296 already exists: the exec-probe flake hygiene row.
+  - Item 1(a), schedules hot-reload, already landed as #899.
+  - No row 297 exists yet.
+- **Charter-edit tip:** run `bash scripts/queue_census.sh --doc design_docs/world-mission.md --control-closed 1 --control-open 79` before pushing a charter edit. Only CI runs it today.
+- **DECISIONS FOR MARK:** none open.
 - **Attended, yours:**
-  - row 290 PLE follow-ups (i)–(m);
-  - PR #897 (exec-profile `deny_read`), merged mid-fire as `61d7f963`;
-  - row 145 (republish, restart, `Workspace.ExecLong` grant, M6);
+  - row 291 D2 (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`);
+  - credentials v12 is one-way at your next daemon upgrade;
+  - row 290 PLE follow-ups (i)–(n);
+  - row 145;
   - row 150 A1.
-- **Next loop work:** the row 291 S2d sprint plan: D1 census/docs, then D2 as the single enablement commit.
+- **Next loop work:** row 291 S2d D1, then D1b. After that, rows 151, 273 Phase 3 and 269 Phase 2 split, now unblocked by your rulings.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` (138k tok); judge Agent `sonnet` (57k tok); $0 metered; codex 41% used of 60.9% allowed.
+- **Routing this fire:** planner `codex:gpt-6.2-sol` (314k tok); judge Agent `sonnet` (147k tok); $0 metered; codex 42% used of 64.7% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
