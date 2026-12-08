@@ -46,6 +46,9 @@ var allowanceSchemaSQL string
 //go:embed credentials_package_reservations.sql
 var packageReservationsSQL string
 
+//go:embed credentials_narrow_children.sql
+var narrowChildrenSQL string
+
 // credentialsSchemaVersion is the credentials store's own user_version,
 // independent of the world store's currentSchemaVersion. Version 2 added
 // profile bindings; version 3 adds immutable attended episode start history;
@@ -53,8 +56,9 @@ var packageReservationsSQL string
 // passkeys (row 201 A2); version 7 adds the surface's recorded approvals (row 201 A3); version 8
 // adds the key decisions of Human.Approve requests (row 201 A4); version 9 adds the verb requests a
 // key confirms on the surface (row 243 V3); version 10 adds operator actions; version 11 adds
-// standing session allowances and draw ledger (row 224); version 12 adds package reservations.
-const credentialsSchemaVersion = 12
+// standing session allowances and draw ledger (row 224); version 12 adds package reservations;
+// version 13 adds narrow_children (w-ple-competition-container-and-workers M3).
+const credentialsSchemaVersion = 13
 
 // CredentialsBindingWriteVersion preserves the existing floor for bound
 // session, start and resume writes on the previous schema.
@@ -89,6 +93,8 @@ const credentialsTable = "session_credentials"
 // credentialsTables is the exact, sorted application table set of a credentials store at version.
 func credentialsTables(version int) []string {
 	switch {
+	case version == narrowChildrenVersion:
+		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "narrow_children", "operator_action_steps", "operator_actions", "operator_runner_state", "package_reservations", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == packageReservationsVersion:
 		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "operator_action_steps", "operator_actions", "operator_runner_state", "package_reservations", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == 11:
@@ -457,6 +463,9 @@ func upgradeCredentials(display string, db *sql.DB, version int) error {
 	if version < packageReservationsVersion {
 		statements = append(statements, packageReservationsSQL)
 	}
+	if version < narrowChildrenVersion {
+		statements = append(statements, narrowChildrenSQL)
+	}
 	for _, stmt := range statements {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("store: upgrade credentials %q: %w", display, err)
@@ -478,7 +487,7 @@ func initCredentialsSchema(display string, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("store: initialize credentials %q: begin: %w", display, err)
 	}
-	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL); err != nil {
+	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store: initialize credentials %q: %w", display, err)
 	}

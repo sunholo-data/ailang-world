@@ -1,0 +1,197 @@
+module sketches/narrow
+
+import std/string (startsWith, endsWith, length, substring)
+
+-- Pure attenuation and budget conservation law for M3 (`POST /v1/session/narrow`
+-- and `POST /v1/session/revoke-child` in w-ple-competition-container-and-workers).
+--
+-- Every function here is Z3-verifiable and mirrored in host/approval/narrow.go,
+-- with inline test rows replayed by host/approval/narrow_test.go (row 275 ratchet).
+
+-- 1. Expiry bound: parent must be live (parentExpiresAt >= now), child must
+--    expire strictly in the future (childExpiresAt > now), and child must never
+--    outlive parent (childExpiresAt <= parentExpiresAt).
+export func narrowExpiryAllowed(now: int, parentExpiresAt: int, childExpiresAt: int) -> bool ! {}
+ensures {
+  result == (parentExpiresAt >= now && childExpiresAt > now && childExpiresAt <= parentExpiresAt)
+}
+tests [
+  ((1000, 2000, 1500), true),
+  ((1000, 2000, 2000), true),
+  ((1000, 2000, 2001), false),
+  ((1000, 2000, 1000), false),
+  ((1000, 2000, 999), false),
+  ((1000, 999, 1001), false),
+  ((1000, 1000, 1000), false)
+]
+{
+  parentExpiresAt >= now && childExpiresAt > now && childExpiresAt <= parentExpiresAt
+}
+
+-- 2. Profile binding equality: child profile project and digest must match
+--    parent verbatim (both empty for unbound credentials, or identical pair).
+export func narrowProfileMatches(parentProject: string, parentDigest: string, childProject: string, childDigest: string) -> bool ! {}
+ensures {
+  result == (parentProject == childProject && parentDigest == childDigest)
+}
+tests [
+  (("", "", "", ""), true),
+  (("ple", "sha256:aaa", "ple", "sha256:aaa"), true),
+  (("ple", "sha256:aaa", "ple", "sha256:bbb"), false),
+  (("ple", "sha256:aaa", "other", "sha256:aaa"), false),
+  (("ple", "sha256:aaa", "", ""), false),
+  (("", "", "ple", "sha256:aaa"), false)
+]
+{
+  parentProject == childProject && parentDigest == childDigest
+}
+
+-- 3. Scope attenuation rule:
+--    - For Workspace.Write and Workspace.Delete: strict attenuation from
+--      parentScope == "worktree" to a validated canonical package:<dir>
+--      (childIsValidPackage == true). Never keeps "worktree" and never
+--      re-narrows a package scope.
+--    - For all other effects (Workspace.Read, Ailang.Check, Ailang.Run,
+--      Ailang.Discover, etc.): exact scope equality (childScope == parentScope)
+--      and childScope must not be a package scope.
+export func narrowScopeAttenuated(effect: string, parentScope: string, childScope: string, childIsValidPackage: bool) -> bool ! {}
+ensures {
+  result == (
+    if effect == "Workspace.Write" || effect == "Workspace.Delete"
+    then parentScope == "worktree" && childIsValidPackage
+    else childScope == parentScope && not childIsValidPackage
+  )
+}
+tests [
+  (("Workspace.Write", "worktree", "package:work/packages/p1", true), true),
+  (("Workspace.Delete", "worktree", "package:work/packages/p1", true), true),
+  (("Workspace.Write", "worktree", "worktree", false), false),
+  (("Workspace.Delete", "worktree", "worktree", false), false),
+  (("Workspace.Write", "package:work/packages/p1", "package:work/packages/p1/sub", true), false),
+  (("Workspace.Write", "worktree", "package:../escape", false), false),
+  (("Workspace.Read", "worktree", "worktree", false), true),
+  (("Workspace.Read", "episode", "episode", false), true),
+  (("Workspace.Read", "worktree", "episode", false), false),
+  (("Workspace.Read", "worktree", "package:work/packages/p1", true), false),
+  (("Ailang.Check", "worktree", "worktree", false), true),
+  (("Ailang.Run", "worktree", "worktree", false), true),
+  (("Ailang.Run", "worktree", "episode", false), false)
+]
+{
+  if effect == "Workspace.Write" || effect == "Workspace.Delete"
+  then parentScope == "worktree" && childIsValidPackage
+  else childScope == parentScope && not childIsValidPackage
+}
+
+-- 4. Pairwise disjoint sibling package:<dir> prefixes:
+--    Two canonical package dirs (without the "package:" prefix) are disjoint
+--    iff neither equals the other and neither is a path-segment ancestor of
+--    the other (rejects "a" vs "a", "a" vs "a/b", "a/b" vs "a"; allows
+--    "a" vs "a-extra" and "work/packages/p1" vs "work/packages/p2").
+export func narrowPackageDirsDisjoint(left: string, right: string) -> bool ! {}
+requires {
+  length(left) > 0, length(left) <= 256, not endsWith(left, "/"),
+  length(right) > 0, length(right) <= 256, not endsWith(right, "/")
+}
+ensures {
+  result == (
+    left != right &&
+    not (startsWith(right, left) && length(right) > length(left) + 1 &&
+         substring(right, length(left), length(left) + 1) == "/") &&
+    not (startsWith(left, right) && length(left) > length(right) + 1 &&
+         substring(left, length(right), length(right) + 1) == "/")
+  )
+}
+tests [
+  (("work/packages/p1", "work/packages/p2"), true),
+  (("packages/a", "packages/a-extra"), true),
+  (("packages/a", "packages/a"), false),
+  (("packages/a", "packages/a/b"), false),
+  (("packages/a/b", "packages/a"), false),
+  (("a", "a/b/c"), false),
+  (("a/b/c", "a"), false),
+  (("a/b", "a/c"), true)
+]
+{
+  let leftLen = length(left)
+  let rightLen = length(right)
+  let leftContainsRight =
+    startsWith(right, left) && rightLen > leftLen + 1 &&
+    substring(right, leftLen, leftLen + 1) == "/"
+  let rightContainsLeft =
+    startsWith(left, right) && leftLen > rightLen + 1 &&
+    substring(left, rightLen, rightLen + 1) == "/"
+  left != right && not leftContainsRight && not rightContainsLeft
+}
+
+-- 5. Strict budget conservation at narrow time:
+--    Every child grant requires requested >= 1 and parentRemaining >= requested.
+export func narrowBudgetConserved(parentRemaining: int, requested: int) -> bool ! {}
+ensures {
+  result == (requested >= 1 && parentRemaining >= requested)
+}
+tests [
+  ((100, 1), true),
+  ((100, 100), true),
+  ((100, 101), false),
+  ((100, 0), false),
+  ((100, -5), false),
+  ((0, 1), false),
+  ((-1, 1), false)
+]
+{
+  requested >= 1 && parentRemaining >= requested
+}
+
+-- 6. Debit calculation: parent remaining after carving child budget.
+export func narrowParentRemainingAfterDebit(parentRemaining: int, requested: int) -> int ! {}
+requires { requested >= 1, parentRemaining >= requested }
+ensures { result == parentRemaining - requested && result >= 0 && result + requested == parentRemaining }
+tests [
+  ((100, 30), 70),
+  ((100, 100), 0),
+  ((1, 1), 0)
+]
+{
+  parentRemaining - requested
+}
+
+-- 7. Unused child budget reclaimable on revoke-child:
+--    Reclaim is max(0, childBudget - childSpent), strictly bounded in [0, childBudget].
+export func narrowReclaimUnused(childBudget: int, childSpent: int) -> int ! {}
+requires { childBudget >= 0, childSpent >= 0 }
+ensures {
+  result >= 0 && result <= childBudget &&
+  (childSpent >= childBudget || result == childBudget - childSpent) &&
+  (childSpent < childBudget || result == 0)
+}
+tests [
+  ((50, 0), 50),
+  ((50, 12), 38),
+  ((50, 50), 0),
+  ((50, 75), 0),
+  ((0, 0), 0)
+]
+{
+  if childSpent >= childBudget then 0 else childBudget - childSpent
+}
+
+-- 8. Bounded parent budget after reclaim:
+--    Parent budget after crediting unused child budget never exceeds maxBudget
+--    (the parent's initial budget cap), preserving total spent + remaining <= initial.
+export func narrowParentAfterReclaim(parentBudget: int, reclaim: int, maxBudget: int) -> int ! {}
+requires { parentBudget >= 0, reclaim >= 0, maxBudget >= parentBudget }
+ensures {
+  result >= parentBudget && result <= maxBudget && result <= parentBudget + reclaim
+}
+tests [
+  ((70, 30, 100), 100),
+  ((70, 18, 100), 88),
+  ((70, 50, 100), 100),
+  ((100, 10, 100), 100),
+  ((70, 0, 100), 70)
+]
+{
+  let sum = parentBudget + reclaim
+  if sum > maxBudget then maxBudget else sum
+}

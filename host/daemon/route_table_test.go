@@ -48,9 +48,8 @@ func TestFrozenV1RouteTableMatchesMux(t *testing.T) {
 	}
 	sort.Strings(mux)
 	sort.Strings(sketch)
-	// Thirteen since row 218 M2 added POST /v1/episodes/{episode}/finish (the
-	// operator route, D-WORLD-100 R6); twelve since row 223d's GET /v1/session/self.
-	if len(mux) != 13 || len(sketch) != 13 || !reflect.DeepEqual(mux, sketch) {
-		t.Fatalf("frozen routes: mux=%v sketch=%v; want identical thirteen pairs", mux, sketch)
+	// Fifteen since w-ple M3 added POST /v1/session/narrow and POST /v1/session/revoke-child.
+	if len(mux) != 15 || len(sketch) != 15 || !reflect.DeepEqual(mux, sketch) {
+		t.Fatalf("frozen routes: mux=%v sketch=%v; want identical fifteen pairs", mux, sketch)
 	}
 }
