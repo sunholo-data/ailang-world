@@ -1,29 +1,29 @@
-# World mission dashboard — iteration 493 (2026-12-07)
+# World mission dashboard — iteration 494 (2026-12-08)
 
-- **This fire:** **row 291 `w-package-scoped-grants` S2b is complete** (PR #881, merge `576fb143`). It ran on D-WORLD-145's default A. The last five executor runs:
-  - **B8:** six test-only arms that kill 492's surviving judge mutants.
-  - **M4a:** a private `preparePackageSessionNew` that makes every refusal before a terminal opens. The real `session new` still refuses reserved scopes.
-  - **M4b:** the staged attended prompt. It reviews under the episode lock, revalidates on `y`, mints, and writes the token only to the 0600 `--out`.
-  - **M5:** staged worker hydration, bound to an exact durable reservation. The public resolver still refuses.
-  - **M6:** reserved-scope spelling, policy-file fences, and descriptor and broker cut witnesses. G13 went from red to green.
-  - **Nothing is live.** No production path reaches the new code; S2c wires dispatch and activation.
-  - **Judge (sonnet): PASS 88, 0 blocking.** Every named mutation it re-ran went red. Its surviving non-blocking mutants are carried to S2c as amendment B9 (a test-only first run).
-  - **Fixed before landing:** six new CLI arms failed under macOS's default `/var/folders` TMPDIR, which the gates and CI never use (`5bcc2545`). New process line: run every new filesystem-review test once under the default TMPDIR.
-  - **Gates (rc.5, outside the sandbox):** G1–G13, CTXROOTS, SHARE, KERNEL and QUALITY green on the merged tree, with 0 SKIP.
-- **CI:** a GitHub Actions outage gave #881 and dev's `2f065dab` push a `startup_failure` with no jobs. The re-triggered run then went red on M6's new policy-fence test, which required `WORLD_TOOL_AILANG_BIN` (only CI's real-binary job sets it). It was fixed forward in `d37bc831` with the repo's skip-if-unset gate, so it now runs in that job, and #881 merged on 4/4 green.
+- **This fire:** the **row 291 `w-package-scoped-grants` S2c sprint plan landed** (PR #887, merge `7ebef55c`). It ran on D-WORLD-145's default A, with planner `codex:gpt-6.2-sol`.
+  - **S2c (M1–M7, ≈1,339 lines):**
+    - M1 is B9's test witnesses (test-only).
+    - M2–M7 add the staged descriptor shape, the missing-suffix Write preflight, the scoped daemon handler and policy isolation, the concrete ledger, the archived descriptor reference and staged replay.
+    - All four public cut witnesses stay green at every checkpoint, so **package grants stay unusable end-to-end through M7**.
+  - **S2d outline:** D1 covers fixtures, help and docs (including the v12 rollback floor). **D2 is the only enablement commit**: CLI, resolver, descriptor admission, dispatch, MCP/A2A and replay switch together. D2 is what makes the PLE harness's per-lane write prefixes usable, after your attended daemon upgrade.
+  - **Judge (sonnet):**
+    - Round 1 was FAIL 67, with 1 blocking finding: the plan's gate runner bounded the 400 s `cmd/ailang-worldd` package at 240 s.
+    - The controller measured the same defect independently and fixed it with amendments C1–C7, all reproduced first-party.
+    - Round 2 was **PASS 84, 0 blocking**. C8 applies its notes.
+  - **Controller base gates** (rc.5, outside the sandbox, default macOS TMPDIR): all targeted legs green with 0 SKIP, including real-socket and default-TMPDIR runs; verify-ail 16/42/1093.
+- **Findings:**
+  - Nine files, including `host/daemon/daemon.go`, are gofmt-dirty on dev from attended work. CI has no gofmt step, so they never surfaced. S2c M4 formats `daemon.go`; the other eight are a small hygiene item.
+  - Codex shells don't inherit `GOCACHE`, so planners and executors can't run Go gates in the sandbox. Filed as fleet ticket `recipe:codex-role-gocache-not-forwarded`; World directives now export it.
+- **CI on #887:** one red, from the known FakeChrome capture flake (`scripts/marketingcheck`, fixed 120 s context; rows 247/258). The PR is docs-only, and that job was green on dev. The re-run went green, so #887 merged on 4/4 green.
 - **Heads-up for your next attended daemon upgrade:** credentials schema v12 is on dev. The upgrade moves the live store to v12 one-way, and rolling back after it needs a v12-aware binary.
 - **DECISIONS FOR MARK (4 open, unchanged):**
-  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a and S2b build on it) or one worktree per package (B)?
-    - If unanswered: the loop plans S2c next fire. Activation stays attended.
+  - **D-WORLD-145, row 291:** package grants in one worktree (A, recommended; S1, S2a, S2b and the S2c plan build on it) or one worktree per package (B)?
+    - If unanswered: the loop executes S2c M1 next fire. Activation stays attended.
   - **D-WORLD-143, row 151:** record the ruling that #824 already built (A recommended). If unanswered: parked.
   - **D-WORLD-142, row 273 Phase 3:** A (read + draft, recommended) / B / C. If unanswered: C.
   - **D-WORLD-141, row 269 Phase 2:** C (split, recommended). If unanswered: parked.
-- **Attended, yours:**
-  - **Row 290 PLE:** inbox items (i)–(l) are recorded on the row. They cover the Run 2 merges, #855's `allow_missing` (fixed by #869), swarm run 1 (5/5, row 293 unblocked), and PLE runs 3–4 with four World asks.
-  - **Row 145:** republish, restart, `Workspace.ExecLong` grant, M6.
-  - **Row 150:** A1.
-- **Next loop work:** row 291 S2c sprint PLAN (planner `codex:gpt-6.2-sol`). It covers scoped dispatch, replay, enumeration and activation, and carries B5 and B9.
+- **Attended, yours:** row 290 PLE follow-ups (i)–(l); row 145 (republish, restart, `Workspace.ExecLong` grant, M6); row 150 A1.
+- **Next loop work:** row 291 S2c M1 (B9, test-only), then M2–M7 under C1–C8 (executor `codex:gpt-6.2-sol`).
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` ×5 (510k tok); judge Agent `sonnet` (123k tok); $0 metered; codex 38% used of 48.6% allowed.
-- **Flakes seen:** under the full parallel run, surfacepage `TestDecidePageScript` (second fire running) and verifygate `TestKnownPositiveDelegates`/`TestReleaseChangeNotice` failed. All pass alone, and the verifygate pair also passes on pristine dev.
+- **Routing this fire:** planner `codex:gpt-6.2-sol` (279k tok); judge Agent `sonnet` ×2 (157k + 50k tok); $0 metered; codex 38% used of 52.1% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
