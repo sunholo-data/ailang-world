@@ -58,7 +58,15 @@ func TestFollowEnvelopeRejectsMalformedNamespaces(t *testing.T) {
 		"slug":       func(x *FollowIndex) { x.Repos[0].ID = "Bad" },
 		"duplicate":  func(x *FollowIndex) { x.Repos[1].ID = x.Repos[0].ID },
 		"zero":       func(x *FollowIndex) { x.Repos = nil },
-		"five":       func(x *FollowIndex) { x.Repos = append(x.Repos, x.Repos[0], x.Repos[0], x.Repos[0]) },
+		"seventeen": func(x *FollowIndex) {
+			base := x.Repos[0]
+			x.Repos = make([]FollowPartition, MaxFollowRepos+1)
+			for i := range x.Repos {
+				p := base
+				p.ID = fmt.Sprintf("repo-%d", i)
+				x.Repos[i] = p
+			}
+		},
 		"head":       func(x *FollowIndex) { x.Repos[0].Head = strings.Repeat("f", 40) },
 		"v1":         func(x *FollowIndex) { x.Repos[0].Index.Schema = "bad" },
 		"built":      func(x *FollowIndex) { x.Repos[0].BuiltAt = "yesterday" },
@@ -103,6 +111,43 @@ func TestFollowEnvelopeRejectsMalformedNamespaces(t *testing.T) {
 		if _, err := DecodeFollow(raw); err == nil {
 			t.Fatal("unknown field, overlay, trailing or oversized data accepted")
 		}
+	}
+}
+
+func TestFollowEnvelopeAllowsUpToMaxFollowRepos(t *testing.T) {
+	m := Merge{
+		Hash:    strings.Repeat("3", 40),
+		Parents: []string{strings.Repeat("1", 40), strings.Repeat("2", 40)},
+		At:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	ix, err := Build(BuildInput{
+		Merges:  []Merge{m},
+		Bases:   map[string]string{m.Hash: strings.Repeat("1", 40)},
+		BuiltAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Rev:     "dev",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeEnv := func(n int) FollowIndex {
+		parts := make([]FollowPartition, n)
+		for i := 0; i < n; i++ {
+			parts[i] = FollowPartition{
+				ID:        fmt.Sprintf("repo-%d", i),
+				Head:      ix.Source.Head,
+				BuiltAt:   ix.BuiltAt,
+				CheckedAt: ix.BuiltAt,
+				Index:     ix,
+			}
+		}
+		return FollowIndex{Schema: FollowSchema, Generation: "g16", Repos: parts}
+	}
+	if err := ValidateFollow(makeEnv(MaxFollowRepos)); err != nil {
+		t.Fatalf("expected %d partitions to validate, got: %v", MaxFollowRepos, err)
+	}
+	err = ValidateFollow(makeEnv(MaxFollowRepos + 1))
+	if err == nil || !strings.Contains(err.Error(), "1–16 partitions") {
+		t.Fatalf("expected 1–16 partitions refusal for %d repos, got: %v", MaxFollowRepos+1, err)
 	}
 }
 

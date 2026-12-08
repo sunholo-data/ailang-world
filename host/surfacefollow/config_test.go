@@ -2,10 +2,13 @@ package surfacefollow
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/surface"
 )
 
 func TestConfigRefusals(t *testing.T) {
@@ -51,9 +54,13 @@ func TestConfigRefusals(t *testing.T) {
 		{"schema", "schema", func(c map[string]any) { c["schema"] = "secret-token" }},
 		{"unknown", "json", func(c map[string]any) { c["secret-token"] = "secret-token" }},
 		{"zero", "repos", func(c map[string]any) { c["repos"] = []any{} }},
-		{"five", "repos", func(c map[string]any) {
+		{"seventeen", "repos", func(c map[string]any) {
 			r := c["repos"].([]any)
-			c["repos"] = append(r, r[0], r[0], r[0])
+			many := make([]any, 0, surface.MaxFollowRepos+1)
+			for len(many) < surface.MaxFollowRepos+1 {
+				many = append(many, r[0])
+			}
+			c["repos"] = many
 		}},
 	}
 	repoCase := func(name, field string, value any) {
@@ -144,5 +151,58 @@ func TestConfigRefusals(t *testing.T) {
 		_ = os.Chown(path, os.Getuid(), -1)
 	} else {
 		t.Log("foreign-owner fixture unavailable without chown authority; owned() is still enforced")
+	}
+}
+
+func TestConfigAllowsUpToMaxFollowRepos(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	configDir := filepath.Join(root, "operator")
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	repos := make([]any, 0, surface.MaxFollowRepos+1)
+	for i := 0; i < surface.MaxFollowRepos+1; i++ {
+		dir := filepath.Join(home, fmt.Sprintf("repo-%02d", i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		repos = append(repos, map[string]any{
+			"id":      fmt.Sprintf("repo-%02d", i),
+			"repo":    dir,
+			"charter": "charter.md",
+			"branch":  "main",
+			"limit":   100,
+		})
+	}
+	path := filepath.Join(configDir, "follow.json")
+	opts := LoadOptions{Home: home}
+	writeCount := func(n int) {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{"schema": ConfigSchema, "repos": repos[:n]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeCount(surface.MaxFollowRepos)
+	cfg, err := LoadConfig(path, opts)
+	if err != nil {
+		t.Fatalf("expected %d repos to load, got: %v", surface.MaxFollowRepos, err)
+	}
+	if len(cfg.Repos) != surface.MaxFollowRepos {
+		t.Fatalf("got %d repos, want %d", len(cfg.Repos), surface.MaxFollowRepos)
+	}
+
+	writeCount(surface.MaxFollowRepos + 1)
+	_, err = LoadConfig(path, opts)
+	if err == nil || !strings.Contains(err.Error(), "must contain 1–16 repos") {
+		t.Fatalf("expected 1–16 repos refusal for %d repos, got: %v", surface.MaxFollowRepos+1, err)
 	}
 }
