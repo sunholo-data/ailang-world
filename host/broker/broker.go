@@ -187,6 +187,10 @@ func (s *Session) invoke(
 	if s.mode != Replay && IsReservedGrantScope(req.Scope) {
 		return nil, hashref.HashRef{}, fmt.Errorf("broker: reserved scope %q is disabled for live invocation", req.Scope)
 	}
+	return s.invokeResolved(ctx, req, payload)
+}
+
+func (s *Session) invokeResolved(ctx context.Context, req EffectRequest, payload []byte) (result []byte, recordRef hashref.HashRef, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

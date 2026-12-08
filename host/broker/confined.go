@@ -55,6 +55,8 @@ func (s *Session) Bind(m Manifest) (*BoundInvoker, error) {
 	return &BoundInvoker{s: s, declared: m.Declared}, nil
 }
 
+type fileSelectorShapeError struct{ error }
+
 func validateFileSelector(m Manifest) error {
 	hasSelector := m.Access.Scope == worktreeFileScope
 	for _, req := range m.Declared {
@@ -70,11 +72,11 @@ func validateFileSelector(m Manifest) error {
 	case "ailang-delete":
 		effect = EffectWorkspaceDelete
 	default:
-		return fmt.Errorf("broker: file selector is unavailable for transition %q", m.TransitionID)
+		return fileSelectorShapeError{fmt.Errorf("broker: file selector is unavailable for transition %q", m.TransitionID)}
 	}
 	if m.Access != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 0}) ||
 		len(m.Declared) != 1 || m.Declared[0] != (Requirement{Effect: effect, Scope: worktreeFileScope, Cost: 1}) {
-		return fmt.Errorf("broker: invalid file selector requirements for transition %q", m.TransitionID)
+		return fileSelectorShapeError{fmt.Errorf("broker: invalid file selector requirements for transition %q", m.TransitionID)}
 	}
 	return nil
 }
@@ -143,17 +145,41 @@ func (b *BoundInvoker) checkDeclared(req EffectRequest) error {
 // resolveFileSelector checks the original declaration and resolves scope without
 // dispatching. Only live grants can establish the credential's concrete scope.
 func (b *BoundInvoker) resolveFileSelector(req EffectRequest) (EffectRequest, error) {
+	grants := b.s.CapabilitySnapshot(req.Now).grants
+	req, err := b.bindFileSelector(req, grants)
+	if err != nil {
+		return EffectRequest{}, err
+	}
+	if _, decision := decideOver(grants, req, Decide); !decision.Allowed {
+		return EffectRequest{}, fmt.Errorf("broker: file selector %s", decision.Label)
+	}
+	return req, nil
+}
+
+// requestFileSelector stages live dispatch using a detached scope selection.
+// The shared pipeline decides and debits against the current locked ledger.
+func (b *BoundInvoker) requestFileSelector(ctx context.Context, req EffectRequest, payload []byte) ([]byte, hashref.HashRef, error) {
+	if b.s.mode != Live {
+		return nil, hashref.HashRef{}, fmt.Errorf("broker: staged file selector requires a live session")
+	}
+	req, err := b.bindFileSelector(req, b.s.CapabilitySnapshot(req.Now).grants)
+	if err != nil {
+		return nil, hashref.HashRef{}, err
+	}
+	return b.s.invokeResolved(ctx, req, payload)
+}
+
+func (b *BoundInvoker) bindFileSelector(req EffectRequest, grants []Capability) (EffectRequest, error) {
 	if err := b.checkDeclared(req); err != nil {
 		return EffectRequest{}, err
 	}
 	if req.Scope != worktreeFileScope {
 		return EffectRequest{}, fmt.Errorf("broker: expected file selector, got scope %q", req.Scope)
 	}
-	snap := b.s.CapabilitySnapshot(req.Now)
 	access := req
 	access.Cost = 0
 	var scope string
-	for _, grant := range snap.grants {
+	for _, grant := range grants {
 		if !decideFileSelector(grant, access).Allowed {
 			continue
 		}
@@ -166,8 +192,5 @@ func (b *BoundInvoker) resolveFileSelector(req EffectRequest) (EffectRequest, er
 		return EffectRequest{}, fmt.Errorf("broker: no live grant for file selector")
 	}
 	req.Scope = scope
-	if _, decision := decideOver(snap.grants, req, Decide); !decision.Allowed {
-		return EffectRequest{}, fmt.Errorf("broker: file selector %s", decision.Label)
-	}
 	return req, nil
 }
