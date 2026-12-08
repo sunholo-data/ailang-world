@@ -26,6 +26,14 @@ func TestPackageScopedDispatch(t *testing.T) {
 			}
 			f, ctx := newWSFixture(t), boundedTestContext(t)
 			wt, hook, launches := filepath.Join(f.root, ep), filepath.Join(f.base, "tool"), filepath.Join(f.logDir, "launches")
+			// The fixture's ws/EP1 is the same directory as ep1 on a case-insensitive
+			// filesystem but a folded sibling on Linux, where the reservation's ancestor
+			// walk rightly refuses it (entry-spelling). Drop it only when it is distinct.
+			if lo, err := os.Lstat(wt); err != nil {
+				t.Fatal(err)
+			} else if up, err := os.Lstat(filepath.Join(f.root, "EP1")); err == nil && !os.SameFile(lo, up) {
+				ok(os.Remove(filepath.Join(f.root, "EP1")))
+			}
 			quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 			script := "#!/bin/sh\nset -e\nprintf x >> " + quote(launches) + "\nexec " + quote(bin) + " \"$@\"\n"
 			ok(os.WriteFile(hook, []byte(script), 0o700))
