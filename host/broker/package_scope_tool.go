@@ -25,6 +25,30 @@ var packageFileKeys = map[string][]string{
 	"delete": {"op", "path"},
 }
 
+// Execute gives the staged adapter the broker's bounded failure line.
+func (s *packageScopeTool) Execute(ctx context.Context, req EffectRequest, payload []byte) ([]byte, error) {
+	raw, err := s.execute(ctx, req.Effect, payload)
+	if reason, ok := err.(packageScopeRefusal); ok {
+		return nil, &HandlerFailure{Class: FailPackageScopeDenied, Detail: string(reason), Err: err}
+	}
+	if err != nil {
+		return nil, err
+	}
+	reply, err := decodeExecLongObject(raw)
+	var ok *bool
+	if err != nil || json.Unmarshal(reply["ok"], &ok) != nil || ok == nil {
+		return nil, fmt.Errorf("broker: malformed scoped policy-tool reply")
+	}
+	if *ok && reply["refused"] == nil {
+		return raw, nil
+	}
+	var refused string
+	if *ok || len(reply) != 2 || json.Unmarshal(reply["refused"], &refused) != nil || strings.TrimSpace(refused) == "" {
+		return nil, fmt.Errorf("broker: malformed scoped policy-tool reply")
+	}
+	return nil, &HandlerFailure{Class: FailPackageScopeDenied, Detail: "child-refused"}
+}
+
 func (s *packageScopeTool) execute(ctx context.Context, effect string, payload []byte) ([]byte, error) {
 	fields, err := decodeExecLongObject(payload) // Rejects duplicate keys and trailing data.
 	if err != nil {
@@ -44,7 +68,7 @@ func (s *packageScopeTool) execute(ctx context.Context, effect string, payload [
 			return nil, fmt.Errorf("broker: package %s requires string field %q", op, key)
 		}
 	}
-	remainder, err := preflightPackageScope(in)
+	remainder, err := preflightPackageScope(in, op)
 	if err != nil {
 		return nil, err
 	}

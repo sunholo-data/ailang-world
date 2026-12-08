@@ -24,8 +24,8 @@ import (
 
 // TL: the bounding rule.
 func TestFailureLineBoundsAndSanitises(t *testing.T) {
-	if len(failureClasses) != 11 {
-		t.Fatalf("failure classes = %d, want the closed set of 11", len(failureClasses))
+	if len(failureClasses) != 12 {
+		t.Fatalf("failure classes = %d, want the closed set of 12", len(failureClasses))
 	}
 	long := strings.Repeat("é", 300)
 	for _, tc := range []struct{ class, detail, want string }{

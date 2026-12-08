@@ -35,12 +35,11 @@ const (
 
 const packageManifestName = "ailang.toml"
 
-func (r packageScopeRefusal) Error() string { return "PackageScopeDenied: " + string(r) }
+func (r packageScopeRefusal) Error() string { return FailPackageScopeDenied + ": " + string(r) }
 
 // preflightPackageScope checks the path frame against fresh filesystem facts.
-// A missing final entry is a prospective write target. The caller still owns
-// the operation-specific checks.
-func preflightPackageScope(in packageScopePreflightInput) (string, error) {
+// Only write may cross an absent ancestor.
+func preflightPackageScope(in packageScopePreflightInput, op string) (string, error) {
 	if in.moduleRoot != in.worktree || !cleanAbs(in.worktree) {
 		return "", packageModuleRoot
 	}
@@ -80,7 +79,8 @@ func preflightPackageScope(in packageScopePreflightInput) (string, error) {
 		}
 		current = filepath.Join(current, part)
 	}
-	pathErr := walkPackageScopeTarget(root, dir, parts, in.reservedSubroots)
+	pathErr := walkPackageScopeTarget(root, dir, op, parts, in.reservedSubroots, fs.ReadDir)
+	// Match the full remainder, including components that do not exist yet.
 	protected := matchProtected(RebaseProtectedForSandbox(in.protected, dir), remainder)
 	if PackageSourceAllowed(true, protected, pathErr == packageNestedBoundary, pathErr == nil) {
 		return remainder, nil
@@ -91,16 +91,30 @@ func preflightPackageScope(in packageScopePreflightInput) (string, error) {
 	return "", packageProtectedPath
 }
 
-func walkPackageScopeTarget(current, dir string, parts, reservedSubroots []string) error {
+func walkPackageScopeTarget(current, dir, op string, parts, reservedSubroots []string, list func(fs.FS, string) ([]fs.DirEntry, error)) error {
+	missing := false
 	for i, part := range parts {
 		next := filepath.Join(current, part)
-		info, err := os.Lstat(next)
 		final := i == len(parts)-1
-		if err != nil && !(final && os.IsNotExist(err)) {
-			return packageUnverifiedPath
-		}
-		if info != nil && info.Mode()&os.ModeSymlink != 0 {
-			return packageSymlink
+		var info os.FileInfo
+		if !missing {
+			var err error
+			info, err = os.Lstat(next)
+			switch {
+			case os.IsNotExist(err) && (final || op == "write"):
+				spelling := packageExactEntry(os.DirFS(current), part, list, true)
+				if spelling == nil {
+					return packageUnverifiedPath // The entry appeared after Lstat.
+				}
+				if spelling != fs.ErrNotExist {
+					return spelling
+				}
+				missing = true
+			case err != nil:
+				return packageUnverifiedPath
+			case info.Mode()&os.ModeSymlink != 0:
+				return packageSymlink
+			}
 		}
 		dir += "/" + part
 		for _, reserved := range reservedSubroots {
@@ -111,8 +125,8 @@ func walkPackageScopeTarget(current, dir string, parts, reservedSubroots []strin
 		if final && i > 0 && foldProtectedKey(part) == foldProtectedKey(packageManifestName) {
 			return packageNestedBoundary
 		}
-		if final && os.IsNotExist(err) {
-			return nil
+		if missing {
+			continue
 		}
 		if info.IsDir() {
 			// Check the physical directory before exact spelling, so a filesystem
@@ -121,7 +135,7 @@ func walkPackageScopeTarget(current, dir string, parts, reservedSubroots []strin
 				return err
 			}
 		}
-		if err := packageExactEntry(os.DirFS(current), part, fs.ReadDir, false); err != nil {
+		if err := packageExactEntry(os.DirFS(current), part, list, false); err != nil {
 			return err
 		}
 		if (!final && !info.IsDir()) || (final && !info.Mode().IsRegular()) {
