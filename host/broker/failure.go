@@ -38,11 +38,16 @@ const (
 // FailEpisodeContext carries the context tools' fixed refusal reason to MCP.
 const FailEpisodeContext = "episode-context-refusal"
 
+// FailPackageScopeDenied carries a closed scoped file refusal reason.
+const FailPackageScopeDenied = "PackageScopeDenied"
+
 var failureClasses = map[string]bool{
 	FailEpisodeContext: true,
 	FailExecMisrouted:  true, FailExecTools: true, FailExecStackDrift: true, FailExecSettingsDrift: true,
 	FailProjectRoot: true, FailExecCache: true, FailSeedCache: true, FailTimeBudgetSpent: true,
 	FailCleanupIncomplete: true, FailSandboxStart: true,
+
+	FailPackageScopeDenied: true,
 }
 
 // HandlerFailure is a handler error with a class and a detail built from

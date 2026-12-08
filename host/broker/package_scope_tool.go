@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 // packageScopeTool stages one trusted package binding and its private policy and
@@ -17,12 +19,59 @@ type packageScopeTool struct {
 	config  AilangToolConfig
 	mu      sync.Mutex
 	handler *AilangToolHandler
+	prepare func() error
+}
+
+// StagedPackageFileTool caches verified child configuration for one package.
+type StagedPackageFileTool struct {
+	Config  AilangToolConfig
+	Prepare func() error
+	mu      sync.Mutex
+	handler *AilangToolHandler
+}
+
+// Execute preflights an admitted mutation using the current durable reservation.
+func (s *StagedPackageFileTool) Execute(ctx context.Context, req EffectRequest, body []byte, worktree, moduleRoot string,
+	row store.PackageReservation, subroots, protected []string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tool := packageScopeTool{config: s.Config, prepare: s.Prepare, handler: s.handler, binding: packageScopePreflightInput{
+		worktree: worktree, moduleRoot: moduleRoot, scope: row.Scope, reservedSubroots: subroots, protected: protected,
+		parentIdentity: packageFileIdentity{row.ParentDev, row.ParentIno}, rootIdentity: packageFileIdentity{row.RootDev, row.RootIno},
+	}}
+	out, err := tool.Execute(ctx, req, body)
+	s.handler = tool.handler
+	return out, err
 }
 
 var packageFileKeys = map[string][]string{
 	"write":  {"op", "path", "content"},
 	"edit":   {"op", "path", "old_text", "new_text"},
 	"delete": {"op", "path"},
+}
+
+// Execute gives the staged adapter the broker's bounded failure line.
+func (s *packageScopeTool) Execute(ctx context.Context, req EffectRequest, payload []byte) ([]byte, error) {
+	raw, err := s.execute(ctx, req.Effect, payload)
+	if reason, ok := err.(packageScopeRefusal); ok {
+		return nil, &HandlerFailure{Class: FailPackageScopeDenied, Detail: string(reason), Err: err}
+	}
+	if err != nil {
+		return nil, err
+	}
+	reply, err := decodeExecLongObject(raw)
+	var ok *bool
+	if err != nil || json.Unmarshal(reply["ok"], &ok) != nil || ok == nil {
+		return nil, fmt.Errorf("broker: malformed scoped policy-tool reply")
+	}
+	if *ok && reply["refused"] == nil {
+		return raw, nil
+	}
+	var refused string
+	if *ok || len(reply) != 2 || json.Unmarshal(reply["refused"], &refused) != nil || strings.TrimSpace(refused) == "" {
+		return nil, fmt.Errorf("broker: malformed scoped policy-tool reply")
+	}
+	return nil, &HandlerFailure{Class: FailPackageScopeDenied, Detail: "child-refused"}
 }
 
 func (s *packageScopeTool) execute(ctx context.Context, effect string, payload []byte) ([]byte, error) {
@@ -44,7 +93,7 @@ func (s *packageScopeTool) execute(ctx context.Context, effect string, payload [
 			return nil, fmt.Errorf("broker: package %s requires string field %q", op, key)
 		}
 	}
-	remainder, err := preflightPackageScope(in)
+	remainder, err := preflightPackageScope(in, op)
 	if err != nil {
 		return nil, err
 	}
@@ -60,9 +109,6 @@ func (s *packageScopeTool) execute(ctx context.Context, effect string, payload [
 func (s *packageScopeTool) scopedHandler(ctx context.Context) (*AilangToolHandler, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.handler != nil {
-		return s.handler, nil
-	}
 	dir := strings.TrimPrefix(s.binding.scope, "package:")
 	cfg := s.config
 	cfg.Root = filepath.Join(s.binding.worktree, filepath.FromSlash(dir))
@@ -71,6 +117,14 @@ func (s *packageScopeTool) scopedHandler(ctx context.Context) (*AilangToolHandle
 		if err := CheckPolicyOutsideRoot(path, s.binding.worktree); err != nil {
 			return nil, err
 		}
+	}
+	if s.prepare != nil {
+		if err := s.prepare(); err != nil {
+			return nil, err
+		}
+	}
+	if s.handler != nil && s.handler.root == cfg.Root && slices.Equal(s.handler.protected, cfg.Protected) {
+		return s.handler, nil
 	}
 	policy, err := RenderEpisodePolicy(cfg.Root, cfg.Protected)
 	if err != nil {

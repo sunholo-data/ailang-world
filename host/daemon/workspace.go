@@ -123,6 +123,8 @@ type workspaceTools struct {
 	handler     map[string]episodeTool  // episode id -> constructed handler
 	ailangBuild map[string]*ailangBuild // episode id -> the build in flight
 
+	packageTools sync.Map // package binding digest -> *broker.StagedPackageFileTool
+
 	// execMu guards execH only. It is never held with mu, so exec
 	// construction never waits behind an AILANG build (row 152).
 	execMu sync.Mutex

@@ -193,7 +193,11 @@ func TestPackageMintTransaction(t *testing.T) {
 				must(os.Mkdir(parent, 0700))
 				token, id, row, err := mintPackageWorker(ctx, approvedPackageMint{episode, root, root, review},
 					ProfileBinding{}, []broker.Capability{g}, 10, now, deliver, lock)
-				refused(token, id, row, err, "approved package review changed")
+				const want = "authority: approved package review changed"
+				if err != nil && err.Error() != want {
+					t.Fatalf("want exact authority refusal %q, got %v", want, err)
+				}
+				refused(token, id, row, err, want)
 				entries, err := os.ReadDir(parent + "-old")
 				must(err)
 				if len(entries) != 0 {

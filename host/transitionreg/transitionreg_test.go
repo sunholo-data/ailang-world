@@ -838,6 +838,8 @@ func validRevision(entries ...Descriptor) Revision {
 	return Revision{SemanticID: SemanticIDV1, InterfaceHash: InterfaceHashV1, Revision: 1, Entries: entries}
 }
 
+const descriptorGolden = `{"entries":[{"access":{"cost":1,"effect":"read","scope":"world"},"declaredEffects":[{"cost":1,"effect":"read","scope":"world"}],"description":"test","id":"tools.echo","inputSchema":{"a":"<&é","z":1},"interpreter":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","outputSchema":{"array":[3,2,1],"n":0},"semanticsEpoch":1,"title":"Echo","transitionFn":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"interfaceHash":"sha256:743f39f470bf354ebab0ab196598b5ba72db80463d833325cb7672249d4734ac","parent":"","revision":1,"semanticID":"world/transition-registry/v1"}`
+
 func TestCodecGoldenRoundTrip(t *testing.T) {
 	const wantInterface = "sha256:743f39f470bf354ebab0ab196598b5ba72db80463d833325cb7672249d4734ac"
 	if InterfaceHashV1.String() != wantInterface {
@@ -856,7 +858,6 @@ func TestCodecGoldenRoundTrip(t *testing.T) {
 	d := validDescriptor()
 	d.InputSchema, _ = canonicalSchema([]byte(`{"z":1.0,"a":"<&é"}`))
 	d.OutputSchema, _ = canonicalSchema([]byte(`{"n":-0,"array":[3,2,1]}`))
-	const descriptorGolden = `{"entries":[{"access":{"cost":1,"effect":"read","scope":"world"},"declaredEffects":[{"cost":1,"effect":"read","scope":"world"}],"description":"test","id":"tools.echo","inputSchema":{"a":"<&é","z":1},"interpreter":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","outputSchema":{"array":[3,2,1],"n":0},"semanticsEpoch":1,"title":"Echo","transitionFn":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"interfaceHash":"sha256:743f39f470bf354ebab0ab196598b5ba72db80463d833325cb7672249d4734ac","parent":"","revision":1,"semanticID":"world/transition-registry/v1"}`
 	got, err := EncodeRevision(validRevision(d))
 	if err != nil {
 		t.Fatal(err)
@@ -887,6 +888,17 @@ func TestCodecGoldenRoundTrip(t *testing.T) {
 	nfd, _ := canonicalSchema([]byte("{\"s\":\"e\u0301\"}"))
 	if bytes.Equal(nfc, nfd) {
 		t.Fatal("NFC and NFD strings were normalized together")
+	}
+}
+
+func TestDecodeRevisionCanonical(t *testing.T) {
+	r, err := DecodeRevision([]byte(descriptorGolden))
+	if err != nil || len(r.Entries) != 1 || r.Entries[0].Access != (EffectRequirement{Effect: "read", Scope: "world", Cost: 1}) {
+		t.Fatalf("decode canonical golden: entries %+v, error %v", r.Entries, err)
+	}
+	out, err := EncodeRevision(r)
+	if err != nil || string(out) != descriptorGolden {
+		t.Fatalf("canonical re-encode: bytes %s, error %v", out, err)
 	}
 }
 

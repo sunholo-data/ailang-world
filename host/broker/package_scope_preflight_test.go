@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -42,7 +43,7 @@ func TestPackageScopeVetoes(t *testing.T) {
 	}
 	check := func(t *testing.T, in packageScopePreflightInput, want string, wantErr error) {
 		t.Helper()
-		if got, err := preflightPackageScope(in); got != want || err != wantErr {
+		if got, err := preflightPackageScope(in, "write"); got != want || err != wantErr {
 			t.Fatalf("preflight(%q) = %q, %v, want %q, %v", in.requestPath, got, err, want, wantErr)
 		}
 	}
@@ -217,12 +218,45 @@ func TestPackageScopeVetoes(t *testing.T) {
 	t.Run("entry-spelling", func(t *testing.T) {
 		in := in
 		in.requestPath = dir + "/sub/File.ail"
-		_, err := os.Lstat(filepath.Join(root, "sub/File.ail"))
-		if os.IsNotExist(err) {
-			check(t, in, "sub/File.ail", nil)
-		} else {
-			must(t, err)
-			check(t, in, "", packageEntrySpelling)
+		check(t, in, "", packageEntrySpelling)
+	})
+	t.Run("missing-suffix-veto", func(t *testing.T) {
+		in := in
+		in.reservedSubroots = []string{dir + "/MISSING/ReSeRvEd"}
+		for _, rel := range []string{"missing/reserved/x.ail", "missing/inner/AILANG.TOML"} {
+			in.requestPath = dir + "/" + rel
+			if got, err := preflightPackageScope(in, "write"); got != "" || err != packageNestedBoundary {
+				t.Errorf("missing suffix %q: got %q, %v, want nested-package", rel, got, err)
+			}
+		}
+		if !absent(filepath.Join(root, "missing")) {
+			t.Fatal("vetoed suffix appeared")
+		}
+	})
+	t.Run("missing-suffix-fold", func(t *testing.T) {
+		// Supply a folded competitor for the absent first entry via the listing.
+		list := func(fs.FS, string) ([]fs.DirEntry, error) { return os.ReadDir(filepath.Join(root, "sub")) }
+		err := walkPackageScopeTarget(root, dir, "write", []string{"FILE.ail", "x.ail"}, nil, list)
+		if err != packageEntrySpelling || !absent(filepath.Join(root, "FILE.ail")) {
+			t.Fatalf("absent ancestor with a folded competitor: got %v, want entry-spelling with no creation", err)
+		}
+	})
+	t.Run("missing-suffix-protected", func(t *testing.T) {
+		in := in
+		in.requestPath = dir + "/missing/deep/x.ail"
+		in.protected = []string{"PACKAGES/SAN/MISSING/**"}
+		check(t, in, "", packageProtectedPath)
+		if !absent(filepath.Join(root, "missing")) {
+			t.Fatal("protected suffix appeared")
+		}
+	})
+	t.Run("edit-delete-missing-parent", func(t *testing.T) {
+		in := in
+		in.requestPath = dir + "/missing/deep/x.ail"
+		for _, op := range []string{"edit", "delete"} {
+			if got, err := preflightPackageScope(in, op); got != "" || err != packageUnverifiedPath || !absent(filepath.Join(root, "missing")) {
+				t.Errorf("%s crossed a missing parent: got %q, %v, want unverified-path with no creation", op, got, err)
+			}
 		}
 	})
 	for _, row := range []struct {
@@ -237,7 +271,7 @@ func TestPackageScopeVetoes(t *testing.T) {
 		{"outside-prefix", "packages/san-extra/x", "", packagePathPrefix},
 		{"bare-root", dir, "", packagePathPrefix},
 		{"empty-remainder", dir + "/", "", packagePathPrefix},
-		{"missing-intermediate", dir + "/missing/new.ail", "", packageUnverifiedPath},
+		{"missing-intermediate", dir + "/missing/new.ail", "missing/new.ail", nil},
 		{"backslash-component", dir + "/sub\\file.ail", "", packagePathSyntax},
 		{"colon-component", dir + "/sub/a:b.ail", "", packagePathSyntax},
 		{"nul-component", dir + "/sub/a\x00.ail", "", packagePathSyntax},

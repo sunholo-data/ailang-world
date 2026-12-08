@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 func trackPackageToolLaunches(t *testing.T, base, bin string) (hook, launches string) {
@@ -114,6 +116,72 @@ func TestPackageScopedFileOps(t *testing.T) {
 		reply(t, run(t, s, EffectWorkspaceDelete, remove), "")
 		requireAbsent(t, target)
 	})
+	t.Run("first-write-with-missing-suffix", func(t *testing.T) {
+		base, wt := pinnedSandbox(t, "wt", "packages/placeholder")
+		root := filepath.Join(wt, dir)
+		requireAbsent(t, root)
+		review, err := ReviewPackageReservation(wt, "package:"+dir, wt)
+		must(t, err)
+		row, cleanup, err := review.Create()
+		must(t, err)
+		if cleanup == nil {
+			t.Fatal("reservation did not create a fresh leaf")
+		}
+		requireAbsent(t, filepath.Join(root, "src"))
+		hook, launches := trackPackageToolLaunches(t, base, bin)
+		s := &packageScopeTool{
+			binding: packageScopePreflightInput{worktree: wt, moduleRoot: wt, scope: row.Scope,
+				parentIdentity: packageFileIdentity{row.ParentDev, row.ParentIno}, rootIdentity: packageFileIdentity{row.RootDev, row.RootIno}},
+			config: AilangToolConfig{Bin: hook, BinRef: ref, PolicyPath: filepath.Join(base, "policy.toml"), CacheDir: filepath.Join(base, "cache")},
+		}
+		raw, err := s.execute(boundedTestContext(t), EffectWorkspaceWrite, []byte(strings.Replace(write, "ok.ail", "src/x.ail", 1)))
+		if err != nil {
+			t.Fatalf("first Write to src/x.ail in a fresh reservation failed: %v", err)
+		}
+		reply(t, raw, "")
+		requireAbsent(t, filepath.Join(root, "packages"))
+		requireAbsent(t, filepath.Join(wt, "src"))
+		for _, path := range []string{filepath.Join(root, "src"), filepath.Join(root, "src/x.ail")} {
+			entries, err := os.ReadDir(filepath.Dir(path))
+			must(t, err)
+			if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+				t.Fatalf("first Write should add only %s to its parent, got %v", filepath.Base(path), entries)
+			}
+		}
+		if got, n := string(mustRead(t, filepath.Join(root, "src/x.ail"))), len(mustRead(t, launches)); got != "X\n" || n != 2 {
+			t.Fatalf("first Write left content %q and %d launches, want X and exactly one summary and Write", got, n)
+		}
+	})
+	t.Run("typed-refusal", func(t *testing.T) {
+		s, root, launches := fixture(t)
+		s.binding.protected = []string{dir + "/sub/**", dir + "/missing/**"}
+		ctx, st := boundedTestContext(t), openTestStore(t)
+		effect, scope := EffectWorkspaceWrite, s.binding.scope
+		const episode = "scope-denied"
+		session := NewSession(st, episode, []Capability{{effect, scope, 20, 2}}, Registry{effect: s})
+		target := filepath.Join(root, "sub/x.ail")
+		before, err := os.Lstat(target)
+		must(t, err)
+		out, recordRef, err := session.invokeResolved(ctx, EffectRequest{effect, scope, 1, 10}, []byte(strings.Replace(write, "ok.ail", "sub/x.ail", 1)))
+		obj, found, readErr := st.GetObject(ctx, recordRef)
+		rec, decodeErr := DecodeRecord(obj.Payload)
+		const want = "PackageScopeDenied: protected-path"
+		var failed *EffectFailedError
+		if !errors.As(err, &failed) || failed.Reason != want || !errors.Is(err, packageProtectedPath) ||
+			readErr != nil || !found || decodeErr != nil || !rec.Allowed || !rec.Failed || rec.Failure != want || out != nil {
+			t.Fatalf("scoped refusal must record %q: record=%+v, decode=%v, read=%v, invoke=%v", want, rec, decodeErr, readErr, err)
+		}
+		spend, err := st.EffectSpend(ctx, episode)
+		if err != nil || len(spend) != 1 || spend[store.EffectKey{Effect: effect, Scope: scope}] != 1 || rec.BudgetBefore != 2 || rec.BudgetAfter != 1 {
+			t.Fatalf("scoped refusal must keep one debit: spend=%v, record=%+v, err=%v", spend, rec, err)
+		}
+		denied(t, s, launches, effect, strings.Replace(write, "ok.ail", "missing/deep/x.ail", 1), packageProtectedPath, 0)
+		requireAbsent(t, filepath.Join(root, "missing"))
+		after, err := os.Lstat(target)
+		if err != nil || !os.SameFile(before, after) || string(mustRead(t, target)) != "XX\n" {
+			t.Fatalf("typed refusal changed the protected file: %v", err)
+		}
+	})
 	t.Run("root", func(t *testing.T) {
 		s, root, _ := fixture(t)
 		reply(t, run(t, s, EffectWorkspaceWrite, write), "")
@@ -142,6 +210,17 @@ func TestPackageScopedFileOps(t *testing.T) {
 		requireAbsent(t, control)
 		if n := len(mustRead(t, launches)); n != 2 {
 			t.Fatalf("regular Delete launched %d children, want summary and Delete", n)
+		}
+	})
+	t.Run("delete-final-directory", func(t *testing.T) {
+		s, root, launches := fixture(t)
+		target := filepath.Join(root, "sub")
+		before, err := os.Stat(target)
+		must(t, err)
+		denied(t, s, launches, EffectWorkspaceDelete, strings.Replace(remove, "ok.ail", "sub", 1), packageUnverifiedPath, 0)
+		after, err := os.Lstat(target)
+		if err != nil || !after.IsDir() || !os.SameFile(before, after) || string(mustRead(t, filepath.Join(target, "x.ail"))) != "XX\n" {
+			t.Fatalf("refusal changed the final directory or its sentinel: %v", err)
 		}
 	})
 	t.Run("cached-then-changed", func(t *testing.T) {
@@ -178,13 +257,30 @@ func TestPackageScopedFileOps(t *testing.T) {
 		}
 	})
 	t.Run("child-reply", func(t *testing.T) {
-		s, root, _ := fixture(t)
+		s, root, launches := fixture(t)
 		alias := filepath.Join(root, "hard.ail")
 		must(t, os.Link(filepath.Join(s.binding.worktree, "packages/san-extra/x.ail"), alias))
 		observe(t, alias)
 		reply(t, run(t, s, EffectWorkspaceWrite, strings.Replace(write, "ok.ail", "hard.ail", 1)), "more than one hard link")
 		reply(t, run(t, s, EffectWorkspaceWrite, `{"op":"write","path":"packages/san/sub/x.ail","content":"`+strings.Repeat("x", (8<<20)+1)+`"}`), "transfer cap")
 		reply(t, run(t, s, EffectWorkspaceWrite, `{"op":"edit","path":"packages/san/sub/x.ail","old_text":"X","new_text":"Y"}`), "occurs 2 times")
+		out, err := s.Execute(boundedTestContext(t), EffectRequest{Effect: EffectWorkspaceWrite}, []byte(strings.Replace(write, "ok.ail", "hard.ail", 1)))
+		var classified *HandlerFailure
+		if out != nil || !errors.As(err, &classified) || classified.Line() != "PackageScopeDenied: child-refused" || len(mustRead(t, launches)) != 5 {
+			t.Fatalf("child filesystem refusal = %q, %v, launches %q, want fixed reason after child execution", out, err, mustRead(t, launches))
+		}
+		req := EffectRequest{Effect: EffectWorkspaceWrite, Scope: s.binding.scope}
+		mustWrite(t, s.config.Bin, "#!/bin/sh\nprintf '%s' '{\"ok\":false}'\n")
+		out, err = s.Execute(boundedTestContext(t), req, []byte(write))
+		if out != nil || err == nil || err.Error() != "broker: malformed scoped policy-tool reply" || errors.As(err, &classified) {
+			t.Fatalf("malformed child reply = %q, %v, want a distinct reply error", out, err)
+		}
+		must(t, os.Chmod(s.config.Bin, 0o600))
+		out, err = s.Execute(boundedTestContext(t), req, []byte(write))
+		if out != nil || !errors.Is(err, os.ErrPermission) || errors.As(err, &classified) {
+			t.Fatalf("child launch failure = %q, %v, want a distinct launch error", out, err)
+		}
+		requireAbsent(t, filepath.Join(root, "ok.ail"))
 	})
 }
 

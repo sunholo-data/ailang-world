@@ -281,6 +281,21 @@ func (r *StoreReader) Publish(ctx context.Context, expectedHead hashref.HashRef,
 }
 
 func (d Descriptor) Validate() error {
+	return d.validate(false)
+}
+
+func (d Descriptor) validateStagedDescriptor() error {
+	if err := d.validate(true); err != nil {
+		return err
+	}
+	return broker.ValidateManifest(broker.Manifest{
+		TransitionID: d.ID,
+		Access:       requirementOf(d.Access),
+		Declared:     requirementsOf(d.DeclaredEffects),
+	})
+}
+
+func (d Descriptor) validate(staged bool) error {
 	if err := validateID(d.ID); err != nil {
 		return fmt.Errorf("descriptor ID: %w", err)
 	}
@@ -307,12 +322,12 @@ func (d Descriptor) Validate() error {
 	if !bytes.Equal(out, d.OutputSchema) {
 		return errors.New("output schema is not canonical")
 	}
-	if err := validateRequirement(d.Access); err != nil {
+	if err := validateRequirement(d.Access, staged); err != nil {
 		return fmt.Errorf("access: %w", err)
 	}
 	seen := map[EffectRequirement]struct{}{}
 	for _, e := range d.DeclaredEffects {
-		if err := validateRequirement(e); err != nil {
+		if err := validateRequirement(e, staged); err != nil {
 			return fmt.Errorf("declared effect: %w", err)
 		}
 		if _, ok := seen[e]; ok {
@@ -322,12 +337,11 @@ func (d Descriptor) Validate() error {
 	}
 	return nil
 }
-func validateRequirement(e EffectRequirement) error {
+func validateRequirement(e EffectRequirement, staged bool) error {
 	if e.Cost < 0 {
 		return errors.New("cost is negative")
 	}
-	// S1 staging. S2 enables the file selector for the built-in descriptor shape.
-	if broker.IsReservedGrantScope(e.Scope) {
+	if broker.IsReservedGrantScope(e.Scope) && (!staged || e.Scope != "worktree-file") {
 		return fmt.Errorf("reserved scope %q is disabled in live descriptors", e.Scope)
 	}
 	return nil
