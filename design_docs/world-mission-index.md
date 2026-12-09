@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 503 | 2026-12-09 | row 273 `w-agent-world-context-and-messages` Phase 3 design landed (PR #930): new doc `w-agent-messages-read-and-draft` r0→r2 under D-WORLD-142 = A... |
 | 502 | 2026-12-09 | row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorum... |
 | 501 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1c landed (PR #919): daemon MCP/A2A worker route helpers, sibling read evidence through the live handler, re... |
 | 500 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1b landed (PR #917): E1 applied first (a named pre-switch test per D1b file group, in the runner's `prep` le... |
