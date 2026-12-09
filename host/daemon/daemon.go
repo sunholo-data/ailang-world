@@ -450,8 +450,9 @@ type Daemon struct {
 	presetsDir          string
 	allowanceChallenges allowanceChallengeStore
 	uiErrors            surfaceUIErrorLog
-	episodeLauncher     func(episodeLaunchExec) error
-	schedules           *schedule.Store
+	episodeLauncher         func(episodeLaunchExec) error
+	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
+	schedules               *schedule.Store
 	schedulerMu         sync.Mutex
 	schedulerCancel     context.CancelFunc
 	schedulerDone       chan struct{}

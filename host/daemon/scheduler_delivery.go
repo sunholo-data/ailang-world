@@ -1,0 +1,417 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/schedule"
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
+	"github.com/sunholo-data/ailang-world/host/worktree"
+)
+
+type schedulerDeliveryResult struct {
+	CommitSHA   string
+	Status      string
+	PRNumber    int
+	PRURL       string
+	Note        string
+	NeedsReview bool
+}
+
+func effectiveBranchMode(spec approval.ScheduleSpec) string {
+	if strings.TrimSpace(spec.BranchMode) == "" {
+		return approval.BranchModeFresh
+	}
+	return spec.BranchMode
+}
+
+func effectiveDeliveryMode(spec approval.ScheduleSpec) string {
+	if strings.TrimSpace(spec.DeliveryMode) == "" {
+		return approval.DeliveryModeWorktreeOnly
+	}
+	return spec.DeliveryMode
+}
+
+func missionBranchForSpec(spec approval.ScheduleSpec) string {
+	if b := strings.TrimSpace(spec.MissionBranch); b != "" {
+		return b
+	}
+	return "world/mission/" + spec.ID
+}
+
+func shortCommitSHA(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
+
+func (d *Daemon) presetRepoAndBase(preset string) (repoDir, baseBranch string) {
+	if d == nil || d.presetsDir == "" || !isValidLaunchPresetName(preset) {
+		return "", ""
+	}
+	absPresetsDir, err := filepath.Abs(d.presetsDir)
+	if err != nil {
+		return "", ""
+	}
+	presetPath := filepath.Join(absPresetsDir, preset+".json")
+	rel, err := filepath.Rel(absPresetsDir, presetPath)
+	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
+		return "", ""
+	}
+	raw, err := os.ReadFile(presetPath)
+	if err != nil {
+		return "", ""
+	}
+	var parsed struct {
+		Repo string `json:"repo"`
+		Base string `json:"base"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", ""
+	}
+	repoDir = strings.TrimSpace(parsed.Repo)
+	if strings.HasPrefix(repoDir, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			repoDir = filepath.Join(home, repoDir[2:])
+		}
+	}
+	return repoDir, strings.TrimSpace(parsed.Base)
+}
+
+// missionBranchExists reports whether missionBranch already exists in the
+// preset's repository (so `branch_mode: "continue"` should pass `--branch` on
+// the next launch). When no local git repo is configured (e.g. in pure unit
+// tests), it falls back to whether a prior mission commit was recorded.
+func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleRecord, missionBranch string) bool {
+	repoDir, _ := d.presetRepoAndBase(rec.Spec.Preset)
+	if repoDir != "" {
+		if _, err := os.Stat(repoDir); err == nil {
+			_, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch})
+			return err == nil
+		}
+	}
+	return strings.TrimSpace(rec.LastMissionCommit) != ""
+}
+
+func (d *Daemon) runSchedulerDelivery(ctx context.Context, rec schedule.ScheduleRecord, episodeID string, now time.Time) (schedulerDeliveryResult, error) {
+	if d.schedulerDeliveryRunner != nil {
+		return d.schedulerDeliveryRunner(ctx, rec, episodeID, now)
+	}
+	return d.defaultSchedulerDeliveryRunner(ctx, rec, episodeID, now)
+}
+
+func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedule.ScheduleRecord, episodeID string, _ time.Time) (schedulerDeliveryResult, error) {
+	wtDir := d.episodeWorktreeDir(episodeID)
+	if wtDir == "" {
+		return schedulerDeliveryResult{Status: approval.DeliveryModeWorktreeOnly, Note: "workspace root not configured"}, nil
+	}
+	info, err := os.Stat(wtDir)
+	if err != nil || !info.IsDir() {
+		return schedulerDeliveryResult{Status: approval.DeliveryModeWorktreeOnly, Note: "episode worktree not found on disk"}, nil
+	}
+
+	branchMode := effectiveBranchMode(rec.Spec)
+	deliveryMode := effectiveDeliveryMode(rec.Spec)
+	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)
+
+	// Stage and commit any dirty worktree changes with a World-Provenance trailer.
+	statusOut, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "status", "--porcelain"})
+	if err != nil {
+		return schedulerDeliveryResult{}, fmt.Errorf("git status: %w", err)
+	}
+	if strings.TrimSpace(statusOut) != "" {
+		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "add", "-A"}); err != nil {
+			return schedulerDeliveryResult{}, fmt.Errorf("git add: %w", err)
+		}
+		commitMsg := fmt.Sprintf(
+			"mission(%s): episode %s\n\nWorld-Provenance: schedule=%s episode=%s preset=%s\n",
+			rec.Spec.ID, episodeID, rec.Spec.ID, episodeID, rec.Spec.Preset,
+		)
+		if _, err := worktree.Output(ctx, "git", []string{
+			"-C", wtDir,
+			"-c", "core.fsmonitor=false",
+			"-c", "core.hooksPath=/dev/null",
+			"-c", "user.name=AILANG World Scheduler",
+			"-c", "user.email=ailang-world@invalid",
+			"commit", "-m", commitMsg,
+		}); err != nil {
+			return schedulerDeliveryResult{}, fmt.Errorf("git commit: %w", err)
+		}
+	}
+
+	headOut, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "rev-parse", "HEAD"})
+	if err != nil {
+		return schedulerDeliveryResult{}, fmt.Errorf("git rev-parse HEAD: %w", err)
+	}
+	headSHA := strings.TrimSpace(headOut)
+
+	pushBranch := ""
+	if branchMode == approval.BranchModeContinue {
+		missionBranch := missionBranchForSpec(rec.Spec)
+		// Detach HEAD if this worktree currently holds missionBranch so the next
+		// scheduled episode can check out --branch <missionBranch> cleanly.
+		if curRef, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "symbolic-ref", "--short", "HEAD"}); err == nil {
+			if strings.TrimSpace(curRef) == missionBranch {
+				if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "checkout", "--detach", "HEAD"}); err != nil {
+					return schedulerDeliveryResult{CommitSHA: headSHA}, fmt.Errorf("git checkout --detach: %w", err)
+				}
+			}
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "update-ref", "refs/heads/" + missionBranch, headSHA}); err != nil {
+			return schedulerDeliveryResult{CommitSHA: headSHA}, fmt.Errorf("git update-ref %s: %w", missionBranch, err)
+		}
+		pushBranch = missionBranch
+		if deliveryMode == approval.DeliveryModeWorktreeOnly {
+			return schedulerDeliveryResult{
+				CommitSHA: headSHA,
+				Status:    "chained",
+				Note:      fmt.Sprintf("advanced %s to %s", missionBranch, shortCommitSHA(headSHA)),
+			}, nil
+		}
+	}
+
+	if deliveryMode == approval.DeliveryModeWorktreeOnly {
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    approval.DeliveryModeWorktreeOnly,
+			Note:      "changes retained in episode worktree",
+		}, nil
+	}
+
+	if pushBranch == "" {
+		if curRef, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "symbolic-ref", "--short", "HEAD"}); err == nil && strings.TrimSpace(curRef) != "" {
+			pushBranch = strings.TrimSpace(curRef)
+		} else {
+			pushBranch = "world/" + episodeID
+		}
+	}
+
+	// Push commit to origin via the scrubbed worktree.Output site.
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", wtDir,
+		"-c", "core.hooksPath=/dev/null",
+		"push", "-u", "origin", headSHA + ":refs/heads/" + pushBranch,
+	}); err != nil {
+		return schedulerDeliveryResult{CommitSHA: headSHA}, fmt.Errorf("git push %s: %w", pushBranch, err)
+	}
+
+	// Open or reuse an open PR for pushBranch via the scrubbed toolprobe site.
+	prNum, prURL, err := ensureScheduledPR(ctx, wtDir, rec.Spec, episodeID, pushBranch, baseBranch, deliveryMode == approval.DeliveryModeAutoDraftPR)
+	if err != nil {
+		return schedulerDeliveryResult{CommitSHA: headSHA}, err
+	}
+
+	if deliveryMode == approval.DeliveryModeAutoDraftPR {
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "draft_pr",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("draft PR #%d updated on %s", prNum, pushBranch),
+		}, nil
+	}
+
+	// deliveryMode == approval.DeliveryModeAutoMergeOnGreen
+	if !rec.Spec.AllowAutonomous {
+		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        "auto_merge_on_green_ci requires allow_autonomous=true",
+			NeedsReview: true,
+		}, nil
+	}
+
+	changedFiles, changedLines, err := diffStatsAgainstBase(ctx, wtDir, baseBranch, headSHA)
+	if err != nil {
+		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        fmt.Sprintf("could not compute diff stats: %v", err),
+			NeedsReview: true,
+		}, nil
+	}
+
+	ciGreen := checkPRChecksGreen(ctx, wtDir, prNum)
+	guardrails := rec.Spec.DeliveryGuardrails
+	guardrails.RequireGreenCI = true
+	if allowed, reason := approval.EvaluateDeliveryGuardrails(guardrails, changedFiles, changedLines, ciGreen); !allowed {
+		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        reason,
+			NeedsReview: true,
+		}, nil
+	}
+
+	if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
+		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        fmt.Sprintf("gh pr merge failed: %v", err),
+			NeedsReview: true,
+		}, nil
+	}
+
+	// Best-effort fast-forward local base branch after squash-merge.
+	if repoDir != "" && baseBranch != "" {
+		_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+		_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
+	}
+
+	return schedulerDeliveryResult{
+		CommitSHA: headSHA,
+		Status:    "merged",
+		PRNumber:  prNum,
+		PRURL:     prURL,
+		Note:      fmt.Sprintf("squash-merged PR #%d on green CI", prNum),
+	}, nil
+}
+
+func ensureScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
+	listOut, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "list", "--head", pushBranch, "--state", "open", "--json", "number,url")
+	if err == nil {
+		var existing []struct {
+			Number int    `json:"number"`
+			URL    string `json:"url"`
+		}
+		if json.Unmarshal(listOut, &existing) == nil && len(existing) > 0 && existing[0].Number > 0 {
+			return existing[0].Number, existing[0].URL, nil
+		}
+	}
+
+	title := fmt.Sprintf("mission(%s): %s", spec.ID, spec.Name)
+	body := fmt.Sprintf("Automated scheduled delivery for `%s` (episode `%s`, preset `%s`).\n\nWorld-Provenance: schedule=%s episode=%s\n",
+		spec.ID, episodeID, spec.Preset, spec.ID, episodeID)
+	args := []string{"pr", "create", "--head", pushBranch, "--title", title, "--body", body}
+	if baseBranch != "" {
+		args = append(args, "--base", baseBranch)
+	}
+	if draft {
+		args = append(args, "--draft")
+	}
+	createOut, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), args...)
+	if err != nil {
+		return 0, "", fmt.Errorf("gh pr create: %w", err)
+	}
+	prURL := strings.TrimSpace(string(createOut))
+	prNum := parsePRNumberFromURL(prURL)
+	return prNum, prURL, nil
+}
+
+func parsePRNumberFromURL(prURL string) int {
+	trimmed := strings.TrimRight(strings.TrimSpace(prURL), "/")
+	idx := strings.LastIndex(trimmed, "/")
+	if idx < 0 || idx+1 >= len(trimmed) {
+		return 0
+	}
+	n, err := strconv.Atoi(trimmed[idx+1:])
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func diffStatsAgainstBase(ctx context.Context, wtDir, baseBranch, headSHA string) ([]string, int, error) {
+	baseRef := baseBranch
+	if baseRef == "" {
+		baseRef = "HEAD~1"
+	} else {
+		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "rev-parse", "--verify", "origin/" + baseBranch}); err == nil {
+			baseRef = "origin/" + baseBranch
+		}
+	}
+	out, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "diff", "--numstat", baseRef + "..." + headSHA})
+	if err != nil {
+		out, err = worktree.Output(ctx, "git", []string{"-C", wtDir, "diff", "--numstat", "HEAD~1", headSHA})
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return parseNumstat(out)
+}
+
+func parseNumstat(out string) ([]string, int, error) {
+	var files []string
+	totalLines := 0
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		if parts[0] != "-" {
+			if n, err := strconv.Atoi(parts[0]); err == nil && n > 0 {
+				totalLines += n
+			}
+		}
+		if parts[1] != "-" {
+			if n, err := strconv.Atoi(parts[1]); err == nil && n > 0 {
+				totalLines += n
+			}
+		}
+		files = append(files, parts[2])
+	}
+	return files, totalLines, nil
+}
+
+func checkPRChecksGreen(ctx context.Context, wtDir string, prNum int) bool {
+	if prNum <= 0 {
+		return false
+	}
+	out, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "view", strconv.Itoa(prNum), "--json", "statusCheckRollup")
+	if err != nil {
+		return false
+	}
+	var parsed struct {
+		StatusCheckRollup []struct {
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			State      string `json:"state"`
+		} `json:"statusCheckRollup"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil || len(parsed.StatusCheckRollup) == 0 {
+		return false
+	}
+	for _, c := range parsed.StatusCheckRollup {
+		// GitHub CheckRun uses status/conclusion; StatusContext uses state.
+		if c.Status != "" {
+			if !strings.EqualFold(c.Status, "COMPLETED") {
+				return false
+			}
+			switch strings.ToUpper(c.Conclusion) {
+			case "SUCCESS", "NEUTRAL", "SKIPPED":
+			default:
+				return false
+			}
+		} else if c.State != "" {
+			if !strings.EqualFold(c.State, "SUCCESS") {
+				return false
+			}
+		} else {
+			return false
+		}
+	}
+	return true
+}
