@@ -31,16 +31,21 @@ const (
 )
 
 type surfaceScheduleItem struct {
-	Spec          approval.ScheduleSpec        `json:"spec"`
-	Paused        bool                         `json:"paused"`
-	PauseReason   string                       `json:"pause_reason,omitempty"`
-	Breaker       approval.CircuitBreakerState `json:"breaker"`
+	Spec                  approval.ScheduleSpec        `json:"spec"`
+	Paused                bool                         `json:"paused"`
+	PauseReason           string                       `json:"pause_reason,omitempty"`
+	Breaker               approval.CircuitBreakerState `json:"breaker"`
 	ActiveEpisode         string                       `json:"active_episode,omitempty"`
 	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
 	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
-	LastOutcome   string                       `json:"last_outcome,omitempty"`
-	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
-	Usage         approval.QuotaUsage          `json:"usage"`
+	LastOutcome           string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix         int64                        `json:"next_run_at_unix,omitempty"`
+	LastMissionCommit     string                       `json:"last_mission_commit,omitempty"`
+	LastDeliveryStatus    string                       `json:"last_delivery_status,omitempty"`
+	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
+	LastPRURL             string                       `json:"last_pr_url,omitempty"`
+	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	Usage                 approval.QuotaUsage          `json:"usage"`
 }
 
 type surfaceSchedulesResponse struct {
@@ -247,7 +252,8 @@ func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, pr
 	return http.StatusOK, "", "", true
 }
 
-func (d *Daemon) spawnScheduledEpisode(spec approval.ScheduleSpec, now time.Time) (episodeID, taskPath string, err error) {
+func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, now time.Time) (episodeID, taskPath string, err error) {
+	spec := rec.Spec
 	preset := strings.TrimSpace(spec.Preset)
 	if !isValidLaunchPresetName(preset) {
 		return "", "", fmt.Errorf("invalid preset name %q", preset)
@@ -312,6 +318,12 @@ func (d *Daemon) spawnScheduledEpisode(spec approval.ScheduleSpec, now time.Time
 		bin = "ailang-worldd"
 	}
 	args := []string{"run", preset, "--headless", "--episode", episodeID, "--task", taskPath}
+	if effectiveBranchMode(spec) == approval.BranchModeContinue {
+		missionBranch := missionBranchForSpec(spec)
+		if d.missionBranchExists(ctx, rec, missionBranch) {
+			args = append(args, "--branch", missionBranch)
+		}
+	}
 	if agent != "" {
 		args = append(args, "--agent", agent)
 	}
@@ -462,7 +474,39 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if everMinted {
 					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
-					if rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode) {
+
+					branchMode := effectiveBranchMode(rec.Spec)
+					deliveryMode := effectiveDeliveryMode(rec.Spec)
+					var deliveryRes schedulerDeliveryResult
+					var deliveryErr error
+					if branchMode == approval.BranchModeContinue || deliveryMode != approval.DeliveryModeWorktreeOnly {
+						deliveryRes, deliveryErr = d.runSchedulerDelivery(ctx, rec, finishedEpisode, nowUTC)
+						if deliveryErr != nil {
+							fmt.Fprintf(d.errLog, "ailang-worldd: scheduler delivery %s (%s) failed: %v\n", rec.Spec.ID, finishedEpisode, deliveryErr)
+							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, "delivery_failed", deliveryRes.PRNumber, deliveryRes.PRURL, deliveryErr.Error(), nowUTC)
+						} else if deliveryRes.Status != "" {
+							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, deliveryRes.Status, deliveryRes.PRNumber, deliveryRes.PRURL, deliveryRes.Note, nowUTC)
+						}
+						if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+							rec = updated
+						}
+					}
+
+					needsReview := false
+					switch {
+					case deliveryRes.NeedsReview:
+						needsReview = true
+					case deliveryErr != nil && rec.Spec.PauseUntilFinished:
+						needsReview = true
+					case branchMode == approval.BranchModeContinue && deliveryErr == nil:
+						// Chained mission branch succeeded without downgrade: keep advancing overnight.
+						needsReview = false
+					case deliveryMode == approval.DeliveryModeAutoMergeOnGreen && deliveryRes.Status == "merged":
+						needsReview = false
+					case rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode):
+						needsReview = true
+					}
+					if needsReview {
 						if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, finishedEpisode, nowUTC); err == nil {
 							rec = updated
 						}
@@ -491,7 +535,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if _, _, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
 			continue
 		}
-		episodeID, _, err := d.spawnScheduledEpisode(rec.Spec, nowUTC)
+		episodeID, _, err := d.spawnScheduledEpisode(ctx, rec, nowUTC)
 		if err != nil {
 			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s failed: %v\n", rec.Spec.ID, err)
 			_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, err.Error(), nowUTC)
@@ -505,16 +549,21 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem {
 	return surfaceScheduleItem{
-		Spec:          rec.Spec,
-		Paused:        rec.Paused,
-		PauseReason:   rec.PauseReason,
-		Breaker:       rec.Breaker,
+		Spec:                  rec.Spec,
+		Paused:                rec.Paused,
+		PauseReason:           rec.PauseReason,
+		Breaker:               rec.Breaker,
 		ActiveEpisode:         rec.ActiveEpisode,
 		AwaitingReviewEpisode: rec.AwaitingReviewEpisode,
 		LastRunAtUnix:         rec.LastRunAtUnix,
-		LastOutcome:   rec.LastOutcome,
-		NextRunAtUnix: rec.NextRunAtUnix,
-		Usage:         st.Usage(rec.Spec.ID, now),
+		LastOutcome:           rec.LastOutcome,
+		NextRunAtUnix:         rec.NextRunAtUnix,
+		LastMissionCommit:     rec.LastMissionCommit,
+		LastDeliveryStatus:    rec.LastDeliveryStatus,
+		LastPRNumber:          rec.LastPRNumber,
+		LastPRURL:             rec.LastPRURL,
+		LastDeliveryNote:      rec.LastDeliveryNote,
+		Usage:                 st.Usage(rec.Spec.ID, now),
 	}
 }
 
@@ -721,7 +770,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		episodeID, taskFile, err := d.spawnScheduledEpisode(rec.Spec, now)
+		episodeID, taskFile, err := d.spawnScheduledEpisode(ctx, rec, now)
 		if err != nil {
 			d.approvalInternal(w, r, err)
 			return

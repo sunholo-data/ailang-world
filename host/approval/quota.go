@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"reflect"
 	"strconv"
 	"strings"
@@ -27,8 +28,20 @@ const (
 	// Overlap policies for ScheduleSpec.
 	OverlapSkip = "skip"
 
+	// Branch modes for ScheduleSpec.
+	BranchModeFresh    = "fresh"
+	BranchModeContinue = "continue"
+
+	// Delivery modes for ScheduleSpec.
+	DeliveryModeWorktreeOnly     = "worktree_only"
+	DeliveryModeAutoDraftPR      = "auto_draft_pr"
+	DeliveryModeAutoMergeOnGreen = "auto_merge_on_green_ci"
+
 	// maxCronSearchDays bounds CronExpr.NextAfter so it never loops indefinitely.
 	maxCronSearchDays = 366
+
+	// maxMissionBranchLen caps explicit mission branch names.
+	maxMissionBranchLen = 200
 )
 
 var (
@@ -452,25 +465,198 @@ func (c *CronExpr) NextAfter(t time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// DeliveryGuardrails bounds what a scheduled episode may auto-deliver (especially auto-merge).
+type DeliveryGuardrails struct {
+	AllowedPaths    []string `json:"allowed_paths,omitempty"`
+	MaxFiles        int      `json:"max_files,omitempty"`
+	MaxChangedLines int      `json:"max_changed_lines,omitempty"`
+	RequireGreenCI  bool     `json:"require_green_ci,omitempty"`
+}
+
+// Validate checks that delivery guardrail thresholds and allowed path patterns are well-formed.
+func (g DeliveryGuardrails) Validate() error {
+	if g.MaxFiles < 0 {
+		return fmt.Errorf("%w: delivery_guardrails.max_files is %d", ErrScheduleInvalid, g.MaxFiles)
+	}
+	if g.MaxChangedLines < 0 {
+		return fmt.Errorf("%w: delivery_guardrails.max_changed_lines is %d", ErrScheduleInvalid, g.MaxChangedLines)
+	}
+	for i, pat := range g.AllowedPaths {
+		if err := validateDeliveryPathPattern(pat); err != nil {
+			return fmt.Errorf("%w: delivery_guardrails.allowed_paths[%d]: %v", ErrScheduleInvalid, i, err)
+		}
+	}
+	return nil
+}
+
+func validateDeliveryPathPattern(pat string) error {
+	if pat == "" || strings.TrimSpace(pat) != pat {
+		return fmt.Errorf("pattern %q must be non-empty without surrounding whitespace", pat)
+	}
+	if strings.HasPrefix(pat, "/") || strings.Contains(pat, `\`) {
+		return fmt.Errorf("pattern %q must be a relative slash path", pat)
+	}
+	for _, seg := range strings.Split(pat, "/") {
+		if seg == ".." {
+			return fmt.Errorf("pattern %q must not contain '..'", pat)
+		}
+	}
+	// Verify any non-** segment is syntactically valid for path.Match.
+	for _, seg := range strings.Split(pat, "/") {
+		if seg == "" || seg == "**" {
+			continue
+		}
+		if _, err := path.Match(seg, "x"); err != nil {
+			return fmt.Errorf("invalid glob segment %q in %q: %v", seg, pat, err)
+		}
+	}
+	return nil
+}
+
+// EvaluateDeliveryGuardrails enforces path, file-count, changed-line, and green-CI
+// guardrails before host-side autonomous delivery proceeds.
+func EvaluateDeliveryGuardrails(g DeliveryGuardrails, changedFiles []string, changedLines int, ciGreen bool) (allowed bool, reason string) {
+	if err := g.Validate(); err != nil {
+		return false, err.Error()
+	}
+	if changedLines < 0 {
+		return false, fmt.Sprintf("changed lines is negative (%d)", changedLines)
+	}
+	if g.MaxFiles > 0 && len(changedFiles) > g.MaxFiles {
+		return false, fmt.Sprintf("changed file count %d exceeds max_files %d", len(changedFiles), g.MaxFiles)
+	}
+	if g.MaxChangedLines > 0 && changedLines > g.MaxChangedLines {
+		return false, fmt.Sprintf("changed lines %d exceeds max_changed_lines %d", changedLines, g.MaxChangedLines)
+	}
+	if len(g.AllowedPaths) > 0 {
+		for _, f := range changedFiles {
+			clean, ok := cleanDeliveryFilePath(f)
+			if !ok {
+				return false, fmt.Sprintf("invalid changed file path %q", f)
+			}
+			matched := false
+			for _, pat := range g.AllowedPaths {
+				if matchDeliveryPath(pat, clean) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return false, fmt.Sprintf("changed path %q is outside allowed_paths", f)
+			}
+		}
+	}
+	if g.RequireGreenCI && !ciGreen {
+		return false, "CI is not green (require_green_ci)"
+	}
+	return true, ""
+}
+
+func cleanDeliveryFilePath(raw string) (string, bool) {
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, `\`) || strings.ContainsRune(raw, 0) {
+		return "", false
+	}
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == ".." {
+			return "", false
+		}
+	}
+	clean := path.Clean(raw)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+		return "", false
+	}
+	return clean, true
+}
+
+func matchDeliveryPath(pattern, cleanPath string) bool {
+	if strings.HasSuffix(pattern, "/") {
+		return strings.HasPrefix(cleanPath, pattern)
+	}
+	if !strings.Contains(pattern, "**") {
+		ok, err := path.Match(pattern, cleanPath)
+		return err == nil && ok
+	}
+	patSegs := strings.Split(pattern, "/")
+	pathSegs := strings.Split(cleanPath, "/")
+	return matchSegments(patSegs, pathSegs)
+}
+
+func matchSegments(patSegs, pathSegs []string) bool {
+	if len(patSegs) == 0 {
+		return len(pathSegs) == 0
+	}
+	if patSegs[0] == "**" {
+		// "**" matches zero or more path segments.
+		if matchSegments(patSegs[1:], pathSegs) {
+			return true
+		}
+		if len(pathSegs) > 0 {
+			return matchSegments(patSegs, pathSegs[1:])
+		}
+		return false
+	}
+	if len(pathSegs) == 0 {
+		return false
+	}
+	ok, err := path.Match(patSegs[0], pathSegs[0])
+	if err != nil || !ok {
+		return false
+	}
+	return matchSegments(patSegs[1:], pathSegs[1:])
+}
+
+func isValidMissionBranch(branch string) bool {
+	if len(branch) == 0 || len(branch) > maxMissionBranchLen {
+		return false
+	}
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "/") || strings.HasSuffix(branch, "/") {
+		return false
+	}
+	if strings.Contains(branch, "..") || strings.Contains(branch, "//") || strings.Contains(branch, "@{") {
+		return false
+	}
+	if strings.HasSuffix(branch, ".lock") {
+		return false
+	}
+	for i := 0; i < len(branch); i++ {
+		c := branch[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == '/'
+		if !ok {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(branch, "/") {
+		if seg == "" || strings.HasPrefix(seg, ".") || strings.HasSuffix(seg, ".") {
+			return false
+		}
+	}
+	return true
+}
+
 // ScheduleSpec defines a standing recurring or event-triggered agent schedule.
 type ScheduleSpec struct {
-	Schema          string               `json:"schema"`
-	ID              string               `json:"id"`
-	Name            string               `json:"name"`
-	Preset          string               `json:"preset"`
-	PresetSHA256    string               `json:"preset_sha256,omitempty"`
-	Task            string               `json:"task"`
-	TriggerKind     string               `json:"trigger_kind"` // "cron" | "interval" | "event"
-	CronExpr        string               `json:"cron_expr,omitempty"`
-	EverySeconds    int64                `json:"every_seconds,omitempty"`
-	EventSource     string               `json:"event_source,omitempty"`
-	Agent           string               `json:"agent,omitempty"`
-	Model           string               `json:"model,omitempty"`
+	Schema             string               `json:"schema"`
+	ID                 string               `json:"id"`
+	Name               string               `json:"name"`
+	Preset             string               `json:"preset"`
+	PresetSHA256       string               `json:"preset_sha256,omitempty"`
+	Task               string               `json:"task"`
+	TriggerKind        string               `json:"trigger_kind"` // "cron" | "interval" | "event"
+	CronExpr           string               `json:"cron_expr,omitempty"`
+	EverySeconds       int64                `json:"every_seconds,omitempty"`
+	EventSource        string               `json:"event_source,omitempty"`
+	Agent              string               `json:"agent,omitempty"`
+	Model              string               `json:"model,omitempty"`
 	AllowAutonomous    bool                 `json:"allow_autonomous,omitempty"`
 	PauseUntilFinished bool                 `json:"pause_until_finished,omitempty"`
+	BranchMode         string               `json:"branch_mode,omitempty"`         // "" | "fresh" | "continue"
+	MissionBranch      string               `json:"mission_branch,omitempty"`      // optional explicit branch; defaults to "world/mission/" + ID
+	DeliveryMode       string               `json:"delivery_mode,omitempty"`       // "" | "worktree_only" | "auto_draft_pr" | "auto_merge_on_green_ci"
+	DeliveryGuardrails DeliveryGuardrails   `json:"delivery_guardrails,omitempty"` // guardrails for autonomous delivery
 	Quotas             QuotaPolicy          `json:"quotas,omitempty"`
-	CircuitBreaker  CircuitBreakerPolicy `json:"circuit_breaker,omitempty"`
-	OverlapPolicy   string               `json:"overlap_policy,omitempty"` // "skip" default
+	CircuitBreaker     CircuitBreakerPolicy `json:"circuit_breaker,omitempty"`
+	OverlapPolicy      string               `json:"overlap_policy,omitempty"` // "skip" default
 }
 
 // Validate checks every structural, trigger, quota, and circuit-breaker invariant on s.
@@ -542,6 +728,22 @@ func (s ScheduleSpec) Validate() error {
 
 	if s.OverlapPolicy != "" && s.OverlapPolicy != OverlapSkip {
 		return fmt.Errorf("%w: unsupported overlap_policy %q", ErrScheduleInvalid, s.OverlapPolicy)
+	}
+	switch s.BranchMode {
+	case "", BranchModeFresh, BranchModeContinue:
+	default:
+		return fmt.Errorf("%w: unsupported branch_mode %q", ErrScheduleInvalid, s.BranchMode)
+	}
+	if s.MissionBranch != "" && !isValidMissionBranch(s.MissionBranch) {
+		return fmt.Errorf("%w: invalid mission_branch %q", ErrScheduleInvalid, s.MissionBranch)
+	}
+	switch s.DeliveryMode {
+	case "", DeliveryModeWorktreeOnly, DeliveryModeAutoDraftPR, DeliveryModeAutoMergeOnGreen:
+	default:
+		return fmt.Errorf("%w: unsupported delivery_mode %q", ErrScheduleInvalid, s.DeliveryMode)
+	}
+	if err := s.DeliveryGuardrails.Validate(); err != nil {
+		return err
 	}
 	if err := s.Quotas.Validate(); err != nil {
 		return err

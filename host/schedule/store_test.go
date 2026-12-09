@@ -353,3 +353,48 @@ func TestStoreAwaitingReviewGuard(t *testing.T) {
 		t.Fatalf("expected RecordStart to clear AwaitingReviewEpisode, got %+v", afterStart)
 	}
 }
+
+func TestStoreRecordDelivery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	spec := testSpec("delivery-loop")
+	spec.BranchMode = approval.BranchModeContinue
+	spec.DeliveryMode = approval.DeliveryModeAutoDraftPR
+	if _, err := st.Upsert(spec, base); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+
+	if err := st.RecordDelivery("missing", "abc", "chained", 0, "", "", base); err == nil {
+		t.Fatalf("expected ErrNotFound for missing schedule")
+	}
+
+	commit1 := strings.Repeat("1", 40)
+	if err := st.RecordDelivery("delivery-loop", commit1, "chained", 0, "", "advanced world/mission/delivery-loop", base.Add(time.Minute)); err != nil {
+		t.Fatalf("RecordDelivery chained: %v", err)
+	}
+	rec, ok := st.Get("delivery-loop")
+	if !ok || rec.LastMissionCommit != commit1 || rec.LastDeliveryStatus != "chained" || rec.LastDeliveryNote != "advanced world/mission/delivery-loop" {
+		t.Fatalf("unexpected delivery record after chained: %+v", rec)
+	}
+
+	commit2 := strings.Repeat("2", 40)
+	if err := st.RecordDelivery("delivery-loop", commit2, "draft_pr", 42, "https://github.com/org/repo/pull/42", "draft PR opened", base.Add(2*time.Minute)); err != nil {
+		t.Fatalf("RecordDelivery draft_pr: %v", err)
+	}
+
+	reloaded, err := Open(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	got, ok := reloaded.Get("delivery-loop")
+	if !ok {
+		t.Fatalf("missing after reload")
+	}
+	if got.LastMissionCommit != commit2 || got.LastDeliveryStatus != "draft_pr" || got.LastPRNumber != 42 || got.LastPRURL != "https://github.com/org/repo/pull/42" || got.LastDeliveryNote != "draft PR opened" {
+		t.Fatalf("reloaded delivery fields mismatch: %+v", got)
+	}
+}

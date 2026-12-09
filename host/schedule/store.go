@@ -40,17 +40,22 @@ var (
 
 // ScheduleRecord combines a validated ScheduleSpec with its runtime state.
 type ScheduleRecord struct {
-	Spec          approval.ScheduleSpec        `json:"spec"`
-	Paused        bool                         `json:"paused,omitempty"`
-	PauseReason   string                       `json:"pause_reason,omitempty"`
-	Breaker       approval.CircuitBreakerState `json:"breaker,omitempty"`
+	Spec                  approval.ScheduleSpec        `json:"spec"`
+	Paused                bool                         `json:"paused,omitempty"`
+	PauseReason           string                       `json:"pause_reason,omitempty"`
+	Breaker               approval.CircuitBreakerState `json:"breaker,omitempty"`
 	ActiveEpisode         string                       `json:"active_episode,omitempty"`
 	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
 	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
-	LastOutcome   string                       `json:"last_outcome,omitempty"`
-	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
-	CreatedAtUnix int64                        `json:"created_at_unix"`
-	UpdatedAtUnix int64                        `json:"updated_at_unix"`
+	LastOutcome           string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix         int64                        `json:"next_run_at_unix,omitempty"`
+	LastMissionCommit     string                       `json:"last_mission_commit,omitempty"`
+	LastDeliveryStatus    string                       `json:"last_delivery_status,omitempty"`
+	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
+	LastPRURL             string                       `json:"last_pr_url,omitempty"`
+	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	CreatedAtUnix         int64                        `json:"created_at_unix"`
+	UpdatedAtUnix         int64                        `json:"updated_at_unix"`
 }
 
 // RunRecord captures one scheduled run (or skipped trigger) for quota accounting.
@@ -310,6 +315,34 @@ func (s *Store) SetAwaitingReview(id, episodeID string, now time.Time) (Schedule
 		return ScheduleRecord{}, err
 	}
 	return rec, nil
+}
+
+// RecordDelivery records the host-side mission-branch commit and delivery outcome
+// (worktree_only, chained, draft_pr, merged, downgraded_to_draft, etc.) for schedule id.
+func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL, note string, now time.Time) error {
+	nowUnix := now.UTC().Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
+	rec, ok := s.data.Schedules[id]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if commitSHA != "" {
+		rec.LastMissionCommit = commitSHA
+	}
+	rec.LastDeliveryStatus = status
+	if prNumber > 0 {
+		rec.LastPRNumber = prNumber
+	}
+	if prURL != "" {
+		rec.LastPRURL = prURL
+	}
+	rec.LastDeliveryNote = note
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[id] = rec
+	return s.saveLocked()
 }
 
 // Usage computes rolling UTC daily (since 00:00 UTC today), 7-day weekly, and

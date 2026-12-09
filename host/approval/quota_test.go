@@ -436,6 +436,16 @@ func TestScheduleSpecValidate(t *testing.T) {
 			s.EverySeconds = 10
 		}, ErrScheduleInvalid},
 		{"bad-overlap", func(s *ScheduleSpec) { s.OverlapPolicy = "parallel" }, ErrScheduleInvalid},
+		{"bad-branch-mode", func(s *ScheduleSpec) { s.BranchMode = "rebase" }, ErrScheduleInvalid},
+		{"bad-mission-branch-spaces", func(s *ScheduleSpec) { s.MissionBranch = "world/my branch" }, ErrScheduleInvalid},
+		{"bad-mission-branch-dotdot", func(s *ScheduleSpec) { s.MissionBranch = "world/a..b" }, ErrScheduleInvalid},
+		{"bad-mission-branch-dash", func(s *ScheduleSpec) { s.MissionBranch = "-flag" }, ErrScheduleInvalid},
+		{"bad-mission-branch-lock", func(s *ScheduleSpec) { s.MissionBranch = "world/test.lock" }, ErrScheduleInvalid},
+		{"bad-delivery-mode", func(s *ScheduleSpec) { s.DeliveryMode = "force_push" }, ErrScheduleInvalid},
+		{"bad-guardrails-max-files", func(s *ScheduleSpec) { s.DeliveryGuardrails.MaxFiles = -1 }, ErrScheduleInvalid},
+		{"bad-guardrails-max-lines", func(s *ScheduleSpec) { s.DeliveryGuardrails.MaxChangedLines = -1 }, ErrScheduleInvalid},
+		{"bad-guardrails-dotdot-path", func(s *ScheduleSpec) { s.DeliveryGuardrails.AllowedPaths = []string{"docs/../secret"} }, ErrScheduleInvalid},
+		{"bad-guardrails-abs-path", func(s *ScheduleSpec) { s.DeliveryGuardrails.AllowedPaths = []string{"/etc/passwd"} }, ErrScheduleInvalid},
 		{"bad-quota", func(s *ScheduleSpec) { s.Quotas.Daily.MaxRuns = -1 }, ErrQuotaInvalid},
 		{"bad-breaker", func(s *ScheduleSpec) { s.CircuitBreaker.CooldownSeconds = -5 }, ErrBreakerInvalid},
 	}
@@ -447,6 +457,140 @@ func TestScheduleSpecValidate(t *testing.T) {
 			err := s.Validate()
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+
+	// Valid delivery & branch mode combinations.
+	for _, tc := range []struct {
+		name   string
+		mutate func(*ScheduleSpec)
+	}{
+		{"defaults-empty", func(s *ScheduleSpec) {}},
+		{"fresh-worktree-only", func(s *ScheduleSpec) {
+			s.BranchMode = BranchModeFresh
+			s.DeliveryMode = DeliveryModeWorktreeOnly
+		}},
+		{"continue-draft-pr", func(s *ScheduleSpec) {
+			s.BranchMode = BranchModeContinue
+			s.MissionBranch = "world/mission/nightly-docs"
+			s.DeliveryMode = DeliveryModeAutoDraftPR
+		}},
+		{"continue-auto-merge-with-guardrails", func(s *ScheduleSpec) {
+			s.BranchMode = BranchModeContinue
+			s.DeliveryMode = DeliveryModeAutoMergeOnGreen
+			s.DeliveryGuardrails = DeliveryGuardrails{
+				AllowedPaths:    []string{"docs/**", "design_docs/**"},
+				MaxFiles:        10,
+				MaxChangedLines: 400,
+				RequireGreenCI:  true,
+			}
+		}},
+	} {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			s := validCron
+			tc.mutate(&s)
+			if err := s.Validate(); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestEvaluateDeliveryGuardrails(t *testing.T) {
+	base := DeliveryGuardrails{
+		AllowedPaths:    []string{"docs/**", "design_docs/**", "README.md"},
+		MaxFiles:        3,
+		MaxChangedLines: 100,
+		RequireGreenCI:  true,
+	}
+
+	// All guardrails pass.
+	ok, reason := EvaluateDeliveryGuardrails(base, []string{"docs/guide.md", "design_docs/planned/a/b.md", "README.md"}, 100, true)
+	if !ok || reason != "" {
+		t.Fatalf("expected allowed, got ok=%v reason=%q", ok, reason)
+	}
+
+	// Empty guardrails allow everything (when RequireGreenCI is false).
+	ok, reason = EvaluateDeliveryGuardrails(DeliveryGuardrails{}, []string{"host/daemon/daemon.go"}, 9999, false)
+	if !ok || reason != "" {
+		t.Fatalf("empty guardrails should allow, got ok=%v reason=%q", ok, reason)
+	}
+
+	cases := []struct {
+		name       string
+		g          DeliveryGuardrails
+		files      []string
+		lines      int
+		ciGreen    bool
+		wantSubstr string
+	}{
+		{
+			name:       "outside-allowed-paths",
+			g:          base,
+			files:      []string{"docs/guide.md", "host/daemon/daemon.go"},
+			lines:      10,
+			ciGreen:    true,
+			wantSubstr: "outside allowed_paths",
+		},
+		{
+			name:       "dotdot-rejected",
+			g:          base,
+			files:      []string{"docs/../secret.txt"},
+			lines:      10,
+			ciGreen:    true,
+			wantSubstr: "invalid changed file path",
+		},
+		{
+			name:       "absolute-path-rejected",
+			g:          base,
+			files:      []string{"/docs/guide.md"},
+			lines:      10,
+			ciGreen:    true,
+			wantSubstr: "invalid changed file path",
+		},
+		{
+			name:       "max-files-exceeded",
+			g:          base,
+			files:      []string{"docs/1.md", "docs/2.md", "docs/3.md", "docs/4.md"},
+			lines:      10,
+			ciGreen:    true,
+			wantSubstr: "max_files",
+		},
+		{
+			name:       "max-lines-exceeded",
+			g:          base,
+			files:      []string{"docs/1.md"},
+			lines:      101,
+			ciGreen:    true,
+			wantSubstr: "max_changed_lines",
+		},
+		{
+			name:       "negative-lines",
+			g:          base,
+			files:      []string{"docs/1.md"},
+			lines:      -1,
+			ciGreen:    true,
+			wantSubstr: "negative",
+		},
+		{
+			name:       "ci-not-green",
+			g:          base,
+			files:      []string{"docs/1.md"},
+			lines:      10,
+			ciGreen:    false,
+			wantSubstr: "CI is not green",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			allowed, reason := EvaluateDeliveryGuardrails(tc.g, tc.files, tc.lines, tc.ciGreen)
+			if allowed {
+				t.Fatalf("expected refusal, got allowed=true")
+			}
+			if !strings.Contains(reason, tc.wantSubstr) {
+				t.Fatalf("reason = %q, want substring %q", reason, tc.wantSubstr)
 			}
 		})
 	}
