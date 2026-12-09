@@ -62,6 +62,18 @@ func TestWorldAssistantMessagesConnectorConfigIsValid(t *testing.T) {
 	}
 }
 
+func TestReadMessageArgvPeeksFlagsFirst(t *testing.T) {
+	const id = "msg-42"
+	want := []string{"messages", "read", "--peek", "--json", id}
+	if got := readMessageArgv(id); !reflect.DeepEqual(got, want) {
+		t.Errorf("readMessageArgv(%q) = %q, want %q", id, got, want)
+	}
+	got, err := messagesArgv("read_message", map[string]any{"id": id})
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("messagesArgv(read_message) = %q, %v, want %q, nil", got, err, want)
+	}
+}
+
 func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
 		"schema": "world/connector/v1",
@@ -134,7 +146,7 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "read_message", map[string]any{"id": "msg-42"}); err != nil {
 		t.Fatalf("read_message: %v", err)
 	}
-	want = []string{"messages", "read", "msg-42", "--json"}
+	want = []string{"messages", "read", "--peek", "--json", "msg-42"}
 	if !reflect.DeepEqual(gotArgs, want) {
 		t.Fatalf("read_message args = %v, want %v", gotArgs, want)
 	}

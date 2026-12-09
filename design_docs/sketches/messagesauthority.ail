@@ -1,0 +1,58 @@
+module sketches/messagesauthority
+
+import std/string (length as strLength, startsWith, contains)
+
+-- Row 273 Phase 3 under D-WORLD-142 = A: read named inboxes, draft outbound,
+-- no confined write to the shared ailang messages store.
+
+-- Tool class: 0 = read, 1 = draft, 2 = refuse. ack is a store write: refused under A.
+export func toolClass(tool: string) -> int ! {}
+ensures { result >= 0 && result <= 2
+  && (result == 0) == (tool == "list_inboxes" || tool == "list_messages" || tool == "read_message")
+  && (result == 1) == (tool == "send_message") }
+tests [("list_inboxes", 0), ("list_messages", 0), ("read_message", 0), ("send_message", 1),
+  ("ack_message", 2), ("forward_message", 2), ("", 2)]
+{
+  if tool == "list_inboxes" || tool == "list_messages" || tool == "read_message" then 0
+  else if tool == "send_message" then 1
+  else 2
+}
+
+-- Config-load law: the only mode an ailang-messages tool may declare.
+export func modeAdmitted(tool: string, mode: string) -> bool ! {}
+ensures { result == (((tool == "list_inboxes" || tool == "list_messages" || tool == "read_message") && mode == "read")
+  || (tool == "send_message" && mode == "draft")) }
+tests [(("read_message", "read"), true), (("send_message", "draft"), true), (("send_message", "write"), false),
+  (("ack_message", "write"), false), (("ack_message", "draft"), false), (("list_messages", "write"), false)]
+{
+  (toolClass(tool) == 0 && mode == "read") || (toolClass(tool) == 1 && mode == "draft")
+}
+
+-- Draft size caps in bytes: body 1..16384, title 0..200.
+export func draftSizeOk(bodyBytes: int, titleBytes: int) -> bool ! {}
+ensures { result == (bodyBytes >= 1 && bodyBytes <= 16384 && titleBytes >= 0 && titleBytes <= 200) }
+tests [((1, 0), true), ((16384, 200), true), ((0, 0), false), ((16385, 0), false), ((10, 201), false)]
+{ bodyBytes >= 1 && bodyBytes <= 16384 && titleBytes >= 0 && titleBytes <= 200 }
+
+-- Draft correlation (r2, gemini r1 fix 2): optional, at most 128 Unicode code points, never flag-shaped,
+-- no comma or space. The empty string means "no --correlation".
+export func correlationOk(c: string) -> bool ! {}
+ensures { result == (strLength(c) <= 128 && not startsWith(c, "-") && not contains(c, " ") && not contains(c, ",")) }
+tests [("", true), ("thread-42", true), ("-x", false), ("a b", false), ("a,b", false),
+  ("ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé", true), ("ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé", false),
+  -- 65 q-plus-combining-acute graphemes, 130 code points.
+  ("q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́q́", false)]
+{ strLength(c) <= 128 && not startsWith(c, "-") && not contains(c, " ") && not contains(c, ",") }
+
+-- Draft argument keys: identity, envelope, GitHub, type and task inputs are never agent-supplied.
+export func draftArgAllowed(k: string) -> bool ! {}
+ensures { result == (k == "inbox" || k == "message" || k == "title" || k == "correlation") }
+tests [("inbox", true), ("message", true), ("title", true), ("correlation", true), ("from", false),
+  ("github", false), ("type", false), ("inputs_file", false), ("envelope_code", false)]
+{ k == "inbox" || k == "message" || k == "title" || k == "correlation" }
+
+-- The sender is stamped by the host from the per-episode handler.
+-- Interpolation is not Z3-encodable (coding-standards S1): named inline tests are the fallback.
+export func senderStamp(episode: string) -> string ! {}
+tests [("ep-1", "world:ep-1"), ("world-agy-interactive-2611261006", "world:world-agy-interactive-2611261006")]
+{ "world:${episode}" }
