@@ -1665,6 +1665,7 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 - The plan gained the S1a result and amendments E7–E9.
 
 **Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter505/run-scratch/outside-s1.sh`, copied from 504's with the base re-pinned, the path moved and the sketch test count raised 41 → 42; sha256 `8cec2c8a…`; `bounded.py` `63656c4d…`; rc.5 pin; isolated state per leg):
+- **Evidence directories** under `~/.ailang/state/world-iter505/run-scratch/`: fast legs `outside-current.Ffc8RS`, `verify_ail` + `whole` `outside-current.HU38bL`, `verifygate` after the fix `outside-current.EaX2vv`.
 - **Fast legs on `b9ef8071`, all rc 0:**
   - prompt; ail-check / verify / test / ai-check: 5 verified + 1 without contracts, 42/42, 5/5;
   - named-s1a 16 PASS; compile; vet and vet-linux; fmt; census-scan;
@@ -1698,6 +1699,8 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 
 **Gate 3b:** PR #934 CI on head `1d1e7571`: 4/4 green at attempt 1. `MERGEABLE CLEAN`, and dev was unmoved since `870a04e5`, so I merged with `--match-head-commit`, giving `01cb78b3`.
 **Dev CI on `01cb78b3`:** 4/4 green at attempt 1 (the SHA-pinned poll; check-runs 4, all success). LANDED.
+
+**Follow-through (record judge):** Agent `sonnet`, read-only, on `88303103`: **ACCURATE WITH CORRECTIONS 92**, 0 blocking. It verified PR #934's head, merge and three commits (`git rev-list --count` 3); the 256 / 241 / 15 line counts; both CI runs (4/4, attempt 1: `48383432650`, `48386937826`); the `whole` log (9,702 PASS / 24 FAIL, the only failing package `host/verifygate`); the `verifygate` re-run (169 / 1 / 0); E7–E9 on `01cb78b3`; and the STATUS rotation. Correction 1 (name the evidence directories) is applied above. Corrections 2–3 note that the judge token counts and the cross-vendor attestation are the controller's word. Its remark that the commit trailer should name a different model is wrong for this session and was not applied.
 
 **Ruled out:**
 - Trimming S1a to fit 250. E1 forbids trimming an assertion, and the 15 lines are census pins the module addition forces.
