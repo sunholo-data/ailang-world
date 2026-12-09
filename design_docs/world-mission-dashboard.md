@@ -1,28 +1,27 @@
-# World mission dashboard — iteration 501 (2026-12-09)
+# World mission dashboard — iteration 502 (2026-12-09)
 
-- **This fire:** row 291 S2d **D1c landed** (PR #919, merge `268583cb`).
-  - Test-only, 250 of the 250-line cap. These are the three items D1b could not fit:
-    - the daemon's MCP/A2A worker route helpers;
-    - sibling read/refusal evidence through the live handler (since #897);
-    - a reusable CLI `tools list` parser.
-  - **E1 was applied first.** The loop named three pre-switch tests and added them to the runner's `prep` leg. Outside the sandbox that leg passed all 15 required names.
-  - Package-worker issuance is still refused on every public path. On the closed route the worker's MCP call gets 401 and its A2A call gets −32001, with head, journal and target unchanged. The four cut arms are unchanged, and no production file changed.
-- **Amendment E10 (same PR):** D1 250 + D1b 249 + D1c 250 = 749, so the sprint cap is re-baselined to **999** with your D2 at 250. D2 inherits two jobs:
-  - binding the printed `S2D_LIVE_*`/`S2D_REPLAY_*` markers (its probe and the REPLAY-PROBE mutant);
-  - the CLI worker arm, with its own worker rig and list.
-- **Judge (sonnet): PASS 82, 0 blocking.** Six of seven mutations were caught, two of them in production `mcpclient.go`. The loop re-ran one of the two itself.
-  - The survivor is the marker deletion, which D2's probe will bind.
-  - The executor's report overstated the CLI test: it pins the lead's 13 names, not the 21-name registry.
-- **CI:** PR 4/4 green at attempt 1; dev on the merge 4/4 green at attempt 1.
-- **Rig load:** `cli-package` hit the runner's 600 s bound under load ~15. It passed when re-run alone, in 572 s.
-- **DECISIONS FOR MARK:** none open.
-- **Attended, yours:**
-  - **row 291 D2**, the single enablement commit (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`, plus E2(c), E3, E9 and E10). The loop's part of S2d is done.
-  - credentials v12 is one-way at your next daemon upgrade;
-  - row 290 PLE follow-ups;
-  - row 145;
-  - row 150 A1.
-- **Next loop work:** row 151 (D-WORLD-143 = A), then 273 Phase 3 and 269 Phase 2 split.
+- **This fire:** row 151 `w-agent-generated-projections`. The design revisions r5/r6 **landed** (PR #921, merge `abb94a98`), and the row is **parked on D-WORLD-146**.
+  - r5 applies your ruling D-WORLD-143 = A: World commits the A2UI v1.0 flat component list under a World catalog document, and D-WORLD-64 stands.
+  - It reconciles the design with what the attended PRs built (#824 views store, validator and routes; #879/#902 Review-Brief producers; `9ffb1198` fetch).
+  - Measured: #824's `{id,type,children,props}` entry is **not** v1.0-conformant. v1.0's `Component` is `ComponentCommon` plus a catalog component, with no extra keys.
+  - Slices re-cut to the missing work: S1 catalog document + `.ail` law + differential test; S2 v2 committed shape with read-compat; S3 renderer converter + stock projection; S4 agent write path; S5 front card.
+- **Quorum:** r5 BLOCKED 3/3; r6 fixed everything asked, then BLOCKED again (fable, astra, gemini reserve; kimi absent). **Four blocked rounds** (r3–r6).
+  - S4's write path (coordinator routing, atomicity, idempotency) is where three reviewers keep landing.
+  - S1/S2 has one narrow objection: the key rule at every depth of a property value, where v1.0 `@path`/`@call` sit.
+- **Judge (sonnet):** round 1 **71 FAIL** — the controller had routed a SPLIT itself, without the rule's precondition (a reviewer passing). Round 2 **PASS 84** on the corrected park.
+- **CI:** PR 4/4 at attempt 2 (row 266's race flake, instance 13, on a docs-only diff); dev on the merge 4/4 at attempt 1.
+- **DECISIONS FOR MARK:** **D-WORLD-146** — row 151 after four blocked rounds.
+  - **A (recommended):** split S4's write path into its own doc; the parent keeps S1–S3/S5 and re-quorums once.
+  - **B:** one more single-doc revision.
+  - **C:** plan S1 now (ships the value-depth gap).
+  - **Default:** parked; the loop works 273 Phase 3 then 269 Phase 2.
+- **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1.
+- **Next loop work:** row 273 Phase 3 (D-WORLD-142 = A), then 269 Phase 2 split (D-WORLD-141 = C).
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` (152k tok); judge Agent `sonnet` (56k tok); $0 metered; codex 44% used of 74.2% allowed.
+- **Routing this fire:**
+  - designer `pi:ollama/glm-5.4:cloud`: two runs; the second hit the Ollama session quota (rc 19) after finishing its content;
+  - judge Agent `sonnet`: 2 rounds;
+  - $0.21 metered (quorum);
+  - codex 46% used of 78.1% allowed.
+- **Stale pin note:** CLAUDE.md still names v0.64.1; CI pins v1.0.0-rc.5 since 2026-12-07.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
