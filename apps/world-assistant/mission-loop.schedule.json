@@ -7,6 +7,7 @@
   "trigger_kind": "interval",
   "every_seconds": 3600,
   "allow_autonomous": true,
+  "pause_until_finished": true,
   "overlap_policy": "skip",
   "quotas": {
     "daily": {

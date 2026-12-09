@@ -44,8 +44,9 @@ type ScheduleRecord struct {
 	Paused        bool                         `json:"paused,omitempty"`
 	PauseReason   string                       `json:"pause_reason,omitempty"`
 	Breaker       approval.CircuitBreakerState `json:"breaker,omitempty"`
-	ActiveEpisode string                       `json:"active_episode,omitempty"`
-	LastRunAtUnix int64                        `json:"last_run_at_unix,omitempty"`
+	ActiveEpisode         string                       `json:"active_episode,omitempty"`
+	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
+	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
 	LastOutcome   string                       `json:"last_outcome,omitempty"`
 	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
 	CreatedAtUnix int64                        `json:"created_at_unix"`
@@ -273,6 +274,7 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 		rec.PauseReason = reason
 	} else {
 		rec.PauseReason = ""
+		rec.AwaitingReviewEpisode = ""
 		rec.Breaker.Paused = false
 		rec.Breaker.PauseReason = ""
 		rec.Breaker.PausedAtUnix = 0
@@ -280,6 +282,28 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 		rec.Breaker.ConsecutiveFailures = 0
 		rec.NextRunAtUnix = computeNextRun(rec.Spec, rec.LastRunAtUnix, nowUTC)
 	}
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[id] = rec
+	if err := s.saveLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
+	return rec, nil
+}
+
+// SetAwaitingReview records (or clears, when episodeID is empty) the finished
+// episode whose unmerged worktree is awaiting operator review before the next
+// scheduled run may fire.
+func (s *Store) SetAwaitingReview(id, episodeID string, now time.Time) (ScheduleRecord, error) {
+	nowUnix := now.UTC().Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
+	rec, ok := s.data.Schedules[id]
+	if !ok {
+		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	rec.AwaitingReviewEpisode = episodeID
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[id] = rec
 	if err := s.saveLocked(); err != nil {
@@ -347,6 +371,9 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 		}
 		return false, "paused"
 	}
+	if rec.AwaitingReviewEpisode != "" {
+		return false, fmt.Sprintf("awaiting review of episode %s", rec.AwaitingReviewEpisode)
+	}
 	if activeLive && rec.Spec.OverlapPolicy != "allow" {
 		return false, "previous episode is still live"
 	}
@@ -398,6 +425,7 @@ func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
 	}
 	rec.ActiveEpisode = episodeID
+	rec.AwaitingReviewEpisode = ""
 	rec.LastRunAtUnix = nowUnix
 	rec.LastOutcome = OutcomeRunning
 	rec.NextRunAtUnix = computeNextRun(rec.Spec, nowUnix, nowUTC)

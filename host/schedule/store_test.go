@@ -246,11 +246,12 @@ func TestWorldAssistantScheduleTemplatesValidate(t *testing.T) {
 	}
 	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(file)))
 	templates := []struct {
-		rel         string
-		wantTrigger string
+		rel                    string
+		wantTrigger            string
+		wantPauseUntilFinished bool
 	}{
-		{"apps/world-assistant/heartbeat.schedule.json", approval.TriggerCron},
-		{"apps/world-assistant/mission-loop.schedule.json", approval.TriggerInterval},
+		{"apps/world-assistant/heartbeat.schedule.json", approval.TriggerCron, false},
+		{"apps/world-assistant/mission-loop.schedule.json", approval.TriggerInterval, true},
 	}
 	for _, tc := range templates {
 		raw, err := os.ReadFile(filepath.Join(repoRoot, tc.rel))
@@ -272,8 +273,83 @@ func TestWorldAssistantScheduleTemplatesValidate(t *testing.T) {
 		if !spec.AllowAutonomous {
 			t.Fatalf("%s expected allow_autonomous=true", tc.rel)
 		}
+		if spec.PauseUntilFinished != tc.wantPauseUntilFinished {
+			t.Fatalf("%s pause_until_finished = %v, want %v", tc.rel, spec.PauseUntilFinished, tc.wantPauseUntilFinished)
+		}
 		if !spec.CircuitBreaker.PauseOnDrift || spec.CircuitBreaker.MaxConsecutiveFailures != 2 {
 			t.Fatalf("%s unexpected circuit_breaker: %+v", tc.rel, spec.CircuitBreaker)
 		}
+	}
+}
+
+func TestStoreAwaitingReviewGuard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	spec := testSpec("mission-loop")
+	spec.PauseUntilFinished = true
+	if _, err := st.Upsert(spec, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	dueAt := t0.Add(2 * time.Hour)
+	// Initially due (no awaiting review episode).
+	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt); !due {
+		t.Fatalf("expected due before awaiting review, got reason=%q", reason)
+	}
+
+	// Mark an episode as awaiting review -> persists and blocks EvaluateDue.
+	rec, err := st.SetAwaitingReview("mission-loop", "sched-ep-1", dueAt)
+	if err != nil {
+		t.Fatalf("SetAwaitingReview: %v", err)
+	}
+	if rec.AwaitingReviewEpisode != "sched-ep-1" {
+		t.Fatalf("AwaitingReviewEpisode = %q, want sched-ep-1", rec.AwaitingReviewEpisode)
+	}
+	reloaded, err := Open(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	got, ok := reloaded.Get("mission-loop")
+	if !ok || got.AwaitingReviewEpisode != "sched-ep-1" || !got.Spec.PauseUntilFinished {
+		t.Fatalf("reloaded awaiting review mismatch: %+v ok=%v", got, ok)
+	}
+	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt.Add(time.Hour)); due || !strings.Contains(reason, "awaiting review") {
+		t.Fatalf("expected awaiting-review refusal, got due=%v reason=%q", due, reason)
+	}
+
+	// Clearing via SetAwaitingReview("") allows EvaluateDue again.
+	if _, err := st.SetAwaitingReview("mission-loop", "", dueAt.Add(time.Hour)); err != nil {
+		t.Fatalf("clear SetAwaitingReview: %v", err)
+	}
+	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt.Add(time.Hour)); !due {
+		t.Fatalf("expected due after clearing awaiting review, got reason=%q", reason)
+	}
+
+	// Operator resume (SetPaused false) also clears AwaitingReviewEpisode.
+	if _, err := st.SetAwaitingReview("mission-loop", "sched-ep-2", dueAt.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := st.SetPaused("mission-loop", false, "", dueAt.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.AwaitingReviewEpisode != "" {
+		t.Fatalf("expected SetPaused(false) to clear AwaitingReviewEpisode, got %q", resumed.AwaitingReviewEpisode)
+	}
+
+	// RecordStart (e.g. from run-now) also clears AwaitingReviewEpisode.
+	if _, err := st.SetAwaitingReview("mission-loop", "sched-ep-3", dueAt.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordStart("mission-loop", "sched-ep-4", dueAt.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	afterStart, _ := st.Get("mission-loop")
+	if afterStart.AwaitingReviewEpisode != "" || afterStart.ActiveEpisode != "sched-ep-4" {
+		t.Fatalf("expected RecordStart to clear AwaitingReviewEpisode, got %+v", afterStart)
 	}
 }
