@@ -1,8 +1,10 @@
 # w-agent-generated-projections (queue row 151: the agent's view) — r6
 
-> **Status (controller, iteration 502):** r6 was BLOCKED at its re-quorum, so nothing here is
-> plannable yet. The routing is a SPLIT (§11, last rows): the S4 agent write path moves to its own
-> design doc, and this doc keeps S1–S3 and S5 and takes fable's r6 fixes.
+> **Status (controller, iteration 502): PARKED needs-human-review on D-WORLD-146.** r6 was
+> BLOCKED at its single re-quorum, so nothing here is plannable yet. The body below is r6 as
+> reviewed: S4 and A17–A20 are still in it. The loop's recommendation to Mark is a SPLIT (§11, last
+> rows): the S4 agent write path would move to its own design doc, and this doc would keep S1–S3 and
+> S5 and take fable's r6 fixes. Nothing is split until Mark answers.
 
 **r6, iteration 502 designer, measured at `cba0bd4c`** (queue row 151, charter
 `design_docs/world-mission.md:6313`). It applies Mark's ruling **D-WORLD-143 = A** (attended
@@ -777,16 +779,23 @@ UNMEASURED, with the task that measures it. Scratch files were written outside t
 | oc-kimi-k3-1-pro | r6 re-quorum | ABSENT (unreachable) | — | — | recorded; gemini-4-neon took the reserve seat | 2026-12-09 |
 | claude-fable-5-2@claude-p | r6 re-quorum | REJECT | §3.2/§3.5 and `propKeyOk` rest on an unmeasured binding spelling, and the doc never applies the key rule inside property values | S1/S2, the value rule | controller measured the spelling (below): `@path` and `@call` are right; the value-depth rule, A7b, V81, the A20 wording and read-path resolution in S2.4 are owed | 2026-12-09 |
 | codex:gpt-6.2-astra | r6 re-quorum | REJECT | §4.1 routes agent proposals through the coordinator but leaves the authenticated HTTP POST able to write directly | S4, the write path | owed: the HTTP route becomes an adapter onto the same coordinator path, traced in S4.0 and covered by A17–A20 | 2026-12-09 |
-| gemini-4-neon (reserve) | r6 re-quorum | REJECT | S4's write path rests on V78 (UNMEASURED); `appendAndCommit` then `persistEpisodeView` is two-phase, and `propose_view` has no idempotency key | S4, the write path | owed: run the `Coordinator.Dispatch` feasibility probe now, specify atomicity and the idempotency contract, and say whether #879/#902 join the path | 2026-12-09 |
-| — | r6 outcome | BLOCKED, 3 of 3 present (kimi absent, gemini reserve seated) | the fourth blocked round (r3, r4, r5, r6). S3.4 is cleared. The S4 write path has drawn objections from three reviewers across two rounds, and the S1/S2 objection is narrow with reviewer-authored fixes | — | artifact `w-agent-generated-projections-2026-12-09T06-52-31Z.json`. **Controller routing: SPLIT** (the loop's gate-2 decomposition rule). The S4 agent write path moves to its own design doc, which opens with the r5 kimi, r6 astra and r6 gemini objections verbatim and starts with the coordinator probe. This doc keeps S1–S3 and S5, takes fable's r6 fixes and re-quorums once | 2026-12-09 |
+| gemini-4-neon (reserve) | r6 re-quorum | REJECT | S4's write path rests on V78 (UNMEASURED); `appendAndCommit` then `persistEpisodeView` is two-phase, and `propose_view` has no idempotency key; also, §3.1/§3.2 do not say whether `world/a2ui-view/v2` keeps `purpose` and `title` | S4, the write path; §3.1/§3.2 | owed: run the `Coordinator.Dispatch` feasibility probe now, specify atomicity and the idempotency contract, say whether #879/#902 join the path, and settle `purpose`/`title` in v2 | 2026-12-09 |
+| — | r6 outcome | BLOCKED, 3 of 3 present (kimi absent, gemini reserve seated); no reviewer passed | the fourth blocked round (r3, r4, r5, r6). No r6 objection names S3.4, but kimi was absent, so "S3.4 cleared" is inferred from silence. The objections span S1/S2 (fable), S4 (astra, gemini, and part of fable's list) and §3.1/§3.2 (gemini) | — | artifact `w-agent-generated-projections-2026-12-09T06-52-31Z.json`. This was the single re-quorum after a revision, so the disposition is **PARKED needs-human-review (D-WORLD-146)**. The loop's split rule needs a reviewer to flip to pass, and none did. **Recommendation to Mark: SPLIT.** The S4 agent write path would move to its own design doc, opening with the r5 kimi, r6 astra and r6 gemini objections verbatim and starting with the coordinator probe. This doc would keep S1–S3 and S5, take fable's r6 fixes and gemini's `purpose`/`title` point, and re-quorum once. The iteration's controller first wrote SPLIT as its own routing; the independent evaluator (Agent `sonnet`, round 1) blocked that as unauthorised, and this row is the correction | 2026-12-09 |
 
 **Controller measurement for the r6 round (iteration 502, at google/A2UI `238bc7c2`).**
 `jq -c '.["$defs"] | {DataBinding, FunctionCall}' common_types.json` returns `DataBinding` =
 `{"@path": string}` (required, additionalProperties false) and `FunctionCall` = `FunctionCommon`
 (`{"@call": string, "catalogId"}`, required `@call`) plus the catalog function. The control
 `jq -c '.["$defs"] | keys' common_types.json` lists 21 defs, including `DataBinding`, `FunctionCall`
-and `DynamicString` (`oneOf` string, `DataBinding`, `FunctionCall`). So r6's spelling is right, and
-a binding or call can sit in any `Dynamic*` property value. That is why the value-depth rule is owed.
+and `DynamicString` (`oneOf` string, `DataBinding`, `FunctionCall`); `FunctionCall` also admits
+`IndexSystemFunction` (`@call: "@index"`). So r6's spelling is right, and a binding or call can sit
+in any `Dynamic*` property value. That is why the value-depth rule is owed.
+
+**Pin note (controller, iteration 502).** V13, V47 and V70 cite `~/.pinned-ailang/v0.64.1/ailang`.
+CI has pinned v1.0.0-rc.5 since 2026-12-07 (`.github/workflows/ci.yml`). The Appendix A text
+(sha256 `7e7e150e…b2b2`, 152 lines) was re-run on rc.5 from a scratch `sketches/viewlaw.ail`.
+`check` is clean, `ai-check -strict` verified 14 of 14, and `test` passed 69, the same as V47 on
+v0.64.1. A future revision should re-cite these rows to rc.5.
 
 ## Sources
 
