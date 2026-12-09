@@ -70,6 +70,8 @@ type Gateway struct {
 	inspectRunner  InspectRunner
 	inspectHTTP    InspectHTTP
 	docparseRunner DocparseRunner
+	docparseBridge DocparseBridge
+	docparseCache  *docparseCache
 	httpTransport  http.RoundTripper
 }
 
@@ -93,8 +95,9 @@ func NewGateway(configs []*Config, grants []Grant) (*Gateway, error) {
 		budgets[g.Scope] += g.Budget
 	}
 	return &Gateway{
-		connectors: conns,
-		budgets:    budgets,
+		connectors:    conns,
+		budgets:       budgets,
+		docparseCache: newDocparseCache(maxDocparseCacheEntries),
 	}, nil
 }
 
@@ -131,6 +134,14 @@ func (g *Gateway) SetDocparseRunner(r DocparseRunner) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.docparseRunner = r
+}
+
+// SetDocparseBridge configures an optional split-container file bridge (such as
+// host/taskbridge.Client) for staging remote episode files through docparse.
+func (g *Gateway) SetDocparseBridge(b DocparseBridge) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.docparseBridge = b
 }
 
 // SetHTTPTransport overrides the http.RoundTripper used by `transport: "http"`
@@ -224,6 +235,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	inspectRunner := g.inspectRunner
 	inspectHTTP := g.inspectHTTP
 	docparseRunner := g.docparseRunner
+	docparseBridge := g.docparseBridge
+	docparseCache := g.docparseCache
 	httpTransport := g.httpTransport
 	g.mu.Unlock()
 
@@ -289,7 +302,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	case TransportWorldInspect:
 		resp, err = callWorldInspect(ctx, cfg, epCtx, inspectRunner, inspectHTTP, toolName, effectiveArgs, secrets)
 	case TransportDocparse:
-		resp, err = callDocparse(ctx, cfg, epCtx, docparseRunner, toolName, effectiveArgs, secrets)
+		resp, err = callDocparse(ctx, cfg, epCtx, docparseRunner, docparseBridge, docparseCache, toolName, effectiveArgs, secrets)
 	case TransportHTTP:
 		resp, err = callHTTPMCP(ctx, cfg, httpTransport, toolName, effectiveArgs, secrets)
 	default:

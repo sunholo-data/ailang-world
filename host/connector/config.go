@@ -79,6 +79,10 @@ type EpisodeContext struct {
 	RepoRoot  string
 	RepoOwner string
 	RepoName  string
+	// PackageDir optionally narrows write-capable local connectors (such as
+	// docparse convert) to outputs strictly inside this worktree-relative
+	// package directory (Row 291 / M3 package:<dir> workers).
+	PackageDir string
 }
 
 // LoadConfig reads, validates, and hashes a world/connector/v1 file.
