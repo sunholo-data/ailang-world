@@ -473,6 +473,15 @@ func containsEpisodeToken(s, episode string) bool {
 	return false
 }
 
+func agyMetaPaths(worldDir, ailangDir, homeDir, episode string) []string {
+	return []string{
+		filepath.Join(worldDir, "sessions", episode+".agy-meta.json"),
+		filepath.Join(worldDir, "launch", episode, ".agents", ".world-session-meta.json"),
+		filepath.Join(ailangDir, "world-ws", episode, ".agents", ".world-session-meta.json"),
+		filepath.Join(homeDir, ".config", "herdr", "plugins", "state", "ailang-world", "empty", episode, ".agents", ".world-session-meta.json"),
+	}
+}
+
 func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
 	ailangDir := filepath.Dir(worldDir)
 	homeDir := filepath.Dir(ailangDir)
@@ -502,8 +511,8 @@ func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
 			}
 			return readRegularNoFollow(clean, maxConversationBytes)
 		}
-		for _, dir := range candidates {
-			metaBytes := readRegularNoFollow(filepath.Join(dir, ".agents", ".world-session-meta.json"), 64<<10)
+		for _, metaPath := range agyMetaPaths(worldDir, ailangDir, homeDir, start.Episode) {
+			metaBytes := readRegularNoFollow(metaPath, 64<<10)
 			if len(metaBytes) == 0 {
 				continue
 			}
@@ -694,6 +703,14 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 					Text string `json:"text"`
 				} `json:"content"`
 			} `json:"payload"`
+			Item *struct {
+				Type      string          `json:"type"`
+				Text      string          `json:"text"`
+				Server    string          `json:"server"`
+				Tool      string          `json:"tool"`
+				Command   string          `json:"command"`
+				Arguments json.RawMessage `json:"arguments"`
+			} `json:"item"`
 		}
 		if json.Unmarshal(line, &env) != nil {
 			continue
@@ -780,6 +797,50 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 						appendOrMergeAssistant(joined, nil, at)
 					}
 				}
+			}
+		case "item.completed": // Codex headless (codex exec --json)
+			if env.Item == nil {
+				continue
+			}
+			switch env.Item.Type {
+			case "agent_message":
+				if txt := strings.TrimSpace(env.Item.Text); txt != "" {
+					appendOrMergeAssistant(truncateRunes(scrubConversationText(txt), maxMessageTextRunes), nil, at)
+				}
+			case "user_message":
+				if txt := strings.TrimSpace(env.Item.Text); txt != "" {
+					turns = append(turns, conversationTurn{
+						Role: "user",
+						Text: truncateRunes(scrubConversationText(txt), maxMessageTextRunes),
+						At:   at,
+					})
+				}
+			case "mcp_tool_call":
+				tool := strings.TrimSpace(env.Item.Tool)
+				server := strings.TrimSpace(env.Item.Server)
+				label := ""
+				if tool != "" {
+					if server != "" && server != "world" && server != "ailang-world_world" {
+						label = server + ":" + tool
+					} else {
+						label = tool
+					}
+					if unpacked := unpackAgyToolLabel(label, env.Item.Arguments, nil); unpacked != "" {
+						label = unpacked
+					}
+				} else if server != "" {
+					label = server
+				}
+				if label = scrubConversationText(strings.TrimSpace(label)); label != "" {
+					appendOrMergeAssistant("", []string{label}, at)
+				}
+			case "command_execution":
+				cmd := strings.TrimSpace(env.Item.Command)
+				label := "exec"
+				if cmd != "" {
+					label = "exec " + truncateRunes(scrubConversationText(cmd), 28)
+				}
+				appendOrMergeAssistant("", []string{label}, at)
 			}
 		case "":
 			switch env.Event {
@@ -891,8 +952,8 @@ func (d *Daemon) handleSurfaceConversationMedia(w http.ResponseWriter, r *http.R
 	}
 	brainRoot := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain")
 	var convDir string
-	for _, dir := range []string{filepath.Join(worldDir, "launch", ep), filepath.Join(ailangDir, "world-ws", ep)} {
-		metaBytes := readRegularNoFollow(filepath.Join(dir, ".agents", ".world-session-meta.json"), 64<<10)
+	for _, metaPath := range agyMetaPaths(worldDir, ailangDir, homeDir, ep) {
+		metaBytes := readRegularNoFollow(metaPath, 64<<10)
 		var meta struct {
 			TranscriptPath string `json:"transcriptPath"`
 		}

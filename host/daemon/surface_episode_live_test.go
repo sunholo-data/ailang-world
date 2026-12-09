@@ -474,3 +474,200 @@ func TestSurfaceEpisodeLiveIgnoresForgedNotesAndReflectsFinish(t *testing.T) {
 		t.Fatalf("finish entry missing: %+v", out.Entries)
 	}
 }
+
+func TestSurfaceEpisodeLiveRefusalAndNotFoundReasons(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	cfg.SurfaceOrigins = []string{"http://localhost:7644"}
+	d := newFollowDaemon(t, cfg)
+	nowUnix := time.Now().Unix()
+	d.approveNow = func() int64 { return nowUnix }
+	injectFollow(d, followSnapshotFor(t, "episode-live-reasons", []string{"repo0"}, nil))
+
+	ep := "wa1"
+	start := overlayStart(ep, d.follow.config.Repos[0].Repo, time.Unix(nowUnix-120, 0).UTC())
+	mintSurfaceTaskStart(t, d, start)
+
+	ctx := boundedTestContext(t)
+	putObj := func(semanticID string, payload []byte) store.Object {
+		t.Helper()
+		obj := store.Object{
+			Hash:          hashref.SumSHA256(payload),
+			InterfaceHash: hashref.SumSHA256([]byte(semanticID)),
+			SemanticID:    semanticID,
+			Provenance:    "test",
+			Payload:       payload,
+		}
+		if err := d.store.PutObject(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+		return obj
+	}
+
+	var prevWorld store.World
+	var prevEntry store.LogEntry
+	hasPrev := false
+	seedCall := func(seq int, logicalTime int64, tool string, input map[string]any, planRef string, effects []string) {
+		t.Helper()
+		inObj := putObj("world/tool-input/v1", mustMarshal(t, input))
+		invID := "mcp:" + ep + ":call-" + strings.Repeat("x", seq)
+		recMap := map[string]any{
+			"episodeId":    ep,
+			"invocationId": invID,
+			"skillId":      tool,
+			"input":        inObj.Hash.String(),
+			"effects":      effects,
+		}
+		if planRef != "" {
+			recMap["plan"] = planRef
+		}
+		recObj := putObj(coordinator.RecordV2, mustMarshal(t, recMap))
+		var c store.Commit
+		if !hasPrev {
+			c = genesisCommit("reasons-0")
+		} else {
+			obj := testObject("reasons-" + invID)
+			eh := hashref.SumSHA256([]byte("entry-" + invID))
+			c = store.Commit{
+				ObservedHead: prevWorld.Ref,
+				Objects:      []store.Object{obj},
+				NextWorld: store.World{
+					Ref:       hashref.SumSHA256([]byte("world-" + invID)),
+					Revision:  prevWorld.Revision + 1,
+					StateRoot: hashref.SumSHA256([]byte("state-" + invID)),
+					LogHead:   eh,
+				},
+				Entry: store.LogEntry{
+					Header: store.LogHeader{
+						EntryIndex:     prevEntry.Header.EntryIndex + 1,
+						SemanticsEpoch: 1,
+						TransitionFn:   recObj.Hash,
+						Interpreter:    recObj.Hash,
+						PrevEntryHash:  prevEntry.EntryHash,
+						WrittenBy:      "test",
+					},
+					EntryHash:     eh,
+					TransitionRef: obj.Hash,
+				},
+			}
+		}
+		if err := d.store.Commit(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		prevWorld = c.NextWorld
+		prevEntry = c.Entry
+		hasPrev = true
+		if _, _, err := d.store.AppendIntent(ctx, invID, store.JournalIntent{
+			InvocationID:  invID,
+			WorldRef:      c.NextWorld.Ref,
+			EntryHash:     c.Entry.EntryHash,
+			ObservedHead:  c.NextWorld.Ref,
+			PrevEntryHash: c.Entry.EntryHash,
+			TransitionFn:  recObj.Hash,
+			TransitionRef: recObj.Hash,
+			Interpreter:   recObj.Hash,
+			LogicalTime:   logicalTime,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := d.store.AppendOutcome(ctx, invID, store.JournalOutcome{
+			InvocationID: invID,
+			Status:       "committed",
+			ResultRef:    c.NextWorld.Ref,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Policy/plan refusal (zero effects, plan result has refused reason with a secret token).
+	planObj := putObj("world/plan/v1", []byte(`{"result":{"ok":false,"refused":"path outside worktree (token ghp_1234567890abcdefghijklmno)"}}`))
+	seedCall(1, nowUnix-60, "ailang-read", map[string]any{"path": "secret.txt"}, planObj.Hash.String(), nil)
+
+	// 2. Benign handler not_found (effect allowed by policy, handler returned ok:false + not_found).
+	nfRes := putObj(broker.EffectResultV1, []byte(`{"ok":false,"error":"not_found","message":"file missing.go not found"}`))
+	nfEff := putObj(broker.EffectRecordV1, broker.EncodeRecord(broker.EffectRecord{
+		Effect:       "Workspace.Read",
+		Scope:        "worktree",
+		Cost:         1,
+		BudgetBefore: 100,
+		BudgetAfter:  99,
+		Allowed:      true,
+		RequestRef:   nfRes.Hash,
+		ResultRef:    nfRes.Hash,
+	}))
+	seedCall(2, nowUnix-50, "ailang-read", map[string]any{"path": "missing.go"}, "", []string{nfEff.Hash.String()})
+
+	// 3. Handler non-zero exit error (effect allowed by policy, handler returned ok:false + stderr).
+	errRes := putObj(broker.EffectResultV1, []byte(`{"ok":false,"exit_code":1,"stderr":"FAIL TestWidget\nmore details"}`))
+	errEff := putObj(broker.EffectRecordV1, broker.EncodeRecord(broker.EffectRecord{
+		Effect:       "Workspace.Exec",
+		Scope:        "worktree",
+		Cost:         1,
+		BudgetBefore: 99,
+		BudgetAfter:  98,
+		Allowed:      true,
+		RequestRef:   errRes.Hash,
+		ResultRef:    errRes.Hash,
+	}))
+	seedCall(3, nowUnix-40, "workspace-exec", map[string]any{"command": "go-test"}, "", []string{errEff.Hash.String()})
+
+	// 4. Broker effect denial (Allowed=false with Denial reason).
+	denEff := putObj(broker.EffectRecordV1, broker.EncodeRecord(broker.EffectRecord{
+		Effect:       "Workspace.Exec",
+		Scope:        "worktree",
+		Cost:         1,
+		BudgetBefore: 0,
+		BudgetAfter:  0,
+		Allowed:      false,
+		Denial:       "budget exhausted",
+		RequestRef:   errRes.Hash,
+	}))
+	seedCall(4, nowUnix-30, "workspace-exec", map[string]any{"command": "go-test"}, "", []string{denEff.Hash.String()})
+
+	rec := httptest.NewRecorder()
+	d.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost:7644/surface/episode-live.json?episode="+ep, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET episode-live.json status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "ghp_") {
+		t.Fatalf("live feed leaked token in reason: %s", rec.Body.String())
+	}
+	var feed surfaceEpisodeLive
+	if err := json.Unmarshal(rec.Body.Bytes(), &feed); err != nil {
+		t.Fatal(err)
+	}
+	var tools []liveFeedEntry
+	for _, e := range feed.Entries {
+		if e.Kind == "tool" {
+			tools = append(tools, e)
+		}
+	}
+	if len(tools) != 4 {
+		t.Fatalf("expected 4 tool entries, got %d: %+v", len(tools), tools)
+	}
+
+	// Verify 1: policy/plan refusal.
+	if tools[0].Status != "refused" || tools[0].Actor != "world" ||
+		!strings.Contains(tools[0].Reason, "path outside worktree") ||
+		!strings.Contains(tools[0].Reason, "[redacted]") ||
+		!strings.Contains(tools[0].Detail, "reason path outside worktree") {
+		t.Fatalf("unexpected policy refusal entry: %+v", tools[0])
+	}
+	// Verify 2: benign handler not_found (distinct from refused).
+	if tools[1].Status != "not_found" || tools[1].Actor != "agent" ||
+		!strings.Contains(tools[1].Reason, "not_found") ||
+		!strings.Contains(tools[1].Detail, "reason not_found") {
+		t.Fatalf("unexpected not_found entry: %+v", tools[1])
+	}
+	// Verify 3: handler non-zero error (distinct from refused).
+	if tools[2].Status != "error" || tools[2].Actor != "agent" ||
+		!strings.Contains(tools[2].Reason, "FAIL TestWidget") ||
+		!strings.Contains(tools[2].Detail, "reason FAIL TestWidget") {
+		t.Fatalf("unexpected handler error entry: %+v", tools[2])
+	}
+	// Verify 4: broker effect denial.
+	if tools[3].Status != "denied" || tools[3].Actor != "world" ||
+		tools[3].Reason != "budget exhausted" ||
+		!strings.Contains(tools[3].Detail, "reason budget exhausted") {
+		t.Fatalf("unexpected broker denial entry: %+v", tools[3])
+	}
+}
