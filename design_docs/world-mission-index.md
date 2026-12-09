@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 505 | 2026-12-09 | row 273 `w-agent-messages-read-and-draft` S1a LANDED (PR #934): `messagesauthority.ail` six laws with five Z3 contracts, Go mirrors with a 37-row p... |
 | 504 | 2026-12-09 | row 273 `w-agent-messages-read-and-draft` S1 sprint plan landed (PR #932): S1a checked laws + drift test + flags-first peek argv seam, S1b admissio... |
 | 503 | 2026-12-09 | row 273 `w-agent-world-context-and-messages` Phase 3 design landed (PR #930): new doc `w-agent-messages-read-and-draft` r0→r2 under D-WORLD-142 = A... |
 | 502 | 2026-12-09 | row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorum... |

@@ -1,27 +1,28 @@
-# World mission dashboard — iteration 504 (2026-12-09)
+# World mission dashboard — iteration 505 (2026-12-09)
 
-- **This fire:** row 273 Phase 3 (`D-WORLD-142 = A`, read-and-draft messaging). The **S1 sprint plan landed** (PR #932, merge `e87be4d1`).
-  - **S1a** (≈219 lines): the `messagesauthority.ail` S1 laws with Z3 contracts, Go mirrors bound by a parsed drift test, and a flags-first `messages read --peek --json <id>` argv seam.
-  - **S1b** (now split into S1b1 + S1b2, each ≤250): content reads refused until S2, `ack_message` refused, `send_message` only as a host-stamped draft, a config-load guard, draft key/size/correlation checks.
-  - **Behaviour change you will see (J2):** a world-assistant session granted `Mcp.Call` loses message listing/reading until S2; inbox discovery stays. No shipped preset grants it today.
-  - **J6:** the "never sends" guarantee is scoped to the built-in connector. The planner found 12 local exec profiles / 44 commands and no `messages send`; `Ailang.Run` and `Ailang.CLI` have fixed argv.
-- **Judge (sonnet):** PASS 81, 0 blocking. Main risk: S1b's test budget. Its six amendments (E1–E6) are binding in the plan.
-- **CI:** PR #932 4/4 at attempt 1; dev `e87be4d1` 3/4 at attempt 1 (row 259 seed-restart flake, docs-only), 4/4 after `rerun --failed`.
+- **This fire:** row 273 Phase 3 (`D-WORLD-142 = A`, read-and-draft messaging). **S1a landed** (PR #934, merge `01cb78b3`).
+  - `messagesauthority.ail` holds six laws with five Z3 contracts and 37 rows. Go mirrors are bound by a parsed drift test, and `verify_ail.sh` gained Leg 2i.
+  - The connector's `read_message` now runs `messages read --peek --json <id>`, so a granted read no longer marks a message read. Grants are unchanged until S1b1.
+  - Correlation is capped by code points. A combining-character row pins this where bytes, code points and graphemes all differ.
+- **Found by the controller, not the executor:** adding the 43rd `.ail` module moves five pins in `host/verifygate`, and the plan said they stay unchanged. The controller fixed them (+8/−7, same as #913 did for `narrow.ail`).
+  - S1a is 256 lines against its 250 cap. Amendment E9 records this: S1b1 + S1b2 ≤ 444 of 700.
+- **Judges (sonnet):** round 1 PASS 90 and round 2 PASS 88 (on the controller's fix), 0 blocking. Two surviving mutants become E7 (S1b1) and E8 (S2).
+- **CI:** PR #934 4/4 at attempt 1; dev `01cb78b3` 4/4 at attempt 1.
 - **DECISIONS FOR MARK:** **D-WORLD-146** (row 151 after four blocked rounds) is unchanged.
   - **A (recommended):** split the S4 write path out.
   - **B:** revise once more (r7).
   - **C:** plan S1 now.
   - **Default:** parked.
-- **Coming later:** a dispatch-inbox decision (design §10) will be filed when S4b is planned.
-- **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1. Row 273 S1 lands live only with an attended daemon restart.
+- **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1. Row 273 S1 goes live only with an attended daemon restart.
 - **Next loop work:**
-  1. Row 273 Phase 3 S1a (executor codex), then S1b1 and S1b2.
-  2. Row 269 Phase 2 split (D-WORLD-141 = C).
+  1. Row 273 S1b1: the admission cut (content reads refused until S2, ack refused, send only as a draft, config guard), with E7.
+  2. Row 273 S1b2: draft validation, `world:<ep>` stamp, README and heartbeat text.
+  3. Row 269 Phase 2 split (D-WORLD-141 = C).
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - planner `codex:gpt-6.2-sol` (256,548 tok);
-  - judge Agent `sonnet` (91,560 tok);
+  - executor `codex:gpt-6.2-sol` (119,041 tok);
+  - judges Agent `sonnet` (50,446 + 57,830 tok);
   - $0 metered;
-  - codex 47% used of 84.2% allowed.
+  - codex 49% used of 88.4% allowed.
 - **Stale pin note:** CLAUDE.md still names v0.64.1; CI pins v1.0.0-rc.5.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).

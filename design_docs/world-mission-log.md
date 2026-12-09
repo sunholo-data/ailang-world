@@ -1622,3 +1622,99 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **S1a** (executor `codex:gpt-6.2-sol`, one 30-minute run, E1–E6 applied), then S1b1 and S1b2. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146.
+
+## 505 — 2026-12-09 — row 273 `w-agent-messages-read-and-draft` S1a LANDED (PR #934): `messagesauthority.ail` six laws with five Z3 contracts, Go mirrors with a 37-row parsed drift test, flags-first `messages read --peek --json <id>` seam, verify_ail Leg 2i; controller census fix for verifygate's module pins; judges sonnet PASS 90 (r1) and PASS 88 (r2, the controller's delta), 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) has its first code checkpoint. The connector now reads with `--peek`, so a granted read no longer marks a message read, and the S1 laws are checked in `.ail` and mirrored in Go. S1b1 (the admission cut) is next.
+
+**Pick:** row 273 Phase 3 S1a, which was 504's **Next**. The refill tranche orders it after 291 D1/D1b (done; D2 attended) and 151 (parked on D-WORLD-146).
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 1 OPEN on arrival (D-WORLD-146), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN and the kill switch absent. Directives: #845 had 0 allowlisted comments of 17 (watermark absent, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). The `mission-world` inbox had 0 unread. No rotation was due: #845 was created 2026-12-07 07:13Z and has 17 comments.
+- **Gate 1:** local dev `5086841e` was 9 commits behind origin/dev `870a04e5` (503/504 design, plan and record merges), so state was read from origin. All 14 skill files in the resolved symlink copy match `sunholo-data/ailang` origin/dev. There were no open PRs. Dev CI on `870a04e5` was 4 checks, all success.
+- **Orphan traces:** none. S1a was absent on origin (no `messagesauthority` file and no S1a commit), and the mission slots were clean. `judge-1` held 504's untracked plan copies, which the slot reset salvaged.
+
+**Routing evidence:** base=`870a04e5a4710e1d03f6174bdbc77b5b8654289e`@2026-12-09T18:09:44Z (Gate 1 = Gate 3 snap, no drift); Gate 4 base=`01cb78b3ce2f96dd4512d9c8324f281d06b429bf`@2026-12-09T19:31:48Z
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol`; evaluator `agent-tool sonnet`. No designer was needed (r2 landed at 503) and no planner (the plan landed at 504).
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on `sprint/world-iter505-row273-s1a` at `870a04e5`.
+  - Probe rc 0 (`ok`).
+  - Directive `/tmp/codex_directive_iter505_s1a.txt` (≥200 B asserted, stdin closed, `GOCACHE` exported, `--add-dir` for the Go caches and `/tmp/w505`).
+  - rc 0 in about 5.5 minutes, **119,041 tok**, `STATUS: COMPLETE`.
+  - It reported 241 own lines, Leg 2i (E3), the E4 combining-character row, and five observed mutants. M23 and M23-Unicode had a sole killer; M1a and M1b were each killed by 2 tests; M32-contract produced a `VIOLATION correlationOk`.
+  - The `.snap/S1a` manifest matched the tree byte for byte. The snapshot was archived to `~/.ailang/state/world-iter505/snap-S1a` and deleted before the gates ran.
+- **Evaluator r1:** Agent `sonnet`, background, in slot `judge-1` at `b9ef8071`: 50,446 tok, 12 tool calls, 92 s. **PASS 90**, 0 blocking. Generator ≠ judge holds: the judge is cross-vendor.
+- **Evaluator r2:** Agent `sonnet`, foreground, in slot `judge-2` at `57932937`, judging the controller's census fix and plan amendments: 57,830 tok, 18 tool calls, 19 min. **PASS 88**, 0 blocking.
+- **Token use:**
+  - controller `claude-opus-5-5`: tok not reported
+  - executor `codex:gpt-6.2-sol`: 119,041
+  - evaluator r1 Agent `sonnet`: 50,446
+  - evaluator r2 Agent `sonnet`: 57,830
+- **Metered:** $0. Codex was at 49.0% used of 88.4% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 19:14Z).
+- **Operator's standing request met:** the executor ran on its routing-table lane (the codex recipe; the table makes it a `provider:model` role, not an Agent-tool role). Both evaluator rounds were spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #934; commits `b9ef8071`, `4b40af6c`, `1d1e7571`):**
+- `design_docs/sketches/messagesauthority.ail`:
+  - six laws (`toolClass`, `modeAdmitted`, `draftArgAllowed`, `draftSizeOk`, `correlationOk`, `senderStamp`);
+  - five Z3 contracts and 37 inline rows;
+  - correlation counted in code points. The E4 row is 65 `q`+U+0301, which is 130 code points, 195 bytes and 65 graphemes, and it must be false. It pins code points where all three counts disagree.
+- `host/connector/messages_law.go` holds the Go mirrors. `TestMessagesLawDrift` replays all 37 parsed rows.
+- `host/connector/ailang_messages.go`: a pure `messagesArgv` seam, and `readMessageArgv` returns `messages read --peek --json <id>`. Grants and admission are unchanged until S1b1.
+- `scripts/verify_ail.sh`: 43 modules, five identities required-verified, and a new Leg 2i that asserts the exact 37 names.
+- `design_docs/semantic-laws.json`: 27 bindings, 21 sources, 13 scope entries; 191 bound, 0 unbound, 0 Go-only.
+- `host/verifygate/module_manifest_gate_test.go`: five module-set pins moved from 44/42 to 45/43.
+- The plan gained the S1a result and amendments E7–E9.
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter505/run-scratch/outside-s1.sh`, copied from 504's with the base re-pinned, the path moved and the sketch test count raised 41 → 42; sha256 `8cec2c8a…`; `bounded.py` `63656c4d…`; rc.5 pin; isolated state per leg):
+- **Evidence directories** under `~/.ailang/state/world-iter505/run-scratch/`: fast legs `outside-current.Ffc8RS`, `verify_ail` + `whole` `outside-current.HU38bL`, `verifygate` after the fix `outside-current.EaX2vv`.
+- **Fast legs on `b9ef8071`, all rc 0:**
+  - prompt; ail-check / verify / test / ai-check: 5 verified + 1 without contracts, 42/42, 5/5;
+  - named-s1a 16 PASS; compile; vet and vet-linux; fmt; census-scan;
+  - connector 109 PASS; race-connector 109 PASS;
+  - lawratchet 6 PASS; semantic-share and report; instrument 14/14 arms;
+  - build.
+- **verify_ail** rc 0 (43 modules, Leg 2i 37/37).
+- **whole** (`-timeout 12m -p 2`): rc 1, 9,702 PASS / 24 FAIL lines, **all in `host/verifygate`**: `isolated copy landed 45 files / 43 .ail files, want 44 / 42`. This is a real S1a red. The module-manifest test pins the swept set in five places. The plan's census section said "pristine marker … byte-identical", which was false. My directive's gate list omitted `verifygate`, which the plan names as a controller leg.
+  - **Fix 1** moved four pins (copy count, `pristineMarker`, digest count, ai-check count). The re-run was still red: `TestModuleManifestEmptyAllowlistFailsLoudly` uses the literal `LEG1_MODULES=(…)` block as a mutation anchor (`count=0, want 1`).
+  - **Fix 2** added the module line to the anchor, so the total fix is +8/−7. `verifygate` then passed: rc 0, 169 PASS / 1 SKIP, the same as base. Precedent: #913 made the same bump for `narrow.ail`.
+  - Every other package in `whole` was green.
+- **Base legs:** `git diff --stat 587c2936 870a04e5 -- . ':!design_docs'` is empty, so 504's base readings stand as this base's (code-identical shortcut). Those readings were whole 9,727 / 0 FAIL†, broker 1 load flake†, flake-net6 2 PASS†, flake-commit 5 PASS†. († = measured at iteration 504 on `587c2936`.)
+
+**Size:** S1a is **256 own changed lines** (241 executor + 15 census fix) against the 250 per-checkpoint cap. That is 6 over, the overage is census rather than scope, and amendment E9 records it. The running total is **256 of 700**, so S1b1 + S1b2 get ≤444.
+
+**Judge r1 (sonnet): PASS 90**: plan 26/30, tests 24/25, gates 20/20, honesty 9/10, code 11/15.
+- It ran 13 mutants: 11 were killed, including law removal, law addition, a dropped row and flipped rows.
+- It extracted Leg 2i's Python and fed it a dropped, a renamed, a failing and an added row; each exited 1.
+- It confirmed the E4 counts.
+- **Survivors**, both reproduced first-party by the controller in `judge-1`:
+  - (2) the default-arm `unsupported ailang-messages tool %q` text is pinned by no test. A one-word mutant kept `./host/connector` green. This becomes **E7**, for S1b1.
+  - (3) an exported sketch law with no `tests` rows escapes `TestMessagesLawDrift`. The controller also showed it escapes `semantic_share.sh --check`, rc 0. It is a property of the shared `sketchtest` pattern, and becomes **E8**, for S2.
+- The controller also reproduced M32-contract, which the judge left unmeasured: `VIOLATION correlationOk`, and `ailang test` fails only on `correlationOk_test_3`.
+
+**Judge r2 (sonnet): PASS 88** on the delta `b9ef8071..57932937`.
+- It confirmed the five pins against the tree. Its base control was that `TestModuleManifestRejectsStrayModule` reds on `b9ef8071`. Its mutant was to revert `pristineMarker`, which turned `TestPristineControlRefusesANonIdenticalRoot` red.
+- No other file pins the old count. The hit `EXACT_TOTAL_TESTS=42` is the world test count, which is unrelated.
+- It ruled the 256-line overage non-blocking: nothing was trimmed and the numbers were measured and disclosed.
+- **Nit (applied, `1d1e7571`):** E9's heading said "5 over", and the correct figure is 6.
+- **Nit (not a change):** `TestMissionConfigDefaultFlowIntegration` timed out on its fixed 10 s budget in both of the judge's full `verifygate` runs, at load 10–25. It passed in the controller's run and in isolation for the judge. It is already named in the charter and the log.
+
+**Gate 3b:** PR #934 CI on head `1d1e7571`: 4/4 green at attempt 1. `MERGEABLE CLEAN`, and dev was unmoved since `870a04e5`, so I merged with `--match-head-commit`, giving `01cb78b3`.
+**Dev CI on `01cb78b3`:** 4/4 green at attempt 1 (the SHA-pinned poll; check-runs 4, all success). LANDED.
+
+**Follow-through (record judge):** Agent `sonnet`, read-only, on `88303103`: **ACCURATE WITH CORRECTIONS 92**, 0 blocking. It verified PR #934's head, merge and three commits (`git rev-list --count` 3); the 256 / 241 / 15 line counts; both CI runs (4/4, attempt 1: `48383432650`, `48386937826`); the `whole` log (9,702 PASS / 24 FAIL, the only failing package `host/verifygate`); the `verifygate` re-run (169 / 1 / 0); E7–E9 on `01cb78b3`; and the STATUS rotation. Correction 1 (name the evidence directories) is applied above. Corrections 2–3 note that the judge token counts and the cross-vendor attestation are the controller's word. Its remark that the commit trailer should name a different model is wrong for this session and was not applied.
+
+**Ruled out:**
+- Trimming S1a to fit 250. E1 forbids trimming an assertion, and the 15 lines are census pins the module addition forces.
+- Re-running the base legs. The base is code-identical to 504's.
+- Treating the `verifygate` red as a flake. It is deterministic: every failure names the module count.
+- Treating the `gofmt -l host/verifygate` hit on `ail_binary_gate_test.go` as S1a's. That file is byte-identical to base, and CI runs no gofmt over it. It is recorded as a base finding.
+
+**Frictions:**
+1. **My executor directive's gate list dropped `verifygate`.** The plan lists it as an S1a *controller* leg, and I copied only the executor half. The red surfaced 25 minutes later in my own `whole` leg rather than in the executor's run. The plan's census section was also wrong about the pristine marker. Two instruments missed the same coupling, and the `whole` leg is what caught it.
+2. **A census fix needs its own re-run.** My first pin bump moved four of five pins. Only the re-run of the package found the literal anchor.
+3. The executor finished in about 5.5 minutes for 241 lines. That was fast enough to distrust, but its report held up under both judges and the controller's reproductions.
+
+**Process fix:** amendment E9 binds the S1 sprint: any checkpoint that adds or removes an `.ail` module moves the five `verifygate` pins in the same commit and runs the `verifygate` leg before its snapshot. There is no charter edit.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S1b1**: the admission cut, with E7 pinning the dispatcher default. The executor is `codex:gpt-6.2-sol`, and the budget is ≤250 lines, with S1b1 + S1b2 ≤444. Then S1b2, then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. S1 goes live only with an attended daemon restart.
