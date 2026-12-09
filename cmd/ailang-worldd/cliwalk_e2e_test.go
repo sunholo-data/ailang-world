@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +209,34 @@ func publishSeToolsCLI(t *testing.T, st *store.Store, db string, interp hashref.
 }
 
 var refRe = regexp.MustCompile(`sha256:[0-9a-f]{64}`)
+
+func cliRenderedToolNames(t *testing.T, addr, session string) []string {
+	t.Helper()
+	code, stdout, stderr := runCLI(t, addr, "tools", "list", "--session", session)
+	rows := regexp.MustCompile(`(?m)^([^\s]+)[ \t]+.*\n[ \t]+required: .*$`).FindAllStringSubmatch(stdout, -1)
+	if code != exitOK || stderr != "" || strings.Count(stdout, "\n") != 2*len(rows)+1 ||
+		!strings.HasSuffix(stdout, "\n"+strconv.Itoa(len(rows))+" tool(s)\n") && stdout != "0 tool(s)\n" {
+		t.Fatalf("tools list: exit %d stdout %q stderr %q", code, stdout, stderr)
+	}
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row[1])
+	}
+	slices.Sort(names)
+	return names
+}
+
+func TestCLIPackageWorkerToolListRendering(t *testing.T) {
+	r := newCLISeRig(t, true)
+	before := requireCLIOK(t, r.url, "log", "tail")
+	if got := cliRenderedToolNames(t, r.url, r.session); !slices.Equal(got, cliDefaultSeToolNames) {
+		t.Fatalf("lead CLI census: got %v, want %v", got, cliDefaultSeToolNames)
+	}
+	if after := requireCLIOK(t, r.url, "log", "tail"); hashref.SumSHA256([]byte(after)) != hashref.SumSHA256([]byte(before)) ||
+		strings.Count(after, "\n") != strings.Count(before, "\n") {
+		t.Fatalf("tools list changed the world log: %q -> %q", before, after)
+	}
+}
 
 // TestCLIAgainstSeToolsDaemon is AC1.2, AC1.3 and AC2.1 against the real
 // coordinator, plus the provenance trailer and log tail.
