@@ -1,30 +1,27 @@
-# World mission dashboard — iteration 503 (2026-12-09)
+# World mission dashboard — iteration 504 (2026-12-09)
 
-- **This fire:** row 273 Phase 3 (`D-WORLD-142 = A`, read-and-draft messaging). The new design `w-agent-messages-read-and-draft` **landed** (PR #930).
-  - **Key find:** the `ailang-messages` connector from attended #880 contradicts A as built. Its `read_message` **marks messages read** (no `--peek`, and the flag sits after the id). Its config admits `write` mode for send/ack.
-  - Only confined `/mcp/` sessions can reach it, and no live preset grants `Mcp.Call`, so nothing is exposed today.
-  - **S1** (≈250 lines) makes the connector consistent with A: peek-first reads, ack refused, send only as a host-stamped draft, content reads refused until S2.
-  - **S2** adds named-inbox scopes and safe reads; **S3** adds provenance and drafts; **S4a/S4b** add your attended `send-draft` behind a durable claim; **S5** shows drafts on `/surface`.
-- **Quorum:** r0 and r1 BLOCKED, 2 of 2 present (astra, gemini). Both Ollama seats were out of session quota.
-  - r1 fixed S4's single-use send with a zero-expected-CAS claim and an `uncertain` state.
-  - r2 applied the r1 reviewers' fixes verbatim under the ratified narrow-refinement carve-out.
-- **Judge (sonnet):** PASS 83, 0 blocking. It called the carve-out use "within the rule, narrowly". Five findings go to the S1 plan (J1–J3, J5, J6).
-- **CI:** PR #930 4/4 at attempt 2 (race leg = row 266 instance 14, rerun); dev `4779e781` 4/4.
+- **This fire:** row 273 Phase 3 (`D-WORLD-142 = A`, read-and-draft messaging). The **S1 sprint plan landed** (PR #932, merge `e87be4d1`).
+  - **S1a** (≈219 lines): the `messagesauthority.ail` S1 laws with Z3 contracts, Go mirrors bound by a parsed drift test, and a flags-first `messages read --peek --json <id>` argv seam.
+  - **S1b** (now split into S1b1 + S1b2, each ≤250): content reads refused until S2, `ack_message` refused, `send_message` only as a host-stamped draft, a config-load guard, draft key/size/correlation checks.
+  - **Behaviour change you will see (J2):** a world-assistant session granted `Mcp.Call` loses message listing/reading until S2; inbox discovery stays. No shipped preset grants it today.
+  - **J6:** the "never sends" guarantee is scoped to the built-in connector. The planner found 12 local exec profiles / 44 commands and no `messages send`; `Ailang.Run` and `Ailang.CLI` have fixed argv.
+- **Judge (sonnet):** PASS 81, 0 blocking. Main risk: S1b's test budget. Its six amendments (E1–E6) are binding in the plan.
+- **CI:** PR #932 4/4 at attempt 1; dev `e87be4d1` 3/4 at attempt 1 (row 259 seed-restart flake, docs-only), 4/4 after `rerun --failed`.
 - **DECISIONS FOR MARK:** **D-WORLD-146** (row 151 after four blocked rounds) is unchanged.
   - **A (recommended):** split the S4 write path out.
   - **B:** revise once more (r7).
   - **C:** plan S1 now.
   - **Default:** parked.
-- **Coming later:** a dispatch-inbox decision (proposed text, design §10) will be filed when S4b is planned.
-- **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1.
+- **Coming later:** a dispatch-inbox decision (design §10) will be filed when S4b is planned.
+- **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1. Row 273 S1 lands live only with an attended daemon restart.
 - **Next loop work:**
-  1. Row 273 Phase 3 S1 sprint plan (planner codex).
+  1. Row 273 Phase 3 S1a (executor codex), then S1b1 and S1b2.
   2. Row 269 Phase 2 split (D-WORLD-141 = C).
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - designer `claude:claude-opus-5-5` (the kimi lane was dead on the Ollama session quota): 2 runs, plus an r2 by the controller;
-  - judge Agent `sonnet`;
-  - $0.15 metered (quorum);
-  - codex 46% used of 81.4% allowed.
+  - planner `codex:gpt-6.2-sol` (256,548 tok);
+  - judge Agent `sonnet` (91,560 tok);
+  - $0 metered;
+  - codex 47% used of 84.2% allowed.
 - **Stale pin note:** CLAUDE.md still names v0.64.1; CI pins v1.0.0-rc.5.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
