@@ -240,3 +240,94 @@ func TestParseTranscriptTurnsAgyStreamJSON(t *testing.T) {
 		t.Fatalf("expected [ailang-read ailang-edit], got %v", turns[0].Tools)
 	}
 }
+
+func TestParseTranscriptTurnsCodexExecJSON(t *testing.T) {
+	raw := `{"type":"thread.started","thread_id":"thr-1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"user_message","text":"Inspect surface_conversation.go"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"world","tool":"ailang-read","arguments":{"path":"host/daemon/surface_conversation.go"},"result":{"content":[{"type":"text","text":"package daemon"}]},"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"custom","tool":"search","arguments":{},"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"go test ./host/daemon","status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Parsed codex exec stream. Token sk-1234567890abcdefghijklmnop is scrubbed."}}
+{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":40}}
+`
+	turns := parseTranscriptTurns(t.Context(), []byte(raw), "ep-codex", time.Time{})
+	if len(turns) != 2 {
+		t.Fatalf("expected 2 turns (user + merged assistant), got %d: %+v", len(turns), turns)
+	}
+	if turns[0].Role != "user" || turns[0].Text != "Inspect surface_conversation.go" {
+		t.Fatalf("unexpected user turn: %+v", turns[0])
+	}
+	if turns[1].Role != "assistant" || !strings.Contains(turns[1].Text, "Parsed codex exec stream.") ||
+		!strings.Contains(turns[1].Text, "[redacted]") || strings.Contains(turns[1].Text, "sk-") {
+		t.Fatalf("unexpected assistant turn: %+v", turns[1])
+	}
+	wantTools := []string{
+		"ailang-read host/daemon/surface_conversation.go",
+		"custom:search",
+		"exec go test ./host/daemon",
+	}
+	if len(turns[1].Tools) != len(wantTools) {
+		t.Fatalf("tools = %v, want %v", turns[1].Tools, wantTools)
+	}
+	for i, want := range wantTools {
+		if turns[1].Tools[i] != want {
+			t.Fatalf("tool[%d] = %q, want %q", i, turns[1].Tools[i], want)
+		}
+	}
+}
+
+func TestReadLiveHostTranscriptAgySessionMetaAndHerdr(t *testing.T) {
+	fakeHome, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	worldDir := filepath.Join(fakeHome, ".ailang", "world")
+	sessionsDir := filepath.Join(worldDir, "sessions")
+	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	writeBrainTx := func(convID, reply string) string {
+		t.Helper()
+		dir := filepath.Join(fakeHome, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "transcript.jsonl")
+		body := `{"step_index":0,"type":"USER_INPUT","content":"<USER_REQUEST>hello</USER_REQUEST>"}` + "\n" +
+			`{"step_index":1,"type":"PLANNER_RESPONSE","content":"` + reply + `"}` + "\n"
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// 1. Primary path: <worldDir>/sessions/<ep>.agy-meta.json takes precedence.
+	ep1 := "h2612090100"
+	tx1 := writeBrainTx("conv-session-meta", "from sessions agy-meta")
+	meta1, _ := json.Marshal(map[string]string{"conversationId": "conv-session-meta", "transcriptPath": tx1})
+	if err := os.WriteFile(filepath.Join(sessionsDir, ep1+".agy-meta.json"), meta1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got1 := readLiveHostTranscript(worldDir, &store.EpisodeStart{Episode: ep1, Agent: "agy"})
+	if !strings.Contains(string(got1), "from sessions agy-meta") {
+		t.Fatalf("expected transcript from sessions/<ep>.agy-meta.json, got: %q", string(got1))
+	}
+
+	// 2. Retroactive Herdr path: ~/.config/herdr/plugins/state/ailang-world/empty/<ep>/.agents/.world-session-meta.json.
+	ep2 := "h2612081229"
+	tx2 := writeBrainTx("conv-herdr-empty", "from herdr empty meta")
+	herdrAgentsDir := filepath.Join(fakeHome, ".config", "herdr", "plugins", "state", "ailang-world", "empty", ep2, ".agents")
+	if err := os.MkdirAll(herdrAgentsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta2, _ := json.Marshal(map[string]string{"conversationId": "conv-herdr-empty", "transcriptPath": tx2})
+	if err := os.WriteFile(filepath.Join(herdrAgentsDir, ".world-session-meta.json"), meta2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got2 := readLiveHostTranscript(worldDir, &store.EpisodeStart{Episode: ep2, Agent: "agy"})
+	if !strings.Contains(string(got2), "from herdr empty meta") {
+		t.Fatalf("expected transcript from herdr empty meta, got: %q", string(got2))
+	}
+}

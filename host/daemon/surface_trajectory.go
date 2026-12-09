@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -63,6 +64,7 @@ type trajectoryCall struct {
 	Surface string `json:"surface"`
 	Target  string `json:"target,omitempty"`
 	Status  string `json:"status,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +294,82 @@ var (
 	trajectoryExecCommand = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 )
 
+func sanitizeCallReason(raw string) string {
+	s := scrubConversationText(raw)
+	s = surface.SanitizeOpenText(s, 180)
+	return strings.TrimSpace(s)
+}
+
+func isBenignNotFoundReason(s string) bool {
+	low := strings.ToLower(s)
+	return strings.Contains(low, "not_found") ||
+		strings.Contains(low, "not found") ||
+		strings.Contains(low, "no such file") ||
+		strings.Contains(low, "enoent") ||
+		strings.Contains(low, "does not exist")
+}
+
+func classifyHandlerResult(raw []byte) (status, reason string) {
+	var res map[string]json.RawMessage
+	if json.Unmarshal(raw, &res) != nil {
+		return "", ""
+	}
+	v, hasOK := res["ok"]
+	if !hasOK {
+		return "", ""
+	}
+	var ok bool
+	if json.Unmarshal(v, &ok) != nil || ok {
+		return "", ""
+	}
+	getStr := func(keys ...string) string {
+		for _, k := range keys {
+			if rawVal, exists := res[k]; exists {
+				var s string
+				if json.Unmarshal(rawVal, &s) == nil && strings.TrimSpace(s) != "" {
+					return strings.TrimSpace(s)
+				}
+			}
+		}
+		return ""
+	}
+	refused := getStr("refused")
+	code := getStr("error_code", "code")
+	errMsg := getStr("error", "message", "reason", "stderr", "status")
+	rawReason := refused
+	if rawReason == "" {
+		rawReason = errMsg
+	}
+	if rawReason == "" {
+		rawReason = code
+	}
+	if rawReason == "" {
+		if rawCode, exists := res["exit_code"]; exists {
+			var exitCode int
+			if json.Unmarshal(rawCode, &exitCode) == nil && exitCode != 0 {
+				rawReason = fmt.Sprintf("exit code %d", exitCode)
+			}
+		}
+	}
+	reason = sanitizeCallReason(rawReason)
+	if isBenignNotFoundReason(code) || isBenignNotFoundReason(errMsg) {
+		if reason == "" {
+			reason = "not_found"
+		}
+		return "not_found", reason
+	}
+	if refused != "" {
+		return "refused", reason
+	}
+	return "error", reason
+}
+
 func trajectoryCallMeta(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef string, effects []string) (target, status string) {
+	target, status, _ = trajectoryCallDetails(ctx, reads, lookups, tool, inputRef, "", effects)
+	return target, status
+}
+
+func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef, planRef string, effects []string) (target, status, reason string) {
 	if inHash, err := hashref.Parse(inputRef); err == nil && *lookups > 0 {
 		*lookups--
 		if inObj, ok, err := reads.GetObject(ctx, inHash); err == nil && ok && len(inObj.Payload) <= 64<<10 {
@@ -323,7 +400,19 @@ func trajectoryCallMeta(ctx context.Context, reads objectWorldReader, lookups *i
 		}
 	}
 	if len(effects) == 0 {
-		return target, "refused"
+		if planHash, err := hashref.Parse(planRef); err == nil && *lookups > 0 {
+			*lookups--
+			if planObj, ok, err := reads.GetObject(ctx, planHash); err == nil && ok && len(planObj.Payload) <= 64<<10 {
+				var plan struct {
+					Result json.RawMessage `json:"result"`
+				}
+				if json.Unmarshal(planObj.Payload, &plan) == nil {
+					_, rawReason := resultVerdict(plan.Result)
+					reason = sanitizeCallReason(rawReason)
+				}
+			}
+		}
+		return target, "refused", reason
 	}
 	resolved := false
 	for _, effText := range effects {
@@ -345,27 +434,24 @@ func trajectoryCallMeta(ctx context.Context, reads objectWorldReader, lookups *i
 		}
 		resolved = true
 		if !rec.Allowed {
-			return target, "denied"
+			return target, "denied", sanitizeCallReason(rec.Denial)
 		}
 		if rec.Failed {
-			return target, "failed"
+			return target, "failed", sanitizeCallReason(rec.Failure)
 		}
 		if rec.ResultRef != (hashref.HashRef{}) && *lookups > 0 {
 			*lookups--
 			if resObj, ok, err := reads.GetObject(ctx, rec.ResultRef); err == nil && ok && len(resObj.Payload) <= 64<<10 {
-				var out struct {
-					OK *bool `json:"ok"`
-				}
-				if json.Unmarshal(resObj.Payload, &out) == nil && out.OK != nil && !*out.OK {
-					return target, "refused"
+				if st, rsn := classifyHandlerResult(resObj.Payload); st != "" {
+					return target, st, rsn
 				}
 			}
 		}
 	}
 	if resolved {
-		return target, "ok"
+		return target, "ok", ""
 	}
-	return target, ""
+	return target, "", ""
 }
 
 // The report's journal ranges provide committed invocation receipts. Scan up to
@@ -381,6 +467,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 		call    trajectoryCall
 		v2      bool
 		input   string
+		plan    string
 		effects []string
 	}
 	var pending []pendingCall
@@ -407,6 +494,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 				Invocation string   `json:"invocationId"`
 				Tool       string   `json:"skillId"`
 				Input      string   `json:"input"`
+				Plan       string   `json:"plan"`
 				Effects    []string `json:"effects"`
 			}
 			if !ok || (obj.SemanticID != coordinator.RecordV1 && obj.SemanticID != coordinator.RecordV2) ||
@@ -431,6 +519,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 				},
 				v2:      obj.SemanticID == coordinator.RecordV2,
 				input:   rec.Input,
+				plan:    rec.Plan,
 				effects: rec.Effects,
 			})
 		}
@@ -443,7 +532,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 	}
 	for _, p := range pending {
 		if p.v2 {
-			p.call.Target, p.call.Status = trajectoryCallMeta(ctx, reads, &lookups, p.call.Tool, p.input, p.effects)
+			p.call.Target, p.call.Status, p.call.Reason = trajectoryCallDetails(ctx, reads, &lookups, p.call.Tool, p.input, p.plan, p.effects)
 		}
 		out.Calls = append(out.Calls, p.call)
 	}

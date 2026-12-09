@@ -294,7 +294,13 @@ func TestAgyInteractiveTranscriptCaptureAndGuards(t *testing.T) {
 	if err := os.WriteFile(brainFile, []byte("{\"type\":\"USER_INPUT\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Run agy-world-session-start hook and confirm it records .world-session-meta.json.
+	// Run agy-world-session-start hook and confirm it records .world-session-meta.json
+	// and ${WORLD_SESSION_FILE%.session}.agy-meta.json (mode 0600).
+	sessionsDir := filepath.Join(home, ".ailang", "world", "sessions")
+	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sessionFile := filepath.Join(sessionsDir, "ep-hook.session")
 	hook := filepath.Join(hostsDir, "bin", "agy-world-session-start")
 	payload, _ := json.Marshal(map[string]string{
 		"conversationId": "conv-123",
@@ -306,13 +312,33 @@ func TestAgyInteractiveTranscriptCaptureAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := budgetContext(5 * time.Second)
-	out, err := toolprobe.OutputEnv(ctx, wrapper, "", []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home})
+	out, err := toolprobe.OutputEnv(ctx, wrapper, "", []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"WORLD_SESSION_FILE=" + sessionFile,
+	})
 	cancel()
 	if err != nil {
 		t.Fatalf("session-start hook: %v", err)
 	}
 	if !strings.Contains(string(out), `"injectSteps"`) {
 		t.Fatalf("unexpected hook output: %s", out)
+	}
+	agyMetaPath := filepath.Join(sessionsDir, "ep-hook.agy-meta.json")
+	info, err := os.Lstat(agyMetaPath)
+	if err != nil {
+		t.Fatalf("expected %s to be written: %v", agyMetaPath, err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("agy-meta.json mode = %#o, want 0600", info.Mode().Perm())
+	}
+	agyMetaBytes, err := os.ReadFile(agyMetaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agyMeta map[string]string
+	if err := json.Unmarshal(agyMetaBytes, &agyMeta); err != nil || agyMeta["conversationId"] != "conv-123" || agyMeta["transcriptPath"] != brainFile {
+		t.Fatalf("unexpected agy-meta.json content: %s", agyMetaBytes)
 	}
 	env := []string{"HOME=" + home}
 	got := agyTranscriptPath(launchDir, env)

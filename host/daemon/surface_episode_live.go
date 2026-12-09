@@ -63,6 +63,7 @@ type liveFeedEntry struct {
 	Tool    string `json:"tool,omitempty"`
 	Target  string `json:"target,omitempty"`
 	Status  string `json:"status,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 	Detail  string `json:"detail,omitempty"`
 	Surface string `json:"surface,omitempty"`
 	Ref     string `json:"ref,omitempty"`
@@ -343,8 +344,11 @@ func (d *Daemon) buildSurfaceEpisodeLive(ctx context.Context, start *store.Episo
 		if call.Target != "" {
 			detailParts = append(detailParts, "target "+call.Target)
 		}
+		if call.Reason != "" {
+			detailParts = append(detailParts, "reason "+call.Reason)
+		}
 		actor := "agent"
-		if call.Status == "denied" {
+		if call.Status == "denied" || call.Status == "refused" {
 			actor = "world"
 		}
 		entries = append(entries, liveFeedEntry{
@@ -357,6 +361,7 @@ func (d *Daemon) buildSurfaceEpisodeLive(ctx context.Context, start *store.Episo
 			Tool:    call.Tool,
 			Target:  call.Target,
 			Status:  call.Status,
+			Reason:  call.Reason,
 			Surface: call.Surface,
 			Detail:  strings.Join(detailParts, " · "),
 		})
@@ -393,9 +398,15 @@ func (d *Daemon) buildSurfaceEpisodeLive(ctx context.Context, start *store.Episo
 					continue
 				}
 				status := rec.EffectOutcome.Status
+				var effReason string
 				if obj, ok, err := d.store.GetObject(ctx, rec.EffectOutcome.RecordRef); err == nil && ok && obj.SemanticID == broker.EffectRecordV1 {
-					if effRec, err := broker.DecodeRecord(obj.Payload); err == nil && !effRec.Allowed {
-						status = "denied"
+					if effRec, err := broker.DecodeRecord(obj.Payload); err == nil {
+						if !effRec.Allowed {
+							status = "denied"
+							effReason = sanitizeCallReason(effRec.Denial)
+						} else if effRec.Failed {
+							effReason = sanitizeCallReason(effRec.Failure)
+						}
 					}
 				}
 				switch status {
@@ -404,6 +415,10 @@ func (d *Daemon) buildSurfaceEpisodeLive(ctx context.Context, start *store.Episo
 					if status == "failed" {
 						label = "Failed " + eff
 					}
+					detail := fmt.Sprintf("Effect %s · scope %s · cost %d · status %s", eff, scope, rec.EffectIntent.Cost, status)
+					if effReason != "" {
+						detail += " · reason " + effReason
+					}
 					entries = append(entries, liveFeedEntry{
 						ID:     fmt.Sprintf("effect-%s:%d", status, i),
 						Kind:   "effect",
@@ -411,7 +426,8 @@ func (d *Daemon) buildSurfaceEpisodeLive(ctx context.Context, start *store.Episo
 						At:     at,
 						Title:  label,
 						Status: status,
-						Detail: fmt.Sprintf("Effect %s · scope %s · cost %d · status %s", eff, scope, rec.EffectIntent.Cost, status),
+						Reason: effReason,
+						Detail: detail,
 					})
 					recordActivity(at)
 				}
