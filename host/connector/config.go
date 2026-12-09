@@ -20,12 +20,14 @@ import (
 // SchemaV1 is the required schema tag for connector configuration files.
 const SchemaV1 = "world/connector/v1"
 
-// Transport types supported by M1.
+// Transport types supported by world/connector/v1.
 const (
 	TransportStdio          = "stdio"
 	TransportGHRead         = "gh-read"
 	TransportAilangMessages = "ailang-messages"
 	TransportWorldInspect   = "world-inspect"
+	TransportDocparse       = "docparse"
+	TransportHTTP           = "http"
 )
 
 // Tool modes supported by world/connector/v1.
@@ -45,6 +47,8 @@ type Config struct {
 	Name      string                `json:"name"`
 	Transport string                `json:"transport"`
 	Command   []string              `json:"command,omitempty"`
+	URL       string                `json:"url,omitempty"`
+	Headers   map[string]string     `json:"headers,omitempty"`
 	TimeoutMS int                   `json:"timeout_ms,omitempty"`
 	Secrets   map[string]SecretSpec `json:"secrets,omitempty"`
 	Tools     map[string]ToolSpec   `json:"tools"`
@@ -67,9 +71,11 @@ type ToolSpec struct {
 	PinArgs     map[string]string `json:"pin_args,omitempty"`
 }
 
-// EpisodeContext supplies template variables resolved into pin_args.
+// EpisodeContext supplies template variables resolved into pin_args and
+// worktree confinement roots for local connectors.
 type EpisodeContext struct {
 	EpisodeID string
+	Worktree  string
 	RepoRoot  string
 	RepoOwner string
 	RepoName  string
@@ -120,8 +126,14 @@ func ParseConfig(raw []byte) (*Config, error) {
 		// Built-in ailang-messages connector (W3-4).
 	case TransportWorldInspect:
 		// Built-in read-only world-inspect + loopback screenshot connector (W3-5).
+	case TransportDocparse:
+		// Built-in offline worktree-confined docparse connector.
+	case TransportHTTP:
+		if _, err := validateHTTPConnectorURL(cfg.URL); err != nil {
+			return nil, fmt.Errorf("http connector: %w", err)
+		}
 	default:
-		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect)
+		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP)
 	}
 	if cfg.TimeoutMS < 0 || cfg.TimeoutMS > 60000 {
 		return nil, fmt.Errorf("timeout_ms %d outside 0..60000", cfg.TimeoutMS)
@@ -140,6 +152,11 @@ func ParseConfig(raw []byte) (*Config, error) {
 			return nil, fmt.Errorf("secret %q: path %q must be absolute", envName, spec.Path)
 		}
 	}
+	if cfg.Transport == TransportHTTP {
+		if err := validateHTTPHeaders(cfg.Headers, cfg.Secrets); err != nil {
+			return nil, fmt.Errorf("http connector: %w", err)
+		}
+	}
 	for toolName, tool := range cfg.Tools {
 		if !isValidName(toolName) {
 			return nil, fmt.Errorf("invalid tool name %q", toolName)
@@ -154,6 +171,18 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 		if cfg.Transport == TransportWorldInspect && tool.Mode != ModeRead {
 			return nil, fmt.Errorf("world-inspect tool %q must have mode %q", toolName, ModeRead)
+		}
+		if cfg.Transport == TransportDocparse {
+			switch toolName {
+			case "parse", "formats":
+				if tool.Mode != ModeRead {
+					return nil, fmt.Errorf("docparse tool %q must have mode %q", toolName, ModeRead)
+				}
+			case "convert":
+				if tool.Mode != ModeWrite && tool.Mode != ModeDraft {
+					return nil, fmt.Errorf("docparse tool %q must have mode %q or %q", toolName, ModeWrite, ModeDraft)
+				}
+			}
 		}
 	}
 	sum := sha256.Sum256(raw)
