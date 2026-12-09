@@ -1718,3 +1718,85 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **S1b1**: the admission cut, with E7 pinning the dispatcher default. The executor is `codex:gpt-6.2-sol`, and the budget is ≤250 lines, with S1b1 + S1b2 ≤444. Then S1b2, then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. S1 goes live only with an attended daemon restart.
+
+## 506 — 2026-12-09 — row 273 `w-agent-messages-read-and-draft` S1b1 LANDED (PR #936): the admission cut — config guard, gateway preflight refusing write-class tools and content reads before scope/budget, ack/send dispatch deleted with a typed default (E7); 346 own lines, 96 over the 250 cap, judge sonnet PASS 84 ruled it forced test migration → E10 sprint cap 700 → 900 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) now enforces A's authority boundary in code: through the built-in `ailang-messages` connector, only inbox discovery reaches the runner, acknowledgments refuse, and `send_message` can only produce a draft. S1b2 (draft validation, sender stamp, assistant text) is next.
+
+**Pick:** row 273 Phase 3 S1b1, which was 505's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 1 OPEN on arrival (D-WORLD-146), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent. Directives: #845 had 0 allowlisted comments of 19 (watermark absent, so the whole issue was read). Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4). The `mission-world` inbox had 0 unread. No rotation was due (#845 created 2026-12-07).
+- **Gate 1:** local dev `5086841e` was 16 behind origin `ba63acac` with 0 ahead; fast-forwarded. All 14 resolved skill files match `sunholo-data/ailang` origin/dev. No open PRs. Dev CI on `ba63acac`: 4 checks, all success.
+- **Orphan traces:** none. No S1b1 commit or PR existed; all eight mission slots were clean.
+
+**Routing evidence:** base=`ba63acac9c1bda27fe91fcc58e7135815b9dec99`@2026-12-09T22:09:47Z (Gate 1 = Gate 3 snap, no drift); Gate 3b target `5a9aba75933d3d60cc9714516a860a32b6a9fd44`@2026-12-09T23:14:09Z (the drift is this iteration's own merge, 3 commits).
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer and no planner were needed (the plan landed at 504).
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on `sprint/world-iter506-row273-s1b1` at `ba63acac`.
+  - Probe rc 0 (`ok`).
+  - Directive `/tmp/codex_directive_iter506_s1b1.txt` (≥200 B asserted, stdin closed, `GOCACHE` exported, `--add-dir` for the Go caches). Its gate list was run by the controller on base first, outside the sandbox: all green.
+  - rc 0 in about 9 minutes (22:12:35Z → 22:21:25Z), **111,491 tok**, `STATUS: PARTIAL`, solely for the cap (346 > 250). All gates green in-sandbox and all seven mutants killed.
+  - The `.snap/S1b1` manifest matched the tree byte for byte. The snapshot was archived to `~/.ailang/state/world-iter506/snap-S1b1` and deleted before the gates ran.
+- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `0db768f7`: 63,849 tok, 8 tool calls, 97 s. **PASS 84**, 0 blocking. Generator ≠ judge holds: the judge is cross-vendor.
+- **Token use:**
+  - controller `claude-opus-5-5`: tok not reported
+  - executor `codex:gpt-6.2-sol`: 111,491
+  - evaluator Agent `sonnet`: 63,849
+- **Metered:** $0. Codex was at 50.0% used of 90.9% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 22:10Z).
+- **Operator's standing request met:** the executor ran on its routing-table lane (the codex recipe; the table makes it a `provider:model` role, not an Agent-tool role). The evaluator was spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #936; commits `0db768f7`, `74f54838`; merge `5a9aba75`):**
+- `host/connector/config.go` (+3): `ParseConfig` applies `!ModeAdmitted(toolName, tool.Mode)` for `TransportAilangMessages` after generic mode validation, wrapping `MessagesWriteRefused`.
+- `host/connector/gateway.go` (+6): `Gateway.Call` calls `messagesCallRefusal(toolName, spec.Mode)` for this transport before the allowlist, scope and budget branches.
+- `host/connector/ailang_messages.go` (+19/−44):
+  - sentinels `MessagesWriteRefused` and `MessagesContentReadRefused`;
+  - `messagesCallRefusal`: write refusal when `!ModeAdmitted`, content-read refusal for `list_messages`/`read_message`;
+  - the `ack_message` and `send_message` arms are deleted from `messagesArgv`; its default is `tool %q: MessagesWriteRefused` (E7);
+  - `unsupportedMessagesTool` removed.
+- `host/connector/ailang_messages_test.go` (+170/−104):
+  - new tests `TestMessagesNeverAcks`, `TestMessagesConfigRefusesWriteModes`, `TestMessagesS1RefusesContentReads` and `TestCallAilangMessagesNeverDispatchesSend`;
+  - one shared helper, `assertMessagesRefused` (typed error, nil record, zero runner calls, unchanged budget);
+  - the four existing connector tests migrated to `list_inboxes`.
+- The plan gained the S1b1 result and amendments E10–E12.
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter506/run-scratch/outside-s1.sh`, copied from 505's with the base re-pinned, the path moved and a `named-s1b1` leg added; sha256 `fafd5495…`; `bounded.py` `63656c4d…`; rc.5 pin; isolated state per leg):
+- **Base legs on `ba63acac`, all rc 0:** named-base 14; connector 109; compile, vet, vet-linux, fmt, census-scan; schedule-template 1 (`outside-base.wlr4BX`). `whole` rc 0: 9,729 PASS, 91 SKIP, 0 FAIL in 1,311 s (`outside-base.5PjVTi`).
+- **Current legs on `0db768f7`, all rc 0 (`outside-current.GR3tDl`):**
+  - named-s1b1: 15 PASS (11 names);
+  - connector 108; race-connector 108;
+  - schedule 8; schedule-template 1; projection 159; connector-consumers 7;
+  - compile, vet, vet-linux, fmt, census-scan; build; lawratchet 6; semantic-share.
+- **`whole` on `0db768f7` (`outside-current.dF8VKi`):** rc 1, with 0 `--- FAIL` lines. The only failing package was `cmd/ailang-worldd`, which hit the 12-minute package timeout (`panic: test timed out after 12m0s`, running `TestOperatorStartChanged` (3s)). The other 48 packages were `ok`, against 49 at base.
+  - The run overlapped the base `whole` run and the judge's mutation runs. At base the same package took 572 s, 80% of the 12-minute budget.
+  - Control: `cmd/ailang-worldd` alone on `0db768f7` was **rc 0, 2,394 PASS, 0 FAIL in 465 s** (load 10.1 at start, printed in the wrapper output `/tmp/worldd_alone_iter506_0db768f.log`) (`worldd-alone.OJ5TNI`). The red is load, not S1b1.
+- **Mutant M3 reproduced by the controller** in `judge-1`: `TestMessagesConfigRefusesWriteModes` was the only failure, and the restore was byte-identical with `git status` empty.
+
+**Size:** S1b1 is **346 own changed lines** (+198/−148) against the 250 per-checkpoint cap: 96 over. Production code is +28/−44 and the rest is test migration. The running total is **602**. Amendment E10 re-baselines the sprint cap from 700 to **900**, so S1b2 gets ≤298.
+
+**Judge (sonnet): PASS 84** (tests 20/20, lint 10/10, acceptance 27/30, code quality 11/15, documentation 8/15, design fidelity 8/10).
+- It reproduced nine mutants: the seven S1b1 rows plus an untyped default and a disabled preflight. M2b, M3, S1-SEND, M31-list, M31-read and E7 each had a sole killer, and M2a was killed by three tests.
+- **Cap ruling:** the overage is not scope creep. It is E1's forced migration of the existing tests, and none of it belongs to S1b2. Holding 700 would leave S1b2 98 lines and force it to drop assertions, so the judge recommends about 900. This becomes **E10**.
+- **Dropped assertions:** none lost silently. The three `send_message` diagnostics (missing inbox, missing body, leading-dash inbox) were deleted and handed to S1b2. So was the `send_message` title, `from` and body argv evidence. Both become **E11(a)** and **E11(b)**.
+- **Non-blocking findings:**
+  - (3) The preflight runs before the allowlist check, so an unlisted tool on this transport now returns `MessagesWriteRefused` instead of "not allowlisted", and no test pins it. The controller had read the same placement in the diff. This becomes **E11(c)**: one gateway row in S1b2.
+  - (2) and (5) The direct transport's list and read arms remain as the S2 seam, and the end-to-end gateway argv check for them is gone until S2. This becomes **E12**.
+
+**Gate 3b:** PR #936 CI on head `74f54838`: 4/4 green at attempt 1 (SHA-pinned poll). `MERGEABLE CLEAN`, and dev was unmoved since `ba63acac`, so I merged with `--match-head-commit`, giving `5a9aba75`.
+**Dev CI on `5a9aba75`:** 3/4 at attempt 1 (run 48428426913): `go race gate` red on one test in a package S1b1 does not touch — `host/broker` `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential/host/broker/exec_long.go/driver0`, "driveExecLongHostNode Start: sandbox-start: cannot identify gated sandbox process" (`exec_long.go:646`); the two DATA RACE blocks are the gate's own `racecontrol` positive control. The same tree passed that gate on the PR head `74f54838` (dev did not move, so the merge tree is the tested tree). This is the **second recorded instance** of this flake (the first was iteration 500, PR #917 attempt 2); under D-WORLD-109 (2) it is logged here and becomes a row only at its third. Locally on the merge tree, the census test passed `-race -count=3` (rc 0, 3 PASS, `driver0` exercised each time). Re-ran the failed job: **4/4 green at attempt 2**. LANDED.
+
+**Follow-through (record judge):** Agent `sonnet`, read-only, on the uncommitted record over `5a9aba75`: **ACCURATE 95**, 0 corrections of fact. It verified PR #936's head, merge and two commits; the 346 / +198 / −148 split; both CI runs (PR 4/4; dev run 48428426913 attempt 1 red on the broker `driver0` test, attempt 2 green); the first flake instance at iteration 500; every leg count in the four `results` files, the `worldd-alone` log and the broker census log; E10–E12 and their arithmetic; and the STATUS rotation (3 stamps, 503 archived). Correction 1 (cite where the load figure is printed) is applied above. Its note that the DATA RACE blocks were not tied to `racecontrol` is answered by the job log itself (`design_docs/verification/w-race-gate-blindspot/racecontrol/main.go:16`). The judge and executor token counts and the cross-vendor attestation are the controller's word.
+**Ruled out:**
+- Trimming S1b1 to fit 250. E1 forbids trimming an assertion, and the judge ruled nothing could move to S1b2 without leaving S1b1 red or unwitnessed.
+- Splitting S1b1 into two commits after the fact. The plan keeps each cut with its witness in one commit, and the migration is forced by the dispatcher deletion itself.
+- Treating the `whole` red as S1b1's. The package passes alone on the same tree, faster than base, and no test failed.
+- Holding the 700 cap. It would force S1b2 to drop assertions (judge's ruling).
+
+**Frictions:**
+1. **The plan's checkpoint sizing was wrong a second time.** S1a was 6 over the cap (census) and S1b1 96 over (test migration). The 504 judge's estimate of 300–400 lines for all of S1b was itself low: S1b1 alone is 346. Migration estimates for rewritten table tests run low by roughly 2×, because a modified line is charged as one addition plus one deletion.
+2. **I overlapped two `whole` runs** (base and current) to save wall clock. The current run's `cmd/ailang-worldd` then crossed its 12-minute budget. It cost one 8-minute control run. Run the `whole` legs one after the other, or raise `cmd/ailang-worldd`'s timeout in the runner when they must overlap.
+
+**Process fix:** none to the charter. Amendment E10 records the re-baseline in the sprint plan. Friction 2 is a note for the runner: next fire's copy can serialize the `whole` legs.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged (iteration 489 was an orphan credited inside 490). **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S1b2**: draft key, size and correlation validation, the `world:<ep>` sender stamp, README and heartbeat text (J2), plus E11(a)–(c). Executor `codex:gpt-6.2-sol`, ≤298 lines. Then S2, then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. S1 goes live only with an attended daemon restart.
