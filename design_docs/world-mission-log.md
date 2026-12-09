@@ -1493,3 +1493,81 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 (D-WORLD-142 = A), then 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146; under A, the next row-151 iteration does the split and re-quorums the parent once.
+
+## 503 — 2026-12-09 — row 273 `w-agent-world-context-and-messages` Phase 3 design landed (PR #930): new doc `w-agent-messages-read-and-draft` r0→r2 under D-WORLD-142 = A; the landed `ailang-messages` connector contradicts A (its read marks messages read; config admits write modes), so S1 fixes that first; r0 and r1 quorums BLOCKED 2 of 2 present; r2 applies the r1 fixes verbatim under the narrow-refinement carve-out; judge sonnet PASS 83, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) now has a plannable design. The next step is the S1 plan.
+
+**Pick:** row 273 Phase 3, 502's **Next** (D-WORLD-142 = A, attended 2026-12-08). The refill tranche (2026-12-08) orders it after 291 D1/D1b and 151, both done or parked.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 1 OPEN on arrival (D-WORLD-146, row 151).
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. Directives: #845 had 0 allowlisted of 15 comments and #752 had 0 of 46 (both watermarks absent, so both issues were read whole). Step 6a: 0 crash notices and 0 transcript notices (control 107:4). `mission-world` inbox: 0 unread (positive control: 144 listed).
+- **Gate 1:** local dev = origin/dev = `5086841e`. All 14 skill files in the resolved symlink copy match origin/dev. No open PRs. Dev CI on `5086841e`: 4 checks, none failing.
+- **Orphan traces:** none. The mission slots were clean. Dirty worktrees under `~/.ailang/world-ws/` and `.wt-world-iter443-*` / `.probe-world-iter362-*` are attended episode workspaces and old probes, not this mission's slots.
+- **Reality check (controller):** the parent doc's §11.1 says Phase 3 gets its own doc, and its V24 says "World Go has no messages code". That is now stale. Attended PR #880 (`2f065dab`) landed `host/connector/ailang_messages.go`, a built-in `ailang-messages` MCP connector with list, read, inboxes, ack and send tools. The gateway (`host/connector/gateway.go`) has read/draft/write modes. `config.go` pins `gh-read` to read mode, but nothing pins `ailang-messages`.
+
+**Routing evidence:** base=`5086841e758e5acf3cebd47cdaebaff8d1f256e2`@2026-12-09T10:09:43Z (Gate 1 = Gate 3 snap, no drift)
+- **Resolver:** designer `recipe claude:claude-opus-5-5 declared:provider-pin` (the seed). The rotation pointer read `pi:ollama/glm-5.4:cloud`, so the next entry was `pi:ollama/kimi-k3.1-pro:cloud`. Its probe returned rc 0 with `errorMessage 429 … session usage limit` (Ollama Cloud, the same bucket glm hit at 502). It was recorded dead (`mission-lane-dead.sh designer`), and the rotation fell to its next entry, `claude:claude-opus-5-5`. The probe through `claude-role`/`claude-sub` returned `ok`. The pointer is now `claude:claude-opus-5-5`. The planner (`agent-tool opus fail-closed:no-doc` at Gate 3 time; pin `codex:gpt-6.2-sol`) and executor (`codex:gpt-6.2-sol`) were not spawned, because this iteration's deliverable is the design. Evaluator: `agent-tool sonnet declared:alias-pin`.
+- **Designer run 1 (r0):** `claude-sub -p --model claude-opus-5-5`, 671 s, 93 turns. 174 in + 191,949 cache-create + 11,018,964 cache-read; 71,261 out (26,099 thinking). Subscription, so $0 metered; the CLI reported a $5.17 list-price equivalent.
+- **Designer run 2 (r1):** 458 s, 46 turns. 88 in + 132,176 cache-create + 4,227,085 cache-read; 52,983 out. This is the one protocol revision the diet allows.
+- **r2:** the controller applied it under the carve-out; no designer run.
+- **Quorum:** `ailang design-quorum --author claude:claude-opus-5-5` (Claude benched). Seats present: `codex:gpt-6.2-astra` and `gemini-4-neon`. Absent both rounds: `oc-kimi-k3-1-pro` and `oc-glm-5-4` (unreachable, Ollama Cloud session quota). So both rounds ran at N−2, with no reviewer to restore.
+  - r0 (`…10-25-40Z`): BLOCKED 2 of 2 present, gemini $0.067.
+  - r1 (`…10-36-52Z`): BLOCKED 2 of 2 present, gemini $0.085.
+  - Controller verdict pass both rounds.
+- **Evaluator:** Agent `sonnet`, foreground, in its own judge slot (`judge-1` at `0a43c0d8`), 75,667 tok, 17 tools, 99 s. **PASS 83**, 0 blocking. Generator ≠ judge: the designer and the r2 editor were Opus, the judge Sonnet.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · designer `claude:claude-opus-5-5` 71,261 + 52,983 out (cache-read 15.2M) · evaluator Agent `sonnet` 75,667.
+- **Metered:** $0.15 (quorum gemini seats only). Codex 46.0% used of 81.4% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 10:46Z).
+- The operator's standing request was met: every role this pick needed was spawned, and the evaluator was spawned and ran. The planner and executor had no plannable input until the doc landed; that is stated here, not skipped silently.
+
+**Controller measurements (first-party, at `5086841e`, rc.5 = `109f119`):**
+
+| # | Claim | Command → observed |
+|---|---|---|
+| M1 | who can reach the connector gateway | `gw.Call` only at `host/daemon/connectors.go:166`; its caller is `host/projection/mcp_connector.go:72` `invokeConnector`, from `projection/mcp.go:112`; `gatewayFor` seeds only `Mcp.Call` caps. So confined `/mcp/` sessions only. |
+| M2 | `read` marks read | rc.5 `messages read --help`: `-peek  Show without marking as read`. Connector argv `{"messages","read",id,"--json"}` (`ailang_messages.go:69`): no `--peek`, and the flag sits after the positional. |
+| M3 | sketch (r0/r1/r2) | r0 sha `37fd63af…`: `check` ✓, `verify` 10/10, `test` 73/73, `ai-check` rc 0; controller mutant (line 39, `*` guard) → `VIOLATION inboxNameOk` rc 1. r1 `375f540d…`: 11/11, 86/86. r2 `d80bc1d9…`: 12/12, 92/92, `ai-check` rc 0; `correlationOk` mutant → `VIOLATION correlationOk`. |
+| M4 | the store's CAS (r0 objection premise) | `host/store/store.go:892` `CompareAndSetRegistryHead` (zero expected = absent head, durable tx); `GetRegistryHead` :840; no `List`/`LIKE` on heads (control: 17 Store methods); `operator_actions` lifecycle with `claimed`/`uncertain` (`operator_schema.sql:2-32`). |
+| M5 | CLI store access | `cmd/ailang-worldd` opens the world store read-only everywhere except `init_seed.go:129` (`store.Open`); the daemon holds the writer lock. |
+| M6 | rc.5 read failures (r1 premise, gemini) | isolated local store: absent id → rc 1, `Error: no message found with prefix '<id>'`; `-x` → rc 2. Source `internal/messaging/inbox.go` `FindMessageByPrefix`: `LIKE prefix%` `LIMIT 2`, ambiguous → its own message. |
+| M7 | `--correlation` | rc.5 `messages send --help` → `-correlation string`. |
+| M8 | scope matching with `:` | `gateway.go:193-205` exact-string key; no `Split` in `gateway.go` (rc 1); `validateSafeToken` refuses only a leading `-` and control characters. |
+
+**The doc (PR #930):** `design_docs/planned/w-agent-messages-read-and-draft.md`, new, 1038 lines including Appendix A (the `messagesauthority.ail` sketch, 116 lines).
+- **Authority under A.** There are three tool classes (`toolClass`). Reads are peek-only with a fixed argv, and S1 refuses content reads until S2's named-inbox scopes exist. `send_message` only ever produces a host-stamped draft (`world:<ep>`). `ack_message` is refused before any debit, and config load refuses write modes (the `gh-read` precedent).
+- **Named inboxes** are `Mcp.Call` scopes (`inbox-read:<inbox>`, `inbox-draft:<inbox>`), and every fetched row is re-checked against its inbox. Not-found, ambiguous and foreign reads all get one refusal with no stderr. Output is allowlisted, wrapped as untrusted and capped.
+- **Drafts** are content-addressed objects behind one global CAS index head.
+- **Mark sends** with the attended `ailang-worldd messages send-draft <ref>`, typed `y`. It takes a zero-expected-CAS claim per draft through an operator-proofed daemon route *before* the runner; the fixed argv runs with `--no-envelope` and an empty cwd, on the pinned binary under a 60 s timeout. An unknown outcome is `uncertain` and never retried; `reconcile-draft` exists for that case.
+- **Slices:** S1 ≈250, S2 ≈250, S3 ≈240, S4a ≈220, S4b ≈250, S5 ≈220. A proposed decision for dispatch-class inboxes is text only (§10, next free id D-WORLD-147). It is not filed yet, because only S4b needs it; it should be filed when S4b is planned.
+
+**Disposition.**
+- **r0 → r1:** both reviewers rejected on one surface, S4's single-use send (sent record after the send; no head or key; an in-memory mutex). The controller measured the premise first (M4, M5). The designer's one allowed revision then answered every point.
+- **r1 → r2:** the re-quorum blocked on narrow gaps, each with a reviewer-written fix and none disputing the direction:
+  - astra: S1 content reads came before named-inbox scopes;
+  - gemini: a §2.5/§2.8 contradiction on read failures, `--correlation`, a send timeout, outcome-route proof and nonce, and scope-parse V-rows.
+- **The carve-out applied, so the doc is not parked.** The ratified narrow-refinement carve-out (the parent doc's r2 precedent) lets the controller apply those fixes verbatim. The controller did so after measuring each premise (M6–M8), adding V34–V37 and a `correlationOk` law, with no r2 quorum.
+- **The judge read the carve-out as "within the rule, narrowly".** Three fixes offered an either/or or an "e.g." and the controller chose; each choice was backed by a measurement. The judge found no change outside the six objections.
+
+**Judge findings carried to the S1 plan (planner inputs, not edits to the judged doc):**
+- **J1:** with content reads refused in S1, `TestReadMessageArgvPeeksFlagsFirst` (M1) needs an argv-builder seam that the doc does not name.
+- **J2:** S1 removes the world-assistant app's `list_messages`/`read_message` until S2. That is a behaviour change, and §8/§9 must name it.
+- **J3:** `messagesRefusal`'s ordering law is unenforced. The judge's mutant mF swaps the `argsOk`/`inboxOk` branches and passed `verify` and `test`. **Reproduced by the controller**: rc 0 both, 92/92. Add test rows with two facts failing at once.
+- **J5:** `correlationOk` says "bytes" but uses `std/string length`; one definition is needed for the Go mirror.
+- **J6:** scope §7's "never send" to the connector, or measure other confined routes (e.g. `Ailang.Run`).
+
+**Gate 3b:** PR #930 CI on head `0a43c0d8`. Attempt 1 went 3/4: the race leg failed on row 266's `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (instance 14, on a docs-only diff). `rerun --failed` gave 4/4 at attempt 2. `MERGEABLE CLEAN` with base still `5086841e`; merged `--match-head-commit` → `4779e781`. **Dev CI on `4779e781`:** 4/4 green at attempt 1 (run 48290590016). LANDED.
+
+**Ruled out:**
+- That the landed connector cannot contradict A because no preset grants `Mcp.Call` (V09). It can be granted by hand (`--grant`, V10), and `read_message` writes read state even when it is granted read-only. So S1 is real work, not hygiene.
+- Reusing `operator_actions` for the send claim. Its kind CHECK needs a credentials schema migration, and its one-active-per-episode unique index would block the episode's start or finish while a send is pending (r1 §2.6, V31).
+- Parking after the r1 block. Both remaining objections met the carve-out's (a) and (b), and the judge agreed.
+
+**Frictions:**
+1. **zsh `no matches found` aborted the first quorum launch.** An `rm -f /tmp/quorum_iter503_r0.*` glob with no matches killed the `&&` chain before `design-quorum` ran, and the rc file read 1 with no artifact. The re-run used `/bin/bash -c`. This is the recorded `controller-shell-is-zsh` class.
+2. **The Ollama Cloud session quota took out three lanes this iteration.** It killed the kimi designer lane and both Ollama quorum seats in both rounds. `ailang mission quota` reports Ollama request counts only, so it cannot predict this (the same as 502).
+3. **The designer measured the sketch in `/tmp` and cited it by path.** The controller appended it as Appendix A so the reviewers could read it.
+
+**Process fix:** none.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S1 sprint plan** (planner `codex:gpt-6.2-sol`), carrying J1–J3, J5 and J6. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146.

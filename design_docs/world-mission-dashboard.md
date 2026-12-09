@@ -1,27 +1,30 @@
-# World mission dashboard — iteration 502 (2026-12-09)
+# World mission dashboard — iteration 503 (2026-12-09)
 
-- **This fire:** row 151 `w-agent-generated-projections`. The design revisions r5/r6 **landed** (PR #921, merge `abb94a98`), and the row is **parked on D-WORLD-146**.
-  - r5 applies your ruling D-WORLD-143 = A: World commits the A2UI v1.0 flat component list under a World catalog document, and D-WORLD-64 stands.
-  - It reconciles the design with what the attended PRs built (#824 views store, validator and routes; #879/#902 Review-Brief producers; `9ffb1198` fetch).
-  - Measured: #824's `{id,type,children,props}` entry is **not** v1.0-conformant. v1.0's `Component` is `ComponentCommon` plus a catalog component, with no extra keys.
-  - Slices re-cut to the missing work: S1 catalog document + `.ail` law + differential test; S2 v2 committed shape with read-compat; S3 renderer converter + stock projection; S4 agent write path; S5 front card.
-- **Quorum:** r5 BLOCKED 3/3; r6 fixed everything asked, then BLOCKED again (fable, astra, gemini reserve; kimi absent). **Four blocked rounds** (r3–r6).
-  - S4's write path (coordinator routing, atomicity, idempotency) is where three reviewers keep landing.
-  - S1/S2 has one narrow objection: the key rule at every depth of a property value, where v1.0 `@path`/`@call` sit.
-- **Judge (sonnet):** round 1 **71 FAIL** — the controller had routed a SPLIT itself, without the rule's precondition (a reviewer passing). Round 2 **PASS 84** on the corrected park.
-- **CI:** PR 4/4 at attempt 2 (row 266's race flake, instance 13, on a docs-only diff); dev on the merge 4/4 at attempt 1.
-- **DECISIONS FOR MARK:** **D-WORLD-146** — row 151 after four blocked rounds.
-  - **A (recommended):** split S4's write path into its own doc; the parent keeps S1–S3/S5 and re-quorums once.
-  - **B:** one more single-doc revision.
-  - **C:** plan S1 now (ships the value-depth gap).
-  - **Default:** parked; the loop works 273 Phase 3 then 269 Phase 2.
+- **This fire:** row 273 Phase 3 (`D-WORLD-142 = A`, read-and-draft messaging). The new design `w-agent-messages-read-and-draft` **landed** (PR #930).
+  - **Key find:** the `ailang-messages` connector from attended #880 contradicts A as built. Its `read_message` **marks messages read** (no `--peek`, and the flag sits after the id). Its config admits `write` mode for send/ack.
+  - Only confined `/mcp/` sessions can reach it, and no live preset grants `Mcp.Call`, so nothing is exposed today.
+  - **S1** (≈250 lines) makes the connector consistent with A: peek-first reads, ack refused, send only as a host-stamped draft, content reads refused until S2.
+  - **S2** adds named-inbox scopes and safe reads; **S3** adds provenance and drafts; **S4a/S4b** add your attended `send-draft` behind a durable claim; **S5** shows drafts on `/surface`.
+- **Quorum:** r0 and r1 BLOCKED, 2 of 2 present (astra, gemini). Both Ollama seats were out of session quota.
+  - r1 fixed S4's single-use send with a zero-expected-CAS claim and an `uncertain` state.
+  - r2 applied the r1 reviewers' fixes verbatim under the ratified narrow-refinement carve-out.
+- **Judge (sonnet):** PASS 83, 0 blocking. It called the carve-out use "within the rule, narrowly". Five findings go to the S1 plan (J1–J3, J5, J6).
+- **CI:** PR #930 4/4 at attempt 2 (race leg = row 266 instance 14, rerun); dev `4779e781` 4/4.
+- **DECISIONS FOR MARK:** **D-WORLD-146** (row 151 after four blocked rounds) is unchanged.
+  - **A (recommended):** split the S4 write path out.
+  - **B:** revise once more (r7).
+  - **C:** plan S1 now.
+  - **Default:** parked.
+- **Coming later:** a dispatch-inbox decision (proposed text, design §10) will be filed when S4b is planned.
 - **Attended, yours:** row 291 D2 (enablement); credentials v12 one-way upgrade; row 290 PLE follow-ups; row 145; row 150 A1.
-- **Next loop work:** row 273 Phase 3 (D-WORLD-142 = A), then 269 Phase 2 split (D-WORLD-141 = C).
+- **Next loop work:**
+  1. Row 273 Phase 3 S1 sprint plan (planner codex).
+  2. Row 269 Phase 2 split (D-WORLD-141 = C).
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:**
-  - designer `pi:ollama/glm-5.4:cloud`: two runs; the second hit the Ollama session quota (rc 19) after finishing its content;
-  - judge Agent `sonnet`: 2 rounds;
-  - $0.21 metered (quorum);
-  - codex 46% used of 78.1% allowed.
-- **Stale pin note:** CLAUDE.md still names v0.64.1; CI pins v1.0.0-rc.5 since 2026-12-07.
+  - designer `claude:claude-opus-5-5` (the kimi lane was dead on the Ollama session quota): 2 runs, plus an r2 by the controller;
+  - judge Agent `sonnet`;
+  - $0.15 metered (quorum);
+  - codex 46% used of 81.4% allowed.
+- **Stale pin note:** CLAUDE.md still names v0.64.1; CI pins v1.0.0-rc.5.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
