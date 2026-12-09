@@ -173,6 +173,9 @@ func ParseConfig(raw []byte) (*Config, error) {
 		if cfg.Transport == TransportGHRead && tool.Mode != ModeRead {
 			return nil, fmt.Errorf("gh-read tool %q must have mode %q", toolName, ModeRead)
 		}
+		if cfg.Transport == TransportAilangMessages && !ModeAdmitted(toolName, tool.Mode) {
+			return nil, fmt.Errorf("tool %q in mode %q: %w", toolName, tool.Mode, MessagesWriteRefused)
+		}
 		if cfg.Transport == TransportWorldInspect && tool.Mode != ModeRead {
 			return nil, fmt.Errorf("world-inspect tool %q must have mode %q", toolName, ModeRead)
 		}

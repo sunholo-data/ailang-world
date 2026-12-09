@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -11,6 +12,22 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
+
+var (
+	MessagesWriteRefused       = errors.New("ailang-messages write refused")
+	MessagesContentReadRefused = errors.New("ailang-messages content read refused")
+)
+
+func messagesCallRefusal(tool, mode string) error {
+	if !ModeAdmitted(tool, mode) {
+		return fmt.Errorf("tool %q in mode %q: %w", tool, mode, MessagesWriteRefused)
+	}
+	switch tool {
+	case "list_messages", "read_message":
+		return fmt.Errorf("tool %q in mode %q: %w", tool, mode, MessagesContentReadRefused)
+	}
+	return nil
+}
 
 // MessagesRunner abstracts running `ailang messages ...` so tests can exercise
 // the built-in ailang-messages connector without invoking a live subprocess.
@@ -44,7 +61,7 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 
 	cliArgs, err := messagesArgv(toolName, args)
 	if err != nil {
-		if _, unsupported := err.(unsupportedMessagesTool); unsupported {
+		if errors.Is(err, MessagesWriteRefused) {
 			return "", fmt.Errorf("connector %s: %w", cfg.Name, err)
 		}
 		return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
@@ -55,12 +72,6 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
 	}
 	return Redact(out, secrets), nil
-}
-
-type unsupportedMessagesTool string
-
-func (tool unsupportedMessagesTool) Error() string {
-	return fmt.Sprintf("unsupported ailang-messages tool %q", string(tool))
 }
 
 func messagesArgv(toolName string, args map[string]any) ([]string, error) {
@@ -93,44 +104,8 @@ func messagesArgv(toolName string, args map[string]any) ([]string, error) {
 	case "list_inboxes":
 		cliArgs = []string{"messages", "inboxes", "--json"}
 
-	case "ack_message":
-		id := stringArg(args, "id")
-		if id == "" {
-			return nil, fmt.Errorf("missing required argument %q", "id")
-		}
-		if err := validateSafeToken("id", id); err != nil {
-			return nil, err
-		}
-		cliArgs = []string{"messages", "ack", id}
-
-	case "send_message":
-		inbox := stringArg(args, "inbox")
-		if inbox == "" {
-			return nil, fmt.Errorf("missing required argument %q", "inbox")
-		}
-		if err := validateSafeToken("inbox", inbox); err != nil {
-			return nil, err
-		}
-		msg := stringArg(args, "message")
-		if msg == "" {
-			return nil, fmt.Errorf("missing required argument %q", "message")
-		}
-		cliArgs = []string{"messages", "send", inbox, msg}
-		if title := stringArg(args, "title"); title != "" {
-			if containsControlChar(title) {
-				return nil, fmt.Errorf("argument %q contains control characters", "title")
-			}
-			cliArgs = append(cliArgs, "--title", title)
-		}
-		if from := stringArg(args, "from"); from != "" {
-			if err := validateSafeToken("from", from); err != nil {
-				return nil, err
-			}
-			cliArgs = append(cliArgs, "--from", from)
-		}
-
 	default:
-		return nil, unsupportedMessagesTool(toolName)
+		return nil, fmt.Errorf("tool %q: %w", toolName, MessagesWriteRefused)
 	}
 	return cliArgs, nil
 }

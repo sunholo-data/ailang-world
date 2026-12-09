@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestAilangMessagesParseConfig(t *testing.T) {
+func messagesTestConfig(t *testing.T) *Config {
+	t.Helper()
 	cfg, err := ParseConfig([]byte(`{
 		"schema": "world/connector/v1",
 		"name": "ailang-messages",
@@ -20,18 +22,27 @@ func TestAilangMessagesParseConfig(t *testing.T) {
 			"list_messages": {"mode": "read"},
 			"read_message": {"mode": "read"},
 			"list_inboxes": {"mode": "read"},
-			"ack_message": {"mode": "write"},
-			"send_message": {"mode": "write"}
+			"send_message": {"mode": "draft"}
 		}
 	}`))
 	if err != nil {
 		t.Fatalf("ParseConfig: %v", err)
 	}
+	return cfg
+}
+
+func TestAilangMessagesParseConfig(t *testing.T) {
+	cfg := messagesTestConfig(t)
 	if cfg.Transport != TransportAilangMessages {
 		t.Fatalf("transport = %q, want %q", cfg.Transport, TransportAilangMessages)
 	}
-	if len(cfg.Tools) != 5 {
-		t.Fatalf("tools len = %d, want 5", len(cfg.Tools))
+	if len(cfg.Tools) != 4 {
+		t.Fatalf("tools len = %d, want 4", len(cfg.Tools))
+	}
+	for tool, mode := range map[string]string{"list_messages": ModeRead, "read_message": ModeRead, "list_inboxes": ModeRead, "send_message": ModeDraft} {
+		if got := cfg.Tools[tool].Mode; got != mode {
+			t.Errorf("%s mode = %q, want %q", tool, got, mode)
+		}
 	}
 }
 
@@ -75,45 +86,17 @@ func TestReadMessageArgvPeeksFlagsFirst(t *testing.T) {
 }
 
 func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
-	cfg, err := ParseConfig([]byte(`{
-		"schema": "world/connector/v1",
-		"name": "ailang-messages",
-		"transport": "ailang-messages",
-		"tools": {
-			"list_messages": {"mode": "read"},
-			"read_message": {"mode": "read"},
-			"list_inboxes": {"mode": "read"},
-			"ack_message": {"mode": "write"},
-			"send_message": {"mode": "write"}
-		}
-	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gw, err := NewGateway([]*Config{cfg}, []Grant{
-		{Scope: "connector:ailang-messages:read", Budget: 20},
-		{Scope: "connector:ailang-messages:ack_message", Budget: 5},
-		{Scope: "connector:ailang-messages:send_message", Budget: 5},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var gotArgs []string
-	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
-		gotArgs = append([]string(nil), args...)
-		return `{"ok":true}`, nil
-	})
-	epCtx := EpisodeContext{EpisodeID: "ep-msg"}
+	cfg := messagesTestConfig(t)
+	cfg.Tools["ack_message"] = ToolSpec{Mode: ModeWrite}
+	cfg.Tools["send_message"] = ToolSpec{Mode: ModeWrite}
+	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: "connector:ailang-messages:read", Budget: 20},
+		Grant{Scope: "connector:ailang-messages:ack_message", Budget: 5},
+		Grant{Scope: "connector:ailang-messages:send_message", Budget: 5})
 
 	// 1. list_messages default args.
-	rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", nil)
+	gotArgs, err := messagesArgv("list_messages", nil)
 	if err != nil {
 		t.Fatalf("list_messages default: %v", err)
-	}
-	if rec.Truth != TruthClaimed {
-		t.Fatalf("Truth = %q, want %q", rec.Truth, TruthClaimed)
 	}
 	want := []string{"messages", "list", "--limit", "20", "--json"}
 	if !reflect.DeepEqual(gotArgs, want) {
@@ -121,7 +104,7 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	}
 
 	// 2. list_messages with inbox, unread, and clamped limit (> 100 -> 100).
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", map[string]any{
+	if gotArgs, err = messagesArgv("list_messages", map[string]any{
 		"inbox":  "mission-world",
 		"unread": true,
 		"limit":  500,
@@ -134,7 +117,7 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	}
 
 	// 3. list_messages limit lower clamp (< 1 -> 1).
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", map[string]any{"limit": -5}); err != nil {
+	if gotArgs, err = messagesArgv("list_messages", map[string]any{"limit": -5}); err != nil {
 		t.Fatalf("list_messages min clamp: %v", err)
 	}
 	want = []string{"messages", "list", "--limit", "1", "--json"}
@@ -143,7 +126,7 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	}
 
 	// 4. read_message.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "read_message", map[string]any{"id": "msg-42"}); err != nil {
+	if gotArgs, err = messagesArgv("read_message", map[string]any{"id": "msg-42"}); err != nil {
 		t.Fatalf("read_message: %v", err)
 	}
 	want = []string{"messages", "read", "--peek", "--json", "msg-42"}
@@ -151,37 +134,18 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		t.Fatalf("read_message args = %v, want %v", gotArgs, want)
 	}
 
-	// 5. list_inboxes.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil); err != nil {
-		t.Fatalf("list_inboxes: %v", err)
-	}
-	want = []string{"messages", "inboxes", "--json"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("list_inboxes args = %v, want %v", gotArgs, want)
-	}
-
 	// 6. ack_message.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "ack_message", map[string]any{"id": "msg-42"}); err != nil {
-		t.Fatalf("ack_message: %v", err)
-	}
-	want = []string{"messages", "ack", "msg-42"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("ack_message args = %v, want %v", gotArgs, want)
-	}
+	assertMessagesRefused(t, gw, calls, "ack_message", "ack_message", map[string]any{"id": "msg-42"}, MessagesWriteRefused)
 
 	// 7. send_message with title and from.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "send_message", map[string]any{
+	assertMessagesRefused(t, gw, calls, "send_message", "send_message", map[string]any{
 		"inbox":   "mission-world",
 		"message": "Wave 3 ready",
 		"title":   "Status update",
 		"from":    "world-assistant",
-	}); err != nil {
-		t.Fatalf("send_message: %v", err)
-	}
-	want = []string{"messages", "send", "mission-world", "Wave 3 ready", "--title", "Status update", "--from", "world-assistant"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("send_message args = %v, want %v", gotArgs, want)
-	}
+	}, MessagesWriteRefused)
+
+	assertMessagesDiscovery(t, gw, calls, "read")
 
 	// 8. Argument validation refusals.
 	badCalls := []struct {
@@ -194,15 +158,10 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		{"list_messages control char inbox", "list_messages", map[string]any{"inbox": "foo\nbar"}, "control characters"},
 		{"read_message missing id", "read_message", map[string]any{}, "missing required argument"},
 		{"read_message leading dash id", "read_message", map[string]any{"id": "-x"}, "must not start with '-'"},
-		{"ack_message missing id", "ack_message", map[string]any{}, "missing required argument"},
-		{"ack_message leading dash id", "ack_message", map[string]any{"id": "--all"}, "must not start with '-'"},
-		{"send_message missing inbox", "send_message", map[string]any{"message": "hi"}, "missing required argument"},
-		{"send_message missing message", "send_message", map[string]any{"inbox": "mission-world"}, "missing required argument"},
-		{"send_message leading dash inbox", "send_message", map[string]any{"inbox": "-evil", "message": "hi"}, "must not start with '-'"},
 	}
 	for _, tc := range badCalls {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := gw.Call(context.Background(), epCtx, "ailang-messages", tc.tool, tc.args)
+			_, err := messagesArgv(tc.tool, tc.args)
 			if err == nil || !strings.Contains(err.Error(), tc.sub) {
 				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
 			}
@@ -216,62 +175,58 @@ func TestAilangMessagesPinArgsBudgetAndModeGating(t *testing.T) {
 		"name": "ailang-messages",
 		"transport": "ailang-messages",
 		"tools": {
-			"list_messages": {
+			"list_inboxes": {
 				"mode": "read",
 				"pin_args": {"inbox": "mission-world"}
 			},
-			"ack_message": {"mode": "write"},
-			"send_message": {"mode": "write"}
+			"send_message": {"mode": "draft"}
 		}
 	}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Only grant :read scope with budget 1 — write tools must be refused.
-	gw, err := NewGateway([]*Config{cfg}, []Grant{
-		{Scope: "connector:ailang-messages:read", Budget: 1},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gotArgs []string
-	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
-		gotArgs = append([]string(nil), args...)
-		return `[]`, nil
-	})
+	const scope = "connector:ailang-messages:read"
+	cfg.Tools["ack_message"] = ToolSpec{Mode: ModeWrite}
+	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1})
 	epCtx := EpisodeContext{EpisodeID: "ep-gate"}
 
 	// ProjectedTools only exposes read tool.
 	projected := gw.ProjectedTools()
-	if len(projected) != 1 || projected[0].Tool != "list_messages" {
-		t.Fatalf("projected = %+v, want only list_messages", projected)
+	if len(projected) != 1 || projected[0].Tool != "list_inboxes" {
+		t.Fatalf("projected = %+v, want only list_inboxes", projected)
 	}
 
-	// Write tool refused under :read grant.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "ack_message", map[string]any{"id": "1"}); err == nil || !strings.Contains(err.Error(), "not granted") {
-		t.Fatalf("expected write refusal under read grant, got %v", err)
+	// Write is refused, and a read grant does not grant drafts.
+	assertMessagesRefused(t, gw, calls, "ack_message", "read", map[string]any{"id": "1"}, MessagesWriteRefused)
+	if rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "send_message", nil); rec != nil || err == nil || !strings.Contains(err.Error(), "not granted") {
+		t.Fatalf("expected scope refusal under read grant, got %v, %v", rec, err)
 	}
+
+	assertMessagesUntouched(t, *calls, gw.budgets[scope], 1)
 
 	// Pin mismatch refused without consuming budget.
-	_, err = gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", map[string]any{"inbox": "other-inbox"})
+	rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", map[string]any{"inbox": "other-inbox"})
 	var pinErr *PinMismatchError
-	if !errors.As(err, &pinErr) || pinErr.Want != "mission-world" || pinErr.Got != "other-inbox" {
+	if rec != nil || !errors.As(err, &pinErr) || pinErr.Want != "mission-world" || pinErr.Got != "other-inbox" {
 		t.Fatalf("expected *PinMismatchError for inbox, got %v", err)
 	}
+	assertMessagesUntouched(t, *calls, gw.budgets[scope], 1)
 
 	// Omitted pinned inbox is filled automatically and consumes the 1 budget.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", nil); err != nil {
-		t.Fatalf("pinned list_messages: %v", err)
+	rec, err = gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil)
+	if err != nil || rec.EffectiveArgs["inbox"] != "mission-world" {
+		t.Fatalf("pinned list_inboxes = %v, %v", rec, err)
 	}
+	gotArgs, err := messagesArgv("list_messages", rec.EffectiveArgs)
 	want := []string{"messages", "list", "--inbox", "mission-world", "--limit", "20", "--json"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("got args = %v, want %v", gotArgs, want)
+	if err != nil || !reflect.DeepEqual(gotArgs, want) {
+		t.Fatalf("pinned list argv = %v, %v, want %v", gotArgs, err, want)
 	}
 
 	// Second call hits ErrBudgetExhausted.
-	if _, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", nil); !errors.Is(err, ErrBudgetExhausted) {
-		t.Fatalf("expected ErrBudgetExhausted, got %v", err)
+	if rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil); rec != nil || !errors.Is(err, ErrBudgetExhausted) || len(*calls) != 1 || gw.budgets[scope] != 0 {
+		t.Fatalf("expected ErrBudgetExhausted after one call, got %v, %v, calls %v, budget %d", rec, err, *calls, gw.budgets[scope])
 	}
 }
 
@@ -292,7 +247,7 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 			},
 		},
 		"tools": map[string]any{
-			"list_messages": map[string]any{"mode": ModeRead},
+			"list_inboxes": map[string]any{"mode": ModeRead},
 		},
 	})
 	if err != nil {
@@ -312,7 +267,7 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
 		return `{"token":"` + secretVal + `"}`, nil
 	})
-	rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", nil)
+	rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -327,7 +282,7 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
 		return "", errors.New("boom with " + secretVal)
 	})
-	_, err = gw.Call(context.Background(), epCtx, "ailang-messages", "list_messages", nil)
+	_, err = gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -337,4 +292,115 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	if !strings.Contains(err.Error(), "[REDACTED:AILANG_MSG_TOKEN]") {
 		t.Fatalf("expected redaction marker in error: %v", err)
 	}
+}
+
+const messagesScopePrefix = "connector:ailang-messages:"
+
+func newMessagesTestGateway(t *testing.T, cfg *Config, grants ...Grant) (*Gateway, *[][]string) {
+	t.Helper()
+	gw, err := NewGateway([]*Config{cfg}, grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
+		calls = append(calls, args)
+		return `{"ok":true}`, nil
+	})
+	return gw, &calls
+}
+
+func assertMessagesUntouched(t *testing.T, calls [][]string, budget, wantBudget int) {
+	t.Helper()
+	if len(calls) != 0 || budget != wantBudget {
+		t.Fatalf("calls = %v, budget = %d, want zero calls and budget %d", calls, budget, wantBudget)
+	}
+}
+
+func assertMessagesRefused(t *testing.T, gw *Gateway, calls *[][]string, tool, grant string, args map[string]any, want error) {
+	t.Helper()
+	scope := messagesScopePrefix + grant
+	budget := gw.budgets[scope]
+	rec, err := gw.Call(context.Background(), EpisodeContext{}, TransportAilangMessages, tool, args)
+	if rec != nil || !errors.Is(err, want) {
+		t.Errorf("%s with %s and args %v = %v, %v, want %v", tool, scope, args, rec, err, want)
+	}
+	assertMessagesUntouched(t, *calls, gw.budgets[scope], budget)
+}
+
+func assertMessagesDiscovery(t *testing.T, gw *Gateway, calls *[][]string, grant string) {
+	t.Helper()
+	scope := messagesScopePrefix + grant
+	budget := gw.budgets[scope]
+	rec, err := gw.Call(context.Background(), EpisodeContext{}, TransportAilangMessages, "list_inboxes", nil)
+	want := [][]string{{"messages", "inboxes", "--json"}}
+	if err != nil || rec == nil || rec.Truth != TruthClaimed || !reflect.DeepEqual(*calls, want) || gw.budgets[scope] != budget-1 {
+		t.Fatalf("list_inboxes = %v, %v, calls %v, budget %d", rec, err, *calls, gw.budgets[scope])
+	}
+}
+
+func TestMessagesNeverAcks(t *testing.T) {
+	cfg := &Config{Name: TransportAilangMessages, Transport: TransportAilangMessages, Tools: map[string]ToolSpec{"ack_message": {Mode: ModeWrite}}}
+	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "ack_message", Budget: 5})
+	for _, id := range []string{"msg-42", "", "--all"} {
+		assertMessagesRefused(t, gw, calls, "ack_message", "ack_message", map[string]any{"id": id}, MessagesWriteRefused)
+	}
+	for _, tool := range []string{"ack_message", "unknown_tool"} {
+		_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, tool, map[string]any{"id": "msg-42"}, nil)
+		if !errors.Is(err, MessagesWriteRefused) || !strings.Contains(err.Error(), tool) || len(*calls) != 0 {
+			t.Errorf("direct %s error = %v, calls = %v, want named write refusal and zero calls", tool, err, *calls)
+		}
+	}
+}
+
+func TestMessagesConfigRefusesWriteModes(t *testing.T) {
+	for _, tc := range []struct{ tool, mode string }{
+		{"send_message", ModeWrite}, {"send_message", ModeRead},
+		{"ack_message", ModeRead}, {"ack_message", ModeDraft}, {"ack_message", ModeWrite},
+		{"bogus", ModeRead}, {"list_messages", ModeWrite}, {"read_message", ModeDraft},
+		{"send_message", ModeDraft},
+	} {
+		raw := fmt.Sprintf(`{"schema":"world/connector/v1","name":"ailang-messages","transport":"ailang-messages","tools":{%q:{"mode":%q}}}`, tc.tool, tc.mode)
+		_, err := ParseConfig([]byte(raw))
+		if tc.tool == "send_message" && tc.mode == ModeDraft {
+			if err != nil {
+				t.Errorf("send_message/draft: %v", err)
+			}
+		} else if !errors.Is(err, MessagesWriteRefused) || !strings.Contains(err.Error(), tc.tool) {
+			t.Errorf("%s/%s error = %v, want named write refusal", tc.tool, tc.mode, err)
+		}
+	}
+	if _, err := LoadConfig(filepath.Join("..", "..", "apps", "world-assistant", "ailang-messages.connector.json"), ""); err != nil {
+		t.Fatalf("starter config: %v", err)
+	}
+}
+
+func TestMessagesS1RefusesContentReads(t *testing.T) {
+	cfg := messagesTestConfig(t)
+	for tool, args := range map[string]map[string]any{
+		"list_messages": {"inbox": "mission-world"}, "read_message": {"id": "msg-42"},
+	} {
+		for _, grant := range []string{"read", tool} {
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + grant, Budget: 5},
+				Grant{Scope: messagesScopePrefix + "list_inboxes", Budget: 1})
+			assertMessagesRefused(t, gw, calls, tool, grant, args, MessagesContentReadRefused)
+			assertMessagesDiscovery(t, gw, calls, "list_inboxes")
+		}
+	}
+}
+
+func TestCallAilangMessagesNeverDispatchesSend(t *testing.T) {
+	const scope = messagesScopePrefix + "send_message"
+	cfg := messagesTestConfig(t)
+	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5})
+	args := map[string]any{"inbox": "mission-world", "message": "--github", "title": "--type"}
+	_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, "send_message", args, nil)
+	if !errors.Is(err, MessagesWriteRefused) || len(*calls) != 0 {
+		t.Fatalf("direct send_message error = %v, calls = %v, want write refusal and zero calls", err, *calls)
+	}
+	rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-msg"}, cfg.Name, "send_message", args)
+	if err != nil || rec == nil || rec.Draft == nil || rec.Truth != TruthClaimed || !reflect.DeepEqual(rec.Draft.EffectiveArgs, args) {
+		t.Fatalf("send_message = %v, %v, want claimed draft with args %v", rec, err, args)
+	}
+	assertMessagesUntouched(t, *calls, gw.budgets[scope], 4)
 }

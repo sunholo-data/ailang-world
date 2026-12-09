@@ -217,6 +217,12 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		return nil, fmt.Errorf("connector: unknown connector %q", connName)
 	}
 	spec, ok := cfg.Tools[toolName]
+	if cfg.Transport == TransportAilangMessages {
+		if err := messagesCallRefusal(toolName, spec.Mode); err != nil {
+			g.mu.Unlock()
+			return nil, fmt.Errorf("connector %s: %w", connName, err)
+		}
+	}
 	if !ok {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s: tool %q is not allowlisted", connName, toolName)
