@@ -12,13 +12,14 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
-| 501 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1c landed (#919): worker route helpers, sibling read evidence, CLI tool-list parser; test-only 250 at cap; E1 prep names; cap 999 (E10); judge PASS 82 ... |
-| 500 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1b landed (#917): E1 pre-switch tests in the runner prep leg; test-only fixtures 249 at cap; D1c carries the rest (E8); C11-4 vs L1 (E9); judge PASS 83 ... |
-| 499 | 2026-12-08 | row 291 `w-package-scoped-grants` S2d D1 landed (#915): activation fixtures, static help/gate guidance, census selector controls, Quickstart §23; 250 at cap; judge PASS 90 ... |
-| 498 | 2026-12-08 | dev census red fixed (#907, attended tranche list read as rows 1–5); row 291 S2d plan landed (#908): D1+D1b loop, D2 attended only; judge PASS 74; E1–E6 ... |
-| 497 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M7b landed, S2c complete: REPLAY-PREFLIGHT/REPLAY-LEGACY witnesses + arms for 496's survivors; C11; judge PASS 86 ... |
-| 496 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed: C9 gap run, staged concrete ledger, archived descriptor ref + verifier, staged selector replay; S2c cap crossed at M6 → C10; judge PASS 83 ... |
-| 495 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M1–M4 landed: B9 witnesses, staged descriptor shape + bound dispatch, missing-suffix Write + PackageScopeDenied, staged ... |
+| 502 | 2026-12-09 | row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorum... |
+| 501 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1c landed (PR #919): daemon MCP/A2A worker route helpers, sibling read evidence through the live handler, re... |
+| 500 | 2026-12-09 | row 291 `w-package-scoped-grants` S2d D1b landed (PR #917): E1 applied first (a named pre-switch test per D1b file group, in the runner's `prep` le... |
+| 499 | 2026-12-08 | row 291 `w-package-scoped-grants` S2d D1 landed (PR #915): activation fixtures, static release guidance in help and gate messages, preset-census se... |
+| 498 | 2026-12-08 | dev census red fixed (PR #907) and row 291 `w-package-scoped-grants` S2d sprint plan landed (PR #908): D1 + D1b loop checkpoints, D2 the single ena... |
+| 497 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M7b landed, so S2c is complete: test-only replay witnesses (REPLAY-PREFLIGHT, REPLAY-LEGACY) and killing arms... |
+| 496 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed: C9 test-only gap run (nine judge survivors killed), M5 staged concrete spend and per-effec... |
+| 495 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c M1–M4 landed: B9 witnesses (M1 + FIFO M1b), staged selector descriptor shape and bound dispatch with the mint... |
 | 494 | 2026-12-08 | row 291 `w-package-scoped-grants` S2c sprint plan landed: B9 test witnesses then staged descriptor shape, missing-suffix Write, scoped daemon handl... |
 | 493 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b complete: B8 judge test gaps, M4a/M4b staged attended reuse (prepare, review, prompt, mint), M5 staged worker... |
 | 492 | 2026-12-07 | row 291 `w-package-scoped-grants` S2b M1–M3b landed: credentials v12 package reservations, physical leaf review/create/cleanup, the `packageReserva... |
