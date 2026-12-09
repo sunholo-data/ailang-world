@@ -1,26 +1,28 @@
-# World mission dashboard — iteration 500 (2026-12-09)
+# World mission dashboard — iteration 501 (2026-12-09)
 
-- **This fire:** row 291 S2d **D1b landed** (PR #917, merge `f8e8e109`).
-  - Test-only worker fixtures, 249 of the 250-line cap. The executor stopped at the cap, as amendment E2 requires.
-  - **E1 was applied first.** Every new helper is called by a named test that runs now, before the switch, so D2 does not inherit fixtures that have never run. The loop added those six test names to the runner's `prep` leg. Outside the sandbox that leg passed all 12 required names.
-  - Package-worker issuance is still refused on every public path. The four cut arms are unchanged, and no production file changed.
-- **Two plan amendments in the same PR:**
-  - **E8:** a test-only **D1c** carries what did not fit: the daemon MCP/A2A scenario helpers, sibling read/refusal evidence, and worker CLI tool-list rendering. The sprint is now D1 250 + D1b 249 + D1c + D2 250.
-  - **E9:** plan law L1 caps v1 plans at one effect, so C11-4's two-effect replay control cannot exist. Its mutant is dropped from your D2 table.
-- **Judge (sonnet): PASS 83, 0 blocking.** Seven of eight mutations were caught. The survivor is the L1-unreachable one, and the loop re-ran it.
-- **PR race leg:** red twice, green at attempt 3.
-  - Attempt 1 hit row 265's receipt-identity flake (instance 8).
-  - Attempt 2 hit a new exec-long flake in `host/broker`, "cannot identify gated sandbox process" (first instance).
-  - Neither is in code D1b touches, and both pass locally under `-race`.
-- **Dev CI on the merge:** 4/4 green at attempt 1.
+- **This fire:** row 291 S2d **D1c landed** (PR #919, merge `268583cb`).
+  - Test-only, 250 of the 250-line cap. These are the three items D1b could not fit:
+    - the daemon's MCP/A2A worker route helpers;
+    - sibling read/refusal evidence through the live handler (since #897);
+    - a reusable CLI `tools list` parser.
+  - **E1 was applied first.** The loop named three pre-switch tests and added them to the runner's `prep` leg. Outside the sandbox that leg passed all 15 required names.
+  - Package-worker issuance is still refused on every public path. On the closed route the worker's MCP call gets 401 and its A2A call gets −32001, with head, journal and target unchanged. The four cut arms are unchanged, and no production file changed.
+- **Amendment E10 (same PR):** D1 250 + D1b 249 + D1c 250 = 749, so the sprint cap is re-baselined to **999** with your D2 at 250. D2 inherits two jobs:
+  - binding the printed `S2D_LIVE_*`/`S2D_REPLAY_*` markers (its probe and the REPLAY-PROBE mutant);
+  - the CLI worker arm, with its own worker rig and list.
+- **Judge (sonnet): PASS 82, 0 blocking.** Six of seven mutations were caught, two of them in production `mcpclient.go`. The loop re-ran one of the two itself.
+  - The survivor is the marker deletion, which D2's probe will bind.
+  - The executor's report overstated the CLI test: it pins the lead's 13 names, not the 21-name registry.
+- **CI:** PR 4/4 green at attempt 1; dev on the merge 4/4 green at attempt 1.
+- **Rig load:** `cli-package` hit the runner's 600 s bound under load ~15. It passed when re-run alone, in 572 s.
 - **DECISIONS FOR MARK:** none open.
 - **Attended, yours:**
-  - row 291 D2 (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`, plus E2(c), E3 and E9);
+  - **row 291 D2**, the single enablement commit (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`, plus E2(c), E3, E9 and E10). The loop's part of S2d is done.
   - credentials v12 is one-way at your next daemon upgrade;
   - row 290 PLE follow-ups;
   - row 145;
   - row 150 A1.
-- **Next loop work:** row 291 D1c (test-only, ≤250), then D2 is yours. After that, rows 151, 273 Phase 3 and 269 Phase 2 split.
+- **Next loop work:** row 151 (D-WORLD-143 = A), then 273 Phase 3 and 269 Phase 2 split.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` (177k tok); judge Agent `sonnet` (67k tok); $0 metered; codex 44% used of 72.1% allowed.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` (152k tok); judge Agent `sonnet` (56k tok); $0 metered; codex 44% used of 74.2% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
