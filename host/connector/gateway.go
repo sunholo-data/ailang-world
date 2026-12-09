@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"sync"
 	"time"
@@ -68,6 +69,8 @@ type Gateway struct {
 	messagesRunner MessagesRunner
 	inspectRunner  InspectRunner
 	inspectHTTP    InspectHTTP
+	docparseRunner DocparseRunner
+	httpTransport  http.RoundTripper
 }
 
 // NewGateway constructs a Gateway from pinned connector configs and grants.
@@ -121,6 +124,21 @@ func (g *Gateway) SetInspectHTTP(h InspectHTTP) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.inspectHTTP = h
+}
+
+// SetDocparseRunner overrides the host `docparse` executor (for unit tests).
+func (g *Gateway) SetDocparseRunner(r DocparseRunner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.docparseRunner = r
+}
+
+// SetHTTPTransport overrides the http.RoundTripper used by `transport: "http"`
+// connectors (for unit tests without loopback TCP).
+func (g *Gateway) SetHTTPTransport(rt http.RoundTripper) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.httpTransport = rt
 }
 
 // ProjectedTools returns the sorted list of allowlisted tools visible to this
@@ -205,6 +223,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	messagesRunner := g.messagesRunner
 	inspectRunner := g.inspectRunner
 	inspectHTTP := g.inspectHTTP
+	docparseRunner := g.docparseRunner
+	httpTransport := g.httpTransport
 	g.mu.Unlock()
 
 	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
@@ -268,6 +288,10 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		resp, err = callAilangMessages(ctx, cfg, messagesRunner, toolName, effectiveArgs, secrets)
 	case TransportWorldInspect:
 		resp, err = callWorldInspect(ctx, cfg, epCtx, inspectRunner, inspectHTTP, toolName, effectiveArgs, secrets)
+	case TransportDocparse:
+		resp, err = callDocparse(ctx, cfg, epCtx, docparseRunner, toolName, effectiveArgs, secrets)
+	case TransportHTTP:
+		resp, err = callHTTPMCP(ctx, cfg, httpTransport, toolName, effectiveArgs, secrets)
 	default:
 		err = fmt.Errorf("connector %s: unsupported transport %q", cfg.Name, cfg.Transport)
 	}

@@ -1,0 +1,20 @@
+{
+  "schema": "world/connector/v1",
+  "name": "docparse",
+  "transport": "docparse",
+  "timeout_ms": 30000,
+  "tools": {
+    "parse": {
+      "mode": "read",
+      "description": "Parse a document inside the episode worktree offline and deterministically without AI."
+    },
+    "formats": {
+      "mode": "read",
+      "description": "List supported offline document formats."
+    },
+    "convert": {
+      "mode": "write",
+      "description": "Convert a document inside the episode worktree to another path strictly within the worktree."
+    }
+  }
+}
