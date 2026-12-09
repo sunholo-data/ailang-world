@@ -2,6 +2,7 @@
   "schema": "world/semantic-laws/v1",
   "note": "World's law inventory (coding-standards S3, D-WORLD-127; row 275 / design_docs/planned/w-ailang-semantic-share.md). A law is a pure decision over decoded facts. scripts/semantic_share.sh validates this file against the tree and prints the line split and law coverage. bindings: laws of an .ail source that a Go drift test replays by READING the source; laws \"*\" means every exported law with inline tests rows. unbound: laws of an .ail source that Go applies but no test reads. go_only: law-shaped Go with no .ail source yet, with the sprint that gives it one. sources: the role of every .ail sketch and kernel file.",
   "bindings": [
+    {"source": "design_docs/sketches/messagesauthority.ail", "laws": ["toolClass", "modeAdmitted", "draftArgAllowed", "draftSizeOk", "correlationOk", "senderStamp"], "test": "host/connector/messages_law_drift_test.go", "func": "TestMessagesLawDrift", "go": "host/connector/messages_law.go"},
     {"source": "packages/se-tools/se_tools/package_scope.ail", "laws": ["packageSourceContains", "packageReservationOverlap", "packageSourceAllowed", "packageEffectSelectable", "packageStateAllowed", "packageWorkerGrantAllowed"], "test": "host/broker/package_scope_law_drift_test.go", "func": "TestPackageScopeLawDrift", "go": "host/broker/package_scope_laws.go"},
     {"source":"packages/se-tools/se_tools/world_history.ail","test":"host/daemon/world_history_law_drift_test.go","func":"TestWorldHistoryLawDrift","laws":["exactlyOne","digitOrEnd","rowOk","prOk","pathOk","sameRepo","resultCount","before","argKeyAllowed","opAllowed","episodeOk","completeFileList","sourceRefusal","matchStatus"]},
     {"source": "design_docs/sketches/execargs.ail", "laws": "*", "test": "host/broker/execargs_drift_test.go", "func": "TestExecArgsSketchDrift"},
@@ -37,6 +38,7 @@
     {"path": "design_docs/sketches/effectbroker.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/effectplan.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/decisionpacket.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/messagesauthority.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/appmanifest.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/appregistry.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/worlddapi.ail", "role": "mirrored"},
@@ -56,7 +58,7 @@
   ],
   "ratchet": {
     "note": "Row 275 ratchet (D-WORLD-127), enforced by host/lawratchet: every exported pure function in a scope file is named by a binding's drift test or exempted here with a reason; a stale exemption fails too.",
-    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/store/operator_*.go", "host/store/journal.go"],
+    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/connector/messages_law.go", "host/store/operator_*.go", "host/store/journal.go"],
     "exempt": [
       {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.HerdrReview", "why": "codec and rendering: bounds and decodes the wire catalogue and selects a named preflight message, exercised by TestOperatorHerdrSurface"},
       {"go": "host/store/operator_review.go", "func": "OperatorStartReview.HerdrAction", "why": "adapter: reuses the bound headless start action construction and appends the measured herdr terminal destination and runner binding, pinned by TestOperatorHerdrSurface"},

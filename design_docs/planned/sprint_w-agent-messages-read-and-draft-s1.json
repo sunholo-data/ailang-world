@@ -1055,6 +1055,28 @@
         "J5": "128 Unicode code points in std/string.length and utf8.RuneCountInString. 65 é succeeds and 129 é fails. Body/title stay byte counts.",
         "J6": "Guarantee is connector scoped. 12 profiles and 44 commands, no direct messages send; programmable confined exec profiles exist. Ailang.Run is framed, Ailang.CLI uses fixed policy-tool ops. No shared-store send tested."
       }
+    },
+    "iteration_505": {
+      "checkpoint": "S1a",
+      "commit": "b9ef8071d2d20d47004986e683bf087a9e47dc27",
+      "base_commit": "870a04e5a4710e1d03f6174bdbc77b5b8654289e",
+      "executor_commit_lines": 241,
+      "controller_census_fix_lines": 15,
+      "own_changed_lines": 256,
+      "added": 228,
+      "deleted": 28,
+      "running_total": 256,
+      "sprint_cap": 700,
+      "remaining_for_s1b1_s1b2": 444,
+      "executor": "codex:gpt-6.2-sol",
+      "executor_tokens": 119041,
+      "e3": "Leg 2i added to scripts/verify_ail.sh (exact 37-name set)",
+      "e4": "row: 65 q+U+0301 = 130 code points / 195 bytes / 65 graphemes, expected false",
+      "sketch": {
+        "verify": "5 verified, 1 without contracts",
+        "test": "42/42 (37 inline + 5 property)"
+      },
+      "judge": "PASS 90, 0 blocking (Agent sonnet, round 1)"
     }
   },
   "controller_amendments": {
@@ -1085,6 +1107,13 @@
       "E4": "Add an invalid-UTF-8 or combining-character correlationOk row + Go mirror, or state invalid UTF-8 is unspecified and the mirror uses utf8.RuneCountInString.",
       "E5": "Run each mutant in a throwaway copy; record the full failing-test set; report sole-killer as observed.",
       "E6": "Controller runs broker, whole, flake-net6, flake-commit outside the sandbox on base 587c2936 before the first executor run; readings in log 504."
+    },
+    "judge_505": {
+      "verdict": "PASS 90, 0 blocking (Agent sonnet, round 1, S1a)",
+      "binding": true,
+      "E7": "S1b1 must assert errors.Is(err, MessagesWriteRefused) and the tool name for an unknown tool via the direct transport, zero runner calls; the S1a default-arm text was unpinned (judge survivor, controller-reproduced).",
+      "E9": "S1a is 256 own lines (241 executor + 15 controller census fix) vs cap 250: host/verifygate/module_manifest_gate_test.go pins the module set in five places (copy count 45/43, pristineMarker 43 modules, digest 45 files, 43 ai-check lines, the literal LEG1_MODULES anchor of TestModuleManifestEmptyAllowlistFailsLoudly); the plan's 'pristine marker stays byte-identical' was false. Sprint cap stays 700, so S1b1+S1b2 <= 444. Any checkpoint adding/removing a module moves the five pins and runs the verifygate leg before snapshot.",
+      "E8": "S2 must assert the sketch's exported-function set equals the semantic-laws.json binding laws list, or record the gap unmeasured; an exported law with no tests rows escaped TestMessagesLawDrift and semantic_share --check (judge survivor, controller-reproduced)."
     }
   }
 }

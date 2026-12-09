@@ -42,6 +42,28 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	cliArgs, err := messagesArgv(toolName, args)
+	if err != nil {
+		if _, unsupported := err.(unsupportedMessagesTool); unsupported {
+			return "", fmt.Errorf("connector %s: %w", cfg.Name, err)
+		}
+		return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+	}
+
+	out, err := runner(callCtx, cliArgs)
+	if err != nil {
+		return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
+	}
+	return Redact(out, secrets), nil
+}
+
+type unsupportedMessagesTool string
+
+func (tool unsupportedMessagesTool) Error() string {
+	return fmt.Sprintf("unsupported ailang-messages tool %q", string(tool))
+}
+
+func messagesArgv(toolName string, args map[string]any) ([]string, error) {
 	var cliArgs []string
 	switch toolName {
 	case "list_messages":
@@ -49,7 +71,7 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		cliArgs = []string{"messages", "list"}
 		if inbox := stringArg(args, "inbox"); inbox != "" {
 			if err := validateSafeToken("inbox", inbox); err != nil {
-				return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+				return nil, err
 			}
 			cliArgs = append(cliArgs, "--inbox", inbox)
 		}
@@ -61,12 +83,12 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 	case "read_message":
 		id := stringArg(args, "id")
 		if id == "" {
-			return "", fmt.Errorf("connector %s/%s: missing required argument %q", cfg.Name, toolName, "id")
+			return nil, fmt.Errorf("missing required argument %q", "id")
 		}
 		if err := validateSafeToken("id", id); err != nil {
-			return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+			return nil, err
 		}
-		cliArgs = []string{"messages", "read", id, "--json"}
+		cliArgs = readMessageArgv(id)
 
 	case "list_inboxes":
 		cliArgs = []string{"messages", "inboxes", "--json"}
@@ -74,48 +96,48 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 	case "ack_message":
 		id := stringArg(args, "id")
 		if id == "" {
-			return "", fmt.Errorf("connector %s/%s: missing required argument %q", cfg.Name, toolName, "id")
+			return nil, fmt.Errorf("missing required argument %q", "id")
 		}
 		if err := validateSafeToken("id", id); err != nil {
-			return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+			return nil, err
 		}
 		cliArgs = []string{"messages", "ack", id}
 
 	case "send_message":
 		inbox := stringArg(args, "inbox")
 		if inbox == "" {
-			return "", fmt.Errorf("connector %s/%s: missing required argument %q", cfg.Name, toolName, "inbox")
+			return nil, fmt.Errorf("missing required argument %q", "inbox")
 		}
 		if err := validateSafeToken("inbox", inbox); err != nil {
-			return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+			return nil, err
 		}
 		msg := stringArg(args, "message")
 		if msg == "" {
-			return "", fmt.Errorf("connector %s/%s: missing required argument %q", cfg.Name, toolName, "message")
+			return nil, fmt.Errorf("missing required argument %q", "message")
 		}
 		cliArgs = []string{"messages", "send", inbox, msg}
 		if title := stringArg(args, "title"); title != "" {
 			if containsControlChar(title) {
-				return "", fmt.Errorf("connector %s/%s: argument %q contains control characters", cfg.Name, toolName, "title")
+				return nil, fmt.Errorf("argument %q contains control characters", "title")
 			}
 			cliArgs = append(cliArgs, "--title", title)
 		}
 		if from := stringArg(args, "from"); from != "" {
 			if err := validateSafeToken("from", from); err != nil {
-				return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+				return nil, err
 			}
 			cliArgs = append(cliArgs, "--from", from)
 		}
 
 	default:
-		return "", fmt.Errorf("connector %s: unsupported ailang-messages tool %q", cfg.Name, toolName)
+		return nil, unsupportedMessagesTool(toolName)
 	}
+	return cliArgs, nil
+}
 
-	out, err := runner(callCtx, cliArgs)
-	if err != nil {
-		return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
-	}
-	return Redact(out, secrets), nil
+func readMessageArgv(id string) []string {
+	// Go flag parsing stops at the first positional argument.
+	return []string{"messages", "read", "--peek", "--json", id}
 }
 
 func stringArg(args map[string]any, key string) string {

@@ -160,8 +160,8 @@ command -v python3 >/dev/null 2>&1 || {
 # required sets except design_docs/sketches/effectplan.ail, design_docs/sketches/execargs.ail,
 # design_docs/sketches/decisionpacket.ail, design_docs/sketches/appmanifest.ail,
 # design_docs/sketches/appregistry.ail, design_docs/sketches/operatoraction.ail,
-# design_docs/sketches/approvallaw.ail and design_docs/sketches/policylaw.ail, whose law proofs
-# are gated by name.
+# design_docs/sketches/approvallaw.ail, design_docs/sketches/policylaw.ail and
+# design_docs/sketches/messagesauthority.ail, whose law proofs are gated by name.
 # The packages/se-tools transitions (row 134 M5) are likewise outside world/: their contracts are
 # gated by name per module, and they never count toward the world/ total (the S8 floor).
 GATE_LEG_TIMEOUT_S=120   # wall-clock cap per ai-check module leg (Standing Rule 6, V26)
@@ -187,6 +187,7 @@ LEG1_MODULES=(
   design_docs/sketches/effectplan.ail
   design_docs/sketches/execargs.ail
   design_docs/sketches/logepoch.ail
+  design_docs/sketches/messagesauthority.ail
   design_docs/sketches/narrow.ail
   design_docs/sketches/operatoraction.ail
   design_docs/sketches/policylaw.ail
@@ -346,6 +347,7 @@ mod = sys.argv[1]
 # Before adding an identity here: read the FLOOR-RAISE COUPLING INVENTORY at the head of this file.
 SE_CORE = {"noDotDotSegment", "pathOk", "argKeyAllowed", "inputKeyAllowed"}
 REQUIRED_VERIFIED = {
+    "design_docs/sketches/messagesauthority.ail": {"toolClass", "modeAdmitted", "draftArgAllowed", "draftSizeOk", "correlationOk"},
     "packages/se-tools/se_tools/package_scope.ail": {
         "packageSourceContains", "packageReservationOverlap", "packageSourceAllowed",
         "packageEffectSelectable", "packageStateAllowed", "packageWorkerGrantAllowed"},
@@ -778,6 +780,35 @@ if len(tests) != len(required):
     sys.stderr.write("✗ policy law sketch test leg: expected exactly %d named tests[], got %d\n"
                      % (len(required), len(tests))); sys.exit(1)
 print("   ✓ all %d policy law sketch named tests pass" % len(required))
+PY
+
+# ── Leg 2i — the messages authority sketch's named inline tests ──────────────
+echo "── Leg 2i: messages authority sketch named inline tests"
+( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/messagesauthority.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sketches/messagesauthority.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"toolClass": 7, "modeAdmitted": 6, "draftArgAllowed": 9,
+        "draftSizeOk": 5, "correlationOk": 8, "senderStamp": 2}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ messages authority sketch test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ messages authority sketch test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} messages authority sketch named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────
