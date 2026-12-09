@@ -1,0 +1,1090 @@
+{
+  "design_doc": "design_docs/planned/w-agent-messages-read-and-draft.md",
+  "design_revision": "r2",
+  "queue_row": 273,
+  "phase": "sprint-plan",
+  "iteration": 504,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-agent-messages-read-and-draft-s1",
+  "sprint_plan": "design_docs/planned/w-agent-messages-read-and-draft-s1-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "587c2936d921c84918a23f2df76f464cc86ba72d",
+  "previous_sprint": "w-agent-world-context-and-messages-s2",
+  "executor_form": "One 30-minute workspace-write run per checkpoint, no Git writes. Copy cumulative artifacts to .snap/<checkpoint>/. Controller measures increments, removes .snap before sweeps, verifies, and commits.",
+  "cap_changed_lines": 700,
+  "outcome": "A",
+  "gate": "Controller runs required outside base legs before execution. Then each checkpoint has named, compile, vet, format, whole-package and census fences. Installed daemon activation is attended.",
+  "outcome_reason": "D-WORLD-142 = A. Proof/peek checkpoint first gives a checked seam. S1b applies connector admission and assistant change together. Estimated increments 219 and 224, total 443.",
+  "milestones": [
+    {
+      "id": "S1a",
+      "title": "Checked laws, drift binding, and flags-first peek seam",
+      "files": 7,
+      "added": 192,
+      "deleted": 27,
+      "changed_lines_cumulative": 219,
+      "increment": 219,
+      "unfiltered_lines": 219,
+      "sketch_lines": 56,
+      "executor_fence": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current prompt ail-check ail-verify ail-test ail-ai-check named-s1a compile vet vet-linux fmt census-scan lawratchet semantic-share",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current connector race-connector verify_ail semantic-share semantic-report semantic-instrument lawratchet verifygate broker build. Repeat denied fast legs outside. Run owned mutants and verify actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/messages_law.go",
+        "host/connector/messages_law_drift_test.go",
+        "design_docs/sketches/messagesauthority.ail",
+        "scripts/verify_ail.sh",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 38,
+          "deleted": 17,
+          "increment": 55,
+          "edit": "Pure argv seam and read flags"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 22,
+          "deleted": 9,
+          "increment": 31,
+          "edit": "M1 and preparation of shared refusal/argv assertions"
+        },
+        "host/connector/messages_law.go": {
+          "added": 43,
+          "deleted": 0,
+          "increment": 43,
+          "edit": "Six mirrors"
+        },
+        "host/connector/messages_law_drift_test.go": {
+          "added": 28,
+          "deleted": 0,
+          "increment": 28,
+          "edit": "Replay and count parsed rows"
+        },
+        "design_docs/sketches/messagesauthority.ail": {
+          "added": 56,
+          "deleted": 0,
+          "increment": 56,
+          "edit": "Six r2 laws and Unicode vectors"
+        },
+        "scripts/verify_ail.sh": {
+          "added": 2,
+          "deleted": 0,
+          "increment": 2,
+          "edit": "Module and five named verified identities"
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 3,
+          "deleted": 1,
+          "increment": 4,
+          "edit": "Binding, source role, and ratchet scope"
+        }
+      },
+      "new_tests": [
+        "TestReadMessageArgvPeeksFlagsFirst",
+        "TestMessagesLawDrift"
+      ],
+      "modified_existing_tests": [
+        "TestAilangMessagesAllToolsAndArgValidation",
+        "TestAilangMessagesPinArgsBudgetAndModeGating"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S1b",
+      "title": "Connector admission cut, draft validation, and assistant guidance",
+      "files": 6,
+      "added": 142,
+      "deleted": 82,
+      "changed_lines_cumulative": 443,
+      "increment": 224,
+      "unfiltered_lines": 224,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current named-s1b schedule-template compile vet vet-linux fmt census-scan",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current connector schedule projection connector-consumers race-connector verify_ail semantic-share lawratchet verifygate broker build whole. Repeat denied fast legs outside. Run owned mutants and verify actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/gateway.go",
+        "host/connector/config.go",
+        "host/connector/ailang_messages_test.go",
+        "apps/world-assistant/README.md",
+        "apps/world-assistant/heartbeat.schedule.json"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 40,
+          "deleted": 38,
+          "increment": 78,
+          "edit": "Dispatcher deletion, preflight and draft checks"
+        },
+        "host/connector/gateway.go": {
+          "added": 12,
+          "deleted": 0,
+          "increment": 12,
+          "edit": "Two messages-specific hooks in `Gateway.Call`"
+        },
+        "host/connector/config.go": {
+          "added": 3,
+          "deleted": 0,
+          "increment": 3,
+          "edit": "Load guard after generic mode parsing"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 80,
+          "deleted": 42,
+          "increment": 122,
+          "edit": "Runtime and config tests, adapted prior assertions"
+        },
+        "apps/world-assistant/README.md": {
+          "added": 6,
+          "deleted": 1,
+          "increment": 7,
+          "edit": "Explain pause and exact draft grant"
+        },
+        "apps/world-assistant/heartbeat.schedule.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2,
+          "edit": "Remove unread-message task clause"
+        }
+      },
+      "new_tests": [
+        "TestMessagesNeverAcks",
+        "TestMessagesConfigRefusesWriteModes",
+        "TestMessagesDraftStampsHostSender",
+        "TestMessagesDraftRefusesForbiddenKeys",
+        "TestMessagesDraftSizeCaps",
+        "TestCallAilangMessagesNeverDispatchesSend",
+        "TestMessagesS1RefusesContentReads"
+      ],
+      "modified_existing_tests": [
+        "TestAilangMessagesParseConfig",
+        "TestAilangMessagesAllToolsAndArgValidation",
+        "TestAilangMessagesPinArgsBudgetAndModeGating",
+        "TestAilangMessagesSecretRedaction"
+      ],
+      "checkpoints_are_green": true
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "S1a",
+      "id": "M1a",
+      "pkg": "host/connector",
+      "name": "TestReadMessageArgvPeeksFlagsFirst",
+      "selector": "^TestReadMessageArgvPeeksFlagsFirst$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: Drop \"--peek\"",
+      "marker": "`TestReadMessageArgvPeeksFlagsFirst` exact pure slice. Existing runner read arm also catches it in S1a.",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: No in S1a, yes in S1b"
+    },
+    {
+      "stage": "S1a",
+      "id": "M1b",
+      "pkg": "host/connector",
+      "name": "TestReadMessageArgvPeeksFlagsFirst",
+      "selector": "^TestReadMessageArgvPeeksFlagsFirst$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: Move id before \"--peek\" and \"--json\"",
+      "marker": "`TestReadMessageArgvPeeksFlagsFirst` exact pure slice. Existing runner read arm also catches it in S1a.",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: No in S1a, yes in S1b"
+    },
+    {
+      "stage": "S1a",
+      "id": "M23",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawDrift",
+      "selector": "^TestMessagesLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, `return \"world:\" + episode` → `return episode`",
+      "marker": "`TestMessagesLawDrift`, parsed sender rows",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes at S1a"
+    },
+    {
+      "stage": "S1a",
+      "id": "M23-Unicode",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawDrift",
+      "selector": "^TestMessagesLawDrift$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: Same file, `utf8.RuneCountInString(c) <= 128` → `len(c) <= 128`, remove unused import only if required",
+      "marker": "`TestMessagesLawDrift`, 65-`é` positive row",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes in S1a, no with S1b runtime vector"
+    },
+    {
+      "stage": "S1a",
+      "id": "M32-contract",
+      "pkg": "design_docs/sketches",
+      "name": "correlationOk",
+      "selector": "ail-verify",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "design_docs/sketches/messagesauthority.ail: `design_docs/sketches/messagesauthority.ail`, remove `&& not startsWith(c, \"-\")` from `correlationOk` body only",
+      "marker": "`ailang verify` / `verify_ail` reports `VIOLATION correlationOk`. `ailang test` also rejects `correlationOk_test_3`.",
+      "covers": [
+        "design_docs/sketches/messagesauthority.ail"
+      ],
+      "disposition": "PLANNED · Sole: No"
+    },
+    {
+      "stage": "S1b",
+      "id": "M2a",
+      "pkg": "host/connector",
+      "name": "TestMessagesNeverAcks",
+      "selector": "^TestMessagesNeverAcks$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, `if !ModeAdmitted(tool, mode)` → `if tool != \"ack_message\" && !ModeAdmitted(tool, mode)`",
+      "marker": "`TestMessagesNeverAcks`, configured-bypass fixture returns write refusal before budget. Include valid, empty and flag-shaped ack IDs with exact scope.",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes for bypass fixture"
+    },
+    {
+      "stage": "S1b",
+      "id": "M2b",
+      "pkg": "host/connector",
+      "name": "TestMessagesNeverAcks",
+      "selector": "^TestMessagesNeverAcks$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: Same file, restore `case \"ack_message\": cliArgs = []string{\"messages\", \"ack\", \"msg-42\"}` before builder default",
+      "marker": "`TestMessagesNeverAcks` direct fake transport with valid ID, class and zero calls",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes for the direct valid-ID row"
+    },
+    {
+      "stage": "S1b",
+      "id": "M3",
+      "pkg": "host/connector",
+      "name": "TestMessagesConfigRefusesWriteModes",
+      "selector": "^TestMessagesConfigRefusesWriteModes$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/config.go: `host/connector/config.go`, delete `if cfg.Transport == TransportAilangMessages && !ModeAdmitted(toolName, tool.Mode)` block",
+      "marker": "`TestMessagesConfigRefusesWriteModes`, typed error naming tool. Cases send/write, send/read, ack/read/draft/write, bogus/read and content tool/write/draft.",
+      "covers": [
+        "host/connector/config.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes"
+    },
+    {
+      "stage": "S1b",
+      "id": "M4a",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftStampsHostSender",
+      "selector": "^TestMessagesDraftStampsHostSender$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, `args[\"from\"] = SenderStamp(episode)` → `args[\"from\"] = \"world:someone-else\"`",
+      "marker": "`TestMessagesDraftStampsHostSender`, exact sender tied to two fixture IDs, request/record args and unchanged raw input",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes"
+    },
+    {
+      "stage": "S1b",
+      "id": "M4b",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftRefusesForbiddenKeys",
+      "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: Admit key == \"from\"",
+      "marker": "`TestMessagesDraftRefusesForbiddenKeys` typed refusal, no debit/calls. Parsed rows catch the widened mirrors.",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: No"
+    },
+    {
+      "stage": "S1b",
+      "id": "M5",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftRefusesForbiddenKeys",
+      "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: Admit each of key == \"type\", \"github\", \"inputs_file\" individually",
+      "marker": "`TestMessagesDraftRefusesForbiddenKeys` typed refusal, no debit/calls. Parsed rows catch the widened mirrors.",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: No"
+    },
+    {
+      "stage": "S1b",
+      "id": "M5-extra",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftRefusesForbiddenKeys",
+      "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: Same return, append the disjunct `key == \"repo\"`",
+      "marker": "`TestMessagesDraftRefusesForbiddenKeys` includes repo, envelope, argument type and effective-pin injection cases",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes for repo"
+    },
+    {
+      "stage": "S1b",
+      "id": "M6",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftSizeCaps",
+      "selector": "^TestMessagesDraftSizeCaps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, `bodyBytes <= 16384` → `bodyBytes <= 16385` or `titleBytes <= 200` → `titleBytes <= 201`",
+      "marker": "`TestMessagesDraftSizeCaps` includes 1/16384 body, 0/200 title, 0/16385 body and 201 title, plus multibyte byte limits. `TestMessagesLawDrift` catches overflow changes.",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: No"
+    },
+    {
+      "stage": "S1b",
+      "id": "S1-SEND",
+      "pkg": "host/connector",
+      "name": "TestCallAilangMessagesNeverDispatchesSend",
+      "selector": "^TestCallAilangMessagesNeverDispatchesSend$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, restore the original `case \"send_message\":` arm ahead of `default: return nil, errMessagesWriteRefused`",
+      "marker": "`TestCallAilangMessagesNeverDispatchesSend` calls the transport directly with the fake and hostile flag-shaped title/body, then checks the granted gateway returns only a draft. The direct arm detects dispatcher reintroduction even when the gateway branch masks it.",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes for valid direct send row"
+    },
+    {
+      "stage": "S1b",
+      "id": "M31",
+      "pkg": "host/connector",
+      "name": "TestMessagesS1RefusesContentReads",
+      "selector": "^TestMessagesS1RefusesContentReads$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, remove either label from `case \"list_messages\", \"read_message\":` in `messagesCallRefusal`",
+      "marker": "`TestMessagesS1RefusesContentReads` tests both exact and broad grants with valid list inbox/read ID, before debit and runner. List-inboxes success proves the fake is wired.",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole: Yes"
+    },
+    {
+      "stage": "S1b",
+      "id": "M32",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftSizeCaps",
+      "selector": "^TestMessagesDraftSizeCaps$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, delete `!strings.HasPrefix(c, \"-\")` in `CorrelationOk`",
+      "marker": "`TestMessagesDraftSizeCaps` leading-dash row, pre-debit class and zero fake calls. `TestMessagesLawDrift` also catches it.",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole: No"
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 56,
+  "results": {
+    "iteration_504": {
+      "plan_status": "FINAL",
+      "estimated_changed_lines": 443,
+      "full_outline_changed_lines": 443,
+      "measured_baseline": {
+        "base_commit": "587c2936d921c84918a23f2df76f464cc86ba72d",
+        "named-base": {
+          "rc": 0,
+          "existing_tests_passed": 14,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-named.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base named-base"
+        },
+        "connector": {
+          "rc": 0,
+          "existing_tests_passed": 107,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 3,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-connector.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base connector"
+        },
+        "race-connector": {
+          "rc": 0,
+          "existing_tests_passed": 107,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 15,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-race-connector.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base race-connector"
+        },
+        "compile": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 3,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-compile.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base compile"
+        },
+        "vet": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-vet.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base vet"
+        },
+        "vet-linux": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-vet-linux.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base vet-linux"
+        },
+        "fmt": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 1,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-fmt-go.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base fmt"
+        },
+        "build": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 34,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-build.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base build"
+        },
+        "census-scan": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 0,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/outside-base.wwZZ1r/census-scan.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base census-scan"
+        },
+        "verify_ail": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 146,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-verify_ail.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base verify_ail",
+          "module_count": 42,
+          "required_verified_modules": 35,
+          "required_verified_identities": 286,
+          "kernel_verified": 16,
+          "world_tests_passed": 42,
+          "se_tools_tests_passed": 1195,
+          "world_package_steps_passed": 9,
+          "world_package_named_skips": 9
+        },
+        "semantic-share": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 1,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-semantic-share.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base semantic-share"
+        },
+        "semantic-report": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-semantic-report.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base semantic-report"
+        },
+        "semantic-instrument": {
+          "rc": 0,
+          "existing_tests_passed": 14,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 16,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-semantic-instrument.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base semantic-instrument"
+        },
+        "lawratchet": {
+          "rc": 0,
+          "existing_tests_passed": 6,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 7,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-lawratchet.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base lawratchet"
+        },
+        "connector-consumers": {
+          "rc": 0,
+          "existing_tests_passed": 7,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 5,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-connector-consumers.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base connector-consumers"
+        },
+        "projection": {
+          "rc": 0,
+          "existing_tests_passed": 159,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 23,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-projection.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base projection"
+        },
+        "schedule": {
+          "rc": 0,
+          "existing_tests_passed": 8,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-schedule.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base schedule"
+        },
+        "schedule-template": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 2,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-schedule-template.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base schedule-template"
+        },
+        "route-controls": {
+          "rc": 0,
+          "existing_tests_passed": 4,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 7,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-route-controls.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base route-controls"
+        },
+        "verifygate": {
+          "rc": 0,
+          "existing_tests_passed": 169,
+          "existing_tests_skipped": 1,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 449,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-verifygate-long.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base verifygate"
+        },
+        "broker": {
+          "rc": 1,
+          "existing_tests_passed": 848,
+          "existing_tests_skipped": 10,
+          "diagnostic_fail_lines": 63,
+          "elapsed_seconds": 237,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-broker-long.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base broker",
+          "qualification": "UNINFORMATIVE UNDER SANDBOX. Controller repeats the exact command outside before executor."
+        },
+        "whole": {
+          "rc": 1,
+          "existing_tests_passed": 4832,
+          "existing_tests_skipped": 23,
+          "diagnostic_fail_lines": 74,
+          "elapsed_seconds": 839,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-whole.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base whole",
+          "qualification": "UNINFORMATIVE UNDER SANDBOX. Controller repeats the exact command outside before executor."
+        },
+        "flake-commit": {
+          "rc": 0,
+          "existing_tests_passed": 5,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 5,
+          "classification": "FINDING-RETEST-PASS",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-daemon-flake-commit.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base flake-commit",
+          "finding": "Combined exact-name first run rc 1, 6 PASS, 0 SKIP, 2 FAIL lines. commit_budget_test.go:314 Timeout vs CommitUncertain. Exact isolated retest passed.",
+          "first_log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-daemon-flakes.log"
+        },
+        "flake-exec": {
+          "rc": 0,
+          "existing_tests_passed": 3,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 6,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-daemon-flake-exec.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base flake-exec"
+        },
+        "flake-worldd": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 47,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-worldd-flake.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base flake-worldd"
+        },
+        "flake-publish": {
+          "rc": 0,
+          "existing_tests_passed": 1,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 19,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-publish-flake.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base flake-publish"
+        },
+        "flake-net6": {
+          "rc": 1,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 2,
+          "elapsed_seconds": 32,
+          "classification": "PENDING-OUTSIDE",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-broker-flake.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base flake-net6",
+          "qualification": "UNINFORMATIVE UNDER SANDBOX. Controller repeats the exact command outside before executor."
+        },
+        "prompt": {
+          "rc": 0,
+          "existing_tests_passed": 0,
+          "existing_tests_skipped": 0,
+          "diagnostic_fail_lines": 0,
+          "elapsed_seconds": 1,
+          "classification": "MEASURED",
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-prompt.log",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" base prompt"
+        },
+        "named-s1a": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW TEST NAMES ABSENT ON BASE",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current named-s1a"
+        },
+        "named-s1b": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW TEST NAMES ABSENT ON BASE",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current named-s1b"
+        },
+        "ail-check": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW MODULE ABSENT ON BASE; SCRATCH VALIDATED",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current ail-check",
+          "scratch_rc": 0,
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-s1-check.log"
+        },
+        "ail-verify": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW MODULE ABSENT ON BASE; SCRATCH VALIDATED",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current ail-verify",
+          "scratch_rc": 0,
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-s1-verify.log"
+        },
+        "ail-test": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW MODULE ABSENT ON BASE; SCRATCH VALIDATED",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current ail-test",
+          "scratch_rc": 0,
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-s1-test.log"
+        },
+        "ail-ai-check": {
+          "rc": null,
+          "existing_tests_passed": null,
+          "existing_tests_skipped": null,
+          "classification": "NEW MODULE ABSENT ON BASE; SCRATCH VALIDATED",
+          "command": "\"$S/outside-s1.sh\" \"$BASE\" \"$TREE\" current ail-ai-check",
+          "scratch_rc": 0,
+          "log": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/base-s1-ai-check.log"
+        }
+      },
+      "mutation_profiles": {
+        "M1a": {
+          "stage": "S1a",
+          "id": "M1a",
+          "pkg": "host/connector",
+          "name": "TestReadMessageArgvPeeksFlagsFirst",
+          "selector": "^TestReadMessageArgvPeeksFlagsFirst$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: Drop \"--peek\"",
+          "marker": "`TestReadMessageArgvPeeksFlagsFirst` exact pure slice. Existing runner read arm also catches it in S1a.",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: No in S1a, yes in S1b"
+        },
+        "M1b": {
+          "stage": "S1a",
+          "id": "M1b",
+          "pkg": "host/connector",
+          "name": "TestReadMessageArgvPeeksFlagsFirst",
+          "selector": "^TestReadMessageArgvPeeksFlagsFirst$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: Move id before \"--peek\" and \"--json\"",
+          "marker": "`TestReadMessageArgvPeeksFlagsFirst` exact pure slice. Existing runner read arm also catches it in S1a.",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: No in S1a, yes in S1b"
+        },
+        "M23": {
+          "stage": "S1a",
+          "id": "M23",
+          "pkg": "host/connector",
+          "name": "TestMessagesLawDrift",
+          "selector": "^TestMessagesLawDrift$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, `return \"world:\" + episode` → `return episode`",
+          "marker": "`TestMessagesLawDrift`, parsed sender rows",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes at S1a"
+        },
+        "M23-Unicode": {
+          "stage": "S1a",
+          "id": "M23-Unicode",
+          "pkg": "host/connector",
+          "name": "TestMessagesLawDrift",
+          "selector": "^TestMessagesLawDrift$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: Same file, `utf8.RuneCountInString(c) <= 128` → `len(c) <= 128`, remove unused import only if required",
+          "marker": "`TestMessagesLawDrift`, 65-`é` positive row",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes in S1a, no with S1b runtime vector"
+        },
+        "M32-contract": {
+          "stage": "S1a",
+          "id": "M32-contract",
+          "pkg": "design_docs/sketches",
+          "name": "correlationOk",
+          "selector": "ail-verify",
+          "mode": "ailang",
+          "expect": "KILLED",
+          "reason": "design_docs/sketches/messagesauthority.ail: `design_docs/sketches/messagesauthority.ail`, remove `&& not startsWith(c, \"-\")` from `correlationOk` body only",
+          "marker": "`ailang verify` / `verify_ail` reports `VIOLATION correlationOk`. `ailang test` also rejects `correlationOk_test_3`.",
+          "covers": [
+            "design_docs/sketches/messagesauthority.ail"
+          ],
+          "disposition": "PLANNED · Sole: No"
+        },
+        "M2a": {
+          "stage": "S1b",
+          "id": "M2a",
+          "pkg": "host/connector",
+          "name": "TestMessagesNeverAcks",
+          "selector": "^TestMessagesNeverAcks$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, `if !ModeAdmitted(tool, mode)` → `if tool != \"ack_message\" && !ModeAdmitted(tool, mode)`",
+          "marker": "`TestMessagesNeverAcks`, configured-bypass fixture returns write refusal before budget. Include valid, empty and flag-shaped ack IDs with exact scope.",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes for bypass fixture"
+        },
+        "M2b": {
+          "stage": "S1b",
+          "id": "M2b",
+          "pkg": "host/connector",
+          "name": "TestMessagesNeverAcks",
+          "selector": "^TestMessagesNeverAcks$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: Same file, restore `case \"ack_message\": cliArgs = []string{\"messages\", \"ack\", \"msg-42\"}` before builder default",
+          "marker": "`TestMessagesNeverAcks` direct fake transport with valid ID, class and zero calls",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes for the direct valid-ID row"
+        },
+        "M3": {
+          "stage": "S1b",
+          "id": "M3",
+          "pkg": "host/connector",
+          "name": "TestMessagesConfigRefusesWriteModes",
+          "selector": "^TestMessagesConfigRefusesWriteModes$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/config.go: `host/connector/config.go`, delete `if cfg.Transport == TransportAilangMessages && !ModeAdmitted(toolName, tool.Mode)` block",
+          "marker": "`TestMessagesConfigRefusesWriteModes`, typed error naming tool. Cases send/write, send/read, ack/read/draft/write, bogus/read and content tool/write/draft.",
+          "covers": [
+            "host/connector/config.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes"
+        },
+        "M4a": {
+          "stage": "S1b",
+          "id": "M4a",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftStampsHostSender",
+          "selector": "^TestMessagesDraftStampsHostSender$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, `args[\"from\"] = SenderStamp(episode)` → `args[\"from\"] = \"world:someone-else\"`",
+          "marker": "`TestMessagesDraftStampsHostSender`, exact sender tied to two fixture IDs, request/record args and unchanged raw input",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes"
+        },
+        "M4b": {
+          "stage": "S1b",
+          "id": "M4b",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftRefusesForbiddenKeys",
+          "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: Admit key == \"from\"",
+          "marker": "`TestMessagesDraftRefusesForbiddenKeys` typed refusal, no debit/calls. Parsed rows catch the widened mirrors.",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: No"
+        },
+        "M5": {
+          "stage": "S1b",
+          "id": "M5",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftRefusesForbiddenKeys",
+          "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: Admit each of key == \"type\", \"github\", \"inputs_file\" individually",
+          "marker": "`TestMessagesDraftRefusesForbiddenKeys` typed refusal, no debit/calls. Parsed rows catch the widened mirrors.",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: No"
+        },
+        "M5-extra": {
+          "stage": "S1b",
+          "id": "M5-extra",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftRefusesForbiddenKeys",
+          "selector": "^TestMessagesDraftRefusesForbiddenKeys$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: Same return, append the disjunct `key == \"repo\"`",
+          "marker": "`TestMessagesDraftRefusesForbiddenKeys` includes repo, envelope, argument type and effective-pin injection cases",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes for repo"
+        },
+        "M6": {
+          "stage": "S1b",
+          "id": "M6",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftSizeCaps",
+          "selector": "^TestMessagesDraftSizeCaps$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, `bodyBytes <= 16384` → `bodyBytes <= 16385` or `titleBytes <= 200` → `titleBytes <= 201`",
+          "marker": "`TestMessagesDraftSizeCaps` includes 1/16384 body, 0/200 title, 0/16385 body and 201 title, plus multibyte byte limits. `TestMessagesLawDrift` catches overflow changes.",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: No"
+        },
+        "S1-SEND": {
+          "stage": "S1b",
+          "id": "S1-SEND",
+          "pkg": "host/connector",
+          "name": "TestCallAilangMessagesNeverDispatchesSend",
+          "selector": "^TestCallAilangMessagesNeverDispatchesSend$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, restore the original `case \"send_message\":` arm ahead of `default: return nil, errMessagesWriteRefused`",
+          "marker": "`TestCallAilangMessagesNeverDispatchesSend` calls the transport directly with the fake and hostile flag-shaped title/body, then checks the granted gateway returns only a draft. The direct arm detects dispatcher reintroduction even when the gateway branch masks it.",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes for valid direct send row"
+        },
+        "M31": {
+          "stage": "S1b",
+          "id": "M31",
+          "pkg": "host/connector",
+          "name": "TestMessagesS1RefusesContentReads",
+          "selector": "^TestMessagesS1RefusesContentReads$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/ailang_messages.go: `host/connector/ailang_messages.go`, remove either label from `case \"list_messages\", \"read_message\":` in `messagesCallRefusal`",
+          "marker": "`TestMessagesS1RefusesContentReads` tests both exact and broad grants with valid list inbox/read ID, before debit and runner. List-inboxes success proves the fake is wired.",
+          "covers": [
+            "host/connector/ailang_messages.go"
+          ],
+          "disposition": "PLANNED · Sole: Yes"
+        },
+        "M32": {
+          "stage": "S1b",
+          "id": "M32",
+          "pkg": "host/connector",
+          "name": "TestMessagesDraftSizeCaps",
+          "selector": "^TestMessagesDraftSizeCaps$",
+          "mode": "fast",
+          "expect": "KILLED",
+          "reason": "host/connector/messages_law.go: `host/connector/messages_law.go`, delete `!strings.HasPrefix(c, \"-\")` in `CorrelationOk`",
+          "marker": "`TestMessagesDraftSizeCaps` leading-dash row, pre-debit class and zero fake calls. `TestMessagesLawDrift` also catches it.",
+          "covers": [
+            "host/connector/messages_law.go"
+          ],
+          "disposition": "PLANNED · Sole: No"
+        }
+      },
+      "outside_runner": "/Users/voightkampff/.ailang/state/world-iter504/plan-scratch/outside-s1.sh",
+      "outside_runner_sha256": "03aba04b072f0d3e6a248adf064611859c24f8b47cbba9bc01b8b12f61b89d20",
+      "planner_resolver": "agent-tool opus fail-closed:no-doc overridden by role provider pin codex:gpt-6.2-sol",
+      "ci_jobs": {
+        "ailang-verify": [
+          "Verify all .ail modules (scripts/verify_ail.sh), ci.yml:113–114",
+          "Contract exemption ratchet and kernel/PUB011 are kernel/package readers."
+        ],
+        "go-verify": [
+          "go build + test gate (scripts/verify_go.sh plain; packages and verifygate), ci.yml:304–310",
+          "Semantic-share instrument, law inventory, lawratchet, ci.yml:398–408"
+        ],
+        "go-race-verify": [
+          "go -race gate (scripts/verify_go.sh race; packages and verifygate), ci.yml:547–553"
+        ],
+        "go-real-binary": [
+          "Five downstream packages, ci.yml:576–588",
+          "Real-binary exact names, ci.yml:590 onward",
+          "Only job exporting WORLD_TOOL_AILANG_BIN, ci.yml:583"
+        ]
+      },
+      "s2_outline": {
+        "estimate_changed_lines": 250,
+        "estimate_basis": "r2 before sizing restoration and paired-failure rows",
+        "content": "Named inbox scopes, scopeForCall, limit and post-fetch checks, indistinguishable misses, allowlisted untrusted output, caps, pinned binary, and assistant heartbeat restoration.",
+        "s1_handoff": "Pure flags-first argv seam, mode/draft checks, fixture witnesses, and exact sketch manifests; add inbox rules and messagesRefusal in S2.",
+        "named_mutants": [
+          {
+            "id": "MR-ORDER",
+            "stage": "S2",
+            "path": "design_docs/sketches/messagesauthority.ail",
+            "expression": "Swap else if not argsOk then 2 and else if not inboxOk then 3",
+            "killer": "messagesRefusal_test_10",
+            "sole": true,
+            "baseline_trial_passed": 99,
+            "mutant_trial_passed": 98
+          }
+        ]
+      },
+      "judge_findings": {
+        "J1": "S1a exact readMessageArgv seam, wired via messagesArgv. S1b content-tool refusal separate across broad/exact scopes with zero runner calls and unchanged budgets.",
+        "J2": "Keep starter connector JSON and exact three-tool test. Update README and heartbeat task. S1b commit records temporary content-read loss and S2 restoration.",
+        "J3": "S2 owns messagesRefusal and five adjacent pair rows. Scratch swap retains 12/12 verify, fails messagesRefusal_test_10 (98/99).",
+        "J5": "128 Unicode code points in std/string.length and utf8.RuneCountInString. 65 é succeeds and 129 é fails. Body/title stay byte counts.",
+        "J6": "Guarantee is connector scoped. 12 profiles and 44 commands, no direct messages send; programmable confined exec profiles exist. Ailang.Run is framed, Ailang.CLI uses fixed policy-tool ops. No shared-store send tested."
+      }
+    }
+  },
+  "controller_amendments": {
+    "iteration": 504,
+    "judge": "Iteration 503 Sonnet PASS 83 on r2. J1/J2/J3/J5/J6 discharged in the plan.",
+    "items": {
+      "pre_executor_outside_legs": [
+        "broker",
+        "whole",
+        "flake-net6",
+        "flake-commit"
+      ],
+      "findings": {
+        "J1": "S1a exact readMessageArgv seam, wired via messagesArgv. S1b content-tool refusal separate across broad/exact scopes with zero runner calls and unchanged budgets.",
+        "J2": "Keep starter connector JSON and exact three-tool test. Update README and heartbeat task. S1b commit records temporary content-read loss and S2 restoration.",
+        "J3": "S2 owns messagesRefusal and five adjacent pair rows. Scratch swap retains 12/12 verify, fails messagesRefusal_test_10 (98/99).",
+        "J5": "128 Unicode code points in std/string.length and utf8.RuneCountInString. 65 é succeeds and 129 é fails. Body/title stay byte counts.",
+        "J6": "Guarantee is connector scoped. 12 profiles and 44 commands, no direct messages send; programmable confined exec profiles exist. Ailang.Run is framed, Ailang.CLI uses fixed policy-tool ops. No shared-store send tested."
+      },
+      "execution": "S1a then S1b. Land through attended daemon upgrade/restart."
+    },
+    "judge_504": {
+      "verdict": "PASS 81, 0 blocking (Agent sonnet, round 1)",
+      "binding": true,
+      "E1": "Split S1b into S1b1 (admission cut + its four witnesses + forced existing-test migration) and S1b2 (draft validation, sender stamp, its three tests, README + heartbeat). Each <=250 own lines; sprint cap 700; stop and report at any checkpoint over 250.",
+      "E2": "Typed errors MessagesWriteRefused, MessagesContentReadRefused, MessagesArgumentsRefused, MessagesDraftSizeRefused live in host/connector/ailang_messages.go; table-driven tests with one zero-runner-call/unchanged-budget helper.",
+      "E3": "Add verify_ail.sh Leg 2i for messagesauthority.ail inline tests with an exact pass count, or record that the rows are gated only via TestMessagesLawDrift and the controller ail-test leg.",
+      "E4": "Add an invalid-UTF-8 or combining-character correlationOk row + Go mirror, or state invalid UTF-8 is unspecified and the mirror uses utf8.RuneCountInString.",
+      "E5": "Run each mutant in a throwaway copy; record the full failing-test set; report sole-killer as observed.",
+      "E6": "Controller runs broker, whole, flake-net6, flake-commit outside the sandbox on base 587c2936 before the first executor run; readings in log 504."
+    }
+  }
+}
