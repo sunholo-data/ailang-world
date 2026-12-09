@@ -6,15 +6,15 @@
   "tools": {
     "parse": {
       "mode": "read",
-      "description": "Parse a document inside the episode worktree offline and deterministically without AI."
+      "description": "Parse a document inside the episode worktree offline and deterministically without AI, with optional bounded table/attachment flags, local PDF backend selection, line-ranged slicing, and content-addressed caching."
     },
     "formats": {
       "mode": "read",
-      "description": "List supported offline document formats."
+      "description": "List supported deterministic offline document, engineering, CAD, and telemetry formats."
     },
     "convert": {
       "mode": "write",
-      "description": "Convert a document inside the episode worktree to another path strictly within the worktree."
+      "description": "Convert a document inside the episode worktree to another path strictly within the worktree (supporting nested directories, optional .docx --reference-doc templates, protected-path guards, and package_dir scoping)."
     }
   }
 }

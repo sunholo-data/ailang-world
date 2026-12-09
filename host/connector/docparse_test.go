@@ -2,10 +2,17 @@ package connector
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -16,7 +23,29 @@ set -eu
 if [ "${1:-}" = "convert" ]; then
   in_file="$2"
   out_file="$3"
-  printf 'converted:%s\n' "$(cat "$in_file")" > "$out_file"
+  shift 3
+  ref=""
+  fmt=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --reference-doc)
+        ref="$2"
+        shift 2
+        ;;
+      --format)
+        fmt="$2"
+        shift 2
+        ;;
+      *)
+        shift
+        ;;
+    esac
+  done
+  if [ -n "$ref" ]; then
+    printf 'converted:%s:ref=%s:fmt=%s\n' "$(cat "$in_file")" "$(cat "$ref")" "$fmt" > "$out_file"
+  else
+    printf 'converted:%s\n' "$(cat "$in_file")" > "$out_file"
+  fi
   printf '{"converted":true,"input":"%s","output":"%s","cwd":"%s"}\n' "$in_file" "$out_file" "$(pwd)"
   exit 0
 fi
@@ -25,10 +54,19 @@ if [ "${1:-}" = "fail.txt" ]; then
   exit 2
 fi
 path="$1"
+shift
 fmt=""
-if [ "${2:-}" = "--format" ]; then
-  fmt="${3:-}"
-fi
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --format)
+      fmt="$2"
+      shift 2
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
 content="$(cat "$path")"
 printf '{"parsed":true,"path":"%s","format":"%s","content":"%s","ambient":"%s"}\n' "$path" "$fmt" "$content" "${AMBIENT_DOCPARSE_SECRET:-}"
 `
@@ -37,6 +75,29 @@ printf '{"parsed":true,"path":"%s","format":"%s","content":"%s","ambient":"%s"}\
 		t.Fatal(err)
 	}
 	return binPath
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func loadDocparseTestGateway(t *testing.T, readBudget, convertBudget int) *Gateway {
+	t.Helper()
+	manifestPath := filepath.Join("..", "..", "apps", "docparse", "docparse.connector.json")
+	cfg, err := LoadConfig(manifestPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grants := []Grant{{Scope: "connector:docparse:read", Budget: readBudget}}
+	if convertBudget > 0 {
+		grants = append(grants, Grant{Scope: "connector:docparse:convert", Budget: convertBudget})
+	}
+	gw, err := NewGateway([]*Config{cfg}, grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gw
 }
 
 func TestDocparseParseConfigAndManifest(t *testing.T) {
@@ -84,6 +145,42 @@ func TestDocparseParseConfigAndManifest(t *testing.T) {
 	}
 }
 
+func TestDocparseFormatsIncludesEngineeringCADTelemetry(t *testing.T) {
+	gw := loadDocparseTestGateway(t, 5, 0)
+	rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-fmt"}, "docparse", "formats", nil)
+	if err != nil {
+		t.Fatalf("formats: %v", err)
+	}
+	if rec.Truth != TruthClaimed {
+		t.Fatalf("expected TruthClaimed, got %q", rec.Truth)
+	}
+	var payload struct {
+		Formats []string `json:"formats"`
+		Mode    string   `json:"mode"`
+	}
+	if err := json.Unmarshal([]byte(rec.Response), &payload); err != nil {
+		t.Fatalf("unmarshal formats: %v (%s)", err, rec.Response)
+	}
+	if payload.Mode != "offline-deterministic" {
+		t.Fatalf("unexpected mode %q", payload.Mode)
+	}
+	want := []string{
+		"pdf", "docx", "pptx", "xlsx", "xls", "csv", "tsv",
+		"dxf", "idf", "ifc", "step", "stp", "fcstd", "ply", "sec", "xml", "ies",
+		"eml", "mbox", "ics",
+		"html", "htm", "xhtml", "md", "txt", "rtf", "odt", "odp", "ods", "epub",
+	}
+	have := make(map[string]bool, len(payload.Formats))
+	for _, f := range payload.Formats {
+		have[f] = true
+	}
+	for _, w := range want {
+		if !have[w] {
+			t.Errorf("missing expected format %q in %v", w, payload.Formats)
+		}
+	}
+}
+
 func TestDocparseEndToEndConfinementAndTools(t *testing.T) {
 	binDir := t.TempDir()
 	writeFakeDocparseScript(t, binDir)
@@ -120,19 +217,8 @@ func TestDocparseEndToEndConfinementAndTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manifestPath := filepath.Join("..", "..", "apps", "docparse", "docparse.connector.json")
-	cfg, err := LoadConfig(manifestPath, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	// Read-only gateway first: convert must be refused without explicit write grant.
-	readOnlyGW, err := NewGateway([]*Config{cfg}, []Grant{
-		{Scope: "connector:docparse:read", Budget: 20},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	readOnlyGW := loadDocparseTestGateway(t, 20, 0)
 	epCtx := EpisodeContext{EpisodeID: "ep-doc", Worktree: worktree}
 
 	if _, err := readOnlyGW.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
@@ -143,73 +229,78 @@ func TestDocparseEndToEndConfinementAndTools(t *testing.T) {
 	}
 
 	// Full gateway with both read and explicit convert write grant.
-	gw, err := NewGateway([]*Config{cfg}, []Grant{
-		{Scope: "connector:docparse:read", Budget: 30},
-		{Scope: "connector:docparse:convert", Budget: 10},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	gw := loadDocparseTestGateway(t, 30, 15)
 
-	// 1. formats returns deterministic offline list.
-	rec, err := gw.Call(context.Background(), epCtx, "docparse", "formats", nil)
-	if err != nil {
-		t.Fatalf("formats: %v", err)
-	}
-	if rec.Truth != TruthClaimed || !strings.Contains(rec.Response, `"offline-deterministic"`) || !strings.Contains(rec.Response, `"docx"`) {
-		t.Fatalf("unexpected formats response: %+v", rec)
-	}
-
-	// 2. parse valid worktree-relative file succeeds & strips ambient env.
-	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+	// 1. parse valid worktree-relative file succeeds, returns structured JSON & strips ambient env.
+	rec, err := gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
 		"path":   "docs/report.txt",
 		"format": "json",
 	})
 	if err != nil {
 		t.Fatalf("parse valid file: %v", err)
 	}
-	var parsed struct {
+	var parseRes docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &parseRes); err != nil {
+		t.Fatalf("unmarshal parse response: %v (%s)", err, rec.Response)
+	}
+	if parseRes.Path != "docs/report.txt" || parseRes.SourceSHA256 != sha256Hex([]byte("hello-world")) {
+		t.Fatalf("unexpected parse header: %+v", parseRes)
+	}
+	if !reflect.DeepEqual(parseRes.Flags, []string{"--format", "json"}) {
+		t.Fatalf("unexpected parse flags: %v", parseRes.Flags)
+	}
+	if parseRes.TotalLines != 1 || parseRes.StartLine != 1 || parseRes.EndLine != 1 || parseRes.Truncated || parseRes.Cached {
+		t.Fatalf("unexpected parse metadata: %+v", parseRes)
+	}
+	var inner struct {
 		Parsed  bool   `json:"parsed"`
 		Path    string `json:"path"`
 		Format  string `json:"format"`
 		Content string `json:"content"`
 		Ambient string `json:"ambient"`
 	}
-	if err := json.Unmarshal([]byte(rec.Response), &parsed); err != nil {
-		t.Fatalf("unmarshal parse response: %v (%s)", err, rec.Response)
+	if err := json.Unmarshal([]byte(parseRes.Content), &inner); err != nil {
+		t.Fatalf("unmarshal inner parse output: %v (%s)", err, parseRes.Content)
 	}
-	if !parsed.Parsed || parsed.Path != "docs/report.txt" || parsed.Format != "json" || parsed.Content != "hello-world" {
-		t.Fatalf("unexpected parse result: %+v", parsed)
+	if !inner.Parsed || inner.Path != "docs/report.txt" || inner.Format != "json" || inner.Content != "hello-world" {
+		t.Fatalf("unexpected inner parse result: %+v", inner)
 	}
-	if parsed.Ambient != "" {
-		t.Fatalf("ambient secret leaked into docparse subprocess: %q", parsed.Ambient)
+	if inner.Ambient != "" {
+		t.Fatalf("ambient secret leaked into docparse subprocess: %q", inner.Ambient)
 	}
 
-	// 3. convert valid worktree-relative input -> output succeeds.
+	// 2. convert valid worktree-relative input -> nested output succeeds and returns structured JSON.
 	rec, err = gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
 		"input":  "docs/report.txt",
-		"output": "out/converted.md",
+		"output": "out/nested/deep/converted.md",
 	})
 	if err != nil {
 		t.Fatalf("convert valid files: %v", err)
 	}
-	if !strings.Contains(rec.Response, `"converted":true`) {
-		t.Fatalf("unexpected convert response: %s", rec.Response)
+	var convRes docparseConvertResult
+	if err := json.Unmarshal([]byte(rec.Response), &convRes); err != nil {
+		t.Fatalf("unmarshal convert response: %v (%s)", err, rec.Response)
 	}
-	convertedBytes, err := os.ReadFile(filepath.Join(worktree, "out", "converted.md"))
+	convertedBytes, err := os.ReadFile(filepath.Join(worktree, "out", "nested", "deep", "converted.md"))
 	if err != nil {
 		t.Fatalf("expected converted file in worktree: %v", err)
 	}
 	if strings.TrimSpace(string(convertedBytes)) != "converted:hello-world" {
 		t.Fatalf("unexpected converted content: %q", string(convertedBytes))
 	}
+	if convRes.Input != "docs/report.txt" || convRes.Output != "out/nested/deep/converted.md" {
+		t.Fatalf("unexpected convert paths: %+v", convRes)
+	}
+	if convRes.SourceSHA256 != sha256Hex([]byte("hello-world")) || convRes.OutputSHA256 != sha256Hex(convertedBytes) || convRes.Size != int64(len(convertedBytes)) {
+		t.Fatalf("unexpected convert hashes/size: %+v", convRes)
+	}
 
-	// 4. Unknown tool is refused by allowlist.
+	// 3. Unknown tool is refused by allowlist.
 	if _, err := gw.Call(context.Background(), epCtx, "docparse", "exec_shell", nil); err == nil || !strings.Contains(err.Error(), "not allowlisted") {
 		t.Fatalf("expected unknown tool refusal, got %v", err)
 	}
 
-	// 5. Security refusals: path traversal, absolute path, symlink escapes, flag injection.
+	// 4. Security refusals: path traversal, absolute path, symlink escapes, flag injection.
 	refusals := []struct {
 		name string
 		tool string
@@ -238,9 +329,500 @@ func TestDocparseEndToEndConfinementAndTools(t *testing.T) {
 		})
 	}
 
-	// 6. Subprocess non-zero exit propagates bounded stderr cleanly.
+	// 5. Subprocess non-zero exit propagates bounded stderr cleanly.
 	_, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{"path": "fail.txt"})
 	if err == nil || !strings.Contains(err.Error(), "parse failure on fail.txt") {
 		t.Fatalf("expected stderr detail on failure, got %v", err)
+	}
+}
+
+func TestDocparseParseFlagsSlicingAndCaching(t *testing.T) {
+	worktree := t.TempDir()
+	specPath := filepath.Join(worktree, "spec.pdf")
+	if err := os.WriteFile(specPath, []byte("spec-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gw := loadDocparseTestGateway(t, 100, 0)
+	var calls atomic.Int32
+	var lastArgs []string
+	var mu sync.Mutex
+	gw.SetDocparseRunner(func(ctx context.Context, workdir string, args []string) (string, error) {
+		calls.Add(1)
+		mu.Lock()
+		lastArgs = append([]string(nil), args...)
+		mu.Unlock()
+		return "line1\nline2\nline3\nline4\nline5\n", nil
+	})
+
+	epCtx := EpisodeContext{EpisodeID: "ep-slice", Worktree: worktree}
+
+	// 1. Valid flags + first slice (lines 1..2) -> cache miss.
+	rec, err := gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":               "spec.pdf",
+		"format":             "markdown",
+		"max_table_rows":     250,
+		"deep":               true,
+		"no_attachment_data": true,
+		"pdf_backend":        "pdftotext",
+		"offset_lines":       1,
+		"limit_lines":        2,
+	})
+	if err != nil {
+		t.Fatalf("parse slice 1: %v", err)
+	}
+	var r1 docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &r1); err != nil {
+		t.Fatal(err)
+	}
+	wantCLI := []string{"spec.pdf", "--format", "markdown", "--max-table-rows", "250", "--deep", "--no-attachment-data", "--pdf-backend", "pdftotext"}
+	if !reflect.DeepEqual(lastArgs, wantCLI) {
+		t.Fatalf("CLI args = %v, want %v", lastArgs, wantCLI)
+	}
+	if r1.Cached || r1.TotalLines != 5 || r1.StartLine != 1 || r1.EndLine != 2 || !r1.Truncated || r1.Content != "line1\nline2" {
+		t.Fatalf("unexpected slice 1 result: %+v", r1)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 runner invocation, got %d", calls.Load())
+	}
+
+	// 2. Second slice (lines 3..5) with same flags & file -> cache HIT, runner NOT invoked!
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":               "spec.pdf",
+		"format":             "markdown",
+		"max_table_rows":     250,
+		"deep":               true,
+		"no_attachment_data": true,
+		"pdf_backend":        "pdftotext",
+		"offset_lines":       3,
+		"limit_lines":        3,
+	})
+	if err != nil {
+		t.Fatalf("parse slice 2: %v", err)
+	}
+	var r2 docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &r2); err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Cached || r2.TotalLines != 5 || r2.StartLine != 3 || r2.EndLine != 5 || r2.Truncated || r2.Content != "line3\nline4\nline5" {
+		t.Fatalf("unexpected slice 2 result: %+v", r2)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected cache hit with still 1 runner invocation, got %d", calls.Load())
+	}
+
+	// 3. Offset beyond EOF returns empty content without error and still hits cache.
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":               "spec.pdf",
+		"format":             "markdown",
+		"max_table_rows":     250,
+		"deep":               true,
+		"no_attachment_data": true,
+		"pdf_backend":        "pdftotext",
+		"offset_lines":       50,
+		"limit_lines":        10,
+	})
+	if err != nil {
+		t.Fatalf("parse past EOF: %v", err)
+	}
+	var rEOF docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &rEOF); err != nil {
+		t.Fatal(err)
+	}
+	if !rEOF.Cached || rEOF.TotalLines != 5 || rEOF.StartLine != 0 || rEOF.EndLine != 0 || rEOF.Content != "" || rEOF.Truncated {
+		t.Fatalf("unexpected past-EOF result: %+v", rEOF)
+	}
+
+	// 4. Changing flags causes cache miss.
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":        "spec.pdf",
+		"pdf_backend": "auto-local",
+	})
+	if err != nil {
+		t.Fatalf("parse auto-local: %v", err)
+	}
+	var r3 docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &r3); err != nil {
+		t.Fatal(err)
+	}
+	if r3.Cached || calls.Load() != 2 {
+		t.Fatalf("expected cache miss on different flags, got cached=%v calls=%d", r3.Cached, calls.Load())
+	}
+
+	// 5. Modifying source file content invalidates cache (content-addressed by sha256).
+	if err := os.WriteFile(specPath, []byte("spec-v2-modified"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":        "spec.pdf",
+		"pdf_backend": "auto-local",
+	})
+	if err != nil {
+		t.Fatalf("parse modified file: %v", err)
+	}
+	var r4 docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &r4); err != nil {
+		t.Fatal(err)
+	}
+	if r4.Cached || calls.Load() != 3 || r4.SourceSHA256 != sha256Hex([]byte("spec-v2-modified")) {
+		t.Fatalf("expected cache miss on modified file, got %+v calls=%d", r4, calls.Load())
+	}
+
+	// 6. Flag validation refusals (especially paid/network pdf_backend).
+	badCases := []struct {
+		name string
+		args map[string]any
+		sub  string
+	}{
+		{"pdf_backend ai", map[string]any{"path": "spec.pdf", "pdf_backend": "ai"}, "auto-local"},
+		{"pdf_backend gemini", map[string]any{"path": "spec.pdf", "pdf_backend": "gemini"}, "auto-local"},
+		{"max_table_rows zero", map[string]any{"path": "spec.pdf", "max_table_rows": 0}, "between 1 and 10000"},
+		{"max_table_rows too large", map[string]any{"path": "spec.pdf", "max_table_rows": 10001}, "between 1 and 10000"},
+		{"max_table_rows float", map[string]any{"path": "spec.pdf", "max_table_rows": 12.5}, "integer"},
+		{"deep bad bool", map[string]any{"path": "spec.pdf", "deep": "definitely"}, "boolean"},
+		{"offset_lines zero", map[string]any{"path": "spec.pdf", "offset_lines": 0}, "between 1"},
+		{"limit_lines zero", map[string]any{"path": "spec.pdf", "limit_lines": 0}, "between 1 and 2000"},
+		{"limit_lines too large", map[string]any{"path": "spec.pdf", "limit_lines": 2001}, "between 1 and 2000"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := gw.Call(context.Background(), epCtx, "docparse", "parse", tc.args); err == nil || !strings.Contains(err.Error(), tc.sub) {
+				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
+			}
+		})
+	}
+}
+
+func TestDocparseCacheLRUEvictionAndConcurrency(t *testing.T) {
+	c := newDocparseCache(3)
+	k1 := docparseCacheKey{sourceSHA256: "s1"}
+	k2 := docparseCacheKey{sourceSHA256: "s2"}
+	k3 := docparseCacheKey{sourceSHA256: "s3"}
+	k4 := docparseCacheKey{sourceSHA256: "s4"}
+
+	c.Put(k1, "v1")
+	c.Put(k2, "v2")
+	c.Put(k3, "v3")
+	// Touch k1 so k2 becomes least-recently-used.
+	if v, ok := c.Get(k1); !ok || v != "v1" {
+		t.Fatalf("expected k1 hit, got %q %v", v, ok)
+	}
+	c.Put(k4, "v4")
+	if _, ok := c.Get(k2); ok {
+		t.Fatalf("expected k2 to be evicted")
+	}
+	if _, ok := c.Get(k1); !ok {
+		t.Fatalf("expected k1 to remain")
+	}
+
+	// Concurrent stress test under -race.
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				k := docparseCacheKey{sourceSHA256: fmt.Sprintf("s-%d-%d", id, i%5)}
+				c.Put(k, "val")
+				c.Get(k)
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func TestDocparseConvertReferenceDocProtectedPathsAndPackageDir(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeDocparseScript(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	worktree := t.TempDir()
+	outside := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(worktree, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, "packages", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, "packages", "beta"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(worktree, "docs", "draft.md"), []byte("spec-body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, "templates", "house.docx"), []byte("docx-style-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, "templates", "not-docx.txt"), []byte("nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideDocx := filepath.Join(outside, "escape.docx")
+	if err := os.WriteFile(outsideDocx, []byte("outside-style"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDocx, filepath.Join(worktree, "templates", "escape-ref.docx")); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink inside packages/alpha pointing to packages/beta (within worktree, outside package_dir).
+	if err := os.Symlink(filepath.Join(worktree, "packages", "beta"), filepath.Join(worktree, "packages", "alpha", "to-beta")); err != nil {
+		t.Fatal(err)
+	}
+
+	gw := loadDocparseTestGateway(t, 10, 40)
+	epCtx := EpisodeContext{EpisodeID: "ep-conv", Worktree: worktree}
+
+	// 1. Convert with --reference-doc succeeds and reports reference_doc + reference_sha256.
+	rec, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+		"input":         "docs/draft.md",
+		"output":        "deliverables/q4/report.docx",
+		"format":        "docx",
+		"reference_doc": "templates/house.docx",
+	})
+	if err != nil {
+		t.Fatalf("convert with reference_doc: %v", err)
+	}
+	var convRes docparseConvertResult
+	if err := json.Unmarshal([]byte(rec.Response), &convRes); err != nil {
+		t.Fatalf("unmarshal convert result: %v (%s)", err, rec.Response)
+	}
+	if convRes.ReferenceDoc != "templates/house.docx" || convRes.ReferenceSHA256 != sha256Hex([]byte("docx-style-bytes")) {
+		t.Fatalf("unexpected reference metadata: %+v", convRes)
+	}
+	if !reflect.DeepEqual(convRes.Flags, []string{"--format", "docx", "--reference-doc", "templates/house.docx"}) {
+		t.Fatalf("unexpected convert flags: %v", convRes.Flags)
+	}
+	outBytes, err := os.ReadFile(filepath.Join(worktree, "deliverables", "q4", "report.docx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(outBytes), "ref=docx-style-bytes") {
+		t.Fatalf("reference_doc content not passed to docparse: %q", string(outBytes))
+	}
+
+	// 2. reference_doc refusals: non-.docx, traversal, symlink escape.
+	refBad := []struct {
+		name string
+		ref  string
+		sub  string
+	}{
+		{"non-docx", "templates/not-docx.txt", ".docx"},
+		{"traversal", "../escape.docx", `".."`},
+		{"symlink escape", "templates/escape-ref.docx", "escapes episode worktree"},
+	}
+	for _, tc := range refBad {
+		t.Run("ref_"+tc.name, func(t *testing.T) {
+			if _, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+				"input":         "docs/draft.md",
+				"output":        "out/bad-ref.docx",
+				"reference_doc": tc.ref,
+			}); err == nil || !strings.Contains(err.Error(), tc.sub) {
+				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
+			}
+		})
+	}
+
+	// 3. Protected output prefixes are refused and do NOT create directories.
+	protectedOutputs := []string{
+		".git",
+		".git/config",
+		".git/hooks/pre-commit",
+		".harness",
+		".harness/state.json",
+		"selfcheck",
+		"selfcheck/report.md",
+		".agents",
+		".agents/skills/evil.md",
+	}
+	for _, outPath := range protectedOutputs {
+		t.Run("protected_"+outPath, func(t *testing.T) {
+			_, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+				"input":  "docs/draft.md",
+				"output": outPath,
+			})
+			if err == nil || !strings.Contains(err.Error(), "protected path") {
+				t.Fatalf("output=%q: got err=%v, want protected path refusal", outPath, err)
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(worktree, ".harness")); !os.IsNotExist(err) {
+		t.Fatalf("refused protected path created .harness directory")
+	}
+
+	// 4. EpisodeContext.PackageDir scope guard (Row 291 / M3 package:<dir> narrowed workers).
+	pkgCtx := EpisodeContext{
+		EpisodeID:  "ep-pkg",
+		Worktree:   worktree,
+		PackageDir: "packages/alpha",
+	}
+	// Allowed: strictly inside packages/alpha.
+	if _, err := gw.Call(context.Background(), pkgCtx, "docparse", "convert", map[string]any{
+		"input":  "docs/draft.md",
+		"output": "packages/alpha/docs/out.md",
+	}); err != nil {
+		t.Fatalf("expected output inside package_dir to succeed: %v", err)
+	}
+	// Refused: outside packages/alpha, sibling prefix, or symlink escaping package_dir.
+	pkgRefusals := []struct {
+		name   string
+		output string
+		sub    string
+	}{
+		{"root file", "out.md", "package_dir"},
+		{"other package", "packages/beta/out.md", "package_dir"},
+		{"prefix collision", "packages/alpha-extra/out.md", "package_dir"},
+		{"symlink escape to beta", "packages/alpha/to-beta/out.md", "escapes package_dir"},
+	}
+	for _, tc := range pkgRefusals {
+		t.Run("pkg_"+tc.name, func(t *testing.T) {
+			_, err := gw.Call(context.Background(), pkgCtx, "docparse", "convert", map[string]any{
+				"input":  "docs/draft.md",
+				"output": tc.output,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.sub) {
+				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(worktree, "packages", "alpha-extra")); !os.IsNotExist(err) {
+		t.Fatalf("refused package_dir output created packages/alpha-extra directory")
+	}
+}
+
+type mockDocparseBridge struct {
+	mu      sync.Mutex
+	files   map[string][]byte
+	reads   []string
+	writes  []string
+	readErr error
+}
+
+func (m *mockDocparseBridge) ReadFile(ctx context.Context, relPath string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reads = append(m.reads, relPath)
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
+	data, ok := m.files[relPath]
+	if !ok {
+		return nil, fmt.Errorf("remote file not found: %s: %w", relPath, os.ErrNotExist)
+	}
+	return append([]byte(nil), data...), nil
+}
+
+func (m *mockDocparseBridge) WriteFile(ctx context.Context, relPath string, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.writes = append(m.writes, relPath)
+	if m.files == nil {
+		m.files = make(map[string][]byte)
+	}
+	m.files[relPath] = append([]byte(nil), data...)
+	return nil
+}
+
+func TestDocparseBridgeSplitContainerStaging(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeDocparseScript(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	bridge := &mockDocparseBridge{
+		files: map[string][]byte{
+			"remote/spec.dxf":        []byte("dxf-cad-payload"),
+			"remote/style/corp.docx": []byte("corp-template"),
+		},
+	}
+
+	gw := loadDocparseTestGateway(t, 20, 20)
+	gw.SetDocparseBridge(bridge)
+
+	// Case A: Pure split-container (no local Worktree path at all).
+	remoteOnlyCtx := EpisodeContext{EpisodeID: "ep-m2-remote"}
+
+	rec, err := gw.Call(context.Background(), remoteOnlyCtx, "docparse", "parse", map[string]any{
+		"path": "remote/spec.dxf",
+	})
+	if err != nil {
+		t.Fatalf("bridge parse (no local worktree): %v", err)
+	}
+	var parseRes docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &parseRes); err != nil {
+		t.Fatal(err)
+	}
+	if parseRes.Path != "remote/spec.dxf" || parseRes.SourceSHA256 != sha256Hex([]byte("dxf-cad-payload")) {
+		t.Fatalf("unexpected bridge parse result: %+v", parseRes)
+	}
+	if !strings.Contains(parseRes.Content, "dxf-cad-payload") {
+		t.Fatalf("expected staged content in parse output: %s", parseRes.Content)
+	}
+
+	// Case B: Bridge convert reads remote input + remote reference_doc and pushes output back via WriteFile.
+	rec, err = gw.Call(context.Background(), remoteOnlyCtx, "docparse", "convert", map[string]any{
+		"input":         "remote/spec.dxf",
+		"output":        "remote/out/spec.docx",
+		"format":        "docx",
+		"reference_doc": "remote/style/corp.docx",
+	})
+	if err != nil {
+		t.Fatalf("bridge convert: %v", err)
+	}
+	var convRes docparseConvertResult
+	if err := json.Unmarshal([]byte(rec.Response), &convRes); err != nil {
+		t.Fatal(err)
+	}
+	pushed, ok := bridge.files["remote/out/spec.docx"]
+	if !ok {
+		t.Fatalf("expected bridge.WriteFile to receive remote/out/spec.docx, writes=%v", bridge.writes)
+	}
+	if !strings.Contains(string(pushed), "converted:dxf-cad-payload:ref=corp-template:fmt=docx") {
+		t.Fatalf("unexpected pushed bytes: %q", string(pushed))
+	}
+	if convRes.OutputSHA256 != sha256Hex(pushed) || convRes.Size != int64(len(pushed)) {
+		t.Fatalf("convert result hash/size mismatch: %+v", convRes)
+	}
+
+	// Case C: Local worktree present, file absent locally -> falls back to bridge;
+	// BUT local escaping symlink MUST NOT fall back to bridge!
+	localWorktree := t.TempDir()
+	outside := t.TempDir()
+	outsideSecret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(outsideSecret, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideSecret, filepath.Join(localWorktree, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	bridge.files["escape.txt"] = []byte("should-never-be-read")
+
+	hybridCtx := EpisodeContext{EpisodeID: "ep-m2-hybrid", Worktree: localWorktree}
+	if _, err := gw.Call(context.Background(), hybridCtx, "docparse", "parse", map[string]any{
+		"path": "escape.txt",
+	}); err == nil || !strings.Contains(err.Error(), "escapes episode worktree") {
+		t.Fatalf("expected symlink escape refusal without bridge fallback, got %v", err)
+	}
+	for _, r := range bridge.reads {
+		if r == "escape.txt" {
+			t.Fatalf("bridge.ReadFile was called for an escaping local symlink")
+		}
+	}
+
+	// Missing file on local worktree DOES fall back to bridge.
+	if _, err := gw.Call(context.Background(), hybridCtx, "docparse", "parse", map[string]any{
+		"path": "remote/spec.dxf",
+	}); err != nil {
+		t.Fatalf("expected missing local file to fall back to bridge: %v", err)
+	}
+
+	// Bridge read error propagates cleanly.
+	bridge.readErr = errors.New("bridge transport disconnected")
+	if _, err := gw.Call(context.Background(), hybridCtx, "docparse", "parse", map[string]any{
+		"path": "remote/other.pdf",
+	}); err == nil || !strings.Contains(err.Error(), "bridge transport disconnected") {
+		t.Fatalf("expected bridge read error propagation, got %v", err)
 	}
 }
