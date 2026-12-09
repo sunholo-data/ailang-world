@@ -334,13 +334,9 @@ func (r *seRig) toolsList(token string) []string {
 // time of the HTTP round trip).
 func (r *seRig) call(token, name string, args map[string]any) (mcpWire, time.Duration) {
 	r.t.Helper()
-	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-		"params": map[string]any{"name": name, "arguments": args}})
-	if err != nil {
-		r.t.Fatal(err)
-	}
+	body := seMCPCallBody(r.t, name, args)
 	start := time.Now()
-	wire := r.mcp(token, string(body))
+	wire := r.mcp(token, body)
 	return wire, time.Since(start)
 }
 
