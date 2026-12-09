@@ -2782,3 +2782,104 @@ The judge did not read the design doc in full; it grepped it for "module root".
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 291 E1 (name a pre-switch test for every D1b helper and add them to the runner's D1b `prep` list, recording the new runner hash), then D1b (executor `codex:gpt-6.2-sol`, test-only, ≤250, E2 stop rule; re-pin the runner base per E7 if dev has moved). D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C).
+
+## 500 — 2026-12-09 — row 291 `w-package-scoped-grants` S2d D1b landed (PR #917): E1 applied first (a named pre-switch test per D1b file group, in the runner's `prep` leg); test-only fixtures at 249 of 250, stopped at the E2 cap; D1c carries the rest (E8); C11-4 two-effect control impossible under L1 (E9); judge sonnet PASS 83, 0 blocking; PR race leg green at attempt 3 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2d now has D1 + D1b (499 lines). A test-only D1c is next, then the attended D2 enablement.
+
+**Pick:** row 291 E1 then D1b, 499's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN (`--check` valid, 132 rows).
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 12 comments (the issue-scoped watermark is absent, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). No rotation due. `mission-world` inbox: 0 unread.
+- **Gate 1:** local dev was 4 behind; fast-forwarded to `581c161b` (= origin/dev). All 14 skill files (SKILL.md + 13 resources) in both copies match origin/dev. No open PRs from this account. Dev CI on `581c161b`: 4 checks, all green.
+- **Orphan traces:** none. `plan-1` holds 498's two untracked plan files, which landed as #908.
+- **Reality check:** no D1b commit on origin (`git log --grep D1b` finds only the plan). Since D1, attended #913 (`13d77813`) added a 21st se-tools tool (`world-status`); the plan's "20 names" is stale, and the directive said so. #914 touches no D1b path.
+
+**Routing evidence:** base=581c161b8367e02f713aa4455efbccdb345a108b@2026-12-08T22:09:49Z
+- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`.
+- No designer and no planner: the S2d plan landed at 498 with its judge, and E1 is a controller amendment by its own text. The standing request asked that every role run as the routing table specifies and that the evaluator be present. Both roles this pick needed (executor, evaluator) ran on their resolved lanes, with no fallback.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` (branch `sprint/world-iter500-row291-s2d-d1b` at `581c161b`). The probe ran from the worktree, rc 0. Directive `/tmp/codex_directive_iter500_d1b.txt` (7,866 B, asserted ≥200 B; stdin closed). It ran with `GOCACHE`/`GOMODCACHE` and the run scratch as `--add-dir`. 176,665 tok, rc 0, `D1B_STATUS: PARTIAL` (stopped at the cap, as E2(b) prescribes). Its `prep` was UNINFORMATIVE UNDER SANDBOX (loopback bind), as labelled.
+- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `df0b28fc`: 67,243 tok, 13 tool calls, 2.7 min. generator ≠ judge: cross-vendor. Because the run was short, the controller re-ran two of its mutations itself. REPLAY-MULTI-RUN survived (rc 0, control rc 0). REPLAY-LEGACY reddened `TestPackageScopedReplayLegacyPlan` (rc 1), as the judge reported.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 176,665 · evaluator Agent `sonnet` 67,243.
+- **Metered:** $0. Codex 44.0% used of 72.1% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 23:35Z).
+
+**E1, applied before D1b ran:** the runner was copied to `~/.ailang/state/world-iter500/run-scratch`. Line 4's base was re-pinned to `581c161b` (E7's one-line change). The non-base `prep` branch was split: D1 keeps its six names, and D1b/D2 add six pre-switch names over `./host/broker` as well, with a 300 s bound (sha256 `8ba755fc…`). The names were fixed in the directive before the executor ran:
+- `TestPackageScopeWorkerScenarioHelpers` (daemon)
+- `TestCLIPackageWorkerRigStaged` and `TestPackageWorkerExpectedNameTables` (CLI)
+- `TestPackageScopeStoredSelectorFixtures` (transitionreg)
+- `TestPackageScopeBindFixtures` (broker)
+- `TestPackageScopedConcurrentBudgetReplay` (coordinator)
+
+Before the run, a `git grep` found none of the five new names on origin/dev.
+
+**D1b** (PR #917, merge `f8e8e109`; `df0b28fc`, controller-committed for the sandboxed executor), six `_test.go` files, +214/−35 = **249**:
+
+| Helper | Called by | Positive observation |
+|---|---|---|
+| `mintScopeWorker` | `TestPackageScopeWorkerScenarioHelpers` | distinct same-episode worker tokens and reservations; the staged Write lands exact bytes at a previously absent target, and the world entry count is unchanged |
+| `stagedPackageToolNames` | `TestPackageWorkerExpectedNameTables` | exact worker lists, including `world-status` on episode Read |
+| `storedDeleteSelector` | `TestPackageScopeStoredSelectorFixtures` | the staged archive reader returns the exact selector bytes and rejects the concrete-scope variant |
+| `packageDeleteSelector` | `TestPackageScopeBindFixtures` | the staged handler gets the exact concrete Delete request and debits one unit from two |
+| `snapshotReplayState`, `checkPackageReplayLegacy` | both coordinator replay tests | the mixed record's real replay gives a typed divergence with nothing changed; a legal one-effect receipt from real `Dispatch` replays byte-for-byte |
+
+`TestCLIPackageWorkerRigStaged` reuses D1's linked CLI fixture. It checks the exact mint output, one terminal open, a 0600 token file and that the prior credential row is preserved. The four cut arms and the public replay-disabled assertion are unchanged. No production file changed.
+
+**Amendments** (`73a02c9f`, in the same PR):
+- **E8:** D1b stopped at the cap. Three items move to a test-only **D1c** (≤250, the same E1 discipline): the daemon MCP/A2A worker scenario helpers, the sibling evidence through the live handler since #897, and the worker CLI tool-list rendering. The cap is re-baselined to D1 250 + D1b 249 + D1c (measured) + D2 250.
+- **E9:** `effectplan.go` sets `maxPlanEffectsV1 = 1` (L1), so real `Dispatch` cannot commit the two-effect receipt C11-4 asked for. REPLAY-MULTI-RUN is unreachable, and the amendment removes it from the D2 expectations.
+
+**Controller legs outside the sandbox** (pinned rc.5, default macOS `TMPDIR`, isolated AILANG state per leg), PASS (SKIP), all rc 0:
+
+| Leg | base `581c161b` | D1b `df0b28fc` |
+|---|---|---|
+| cut / b9 / bind | 50 / 52 / 53 | 50 / 52 / 53 |
+| authority / ledger / census / census-scan | 40 / 44 / 30 / 1 | 40 / 44 / 30 / 1 |
+| prep | 10 (base list) | 25, all 12 required names PASS, none skipped |
+| rats / sockets / default-tmp / probe-control | 71 / 16 / 161 / 2 | 71 / 16 / 161 / 2 |
+| pkg-transitionreg | 128 | 129 |
+| floor / trial | 196 (5) / 54 | 196 (5) / 54 |
+| pkg-coordinator / pkg-broker | 371 / 1,527 (22) | 371 / 1,528 (22) |
+| pkg-daemon / cli-package | 1,445 (10) / 2,391 (48) | 1,446 (10) / 2,393 (48) |
+
+compile, vet, vet-linux, fmt-D1b, comments and law-inventory were rc 0 on both. Each PASS delta is a new D1b test; pkg-coordinator is flat because D1b changed existing coordinator tests rather than adding one. Base and current heavy legs ran one tree at a time, so 499's concurrent-load timeout did not recur.
+
+**Judge (sonnet): PASS 83/100, 0 blocking.**
+- **Rubric:** plan/E1 19/25, tests/mutants 21/25, safety/scope 19/20, deviations/docs 10/15, size/hygiene 14/15.
+- **Coverage:** all 7 named tests and all 4 cut arms PASS with no skips.
+- **Mutations:** 7 of 8 killed by their named test:
+  - `bindFileSelector` result discarded
+  - reserved-scope check disabled
+  - package path index inverted
+  - token mode set to 0644
+  - `ailang-edit` effect changed
+  - REPLAY-LEGACY
+  - REPLAY-MULTI-RECORD
+
+  The survivor is REPLAY-MULTI-RUN, explained by L1.
+- **Non-blocking findings:**
+  - (1) The C11-4 substitution and the D1c deferral had no amendment. Both are now fixed by E9 and E8 in this PR.
+  - (2) `TestCLIPackageWorkerRigStaged` has one large compound condition, which makes a failure hard to diagnose.
+  - (3) `removed-live-state` keeps only a byte assertion. Its live observers are D2's, as the plan allows.
+
+**PR CI on `73a02c9f`:** `go race gate` was red twice. Each time the failure was in code D1b does not touch, and each package that failed in one attempt passed in the other:
+- **Attempt 1** (run 48182086315): `host/daemon` `TestCommitInvocationReceiptIdentity/A_landed_uncertain_then_B_on_top`, `commit_budget_test.go:323` HeadConflict (`FAIL host/daemon 598.2 s`; broker ok). This is **row 265, instance 8**.
+- **Attempt 2:** `host/broker` `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential/host/broker/exec_long.go/driver0`, "driveExecLongHostNode Start: sandbox-start: cannot identify gated sandbox process" (`exec_long.go:646`, `agentrun.ProcessIdentity` returned not-live or empty birth; daemon ok). This is the **first recorded instance**, so under D-WORLD-109 (2) it is logged here and not filed as a row.
+- **Attempt 3:** green, 4/4.
+
+The two DATA RACE blocks in each log are the gate's own `racecontrol` positive control. Locally on the D1b tree: `TestCommitInvocationReceiptIdentity` passed `-race -count=10` (rc 0), and the broker census passed `-race -count=3` (rc 0; 3 PASS, `driver0` exercised each time). Dev did not move during CI (`mergeable` CLEAN, base = `581c161b`), so the merge tree is the tested tree.
+
+**Dev CI on `f8e8e109`:** 4/4 green at attempt 1 (`go host build + test gate`, `go race gate`, `go real AILANG binary gate`, `ailang-code verify gate`). LANDED.
+
+**Ruled out:**
+- That D1b caused either race-leg red. Neither failing test's file or package code is in the diff, each failing package passed on the other attempt on the same tree, and both pass locally under `-race`. D1b does add an ~8 s test to `host/daemon`, so "D1b adds no load to that package" is not the argument.
+- That E1's tests run only in the sandbox: the outside `prep` leg required PASS for all twelve names.
+
+**Frictions:**
+1. The executor's sandbox cannot run the `prep` leg that E1 makes load-bearing (loopback bind), so E1 is only verified by the controller's outside leg. This is by design but worth naming.
+2. The PR race leg needed three attempts for two different flakes, which cost about 50 minutes of wall-clock.
+3. The plan's census numbers (20 names) were stale within a day of #913. The directive carried the correction; the plan text itself still says 20.
+
+**Process fix:** none to the charter. E8 and E9 are the plan-level records.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 291 D1c (executor `codex:gpt-6.2-sol`, test-only, ≤250). First name its pre-switch tests in the runner's `prep` leg and record the new hash (E1/E8), and re-pin the base per E7 if dev has moved. D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C).

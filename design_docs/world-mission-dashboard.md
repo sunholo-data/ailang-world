@@ -1,21 +1,26 @@
-# World mission dashboard — iteration 499 (2026-12-08)
+# World mission dashboard — iteration 500 (2026-12-09)
 
-- **This fire:** row 291 S2d **D1 landed** (PR #915, merge `a98f1800`).
-  - Activation fixtures, static release guidance in `session new --help` and both generated gate messages, the preset census's selector controls, and Quickstart §23's three worker MCP bodies.
-  - Package-worker issuance is still refused on every public path. The four cut arms are unchanged.
-  - Dev CI on the merge was 4/4 green at attempt 2. Attempt 1 hit an exec-long teardown flake (`TestDaemonBindsExecLongAndShutsItDown/close`, 20/20 locally). Your #913/#914 merged just before #915, so the combined tree had no CI before it reached dev.
-  - 250 lines, exactly at the checkpoint cap (plan 230). The sprint is at 250 of 750, so D1b (247) + D2 (250) leave 3 lines of slack.
-- **Judge (sonnet): PASS 90, 0 blocking.** Eight mutations, each caught. Note for D2: the help and docs say "D1 builds refuse issuance", so D2 must update `session_new.go`, QUICKSTART §23 and `presets.md` together.
-- **Dev was red on arrival** at your #912 merge (`357c1940`). It was the known flake row 266 (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`), now at its 12th instance and the first in the real-binary job. A rerun was green. Row 266 now names the likely one-line fix; it still needs a scope grant under rule (d).
-- **Runner re-pinned (E7):** the plan's gate runner hard-pins its base. Dev had moved nine commits, including your #911/#912, so the loop re-pinned a copy to `357c1940`.
+- **This fire:** row 291 S2d **D1b landed** (PR #917, merge `f8e8e109`).
+  - Test-only worker fixtures, 249 of the 250-line cap. The executor stopped at the cap, as amendment E2 requires.
+  - **E1 was applied first.** Every new helper is called by a named test that runs now, before the switch, so D2 does not inherit fixtures that have never run. The loop added those six test names to the runner's `prep` leg. Outside the sandbox that leg passed all 12 required names.
+  - Package-worker issuance is still refused on every public path. The four cut arms are unchanged, and no production file changed.
+- **Two plan amendments in the same PR:**
+  - **E8:** a test-only **D1c** carries what did not fit: the daemon MCP/A2A scenario helpers, sibling read/refusal evidence, and worker CLI tool-list rendering. The sprint is now D1 250 + D1b 249 + D1c + D2 250.
+  - **E9:** plan law L1 caps v1 plans at one effect, so C11-4's two-effect replay control cannot exist. Its mutant is dropped from your D2 table.
+- **Judge (sonnet): PASS 83, 0 blocking.** Seven of eight mutations were caught. The survivor is the L1-unreachable one, and the loop re-ran it.
+- **PR race leg:** red twice, green at attempt 3.
+  - Attempt 1 hit row 265's receipt-identity flake (instance 8).
+  - Attempt 2 hit a new exec-long flake in `host/broker`, "cannot identify gated sandbox process" (first instance).
+  - Neither is in code D1b touches, and both pass locally under `-race`.
+- **Dev CI on the merge:** 4/4 green at attempt 1.
 - **DECISIONS FOR MARK:** none open.
 - **Attended, yours:**
-  - row 291 D2 (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`);
+  - row 291 D2 (packet in `design_docs/planned/w-package-scoped-grants-s2d-sprint-plan.md`, plus E2(c), E3 and E9);
   - credentials v12 is one-way at your next daemon upgrade;
   - row 290 PLE follow-ups;
   - row 145;
   - row 150 A1.
-- **Next loop work:** row 291 E1 (name a pre-switch test for every D1b helper), then D1b. After that, rows 151, 273 Phase 3 and 269 Phase 2 split.
+- **Next loop work:** row 291 D1c (test-only, ≤250), then D2 is yours. After that, rows 151, 273 Phase 3 and 269 Phase 2 split.
 - **Bar:** 1.0 clauses 1–7 MET. Release is `v1.0.0-rc.1`. The v1.0.0 tag waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor `codex:gpt-6.2-sol` (167k tok); judge Agent `sonnet` (43k tok); $0 metered; codex 43% used of 67.6% allowed.
+- **Routing this fire:** executor `codex:gpt-6.2-sol` (177k tok); judge Agent `sonnet` (67k tok); $0 metered; codex 44% used of 72.1% allowed.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
