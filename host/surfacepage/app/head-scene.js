@@ -20,18 +20,215 @@
     scene.className = 'hc-scene';
     scene.setAttribute('aria-label', 'Branch heads');
     scene.hidden = true;
-    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div><div class="hc-repo-bands" aria-label="Projects" hidden></div></div></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
+    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div></div></div><div class="hc-repo-bands" aria-label="Projects" hidden></div><div class="hc-cylinder" aria-label="Cylinder projection" hidden><svg class="hc-cyl-svg" aria-hidden="true"></svg><div class="hc-cyl-nodes"></div><div class="hc-cyl-nav"><button type="button" class="hc-cyl-step" data-cyl-step="-1" aria-label="Rotate cylinder left">‹</button><span class="hc-cyl-focus-label"></span><button type="button" class="hc-cyl-step" data-cyl-step="1" aria-label="Rotate cylinder right">›</button></div></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
     container.append(scene);
 
     const scroll = scene.querySelector('.hc-scroll'), space = scene.querySelector('.hc-space'), canvas = scene.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const timeAxis = scene.querySelector('.hc-time-axis');
-    const repoBands = space.querySelector('.hc-repo-bands');
+    const repoBands = scene.querySelector('.hc-repo-bands');
+    const cylinderEl = scene.querySelector('.hc-cylinder');
+    const cylSvg = cylinderEl.querySelector('.hc-cyl-svg');
+    const cylNodes = cylinderEl.querySelector('.hc-cyl-nodes');
+    const cylFocusLabel = cylinderEl.querySelector('.hc-cyl-focus-label');
+    let viewMode = typeof WorldHeadCamera !== 'undefined' && WorldHeadCamera.loadViewMode ? WorldHeadCamera.loadViewMode() : 'plane';
+    let cylFocusIndex = 0, cylRotationOffset = 0, cylAnim = 0, cylDrag = null, cylWheelAccum = 0;
+    scene.dataset.viewMode = viewMode;
+
+    function rotateCylinderTo(targetIndex, animate = true) {
+      const n = model?.GROUPS?.length || 0;
+      if (!n) return;
+      const nextIdx = ((targetIndex % n) + n) % n;
+      let diff = nextIdx - (cylFocusIndex + cylRotationOffset);
+      while (diff > n / 2) diff -= n;
+      while (diff < -n / 2) diff += n;
+      cylFocusIndex = nextIdx;
+      cancelAnimationFrame(cylAnim);
+      if (!animate || options.reduced?.() || Math.abs(diff) < 0.001) {
+        cylRotationOffset = 0;
+        renderCylinder();
+        syncRepoBands();
+        return;
+      }
+      const startOffset = -diff;
+      cylRotationOffset = startOffset;
+      const t0 = performance.now(), dur = 320;
+      const step = now => {
+        const k = clamp((now - t0) / dur, 0, 1);
+        const eased = 1 - Math.pow(1 - k, 3);
+        cylRotationOffset = startOffset * (1 - eased);
+        renderCylinder();
+        if (k < 1) cylAnim = requestAnimationFrame(step);
+        else { cylRotationOffset = 0; renderCylinder(); syncRepoBands(); }
+      };
+      cylAnim = requestAnimationFrame(step);
+    }
+
+    function renderCylinder() {
+      const active = Boolean(viewMode === 'cylinder' && model && layout && angle >= .94 && model.GROUPS?.length);
+      cylinderEl.hidden = !active;
+      scene.dataset.viewMode = viewMode;
+      if (!active) return;
+      const width = Math.max(360, scene.clientWidth || layout.width || 1100);
+      const height = Math.max(320, (scene.clientHeight || layout.height || 640) - 56);
+      const groups = model.GROUPS;
+      if (cylFocusIndex >= groups.length) cylFocusIndex = 0;
+      const proj = WorldHeadCamera.cylinderProject(groups, {
+        width,
+        height,
+        focusIndex: cylFocusIndex,
+        rotationOffset: cylRotationOffset,
+        maxDepth: 5,
+      });
+
+      // Pure SVG barrel rings + radial lane rails
+      const ringLabels = ['Now', 'Recent', 'Earlier', 'History', 'Horizon'];
+      let svgMarkup = `<defs><radialGradient id="hc-cyl-glow" cx="50%" cy="44%" r="55%"><stop offset="0%" stop-color="currentColor" stop-opacity="0.09"/><stop offset="100%" stop-color="currentColor" stop-opacity="0"/></radialGradient></defs>`;
+      svgMarkup += `<ellipse cx="${proj.cx}" cy="${proj.cy}" rx="${proj.rxNear * 1.05}" ry="${proj.ryNear * 1.05}" fill="url(#hc-cyl-glow)"/>`;
+      proj.rings.forEach((ring, idx) => {
+        const dash = idx === 0 ? '' : ' stroke-dasharray="3 5"';
+        const op = idx === 0 ? '0.32' : idx === proj.rings.length - 1 ? '0.45' : '0.16';
+        svgMarkup += `<ellipse cx="${ring.cx.toFixed(1)}" cy="${ring.cy.toFixed(1)}" rx="${ring.rx.toFixed(1)}" ry="${ring.ry.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="${idx === 0 ? 1.5 : 1}" opacity="${op}"${dash}/>`;
+        if (idx === 0 || idx === 2 || idx === proj.rings.length - 1) {
+          svgMarkup += `<text x="${(ring.cx + ring.rx + 8).toFixed(1)}" y="${(ring.cy + 3).toFixed(1)}" class="hc-cyl-ring-label">${ringLabels[idx]}</text>`;
+        }
+      });
+
+      const nodeParts = [];
+      for (const laneInfo of proj.lanes) {
+        const g = laneInfo.group;
+        const accentCol = escape(g.accent || model.repoAccentOf?.(g.shared) || '#0d9488');
+        const sw = laneInfo.focused ? 2.6 : 1.1;
+        const railOp = laneInfo.focused ? 0.85 : 0.24;
+        svgMarkup += `<line x1="${laneInfo.far.x.toFixed(1)}" y1="${laneInfo.far.y.toFixed(1)}" x2="${laneInfo.near.x.toFixed(1)}" y2="${laneInfo.near.y.toFixed(1)}" stroke="${accentCol}" stroke-width="${sw}" opacity="${railOp}"/>`;
+
+        // Gather heads belonging to this repo group (live/open first, then shared baseline)
+        const groupHeads = layout.heads
+          .filter(h => model.groupOf?.(h.lane) === g)
+          .sort((a, b) => Number(b.live) - Number(a.live) || Number(model.N[b.id]?.kind === 'open') - Number(model.N[a.id]?.kind === 'open') || a.depth - b.depth);
+        const primaryHead = groupHeads[0] || headsByLane.get(g.shared);
+        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
+
+        if (!primaryHead) continue;
+        // Render up to 3 depth nodes for focused lane, or 1 primary card for non-focused lanes
+        const shownHeads = laneInfo.focused ? groupHeads.slice(0, 4) : [primaryHead];
+        shownHeads.forEach((h, hIdx) => {
+          const n = model.N[h.id];
+          if (!n) return;
+          const z = Math.max(1, (h.depth || 1) + hIdx * 0.72);
+          const pt = laneInfo.projectAtDepth(z);
+          const isOpen = n.kind === 'open';
+          const isLive = Boolean(h.live || n.open?.sessionLive);
+          const title = options.title?.(n) || n.title || n.episode || n.label || n.id;
+          const isPrimary = hIdx === 0;
+          const cls = `hc-cyl-card${laneInfo.focused ? ' is-focused' : ' is-wall'}${isPrimary ? ' is-primary' : ' is-depth'}${isLive ? ' is-live' : ''}`;
+          const badge = isLive ? '<span class="hc-pill is-live">Live</span>'
+            : isOpen ? '<span class="hc-world-seal" title="World episode">λ</span>'
+            : '';
+          const zIdx = Math.round(1000 - z * 100 + (laneInfo.focused ? 200 : 0));
+          const transform = `translate3d(${pt.x.toFixed(1)}px,${pt.y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${pt.tiltDeg.toFixed(1)}deg) scale(${pt.scale.toFixed(3)})`;
+          nodeParts.push(
+            `<button type="button" class="${cls}" data-cyl-index="${laneInfo.index}" data-cyl-state="${escape(h.id)}" data-cyl-focused="${laneInfo.focused ? '1' : '0'}" style="transform:${transform};opacity:${pt.opacity.toFixed(2)};z-index:${zIdx};--hc-repo-accent:${accentCol}">` +
+            `<span class="hc-cyl-card-head"><span class="hc-repo-dot" aria-hidden="true"></span><span class="hc-cyl-repo">${escape(repoLabel)}</span>${badge}</span>` +
+            `<span class="hc-cyl-title">${escape(title)}</span>` +
+            (n.rel ? `<span class="hc-cyl-rel">${escape(shortAge(n.rel))}</span>` : '') +
+            `</button>`
+          );
+        });
+      }
+
+      cylSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      cylSvg.innerHTML = svgMarkup;
+      cylNodes.innerHTML = nodeParts.join('');
+      const focusedGroup = groups[cylFocusIndex];
+      const focusedName = focusedGroup ? (model.laneTitle?.(focusedGroup.shared) || focusedGroup.id || 'shared') : '';
+      cylFocusLabel.textContent = `${focusedName} (${cylFocusIndex + 1}/${groups.length})`;
+    }
+
+    cylinderEl.addEventListener('click', event => {
+      const stepBtn = event.target.closest('[data-cyl-step]');
+      if (stepBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        rotateCylinderTo(cylFocusIndex + Number(stepBtn.dataset.cylStep || 0), true);
+        return;
+      }
+      const card = event.target.closest('.hc-cyl-card[data-cyl-index]');
+      if (!card) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const idx = Number(card.dataset.cylIndex);
+      const id = card.dataset.cylState;
+      if (card.dataset.cylFocused === '1' && id && model?.N?.[id]) {
+        options.open?.(id);
+      } else if (Number.isFinite(idx)) {
+        rotateCylinderTo(idx, true);
+      }
+    });
+
+    cylinderEl.addEventListener('pointerdown', event => {
+      if (viewMode !== 'cylinder' || event.button !== 0 || event.target.closest('button')) return;
+      cylDrag = { pid: event.pointerId, startX: event.clientX, moved: false };
+      try { cylinderEl.setPointerCapture(event.pointerId); } catch (_) {}
+    });
+    cylinderEl.addEventListener('pointermove', event => {
+      if (!cylDrag || event.pointerId !== cylDrag.pid) return;
+      const dx = event.clientX - cylDrag.startX;
+      if (!cylDrag.moved && Math.abs(dx) < 8) return;
+      cylDrag.moved = true;
+      cancelAnimationFrame(cylAnim);
+      cylRotationOffset = -dx / 180;
+      renderCylinder();
+    });
+    const finishCylDrag = event => {
+      if (!cylDrag || event.pointerId !== cylDrag.pid) return;
+      const offset = cylRotationOffset;
+      cylDrag = null;
+      const step = Math.round(offset);
+      rotateCylinderTo(cylFocusIndex + step, true);
+    };
+    cylinderEl.addEventListener('pointerup', finishCylDrag);
+    cylinderEl.addEventListener('pointercancel', finishCylDrag);
+    cylinderEl.addEventListener('wheel', event => {
+      if (viewMode !== 'cylinder') return;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : (event.shiftKey ? event.deltaY : 0);
+      if (!delta) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cylWheelAccum += delta;
+      if (Math.abs(cylWheelAccum) >= 60) {
+        const dir = Math.sign(cylWheelAccum);
+        cylWheelAccum = 0;
+        rotateCylinderTo(cylFocusIndex + dir, true);
+      }
+    }, { passive: false });
+
+    const onCylKeydown = event => {
+      if (viewMode !== 'cylinder' || scene.hidden || cylinderEl.hidden || angle < .94) return;
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], dialog')) return;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        event.stopPropagation();
+        rotateCylinderTo(cylFocusIndex - 1, true);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        event.stopPropagation();
+        rotateCylinderTo(cylFocusIndex + 1, true);
+      }
+    };
+    window.addEventListener('keydown', onCylKeydown, true);
+
     repoBands.addEventListener('click', event => {
       const btn = event.target.closest('.hc-repo-band[data-repo-head]');
       if (!btn) return;
       event.preventDefault();
       event.stopPropagation();
+      const idx = Number(btn.dataset.repoIndex);
+      if (viewMode === 'cylinder' && Number.isFinite(idx)) {
+        rotateCylinderTo(idx, true);
+        return;
+      }
       const headID = btn.dataset.repoHead;
       if (headID && model?.N?.[headID]) {
         options.select?.(headID);
@@ -980,38 +1177,36 @@
       const show = Boolean(model && layout && angle >= .94 && model.GROUPS?.length);
       repoBands.hidden = !show;
       if (!show) return;
-      const top = Math.max(50, Math.round((layout.ground?.horizon || 80) - 30));
       const selectedGroup = model.N[selected] ? model.groupOf?.(model.N[selected].lane) : null;
       const items = [];
-      for (const g of model.GROUPS) {
+      model.GROUPS.forEach((g, idx) => {
         const head = headsByLane.get(g.shared) || layout.heads.find(h => model.groupOf?.(h.lane) === g);
-        if (!head) continue;
-        const point = points.get(head.id) || head;
+        if (!head) return;
         const label = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
-        const openCount = layout.heads.filter(h => model.groupOf?.(h.lane) === g && model.N[h.id]?.kind === 'open' && model.N[h.id]?.open?.state !== 'ended').length;
-        const active = layout.ground?.centerLane === g.shared || selectedGroup === g;
+        const groupHeads = layout.heads.filter(h => model.groupOf?.(h.lane) === g);
+        const liveCount = groupHeads.filter(h => Boolean(h.live || model.N[h.id]?.open?.sessionLive)).length;
+        const openCount = groupHeads.filter(h => model.N[h.id]?.kind === 'open' && model.N[h.id]?.open?.state !== 'ended').length;
+        const active = viewMode === 'cylinder'
+          ? idx === cylFocusIndex
+          : (layout.ground?.centerLane === g.shared || selectedGroup === g);
         items.push({
+          index: idx,
           id: g.id || g.shared,
           headID: head.id,
           lane: g.shared,
           label,
           accent: g.accent || model.repoAccentOf?.(g.shared) || '#0d9488',
-          x: point.x,
+          liveCount,
           openCount,
           active,
         });
-      }
+      });
       if (!items.length) {
         repoBands.hidden = true;
         return;
       }
-      items.sort((a, b) => a.x - b.x);
-      const minGap = 152;
-      for (let i = 1; i < items.length; i++) {
-        if (items[i].x - items[i - 1].x < minGap) items[i].x = items[i - 1].x + minGap;
-      }
       const markup = items.map(item =>
-        `<button type="button" class="hc-repo-band${item.active ? ' is-active' : ''}" data-repo-band="${escape(item.id)}" data-repo-head="${escape(item.headID)}" data-repo-lane="${escape(item.lane)}" style="left:${Math.round(item.x)}px;top:${top}px;--hc-repo-accent:${escape(item.accent)}"><span class="hc-repo-dot" aria-hidden="true"></span><span class="hc-repo-title">${escape(item.label)}</span>${item.openCount ? `<span class="hc-repo-count">${item.openCount} open</span>` : ''}</button>`
+        `<button type="button" class="hc-repo-band${item.active ? ' is-active' : ''}" data-repo-band="${escape(item.id)}" data-repo-index="${item.index}" data-repo-head="${escape(item.headID)}" data-repo-lane="${escape(item.lane)}" style="--hc-repo-accent:${escape(item.accent)}"><span class="hc-repo-dot" aria-hidden="true"></span><span class="hc-repo-title">${escape(item.label)}</span>${item.liveCount ? `<span class="hc-repo-live">${item.liveCount} live</span>` : ''}${item.openCount ? `<span class="hc-repo-count">${item.openCount} open</span>` : ''}</button>`
       ).join('');
       if (repoBands.dataset.markup !== markup) {
         repoBands.innerHTML = markup;
@@ -1120,6 +1315,7 @@
       }
       updateSelection();
       syncRepoBands();
+      renderCylinder();
       if (inspectable && !preview.element.hidden) showPreview();
       // Project the grid and the DOM faces from the same camera frame.
       if (traveling) {
@@ -1279,8 +1475,20 @@
       panWidth = 0;
       scroll.scrollTop = 0;
     }
-    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, destroy() {
+    function setViewMode(mode) {
+      viewMode = mode === 'cylinder' ? 'cylinder' : 'plane';
+      scene.dataset.viewMode = viewMode;
+      renderCylinder();
+      syncRepoBands();
+      if (viewMode === 'plane') repaint();
+    }
+    function getViewMode() {
+      return viewMode;
+    }
+    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, setViewMode, getViewMode, destroy() {
       if (frame) cancelAnimationFrame(frame);
+      if (cylAnim) cancelAnimationFrame(cylAnim);
+      window.removeEventListener('keydown', onCylKeydown, true);
       preview.destroy();
       resize.disconnect();
       appearance.disconnect();

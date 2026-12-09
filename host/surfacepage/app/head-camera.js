@@ -307,7 +307,130 @@
     };
   }
 
-  const api = {layout, turn, project, block, paneSize};
+  const CYLINDER_STORAGE_KEY = 'world.headsViewMode';
+
+  function loadViewMode(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+    try {
+      const v = storage?.getItem?.(CYLINDER_STORAGE_KEY);
+      return v === 'cylinder' ? 'cylinder' : 'plane';
+    } catch (_) {
+      return 'plane';
+    }
+  }
+
+  function saveViewMode(mode, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+    const normalized = mode === 'cylinder' ? 'cylinder' : 'plane';
+    try { storage?.setItem?.(CYLINDER_STORAGE_KEY, normalized); } catch (_) {}
+    return normalized;
+  }
+
+  function wrapDelta(delta, count) {
+    if (count <= 1) return 0;
+    let d = ((delta % count) + count) % count;
+    if (d > count / 2) d -= count;
+    return d;
+  }
+
+  // Project project lanes around a 3D perspective cylinder looking down the barrel:
+  // depth = time receding to the vanishing ring; angle theta = project lane around barrel;
+  // focused project sits wide and flat at 6 o'clock (theta = +PI/2), neighbors curve up
+  // 4-5 & 7-8 o'clock walls, quiet repos compress softly along the upper arc,
+  // non-focused lanes dim to ~0.38 opacity.
+  function cylinderProject(groups, opts = {}) {
+    const list = Array.isArray(groups) ? groups : [];
+    const n = list.length;
+    const width = Math.max(320, Number(opts.width) || 1100);
+    const height = Math.max(280, Number(opts.height) || 640);
+    const focusIndex = n ? ((Math.round(Number(opts.focusIndex) || 0) % n) + n) % n : 0;
+    const rotationOffset = Number(opts.rotationOffset) || 0;
+    const maxDepth = Math.max(1, Number(opts.maxDepth) || 5);
+
+    const cx = width / 2;
+    const cy = height * 0.44;
+    const rxNear = Math.min(width * 0.41, 490);
+    const ryNear = Math.min(height * 0.37, 250);
+    const rxFar = rxNear * 0.16;
+    const ryFar = ryNear * 0.16;
+
+    const projectAt = (theta, z) => {
+      const t = clamp((Math.max(1, Number(z) || 1) - 1) / maxDepth, 0, 1);
+      const p = 1 / (1 + t * 2.5);
+      const rx = rxFar + (rxNear - rxFar) * p;
+      const ry = ryFar + (ryNear - ryFar) * p;
+      return {
+        x: cx + rx * Math.cos(theta),
+        y: cy + ry * Math.sin(theta),
+        p,
+        t,
+      };
+    };
+
+    const rings = [0, 0.25, 0.5, 0.75, 1].map(t => {
+      const p = 1 / (1 + t * 2.5);
+      return {
+        t,
+        cx,
+        cy,
+        rx: rxFar + (rxNear - rxFar) * p,
+        ry: ryFar + (ryNear - ryFar) * p,
+      };
+    });
+
+    const lanes = list.map((g, index) => {
+      const delta = wrapDelta(index - (focusIndex + rotationOffset), n);
+      let theta = Math.PI / 2;
+      if (n > 1) {
+        const u = clamp(delta / (n / 2), -1, 1);
+        const phi = Math.sign(u) * Math.PI * Math.pow(Math.abs(u), 0.82);
+        theta = Math.PI / 2 - phi;
+      }
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      const focusWeight = clamp((sinT + 1) / 2, 0, 1);
+      const focused = Math.abs(delta) < 0.5;
+      const opacity = focused ? 1 : 0.38;
+      const tiltDeg = focused ? 0 : clamp(-cosT * 26, -26, 26);
+      const baseScale = focused ? 1 : 0.58 + 0.24 * focusWeight;
+      const near = projectAt(theta, 1);
+      const far = projectAt(theta, 1 + maxDepth);
+      return {
+        group: g,
+        id: g.id || g.shared || String(index),
+        index,
+        delta,
+        theta,
+        focused,
+        opacity,
+        tiltDeg,
+        baseScale,
+        near,
+        far,
+        projectAtDepth: z => {
+          const pt = projectAt(theta, z);
+          return {
+            ...pt,
+            scale: baseScale * (0.45 + 0.55 * pt.p),
+            opacity: focused ? Math.max(0.45, 0.4 + 0.6 * pt.p) : opacity * (0.55 + 0.45 * pt.p),
+            tiltDeg,
+          };
+        },
+      };
+    });
+
+    return { cx, cy, rxNear, ryNear, rxFar, ryFar, rings, lanes, focusIndex };
+  }
+
+  const api = {
+    layout,
+    turn,
+    project,
+    block,
+    paneSize,
+    CYLINDER_STORAGE_KEY,
+    loadViewMode,
+    saveViewMode,
+    cylinderProject,
+  };
   if (typeof window !== 'undefined') window.WorldHeadCamera = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

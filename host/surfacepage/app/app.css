@@ -2404,3 +2404,221 @@ a.brand:hover { background: var(--hBtnHover); }
     width: 156px;
   }
 }
+
+/* ---------- Morning Audit Surface UX: Lifecycle pills, World seals, Legend popover, Rail collapse, Refusals, Decisions, Extensions ---------- */
+.lifecycle-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 11px/1.25 var(--font);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.lifecycle-pill.is-local {
+  background: color-mix(in srgb, var(--sub) 12%, transparent);
+  border-color: color-mix(in srgb, var(--sub) 28%, transparent);
+  color: var(--sub);
+}
+.lifecycle-pill.is-passkey {
+  background: color-mix(in srgb, var(--you) 16%, transparent);
+  border-color: color-mix(in srgb, var(--you) 45%, transparent);
+  color: var(--you);
+}
+.lifecycle-pill.is-pr {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #2563eb;
+}
+.lifecycle-pill.is-merged {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.38);
+  color: #059669;
+}
+.lifecycle-pill.is-live {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #047857;
+}
+.world-lane-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: rgba(231, 60, 23, 0.15);
+  border: 1px solid rgba(231, 60, 23, 0.38);
+  color: #e73c17;
+  font: 700 10px/1 Georgia, serif;
+  flex: none;
+}
+.node-world-seal {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: var(--shellBg, #fff);
+  border: 1px solid rgba(231, 60, 23, 0.55);
+  color: #e73c17;
+  font: 700 9px/1 Georgia, serif;
+  pointer-events: none;
+}
+.node-world-seal.inl {
+  position: static;
+  margin-right: 4px;
+}
+.pfb-world-only-btn[aria-pressed="true"] {
+  background: rgba(231, 60, 23, 0.14);
+  border-color: rgba(231, 60, 23, 0.45);
+  color: #c2410c;
+  font-weight: 700;
+}
+.sources-details { width: 100%; }
+.sources-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.sources-summary::-webkit-details-marker { display: none; }
+.sources-counts {
+  font: 500 11px/1.2 var(--mono);
+  color: var(--sub);
+}
+.sources-list { margin-top: 4px; }
+.refusal-diag {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--you) 42%, transparent);
+  background: color-mix(in srgb, var(--you) 8%, transparent);
+}
+.refusal-summary {
+  font: 600 12px/1.3 var(--font);
+  color: var(--you);
+  cursor: pointer;
+}
+.refusal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.refusal-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--you) 20%, transparent);
+}
+.refusal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.refusal-cause {
+  color: var(--sub);
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-word;
+}
+.refusal-fix-btn {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--you) 55%, transparent);
+  background: var(--card, #fff);
+  color: var(--you);
+  font: 600 11.5px/1.25 var(--font);
+  cursor: pointer;
+}
+.refusal-fix-btn:hover { background: color-mix(in srgb, var(--you) 12%, var(--card, #fff)); }
+.legend-wrap { position: relative; display: inline-flex; align-items: center; }
+.legend-toggle { padding: 0 9px; font-size: 11.5px; }
+.legend-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--cardEdge, var(--line));
+  border-radius: 9px;
+  background: var(--card, var(--shellBg));
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.legend-pop[hidden] { display: none; }
+.legend-pop > span { display: inline-flex; align-items: center; gap: 7px; }
+.rail-toggle { font-weight: 700; min-width: 26px; }
+#tl[data-rail-collapsed="1"] #timeline-now { display: none; }
+.decisions-chip {
+  padding: 0 10px;
+  font: 600 11.5px/1 var(--font);
+  border-radius: 999px;
+}
+.decisions-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--you) 16%, transparent);
+  border-color: var(--you);
+  color: var(--you);
+}
+#tl[data-decisions-filter="1"] .node:not([data-has-decision="1"]) {
+  opacity: 0.2;
+  transition: opacity 160ms ease;
+}
+#tl .node.is-decision-ping .halo {
+  box-shadow: 0 0 0 4px var(--shellBg), 0 0 0 8px var(--you) !important;
+}
+.decided-item { text-align: left; }
+.draft-extensions {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card, #fff) 85%, transparent);
+}
+.draft-extensions[hidden] { display: none; }
+.draft-extensions-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: 600 12.5px/1.3 var(--font);
+  cursor: pointer;
+}
+.draft-extensions-count {
+  font: 500 11px/1.2 var(--mono);
+  color: var(--sub);
+}
+.draft-extensions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.draft-ext-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.draft-ext-row:hover { background: color-mix(in srgb, var(--sub) 8%, transparent); }
+.draft-ext-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.draft-ext-name { font-size: 12px; font-weight: 600; }
+.draft-ext-tools { font-size: 11px; color: var(--sub); line-height: 1.3; }
