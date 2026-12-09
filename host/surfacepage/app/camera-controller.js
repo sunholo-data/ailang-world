@@ -14,7 +14,7 @@
     let scopeStop = '', pinnedStop = '', history = [], flight, travelFrame = 0;
     const laneStates = new Map();
     WorldHeadGroundInput.create(scene.element, {
-      view:() => angle === 1 && destination === 1 && !space.hidden && !space.inert && layout ?
+      view:() => angle === 1 && destination === 1 && !space.hidden && !space.inert && layout && scene.getViewMode?.() !== 'cylinder' ?
         {layout, stops:hooks.stops()} : null,
       seek:(id, lane) => seek(id, lane, true),
       shift:count => shiftLane(count, {dragging:true}),
@@ -321,6 +321,8 @@
       },
       present() { history = []; scopeStop = pinnedStop = ''; viewLane = ''; cancelTravel(); },
       select(id) { if (id !== selected && angle === 1 && !space.hidden) { selected = id; paint(); updateControls(); } },
+      setViewMode(mode) { scene.setViewMode?.(mode); },
+      getViewMode() { return scene.getViewMode?.() || 'plane'; },
       get active() { return !space.hidden; },
       get heads() { return destination === 1; }
     };

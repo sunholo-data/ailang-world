@@ -132,7 +132,7 @@
   const MIN_DESKTOP_CW = 1200; // guarantees PW >= 600 on desktop
   const DEFAULT_CW = 1600;
 
-  function computeTimelineGeometry(viewportWidth, viewportHeight = DESIGN_H, isNarrow = false) {
+  function computeTimelineGeometry(viewportWidth, viewportHeight = DESIGN_H, isNarrow = false, railCollapsed = false) {
     const w = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : DEFAULT_CW;
     const h = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : DESIGN_H;
     if (isNarrow) {
@@ -144,9 +144,10 @@
     const scale = Math.min(1, h / DESIGN_H, w / MIN_DESKTOP_CW);
     const CW = Math.max(MIN_DESKTOP_CW, Math.floor(w / scale));
     const PL = DESKTOP_PL;
-    const PR = CW - DESKTOP_RIGHT_RAIL;
+    const rightSpace = railCollapsed ? 20 : DESKTOP_RIGHT_RAIL;
+    const PR = CW - rightSpace;
     const PW = Math.max(1, PR - PL);
-    return { CW, CH: DESIGN_H, PL, PR, PW, scale, nowLeft: PR + NOW_GAP, nowWidth: NOW_W, narrow: false };
+    return { CW, CH: DESIGN_H, PL, PR, PW, scale, nowLeft: PR + NOW_GAP, nowWidth: railCollapsed ? 0 : NOW_W, narrow: false, railCollapsed: Boolean(railCollapsed) };
   }
 
   let CW = DEFAULT_CW, PL = DESKTOP_PL, PR = DEFAULT_CW - DESKTOP_RIGHT_RAIL, PW = PR - PL;
@@ -1262,9 +1263,19 @@
     const byRecent = Object.keys(recent).filter(k => k !== appsKey).sort((a, b) => recent[b] - recent[a]);
     const LY = {}, QUIET = {}, HOME = {};
     let above = [], below = [], quiet = [], ROWS = [], GAP = 98;
+    const isOpenWorldBrane = lane => {
+      if (!lane || !Array.isArray(lane.states) || !lane.states.length) return false;
+      return lane.states.some(s => s && (
+        s.kind === 'open' ||
+        Boolean(s.open) ||
+        (Boolean(s.episode) && (s.open?.state === 'live' || s.open?.state === 'idle' || s.open?.state === 'done' || s.open?.state === 'pr-open' || s.open?.state === 'ended' || s.open?.sessionLive))
+      ));
+    };
     if (!multi) {
       const g = GROUPS[0];
       above = appsKey ? [appsKey] : byRecent.slice(0, 1); below = byRecent.slice(appsKey ? 0 : 1, appsKey ? 3 : 4);
+      const openUnshown = Object.keys(LANES).filter(k => !isSharedKey(k) && k !== appsKey && !above.includes(k) && !below.includes(k) && isOpenWorldBrane(LANES[k]));
+      below = below.concat(openUnshown);
       quiet = Object.keys(LANES).filter(k => !isSharedKey(k) && !above.includes(k) && !below.includes(k));
       above.forEach(k => { LY[k] = 182; }); LY[g.shared] = 320; below.forEach((k, i) => { LY[k] = 440 + i * 98; }); LY[otherOf(g)] = 440 + below.length * 98 - 6;
       ROWS = above.concat(LANES[g.shared] ? [g.shared] : [], below, quiet.length ? [otherOf(g)] : []);
@@ -1272,8 +1283,11 @@
     } else {
       const per = GROUPS.length === 2 ? 2 : GROUPS.length === 3 ? 1 : 0;
       GROUPS.forEach(g => {
-        const shown = byRecent.filter(k => groupOf(k) === g).slice(0, per);
-        const q = Object.keys(LANES).filter(k => k !== appsKey && groupOf(k) === g && !isSharedKey(k) && !shown.includes(k));
+        const groupLanes = Object.keys(LANES).filter(k => k !== appsKey && groupOf(k) === g && !isSharedKey(k));
+        const openWorld = groupLanes.filter(k => isOpenWorldBrane(LANES[k]));
+        const recentNonOpen = byRecent.filter(k => groupOf(k) === g && !openWorld.includes(k)).slice(0, per);
+        const shown = openWorld.concat(recentNonOpen);
+        const q = groupLanes.filter(k => !shown.includes(k));
         ROWS.push(g.shared, ...shown); below.push(...shown); quiet.push(...q);
         if (q.length) { ROWS.push(otherOf(g)); QUIET[otherOf(g)] = q; }
         HOME[dipOf(g)] = g.shared;
@@ -1305,7 +1319,7 @@
     const aliasOf = {}; (D.aliases || []).forEach(a => { if (N[a.target]) aliasOf[a.id] = a.target; });
     const ranLinks = (D.links || []).filter(k => k.ran && N[k.from] && N[k.to]).length;
     return { D, LANES, N, parents, kids, SH, ...axis, MAXU: axis.LX.length - 1, STEPS, OPEN, above, below, quiet, LY, ROWS,
-      GROUPS, multi, GAP, QUIET, groupOf, repoAccentOf, activityElevationOf, isDip, isOther, homeRow, aliasOf, appsKey, ranLinks,
+      GROUPS, multi, GAP, QUIET, groupOf, repoAccentOf, activityElevationOf, isOpenWorldBrane, isDip, isOther, homeRow, aliasOf, appsKey, ranLinks,
       nameOf, laneTitle, glyphOf, glyphOfNode, recordKind, recordLabel, isWorldMerge, activityLabel, mergeOf, rowOf, rowY, lastStep, lastState };
   }
 
@@ -2242,9 +2256,48 @@
     return nodeLayout(F, bar, head, overviewHTML(inputs, happened, outputs), tab, activity, trustStripHTML(F, T), conv, convNewest, liveFeed);
   }
 
+  function episodeLifecyclePill(F, pendingConfirms = []) {
+    if (!F) return { cls: 'is-local', label: 'Local worktree · Not pushed', state: 'local' };
+    const o = F.open || {};
+    const ep = F.episode || '';
+    const hasPendingConfirm = (Array.isArray(pendingConfirms) && pendingConfirms.some(c => c && !c.refused && (!ep || c.episode === ep) && CONFIRM_ID.test(c.id || '')))
+      || F.blockedReason === 'confirmation' || o.blockedReason === 'confirmation';
+    if (hasPendingConfirm) return { cls: 'is-passkey', label: 'Awaiting Passkey', state: 'awaiting-passkey' };
+    if (F.kind === 'shared' || F.merged || o.state === 'merged' || F.status === 'merged') {
+      return { cls: 'is-merged', label: 'Merged', state: 'merged' };
+    }
+    if (F.pr) return { cls: 'is-pr', label: `PR #${F.pr} open`, state: 'pr-open' };
+    if (o.sessionLive || F.sessionLive) return { cls: 'is-live', label: 'Live · Local worktree', state: 'live' };
+    return { cls: 'is-local', label: 'Local worktree · Not pushed', state: 'local' };
+  }
+
+  function episodePrimaryActionHTML(F, pendingConfirms = [], { finishBoxRendered = false, isWorking = false, finishHint = '' } = {}) {
+    if (!F || !F.episode) return '';
+    const ep = F.episode;
+    const prURL = typeof (F.prUrl || F.prURL) === 'string' && /^https?:\/\//i.test(F.prUrl || F.prURL) ? (F.prUrl || F.prURL) : '';
+    if (F.pr) {
+      if (prURL) {
+        return `<a class="ep-act-btn is-primary" href="${esc(prURL)}" target="_blank" rel="noopener noreferrer" data-ep-primary-action="view-pr">View PR #${esc(F.pr)} ↗</a>`;
+      }
+      return `<button type="button" class="ep-act-btn is-primary" data-verb="episode report ${esc(ep)}" data-ep-primary-action="view-pr">View PR #${esc(F.pr)} ↗</button>`;
+    }
+    const pending = Array.isArray(pendingConfirms)
+      ? pendingConfirms.find(c => c && !c.refused && (!ep || c.episode === ep) && CONFIRM_ID.test(c.id || ''))
+      : null;
+    if (pending) {
+      return `<a class="ep-act-btn is-primary is-passkey" href="/surface/confirm/${esc(pending.id)}" data-ep-primary-action="approve-passkey">Approve with Passkey</a>`;
+    }
+    if (finishBoxRendered) {
+      const cli = `ailang-worldd episode finish ${ep}`;
+      return `<button type="button" class="ep-act-btn is-secondary" data-copy-cli="${esc(cli)}" data-ep-primary-action="copy-finish-cli" title="Copy the finish CLI command">Copy finish CLI</button>`;
+    }
+    const finishBtnClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
+    return `<button type="button" class="${finishBtnClass}" data-verb="episode finish ${esc(ep)}" data-ep-primary-action="finish"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Finish &amp; review PR…</button>`;
+  }
+
   // openFrontHTML is an open episode's live mission card: human dialogue + task intent on the left,
   // and concrete worktree impact + compact session context on the right.
-  function openFrontHTML(S, T, none, tab, activity, conv = null, convNewest = true, liveFeed = null) {
+  function openFrontHTML(S, T, none, tab, activity, conv = null, convNewest = true, liveFeed = null, pendingConfirms = []) {
     const F = S.front, o = F.open || {};
     const runHarness = F.run?.harness ? [prettyModel(F.run.harness), F.run.model ? prettyModel(F.run.model) : ''].filter(Boolean).join(' · ') : '';
     const shownAgent = agentLine(F) || runHarness || cap(F.agent || '');
@@ -2252,15 +2305,19 @@
     const bReason = F.blockedReason || o.blockedReason || '';
     const stateBadge = agentStatePillHTML(aState, bReason);
     const liveBadge = o.sessionLive ? '<span class="live-pill">Live</span>' : '';
-    const posHidden = o.sessionLive ? ' hidden' : '';
-    const bar = `<div class="fbar">${stateBadge}${liveBadge}<span id="cb-tag" style="font-weight:700">${esc(F.episode || F.label)}</span><span class="sub" id="cb-when">${esc(`started ${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos" data-open-state="${esc(o.state)}"${posHidden}>${esc(o.label)}</span></div>`;
+    const lifecycle = episodeLifecyclePill(F, pendingConfirms);
+    const lifecycleBadge = `<span class="lifecycle-pill ${lifecycle.cls}" data-lifecycle-state="${lifecycle.state}">${esc(lifecycle.label)}</span>`;
+    const isVagueOutcome = /outcome unknown/i.test(String(o.label || ''));
+    const posHidden = o.sessionLive || isVagueOutcome ? ' hidden' : '';
+    const bar = `<div class="fbar">${stateBadge}${liveBadge}${lifecycleBadge}<span id="cb-tag" style="font-weight:700">${esc(F.episode || F.label)}</span><span class="sub" id="cb-when">${esc(`started ${F.rel} · ${F.exact}`)}</span><span style="flex:1"></span><span class="sub" style="display:inline-flex;align-items:center;gap:7px">${gl(F.glyph, F.colour, 11)}${esc(rowLabel(F.name, F.row))}</span><span class="sub" id="cb-pos" data-open-state="${esc(o.state)}"${posHidden}>${esc(o.label)}</span></div>`;
     const headTitle = F.title || (o.sessionLive ? (shownAgent ? `Interactive session · ${shownAgent}` : 'Interactive session') : F.episode);
     const isWorking = aState === 'working';
     const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
-    const finishBtnClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
+    const finishBoxRendered = Boolean(typeof WorldHeadNodePreview !== 'undefined' && WorldHeadNodePreview.isCompletedWithoutPR?.(F));
+    const primaryAction = episodePrimaryActionHTML(F, pendingConfirms, { finishBoxRendered, isWorking, finishHint });
     const epActions = F.episode ? `<div class="ep-actions" data-episode-actions>
       <a class="ep-act-btn review-entry-btn" href="${esc(reviewHashURL(F.episode))}" data-review-episode="${esc(F.episode)}">Review &amp; approve →</a>
-      ${!F.pr ? `<button type="button" class="${finishBtnClass}" data-verb="episode finish ${esc(F.episode)}"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Finish &amp; review PR…</button>` : ''}
+      <span data-ep-primary-slot>${primaryAction}</span>
       <details class="ep-more" data-detail="ep-more">
         <summary class="ep-act-btn">More</summary>
         <div class="ep-more-menu">
@@ -2270,7 +2327,7 @@
         </div>
       </details>
     </div>` : '';
-    const endedSub = o.ended ? `Ended ${o.ended}` : (!o.sessionLive && o.label ? o.label : '');
+    const endedSub = o.ended ? `Ended ${o.ended}` : (!o.sessionLive && o.label && !isVagueOutcome ? o.label : '');
     const workingSub = finishHint ? `<div class="ep-working-hint" data-working-hint>${esc(finishHint)}</div>` : '';
     const head = `<div class="head"><div class="head-row"><div class="h">${esc(headTitle)}</div>${epActions}</div>${workingSub}${endedSub ? `<div class="outcome">${esc(endedSub)}</div>` : ''}</div>`;
 
@@ -3071,10 +3128,42 @@
   }
 
   // ---------- Follow mode (row 220 M4): sources, running, polling ----------
-  // sourcesHTML is each repo's freshness, as the daemon worded it ("local branch checked": remote freshness is unknown).
-  function sourcesHTML(repos) {
+  // sourcesHTML is each repo's freshness, collapsed into an expandable summary unless opened.
+  function sourcesHTML(repos, checked = '') {
     if (!Array.isArray(repos) || !repos.length) return '';
-    return `<div class="nsec" data-sources><div class="nh">Sources</div>${repos.map(r => `<div class="nl sub" data-repo="${esc(r.id)}" data-state="${esc(r.state)}"${r.warn ? ' style="color:var(--you)"' : ''}>${esc(r.line)}</div>`).join('')}</div>`;
+    const okCount = repos.filter(r => r && !r.warn && r.state !== 'refused' && r.state !== 'stale' && r.state !== 'error').length;
+    const summary = `${okCount}/${repos.length} repos ok${checked ? ' · checked ' + checked : ''}`;
+    const rows = repos.map(r => `<div class="nl sub" data-repo="${esc(r.id)}" data-state="${esc(r.state)}"${r.warn ? ' style="color:var(--you)"' : ''}>${esc(r.line)}</div>`).join('');
+    return `<div class="nsec" data-sources><details class="sources-details"><summary class="nh sources-summary"><span>Sources</span><span class="sources-counts">${esc(summary)}</span></summary><div class="sources-list">${rows}</div></details></div>`;
+  }
+  function refusedReposOf(repos, healthText = '') {
+    const out = [];
+    const seen = new Set();
+    for (const r of (Array.isArray(repos) ? repos : [])) {
+      if (!r || !r.id) continue;
+      const isRefused = r.state === 'refused' || (r.warn && /\brefused\b/i.test(String(r.line || r.reason || r.cause || '')));
+      if (!isRefused || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const cause = String(r.cause || r.reason || r.line || 'refused').trim();
+      out.push({ id: r.id, cause });
+    }
+    if (typeof healthText === 'string' && /\brefused\b/i.test(healthText)) {
+      const re = /([A-Za-z0-9._-]+)\s+refused(?:\s*\(([^)]+)\))?/gi;
+      let m;
+      while ((m = re.exec(healthText)) !== null) {
+        const id = m[1];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        out.push({ id, cause: (m[2] && m[2].trim()) || 'refused by surface-follow daemon' });
+      }
+    }
+    return out;
+  }
+  function refusedReposHTML(repos, healthText = '') {
+    const list = refusedReposOf(repos, healthText);
+    if (!list.length) return '';
+    const items = list.map(r => `<div class="refusal-item" data-refused-repo="${esc(r.id)}"><div class="refusal-head"><b>${esc(r.id)}</b><span class="refusal-cause">${esc(r.cause)}</span></div><button type="button" class="refusal-fix-btn" data-fix-refused-repo="${esc(r.id)}" data-fix-refused-cause="${esc(r.cause)}">Fix with World Assistant</button></div>`).join('');
+    return `<details class="refusal-diag" data-refusal-diagnostics><summary class="refusal-summary">${list.length} refused repo${list.length === 1 ? '' : 's'} — inspect &amp; fix</summary><div class="refusal-list">${items}</div></details>`;
   }
   // Row 207 (w-world-agent-states): typed per-episode agent attention states derived
   // purely from World's own records (never terminal scraping).
@@ -3154,17 +3243,31 @@
 
   // Show observed launch history beside the credential count. Only a complete read can confirm zero live sessions.
   function openRunningHTML(o) {
-    const live = o.live || [], known = o.status === 'complete' || o.status === 'incomplete';
+    const rawLive = Array.isArray(o.live) ? o.live : [];
+    const seenKeys = new Set();
+    const live = [];
+    for (const r of rawLive) {
+      if (!r) continue;
+      const key = String(r.episode || r.id || '').trim();
+      if (key && seenKeys.has(key)) continue;
+      if (key) seenKeys.add(key);
+      if (r.id) seenKeys.add(String(r.id));
+      live.push(r);
+    }
+    const run = o.lastRun;
+    const runMatches = r => Boolean(run && r && ((run.episode && r.episode && String(run.episode) === String(r.episode)) || (run.id && r.id && String(run.id) === String(r.id))));
+    const runDup = live.some(runMatches);
+    const known = o.status === 'complete' || o.status === 'incomplete';
     const rows = live.slice(0, 4).map(r => {
       const pill = agentStatePillHTML(r.agentState, r.blockedReason);
+      const extraRun = runMatches(r) ? ' · ' + lastRunDetail(run) : '';
       return r.id
-        ? `<button type="button" class="nl run" data-go="${esc(r.id)}">${pill}<b>${esc(r.episode)}</b>${r.repo ? ' · ' + esc(r.repo) : ''} · ${esc(r.label)}</button>`
-        : `<div class="nl sub">${pill}<b>${esc(r.episode)}</b> · ${esc(r.reason)}</div>`;
+        ? `<button type="button" class="nl run" data-go="${esc(r.id)}">${pill}<b>${esc(r.episode)}</b>${r.repo ? ' · ' + esc(r.repo) : ''} · ${esc(r.label)}${esc(extraRun)}</button>`
+        : `<div class="nl sub">${pill}<b>${esc(r.episode)}</b> · ${esc(r.reason)}${esc(extraRun)}</div>`;
     }).join('');
     const counts = [o.prOpen ? `${o.prOpen} PR open` : '', o.ended ? `${o.ended} sessions ended` : '', o.failed ? `${o.failed} finish not landed` : ''].filter(Boolean).join(' · ');
     const head = known ? `Live sessions · ${live.length}${o.status === 'incomplete' ? '+' : ''}` : 'Live sessions';
-    const run = o.lastRun;
-    const latest = run ? `<button type="button" class="nl run" data-go="${esc(run.id)}"><span><b>${esc(run.episode)}</b> · ${esc(lastRunDetail(run))}</span></button>` : '';
+    const latest = run && !runDup ? `<button type="button" class="nl run" data-go="${esc(run.id)}"><span><b>${esc(run.episode)}</b> · ${esc(lastRunDetail(run))}</span></button>` : '';
     return `<div class="nsec" data-running><div class="nh">${head}</div>${latest}${rows}${live.length > 4 ? `<div class="nl sub">+${live.length - 4} more</div>` : ''}` +
       `${!live.length && o.status === 'complete' ? '<div class="nl sub">No live sessions</div>' : ''}${counts ? `<div class="nl sub">${esc(counts)}</div>` : ''}${o.note ? `<div class="nl sub">${esc(o.note)}</div>` : ''}</div>`;
   }
@@ -3263,8 +3366,24 @@
     const d = r && Array.isArray(r.decided) ? r.decided : [];
     if (!d.length) return '';
     return '<div class="nsec" data-decided><div class="nh">Decided</div>' + (all ? d : d.slice(0, DECIDED_FEW)).map(x =>
-      `<div class="nl sub">You · Minted · ${esc(x.episode)} · ${esc(x.approvedBy)} · ${hm(new Date(x.at * 1000))}</div>`).join('')
+      `<button type="button" class="nl run decided-item" data-decided-episode="${esc(x.episode)}">You · Minted · ${esc(x.episode)} · ${esc(x.approvedBy)} · ${hm(new Date(x.at * 1000))}</button>`).join('')
       + (d.length > DECIDED_FEW ? `<button type="button" class="nl run" id="decided-all" aria-expanded="${!!all}">${all ? 'Show fewer' : 'Show all ' + d.length}</button>` : '') + '</div>';
+  }
+  function decisionNodesOf(model, reqs = null) {
+    const decidedEps = new Set((Array.isArray(reqs?.decided) ? reqs.decided : []).map(x => x && x.episode).filter(Boolean));
+    const out = [];
+    const seen = new Set();
+    for (const lane of (model && Array.isArray(model.lanes) ? model.lanes : [])) {
+      for (const s of (Array.isArray(lane.states) ? lane.states : [])) {
+        if (!s || !s.id || seen.has(s.id)) continue;
+        const count = Number(s.badge || 0) || (Array.isArray(s.run?.decisions) ? s.run.decisions.length : 0);
+        if (count > 0 || (s.episode && decidedEps.has(s.episode))) {
+          seen.add(s.id);
+          out.push({ id: s.id, episode: s.episode || '', lane: lane.key, count: count || 1 });
+        }
+      }
+    }
+    return out;
   }
 
   // ---------- The bar's verbs (row 243 V1): GET /surface/verb.json decides; only a schema-valid address navigates ----------
@@ -3666,10 +3785,18 @@
     return { projects, activeCount, pinnedCount, quietCount, scheduledHiddenTotal };
   }
 
+  function isWorldAuditedState(s, worldParentIds = null) {
+    if (!s || typeof s !== 'object') return false;
+    if (s.kind === 'open' || Boolean(s.open) || Boolean(s.episode) || Boolean(s.app) || Boolean(s.appRun) || Boolean(s.run) || Boolean(s.draft)) return true;
+    if (worldParentIds && s.id && worldParentIds.has(s.id)) return true;
+    return false;
+  }
+
   function filterProjectsAndModel(D, filterState = {}, opts = {}) {
     const pendingEpisodes = opts.pendingEpisodes instanceof Set ? opts.pendingEpisodes : new Set(opts.pendingEpisodes || []);
     const pinned = filterState.pinned instanceof Set ? filterState.pinned : new Set(filterState.pinned || []);
     const hideScheduled = Boolean(filterState.hideScheduled);
+    const worldOnly = Boolean(filterState.worldOnly);
     const query = String(filterState.query || '').trim();
     const qLower = query.toLowerCase();
     const summary = summarizeProjects(D, { ...opts, pendingEpisodes, pinned, hideScheduled });
@@ -3703,7 +3830,7 @@
       : new Set(visibleProjects.map(p => p.id));
 
     if (!D || !Array.isArray(D.lanes)) {
-      return { model: D, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled };
+      return { model: D, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled, worldOnly };
     }
 
     const filterByProject = summary.projects.length > 0;
@@ -3712,8 +3839,23 @@
       if (p.shared) sharedToRepo.set(p.shared, p.id);
     }
 
+    let worldMergeIds = null;
+    if (worldOnly) {
+      const epIds = new Set();
+      for (const lane of D.lanes) {
+        for (const s of lane?.states || []) {
+          if (s && (s.kind === 'open' || s.episode || s.run)) epIds.add(s.id);
+        }
+      }
+      worldMergeIds = new Set();
+      for (const k of (Array.isArray(D.links) ? D.links : [])) {
+        if (k && epIds.has(k.from) && k.to) worldMergeIds.add(k.to);
+      }
+    }
+
     const keptStateIds = new Set();
     const keptLaneKeys = new Set();
+    const keptRepos = new Set();
     const nextLanes = [];
     for (const lane of D.lanes) {
       if (!lane) continue;
@@ -3729,17 +3871,30 @@
         continue;
       }
       const rawStates = Array.isArray(lane.states) ? lane.states : [];
-      const states = hideScheduled ? rawStates.filter(s => !shouldHideScheduledState(s, pendingEpisodes)) : rawStates;
+      let states = hideScheduled ? rawStates.filter(s => !shouldHideScheduledState(s, pendingEpisodes)) : rawStates;
+      if (worldOnly) {
+        states = states.filter(s => isWorldAuditedState(s, worldMergeIds));
+        if (states.length === 0 && !isSharedKey(lane.key)) continue;
+      }
       if (hideScheduled && !isSharedKey(lane.key) && states.length === 0 && rawStates.length > 0) {
         continue;
       }
       nextLanes.push(states === rawStates ? lane : { ...lane, states });
       keptLaneKeys.add(lane.key);
+      if (laneRepo && states.length > 0) keptRepos.add(laneRepo);
       for (const s of states) if (s && s.id) keptStateIds.add(s.id);
     }
 
+    const finalLanes = worldOnly
+      ? nextLanes.filter(lane => {
+          if (!isSharedKey(lane.key)) return true;
+          const laneRepo = (typeof lane.repo === 'string' && lane.repo.trim()) || sharedToRepo.get(lane.key) || '';
+          return (lane.states && lane.states.length > 0) || (laneRepo && keptRepos.has(laneRepo));
+        })
+      : nextLanes;
+
     const nextRepos = Array.isArray(D.repos)
-      ? D.repos.filter(r => !filterByProject || (r && includedProjectIds.has(r.id)))
+      ? D.repos.filter(r => (!filterByProject || (r && includedProjectIds.has(r.id))) && (!worldOnly || (r && keptRepos.has(r.id))))
       : D.repos;
     const nextLinks = Array.isArray(D.links)
       ? D.links.filter(k => k && keptStateIds.has(k.from) && keptStateIds.has(k.to))
@@ -3751,8 +3906,8 @@
       nextNowEdge = { ...D.nowEdge, open: { ...D.nowEdge.open, live } };
     }
 
-    const model = { ...D, repos: nextRepos, lanes: nextLanes, links: nextLinks, nowEdge: nextNowEdge };
-    return { model, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled };
+    const model = { ...D, repos: nextRepos, lanes: finalLanes, links: nextLinks, nowEdge: nextNowEdge };
+    return { model, summary, effectiveMode, visibleProjects, quietProjects, includedProjectIds, focusedProject, query, hideScheduled, worldOnly };
   }
 
   function clearChildren(el) {
@@ -3820,6 +3975,7 @@
     let controls = container._pfbControls;
     let modesWrap = container._pfbModes;
     let searchInput = container._pfbSearchInput;
+    let worldOnlyBtn = container._pfbWorldOnlyBtn;
     let schedBtn = container._pfbSchedBtn;
     let quietSlot = container._pfbQuietSlot;
     let pillsWrap = container._pfbPills;
@@ -3856,6 +4012,16 @@
       });
       searchWrap.appendChild(searchInput);
 
+      worldOnlyBtn = doc.createElement('button');
+      worldOnlyBtn.type = 'button';
+      worldOnlyBtn.className = 'pfb-toggle-btn pfb-world-only-btn';
+      worldOnlyBtn.setAttribute('data-pfb-world-only', '1');
+      worldOnlyBtn.textContent = 'λ World only';
+      worldOnlyBtn.setAttribute('title', 'Show only World-audited episodes and merges');
+      worldOnlyBtn.addEventListener('click', () => {
+        container._pfbHandlers?.onToggleWorldOnly?.();
+      });
+
       schedBtn = doc.createElement('button');
       schedBtn.type = 'button';
       schedBtn.className = 'pfb-toggle-btn';
@@ -3869,6 +4035,7 @@
 
       controls.appendChild(modesWrap);
       controls.appendChild(searchWrap);
+      controls.appendChild(worldOnlyBtn);
       controls.appendChild(schedBtn);
       controls.appendChild(quietSlot);
 
@@ -3883,6 +4050,7 @@
       container._pfbControls = controls;
       container._pfbModes = modesWrap;
       container._pfbSearchInput = searchInput;
+      container._pfbWorldOnlyBtn = worldOnlyBtn;
       container._pfbSchedBtn = schedBtn;
       container._pfbQuietSlot = quietSlot;
       container._pfbPills = pillsWrap;
@@ -3919,7 +4087,10 @@
       searchInput.value = result.query;
     }
 
-    // 3. Hide routine scheduled runs toggle
+    // 3. World only & Hide routine scheduled runs toggles
+    if (worldOnlyBtn) {
+      worldOnlyBtn.setAttribute('aria-pressed', String(Boolean(result.worldOnly)));
+    }
     schedBtn.setAttribute('aria-pressed', String(Boolean(result.hideScheduled)));
     schedBtn.textContent = result.summary.scheduledHiddenTotal > 0
       ? `Hide scheduled (${result.summary.scheduledHiddenTotal})`
@@ -3986,13 +4157,13 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, notifications, isSharedKey, sourcesHTML, openRunningHTML, agentStateOf, agentStatePillHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
       loadPinnedProjects, savePinnedProjects, togglePinnedProject, loadHideScheduled, saveHideScheduled,
-      isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState,
+      isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState, isWorldAuditedState,
       summarizeProjects, filterProjectsAndModel, renderProjectFilterBar,
     } };
   if (typeof document === 'undefined') return;
@@ -4309,6 +4480,7 @@
     focusedProject: '',
     pinned: loadPinnedProjects(),
     hideScheduled: loadHideScheduled(),
+    worldOnly: false,
   };
   function syncProjectFilterBarVisibility(viewName) {
     const bar = $('project-filter-bar');
@@ -4347,6 +4519,10 @@
         projectFilterState.pinned = togglePinnedProject(projectFilterState.pinned, id);
         reapplyProjectFilter();
       },
+      onToggleWorldOnly: () => {
+        projectFilterState.worldOnly = !projectFilterState.worldOnly;
+        reapplyProjectFilter();
+      },
       onToggleScheduled: () => {
         projectFilterState.hideScheduled = !projectFilterState.hideScheduled;
         saveHideScheduled(projectFilterState.hideScheduled);
@@ -4356,6 +4532,7 @@
         projectFilterState.mode = 'all';
         projectFilterState.query = '';
         projectFilterState.focusedProject = '';
+        projectFilterState.worldOnly = false;
         reapplyProjectFilter();
       },
     });
@@ -4434,9 +4611,90 @@
   // ---------- Zoom/fit ----------
   const narrow = window.matchMedia('(max-width: 700px)');
   let scale = 1;
+  let railCollapsed = false;
+  try { railCollapsed = localStorage.getItem('world.railCollapsed') === '1'; } catch (_) {}
+  function setRailCollapsed(collapsed) {
+    railCollapsed = Boolean(collapsed);
+    try { localStorage.setItem('world.railCollapsed', railCollapsed ? '1' : '0'); } catch (_) {}
+    const tl = $('tl');
+    if (tl) {
+      if (railCollapsed) tl.dataset.railCollapsed = '1';
+      else delete tl.dataset.railCollapsed;
+    }
+    fit();
+    if (T) renderTimeline(true);
+  }
+  let decisionsFilterActive = false, decisionsCycleIndex = 0;
+  function applyDecisionsFilter() {
+    const tl = $('tl'), btn = $('decisions-btn');
+    if (tl) {
+      if (decisionsFilterActive) tl.dataset.decisionsFilter = '1';
+      else delete tl.dataset.decisionsFilter;
+    }
+    if (btn) btn.setAttribute('aria-pressed', String(decisionsFilterActive));
+  }
+  function updateDecisionsChip() {
+    const btn = $('decisions-btn');
+    if (!btn || !D) return;
+    const list = decisionNodesOf(D, REQS);
+    const count = list.length;
+    btn.hidden = count === 0;
+    btn.textContent = count > 0 ? `Decisions · ${count}` : 'Decisions';
+    btn.title = count > 0 ? `Filter and jump through ${count} node${count === 1 ? '' : 's'} with human decisions` : 'No recorded human decisions';
+    if (!count && decisionsFilterActive) {
+      decisionsFilterActive = false;
+      decisionsCycleIndex = 0;
+    }
+    applyDecisionsFilter();
+  }
+  function jumpToDecisionNode() {
+    const list = decisionNodesOf(D, REQS);
+    if (!list.length) {
+      decisionsFilterActive = false;
+      decisionsCycleIndex = 0;
+      applyDecisionsFilter();
+      return;
+    }
+    if (!decisionsFilterActive) {
+      decisionsFilterActive = true;
+      decisionsCycleIndex = 0;
+    } else if (decisionsCycleIndex + 1 < list.length) {
+      decisionsCycleIndex++;
+    } else {
+      decisionsFilterActive = false;
+      decisionsCycleIndex = 0;
+      applyDecisionsFilter();
+      return;
+    }
+    applyDecisionsFilter();
+    const target = list[decisionsCycleIndex];
+    if (!target || !N[target.id]) return;
+    const rep = REP[target.id] || target.id;
+    chooseTimelineNode(rep);
+    ensureVisible(rep);
+  }
+  function jumpToDecidedEpisode(episode) {
+    if (!episode || !N) return;
+    const node = Object.values(N).find(n => n && n.episode === episode);
+    if (!node) {
+      say(`${episode} is not on the current timeline`);
+      return;
+    }
+    if (camera.active) chooseAngle(false, { navigate: true, instant: true });
+    if (st.d === 1) out();
+    const rep = REP[node.id] || node.id;
+    chooseTimelineNode(rep);
+    ensureVisible(rep);
+    const el = document.querySelector(`#tl .node[data-id="${CSS.escape(rep)}"]`);
+    if (el) {
+      el.classList.add('is-decision-ping');
+      setTimeout(() => el.classList.remove('is-decision-ping'), 1400);
+    }
+  }
+
   function fit() {
     const stg = $('stage'), w = stg.clientWidth, h = stg.clientHeight;
-    const g = computeTimelineGeometry(w, h, narrow.matches);
+    const g = computeTimelineGeometry(w, h, narrow.matches, railCollapsed);
     const changed = g.PL !== PL || g.PR !== PR || g.CW !== CW;
     scale = g.scale;
     const tl = $('tl');
@@ -5608,10 +5866,15 @@
     if (l.apps) return appsHead(key, y);
     const repoMain = isSharedKey(key);
     const repoAccent = repoMain ? T.repoAccentOf(key) : '';
+    const openWorld = !repoMain && T.isOpenWorldBrane?.(l);
+    const epCount = openWorld ? (l.states || []).filter(s => s && (s.kind === 'open' || s.episode)).length : 0;
     const style = repoMain ? `top:${y - 32}px;--repo-accent:${repoAccent}` : `top:${y - 32}px`;
-    const dot = repoMain ? `<span class="repo-accent-dot" style="background:${repoAccent}" aria-hidden="true"></span>` : glyphOf(key, 11);
-    return `<button type="button" class="lhead${repoMain ? ' is-repo-main' : ''}" data-lane="${esc(key)}" data-brane="${esc(key)}"${repoMain ? ` data-repo-main="${esc(T.groupOf(key)?.id || '')}"` : ''} style="${style}">
-      <span class="l1">${dot}<span class="nm"${T.multi && l.goal ? ` data-tip="goal:${esc(key)}"` : ''}>${esc(nameOf(key))}</span></span>
+    const dot = repoMain ? `<span class="repo-accent-dot" style="background:${repoAccent}" aria-hidden="true"></span>`
+      : openWorld ? '<span class="world-lane-seal" aria-hidden="true">λ</span>'
+      : glyphOf(key, 11);
+    const labelText = openWorld ? `${epCount} World episode${epCount === 1 ? '' : 's'}` : nameOf(key);
+    return `<button type="button" class="lhead${repoMain ? ' is-repo-main' : ''}${openWorld ? ' is-world-ep-lane' : ''}" data-lane="${esc(key)}" data-brane="${esc(key)}"${repoMain ? ` data-repo-main="${esc(T.groupOf(key)?.id || '')}"` : ''}${openWorld ? ` data-world-episodes="${epCount}"` : ''} style="${style}">
+      <span class="l1">${dot}<span class="nm"${T.multi && l.goal ? ` data-tip="goal:${esc(key)}"` : ''}>${esc(labelText)}</span></span>
       ${l.goal && !T.multi ? `<span class="goal" data-tip="goal:${esc(key)}">${esc(l.goal)}</span>` : ''}
       ${progressOf(key).replace('</div>', statusOf(key) + '</div>')}</button>`;
   }
@@ -5642,12 +5905,30 @@
     h += `<div class="plot" id="plot" style="left:${PL}px;top:0;width:${PW}px;height:${TICK_T + 40}px"><div class="world" id="world"></div></div>`;
     h += `<div class="tlbar" style="left:${PL}px;top:62px;width:${PW}px">
       <button type="button" class="phone-view" id="phone-activity">Activity</button><span class="range" id="range"></span><span id="tl-live-triage" class="tl-live-triage"></span><span style="flex:1"></span>
+      <button type="button" class="cb decisions-chip" id="decisions-btn" data-decisions-btn="1" aria-pressed="${decisionsFilterActive}" hidden>Decisions</button>
+      <span class="legend-wrap">
+        <button type="button" class="cb legend-toggle" id="legend-btn" aria-expanded="false" aria-controls="legend-pop" title="Show timeline legend">? Legend</button>
+        <div class="legend-pop" id="legend-pop" role="region" aria-label="Legend" hidden>
+          <span><span class="tl-legend-live"></span>Live World episode</span>
+          <span><span class="node-world-seal inl">λ</span>World-audited node</span>
+          <span>${gl('square', 'var(--sub)', 10)}World episode / step</span>
+          <span>${mergeGlyph(11, true)}GitHub merge</span>
+          <span><span class="nb inl">1</span>your decisions</span>
+          <span><span style="width:14px;height:14px;border-radius:7px;box-shadow:0 0 0 4px var(--halo)"></span>connected to the step you point at</span>
+          <span><span style="width:18px;border-top:2px dotted var(--read)"></span>read</span>
+          <span><span class="bub inl">4</span>several records · click to open up</span>
+          ${T.ranLinks ? `<span data-tip="k:An episode does not record its app yet; the run is matched from its task naming the app."><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran as <i>· matched by app name</i></span>`
+            : '<span class="off"><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran on <i>· not recorded yet</i></span>'}
+        </div>
+      </span>
       <span class="ctl">
         <button type="button" class="cb" id="pg-back" aria-label="Back in time" data-tip="k:← back a page · drag or scroll to pan">‹</button>
         <button type="button" class="cb" id="pg-fwd" aria-label="Forward in time" data-tip="k:→ forward a page">›</button>
         <button type="button" class="cb now-b" id="now-b" aria-label="Back to now" data-tip="k:End · back to the newest state">Now</button>
       </span>
-      <span id="timeline-zoom"></span></div>`;
+      <span id="timeline-zoom"></span>
+      <button type="button" class="cb rail-toggle" id="rail-toggle" aria-expanded="${!railCollapsed}" aria-label="${railCollapsed ? 'Expand right inspector' : 'Collapse right inspector'}" title="${railCollapsed ? 'Expand right inspector' : 'Collapse right inspector'}">${railCollapsed ? '«' : '»'}</button>
+    </div>`;
     h += '<div id="timeline-now"></div>';
     h += `<div class="mini-lab" style="top:${MINI_T + 2}px">Overview<span>drag the window · click to jump</span></div>`;
     h += '<div id="timeline-mini"></div>';
@@ -5662,18 +5943,10 @@
       cat.forEach(c => { h += appCardHTML(c, ay); });
       if (cat.length > 2) h += `<div class="app-pop" data-app-pop="*" style="left:16px;top:${ay + 30}px" hidden>${cat.map(c => `<div class="ap-run" data-app-open="${esc(c.name)}" role="button" tabindex="0">${appGlyph(14)}<span class="qn"><b>${esc(c.title)}</b><span class="qg">${esc(c.name)} · v${esc(String(c.version))}</span></span><span class="w">${c.runs.length} run${c.runs.length === 1 ? '' : 's'}</span></div>`).join('')}</div>`;
     }
-    h += `<div class="legend" aria-label="Legend" style="top:${LEGEND_T}px">
-      <span><span class="tl-legend-live"></span>Live World episode</span>
-      <span>${gl('square', 'var(--sub)', 10)}World episode / step</span>
-      <span>${mergeGlyph(11, true)}GitHub merge</span>
-      <span><span class="nb inl">1</span>your decisions</span>
-      <span><span style="width:14px;height:14px;border-radius:7px;box-shadow:0 0 0 4px var(--halo)"></span>connected to the step you point at</span>
-      <span><span style="width:18px;border-top:2px dotted var(--read)"></span>read</span>
-      <span><span class="bub inl">4</span>several records · click to open up</span>
-      ${T.ranLinks ? `<span data-tip="k:An episode does not record its app yet; the run is matched from its task naming the app."><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran as <i>· matched by app name</i></span>`
-        : '<span class="off"><span style="width:18px;border-top:2px dashed var(--ran)"></span>ran on <i>· not recorded yet</i></span>'}
-    </div>`;
-    $('tl').innerHTML = h;
+    const tlEl = $('tl');
+    if (railCollapsed) tlEl.dataset.railCollapsed = '1';
+    else delete tlEl.dataset.railCollapsed;
+    tlEl.innerHTML = h;
     repaintNow();
     // The plot clips; it must never scroll itself (focus() or scrollIntoView on a node would).
     $('plot').addEventListener('scroll', e => { e.target.scrollTop = 0; e.target.scrollLeft = 0; });
@@ -5703,11 +5976,12 @@
       <button type="button" class="phone-view" id="activity-back">← Timeline</button>
       <div class="now-overview"><div class="now-clock"><div class="nh">Now</div><div style="font-size:15px;font-weight:700">${T.nowKnown ? DOW[now.getUTCDay()] + ' ' + dayOf(now) + ' · ' + hm(now) : 'Time unavailable'}</div></div>
       <div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:var(--ok)">${healthy ? 'Healthy' : esc(ne.health)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(ne.checked)}</span></div>
+      ${refusedReposHTML(D.repos, ne.health)}
       ${serviceLineHTML(ne.service)}
       <div class="nl sub" data-live>${esc(liveStatus(live))}</div>
       ${poll.note ? `<div class="nl sub" data-poll style="color:var(--you)">${esc(poll.note)}</div>` : ''}
       </div>
-      ${sourcesHTML(D.repos)}
+      ${sourcesHTML(D.repos, ne.checked)}
       ${today}
       ${activity}
       ${decidedHTML(REQS, decidedAll)}
@@ -5777,7 +6051,10 @@
       const elev = T.activityElevationOf(n, { live: isLiveNode, attention: aState === 'blocked' });
       const stateAttr = aState ? ` data-agent-state="${aState}"` : '';
       const blockedAttr = aState === 'blocked' && bReason ? ` data-blocked-reason="${esc(bReason)}"` : '';
-      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}${aState === 'blocked' ? ' is-blocked-ep' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}" data-elevation="${elev.level}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${stateAttr}${blockedAttr}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span></button>`;
+      const isWorldAudited = Boolean(opened || n.episode || worldMerge);
+      const hasDecision = Boolean(n.badge || n.run?.decisions?.length);
+      const worldSeal = isWorldAudited ? '<span class="node-world-seal" aria-hidden="true">λ</span>' : '';
+      h += `<button type="button" class="node${shared ? ' sh' : ''}${isLiveNode ? ' is-live-ep' : ''}${aState === 'blocked' ? ' is-blocked-ep' : ''}${isWorldAudited ? ' is-world-audited' : ''}" data-id="${id}" data-state="${esc(id)}" data-record-kind="${record}" data-elevation="${elev.level}"${opened ? ` data-open="${esc(n.open?.state || '')}"` : ''}${stateAttr}${blockedAttr}${isLiveNode ? ' data-session-live="1"' : ''}${worldMerge ? ' data-world-merge="1"' : ''}${isWorldAudited ? ' data-world-audited="1"' : ''}${hasDecision ? ' data-has-decision="1"' : ''} data-tip="node:${id}" style="left:${x}px;top:${y}px" aria-label="${esc(nameOf(n.lane) + ', ' + what + (n.rel ? ', ' + n.rel : '') + (n.badge ? ', ' + n.badge + ' of your decisions' : ''))}"><span class="halo">${inner}</span>${worldSeal}</button>`;
       if (n.badge > 0) h += `<div class="nb" style="left:${x + 6}px;top:${y - 19}px">${n.badge}</div>`;
       if (LABELED.has(id) || aState === 'blocked') {
         const pill = opened ? agentStatePillHTML(aState, bReason) : '';
@@ -6076,7 +6353,7 @@
     for (const [t, f] of tickTimes(864e5)) {
       const x = MX(f), d = new Date(t);
       h += `<div class="mday" style="left:${x}px"></div>`;
-      if (headRibbon.hidden || (x - lastDateX >= 36 && x + 36 <= miniWidth)) {
+      if (x - lastDateX >= 48 && x + 48 <= miniWidth) {
         h += `<div class="mdl" style="left:${x + 3}px">${d.getUTCDate()} ${MON[d.getUTCMonth()]}</div>`;
         lastDateX = x;
       }
@@ -6443,6 +6720,24 @@
     section.hidden = !links.childNodes.length;
     const history = section.closest('[data-finish-history-only]');
     if (history) history.hidden = section.hidden;
+    const frontEl = $('front');
+    if (frontEl && F) {
+      const lifecycle = episodeLifecyclePill(F, rows);
+      const pillEl = frontEl.querySelector('[data-lifecycle-state]');
+      if (pillEl) {
+        pillEl.className = `lifecycle-pill ${lifecycle.cls}`;
+        pillEl.dataset.lifecycleState = lifecycle.state;
+        pillEl.textContent = lifecycle.label;
+      }
+      const primarySlot = frontEl.querySelector('[data-ep-primary-slot]');
+      if (primarySlot) {
+        const aState = agentStateOf(F);
+        const isWorking = aState === 'working';
+        const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
+        const finishBoxRendered = !section.hidden && !rows.length && links.childNodes.length > 0;
+        primarySlot.innerHTML = episodePrimaryActionHTML(F, rows, { finishBoxRendered, isWorking, finishHint });
+      }
+    }
   }
 
   async function showFinishRequests(retry = false) {
@@ -7060,6 +7355,31 @@
       renderHeadFilterButtons();
       if (camera.active) camera.update();
     });
+    const viewToggle = document.createElement('div');
+    viewToggle.id = 'head-view-toggle';
+    viewToggle.className = 'head-view-toggle';
+    viewToggle.setAttribute('role', 'group');
+    viewToggle.setAttribute('aria-label', 'Heads view projection');
+    const syncViewToggle = () => {
+      const mode = typeof WorldHeadCamera !== 'undefined' && WorldHeadCamera.loadViewMode ? WorldHeadCamera.loadViewMode() : 'plane';
+      const hs = $('head-space');
+      if (hs) hs.dataset.headView = mode;
+      camera.setViewMode?.(mode);
+      viewToggle.innerHTML = [
+        ['plane', 'Plane'],
+        ['cylinder', 'Cylinder'],
+      ].map(([val, label]) =>
+        `<button type="button" data-head-view-btn="${val}" aria-pressed="${mode === val}">${label}</button>`
+      ).join('');
+    };
+    viewToggle.addEventListener('click', event => {
+      const btn = event.target.closest('[data-head-view-btn]');
+      if (!btn) return;
+      event.stopPropagation();
+      const nextMode = btn.dataset.headViewBtn === 'cylinder' ? 'cylinder' : 'plane';
+      WorldHeadCamera?.saveViewMode?.(nextMode);
+      syncViewToggle();
+    });
     const dock = document.createElement('div');
     dock.id = 'head-apps-dock';
     dock.className = 'head-apps-dock';
@@ -7067,7 +7387,9 @@
     dock.hidden = true;
     toolbar.insertBefore(triage, statusDetail);
     toolbar.insertBefore(filters, statusDetail);
+    toolbar.insertBefore(viewToggle, statusDetail);
     toolbar.insertBefore(dock, statusDetail);
+    syncViewToggle();
     renderHeadFilterButtons();
   }
 
@@ -7172,6 +7494,7 @@
   function repaintNow() {
     if (!T) return;
     updateWaitingBar();
+    updateDecisionsChip();
     const slot = toolbar.hidden ? $('timeline-now') : statusDetail;
     if (!slot) return;
     const focused = slot.contains(document.activeElement) && document.activeElement;
@@ -7851,6 +8174,35 @@
     const qb = e.target.closest('[data-quiet]');
     if (qb) { const l = [...document.querySelectorAll('[data-quiet-list]')].find(x => x.dataset.quietList === qb.dataset.quiet); if (l) { l.hidden = !l.hidden; qb.setAttribute('aria-expanded', String(!l.hidden)); } return; }
     if (e.target.closest('#decided-all')) { decidedAll = !decidedAll; return repaintNow(); }
+    const decEp = e.target.closest('[data-decided-episode]');
+    if (decEp) { e.stopPropagation(); return jumpToDecidedEpisode(decEp.dataset.decidedEpisode); }
+    const fixRef = e.target.closest('[data-fix-refused-repo]');
+    if (fixRef) {
+      e.stopPropagation();
+      const repoId = fixRef.dataset.fixRefusedRepo || '';
+      const cause = fixRef.dataset.fixRefusedCause || 'refused';
+      window.WorldComposer?.open?.({
+        mode: 'preset',
+        task: `Diagnose and fix refused surface-follow repo ${repoId}: ${cause}`,
+      });
+      return;
+    }
+    if (e.target.closest('#decisions-btn')) { e.stopPropagation(); return jumpToDecisionNode(); }
+    if (e.target.closest('#rail-toggle')) { e.stopPropagation(); return setRailCollapsed(!railCollapsed); }
+    const legBtn = e.target.closest('#legend-btn');
+    if (legBtn) {
+      e.stopPropagation();
+      const pop = $('legend-pop');
+      if (pop) {
+        pop.hidden = !pop.hidden;
+        legBtn.setAttribute('aria-expanded', String(!pop.hidden));
+      }
+      return;
+    }
+    if (!e.target.closest('.legend-wrap')) {
+      const pop = $('legend-pop'), lb = $('legend-btn');
+      if (pop && !pop.hidden) { pop.hidden = true; lb?.setAttribute('aria-expanded', 'false'); }
+    }
     if (e.target.closest('#notify-me')) return askNotify();
     const lab = e.target.closest('.lhead');
     if (lab) { const key = lab.dataset.lane, s = lastState(key); return s ? (LANES[key]?.apps ? open(s.id) : openState(key, s.id)) : say(`${nameOf(key)} has no states yet`); }

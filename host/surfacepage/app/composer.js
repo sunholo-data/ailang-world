@@ -900,6 +900,24 @@
     previewCard.className = 'draft-preview-card';
     previewCard.setAttribute('aria-label', 'Launch configuration preview');
 
+    // 4b. Collapsible Extensions (MCP Connectors) checkbox list
+    const selectedConnectors = new Set();
+    const extensionsBox = doc.createElement('details');
+    extensionsBox.id = 'draft-extensions';
+    extensionsBox.className = 'draft-extensions';
+    extensionsBox.hidden = true;
+    const extensionsSummary = doc.createElement('summary');
+    extensionsSummary.className = 'draft-extensions-summary';
+    const extensionsTitle = text('span', 'Extensions (MCP Connectors)');
+    const extensionsCount = doc.createElement('span');
+    extensionsCount.id = 'draft-extensions-count';
+    extensionsCount.className = 'draft-extensions-count';
+    extensionsSummary.append(extensionsTitle, extensionsCount);
+    const extensionsList = doc.createElement('div');
+    extensionsList.id = 'draft-extensions-list';
+    extensionsList.className = 'draft-extensions-list';
+    extensionsBox.append(extensionsSummary, extensionsList);
+
     if (form) {
       if (form.firstChild) {
         form.insertBefore(assistantStrip, form.firstChild);
@@ -938,6 +956,7 @@
       } else {
         boundarySection.append(previewCard);
       }
+      boundarySection.append(extensionsBox);
     }
 
     // ---------- Configuration summary & Readback ----------
@@ -1204,6 +1223,62 @@
       }
 
       assistantStrip.append(metaRow);
+      renderExtensions();
+    }
+
+    function renderExtensions() {
+      extensionsList.replaceChildren();
+      const dirConnectors = Array.isArray(liveDirectory?.connectors) ? liveDirectory.connectors : [];
+      if (!dirConnectors.length) {
+        extensionsBox.hidden = true;
+        return;
+      }
+      extensionsBox.hidden = false;
+      const syncCount = () => {
+        extensionsCount.textContent = selectedConnectors.size > 0
+          ? `${selectedConnectors.size} selected`
+          : `${dirConnectors.length} available`;
+      };
+      syncCount();
+      for (const c of dirConnectors) {
+        if (!c || !c.name) continue;
+        const row = doc.createElement('label');
+        row.className = 'draft-ext-row';
+        row.dataset.connectorRow = c.name;
+
+        const cb = doc.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'draft-ext-check';
+        cb.dataset.connectorName = c.name;
+        cb.checked = selectedConnectors.has(c.name);
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedConnectors.add(c.name);
+          else selectedConnectors.delete(c.name);
+          syncCount();
+          renderPreviewCard();
+        });
+
+        const info = doc.createElement('span');
+        info.className = 'draft-ext-info';
+        const nameEl = text('span', c.name);
+        nameEl.className = 'draft-ext-name mono';
+        info.append(nameEl);
+
+        const toolNames = Array.isArray(c.tools)
+          ? c.tools.map(t => (typeof t === 'string' ? t : (t && t.name) || '')).filter(Boolean)
+          : [];
+        const toolsText = toolNames.length
+          ? toolNames.join(', ')
+          : (c.description || (typeof c.tool_count === 'number' && c.tool_count > 0 ? `${c.tool_count} tools` : ''));
+        if (toolsText) {
+          const toolsEl = text('span', toolsText);
+          toolsEl.className = 'draft-ext-tools';
+          info.append(toolsEl);
+        }
+
+        row.append(cb, info);
+        extensionsList.append(row);
+      }
     }
 
     function renderAssistantIntentBanner(intent) {
@@ -1955,6 +2030,7 @@
           preset: preset.name,
           task: promptText,
         };
+        if (selectedConnectors.size > 0) payload.connectors = [...selectedConnectors];
         const selectedAgent = effectiveLaunchAgent();
         const selectedModel = effectiveLaunchModel();
         if (selectedAgent) payload.agent = selectedAgent;
@@ -2134,6 +2210,7 @@
         this.open({ mode: 'preset' });
       },
       getSummary: currentSummary,
+      getSelectedConnectors: () => [...selectedConnectors],
     };
 
     if (win) {

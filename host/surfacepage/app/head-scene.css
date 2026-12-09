@@ -400,14 +400,24 @@
 /* ---------- Per-project main-thread prominence in #heads ---------- */
 .hc-repo-bands {
   position: absolute;
-  inset: 0;
-  z-index: 2;
+  top: 8px;
+  left: 16px;
+  right: 16px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px 4px;
   pointer-events: none;
 }
 .hc-repo-bands[hidden] { display: none; }
 .hc-repo-band {
-  position: absolute;
-  transform: translateX(-50%);
+  position: relative;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -430,7 +440,157 @@
 .hc-repo-band:focus-visible {
   border-color: var(--hc-repo-accent, var(--ink));
   box-shadow: var(--shadow-md);
-  transform: translateX(-50%) translateY(-1px);
+  transform: translateY(-1px);
+}
+.hc-repo-live {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #059669;
+  font: 700 9.5px/1.2 var(--mono);
+}
+.hc-scene[data-view-mode="cylinder"] .hc-scroll,
+.hc-scene[data-view-mode="cylinder"] .hc-graph,
+.hc-scene[data-view-mode="cylinder"] .hc-time-axis,
+.hc-scene[data-view-mode="cylinder"] .hc-inspection {
+  visibility: hidden;
+  pointer-events: none;
+}
+.hc-cylinder {
+  position: absolute;
+  inset: 46px 0 46px 0;
+  z-index: 4;
+  overflow: hidden;
+  user-select: none;
+  cursor: grab;
+}
+.hc-cylinder:active { cursor: grabbing; }
+.hc-cylinder[hidden] { display: none; }
+.hc-cyl-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--inkSub, var(--sub));
+  pointer-events: none;
+}
+.hc-cyl-ring-label {
+  fill: var(--inkSub, var(--sub));
+  font: 600 10px/1 var(--mono);
+  opacity: 0.55;
+}
+.hc-cyl-nodes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hc-cyl-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 240px;
+  padding: 8px 11px;
+  border: 1.5px solid color-mix(in srgb, var(--hc-repo-accent, var(--edge)) 60%, var(--cardEdge));
+  border-left: 3.5px solid var(--hc-repo-accent, var(--edge));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--card) 96%, var(--stageBg));
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: opacity 180ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.hc-cyl-card.is-focused.is-primary {
+  width: 290px;
+  border-color: var(--hc-repo-accent, var(--ink));
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--hc-repo-accent, var(--ink)) 22%, transparent);
+}
+.hc-cyl-card.is-wall:hover,
+.hc-cyl-card.is-wall:focus-visible {
+  opacity: 0.82 !important;
+  border-color: var(--hc-repo-accent, var(--ink));
+}
+.hc-cyl-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 10.5px/1.1 var(--font);
+  color: var(--inkSub, var(--sub));
+}
+.hc-cyl-repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-cyl-title {
+  font: 600 12.5px/1.25 var(--font);
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hc-cyl-rel {
+  font: 500 10px/1.1 var(--mono);
+  color: var(--inkSub, var(--sub));
+}
+.hc-cyl-nav {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--cardEdge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 92%, var(--stageBg));
+  box-shadow: var(--shadow-sm);
+  z-index: 5;
+}
+.hc-cyl-step {
+  border: 1px solid var(--colLine);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  width: 24px;
+  height: 24px;
+  font: 700 14px/1 var(--font);
+  cursor: pointer;
+}
+.hc-cyl-step:hover { background: var(--chip); }
+.hc-cyl-focus-label {
+  font: 600 11.5px/1.2 var(--font);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.head-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--colLine);
+  border-radius: 7px;
+  background: var(--chip);
+}
+.head-view-toggle button {
+  border: 0;
+  border-radius: 5px;
+  padding: 3px 9px;
+  background: transparent;
+  color: var(--inkSub, var(--sub));
+  font: 600 11px/1.2 var(--font);
+  cursor: pointer;
+}
+.head-view-toggle button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 .hc-repo-band:focus-visible {
   outline: 2px solid var(--hc-repo-accent, var(--you));
