@@ -611,3 +611,167 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 		t.Fatalf("expected circuit breaker to pause schedule after 2 consecutive zero-session crashes, got paused=%v breaker=%+v", rec.Paused, rec.Breaker)
 	}
 }
+
+func TestSchedulerTickPauseUntilFinished(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+	ctx := boundedTestContext(t)
+
+	// Configure a workspace root so worktree existence can be checked.
+	worktreesRoot := t.TempDir()
+	a.d.cfg.WorkspaceRoot = worktreesRoot
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launched = append(launched, req)
+		return nil
+	}
+
+	mintExpiredSession := func(credHexChar, epID string, createdAt, expiresAt time.Time) {
+		t.Helper()
+		wr, err := store.OpenCredentials(a.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.MintSession(ctx, store.SessionRow{
+			CredentialID: strings.Repeat(credHexChar, 64),
+			EpisodeID:    epID,
+			GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+			CreatedAt:    createdAt.Unix(),
+			ExpiresAt:    expiresAt.Unix(),
+		}); err != nil {
+			_ = wr.Close()
+			t.Fatal(err)
+		}
+		_ = wr.Close()
+	}
+
+	// 1. Default (pause_until_finished: false): keeps existing behavior even when worktree exists.
+	defaultSpec := approval.ScheduleSpec{
+		Schema:             approval.ScheduleSchema,
+		ID:                 "default-loop",
+		Name:               "Default Loop",
+		Preset:             "demo-preset",
+		PresetSHA256:       presetSHA,
+		Task:               "Run check",
+		TriggerKind:        approval.TriggerInterval,
+		EverySeconds:       600,
+		PauseUntilFinished: false,
+	}
+	if _, err := a.d.schedules.Upsert(defaultSpec, base); err != nil {
+		t.Fatal(err)
+	}
+	const defaultEp = "sched-20261209t010000z-aaaaaaaa"
+	if err := os.MkdirAll(filepath.Join(worktreesRoot, defaultEp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordStart("default-loop", defaultEp, base); err != nil {
+		t.Fatal(err)
+	}
+	mintExpiredSession("a", defaultEp, base, base.Add(2*time.Minute))
+
+	// At base+20m, default-loop reconciles as ok and immediately fires again (no awaiting_review_episode).
+	a.d.runSchedulerTick(ctx, base.Add(20*time.Minute))
+	recDefault, _ := a.d.schedules.Get("default-loop")
+	if recDefault.AwaitingReviewEpisode != "" {
+		t.Fatalf("default-loop AwaitingReviewEpisode = %q, want empty", recDefault.AwaitingReviewEpisode)
+	}
+	if len(launched) != 1 {
+		t.Fatalf("default-loop launched = %d, want 1", len(launched))
+	}
+	// Remove default-loop so subsequent assertions focus purely on guarded-loop.
+	if err := a.d.schedules.Remove("default-loop"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. pause_until_finished: true sets awaiting_review_episode after dirty OutcomeOK run,
+	// skips subsequent due ticks while worktree exists, exposes it in GET /surface/schedules.json,
+	// and automatically clears & resumes once the worktree is removed.
+	guardedSpec := approval.ScheduleSpec{
+		Schema:             approval.ScheduleSchema,
+		ID:                 "guarded-loop",
+		Name:               "Guarded Mission Loop",
+		Preset:             "demo-preset",
+		PresetSHA256:       presetSHA,
+		Task:               "Work top mission item",
+		TriggerKind:        approval.TriggerInterval,
+		EverySeconds:       600,
+		PauseUntilFinished: true,
+	}
+	if _, err := a.d.schedules.Upsert(guardedSpec, base); err != nil {
+		t.Fatal(err)
+	}
+	const ep1 = "sched-20261209t020000z-bbbbbbbb"
+	ep1Dir := filepath.Join(worktreesRoot, ep1)
+	if err := os.MkdirAll(ep1Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordStart("guarded-loop", ep1, base); err != nil {
+		t.Fatal(err)
+	}
+	mintExpiredSession("b", ep1, base, base.Add(2*time.Minute))
+
+	// Tick 1 at base+20m (past due): reconciles ep1 as ok, sets AwaitingReviewEpisode=ep1, skips launch!
+	a.d.runSchedulerTick(ctx, base.Add(20*time.Minute))
+	recGuarded, _ := a.d.schedules.Get("guarded-loop")
+	if recGuarded.ActiveEpisode != "" || recGuarded.LastOutcome != schedule.OutcomeOK {
+		t.Fatalf("expected guarded-loop reconciled ok, got %+v", recGuarded)
+	}
+	if recGuarded.AwaitingReviewEpisode != ep1 {
+		t.Fatalf("AwaitingReviewEpisode = %q, want %q", recGuarded.AwaitingReviewEpisode, ep1)
+	}
+	if len(launched) != 1 {
+		t.Fatalf("guarded-loop must not launch while awaiting review; launched = %d, want 1", len(launched))
+	}
+
+	// GET /surface/schedules.json exposes awaiting_review_episode and pause_until_finished.
+	getRec := getSurfaceSchedules(a)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET schedules status = %d, want 200", getRec.Code)
+	}
+	var resp surfaceSchedulesResponse
+	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Schedules) != 1 || resp.Schedules[0].AwaitingReviewEpisode != ep1 || !resp.Schedules[0].Spec.PauseUntilFinished {
+		t.Fatalf("GET schedules response mismatch: %+v", resp.Schedules)
+	}
+
+	// Tick 2 at base+40m (still due, worktree still exists): still skipped.
+	a.d.runSchedulerTick(ctx, base.Add(40*time.Minute))
+	if len(launched) != 1 {
+		t.Fatalf("guarded-loop must remain paused while worktree exists; launched = %d, want 1", len(launched))
+	}
+
+	// Remove the worktree directory -> next tick automatically clears AwaitingReviewEpisode and launches!
+	if err := os.RemoveAll(ep1Dir); err != nil {
+		t.Fatal(err)
+	}
+	a.d.runSchedulerTick(ctx, base.Add(60*time.Minute))
+	if len(launched) != 2 {
+		t.Fatalf("guarded-loop should resume and launch after worktree removal; launched = %d, want 2", len(launched))
+	}
+	recAfterResume, _ := a.d.schedules.Get("guarded-loop")
+	if recAfterResume.AwaitingReviewEpisode != "" || recAfterResume.ActiveEpisode == "" {
+		t.Fatalf("expected cleared AwaitingReviewEpisode and new ActiveEpisode, got %+v", recAfterResume)
+	}
+
+	// 3. Operator resume via POST /surface/schedules clears AwaitingReviewEpisode even if worktree still exists.
+	const ep2 = "sched-20261209t030000z-cccccccc"
+	ep2Dir := filepath.Join(worktreesRoot, ep2)
+	if err := os.MkdirAll(ep2Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.schedules.SetAwaitingReview("guarded-loop", ep2, base.Add(65*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	recResume := postSurfaceSchedules(a, []byte(`{"v":1,"action":"resume","id":"guarded-loop"}`))
+	if recResume.Code != http.StatusOK {
+		t.Fatalf("resume status = %d, want 200; body=%s", recResume.Code, recResume.Body.String())
+	}
+	recCleared, _ := a.d.schedules.Get("guarded-loop")
+	if recCleared.AwaitingReviewEpisode != "" {
+		t.Fatalf("expected operator resume to clear AwaitingReviewEpisode, got %q", recCleared.AwaitingReviewEpisode)
+	}
+}

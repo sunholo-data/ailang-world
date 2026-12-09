@@ -19,6 +19,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/surface"
 )
 
 const (
@@ -34,8 +35,9 @@ type surfaceScheduleItem struct {
 	Paused        bool                         `json:"paused"`
 	PauseReason   string                       `json:"pause_reason,omitempty"`
 	Breaker       approval.CircuitBreakerState `json:"breaker"`
-	ActiveEpisode string                       `json:"active_episode,omitempty"`
-	LastRunAtUnix int64                        `json:"last_run_at_unix,omitempty"`
+	ActiveEpisode         string                       `json:"active_episode,omitempty"`
+	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
+	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
 	LastOutcome   string                       `json:"last_outcome,omitempty"`
 	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
 	Usage         approval.QuotaUsage          `json:"usage"`
@@ -340,6 +342,99 @@ func (d *Daemon) spawnScheduledEpisode(spec approval.ScheduleSpec, now time.Time
 	return episodeID, taskPath, nil
 }
 
+func (d *Daemon) episodeWorktreeDir(episodeID string) string {
+	if d == nil || episodeID == "" || !surface.EpisodeGrammar.MatchString(episodeID) {
+		return ""
+	}
+	root := strings.TrimSpace(d.workspace.root)
+	if root == "" {
+		root = strings.TrimSpace(d.cfg.WorkspaceRoot)
+	}
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, episodeID)
+}
+
+func (d *Daemon) isEpisodeFinished(ctx context.Context, episodeID string) bool {
+	if d == nil || d.store == nil || episodeID == "" {
+		return false
+	}
+	readCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := readCtx.Deadline(); !hasDeadline {
+		deadline := d.readDeadline
+		if deadline <= 0 {
+			deadline = readDeadline
+		}
+		readCtx, cancel = context.WithTimeout(readCtx, deadline)
+		defer cancel()
+	}
+	fin, err := d.readEpisodeFinish(readCtx, episodeID)
+	return err == nil && fin != nil
+}
+
+// isEpisodeFinishedOrCleaned reports whether an episode previously flagged as
+// awaiting review has been recorded as finished in the store or had its
+// worktree directory removed from disk.
+func (d *Daemon) isEpisodeFinishedOrCleaned(ctx context.Context, episodeID string) bool {
+	if episodeID == "" {
+		return true
+	}
+	if d.isEpisodeFinished(ctx, episodeID) {
+		return true
+	}
+	if wtDir := d.episodeWorktreeDir(episodeID); wtDir != "" {
+		if _, err := os.Stat(wtDir); errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+// episodeHasPendingReview reports whether a completed scheduled episode
+// produced changes (or left an uncleaned worktree on disk) that have not yet
+// been finished by an operator.
+func (d *Daemon) episodeHasPendingReview(ctx context.Context, episodeID string) bool {
+	if d == nil || episodeID == "" {
+		return false
+	}
+	if d.isEpisodeFinished(ctx, episodeID) {
+		return false
+	}
+	hasWrites := false
+	if d.intents != nil && d.reads != nil {
+		readCtx := ctx
+		var cancel context.CancelFunc
+		if _, hasDeadline := readCtx.Deadline(); !hasDeadline {
+			deadline := d.readDeadline
+			if deadline <= 0 {
+				deadline = readDeadline
+			}
+			readCtx, cancel = context.WithTimeout(readCtx, deadline)
+			defer cancel()
+		}
+		if rep, found, err := d.episodeReport(readCtx, episodeID); err == nil && found {
+			if rep.Finish != nil {
+				return false
+			}
+			if len(rep.Writes.Written) > 0 || len(rep.Writes.Produced) > 0 {
+				hasWrites = true
+			}
+		}
+	}
+	if wtDir := d.episodeWorktreeDir(episodeID); wtDir != "" {
+		info, err := os.Stat(wtDir)
+		if err != nil {
+			return false
+		}
+		if info.IsDir() {
+			return true
+		}
+	}
+	return hasWrites
+}
+
 // runSchedulerTick reconciles finished scheduled episodes and launches any due
 // schedules whose standing allowance, quotas, and circuit breaker permit execution.
 func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
@@ -367,10 +462,25 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if everMinted {
 					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
+					if rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode) {
+						if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, finishedEpisode, nowUTC); err == nil {
+							rec = updated
+						}
+					}
 				} else {
 					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, false, 0, "episode launch failed before session mint (check launch log)", nowUTC)
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeFailed)
 				}
+			}
+		}
+
+		if rec.AwaitingReviewEpisode != "" {
+			if d.isEpisodeFinishedOrCleaned(ctx, rec.AwaitingReviewEpisode) {
+				if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
+					rec = updated
+				}
+			} else {
+				continue
 			}
 		}
 
@@ -399,8 +509,9 @@ func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, n
 		Paused:        rec.Paused,
 		PauseReason:   rec.PauseReason,
 		Breaker:       rec.Breaker,
-		ActiveEpisode: rec.ActiveEpisode,
-		LastRunAtUnix: rec.LastRunAtUnix,
+		ActiveEpisode:         rec.ActiveEpisode,
+		AwaitingReviewEpisode: rec.AwaitingReviewEpisode,
+		LastRunAtUnix:         rec.LastRunAtUnix,
 		LastOutcome:   rec.LastOutcome,
 		NextRunAtUnix: rec.NextRunAtUnix,
 		Usage:         st.Usage(rec.Spec.ID, now),

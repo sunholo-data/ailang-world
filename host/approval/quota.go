@@ -466,8 +466,9 @@ type ScheduleSpec struct {
 	EventSource     string               `json:"event_source,omitempty"`
 	Agent           string               `json:"agent,omitempty"`
 	Model           string               `json:"model,omitempty"`
-	AllowAutonomous bool                 `json:"allow_autonomous,omitempty"`
-	Quotas          QuotaPolicy          `json:"quotas,omitempty"`
+	AllowAutonomous    bool                 `json:"allow_autonomous,omitempty"`
+	PauseUntilFinished bool                 `json:"pause_until_finished,omitempty"`
+	Quotas             QuotaPolicy          `json:"quotas,omitempty"`
 	CircuitBreaker  CircuitBreakerPolicy `json:"circuit_breaker,omitempty"`
 	OverlapPolicy   string               `json:"overlap_policy,omitempty"` // "skip" default
 }
