@@ -71,7 +71,16 @@ func (i operatorFinishInputs) baseMatches(ctx context.Context) bool {
 		return false
 	}
 	base, err := i.git.git(ctx, nil, nil, "rev-parse", "--verify", "refs/heads/"+i.manifest.Base.Branch+"^{commit}")
-	return err == nil && strings.TrimSpace(base) == i.manifest.Base.SHA
+	if err == nil && strings.TrimSpace(base) == i.manifest.Base.SHA {
+		return true
+	}
+	if remote := i.report.Start.Remote.Name; remote != "" && !strings.HasPrefix(remote, "-") {
+		rbase, err := i.git.git(ctx, nil, nil, "rev-parse", "--verify", "refs/remotes/"+remote+"/"+i.manifest.Base.Branch+"^{commit}")
+		if err == nil && strings.TrimSpace(rbase) == i.manifest.Base.SHA {
+			return true
+		}
+	}
+	return false
 }
 
 func finishManifestForRow(c runnerConfig, row store.OperatorActionRow) (approval.OperatorAction, store.OperatorFinishReview, int64, error) {

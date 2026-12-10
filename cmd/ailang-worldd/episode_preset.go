@@ -203,6 +203,14 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 		if strings.Contains("\n"+list+"\n", "\nbranch refs/heads/"+branch+"\n") {
 			return nil, fmt.Errorf("existing branch %s is checked out in another worktree; choose a free branch", branch)
 		}
+	} else {
+		// When branching a new worktree from base, prefer a freshly fetched
+		// <remote>/<base> if it is strictly ahead of local <base>, without
+		// touching the main checkout's working tree or local branch ref.
+		if fresh, err := worktree.ResolveFreshBase(ctx, git, p.Preset.Repo, p.Preset.Remote, p.Preset.Base); err == nil && fresh.FromRemote {
+			p.BaseSHA = fresh.SHA
+			p.Lag = "from " + p.Preset.Remote + "/" + p.Preset.Base
+		}
 	}
 	sessionFile := filepath.Join(p.Daemon.SessionsDir, ep+".session")
 	taskCopy := filepath.Join(p.Daemon.SessionsDir, ep+".task.md")
@@ -328,7 +336,7 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 	if len(specs) != 0 {
 		return fail(presetRefusal("grants come from preset "+name+" (F7)", "grants and checks are closed", "edit the preset, or drop --preset"))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	input := presetStartInput{
