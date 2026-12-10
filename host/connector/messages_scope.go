@@ -1,0 +1,62 @@
+package connector
+
+import (
+	"fmt"
+	"strings"
+)
+
+func namedMessagesPrefix(cfg *Config, tool, mode string) string {
+	if cfg.Transport == TransportAilangMessages && tool == "send_message" && mode == ModeDraft {
+		return "connector:" + cfg.Name + ":inbox-draft:"
+	}
+	return ""
+}
+
+func (g *Gateway) toolProjectedLocked(name, tool, mode string) bool {
+	if prefix := namedMessagesPrefix(g.connectors[name], tool, mode); prefix != "" {
+		for scope := range g.budgets {
+			if inbox, ok := strings.CutPrefix(scope, prefix); ok && validateMessagesDraftInbox(inbox) == nil {
+				return true
+			}
+		}
+		return false
+	}
+	return g.matchingScopeLocked(name, tool, mode) != ""
+}
+
+// scopeForCall checks the exact budget key. The caller must hold g.mu.
+func (g *Gateway) scopeForCall(cfg *Config, tool, mode string, effectiveArgs map[string]any) (string, bool) {
+	prefix := namedMessagesPrefix(cfg, tool, mode)
+	inbox, _ := effectiveArgs["inbox"].(string)
+	scope := prefix + inbox
+	_, granted := g.budgets[scope]
+	return scope, prefix != "" && granted && InboxGranted(scope[len(prefix):], inbox)
+}
+
+func (g *Gateway) authorizeMessagesDraft(cfg *Config, tool, mode string, args map[string]any) error {
+	inbox, _ := args["inbox"].(string)
+	argsErr := validateMessagesDraftArgs(args)
+	inboxErr := validateMessagesDraftInbox(inbox)
+	sizeErr := validateMessagesDraftSize(args)
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	scope, granted := g.scopeForCall(cfg, tool, mode, args)
+	switch MessagesRefusal(true, argsErr == nil, inboxErr == nil, granted, g.budgets[scope], sizeErr == nil) {
+	case 0:
+		g.budgets[scope]--
+		return nil
+	case 2:
+		return argsErr
+	case 3:
+		return inboxErr
+	case 4:
+		return fmt.Errorf("not granted by session Mcp.Call scopes: %w", MessagesScopeRefused)
+	case 5:
+		return fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+	case 6:
+		return sizeErr
+	default:
+		return MessagesWriteRefused
+	}
+}
