@@ -67,8 +67,7 @@ type Client struct {
 	pendingMu sync.Mutex
 	pending   map[int64]chan rpcMessage
 
-	ctx       context.Context
-	cancel    context.CancelFunc
+	closed    chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
@@ -93,7 +92,6 @@ func NewClient(r io.Reader, w io.Writer, opts Options) *Client {
 		nowFn = time.Now
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
 		r:                r,
 		w:                w,
@@ -103,8 +101,7 @@ func NewClient(r io.Reader, w io.Writer, opts Options) *Client {
 		permissionPolicy: policy,
 		now:              nowFn,
 		pending:          make(map[int64]chan rpcMessage),
-		ctx:              ctx,
-		cancel:           cancel,
+		closed:           make(chan struct{}),
 		done:             make(chan struct{}),
 	}
 	go c.readLoop()
@@ -228,7 +225,7 @@ func (c *Client) Cancel(ctx context.Context, sessionID string) error {
 func (c *Client) Close() error {
 	var closeErr error
 	c.closeOnce.Do(func() {
-		c.cancel()
+		close(c.closed)
 		if closer, ok := c.w.(io.Closer); ok {
 			if err := closer.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 				closeErr = err
@@ -521,7 +518,7 @@ func (c *Client) handleAgentRequest(req rpcMessage) {
 			})
 			return
 		}
-		res := c.permissionPolicy(c.ctx, params)
+		res := c.permissionPolicy(closedContext{done: c.closed}, params)
 		rawRes, err := json.Marshal(res)
 		if err != nil {
 			_ = c.writeMessage(rpcMessage{
@@ -566,3 +563,21 @@ func parseNumericID(raw json.RawMessage) (int64, error) {
 	}
 	return 0, fmt.Errorf("non-numeric rpc id %s", string(raw))
 }
+
+// closedContext is a context.Context whose Done channel closes when Client.Close
+// is called, without introducing a context.Background() root.
+type closedContext struct {
+	done <-chan struct{}
+}
+
+func (closedContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c closedContext) Done() <-chan struct{}     { return c.done }
+func (c closedContext) Err() error {
+	select {
+	case <-c.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+func (closedContext) Value(any) any { return nil }
