@@ -256,6 +256,8 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	sessionsDir := fs.String("sessions-dir", defaultSessionsDir(), "where the session file and the MCP config are written")
 	addr := fs.String("addr", defaultServiceBind(), "the serving daemon, host:port")
 	ephemeralContainer := fs.Bool("ephemeral-container", false, "unattended single-episode container mint (Linux-only, gated by container fence)")
+	acpFlag := fs.Bool("acp", false, "launch headless via Agent Client Protocol (ACP) over stdio; requires --launch")
+	acpCmd := fs.String("acp-cmd", "", "explicit ACP harness command (implies --acp); requires --launch")
 	if episodeFlagSetSeen != nil {
 		episodeFlagSetSeen(fs)
 	}
@@ -279,6 +281,7 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 		return exitUsage
 	}
 
+	useACP := *acpFlag || strings.TrimSpace(*acpCmd) != ""
 	resumeSet := false
 	fs.Visit(func(f *flag.Flag) { resumeSet = resumeSet || f.Name == "resume" })
 	if *ephemeralContainer {
@@ -289,8 +292,8 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 			return fail("--ephemeral-container cannot be combined with --resume")
 		case *fromAllowance:
 			return fail("--ephemeral-container cannot be combined with --from-allowance")
-		case *launch || *headless || *interactive:
-			return fail("--ephemeral-container cannot be combined with --launch, --headless, or --interactive")
+		case *launch || *headless || *interactive || useACP:
+			return fail("--ephemeral-container cannot be combined with --launch, --headless, --interactive, or --acp")
 		}
 		credPath := *credsDB
 		if credPath == "" {
@@ -316,6 +319,8 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 			return fail("--request cannot be combined with --headless: %s; fix: drop --headless", why)
 		case *interactive:
 			return fail("--request cannot be combined with --interactive: %s; fix: drop --interactive", why)
+		case useACP:
+			return fail("--request cannot be combined with --acp: %s; fix: drop --acp", why)
 		case *preset != "" && *preset != "se-tools":
 			return fail("--request cannot be combined with a launch preset (--preset %s): %s; fix: use --grant or --preset se-tools", *preset, why)
 		}
@@ -326,14 +331,20 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	if *headless && *interactive {
 		return fail("%v", presetRefusal("--headless and --interactive are mutually exclusive", "choose one launch mode", "drop --headless or --interactive"))
 	}
+	if useACP && *interactive {
+		return fail("%v", presetRefusal("--acp and --interactive are mutually exclusive", "ACP launches run headless over stdio", "drop --acp or --interactive"))
+	}
 	if *headless && !*launch {
 		return fail("%v", presetRefusal("--headless requires --launch on episode start", "headless selects a launch mode", "add --launch with a launch preset"))
+	}
+	if useACP && !*launch {
+		return fail("%v", presetRefusal("--acp requires --launch on episode start", "ACP selects a launch protocol", "add --launch with a launch preset"))
 	}
 	if *interactive && !*launch {
 		return fail("%v", presetRefusal("--interactive requires --launch on episode start", "interactive selects a launch mode", "add --launch with a launch preset"))
 	}
-	if (*launch || *headless || *interactive) && (*preset == "" || *preset == "se-tools") {
-		return fail("%v", presetRefusal("--launch, --headless, and --interactive require a launch preset", "the launch settings and task must be pinned", "use --preset <name>"))
+	if (*launch || *headless || *interactive || useACP) && (*preset == "" || *preset == "se-tools") {
+		return fail("%v", presetRefusal("--launch, --headless, --interactive, and --acp require a launch preset", "the launch settings and task must be pinned", "use --preset <name>"))
 	}
 
 	if *fromAllowance && (*preset == "" || *preset == "se-tools") {

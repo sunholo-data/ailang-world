@@ -59,6 +59,8 @@ type presetStartInput struct {
 	episodes                         []string
 	workspaceRoot, hostsDir          string
 	launching, headless, interactive bool
+	acp                              bool
+	acpCmd                           string
 	overrides                        []presetStartOverride
 	readTask                         func() (source string, data []byte, err error)
 }
@@ -94,10 +96,15 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 			return nil, errors.New("app starts use the published launch settings")
 		}
 	}
+	acpOpts := acpLaunchOptions{enabled: input.acp, cmd: input.acpCmd}
+	useACP := acpOpts.active(p.Preset)
 	var mode string
 	var wall time.Duration
 	if input.launching {
-		mode, wall, err = launchMode(p.Preset, input.headless, input.interactive)
+		if useACP && input.interactive {
+			return nil, errors.New("--acp and --interactive are mutually exclusive")
+		}
+		mode, wall, err = launchMode(p.Preset, input.headless || useACP, input.interactive)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +158,11 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 	}
 	var binary string
 	if input.launching {
-		binary, err = launchBinary(agent)
+		if useACP {
+			binary, _, err = resolveACPCommand(agent, input.acpCmd)
+		} else {
+			binary, err = launchBinary(agent)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +229,7 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 	if agent == "claude" {
 		mcp = filepath.Join(p.Daemon.SessionsDir, ep+".mcp.json")
 	}
-	if mode == "interactive" {
+	if mode == "interactive" || useACP {
 		mcp = ""
 	}
 	for _, path := range []string{sessionFile, taskCopy, mcp} {
@@ -343,6 +354,8 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 		episodes: pos, workspaceRoot: defaultWorldPaths().workspaceRoot, hostsDir: fs.Lookup("hosts-dir").Value.String(),
 		launching: fs.Lookup("launch").Value.String() == "true", headless: fs.Lookup("headless").Value.String() == "true",
 		interactive: fs.Lookup("interactive").Value.String() == "true",
+		acp:         fs.Lookup("acp").Value.String() == "true",
+		acpCmd:      fs.Lookup("acp-cmd").Value.String(),
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -402,7 +415,7 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 		return code
 	}
 	if input.launching {
-		return launchEpisode(ep, name, dir, input.headless, input.interactive, out, errOut, effectLock, input.hostsDir)
+		return launchEpisode(ep, name, dir, input.headless, input.interactive, out, errOut, effectLock, input.hostsDir, acpLaunchOptions{enabled: input.acp, cmd: input.acpCmd})
 	}
 	taskPath := ""
 	if taskRecord != nil {

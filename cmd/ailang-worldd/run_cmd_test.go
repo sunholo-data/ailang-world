@@ -119,7 +119,30 @@ func TestRunWrapperBuildsEpisodeStartArgs(t *testing.T) {
 		t.Fatalf("cwd claude args = %q, want %q", gotArgs, wantClaude)
 	}
 
-	// 5. Refusals: unrelated dir with no preset, --headless without task, both --task and inline text, --interactive + --headless.
+	// 5. `--acp` and `--acp-cmd` forward cleanly in headless mode.
+	gotArgs = nil
+	out.Reset()
+	errOut.Reset()
+	if rc := runWrapper([]string{"--presets-dir", presetsDir, "--acp", "docparse", "fix", "acp"}, &out, &errOut, sessionEnv{}); rc != exitOK {
+		t.Fatalf("acp run failed rc=%d stderr=%s", rc, errOut.String())
+	}
+	wantACPPrefix := []string{"--preset", "docparse", "--launch", "--headless", "--acp", "--from-allowance", "--task"}
+	if len(gotArgs) < len(wantACPPrefix) || !reflect.DeepEqual(gotArgs[:len(wantACPPrefix)], wantACPPrefix) {
+		t.Fatalf("acp args = %q, want prefix %q", gotArgs, wantACPPrefix)
+	}
+
+	gotArgs = nil
+	out.Reset()
+	errOut.Reset()
+	if rc := runWrapper([]string{"--presets-dir", presetsDir, "--acp-cmd", "/bin/my-acp --stdio", "docparse", "fix", "cmd"}, &out, &errOut, sessionEnv{}); rc != exitOK {
+		t.Fatalf("acp-cmd run failed rc=%d stderr=%s", rc, errOut.String())
+	}
+	wantACPCmdPrefix := []string{"--preset", "docparse", "--launch", "--headless", "--acp-cmd", "/bin/my-acp --stdio", "--from-allowance", "--task"}
+	if len(gotArgs) < len(wantACPCmdPrefix) || !reflect.DeepEqual(gotArgs[:len(wantACPCmdPrefix)], wantACPCmdPrefix) {
+		t.Fatalf("acp-cmd args = %q, want prefix %q", gotArgs, wantACPCmdPrefix)
+	}
+
+	// 6. Refusals: unrelated dir with no preset, --headless without task, both --task and inline text, --interactive + --headless, --acp + --interactive, --acp without task.
 	runGetwdFunc = func() (string, error) { return repoOther, nil }
 	for _, tc := range []struct {
 		name string
@@ -128,8 +151,10 @@ func TestRunWrapperBuildsEpisodeStartArgs(t *testing.T) {
 	}{
 		{"no preset in unrelated dir", []string{"--presets-dir", presetsDir}, "no launch preset"},
 		{"headless without task", []string{"--presets-dir", presetsDir, "docparse", "--headless"}, "headless run requires a task"},
+		{"acp without task", []string{"--presets-dir", presetsDir, "docparse", "--acp"}, "headless run requires a task"},
 		{"both task and inline", []string{"--presets-dir", presetsDir, "docparse", "--task", "/tmp/x.md", "inline"}, "cannot pass both --task"},
 		{"interactive and headless", []string{"--presets-dir", presetsDir, "docparse", "--interactive", "--headless"}, "mutually exclusive"},
+		{"acp and interactive", []string{"--presets-dir", presetsDir, "docparse", "--acp", "--interactive"}, "mutually exclusive"},
 	} {
 		out.Reset()
 		errOut.Reset()

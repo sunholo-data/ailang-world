@@ -30,6 +30,8 @@ Flags:
   --episode <id>          explicit episode id (default: auto-derived)
   --interactive           launch interactive mode (overrides preset launch mode)
   --headless              launch headless mode (requires task text or --task)
+  --acp                   launch headless via Agent Client Protocol (ACP) over stdio
+  --acp-cmd <cmd>         explicit ACP harness command (implies --acp)
   --prompt                ask for explicit TTY y/N instead of using a standing allowance
   --agent <name>          override agent harness (agy|claude|codex)
   --model <name>          override preset model
@@ -161,6 +163,8 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 	episodeID := fs.String("episode", "", "explicit episode id")
 	interactiveFlag := fs.Bool("interactive", false, "launch interactive mode (overrides preset launch mode)")
 	headlessFlag := fs.Bool("headless", false, "launch headless mode")
+	acpFlag := fs.Bool("acp", false, "launch headless via Agent Client Protocol (ACP) over stdio")
+	acpCmd := fs.String("acp-cmd", "", "explicit ACP harness command (implies --acp)")
 	prompt := fs.Bool("prompt", false, "require explicit TTY y/N instead of standing allowance")
 	agent := fs.String("agent", "", "override preset agent harness (agy|claude|codex)")
 	model := fs.String("model", "", "override preset model")
@@ -183,8 +187,12 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 		fmt.Fprintf(stderr, "ailang-worldd run: "+format+"\n", a...)
 		return exitUsage
 	}
+	useACP := *acpFlag || strings.TrimSpace(*acpCmd) != ""
 	if *interactiveFlag && *headlessFlag {
 		return fail("--interactive and --headless are mutually exclusive")
+	}
+	if useACP && *interactiveFlag {
+		return fail("--acp and --interactive are mutually exclusive")
 	}
 
 	effectivePresetsDir := *presetsDir
@@ -238,11 +246,11 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 		resolvedTask = tmpPath
 	}
 
-	// Default mode: interactive when no task is provided (unless --headless was explicitly asked),
+	// Default mode: interactive when no task is provided (unless --headless or --acp was explicitly asked),
 	// headless when a task is provided (unless --interactive was explicitly asked).
-	useInteractive := *interactiveFlag || (!*headlessFlag && resolvedTask == "")
+	useInteractive := *interactiveFlag || (!*headlessFlag && !useACP && resolvedTask == "")
 	if !useInteractive && resolvedTask == "" {
-		return fail("headless run requires a task (pass inline task text, --task <file>, or drop --headless)")
+		return fail("headless run requires a task (pass inline task text, --task <file>, or drop --headless/--acp)")
 	}
 
 	startArgs := []string{"--preset", presetName, "--launch"}
@@ -250,6 +258,12 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 		startArgs = append(startArgs, "--interactive")
 	} else {
 		startArgs = append(startArgs, "--headless")
+	}
+	if *acpFlag {
+		startArgs = append(startArgs, "--acp")
+	}
+	if strings.TrimSpace(*acpCmd) != "" {
+		startArgs = append(startArgs, "--acp-cmd", strings.TrimSpace(*acpCmd))
 	}
 	if !*prompt {
 		startArgs = append(startArgs, "--from-allowance")
