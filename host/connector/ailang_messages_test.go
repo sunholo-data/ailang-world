@@ -2,9 +2,11 @@ package connector
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -294,7 +296,10 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	}
 }
 
-const messagesScopePrefix = "connector:ailang-messages:"
+const (
+	messagesScopePrefix    = "connector:ailang-messages:"
+	messagesRefusalEpisode = "ep-refusal"
+)
 
 func newMessagesTestGateway(t *testing.T, cfg *Config, grants ...Grant) (*Gateway, *[][]string) {
 	t.Helper()
@@ -317,15 +322,17 @@ func assertMessagesUntouched(t *testing.T, calls [][]string, budget, wantBudget 
 	}
 }
 
-func assertMessagesRefused(t *testing.T, gw *Gateway, calls *[][]string, tool, grant string, args map[string]any, want error) {
+func assertMessagesRefused(t *testing.T, gw *Gateway, calls *[][]string, tool, grant string, args map[string]any, want error) error {
 	t.Helper()
 	scope := messagesScopePrefix + grant
 	budget := gw.budgets[scope]
-	rec, err := gw.Call(context.Background(), EpisodeContext{}, TransportAilangMessages, tool, args)
-	if rec != nil || !errors.Is(err, want) {
-		t.Errorf("%s with %s and args %v = %v, %v, want %v", tool, scope, args, rec, err, want)
+	epCtx := EpisodeContext{EpisodeID: messagesRefusalEpisode}
+	rec, err := gw.Call(context.Background(), epCtx, TransportAilangMessages, tool, args)
+	if rec != nil || err == nil || (want != nil && !errors.Is(err, want)) {
+		t.Errorf("%s with %s = record present %t, error %v, want nil record and refusal (sentinel %v)", tool, scope, rec != nil, err, want)
 	}
 	assertMessagesUntouched(t, *calls, gw.budgets[scope], budget)
+	return err
 }
 
 func assertMessagesDiscovery(t *testing.T, gw *Gateway, calls *[][]string, grant string) {
@@ -351,6 +358,13 @@ func TestMessagesNeverAcks(t *testing.T) {
 			t.Errorf("direct %s error = %v, calls = %v, want named write refusal and zero calls", tool, err, *calls)
 		}
 	}
+	t.Run("unlisted bogus tool", func(t *testing.T) {
+		gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "bogus", Budget: 5})
+		err := assertMessagesRefused(t, gw, calls, "bogus", "bogus", nil, MessagesWriteRefused)
+		if err == nil || !strings.Contains(err.Error(), `tool "bogus"`) {
+			t.Errorf("error = %v, want the unlisted tool name", err)
+		}
+	})
 }
 
 func TestMessagesConfigRefusesWriteModes(t *testing.T) {
@@ -399,8 +413,130 @@ func TestCallAilangMessagesNeverDispatchesSend(t *testing.T) {
 		t.Fatalf("direct send_message error = %v, calls = %v, want write refusal and zero calls", err, *calls)
 	}
 	rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-msg"}, cfg.Name, "send_message", args)
-	if err != nil || rec == nil || rec.Draft == nil || rec.Truth != TruthClaimed || !reflect.DeepEqual(rec.Draft.EffectiveArgs, args) {
-		t.Fatalf("send_message = %v, %v, want claimed draft with args %v", rec, err, args)
+	want := maps.Clone(args)
+	want["from"] = "world:ep-msg"
+	if err != nil || rec == nil || rec.Draft == nil || rec.Truth != TruthClaimed || !reflect.DeepEqual(rec.Draft.EffectiveArgs, want) {
+		t.Fatalf("send_message = %v, %v, want claimed draft with args %v", rec, err, want)
 	}
 	assertMessagesUntouched(t, *calls, gw.budgets[scope], 4)
+}
+
+func TestMessagesDraftStampsHostSender(t *testing.T) {
+	const scope = messagesScopePrefix + "send_message"
+	cfg := messagesTestConfig(t)
+	for _, episode := range []string{"ep-alpha", "ep-beta"} {
+		t.Run(episode, func(t *testing.T) {
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5})
+			args := map[string]any{"inbox": "mission-world", "message": "  Wave 3 ready ✓\n", "title": "  Status résumé  "}
+			original := maps.Clone(args)
+			want := maps.Clone(args)
+			want["from"] = "world:" + episode
+
+			rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: episode}, cfg.Name, "send_message", args)
+			if err != nil || rec == nil || rec.Draft == nil || rec.Truth != TruthClaimed {
+				t.Fatalf("send_message = %v, %v, want claimed draft", rec, err)
+			}
+			if !maps.Equal(rec.Draft.EffectiveArgs, want) || !maps.Equal(rec.EffectiveArgs, want) {
+				t.Errorf("proposal args = %v, record args = %v, want %v", rec.Draft.EffectiveArgs, rec.EffectiveArgs, want)
+			}
+			if !maps.Equal(args, original) {
+				t.Errorf("caller args = %v, want original %v", args, original)
+			}
+			request, err := json.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantHash := fmt.Sprintf("sha256:%x", sha256.Sum256(request)); rec.RequestSHA256 != wantHash {
+				t.Errorf("request hash = %q, want %q", rec.RequestSHA256, wantHash)
+			}
+			assertMessagesUntouched(t, *calls, gw.budgets[scope], 4)
+		})
+	}
+}
+
+func TestMessagesDraftRefusesForbiddenKeys(t *testing.T) {
+	valid := map[string]any{"inbox": "mission-world", "message": "hi"}
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		pin  map[string]string
+		diag string
+	}{
+		{"empty from", map[string]any{"inbox": "mission-world", "message": "hi", "from": ""}, nil, `argument "from"`},
+		{"matching from", map[string]any{"inbox": "mission-world", "message": "hi", "from": "world:" + messagesRefusalEpisode}, nil, `argument "from"`},
+		{"pinned from", valid, map[string]string{"from": "world:" + messagesRefusalEpisode}, `argument "from"`},
+		{"github", map[string]any{"inbox": "mission-world", "message": "hi", "github": "true"}, nil, `argument "github"`},
+		{"type", map[string]any{"inbox": "mission-world", "message": "hi", "type": "bug"}, nil, `argument "type"`},
+		{"repo", map[string]any{"inbox": "mission-world", "message": "hi", "repo": "other"}, nil, `argument "repo"`},
+		{"inputs_file", map[string]any{"inbox": "mission-world", "message": "hi", "inputs_file": "file"}, nil, `argument "inputs_file"`},
+		{"envelope key", map[string]any{"inbox": "mission-world", "message": "hi", "envelope_path": "file"}, nil, `argument "envelope_path"`},
+		{"non-string inbox", map[string]any{"inbox": 42, "message": "hi"}, nil, `argument "inbox" must be a string`},
+		{"null title", map[string]any{"inbox": "mission-world", "message": "hi", "title": nil}, nil, `argument "title" must be a string`},
+		{"missing inbox", map[string]any{"message": "hi"}, nil, `missing required argument "inbox"`},
+		{"empty inbox", map[string]any{"inbox": "", "message": "hi"}, nil, `missing required argument "inbox"`},
+		{"blank inbox", map[string]any{"inbox": "   ", "message": "hi"}, nil, `missing required argument "inbox"`},
+		{"space-padded dash inbox", map[string]any{"inbox": " -evil", "message": "hi"}, nil, `argument "inbox" must not have leading or trailing whitespace`},
+		{"missing message", map[string]any{"inbox": "mission-world"}, nil, `missing required argument "message"`},
+		{"empty message", map[string]any{"inbox": "mission-world", "message": ""}, nil, `missing required argument "message"`},
+		{"blank message", map[string]any{"inbox": "mission-world", "message": " \t "}, nil, `missing required argument "message"`},
+		{"dash-leading inbox", map[string]any{"inbox": "-evil", "message": "hi"}, nil, `argument "inbox" must not start with '-'`},
+		{"control in inbox", map[string]any{"inbox": "mission\nworld", "message": "hi"}, nil, `argument "inbox" contains control characters`},
+		{"control in title", map[string]any{"inbox": "mission-world", "message": "hi", "title": "status\nupdate"}, nil, `argument "title" contains control characters`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := messagesTestConfig(t)
+			cfg.Tools["send_message"] = ToolSpec{Mode: ModeDraft, PinArgs: tc.pin}
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "send_message", Budget: 5})
+			err := assertMessagesRefused(t, gw, calls, "send_message", "send_message", tc.args, MessagesArgumentsRefused)
+			if err == nil || !strings.Contains(err.Error(), tc.diag) {
+				t.Errorf("error = %v, want diagnostic %q", err, tc.diag)
+			}
+		})
+	}
+	t.Run("broad read grant only", func(t *testing.T) {
+		gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "read", Budget: 5})
+		err := assertMessagesRefused(t, gw, calls, "send_message", "read", valid, nil)
+		if err == nil || !strings.Contains(err.Error(), "not granted by session Mcp.Call scopes") {
+			t.Errorf("error = %v, want scope refusal", err)
+		}
+	})
+}
+
+func TestMessagesDraftSizeCaps(t *testing.T) {
+	const scope = messagesScopePrefix + "send_message"
+	cfg := messagesTestConfig(t)
+	for _, tc := range []struct {
+		name, body, title, correlation string
+		wantRefusal                    bool
+	}{
+		{"body 1 byte, empty title and correlation", "x", "", "", false},
+		{"body 16384 bytes, title 200 bytes", strings.Repeat("x", 16384), strings.Repeat("t", 200), "", false},
+		{"body 0 bytes", "", "", "", true},
+		{"body 16385 bytes", strings.Repeat("x", 16385), "", "", true},
+		{"title 201 bytes", "x", strings.Repeat("t", 201), "", true},
+		{"multibyte body at cap", strings.Repeat("é", 8192), "", "", false},
+		{"multibyte body over cap", strings.Repeat("é", 8193), "", "", true},
+		{"correlation 128 runes", "x", "", strings.Repeat("é", 128), false},
+		{"correlation 129 runes", "x", "", strings.Repeat("é", 129), true},
+		{"correlation with leading dash", "x", "", "-id", true},
+		{"correlation with space", "x", "", "two words", true},
+		{"correlation with comma", "x", "", "first,second", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5})
+			args := map[string]any{"inbox": "mission-world", "message": tc.body, "title": tc.title, "correlation": tc.correlation}
+			if tc.wantRefusal {
+				assertMessagesRefused(t, gw, calls, "send_message", "send_message", args, MessagesDraftSizeRefused)
+				return
+			}
+			rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-size"}, cfg.Name, "send_message", args)
+			if err != nil || rec == nil || rec.Draft == nil || rec.Truth != TruthClaimed {
+				t.Fatalf("send_message returned error %v or no claimed draft", err)
+			}
+			if rec.Draft.EffectiveArgs["message"] != tc.body || rec.Draft.EffectiveArgs["title"] != tc.title || rec.Draft.EffectiveArgs["correlation"] != tc.correlation {
+				t.Error("draft changed the message, title or correlation")
+			}
+			assertMessagesUntouched(t, *calls, gw.budgets[scope], 4)
+		})
+	}
 }

@@ -16,6 +16,8 @@ import (
 var (
 	MessagesWriteRefused       = errors.New("ailang-messages write refused")
 	MessagesContentReadRefused = errors.New("ailang-messages content read refused")
+	MessagesArgumentsRefused   = errors.New("ailang-messages arguments refused")
+	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
 )
 
 func messagesCallRefusal(tool, mode string) error {
@@ -26,6 +28,54 @@ func messagesCallRefusal(tool, mode string) error {
 	case "list_messages", "read_message":
 		return fmt.Errorf("tool %q in mode %q: %w", tool, mode, MessagesContentReadRefused)
 	}
+	return nil
+}
+
+func validateMessagesDraft(args map[string]any, episode string) error {
+	for key, value := range args {
+		if !DraftArgAllowed(key) {
+			return fmt.Errorf("argument %q is forbidden: %w", key, MessagesArgumentsRefused)
+		}
+		if _, ok := value.(string); !ok {
+			return fmt.Errorf("argument %q must be a string: %w", key, MessagesArgumentsRefused)
+		}
+	}
+
+	inbox, _ := args["inbox"].(string)
+	if strings.TrimSpace(inbox) == "" {
+		return fmt.Errorf("missing required argument %q: %w", "inbox", MessagesArgumentsRefused)
+	}
+	// The pre-S1b1 send arm trimmed before its dash check; refusing padding keeps " -x" out.
+	if strings.TrimSpace(inbox) != inbox {
+		return fmt.Errorf("argument %q must not have leading or trailing whitespace: %w", "inbox", MessagesArgumentsRefused)
+	}
+	if err := validateSafeToken("inbox", inbox); err != nil {
+		return fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+	}
+	message, provided := args["message"].(string)
+	if message == "" {
+		if provided {
+			// A supplied empty message also violates the minimum body size.
+			return fmt.Errorf("missing required argument %q: %w: %w", "message", MessagesArgumentsRefused, MessagesDraftSizeRefused)
+		}
+		return fmt.Errorf("missing required argument %q: %w", "message", MessagesArgumentsRefused)
+	}
+	if strings.TrimSpace(message) == "" {
+		return fmt.Errorf("missing required argument %q: %w", "message", MessagesArgumentsRefused)
+	}
+	title, _ := args["title"].(string)
+	if containsControlChar(title) {
+		return fmt.Errorf("argument %q contains control characters: %w", "title", MessagesArgumentsRefused)
+	}
+	if !DraftSizeOk(len(message), len(title)) {
+		return fmt.Errorf("arguments %q and %q are outside draft byte limits: %w", "message", "title", MessagesDraftSizeRefused)
+	}
+	correlation, _ := args["correlation"].(string)
+	if !CorrelationOk(correlation) {
+		return fmt.Errorf("invalid argument %q: %w", "correlation", MessagesDraftSizeRefused)
+	}
+
+	args["from"] = SenderStamp(episode)
 	return nil
 }
 
