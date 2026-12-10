@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 508 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S2 sprint plan LANDED (PR #941): eight checkpoints S2a–S2h for named inboxes and safe reads, ≈1,440 of a ... |
 | 507 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S1b2 LANDED (PR #939): draft validation and the `world:<ep>` host stamp in `Gateway.Call`, J2 assistant e... |
 | 506 | 2026-12-09 | row 273 `w-agent-messages-read-and-draft` S1b1 LANDED (PR #936): the admission cut — config guard, gateway preflight refusing write-class tools and... |
 | 505 | 2026-12-09 | row 273 `w-agent-messages-read-and-draft` S1a LANDED (PR #934): `messagesauthority.ail` six laws with five Z3 contracts, Go mirrors with a 37-row p... |
