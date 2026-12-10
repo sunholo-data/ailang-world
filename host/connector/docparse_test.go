@@ -21,43 +21,33 @@ func writeFakeDocparseScript(t *testing.T, dir string) string {
 	script := `#!/bin/sh
 set -eu
 if [ "${1:-}" = "convert" ]; then
-  in_file="$2"
-  out_file="$3"
-  shift 3
-  ref=""
-  fmt=""
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --reference-doc)
-        ref="$2"
-        shift 2
-        ;;
-      --format)
-        fmt="$2"
-        shift 2
-        ;;
-      *)
-        shift
-        ;;
-    esac
-  done
-  if [ -n "$ref" ]; then
-    printf 'converted:%s:ref=%s:fmt=%s\n' "$(cat "$in_file")" "$(cat "$ref")" "$fmt" > "$out_file"
-  else
-    printf 'converted:%s\n' "$(cat "$in_file")" > "$out_file"
-  fi
-  printf '{"converted":true,"input":"%s","output":"%s","cwd":"%s"}\n' "$in_file" "$out_file" "$(pwd)"
-  exit 0
+  echo "error: docparse has no 'convert' subcommand; use --convert" >&2
+  exit 2
 fi
 if [ "${1:-}" = "fail.txt" ]; then
   echo "parse failure on fail.txt" >&2
   exit 2
 fi
-path="$1"
+in_file="$1"
 shift
+out_file=""
+out_dir=""
+ref=""
 fmt=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --convert)
+      out_file="$2"
+      shift 2
+      ;;
+    --output-dir)
+      out_dir="$2"
+      shift 2
+      ;;
+    --reference-doc)
+      ref="$2"
+      shift 2
+      ;;
     --format)
       fmt="$2"
       shift 2
@@ -67,8 +57,21 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-content="$(cat "$path")"
-printf '{"parsed":true,"path":"%s","format":"%s","content":"%s","ambient":"%s"}\n' "$path" "$fmt" "$content" "${AMBIENT_DOCPARSE_SECRET:-}"
+if [ -n "$out_file" ]; then
+  if [ -n "$ref" ]; then
+    printf 'converted:%s:ref=%s:fmt=%s\n' "$(cat "$in_file")" "$(cat "$ref")" "$fmt" > "$out_file"
+  else
+    printf 'converted:%s\n' "$(cat "$in_file")" > "$out_file"
+  fi
+  printf '{"converted":true,"input":"%s","output":"%s","cwd":"%s"}\n' "$in_file" "$out_file" "$(pwd)"
+  exit 0
+fi
+if [ -z "$out_dir" ] || [ ! -d "$out_dir" ]; then
+  echo "error: missing --output-dir" >&2
+  exit 2
+fi
+content="$(cat "$in_file")"
+printf '{"parsed":true,"path":"%s","format":"%s","content":"%s","ambient":"%s"}\n' "$in_file" "$fmt" "$content" "${AMBIENT_DOCPARSE_SECRET:-}"
 `
 	binPath := filepath.Join(dir, "docparse")
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
@@ -375,9 +378,15 @@ func TestDocparseParseFlagsSlicingAndCaching(t *testing.T) {
 	if err := json.Unmarshal([]byte(rec.Response), &r1); err != nil {
 		t.Fatal(err)
 	}
-	wantCLI := []string{"spec.pdf", "--format", "markdown", "--max-table-rows", "250", "--deep", "--no-attachment-data", "--pdf-backend", "pdftotext"}
-	if !reflect.DeepEqual(lastArgs, wantCLI) {
-		t.Fatalf("CLI args = %v, want %v", lastArgs, wantCLI)
+	if len(lastArgs) < 3 || lastArgs[0] != "spec.pdf" || lastArgs[1] != "--output-dir" || lastArgs[2] == "" {
+		t.Fatalf("expected <path> --output-dir <tempDir> prefix, got %v", lastArgs)
+	}
+	wantFlags := []string{"--format", "markdown", "--max-table-rows", "250", "--deep", "--no-attachment-data", "--pdf-backend", "pdftotext"}
+	if !reflect.DeepEqual(lastArgs[3:], wantFlags) {
+		t.Fatalf("CLI flag args = %v, want %v", lastArgs[3:], wantFlags)
+	}
+	if !reflect.DeepEqual(r1.Flags, wantFlags) {
+		t.Fatalf("result Flags = %v, want %v (must not leak --output-dir)", r1.Flags, wantFlags)
 	}
 	if r1.Cached || r1.TotalLines != 5 || r1.StartLine != 1 || r1.EndLine != 2 || !r1.Truncated || r1.Content != "line1\nline2" {
 		t.Fatalf("unexpected slice 1 result: %+v", r1)
@@ -824,5 +833,198 @@ func TestDocparseBridgeSplitContainerStaging(t *testing.T) {
 		"path": "remote/other.pdf",
 	}); err == nil || !strings.Contains(err.Error(), "bridge transport disconnected") {
 		t.Fatalf("expected bridge read error propagation, got %v", err)
+	}
+}
+
+func TestDocparseRealCLIContractOutputDirAndConvertFlag(t *testing.T) {
+	binDir := t.TempDir()
+	argvLog := filepath.Join(t.TempDir(), "argv.log")
+
+	// Realistic docparse CLI contract script:
+	// - Fails if argv[1] == "convert" (real docparse has no convert subcommand).
+	// - Fails on parse if --output-dir is missing or not a directory.
+	// - On parse, prints a CLI summary banner to stdout and writes <base>.md and
+	//   <base>.json into --output-dir without touching cwd (localRoot).
+	// - On convert, accepts <input> --convert <output> [--reference-doc <ref>].
+	script := fmt.Sprintf(`#!/bin/sh
+set -eu
+printf '%%s\n' "$*" >> %q
+if [ "${1:-}" = "convert" ]; then
+  echo "error: unknown file 'convert' (use --convert <output>)" >&2
+  exit 1
+fi
+in_file="$1"
+shift
+out_dir=""
+convert_out=""
+ref_doc=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --output-dir)
+      out_dir="$2"
+      shift 2
+      ;;
+    --convert)
+      convert_out="$2"
+      shift 2
+      ;;
+    --reference-doc)
+      ref_doc="$2"
+      shift 2
+      ;;
+    --format|--max-table-rows|--pdf-backend)
+      shift 2
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ -n "$convert_out" ]; then
+  if [ -n "$ref_doc" ]; then
+    printf 'CONVERTED[%%s|ref=%%s]\n' "$(cat "$in_file")" "$(cat "$ref_doc")" > "$convert_out"
+  else
+    printf 'CONVERTED[%%s]\n' "$(cat "$in_file")" > "$convert_out"
+  fi
+  echo "DocParse CLI v0.66 - converted $in_file -> $convert_out"
+  exit 0
+fi
+
+if [ -z "$out_dir" ] || [ ! -d "$out_dir" ]; then
+  echo "error: --output-dir is required" >&2
+  exit 1
+fi
+
+base="$(basename "$in_file" | sed 's/\.[^.]*$//')"
+body="$(cat "$in_file")"
+printf '# Parsed Markdown\n\n%%s\n' "$body" > "$out_dir/$base.md"
+printf '{"kind":"parsed-json","body":"%%s"}\n' "$body" > "$out_dir/$base.json"
+echo "DocParse CLI v0.66 BANNER - DO NOT RETURN THIS AS CONTENT"
+echo "Wrote $out_dir/$base.md and $out_dir/$base.json"
+`, argvLog)
+
+	binPath := filepath.Join(binDir, "docparse")
+	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	worktree := t.TempDir()
+	docsDir := filepath.Join(worktree, "docs")
+	tplDir := filepath.Join(worktree, "templates")
+	if err := os.MkdirAll(docsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(tplDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(docsDir, "brief.pdf"), []byte("quarterly-brief-body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tplDir, "style.docx"), []byte("corp-style"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	listTree := func(root string) []string {
+		t.Helper()
+		var entries []string
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, relErr := filepath.Rel(root, p)
+			if relErr != nil {
+				return relErr
+			}
+			if rel != "." {
+				entries = append(entries, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entries
+	}
+
+	beforeParse := listTree(worktree)
+	gw := loadDocparseTestGateway(t, 20, 10)
+	epCtx := EpisodeContext{EpisodeID: "ep-real-cli", Worktree: worktree}
+
+	// 1. Default parse returns clean .md content (NOT the CLI banner stdout) and leaves worktree untouched.
+	rec, err := gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path": "docs/brief.pdf",
+	})
+	if err != nil {
+		t.Fatalf("parse default: %v", err)
+	}
+	var mdRes docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &mdRes); err != nil {
+		t.Fatalf("unmarshal md parse result: %v", err)
+	}
+	if strings.Contains(mdRes.Content, "BANNER") {
+		t.Fatalf("parse returned CLI banner stdout instead of .md output file: %q", mdRes.Content)
+	}
+	if mdRes.Content != "# Parsed Markdown\n\nquarterly-brief-body" {
+		t.Fatalf("unexpected .md content: %q", mdRes.Content)
+	}
+
+	// 2. format: "json" returns clean .json content (NOT .md and NOT banner stdout).
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "parse", map[string]any{
+		"path":   "docs/brief.pdf",
+		"format": "json",
+	})
+	if err != nil {
+		t.Fatalf("parse json: %v", err)
+	}
+	var jsonRes docparseParseResult
+	if err := json.Unmarshal([]byte(rec.Response), &jsonRes); err != nil {
+		t.Fatalf("unmarshal json parse result: %v", err)
+	}
+	if strings.Contains(jsonRes.Content, "BANNER") {
+		t.Fatalf("parse format=json returned CLI banner stdout: %q", jsonRes.Content)
+	}
+	if jsonRes.Content != `{"kind":"parsed-json","body":"quarterly-brief-body"}` {
+		t.Fatalf("unexpected .json content: %q", jsonRes.Content)
+	}
+
+	// 3. Episode worktree must be 100% clean after parse calls (zero side-effect files).
+	afterParse := listTree(worktree)
+	if !reflect.DeepEqual(beforeParse, afterParse) {
+		t.Fatalf("parse dirtied episode worktree: before=%v after=%v", beforeParse, afterParse)
+	}
+
+	// 4. convert invokes <input> --convert <output> [--reference-doc <ref>] cleanly.
+	rec, err = gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+		"input":         "docs/brief.pdf",
+		"output":        "out/brief.docx",
+		"reference_doc": "templates/style.docx",
+	})
+	if err != nil {
+		t.Fatalf("convert with --convert and --reference-doc: %v", err)
+	}
+	var convRes docparseConvertResult
+	if err := json.Unmarshal([]byte(rec.Response), &convRes); err != nil {
+		t.Fatalf("unmarshal convert result: %v", err)
+	}
+	converted, err := os.ReadFile(filepath.Join(worktree, "out", "brief.docx"))
+	if err != nil {
+		t.Fatalf("read converted output: %v", err)
+	}
+	if strings.TrimSpace(string(converted)) != "CONVERTED[quarterly-brief-body|ref=corp-style]" {
+		t.Fatalf("unexpected converted file content: %q", string(converted))
+	}
+
+	logged, err := os.ReadFile(argvLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(logged)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 docparse invocations, got %d: %v", len(lines), lines)
+	}
+	if !strings.HasPrefix(lines[2], "docs/brief.pdf --convert out/brief.docx --reference-doc ") {
+		t.Fatalf("unexpected convert argv: %q", lines[2])
 	}
 }
