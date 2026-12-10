@@ -1521,7 +1521,7 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/â
 2. **The judge's reason for calling the three-key survivor implausible was wrong, though the verdict holds.** It wrote that a sort applied only for three or more keys "would be caught by any test with 3 or more keys". The mutant survives precisely because the witness carries four keys. Rule (b) of reproducing a judge's finding before dismissing it applies to its reasoning too. I re-derived the conclusion myself before recording it.
 3. **The judge flagged two of its own measurements as unverified** (a reorder rewrite it never confirmed, and a budget mutant it never ran). They are honest absences, not findings, and are recorded that way rather than as passes.
 
-**Follow-through (record judge):** RECORD_JUDGE_LINE
+**Follow-through (record judge):** Agent `sonnet`, read-only, on `dfd9b64a`: **ACCURATE 94** (60,573 tok, 7 tool calls). It verified: the numstat (+4/âˆ’1, +15, 20; plan note +8; 206 = 186 + 20); the empty merge-vs-head diff; PR #953's head and merge; both CI runs (48566481644 and 48569662584, attempt 1, 4/4 each, and the check-runs on each SHA); the executor's tokens, rc, final message and directive size; the snapshot archive; every base and candidate leg count and the runner sha256; the rotations (507 stamp byte-identical in the status archive, entry 490 with its full body, index row 510); the row-273 edit; the plan note; and the dashboard. Its one correction was this unfilled line. The judge's tokens and mutant matrix, the controller's mutant reproduction, and the Gate 0/1 readings are the controller's word. Secret scan: clean, 0 hits.
 
 **Process fix:** none.
 
