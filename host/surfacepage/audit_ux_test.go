@@ -24,6 +24,10 @@ func TestAuditSurfaceUXStaticMarkupAndStyles(t *testing.T) {
 		".decisions-chip",
 		".hc-cylinder",
 		".hc-cyl-card",
+		".hc-cyl-vanish",
+		".hc-cyl-ring",
+		".hc-cyl-lane",
+		".hc-cyl-compass-dot",
 		".head-view-toggle",
 		".draft-extensions",
 		".draft-ext-row",
@@ -179,7 +183,7 @@ const composer = require('./composer.js');
   assert.match(decHTML, /data-decided-episode="ep-decided"/);
 }
 
-// 6. #4: Heads Plane | Cylinder persistence & 3D barrel projection
+// 6. #4: Heads Plane | Cylinder persistence & Rama O'Neill inner-barrel projection
 {
   const store = new Map();
   const fakeStorage = {
@@ -191,26 +195,79 @@ const composer = require('./composer.js');
   assert.equal(cam.loadViewMode(fakeStorage), 'cylinder');
 
   const groups = [
-    { id: 'repo-a', shared: 'repo-a:shared' },
-    { id: 'repo-b', shared: 'repo-b:shared' },
-    { id: 'repo-c', shared: 'repo-c:shared' },
-    { id: 'repo-d', shared: 'repo-d:shared' },
+    { id: 'repo-0', shared: 'repo-0:shared' },
+    { id: 'repo-1', shared: 'repo-1:shared' },
+    { id: 'repo-2', shared: 'repo-2:shared' },
+    { id: 'repo-3', shared: 'repo-3:shared' },
+    { id: 'repo-4', shared: 'repo-4:shared' },
+    { id: 'repo-5', shared: 'repo-5:shared' },
+    { id: 'repo-6', shared: 'repo-6:shared' },
+    { id: 'repo-7', shared: 'repo-7:shared' },
   ];
-  const proj = cam.cylinderProject(groups, { width: 1200, height: 700, focusIndex: 1, rotationOffset: 0 });
-  assert.equal(proj.lanes.length, 4);
-  const focused = proj.lanes[1];
+  const proj = cam.cylinderProject(groups, { width: 1100, height: 540, focusIndex: 2, rotationOffset: 0 });
+  assert.equal(proj.lanes.length, 8);
+  assert.equal(proj.cx, 550);
+  assert(Math.abs(proj.cy - 540 * 0.48) < 1e-6, 'vanishing circle centered at cy = H * 0.48');
+  assert(Math.abs(proj.vanishingRadius - (proj.f * proj.R) / proj.zMax) < 1e-6, 'vanishing radius = f * R / zMax');
+
+  // Concentric circular time rings centered on (cx, cy) with r = f * R / z
+  assert(proj.rings.length >= 4, 'exposes concentric circular time rings');
+  for (const ring of proj.rings) {
+    assert.equal(ring.cx, proj.cx);
+    assert.equal(ring.cy, proj.cy);
+    assert(Math.abs(ring.r - (proj.f * proj.R) / ring.z) < 1e-6, 'ring radius matches f * R / z');
+  }
+
+  // Exact inner-barrel projection formula: u = cx + f*(R*cos(theta))/z, v = cy + f*(R*sin(theta))/z
+  const focused = proj.lanes[2];
   assert.equal(focused.focused, true);
   assert.equal(focused.opacity, 1);
   assert.equal(focused.tiltDeg, 0);
-  assert(Math.abs(focused.theta - Math.PI / 2) < 1e-6, 'focused lane sits at 6 o clock');
-  for (const idx of [0, 2, 3]) {
-    assert.equal(proj.lanes[idx].focused, false);
-    assert.equal(proj.lanes[idx].opacity, 0.38, 'non-focused lane dimmed to 0.38');
+  assert(Math.abs(focused.theta - Math.PI / 2) < 1e-6, 'focused lane sits at 6 o clock (theta = PI/2)');
+  assert(Math.abs(focused.yScore - 1) < 1e-6, 'focused lane has yScore = sin(PI/2) = 1');
+
+  const testZ = 2.5;
+  const pt = focused.projectAtDepth(testZ);
+  const expectedU = proj.cx + (proj.f * proj.R * Math.cos(focused.theta)) / testZ;
+  const expectedV = proj.cy + (proj.f * proj.R * Math.sin(focused.theta)) / testZ;
+  assert(Math.abs(pt.u - expectedU) < 1e-6 && Math.abs(pt.v - expectedV) < 1e-6, 'projectAtDepth matches inner-barrel (u, v)');
+
+  // Ribbon polygon spans [theta - halfW, theta + halfW] from zMin to zMax
+  assert.equal(focused.ribbon.length, 4, 'lane ribbon has 4 projected vertices');
+  assert(Math.abs(focused.ribbon[0].z - proj.zMin) < 1e-6);
+  assert(Math.abs(focused.ribbon[2].z - proj.zMax) < 1e-6);
+
+  // Draw order: orderedLanes sorted ascending by yScore (ceiling first, 6 o clock floor last)
+  assert.equal(proj.orderedLanes.length, 8);
+  for (let i = 1; i < proj.orderedLanes.length; i++) {
+    assert(proj.orderedLanes[i].yScore >= proj.orderedLanes[i - 1].yScore - 1e-9, 'orderedLanes sorted back-to-front by yScore');
   }
-  const nearPt = focused.projectAtDepth(1);
-  const farPt = focused.projectAtDepth(4);
-  assert(farPt.y < nearPt.y, 'deeper time recedes toward vanishing ring');
+  assert.equal(proj.orderedLanes[proj.orderedLanes.length - 1].index, 2, 'focused 6 o clock lane renders last on top');
+
+  // Opacity tiers: 1.0 at floor, 0.65-0.85 on lower walls (4-5 / 7-8 o clock), 0.22-0.35 on upper walls & ceiling
+  const lowerWall = proj.lanes[1]; // theta = PI/2 - PI/4, sin = 0.707
+  assert.equal(lowerWall.focused, false);
+  assert(lowerWall.yScore > 0.1 && lowerWall.opacity >= 0.65 && lowerWall.opacity <= 0.85, 'lower wall opacity in 0.65-0.85');
+  const ceiling = proj.lanes[6]; // opposite 12 o clock, sin = -1
+  assert.equal(ceiling.focused, false);
+  assert(ceiling.yScore < 0 && ceiling.opacity >= 0.22 && ceiling.opacity <= 0.35, 'ceiling opacity in 0.22-0.35');
+
+  // Perspective recession along depth z
+  const nearPt = focused.projectAtDepth(1.4);
+  const farPt = focused.projectAtDepth(6.2);
+  assert(farPt.y < nearPt.y, 'deeper time recedes upward toward vanishing circle at 6 o clock');
   assert(farPt.scale < nearPt.scale, 'deeper time shrinks in perspective');
+
+  // Explicit roll rotates any lane to 6 o clock and shortestAngleDelta wraps cleanly across +/-PI
+  const targetRoll = (5 * 2 * Math.PI) / groups.length;
+  const rolled = cam.cylinderProject(groups, { width: 1100, height: 540, roll: targetRoll });
+  assert(Math.abs(rolled.lanes[5].theta - Math.PI / 2) < 1e-6, 'explicit roll brings target repo to 6 o clock');
+  assert.equal(rolled.lanes[5].focused, true);
+
+  const wrapNeg = cam.shortestAngleDelta(0.1, 2 * Math.PI - 0.1);
+  assert(Math.abs(wrapNeg - (-0.2)) < 1e-6, 'shortestAngleDelta wraps negatively across 0/2PI');
+  const wrapPos = cam.shortestAngleDelta(2 * Math.PI - 0.1, 0.1);
+  assert(Math.abs(wrapPos - 0.2) < 1e-6, 'shortestAngleDelta wraps positively across 2PI/0');
 }
 
 // 7. #12 UI: Extensions (MCP Connectors) checkboxes in New Episode composer

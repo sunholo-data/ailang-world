@@ -31,37 +31,85 @@
     const cylSvg = cylinderEl.querySelector('.hc-cyl-svg');
     const cylNodes = cylinderEl.querySelector('.hc-cyl-nodes');
     const cylFocusLabel = cylinderEl.querySelector('.hc-cyl-focus-label');
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svgEl = (tag, attrs = {}, text) => {
+      const node = document.createElementNS(svgNS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== undefined && v !== null && v !== '') node.setAttribute(k, String(v));
+      }
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    };
     let viewMode = typeof WorldHeadCamera !== 'undefined' && WorldHeadCamera.loadViewMode ? WorldHeadCamera.loadViewMode() : 'plane';
-    let cylFocusIndex = 0, cylRotationOffset = 0, cylAnim = 0, cylDrag = null, cylWheelAccum = 0;
+    let cylFocusIndex = 0, cylRoll = 0, cylTargetRoll = 0, cylAnim = 0, cylDrag = null, cylWheelAccum = 0, cylSuppressClickUntil = 0;
     scene.dataset.viewMode = viewMode;
+
+    function buildCylinderRings() {
+      const fallback = [
+        { z: 1.4, label: 'Now' },
+        { z: 2.3, label: '1h ago' },
+        { z: 3.8, label: '4h ago' },
+        { z: 6.2, label: 'Yesterday' },
+      ];
+      if (!layout?.time || !timeTicks?.length || !model?.TT?.length) return fallback;
+      const refMs = model.TT[layout.time.referenceIndex];
+      if (!Number.isFinite(refMs)) return fallback;
+      const rings = [{ z: 1.4, label: 'Now' }];
+      const candidates = [...timeTicks]
+        .filter(t => t.index < layout.time.referenceIndex && Number.isFinite(t.ms))
+        .sort((a, b) => b.index - a.index);
+      const formatAgo = ms => {
+        const diffMin = Math.max(1, Math.round((refMs - ms) / 60000));
+        if (diffMin < 60) return `${diffMin}m ago`;
+        const diffHr = Math.round(diffMin / 60);
+        if (diffHr < 24) return `${diffHr}h ago`;
+        const diffDay = Math.round(diffHr / 24);
+        if (diffDay === 1) return 'Yesterday';
+        return tickDate.format(new Date(ms));
+      };
+      for (const tick of candidates) {
+        if (rings.length >= 4) break;
+        const depth = layout.time.depthAt(tick.index);
+        const z = clamp(1.4 + Math.log1p(Math.max(0, depth - 1)) * 1.85, 1.9, 7.6);
+        if (rings.some(r => Math.abs(r.z - z) < 0.85)) continue;
+        rings.push({ z, label: formatAgo(tick.ms) });
+      }
+      return rings.length >= 2 ? rings : fallback;
+    }
 
     function rotateCylinderTo(targetIndex, animate = true) {
       const n = model?.GROUPS?.length || 0;
       if (!n) return;
       const nextIdx = ((targetIndex % n) + n) % n;
-      let diff = nextIdx - (cylFocusIndex + cylRotationOffset);
-      while (diff > n / 2) diff -= n;
-      while (diff < -n / 2) diff += n;
       cylFocusIndex = nextIdx;
+      const targetAngle = (nextIdx * 2 * Math.PI) / n;
+      const delta = WorldHeadCamera.shortestAngleDelta
+        ? WorldHeadCamera.shortestAngleDelta(cylRoll, targetAngle)
+        : ((((targetAngle - cylRoll + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+      cylTargetRoll = cylRoll + delta;
       cancelAnimationFrame(cylAnim);
-      if (!animate || options.reduced?.() || Math.abs(diff) < 0.001) {
-        cylRotationOffset = 0;
+      cylAnim = 0;
+      syncRepoBands();
+      if (!animate || options.reduced?.() || Math.abs(delta) < 0.001) {
+        cylRoll = cylTargetRoll;
         renderCylinder();
-        syncRepoBands();
         return;
       }
-      const startOffset = -diff;
-      cylRotationOffset = startOffset;
-      const t0 = performance.now(), dur = 320;
+      const startRoll = cylRoll;
+      const t0 = performance.now(), dur = 340;
       const step = now => {
         const k = clamp((now - t0) / dur, 0, 1);
         const eased = 1 - Math.pow(1 - k, 3);
-        cylRotationOffset = startOffset * (1 - eased);
+        cylRoll = startRoll + delta * eased;
         renderCylinder();
         if (k < 1) cylAnim = requestAnimationFrame(step);
-        else { cylRotationOffset = 0; renderCylinder(); syncRepoBands(); }
+        else { cylAnim = 0; cylRoll = cylTargetRoll; renderCylinder(); syncRepoBands(); }
       };
       cylAnim = requestAnimationFrame(step);
+    }
+
+    function rotateCylinderBy(stepCount, animate = true) {
+      rotateCylinderTo(cylFocusIndex + (Number(stepCount) || 0), animate);
     }
 
     function renderCylinder() {
@@ -72,120 +120,338 @@
       const width = Math.max(360, scene.clientWidth || layout.width || 1100);
       const height = Math.max(320, (scene.clientHeight || layout.height || 640) - 56);
       const groups = model.GROUPS;
-      if (cylFocusIndex >= groups.length) cylFocusIndex = 0;
+      if (cylFocusIndex >= groups.length) {
+        cylFocusIndex = 0;
+        cylRoll = 0;
+        cylTargetRoll = 0;
+      }
       const proj = WorldHeadCamera.cylinderProject(groups, {
         width,
         height,
         focusIndex: cylFocusIndex,
-        rotationOffset: cylRotationOffset,
-        maxDepth: 5,
+        roll: cylRoll,
+        rings: buildCylinderRings(),
       });
 
-      // Pure SVG barrel rings + radial lane rails
-      const ringLabels = ['Now', 'Recent', 'Earlier', 'History', 'Horizon'];
-      let svgMarkup = `<defs><radialGradient id="hc-cyl-glow" cx="50%" cy="44%" r="55%"><stop offset="0%" stop-color="currentColor" stop-opacity="0.09"/><stop offset="100%" stop-color="currentColor" stop-opacity="0"/></radialGradient></defs>`;
-      svgMarkup += `<ellipse cx="${proj.cx}" cy="${proj.cy}" rx="${proj.rxNear * 1.05}" ry="${proj.ryNear * 1.05}" fill="url(#hc-cyl-glow)"/>`;
-      proj.rings.forEach((ring, idx) => {
-        const dash = idx === 0 ? '' : ' stroke-dasharray="3 5"';
-        const op = idx === 0 ? '0.32' : idx === proj.rings.length - 1 ? '0.45' : '0.16';
-        svgMarkup += `<ellipse cx="${ring.cx.toFixed(1)}" cy="${ring.cy.toFixed(1)}" rx="${ring.rx.toFixed(1)}" ry="${ring.ry.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="${idx === 0 ? 1.5 : 1}" opacity="${op}"${dash}/>`;
-        if (idx === 0 || idx === 2 || idx === proj.rings.length - 1) {
-          svgMarkup += `<text x="${(ring.cx + ring.rx + 8).toFixed(1)}" y="${(ring.cy + 3).toFixed(1)}" class="hc-cyl-ring-label">${ringLabels[idx]}</text>`;
+      cylSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const svgFrag = document.createDocumentFragment();
+
+      // Subtle hollow vanishing circle at (cx, cy)
+      svgFrag.append(svgEl('circle', {
+        cx: proj.cx.toFixed(1),
+        cy: proj.cy.toFixed(1),
+        r: proj.vanishingRadius.toFixed(1),
+        class: 'hc-cyl-vanish',
+      }));
+
+      // Concentric circular time rings centered on (cx, cy)
+      for (const ring of proj.rings) {
+        svgFrag.append(svgEl('circle', {
+          cx: ring.cx.toFixed(1),
+          cy: ring.cy.toFixed(1),
+          r: ring.r.toFixed(1),
+          class: 'hc-cyl-ring',
+          'stroke-dasharray': ring.dashed ? '3 4' : '',
+        }));
+        if (ring.label) {
+          svgFrag.append(svgEl('text', {
+            x: (ring.cx + ring.r + 6).toFixed(1),
+            y: (ring.cy + 4).toFixed(1),
+            class: 'hc-cyl-ring-label',
+          }, ring.label));
         }
-      });
+      }
 
-      const nodeParts = [];
-      for (const laneInfo of proj.lanes) {
+      const nodesFrag = document.createDocumentFragment();
+      const ordered = proj.orderedLanes || proj.lanes;
+
+      // Draw back/ceiling lanes first, focused 6 o'clock lane last
+      for (const laneInfo of ordered) {
         const g = laneInfo.group;
-        const accentCol = escape(g.accent || model.repoAccentOf?.(g.shared) || '#0d9488');
-        const sw = laneInfo.focused ? 2.6 : 1.1;
-        const railOp = laneInfo.focused ? 0.85 : 0.24;
-        svgMarkup += `<line x1="${laneInfo.far.x.toFixed(1)}" y1="${laneInfo.far.y.toFixed(1)}" x2="${laneInfo.near.x.toFixed(1)}" y2="${laneInfo.near.y.toFixed(1)}" stroke="${accentCol}" stroke-width="${sw}" opacity="${railOp}"/>`;
+        const accentCol = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(g.accent || '')
+          ? g.accent
+          : (model.repoAccentOf?.(g.shared) || '#0d9488');
+        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
+
+        const laneG = svgEl('g', {
+          class: `hc-cyl-lane${laneInfo.focused ? ' is-focused' : ''}`,
+          'data-cyl-index': laneInfo.index,
+          opacity: laneInfo.opacity.toFixed(2),
+        });
+
+        // Longitudinal inner-wall ribbon polygon spanning [theta - halfW, theta + halfW] from zMin to zMax
+        const ptsAttr = laneInfo.ribbon.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        laneG.append(svgEl('polygon', {
+          points: ptsAttr,
+          fill: accentCol,
+          'fill-opacity': laneInfo.focused ? '0.16' : laneInfo.yScore > 0.1 ? '0.12' : '0.09',
+          stroke: accentCol,
+          'stroke-width': laneInfo.focused || laneInfo.yScore > 0.85 ? '1.6' : '0.9',
+        }));
+
+        // Dashed centerline running along theta from near rim to vanishing circle
+        laneG.append(svgEl('line', {
+          x1: laneInfo.near.x.toFixed(1),
+          y1: laneInfo.near.y.toFixed(1),
+          x2: laneInfo.far.x.toFixed(1),
+          y2: laneInfo.far.y.toFixed(1),
+          stroke: accentCol,
+          'stroke-width': laneInfo.focused ? '1.2' : '1',
+          'stroke-dasharray': '4 4',
+          opacity: '0.6',
+        }));
+
+        // Rim label pill following the barrel rim
+        const deg = ((laneInfo.theta - Math.PI / 2) * 180) / Math.PI;
+        const uprightDeg = Math.abs(Math.sin(laneInfo.theta)) < 0.25 ? deg : (Math.sin(laneInfo.theta) < 0 ? 0 : deg * 0.35);
+        const rimX = laneInfo.rimLabel.x, rimY = laneInfo.rimLabel.y;
+        const labelText = repoLabel.length > 22 ? repoLabel.slice(0, 21) + '…' : repoLabel;
+        const pillW = Math.max(92, Math.min(148, labelText.length * 6.8 + 22));
+        const lblG = svgEl('g', {
+          class: 'hc-cyl-rim-label',
+          transform: `translate(${rimX.toFixed(1)},${rimY.toFixed(1)}) rotate(${uprightDeg.toFixed(1)})`,
+        });
+        lblG.append(svgEl('rect', {
+          x: (-pillW / 2).toFixed(1),
+          y: '-11',
+          width: pillW.toFixed(1),
+          height: '22',
+          rx: '11',
+          class: 'hc-cyl-rim-pill',
+          stroke: accentCol,
+          'stroke-width': laneInfo.focused || laneInfo.yScore > 0.85 ? '1.8' : '1',
+        }));
+        lblG.append(svgEl('text', {
+          x: '0',
+          y: '3.5',
+          'text-anchor': 'middle',
+          class: `hc-cyl-rim-text${laneInfo.focused ? ' is-focused' : ''}`,
+        }, labelText));
+        laneG.append(lblG);
 
         // Gather heads belonging to this repo group (live/open first, then shared baseline)
         const groupHeads = layout.heads
           .filter(h => model.groupOf?.(h.lane) === g)
           .sort((a, b) => Number(b.live) - Number(a.live) || Number(model.N[b.id]?.kind === 'open') - Number(model.N[a.id]?.kind === 'open') || a.depth - b.depth);
         const primaryHead = groupHeads[0] || headsByLane.get(g.shared);
-        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
 
-        if (!primaryHead) continue;
-        // Render up to 3 depth nodes for focused lane, or 1 primary card for non-focused lanes
-        const shownHeads = laneInfo.focused ? groupHeads.slice(0, 4) : [primaryHead];
-        shownHeads.forEach((h, hIdx) => {
-          const n = model.N[h.id];
-          if (!n) return;
-          const z = Math.max(1, (h.depth || 1) + hIdx * 0.72);
-          const pt = laneInfo.projectAtDepth(z);
-          const isOpen = n.kind === 'open';
-          const isLive = Boolean(h.live || n.open?.sessionLive);
-          const title = options.title?.(n) || n.title || n.episode || n.label || n.id;
-          const isPrimary = hIdx === 0;
-          const cls = `hc-cyl-card${laneInfo.focused ? ' is-focused' : ' is-wall'}${isPrimary ? ' is-primary' : ' is-depth'}${isLive ? ' is-live' : ''}`;
-          const badge = isLive ? '<span class="hc-pill is-live">Live</span>'
-            : isOpen ? '<span class="hc-world-seal" title="World episode">λ</span>'
-            : '';
-          const zIdx = Math.round(1000 - z * 100 + (laneInfo.focused ? 200 : 0));
-          const transform = `translate3d(${pt.x.toFixed(1)}px,${pt.y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${pt.tiltDeg.toFixed(1)}deg) scale(${pt.scale.toFixed(3)})`;
-          nodeParts.push(
-            `<button type="button" class="${cls}" data-cyl-index="${laneInfo.index}" data-cyl-state="${escape(h.id)}" data-cyl-focused="${laneInfo.focused ? '1' : '0'}" style="transform:${transform};opacity:${pt.opacity.toFixed(2)};z-index:${zIdx};--hc-repo-accent:${accentCol}">` +
-            `<span class="hc-cyl-card-head"><span class="hc-repo-dot" aria-hidden="true"></span><span class="hc-cyl-repo">${escape(repoLabel)}</span>${badge}</span>` +
-            `<span class="hc-cyl-title">${escape(title)}</span>` +
-            (n.rel ? `<span class="hc-cyl-rel">${escape(shortAge(n.rel))}</span>` : '') +
-            `</button>`
-          );
-        });
+        if (primaryHead) {
+          const shownHeads = laneInfo.focused
+            ? groupHeads.slice(0, 4)
+            : laneInfo.yScore > 0.1
+              ? groupHeads.slice(0, 2)
+              : [primaryHead];
+          const placedPts = [];
+          let prevZ = 0;
+
+          shownHeads.forEach((h, hIdx) => {
+            const n = model.N[h.id];
+            if (!n) return;
+            const rawZ = clamp(1.5 + Math.log1p(Math.max(0, (h.depth || 1) - 1)) * 1.45, 1.5, 6.6);
+            const z = prevZ ? clamp(Math.max(rawZ, prevZ + 0.9), 1.5, 7.4) : rawZ;
+            prevZ = z;
+            const pt = laneInfo.projectAtDepth(z);
+            placedPts.push({ h, n, z, pt });
+          });
+
+          // Branch connectors along the lane's inner-barrel projection
+          for (let k = 1; k < placedPts.length; k++) {
+            const a = placedPts[k - 1].pt, b = placedPts[k].pt;
+            laneG.append(svgEl('line', {
+              x1: a.x.toFixed(1),
+              y1: a.y.toFixed(1),
+              x2: b.x.toFixed(1),
+              y2: b.y.toFixed(1),
+              stroke: accentCol,
+              'stroke-width': laneInfo.focused ? '2.2' : '1.4',
+              opacity: laneInfo.focused ? '0.75' : '0.45',
+            }));
+          }
+
+          if (laneInfo.yScore <= 0.1) {
+            // Far ceiling / upper walls: tiny colored dots so the hollow center stays airy
+            for (const { pt } of placedPts) {
+              laneG.append(svgEl('circle', {
+                cx: pt.x.toFixed(1),
+                cy: pt.y.toFixed(1),
+                r: '3.2',
+                fill: accentCol,
+                opacity: '0.7',
+              }));
+            }
+          } else {
+            // Lower floor & side walls: crisp DOM episode cards
+            placedPts.forEach(({ h, n, z, pt }, hIdx) => {
+              const isOpen = n.kind === 'open';
+              const isLive = Boolean(h.live || n.open?.sessionLive);
+              const title = options.title?.(n) || n.title || n.episode || n.label || n.id;
+              const isPrimary = hIdx === 0;
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = `hc-cyl-card${laneInfo.focused ? ' is-focused' : ' is-wall'}${isPrimary ? ' is-primary' : ' is-depth'}${isLive ? ' is-live' : ''}`;
+              btn.dataset.cylIndex = String(laneInfo.index);
+              btn.dataset.cylState = String(h.id);
+              btn.dataset.cylFocused = laneInfo.focused ? '1' : '0';
+              const zIdx = Math.round(500 + laneInfo.yScore * 300 - z * 25 + (laneInfo.focused ? 400 : 0));
+              btn.style.transform = `translate3d(${pt.x.toFixed(1)}px,${pt.y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${pt.tiltDeg.toFixed(1)}deg) scale(${pt.scale.toFixed(3)})`;
+              btn.style.opacity = pt.opacity.toFixed(2);
+              btn.style.zIndex = String(zIdx);
+              btn.style.setProperty('--hc-repo-accent', accentCol);
+
+              const headSpan = document.createElement('span');
+              headSpan.className = 'hc-cyl-card-head';
+              const dot = document.createElement('span');
+              dot.className = 'hc-repo-dot';
+              dot.setAttribute('aria-hidden', 'true');
+              const repoSpan = document.createElement('span');
+              repoSpan.className = 'hc-cyl-repo';
+              repoSpan.textContent = repoLabel;
+              headSpan.append(dot, repoSpan);
+              if (isLive) {
+                const pill = document.createElement('span');
+                pill.className = 'hc-pill is-live';
+                pill.textContent = 'Live';
+                headSpan.append(pill);
+              } else if (isOpen) {
+                const seal = document.createElement('span');
+                seal.className = 'hc-world-seal';
+                seal.title = 'World episode';
+                seal.textContent = 'λ';
+                headSpan.append(seal);
+              }
+              btn.append(headSpan);
+
+              const titleSpan = document.createElement('span');
+              titleSpan.className = 'hc-cyl-title';
+              titleSpan.textContent = String(title);
+              btn.append(titleSpan);
+
+              if (n.rel) {
+                const relSpan = document.createElement('span');
+                relSpan.className = 'hc-cyl-rel';
+                relSpan.textContent = shortAge(n.rel);
+                btn.append(relSpan);
+              }
+              nodesFrag.append(btn);
+            });
+          }
+        }
+
+        svgFrag.append(laneG);
       }
 
-      cylSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      cylSvg.innerHTML = svgMarkup;
-      cylNodes.innerHTML = nodeParts.join('');
+      // Top-right radial ring compass
+      const rx = width - 52, ry = 48, rr = 26;
+      const compassG = svgEl('g', { class: 'hc-cyl-compass', 'aria-label': 'Cylinder compass' });
+      compassG.append(svgEl('circle', {
+        cx: rx.toFixed(1),
+        cy: ry.toFixed(1),
+        r: rr,
+        class: 'hc-cyl-compass-ring',
+      }));
+      // 6 o'clock active floor marker tick
+      compassG.append(svgEl('line', {
+        x1: rx.toFixed(1),
+        y1: (ry + rr - 2).toFixed(1),
+        x2: rx.toFixed(1),
+        y2: (ry + rr + 4).toFixed(1),
+        class: 'hc-cyl-compass-tick',
+      }));
+      for (const laneInfo of proj.lanes) {
+        const g = laneInfo.group;
+        const accentCol = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(g.accent || '')
+          ? g.accent
+          : (model.repoAccentOf?.(g.shared) || '#0d9488');
+        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
+        const dx = rx + (rr - 6.5) * Math.cos(laneInfo.theta);
+        const dy = ry + (rr - 6.5) * Math.sin(laneInfo.theta);
+        const dot = svgEl('circle', {
+          cx: dx.toFixed(1),
+          cy: dy.toFixed(1),
+          r: laneInfo.focused ? '4.8' : '3',
+          fill: accentCol,
+          class: `hc-cyl-compass-dot${laneInfo.focused ? ' is-active' : ''}`,
+          'data-cyl-index': laneInfo.index,
+        });
+        dot.append(svgEl('title', {}, repoLabel));
+        compassG.append(dot);
+      }
+      svgFrag.append(compassG);
+
+      cylSvg.replaceChildren(svgFrag);
+      cylNodes.replaceChildren(nodesFrag);
+
       const focusedGroup = groups[cylFocusIndex];
       const focusedName = focusedGroup ? (model.laneTitle?.(focusedGroup.shared) || focusedGroup.id || 'shared') : '';
       cylFocusLabel.textContent = `${focusedName} (${cylFocusIndex + 1}/${groups.length})`;
     }
 
     cylinderEl.addEventListener('click', event => {
+      if (performance.now() < cylSuppressClickUntil) return;
       const stepBtn = event.target.closest('[data-cyl-step]');
       if (stepBtn) {
         event.preventDefault();
         event.stopPropagation();
-        rotateCylinderTo(cylFocusIndex + Number(stepBtn.dataset.cylStep || 0), true);
+        rotateCylinderBy(Number(stepBtn.dataset.cylStep || 0), true);
         return;
       }
       const card = event.target.closest('.hc-cyl-card[data-cyl-index]');
-      if (!card) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const idx = Number(card.dataset.cylIndex);
-      const id = card.dataset.cylState;
-      if (card.dataset.cylFocused === '1' && id && model?.N?.[id]) {
-        options.open?.(id);
-      } else if (Number.isFinite(idx)) {
-        rotateCylinderTo(idx, true);
+      if (card) {
+        event.preventDefault();
+        event.stopPropagation();
+        const idx = Number(card.dataset.cylIndex);
+        const id = card.dataset.cylState;
+        if (card.dataset.cylFocused === '1' && id && model?.N?.[id]) {
+          options.open?.(id);
+        } else if (Number.isFinite(idx)) {
+          rotateCylinderTo(idx, true);
+        }
+        return;
+      }
+      const cylTarget = event.target.closest('[data-cyl-index]');
+      if (cylTarget) {
+        event.preventDefault();
+        event.stopPropagation();
+        const idx = Number(cylTarget.dataset.cylIndex);
+        if (Number.isFinite(idx)) rotateCylinderTo(idx, true);
       }
     });
 
     cylinderEl.addEventListener('pointerdown', event => {
-      if (viewMode !== 'cylinder' || event.button !== 0 || event.target.closest('button')) return;
-      cylDrag = { pid: event.pointerId, startX: event.clientX, moved: false };
+      if (viewMode !== 'cylinder' || event.button !== 0 || event.target.closest('button, .hc-cyl-compass-dot')) return;
+      cylDrag = { pid: event.pointerId, startX: event.clientX, lastX: event.clientX, moved: false };
       try { cylinderEl.setPointerCapture(event.pointerId); } catch (_) {}
     });
     cylinderEl.addEventListener('pointermove', event => {
       if (!cylDrag || event.pointerId !== cylDrag.pid) return;
-      const dx = event.clientX - cylDrag.startX;
-      if (!cylDrag.moved && Math.abs(dx) < 8) return;
+      const totalDx = event.clientX - cylDrag.startX;
+      if (!cylDrag.moved && Math.abs(totalDx) < 6) return;
       cylDrag.moved = true;
+      const dx = event.clientX - cylDrag.lastX;
+      cylDrag.lastX = event.clientX;
       cancelAnimationFrame(cylAnim);
-      cylRotationOffset = -dx / 180;
+      cylAnim = 0;
+      cylRoll -= dx * 0.006;
+      cylTargetRoll = cylRoll;
+      const n = model?.GROUPS?.length || 0;
+      if (n) {
+        const idx = Math.round((cylRoll / (2 * Math.PI)) * n);
+        const nextFocus = ((idx % n) + n) % n;
+        if (nextFocus !== cylFocusIndex) {
+          cylFocusIndex = nextFocus;
+          syncRepoBands();
+        }
+      }
       renderCylinder();
     });
     const finishCylDrag = event => {
       if (!cylDrag || event.pointerId !== cylDrag.pid) return;
-      const offset = cylRotationOffset;
+      const wasMoved = cylDrag.moved;
       cylDrag = null;
-      const step = Math.round(offset);
-      rotateCylinderTo(cylFocusIndex + step, true);
+      if (wasMoved) {
+        cylSuppressClickUntil = performance.now() + 250;
+        rotateCylinderTo(cylFocusIndex, true);
+      }
     };
     cylinderEl.addEventListener('pointerup', finishCylDrag);
     cylinderEl.addEventListener('pointercancel', finishCylDrag);
@@ -196,10 +462,10 @@
       event.preventDefault();
       event.stopPropagation();
       cylWheelAccum += delta;
-      if (Math.abs(cylWheelAccum) >= 60) {
+      if (Math.abs(cylWheelAccum) >= 55) {
         const dir = Math.sign(cylWheelAccum);
         cylWheelAccum = 0;
-        rotateCylinderTo(cylFocusIndex + dir, true);
+        rotateCylinderBy(dir, true);
       }
     }, { passive: false });
 
@@ -210,11 +476,11 @@
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         event.stopPropagation();
-        rotateCylinderTo(cylFocusIndex - 1, true);
+        rotateCylinderBy(-1, true);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         event.stopPropagation();
-        rotateCylinderTo(cylFocusIndex + 1, true);
+        rotateCylinderBy(1, true);
       }
     };
     window.addEventListener('keydown', onCylKeydown, true);
@@ -259,7 +525,6 @@
     let points = new Map(), headsByID = new Map(), headsByLane = new Map(), order = [], histories = new Map();
 
     let passingLayer = null;
-    const svgNS = 'http://www.w3.org/2000/svg';
     const miniatures = document.createElementNS(svgNS, 'svg');
     miniatures.setAttribute('class', 'hc-miniatures');
     rearLayer.append(miniatures);
@@ -1485,7 +1750,7 @@
     function getViewMode() {
       return viewMode;
     }
-    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, setViewMode, getViewMode, destroy() {
+    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, setViewMode, getViewMode, rotateCylinderTo, rotateCylinderBy, destroy() {
       if (frame) cancelAnimationFrame(frame);
       if (cylAnim) cancelAnimationFrame(cylAnim);
       window.removeEventListener('keydown', onCylKeydown, true);

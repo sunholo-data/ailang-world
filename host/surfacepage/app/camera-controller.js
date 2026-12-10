@@ -136,6 +136,10 @@
       animateTo(next, center?.id, {focusOnFace:Boolean(focus), fast});
     }
     function shiftLane(count, motion) {
+      if (scene.getViewMode?.() === 'cylinder') {
+        scene.rotateCylinderBy?.(count, true);
+        return;
+      }
       const target = neighbor(count, motion.dragging ? layout : scope);
       if (target) selectLane(target, {focusOnFace:true, ...motion});
       return target;
@@ -321,7 +325,7 @@
       },
       present() { history = []; scopeStop = pinnedStop = ''; viewLane = ''; cancelTravel(); },
       select(id) { if (id !== selected && angle === 1 && !space.hidden) { selected = id; paint(); updateControls(); } },
-      setViewMode(mode) { scene.setViewMode?.(mode); },
+      setViewMode(mode) { scene.setViewMode?.(mode); updateControls(); },
       getViewMode() { return scene.getViewMode?.() || 'plane'; },
       get active() { return !space.hidden; },
       get heads() { return destination === 1; }
