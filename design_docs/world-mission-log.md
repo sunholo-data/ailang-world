@@ -1503,6 +1503,7 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 1. **The executor's mutation set came from the plan, so the mirror's own boundaries were never mutated.** All 11 planned mutants were killed. The survivors were found only when the judge was told to anchor its mutants to the diff (rule 3n). This is the second time in this row (507's normalisation survivors were the first). Keep asking judges for their own mutants against the shipped code.
 2. **The plan's runner hard-codes the `ailang test` count** (96). Any row added after planning needs a runner copy (here `outside-s2-e31.sh`). Expected, and cheap; noted so later checkpoints re-pin it.
 3. **I fast-forwarded the shared main checkout at Gate 0** (`git pull --ff-only`) before reading Gate 1's rule against pulling the shared tree. It was harmless: the tree held only two untracked directories, and nothing tracked was modified. Still, the rule is to read from origin and leave the main tree alone. Read Gate 1 before touching the checkout.
+4. **PR #944's body was published before the public-publish secret scan ran.** A scan of the same bytes afterwards is clean (rc 0, `verdict=clean`, 0 hits, control ok), so nothing leaked. The order is still wrong: scan the body file, then `gh pr create`. The record PR's body was scanned first.
 
 **Follow-through (record judge):** Agent `sonnet`, read-only, on `217540f4`: **ACCURATE WITH CORRECTIONS 90**. It verified:
 - the PR #944 commits, merge, empty merge-vs-head diff and CI;
