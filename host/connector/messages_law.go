@@ -43,3 +43,47 @@ func CorrelationOk(c string) bool {
 func SenderStamp(episode string) string {
 	return "world:" + episode
 }
+
+func InboxNameOk(s string) bool {
+	length := utf8.RuneCountInString(s)
+	return length >= 1 && length <= 128 && !strings.HasPrefix(s, "-") && !strings.ContainsAny(s, "*, ")
+}
+
+func InboxGranted(granted, requested string) bool {
+	return InboxNameOk(requested) && granted == requested
+}
+
+func MessageInInbox(toInbox, granted string) bool {
+	return InboxNameOk(granted) && toInbox == granted
+}
+
+func ReadArgAllowed(k string) bool {
+	return k == "inbox" || k == "id" || k == "unread" || k == "limit"
+}
+
+func ListLimit(n int) int {
+	if n < 1 {
+		return 20
+	}
+	return min(n, 50)
+}
+
+// MessagesRefusal returns the code of the first failing fact, or zero to allow.
+func MessagesRefusal(classOK, argsOK, inboxOK, granted bool, budgetLeft int, sizeOK bool) int {
+	switch {
+	case !classOK:
+		return 1
+	case !argsOK:
+		return 2
+	case !inboxOK:
+		return 3
+	case !granted:
+		return 4
+	case budgetLeft <= 0:
+		return 5
+	case !sizeOK:
+		return 6
+	default:
+		return 0
+	}
+}

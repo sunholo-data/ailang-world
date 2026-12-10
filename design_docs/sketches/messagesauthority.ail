@@ -56,3 +56,60 @@ tests [("inbox", true), ("message", true), ("title", true), ("correlation", true
 export func senderStamp(episode: string) -> string ! {}
 tests [("ep-1", "world:ep-1"), ("world-agy-interactive-2611261006", "world:world-agy-interactive-2611261006")]
 { "world:${episode}" }
+
+export func inboxNameOk(s: string) -> bool ! {}
+ensures { result == (strLength(s) >= 1 && strLength(s) <= 128 && not startsWith(s, "-")
+  && not contains(s, "*") && not contains(s, ",") && not contains(s, " ")) }
+tests [("mission-world", true), ("pkg:sunholo/ailang_parse", true), ("pkg:sunholo/motoko_ext_*", false),
+  ("*", false), ("--all", false), ("a,b", false), ("", false), ("user inbox", false),
+  ("mission-world ", true), ("Míssion", true), ("-x", false),
+  ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
+  ("éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé", true)]
+{
+  strLength(s) >= 1 && strLength(s) <= 128 && not startsWith(s, "-")
+    && not contains(s, "*") && not contains(s, ",") && not contains(s, " ")
+}
+
+export func inboxGranted(granted: string, requested: string) -> bool ! {}
+ensures { result == (inboxNameOk(requested) && granted == requested) }
+tests [(("mission-world", "mission-world"), true), (("mission-world", "user"), false),
+  (("*", "*"), false), (("", ""), false),
+  (("mission-world", "Mission-world"), false), (("mission-world", "mission-world "), false),
+  (("mission-world ", "mission-world "), true)]
+{ inboxNameOk(requested) && granted == requested }
+
+export func messageInInbox(toInbox: string, granted: string) -> bool ! {}
+ensures { result == (inboxNameOk(granted) && toInbox == granted) }
+tests [(("mission-world", "mission-world"), true), (("user", "mission-world"), false), (("", ""), false),
+  (("Mission-world", "mission-world"), false), (("mission-world ", "mission-world"), false),
+  (("mission-world ", "mission-world"), false), (("mission-world ", "mission-world "), true)]
+{ inboxNameOk(granted) && toInbox == granted }
+
+export func readArgAllowed(k: string) -> bool ! {}
+ensures { result == (k == "inbox" || k == "id" || k == "unread" || k == "limit") }
+tests [("inbox", true), ("id", true), ("unread", true), ("limit", true), ("all", false), ("from", false)]
+{ k == "inbox" || k == "id" || k == "unread" || k == "limit" }
+
+export func listLimit(n: int) -> int ! {}
+ensures { result >= 1 && result <= 50 && (n < 1 || n > 50 || result == n) && (n >= 1 || result == 20) }
+tests [(0, 20), (1, 1), (50, 50), (51, 50), (-3, 20)]
+{ if n < 1 then 20 else if n > 50 then 50 else n }
+
+export func messagesRefusal(classOk: bool, argsOk: bool, inboxOk: bool, granted: bool, budgetLeft: int, sizeOk: bool) -> int ! {}
+ensures { result >= 0 && result <= 6 && (result == 0) == (classOk && argsOk && inboxOk && granted && budgetLeft > 0 && sizeOk) }
+tests [((true, true, true, true, 1, true), 0), ((false, true, true, true, 1, true), 1),
+  ((true, false, true, true, 1, true), 2), ((true, true, false, true, 1, true), 3),
+  ((true, true, true, false, 1, true), 4), ((true, true, true, true, 0, true), 5),
+  ((true, true, true, true, 1, false), 6), ((false, false, false, false, 0, false), 1),
+  ((false, false, true, true, 1, true), 1), ((true, false, false, true, 1, true), 2),
+  ((true, true, false, false, 1, true), 3), ((true, true, true, false, 0, true), 4),
+  ((true, true, true, true, 0, false), 5)]
+{
+  if not classOk then 1
+  else if not argsOk then 2
+  else if not inboxOk then 3
+  else if not granted then 4
+  else if budgetLeft <= 0 then 5
+  else if not sizeOk then 6
+  else 0
+}
