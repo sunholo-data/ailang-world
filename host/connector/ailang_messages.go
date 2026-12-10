@@ -42,8 +42,12 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 	}
 
 	inbox, _ := args["inbox"].(string)
-	if inbox == "" {
+	if strings.TrimSpace(inbox) == "" {
 		return fmt.Errorf("missing required argument %q: %w", "inbox", MessagesArgumentsRefused)
+	}
+	// The pre-S1b1 send arm trimmed before its dash check; refusing padding keeps " -x" out.
+	if strings.TrimSpace(inbox) != inbox {
+		return fmt.Errorf("argument %q must not have leading or trailing whitespace: %w", "inbox", MessagesArgumentsRefused)
 	}
 	if err := validateSafeToken("inbox", inbox); err != nil {
 		return fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
@@ -54,6 +58,9 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 			// A supplied empty message also violates the minimum body size.
 			return fmt.Errorf("missing required argument %q: %w: %w", "message", MessagesArgumentsRefused, MessagesDraftSizeRefused)
 		}
+		return fmt.Errorf("missing required argument %q: %w", "message", MessagesArgumentsRefused)
+	}
+	if strings.TrimSpace(message) == "" {
 		return fmt.Errorf("missing required argument %q: %w", "message", MessagesArgumentsRefused)
 	}
 	title, _ := args["title"].(string)
