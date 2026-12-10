@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/canon"
 	"github.com/sunholo-data/ailang-world/host/capsule"
@@ -303,4 +304,143 @@ func TestMCPPlanAndHandlerRefusalsSetIsError(t *testing.T) {
 			t.Fatalf("batch item 1 (budget exhausted) must set isError:true: %+v", r2.Result)
 		}
 	})
+}
+
+type stubWorkspaceImageProvider struct {
+	allow bool
+	fn    func(ctx context.Context, binding *authority.SessionBinding, args map[string]any) ([]byte, map[string]int64, error)
+}
+
+func (s *stubWorkspaceImageProvider) CanReadImage(_ *authority.SessionBinding) bool {
+	return s.allow
+}
+
+func (s *stubWorkspaceImageProvider) ReadImage(ctx context.Context, binding *authority.SessionBinding, args map[string]any) ([]byte, map[string]int64, error) {
+	return s.fn(ctx, binding, args)
+}
+
+func TestMCPReadImageContentRewriting(t *testing.T) {
+	st := openStore(t)
+	cfg := testConfig(st)
+	cfg.InvokeWait, cfg.CallbackTimeout = 20*time.Second, 20*time.Second
+	prov := &stubWorkspaceImageProvider{
+		allow: true,
+		fn: func(_ context.Context, _ *authority.SessionBinding, args map[string]any) ([]byte, map[string]int64, error) {
+			if args["path"] == "bad.png" {
+				return []byte(`{"ok":false,"refused":"file not found"}`), nil, nil
+			}
+			payload, err := json.Marshal(map[string]any{
+				"ok":          true,
+				"path":        args["path"],
+				"width":       640,
+				"height":      480,
+				"orig_width":  1280,
+				"orig_height": 960,
+				"bytes":       12,
+				"sha256":      "deadbeef",
+				"world_image_content": map[string]string{
+					"data":     "iVBORw0KGgo=",
+					"mimeType": "image/png",
+				},
+			})
+			return payload, map[string]int64{"Workspace.Read@worktree": 99}, err
+		},
+	}
+	cfg.WorkspaceImages = prov
+	h := mustHandler(t, cfg)
+	tok := mintToken(t, st, "ep-img", []broker.Capability{
+		{Effect: broker.EffectWorkspaceRead, Scope: broker.WorkspaceScope, ExpiresAt: time.Now().Unix() + 3600, Budget: 100},
+	})
+
+	// 1. tools/list exposes workspace-read-image when allowed.
+	listPayload := mcpPayload(t, postMCP(t, h, "Bearer "+tok, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	toolsRaw, _ := json.Marshal(listPayload["result"])
+	var listRes struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(toolsRaw, &listRes); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tl := range listRes.Tools {
+		if tl.Name == workspaceReadImageTool {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("tools/list missing %q: %+v", workspaceReadImageTool, listRes.Tools)
+	}
+
+	// 2. tools/call rewrites world_image_content into MCP image + text content blocks and strips it from structuredContent.
+	w := postMCP(t, h, "Bearer "+tok, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace-read-image","arguments":{"path":"drawings/A-101.png"}}}`)
+	payload := mcpPayload(t, w)
+	resRaw, _ := json.Marshal(payload["result"])
+	var res struct {
+		Content []struct {
+			Type     string `json:"type"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
+			Text     string `json:"text"`
+		} `json:"content"`
+		StructuredContent map[string]any `json:"structuredContent"`
+		Meta              map[string]any `json:"_meta"`
+		IsError           bool           `json:"isError"`
+	}
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		t.Fatalf("unmarshal result: %v (%s)", err, string(resRaw))
+	}
+	if res.IsError {
+		t.Fatalf("expected isError=false, got true: %+v", res)
+	}
+	if len(res.Content) != 2 {
+		t.Fatalf("content len = %d, want 2 (image + text): %+v", len(res.Content), res.Content)
+	}
+	if res.Content[0].Type != "image" || res.Content[0].Data != "iVBORw0KGgo=" || res.Content[0].MimeType != "image/png" {
+		t.Fatalf("content[0] = %+v, want image block", res.Content[0])
+	}
+	if res.Content[1].Type != "text" {
+		t.Fatalf("content[1].type = %q, want text", res.Content[1].Type)
+	}
+	if _, leaked := res.StructuredContent[mcpImageContentField]; leaked {
+		t.Fatalf("world_image_content leaked into structuredContent: %+v", res.StructuredContent)
+	}
+	if res.StructuredContent["ok"] != true || res.StructuredContent["width"] != float64(640) || res.StructuredContent["orig_width"] != float64(1280) {
+		t.Fatalf("structuredContent metadata mismatch: %+v", res.StructuredContent)
+	}
+	var textMeta map[string]any
+	if err := json.Unmarshal([]byte(res.Content[1].Text), &textMeta); err != nil {
+		t.Fatalf("content[1].text not JSON: %v", err)
+	}
+	if _, leaked := textMeta[mcpImageContentField]; leaked {
+		t.Fatalf("world_image_content leaked into content[1].text: %+v", textMeta)
+	}
+	br, ok := res.Meta["budget_remaining"].(map[string]any)
+	if !ok || br["Workspace.Read@worktree"] != float64(99) {
+		t.Fatalf("_meta.budget_remaining = %+v, want Workspace.Read@worktree=99", res.Meta)
+	}
+
+	// 3. Refusal sets isError:true and keeps single text block.
+	wRef := postMCP(t, h, "Bearer "+tok, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace-read-image","arguments":{"path":"bad.png"}}}`)
+	envRef := decodeMCPCallResult(t, wRef)
+	if envRef.Error != nil || !envRef.Result.IsError || envRef.Result.StructuredContent["refused"] != "file not found" {
+		t.Fatalf("refusal envelope = %+v", envRef)
+	}
+
+	// 4. When CanReadImage returns false, tool is omitted from tools/list.
+	prov.allow = false
+	listPayload2 := mcpPayload(t, postMCP(t, h, "Bearer "+tok, `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`))
+	toolsRaw2, _ := json.Marshal(listPayload2["result"])
+	var listRes2 struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	_ = json.Unmarshal(toolsRaw2, &listRes2)
+	for _, tl := range listRes2.Tools {
+		if tl.Name == workspaceReadImageTool {
+			t.Fatalf("tools/list unexpectedly exposed %q when disallowed", workspaceReadImageTool)
+		}
+	}
 }

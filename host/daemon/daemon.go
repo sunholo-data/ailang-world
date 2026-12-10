@@ -491,6 +491,9 @@ type Daemon struct {
 	humanMu sync.Mutex
 	// narrowLocks serializes POST /v1/session/narrow and revoke-child per episode.
 	narrowLocks sync.Map
+	// blobLocks serializes Workspace.Read budget check + debit on /v1/workspace/blob
+	// and workspace-read-image per episode.
+	blobLocks sync.Map
 	// credWriteMu serializes short-lived writable opens of credentials.db from
 	// daemon HTTP handlers (session narrow / revoke-child).
 	credWriteMu sync.Mutex
@@ -1066,8 +1069,9 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		MaxWait:        readDeadline,
 		InvokeWait:     invokeDeadline,
 		CredentialWait: credentialBudget, CallbackTimeout: invokeDeadline, MaxCallbacks: procbound.MaxOutstanding, WriteWait: writeTimeout,
-		Coordinator: d.coord,
-		Connectors:  connectors,
+		Coordinator:     d.coord,
+		Connectors:      connectors,
+		WorkspaceImages: d.workspaceImageProvider(),
 	})
 	if err != nil {
 		return nil, d.abort(StageConfig, "cannot construct the A2A projection", err)
@@ -1249,6 +1253,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/session/self", d.handleSessionSelf)
 	mux.HandleFunc("POST /v1/session/narrow", d.handleSessionNarrow)
 	mux.HandleFunc("POST /v1/session/revoke-child", d.handleSessionRevokeChild)
+	mux.HandleFunc("GET /v1/workspace/blob", d.handleWorkspaceBlob)
 	mux.HandleFunc("GET /v1/health", d.handleHealth)
 	mux.HandleFunc("GET /v1/head", d.handleHead)
 	mux.HandleFunc("GET /v1/worlds/{ref}", d.handleWorld)

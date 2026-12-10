@@ -414,7 +414,7 @@ func contextMCPFixture(t *testing.T) (*Daemon, string, string) {
 func TestEpisodeContextToolsAbsentUnderWorktreeReadOnly(t *testing.T) {
 	d, root, _ := contextMCPFixture(t)
 	token, _ := contextSession(t, d, "ep1", 100, contextFarFuture, nil, contextGrant(broker.EffectWorkspaceRead, broker.WorkspaceScope, 8, contextFarFuture))
-	if want := []string{"ailang-read", "workspace-list", "workspace-search"}; !slices.Equal(contextMCPNames(t, d, token), want) {
+	if want := []string{"ailang-read", "workspace-list", "workspace-read-image", "workspace-search"}; !slices.Equal(contextMCPNames(t, d, token), want) {
 		t.Fatalf("worktree-only tools/list: %v, want %v", contextMCPNames(t, d, token), want)
 	}
 	h := episodeContextHandler{d: d, episode: "ep1", root: root}

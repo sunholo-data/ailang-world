@@ -87,6 +87,9 @@ func (a mcpAdapter) Tools(ctx context.Context, session protocol.Session) ([]prot
 		a.h.logRefusal("mcp", "tools/list", "-", err)
 		return nil, err
 	}
+	if a.h.workspaceImages != nil && a.h.workspaceImages.CanReadImage(binding) {
+		tools = append(tools, workspaceReadImageDescriptor())
+	}
 	if a.h.connectors != nil {
 		ctools, cerr := connectorToolDescriptors(a.h.connectors.Tools(ctx, binding))
 		if cerr != nil {
@@ -106,6 +109,9 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return protocol.InvocationResult{}, err
+	}
+	if inv.Name == workspaceReadImageTool {
+		return a.invokeWorkspaceReadImage(ctx, binding, inv.Arguments)
 	}
 	if a.h.connectors != nil {
 		if connName, toolName, ok := parseConnectorMCPName(inv.Name); ok {
