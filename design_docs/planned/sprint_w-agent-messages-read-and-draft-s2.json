@@ -988,6 +988,21 @@
       "E8": "Complete export set versus exact messages binding, including row-less declarations.",
       "E12": "Gateway-to-runner argv for both content tools and internal transport seam comment.",
       "E13a": "Deterministic effective key order. Preserve empty-body dual class and defer empty episode identity to S3."
+    },
+    "judge_508": {
+      "verdict": "PASS 77, 1 blocking (B1 runner bounds) fixed by E14 (Agent sonnet, round 1, on a3c50ddb)",
+      "binding": true,
+      "E14": "Runner: daemon -timeout 25m bound 1500; new worldd leg ./cmd/ailang-worldd -timeout 25m bound 1500; whole -timeout 25m -p 2 bound 3300; base and candidate whole serial; record observed seconds per leg. Applied to outside-s2.sh.",
+      "E15": "verifygate fence passes only if failing names equal the base set (TestMissionConfigDefaultFlowIntegration and parent, row 289); any other failing name stops the checkpoint.",
+      "E16": "Premise c: the connector child opens the env-default (local SQLite) store because buildConnectorEnv forwards no AILANG_STORAGE* vars. S2a-S2g proceed (fixture-only); S2h and any live named-read grant wait for D-WORLD-148; controller records the daemon-child backend before S2h without running a real ailang messages command; no checkpoint broadens the child env before the ruling.",
+      "E17": "S2c row: exact NBSP-padded draft inbox grant refused MessagesArgumentsRefused, no debit; mutant removes the TrimSpace padding check; draft path documented as stricter than read path.",
+      "E18": "Redaction test for payload/title/correlation_id with skipped-Redact mutant; cross-connector scope rows in TestMessagesDraftUsesNamedScope and TestMessagesReadRefusesUngrantedInbox with hard-coded-prefix mutant.",
+      "E19": "E8 inventory accepts export\\s+(?:pure\\s+)?func (or toolchain parse) with positive control; add E8-PURE-ROWLESS mutant, sole killer TestMessagesLawExportsMatchBinding.",
+      "E20": "Pre-authorised splits: S2c -> draft migration | named read-scope staging; S2e -> decoder+to_inbox+re-filter | allowlist+wrapping+redaction; never split S2g witnesses from the refusal lift; never lift before S2d and S2e/S2f witnesses.",
+      "E21": "Empty or non-absolute workspace tool binary -> distinct typed error (e.g. MessagesBinaryUnavailable), no store text, one log line, pinned by a test.",
+      "E22": "limit rows 1e20, 2.5, \"7\", true, negative assert the whole argv; named-* legs 60 s (named-s2d-daemon 90 s), race-connector 150 s. Applied to outside-s2.sh.",
+      "E23": "Heartbeat takes inbox names from list_inboxes or the S2g descriptions name the granted inboxes; pinned in TestWorldAssistantScheduleTemplatesValidate.",
+      "E24": "QUICKSTART example marked attended - pending first verbatim run, with the --connectors-dir line; TestMessagesQuickstartExamples stays the fixture check."
     }
   }
 }
