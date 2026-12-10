@@ -174,7 +174,7 @@ func (g *Gateway) ProjectedTools() []ProjectedTool {
 		sort.Strings(toolNames)
 		for _, tn := range toolNames {
 			spec := cfg.Tools[tn]
-			if g.matchingScopeLocked(name, tn, spec.Mode) == "" {
+			if !g.toolProjectedLocked(name, tn, spec.Mode) {
 				continue
 			}
 			out = append(out, ProjectedTool{
@@ -227,12 +227,16 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s: tool %q is not allowlisted", connName, toolName)
 	}
-	scope := g.matchingScopeLocked(connName, toolName, spec.Mode)
-	if scope == "" {
+	namedDraft := cfg.Transport == TransportAilangMessages && spec.Mode == ModeDraft
+	var scope string
+	if !namedDraft {
+		scope = g.matchingScopeLocked(connName, toolName, spec.Mode)
+	}
+	if scope == "" && !namedDraft {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s/%s: not granted by session Mcp.Call scopes", connName, toolName)
 	}
-	if g.budgets[scope] <= 0 {
+	if scope != "" && g.budgets[scope] <= 0 {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
 	}
@@ -250,10 +254,11 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Transport == TransportAilangMessages && spec.Mode == ModeDraft {
-		if err := validateMessagesDraft(effectiveArgs, epCtx.EpisodeID); err != nil {
+	if namedDraft {
+		if err := g.authorizeMessagesDraft(cfg, toolName, spec.Mode, effectiveArgs); err != nil {
 			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
 		}
+		effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
 	}
 
 	reqJSON, err := json.Marshal(effectiveArgs)
@@ -264,13 +269,15 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	reqHash := "sha256:" + hex.EncodeToString(reqSum[:])
 
 	// Debit budget fail-closed before dispatching upstream.
-	g.mu.Lock()
-	if g.budgets[scope] <= 0 {
+	if !namedDraft {
+		g.mu.Lock()
+		if g.budgets[scope] <= 0 {
+			g.mu.Unlock()
+			return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+		}
+		g.budgets[scope]--
 		g.mu.Unlock()
-		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
 	}
-	g.budgets[scope]--
-	g.mu.Unlock()
 
 	if spec.Mode == ModeDraft {
 		draft := &DraftProposal{

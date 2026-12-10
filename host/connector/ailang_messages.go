@@ -19,6 +19,7 @@ var (
 	MessagesWriteRefused       = errors.New("ailang-messages write refused")
 	MessagesContentReadRefused = errors.New("ailang-messages content read refused")
 	MessagesArgumentsRefused   = errors.New("ailang-messages arguments refused")
+	MessagesScopeRefused       = errors.New("ailang-messages scope refused")
 	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
 )
 
@@ -33,7 +34,7 @@ func messagesCallRefusal(tool, mode string) error {
 	return nil
 }
 
-func validateMessagesDraft(args map[string]any, episode string) error {
+func validateMessagesDraftFields(args map[string]any) error {
 	for _, key := range slices.Sorted(maps.Keys(args)) {
 		value := args[key]
 		if !DraftArgAllowed(key) {
@@ -44,7 +45,10 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 		}
 	}
 
-	inbox, _ := args["inbox"].(string)
+	return nil
+}
+
+func validateMessagesDraftInbox(inbox string) error {
 	if strings.TrimSpace(inbox) == "" {
 		return fmt.Errorf("missing required argument %q: %w", "inbox", MessagesArgumentsRefused)
 	}
@@ -54,6 +58,16 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 	}
 	if err := validateSafeToken("inbox", inbox); err != nil {
 		return fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+	}
+	if !InboxNameOk(inbox) {
+		return fmt.Errorf("invalid argument %q: %w", "inbox", MessagesArgumentsRefused)
+	}
+	return nil
+}
+
+func validateMessagesDraftArgs(args map[string]any) error {
+	if err := validateMessagesDraftFields(args); err != nil {
+		return err
 	}
 	message, provided := args["message"].(string)
 	if message == "" {
@@ -70,6 +84,12 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 	if containsControlChar(title) {
 		return fmt.Errorf("argument %q contains control characters: %w", "title", MessagesArgumentsRefused)
 	}
+	return nil
+}
+
+func validateMessagesDraftSize(args map[string]any) error {
+	message, _ := args["message"].(string)
+	title, _ := args["title"].(string)
 	if !DraftSizeOk(len(message), len(title)) {
 		return fmt.Errorf("arguments %q and %q are outside draft byte limits: %w", "message", "title", MessagesDraftSizeRefused)
 	}
@@ -78,7 +98,6 @@ func validateMessagesDraft(args map[string]any, episode string) error {
 		return fmt.Errorf("invalid argument %q: %w", "correlation", MessagesDraftSizeRefused)
 	}
 
-	args["from"] = SenderStamp(episode)
 	return nil
 }
 
