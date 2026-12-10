@@ -797,7 +797,7 @@ import json, sys
 
 rows = {"toolClass": 7, "modeAdmitted": 6, "draftArgAllowed": 9,
         "draftSizeOk": 5, "correlationOk": 8, "senderStamp": 2,
-        "inboxNameOk": 10, "inboxGranted": 7, "messageInInbox": 7,
+        "inboxNameOk": 13, "inboxGranted": 7, "messageInInbox": 7,
         "readArgAllowed": 6, "listLimit": 5, "messagesRefusal": 13}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()

@@ -62,7 +62,9 @@ ensures { result == (strLength(s) >= 1 && strLength(s) <= 128 && not startsWith(
   && not contains(s, "*") && not contains(s, ",") && not contains(s, " ")) }
 tests [("mission-world", true), ("pkg:sunholo/ailang_parse", true), ("pkg:sunholo/motoko_ext_*", false),
   ("*", false), ("--all", false), ("a,b", false), ("", false), ("user inbox", false),
-  ("mission-world ", true), ("Míssion", true)]
+  ("mission-world ", true), ("Míssion", true), ("-x", false),
+  ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
+  ("éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé", true)]
 {
   strLength(s) >= 1 && strLength(s) <= 128 && not startsWith(s, "-")
     && not contains(s, "*") && not contains(s, ",") && not contains(s, " ")

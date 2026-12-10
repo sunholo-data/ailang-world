@@ -13,7 +13,7 @@ import (
 
 func TestMessagesLawDrift(t *testing.T) {
 	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "messagesauthority.ail"), "sketches/messagesauthority")
-	const wantRows = 85
+	const wantRows = 88
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"toolClass": func(t testing.TB, a []any) any { return int64(ToolClass(sketchtest.Str(t, a, 0))) },
 		"modeAdmitted": func(t testing.TB, a []any) any {
@@ -52,7 +52,7 @@ func TestMessagesLawExportsMatchBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Replay only inventories functions with inline rows. Read declarations independently.
-	declaration := regexp.MustCompile(`(?m)^[ \t]*export\s+(?:pure\s+)?func\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*\(`)
+	declaration := regexp.MustCompile(`(?m)^[ \t]*export\s+(?:pure\s+)?func\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:\[[^\]]*\]\s*)?\(`)
 	var exports []string
 	for _, match := range declaration.FindAllStringSubmatch(string(sketch), -1) {
 		exports = append(exports, match[1])
