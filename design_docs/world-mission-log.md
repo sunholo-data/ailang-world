@@ -1442,7 +1442,7 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 - **Operator's standing request met:** the executor ran on its routing-table lane (the codex recipe; the table makes it a `provider:model` role, not an Agent-tool role). Both evaluator rounds were spawned with the Agent tool. No role failed to spawn.
 
 **What landed (PR #944; commits `47cd5434`, `63720775`, `59a7b2b3`; merge `9fcb5ca4`):**
-- `design_docs/sketches/messagesauthority.ail` +57/−1: the six r2 Appendix A laws with Z3 contracts (`ailang verify` 11/11, `senderStamp` uncontracted as before) and 51 new inline rows.
+- `design_docs/sketches/messagesauthority.ail` +57/−0 against base (the executor's +55, and the controller's +3/−1 rewrote one executor line): the six r2 Appendix A laws with Z3 contracts (`ailang verify` 11/11, `senderStamp` uncontracted as before) and 51 new inline rows.
   - The rows include the exact normalization vectors: a trailing U+00A0 admitted, `Míssion` admitted, case and U+00A0 mismatches refused, an exact U+00A0 pair admitted, and an ASCII-space name refused.
   - The J3 precedence pairs follow in plan order; `messagesRefusal_test_10` is MR-ORDER's sole killer.
   - The original six laws and rows are byte-identical.
@@ -1453,7 +1453,7 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 - `design_docs/semantic-laws.json`: binding 6 → 12 names (global 191 → 197 bound, 0 unbound, 0 Go-only).
 - `scripts/verify_ail.sh`: Leg 2i exact sets for the six new laws (`inboxNameOk 1..13`, 88 names in total). `REQUIRED_VERIFIED` 291 → 297. No module-set pin moved (43 modules, `LEG1_MODULES` anchor unchanged).
 - The S2 plan records the S2a result and amendment **E31**.
-- Size: **186** own changed lines against base (executor 184 + controller +6/−4, measured with `git diff --numstat b23f6ae4 63720775`). The cap is 250. The sprint total is 186 of 1,500, projected ≈1,455.
+- Size: **186** own changed lines net against base (`git diff --numstat b23f6ae4 63720775`). The executor wrote 184; the controller fix is +6/−4 and partly rewrites executor lines, so the two do not add. The cap is 250. The sprint total is 186 of 1,500, projected ≈1,455.
 
 **Judges (sonnet).**
 - **r1 PASS 88** on `47cd5434`.
@@ -1503,6 +1503,17 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 1. **The executor's mutation set came from the plan, so the mirror's own boundaries were never mutated.** All 11 planned mutants were killed. The survivors were found only when the judge was told to anchor its mutants to the diff (rule 3n). This is the second time in this row (507's normalisation survivors were the first). Keep asking judges for their own mutants against the shipped code.
 2. **The plan's runner hard-codes the `ailang test` count** (96). Any row added after planning needs a runner copy (here `outside-s2-e31.sh`). Expected, and cheap; noted so later checkpoints re-pin it.
 3. **I fast-forwarded the shared main checkout at Gate 0** (`git pull --ff-only`) before reading Gate 1's rule against pulling the shared tree. It was harmless: the tree held only two untracked directories, and nothing tracked was modified. Still, the rule is to read from origin and leave the main tree alone. Read Gate 1 before touching the checkout.
+
+**Follow-through (record judge):** Agent `sonnet`, read-only, on `217540f4`: **ACCURATE WITH CORRECTIONS 90**. It verified:
+- the PR #944 commits, merge, empty merge-vs-head diff and CI;
+- dev run 48530546146 attempts 1–3, with the failing subtests and PGIDs taken from the job logs (about 40 KB each);
+- `9410003e`'s unrerun red;
+- every base and candidate leg count and the runner sha256s;
+- the executor's timing, rc and tokens;
+- the row counts (51 new, 88 total), `REQUIRED_VERIFIED` 297, the binding and global counts;
+- the rotations (506 stamp, entry 488) and the cited row-299 instances.
+
+Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/−0 against base, not +57/−1; (2) the 186 is net, and executor 184 plus the controller's +6/−4 do not add. Judge tokens, verdicts and mutant matrices, and the Agent-tool attestation, are the controller's word.
 
 **Process fix:** none to the charter. E31 binds the S2 plan.
 
