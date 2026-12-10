@@ -7,7 +7,7 @@
 - **Over the cap, ruled OK by the judge:** S1b1 is 346 lines against its 250 cap. Production code is +28/−44; the rest is forced migration of the existing tests. Amendment E10 raises the sprint cap from 700 to 900, so S1b2 gets ≤298.
 - **Judge (sonnet):** PASS 84, 0 blocking, nine mutants reproduced. Its findings become E11 (S1b2) and E12 (S2).
 - **Full suite:** base 9,729 PASS / 0 FAIL. On S1b1, `cmd/ailang-worldd` timed out once under overlapping runs; alone it passed (2,394 PASS in 465 s).
-- **CI:** PR #936 4/4 at attempt 1; dev `5a9aba75` 3/4 at attempt 1 (known `host/broker` sandbox-start flake, instance 2), 4/4 at attempt 2.
+- **CI:** PR #936 4/4 at attempt 1; dev `5a9aba75` 3/4 at attempt 1 (`host/broker` sandbox-start flake, third observed instance → row 297), 4/4 at attempt 2.
 - **DECISIONS FOR MARK:** **D-WORLD-146** (row 151 after four blocked rounds) is unchanged.
   - **A (recommended):** split the S4 write path out.
   - **B:** revise once more (r7).
