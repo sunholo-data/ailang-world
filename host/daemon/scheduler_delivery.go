@@ -221,7 +221,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 
 	// deliveryMode == approval.DeliveryModeAutoMergeOnGreen
 	if !rec.Spec.AllowAutonomous {
-		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		_, _ = runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
 			Status:      "downgraded_to_draft",
@@ -234,7 +234,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 
 	changedFiles, changedLines, err := diffStatsAgainstBase(ctx, wtDir, baseBranch, headSHA)
 	if err != nil {
-		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		_, _ = runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
 			Status:      "downgraded_to_draft",
@@ -248,7 +248,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 	staticGuardrails := rec.Spec.DeliveryGuardrails
 	staticGuardrails.RequireGreenCI = false
 	if allowed, reason := approval.EvaluateDeliveryGuardrails(staticGuardrails, changedFiles, changedLines, true); !allowed {
-		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		_, _ = runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
 			Status:      "downgraded_to_draft",
@@ -261,7 +261,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 
 	switch classifyPRChecks(ctx, wtDir, prNum) {
 	case "failed":
-		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		_, _ = runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
 			Status:      "downgraded_to_draft",
@@ -272,8 +272,8 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}, nil
 
 	case "green":
-		if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
-			_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+		if _, err := runGH(ctx, wtDir, "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
+			_, _ = runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
 			return schedulerDeliveryResult{
 				CommitSHA:   headSHA,
 				Status:      "downgraded_to_draft",
@@ -299,7 +299,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}, nil
 
 	default: // "pending"
-		if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--auto", "--squash", "--delete-branch"); err != nil {
+		if _, err := runGH(ctx, wtDir, "pr", "merge", strconv.Itoa(prNum), "--auto", "--squash", "--delete-branch"); err != nil {
 			return schedulerDeliveryResult{
 				CommitSHA:   headSHA,
 				Status:      "awaiting_ci",
@@ -320,7 +320,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 }
 
 func ensureScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
-	listOut, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "list", "--head", pushBranch, "--state", "open", "--json", "number,url")
+	listOut, err := runGH(ctx, wtDir, "pr", "list", "--head", pushBranch, "--state", "open", "--json", "number,url")
 	if err == nil {
 		var existing []struct {
 			Number int    `json:"number"`
@@ -341,7 +341,7 @@ func ensureScheduledPR(ctx context.Context, wtDir string, spec approval.Schedule
 	if draft {
 		args = append(args, "--draft")
 	}
-	createOut, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), args...)
+	createOut, err := runGH(ctx, wtDir, args...)
 	if err != nil {
 		return 0, "", fmt.Errorf("gh pr create: %w", err)
 	}
@@ -415,7 +415,7 @@ func classifyPRChecks(ctx context.Context, wtDir string, prNum int) string {
 	if prNum <= 0 {
 		return "pending"
 	}
-	out, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "view", strconv.Itoa(prNum), "--json", "statusCheckRollup")
+	out, err := runGH(ctx, wtDir, "pr", "view", strconv.Itoa(prNum), "--json", "statusCheckRollup")
 	if err != nil {
 		return "pending"
 	}
@@ -460,4 +460,68 @@ func classifyPRChecks(ctx context.Context, wtDir string, prNum int) string {
 		return "pending"
 	}
 	return "green"
+}
+
+// runGH invokes the GitHub CLI via toolprobe.OutputEnv using a resolved `gh`
+// path and an enriched PATH so launchd daemons (whose default PATH is
+// /usr/bin:/bin:/usr/sbin:/sbin) find Homebrew/local `gh` installations.
+func runGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return toolprobe.OutputEnv(ctx, resolveGHBinary(os.Getenv("PATH"), ghFallbackDirs()), dir, enrichedGHEnv(os.Environ(), ghFallbackDirs()), args...)
+}
+
+func ghFallbackDirs() []string {
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
+	}
+	return dirs
+}
+
+func resolveGHBinary(pathEnv string, fallbackDirs []string) string {
+	candidates := make([]string, 0, len(fallbackDirs)+4)
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir != "" {
+			candidates = append(candidates, dir)
+		}
+	}
+	candidates = append(candidates, fallbackDirs...)
+	for _, dir := range candidates {
+		full := filepath.Join(dir, "gh")
+		if info, err := os.Stat(full); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return full
+		}
+	}
+	return "gh"
+}
+
+func enrichedGHEnv(base []string, extraDirs []string) []string {
+	out := make([]string, 0, len(base)+1)
+	foundPath := false
+	for _, kv := range base {
+		if strings.HasPrefix(kv, "PATH=") {
+			foundPath = true
+			cur := strings.TrimPrefix(kv, "PATH=")
+			existing := filepath.SplitList(cur)
+			seen := make(map[string]struct{}, len(existing))
+			for _, d := range existing {
+				seen[d] = struct{}{}
+			}
+			for _, d := range extraDirs {
+				if d == "" {
+					continue
+				}
+				if _, ok := seen[d]; !ok {
+					existing = append(existing, d)
+					seen[d] = struct{}{}
+				}
+			}
+			out = append(out, "PATH="+strings.Join(existing, string(os.PathListSeparator)))
+			continue
+		}
+		out = append(out, kv)
+	}
+	if !foundPath && len(extraDirs) > 0 {
+		out = append(out, "PATH="+strings.Join(extraDirs, string(os.PathListSeparator)))
+	}
+	return out
 }

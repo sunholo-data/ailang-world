@@ -891,3 +891,38 @@ func TestDefaultSchedulerDeliveryAutoMergeOnGreenCI(t *testing.T) {
 		}
 	})
 }
+
+func TestResolveGHBinaryAndEnrichedEnv(t *testing.T) {
+	dirPrimary := t.TempDir()
+	dirFallback := t.TempDir()
+	fallbackGH := filepath.Join(dirFallback, "gh")
+	if err := os.WriteFile(fallbackGH, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Minimal launchd PATH without gh falls back to extra dirs (e.g. /opt/homebrew/bin).
+	if got := resolveGHBinary(dirPrimary, []string{dirFallback}); got != fallbackGH {
+		t.Fatalf("resolveGHBinary fallback = %q, want %q", got, fallbackGH)
+	}
+
+	// Explicit PATH entry takes precedence over fallback dirs.
+	primaryGH := filepath.Join(dirPrimary, "gh")
+	if err := os.WriteFile(primaryGH, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveGHBinary(dirPrimary, []string{dirFallback}); got != primaryGH {
+		t.Fatalf("resolveGHBinary primary = %q, want %q", got, primaryGH)
+	}
+
+	env := enrichedGHEnv([]string{"HOME=/tmp", "PATH=/usr/bin:/bin"}, []string{"/opt/homebrew/bin", "/usr/bin"})
+	var gotPath string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			gotPath = strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+	wantPath := strings.Join([]string{"/usr/bin", "/bin", "/opt/homebrew/bin"}, string(os.PathListSeparator))
+	if gotPath != wantPath {
+		t.Fatalf("enrichedGHEnv PATH = %q, want %q", gotPath, wantPath)
+	}
+}
