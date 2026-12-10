@@ -22,9 +22,16 @@ import (
 // StartWorker starts a worker in its own process group with a scrubbed environment.
 // The caller owns supervision and must call Wait on the returned command.
 func StartWorker(path string, args []string, stdin io.Reader, stderr io.Writer, files []*os.File) (*exec.Cmd, error) {
+	return StartWorkerStdio(path, args, stdin, nil, stderr, files)
+}
+
+// StartWorkerStdio starts a worker in its own process group with a scrubbed
+// environment and explicit stdin, stdout, and stderr streams. The caller owns
+// supervision and must call Wait on the returned command.
+func StartWorkerStdio(path string, args []string, stdin io.Reader, stdout, stderr io.Writer, files []*os.File) (*exec.Cmd, error) {
 	cmd := exec.Command(path, args...)
 	cmd.Env = childenv.Scrubbed(os.Environ())
-	cmd.Stdin, cmd.Stderr = stdin, stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.ExtraFiles = files
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
