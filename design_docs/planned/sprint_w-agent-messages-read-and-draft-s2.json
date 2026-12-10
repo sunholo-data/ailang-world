@@ -1003,6 +1003,16 @@
       "E22": "limit rows 1e20, 2.5, \"7\", true, negative assert the whole argv; named-* legs 60 s (named-s2d-daemon 90 s), race-connector 150 s. Applied to outside-s2.sh.",
       "E23": "Heartbeat takes inbox names from list_inboxes or the S2g descriptions name the granted inboxes; pinned in TestWorldAssistantScheduleTemplatesValidate.",
       "E24": "QUICKSTART example marked attended - pending first verbatim run, with the --connectors-dir line; TestMessagesQuickstartExamples stays the fixture check."
+    },
+    "judge_508_r2": {
+      "verdict": "PASS 84, 0 blocking (Agent sonnet, round 2, on 8f1c59aa); B1 CLOSED",
+      "binding": true,
+      "E25": "E17 mutant is ASCII-only trim strings.Trim(inbox, \" \\t\\r\\n\") so the NBSP row is its sole killer; row notes it passes at base.",
+      "E26": "E21 distinct typed error supersedes S2d MessagesStoreUnavailable for empty/relative binary; revert mutant with named killer; log line has no path or store text.",
+      "E27": "E22 limit rows live in S2f TestAilangMessagesAllToolsAndArgValidation with expected argv values stated in the plan.",
+      "E28": "S2c starts as E20 halves S2c1 (draft migration) and S2c2 (named read-scope staging); estimate ~1,440 of 1,500; executor prints projected total each checkpoint; a second unplanned split is stop-and-report.",
+      "E29": "A whole-leg red counts only if the same names fail when their package runs alone, serially, on the same tree.",
+      "E30": "worldd leg -timeout 30m bound 1800 (applied to outside-s2.sh); E16 wording names AILANG_MESSAGES_PROJECT and AILANG_STATE_DIR and says results come from the child default local store."
     }
   }
 }
