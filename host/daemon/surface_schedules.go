@@ -501,7 +501,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					case branchMode == approval.BranchModeContinue && deliveryErr == nil:
 						// Chained mission branch succeeded without downgrade: keep advancing overnight.
 						needsReview = false
-					case deliveryMode == approval.DeliveryModeAutoMergeOnGreen && deliveryRes.Status == "merged":
+					case deliveryMode == approval.DeliveryModeAutoMergeOnGreen && (deliveryRes.Status == "merged" || deliveryRes.Status == "auto_merge_armed"):
 						needsReview = false
 					case rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode):
 						needsReview = true
