@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,7 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 		{"legacy tool", inbox, "", messagesScopePrefix + "send_message", "hi", 1, 0, MessagesScopeRefused},
 		{"broad read", inbox, "", messagesScopePrefix + "read", "hi", 1, 3, MessagesScopeRefused},
 		{"wrong connector", inbox, "", "connector:other:inbox-draft:" + inbox, "hi", 1, 0, MessagesScopeRefused},
+		{"renamed connector", inbox, "", draft + inbox, "hi", 1, 0, MessagesScopeRefused},
 		{"colon inbox", colon, "", draft + colon, "hi", 1, 1, nil},
 		{"exhausted and oversize", inbox, "", draft + inbox, oversize, 0, 1, ErrBudgetExhausted},
 		{"ungranted and oversize", inbox, "", "", oversize, 0, 0, MessagesScopeRefused},
@@ -34,6 +36,9 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := messagesTestConfig(t)
+			if tc.name == "renamed connector" {
+				cfg.Name = "world-mail"
+			}
 			args := map[string]any{"message": tc.body}
 			if tc.inbox != "" {
 				args["inbox"] = tc.inbox
@@ -77,7 +82,7 @@ func TestMessagesScopeRefusesWildcardInbox(t *testing.T) {
 func checkMessagesDraftScope(t *testing.T, gw *Gateway, calls *[][]string, scope string, args map[string]any, want error) {
 	t.Helper()
 	budgets := maps.Clone(gw.budgets)
-	rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-scope"}, "ailang-messages", "send_message", args)
+	rec, err := gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-scope"}, slices.Collect(maps.Keys(gw.connectors))[0], "send_message", args)
 	if want == nil {
 		budgets[scope]--
 		inbox := strings.TrimPrefix(scope, messagesScopePrefix+"inbox-draft:")
