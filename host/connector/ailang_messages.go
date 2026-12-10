@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +34,8 @@ func messagesCallRefusal(tool, mode string) error {
 }
 
 func validateMessagesDraft(args map[string]any, episode string) error {
-	for key, value := range args {
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		value := args[key]
 		if !DraftArgAllowed(key) {
 			return fmt.Errorf("argument %q is forbidden: %w", key, MessagesArgumentsRefused)
 		}

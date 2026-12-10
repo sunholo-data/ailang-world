@@ -502,6 +502,21 @@ func TestMessagesDraftRefusesForbiddenKeys(t *testing.T) {
 	})
 }
 
+func TestMessagesDraftReportsFirstBadKey(t *testing.T) {
+	gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "send_message", Budget: 5})
+	budgets := maps.Clone(gw.budgets)
+	for i := range 32 {
+		args := map[string]any{"inbox": "mission-world", "message": "hi", "from": "", "github": "true"}
+		err := assertMessagesRefused(t, gw, calls, "send_message", "send_message", args, MessagesArgumentsRefused)
+		if err == nil || !strings.Contains(err.Error(), `argument "from"`) || strings.Contains(err.Error(), `argument "github"`) {
+			t.Fatalf("iteration %d: error = %v, want only the forbidden argument from", i, err)
+		}
+		if !maps.Equal(gw.budgets, budgets) {
+			t.Fatalf("iteration %d: budgets = %v, want %v", i, gw.budgets, budgets)
+		}
+	}
+}
+
 func TestMessagesDraftSizeCaps(t *testing.T) {
 	const scope = messagesScopePrefix + "send_message"
 	cfg := messagesTestConfig(t)
