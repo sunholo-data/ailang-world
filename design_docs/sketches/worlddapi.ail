@@ -77,6 +77,7 @@ export func routes() -> list[Route] ! {} {
     { method: "GET", path: "/v1/session/self" },
     { method: "POST", path: "/v1/session/narrow" },
     { method: "POST", path: "/v1/session/revoke-child" },
+    { method: "GET", path: "/v1/workspace/blob" },
     { method: "GET", path: "/v1/head" },
     { method: "GET", path: "/v1/worlds/{ref}" },
     { method: "GET", path: "/v1/objects/{ref}" },

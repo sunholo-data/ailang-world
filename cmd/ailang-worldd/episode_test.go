@@ -415,7 +415,7 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	longTools := []string{"workspace-exec-start", "workspace-exec-collect"}
 	checkTools("long only", onlyLong, longTools)
 	checkTools("default plus long", append(slices.Clone(with), onlyLong...), append(slices.Clone(cliDefaultSeToolNames), longTools...))
-	checkTools("published", append(slices.Clone(withHistory), onlyLong...), cliSeToolNames)
+	checkTools("published", append(slices.Clone(withHistory), onlyLong...), append(slices.Clone(cliSeToolNames), "workspace-read-image"))
 	onlyHistory, err := episodeStartGrants("", []string{"Workspace.Read=history:3"}, 50, true)
 	if err != nil || len(onlyHistory) != 1 || onlyHistory[0].Scope != "history" || onlyHistory[0].Budget != 3 {
 		t.Fatalf("explicit history grant: %v %v", onlyHistory, err)
@@ -425,7 +425,7 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	checkTools("episode only", onlyEpisode, []string{"episode-status", "workspace-diff", "world-status"})
 	// Explicit grants are taken exactly, as session new takes them.
 	only, _ := episodeStartGrants("", []string{"Workspace.Read=worktree:3"}, 50, true)
-	if len(only) != 1 || strings.Join(allowedTools(only), ",") != "mcp__world__ailang-read,mcp__world__workspace-search,mcp__world__workspace-list" {
+	if len(only) != 1 || strings.Join(allowedTools(only), ",") != "mcp__world__ailang-read,mcp__world__workspace-search,mcp__world__workspace-list,mcp__world__workspace-read-image" {
 		t.Fatalf("explicit grants = %v, tools %v", only, allowedTools(only))
 	}
 }
@@ -473,7 +473,7 @@ func TestAllowedToolsFollowTheAccessEffect(t *testing.T) {
 	}
 	got := strings.Join(allowedTools(app), ",")
 	want := "mcp__world__ailang-read,mcp__world__ailang-write,mcp__world__ailang-edit,mcp__world__ailang-run," +
-		"mcp__world__workspace-exec,mcp__world__workspace-search,mcp__world__workspace-list"
+		"mcp__world__workspace-exec,mcp__world__workspace-search,mcp__world__workspace-list,mcp__world__workspace-read-image"
 	if got != want {
 		t.Fatalf("docparse-convert v1 grants pre-approve\n %s\nwant\n %s", got, want)
 	}

@@ -174,6 +174,25 @@ func markSingleMCPResponse(raw []byte, budgets *mcpBudgetRecorder) ([]byte, bool
 		return raw, false
 	}
 	changed := false
+	if imgContent, cleanedSC, ok := extractMCPImageContent(scRaw); ok {
+		res["structuredContent"] = cleanedSC
+		scRaw = cleanedSC
+		contentBlocks := []map[string]any{
+			{
+				"type":     "image",
+				"data":     imgContent.Data,
+				"mimeType": imgContent.MimeType,
+			},
+			{
+				"type": "text",
+				"text": string(cleanedSC),
+			},
+		}
+		if encodedContent, err := json.Marshal(contentBlocks); err == nil {
+			res["content"] = encodedContent
+		}
+		changed = true
+	}
 	if isMCPToolRefusal(scRaw) {
 		res["isError"] = json.RawMessage("true")
 		changed = true
@@ -239,4 +258,38 @@ func isMCPToolRefusal(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+const mcpImageContentField = "world_image_content"
+
+type mcpImageContentPayload struct {
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+// extractMCPImageContent detects the internal `world_image_content` envelope
+// marker emitted by native image-reading tools, extracts the image payload, and
+// returns a cleaned structuredContent JSON object with the marker removed.
+func extractMCPImageContent(scRaw []byte) (mcpImageContentPayload, json.RawMessage, bool) {
+	if !bytes.Contains(scRaw, []byte(`"`+mcpImageContentField+`"`)) {
+		return mcpImageContentPayload{}, nil, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(scRaw, &fields); err != nil || fields == nil {
+		return mcpImageContentPayload{}, nil, false
+	}
+	imgRaw, ok := fields[mcpImageContentField]
+	if !ok || len(imgRaw) == 0 {
+		return mcpImageContentPayload{}, nil, false
+	}
+	var img mcpImageContentPayload
+	if err := json.Unmarshal(imgRaw, &img); err != nil || img.Data == "" || img.MimeType == "" {
+		return mcpImageContentPayload{}, nil, false
+	}
+	delete(fields, mcpImageContentField)
+	cleaned, err := json.Marshal(fields)
+	if err != nil {
+		return mcpImageContentPayload{}, nil, false
+	}
+	return img, cleaned, true
 }

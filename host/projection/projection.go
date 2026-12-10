@@ -153,6 +153,9 @@ type Config struct {
 	WriteWait       time.Duration
 	// Connectors optionally projects Row 277 host-side MCP connectors onto /mcp/.
 	Connectors ConnectorProvider
+	// WorkspaceImages optionally exposes the native MCP `workspace-read-image`
+	// tool for sessions with a live Workspace.Read (worktree) grant.
+	WorkspaceImages WorkspaceImageProvider
 }
 
 // Handler serves the two projection routes. Both handlers run resolution and
@@ -173,8 +176,9 @@ type Handler struct {
 	coord          *coordinator.Coordinator
 	credentialWait time.Duration
 	mcp            http.Handler
-	mintTask       func() (string, error)
-	connectors     ConnectorProvider
+	mintTask        func() (string, error)
+	connectors      ConnectorProvider
+	workspaceImages WorkspaceImageProvider
 }
 
 // New validates the config at startup (Decision 6: a zero/negative/omitted
@@ -212,7 +216,8 @@ func New(cfg Config) (*Handler, error) {
 		invokeWait:     cfg.InvokeWait,
 		coord:          cfg.Coordinator,
 		credentialWait: cfg.CredentialWait, mintTask: mintMCPTask,
-		connectors: cfg.Connectors,
+		connectors:      cfg.Connectors,
+		workspaceImages: cfg.WorkspaceImages,
 	}
 	var err error
 	h.mcp, err = newMCPHandler(h, cfg)

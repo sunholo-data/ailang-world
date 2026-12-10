@@ -37,7 +37,7 @@ const toolBinEnvVar = "WORLD_TOOL_AILANG_BIN"
 
 var cliDefaultSeToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
-	"ailang-verify", "ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-search",
+	"ailang-verify", "ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-read-image", "workspace-search",
 }
 
 var cliSeToolNames = []string{
@@ -245,7 +245,7 @@ func TestCLIAgainstSeToolsDaemon(t *testing.T) {
 	t.Logf("$ ailang-worldd tools list --session <file>")
 	code, stdout, stderr := runCLI(t, r.url, "tools", "list", "--session", r.session)
 	t.Logf("%s", stdout)
-	if code != exitOK || !strings.HasSuffix(stdout, "13 tool(s)\n") {
+	if code != exitOK || !strings.HasSuffix(stdout, "14 tool(s)\n") {
 		t.Fatalf("AC1.3 tools list: exit %d %q %q", code, stdout, stderr)
 	}
 	var names []string
