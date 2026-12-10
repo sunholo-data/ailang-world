@@ -442,3 +442,452 @@ func TestDeliveryHelpers(t *testing.T) {
 		t.Fatalf("explicit missionBranch = %q, want feat/custom-mission", got)
 	}
 }
+
+type fakeGHConfig struct {
+	prURL          string
+	checksJSON     string
+	checksErr      string
+	autoMergeErr   string
+	directMergeErr string
+}
+
+// installFakeGH puts a fake `gh` executable on PATH for the duration of the test
+// and returns the path to its invocation log file.
+func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
+	t.Helper()
+	binDir := t.TempDir()
+	logPath := filepath.Join(binDir, "gh.log")
+	checksFile := filepath.Join(binDir, "checks.json")
+	if err := os.WriteFile(checksFile, []byte(cfg.checksJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.prURL == "" {
+		cfg.prURL = "https://github.com/sunholo-data/ailang-world/pull/42"
+	}
+
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	b.WriteString("set -eu\n")
+	b.WriteString("printf '%s\\n' \"$*\" >> " + strconvQuoteSH(logPath) + "\n")
+	b.WriteString("case \"$*\" in\n")
+	b.WriteString("  \"pr list \"*)\n")
+	b.WriteString("    printf '[]\\n'\n")
+	b.WriteString("    exit 0\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr create \"*)\n")
+	b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.prURL) + "\n")
+	b.WriteString("    exit 0\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr view \"*)\n")
+	if cfg.checksErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.checksErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    cat " + strconvQuoteSH(checksFile) + "\n")
+		b.WriteString("    exit 0\n")
+	}
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr merge \"*\"--auto\"*)\n")
+	if cfg.autoMergeErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.autoMergeErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    exit 0\n")
+	}
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr merge \"*)\n")
+	if cfg.directMergeErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.directMergeErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    exit 0\n")
+	}
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr ready --undo \"*)\n")
+	b.WriteString("    exit 0\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("  *)\n")
+	b.WriteString("    printf 'unexpected gh args: %s\\n' \"$*\" >&2\n")
+	b.WriteString("    exit 2\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("esac\n")
+
+	ghPath := filepath.Join(binDir, "gh")
+	if err := os.WriteFile(ghPath, []byte(b.String()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return logPath
+}
+
+func strconvQuoteSH(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+
+func readFakeGHLog(t *testing.T, logPath string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		t.Fatal(err)
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return nil
+	}
+	return strings.Split(trimmed, "\n")
+}
+
+func initTestGitRepoWithOriginForDelivery(t *testing.T) string {
+	t.Helper()
+	ctx := boundedTestContext(t)
+	tmp := t.TempDir()
+	bareDir := filepath.Join(tmp, "origin.git")
+	if _, err := worktree.Output(ctx, "git", []string{"init", "--bare", "-b", "main", bareDir}); err != nil {
+		t.Fatalf("git init --bare: %v", err)
+	}
+	repoDir := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"init", "-b", "main", repoDir}); err != nil {
+		t.Fatalf("git init: %v", err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "remote", "add", "origin", bareDir}); err != nil {
+		t.Fatalf("git remote add origin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# mission repo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "add", "README.md"}); err != nil {
+		t.Fatalf("git add: %v", err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", repoDir,
+		"-c", "user.name=Test",
+		"-c", "user.email=test@invalid",
+		"commit", "-m", "initial commit",
+	}); err != nil {
+		t.Fatalf("git commit: %v", err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "push", "-u", "origin", "main"}); err != nil {
+		t.Fatalf("git push origin main: %v", err)
+	}
+	return repoDir
+}
+
+func TestClassifyPRChecks(t *testing.T) {
+	ctx := boundedTestContext(t)
+	wtDir := t.TempDir()
+
+	cases := []struct {
+		name       string
+		prNum      int
+		checksJSON string
+		checksErr  string
+		want       string
+	}{
+		{
+			name:       "empty-rollup-brand-new-pr-is-pending",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[]}`,
+			want:       "pending",
+		},
+		{
+			name:      "no-checks-reported-error-is-pending",
+			prNum:     42,
+			checksErr: "no checks reported on the branch",
+			want:      "pending",
+		},
+		{
+			name:  "invalid-pr-num-is-pending",
+			prNum: 0,
+			want:  "pending",
+		},
+		{
+			name:       "checkrun-in-progress-is-pending",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}`,
+			want:       "pending",
+		},
+		{
+			name:       "checkrun-queued-is-pending",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"QUEUED","conclusion":""}]}`,
+			want:       "pending",
+		},
+		{
+			name:       "status-context-pending-is-pending",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"state":"PENDING"}]}`,
+			want:       "pending",
+		},
+		{
+			name:       "checkrun-failure-is-failed",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}`,
+			want:       "failed",
+		},
+		{
+			name:       "checkrun-cancelled-overrides-pending",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""},{"status":"COMPLETED","conclusion":"CANCELLED"}]}`,
+			want:       "failed",
+		},
+		{
+			name:       "checkrun-timed-out-is-failed",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"TIMED_OUT"}]}`,
+			want:       "failed",
+		},
+		{
+			name:       "status-context-failure-is-failed",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"state":"FAILURE"}]}`,
+			want:       "failed",
+		},
+		{
+			name:       "all-passing-skipped-neutral-is-green",
+			prNum:      42,
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SKIPPED"},{"status":"COMPLETED","conclusion":"NEUTRAL"},{"state":"SUCCESS"}]}`,
+			want:       "green",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			installFakeGH(t, fakeGHConfig{
+				checksJSON: tc.checksJSON,
+				checksErr:  tc.checksErr,
+			})
+			got := classifyPRChecks(ctx, wtDir, tc.prNum)
+			if got != tc.want {
+				t.Fatalf("classifyPRChecks() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDefaultSchedulerDeliveryAutoMergeOnGreenCI(t *testing.T) {
+	setupDeliveryCase := func(t *testing.T, relFilePath string, ghCfg fakeGHConfig) (approvalRig, string, string, string) {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoWithOriginForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "demo-preset",
+			"repo": repoDir,
+			"base": "main",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(presetBytes)
+		presetSHA := hex.EncodeToString(sum[:])
+
+		wsRoot := filepath.Join(t.TempDir(), "workspaces")
+		if err := os.MkdirAll(wsRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.d.cfg.WorkspaceRoot = wsRoot
+		a.d.workspace.root = wsRoot
+
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+		a.d.episodeLauncher = func(req episodeLaunchExec) error { return nil }
+
+		spec := approval.ScheduleSpec{
+			Schema:             approval.ScheduleSchema,
+			ID:                 "auto-merge-ci",
+			Name:               "Auto Merge CI",
+			Preset:             "demo-preset",
+			PresetSHA256:       presetSHA,
+			Task:               "Update docs",
+			TriggerKind:        approval.TriggerInterval,
+			EverySeconds:       600,
+			AllowAutonomous:    true,
+			PauseUntilFinished: true,
+			DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths:    []string{"docs/**"},
+				MaxFiles:        5,
+				MaxChangedLines: 200,
+				RequireGreenCI:  true,
+			},
+			Quotas: approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatalf("Upsert: %v", err)
+		}
+
+		ep1 := "sched-20261209t090000z-eeee5555"
+		wt1 := filepath.Join(wsRoot, ep1)
+		if err := worktree.Add(ctx, "git", repoDir, wt1, "world/"+ep1, "main"); err != nil {
+			t.Fatalf("worktree.Add: %v", err)
+		}
+		fullPath := filepath.Join(wt1, relFilePath)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte("updated content\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStart("auto-merge-ci", ep1, base); err != nil {
+			t.Fatal(err)
+		}
+		seedFinishedEpisodeSession(t, a, strings.Repeat("e", 64), ep1, base.Unix(), base.Add(time.Minute).Unix())
+
+		logPath := installFakeGH(t, ghCfg)
+		return a, ep1, logPath, presetSHA
+	}
+
+	t.Run("static-guardrail-fail-downgrades-to-draft", func(t *testing.T) {
+		a, ep1, logPath, _ := setupDeliveryCase(t, "host/secret.go", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/501",
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("auto-merge-ci")
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.LastPRNumber != 501 {
+			t.Fatalf("got status=%q pr=%d, want downgraded_to_draft pr=501", rec.LastDeliveryStatus, rec.LastPRNumber)
+		}
+		if !strings.Contains(rec.LastDeliveryNote, "outside allowed_paths") {
+			t.Fatalf("expected allowed_paths reason, got %q", rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != ep1 {
+			t.Fatalf("AwaitingReviewEpisode = %q, want %q", rec.AwaitingReviewEpisode, ep1)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr ready --undo 501") {
+			t.Fatalf("expected pr ready --undo 501, got %v", cmds)
+		}
+		for _, c := range cmds {
+			if strings.HasPrefix(c, "pr merge ") || strings.HasPrefix(c, "pr view ") {
+				t.Fatalf("static guardrail failure must not call %q (all cmds: %v)", c, cmds)
+			}
+		}
+	})
+
+	t.Run("ci-pending-auto-merge-armed", func(t *testing.T) {
+		a, _, logPath, _ := setupDeliveryCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/502",
+			checksJSON: `{"statusCheckRollup":[]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("auto-merge-ci")
+		if rec.LastDeliveryStatus != "auto_merge_armed" || rec.LastPRNumber != 502 {
+			t.Fatalf("got status=%q pr=%d note=%q, want auto_merge_armed pr=502", rec.LastDeliveryStatus, rec.LastPRNumber, rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("auto_merge_armed must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr merge 502 --auto --squash --delete-branch") {
+			t.Fatalf("expected pr merge --auto, got %v", cmds)
+		}
+		if slices.Contains(cmds, "pr ready --undo 502") {
+			t.Fatalf("auto_merge_armed must not downgrade to draft, got %v", cmds)
+		}
+	})
+
+	t.Run("ci-pending-auto-merge-unavailable-leaves-open-awaiting-ci", func(t *testing.T) {
+		a, ep1, logPath, _ := setupDeliveryCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:        "https://github.com/sunholo-data/ailang-world/pull/503",
+			checksJSON:   `{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}`,
+			autoMergeErr: "Pull request Auto merge is not allowed for this repository",
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("auto-merge-ci")
+		if rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber != 503 {
+			t.Fatalf("got status=%q pr=%d note=%q, want awaiting_ci pr=503", rec.LastDeliveryStatus, rec.LastPRNumber, rec.LastDeliveryNote)
+		}
+		if !strings.Contains(rec.LastDeliveryNote, "gh pr merge --auto unavailable") {
+			t.Fatalf("expected unavailable note, got %q", rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != ep1 {
+			t.Fatalf("awaiting_ci must set AwaitingReviewEpisode=%q, got %q", ep1, rec.AwaitingReviewEpisode)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr merge 503 --auto --squash --delete-branch") {
+			t.Fatalf("expected pr merge --auto attempt, got %v", cmds)
+		}
+		if slices.Contains(cmds, "pr ready --undo 503") {
+			t.Fatalf("awaiting_ci must leave PR open (not downgrade to draft), got %v", cmds)
+		}
+	})
+
+	t.Run("ci-failed-downgrades-to-draft", func(t *testing.T) {
+		a, ep1, logPath, _ := setupDeliveryCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/504",
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("auto-merge-ci")
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.LastPRNumber != 504 {
+			t.Fatalf("got status=%q pr=%d, want downgraded_to_draft pr=504", rec.LastDeliveryStatus, rec.LastPRNumber)
+		}
+		if rec.LastDeliveryNote != "CI checks failed (require_green_ci)" {
+			t.Fatalf("LastDeliveryNote = %q, want CI checks failed (require_green_ci)", rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != ep1 {
+			t.Fatalf("AwaitingReviewEpisode = %q, want %q", rec.AwaitingReviewEpisode, ep1)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr ready --undo 504") {
+			t.Fatalf("expected pr ready --undo 504, got %v", cmds)
+		}
+		for _, c := range cmds {
+			if strings.HasPrefix(c, "pr merge ") {
+				t.Fatalf("failed CI must not call %q (all cmds: %v)", c, cmds)
+			}
+		}
+	})
+
+	t.Run("ci-green-squash-merges", func(t *testing.T) {
+		a, _, logPath, _ := setupDeliveryCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/505",
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("auto-merge-ci")
+		if rec.LastDeliveryStatus != "merged" || rec.LastPRNumber != 505 {
+			t.Fatalf("got status=%q pr=%d note=%q, want merged pr=505", rec.LastDeliveryStatus, rec.LastPRNumber, rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("merged must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr merge 505 --squash --delete-branch") {
+			t.Fatalf("expected direct pr merge --squash --delete-branch, got %v", cmds)
+		}
+		if slices.Contains(cmds, "pr ready --undo 505") {
+			t.Fatalf("merged must not downgrade to draft, got %v", cmds)
+		}
+	})
+}

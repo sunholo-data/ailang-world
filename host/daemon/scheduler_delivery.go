@@ -245,10 +245,9 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}, nil
 	}
 
-	ciGreen := checkPRChecksGreen(ctx, wtDir, prNum)
-	guardrails := rec.Spec.DeliveryGuardrails
-	guardrails.RequireGreenCI = true
-	if allowed, reason := approval.EvaluateDeliveryGuardrails(guardrails, changedFiles, changedLines, ciGreen); !allowed {
+	staticGuardrails := rec.Spec.DeliveryGuardrails
+	staticGuardrails.RequireGreenCI = false
+	if allowed, reason := approval.EvaluateDeliveryGuardrails(staticGuardrails, changedFiles, changedLines, true); !allowed {
 		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
@@ -260,31 +259,64 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}, nil
 	}
 
-	if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
+	switch classifyPRChecks(ctx, wtDir, prNum) {
+	case "failed":
 		_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
 		return schedulerDeliveryResult{
 			CommitSHA:   headSHA,
 			Status:      "downgraded_to_draft",
 			PRNumber:    prNum,
 			PRURL:       prURL,
-			Note:        fmt.Sprintf("gh pr merge failed: %v", err),
+			Note:        "CI checks failed (require_green_ci)",
 			NeedsReview: true,
 		}, nil
-	}
 
-	// Best-effort fast-forward local base branch after squash-merge.
-	if repoDir != "" && baseBranch != "" {
-		_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
-		_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
-	}
+	case "green":
+		if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
+			_, _ = toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "ready", "--undo", strconv.Itoa(prNum))
+			return schedulerDeliveryResult{
+				CommitSHA:   headSHA,
+				Status:      "downgraded_to_draft",
+				PRNumber:    prNum,
+				PRURL:       prURL,
+				Note:        fmt.Sprintf("gh pr merge failed: %v", err),
+				NeedsReview: true,
+			}, nil
+		}
 
-	return schedulerDeliveryResult{
-		CommitSHA: headSHA,
-		Status:    "merged",
-		PRNumber:  prNum,
-		PRURL:     prURL,
-		Note:      fmt.Sprintf("squash-merged PR #%d on green CI", prNum),
-	}, nil
+		// Best-effort fast-forward local base branch after squash-merge.
+		if repoDir != "" && baseBranch != "" {
+			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
+		}
+
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "merged",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("squash-merged PR #%d on green CI", prNum),
+		}, nil
+
+	default: // "pending"
+		if _, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "merge", strconv.Itoa(prNum), "--auto", "--squash", "--delete-branch"); err != nil {
+			return schedulerDeliveryResult{
+				CommitSHA:   headSHA,
+				Status:      "awaiting_ci",
+				PRNumber:    prNum,
+				PRURL:       prURL,
+				Note:        fmt.Sprintf("PR #%d open awaiting green CI (gh pr merge --auto unavailable: %v)", prNum, err),
+				NeedsReview: true,
+			}, nil
+		}
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "auto_merge_armed",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("auto-merge armed on PR #%d (will squash-merge on green CI)", prNum),
+		}, nil
+	}
 }
 
 func ensureScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
@@ -376,13 +408,16 @@ func parseNumstat(out string) ([]string, int, error) {
 	return files, totalLines, nil
 }
 
-func checkPRChecksGreen(ctx context.Context, wtDir string, prNum int) bool {
+// classifyPRChecks inspects PR status checks via `gh pr view --json statusCheckRollup`
+// and classifies the aggregate state as "green", "pending", or "failed".
+// Brand-new PRs with no reported checks yet return "pending" (not "failed").
+func classifyPRChecks(ctx context.Context, wtDir string, prNum int) string {
 	if prNum <= 0 {
-		return false
+		return "pending"
 	}
 	out, err := toolprobe.OutputEnv(ctx, "gh", wtDir, os.Environ(), "pr", "view", strconv.Itoa(prNum), "--json", "statusCheckRollup")
 	if err != nil {
-		return false
+		return "pending"
 	}
 	var parsed struct {
 		StatusCheckRollup []struct {
@@ -392,26 +427,37 @@ func checkPRChecksGreen(ctx context.Context, wtDir string, prNum int) bool {
 		} `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil || len(parsed.StatusCheckRollup) == 0 {
-		return false
+		return "pending"
 	}
+	hasPending := false
 	for _, c := range parsed.StatusCheckRollup {
 		// GitHub CheckRun uses status/conclusion; StatusContext uses state.
 		if c.Status != "" {
 			if !strings.EqualFold(c.Status, "COMPLETED") {
-				return false
+				hasPending = true
+				continue
 			}
 			switch strings.ToUpper(c.Conclusion) {
 			case "SUCCESS", "NEUTRAL", "SKIPPED":
+			case "":
+				hasPending = true
 			default:
-				return false
+				return "failed"
 			}
 		} else if c.State != "" {
-			if !strings.EqualFold(c.State, "SUCCESS") {
-				return false
+			switch strings.ToUpper(c.State) {
+			case "SUCCESS":
+			case "PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS":
+				hasPending = true
+			default:
+				return "failed"
 			}
 		} else {
-			return false
+			hasPending = true
 		}
 	}
-	return true
+	if hasPending {
+		return "pending"
+	}
+	return "green"
 }
