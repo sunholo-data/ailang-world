@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 512 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S2c2 LANDED (PR #959): named `inbox-read` scopes staged (reads still refused), atomic-debit, first-colon ... |
 | 511 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S2c1 LANDED (PR #956): messages drafts are admitted only by named `inbox-draft:<inbox>` scopes, law-order... |
 | 510 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S2b LANDED (PR #953): the draft validator reports the first forbidden key deterministically (sorted key w... |
 | 509 | 2026-12-10 | row 273 `w-agent-messages-read-and-draft` S2a LANDED (PR #944): six inbox/read/refusal laws with Go mirrors, 88-row drift replay and an export-set ... |

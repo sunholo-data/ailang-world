@@ -372,3 +372,30 @@ Judge round 1 (Agent `sonnet`, on `0a07415b`) scored **FAIL 68**, with one block
   - (a) E18's redaction test moves to S2e. The draft branch of `Gateway.Call` returns before `ResolveSecrets`, so no draft argument or response passes through `Redact` at base. "Redaction after wrapping" has nothing to witness until S2e adds the wrapping. E18's cross-connector draft row landed in S2c1. Its read row goes with S2c2 or with whichever checkpoint creates `TestMessagesReadRefusesUngrantedInbox`.
   - (b) S2c2 adds three witnesses that S2c1 could not fit under its cap. The first is a concurrency witness for the atomic check and debit: concurrent drafts against a budget of 1 admit exactly one, and a mutant that unlocks between the decision and the debit must fail it. The second is a projection row whose grant has an invalid first colon segment (for example `connector:ailang-messages:inbox-draft:a b:c`), which kills a projection that splits at the first colon. The third is a whole-budget-map comparison in the migrated ledger-C refusals of `TestMessagesDraftRefusesForbiddenKeys` and `TestMessagesDraftSizeCaps`.
   - (c) Noted, not amended. The draft debit now happens before the request JSON is marshalled. A marshal failure would spend a unit, but decoded string arguments cannot fail to marshal. `apps/world-assistant/README.md` still documents the legacy `send_message` grant, and S2h's documentation pass owns that.
+
+## S2c2 result and controller amendment (iteration 512, from the S2c2 judges)
+
+S2c2 is named read-scope staging plus E32(b). It landed as two commits on base `271f3e5b`, merged by PR #959 as `49f81364`. `2fa40247` was the executor (`codex:gpt-6.2-sol`, 101k tokens, about 7 minutes). `300fdfd6` was the controller's judge fix (test-only, +41/−38 inside a test the checkpoint creates).
+
+- **Production** (`messages_scope.go` +15/−5):
+  - `namedMessagesPrefix` resolves `connector:<cfg.Name>:inbox-read:` for `list_messages` and `read_message` in read mode, beside S2c1's draft kind.
+  - `toolProjectedLocked` keeps the named projection path draft-only.
+  - `scopeForCall` also refuses an inbox that carries a control character.
+  - The content tools still refuse at the S1 preflight. Their projection is base behaviour: a broad `read` grant projects 3 tools and a named-read-only grant projects 0.
+- **Witnesses:**
+  - `TestMessagesDraftDebitIsAtomic`: 32 drafts are released together against a named budget of 1 and admit exactly one. The race repeats for 200 rounds with a fresh gateway each round.
+  - First-colon rows `a b:c` and `a:b c` in `TestMessagesScopeRefusesWildcardInbox`, plus its read arms.
+  - Whole-budget-map checks (`assertMessagesRefusedWithBudgets`) in the migrated ledger-C refusals.
+  - `TestMessagesReadScopeIsStaged`, on a connector renamed `world-mail`: kind, other-connector, default-connector, case, NBSP and colon rows for both read tools. Its Gateway rows show that reads still refuse, with the budget map unchanged and projection counts pinned.
+
+Own changed lines: **162** of the 250 cap (`ailang_messages_test.go` +17/−6, `messages_scope.go` +15/−5, `messages_scope_test.go` +118/−1). The running sprint total is **616** of 1,500.
+
+**Judge round 1** (Agent `sonnet`, on `2fa40247`): **PASS 88**, 0 blocking.
+- NB1: a bare `Unlock`/`Lock` split between the decision and the debit killed the atomic witness only 3/50 runs. The controller reproduced 2/50. E32(b) says that mutant *must* fail the witness, so the controller added the round loop. The mutant is now killed 30/30, and the unmutated tree passes `-race -count=30`.
+- NB2: dropping `namedMessagesPrefix`'s transport check survives, because no row puts a draft tool on a non-messages transport. This is low risk, and noted here rather than fixed.
+
+**Judge round 2** (Agent `sonnet`, fresh, on `300fdfd6`): **PASS 92**, 0 blocking, no surviving mutant.
+- Three split-lock variants (bare, `Gosched`, lost-update) are each killed 30/30 under `-race`. The bare one is killed 24/30 without `-race`, so that guarantee rides on CI's race job.
+- The `containsControlChar` conjunct is sole-killed by the `a\x7fb` read arm.
+
+- **E33 (binding, sizing).** S2c landed at **410** own lines (S2c1 248 + S2c2 162) against its original **237** allocation. The remaining allocations (S2d 227, S2e 221, S2f 190, S2g 222, S2h 93 = 953) project the sprint at **1,569**, which is over the 1,500 cap. No allocation changes here, and the hard rules stand: 250 per checkpoint, stop-and-report when the running total would pass 1,500, never trim a witness. Before S2d's executor runs, the controller re-sizes S2d–S2h against base scratch trials and records the result as an amendment. Wherever the re-sizing cannot fit under 1,500, the record must name which remaining checkpoint would cross it.
