@@ -22,7 +22,12 @@ mkdir -p ~/.ailang-world/connectors
 cp apps/world-assistant/ailang-messages.connector.json ~/.ailang-world/connectors/ailang-messages.json
 ```
 
-This enables read-only tools (`list_messages`, `read_message`, `list_inboxes`) under `connector:ailang-messages:read` grants. To allow write actions (`ack_message` or `send_message`), explicitly add those tools with `"mode": "write"` (or `"mode": "draft"` for review-only proposals) and grant the exact `connector:ailang-messages:<tool>` scope on the episode.
+Inbox discovery (`list_inboxes`) works under the `connector:ailang-messages:read` grant.
+`list_messages` and `read_message` are listed and temporarily return `MessagesContentReadRefused`
+until S2 restores peek-only reads. `ack_message` never loads.
+`send_message` loads only with `"mode": "draft"` and requires the exact
+`connector:ailang-messages:send_message` grant. The response is a draft proposal stamped
+`from: world:<episode>`. The operator sends the draft. The connector never sends it.
 
 ## Install the `world-inspect` MCP Connector
 

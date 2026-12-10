@@ -250,6 +250,11 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Transport == TransportAilangMessages && spec.Mode == ModeDraft {
+		if err := validateMessagesDraft(effectiveArgs, epCtx.EpisodeID); err != nil {
+			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
+		}
+	}
 
 	reqJSON, err := json.Marshal(effectiveArgs)
 	if err != nil {
