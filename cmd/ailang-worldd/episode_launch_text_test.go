@@ -90,6 +90,10 @@ func TestLaunchArgvFloorGoldens(t *testing.T) {
 						t.Fatalf("claude --allowedTools missing row 228 tools: %s", got[i+1])
 					}
 					got[i+1] = strings.ReplaceAll(got[i+1], ",mcp__world__workspace-search,mcp__world__workspace-list", "")
+					if !strings.Contains(got[i+1], ",mcp__world__workspace-read-image") {
+						t.Fatalf("claude --allowedTools missing workspace-read-image: %s", got[i+1])
+					}
+					got[i+1] = strings.ReplaceAll(got[i+1], ",mcp__world__workspace-read-image", "")
 				}
 			}
 		}
