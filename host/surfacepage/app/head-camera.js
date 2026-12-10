@@ -324,100 +324,139 @@
     return normalized;
   }
 
-  function wrapDelta(delta, count) {
-    if (count <= 1) return 0;
-    let d = ((delta % count) + count) % count;
-    if (d > count / 2) d -= count;
-    return d;
+  function shortestAngleDelta(current, target) {
+    let diff = ((target - current + Math.PI) % (2 * Math.PI)) - Math.PI;
+    if (diff < -Math.PI) diff += 2 * Math.PI;
+    return diff;
   }
 
-  // Project project lanes around a 3D perspective cylinder looking down the barrel:
-  // depth = time receding to the vanishing ring; angle theta = project lane around barrel;
-  // focused project sits wide and flat at 6 o'clock (theta = +PI/2), neighbors curve up
-  // 4-5 & 7-8 o'clock walls, quiet repos compress softly along the upper arc,
-  // non-focused lanes dim to ~0.38 opacity.
+  // Hollow-tube Rama O'Neill cylinder inner-barrel projection:
+  // camera sits inside a hollow cylinder of radius R looking straight down +z
+  // toward a hollow vanishing circle at (cx, cy). Each repo lane i of N sits at
+  // barrel angle theta = PI/2 + (i * 2*PI)/N - roll so the focused repo sits at
+  // 6 o'clock (theta = PI/2, sin(theta) = 1, bottom floor).
   function cylinderProject(groups, opts = {}) {
     const list = Array.isArray(groups) ? groups : [];
     const n = list.length;
     const width = Math.max(320, Number(opts.width) || 1100);
-    const height = Math.max(280, Number(opts.height) || 640);
+    const height = Math.max(280, Number(opts.height) || 540);
     const focusIndex = n ? ((Math.round(Number(opts.focusIndex) || 0) % n) + n) % n : 0;
     const rotationOffset = Number(opts.rotationOffset) || 0;
-    const maxDepth = Math.max(1, Number(opts.maxDepth) || 5);
+    const zMin = Number.isFinite(opts.zMin) && opts.zMin > 0 ? Number(opts.zMin) : 1.05;
+    const zMax = Number.isFinite(opts.zMax) && opts.zMax > zMin ? Number(opts.zMax) : 9.0;
 
     const cx = width / 2;
-    const cy = height * 0.44;
-    const rxNear = Math.min(width * 0.41, 490);
-    const ryNear = Math.min(height * 0.37, 250);
-    const rxFar = rxNear * 0.16;
-    const ryFar = ryNear * 0.16;
+    const cy = height * 0.48;
+    const R = Number.isFinite(opts.R) && opts.R > 0 ? Number(opts.R) : Math.min(width * 0.42, height * 0.52);
+    const f = Number.isFinite(opts.f) && opts.f > 0 ? Number(opts.f) : 1.12;
+    const roll = Number.isFinite(opts.roll)
+      ? Number(opts.roll)
+      : (n ? ((focusIndex + rotationOffset) * 2 * Math.PI) / n : 0);
+
+    const ringRadius = z => (f * R) / Math.max(0.01, Number(z) || zMin);
+    const vanishingRadius = ringRadius(zMax);
 
     const projectAt = (theta, z) => {
-      const t = clamp((Math.max(1, Number(z) || 1) - 1) / maxDepth, 0, 1);
-      const p = 1 / (1 + t * 2.5);
-      const rx = rxFar + (rxNear - rxFar) * p;
-      const ry = ryFar + (ryNear - ryFar) * p;
-      return {
-        x: cx + rx * Math.cos(theta),
-        y: cy + ry * Math.sin(theta),
-        p,
-        t,
-      };
+      const depth = Math.max(0.01, Number(z) || zMin);
+      const r = (f * R) / depth;
+      const u = cx + r * Math.cos(theta);
+      const v = cy + r * Math.sin(theta);
+      return { x: u, y: v, u, v, r, z: depth, theta };
     };
 
-    const rings = [0, 0.25, 0.5, 0.75, 1].map(t => {
-      const p = 1 / (1 + t * 2.5);
+    const defaultRings = [
+      { z: 1.4, label: 'Now' },
+      { z: 2.3, label: '1h ago' },
+      { z: 3.8, label: '4h ago' },
+      { z: 6.2, label: 'Yesterday' },
+    ];
+    const ringSpecs = Array.isArray(opts.rings) && opts.rings.length ? opts.rings : defaultRings;
+    const rings = ringSpecs.map(spec => {
+      const z = clamp(Number(spec.z) || zMin, zMin, zMax);
       return {
-        t,
+        z,
         cx,
         cy,
-        rx: rxFar + (rxNear - rxFar) * p,
-        ry: ryFar + (ryNear - ryFar) * p,
+        r: ringRadius(z),
+        label: spec.label || '',
+        dashed: spec.dashed ?? z > 4,
       };
     });
 
+    const halfW = n > 0 ? Math.min(Math.PI / 5, (Math.PI / n) * 0.62) : Math.PI / 6;
+
     const lanes = list.map((g, index) => {
-      const delta = wrapDelta(index - (focusIndex + rotationOffset), n);
-      let theta = Math.PI / 2;
-      if (n > 1) {
-        const u = clamp(delta / (n / 2), -1, 1);
-        const phi = Math.sign(u) * Math.PI * Math.pow(Math.abs(u), 0.82);
-        theta = Math.PI / 2 - phi;
-      }
-      const sinT = Math.sin(theta);
-      const cosT = Math.cos(theta);
-      const focusWeight = clamp((sinT + 1) / 2, 0, 1);
-      const focused = Math.abs(delta) < 0.5;
-      const opacity = focused ? 1 : 0.38;
-      const tiltDeg = focused ? 0 : clamp(-cosT * 26, -26, 26);
-      const baseScale = focused ? 1 : 0.58 + 0.24 * focusWeight;
-      const near = projectAt(theta, 1);
-      const far = projectAt(theta, 1 + maxDepth);
+      const theta = n ? Math.PI / 2 + (index * 2 * Math.PI) / n - roll : Math.PI / 2;
+      const yScore = Math.sin(theta);
+      const xScore = Math.cos(theta);
+      const angularDist = Math.abs(shortestAngleDelta(theta, Math.PI / 2));
+      const focused = n <= 1 || angularDist < Math.PI / n;
+      const opacity = focused
+        ? 1.0
+        : yScore > 0.75
+          ? 0.85
+          : yScore > 0.1
+            ? mix(0.65, 0.85, (yScore - 0.1) / 0.65)
+            : mix(0.22, 0.35, clamp((yScore + 1) / 1.1, 0, 1));
+      const tiltDeg = focused ? 0 : clamp(-xScore * 22, -22, 22);
+      const near = projectAt(theta, zMin);
+      const far = projectAt(theta, zMax);
+      const rimLabel = projectAt(theta, 1.28);
+      const ribbon = [
+        projectAt(theta - halfW, zMin),
+        projectAt(theta + halfW, zMin),
+        projectAt(theta + halfW, zMax),
+        projectAt(theta - halfW, zMax),
+      ];
       return {
         group: g,
         id: g.id || g.shared || String(index),
         index,
-        delta,
         theta,
+        yScore,
+        xScore,
         focused,
         opacity,
         tiltDeg,
-        baseScale,
         near,
         far,
+        rimLabel,
+        ribbon,
         projectAtDepth: z => {
-          const pt = projectAt(theta, z);
+          const cz = clamp(Number(z) || zMin, zMin, zMax);
+          const pt = projectAt(theta, cz);
+          const depthScale = clamp(1.7 / cz, 0.42, 1.05);
+          const laneScale = focused ? 1.0 : (yScore > 0.1 ? 0.72 + 0.18 * yScore : 0.45);
           return {
             ...pt,
-            scale: baseScale * (0.45 + 0.55 * pt.p),
-            opacity: focused ? Math.max(0.45, 0.4 + 0.6 * pt.p) : opacity * (0.55 + 0.45 * pt.p),
+            scale: depthScale * laneScale,
+            opacity: focused ? Math.max(0.55, clamp(1.45 / cz, 0.55, 1)) : opacity * clamp(1.3 / cz, 0.5, 1),
             tiltDeg,
+            yScore,
           };
         },
       };
     });
 
-    return { cx, cy, rxNear, ryNear, rxFar, ryFar, rings, lanes, focusIndex };
+    const orderedLanes = [...lanes].sort((a, b) => a.yScore - b.yScore || a.index - b.index);
+
+    return {
+      cx,
+      cy,
+      R,
+      f,
+      zMin,
+      zMax,
+      roll,
+      halfW,
+      vanishingRadius,
+      ringRadius,
+      project: projectAt,
+      rings,
+      lanes,
+      orderedLanes,
+      focusIndex,
+    };
   }
 
   const api = {
@@ -429,6 +468,7 @@
     CYLINDER_STORAGE_KEY,
     loadViewMode,
     saveViewMode,
+    shortestAngleDelta,
     cylinderProject,
   };
   if (typeof window !== 'undefined') window.WorldHeadCamera = api;
