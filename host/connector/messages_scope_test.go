@@ -95,47 +95,50 @@ func TestMessagesScopeRefusesWildcardInbox(t *testing.T) {
 }
 
 func TestMessagesDraftDebitIsAtomic(t *testing.T) {
-	const n, scope = 32, messagesScopePrefix + "inbox-draft:mission-world"
+	// A split lock leaves a narrow window, so the race is repeated with a fresh gateway each round.
+	const n, rounds, scope = 32, 200, messagesScopePrefix + "inbox-draft:mission-world"
 	cfg := messagesTestConfig(t)
-	gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 5})
-	want := maps.Clone(gw.budgets)
-	want[scope] = 0
-	var calls atomic.Int32
-	gw.SetMessagesRunner(func(context.Context, []string) (string, error) {
-		calls.Add(1)
-		return `{"ok":true}`, nil
-	})
-	var results [n]struct {
-		rec *CallRecord
-		err error
-	}
-	start := make(chan struct{})
-	var ready, workers sync.WaitGroup
-	ready.Add(n)
-	for i := range n {
-		workers.Go(func() {
-			ready.Done()
-			<-start
-			args := map[string]any{"inbox": "mission-world", "message": "hi"}
-			results[i].rec, results[i].err = gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-atomic"}, cfg.Name, "send_message", args)
+	for round := 0; round < rounds && !t.Failed(); round++ {
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 5})
+		want := maps.Clone(gw.budgets)
+		want[scope] = 0
+		var calls atomic.Int32
+		gw.SetMessagesRunner(func(context.Context, []string) (string, error) {
+			calls.Add(1)
+			return `{"ok":true}`, nil
 		})
-	}
-	ready.Wait()
-	close(start)
-	workers.Wait()
-	admitted, exhausted := 0, 0
-	for _, result := range results {
-		switch {
-		case result.rec != nil && result.err == nil:
-			admitted++
-		case result.rec == nil && errors.Is(result.err, ErrBudgetExhausted):
-			exhausted++
-		default:
-			t.Errorf("call = %v, %v, want a draft or budget exhaustion", result.rec, result.err)
+		var results [n]struct {
+			rec *CallRecord
+			err error
 		}
-	}
-	if admitted != 1 || exhausted != n-1 || calls.Load() != 0 || !maps.Equal(gw.budgets, want) {
-		t.Errorf("admitted %d, exhausted %d, runner calls %d, budgets %v; want 1, %d, 0, %v", admitted, exhausted, calls.Load(), gw.budgets, n-1, want)
+		start := make(chan struct{})
+		var ready, workers sync.WaitGroup
+		ready.Add(n)
+		for i := range n {
+			workers.Go(func() {
+				ready.Done()
+				<-start
+				args := map[string]any{"inbox": "mission-world", "message": "hi"}
+				results[i].rec, results[i].err = gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-atomic"}, cfg.Name, "send_message", args)
+			})
+		}
+		ready.Wait()
+		close(start)
+		workers.Wait()
+		admitted, exhausted := 0, 0
+		for _, result := range results {
+			switch {
+			case result.rec != nil && result.err == nil:
+				admitted++
+			case result.rec == nil && errors.Is(result.err, ErrBudgetExhausted):
+				exhausted++
+			default:
+				t.Errorf("call = %v, %v, want a draft or budget exhaustion", result.rec, result.err)
+			}
+		}
+		if admitted != 1 || exhausted != n-1 || calls.Load() != 0 || !maps.Equal(gw.budgets, want) {
+			t.Errorf("round %d: admitted %d, exhausted %d, runner calls %d, budgets %v; want 1, %d, 0, %v", round, admitted, exhausted, calls.Load(), gw.budgets, n-1, want)
+		}
 	}
 }
 
