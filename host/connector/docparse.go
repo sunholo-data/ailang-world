@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
@@ -24,12 +25,13 @@ import (
 )
 
 const (
-	maxDocparseOutputBytes  = 1 << 20  // 1 MiB per returned response slice
-	maxDocparseRawBytes     = 16 << 20 // 16 MiB cap on raw cached subprocess output
-	maxDocparseStderrBytes  = 4 << 10  // 4 KiB
-	maxDocparseCacheEntries = 32
-	maxDocparseTableRows    = 10000
-	maxDocparseLimitLines   = 2000
+	maxDocparseOutputBytes   = 1 << 20  // 1 MiB per returned response slice
+	maxDocparseRawBytes      = 16 << 20 // 16 MiB cap on raw cached subprocess output
+	maxDocparseStderrBytes   = 4 << 10  // 4 KiB
+	maxDocparseCacheEntries  = 32
+	maxDocparseTableRows     = 10000
+	maxDocparseLimitLines    = 2000
+	maxDocparseOutDirEntries = 256
 )
 
 // docparseKnownFormats is the deterministic offline format list advertised by
@@ -374,15 +376,31 @@ func callDocparseParse(
 
 	rawOut, cached := cache.Get(cacheKey)
 	if !cached {
-		cliArgs := make([]string, 0, 1+len(flagArgs))
-		cliArgs = append(cliArgs, runRelPath)
+		outDir, mkErr := os.MkdirTemp("", "world-docparse-out-*")
+		if mkErr != nil {
+			return "", fmt.Errorf("connector %s/%s: create output dir: %w", cfg.Name, toolName, mkErr)
+		}
+		defer func() {
+			_ = os.RemoveAll(outDir)
+		}()
+
+		cliArgs := make([]string, 0, 3+len(flagArgs))
+		cliArgs = append(cliArgs, runRelPath, "--output-dir", outDir)
 		cliArgs = append(cliArgs, flagArgs...)
 
 		out, runErr := runner(ctx, runWorkdir, cliArgs)
 		if runErr != nil {
 			return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(runErr.Error(), secrets))
 		}
-		rawOut = boundDocparseRawOutput(out)
+		fileOut, foundFile, readErr := readDocparseOutputDir(outDir, stringArg(args, "format"))
+		if readErr != nil {
+			return "", fmt.Errorf("connector %s/%s: read output dir: %w", cfg.Name, toolName, readErr)
+		}
+		if foundFile {
+			rawOut = fileOut
+		} else {
+			rawOut = boundDocparseRawOutput(out)
+		}
 		cache.Put(cacheKey, rawOut)
 	}
 
@@ -600,7 +618,7 @@ func callDocparseConvert(
 		outputRelForCLI = outputCleanRel
 	}
 
-	cliArgs := []string{"convert", inputRelForCLI, outputRelForCLI}
+	cliArgs := []string{inputRelForCLI, "--convert", outputRelForCLI}
 	flagsOut := []string{}
 	if format != "" {
 		cliArgs = append(cliArgs, "--format", format)
@@ -1019,6 +1037,83 @@ func relativeWithinRoot(resolvedRoot, resolvedTarget string, allowEqual bool) (s
 		return "", false
 	}
 	return rel, true
+}
+
+func readDocparseOutputDir(outDir, requestedFormat string) (string, bool, error) {
+	var files []string
+	walked := 0
+	errStop := errors.New("docparse outdir walk limit reached")
+
+	err := filepath.WalkDir(outDir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == outDir {
+			return nil
+		}
+		walked++
+		if walked > maxDocparseOutDirEntries {
+			return errStop
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if d.Type().IsRegular() {
+			files = append(files, p)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errStop) {
+		return "", false, err
+	}
+	if len(files) == 0 {
+		return "", false, nil
+	}
+
+	var prefs []string
+	switch strings.ToLower(strings.TrimSpace(requestedFormat)) {
+	case "json":
+		prefs = []string{".json", ".md", ".txt"}
+	case "", "markdown", "md":
+		prefs = []string{".md", ".json", ".txt"}
+	default:
+		ext := "." + strings.ToLower(strings.TrimSpace(requestedFormat))
+		prefs = []string{ext, ".md", ".json", ".txt"}
+	}
+
+	var chosen string
+	for _, wantExt := range prefs {
+		for _, f := range files {
+			if strings.EqualFold(filepath.Ext(f), wantExt) {
+				chosen = f
+				break
+			}
+		}
+		if chosen != "" {
+			break
+		}
+	}
+	if chosen == "" {
+		return "", false, nil
+	}
+
+	f, err := os.Open(chosen)
+	if err != nil {
+		return "", false, err
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxDocparseRawBytes+1))
+	if err != nil {
+		return "", false, err
+	}
+	return boundDocparseRawOutput(string(data)), true, nil
 }
 
 func validateDocparseFormat(value string) error {

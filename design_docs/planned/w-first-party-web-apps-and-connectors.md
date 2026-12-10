@@ -47,10 +47,15 @@ Each user conversation thread or project workspace in `sunholo-platform` or `cph
 - **Worktree isolation:** Uploaded or synced thread documents live in the episode's confined worktree; agents cannot traverse `..` or follow symlinks outside it.
 
 ### 2.3 Routing AI Tool Calls Through `/mcp/` + Connectors
-Rather than handing agents raw shell access or ambient API keys, the web app's agent loop routes tool calls through World's `/mcp/` gateway:
+Rather than handing agents raw shell access or ambient API keys, the web app's agent loop routes tool calls through World's `/mcp/` gateway.
+
+> **Naming convention (MCP tool name vs. `Mcp.Call` grant scope):**
+> - **MCP tool names** projected over `/mcp/` use **double underscores**: `connector__<name>__<tool>` (for example, `connector__docparse__parse`, `connector__docparse__formats`, `connector__docparse__convert`).
+> - **Preset `Mcp.Call` grant scopes** use **colons**: `connector:<name>:read` for read-only tools (covering both `connector__docparse__parse` and `connector__docparse__formats`), and `connector:<name>:<tool>` for individual `draft` or `write` tools (for example, `connector:docparse:convert`).
+
 - **Offline document intelligence (`transport: "docparse"`):**
-  - `connector:docparse:parse` (`mode: "read"`) and `connector:docparse:formats` (`mode: "read"`) run local `docparse` offline and deterministically via `toolprobe.OutputEnv` (scrubbed env, bounded stdout/stderr, timeout).
-  - `connector:docparse:convert` (`mode: "write"`) writes strictly inside the episode worktree and requires an explicit per-tool grant (`connector:docparse:convert`), never covered by `:read`.
+  - `connector__docparse__parse` (`mode: "read"`, grant scope `connector:docparse:read`) and `connector__docparse__formats` (`mode: "read"`, grant scope `connector:docparse:read`) run local `docparse` offline and deterministically via `toolprobe.OutputEnv` (scrubbed env, isolated `--output-dir` temp directory so the episode worktree stays clean, bounded stdout/stderr, timeout).
+  - `connector__docparse__convert` (`mode: "write"`, grant scope `connector:docparse:convert`) invokes `docparse <input> --convert <output> [--reference-doc <ref>]`, writes strictly inside the episode worktree, and requires the explicit per-tool grant `connector:docparse:convert`, never covered by `connector:docparse:read`.
 - **App & SaaS APIs (`transport: "http"` — Streamable HTTP MCP):**
   - Connects to the FastAPI app's own loopback MCP endpoint (`http://127.0.0.1:<port>/mcp`, `http://localhost:<port>/mcp`, or `http://[::1]:<port>/mcp`) or remote HTTPS MCP servers (`https://...`). Plain `http://` to non-loopback hosts is rejected at config parse time.
   - Injects blind host credentials from `file0600` secrets (e.g., `Authorization: Bearer <secret>` or explicit `${secret.<NAME>}` headers) and passes every JSON or `text/event-stream` SSE response and error through `Redact` before returning to the agent or writing to the ledger.
