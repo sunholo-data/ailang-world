@@ -1,0 +1,993 @@
+{
+  "design_doc": "design_docs/planned/w-agent-messages-read-and-draft.md",
+  "design_revision": "r2",
+  "queue_row": 273,
+  "phase": "sprint-plan",
+  "iteration": 508,
+  "sprint": "S2",
+  "sprint_number": 2,
+  "sprint_id": "w-agent-messages-read-and-draft-s2",
+  "sprint_plan": "design_docs/planned/w-agent-messages-read-and-draft-s2-sprint-plan.md",
+  "planner_lane": "codex:gpt-6.2-sol",
+  "executor_lane": "codex:gpt-6.2-sol",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "detached",
+  "base_commit": "7e15b46604106ce19a545fff1030ed3e8aad8aa4",
+  "previous_sprint": "w-agent-messages-read-and-draft-s1",
+  "executor_form": "One 30-minute workspace-write run per checkpoint, no Git writes. Copy cumulative artifacts to .snap/<checkpoint>/. Controller measures increments, removes .snap before sweeps, verifies, and commits.",
+  "cap_changed_lines": 1500,
+  "outcome": "A",
+  "gate": "Controller runs clean-base outside legs before executor, then the named, compile/vet/fmt and per-package/census gates per checkpoint. Production fixture and read-only backend are outside premise gates. Activation is attended.",
+  "outcome_reason": "D-WORLD-142 = A. Verify laws and stage scope and safe output while S1 content preflight stays in place. Activate only after all guards and restore documentation. 1377 estimated own changed lines, 123 sprint margin.",
+  "milestones": [
+    {
+      "id": "S2a",
+      "title": "Checked inbox and ordered-refusal laws",
+      "files": 5,
+      "added": 167,
+      "deleted": 4,
+      "changed_lines_cumulative": 171,
+      "increment": 171,
+      "unfiltered_lines": 171,
+      "sketch_lines": 55,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current prompt ail-check ail-verify ail-test ail-ai-check named-s2a compile vet vet-linux fmt census-scan lawratchet semantic-share",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector verify_ail verifygate semantic-share semantic-report semantic-instrument lawratchet. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "design_docs/sketches/messagesauthority.ail",
+        "host/connector/messages_law.go",
+        "host/connector/messages_law_drift_test.go",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/messagesauthority.ail": {
+          "added": 55,
+          "deleted": 0,
+          "increment": 55,
+          "edit": "Six r2 laws, paired J3 and exact normalization rows"
+        },
+        "host/connector/messages_law.go": {
+          "added": 43,
+          "deleted": 0,
+          "increment": 43,
+          "edit": "Six Go mirrors"
+        },
+        "host/connector/messages_law_drift_test.go": {
+          "added": 63,
+          "deleted": 1,
+          "increment": 64,
+          "edit": "Replay 85 rows, plus E8 complete export-set test with per-binding JSON decoding"
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2,
+          "edit": "Twelve explicit names in existing binding"
+        },
+        "scripts/verify_ail.sh": {
+          "added": 5,
+          "deleted": 2,
+          "increment": 7,
+          "edit": "Six named proofs and 48 additional exact Leg 2i names"
+        }
+      },
+      "new_tests": [
+        "TestMessagesLawExportsMatchBinding"
+      ],
+      "modified_existing_tests": [
+        "TestMessagesLawDrift"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2b",
+      "title": "Deterministic draft key diagnostics",
+      "files": 2,
+      "added": 15,
+      "deleted": 1,
+      "changed_lines_cumulative": 187,
+      "increment": 16,
+      "unfiltered_lines": 16,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2b compile vet vet-linux fmt",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/ailang_messages_test.go"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 4,
+          "deleted": 1,
+          "increment": 5,
+          "edit": "Sort the effective draft argument keys before validation"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 11,
+          "deleted": 0,
+          "increment": 11,
+          "edit": "Two simultaneous bad keys with first diagnostic and zero-spend witness"
+        }
+      },
+      "new_tests": [
+        "TestMessagesDraftReportsFirstBadKey"
+      ],
+      "modified_existing_tests": [],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2c",
+      "title": "Named draft authority and scoped gateway preparation",
+      "files": 5,
+      "added": 200,
+      "deleted": 37,
+      "changed_lines_cumulative": 424,
+      "increment": 237,
+      "unfiltered_lines": 237,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2c compile vet vet-linux fmt census-scan",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector connector-consumers projection race-connector. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/messages_scope_test.go"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 27,
+          "deleted": 13,
+          "increment": 40,
+          "edit": "Split draft argument, inbox and size phases, preserving diagnostics"
+        },
+        "host/connector/gateway.go": {
+          "added": 18,
+          "deleted": 12,
+          "increment": 30,
+          "edit": "Messages-only post-pin named authorization plus projection hook"
+        },
+        "host/connector/messages_scope.go": {
+          "added": 68,
+          "deleted": 0,
+          "increment": 68,
+          "edit": "Exact named kind and inbox matching, runtime ordered refusal and draft projection"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 12,
+          "deleted": 12,
+          "increment": 24,
+          "edit": "Named grant/count migration and typed broad-read draft refusal"
+        },
+        "host/connector/messages_scope_test.go": {
+          "added": 75,
+          "deleted": 0,
+          "increment": 75,
+          "edit": "Wildcard, exact name, wrong kind, pin and order cases"
+        }
+      },
+      "new_tests": [
+        "TestMessagesScopeRefusesWildcardInbox",
+        "TestMessagesDraftUsesNamedScope"
+      ],
+      "modified_existing_tests": [
+        "TestCallAilangMessagesNeverDispatchesSend",
+        "TestMessagesDraftStampsHostSender",
+        "TestMessagesDraftRefusesForbiddenKeys",
+        "TestMessagesDraftSizeCaps",
+        "TestMessagesDraftReportsFirstBadKey",
+        "TestAilangMessagesPinArgsBudgetAndModeGating"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2d",
+      "title": "Absolute pinned runner and bounded subprocess output",
+      "files": 7,
+      "added": 196,
+      "deleted": 31,
+      "changed_lines_cumulative": 651,
+      "increment": 227,
+      "unfiltered_lines": 227,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2d named-s2d-daemon named-s2d-probe compile vet vet-linux fmt census-scan",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector daemon toolprobe broker connector-consumers. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/gateway.go",
+        "host/daemon/connectors.go",
+        "host/daemon/connectors_test.go",
+        "host/toolprobe/toolprobe.go",
+        "host/toolprobe/toolprobe_test.go"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 42,
+          "deleted": 14,
+          "increment": 56,
+          "edit": "Pinned default runner, bounded capture wiring, error classification for discovery and internal seam comment"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 51,
+          "deleted": 14,
+          "increment": 65,
+          "edit": "Fake ABI migration, no stderr disclosure, cap and bounded-probe path witnesses"
+        },
+        "host/connector/gateway.go": {
+          "added": 10,
+          "deleted": 1,
+          "increment": 11,
+          "edit": "Capture and pass hosted path alongside the runner"
+        },
+        "host/daemon/connectors.go": {
+          "added": 6,
+          "deleted": 0,
+          "increment": 6,
+          "edit": "Set absolute archived tool path on new gateways"
+        },
+        "host/daemon/connectors_test.go": {
+          "added": 22,
+          "deleted": 0,
+          "increment": 22,
+          "edit": "Daemon binding, gateway, and fake runner path witness"
+        },
+        "host/toolprobe/toolprobe.go": {
+          "added": 48,
+          "deleted": 2,
+          "increment": 50,
+          "edit": "One exec site, bounded stdout and stderr, existing OutputEnv behavior preserved"
+        },
+        "host/toolprobe/toolprobe_test.go": {
+          "added": 17,
+          "deleted": 0,
+          "increment": 17,
+          "edit": "Writer byte and cancellation invariants"
+        }
+      },
+      "new_tests": [
+        "TestMessagesRunnerOutputCapRefuses",
+        "TestMessagesRunnerBindsProbeLimits",
+        "TestDaemonMessagesUsesPinnedToolBinary",
+        "TestBoundedOutputWriter"
+      ],
+      "modified_existing_tests": [
+        "TestAilangMessagesSecretRedaction",
+        "TestMessagesNeverAcks",
+        "TestCallAilangMessagesNeverDispatchesSend"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2e",
+      "title": "Filter and project content through the internal transport",
+      "files": 7,
+      "added": 218,
+      "deleted": 3,
+      "changed_lines_cumulative": 872,
+      "increment": 221,
+      "unfiltered_lines": 221,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2e compile vet vet-linux fmt",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/messages_read.go",
+        "host/connector/messages_read_test.go",
+        "host/connector/testdata/messages/foreign_inbox_read.json",
+        "host/connector/testdata/messages/mixed_list.json",
+        "host/connector/testdata/messages/injection_body.json",
+        "host/connector/testdata/messages/fat_row.json"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 10,
+          "deleted": 3,
+          "increment": 13,
+          "edit": "Wire safe content response projection with S1 preflight still in place"
+        },
+        "host/connector/messages_read.go": {
+          "added": 103,
+          "deleted": 0,
+          "increment": 103,
+          "edit": "Exact to_inbox checks, allowlisted typed wrapping and list normalization"
+        },
+        "host/connector/messages_read_test.go": {
+          "added": 101,
+          "deleted": 0,
+          "increment": 101,
+          "edit": "Fake internal seam and fixture assertions"
+        },
+        "host/connector/testdata/messages/foreign_inbox_read.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Synthetic pinned message JSON shape"
+        },
+        "host/connector/testdata/messages/mixed_list.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Synthetic pinned message JSON shape"
+        },
+        "host/connector/testdata/messages/injection_body.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Synthetic pinned message JSON shape"
+        },
+        "host/connector/testdata/messages/fat_row.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Synthetic pinned message JSON shape"
+        }
+      },
+      "new_tests": [
+        "TestReadMessageRefusesForeignInbox",
+        "TestListMessagesDropsForeignRows",
+        "TestMessagesOutputAllowlist",
+        "TestMessagesBodiesWrappedUntrusted"
+      ],
+      "modified_existing_tests": [],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2f",
+      "title": "Indistinguishable read misses, payload cap and bounded argv",
+      "files": 8,
+      "added": 162,
+      "deleted": 28,
+      "changed_lines_cumulative": 1062,
+      "increment": 190,
+      "unfiltered_lines": 190,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2f compile vet vet-linux fmt",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/messages_read.go",
+        "host/connector/messages_read_test.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/testdata/messages/absent_id.err",
+        "host/connector/testdata/messages/ambiguous_prefix.err",
+        "host/connector/testdata/messages/absent_full_local.err",
+        "host/connector/testdata/messages/absent_full_gcp.err"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 38,
+          "deleted": 15,
+          "increment": 53,
+          "edit": "Fixed named list argv, read argument validation and safe failure mapping hook"
+        },
+        "host/connector/messages_read.go": {
+          "added": 27,
+          "deleted": 2,
+          "increment": 29,
+          "edit": "Typed stderr classifier and 64 KiB cap"
+        },
+        "host/connector/messages_read_test.go": {
+          "added": 80,
+          "deleted": 0,
+          "increment": 80,
+          "edit": "Exact error/byte boundary fixtures with fake seam"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 13,
+          "deleted": 11,
+          "increment": 24,
+          "edit": "Preserve positive argv and bad-argument checks, change only intentional S2 semantics"
+        },
+        "host/connector/testdata/messages/absent_id.err": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Source-backed synthetic rc.5 exit-1 stderr fixture"
+        },
+        "host/connector/testdata/messages/ambiguous_prefix.err": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Source-backed synthetic rc.5 exit-1 stderr fixture"
+        },
+        "host/connector/testdata/messages/absent_full_local.err": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Source-backed synthetic rc.5 exit-1 stderr fixture"
+        },
+        "host/connector/testdata/messages/absent_full_gcp.err": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1,
+          "edit": "Source-backed synthetic rc.5 exit-1 stderr fixture"
+        }
+      },
+      "new_tests": [
+        "TestReadMessageRefusalIndistinguishable",
+        "TestMessagesReadPayloadCap",
+        "TestMessagesReadStoreFailure"
+      ],
+      "modified_existing_tests": [
+        "TestReadMessageArgvPeeksFlagsFirst",
+        "TestAilangMessagesAllToolsAndArgValidation"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2g",
+      "title": "Activate named safe reads with end-to-end witnesses",
+      "files": 6,
+      "added": 178,
+      "deleted": 44,
+      "changed_lines_cumulative": 1284,
+      "increment": 222,
+      "unfiltered_lines": 222,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2g compile vet vet-linux fmt census-scan",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector daemon projection connector-consumers race-connector. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "host/connector/ailang_messages.go",
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/messages_scope_test.go",
+        "host/connector/messages_read_test.go"
+      ],
+      "file_budgets": {
+        "host/connector/ailang_messages.go": {
+          "added": 2,
+          "deleted": 9,
+          "increment": 11,
+          "edit": "Remove obsolete content refusal, preserve class/mode preflight"
+        },
+        "host/connector/gateway.go": {
+          "added": 5,
+          "deleted": 3,
+          "increment": 8,
+          "edit": "Invoke existing named scope path for both content tools and project their descriptions"
+        },
+        "host/connector/messages_scope.go": {
+          "added": 27,
+          "deleted": 9,
+          "increment": 36,
+          "edit": "Named read scope/order and legacy discovery-only projection"
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 60,
+          "deleted": 18,
+          "increment": 78,
+          "edit": "Replace temporal preflight coverage and restore both gateway-plus-runner argv assertions"
+        },
+        "host/connector/messages_scope_test.go": {
+          "added": 61,
+          "deleted": 0,
+          "increment": 61,
+          "edit": "Ungrantable inputs and independent named budgets"
+        },
+        "host/connector/messages_read_test.go": {
+          "added": 23,
+          "deleted": 5,
+          "increment": 28,
+          "edit": "Carry transport tests through Gateway.Call with exact budget and runner counts"
+        }
+      },
+      "new_tests": [
+        "TestMessagesLegacyReadScopeAdmitsOnlyListInboxes",
+        "TestMessagesReadRefusesUngrantedInbox",
+        "TestMessagesBudgetsArePerInbox"
+      ],
+      "modified_existing_tests": [
+        "TestMessagesS1RefusesContentReads (retired and replaced)",
+        "TestAilangMessagesAllToolsAndArgValidation",
+        "TestAilangMessagesPinArgsBudgetAndModeGating",
+        "TestReadMessageRefusesForeignInbox",
+        "TestListMessagesDropsForeignRows",
+        "TestMessagesOutputAllowlist",
+        "TestMessagesBodiesWrappedUntrusted",
+        "TestReadMessageRefusalIndistinguishable",
+        "TestMessagesReadPayloadCap",
+        "TestMessagesReadStoreFailure",
+        "TestMessagesRunnerOutputCapRefuses"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2h",
+      "title": "Restore assistant guidance and grant-aware heartbeat",
+      "files": 6,
+      "added": 84,
+      "deleted": 9,
+      "changed_lines_cumulative": 1377,
+      "increment": 93,
+      "unfiltered_lines": 93,
+      "sketch_lines": 0,
+      "executor_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current named-s2h schedule-template compile vet vet-linux fmt",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$BASE\" \"$TREE\" current connector schedule build whole. Repeat denied fast legs outside; run the named mutants and record actual incremental and cumulative numstat.",
+      "changed_files": [
+        "apps/world-assistant/ailang-messages.connector.json",
+        "apps/world-assistant/README.md",
+        "apps/world-assistant/heartbeat.schedule.json",
+        "docs/QUICKSTART.md",
+        "host/schedule/store_test.go",
+        "host/connector/messages_read_test.go"
+      ],
+      "file_budgets": {
+        "apps/world-assistant/ailang-messages.connector.json": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4,
+          "edit": "Describe required inbox and untrusted text on both content tools"
+        },
+        "apps/world-assistant/README.md": {
+          "added": 5,
+          "deleted": 6,
+          "increment": 11,
+          "edit": "Replace J2 pause and exact-tool grant guidance"
+        },
+        "apps/world-assistant/heartbeat.schedule.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2,
+          "edit": "Restore scoped unread content task"
+        },
+        "docs/QUICKSTART.md": {
+          "added": 30,
+          "deleted": 0,
+          "increment": 30,
+          "edit": "Runnable grant examples and MCP list, peek and draft payloads"
+        },
+        "host/schedule/store_test.go": {
+          "added": 7,
+          "deleted": 0,
+          "increment": 7,
+          "edit": "Assert the scoped heartbeat instruction beside schema and trigger checks"
+        },
+        "host/connector/messages_read_test.go": {
+          "added": 39,
+          "deleted": 0,
+          "increment": 39,
+          "edit": "Exercise documented arguments through fake gateway"
+        }
+      },
+      "new_tests": [
+        "TestMessagesQuickstartExamples"
+      ],
+      "modified_existing_tests": [
+        "TestWorldAssistantScheduleTemplatesValidate"
+      ],
+      "checkpoints_are_green": true
+    }
+  ],
+  "named_mutants": [
+    {
+      "stage": "S2a",
+      "id": "MR-ORDER / MR-ORDER-GO",
+      "pkg": "design_docs/sketches",
+      "name": "messagesRefusal_test_10",
+      "selector": "^(messagesRefusal_test_10|TestMessagesLawDrift)$",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Sketch `else if not argsOk then 2` ↔ `else if not inboxOk then 3`; mirror `case !argsOK` ↔ `case !inboxOK`",
+      "marker": "AILANG `messagesRefusal_test_10`; Go `TestMessagesLawDrift`, same parsed pair",
+      "covers": [
+        "design_docs/sketches/messagesauthority.ail"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each in its respective individual test leg; AILANG Leg 2i also sees it; report observed failing set."
+    },
+    {
+      "stage": "S2a",
+      "id": "E8-ROWLESS",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawExportsMatchBinding",
+      "selector": "^(TestMessagesLawExportsMatchBinding)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Append `export func orphanMessagesLaw(x: int) -> int ! {} { x }` with no rows to sketch",
+      "marker": "`TestMessagesLawExportsMatchBinding`, inventories all declarations",
+      "covers": [
+        "design_docs/sketches/messagesauthority.ail"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2a",
+      "id": "M14-Z3",
+      "pkg": "design_docs/sketches",
+      "name": "inboxNameOk",
+      "selector": "^(inboxNameOk)$",
+      "mode": "ailang",
+      "expect": "KILLED",
+      "reason": "Sketch body `not contains(s, \"*\")` removed, contract kept",
+      "marker": "`ailang verify` VIOLATION `inboxNameOk`; `ailang test` invalid wildcard vectors",
+      "covers": [
+        "design_docs/sketches/messagesauthority.ail"
+      ],
+      "disposition": "PLANNED · Sole expectation: No; report observed failing set."
+    },
+    {
+      "stage": "S2a",
+      "id": "M23-LIMIT / M23-KEY",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawDrift",
+      "selector": "^(TestMessagesLawDrift)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_law.go`: `min(n, 50)` → `min(n, 51)`; append `k == \"all\"` disjunct to `ReadArgAllowed`",
+      "marker": "`TestMessagesLawDrift` 51 and all rows respectively",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes until wired; report observed failing set."
+    },
+    {
+      "stage": "S2a",
+      "id": "M13-CASE / M13-TRIM / M13-NBSP",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawDrift",
+      "selector": "^(TestMessagesLawDrift|TestMessagesReadRefusesUngrantedInbox)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_law.go` `granted == requested` changed to `strings.EqualFold(granted, requested)`, `strings.TrimSpace(granted)==strings.TrimSpace(requested)`, or folding/trimming the U+00A0 suffix specifically. For plain-space trim also mutate the scope construction in `messages_scope.go` to sanitize before validation",
+      "marker": "`TestMessagesLawDrift` exact case/NBSP and same-NBSP positive; `TestMessagesReadRefusesUngrantedInbox` uses cap/draft/read names in both directions; ASCII-padded input rejects separately",
+      "covers": [
+        "host/connector/messages_scope.go",
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No once wired; report observed failing set."
+    },
+    {
+      "stage": "S2a",
+      "id": "M7-CASE / M7-TRIM / M7-NBSP",
+      "pkg": "host/connector",
+      "name": "TestMessagesLawDrift",
+      "selector": "^(TestMessagesLawDrift|TestReadMessageRefusesForeignInbox)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_law.go` `toInbox == granted` → `strings.EqualFold(toInbox, granted)`, `strings.TrimSpace(toInbox)==strings.TrimSpace(granted)`, or explicitly remove a trailing U+00A0 before comparison",
+      "marker": "`TestMessagesLawDrift`; `TestReadMessageRefusesForeignInbox` and list mismatch rows, including positive exact U+00A0 control",
+      "covers": [
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No; report observed failing set."
+    },
+    {
+      "stage": "S2b",
+      "id": "E13a-REVERSE / E13a-MAP",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftReportsFirstBadKey",
+      "selector": "^(TestMessagesDraftReportsFirstBadKey)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`ailang_messages.go` `slices.Sorted(maps.Keys(args))` → reversed order / unsorted map walk",
+      "marker": "`TestMessagesDraftReportsFirstBadKey`, two forbidden keys and unchanged budget",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each; observe unordered run; report observed failing set."
+    },
+    {
+      "stage": "S2c",
+      "id": "SCOPE-WILDCARD/NAME",
+      "pkg": "host/connector",
+      "name": "TestMessagesScopeRefusesWildcardInbox",
+      "selector": "^(TestMessagesScopeRefusesWildcardInbox)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_law.go` remove wildcard conjunct from `InboxNameOk`; `messages_scope.go` projection branch remove its name/control predicate",
+      "marker": "`TestMessagesScopeRefusesWildcardInbox`: invalid grants (including leading dash, ASCII space, comma, empty, >128, control) project no tools, invalid draft inbox refuses before budget, positive colon-bearing grant works. Drift catches law wildcard widening",
+      "covers": [
+        "host/connector/messages_scope.go",
+        "host/connector/messages_law.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No law / Yes projection; report observed failing set."
+    },
+    {
+      "stage": "S2c",
+      "id": "SCOPE-DRAFT / SCOPE-PIN",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftUsesNamedScope",
+      "selector": "^(TestMessagesDraftUsesNamedScope)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_scope.go` `kind = \"inbox-draft\"` → `\"inbox-read\"`; `gateway.go` substitute `rawArgs` for `effectiveArgs` at authorization",
+      "marker": "`TestMessagesDraftUsesNamedScope`, valid effective pin with omitted inbox, pin contradiction, cross kind/case/inbox, legacy exact grant inert, zero dispatch, correct budget",
+      "covers": [
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes at C; report observed failing set."
+    },
+    {
+      "stage": "S2c",
+      "id": "SCOPE-ORDER / SCOPE-DEBIT",
+      "pkg": "host/connector",
+      "name": "TestMessagesDraftUsesNamedScope",
+      "selector": "^(TestMessagesDraftUsesNamedScope)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_scope.go` swap reported budget and size when both fail; `gateway.go` move `g.budgets[scope]--` before named authorization success",
+      "marker": "`TestMessagesDraftUsesNamedScope`, exhausted + oversize and no-grant + oversize, no debit/calls. Original draft claims and connector budget tests witness debit regression",
+      "covers": [
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes order / No debit; report observed failing set."
+    },
+    {
+      "stage": "S2d",
+      "id": "PIN-HANDOFF / PIN-ABS",
+      "pkg": "host/daemon",
+      "name": "TestDaemonMessagesUsesPinnedToolBinary",
+      "selector": "^(TestDaemonMessagesUsesPinnedToolBinary|TestMessagesRunnerBindsProbeLimits)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`host/daemon/connectors.go` delete `gw.SetMessagesBinary(bin)` or replace `filepath.Abs(dc.workspace.bin)` with relative raw path; `ailang_messages.go` remove `!filepath.IsAbs(bin)`",
+      "marker": "`TestDaemonMessagesUsesPinnedToolBinary` with archive-path stand-in including relative form; `TestMessagesRunnerBindsProbeLimits`, missing/relative refuses before probe",
+      "covers": [
+        "host/connector/ailang_messages.go",
+        "host/daemon/connectors.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each; report observed failing set."
+    },
+    {
+      "stage": "S2d",
+      "id": "M11-WRITER / M11-PROBE",
+      "pkg": "host/toolprobe",
+      "name": "TestBoundedOutputWriter",
+      "selector": "^(TestBoundedOutputWriter|TestMessagesRunnerBindsProbeLimits)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`toolprobe.go` `n := min(len(p), w.left)` → `n := len(p)`, or drop `w.overflow()`; `ailang_messages.go` change cap parameter at bounded probe call from `maxMessagesStdout` to `maxMessagesStdout+1`",
+      "marker": "`TestBoundedOutputWriter` exact retained bytes, repeated chunks and one cancellation; `TestMessagesRunnerBindsProbeLimits` observes both caps, absolute bin, sanitized stderr and deadline",
+      "covers": [
+        "host/connector/ailang_messages.go",
+        "host/toolprobe/toolprobe.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each; report observed failing set."
+    },
+    {
+      "stage": "S2d",
+      "id": "M11-BOUNDARY",
+      "pkg": "host/connector",
+      "name": "TestMessagesRunnerOutputCapRefuses",
+      "selector": "^(TestMessagesRunnerOutputCapRefuses)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`ailang_messages.go` replace `len(out) > maxMessagesStdout` with `len(out) > maxMessagesStdout+1` or remove overflow return and parse prefix anyway; change to `>=` for boundary rejection",
+      "marker": "`TestMessagesRunnerOutputCapRefuses`: exact 4 MiB success and JSON prefix + whitespace at 4 MiB+1 and 5 MiB typed refusal, one call, one debit, no content",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2d",
+      "id": "STORE-ERROR-DISCOVERY / STORE-REDACT",
+      "pkg": "host/connector",
+      "name": "TestAilangMessagesSecretRedaction",
+      "selector": "^(TestAilangMessagesSecretRedaction)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`ailang_messages.go` wrap diagnostic with `fmt.Errorf(\"%w: %s\", MessagesStoreUnavailable, err)`, or drop success `Redact`",
+      "marker": "`TestAilangMessagesSecretRedaction` hidden diagnostic versus still-redacted successful discovery",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes at D; report observed failing set."
+    },
+    {
+      "stage": "S2e",
+      "id": "M7/KEY",
+      "pkg": "host/connector",
+      "name": "TestReadMessageRefusesForeignInbox",
+      "selector": "^(TestReadMessageRefusesForeignInbox|TestReadMessageRefusalIndistinguishable)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` remove read `!MessageInInbox(to, inbox)` or use a case-insensitive key alias for `row[\"to_inbox\"]`",
+      "marker": "`TestReadMessageRefusesForeignInbox`, missing/alias/plain foreign and boundary vectors. No text. `TestReadMessageRefusalIndistinguishable` also detects bypass at F",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes at E, No at F for bypass; report observed failing set."
+    },
+    {
+      "stage": "S2e",
+      "id": "M8 / M8-ORDER / M8-EMPTY",
+      "pkg": "host/connector",
+      "name": "TestListMessagesDropsForeignRows",
+      "selector": "^(TestListMessagesDropsForeignRows)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` remove list `if !MessageInInbox(to, inbox)`; reverse order; change initialized empty array to nil or reject JSON null",
+      "marker": "`TestListMessagesDropsForeignRows`, mixed order and dropped count, empty/null positive, upper emitted row count, foreign payload marker absent",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2e",
+      "id": "M10 / M10-LIST-BODY / M10-CLAIM / M10-SIZE",
+      "pkg": "host/connector",
+      "name": "TestMessagesOutputAllowlist",
+      "selector": "^(TestMessagesOutputAllowlist)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` project original row, change `if includePayload` to unconditional output, emit `from_agent`, or count runes instead of `len(value)`",
+      "marker": "`TestMessagesOutputAllowlist` exact list/read keys and types, sender rename, original multibyte byte count, metadata absent",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each until overlapping tests; report observed failing set."
+    },
+    {
+      "stage": "S2e",
+      "id": "M12",
+      "pkg": "host/connector",
+      "name": "TestMessagesBodiesWrappedUntrusted",
+      "selector": "^(TestMessagesBodiesWrappedUntrusted)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` emit raw `out[key] = redacted` in title or payload wrapping arm",
+      "marker": "`TestMessagesBodiesWrappedUntrusted`, exact one-key nested objects for list title, read title and read payload",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2f",
+      "id": "M9-SHORT / M9-FULL / M9-LEAK",
+      "pkg": "host/connector",
+      "name": "TestReadMessageRefusalIndistinguishable",
+      "selector": "^(TestReadMessageRefusalIndistinguishable|TestMessagesReadStoreFailure)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` omit any of the four exact stderr match arms; wrap typed return with stderr; remove rc1 restriction or weaken exact matching to substring",
+      "marker": "`TestReadMessageRefusalIndistinguishable` equality of foreign, absent, ambiguous and full-ID variants; `TestMessagesReadStoreFailure` near miss, wrong rc, timeout and malformed output",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes per relevant isolated mutation; report observed failing set."
+    },
+    {
+      "stage": "S2f",
+      "id": "PAYLOAD-CAP",
+      "pkg": "host/connector",
+      "name": "TestMessagesReadPayloadCap",
+      "selector": "^(TestMessagesReadPayloadCap)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_read.go` `len(value) > maxMessagePayload` → `>=`, rune count or remove/clip",
+      "marker": "`TestMessagesReadPayloadCap` exact limit and 65537/70 KiB/multibyte refusals, debit as specified above",
+      "covers": [
+        "host/connector/messages_read.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2f",
+      "id": "ARGV-LIMIT / ARGV-KEY / ARGV-PEEK",
+      "pkg": "host/connector",
+      "name": "TestAilangMessagesAllToolsAndArgValidation",
+      "selector": "^(TestAilangMessagesAllToolsAndArgValidation|TestMessagesReadRefusesUngrantedInbox|TestReadMessageArgvPeeksFlagsFirst)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`ailang_messages.go` call old `intArg(...,20,1,100)` instead of `ListLimit`; drop `ReadArgAllowed` check; remove `--peek` or move ID before it",
+      "marker": "`TestAilangMessagesAllToolsAndArgValidation` and `TestMessagesReadRefusesUngrantedInbox`, exact argv and refusal ports; `TestReadMessageArgvPeeksFlagsFirst` independently catches M1",
+      "covers": [
+        "host/connector/ailang_messages.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No after G; report observed failing set."
+    },
+    {
+      "stage": "S2g",
+      "id": "M13-BROAD / M13-EXACT / M13-OWNER",
+      "pkg": "host/connector",
+      "name": "TestMessagesLegacyReadScopeAdmitsOnlyListInboxes",
+      "selector": "^(TestMessagesLegacyReadScopeAdmitsOnlyListInboxes|TestMessagesReadRefusesUngrantedInbox)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`messages_scope.go` permit generic `matchingScopeLocked` fallback for named reads or use the first matching kind regardless of inbox; `gateway.go` remove required inbox authorization",
+      "marker": "`TestMessagesLegacyReadScopeAdmitsOnlyListInboxes`; `TestMessagesReadRefusesUngrantedInbox`, wrong name/kind/case/spacing, pin mismatch, exact colon and U+00A0 positives",
+      "covers": [
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No; projection and call can each be tested separately; report observed failing set."
+    },
+    {
+      "stage": "S2g",
+      "id": "M15",
+      "pkg": "host/connector",
+      "name": "TestMessagesBudgetsArePerInbox",
+      "selector": "^(TestMessagesBudgetsArePerInbox)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "`gateway.go` `g.budgets[scope]--` → decrement a shared read key; `messages_scope.go` lookup only shared prefix",
+      "marker": "`TestMessagesBudgetsArePerInbox`, exhaust one grant, second still works, independent draft scope, no extra calls on exhausted",
+      "covers": [
+        "host/connector/gateway.go",
+        "host/connector/messages_scope.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: No with prior draft controls; report observed failing set."
+    },
+    {
+      "stage": "S2g",
+      "id": "G-DESCRIPTION",
+      "pkg": "host/connector",
+      "name": "TestMessagesLegacyReadScopeAdmitsOnlyListInboxes",
+      "selector": "^(TestMessagesLegacyReadScopeAdmitsOnlyListInboxes)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "In `messages_scope.go`, return `spec.Description` in place of the canonical scoped list or read description",
+      "marker": "`TestMessagesLegacyReadScopeAdmitsOnlyListInboxes` projected named positive arm checks required args and trust text",
+      "covers": [
+        "host/connector/messages_scope.go"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes; report observed failing set."
+    },
+    {
+      "stage": "S2h",
+      "id": "J2-HEARTBEAT / J2-GUIDE",
+      "pkg": "host/schedule",
+      "name": "TestWorldAssistantScheduleTemplatesValidate",
+      "selector": "^(TestWorldAssistantScheduleTemplatesValidate|TestMessagesQuickstartExamples)$",
+      "mode": "fast",
+      "expect": "KILLED",
+      "reason": "Remove conditional `list_messages`/same-inbox `read_message` clause from heartbeat; change an MCP payload inbox/id/grant to mismatch in QUICKSTART",
+      "marker": "`TestWorldAssistantScheduleTemplatesValidate` heartbeat clause; `TestMessagesQuickstartExamples` extracts documented JSON arguments and exercises named fake gateway read/list/draft",
+      "covers": [
+        "apps/world-assistant/heartbeat.schedule.json",
+        "docs/QUICKSTART.md"
+      ],
+      "disposition": "PLANNED · Sole expectation: Yes each; report observed failing set."
+    }
+  ],
+  "explicit_git_identity_new_sites": [],
+  "schema": 10,
+  "sketch_lines_changed": 55,
+  "results": {
+    "iteration_508": {
+      "status": "FINAL",
+      "base": "See the plan Base measurements and scratch runner logs. Whole repo, denied lanes and real-store captures are PENDING-OUTSIDE/controller; verifygate mission fixture base red is documented.",
+      "estimate_total": 1377,
+      "sprint_margin": 123,
+      "scope": "Zero kernel lines and no live state changes. S3 remains a short outline.",
+      "runner": "/Users/voightkampff/.ailang/state/world-iter508/plan-scratch/outside-s2.sh",
+      "runner_sha256": "a0ab40c4199acc44309d9f7ba46ffc439c205b6d0aa06daa38004cb2090d2220",
+      "measured_sketch": {
+        "named_rows": 85,
+        "total_pass": 96,
+        "skipped": 0,
+        "verified_contracts": 11,
+        "uncontracted_exports": 1
+      },
+      "pending_outside": [
+        "daemon",
+        "broker",
+        "flake-net6",
+        "whole",
+        "real messages JSON and typed stderr shape",
+        "attended backend and quickstart smoke"
+      ],
+      "base_findings": [
+        "verifygate rc=1 167 PASS 1 SKIP, mission fixture timeout",
+        "flake-mission rc=1 0 PASS 0 SKIP, both subtests timed out"
+      ]
+    }
+  },
+  "controller_amendments": {
+    "iteration": 508,
+    "judge": "S2 planning pending controller review; inherits S1 amendments",
+    "items": {
+      "S1-outline": "All named visibility, authority, argv, input/output, cap, pin and J2 migration items assigned.",
+      "J3": "Five adjacent simultaneous-failure test rows. AILANG swap observed failing messagesRefusal_test_10.",
+      "E8": "Complete export set versus exact messages binding, including row-less declarations.",
+      "E12": "Gateway-to-runner argv for both content tools and internal transport seam comment.",
+      "E13a": "Deterministic effective key order. Preserve empty-body dual class and defer empty episode identity to S3."
+    }
+  }
+}
