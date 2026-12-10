@@ -335,6 +335,16 @@ func assertMessagesRefused(t *testing.T, gw *Gateway, calls *[][]string, tool, g
 	return err
 }
 
+func assertMessagesRefusedWithBudgets(t *testing.T, gw *Gateway, calls *[][]string, tool, grant string, args map[string]any, want error) error {
+	t.Helper()
+	budgets := maps.Clone(gw.budgets)
+	err := assertMessagesRefused(t, gw, calls, tool, grant, args, want)
+	if !maps.Equal(gw.budgets, budgets) {
+		t.Errorf("budgets = %v, want %v", gw.budgets, budgets)
+	}
+	return err
+}
+
 func assertMessagesDiscovery(t *testing.T, gw *Gateway, calls *[][]string, grant string) {
 	t.Helper()
 	scope := messagesScopePrefix + grant
@@ -486,8 +496,9 @@ func TestMessagesDraftRefusesForbiddenKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := messagesTestConfig(t)
 			cfg.Tools["send_message"] = ToolSpec{Mode: ModeDraft, PinArgs: tc.pin}
-			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "inbox-draft:mission-world", Budget: 5})
-			err := assertMessagesRefused(t, gw, calls, "send_message", "inbox-draft:mission-world", tc.args, MessagesArgumentsRefused)
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "inbox-draft:mission-world", Budget: 5},
+				Grant{Scope: messagesScopePrefix + "read", Budget: 3})
+			err := assertMessagesRefusedWithBudgets(t, gw, calls, "send_message", "inbox-draft:mission-world", tc.args, MessagesArgumentsRefused)
 			if err == nil || !strings.Contains(err.Error(), tc.diag) {
 				t.Errorf("error = %v, want diagnostic %q", err, tc.diag)
 			}
@@ -495,14 +506,14 @@ func TestMessagesDraftRefusesForbiddenKeys(t *testing.T) {
 	}
 	t.Run("broad read grant only", func(t *testing.T) {
 		gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "read", Budget: 5})
-		err := assertMessagesRefused(t, gw, calls, "send_message", "read", valid, MessagesScopeRefused)
+		err := assertMessagesRefusedWithBudgets(t, gw, calls, "send_message", "read", valid, MessagesScopeRefused)
 		if err == nil || !strings.Contains(err.Error(), "not granted by session Mcp.Call scopes") {
 			t.Errorf("error = %v, want scope refusal", err)
 		}
 	})
 	t.Run("legacy exact send grant only", func(t *testing.T) {
 		gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "send_message", Budget: 5})
-		assertMessagesRefused(t, gw, calls, "send_message", "send_message", valid, MessagesScopeRefused)
+		assertMessagesRefusedWithBudgets(t, gw, calls, "send_message", "send_message", valid, MessagesScopeRefused)
 	})
 }
 
@@ -542,10 +553,10 @@ func TestMessagesDraftSizeCaps(t *testing.T) {
 		{"correlation with comma", "x", "", "first,second", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5})
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5}, Grant{Scope: messagesScopePrefix + "read", Budget: 3})
 			args := map[string]any{"inbox": "mission-world", "message": tc.body, "title": tc.title, "correlation": tc.correlation}
 			if tc.wantRefusal {
-				err := assertMessagesRefused(t, gw, calls, "send_message", "inbox-draft:mission-world", args, MessagesDraftSizeRefused)
+				err := assertMessagesRefusedWithBudgets(t, gw, calls, "send_message", "inbox-draft:mission-world", args, MessagesDraftSizeRefused)
 				if tc.body == "" && !errors.Is(err, MessagesArgumentsRefused) {
 					t.Errorf("empty body lost argument refusal: %v", err)
 				}

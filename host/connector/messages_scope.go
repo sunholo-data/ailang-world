@@ -6,14 +6,24 @@ import (
 )
 
 func namedMessagesPrefix(cfg *Config, tool, mode string) string {
-	if cfg.Transport == TransportAilangMessages && tool == "send_message" && mode == ModeDraft {
-		return "connector:" + cfg.Name + ":inbox-draft:"
+	if cfg.Transport != TransportAilangMessages {
+		return ""
 	}
-	return ""
+	var kind string
+	switch {
+	case tool == "send_message" && mode == ModeDraft:
+		kind = "inbox-draft"
+	case (tool == "list_messages" || tool == "read_message") && mode == ModeRead:
+		kind = "inbox-read"
+	default:
+		return ""
+	}
+	return "connector:" + cfg.Name + ":" + kind + ":"
 }
 
 func (g *Gateway) toolProjectedLocked(name, tool, mode string) bool {
-	if prefix := namedMessagesPrefix(g.connectors[name], tool, mode); prefix != "" {
+	// Content reads keep legacy projection until their call preflight is lifted.
+	if prefix := namedMessagesPrefix(g.connectors[name], tool, mode); mode == ModeDraft && prefix != "" {
 		for scope := range g.budgets {
 			if inbox, ok := strings.CutPrefix(scope, prefix); ok && validateMessagesDraftInbox(inbox) == nil {
 				return true
@@ -30,7 +40,7 @@ func (g *Gateway) scopeForCall(cfg *Config, tool, mode string, effectiveArgs map
 	inbox, _ := effectiveArgs["inbox"].(string)
 	scope := prefix + inbox
 	_, granted := g.budgets[scope]
-	return scope, prefix != "" && granted && InboxGranted(scope[len(prefix):], inbox)
+	return scope, prefix != "" && granted && InboxGranted(scope[len(prefix):], inbox) && !containsControlChar(inbox)
 }
 
 func (g *Gateway) authorizeMessagesDraft(cfg *Config, tool, mode string, args map[string]any) error {

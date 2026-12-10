@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -62,7 +64,7 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 func TestMessagesScopeRefusesWildcardInbox(t *testing.T) {
 	cfg := messagesTestConfig(t)
 	const colon = "pkg:sunholo/ailang_parse"
-	for _, inbox := range []string{"*", "-bad", "two words", "a,b", "", strings.Repeat("é", 129), "a\x7fb", colon} {
+	for _, inbox := range []string{"*", "-bad", "two words", "a,b", "", strings.Repeat("é", 129), "a\x7fb", "a b:c", "a:b c", colon} {
 		t.Run(inbox, func(t *testing.T) {
 			scope := messagesScopePrefix + "inbox-draft:" + inbox
 			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1})
@@ -75,6 +77,121 @@ func TestMessagesScopeRefusesWildcardInbox(t *testing.T) {
 				t.Errorf("projected = %v, want %d send_message tools", projected, wantCount)
 			}
 			checkMessagesDraftScope(t, gw, calls, scope, map[string]any{"inbox": inbox, "message": "hi"}, wantErr)
+			if inbox != colon {
+				read, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "inbox-read:" + inbox, Budget: 1})
+				if got := read.ProjectedTools(); len(got) != 0 {
+					t.Errorf("invalid read grant projected %v, want zero tools", got)
+				}
+				read.mu.Lock()
+				for _, tool := range []string{"list_messages", "read_message"} {
+					if _, granted := read.scopeForCall(cfg, tool, ModeRead, map[string]any{"inbox": inbox}); granted {
+						t.Errorf("%s granted invalid read inbox %q", tool, inbox)
+					}
+				}
+				read.mu.Unlock()
+			}
+		})
+	}
+}
+
+func TestMessagesDraftDebitIsAtomic(t *testing.T) {
+	// A split lock leaves a narrow window, so the race is repeated with a fresh gateway each round.
+	const n, rounds, scope = 32, 200, messagesScopePrefix + "inbox-draft:mission-world"
+	cfg := messagesTestConfig(t)
+	for round := 0; round < rounds && !t.Failed(); round++ {
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 5})
+		want := maps.Clone(gw.budgets)
+		want[scope] = 0
+		var calls atomic.Int32
+		gw.SetMessagesRunner(func(context.Context, []string) (string, error) {
+			calls.Add(1)
+			return `{"ok":true}`, nil
+		})
+		var results [n]struct {
+			rec *CallRecord
+			err error
+		}
+		start := make(chan struct{})
+		var ready, workers sync.WaitGroup
+		ready.Add(n)
+		for i := range n {
+			workers.Go(func() {
+				ready.Done()
+				<-start
+				args := map[string]any{"inbox": "mission-world", "message": "hi"}
+				results[i].rec, results[i].err = gw.Call(context.Background(), EpisodeContext{EpisodeID: "ep-atomic"}, cfg.Name, "send_message", args)
+			})
+		}
+		ready.Wait()
+		close(start)
+		workers.Wait()
+		admitted, exhausted := 0, 0
+		for _, result := range results {
+			switch {
+			case result.rec != nil && result.err == nil:
+				admitted++
+			case result.rec == nil && errors.Is(result.err, ErrBudgetExhausted):
+				exhausted++
+			default:
+				t.Errorf("call = %v, %v, want a draft or budget exhaustion", result.rec, result.err)
+			}
+		}
+		if admitted != 1 || exhausted != n-1 || calls.Load() != 0 || !maps.Equal(gw.budgets, want) {
+			t.Errorf("round %d: admitted %d, exhausted %d, runner calls %d, budgets %v; want 1, %d, 0, %v", round, admitted, exhausted, calls.Load(), gw.budgets, n-1, want)
+		}
+	}
+}
+
+func TestMessagesReadScopeIsStaged(t *testing.T) {
+	const inbox, nbsp, colon = "mission-world", "mission-world\u00a0", "pkg:sunholo/ailang_parse"
+	cfg := messagesTestConfig(t)
+	cfg.Name = "world-mail"
+	const prefix = "connector:world-mail:"
+	const read = prefix + "inbox-read:"
+	for _, tool := range []string{"list_messages", "read_message"} {
+		for _, tc := range []struct {
+			name, scope, inbox string
+			granted            bool
+		}{
+			{"exact", read + inbox, inbox, true},
+			{"draft kind", prefix + "inbox-draft:" + inbox, inbox, false},
+			{"different case", read + "Mission-world", inbox, false},
+			{"different inbox", read + "elsewhere", inbox, false},
+			{"NBSP mismatch", read + nbsp, inbox, false},
+			{"exact NBSP", read + nbsp, nbsp, true},
+			{"colon inbox", read + colon, colon, true},
+			{"other connector", "connector:other:inbox-read:" + inbox, inbox, false},
+			{"default connector", messagesScopePrefix + "inbox-read:" + inbox, inbox, false},
+			{"broad read", prefix + "read", inbox, false},
+			{"exact legacy list_messages", prefix + "list_messages", inbox, false},
+		} {
+			t.Run(tool+"/"+tc.name, func(t *testing.T) {
+				gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: tc.scope, Budget: 1})
+				gw.mu.Lock()
+				scope, granted := gw.scopeForCall(cfg, tool, ModeRead, map[string]any{"inbox": tc.inbox})
+				gw.mu.Unlock()
+				if granted != tc.granted || (granted && scope != tc.scope) {
+					t.Errorf("scope = %q, granted = %t, want grant %q present = %t", scope, granted, tc.scope, tc.granted)
+				}
+			})
+		}
+		if got := namedMessagesPrefix(cfg, tool, ModeDraft); got != "" {
+			t.Errorf("%s in draft mode has named prefix %q", tool, got)
+		}
+	}
+	if got := namedMessagesPrefix(cfg, "list_inboxes", ModeRead); got != "" {
+		t.Errorf("list_inboxes has named prefix %q", got)
+	}
+
+	cfg = messagesTestConfig(t)
+	for grant, wantCount := range map[string]int{"inbox-read:" + inbox: 0, "read": 3} {
+		t.Run(grant, func(t *testing.T) {
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + grant, Budget: 1})
+			if got := gw.ProjectedTools(); len(got) != wantCount {
+				t.Errorf("projected = %v, want %d tools", got, wantCount)
+			}
+			assertMessagesRefusedWithBudgets(t, gw, calls, "list_messages", grant, map[string]any{"inbox": inbox}, MessagesContentReadRefused)
+			assertMessagesRefusedWithBudgets(t, gw, calls, "read_message", grant, map[string]any{"inbox": inbox, "id": "msg-42"}, MessagesContentReadRefused)
 		})
 	}
 }
