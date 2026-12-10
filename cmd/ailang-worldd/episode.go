@@ -688,6 +688,9 @@ func allowedTools(grants []broker.Capability) []string {
 			out = append(out, "mcp__"+worldMCPServer+"__"+t.tool)
 		}
 	}
+	if broker.Allows(snap, broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "worktree"}).Allowed {
+		out = append(out, "mcp__"+worldMCPServer+"__workspace-read-image")
+	}
 	return out
 }
 
