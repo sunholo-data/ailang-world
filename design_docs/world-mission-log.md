@@ -1553,7 +1553,7 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/â
 2. **Row 266's charter text was five instances behind reality.** Record-PR flakes happen after the log entry is written, so they reach only the controller's memory. Write a record PR's CI reds into the NEXT entry, as this one does.
 3. **My first row-300 insert split row 299's continuation lines.** I caught it by reading the diff before committing.
 
-**Follow-through (record judge):** @@RECJUDGE@@
+**Follow-through (record judge):** record judge (Agent sonnet, fresh, read-only, 45,100 tok, 76 s) ACCURATE 92 on `21e1f08c`; 11 of 11 claims checked, 0 blocking. Non-blocking: job logs came back empty to the judge, so the failing test names on jobs 149425668254, 148269395302, 148767214848, 149128688717 and 149246738079 were confirmed only by run/job/head/leg metadata (the controller read the 149425668254 log first-party at Gate 3b).
 
 **Process fix:** none.
 
