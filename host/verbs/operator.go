@@ -32,6 +32,7 @@ var (
 		{"presets-dir", false, false}, {"resume", false, false}, {"hosts-dir", false, false}, {"launch", true, true},
 		{"headless", true, true}, {"interactive", true, false}, {"request", true, false}, {"from-allowance", true, false}, {"grant", false, false}, {"budget", false, false},
 		{"sessions-dir", false, false}, {"addr", false, false}, {"ephemeral-container", true, false},
+		{"acp", true, false}, {"acp-cmd", false, false},
 	}
 	EpisodeFinishFlags = []OperatorFlag{
 		{"preset", false, true}, {"presets-dir", false, false}, {"title", false, false}, {"include-unattributed", true, false},

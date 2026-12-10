@@ -56,6 +56,7 @@ type presetDaemon struct {
 }
 type presetLaunch struct {
 	Mode      string  `json:"mode"`
+	Protocol  string  `json:"protocol,omitempty"`
 	DeadlineS float64 `json:"deadline_s,omitempty"`
 }
 type launchPreset struct {
@@ -411,6 +412,9 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 		}
 		if p.Launch.Mode != "interactive" && p.Launch.Mode != "headless" {
 			return nil, errors.New("launch mode must be interactive or headless")
+		}
+		if p.Launch.Protocol != "" && p.Launch.Protocol != "acp" {
+			return nil, errors.New("launch protocol must be acp when set")
 		}
 		if p.Launch.DeadlineS < 0 {
 			return nil, errors.New("launch deadline_s must be non-negative")

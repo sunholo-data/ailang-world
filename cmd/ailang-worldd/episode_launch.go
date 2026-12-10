@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/acp"
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/childenv"
@@ -28,11 +30,13 @@ import (
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
-const episodeLaunchHelp = `usage: ailang-worldd episode launch <episode> --preset <name> [--presets-dir D] [--hosts-dir D] [--headless]
+const episodeLaunchHelp = `usage: ailang-worldd episode launch <episode> --preset <name> [--presets-dir D] [--hosts-dir D] [--headless] [--acp] [--acp-cmd CMD]
   --preset NAME    required; daemon and paths; must match the pinned start
   --presets-dir D  private preset directory
   --hosts-dir D    hosts init output directory
   --headless       run the pinned task with a bounded wall cap
+  --acp            launch headless via Agent Client Protocol (ACP) over stdio
+  --acp-cmd CMD    explicit ACP harness command (implies --acp)
 Interactive launch is the default and uses this terminal and hosts init launcher.
 Headless writes the stream and launch history
 beside the session, then prints the finish step. The session remains live.
@@ -240,6 +244,8 @@ func runEpisodeLaunch(args []string, stdout, stderr io.Writer) int {
 	dir := fs.String("presets-dir", defaultPresetsDir(), "private presets")
 	headless := fs.Bool("headless", false, "headless launch")
 	interactive := fs.Bool("interactive", false, "interactive launch (overrides preset mode)")
+	acpFlag := fs.Bool("acp", false, "launch headless via Agent Client Protocol (ACP) over stdio")
+	acpCmd := fs.String("acp-cmd", "", "explicit ACP harness command (implies --acp)")
 	hostsDir := fs.String("hosts-dir", defaultHostsDir(), "hosts init output directory")
 	pos, err := verbs.ParseInterleaved(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -256,12 +262,16 @@ func runEpisodeLaunch(args []string, stdout, stderr io.Writer) int {
 	if len(pos) != 1 || !workspaceEpisodePattern.MatchString(pos[0]) || *name == "" || *name == "se-tools" {
 		return fail(errors.New("episode and --preset <name> are required"))
 	}
-	return launchEpisode(pos[0], *name, *dir, *headless, *interactive, stdout, stderr, nil, *hostsDir)
+	return launchEpisode(pos[0], *name, *dir, *headless, *interactive, stdout, stderr, nil, *hostsDir, acpLaunchOptions{enabled: *acpFlag, cmd: *acpCmd})
 }
 
 // launchEpisode is shared by episode launch and the post-mint start path.
 // Its preflight has no writes; only a fully validated launch takes the lock.
-func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdout, stderr io.Writer, held *os.File, hostsDirs ...string) int {
+func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdout, stderr io.Writer, held *os.File, hostsDir string, acpOptsList ...acpLaunchOptions) int {
+	var acpOpts acpLaunchOptions
+	if len(acpOptsList) > 0 {
+		acpOpts = acpOptsList[0]
+	}
 	fail := func(err error) int {
 		msg := err.Error()
 		if !strings.Contains(msg, "\n  why:") {
@@ -315,11 +325,14 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	if err := json.Unmarshal([]byte(start.Preset.Bytes), &pinned); err != nil {
 		return fail(fmt.Errorf("pinned preset bytes: %w", err))
 	}
-	hostsDir := defaultHostsDir()
-	if len(hostsDirs) > 0 {
-		hostsDir = hostsDirs[0]
+	if hostsDir == "" {
+		hostsDir = defaultHostsDir()
 	}
-	mode, wall, err := launchMode(pinned, headless, interactive)
+	useACP := acpOpts.active(pinned)
+	if useACP && interactive {
+		return fail(errors.New("--acp and --interactive are mutually exclusive"))
+	}
+	mode, wall, err := launchMode(pinned, headless || useACP, interactive)
 	if err != nil {
 		return fail(err)
 	}
@@ -393,7 +406,13 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	if strings.Contains(prompt, token) {
 		return fail(errors.New("pinned task would put the token in argv"))
 	}
-	host, err := launchBinary(start.Agent)
+	var host string
+	var acpArgs []string
+	if useACP {
+		host, acpArgs, err = resolveACPCommand(start.Agent, acpOpts.cmd)
+	} else {
+		host, err = launchBinary(start.Agent)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -423,11 +442,16 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	for _, g := range self.Grants {
 		grants = append(grants, broker.Capability{Effect: g.Effect, Scope: g.Scope, Budget: g.Budget})
 	}
-	mcpArg := ""
-	if start.Agent == "claude" {
-		mcpArg = mcp
+	var argv []string
+	if useACP {
+		argv = append([]string{host}, acpArgs...)
+	} else {
+		mcpArg := ""
+		if start.Agent == "claude" {
+			mcpArg = mcp
+		}
+		argv = launchArgv(start.Agent, start.Model, prompt, dir, mcpArg, p.Addr, contextText, "", grants)
 	}
-	argv := launchArgv(start.Agent, start.Model, prompt, dir, mcpArg, p.Addr, contextText, "", grants)
 	sessionID := ""
 	if mode == "interactive" {
 		if start.Agent == "claude" {
@@ -499,7 +523,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	if err := validateLaunchDir(dir, p.WorkspaceRoot, filepath.Join(p.WorkspaceRoot, ep), p.SessionsDir); err != nil {
 		return fail(err)
 	}
-	if mode == "headless" && start.Agent == "claude" {
+	if !useACP && mode == "headless" && start.Agent == "claude" {
 		if err := os.Remove(mcp); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fail(err)
 		}
@@ -510,7 +534,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	} else {
 		mcp = ""
 	}
-	if start.Agent == "agy" {
+	if !useACP && start.Agent == "agy" {
 		if err := stageAgyHeadlessPlugin(dir, p.Addr, contextText); err != nil {
 			return fail(err)
 		}
@@ -537,7 +561,23 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	started := startTime.UTC().Format(time.RFC3339)
 	var result agentrun.Result
 	var runErr error
-	if mode == "interactive" {
+	if useACP {
+		sigCtx, sigCancel := signal.NotifyContext(runCtx, os.Interrupt, syscall.SIGTERM)
+		defer sigCancel()
+		worktreeDir := filepath.Join(p.WorkspaceRoot, ep)
+		mcpServers := []acp.MCPServerConfig{worldMCPServerConfig(hostsWorlddPath(), p.Addr, token)}
+		acpRes, acpProcRes, acpErr := runACPEpisode(sigCtx, host, acpArgs, acpRunConfig{
+			Cwd:              worktreeDir,
+			MCPServers:       mcpServers,
+			Prompt:           prompt,
+			TranscriptWriter: outStage,
+		}, errStage)
+		sessionID = acpRes.SessionID
+		result = acpProcRes
+		runErr = acpErr
+		_ = outStage.Sync()
+		_ = errStage.Sync()
+	} else if mode == "interactive" {
 		result, runErr = agentrun.RunInteractive(runCtx, argv, dir, childEnv, tty, wall)
 	} else {
 		result, runErr = agentrun.Run(runCtx, argv, dir, childEnv, outStage, errStage, wall)
