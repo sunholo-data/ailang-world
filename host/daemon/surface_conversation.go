@@ -606,6 +606,11 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 	agyStreamDeltas := map[int]*strings.Builder{}
 	seenAgyToolStep := map[int]bool{}
 	lastAgyStreamText := ""
+	var acpAgentBuf strings.Builder
+	var acpAgentAt string
+	var acpUserBuf strings.Builder
+	var acpUserAt string
+	seenACPToolCalls := map[string]bool{}
 	appendOrMergeAssistant := func(text string, tools []string, at string) {
 		if text == "" && len(tools) == 0 {
 			return
@@ -652,6 +657,36 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 		}
 		lastAgyStreamText = txt
 		appendOrMergeAssistant(truncateRunes(scrubConversationText(txt), maxMessageTextRunes), nil, at)
+	}
+	flushACPAgent := func() {
+		if acpAgentBuf.Len() == 0 {
+			return
+		}
+		txt := strings.TrimSpace(acpAgentBuf.String())
+		at := acpAgentAt
+		acpAgentBuf.Reset()
+		acpAgentAt = ""
+		if txt == "" {
+			return
+		}
+		appendOrMergeAssistant(truncateRunes(scrubConversationText(txt), maxMessageTextRunes), nil, at)
+	}
+	flushACPUser := func() {
+		if acpUserBuf.Len() == 0 {
+			return
+		}
+		txt := strings.TrimSpace(acpUserBuf.String())
+		at := acpUserAt
+		acpUserBuf.Reset()
+		acpUserAt = ""
+		if txt == "" {
+			return
+		}
+		turns = append(turns, conversationTurn{
+			Role: "user",
+			Text: truncateRunes(scrubConversationText(txt), maxMessageTextRunes),
+			At:   at,
+		})
 	}
 
 	for offset := 0; offset < len(data); {
@@ -711,6 +746,17 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 				Command   string          `json:"command"`
 				Arguments json.RawMessage `json:"arguments"`
 			} `json:"item"`
+			Update *struct {
+				SessionUpdate string `json:"sessionUpdate"`
+				ToolCallID    string `json:"toolCallId"`
+				Title         string `json:"title"`
+				Kind          string `json:"kind"`
+				Status        string `json:"status"`
+				Content       *struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"update"`
 		}
 		if json.Unmarshal(line, &env) != nil {
 			continue
@@ -842,6 +888,47 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 				}
 				appendOrMergeAssistant("", []string{label}, at)
 			}
+		case "acp.session_update": // Canonical ACP session/update notifications
+			u := env.Update
+			if u == nil {
+				continue
+			}
+			switch u.SessionUpdate {
+			case "user_message_chunk":
+				flushACPAgent()
+				if u.Content != nil && (u.Content.Type == "" || u.Content.Type == "text") && u.Content.Text != "" {
+					acpUserBuf.WriteString(u.Content.Text)
+					if at != "" {
+						acpUserAt = at
+					}
+				}
+			case "agent_message_chunk":
+				flushACPUser()
+				if u.Content != nil && (u.Content.Type == "" || u.Content.Type == "text") && u.Content.Text != "" {
+					acpAgentBuf.WriteString(u.Content.Text)
+					if at != "" {
+						acpAgentAt = at
+					}
+				}
+			case "tool_call", "tool_call_update":
+				if u.ToolCallID != "" && seenACPToolCalls[u.ToolCallID] {
+					continue
+				}
+				label := strings.TrimSpace(u.Title)
+				if label == "" {
+					label = strings.TrimSpace(u.Kind)
+				}
+				label = strings.TrimPrefix(label, "mcp__world__")
+				label = strings.TrimSpace(scrubConversationText(label))
+				if label != "" {
+					if u.ToolCallID != "" {
+						seenACPToolCalls[u.ToolCallID] = true
+					}
+					flushACPUser()
+					flushACPAgent()
+					appendOrMergeAssistant("", []string{label}, at)
+				}
+			}
 		case "":
 			switch env.Event {
 			case "step_update": // Antigravity (agy) headless stream-json
@@ -898,6 +985,8 @@ func parseTranscriptTurns(ctx context.Context, data []byte, episode string, thro
 			flushAgyDelta(k, "")
 		}
 	}
+	flushACPUser()
+	flushACPAgent()
 	return turns
 }
 

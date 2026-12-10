@@ -331,3 +331,79 @@ func TestReadLiveHostTranscriptAgySessionMetaAndHerdr(t *testing.T) {
 		t.Fatalf("expected transcript from herdr empty meta, got: %q", string(got2))
 	}
 }
+
+func TestParseTranscriptTurnsACPSessionUpdates(t *testing.T) {
+	t.Run("coalesce user and agent chunks with deduplicated tool calls and scrubbing", func(t *testing.T) {
+		raw := strings.Join([]string{
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:00Z","session_id":"sess-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Inspect "}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:01Z","session_id":"sess-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"surface_conversation.go with token ghp_1234567890abcdefghijklmno"}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:02Z","session_id":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Let me "}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:03Z","session_id":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"read the file first."}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:04Z","session_id":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"ailang-read","kind":"read","status":"in_progress"}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:05Z","session_id":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1","title":"ailang-read","status":"completed"}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:06Z","session_id":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-2","title":"ailang-edit","kind":"edit","status":"in_progress"}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:07Z","session_id":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-2","title":"ailang-edit","status":"completed"}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:08Z","session_id":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Parsed ACP stream. "}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:09Z","session_id":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Secret sk-1234567890abcdefghijklmnop and wld_1234567890abcdefghij scrubbed."}}}`,
+		}, "\n") + "\n"
+
+		turns := parseTranscriptTurns(t.Context(), []byte(raw), "ep-acp", time.Time{})
+		if len(turns) != 3 {
+			t.Fatalf("expected 3 turns (user + pre-tool assistant + post-tool assistant), got %d: %+v", len(turns), turns)
+		}
+		if turns[0].Role != "user" || turns[0].Text != "Inspect surface_conversation.go with token [redacted]" || turns[0].At != "2026-12-10T10:00:01Z" {
+			t.Fatalf("unexpected user turn: %+v", turns[0])
+		}
+		if strings.Contains(turns[0].Text, "ghp_") {
+			t.Fatalf("user turn leaked token: %+v", turns[0])
+		}
+		if turns[1].Role != "assistant" || turns[1].Text != "Let me read the file first." || len(turns[1].Tools) != 0 || turns[1].At != "2026-12-10T10:00:03Z" {
+			t.Fatalf("unexpected first assistant turn: %+v", turns[1])
+		}
+		if turns[2].Role != "assistant" || turns[2].Text != "Parsed ACP stream. Secret [redacted] and [redacted] scrubbed." || turns[2].At != "2026-12-10T10:00:09Z" {
+			t.Fatalf("unexpected second assistant turn: %+v", turns[2])
+		}
+		if strings.Contains(turns[2].Text, "sk-") || strings.Contains(turns[2].Text, "wld_") {
+			t.Fatalf("assistant turn leaked secret: %+v", turns[2])
+		}
+		if len(turns[2].Tools) != 2 || turns[2].Tools[0] != "ailang-read" || turns[2].Tools[1] != "ailang-edit" {
+			t.Fatalf("expected deduplicated tools [ailang-read ailang-edit], got %v", turns[2].Tools)
+		}
+	})
+
+	t.Run("through timestamp filtering", func(t *testing.T) {
+		raw := strings.Join([]string{
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:00Z","session_id":"sess-2","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"First prompt"}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:05Z","session_id":"sess-2","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Visible "}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:10Z","session_id":"sess-2","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"part."}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:15Z","session_id":"sess-2","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" Hidden tail."}}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:20Z","session_id":"sess-2","update":{"sessionUpdate":"tool_call","toolCallId":"tc-late","title":"ailang-write","kind":"edit","status":"in_progress"}}`,
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:25Z","session_id":"sess-2","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Future prompt"}}}`,
+		}, "\n") + "\n"
+
+		through := time.Date(2026, 12, 10, 10, 0, 10, 0, time.UTC)
+		turns := parseTranscriptTurns(t.Context(), []byte(raw), "ep-acp-through", through)
+		if len(turns) != 2 {
+			t.Fatalf("expected 2 turns at or before through, got %d: %+v", len(turns), turns)
+		}
+		if turns[0].Role != "user" || turns[0].Text != "First prompt" {
+			t.Fatalf("unexpected user turn: %+v", turns[0])
+		}
+		if turns[1].Role != "assistant" || turns[1].Text != "Visible part." || len(turns[1].Tools) != 0 {
+			t.Fatalf("unexpected assistant turn: %+v", turns[1])
+		}
+	})
+
+	t.Run("truncates oversized coalesced agent message", func(t *testing.T) {
+		chunk := strings.Repeat("a", 5000)
+		raw := `{"type":"acp.session_update","timestamp":"2026-12-10T10:00:00Z","session_id":"sess-3","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"` + chunk + `"}}}` + "\n" +
+			`{"type":"acp.session_update","timestamp":"2026-12-10T10:00:01Z","session_id":"sess-3","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"` + chunk + `"}}}` + "\n"
+		turns := parseTranscriptTurns(t.Context(), []byte(raw), "ep-acp-trunc", time.Time{})
+		if len(turns) != 1 || turns[0].Role != "assistant" {
+			t.Fatalf("expected 1 assistant turn, got %+v", turns)
+		}
+		if !strings.HasSuffix(turns[0].Text, "\n…") {
+			t.Fatalf("expected truncated suffix, got len=%d", len(turns[0].Text))
+		}
+	})
+}
