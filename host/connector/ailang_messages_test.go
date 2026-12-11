@@ -13,7 +13,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
 func messagesTestConfig(t *testing.T) *Config {
@@ -649,7 +653,116 @@ func TestMessagesRunnerBindsProbeLimits(t *testing.T) {
 			t.Errorf("default runner record=%v err=%v budget=%d", rec, err, gw.budgets[scope])
 		}
 	})
+	t.Run("bounded probe", func(t *testing.T) {
+		logs.Reset()
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1})
+		gw.SetMessagesBinary(bin)
+		calls := 0
+		probe := func(ctx context.Context, got, dir string, env []string, outCap, errCap int, argv ...string) ([]byte, []byte, error) {
+			calls++
+			deadline, ok := ctx.Deadline()
+			left := time.Until(deadline)
+			if got != bin || !filepath.IsAbs(got) || dir != "" || !reflect.DeepEqual(env, buildConnectorEnv(nil)) ||
+				outCap != 4<<20 || errCap != 4<<10 || !ok || left <= 0 || left > time.Duration(cfg.TimeoutMS)*time.Millisecond ||
+				!reflect.DeepEqual(argv, []string{"messages", "inboxes", "--json"}) {
+				t.Fatalf("probe binary=%q dir=%q argv=%v caps=%d/%d deadline=%v", got, dir, argv, outCap, errCap, deadline)
+			}
+			return []byte("[]"), []byte("private probe diagnostic"), context.DeadlineExceeded
+		}
+		gw.SetMessagesRunner(func(ctx context.Context, got string, args []string) (string, error) {
+			out, err := runMessagesProbe(ctx, got, args, probe)
+			if out != "" || err == nil || err.Error() != "ailang-messages store unavailable" {
+				t.Errorf("runner output=%q error=%v, want sanitized refusal", out, err)
+			}
+			return out, err
+		})
+		rec, err := gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+		if rec != nil || err != MessagesStoreUnavailable || calls != 1 || gw.budgets[scope] != 0 || logs.Len() != 0 {
+			t.Fatalf("record=%v err=%v calls=%d budgets=%v logs=%q", rec, err, calls, gw.budgets, logs.String())
+		}
+	})
 	if _, err := os.Stat(pathTool + ".ran"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("PATH stand-in must remain unexecuted, marker stat error = %v", err)
+	}
+}
+
+func TestMessagesRunnerOutputCapRefuses(t *testing.T) {
+	const scope = messagesScopePrefix + "list_inboxes"
+	cfg := messagesTestConfig(t)
+	for size, probeErr := range map[int]error{4 << 20: nil, (4 << 20) + 1: nil, 5 << 20: nil, 2: toolprobe.ErrOutputTooLarge} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 2})
+			calls := 0
+			gw.SetMessagesRunner(func(ctx context.Context, bin string, args []string) (string, error) {
+				calls++
+				return runMessagesProbe(ctx, bin, args, func(context.Context, string, string, []string, int, int, ...string) ([]byte, []byte, error) {
+					return []byte("[]" + strings.Repeat(" ", size-2)), []byte("private cap diagnostic"), probeErr
+				})
+			})
+			want := maps.Clone(gw.budgets)
+			want[scope]--
+			rec, err := gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+			if calls != 1 || !maps.Equal(gw.budgets, want) {
+				t.Fatalf("calls=%d budgets=%v, want one call and budgets %v", calls, gw.budgets, want)
+			}
+			if size == 4<<20 {
+				if err != nil || rec == nil || rec.Response != "[]" || rec.Truth != TruthClaimed {
+					t.Fatalf("record=%v err=%v, want successful discovery", rec, err)
+				}
+			} else if rec != nil || !errors.Is(err, MessagesOutputTooLarge) || err.Error() != "ailang-messages output too large" {
+				t.Fatalf("record=%v err=%v, want sanitized cap refusal", rec, err)
+			}
+		})
+	}
+}
+
+func TestMessagesBinaryCapturedUnderLock(t *testing.T) {
+	const callers, callsPerCaller = 4, 32
+	cfg := messagesTestConfig(t)
+	gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "read", Budget: callers * callsPerCaller})
+	first, second := "/archive/ailang-one", "/archive/ailang-two"
+	gw.SetMessagesBinary(first)
+	gw.SetMessagesRunner(func(_ context.Context, bin string, _ []string) (string, error) {
+		return fmt.Sprintf("%q", bin), nil
+	})
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			<-start
+			for range callsPerCaller {
+				rec, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+				if err != nil || rec == nil || (rec.Response != fmt.Sprintf("%q", first) && rec.Response != fmt.Sprintf("%q", second)) {
+					t.Errorf("unexpected list_inboxes result %v, %v", rec, err)
+				}
+			}
+		})
+	}
+	close(start)
+	for range callers * callsPerCaller {
+		gw.SetMessagesBinary(second)
+		gw.SetMessagesBinary(first)
+	}
+	wg.Wait()
+}
+
+func TestDefaultMessagesRunnerRefusesNonZeroExit(t *testing.T) {
+	const scope = messagesScopePrefix + "read"
+	bin := filepath.Join(t.TempDir(), "archived-ailang")
+	script := "#!/bin/sh\nprintf x >> \"$0.ran\"\nprintf '[]'\nprintf 'private_token=fixture-938' >&2\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gw, _ := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "other", Budget: 2})
+	gw.SetMessagesBinary(bin)
+	gw.SetMessagesRunner(nil)
+	want := maps.Clone(gw.budgets)
+	want[scope]--
+	rec, err := gw.Call(t.Context(), EpisodeContext{}, TransportAilangMessages, "list_inboxes", nil)
+	if rec != nil || err != MessagesStoreUnavailable || err.Error() != "ailang-messages store unavailable" || !maps.Equal(gw.budgets, want) {
+		t.Errorf("record=%v err=%v budgets=%v, want sanitized store refusal and budgets %v", rec, err, gw.budgets, want)
+	}
+	if marker, err := os.ReadFile(bin + ".ran"); err != nil || string(marker) != "x" {
+		t.Errorf("stand-in marker=%q err=%v, want one invocation", marker, err)
 	}
 }
