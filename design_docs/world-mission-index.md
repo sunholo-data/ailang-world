@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 517 | 2026-12-11 | row 273 `w-agent-messages-read-and-draft` S2f1 LANDED (PR #970): read misses past the advisory preamble now return the same refusal as a foreign ro... |
 | 516 | 2026-12-11 | row 273 `w-agent-messages-read-and-draft` S2e2 LANDED (PR #968): the messages transport projects only the allowlisted fields, wraps title and read ... |
 | 515 | 2026-12-11 | row 273 `w-agent-messages-read-and-draft` S2e1 LANDED (PR #965): the messages transport checks each row's literal `to_inbox`, decodes rc.5 list/rea... |
 | 514 | 2026-12-11 | row 273 `w-agent-messages-read-and-draft` S2d2 LANDED (PR #963): the messages transport captures at most 4 MiB of stdout and 4 KiB of internal stde... |
