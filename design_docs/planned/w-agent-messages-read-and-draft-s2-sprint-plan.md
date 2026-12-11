@@ -499,3 +499,31 @@ The controller re-measured the planner's trials with its own `git diff --no-inde
   - (b) The 1,500 sprint cap stands. By allocation, the running projection is 807 after S2d1, 1,025 after S2d2 and 1,412 after S2e1 and S2e2. **The first crossing is S2f**: S2f1 reaches 1,547 by allocation, and S2f2 reaches 1,612 on measured numstat. The stop rule applies there. Before any S2f executor runs, the controller records an amendment, reviewed by a judge, that picks one of two options. Option (i) re-baselines the cap to the measured sprint total, as row 291 did with C10 and E10. Option (ii) moves S2h (the assistant restore and documentation, 168 lines) into S3. Neither option changes S2d or S2e.
   - (c) The S2e, S2f and S2g splits are adopted as the planner proposed them. Each one is confirmed again at its turn against the archived trials, and its fence comes from the halves' file lists.
   - (d) The planner's base findings are now premises for the executors. S2d also changes `messages_scope_test.go`, because the S2c2 atomic witness installs a `MessagesRunner` fake. The pinned CLI writes an `Error:` prefix on the local full-ID miss, at `cmd/ailang/messages_crud.go:362–364` in `109f119`. S2f carries that form and keeps the bare synthetic row.
+
+## S2d1 result and controller amendment E35 (iteration 513, from the S2d1 judges)
+
+S2d1 landed as three commits on the E34 plan commit `1483d4d9`. `98cb7056` is the executor's (`codex:gpt-6.2-sol`, 107k tokens, about 6 minutes). `fa6bb189` is a controller fix, and `b311e467` is a controller test row.
+
+- **Production:**
+  - The daemon hands `daemonConnectors.workspace.bin`, made absolute and only when it is non-empty, to the gateway.
+  - The gateway captures that path beside the runner under its mutex and passes it to `callAilangMessages`.
+  - `MessagesRunner` takes the binary as its own parameter. `defaultMessagesRunner` runs exactly that path through `toolprobe.OutputEnv`. The `exec.LookPath("ailang")` fallback is gone.
+  - An empty or relative binary returns the distinct `MessagesBinaryUnavailable` (E21/E26) before any process starts. It writes one log line with no path, and the call unit stays spent.
+  - A runner error, and undecodable `list_inboxes` output, return `MessagesStoreUnavailable` with no stdout or stderr text. Successful discovery is still redacted.
+- **Controller fix `fa6bb189`:** the controller's S2d1 directive restated S2d's original `MessagesStoreUnavailable` wording and missed that E26 had superseded it. The executor followed the directive. The fix restores E21/E26, and the revert mutant is now killed by `TestMessagesRunnerBindsProbeLimits` alone.
+- **Witnesses:**
+  - `TestDaemonMessagesUsesPinnedToolBinary` has absolute, relative and empty rows. The empty row is `b311e467`: `filepath.Abs("")` returns the current directory, so dropping the daemon's non-empty guard survived until this row was added.
+  - `TestMessagesRunnerBindsProbeLimits` has missing, relative and absolute rows, plus a PATH stand-in that must never run. Its cap and deadline half is still S2d2's.
+  - `TestAilangMessagesSecretRedaction` covers exec, timeout, malformed, empty and trailing-output discovery failures. It asserts that the whole diagnostic is absent.
+
+Own changed lines: **233** of the 250 cap, measured with `git diff --numstat 1483d4d9 b311e467`. The allocation was 191 and the trial measured 173. The overrun is test rows. The running total is **849** of 1,500.
+
+- **Judge round 1** (Agent `sonnet`, on `fa6bb189`): **PASS 86**, 0 blocking, 21 mutants. Non-blocking item 1 (the empty-binary guard) was reproduced by the controller and closed by `b311e467`.
+- **Judge round 2** (Agent `sonnet`, fresh, on `b311e467`): **PASS 88**, 0 blocking, 18 compiling mutants. It confirmed the empty-row kill and found no weakened pre-existing assertion.
+
+**E35 (binding, S2d2 obligations).** Three survivors remain, and both judges rated them non-blocking.
+- (a) Reading `g.messagesBinary` at the call site instead of the value captured under the lock. S2d2 adds a `-race` witness: a concurrent `SetMessagesBinary` against `Call`.
+- (b) A default runner that drops its error. That is equivalent today only because empty output fails `json.Valid`. S2d2 rewrites this runner for bounded capture and adds a row where a non-zero exit prints valid JSON and must still refuse.
+- (c) `json.Valid` applied to every tool. That is unreachable while the S1 content refusal holds, so S2e/S2f pin which tools are validated.
+
+These obligations add an estimated 20–30 lines to S2d2's 218 allocation, within its 250 cap. The running projection by allocation is now 849 + 218 = 1,067 after S2d2, and S2f is still the first crossing under E34(b).
