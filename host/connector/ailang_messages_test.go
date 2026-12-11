@@ -88,7 +88,7 @@ func TestReadMessageArgvPeeksFlagsFirst(t *testing.T) {
 	if got := readMessageArgv(id); !reflect.DeepEqual(got, want) {
 		t.Errorf("readMessageArgv(%q) = %q, want %q", id, got, want)
 	}
-	got, err := messagesArgv("read_message", map[string]any{"id": id})
+	got, err := messagesArgv("read_message", map[string]any{"inbox": "mission-world", "id": id})
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("messagesArgv(read_message) = %q, %v, want %q, nil", got, err, want)
 	}
@@ -102,46 +102,36 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		Grant{Scope: "connector:ailang-messages:ack_message", Budget: 5},
 		Grant{Scope: "connector:ailang-messages:send_message", Budget: 5})
 
-	// 1. list_messages default args.
-	gotArgs, err := messagesArgv("list_messages", nil)
-	if err != nil {
-		t.Fatalf("list_messages default: %v", err)
+	checkArgv := func(name, tool string, args map[string]any, want []string) {
+		t.Run(name, func(t *testing.T) {
+			got, err := messagesArgv(tool, args)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("argv = %q, err = %v, want %q", got, err, want)
+			}
+		})
 	}
-	want := []string{"messages", "list", "--limit", "20", "--json"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("list_messages default args = %v, want %v", gotArgs, want)
+	const inbox = "mission-world"
+	for _, tc := range []struct {
+		name, want string
+		limit      any
+	}{
+		{"absent limit", "20", nil}, {"zero limit", "20", 0}, {"lower limit", "20", -5},
+		{"large float limit", "50", 1e20}, {"fractional limit", "2", 2.5}, {"string limit", "7", "7"},
+		{"bool limit", "20", true}, {"negative limit", "20", -3}, {"large int64 limit", "50", int64(1 << 40)},
+	} {
+		args := map[string]any{"inbox": inbox}
+		if tc.limit != nil {
+			args["limit"] = tc.limit
+		}
+		checkArgv(tc.name, "list_messages", args, []string{"messages", "list", "--inbox", inbox, "--limit", tc.want, "--json"})
 	}
-
-	// 2. list_messages with inbox, unread, and clamped limit (> 100 -> 100).
-	if gotArgs, err = messagesArgv("list_messages", map[string]any{
-		"inbox":  "mission-world",
-		"unread": true,
-		"limit":  500,
-	}); err != nil {
-		t.Fatalf("list_messages full: %v", err)
-	}
-	want = []string{"messages", "list", "--inbox", "mission-world", "--unread", "--limit", "100", "--json"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("list_messages full args = %v, want %v", gotArgs, want)
-	}
-
-	// 3. list_messages limit lower clamp (< 1 -> 1).
-	if gotArgs, err = messagesArgv("list_messages", map[string]any{"limit": -5}); err != nil {
-		t.Fatalf("list_messages min clamp: %v", err)
-	}
-	want = []string{"messages", "list", "--limit", "1", "--json"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("list_messages min clamp args = %v, want %v", gotArgs, want)
-	}
-
-	// 4. read_message.
-	if gotArgs, err = messagesArgv("read_message", map[string]any{"id": "msg-42"}); err != nil {
-		t.Fatalf("read_message: %v", err)
-	}
-	want = []string{"messages", "read", "--peek", "--json", "msg-42"}
-	if !reflect.DeepEqual(gotArgs, want) {
-		t.Fatalf("read_message args = %v, want %v", gotArgs, want)
-	}
+	checkArgv("unread and upper limit", "list_messages", map[string]any{"inbox": inbox, "unread": true, "limit": 500},
+		[]string{"messages", "list", "--inbox", inbox, "--unread", "--limit", "50", "--json"})
+	checkArgv("read_message", "read_message", map[string]any{"inbox": inbox, "id": "msg-42"},
+		[]string{"messages", "read", "--peek", "--json", "msg-42"})
+	wantInboxes := []string{"messages", "inboxes", "--json"}
+	checkArgv("discovery", "list_inboxes", nil, wantInboxes)
+	checkArgv("discovery with inbox", "list_inboxes", map[string]any{"inbox": inbox}, wantInboxes)
 
 	// 6. ack_message.
 	assertMessagesRefused(t, gw, calls, "ack_message", "ack_message", map[string]any{"id": "msg-42"}, MessagesWriteRefused)
@@ -165,15 +155,26 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 	}{
 		{"list_messages leading dash inbox", "list_messages", map[string]any{"inbox": "--all"}, "must not start with '-'"},
 		{"list_messages control char inbox", "list_messages", map[string]any{"inbox": "foo\nbar"}, "control characters"},
-		{"read_message missing id", "read_message", map[string]any{}, "missing required argument"},
-		{"read_message leading dash id", "read_message", map[string]any{"id": "-x"}, "must not start with '-'"},
+		{"read_message missing id", "read_message", map[string]any{"inbox": inbox}, `missing required argument "id"`},
+		{"read_message leading dash id", "read_message", map[string]any{"inbox": inbox, "id": "-x"}, "must not start with '-'"},
+		{"list_messages missing inbox", "list_messages", nil, `missing required argument "inbox"`},
+		{"read_message missing inbox", "read_message", map[string]any{"id": "msg-42"}, `missing required argument "inbox"`},
+		{"list_messages non-string inbox", "list_messages", map[string]any{"inbox": 42}, `argument "inbox" must be a string`},
+		{"read_message non-string id", "read_message", map[string]any{"inbox": inbox, "id": 42}, `argument "id" must be a string`},
+		{"list_messages padded inbox", "list_messages", map[string]any{"inbox": " mission-world"}, `invalid argument "inbox"`},
+		{"read_message padded id", "read_message", map[string]any{"inbox": inbox, "id": " msg-42 "}, "must not contain whitespace"},
+		{"read_message space in id", "read_message", map[string]any{"inbox": inbox, "id": "msg 42"}, "must not contain whitespace"},
+		{"list_messages forbidden key", "list_messages", map[string]any{"inbox": inbox, "since": "now"}, `argument "since" is forbidden`},
+		{"read_message forbidden key", "read_message", map[string]any{"inbox": inbox, "id": "msg-42", "all": true}, `argument "all" is forbidden`},
+		{"list_inboxes forbidden key", "list_inboxes", map[string]any{"all": true}, `argument "all" is forbidden`},
 	}
 	for _, tc := range badCalls {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := messagesArgv(tc.tool, tc.args)
-			if err == nil || !strings.Contains(err.Error(), tc.sub) {
-				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
+			if !errors.Is(err, MessagesArgumentsRefused) || !strings.Contains(err.Error(), tc.sub) {
+				t.Errorf("argv error = %v, want argument refusal with %q", err, tc.sub)
 			}
+			checkMessagesArgumentRefusal(t, tc.tool, tc.args, tc.sub, "", nil)
 		})
 	}
 }

@@ -41,6 +41,20 @@ func checkMessagesOutput(t *testing.T, tool string, args map[string]any, raw, wa
 	return out
 }
 
+func checkMessagesArgumentRefusal(t *testing.T, tool string, args map[string]any, diagnostic, stdout string, runErr error) string {
+	t.Helper()
+	calls := 0
+	runner := func(context.Context, string, []string) (string, error) {
+		calls++
+		return stdout, runErr
+	}
+	out, err := callAilangMessages(t.Context(), messagesTestConfig(t), runner, filepath.Join(t.TempDir(), "archived-ailang"), tool, args, nil)
+	if calls != 0 || out != "" || !errors.Is(err, MessagesArgumentsRefused) || !strings.Contains(err.Error(), diagnostic) {
+		t.Fatalf("calls=%d out=%q err=%v, want zero calls, empty output and argument refusal with %q", calls, out, err, diagnostic)
+	}
+	return err.Error()
+}
+
 func TestReadMessageRefusesForeignInbox(t *testing.T) {
 	const inbox = messagesFixtureInbox
 	const nbsp = inbox + "\u00a0"
@@ -61,8 +75,8 @@ func TestReadMessageRefusesForeignInbox(t *testing.T) {
 		{"NBSP row", inbox, `{"to_inbox":"mission-world\u00a0"}`, "", MessageNotInGrantedInbox},
 		{"NBSP grant", nbsp, exact, "", MessageNotInGrantedInbox},
 		{"foreign before projection", inbox, `{"to_inbox":"user","id":42,"payload":{"private":true}}`, "", MessageNotInGrantedInbox},
-		{"missing grant", nil, `{"to_inbox":""}`, "", MessageNotInGrantedInbox},
-		{"non-string grant", 42, `{"to_inbox":"42"}`, "", MessageNotInGrantedInbox},
+		{"missing grant", nil, `{"to_inbox":""}`, `missing required argument "inbox"`, MessagesArgumentsRefused},
+		{"non-string grant", 42, `{"to_inbox":"42"}`, `argument "inbox" must be a string`, MessagesArgumentsRefused},
 		{"exact", inbox, exact, minimalMessageProjection("msg-a", inbox, 7) + `,"payload":{"untrusted_text":"private"}}`, nil},
 		{"exact NBSP", nbsp, `{"to_inbox":"mission-world\u00a0","id":"msg-a"}`, minimalMessageProjection("msg-a", nbsp, 0) + emptyMessagePayload, nil},
 	} {
@@ -70,6 +84,10 @@ func TestReadMessageRefusesForeignInbox(t *testing.T) {
 			args := map[string]any{"id": "msg-a"}
 			if tc.inbox != nil {
 				args["inbox"] = tc.inbox
+			}
+			if tc.err == MessagesArgumentsRefused {
+				checkMessagesArgumentRefusal(t, "read_message", args, tc.want, tc.raw, nil)
+				return
 			}
 			checkMessagesOutput(t, "read_message", args, tc.raw, tc.want, tc.err)
 		})
@@ -86,7 +104,8 @@ func TestListMessagesDropsForeignRows(t *testing.T) {
 	mixed := `","to_inbox":"mission-world","from_agent_claimed":"synthetic-agent","status":"unread","created_at":"2026-12-11T00:00:00Z","correlation_id":"","message_type":"note","category":"test","payload_bytes":17,"title":{"untrusted_text":"Synthetic message"}}`
 	for _, tc := range []struct {
 		name, inbox, raw, messages string
-		limit, dropped             int
+		limit                      any
+		dropped                    int
 	}{
 		{"mixed", inbox, messagesFixture(t, "mixed_list.json"), `{"id":"msg-a` + mixed + `,{"id":"msg-b` + mixed, 20, 1},
 		{"literal comparisons", inbox, comparisons, minimalMessageProjection("z", inbox, 0) + "}," + minimalMessageProjection("", inbox, 0) + "}", 20, 7},
@@ -94,13 +113,14 @@ func TestListMessagesDropsForeignRows(t *testing.T) {
 		{"empty", inbox, "[]", "", 20, 0},
 		{"null", inbox, "null", "", 20, 0},
 		{"limit and late drop", inbox, "[" + strings.Repeat(row+",", 51) + `{"id":"foreign","to_inbox":"user","payload":"private"}]`, projected + strings.Repeat(","+projected, 49), 51, 1},
-		{"default limit", inbox, "[" + row + strings.Repeat(","+row, 24) + "]", projected + strings.Repeat(","+projected, 19), 0, 0},
+		{"default limit", inbox, "[" + row + strings.Repeat(","+row, 24) + "]", projected + strings.Repeat(","+projected, 19), nil, 0},
+		{"zero limit", inbox, "[" + row + strings.Repeat(","+row, 24) + "]", projected + strings.Repeat(","+projected, 19), 0, 0},
 		{"bad IDs", inbox, `[{"to_inbox":"mission-world","id":42},{"to_inbox":"mission-world","id":null},` + row + `]`, projected, 1, 2},
 		{"redaction", "inbox-" + secret, `[{"id":"msg-` + secret + `","to_inbox":"inbox-` + secret + `"}]`, minimalMessageProjection("msg-[REDACTED:TEST_SECRET]", "inbox-[REDACTED:TEST_SECRET]", 0) + "}", 20, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := map[string]any{"inbox": tc.inbox}
-			if tc.limit != 0 {
+			if tc.limit != nil {
 				args["limit"] = tc.limit
 			}
 			want := fmt.Sprintf(`{"messages":[%s],"dropped":%d}`, tc.messages, tc.dropped)
@@ -212,7 +232,7 @@ const (
 	storeText   = "ailang-messages store unavailable"
 )
 
-// The synthetic preamble is 707 bytes. E37 measured 707 bytes including the miss line.
+// E37 measured 707 bytes including the miss line. The real preamble alone is about 650 bytes.
 const messagesAdvisory = `2026/01/02 03:04:05 Observatory: 3176MB (DB=3173MB WAL=3MB) — DB exceeds 2GB threshold.
 2026/01/02 03:04:05 Observatory: NOT auto-deleting telemetry because an operator must review the archived database first.
 2026/01/02 03:04:05   1. Stop the observatory and wait for every local writer to close the synthetic test database.
@@ -273,6 +293,16 @@ func TestReadMessageRefusalIndistinguishable(t *testing.T) {
 	t.Run("foreign", func(t *testing.T) {
 		checkMessagesFailure(t, "read_message", shortMissID, messagesFixture(t, "foreign_inbox_read.json"), nil, MessageNotInGrantedInbox, missText)
 	})
+	t.Run("padded id", func(t *testing.T) {
+		// Absent and foreign are indistinguishable because padding is refused before the run.
+		args := map[string]any{"inbox": messagesFixtureInbox, "id": "  " + shortMissID + " "}
+		const diagnostic = "must not contain whitespace"
+		foreign := checkMessagesArgumentRefusal(t, "read_message", args, diagnostic, messagesFixture(t, "foreign_inbox_read.json"), nil)
+		absent := checkMessagesArgumentRefusal(t, "read_message", args, diagnostic, "", messagesExitOne(messagesFixture(t, "absent_id.err")))
+		if foreign != absent {
+			t.Fatalf("foreign error = %q, absent error = %q", foreign, absent)
+		}
+	})
 	for _, tc := range []struct{ file, id string }{
 		{"absent_id.err", shortMissID},
 		{"ambiguous_prefix.err", shortMissID},
@@ -297,9 +327,16 @@ func TestReadMessageRefusalIndistinguishable(t *testing.T) {
 
 func TestMessagesReadStoreFailure(t *testing.T) {
 	miss := messagesFixture(t, "absent_id.err")
+	ambiguous := messagesFixture(t, "ambiguous_prefix.err")
 	local := messagesFixture(t, "absent_full_local.err")
+	gcp := messagesFixture(t, "absent_full_gcp.err")
 	for _, tc := range []struct{ name, id, stderr string }{
 		{"different id", "msg-other", miss},
+		{"ambiguous different id", "msg-other", ambiguous},
+		{"gcp different id", "1" + fullMissID[1:], gcp},
+		{"ambiguous trailing text", shortMissID, strings.TrimSuffix(ambiguous, "\n") + " x\n"},
+		{"local trailing text", fullMissID, strings.TrimSuffix(local, "\n") + " x\n"},
+		{"gcp trailing text", fullMissID, strings.TrimSuffix(gcp, "\n") + " x\n"},
 		{"short form for full id", fullMissID, strings.Replace(miss, shortMissID, fullMissID, 1)},
 		{"full form for short id", shortMissID, local},
 		{"bare local miss", fullMissID, strings.TrimPrefix(local, "Error: ")},
@@ -307,8 +344,12 @@ func TestMessagesReadStoreFailure(t *testing.T) {
 		{"CRLF", shortMissID, strings.TrimSuffix(miss, "\n") + "\r\n"},
 		{"two trailing newlines", shortMissID, miss + "\n"},
 		{"empty last line", shortMissID, messagesAdvisory + "\n"},
-		{"trailing space", fullMissID + " ", strings.TrimSuffix(messagesFixture(t, "absent_full_gcp.err"), "\n") + " \n"},
+		{"trailing space", fullMissID, strings.TrimSuffix(gcp, "\n") + " \n"},
 		{"non-log preamble", shortMissID, "x" + messagesAdvisory[1:] + miss},
+		{"unanchored preamble", shortMissID, "x" + messagesAdvisory + miss},
+		{"preamble missing separator", shortMissID, strings.Replace(messagesAdvisory, ":05 ", ":05", 1) + miss},
+		{"preamble short seconds", shortMissID, strings.Replace(messagesAdvisory, ":05 ", ":5 ", 1) + miss},
+		{"preamble interior CR", shortMissID, strings.Replace(messagesAdvisory, "Observatory", "Observa\rtory", 1) + miss},
 		{"miss not last", shortMissID, miss + messagesAdvisory},
 		{"missing terminator", shortMissID, strings.TrimSuffix(miss, "\n")},
 		{"blank preamble line", shortMissID, messagesAdvisory + "\n" + miss},
@@ -316,6 +357,23 @@ func TestMessagesReadStoreFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkMessagesFailure(t, "read_message", tc.id, "", messagesExitOne(tc.stderr), MessagesStoreUnavailable, storeText)
+		})
+	}
+	id35 := fullMissID[:35]
+	for _, tc := range []struct {
+		name, id, stderr string
+		want             error
+	}{
+		{"35 bytes/absent short", id35, strings.Replace(miss, shortMissID, id35, 1), MessageNotInGrantedInbox},
+		{"35 bytes/ambiguous short", id35, strings.Replace(ambiguous, shortMissID, id35, 1), MessageNotInGrantedInbox},
+		{"35 bytes/absent local", id35, local, MessagesStoreUnavailable},
+		{"35 bytes/absent gcp", id35, strings.Replace(gcp, fullMissID, id35, 1), MessagesStoreUnavailable},
+		{"36 bytes/ambiguous short", fullMissID, strings.Replace(ambiguous, shortMissID, fullMissID, 1), MessagesStoreUnavailable},
+		{"36 bytes/absent local", fullMissID, local, MessageNotInGrantedInbox},
+		{"36 bytes/absent gcp", fullMissID, gcp, MessageNotInGrantedInbox},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkMessagesFailure(t, "read_message", tc.id, "", messagesExitOne(tc.stderr), tc.want, tc.want.Error())
 		})
 	}
 	for _, tc := range []struct {

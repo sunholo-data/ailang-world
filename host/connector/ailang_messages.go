@@ -167,7 +167,7 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", MessagesOutputTooLarge
 	}
 	if err != nil {
-		if id, ok := args["id"].(string); toolName == "read_message" && ok && readMessageMiss(id, out, err) {
+		if toolName == "read_message" && readMessageMiss(cliArgs[len(cliArgs)-1], out, err) {
 			return "", MessageNotInGrantedInbox
 		}
 		return "", MessagesStoreUnavailable
@@ -184,45 +184,86 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return readMessageOutput(out, inbox, secrets)
 	case "list_messages":
 		inbox, _ := args["inbox"].(string)
-		return listMessagesOutput(out, inbox, intArg(args, "limit", 20, 1, 100), secrets)
+		return listMessagesOutput(out, inbox, messagesListLimit(args), secrets)
 	}
 	return Redact(strings.TrimSpace(out), secrets), nil
 }
 
 func messagesArgv(toolName string, args map[string]any) ([]string, error) {
-	var cliArgs []string
 	switch toolName {
-	case "list_messages":
-		limit := intArg(args, "limit", 20, 1, 100)
-		cliArgs = []string{"messages", "list"}
-		if inbox := stringArg(args, "inbox"); inbox != "" {
-			if err := validateSafeToken("inbox", inbox); err != nil {
-				return nil, err
+	case "list_messages", "read_message", "list_inboxes":
+		for _, key := range slices.Sorted(maps.Keys(args)) {
+			if !ReadArgAllowed(key) {
+				return nil, fmt.Errorf("argument %q is forbidden: %w", key, MessagesArgumentsRefused)
 			}
-			cliArgs = append(cliArgs, "--inbox", inbox)
 		}
-		if boolArg(args, "unread") {
-			cliArgs = append(cliArgs, "--unread")
-		}
-		cliArgs = append(cliArgs, "--limit", strconv.Itoa(limit), "--json")
-
-	case "read_message":
-		id := stringArg(args, "id")
-		if id == "" {
-			return nil, fmt.Errorf("missing required argument %q", "id")
-		}
-		if err := validateSafeToken("id", id); err != nil {
-			return nil, err
-		}
-		cliArgs = readMessageArgv(id)
-
-	case "list_inboxes":
-		cliArgs = []string{"messages", "inboxes", "--json"}
-
 	default:
 		return nil, fmt.Errorf("tool %q: %w", toolName, MessagesWriteRefused)
 	}
-	return cliArgs, nil
+	if toolName == "list_inboxes" {
+		return []string{"messages", "inboxes", "--json"}, nil
+	}
+	inbox, err := messagesRequiredString(args, "inbox")
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSafeToken("inbox", inbox); err != nil {
+		return nil, fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+	}
+	if !InboxNameOk(inbox) {
+		return nil, fmt.Errorf("invalid argument %q: %w", "inbox", MessagesArgumentsRefused)
+	}
+	if toolName == "list_messages" {
+		cliArgs := []string{"messages", "list", "--inbox", inbox}
+		if boolArg(args, "unread") {
+			cliArgs = append(cliArgs, "--unread")
+		}
+		return append(cliArgs, "--limit", strconv.Itoa(messagesListLimit(args)), "--json"), nil
+	}
+	id, err := messagesRequiredString(args, "id")
+	if err != nil {
+		return nil, err
+	}
+	// Refuse ID padding to preserve valid-as-sent semantics and give argv and the miss classifier the same ID.
+	if strings.IndexFunc(id, unicode.IsSpace) >= 0 {
+		return nil, fmt.Errorf("argument %q must not contain whitespace: %w", "id", MessagesArgumentsRefused)
+	}
+	if err := validateSafeToken("id", id); err != nil {
+		return nil, fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+	}
+	return readMessageArgv(id), nil
+}
+
+func messagesRequiredString(args map[string]any, key string) (string, error) {
+	raw := args[key]
+	value, ok := raw.(string)
+	if raw == nil || (ok && value == "") {
+		return "", fmt.Errorf("missing required argument %q: %w", key, MessagesArgumentsRefused)
+	}
+	if !ok {
+		return "", fmt.Errorf("argument %q must be a string: %w", key, MessagesArgumentsRefused)
+	}
+	return value, nil
+}
+
+func messagesListLimit(args map[string]any) int {
+	switch v := args["limit"].(type) {
+	case int:
+		return ListLimit(v)
+	case int64:
+		if v >= 1 {
+			return int(min(v, 50))
+		}
+	case float64:
+		if v >= 1 {
+			return ListLimit(int(min(v, 50)))
+		}
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			return ListLimit(n)
+		}
+	}
+	return 20
 }
 
 func readMessageArgv(id string) []string {
