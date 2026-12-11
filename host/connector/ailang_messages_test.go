@@ -618,8 +618,9 @@ func TestMessagesRunnerBindsProbeLimits(t *testing.T) {
 			want := maps.Clone(gw.budgets)
 			want[scope]--
 			rec, err := gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
-			if rec != nil || err != MessagesStoreUnavailable || len(*calls) != 0 || !maps.Equal(gw.budgets, want) {
-				t.Fatalf("record=%v err=%v calls=%v budgets=%v, want store refusal, zero calls and budgets %v", rec, err, *calls, gw.budgets, want)
+			if rec != nil || err != MessagesBinaryUnavailable || errors.Is(err, MessagesStoreUnavailable) || strings.Contains(err.Error(), "store") ||
+				len(*calls) != 0 || !maps.Equal(gw.budgets, want) {
+				t.Fatalf("record=%v err=%v calls=%v budgets=%v, want the distinct archived-tool refusal (E21/E26), zero calls and budgets %v", rec, err, *calls, gw.budgets, want)
 			}
 			if got := logs.String(); strings.Count(got, "\n") != 1 || strings.Contains(got, "private") ||
 				!strings.HasSuffix(got, "ailang-messages: archived tool binary unavailable\n") {

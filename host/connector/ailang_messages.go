@@ -24,6 +24,7 @@ var (
 	MessagesScopeRefused       = errors.New("ailang-messages scope refused")
 	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
 	MessagesStoreUnavailable   = errors.New("ailang-messages store unavailable")
+	MessagesBinaryUnavailable  = errors.New("ailang-messages archived tool unavailable")
 )
 
 func messagesCallRefusal(tool, mode string) error {
@@ -136,7 +137,7 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 
 	if !filepath.IsAbs(bin) {
 		log.Print("ailang-messages: archived tool binary unavailable")
-		return "", MessagesStoreUnavailable
+		return "", MessagesBinaryUnavailable
 	}
 	out, err := runner(callCtx, bin, cliArgs)
 	if err != nil {
