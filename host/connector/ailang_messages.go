@@ -25,6 +25,7 @@ var (
 	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
 	MessagesStoreUnavailable   = errors.New("ailang-messages store unavailable")
 	MessagesBinaryUnavailable  = errors.New("ailang-messages archived tool unavailable")
+	MessagesOutputTooLarge     = errors.New("ailang-messages output too large")
 )
 
 func messagesCallRefusal(tool, mode string) error {
@@ -109,9 +110,30 @@ func validateMessagesDraftSize(args map[string]any) error {
 // the built-in ailang-messages connector without invoking a live subprocess.
 type MessagesRunner func(ctx context.Context, bin string, args []string) (string, error)
 
+const maxMessagesStdout = 4 << 20
+
+type messagesCLIError struct {
+	cause  error
+	stderr []byte
+}
+
+func (e *messagesCLIError) Error() string { return MessagesStoreUnavailable.Error() }
+
+type messagesProbe func(context.Context, string, string, []string, int, int, ...string) ([]byte, []byte, error)
+
 func defaultMessagesRunner(ctx context.Context, bin string, args []string) (string, error) {
-	out, err := toolprobe.OutputEnv(ctx, bin, "", buildConnectorEnv(nil), args...)
-	return string(out), err
+	return runMessagesProbe(ctx, bin, args, toolprobe.OutputEnvBounded)
+}
+
+func runMessagesProbe(ctx context.Context, bin string, args []string, probe messagesProbe) (string, error) {
+	out, stderr, err := probe(ctx, bin, "", buildConnectorEnv(nil), maxMessagesStdout, 4<<10, args...)
+	if errors.Is(err, toolprobe.ErrOutputTooLarge) {
+		return "", MessagesOutputTooLarge
+	}
+	if err != nil {
+		return "", &messagesCLIError{cause: err, stderr: stderr}
+	}
+	return string(out), nil
 }
 
 // The direct list/read arms are internal seams. ParseConfig and Gateway.Call enforce authority.
@@ -140,8 +162,14 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", MessagesBinaryUnavailable
 	}
 	out, err := runner(callCtx, bin, cliArgs)
+	if errors.Is(err, MessagesOutputTooLarge) {
+		return "", MessagesOutputTooLarge
+	}
 	if err != nil {
 		return "", MessagesStoreUnavailable
+	}
+	if len(out) > maxMessagesStdout {
+		return "", MessagesOutputTooLarge
 	}
 	if toolName == "list_inboxes" && !json.Valid([]byte(out)) {
 		return "", MessagesStoreUnavailable

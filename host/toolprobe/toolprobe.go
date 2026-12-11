@@ -14,7 +14,9 @@
 package toolprobe
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"time"
@@ -40,10 +42,56 @@ func Output(ctx context.Context, bin, dir string, args ...string) ([]byte, error
 func OutputEnv(ctx context.Context, bin, dir string, env []string, args ...string) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, bin, args...)
+	return probeCommand(runCtx, bin, dir, env, args).Output()
+}
+
+func probeCommand(ctx context.Context, bin, dir string, env, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = childenv.Scrubbed(env)
 	cmd.Stdin = nil
 	cmd.WaitDelay = waitDelay
-	return cmd.Output()
+	return cmd
+}
+
+// ErrOutputTooLarge indicates that the probe exceeded its stdout limit.
+var ErrOutputTooLarge = errors.New("tool output exceeded its cap")
+
+// OutputEnvBounded cancels the command on stdout overflow and discards both
+// streams. A stderr overflow discards only the diagnostic.
+func OutputEnvBounded(ctx context.Context, bin, dir string, env []string, stdoutCap, stderrCap int, args ...string) ([]byte, []byte, error) {
+	runCtx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	cmd := probeCommand(runCtx, bin, dir, env, args)
+	stdout := cappedOutput{left: max(0, stdoutCap), overflow: cancel}
+	stderr := cappedOutput{left: max(0, stderrCap)}
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if stdout.exceeded {
+		return nil, nil, ErrOutputTooLarge
+	}
+	if stderr.exceeded {
+		return stdout.buf.Bytes(), nil, err
+	}
+	return stdout.buf.Bytes(), stderr.buf.Bytes(), err
+}
+
+type cappedOutput struct {
+	buf      bytes.Buffer
+	left     int
+	exceeded bool
+	overflow func()
+}
+
+func (w *cappedOutput) Write(p []byte) (int, error) {
+	n := min(len(p), w.left)
+	_, _ = w.buf.Write(p[:n])
+	w.left -= n
+	if n != len(p) && !w.exceeded {
+		w.exceeded = true
+		if w.overflow != nil {
+			w.overflow()
+		}
+	}
+	return len(p), nil
 }
