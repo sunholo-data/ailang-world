@@ -113,8 +113,9 @@ type MessagesRunner func(ctx context.Context, bin string, args []string) (string
 const maxMessagesStdout = 4 << 20
 
 type messagesCLIError struct {
-	cause  error
-	stderr []byte
+	cause     error
+	stderr    []byte
+	hasStdout bool
 }
 
 func (e *messagesCLIError) Error() string { return MessagesStoreUnavailable.Error() }
@@ -131,7 +132,7 @@ func runMessagesProbe(ctx context.Context, bin string, args []string, probe mess
 		return "", MessagesOutputTooLarge
 	}
 	if err != nil {
-		return "", &messagesCLIError{cause: err, stderr: stderr}
+		return "", &messagesCLIError{cause: err, stderr: stderr, hasStdout: len(out) != 0}
 	}
 	return string(out), nil
 }
@@ -166,6 +167,9 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", MessagesOutputTooLarge
 	}
 	if err != nil {
+		if id, ok := args["id"].(string); toolName == "read_message" && ok && readMessageMiss(id, out, err) {
+			return "", MessageNotInGrantedInbox
+		}
 		return "", MessagesStoreUnavailable
 	}
 	if len(out) > maxMessagesStdout {

@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -202,4 +203,183 @@ func TestMessagesContentFieldsRedacted(t *testing.T) {
 	if strings.Contains(read, secret) || strings.Contains(list, secret) {
 		t.Fatal("configured secret appeared in content output")
 	}
+}
+
+const (
+	shortMissID = "msg-fixture"
+	fullMissID  = "00000000-0000-0000-0000-000000000000"
+	missText    = "message not in granted inbox"
+	storeText   = "ailang-messages store unavailable"
+)
+
+// The synthetic preamble is 707 bytes. E37 measured 707 bytes including the miss line.
+const messagesAdvisory = `2026/01/02 03:04:05 Observatory: 3176MB (DB=3173MB WAL=3MB) — DB exceeds 2GB threshold.
+2026/01/02 03:04:05 Observatory: NOT auto-deleting telemetry because an operator must review the archived database first.
+2026/01/02 03:04:05   1. Stop the observatory and wait for every local writer to close the synthetic test database.
+2026/01/02 03:04:05   2. Archive /example/observatory/synthetic.db and its companion files to /example/observatory/archive.
+2026/01/02 03:04:05   3. Remove the archived copy from the active synthetic state directory after verifying the backup.
+2026/01/02 03:04:05   4. Restart the observatory and confirm the new synthetic database receives telemetry in the test workspace only.` + "\n"
+
+type messagesTestExit int
+
+func (e messagesTestExit) Error() string { return fmt.Sprintf("synthetic process exit %d", e) }
+func (e messagesTestExit) ExitCode() int { return int(e) }
+
+func messagesExitOne(stderr string) error {
+	return &messagesCLIError{cause: messagesTestExit(1), stderr: []byte(stderr)}
+}
+
+func checkMessageRefusal(t *testing.T, out string, err, want error, text string) {
+	t.Helper()
+	if out != "" || err != want || err.Error() != text {
+		t.Fatalf("out=%q err=%v, want empty output and bare %q", out, err, text)
+	}
+}
+
+func checkReadProcessRefusal(t *testing.T, id, stdout, stderr string, status int, want error, text string) {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "archived-ailang")
+	script := fmt.Sprintf("#!/bin/sh\nset -e\nprintf x >> \"$0.ran\"\n/bin/cat \"$0.stdout\"\n/bin/cat \"$0.stderr\" >&2\nexit %d\n", status)
+	for path, data := range map[string]string{bin: script, bin + ".stdout": stdout, bin + ".stderr": stderr} {
+		if err := os.WriteFile(path, []byte(data), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := map[string]any{"inbox": messagesFixtureInbox, "id": id}
+	out, err := callAilangMessages(t.Context(), messagesTestConfig(t), nil, bin, "read_message", args, nil)
+	if marker, err := os.ReadFile(bin + ".ran"); err != nil || string(marker) != "x" {
+		t.Fatalf("stand-in marker=%q err=%v, want one invocation", marker, err)
+	}
+	checkMessageRefusal(t, out, err, want, text)
+}
+
+func checkMessagesFailure(t *testing.T, tool, id, stdout string, runErr, want error, text string) {
+	t.Helper()
+	calls := 0
+	runner := func(context.Context, string, []string) (string, error) {
+		calls++
+		return stdout, runErr
+	}
+	args := map[string]any{"inbox": messagesFixtureInbox, "id": id}
+	bin := filepath.Join(t.TempDir(), "archived-ailang")
+	out, err := callAilangMessages(t.Context(), messagesTestConfig(t), runner, bin, tool, args, nil)
+	if calls != 1 {
+		t.Fatalf("runner calls=%d, want one", calls)
+	}
+	checkMessageRefusal(t, out, err, want, text)
+}
+
+func TestReadMessageRefusalIndistinguishable(t *testing.T) {
+	t.Run("foreign", func(t *testing.T) {
+		checkMessagesFailure(t, "read_message", shortMissID, messagesFixture(t, "foreign_inbox_read.json"), nil, MessageNotInGrantedInbox, missText)
+	})
+	for _, tc := range []struct{ file, id string }{
+		{"absent_id.err", shortMissID},
+		{"ambiguous_prefix.err", shortMissID},
+		{"absent_full_local.err", fullMissID},
+		{"absent_full_gcp.err", fullMissID},
+	} {
+		miss := messagesFixture(t, tc.file)
+		t.Run(tc.file+"/plain", func(t *testing.T) {
+			checkMessagesFailure(t, "read_message", tc.id, "", messagesExitOne(miss), MessageNotInGrantedInbox, missText)
+		})
+		t.Run(tc.file+"/advisory", func(t *testing.T) {
+			err := fmt.Errorf("synthetic wrapper: %w", messagesExitOne(messagesAdvisory+miss))
+			checkMessagesFailure(t, "read_message", tc.id, "", err, MessageNotInGrantedInbox, missText)
+		})
+	}
+	for _, tc := range []struct{ file, id string }{{"absent_id.err", shortMissID}, {"absent_full_gcp.err", fullMissID}} {
+		t.Run(tc.file+"/process", func(t *testing.T) {
+			checkReadProcessRefusal(t, tc.id, "", messagesAdvisory+messagesFixture(t, tc.file), 1, MessageNotInGrantedInbox, missText)
+		})
+	}
+}
+
+func TestMessagesReadStoreFailure(t *testing.T) {
+	miss := messagesFixture(t, "absent_id.err")
+	local := messagesFixture(t, "absent_full_local.err")
+	for _, tc := range []struct{ name, id, stderr string }{
+		{"different id", "msg-other", miss},
+		{"short form for full id", fullMissID, strings.Replace(miss, shortMissID, fullMissID, 1)},
+		{"full form for short id", shortMissID, local},
+		{"bare local miss", fullMissID, strings.TrimPrefix(local, "Error: ")},
+		{"embedded miss", shortMissID, "before " + strings.TrimSuffix(miss, "\n") + " after\n"},
+		{"CRLF", shortMissID, strings.TrimSuffix(miss, "\n") + "\r\n"},
+		{"two trailing newlines", shortMissID, miss + "\n"},
+		{"empty last line", shortMissID, messagesAdvisory + "\n"},
+		{"trailing space", fullMissID + " ", strings.TrimSuffix(messagesFixture(t, "absent_full_gcp.err"), "\n") + " \n"},
+		{"non-log preamble", shortMissID, "x" + messagesAdvisory[1:] + miss},
+		{"miss not last", shortMissID, miss + messagesAdvisory},
+		{"missing terminator", shortMissID, strings.TrimSuffix(miss, "\n")},
+		{"blank preamble line", shortMissID, messagesAdvisory + "\n" + miss},
+		{"padded preamble", shortMissID, strings.TrimSuffix(messagesAdvisory, "\n") + " \n" + miss},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkMessagesFailure(t, "read_message", tc.id, "", messagesExitOne(tc.stderr), MessagesStoreUnavailable, storeText)
+		})
+	}
+	for _, tc := range []struct {
+		name, tool, stdout string
+		err                error
+	}{
+		{"timeout", "read_message", "", &messagesCLIError{cause: context.DeadlineExceeded, stderr: []byte(miss)}},
+		{"canceled", "read_message", "", &messagesCLIError{cause: context.Canceled, stderr: []byte(miss)}},
+		{"signal", "read_message", "", &messagesCLIError{cause: messagesTestExit(-1), stderr: []byte(miss)}},
+		{"exit zero with error", "read_message", "", &messagesCLIError{cause: messagesTestExit(0), stderr: []byte(miss)}},
+		{"runner error", "read_message", "", errors.New(miss)},
+		{"malformed JSON", "read_message", "{", nil},
+		{"runner output plus error", "read_message", "{}", messagesExitOne(miss)},
+		{"list miss", "list_messages", "", messagesExitOne(miss)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkMessagesFailure(t, tc.tool, shortMissID, tc.stdout, tc.err, MessagesStoreUnavailable, storeText)
+		})
+	}
+	t.Run("wrong exit status", func(t *testing.T) {
+		checkReadProcessRefusal(t, shortMissID, "", miss, 2, MessagesStoreUnavailable, storeText)
+	})
+	t.Run("process output plus error", func(t *testing.T) {
+		checkReadProcessRefusal(t, shortMissID, "{}", miss, 1, MessagesStoreUnavailable, storeText)
+	})
+	t.Run("overflowing stderr", func(t *testing.T) {
+		// E37(c): an absent read over the 4096-byte stderr cap is generic.
+		// A foreign read returns MessageNotInGrantedInbox. S2g must give both the
+		// same visible text or record why the oracle is acceptable. E37 measured 707 bytes.
+		checkReadProcessRefusal(t, shortMissID, "", strings.Repeat(messagesAdvisory, 7)+miss, 1, MessagesStoreUnavailable, storeText)
+	})
+}
+
+func TestMessagesReadPayloadCap(t *testing.T) {
+	args := map[string]any{"inbox": messagesFixtureInbox, "id": shortMissID}
+	exact := strings.Repeat("a", 65536)
+	huge := strings.Repeat("a", 70<<10)
+	row := func(inbox, payload string) string {
+		return `{"to_inbox":"` + inbox + `","payload":"` + payload + `"}`
+	}
+	read := func(payload string, bytes int) string {
+		return minimalMessageProjection("", messagesFixtureInbox, bytes) + `,"payload":{"untrusted_text":"` + payload + `"}}`
+	}
+	for _, tc := range []struct {
+		name, inbox, payload, want string
+		err                        error
+	}{
+		{"exact cap", messagesFixtureInbox, exact, read(exact, 65536), nil},
+		{"one byte over", messagesFixtureInbox, exact + "a", "", MessageTooLarge},
+		{"multibyte overflow", messagesFixtureInbox, strings.Repeat("界", 21846), "", MessageTooLarge},
+		{"70 KiB", messagesFixtureInbox, huge, "", MessageTooLarge},
+		{"NB3 replacement bytes", messagesFixtureInbox, "a\xffb", read("a\uFFFDb", 5), nil},
+		{"NB3 decoded overflow", messagesFixtureInbox, strings.Repeat("\xff", 21846), "", MessageTooLarge},
+		{"foreign before size", "another-inbox", huge, "", MessageNotInGrantedInbox},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := row(tc.inbox, tc.payload)
+			if tc.err == MessageTooLarge {
+				checkMessagesFailure(t, "read_message", shortMissID, raw, nil, MessageTooLarge, "message payload too large")
+				return
+			}
+			checkMessagesOutput(t, "read_message", args, raw, tc.want, tc.err)
+		})
+	}
+	list := `{"messages":[` + minimalMessageProjection("", messagesFixtureInbox, 71680) + `}],"dropped":0}`
+	checkMessagesOutput(t, "list_messages", args, "["+row(messagesFixtureInbox, huge)+"]", list, nil)
 }
