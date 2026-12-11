@@ -716,6 +716,24 @@ func TestMessagesRunnerOutputCapRefuses(t *testing.T) {
 	}
 }
 
+func TestDefaultMessagesRunnerBoundsOverflow(t *testing.T) {
+	const scope = messagesScopePrefix + "read"
+	bin := filepath.Join(t.TempDir(), "archived-ailang")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n/usr/bin/head -c 4194305 /dev/zero && exec /bin/sleep 20\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gw, _ := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "other", Budget: 2})
+	gw.SetMessagesBinary(bin)
+	gw.SetMessagesRunner(nil)
+	want := maps.Clone(gw.budgets)
+	want[scope]--
+	start := time.Now()
+	rec, err := gw.Call(t.Context(), EpisodeContext{}, TransportAilangMessages, "list_inboxes", nil)
+	if took := time.Since(start); rec != nil || err != MessagesOutputTooLarge || took >= 5*time.Second || !maps.Equal(gw.budgets, want) {
+		t.Fatalf("record=%v err=%v took=%v budgets=%v, want prompt typed cap refusal and budgets %v", rec, err, took, gw.budgets, want)
+	}
+}
+
 func TestMessagesBinaryCapturedUnderLock(t *testing.T) {
 	const callers, callsPerCaller = 4, 32
 	cfg := messagesTestConfig(t)
