@@ -554,3 +554,36 @@ Own changed lines: **249** of the 250 cap (`git diff --numstat 9cb7147a 938ffa17
 - (b) S2d2 cannot carry it. S2d2 is at 249 of the hard 250 cap, and E28 makes another unplanned split a stop-and-report. The production code is correct as landed (the judge and the controller confirmed the behaviour). The gap is a missing witness, not a defect.
 - (c) Sizing. S2d2 is 31 lines over its 218 allocation, and the running total is 1,098. S2e1 at 245 plus S2e2 at 142+16 reaches **1,501** by allocation. On trial numstat (222 + 129 + 16) it reaches 1,465. **If S2e1 lands above 244 own lines, the E34(b) cap amendment (re-baseline, or move S2h into S3) is due before S2e2 rather than before S2f.**
 - (d) M20 and M22 are noted, not amended.
+
+## S2e1 result and controller amendment E37 (iteration 515, from the S2e1 judge and the controller's shape capture)
+
+S2e1 landed as one commit on base `e5d5c606`. `75cb5c51` is the executor's work (`codex:gpt-6.2-sol`, 110,868 tokens, about 7 minutes), committed by the controller unchanged.
+
+- **Production:**
+  - `callAilangMessages` routes `read_message` and `list_messages` output through a new decoder in `host/connector/messages_read.go`. This happens after the S2d runner, cap and store-error checks. `list_inboxes` keeps its `json.Valid` check (E35(c)), and the S1 content refusal at `Gateway.Call` is unchanged.
+  - Each row decodes into an exact-key `map[string]json.RawMessage`. Only the literal string `to_inbox` is compared with `MessageInInbox` against `args["inbox"]`, read by type assertion.
+  - **Read:** exactly one object. A missing, non-string or foreign `to_inbox` returns the new `MessageNotInGrantedInbox`. Every other shape returns `MessagesStoreUnavailable`: empty, malformed, trailing data, `null`, an array, a scalar, or a non-string `id`. The internal result is `{"id","to_inbox"}`.
+  - **List:** an array, or rc.5's zero-row `null`. Foreign and non-object rows are dropped and counted in order. Admitted rows stop at `ListLimit`, and later foreign rows are still counted. A matching row with a non-string `id` is dropped and counted only while there is room to emit it. The output is `{"messages":[...],"dropped":N}`, with a zero-length array when empty.
+  - Emitted strings go through `Redact` after the authority check, which keeps parity with base, where the whole list/read output was redacted.
+- **Witnesses:** `TestReadMessageRefusesForeignInbox`, `TestListMessagesDropsForeignRows` and `TestMessagesRejectsOutputShape`, which drive `callAilangMessages` with a fake runner, one call per case. The fixtures `foreign_inbox_read.json` and `mixed_list.json` carry the 12-key row measured below, with synthetic values.
+
+Own changed lines: **219** of the 250 cap (`git diff --numstat e5d5c606 75cb5c51`: `ailang_messages.go` +8, `messages_read.go` +88, `messages_read_test.go` +121, two fixtures +1 each). The allocation was 245. The running total is **1,317** of 1,500.
+
+- **Judge round 1** (Agent `sonnet`, on `75cb5c51`): **PASS 93**, 0 blocking, 34 mutants. Every plan E-row mutant was killed: M7 and M7-KEY/CASE/TRIM/NBSP, M8, M8-ORDER and M8-EMPTY. So were limit bypass, off-by-one emission, break-at-limit, trailing data, `null`/array on read, `Redact` dropped on `id` and on `to_inbox`, and the wiring reverted per tool. Two survivors are equivalent: ignoring the row-unmarshal error in the list loop, and ignoring the `to_inbox` unmarshal error. Both leave `""`, which `MessageInInbox` rejects. A follow-up read of the plan's amendments found every binding item compliant.
+  - Non-blocking, carried forward: (1) a matching list row with a non-string `id` past the limit is skipped uncounted, so S2e2 or S2f pins it; (2) a matching row with no `id` projects `"id":""`, and S2e2's allowlist decides that.
+- **Controller reproduction:** four kills reproduced outside the sandbox, each with its sole observed killer and the file restored byte-identical: the read `MessageInInbox` drop, break-at-limit, the `Redact`-on-`id` drop and the `row == nil` guard. The executor's `VALIDATE-JSON-ALL` survivor (`json.Valid` on every tool) is equivalent, because the content decoders already refuse invalid JSON with the same sentinel.
+
+**Shape capture (controller, iteration 515; closes the "Production fixture shape is PENDING-OUTSIDE" premise for S2e).** The pinned rc.5 binary (`7e01f825…`) ran on the `gcp` store, which this controller's environment selects. At rc.5 `cmd/ailang/messages.go:210–219`, `openStore` takes the Firestore branch and opens no SQLite. The commands were bounded and read-only, and output went to a private `umask 077` scratch directory.
+- `messages list --inbox mission-world --json --limit 2` returned rc 0, a JSON array of 2 objects.
+- `messages read --peek --json <id from that list>` returned rc 0, one object.
+- `messages list --inbox <an inbox with no rows> --json` returned rc 0, with stdout exactly `null\n`.
+- Every row had the same 12 keys: category, created_at, from_agent, id, message_id, message_type, payload, read_at, simhash (number), status, title and to_inbox. All except simhash are strings, and `to_inbox` equalled the `--inbox` argument byte for byte.
+- Only key/type schemas were kept. No body, title or sender reached the repo or the log.
+- The local SQLite shape remains unmeasured (D-WORLD-148).
+
+**E37 (binding, S2f1 premise).** On the same capture, `messages read --peek --json msg_doesnotexist_515` returned **rc 1**, empty stdout, and **7 stderr lines (707 bytes)**. Six were the CLI's `Observatory: … DB exceeds 2GB threshold` advisory, timestamped and naming paths under `$HOME/.ailang/state`. The seventh was `Error: no message found with prefix 'msg_doesnotexist_515'`.
+- The connector child receives `HOME` (`buildConnectorEnv`), so on this rig a real miss reaches the S2f classifier with that preamble. S2f's "exact single-line miss forms" would then class every real miss as a generic store failure while a foreign row returns `MessageNotInGrantedInbox`. That makes absent and foreign distinguishable, which is the oracle that M9 exists to prevent.
+- (a) S2f1's classifier matches the exact miss form on the **last non-empty stderr line only** (with the measured newline terminator), and requires every earlier line to match the advisory's prefix shape. Otherwise it returns a generic failure.
+- (b) S2f1 adds one fixture row carrying a synthetic six-line advisory preamble (no real paths) before each miss form. It asserts the same `MessageNotInGrantedInbox` result as without the preamble, plus a near-miss row whose preamble line is not the advisory, which stays generic.
+- (c) If the preamble can exceed the 4 KiB stderr cap, the diagnostic is dropped and the miss turns generic. S2f1 states the measured 707-byte size and asserts the indistinguishability witness under an overflowing stderr: an overflowed stderr is generic for absent, but a foreign row is refused before any stderr exists. So S2g's public refusal must map both to the same visible string, or the plan records why the oracle is acceptable.
+- (d) Sizing: S2e2 at 142 + 16 brings the running total to 1,475 by allocation. E34(b)'s cap amendment therefore stays due before S2f1, as E34 first said (S2e1 landed under the E36(c) trigger of 244). E37's rows are counted inside S2f1's allocation at that amendment.
