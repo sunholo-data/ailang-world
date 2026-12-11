@@ -118,6 +118,11 @@ func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *conne
 	if dc.ghRunner != nil {
 		gw.SetGHRunner(dc.ghRunner)
 	}
+	if dc.workspace != nil && dc.workspace.bin != "" {
+		if bin, err := filepath.Abs(dc.workspace.bin); err == nil {
+			gw.SetMessagesBinary(bin)
+		}
+	}
 	dc.gateways[key] = gw
 	return gw
 }
