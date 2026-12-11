@@ -38950,3 +38950,102 @@ Frictions 6 and 1 get one process-fix line in the charter's evidence hygiene, af
 **Record judge** (Agent `sonnet`, `MISSION-ROLE: evaluator`, slot `judge-1` at record head `f463f7e1`; 61,291 tok, 15 tools, 1.3 min): **FAIL 66, 1 blocking**, and it was right. The record said "CI never sets `WORLD_TOOL_AILANG_BIN`" in five places, and plan B9 item 7 invented a CI gap from it. `ci.yml:583` (`go-real-binary`) sets it, and that job ran the test green. Corrected in all five places and B9 item 7 dropped; only `d37bc831`'s commit message, which is immutable, still carries the wording. It confirmed the rest: `5bcc2545` and `d37bc831` are sound and match the repo's patterns; the merge `576fb143`'s tree equals a fresh merge of `713d6c2f` and `d37bc831`, and the dev merge `9e95917b` added nothing beyond dev's own commits, so no unreviewed product change landed; every B9 symbol exists; the token sum, PR state and CI chronology are correct, including the three earlier dev failures of the daemon test; and the 490 stamp moved intact. A round 2 was not run: the fix is a wording correction of the one finding, re-checked by grep for the phrase.
 
 **Next:** row 291 S2c sprint PLAN (planner `codex:gpt-6.2-sol`): scoped dispatch, replay manifest with archived descriptor reference (design finding 4), enumeration, `first-write-with-missing-suffix` (design finding 6, B5), activation and QUICKSTART (B7), carrying B9 and 492's judge findings 6–7 as design questions — unless D-WORLD-145 = B. Credentials v12 reaches the live store only at Mark's next attended daemon upgrade, one-way.
+
+## 494 — 2026-12-08 — row 291 `w-package-scoped-grants` S2c sprint plan landed: B9 test witnesses then staged descriptor shape, missing-suffix Write, scoped daemon handler, concrete ledger, archived descriptor reference and staged replay (M1–M7, all public cut witnesses green), with an S2d outline owning the single coherent enablement; judge sonnet FAIL 67 → PASS 84 after controller amendments C1–C8 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 now has its S2c plan. S2c ends at M7 with package grants still unusable end-to-end. S2d (D1 fixtures and docs, D2 the one enablement commit) makes the PLE harness's per-lane write prefixes usable after Mark's attended daemon upgrade.
+
+**Pick:** row 291 S2c sprint plan, which was 493's **Next**. D-WORLD-145 is still OPEN, so its default A applies again; that is a default, not a ruling.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 132 rows (`--check` valid), 4 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143, D-WORLD-145).
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives (6 comments, all the loop's own; no watermark file, so the whole issue was read). Step 6a rc 0: 0 crash notices and 0 transcript notices on #845 and #752 (control 107:4). No rotation is due: #845 was created after this Monday's 07:00 boundary, and 490 ran the weekly sweep.
+- **Inbox:** 0 unread on `mission-world`.
+- **Gate 1:** base `4ed2a9d8` (= origin/dev; local `dev` was 3 behind and 0 ahead, so state was read from origin). 0 of the 14 skill files differ from origin, in either the symlink target or the pin. Dev `4ed2a9d8`: 4/4 checks success. The one open bot-authored PR, #885 `feat/ple-ranged-read-and-verify`, is attended work, not this loop's; it was left alone.
+- **Orphan traces:** none. `plan-1` held 491's already-landed plan files; `exec-1` held 493's landed sprint branch.
+
+**Routing evidence:** base=7ebef55c2081ac3b2ff3255cf0a787c0bfefcbea@2026-12-08T00:05:05Z
+- **Resolver:** planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (`derive-planner-lane.sh` returned the same lane); evaluator `agent-tool sonnet declared:alias-pin`. The designer was not needed, because design r2 is quorum-reviewed. No executor runs on a planning fire.
+- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1`.
+  - The slot was detached at `4ed2a9d8`. That is origin/dev, not local HEAD: local `dev` was 3 behind and 0 ahead, and only origin carried 493's B9 amendment.
+  - Probe rc 0. The run exited rc 0 in about 20 minutes under a 30-minute cap, using 278,984 tok.
+  - Directive `/tmp/codex_planner_directive_iter494.txt`, with the ≥200 B check asserted and stdin closed. One `--add-dir` beyond the recipe: the planner's scratch at `~/.ailang/state/world-iter494`.
+  - Post-run checks: `jq -e` ok; no `MILESTONE_ID` or `auto-parse failed` placeholders; the plan names the design doc; no scratch in the worktree.
+- **Evaluator:** Agent `sonnet`, foreground. generator ≠ judge: cross-vendor.
+  - Round 1 in slot `judge-1` at `b6697cfb`: 157,339 tok, 45 tool calls, 13.5 min.
+  - Round 2 in slot `judge-2` at `3efef86a`: 50,070 tok, 15 tool calls, 8.8 min.
+- The standing request asked for every role as the routing table specifies, with the evaluator required. Both roles this pick needed (planner and evaluator) ran on their resolved lanes, with no fallback. The controller-authored amendments C1–C8 were reviewed as follows: the round-2 judge reviewed C1–C7, and the record judge reviews C8 and this record.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` 278,984 · evaluator Agent `sonnet` 157,339 + 50,070 + 67,920 (record judge).
+- **Metered:** $0. Codex was 38.0% used of 52.1% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 23:39Z). Anthropic usage was unreadable (HTTP 429).
+
+**The landing** (PR #887, merge `7ebef55c`): `design_docs/planned/w-package-scoped-grants-s2c-sprint-plan.md` and `sprint_w-package-scoped-grants-s2c.json` (`b6697cfb` plan, `3efef86a` amendments C1–C7, `6173db95` amendment C8). Checkpoints, with increment and then cumulative changed-line estimates:
+- **M1** (146 / 146): the B9 test witnesses. These are the CLI census, same-name inode, early and late Git marker (a FIFO one-read fixture), late `--out` privacy, `O_EXCL` below both `Lstat` checks, the preset and no-scope branches, the authority `review-changed` layer, existing-directory Delete, and the canonical-revision paired experiment. Test-only.
+- **M2** (176 / 322): descriptor shape through a private adapter, and a private selector-invocation branch.
+- **M3** (153+2 / 477): operation-aware missing-suffix Write preflight (B5 / design finding 6) and the typed `PackageScopeDenied` refusal.
+- **M4** (219 / 696): staged daemon package registry and per-(episode, scope) policy isolation.
+- **M5** (210 / 906): concrete spend and per-effect provenance.
+- **M6** (205 / 1,111): captured registry and archived-descriptor validation (design finding 4).
+- **M7** (228 / 1,339): staged selector replay plus legacy compatibility.
+- **S2d outline:** D1 covers census, help and executable docs (B7's v12 rollback floor). D2 (≈248) is the only activation: CLI, worker resolver, descriptor decode, broker dispatch, daemon, MCP/A2A and replay switch together. A handoff table names the replacement arm for each of the four cut witnesses.
+- **Decisions:**
+  - 492 judge finding 6: keep the folded-ancestor walk to `/`.
+  - 492 judge finding 7: keep non-recursive, identity-checked cleanup, and record the residual empty-directory race.
+  - B9 item 6: an AST caller census for `authority.MintStagedPackageWorker`, with one authorized CLI route after D2, and no deadcode linter.
+- **Two lock domains** (design finding 5) are stated explicitly.
+
+**Verification** (controller, outside the sandbox, pinned rc.5, isolated `AILANG_STATE_DIR` per leg, default macOS `TMPDIR` `/var/folders/...`). This ran the planner's `outside.sh` base legs on `4ed2a9d8` plus the two untracked plan files.
+- **All green with 0 SKIP:**
+  - Go legs: cut 50, b9 36, bind 28, physical 92, ledger 20, authority 39, census 27, rats 47, **sockets 16** (real loopback), **default-tmp 109**.
+  - AILANG legs: verify-ail rc 0 (`16 required identities verified, 42 named tests pass, 1093 se-tools named tests pass`, world package 9/9 steps); `ail-write`/`edit`/`delete` check/verify/test rc 0 (36/37/41 rows).
+  - Python and build legs: floor 196 (5 SKIP, pre-existing), trial 54; build, compile, vet and linux vet rc 0.
+  - Flake legs: receipt, bind, confirm, flow, delegate, decide and port.
+- **Two instrument reds, both bound defects in the plan's runner:**
+  - `cli-package` returned rc 124 at its 240 s bound after 1,088 PASS. Alone, `go test -count=1 ./cmd/ailang-worldd` took **400 s**, rc 0.
+  - `flake-notice` returned rc 124 at 75 s. Alone, `TestReleaseChangeNotice` took **112 s**, rc 0.
+- **`fmt` red at base:** on pristine dev, `gofmt -l host cmd` lists **nine** files. Six are in `host/daemon` and `host/projection`, including `host/daemon/daemon.go`, whose drift is struct alignment and comment columns in lines last touched by attended Surface PRs. The other three are in `host/surface` and `host/verifygate`. The plan's scoped `fmt` leg saw six of them. CI has no gofmt step, so none of this surfaced. S2c's M4 formats `daemon.go` because it touches that file (amendment C6). The other eight are out of S2c's scope.
+- **After C1, through the amended runner:**
+  - `cli-package` rc 0 (2,359 PASS, 48 SKIP) at the 600 s bound; `flake-notice` rc 0; `pkg-transitionreg` rc 0 (121 PASS).
+  - `pkg-broker` was rc 1 under concurrent judge load (320 s), from `TestExecProbeNet6ForeignDialIsRetriedNotRefused/raw-twice-proxy`: "every attempt's window held an accept that was not the child's".
+  - Alone that test passed 5/5, and the whole package passed alone (rc 0, 270 s). The archived log already lists it as load-sensitive, and this tree is docs-only, so it is not attributable. Added by name in C8.
+
+**PR CI:** the first run on `6173db95` (run 47944913151) was red in `go host build + test gate` alone, from `scripts/marketingcheck` `TestMarketingCaptureFakeChromeSixShots/inventory` hitting its fixed 120 s context. The PR is docs-only, the same job was green on the base `4ed2a9d8` and on both of its parents (`2348d980`, `dce3d4e3`), and the archived log and row 247/258 already record this flake class (seen once before on a docs-only PR). The re-run of the failed job went green, so PR CI was 4/4 green. #887 merged `--match-head-commit 6173db95` as `7ebef55c`. Dev CI on `7ebef55c`: **4/4 checks success**, at the first attempt.
+
+**Judge (sonnet), round 1: FAIL 67/100, 1 blocking.**
+- **Blocking:** the `cli-package` bound. The judge measured 413 s against the 240 s bound, so the leg could never pass, and it sits in the M1, M3, M4, D1 and D2 command lines. The controller had measured the same 400 s independently and did not tell the judge.
+- **Non-blocking, all reproduced first-party:**
+  - (1) M3 adds a `failureClasses` entry, but `host/broker/failure_test.go:27` pins the count at 11 and that test is not in M3's list.
+  - (2) Whole packages that M2/M6 touch never run before M7.
+  - (3) B9-CANONICAL names a committed subtest, while the prose bars the fault hook.
+  - (4) The literal B9-CENSUS mutant does not compile (`go vet`: `declared and not used: latest`).
+  - (5) The `package_reservation.go` citations were 8–10 lines stale.
+  - (6) The M1, M7 and D2 sizes are optimistic.
+  - (7) `bounded.py` orphans the process group on timeout.
+- **What it confirmed:** coverage complete (nothing silently dropped); 15 premise spot-checks CONFIRMED; the cut is closed before D2, with a complete witness handoff table; B9-CENSUS (compile-safe form) and B9-CANONICAL survive today, as B9 claims; no safety finding.
+- **Amendments C1–C7** (`3efef86a`):
+  - C1: bounds set from the measurements (cli-package 600 s, whole 900 s, flake-notice 180 s).
+  - C2: `failure_test.go` added to M3; whole-package `pkg-broker`/`pkg-transitionreg` legs added.
+  - C3: the two mutant rows reworded.
+  - C4: citations corrected.
+  - C5: M1b/M7b split-at-green, and D2 is re-measured before S2d.
+  - C6: `bounded.py` kills the whole process group (controls: a backgrounded `sleep` under a 2 s bound gives rc 124, and pass-through `exit 3` gives rc 3).
+  - C7: two coverage notes carried to S2d.
+- The runner lives outside the repo, so the plan pins its sha256 (`b2279ca6…`, `bounded.py` `63656c4d…`, round-1 copy `4e9e6db2…` kept beside it).
+
+**Judge (sonnet), round 2: PASS 84/100, 0 blocking.**
+- It re-measured `cli-package` under the amended bound: rc 0 in 466.5 s, against the 600 s bound.
+- C1, C2, C3, C4, C6 and C7 CONFIRMED (C3's compile-safe mutant compiles and survives; C6's group kill left no orphan); C5 PLAUSIBLE.
+- Non-blocking: (1) `cli-package` plus `pkg-broker` would consume about half a 30-minute executor run; (2) the JSON still carried round-1 wording for B9-CANONICAL.
+- **C8** (`6173db95`, controller, reviewed by the record judge): the long whole-package and socket legs become controller legs, the flake above is named, and the JSON rows for B9-CANONICAL and B9-CENSUS are reconciled (4 JSON lines; `jq -e` ok, mutant count unchanged).
+
+**Ruled out:**
+- A round-3 judge for C8. C8 applies round 2's own non-blocking notes, moves legs from executor to controller (which adds coverage rather than removing it) and edits no scope. The record judge reviews it with this record.
+- Attributing the `pkg-broker` red to this tree, which is docs-only. The red does not reproduce alone, and the test is already listed as load-sensitive.
+- Fixing the gofmt drift in this fire. It is hygiene on attended code (nine files) with no CI gate, and M4 touches `daemon.go` anyway.
+- Executing S2c M1 in this fire. A planning fire plus two judge rounds is this slot's budget, as in 491.
+
+**Frictions (for the retro):**
+1. **The planner's in-sandbox Go legs were all denied the build cache, and the cause was partly the controller's directive, which told it to "use the inherited `GOCACHE`" when nothing forwards it.** As a result it never measured the 400 s package, and it guessed a 240 s bound that a judge scored as BLOCKING. The cause: codex shells inherit only the `core` environment (`tools/launchd/lib/codex-env-args.sh:5-11`), and `GOCACHE` is not forwarded. Go therefore fell back to `~/Library/Caches/go-build`, which `workspace-write` denies (`codex_plan_out_iter494.log:4550`). The recipe's `--add-dir "$GOCACHE"` widens a directory the shell never uses. 491's planner escaped this only because its own scripts exported `GOCACHE`. Filed as fleet ticket `recipe:codex-role-gocache-not-forwarded` (blocking none). Charter process line added: export `GOCACHE` in every codex directive, and treat a runner's bounds as guesses until the controller's outside run measures them.
+2. The controller's base run and the judge found the same bound defect independently: the controller from a measurement, the judge from the plan text plus its own run. The base run happened before the judge was spawned, and the judge was not told about it (Gate 2 rule (c)). Both readings stand, and the judge's agreement is a second instrument, not an echo.
+3. A whole-package `host/broker` leg went red under concurrent judge load from a known load-sensitive probe test. Concurrent heavy legs on this rig cost a re-check every time.
+
+**Record judge** (Agent `sonnet`, `MISSION-ROLE: evaluator`, slot `judge-2` re-pointed to record head `9a411cf8`; 67,920 tok, 10 tool calls, 1.4 min): **ACCURATE 88/100, 0 blocking**. It confirmed the STATUS move (the 491 stamp is now in the archive; 3 stamps and 11 queue rows before and after), the ledger (4 OPEN), PR #887's merge and head, run 47944913151's two attempts and its failing test, every base-gate PASS count, the planner's token count, the independence timeline (the base run at 22:43Z predates the plan commit at 22:51Z and the judge's scratch), and C8 (`jq -e` ok, 73 named mutants before and after). Its three notes were applied in the follow-up, each reproduced first. (1) The gofmt drift is nine files on dev, not one. (2) `4ed2a9d8` has two parents, not three. (3) The planner's cache denial was partly the controller's directive, which said to use the inherited `GOCACHE`.
+
+**Next:** row 291 S2c execution: M1 (B9 witnesses, test-only), then M2–M7 under amendments C1–C8, with the executor `codex:gpt-6.2-sol` and `GOCACHE` exported in every directive. This holds unless D-WORLD-145 = B. Credentials v12 reaches the live store only at Mark's next attended daemon upgrade, and that is one-way.
