@@ -3,10 +3,46 @@ package connector
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
+	"strings"
 )
 
 // MessageNotInGrantedInbox is the read refusal for a row outside the effective inbox.
 var MessageNotInGrantedInbox = errors.New("message not in granted inbox")
+
+// MessageTooLarge is the read refusal for an authorized payload over the byte limit.
+var MessageTooLarge = errors.New("message payload too large")
+
+const maxMessagePayload = 64 << 10
+
+var messagesAdvisoryPrefix = regexp.MustCompile(`^[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} `)
+
+func readMessageMiss(id, stdout string, err error) bool {
+	var cli *messagesCLIError
+	var exit interface{ ExitCode() int }
+	if stdout != "" || !errors.As(err, &cli) || cli == nil || cli.hasStdout || cli.stderr == nil ||
+		!errors.As(cli.cause, &exit) || exit.ExitCode() != 1 {
+		return false
+	}
+	diagnostic, terminated := strings.CutSuffix(string(cli.stderr), "\n")
+	if !terminated || strings.ContainsRune(diagnostic, '\r') || strings.TrimRight(diagnostic, " \t") != diagnostic {
+		return false
+	}
+	lines := strings.Split(diagnostic, "\n")
+	last := len(lines) - 1
+	for _, line := range lines[:last] {
+		if !messagesAdvisoryPrefix.MatchString(line) || strings.TrimRight(line, " \t") != line {
+			return false
+		}
+	}
+	line := lines[last]
+	if len(id) < 36 {
+		return line == "Error: no message found with prefix '"+id+"'" ||
+			line == "Error: ambiguous prefix '"+id+"' matches multiple messages, use a longer prefix"
+	}
+	return line == "Error: message not found" ||
+		line == "Error: inbox message not found: "+id
+}
 
 type messageOutputRow map[string]json.RawMessage
 
@@ -87,6 +123,9 @@ func readMessageOutput(raw, inbox string, secrets []ResolvedSecret) (string, err
 	out, ok := row.project(toInbox, true, secrets)
 	if !ok {
 		return "", MessagesStoreUnavailable
+	}
+	if out.PayloadBytes > maxMessagePayload {
+		return "", MessageTooLarge
 	}
 	data, err := json.Marshal(out)
 	return string(data), err
