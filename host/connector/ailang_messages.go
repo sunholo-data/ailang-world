@@ -174,6 +174,14 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 	if toolName == "list_inboxes" && !json.Valid([]byte(out)) {
 		return "", MessagesStoreUnavailable
 	}
+	switch toolName {
+	case "read_message":
+		inbox, _ := args["inbox"].(string)
+		return readMessageOutput(out, inbox, secrets)
+	case "list_messages":
+		inbox, _ := args["inbox"].(string)
+		return listMessagesOutput(out, inbox, intArg(args, "limit", 20, 1, 100), secrets)
+	}
 	return Redact(strings.TrimSpace(out), secrets), nil
 }
 
