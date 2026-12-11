@@ -1,0 +1,39 @@
+{
+  "schema": "world/app/v1",
+  "name": "agentq",
+  "title": "Agent Session Search",
+  "summary": "Read-only search and token analytics over the redacted cross-host agent session archive (Studio + laptop) via local DuckDB.",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 900
+    },
+    "ttl_s": 3600,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 200
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 50
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.md"
+    }
+  ],
+  "views": [
+    "card",
+    "table",
+    "list",
+    "timeline",
+    "output-link"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "world/connector/v1",
+  "name": "agentq",
+  "transport": "stdio",
+  "command": [
+    "/Users/voightkampff/.local/bin/agentq-mcp",
+    "--parquet-dir",
+    "/Users/voightkampff/archive/parquet"
+  ],
+  "timeout_ms": 30000,
+  "tools": {
+    "weekly": {
+      "mode": "read",
+      "description": "Output tokens and session counts per week (interactive, automated, eval) from the local redacted archive."
+    },
+    "projects": {
+      "mode": "read",
+      "description": "Repos ranked by output tokens from the local redacted archive (optional class, host, tool, limit)."
+    },
+    "models": {
+      "mode": "read",
+      "description": "Calls and token totals per tool and model from the local redacted archive."
+    },
+    "sessions": {
+      "mode": "read",
+      "description": "Sessions of one repo, newest first (repo required; optional since, host, tool, limit)."
+    },
+    "grep": {
+      "mode": "read",
+      "description": "Case-insensitive substring search over redacted transcript lines (text required; since defaults to 30 days ago)."
+    },
+    "session_excerpt": {
+      "mode": "read",
+      "description": "Paginated read of redacted transcript lines for one session ID and YYYY-MM month."
+    }
+  }
+}
