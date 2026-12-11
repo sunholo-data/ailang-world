@@ -2,10 +2,12 @@ package connector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
-	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +23,8 @@ var (
 	MessagesArgumentsRefused   = errors.New("ailang-messages arguments refused")
 	MessagesScopeRefused       = errors.New("ailang-messages scope refused")
 	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
+	MessagesStoreUnavailable   = errors.New("ailang-messages store unavailable")
+	MessagesBinaryUnavailable  = errors.New("ailang-messages archived tool unavailable")
 )
 
 func messagesCallRefusal(tool, mode string) error {
@@ -103,23 +107,15 @@ func validateMessagesDraftSize(args map[string]any) error {
 
 // MessagesRunner abstracts running `ailang messages ...` so tests can exercise
 // the built-in ailang-messages connector without invoking a live subprocess.
-type MessagesRunner func(ctx context.Context, args []string) (string, error)
+type MessagesRunner func(ctx context.Context, bin string, args []string) (string, error)
 
-func defaultMessagesRunner(ctx context.Context, args []string) (string, error) {
-	ailangPath, err := exec.LookPath("ailang")
-	if err != nil {
-		return "", fmt.Errorf("ailang binary not found on PATH: %w", err)
-	}
-	out, err := toolprobe.OutputEnv(ctx, ailangPath, "", buildConnectorEnv(nil), args...)
-	if err != nil {
-		return "", fmt.Errorf("ailang %s: %w", strings.Join(args[:min(2, len(args))], " "), err)
-	}
-	return strings.TrimSpace(string(out)), nil
+func defaultMessagesRunner(ctx context.Context, bin string, args []string) (string, error) {
+	out, err := toolprobe.OutputEnv(ctx, bin, "", buildConnectorEnv(nil), args...)
+	return string(out), err
 }
 
-// callAilangMessages implements the built-in ailang-messages MCP connector
-// backed by `ailang messages` via toolprobe.OutputEnv.
-func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner, toolName string, args map[string]any, secrets []ResolvedSecret) (string, error) {
+// The direct list/read arms are internal seams. ParseConfig and Gateway.Call enforce authority.
+func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner, bin, toolName string, args map[string]any, secrets []ResolvedSecret) (string, error) {
 	if runner == nil {
 		runner = defaultMessagesRunner
 	}
@@ -139,11 +135,18 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
 	}
 
-	out, err := runner(callCtx, cliArgs)
-	if err != nil {
-		return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
+	if !filepath.IsAbs(bin) {
+		log.Print("ailang-messages: archived tool binary unavailable")
+		return "", MessagesBinaryUnavailable
 	}
-	return Redact(out, secrets), nil
+	out, err := runner(callCtx, bin, cliArgs)
+	if err != nil {
+		return "", MessagesStoreUnavailable
+	}
+	if toolName == "list_inboxes" && !json.Valid([]byte(out)) {
+		return "", MessagesStoreUnavailable
+	}
+	return Redact(strings.TrimSpace(out), secrets), nil
 }
 
 func messagesArgv(toolName string, args map[string]any) ([]string, error) {

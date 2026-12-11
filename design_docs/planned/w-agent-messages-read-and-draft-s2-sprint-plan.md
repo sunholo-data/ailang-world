@@ -399,3 +399,131 @@ Own changed lines: **162** of the 250 cap (`ailang_messages_test.go` +17/−6, `
 - The `containsControlChar` conjunct is sole-killed by the `a\x7fb` read arm.
 
 - **E33 (binding, sizing).** S2c landed at **410** own lines (S2c1 248 + S2c2 162) against its original **237** allocation. The remaining allocations (S2d 227, S2e 221, S2f 190, S2g 222, S2h 93 = 953) project the sprint at **1,569**, which is over the 1,500 cap. No allocation changes here, and the hard rules stand: 250 per checkpoint, stop-and-report when the running total would pass 1,500, never trim a witness. Before S2d's executor runs, the controller re-sizes S2d–S2h against base scratch trials and records the result as an amendment. Wherever the re-sizing cannot fit under 1,500, the record must name which remaining checkpoint would cross it.
+
+## E33 re-size result (iteration 513, planner)
+
+The trials start at detached base `97048b453eca84a87fb04411993ad568a8859a4e`, with 616 own changed lines already landed. Each directory under `.e33/trials/S2d` through `.e33/trials/S2h` contains full contents of the files changed in that checkpoint. Overlay those directories in checkpoint order. The first halves of proposed splits are in `.e33/trials/splits/`. For each file, `git diff --no-index --numstat` compares the trial with the most recent predecessor copy, using the base file or `/dev/null` when needed. Own changed lines are additions plus deletions. The split path measures each half against its own predecessor and charges intermediate rewrites.
+
+The margin is the greater of 4 lines and 10% of measured own lines rounded up, applied per executable checkpoint or half. S2a took 186 against 171 allocated, a difference of 15 lines or 8.8%. S2b took 20 against 16, a difference of 4 lines. S2c took 410 against 237 after its trial omitted witness work. The E33 trial includes the assigned witness rows, so the margin uses the S2a percentage and S2b absolute difference.
+
+| Checkpoint | Old allocation | Trial own lines, numstat | Own lines on proposed split path | New allocation with margin | Running projection | Compile rc / named test rc |
+|---|---:|---:|---:|---:|---:|---|
+| S2d | 227 | 345 | 371 | 409 | 1,025 | 0 / 0 |
+| S2e | 221 | 321 | 351 | 387 | 1,412 | 0 / 0 |
+| S2f | 190 | 274 | 274 | 303 | 1,715 | 0 / 0 |
+| S2g | 222 | 396 | 406 | 448 | 2,163 | 0 / 0 |
+| S2h | 93 | 168 | 168 | 185 | 2,348 | 0 / 0 |
+
+**S2f is the first remaining checkpoint that crosses 1,500.** The proposed split path with margin reaches 1,412 after S2e. S2f1 adds 135 for a projection of 1,547. S2f as a whole would reach 1,715. On measured split numstat alone, S2f1 reaches 1,460 and S2f2 reaches 1,612. The sprint projects to **2,348** with the split allocation, 2,186 on measured split numstat before margin, or 2,120 on unsplit numstat. The 250 checkpoint cap and the 1,500 sprint cap still apply. The executor stops and reports before a measured increment would take the running total above 1,500.
+
+### Proposed splits
+
+| Half | Own lines, numstat | Allocation with margin | Compile rc / named test rc |
+|---|---:|---:|---|
+| S2d1 | 173 | 191 | 0 / 0 |
+| S2d2 | 198 | 218 | 0 / 0 |
+| S2e1 | 222 | 245 | 0 / 0 |
+| S2e2 | 129 | 142 | 0 / 0 |
+| S2f1 | 122 | 135 | 0 / 0 |
+| S2f2 | 152 | 168 | 0 / 0 |
+| S2g1 | 182 | 201 | 0 / 0 |
+| S2g2 | 224 | 247 | 0 / 0 |
+
+- S2d1 hands off the archive path, migrates the runner signature and checks both absolute and relative archive paths. It carries the missing or relative binary refusal and log, discovery sanitization, and the affected write and draft witnesses. S2d2 wires bounded capture and adds the probe parameters, chunk writer, stderr overflow and exact stdout boundary witnesses. Both retain the S1 content refusal.
+- S2e1 verifies the exact row inbox, decoder shapes and ordered list filtering, with only `id` and `to_inbox` in the internal result. It carries the foreign, alias, case, spacing, null, empty, dropped row and emitted-limit controls. S2e2 supplies the complete allowlist, byte count, text wrapping and configured-secret redaction, with their fixtures and assertions. Both retain the S1 content refusal.
+- S2f1 carries the four miss fixtures, exact visible miss equivalence, near misses, wrong exit status, timeout and malformed-output rows, and authorized payload byte boundaries. S2f2 adds effective read key and inbox/ID validation, limit conversion and the exact list, peek and discovery argv witnesses. Both retain the S1 content refusal.
+- S2g1 prepares the shared named-call authorization and verifies its decisions and whole budget map directly while the original public refusal and projection witnesses still pass. It prepares the shared fixture and assertions for the next half. S2g2 switches the public preflight, projection and gateway dispatch together with the legacy and named grant matrix, full argv, pin order, per-inbox budgets, response migrations and post-dispatch overflow witnesses.
+
+E20 already describes the S2e split. The other splits are proposals for the controller under E28.
+
+### S2d per-file numstat
+
+| File | S2d added/deleted | S2d1 added/deleted | S2d2 added/deleted |
+|---|---:|---:|---:|
+| `host/connector/ailang_messages.go` | +45/−15 | +19/−19 | +32/−2 |
+| `host/connector/ailang_messages_test.go` | +117/−22 | +63/−22 | +61/−7 |
+| `host/connector/gateway.go` | +10/−2 | +10/−2 | 0/0 |
+| `host/connector/messages_scope_test.go` | +1/−1 | +1/−1 | 0/0 |
+| `host/daemon/connectors.go` | +5/−0 | +5/−0 | 0/0 |
+| `host/daemon/connectors_test.go` | +31/−0 | +31/−0 | 0/0 |
+| `host/toolprobe/toolprobe.go` | +48/−2 | 0/0 | +48/−2 |
+| `host/toolprobe/toolprobe_test.go` | +46/−0 | 0/0 | +46/−0 |
+
+### S2e–S2h per-file numstat
+
+| Checkpoint | File | Added | Deleted |
+|---|---|---:|---:|
+| S2e | `host/connector/ailang_messages.go` | 8 | 1 |
+| S2e | `host/connector/messages_read.go` | 92 | 0 |
+| S2e | `host/connector/messages_read_test.go` | 216 | 0 |
+| S2e | `host/connector/testdata/messages/fat_row.json` | 1 | 0 |
+| S2e | `host/connector/testdata/messages/foreign_inbox_read.json` | 1 | 0 |
+| S2e | `host/connector/testdata/messages/injection_body.json` | 1 | 0 |
+| S2e | `host/connector/testdata/messages/mixed_list.json` | 1 | 0 |
+| S2f | `host/connector/ailang_messages.go` | 58 | 22 |
+| S2f | `host/connector/ailang_messages_test.go` | 39 | 36 |
+| S2f | `host/connector/messages_read.go` | 29 | 1 |
+| S2f | `host/connector/messages_read_test.go` | 85 | 0 |
+| S2f | `host/connector/testdata/messages/absent_full_gcp.err` | 1 | 0 |
+| S2f | `host/connector/testdata/messages/absent_full_local.err` | 1 | 0 |
+| S2f | `host/connector/testdata/messages/absent_id.err` | 1 | 0 |
+| S2f | `host/connector/testdata/messages/ambiguous_prefix.err` | 1 | 0 |
+| S2g | `host/connector/ailang_messages.go` | 7 | 12 |
+| S2g | `host/connector/ailang_messages_test.go` | 62 | 13 |
+| S2g | `host/connector/gateway.go` | 14 | 8 |
+| S2g | `host/connector/messages_read_test.go` | 17 | 9 |
+| S2g | `host/connector/messages_scope.go` | 28 | 9 |
+| S2g | `host/connector/messages_scope_test.go` | 204 | 13 |
+| S2h | `apps/world-assistant/README.md` | 5 | 6 |
+| S2h | `apps/world-assistant/ailang-messages.connector.json` | 2 | 2 |
+| S2h | `apps/world-assistant/heartbeat.schedule.json` | 1 | 1 |
+| S2h | `docs/QUICKSTART.md` | 42 | 0 |
+| S2h | `host/connector/messages_read_test.go` | 102 | 0 |
+| S2h | `host/schedule/store_test.go` | 7 | 0 |
+
+### Evidence and base findings
+
+- The named tests above ran in cumulative scratch copies with fresh AILANG state and cache paths for each Go invocation. The zero-selection compile check covered `host/connector`, `host/daemon`, `host/toolprobe`, `host/schedule` and `host/projection`. The trials used fake runners and fixture bytes. The cap writer also exercised a local shell that emits fixed bytes.
+- The S2c2 atomic debit witness now installs a `MessagesRunner` fake, so S2d also changes `host/connector/messages_scope_test.go`. The old seven-file S2d list predates that caller. The daemon fixture uses the current `broker.Capability` type for `SessionBinding.Caps`.
+- S2c2 already pins broad-read projection at three tools before activation, while the call gate refuses content. S2g2 narrows broad projection to discovery and gives named-read-only grants the two content tools. The pre-existing draft projection test needs its two read-grant counts migrated, with both draft refusals preserved. The staged `scopeForCall` requires exact budget-map membership, so a runtime M13 case or NBSP normalization mutant needs to alter that lookup as well as the law comparison.
+- At upstream pin `109f119`, the local full-ID nil-record branch in `cmd/ailang/messages_crud.go:362–364` writes an `Error:` prefix. S2f carries that source-backed fixture and retains the plan’s bare local form as a separate exact synthetic row. The controller’s live diagnostic and backend premise gates remain pending. D-WORLD-148 is open, so S2h remains a fixture-sized checkpoint awaiting the ruling.
+- E27’s whole-argv expectations use limits 50 for `1e20`, 2 for `2.5`, 7 for `"7"`, 20 for `true` and 20 for a negative. The float is bounded before integer conversion.
+- The selected mutants were run against the named witness only. 15/15 returned test rc 1 at that assertion. The checkpoint’s full mutant census and sole-killer checks are executor work.
+
+## Controller amendment E34 (iteration 513, from the E33 result)
+
+The controller re-measured the planner's trials with its own `git diff --no-index --numstat` walk over the cumulative overlays. The totals match exactly: S2d 345, S2e 321, S2f 274, S2g 396, S2h 168, so 1,504 remaining and 2,120 for the sprint. S2d1 is 173. The trials (56 files) are archived at `~/.ailang/state/world-iter513/e33/trials`, because the planner slot is reset on its next acquire.
+
+- **E34 (binding).**
+  - (a) S2d runs as **S2d1** and then **S2d2**, each under the 250 cap, with allocations of 191 and 218. S2d1 covers the archive-path handoff (daemon to gateway), the runner signature migration, the missing or relative binary refusal before any process starts, discovery diagnostic sanitization, and the write and draft witnesses that the signature change touches. S2d2 covers the bounded toolprobe capture, the probe parameters, the chunk writer, the stderr bound and the exact stdout boundary. Both keep the S1 content refusal. The S2d1 commit fence is `connector daemon connector-consumers` plus the S2d1 named legs. S2d1 does not change `host/toolprobe`, so the `toolprobe` and `broker` legs move to S2d2's fence.
+  - (b) The 1,500 sprint cap stands. By allocation, the running projection is 807 after S2d1, 1,025 after S2d2 and 1,412 after S2e1 and S2e2. **The first crossing is S2f**: S2f1 reaches 1,547 by allocation, and S2f2 reaches 1,612 on measured numstat. The stop rule applies there. Before any S2f executor runs, the controller records an amendment, reviewed by a judge, that picks one of two options. Option (i) re-baselines the cap to the measured sprint total, as row 291 did with C10 and E10. Option (ii) moves S2h (the assistant restore and documentation, 168 lines) into S3. Neither option changes S2d or S2e.
+  - (c) The S2e, S2f and S2g splits are adopted as the planner proposed them. Each one is confirmed again at its turn against the archived trials, and its fence comes from the halves' file lists.
+  - (d) The planner's base findings are now premises for the executors. S2d also changes `messages_scope_test.go`, because the S2c2 atomic witness installs a `MessagesRunner` fake. The pinned CLI writes an `Error:` prefix on the local full-ID miss, at `cmd/ailang/messages_crud.go:362–364` in `109f119`. S2f carries that form and keeps the bare synthetic row.
+
+## S2d1 result and controller amendment E35 (iteration 513, from the S2d1 judges)
+
+S2d1 landed as three commits on the E34 plan commit `1483d4d9`. `98cb7056` is the executor's (`codex:gpt-6.2-sol`, 107k tokens, about 6 minutes). `fa6bb189` is a controller fix, and `b311e467` is a controller test row.
+
+- **Production:**
+  - The daemon hands `daemonConnectors.workspace.bin`, made absolute and only when it is non-empty, to the gateway.
+  - The gateway captures that path beside the runner under its mutex and passes it to `callAilangMessages`.
+  - `MessagesRunner` takes the binary as its own parameter. `defaultMessagesRunner` runs exactly that path through `toolprobe.OutputEnv`. The `exec.LookPath("ailang")` fallback is gone.
+  - An empty or relative binary returns the distinct `MessagesBinaryUnavailable` (E21/E26) before any process starts. It writes one log line with no path, and the call unit stays spent.
+  - A runner error, and undecodable `list_inboxes` output, return `MessagesStoreUnavailable` with no stdout or stderr text. Successful discovery is still redacted.
+- **Controller fix `fa6bb189`:** the controller's S2d1 directive restated S2d's original `MessagesStoreUnavailable` wording and missed that E26 had superseded it. The executor followed the directive. The fix restores E21/E26, and the revert mutant is now killed by `TestMessagesRunnerBindsProbeLimits` alone.
+- **Witnesses:**
+  - `TestDaemonMessagesUsesPinnedToolBinary` has absolute, relative and empty rows. The empty row is `b311e467`: `filepath.Abs("")` returns the current directory, so dropping the daemon's non-empty guard survived until this row was added.
+  - `TestMessagesRunnerBindsProbeLimits` has missing, relative and absolute rows, plus a PATH stand-in that must never run. Its cap and deadline half is still S2d2's.
+  - `TestAilangMessagesSecretRedaction` covers exec, timeout, malformed, empty and trailing-output discovery failures. It asserts that the whole diagnostic is absent.
+
+Own changed lines: **233** of the 250 cap, measured with `git diff --numstat 1483d4d9 b311e467`. The allocation was 191 and the trial measured 173. The overrun is test rows. The running total is **849** of 1,500.
+
+- **Judge round 1** (Agent `sonnet`, on `fa6bb189`): **PASS 86**, 0 blocking, 21 mutants. Non-blocking item 1 (the empty-binary guard) was reproduced by the controller and closed by `b311e467`.
+- **Judge round 2** (Agent `sonnet`, fresh, on `b311e467`): **PASS 88**, 0 blocking, 18 compiling mutants. It confirmed the empty-row kill and found no weakened pre-existing assertion.
+
+**E35 (binding, S2d2 obligations).** Three survivors remain, and both judges rated them non-blocking.
+- (a) Reading `g.messagesBinary` at the call site instead of the value captured under the lock. S2d2 adds a `-race` witness: a concurrent `SetMessagesBinary` against `Call`.
+- (b) A default runner that drops its error. That is equivalent today only because empty output fails `json.Valid`. S2d2 rewrites this runner for bounded capture and adds a row where a non-zero exit prints valid JSON and must still refuse.
+- (c) `json.Valid` applied to every tool. That is unreachable while the S1 content refusal holds, so S2e/S2f pin which tools are validated.
+
+These obligations add an estimated 20–30 lines to S2d2's 218 allocation, within its 250 cap. The running projection by allocation is now 849 + 218 = 1,067 after S2d2, and S2f is still the first crossing under E34(b).

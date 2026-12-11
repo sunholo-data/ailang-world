@@ -1,12 +1,15 @@
 package connector
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -259,14 +262,12 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gw, err := NewGateway([]*Config{cfg}, []Grant{{Scope: "connector:ailang-messages:read", Budget: 5}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	const scope = messagesScopePrefix + "read"
+	gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 6}, Grant{Scope: messagesScopePrefix + "other", Budget: 2})
 	epCtx := EpisodeContext{EpisodeID: "ep-redact", RepoRoot: repoRoot}
 
 	// 1. Response redaction.
-	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
+	gw.SetMessagesRunner(func(context.Context, string, []string) (string, error) {
 		return `{"token":"` + secretVal + `"}`, nil
 	})
 	rec, err := gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil)
@@ -280,19 +281,30 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 		t.Fatalf("expected redaction marker in response: %s", rec.Response)
 	}
 
-	// 2. Error redaction.
-	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
-		return "", errors.New("boom with " + secretVal)
-	})
-	_, err = gw.Call(context.Background(), epCtx, "ailang-messages", "list_inboxes", nil)
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if strings.Contains(err.Error(), secretVal) {
-		t.Fatalf("secret leaked in error: %v", err)
-	}
-	if !strings.Contains(err.Error(), "[REDACTED:AILANG_MSG_TOKEN]") {
-		t.Fatalf("expected redaction marker in error: %v", err)
+	for _, tc := range []struct {
+		name, out string
+		runErr    error
+	}{
+		{"exec", `{"stdout":"private diagnostic"}`, errors.New("boom with " + secretVal)},
+		{"timeout", "", context.DeadlineExceeded},
+		{"malformed", "bad JSON with " + secretVal, nil},
+		{"empty", "", nil},
+		{"trailing", "[] diagnostic", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			gw.SetMessagesRunner(func(context.Context, string, []string) (string, error) {
+				calls++
+				return tc.out, tc.runErr
+			})
+			want := maps.Clone(gw.budgets)
+			want[scope]--
+			rec, err := gw.Call(context.Background(), epCtx, cfg.Name, "list_inboxes", nil)
+			if rec != nil || !errors.Is(err, MessagesStoreUnavailable) || err.Error() != "ailang-messages store unavailable" ||
+				calls != 1 || !maps.Equal(gw.budgets, want) {
+				t.Fatalf("record=%v err=%v calls=%d budgets=%v, want sanitized one-debit refusal with budgets %v", rec, err, calls, gw.budgets, want)
+			}
+		})
 	}
 }
 
@@ -308,7 +320,8 @@ func newMessagesTestGateway(t *testing.T, cfg *Config, grants ...Grant) (*Gatewa
 		t.Fatal(err)
 	}
 	var calls [][]string
-	gw.SetMessagesRunner(func(ctx context.Context, args []string) (string, error) {
+	gw.SetMessagesBinary(filepath.Join(t.TempDir(), "archived-ailang"))
+	gw.SetMessagesRunner(func(_ context.Context, _ string, args []string) (string, error) {
 		calls = append(calls, args)
 		return `{"ok":true}`, nil
 	})
@@ -360,17 +373,17 @@ func TestMessagesNeverAcks(t *testing.T) {
 	cfg := &Config{Name: TransportAilangMessages, Transport: TransportAilangMessages, Tools: map[string]ToolSpec{"ack_message": {Mode: ModeWrite}}}
 	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "ack_message", Budget: 5})
 	for _, id := range []string{"msg-42", "", "--all"} {
-		assertMessagesRefused(t, gw, calls, "ack_message", "ack_message", map[string]any{"id": id}, MessagesWriteRefused)
+		assertMessagesRefusedWithBudgets(t, gw, calls, "ack_message", "ack_message", map[string]any{"id": id}, MessagesWriteRefused)
 	}
 	for _, tool := range []string{"ack_message", "unknown_tool"} {
-		_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, tool, map[string]any{"id": "msg-42"}, nil)
+		_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, gw.messagesBinary, tool, map[string]any{"id": "msg-42"}, nil)
 		if !errors.Is(err, MessagesWriteRefused) || !strings.Contains(err.Error(), tool) || len(*calls) != 0 {
 			t.Errorf("direct %s error = %v, calls = %v, want named write refusal and zero calls", tool, err, *calls)
 		}
 	}
 	t.Run("unlisted bogus tool", func(t *testing.T) {
 		gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: messagesScopePrefix + "bogus", Budget: 5})
-		err := assertMessagesRefused(t, gw, calls, "bogus", "bogus", nil, MessagesWriteRefused)
+		err := assertMessagesRefusedWithBudgets(t, gw, calls, "bogus", "bogus", nil, MessagesWriteRefused)
 		if err == nil || !strings.Contains(err.Error(), `tool "bogus"`) {
 			t.Errorf("error = %v, want the unlisted tool name", err)
 		}
@@ -418,7 +431,7 @@ func TestCallAilangMessagesNeverDispatchesSend(t *testing.T) {
 	cfg := messagesTestConfig(t)
 	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 5})
 	args := map[string]any{"inbox": "mission-world", "message": "--github", "title": "--type"}
-	_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, "send_message", args, nil)
+	_, err := callAilangMessages(context.Background(), cfg, gw.messagesRunner, gw.messagesBinary, "send_message", args, nil)
 	if !errors.Is(err, MessagesWriteRefused) || len(*calls) != 0 {
 		t.Fatalf("direct send_message error = %v, calls = %v, want write refusal and zero calls", err, *calls)
 	}
@@ -571,5 +584,72 @@ func TestMessagesDraftSizeCaps(t *testing.T) {
 			}
 			assertMessagesUntouched(t, *calls, gw.budgets[scope], 4)
 		})
+	}
+}
+
+func TestMessagesRunnerBindsProbeLimits(t *testing.T) {
+	const scope = messagesScopePrefix + "read"
+	cfg := messagesTestConfig(t)
+	tmp := t.TempDir()
+	pathTool := filepath.Join(tmp, "ailang")
+	bin := filepath.Join(tmp, "archived-ailang")
+	for file, script := range map[string]string{
+		pathTool: "#!/bin/sh\nprintf '[]' > \"$0.ran\"\nprintf '[]'\n",
+		bin:      "#!/bin/sh\nprintf ' {\"source\":\"archive\"}\\n'\n",
+	} {
+		if err := os.WriteFile(file, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", tmp)
+
+	var logs bytes.Buffer
+	oldLog := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(oldLog) })
+	for _, tc := range []struct{ name, bin string }{
+		{"missing", ""},
+		{"relative", "private/archive/ailang"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "other", Budget: 2})
+			gw.SetMessagesBinary(tc.bin)
+			want := maps.Clone(gw.budgets)
+			want[scope]--
+			rec, err := gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+			if rec != nil || err != MessagesBinaryUnavailable || errors.Is(err, MessagesStoreUnavailable) || strings.Contains(err.Error(), "store") ||
+				len(*calls) != 0 || !maps.Equal(gw.budgets, want) {
+				t.Fatalf("record=%v err=%v calls=%v budgets=%v, want the distinct archived-tool refusal (E21/E26), zero calls and budgets %v", rec, err, *calls, gw.budgets, want)
+			}
+			if got := logs.String(); strings.Count(got, "\n") != 1 || strings.Contains(got, "private") ||
+				!strings.HasSuffix(got, "ailang-messages: archived tool binary unavailable\n") {
+				t.Fatalf("missing-binary log = %q", got)
+			}
+		})
+	}
+	t.Run("absolute", func(t *testing.T) {
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 2})
+		gw.SetMessagesBinary(bin)
+		calls := 0
+		gw.SetMessagesRunner(func(_ context.Context, got string, _ []string) (string, error) {
+			calls++
+			if got != bin || !filepath.IsAbs(got) {
+				t.Fatalf("runner binary = %q, want absolute path %q", got, bin)
+			}
+			return "null", nil
+		})
+		rec, err := gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+		if err != nil || rec == nil || rec.Response != "null" || calls != 1 || gw.budgets[scope] != 1 {
+			t.Fatalf("fake runner record=%v err=%v calls=%d budget=%d", rec, err, calls, gw.budgets[scope])
+		}
+		gw.SetMessagesRunner(nil)
+		rec, err = gw.Call(context.Background(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+		if err != nil || rec == nil || rec.Response != `{"source":"archive"}` || gw.budgets[scope] != 0 {
+			t.Errorf("default runner record=%v err=%v budget=%d", rec, err, gw.budgets[scope])
+		}
+	})
+	if _, err := os.Stat(pathTool + ".ran"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("PATH stand-in must remain unexecuted, marker stat error = %v", err)
 	}
 }

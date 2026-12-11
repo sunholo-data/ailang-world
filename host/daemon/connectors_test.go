@@ -3,10 +3,12 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,4 +143,51 @@ func TestDaemonConnectorsMCPProjectionAndRepoPinning(t *testing.T) {
 	if !strings.Contains(strings.Join(gotGHArgs, " "), "-R sunholo-data/sunholo-platform") {
 		t.Fatalf("expected repo-pinned gh args from worktree origin, got %v", gotGHArgs)
 	}
+}
+
+func TestDaemonMessagesUsesPinnedToolBinary(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "archive", "ailang")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(cwd, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "ailang-messages"
+	for _, tc := range []struct{ name, bin string }{{"absolute", bin}, {"relative", relative}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dc := newDaemonConnectors("", &workspaceTools{bin: tc.bin}, nil)
+			dc.configs = []*connector.Config{{Name: name, Transport: connector.TransportAilangMessages,
+				Tools: map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}}}}
+			binding := &authority.SessionBinding{EpisodeID: "ep-pin", Caps: []broker.Capability{
+				{Effect: EffectMcpCall, Scope: "connector:" + name + ":read", Budget: 1},
+			}}
+			calls := 0
+			dc.gatewayFor(binding).SetMessagesRunner(func(_ context.Context, got string, args []string) (string, error) {
+				calls++
+				if got != bin || !filepath.IsAbs(got) || !slices.Equal(args, []string{"messages", "inboxes", "--json"}) {
+					t.Fatalf("runner binary = %q, want %q, args = %v", got, bin, args)
+				}
+				return "[]", nil
+			})
+			if rec, err := dc.Call(context.Background(), binding, name, "list_inboxes", nil); err != nil || rec == nil || rec.Response != "[]" || calls != 1 {
+				t.Fatalf("archive path %q: record = %v, error = %v, calls = %d", tc.bin, rec, err, calls)
+			}
+		})
+	}
+	t.Run("empty", func(t *testing.T) { // filepath.Abs("") is the CWD, so the daemon must not hand it over
+		dc := newDaemonConnectors("", &workspaceTools{}, nil)
+		dc.configs = []*connector.Config{{Name: name, Transport: connector.TransportAilangMessages,
+			Tools: map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}}}}
+		binding := &authority.SessionBinding{EpisodeID: "ep-pin-empty", Caps: []broker.Capability{
+			{Effect: EffectMcpCall, Scope: "connector:" + name + ":read", Budget: 1},
+		}}
+		calls := 0
+		dc.gatewayFor(binding).SetMessagesRunner(func(context.Context, string, []string) (string, error) { calls++; return "[]", nil })
+		if rec, err := dc.Call(context.Background(), binding, name, "list_inboxes", nil); !errors.Is(err, connector.MessagesBinaryUnavailable) || rec != nil || calls != 0 {
+			t.Fatalf("empty archive path: record = %v, error = %v, calls = %d, want MessagesBinaryUnavailable and no run", rec, err, calls)
+		}
+	})
 }

@@ -67,6 +67,7 @@ type Gateway struct {
 	budgets        map[string]int // scope -> remaining calls
 	ghRunner       GHRunner
 	messagesRunner MessagesRunner
+	messagesBinary string
 	inspectRunner  InspectRunner
 	inspectHTTP    InspectHTTP
 	docparseRunner DocparseRunner
@@ -113,6 +114,13 @@ func (g *Gateway) SetMessagesRunner(r MessagesRunner) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.messagesRunner = r
+}
+
+// SetMessagesBinary sets the archived tool path for the built-in messages connector.
+func (g *Gateway) SetMessagesBinary(bin string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.messagesBinary = bin
 }
 
 // SetInspectRunner overrides the host subprocess executor for world-inspect (for unit tests).
@@ -241,7 +249,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		return nil, fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
 	}
 	ghRunner := g.ghRunner
-	messagesRunner := g.messagesRunner
+	messagesRunner, messagesBinary := g.messagesRunner, g.messagesBinary
 	inspectRunner := g.inspectRunner
 	inspectHTTP := g.inspectHTTP
 	docparseRunner := g.docparseRunner
@@ -316,7 +324,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	case TransportGHRead:
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
 	case TransportAilangMessages:
-		resp, err = callAilangMessages(ctx, cfg, messagesRunner, toolName, effectiveArgs, secrets)
+		resp, err = callAilangMessages(ctx, cfg, messagesRunner, messagesBinary, toolName, effectiveArgs, secrets)
 	case TransportWorldInspect:
 		resp, err = callWorldInspect(ctx, cfg, epCtx, inspectRunner, inspectHTTP, toolName, effectiveArgs, secrets)
 	case TransportDocparse:

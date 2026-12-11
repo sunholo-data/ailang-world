@@ -103,7 +103,7 @@ func TestMessagesDraftDebitIsAtomic(t *testing.T) {
 		want := maps.Clone(gw.budgets)
 		want[scope] = 0
 		var calls atomic.Int32
-		gw.SetMessagesRunner(func(context.Context, []string) (string, error) {
+		gw.SetMessagesRunner(func(context.Context, string, []string) (string, error) {
 			calls.Add(1)
 			return `{"ok":true}`, nil
 		})

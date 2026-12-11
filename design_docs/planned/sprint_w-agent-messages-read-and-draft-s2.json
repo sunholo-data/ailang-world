@@ -1014,5 +1014,222 @@
       "E29": "A whole-leg red counts only if the same names fail when their package runs alone, serially, on the same tree.",
       "E30": "worldd leg -timeout 30m bound 1800 (applied to outside-s2.sh); E16 wording names AILANG_MESSAGES_PROJECT and AILANG_STATE_DIR and says results come from the child default local store."
     }
+  },
+  "e33_resize": {
+    "S2d": {
+      "trial_own_lines": 345,
+      "allocation": 409,
+      "per_file": [
+        {
+          "path": "host/connector/ailang_messages.go",
+          "added": 45,
+          "deleted": 15
+        },
+        {
+          "path": "host/connector/ailang_messages_test.go",
+          "added": 117,
+          "deleted": 22
+        },
+        {
+          "path": "host/connector/gateway.go",
+          "added": 10,
+          "deleted": 2
+        },
+        {
+          "path": "host/connector/messages_scope_test.go",
+          "added": 1,
+          "deleted": 1
+        },
+        {
+          "path": "host/daemon/connectors.go",
+          "added": 5,
+          "deleted": 0
+        },
+        {
+          "path": "host/daemon/connectors_test.go",
+          "added": 31,
+          "deleted": 0
+        },
+        {
+          "path": "host/toolprobe/toolprobe.go",
+          "added": 48,
+          "deleted": 2
+        },
+        {
+          "path": "host/toolprobe/toolprobe_test.go",
+          "added": 46,
+          "deleted": 0
+        }
+      ],
+      "compiled": true,
+      "tests_passed": true
+    },
+    "S2e": {
+      "trial_own_lines": 321,
+      "allocation": 387,
+      "per_file": [
+        {
+          "path": "host/connector/ailang_messages.go",
+          "added": 8,
+          "deleted": 1
+        },
+        {
+          "path": "host/connector/messages_read.go",
+          "added": 92,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/messages_read_test.go",
+          "added": 216,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/fat_row.json",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/foreign_inbox_read.json",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/injection_body.json",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/mixed_list.json",
+          "added": 1,
+          "deleted": 0
+        }
+      ],
+      "compiled": true,
+      "tests_passed": true
+    },
+    "S2f": {
+      "trial_own_lines": 274,
+      "allocation": 303,
+      "per_file": [
+        {
+          "path": "host/connector/ailang_messages.go",
+          "added": 58,
+          "deleted": 22
+        },
+        {
+          "path": "host/connector/ailang_messages_test.go",
+          "added": 39,
+          "deleted": 36
+        },
+        {
+          "path": "host/connector/messages_read.go",
+          "added": 29,
+          "deleted": 1
+        },
+        {
+          "path": "host/connector/messages_read_test.go",
+          "added": 85,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/absent_full_gcp.err",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/absent_full_local.err",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/absent_id.err",
+          "added": 1,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/testdata/messages/ambiguous_prefix.err",
+          "added": 1,
+          "deleted": 0
+        }
+      ],
+      "compiled": true,
+      "tests_passed": true
+    },
+    "S2g": {
+      "trial_own_lines": 396,
+      "allocation": 448,
+      "per_file": [
+        {
+          "path": "host/connector/ailang_messages.go",
+          "added": 7,
+          "deleted": 12
+        },
+        {
+          "path": "host/connector/ailang_messages_test.go",
+          "added": 62,
+          "deleted": 13
+        },
+        {
+          "path": "host/connector/gateway.go",
+          "added": 14,
+          "deleted": 8
+        },
+        {
+          "path": "host/connector/messages_read_test.go",
+          "added": 17,
+          "deleted": 9
+        },
+        {
+          "path": "host/connector/messages_scope.go",
+          "added": 28,
+          "deleted": 9
+        },
+        {
+          "path": "host/connector/messages_scope_test.go",
+          "added": 204,
+          "deleted": 13
+        }
+      ],
+      "compiled": true,
+      "tests_passed": true
+    },
+    "S2h": {
+      "trial_own_lines": 168,
+      "allocation": 185,
+      "per_file": [
+        {
+          "path": "apps/world-assistant/README.md",
+          "added": 5,
+          "deleted": 6
+        },
+        {
+          "path": "apps/world-assistant/ailang-messages.connector.json",
+          "added": 2,
+          "deleted": 2
+        },
+        {
+          "path": "apps/world-assistant/heartbeat.schedule.json",
+          "added": 1,
+          "deleted": 1
+        },
+        {
+          "path": "docs/QUICKSTART.md",
+          "added": 42,
+          "deleted": 0
+        },
+        {
+          "path": "host/connector/messages_read_test.go",
+          "added": 102,
+          "deleted": 0
+        },
+        {
+          "path": "host/schedule/store_test.go",
+          "added": 7,
+          "deleted": 0
+        }
+      ],
+      "compiled": true,
+      "tests_passed": true
+    }
   }
 }
