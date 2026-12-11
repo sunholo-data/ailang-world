@@ -527,3 +527,30 @@ Own changed lines: **233** of the 250 cap, measured with `git diff --numstat 148
 - (c) `json.Valid` applied to every tool. That is unreachable while the S1 content refusal holds, so S2e/S2f pin which tools are validated.
 
 These obligations add an estimated 20–30 lines to S2d2's 218 allocation, within its 250 cap. The running projection by allocation is now 849 + 218 = 1,067 after S2d2, and S2f is still the first crossing under E34(b).
+
+## S2d2 result and controller amendment E36 (iteration 514, from the S2d2 judge)
+
+S2d2 landed as one executor commit, `938ffa17`, on base `9cb7147a` (`codex:gpt-6.2-sol`, 95,626 tokens, about 7 minutes).
+
+- **Production:**
+  - `host/toolprobe` keeps its single credential-scrubbed `exec.CommandContext` site, now `probeCommand`, shared by the unchanged `OutputEnv` and the new `OutputEnvBounded`. The bounded variant uses the same 30 s timeout, wait delay and scrubbed environment. Its chunk writer retains at most the cap in raw bytes. On the first stdout overflow it marks the overflow and cancels the child once, and the call returns `ErrOutputTooLarge` with no stdout and no stderr. A stderr overflow drops only the diagnostic.
+  - `defaultMessagesRunner` runs the archived binary through `OutputEnvBounded` with a 4 MiB stdout cap and a 4 KiB stderr cap, via the injectable `runMessagesProbe` seam. A stdout overflow is the typed `MessagesOutputTooLarge`, which is a controller decision for this checkpoint because the plan says only "a cap sentinel" and "typed refusal". Every other probe error, including a non-zero exit that printed valid JSON, becomes `MessagesStoreUnavailable` with no diagnostic text (E35(b)). The bounded stderr is held on the unexported `messagesCLIError` for S2f's classifier.
+  - `callAilangMessages` also refuses runner output longer than 4 MiB (`len(out) > maxMessagesStdout`). Exactly 4 MiB succeeds.
+  - The S1 content refusal, draft behaviour, `MessagesBinaryUnavailable` and the `list_inboxes`-only `json.Valid` check (E35(c)) are unchanged.
+- **Witnesses:** `TestBoundedOutputWriter` and `TestOutputEnvBoundedOmitsOverflow` (toolprobe), a `bounded probe` row in `TestMessagesRunnerBindsProbeLimits` (binary, both caps, environment, deadline, argv, sanitized refusal), `TestMessagesRunnerOutputCapRefuses` (4 MiB accepted; 4 MiB+1 and 5 MiB of whitespace-padded JSON refused; the probe's own cap error; whole budget map and one call each), `TestMessagesBinaryCapturedUnderLock` (E35(a), `-race`), and `TestDefaultMessagesRunnerRefusesNonZeroExit` (E35(b)).
+
+Own changed lines: **249** of the 250 cap (`git diff --numstat 9cb7147a 938ffa17`: `ailang_messages.go` +30/−2, `ailang_messages_test.go` +113/−0, `toolprobe.go` +50/−2, `toolprobe_test.go` +52/−0). The allocation was 218 plus E35's estimated 20–30. The running total is **1,098** of 1,500.
+
+- **Judge round 1** (Agent `sonnet`, on `938ffa17`): **PASS 76**, 0 blocking, 25 mutants. All the plan's D-row mutants were killed: M11-WRITER, M11-PROBE (stdout and stderr caps), M11-BOUNDARY (`> max+1`, `>=`, check dropped), E35a under `-race -count=20`, and E35b. Survivors:
+  - **M18:** `defaultMessagesRunner` reverted to the unbounded `toolprobe.OutputEnv`. The judge says this matters.
+  - **M13:** the stdout writer's `overflow: cancel` dropped. The judge says this matters.
+  - **M20:** the bounded variant's own 30 s `WithTimeout` replaced by a cancel. This is minor, because every caller already passes a shorter deadline.
+  - **M21c:** the credential scrub dropped. It survives the unit packages and is covered by the AC10 census, which passed.
+  - **M22:** `max(0, …)` dropped. This is equivalent, because no caller passes a negative cap.
+- **Controller reproduction (M18, M13):** with either mutant applied, the whole `host/connector` and `host/toolprobe` suites pass. A 15-line prototype witness kills both mutants. It drives the default runner through `Gateway.Call` with an absolute `/bin/sh` stand-in that writes 4 MiB+1 bytes and then `exec sleep 20`, and requires `MessagesOutputTooLarge` within 5 s. Under each mutant it fails at the 10.00 s call deadline. Unmutated, it passed 5 of 5 runs. The prototype is archived at `~/.ailang/state/world-iter514/e36_proto_witness_test.go.txt`.
+
+**E36 (binding).**
+- (a) Before any checkpoint lifts the S1 content refusal (S2g), the transport needs a witness at the production call site: the default runner, an absolute stand-in that overflows stdout and then blocks, and a prompt typed `MessagesOutputTooLarge`. That witness must be the sole killer of M18 and M13 within its checkpoint's gates. It is carried by **S2e2** (allocation 142 plus about 16).
+- (b) S2d2 cannot carry it. S2d2 is at 249 of the hard 250 cap, and E28 makes another unplanned split a stop-and-report. The production code is correct as landed (the judge and the controller confirmed the behaviour). The gap is a missing witness, not a defect.
+- (c) Sizing. S2d2 is 31 lines over its 218 allocation, and the running total is 1,098. S2e1 at 245 plus S2e2 at 142+16 reaches **1,501** by allocation. On trial numstat (222 + 129 + 16) it reaches 1,465. **If S2e1 lands above 244 own lines, the E34(b) cap amendment (re-baseline, or move S2h into S3) is due before S2e2 rather than before S2f.**
+- (d) M20 and M22 are noted, not amended.
