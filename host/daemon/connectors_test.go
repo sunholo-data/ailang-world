@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -176,4 +177,17 @@ func TestDaemonMessagesUsesPinnedToolBinary(t *testing.T) {
 			}
 		})
 	}
+	t.Run("empty", func(t *testing.T) { // filepath.Abs("") is the CWD, so the daemon must not hand it over
+		dc := newDaemonConnectors("", &workspaceTools{}, nil)
+		dc.configs = []*connector.Config{{Name: name, Transport: connector.TransportAilangMessages,
+			Tools: map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}}}}
+		binding := &authority.SessionBinding{EpisodeID: "ep-pin-empty", Caps: []broker.Capability{
+			{Effect: EffectMcpCall, Scope: "connector:" + name + ":read", Budget: 1},
+		}}
+		calls := 0
+		dc.gatewayFor(binding).SetMessagesRunner(func(context.Context, string, []string) (string, error) { calls++; return "[]", nil })
+		if rec, err := dc.Call(context.Background(), binding, name, "list_inboxes", nil); !errors.Is(err, connector.MessagesBinaryUnavailable) || rec != nil || calls != 0 {
+			t.Fatalf("empty archive path: record = %v, error = %v, calls = %d, want MessagesBinaryUnavailable and no run", rec, err, calls)
+		}
+	})
 }
