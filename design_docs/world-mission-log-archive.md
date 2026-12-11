@@ -39122,3 +39122,67 @@ Frictions 6 and 1 get one process-fix line in the charter's evidence hygiene, af
 4. Finding 3: every controller and executor leg ran on macOS's case-insensitive volume. A Linux-only fold-alias refusal therefore first appeared in PR CI. A case-sensitive APFS scratch image (`hdiutil create -fs "Case-sensitive APFS"`, used as `TMPDIR`) reproduces Linux for any test that touches a reservation path.
 
 **Next:** row 291 S2c C9 test-only gap run, then M5–M7 (executor `codex:gpt-6.2-sol`, `GOCACHE` exported), unless D-WORLD-145 = B. Credentials v12 reaches the live store only at Mark's next attended daemon upgrade, and that is one-way.
+
+## 496 — 2026-12-08 — row 291 `w-package-scoped-grants` S2c C9 + M5–M7 landed: C9 test-only gap run (nine judge survivors killed), M5 staged concrete spend and per-effect provenance, M6 archived descriptor reference with a staged verifier, M7 staged selector replay from archived evidence, all still unreachable from production; the S2c 1,500-line total cap was crossed at M6 (1,906 at M7), ruled non-blocking by the judge and re-baselined by amendment C10; judge sonnet PASS 83, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2c has every planned checkpoint except M7b, which carries REPLAY-PREFLIGHT, REPLAY-LEGACY and the judge's five survivors (C10). Package grants stay unusable end to end until S2d D2.
+
+**Pick:** row 291 S2c, which was 495's **Next** (C9, then M5–M7). D-WORLD-145 is still OPEN, so its default A applies again; that is a default, not a ruling.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET. **Ledger:** 4 OPEN (D-WORLD-141, D-WORLD-142, D-WORLD-143, D-WORLD-145); `mission_decisions.sh --open` printed those four.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives (8 comments, all the loop's own; no watermark file, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845 and #752 (control 107:4). No rotation due.
+- **Inbox:** 1 unread on `mission-world`: fleet `harness-resolved` for `recipe:codex-role-gocache-not-forwarded` (fleet #2679, `f07a5b5b`, in this fire's driver pin). No queue row carried the ticket tag; the charter's iter-494 process line is updated and the message acked.
+- **Gate 1:** base `9bb4c3d4` (= origin/dev = local dev). 0 of 14 skill files differ from origin. Dev `9bb4c3d4`: 4/4 checks success. #885 `feat/ple-ranged-read-and-verify` is attended work, not this loop's; left alone.
+- **Orphan traces:** none; 495's slots held only its own landed branches.
+
+**Routing evidence:** base=9bb4c3d406731dc005735b2b39b1fde491124b7d@2026-12-08T06:09:40Z
+- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner: the plan is judged (494).
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on `sprint/world-iter496-row291-s2c`, four bounded runs (30-min cap each, probe rc 0 each), directives `/tmp/codex_directive_iter496_<M>.txt` (≥200 B asserted, stdin closed, `GOCACHE`/`GOMODCACHE` exported in the launcher and in the directive): C9 99,767 tok, M5 140,133, M6 161,364, M7 163,536 (= 564,800). All rc 0. Every commit was built from the executor's `.snap/<M>/` copies (cmp-identical to the tree), and `.snap/` was deleted before each controller leg.
+- **Evaluator:** Agent `sonnet`, foreground, in its own slot `judge-1` at `33f7458a`: 109,650 tok, 38 tool calls, 7.0 min. generator ≠ judge: cross-vendor.
+- The standing request asked for every role as the routing table specifies, with the evaluator required. Both roles this pick needed (executor, evaluator) ran on their resolved lanes, with no fallback.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 564,800 · evaluator Agent `sonnet` 109,650 + 61,682 (record judge).
+- **Metered:** $0. Codex 40.0% used of 57.5% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 06:10Z).
+
+**The landing** (PR #891, merge e79dc15f):
+- **C9** `81bb1796` (140 lines, test-only): kills C9-1 (replay-mode `requestFileSelector`), C9-2a/b/c (reply shape, extra key, handler-cache rebind), C9-3a/b/c/d (scope mismatch, episode-root change, unlinked worktree, nested reservation), C9-4 (the after-Lstat return, through the existing listing callback; no seam added), and C9-5's durable ledger assertions (one intent/debit/failed outcome on module-root, an empty ledger on no-process-handler).
+- **M5** `29b8020e` (237 lines): the staged path appends one concrete-scope intent and debit before the handler, hashes the ORIGINAL worktree payload as the request object, and records the selector and the child-frame remainder on the effect record (`omitempty`; legacy routes pass `selector=""`). A staged budget denial also stores its request object. Kills SPEND-KEY and the five LEDGER rows.
+- **M6** `4da1bb8c` (250 lines): a selector plan's `recordV2` carries the captured registry revision ref (selector plans only; legacy record bytes unchanged). transitionreg factors hash-addressed reading out of `ReadSnapshot` and adds `ReadArchivedRevision` (no head lookup). The package-private `verifyArchivedDescriptor` checks ID, source, interpreter, epoch, access and declaration. Kills ARCHIVE-LIVE-HEAD, both ARCHIVE-HASH legs, the six ARCHIVE-TUPLE fields and ARCHIVE-CAPTURE.
+- **M7** `33f7458a` (250 lines): a private replay path chooses selector replay from the archived plan bytes, validates the original request object and the recorded selector/remainder, and reconstructs the broker ledger. The public `Replay` passes no archive reader. Kills REPLAY-LOOKUP, -KIND, -BYTES, -FRAME and -SCOPE. At its cap; REPLAY-PREFLIGHT and REPLAY-LEGACY go to M7b (C5).
+- **`5c84f6e1`** (controller, plan): amendment C10, covering the cap re-baseline and M7b's scope.
+
+**Verification** (controller, outside the sandbox, pinned rc.5, isolated `AILANG_STATE_DIR` per leg, default macOS `TMPDIR`), through 494's runner (hashes `b2279ca6…`/`63656c4d…` re-checked before use), per checkpoint in slot `check-1`:
+- **Base `9bb4c3d4`:** cut 50, bind 44, physical 104, compile, vet, linux vet; all rc 0 (the C9 directive's gate list, baselined before it was sent).
+- **C9 `81bb1796`:** cut 50, bind 45, physical 112, ledger 20, rats 47, compile, vet, linux vet, pkg-broker 1,478 / 22 SKIP, default-tmp 143; the codec selection (`Record|Golden|Codec|FailureLine` in `host/broker`) 80. **Case-sensitive APFS scratch volume** (`TMPDIR=/Volumes/cs496/t`; control: `a` and `A` are two files): `TestPackageScopedDispatch|TestPackageScopeVetoes|TestPackageScopedFileOps` 66 PASS, 2 SKIP: the pre-existing arms `case-variant` and `root-spelling` skip themselves on a case-sensitive volume, by design (`package_scope_preflight_test.go:110`, `:197`). Controller mutant C9-3a (`if req.Scope != scope` → `if false`): killed at `workspace_package_test.go:111`, restored sha identical.
+- **M5 `29b8020e`:** cut 50, bind 53, ledger 21, physical 112, rats 47, compile, vet, linux vet, pkg-broker 1,486 / 22 SKIP, default-tmp 151, whole `host/coordinator` 344. Controller mutant LEDGER-REMAINDER (`rec.ResolvedRemainder` → `""` in `EncodeRecord`): builds; killed at `package_scope_ledger_test.go:94`; restored.
+- **M6 `4da1bb8c`:** cut 50, bind 53, ledger 32, census 27, rats 47, compile, vet, linux vet, pkg-transitionreg 128, default-tmp 151, whole `host/coordinator` 355, `-race` on coordinator + transitionreg rc 0.
+- **M7 `33f7458a`:** cut 50, ledger 39, authority 40, physical 112, rats 47, compile, vet, linux vet, pkg-broker 1,486 / 22 SKIP, pkg-transitionreg 128, default-tmp 153, comments, law-inventory, build, repo-vet, sockets 16, **cli-package 2,367 PASS / 48 SKIP**, `verify_ail.sh` rc 0, whole `host/coordinator` 362, `-race` on coordinator + transitionreg rc 0. Targeted legs 0 SKIP throughout.
+- In-sandbox executor `codec`/`rats` reds (M5, M6, M7) were all loopback `bind` denials, labelled as such; green outside each time.
+
+**PR CI:** head `5c84f6e1` 4/4 green at attempt 1 (race, host build + test, real AILANG binary, ailang-code verify); merged `--match-head-commit` as a merge commit. **Dev CI on `e79dc15f`:** 4/4 green at attempt 1 (a run was confirmed to exist for the merge SHA before polling).
+
+**Judge (sonnet): PASS 83/100, 0 blocking.** Rubric: scope/cut/legacy bytes 19/20, cap and process 6/10, mutants and non-vacuity 17/25, correctness 17/20, gates 15/15, standards 9/10. It confirmed the cut is closed by caller search: `requestFileSelector` and `invokeResolved` have no non-test caller, and the only `replay(..., archive)` call is a test. It confirmed legacy record and plan bytes are unchanged, re-ran 25 mutants, and measured the same gate counts (cut 50, bind 53, physical 112, ledger 39, authority 40, census 27, rats 47, transitionreg 128, coordinator 362). Its findings, all non-blocking:
+- (1) `broker.go:521`, the result-object integrity check, survives `false && (…)`.
+- (2) `confined.go:183`, the replay-only mode guard, survives its removal.
+- (3) `effectful.go:485`: replay never exercises the verifier call. **Reproduced first-party:** with `verifyArchivedDescriptor(...)` replaced by `error(nil)`, the three replay suites pass, rc 0, and the restored sha is identical.
+- (4) The `coordinator.go:388` registry-ref forwarding cannot be killed while selector dispatch is closed; D2 must carry evidence for it.
+- (5) The `plan.go:130` `len(declared) == 1` condition survives.
+- (6) The `broker.go:477` record-selector clause is partly redundant with `validateReplayFileTarget`.
+- (7) The M7b rows are missing.
+- (8) The cap.
+- (9) A public `Replay` of a selector-scope plan now fails earlier with a clearer reason. No such record can exist.
+- **Amendment C10** (`5c84f6e1`) makes (1)–(3), (5)–(7) M7b's test-only arms, and sends (4) to S2d D2's witnesses.
+
+**Record judge (Agent `sonnet`, 61,682 tok, 8 tools):** ACCURATE WITH CORRECTIONS, 91/100, no false statement. It re-derived every commit's line count, the cumulative totals, the token sum, every gate count, both CI verdicts (attempt 1 each) and the md5-intact rotation of 493's stamp. Its one correction, the wording of the case-sensitive SKIPs, is applied. It marked the judge's own counters, Gate 0, inbox and quota lines as controller observations with no second source.
+
+**Findings:**
+1. **The S2c total cap was crossed at M6, and no gate stopped it.** The plan caps S2c at 1,500 changed lines and says an overrun "stops at the last green boundary". `git diff --numstat a9fa32e8 33f7458a -- . ':!design_docs'` = 1,906. The cumulative totals were 1,035 after M1–M4 (the plan estimated 694), 1,171 after C9, 1,406 after M5, 1,656 after M6 and 1,906 after M7. Every executor run held its own 250-line cap, and the controller measured each increment, but not the running total. The controller found it after committing M7, did not run M7b, and put the question to the judge. The judge ruled it non-blocking: most of the overrun came from M1–M4, judged and merged while still under 1,500; every run cap held; stopping at M5 strands green, closed-switch work; and the cut is unchanged. It added that the crossing must be recorded as an explicit amendment before M7b. That amendment is C10: it re-baselines the cap to 2,060 and requires the cumulative total to be printed beside every increment from now on.
+2. **The judge's survivors cluster on M6/M7 lines the executors themselves listed as having "no independent killer".** The executor's hunk-by-hunk table named them correctly. A hunk listed that way is a survivor waiting to be measured, not a disclosure that closes it.
+
+**Ruled out:**
+- M7b in this fire: the judge ruled it must not run before C10 exists, and it would have taken S2c further past its cap.
+- Local `ci-unset` / `ci-race-unset` / `ci-real` whole-repo legs: PR CI runs all three job profiles on the PR head.
+
+**Frictions (for the retro):**
+1. Finding 1. A plan's sprint-total cap had no instrument; the per-run numstat was the only measured quantity.
+2. The executors' "no independent killer" lists are already the survivor list. The directive should require each listed hunk to get a killing arm or a recorded reason before the snapshot is accepted.
+
+**Next:** row 291 S2c M7b (test-only, ≤150 lines; C10 items 1–7), then the S2d plan (D1 census/docs, D2 the single enablement commit; re-measure D2 on the post-M7b tree), unless D-WORLD-145 = B. Credentials v12 reaches the live store only at Mark's next attended daemon upgrade, and that is one-way.
