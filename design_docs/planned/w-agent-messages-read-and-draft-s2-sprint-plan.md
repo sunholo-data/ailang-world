@@ -587,3 +587,50 @@ Own changed lines: **219** of the 250 cap (`git diff --numstat e5d5c606 75cb5c51
 - (b) S2f1 adds one fixture row carrying a synthetic six-line advisory preamble (no real paths) before each miss form. It asserts the same `MessageNotInGrantedInbox` result as without the preamble, plus a near-miss row whose preamble line is not the advisory, which stays generic.
 - (c) If the preamble can exceed the 4 KiB stderr cap, the diagnostic is dropped and the miss turns generic. S2f1 states the measured 707-byte size and asserts the indistinguishability witness under an overflowing stderr: an overflowed stderr is generic for absent, but a foreign row is refused before any stderr exists. So S2g's public refusal must map both to the same visible string, or the plan records why the oracle is acceptable.
 - (d) Sizing: S2e2 at 142 + 16 brings the running total to 1,475 by allocation. E34(b)'s cap amendment therefore stays due before S2f1, as E34 first said (S2e1 landed under the E36(c) trigger of 244). E37's rows are counted inside S2f1's allocation at that amendment.
+
+## S2e2 result and controller amendment E38 (iteration 516, the E34(b) cap amendment)
+
+S2e2 landed as one executor commit, `f897ce67`, on base `814c14e8` (`codex:gpt-6.2-sol`, 104,514 tokens, about 8 minutes). The controller committed it unchanged.
+
+- **Production (`host/connector/messages_read.go`):**
+  - The internal result is now the plan's full allowlist, in this fixed order: `id`, `to_inbox`, `from_agent_claimed`, `status`, `created_at`, `correlation_id`, `message_type`, `category`, `payload_bytes` and `title`. Read also has `payload`.
+  - `title` and the read `payload` are each a single-key `{"untrusted_text":…}` object, even when the field is empty or absent.
+  - `payload_bytes` is `len` of the decoded payload string. That is UTF-8 bytes, not runes, and it is computed before redaction. List rows carry `payload_bytes` but no `payload`.
+  - Every emitted string goes through `Redact` after the authority check and after the byte count. That covers the eight top-level strings and both `untrusted_text` values.
+  - Nothing else passes through: no `message_id`, `read_at`, `simhash`, raw `from_agent`, `inputs`, `embedding`, `envelope`, `github_*`, `parent_task_id`, `chain_id` or unknown key.
+- **E37 carry-forward decisions** (pinned by test rows):
+  - (1) Every allowlisted field is an optional JSON string. A present field of any other type, including `null`, makes the row malformed. A malformed read is `MessagesStoreUnavailable`. A malformed list row is dropped and counted while there is room to emit. A matching list row reached after the limit is full is not decoded beyond `to_inbox`, not emitted and not counted, whether it is malformed or not.
+  - (2) An absent `id` projects as `""`, unchanged from S2e1. This keeps every S2e1 row and drop count stable.
+- **Witnesses:**
+  - `TestMessagesOutputAllowlist` uses `fat_row.json`: the 12 measured keys plus `correlation_id` and the forbidden extras, with a multibyte payload of 5 bytes and 2 runes. It also has per-field non-string rows and the late malformed row.
+  - `TestMessagesBodiesWrappedUntrusted` uses `injection_body.json` and asserts one-key wrappers on read title, read payload and list title.
+  - `TestMessagesContentFieldsRedacted` (E18) puts a secret in payload, title, correlation_id and from_agent. It asserts the marker inside each wrapper and field, and that `payload_bytes` is the original length.
+  - `TestDefaultMessagesRunnerBoundsOverflow` (E36(a)) runs the production default runner through `Gateway.Call` against an absolute `/bin/sh` stand-in. The stand-in writes 4 MiB + 1 bytes and then runs `exec /bin/sleep 20`. The call must return `MessagesOutputTooLarge` in under 5 s with exactly one budget debit.
+  - The positive expected strings of nine S2e1 rows were migrated to the full projection. The executor's report lists them. No raw input, refusal row, error, drop count or limit changed.
+- **Own changed lines: 188** (`git diff --numstat 814c14e8 f897ce67`). `messages_read.go` is +52/−12, `messages_read_test.go` +94/−10, `ailang_messages_test.go` +18/−0, and the two fixtures +1 each. That is under the 250 checkpoint cap and 30 over the 158 allocation. **The running total is 1,505, which crosses the 1,500 sprint cap by 5.** The executor finished without trimming any witness, as directed, and reported `STATUS: CAP-EXCEEDED`.
+- **Executor mutants:** 18 mutants, all killed, with every restore SHA matching.
+  - Sole killers: M10-SIZE (redacted byte count), all four E18 skipped-`Redact` arms, LATE, E36-M18 and E36-M13.
+  - Overlapping killers: M10, M10-LIST-BODY, M10-CLAIM, M10-SIZE (runes), all three M12 arms, MALFORMED, and two diff-derived mutants (DROP-CATEGORY, OMIT-EMPTY-READ-PAYLOAD).
+- **Controller reproduction (outside the sandbox, `go test ./host/connector ./host/toolprobe`, each file restored byte-identical):**
+  - E36-M18 (`defaultMessagesRunner` on the unbounded `toolprobe.OutputEnv`) and E36-M13 (the overflow `cancel` dropped from `toolprobe.go`) each fail **only** `TestDefaultMessagesRunnerBoundsOverflow`. That meets E36(a)'s sole-killer requirement.
+  - Skipping `Redact` on the read payload fails only `TestMessagesContentFieldsRedacted`.
+
+**E38 (binding; the E34(b) cap amendment, judged in this iteration).**
+- (a) **The crossing.** E34(b) named S2f1 as the first crossing and required a judged amendment before any S2f executor. E36(c) and E37(d) kept that amendment before S2f1, because S2e1 landed at 219, under the 244 trigger. S2e2 then measured 188 against its 158 allocation, so **S2e2 is the first crossing** (1,317 + 188 = 1,505). This is the same shape as row 291's C10, where a checkpoint held its own cap and the sprint total did not.
+- (b) **Choice: option (i). The sprint cap is re-baselined from 1,500 to 2,470.** Every remaining number below is E33/E34's split allocation with margin, re-measured from this plan:
+
+  | Checkpoint | Allocation | Running total |
+  |---|---:|---:|
+  | S2f1 (135 + about 28 for E37 rows a–c) | 163 | 1,668 |
+  | S2f2 | 168 | 1,836 |
+  | S2g1 | 201 | 2,037 |
+  | S2g2 | 247 | 2,284 |
+  | S2h | 185 | 2,469 |
+
+  The 250 hard cap per checkpoint is unchanged. The stop rule applies again at 2,470: an executor stops and reports before a measured increment would take the running total above it. Each executor prints the running total.
+- (c) **Why not option (ii)** (move S2h into S3):
+  - It does not cure this crossing. The total is already 1,505 with or without S2h.
+  - It would only avoid a later crossing that (i) already covers. It would also add a plan round and a judge round for a docs-and-assistant checkpoint (168 trial lines, 185 allocated).
+  - S2h's real gate is D-WORLD-148 (E16), which binds whatever the cap is. That gate is unchanged, and S2h still waits for the ruling.
+- (d) **Why this is honest rather than a waiver.** Measured overshoot against allocation so far is S2a +15, S2c +173 (split), S2d1 +42, S2d2 +31, S2e1 −26 and S2e2 +30. The 2,470 figure carries only the per-half margin E33 already built in. The table leaves 1 line of slack, so a further crossing is likely, not merely plausible (judge r1 NB1). If one happens it is a new judged amendment, never a silent continuation. The per-checkpoint cap, the witnesses and the S1 content refusal (which lifts only in S2g) are all unchanged. The cap is a sizing control, not a safety property.
+- (e) **Judge round 1** (Agent `sonnet`, on `2b4636cc`): **PASS 90**, 0 blocking. It ran 31 mutations, 24 valid and all killed. It reproduced E36-M18 and E36-M13 each failing only `TestDefaultMessagesRunnerBoundsOverflow` across `host/connector` and `host/toolprobe`, confirmed the nine migrated rows changed only positive expected strings, and re-derived E38's numbers (188 own lines, 1,505, 2,469). It ruled option (i) correct. Its non-blocking findings NB1 (1 line of slack) and NB2 (S2h 168 vs 185) are folded into (c) and (d) above. NB3 (`payload_bytes` counts decoded bytes, so invalid UTF-8 becomes U+FFFD, 3 bytes each, which no test pins) goes to S2f1 beside the payload byte cap.
