@@ -1,8 +1,10 @@
 # Row 269 Phase 2a — UI Profile Proposal & Presets
 
-- **Status** r1 (iteration 521). Revised after the r0 pick-time quorum BLOCKED on §2.2 precedent
-  analysis and the credentials schema version (§10). Split from the parent under D-WORLD-141 = C; it
-  carries only the sections no reviewer objected to. Activation is out of scope (§3).
+- **Status** r2 (iteration 521). r1 answered the r0 pick-time block (§2.2 precedent analysis, credentials
+  schema version). The r1 re-quorum blocked on the Repos→V4 start handoff and the proposal-row data
+  source; r2 applies that reviewer's `proposed_fix` verbatim under the narrow-refinement carve-out (§10).
+  Split from the parent under D-WORLD-141 = C; it carries only the sections no reviewer objected to.
+  Activation is out of scope (§3).
 - **Provenance** Charter row 269, filed attended 2026-11-25. Parent:
   [`w-ui-profile-preset-onboarding.md`](w-ui-profile-preset-onboarding.md) r1. Measured at `fb4d1fde` (V01).
 - **Dependency** [Row 243 V4](w-world-address-bar-verbs-v4.md) §2–§3 and §5.1–§5.2 (operator
@@ -99,10 +101,11 @@ browser-to-runner listener.
   at 64 KiB, and rendered verbatim as escaped text including the final LF. The envelope signs its raw
   hash plus the review and change summary, with a 128 KiB cap on the canonical envelope. A submitted
   path string or a reserialized document is never proof.
-- The proof message is the SHA-256 of
-  `ASCII("world-onboarding-action/v1") || NUL || digest[32] || challenge[32] || expiryBE[8]`. Expiry
-  is whole Unix seconds, strictly after now and at most 600 s after issuance. The WebAuthn challenge
-  is the unpadded base64url SHA-256 of that message. Use an enrolled passkey with UV, exact RP and
+- The proof message is the raw byte string
+  `ASCII("world-onboarding-action/v1") || NUL || digest[32] || challenge[32] || expiryBE[8]`, where
+  `digest` is the SHA-256 of the canonical envelope bytes. Expiry is whole Unix seconds, strictly after
+  now and at most 600 s after issuance. The WebAuthn challenge is `base64url(SHA-256(message))`,
+  unpadded, matching §2.2.1. Use an enrolled passkey with UV, exact RP and
   origin, revocation checks and a monotonic nonzero counter. This schema accepts passkeys only. In one
   transaction, the daemon CASes the action from requested to confirmed and advances the passkey
   counter, as V4's confirmation CAS already does (V31).
@@ -235,6 +238,23 @@ picker. A request naming one anyway is refused, and no file is written.
   §2.3. Refuse invalid or reserved names, existing targets, and a profile that fails §2.4 at publish
   time. Before offering **Start episode**, observe the exact file receipt and the preset's
   availability in the V4 catalogue.
+- **Repos → V4 start handoff (exact).** Today the V4 start card is reached only from the `/surface`
+  bar: a typed `episode start <ep> --preset <p> --launch [--headless]` line goes to
+  `GET /surface/verb.json?q=…`, whose `review` outcome carries `argv`, `catalogueGeneration` and the
+  review text; the operator then enters a task of 1–8192 UTF-8 bytes without NUL, and the page POSTs
+  `{argv, operationId, catalogueGeneration, task}` to `/surface/operator-actions` (V33). `/surface`'s
+  query grammar admits only no keys or exactly one `brane` and one `at`; anything else is refused, and
+  Repos has no link into the bar today, only the terminal copy box (V33, V15). Of the reviewer's two
+  options (navigate to `/surface` with a strict preset prefill parsed by `app.js`, or extract a shared
+  start-card module), S5 takes the first, following the parent's preference for standalone Repos assets
+  over rewriting the shared app shell. **Start episode** navigates to `/surface?start-preset=<name>`.
+  S5 extends `parseAppQuery` with exactly this one alternative form: a single `start-preset` key whose
+  value matches the existing `PRESET_ID` pattern and is not `se-tools`; any other combination stays
+  refused. The page only prefills the bar with `episode start  --preset <name> --launch --headless`
+  (episode ID left empty for the operator), never submits, and the line then goes through the
+  unchanged `verb.json` classification, task entry (the V33 inline-task contract) and V4 passkey. The
+  prefill carries no authority: a mismatched or unknown preset is refused by `verb.json` exactly as a
+  typed line would be.
 - **Start uses V4 only.** "Start episode" opens the existing V4 start card
   (`episode start <ep> --preset <name> --launch --headless`, V18). V4 needs its own passkey, refuses a
   catalogue entry without a profile digest or a non-Codex agent (V12), and the start runs the daemon
@@ -248,8 +268,15 @@ picker. A request naming one anyway is refused, and no file is written.
 
 ### 2.6 Repos display of a proposal that is not yet active
 
+**Data source.** Today `readSurfaceProfiles` builds rows from the profiles directory alone and opens no
+credentials store (V17, V34). S3 extends `host/daemon/surface_onboarding.go` to left-join succeeded
+`profile-propose` receipts from `credentials.db` (read-only open, keyed by destination directory
+identity and basename) onto the scanned `proposed` rows. A proposal created by terminal `profile init`
+has no receipt row; it renders with an explicit **terminal proposal (no UI receipt)** marker instead of
+empty receipt fields.
+
 A `proposed` row shows the project, raw SHA, canonical checkout, and the receipt's action ID and
-time. It has an **inert** badge and no Start, Preset or Activate control. Below the badge, the
+time (or the terminal marker). It has an **inert** badge and no Start, Preset or Activate control. Below the badge, the
 attended activation instruction from §3.2 appears as escaped text in a non-interactive `<pre>`. It
 is never a button, link, clipboard action or bar prefill. Once a file is active on disk, the row
 reads "active, not loaded by this daemon" until health shows the project with the same digest
@@ -432,7 +459,16 @@ credentials store and the approval judge with these sprints:
 | `host/daemon/daemon.go:1313–1314` (allowance routes) | route table where `/surface/onboarding-actions` registers | S2, S3 |
 | `host/store/allowances.go`, `allowance_schema.sql`, `host/store/credentials.go` | credentials migration chain and version | S2 |
 | `host/authority/judge.go`, `host/approval/passkey_assert.go` | passkey judging that onboarding must **not** route through | S2 (O03 cross-kind arms) |
-| `host/surfacepage/repos/repos.js` (`grantAllowanceWithPasskey`, `revokeAllowance`) | Repos page | S3, S5 (new sections only) | The local worktree scan found S1-file deltas only in stale
+| `host/surfacepage/repos/repos.js` (`grantAllowanceWithPasskey`, `revokeAllowance`) | Repos page | S3, S5 (new sections only) |
+
+Two more files carry this doc's own later changes:
+
+| File | Change | Sprint |
+|---|---|---|
+| `host/daemon/surface_onboarding.go` | Left-join succeeded `profile-propose` receipts from `credentials.db` onto scanned `proposed` rows; terminal proposals get the "terminal proposal (no UI receipt)" marker (§2.6, V34). | S3 |
+| `host/surfacepage/app/app.js` | `parseAppQuery` admits exactly one extra form, `?start-preset=<PRESET_ID>`, which prefills the bar and never submits (§2.5, V33). Shared app shell: one function plus the prefill call site. | S5 |
+
+The local worktree scan found S1-file deltas only in stale
 `docs/QUICKSTART.md` branches (V24). Before routing each sprint, the controller must check open PRs
 and active worktree diffs against these tables.
 
@@ -496,9 +532,14 @@ All commands ran in this worktree at `fb4d1fde`. Each Observed entry is an excer
 | V30 | `nl -ba host/surfacepage/repos/repos.js \| sed -n '66,71p'`; `grep -n 'func MessageHash' -A2 host/approval/request.go`; `grep -n 'MessagePrefix =\|AllowancePrefix =\|OperatorActionPrefix ' host/approval/*.go \| grep -v _test`; `grep -n 'MessageHash(in.Admit' host/approval/passkey_assert.go` | `repos.js:66 new Uint8Array(90)`, `:67 msg.set(new TextEncoder().encode('world-approval/v1'), 0)`, `:71 crypto.subtle.digest('SHA-256', msg)`. `request.go:225 func MessageHash` → `SignedMessage`; `request.go:26 MessagePrefix = "world-approval/v1"`; `allowance.go:29 AllowancePrefix = "world-allowance/v1"` (used by `AllowanceMessage`, called only from the SSHSIG verifier at `:251`); `operator_action.go:29 OperatorActionPrefix = "world-operator-action/v1"`; `passkey_assert.go:40 h, hErr := MessageHash(in.Admit.StoredDigest, in.Challenge, in.Admit.ExpiresAt)`. |
 | V31 | `for f in host/store/allowances.go host/store/operator_cas.go; do echo $f $(grep -c 'usePasskey(' $f); done`; `grep -n 'usePasskey(' host/store/operator_cas.go`; `grep -n 'OperatorActionMessageHash' host/approval/operator_signed.go` | `allowances.go 0`; `operator_cas.go 1` (positive control): `:100 if err := usePasskey(ctx, tx, binding.Name, PasskeyUse{CredentialID: id, SignCount: int64(count)})`. `operator_signed.go:120 h, hErr := OperatorActionMessageHash(d, challenge, expiry)`. |
 | V32 | `grep -n 'pending >= 16' host/store/operator_actions.go` | `:206 case pending >= 16:` |
+| V33 | `sed -n '2726,2733p;3393,3405p;3430,3445p;3469,3470p;3492p' host/surfacepage/app/app.js`; `grep -n -i 'prefill\|episode start' host/surfacepage/repos/repos.js` | `:2726` "parseAppQuery is /surface's query grammar: none ({}), or exactly one brane and one at; else null". `:3393 OPERATOR_PATH = '/surface/operator-actions'`; `:3396 PRESET_ID = /^[a-z0-9][a-z0-9-]{0,50}…/`; `:3398–3399 taskValid`: string, length > 0, no `\0`, ≤ 8192 UTF-8 bytes. `:3434 request = { argv: panel.argv, operationId, catalogueGeneration: panel.catalogueGeneration, task }`; `:3443 io.fetch(OPERATOR_PATH, {method: 'POST', … credentials: 'omit' …})`. `:3469–3470` a `review` outcome yields `{argv, catalogueGeneration, body: b.text}` after `reviewValid`. `:3492 io.fetch('/surface/verb.json?q=' + encodeURIComponent(raw), …)`. `repos.js`: no `prefill` match; only `:173` the copy-box `episode start` text (control: the grep matches). (Controller-measured, r2.) |
+| V34 | `grep -n 'type surfaceProfileEntry' -A9 host/daemon/surface_onboarding.go`; `grep -c 'Credentials\|credentialsPath\|OpenCredentials' host/daemon/surface_onboarding.go`; control `grep -c OpenCredentials host/daemon/surface_allowances.go` | `:27–36 surfaceProfileEntry{Project, State, ProbeStatus, ExcludeReason, Root, Commands, Digest, Error}` — no receipt fields. Credentials references in `surface_onboarding.go`: `0`; control in `surface_allowances.go`: `3`. `:64 func (d *Daemon) readSurfaceProfiles()` scans the directory only. (Controller-measured, r2.) |
+| V35 | `sed -n '345,354p;359,363p;583,597p' cmd/ailang-worldd/profile_init.go` | `:345 func marshalProposal` uses `json.NewEncoder`, `SetEscapeHTML(false)`, `SetIndent("", " ")`, `enc.Encode(p)` (Encode appends the final LF). `:363 os.OpenFile(path, os.O_WRONLY\|os.O_CREATE\|os.O_EXCL, 0o644)`. `:583 goBin, err := exec.LookPath("go")`; `:587 toolprobe.Output(ctx, goBin, rootAbs, "env", "GOROOT", "GOMODCACHE", "GOVERSION")`; `:593` refuses output that is not three lines. The preview reuses `marshalProposal` and replaces the `go env` child with the operator-pinned facts (§2.1). (Controller-measured, r2.) |
 
 ## 10. Quorum log
 
 | Round | Doc | Author | Seats | Verdicts | Where the objections landed |
 |---|---|---|---|---|---|
 | r0 pick-time (2026-12-12T10:20:27Z) | r0, 423 lines | `claude:claude-opus-5-5` | oc-glm-5-4, oc-kimi-k3-1-pro, codex:gpt-6.3-astra all ABSENT (unreachable ×2, quota); reserve gemini-4-neon | gemini-4-neon reject; controller pass; $0.0546 | §2.2 had no precedent analysis of #854's existing Repos passkey ceremony, and #854's backend was missing from the collision surface. P6/V11 cited the wrong credentials schema version (10, not 13). r1 adds §2.2.1, §2.2.2 and P12, fixes P6/V11, adds V25–V32 and the cross-kind arms in O03 and O13. |
+| r1 re-quorum (2026-12-12T10:27:57Z) | r1, 504 lines | `claude:claude-opus-5-5` | same seats, same three ABSENT (unreachable ×2, quota); reserve gemini-4-neon | gemini-4-neon reject; controller pass; $0.0647 | New surfaces, not r0's: the Repos→V4 start-card handoff was unverified (V18 read only `reviewValid`; `app.js` missing from §7), and §2.6's receipt fields had no data source (`surface_onboarding.go` scans disk only; missing from §7; terminal proposals unspecified). The reviewer's `proposed_fix` is concrete and does not dispute the design direction. |
+| r2 (controller, narrow-refinement carve-out) | r2 | controller applies the r1 reviewer's `proposed_fix` text | — (no further quorum round: the protocol allows one revision and one re-quorum) | — | Applied verbatim: V33–V35 (measured by the controller at `fb4d1fde`); §2.5 names the exact handoff and takes the reviewer's first option (`/surface?start-preset=` prefill parsed by `app.js`); §2.6 left-joins receipts and marks terminal proposals; §7 adds `app.js` (S5) and `surface_onboarding.go` (S3); §2.2's proof message is the raw byte string with challenge `base64url(SHA-256(message))`. |
