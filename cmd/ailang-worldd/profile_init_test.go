@@ -170,7 +170,8 @@ func TestProfileInitGoRepo(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"mv " + file + " " + filepath.Join(dir, "go-fixture.json"), "It is NOT active",
-		"Makefile targets (listed only; no command is proposed from them): build, test", "serve validates and probes it at startup"} {
+		"Makefile targets (listed only; no command is proposed from them): build, test", "serve validates and probes it at startup",
+		"go: go env in the root gave GOROOT "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}

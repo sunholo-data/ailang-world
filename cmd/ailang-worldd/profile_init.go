@@ -298,13 +298,9 @@ func runProfileInit(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	data, err := marshalProposal(p)
+	data, parsed, err := proposalBytes(p)
 	if err != nil {
-		return fail("%v", err)
-	}
-	parsed, err := broker.ParseExecProfile(data)
-	if err != nil {
-		return fail("the proposal does not pass the profile parser, so nothing was written: %v", err)
+		return fail("%v, so nothing was written", err)
 	}
 	if err := writeProposalOnce(outPath, data); err != nil {
 		return fail("%v", err)
@@ -340,6 +336,20 @@ func realpathOrSelf(p string) string {
 		return real
 	}
 	return p
+}
+
+// proposalBytes is the one serialise-and-parse path: init writes these bytes
+// and the preview generator reuses them.
+func proposalBytes(p initProposal) ([]byte, *broker.ExecProfile, error) {
+	data, err := marshalProposal(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	parsed, err := broker.ParseExecProfile(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the proposal does not pass the profile parser: %v", err)
+	}
+	return data, parsed, nil
 }
 
 func marshalProposal(p initProposal) ([]byte, error) {
@@ -393,22 +403,28 @@ func proposeProfile(ctx context.Context, repoAbs, project string) (initProposal,
 			repoAbs, joinNotes(notes))
 	}
 	home, _ := os.UserHomeDir()
+	return assembleProposal(project, root, found, notes, func(d initDetected) (initResolved, error) {
+		switch d.kind {
+		case initKindGo:
+			return resolveInitGo(ctx, rootAbs)
+		case initKindPython:
+			return resolveInitPython(ctx, repoAbs, rootAbs)
+		case initKindNode:
+			return resolveInitNode(home)
+		}
+		return resolveInitAilang(home)
+	})
+}
+
+// assembleProposal resolves each detected toolchain and builds the proposal:
+// init resolves through the repo's own tools, the preview generator from pinned facts.
+func assembleProposal(project, root string, found []initDetected, notes []string,
+	resolve func(initDetected) (initResolved, error)) (initProposal, []string, error) {
 	p := initProposal{Profile: broker.ExecProfileVersion, Project: project, Root: root, Env: map[string]string{},
 		Caches: map[string]initCache{}, TimeoutMS: broker.ExecMaxTimeoutMS, Commands: map[string]initCommand{}}
 	var lines, skipped []string
 	for _, d := range found {
-		var r initResolved
-		var err error
-		switch d.kind {
-		case initKindGo:
-			r, err = resolveInitGo(ctx, rootAbs)
-		case initKindPython:
-			r, err = resolveInitPython(ctx, repoAbs, rootAbs)
-		case initKindNode:
-			r, err = resolveInitNode(home)
-		case initKindAilang:
-			r, err = resolveInitAilang(home)
-		}
+		r, err := resolve(d)
 		if err != nil {
 			skipped = append(skipped, fmt.Sprintf("skipped %s (%s): %v", strings.Join(d.commands, ", "), strings.Join(d.markers, " + "), err))
 			continue
@@ -596,17 +612,22 @@ func resolveInitGo(ctx context.Context, rootAbs string) (initResolved, error) {
 	if !filepath.IsAbs(goroot) || !filepath.IsAbs(modcache) || !strings.HasPrefix(version, "go") {
 		return initResolved{}, fmt.Errorf("%s env printed GOROOT %q, GOMODCACHE %q, GOVERSION %q", goBin, goroot, modcache, version)
 	}
-	goroot, modcache = filepath.Clean(goroot), filepath.Clean(modcache)
+	return goResolved(filepath.Clean(goroot), filepath.Clean(modcache), version, "go env in the root gave"), nil
+}
+
+// goResolved is the Go toolchain's share of a proposal, from GOROOT, GOMODCACHE
+// and GOVERSION: go env's answer for init, the operator's pinned facts for the preview generator.
+func goResolved(goroot, modcache, version, source string) initResolved {
 	r := initResolved{path: []string{filepath.Join(goroot, "bin")},
 		env: map[string]string{"GOFLAGS": "-mod=readonly", "GOPROXY": "off", "GOTOOLCHAIN": version,
 			"GOTELEMETRY": "off", "GOMODCACHE": modcache},
 		readRoots: []string{modcache}, caches: map[string]initCache{"GOCACHE": {}}, probe: []string{"go", "version"},
-		note: fmt.Sprintf("go: go env in the root gave GOROOT %s, GOMODCACHE %s, GOVERSION %s; GOCACHE starts empty "+
-			"(give it a seed to warm the first build)", goroot, modcache, version)}
+		note: fmt.Sprintf("go: %s GOROOT %s, GOMODCACHE %s, GOVERSION %s; GOCACHE starts empty "+
+			"(give it a seed to warm the first build)", source, goroot, modcache, version)}
 	if !pathInsideOrEqual(goroot, modcache) {
 		r.readRoots = append(r.readRoots, goroot)
 	}
-	return r, nil
+	return r
 }
 
 // resolveInitPython finds the interpreter the commands' .venv/bin/python
