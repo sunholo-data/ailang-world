@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 524 | 2026-12-12 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1b LANDED (PR #984): the shared seam (`proposalBytes`, `assembleProposal`, `goResolved`) and t... |
 | 523 | 2026-12-12 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1a LANDED (PR #982): the onboarding refusal law (`onboarding.ail` `previewSizeOk` + `goPreview... |
 | 522 | 2026-12-12 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1 sprint plan LANDED (PR #980): exact-byte Go `profile preview` in four checkpoints S1a–S1d (≈... |
 | 521 | 2026-12-12 | row 269 `w-ui-profile-preset-onboarding` Phase 2 split under D-WORLD-141 = C (PR #978): new Phase 2a design `w-ui-profile-propose-and-presets` r0→r... |
