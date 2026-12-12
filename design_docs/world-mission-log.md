@@ -9,57 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 504 — 2026-12-09 — row 273 `w-agent-messages-read-and-draft` S1 sprint plan landed (PR #932): S1a checked laws + drift test + flags-first peek argv seam, S1b admission cut + draft validation; J1–J3, J5, J6 discharged; judge sonnet PASS 81, 0 blocking, amendments E1–E6 split S1b into S1b1/S1b2 [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) now has an executable S1 plan; the next fire can run S1a.
-
-**Pick:** row 273 Phase 3 S1 sprint plan, 503's **Next** (D-WORLD-142 = A). The refill tranche orders it after 291 D1/D1b (done; D2 attended) and 151 (parked on D-WORLD-146).
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 1 OPEN on arrival (D-WORLD-146).
-- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. Directives: #845 had 0 allowlisted of 16 comments (watermark absent, so read whole). Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4). `mission-world` inbox: 0 unread.
-- **Gate 1:** local dev `5086841e` was 4 commits behind origin/dev `587c2936` (503's own design and record merges), so state was read from origin. All 14 skill files in both the resolved symlink copy and the pin copy match `sunholo-data/ailang` origin/dev. No open PRs. Dev CI on `587c2936`: 4 checks, all success.
-- **Orphan traces:** none. No plan file for S1 on origin, no PR matching the doc, mission slots clean.
-
-**Routing evidence:** base=`587c2936d921c84918a23f2df76f464cc86ba72d`@2026-12-09T14:09:57Z (Gate 1 = Gate 3 snap, no drift)
-- **Resolver:** planner `agent-tool opus fail-closed:no-doc`; `derive-planner-lane.sh` printed "design document is missing or unreadable" because it resolved the doc against the stale main checkout, where #930 had not landed. The role's pin is `codex:gpt-6.2-sol`, so per role-spawn-routing §2 rule (a) the controller routed straight to the pin. Evaluator `agent-tool sonnet declared:alias-pin`. Executor `recipe codex:gpt-6.2-sol declared:provider-pin` (not spawned: this fire's deliverable is the plan).
-- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1`, detached at `587c2936` (origin/dev, not the stale local HEAD, so the design doc was visible). Probe rc 0 (`ok`). Directive `/tmp/codex_planner_directive_iter504.txt` (≥200 B asserted, stdin closed, `GOCACHE`/`GOMODCACHE` exported, scratch `--add-dir`). rc 0, ≈25 min, **256,548 tok**, `PLAN_STATUS: FINAL`. Only the two plan files changed in the slot.
-- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `587c2936` with the plan files copied in: 91,560 tok, 22 tool calls, 141 s. **PASS 81**, 0 blocking. generator ≠ judge: cross-vendor.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` 256,548 · evaluator Agent `sonnet` 91,560.
-- **Metered:** $0. Codex 47.0% used of 84.2% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 14:11Z).
-- The operator's standing request was met: the planner and the evaluator both ran on their resolved lanes; no designer was needed (the r2 design landed at 503) and no executor (nothing to execute until the plan lands).
-
-**The plan (PR #932, `b9500517`):** `design_docs/planned/w-agent-messages-read-and-draft-s1-sprint-plan.md` + `sprint_w-agent-messages-read-and-draft-s1.json`.
-- **S1a (≈219):** `messagesauthority.ail` S1 subset (6 laws, 56 lines; the trial sketch measured on rc.5: `check` clean, `verify` 5 verified + 1 without contracts, `test` 41/41), Go mirrors in `host/connector/messages_law.go`, a drift test that parses the sketch (decisionpacket pattern), the pure `readMessageArgv` seam (`messages read --peek --json <id>`), `verify_ail.sh` and `semantic-laws.json` wiring.
-- **S1b (≈224 as planned; now S1b1 + S1b2):** content reads refused before debit and runner until S2, `ack_message` refused, `send_message` only as a draft (dispatcher arm deleted), config-load `ModeAdmitted` guard (the `gh-read` precedent), `DraftArgAllowed`/`DraftSizeOk`/`CorrelationOk`, host stamp `world:<ep>`, world-assistant README and heartbeat text.
-- **Judge findings from 503:** J1 pure argv seam tested directly plus a content-tool refusal witness; J2 the connector JSON stays byte-identical, README and heartbeat change, the S1b commit names the loss until S2; J3 `messagesRefusal` and its five two-facts-failing rows move to S2, which owns that law (the swap mutant gives `test` 98/99 there); J5 correlation counts 128 code points (65 `é` = 130 bytes passes); J6 the guarantee is scoped to the built-in connector (local inventory: 12 exec profiles, 44 commands, 0 `messages send`; `Ailang.Run` argv fixed at `handlers_ailang_run.go:621`; `Ailang.CLI` 20 ops at `cli.ail:104`).
-- **Planner findings:** the starter connector JSON declares tool modes while grants come from the session binding (`host/daemon/connectors.go:92–100`); the shipped `app.json` and 20 sampled presets carry 0 `Mcp.Call` grants; the current list clamp is 1/100 (`ailang_messages.go:48`), and S2 owns the 1/50 default-20 law; `CLAUDE.md:25` and `scripts/verify_go.sh:12` still name v0.64.1.
-
-**Judge (sonnet, round 1): PASS 81** (coverage 23/25, J-discharge 22/25, feasibility 11/20, gates 16/20, honesty 9/10). Verified first-party: the trial sketch counts, the J3 swap (12 verified, 98/1), 14 `--- PASS` on the five existing connector tests, the J6 citations (12 profiles, 44 commands, 0 `messages`), the decisionpacket wiring (42 `LEG1_MODULES`, 26 bindings), and the CI matrix (`ci.yml:583` is the only `WORLD_TOOL_AILANG_BIN` export). Non-blocking: S1b's 122-line test allotment for seven new tests plus the 136-line rewrite is not credible (expects 300–400); no CI leg runs the sketch's inline tests; typed errors had no budgeted home; "default" profiles are operator-local, not repo defaults.
-- **Controller amendments E1–E6 (binding, in the plan and the JSON):** E1 S1b splits into S1b1 (admission cut + its four witnesses) and S1b2 (draft validation + stamp + J2 text), each ≤250, sprint cap 450 → 700; E2 typed errors live in `ailang_messages.go`; E3 add a `verify_ail.sh` Leg 2i or stop calling the inline rows a CI gate; E4 an invalid-UTF-8 or combining-character correlation row; E5 sole-killer claims reported as observed; E6 the controller's outside base legs (below).
-
-**Controller base legs, outside the sandbox (E6),** planner runner `outside-s1.sh` (sha256 `03aba04b…`), `bounded.py` `63656c4d…`, rc.5 pin, isolated state per leg, base slot `base-1` at `587c2936`:
-- `whole` rc 0: 9,727 PASS / 91 SKIP / 0 FAIL in 1,223 s (`-timeout 12m -p 2`).
-- `broker` rc 1: 1,527 PASS / 22 SKIP / 1 FAIL in 305 s. The failure is `TestExecLongTimeoutKillsProcessGroup` (`exec_long_test.go:425`: "process group … is still non-empty after 2s"), run while the judge's Go tests shared the rig. The same package passed inside `whole`, and the test alone with `-count=5` passed 5/5 (rc 0). **New load flake, instance 1** (0 prior mentions in charter, log or archive); S1 does not touch `host/broker`.
-- `flake-net6` rc 0 (2 PASS); `flake-commit` rc 0 (5 PASS).
-
-**Gate 3b:** PR #932 CI on head `b9500517`: 4/4 green at attempt 1. `MERGEABLE CLEAN`, dev unmoved since `587c2936`; merged `--match-head-commit` → `e87be4d1`. **Dev CI on `e87be4d1`:** attempt 1 went 3/4: `go host build + test gate` failed on row 259's `TestSeedRestartIgnoresASurvivingOldCopy/survivor` (`exec_seed_test.go:656`, "the old staging dir survived the restart"; row 259 numbers 7 instances in its first list and records further reds under iterations 439 and 456; this is another, on a docs-only merge; job 148396922173 log lines 1197–1199, fetched with `gh api --allow-escape-sequences`). `gh run rerun 48330380035 --failed` → attempt 2 4/4 green. LANDED (the plan).
-
-**Follow-through (record judge):** Agent `sonnet`, read-only, on `f114d5bf`: **ACCURATE WITH CORRECTIONS 90**, 0 blocking. It verified PR #932's head/merge SHAs, run 48330380035's attempts (3/4 then 4/4), every base-leg count, the 0 prior mentions of the new broker flake, the planner's 256,548 tokens and the byte-identical STATUS 501 rotation. Nit 1 (applied): the row 259 wording understated the charter's instance list. Nit 2 (not applied): it could not find the failing test in the job log; its `gh api …/logs` fetch omitted `--allow-escape-sequences`, so `gh` refused the log, which is the Gate 1 log-reader trap. The controller's fetch with the flag shows the failure at lines 1197–1199.
-
-**Ruled out:**
-- A designer run: the r2 design landed at 503 and was judged; the plan needed no design change.
-- Re-planning J3 into S1: `messagesRefusal` is not in design §9's S1 law list, so its ordering rows belong with it in S2. The judge agreed the deferral is honest.
-- Treating the `broker` leg red as a base regression: `whole` ran the same package green and the test passes alone 5/5.
-
-**Frictions:**
-1. `derive-planner-lane.sh` resolves the doc against the stale main checkout (local dev behind origin), so it reports "missing or unreadable" for a doc that is on origin. Same class as role-spawn-routing §2's third arm; routed to the pin per rule (a).
-2. The planner's S1b test budget (122 lines) was the plan's weakest number; the judge caught it from the existing test style (~10 lines per case). Planners size new test files from trial code but size rewrites of existing tests by guess.
-
-**Process fix:** none.
-
-**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
-
-**Next:** row 273 Phase 3 **S1a** (executor `codex:gpt-6.2-sol`, one 30-minute run, E1–E6 applied), then S1b1 and S1b2. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146.
-
 ## 505 — 2026-12-09 — row 273 `w-agent-messages-read-and-draft` S1a LANDED (PR #934): `messagesauthority.ail` six laws with five Z3 contracts, Go mirrors with a 37-row parsed drift test, flags-first `messages read --peek --json <id>` seam, verify_ail Leg 2i; controller census fix for verifygate's module pins; judges sonnet PASS 90 (r1) and PASS 88 (r2, the controller's delta), 0 blocking [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) has its first code checkpoint. The connector now reads with `--peek`, so a granted read no longer marks a message read, and the S1 laws are checked in `.ail` and mirrored in Go. S1b1 (the admission cut) is next.
@@ -1659,3 +1608,83 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Bar-moving check (Gate 5 2c):** the last three landings (521 row 269 split, 522 S1 plan, 523 S1a) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (20 rows, all tagged, window 504–523; the attended-only rule holds).
 
 **Next:** row 269 Phase 2a **S1b executor run** (shared seam `proposalBytes`/`assembleProposal`/`goResolved` + exact-byte O01 core, 232 of 250; E5 says to move the parser row to S1d if it measures over), then S1c, S1d (E1–E4, E11). Row 273 S2h waits on **D-WORLD-148**. Then the Phase 2b activation design (measure A first), sized from a trial. Row 151 waits on D-WORLD-146. Hygiene rows 304, 303, 265/266, 297–299, 301, 302 under rule (d); row 300 needs a measurement first.
+
+## 524 — 2026-12-12 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1b LANDED (PR #984): the shared seam (`proposalBytes`, `assembleProposal`, `goResolved`) and the generator core (`previewGoProposal`, `TestProfilePreview` O01 core through a direct call) in 215 of 250 lines; judge Agent `opus` PASS 93, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S1 is 2 of 4 checkpoints done (451 of the sprint's 1,000-line cap). Preview's bytes now come from the same builder `profile init` uses, and a test proves they equal real init's file byte for byte. The command arrives in S1c, and its checks in S1d.
+
+**Pick:** row 269 Phase 2a S1b, which was 523's **Next** (row 273 S2h still waits on D-WORLD-148).
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 134 rows valid, 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`, billing CLEAN, kill switch (`mission-world.disabled`) absent. Directives: #845 had 0 allowlisted comments of 43 (issue-scoped watermark absent, whole issue read). Step 6a: 0 crash notices; **1 transcript-scan notice** on #845 (in window, fire `world-1797098934-59409`, i.e. iteration 523; key names only in the private controlplane notice). `mission-world` inbox: 0 unread. No rotation due (#845 created Monday 2026-12-07, 43 comments).
+- **Gate 1:** local dev `2c0291d7` was 5 commits behind origin/dev `cbb825cc` (523's two merges), so mission state was read from origin. No open PRs. Dev CI on `cbb825cc`: 4 checks, all success. The running skill is the resolved symlink target in the ailang checkout, read directly.
+- **Already-landed check:** `git log origin/dev --grep=S1b` showed only row 273's 507 S1b and this plan's own commits. **Orphan traces:** none. Every mission slot held 523's landed work, with no tracked changes.
+- **Reality check (controller, at `cbb825cc`):** `previewGoProposal|assembleProposal|proposalBytes|goResolved|pinnedGo` had 0 hits in `cmd/ailang-worldd/`; the control `goPreviewRefusal` had 13. The base's non-docs code is byte-identical to S1a's commit `b0808e8b` (`git diff b0808e8b cbb825cc -- . ':!design_docs'` = 0 lines), on which 523's whole-package legs were green.
+
+**Routing evidence:** base=`cbb825cc705ceb48cd692739a03c73099a5dc868`@2026-12-12T22:09:57Z (Gate 1; the Gate 3 snap was identical, so no drift); Gate 3b target `fa2ba187fae5ea1a9ecf9de23f2e3b92e97356bd`@2026-12-12T22:48:56Z (this iteration's own merge); Gate 4 base=`fa2ba187fae5ea1a9ecf9de23f2e3b92e97356bd`@2026-12-12T22:49:04Z.
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`, **but `openrouter` is in `MISSION_OVER_RATION` this fire** (`codex openrouter google`; it was `codex google` at 523). The next `MISSION_EVALUATOR_FALLBACK` entry, `claude:claude-sonnet-5-5`, is the executor's own model, so the judge went to the next one: **Agent `opus`**. There was no designer (design r2 quorum-reviewed at 521) and no planner (plan landed at 522).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`), slot `exec-1` on `sprint/world-iter524-row269-s1b` at `cbb825cc`, bounded at 1,800 s. Result: rc 0, 231 s, 20 turns. Tokens: 32 in + 70,869 cache-create + 955,956 cache-read + 17,427 out (2,191 thinking). Subscription, so $0 metered. `STATUS: DONE`, no git writes, and `.snap/S1b/` was byte-identical to the tree (`cmp` ×4).
+- **Evaluator:** Agent `opus` (`general-purpose`, foreground), own slot `judge-1` at `3f2d1ca1`: 577 s, 35 tool uses, 110,323 tokens. It restored its tree (`git diff --quiet` rc 0, porcelain empty). The harness blocked it from writing `.judge/REPORT.md`, so the controller saved its report to `~/.ailang/state/world-iter524/judge-REPORT.md`. Its mutant driver and per-mutant logs are in `/tmp/claude/`, and the controller read `mut-batch1.txt`/`mut-batch2.txt` (41 lines) against its summary before trusting it.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,044,284 · evaluator Agent `opus` 110,323.
+- **Metered:** $0. Budget $5.
+- **Operator's standing request met:** every role ran on the lane the routing table resolved. The executor used its `recipe` lane, so the Agent tool was not a valid path for it; the judge used the Agent tool (opus) after the resolver's reroute target was found over ration. The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`, a different model (same vendor, because the only other-vendor entry was over ration). No role failed to spawn.
+
+**What landed (PR #984; commits `3f2d1ca1` S1b, `7d71b916` plan E12; merge `fa2ba187`):**
+- `cmd/ailang-worldd/profile_init.go` (+42/−21): `proposalBytes` (marshal + `ParseExecProfile`), `assembleProposal` (the toolchain loop, with the resolver passed as a closure) and `goResolved` (the Go `initResolved` literal plus a `source` string for the note). Init's call sites use them. Init's parse-failure wording is re-ordered to the trial's form.
+- `cmd/ailang-worldd/profile_init_test.go` (+2/−1): `TestProfileInitGoRepo` pins `"go: go env in the root gave GOROOT "` (M38 witness).
+- `cmd/ailang-worldd/profile_preview.go` (+49/−4): `pinnedGo`, `previewRefusal`, `previewCheck`/`newPreviewCheck`/`refuse`, and `previewGoProposal`, which assembles and parses through init's builder. A failure is refused `unrepresentable` through `goPreviewRefusal`. The header says what S1b ships and that the command and its checks arrive in S1c–S1d.
+- `cmd/ailang-worldd/profile_preview_test.go` (+95/−1): `previewFix`/`newPreviewFix`/`invocations` and `TestProfilePreview`. It asserts:
+  - the expected bytes come from real init, and the counter reads 1, then 0;
+  - preview equals init's file and ends in `}\n`;
+  - the shared builder's bytes are equal too;
+  - init's file is still equal when `go env` prints unclean paths;
+  - a go-root containing `:` gives `unrepresentable`.
+
+  The executor also removed a dangling trailing comment that S1a had left, which named the S1c quickstart test.
+- Plan: section "S1b execution findings and amendment E12".
+- Numstat: 63 + 3 + 53 + 96 = **215** own changed lines (cap 250, estimate 232). Sprint running total 451 of 1,000.
+
+**Gates (executor, then controller outside any sandbox).**
+- **Executor fast gate:** both `onboarding_gate` runs printed `true`. `^TestProfileInit` showed 10 top-level PASS, 18 PASS in all, 0 FAIL. fmt, vet, linux vet and the compile fence were clean. No-exec-site found 0 hits (control 2). Broker guard 41 PASS; context roots PASS.
+- **Base legs** on a pristine `base` slot at `cbb825cc` (rule 3e), all rc 0: profileinit 18, broker-guard 41, context-roots, no-exec-site, boundary, fmt, vet, vet-linux, compile.
+- **Controller legs** (runner `~/.ailang/state/world-iter524/run-scratch/outside-s1.sh`, re-pinned to base `cbb825cc`, with `profile_init_test.go` added to its fmt list) on `3f2d1ca1` at load 4–6, all rc 0:
+  - named-s1b (2 PASS) and profileinit (18 PASS)
+  - broker-guard (41 PASS) and context-roots
+  - no-exec-site, boundary, fmt, vet, vet-linux, compile
+  - whole `cmd/ailang-worldd`: `ok … 438.055s`, 0 FAIL
+
+**Mutants.**
+- **Executor** (on a scratch copy; control 20/0): M34 (4 killers), M35, M36, M37, M38, M19 and M17 were all killed, and each sole killer was as the plan said. The null mutant M28 survived. Its diff-anchored extras D2–D5 and D7–D10 were killed. D1 survived (the preview note's source string, which is discarded) and so did D6 (init's parse-failure suffix, which nothing pins).
+- **Judge**, in its own slot: 41 instruments (control 20/0). All seven plan mutants died with the executor's counts, M01 died on the counter, and the null mutant survived. The guards are load-bearing: the byte compare is M19's only killer, and the `}\n` check is the only killer of a trimmed LF.
+- **Judge survivors:**
+  - **J16:** `refuse` hard-codes `unrepresentable` and survives, because S1b has one refusal path.
+  - **J26:** `previewGoProposal` ignores its `project` argument and survives, because every success path uses `go-fixture`.
+  - **J07–J09:** changing `GOPROXY`, or dropping `GOFLAGS`/`GOTELEMETRY`, survives.
+  - Equivalent in S1b: J13, J15, J20 (D6), J21 (D1).
+
+**Judge (Agent `opus`): PASS 93, 0 blocking.** Fidelity 23/25, gates 15/15, mutation 26/30, size/census 15/15, honesty 14/15. It built base and head `profile init` binaries and ran them on five fixtures. Bytes, stdout and exit codes were identical, except for the parse-failure stderr wording. Claims audit: the executor placed the quickstart test in S1d (the plan says S1c) and did not mention J16 or J26. Every other number matched.
+
+**Controller check of the judge.** The findings were reproduced on scratch copies before acting on any of them (`~/.ailang/state/world-iter524/ctl-scratch/repro.sh`; head control 20/0; restores proved with `cmp`):
+- **J26 reproduced** (`assembleProposal(project,` → `assembleProposal("go-fixture",`): 20/0, survives → **E12(a)** binds S1c to a second-project success comparison against real init.
+- **J16 reproduced** (`goPreviewRefusal(c.f)` → `previewUnrepresentable` in `refuse`): 20/0, survives → **E12(b)** binds S1c to observe it killed by the argument rows (E11's class-string assertions).
+- **J07 reproduced at head AND base** (`"GOPROXY": "off"` → `"direct"`): 20/0 at head, 19/0 at base. It predates S1 → **row 305** `w-profile-init-go-env-pins` (hygiene).
+- **M37's killer nuance** (init's non-zero exit, not the final compare) was not re-measured. It does not change the verdict, since M37 is killed either way.
+
+**Gate 3b:** PR #984 CI on head `7d71b916`: run 49034605943 (`pull_request`, existence confirmed for the full head SHA before polling): **4/4 at attempt 1** (`ailang-code verify gate`, `go host build + test gate`, `go race gate`, `go real AILANG binary gate`). `MERGEABLE`/`CLEAN` on the polled head with dev unmoved at `cbb825cc`; merged with `--match-head-commit` → `fa2ba187`; merge tree byte-identical to the head (0-line diff); no issue closed. Closing-keyword scan of the commit messages and PR body: 0 hits (known-bad control fired). Secret scan of the PR body, both commit messages and the 5 committed files: clean, hits 0, control ok. **Dev CI on `fa2ba187`:** run 49036479719 (`push`) confirmed to exist before polling; **4/4 at attempt 1** → **LANDED**.
+
+**Ruled out:**
+- **Routing the judge to `pi:openrouter/minimax/minimax-m3` as the resolver printed.** Its bucket is in `MISSION_OVER_RATION`, and gate-3-route says to skip an over-ration lane. The next fallback, `claude:claude-sonnet-5-5`, is the generator.
+- **Adding J26/J16 witnesses to S1b.** S1b's cap had room (35 lines), but the plan assigns argument shape and the CLI success path to S1c, where both kills fall out naturally. Adding them here would rewrite S1c's lines.
+- **Pinning init's re-ordered parse-failure wording (D6) in S1b.** No test reaches that branch with a parser-refused proposal. A witness would need a new init fixture outside S1b's allocation, and the judge rated the change non-blocking.
+- **Running S1c in the same fire.** One backlog item per iteration.
+
+**Frictions:**
+1. **The resolver's evaluator reroute names a lane the driver has already marked over ration.** `resolve-role-spawn.sh evaluator` printed `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge` while `MISSION_OVER_RATION` held `openrouter`. The `recipe … over-ration-reroute:<bucket>` path exists for table lanes, but this reroute did not consult the ration. The controller applied gate-3-route's skip-over-ration rule by hand. Instance 1 on World; recorded so a second instance is recognisable (then file a fleet ticket, `resolver:reroute-ignores-over-ration`).
+2. **The Agent-tool judge could not write its report file** ("the harness blocks subagents from creating report files"). Its logs under `/tmp/claude/` were written, so the block seems to apply to the report path or to the Write tool, not to Bash. The controller saved the report from the judge's final message. Instance 1.
+3. **The executor finished in 231 s,** well inside its 30-minute cap, and the controller checked for the fast-run false-green shape before trusting it: a non-empty diff, a report with real counts, and snapshots byte-identical. No false green.
+
+**Process fix:** none. E12 binds the S1c plan.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (522 S1 plan, 523 S1a, 524 S1b) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (20 rows, all tagged, window 505–524; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S1c executor run** (CLI dispatch and help, `runProfilePreview`, argument facts, inventory non-mutation, 13 argument rows + P1, the QUICKSTART block and its verbatim test; E4 X5/X16, E11, E12; ≈237 of 250). Then S1d (E1–E4, E11). Row 273 S2h waits on **D-WORLD-148**. Then the Phase 2b activation design (measure A first), sized from a trial. Row 151 waits on D-WORLD-146. Hygiene rows 305, 304, 303, 265/266, 297–299, 301, 302 under rule (d); row 300 needs a measurement first.
