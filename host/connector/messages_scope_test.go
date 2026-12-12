@@ -23,11 +23,11 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 		{"exact", inbox, "", draft + inbox, "hi", 1, 1, nil},
 		{"effective pin", "", inbox, draft + inbox, "hi", 1, 1, nil},
 		{"pin contradiction", "other", inbox, draft + inbox, "hi", 1, 1, &PinMismatchError{Connector: "ailang-messages", Tool: "send_message", Arg: "inbox", Want: inbox, Got: "other"}},
-		{"wrong kind", inbox, "", messagesScopePrefix + "inbox-read:" + inbox, "hi", 1, 0, MessagesScopeRefused},
+		{"wrong kind", inbox, "", messagesScopePrefix + "inbox-read:" + inbox, "hi", 1, 2, MessagesScopeRefused},
 		{"case mismatch", inbox, "", draft + "Mission-world", "hi", 1, 1, MessagesScopeRefused},
 		{"wrong inbox", inbox, "", draft + "other", "hi", 1, 1, MessagesScopeRefused},
 		{"legacy tool", inbox, "", messagesScopePrefix + "send_message", "hi", 1, 0, MessagesScopeRefused},
-		{"broad read", inbox, "", messagesScopePrefix + "read", "hi", 1, 3, MessagesScopeRefused},
+		{"broad read", inbox, "", messagesScopePrefix + "read", "hi", 1, 1, MessagesScopeRefused},
 		{"wrong connector", inbox, "", "connector:other:inbox-draft:" + inbox, "hi", 1, 0, MessagesScopeRefused},
 		{"renamed connector", inbox, "", draft + inbox, "hi", 1, 0, MessagesScopeRefused},
 		{"colon inbox", colon, "", draft + colon, "hi", 1, 1, nil},
@@ -184,14 +184,18 @@ func TestMessagesReadScopeIsStaged(t *testing.T) {
 	}
 
 	cfg = messagesTestConfig(t)
-	for grant, wantCount := range map[string]int{"inbox-read:" + inbox: 0, "read": 3} {
+	for grant, projected := range map[string][]string{"inbox-read:" + inbox: {"list_messages", "read_message"}, "read": {"list_inboxes"}} {
 		t.Run(grant, func(t *testing.T) {
-			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + grant, Budget: 1})
-			if got := gw.ProjectedTools(); len(got) != wantCount {
-				t.Errorf("projected = %v, want %d tools", got, wantCount)
+			scope := messagesScopePrefix + grant
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 2})
+			checkMessagesProjection(t, gw, projected...)
+			var want error
+			if grant == "read" {
+				want = MessagesScopeRefused
 			}
-			assertMessagesRefusedWithBudgets(t, gw, calls, "list_messages", grant, map[string]any{"inbox": inbox}, MessagesContentReadRefused)
-			assertMessagesRefusedWithBudgets(t, gw, calls, "read_message", grant, map[string]any{"inbox": inbox, "id": "msg-42"}, MessagesContentReadRefused)
+			for _, tool := range []string{"list_messages", "read_message"} {
+				checkMessagesGatewayCall(t, gw, calls, tool, messagesContentArgs(tool, inbox), scope, want, "")
+			}
 		})
 	}
 }
@@ -242,6 +246,7 @@ func TestMessagesNamedReadAuthorization(t *testing.T) {
 			{"broad read only", only(broad, 1), argsFor(inbox), MessagesScopeRefused, ""},
 			{"legacy tool only", only(messagesScopePrefix+tool, 1), argsFor(inbox), MessagesScopeRefused, ""},
 			{"different case", only(read+"Mission-world", 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"ASCII padding in grant", only(read+" "+inbox, 1), argsFor(inbox), MessagesScopeRefused, ""},
 			{"different inbox", only(elsewhere, 1), argsFor(inbox), MessagesScopeRefused, ""},
 			{"NBSP mismatch", only(read+nbsp, 1), argsFor(inbox), MessagesScopeRefused, ""},
 			{"other connector", only("connector:other:inbox-read:"+inbox, 1), argsFor(inbox), MessagesScopeRefused, ""},
@@ -288,19 +293,18 @@ func TestMessagesNamedReadAuthorization(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tool+"/"+tc.name, func(t *testing.T) {
 				gw, calls := newMessagesTestGateway(t, cfg, tc.grants...)
+				name, _ := tc.args["inbox"].(string)
 				call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, tool, ModeRead, args) }
-				if tc.want == nil {
-					name := tc.args["inbox"].(string)
-					checkMessagesNamedCall(t, gw, calls, call, tc.args, read+name, nil, "", 0)
-				} else {
-					checkMessagesNamedCall(t, gw, calls, call, tc.args, "", tc.want, tc.diagnostic, 0)
-				}
+				checkMessagesNamedCall(t, gw, calls, call, tc.args, read+name, tc.want, tc.diagnostic, 0)
+				gw, calls = newMessagesTestGateway(t, cfg, tc.grants...)
+				checkMessagesGatewayCall(t, gw, calls, tool, tc.args, read+name, tc.want, tc.diagnostic)
 			})
 		}
 		t.Run(tool+"/independent inbox budgets", func(t *testing.T) {
 			gw, calls := newMessagesTestGateway(t, cfg, named(inbox, 1)...)
 			t.Run("public boundary", func(t *testing.T) {
-				assertMessagesRefusedWithBudgets(t, gw, calls, tool, "inbox-read:"+inbox, argsFor(inbox), MessagesContentReadRefused)
+				public, dispatched := newMessagesTestGateway(t, cfg, named(inbox, 1)...)
+				checkMessagesGatewayCall(t, public, dispatched, tool, argsFor(inbox), read+inbox, nil, "")
 			})
 			call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, tool, ModeRead, args) }
 			checkMessagesNamedCall(t, gw, calls, call, argsFor(inbox), read+inbox, nil, "", 0)
@@ -310,8 +314,64 @@ func TestMessagesNamedReadAuthorization(t *testing.T) {
 	t.Run("draft", func(t *testing.T) {
 		gw, calls := newMessagesTestGateway(t, cfg, named(inbox, 2)...)
 		call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, "send_message", ModeDraft, args) }
-		checkMessagesNamedCall(t, gw, calls, call, map[string]any{"inbox": inbox, "message": "hi"}, draft, nil, "", 0)
+		args := map[string]any{"inbox": inbox, "message": "hi"}
+		checkMessagesNamedCall(t, gw, calls, call, args, draft, nil, "", 0)
+		gw, calls = newMessagesTestGateway(t, cfg, named(inbox, 2)...)
+		checkMessagesDraftScope(t, gw, calls, draft, args, nil)
 	})
+}
+
+func checkMessagesGatewayCall(t *testing.T, gw *Gateway, calls *[][]string, tool string, args map[string]any, scope string, want error, diagnostic string) *CallRecord {
+	t.Helper()
+	wantCalls := 0
+	if want == nil && tool != "send_message" {
+		wantCalls = 1
+	}
+	var rec *CallRecord
+	checkMessagesNamedCall(t, gw, calls, func(args map[string]any) (err error) {
+		rec, err = gw.Call(t.Context(), EpisodeContext{}, TransportAilangMessages, tool, args)
+		if (rec == nil) != (want != nil) {
+			t.Errorf("%s record = %v, want success = %t", tool, rec, want == nil)
+		}
+		return err
+	}, args, scope, want, diagnostic, wantCalls)
+	return rec
+}
+
+func messagesContentArgs(tool, inbox string) map[string]any {
+	args := map[string]any{"inbox": inbox}
+	if tool == "read_message" {
+		args["id"] = "msg-42"
+	}
+	return args
+}
+
+func checkMessagesProjection(t *testing.T, gw *Gateway, want ...string) {
+	t.Helper()
+	got := gw.ProjectedTools()
+	if !slices.EqualFunc(got, want, func(tool ProjectedTool, name string) bool { return tool.Tool == name }) {
+		t.Errorf("projected = %v, want %v", got, want)
+	}
+}
+
+func checkMessagesReadArgv(t *testing.T, cfg *Config, tool string, args, effective map[string]any, argv []string) {
+	t.Helper()
+	inbox := effective["inbox"].(string)
+	scope := messagesReadScopePrefix + inbox
+	gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 2})
+	rec := checkMessagesGatewayCall(t, gw, calls, tool, args, scope, nil, "")
+	if rec == nil || rec.Truth != TruthClaimed || !maps.Equal(rec.EffectiveArgs, effective) || len(*calls) != 1 || !slices.Equal((*calls)[0], argv) {
+		t.Errorf("%s record = %v, argv = %q, want claimed args %v and argv %q", tool, rec, *calls, effective, argv)
+	}
+}
+
+func TestMessagesReadRefusesUngrantedInbox(t *testing.T) {
+	t.Run("authorization", TestMessagesNamedReadAuthorization)
+	cfg := messagesTestConfig(t)
+	for _, name := range []string{"pkg:sunholo/ailang_parse", messagesFixtureInbox + "\u00a0"} {
+		args := messagesContentArgs("list_messages", name)
+		checkMessagesReadArgv(t, cfg, "list_messages", args, args, []string{"messages", "list", "--inbox", name, "--limit", "20", "--json"})
+	}
 }
 
 func checkMessagesNamedCall(t *testing.T, gw *Gateway, calls *[][]string, call func(map[string]any) error, args map[string]any, scope string, want error, diagnostic string, wantCalls int) {

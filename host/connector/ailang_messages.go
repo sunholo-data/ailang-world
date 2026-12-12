@@ -18,23 +18,18 @@ import (
 )
 
 var (
-	MessagesWriteRefused       = errors.New("ailang-messages write refused")
-	MessagesContentReadRefused = errors.New("ailang-messages content read refused")
-	MessagesArgumentsRefused   = errors.New("ailang-messages arguments refused")
-	MessagesScopeRefused       = errors.New("ailang-messages scope refused")
-	MessagesDraftSizeRefused   = errors.New("ailang-messages draft size refused")
-	MessagesStoreUnavailable   = errors.New("ailang-messages store unavailable")
-	MessagesBinaryUnavailable  = errors.New("ailang-messages archived tool unavailable")
-	MessagesOutputTooLarge     = errors.New("ailang-messages output too large")
+	MessagesWriteRefused      = errors.New("ailang-messages write refused")
+	MessagesArgumentsRefused  = errors.New("ailang-messages arguments refused")
+	MessagesScopeRefused      = errors.New("ailang-messages scope refused")
+	MessagesDraftSizeRefused  = errors.New("ailang-messages draft size refused")
+	MessagesStoreUnavailable  = errors.New("ailang-messages store unavailable")
+	MessagesBinaryUnavailable = errors.New("ailang-messages archived tool unavailable")
+	MessagesOutputTooLarge    = errors.New("ailang-messages output too large")
 )
 
 func messagesCallRefusal(tool, mode string) error {
 	if !ModeAdmitted(tool, mode) {
 		return fmt.Errorf("tool %q in mode %q: %w", tool, mode, MessagesWriteRefused)
-	}
-	switch tool {
-	case "list_messages", "read_message":
-		return fmt.Errorf("tool %q in mode %q: %w", tool, mode, MessagesContentReadRefused)
 	}
 	return nil
 }
