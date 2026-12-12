@@ -11,7 +11,7 @@
 - **Size** The design target was 350–500 changed lines. A witness-complete scratch trial measured **813** (numstat
   below), about 1.6× the top of that range. The overrun is witness rows, as forecast: 36 refusal sub-rows, the
   exact-byte block and the quickstart test. The trial splits into four checkpoints of at most 250 lines each.
-  **Sprint cap: 950** (the four-checkpoint estimate of 865 plus a 10% margin).
+  **Sprint cap: 1,000** (E6; was 950 = the four-checkpoint estimate of 865 plus a 10% margin).
 
 ## Plan decisions (design made concrete; each is measured in the trial)
 
@@ -96,7 +96,7 @@ direct-call scaffolding that S1c keeps rather than rewrites.
 | **S1c** CLI + argument shape + quickstart | dispatch/help, `runProfilePreview`, argument facts, inventory non-mutation, 13 argument rows + P1, QUICKSTART block + verbatim test | 221 | 250 | 690 |
 | **S1d** pinned toolchain + marker + version + output cap | toolchain/marker/version checks, `previewRead`, output cap, 23 refusal rows + P2–P4 | 175 | 250 | 865 |
 
-**Sprint cap 950** (865 + 85 margin). The margin covers estimate error only. If a checkpoint measures over its
+**Sprint cap 1,000** (E6; was 950 = 865 + 85 margin). The margin covers estimate error only. If a checkpoint measures over its
 250 cap, the executor **stops and reports** with its numstat. It never trims an assertion, row or mutant
 witness to fit, and the controller re-splits.
 
@@ -508,7 +508,7 @@ onboarding_gate() {
 **Commit fence per checkpoint (controller).**
 - Run the checkpoint's controller legs.
 - Record the actual incremental and cumulative numstat.
-- A checkpoint over 250 changed lines, or a cumulative total over 950, stops the sprint for a re-split.
+- A checkpoint over 250 changed lines, or a cumulative total over 1,000 (E6), stops the sprint for a re-split.
 
 ## Base measurements (planner, at `87f507f5`, `uptime` load 2–7)
 
@@ -645,3 +645,28 @@ survive, and the file was restored byte-identical (`cmp`).
 - **E10 (runner).** The named-test bound (600 s), `verify_ail` (1,200 s against ≈47 s measured) and `compile`
   (1,200 s) are generous ceilings, not derived bounds. They are kept because a ceiling only bounds the wait and a
   generous one cannot produce a false red. The executor does not cite them as measurements.
+
+### Round-2 judge and amendment refinements (iteration 522)
+
+A fresh Agent `sonnet` judge in slot `judge-2` at `32d2ce69` scored the amendments **PASS 90** with **0 blocking**
+findings. It applied the trial plus a scratch `TestAmendRows` (7 subtests) holding the E1–E3 rows. Control: 65 PASS /
+0 FAIL. Each of X1, X2, X3 and X4 gave 63 PASS / 2 FAIL, and X12 gave 62 PASS / 3 FAIL. In every case the only FAILs
+were the E-row that claims the mutant. The controller read the judge's six logs under
+`~/.ailang/state/world-iter522/judge2-scratch/` and its counts match. Its non-blocking findings refine E2, E3, E5 and
+E6:
+
+- **E3a (success path).** A `go.mod` of exactly 65,536 bytes is **accepted** on the trial (exit 0). With
+  `previewReadCap` set to `len(out)`, preview succeeds; with `len(out) − 1`, it refuses `unrepresentable`. These
+  success rows assert exit 0 in their own loop, never in the refusal-table loop (which asserts exit 2). E3's "assert the
+  class is not `marker-oversize`" is therefore satisfied by asserting success.
+- **E2a/E3a (size recipe).** Build each exact-length `go.mod` as the base fixture text padded with newlines,
+  `base + strings.Repeat("\n", N-len(base))`. The existing "over the cap (65 573 bytes)" row stays as it is.
+- **E1a (X2 form).** X2 is a *relaxation* of the `IsDir` clause, e.g. `!info.IsDir()` → `info == nil`. Dropping the
+  clause outright does not compile ("declared and not used: info") and is not a survivor.
+- **E5a (S1b size, corrected).** The plan's 232 is deliberate: 246 minus the 14-line output cap moved to S1d. E5's
+  "246, not 232" reads as an arithmetic error and is not one. S1b is 232 with the move and 246 without it. E6's ≈932
+  uses 246, which is conservative.
+- **E6a (cap sites).** Every "950" above (plan decisions, allocation, run contract) and the JSON `over_cap_rule` now
+  read 1,000.
+- **E8a (scope).** E8 is a verification step only, with no product code. The design's S1 row has no CI-ailang check; E8
+  adds one observation because CI's `ailang-verify` job does not pin `AILANG_BIN`.

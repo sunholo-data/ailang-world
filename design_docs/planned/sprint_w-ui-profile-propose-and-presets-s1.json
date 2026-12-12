@@ -23,7 +23,7 @@
   "estimated_changed_lines": 865,
   "cap_changed_lines": 1000,
   "checkpoint_cap_changed_lines": 250,
-  "over_cap_rule": "If a checkpoint measures over 250, or the running total over 950, the executor stops and reports its numstat. It never trims an assertion, row or mutant witness to fit.",
+  "over_cap_rule": "If a checkpoint measures over 250, or the running total over 1000 (E6; was 950), the executor stops and reports its numstat. It never trims an assertion, row or mutant witness to fit.",
   "outcome": "A",
   "gate": "Per checkpoint: the executor fence (compile/vet/fmt + named onboarding_gate tests + the ^TestProfileInit family at 10 top-level PASS), then controller legs from outside-s1.sh, including whole cmd/ailang-worldd (1500 s bound) and verifygate (760 s bound) where listed.",
   "outcome_reason": "Terminal-only exact-byte Go preview sharing init's assembleProposal/proposalBytes/goResolved seam. goPreviewRefusal is pure .ail with Z3 contracts and named tests, mirrored in Go and replayed by TestProfilePreviewLaws. No runner, passkey, daemon or exec site.",
@@ -403,6 +403,16 @@
       "E8": "S1a fast gate also runs check+verify on onboarding.ail with the PATH ailang and records its --version",
       "E9": "O12 kills whole-predicate replacement only (M32/M32c); a weakened conjunct survives and is accepted",
       "E10": "named/verify_ail/compile bounds are ceilings, not measurements"
+    },
+    "judge_522_r2": {
+      "judge": "Agent sonnet, own slot judge-2 at 32d2ce69, PASS 90, 0 blocking",
+      "observed": "control 65/0; X1,X2,X3,X4 63/2; X12 62/3; only the claiming E-row fails",
+      "E3a": "exact-cap success rows assert exit 0 in their own loop (65536-byte go.mod is accepted)",
+      "E2a_E3a": "pad base fixture with newlines to exact length",
+      "E1a": "X2 is a relaxation (!info.IsDir() -> info == nil), not a deletion",
+      "E5a": "232 = 246 minus the 14-line output cap moved to S1d; 932 uses 246 (conservative)",
+      "E6a": "all 950 sites now 1000",
+      "E8a": "E8 is a verification observation only"
     }
   }
 }
