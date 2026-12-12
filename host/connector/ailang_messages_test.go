@@ -118,6 +118,14 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		{"absent limit", "20", nil}, {"zero limit", "20", 0}, {"lower limit", "20", -5},
 		{"large float limit", "50", 1e20}, {"fractional limit", "2", 2.5}, {"string limit", "7", "7"},
 		{"bool limit", "20", true}, {"negative limit", "20", -3}, {"large int64 limit", "50", int64(1 << 40)},
+		{"float64 limit one", "1", float64(1.0)},
+		{"float64 limit fifty", "50", float64(50.0)},
+		{"int64 limit zero", "20", int64(0)},
+		{"int64 limit one", "1", int64(1)},
+		{"int64 limit fifty", "50", int64(50)},
+		{"padded string limit", "7", " 7 "},
+		{"large string limit", "50", "500"},
+		{"invalid string limit", "20", "abc"},
 	} {
 		args := map[string]any{"inbox": inbox}
 		if tc.limit != nil {
@@ -167,6 +175,11 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		{"list_messages forbidden key", "list_messages", map[string]any{"inbox": inbox, "since": "now"}, `argument "since" is forbidden`},
 		{"read_message forbidden key", "read_message", map[string]any{"inbox": inbox, "id": "msg-42", "all": true}, `argument "all" is forbidden`},
 		{"list_inboxes forbidden key", "list_inboxes", map[string]any{"all": true}, `argument "all" is forbidden`},
+		{"list_messages empty inbox", "list_messages", map[string]any{"inbox": ""}, `missing required argument "inbox"`},
+		{"read_message empty inbox", "read_message", map[string]any{"inbox": "", "id": "msg-42"}, `missing required argument "inbox"`},
+		{"read_message empty id", "read_message", map[string]any{"inbox": inbox, "id": ""}, `missing required argument "id"`},
+		{"read_message NBSP in id", "read_message", map[string]any{"inbox": inbox, "id": "msg\u00a042"}, "must not contain whitespace"},
+		{"read_message tab in id", "read_message", map[string]any{"inbox": inbox, "id": "msg\t42"}, "must not contain whitespace"},
 	}
 	for _, tc := range badCalls {
 		t.Run(tc.name, func(t *testing.T) {

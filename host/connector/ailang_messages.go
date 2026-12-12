@@ -192,10 +192,8 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 func messagesArgv(toolName string, args map[string]any) ([]string, error) {
 	switch toolName {
 	case "list_messages", "read_message", "list_inboxes":
-		for _, key := range slices.Sorted(maps.Keys(args)) {
-			if !ReadArgAllowed(key) {
-				return nil, fmt.Errorf("argument %q is forbidden: %w", key, MessagesArgumentsRefused)
-			}
+		if err := validateMessagesReadKeys(args); err != nil {
+			return nil, err
 		}
 	default:
 		return nil, fmt.Errorf("tool %q: %w", toolName, MessagesWriteRefused)
@@ -203,15 +201,9 @@ func messagesArgv(toolName string, args map[string]any) ([]string, error) {
 	if toolName == "list_inboxes" {
 		return []string{"messages", "inboxes", "--json"}, nil
 	}
-	inbox, err := messagesRequiredString(args, "inbox")
+	inbox, err := messagesReadInbox(args)
 	if err != nil {
 		return nil, err
-	}
-	if err := validateSafeToken("inbox", inbox); err != nil {
-		return nil, fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
-	}
-	if !InboxNameOk(inbox) {
-		return nil, fmt.Errorf("invalid argument %q: %w", "inbox", MessagesArgumentsRefused)
 	}
 	if toolName == "list_messages" {
 		cliArgs := []string{"messages", "list", "--inbox", inbox}
@@ -220,18 +212,49 @@ func messagesArgv(toolName string, args map[string]any) ([]string, error) {
 		}
 		return append(cliArgs, "--limit", strconv.Itoa(messagesListLimit(args)), "--json"), nil
 	}
-	id, err := messagesRequiredString(args, "id")
+	id, err := messagesReadID(args)
 	if err != nil {
 		return nil, err
 	}
+	return readMessageArgv(id), nil
+}
+
+func validateMessagesReadKeys(args map[string]any) error {
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		if !ReadArgAllowed(key) {
+			return fmt.Errorf("argument %q is forbidden: %w", key, MessagesArgumentsRefused)
+		}
+	}
+	return nil
+}
+
+func messagesReadInbox(args map[string]any) (string, error) {
+	inbox, err := messagesRequiredString(args, "inbox")
+	if err != nil {
+		return "", err
+	}
+	if err := validateSafeToken("inbox", inbox); err != nil {
+		return "", fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+	}
+	if !InboxNameOk(inbox) {
+		return "", fmt.Errorf("invalid argument %q: %w", "inbox", MessagesArgumentsRefused)
+	}
+	return inbox, nil
+}
+
+func messagesReadID(args map[string]any) (string, error) {
+	id, err := messagesRequiredString(args, "id")
+	if err != nil {
+		return "", err
+	}
 	// Refuse ID padding to preserve valid-as-sent semantics and give argv and the miss classifier the same ID.
 	if strings.IndexFunc(id, unicode.IsSpace) >= 0 {
-		return nil, fmt.Errorf("argument %q must not contain whitespace: %w", "id", MessagesArgumentsRefused)
+		return "", fmt.Errorf("argument %q must not contain whitespace: %w", "id", MessagesArgumentsRefused)
 	}
 	if err := validateSafeToken("id", id); err != nil {
-		return nil, fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
+		return "", fmt.Errorf("%w: %w", err, MessagesArgumentsRefused)
 	}
-	return readMessageArgv(id), nil
+	return id, nil
 }
 
 func messagesRequiredString(args map[string]any, key string) (string, error) {

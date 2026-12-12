@@ -263,7 +263,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		return nil, err
 	}
 	if namedDraft {
-		if err := g.authorizeMessagesDraft(cfg, toolName, spec.Mode, effectiveArgs); err != nil {
+		if err := g.authorizeMessagesCall(cfg, toolName, spec.Mode, effectiveArgs); err != nil {
 			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
 		}
 		effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
