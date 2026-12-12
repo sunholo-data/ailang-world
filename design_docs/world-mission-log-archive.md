@@ -39509,3 +39509,87 @@ The two DATA RACE blocks in each log are the gate's own `racecontrol` positive c
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 291 D1c (executor `codex:gpt-6.2-sol`, test-only, ≤250). First name its pre-switch tests in the runner's `prep` leg and record the new hash (E1/E8), and re-pin the base per E7 if dev has moved. D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C).
+
+## 501 — 2026-12-09 — row 291 `w-package-scoped-grants` S2d D1c landed (PR #919): daemon MCP/A2A worker route helpers, sibling read evidence through the live handler, reusable CLI tool-list rendering; test-only at 250 of 250, each helper run by a named pre-switch test (E1); cap re-baselined to 999 (E10); judge sonnet PASS 82, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2d now has D1 + D1b + D1c (749 lines). The attended D2 enablement is next.
+
+**Pick:** row 291 D1c, 500's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 13 comments (the issue-scoped watermark is absent, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). `mission-world` inbox: 0 unread (positive control: the read listing returned 143).
+- **Gate 1:** local dev = origin/dev = `e9347c44`. All 28 skill files (SKILL.md + 13 resources, in both the resolved symlink copy and the pin) match origin/dev; the positive control (gate-0 at its last edit's parent) fired. No open PRs from this account. Dev CI on `e9347c44`: 4 checks, all green.
+- **Orphan traces:** none. `exec-1` held 500's landed D1b branch; `record-1` held 500's landed record.
+- **Reality check:** no D1c commit on origin (`git log --grep D1c` finds only 500's record and E8). A `git grep` on origin/dev found none of the three new test names (control: `TestPackageScopeWorkerScenarioHelpers` found 1). Code at `e9347c44` is byte-identical to D1b's measured tree `df0b28fc` outside `design_docs/` (`git diff --stat` empty).
+
+**Routing evidence:** base=e9347c44a5ea7e7a3d3e4fd876072657db463299@2026-12-09T02:09:49Z
+- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`.
+- No designer and no planner: the S2d plan landed at 498 with its judge, and E1/E8 make the pre-switch names a controller step. Both roles this pick needed ran on their resolved lanes, with no fallback. The operator's standing request (spawn every role per the routing table; evaluator required) was met.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` (branch `sprint/world-iter501-row291-s2d-d1c` at `e9347c44`). Probe from the worktree rc 0. Directive `/tmp/codex_directive_iter501_d1c.txt` (asserted ≥200 B; stdin closed), with `GOCACHE`/`GOMODCACHE` and the run scratch as `--add-dir`. 152,006 tok, rc 0, `D1C_STATUS: PARTIAL` — its only gap was `prep`, UNINFORMATIVE UNDER SANDBOX (loopback bind), labelled as such.
+- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `587e52e5`: 56,354 tok, 12 tool calls, 4.9 min. generator ≠ judge: cross-vendor.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 152,006 · evaluator Agent `sonnet` 56,354.
+- **Metered:** $0. Codex 44.0% used of 74.2% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 02:11Z).
+
+**E1, applied before D1c ran:** the runner was copied to `~/.ailang/state/world-iter501/run-scratch`. Line 4's base was re-pinned to `e9347c44` (E7's one-line change); `fmt-D1c` was added to the gofmt case with a D1c row in `milestones.json`; and three names were appended to the non-base `prep` leg's run and `require_pass` lists (sha256 `23dcb4a9…`). The names were fixed in the directive before the executor ran:
+- `TestPackageScopeWorkerRouteHelpers` (daemon) — E8 item (a)
+- `TestPackageScopeSiblingReadEvidence` (daemon) — E8 item (b)
+- `TestCLIPackageWorkerToolListRendering` (CLI) — E8 item (c)
+
+**D1c** (PR #919, merge `268583cb`; `587e52e5`, controller-committed for the sandboxed executor), three `_test.go` files, +244/−6 = **250**; running total D1 250 + D1b 249 + D1c 250 = **749**:
+
+| Helper | Called by | Positive observation |
+|---|---|---|
+| `seMCPCallBody` (also now behind `seRig.call`) | `TestPackageScopeWorkerRouteHelpers` | exact JSON-RPC frame bytes |
+| `scopeA2A` | `TestPackageScopeWorkerRouteHelpers` | exact A2A task frame; worker refused `-32001 unknown session credential`; lead twin `completed` with its invocation metadata |
+| `scopeLiveMCP` | `TestPackageScopeWorkerRouteHelpers` | lead MCP write commits with its effect record, inside `S2D_LIVE_*` markers |
+| `scopeRecord` | `TestPackageScopeWorkerRouteHelpers` | stored invocation ids `mcp:<ep>:…` and `a2a:<ep>:<task>`; empty registry ref |
+| `replayScopeInvocations` | `TestPackageScopeWorkerRouteHelpers` | real coordinator `Replay` of both records returns the archived bytes (sha256 = output ref); head and journal unchanged |
+| `scopeWorkerGrants` | both daemon tests | the staged credential's persisted grants drive the staged write handler (exact bytes on disk, head unchanged) and the live read handler |
+| (fixture) | `TestPackageScopeSiblingReadEvidence` | normal sibling read returns exact bytes; `deny_read` sibling refused with the exact message; both files keep sha256 and line count |
+| `cliRenderedToolNames` | `TestCLIPackageWorkerToolListRendering` | lead `tools list` parses to exactly the 13 default names; world log unchanged |
+
+The worker's public MCP call is refused 401 `unknown session credential` and its A2A call `-32001`, with head, entry count and target absent before and after: issuance is still closed. The four cut arms and the public replay-disabled assertion are unchanged. No production file changed.
+
+**Amendment E10** (`4342ba34`, in the same PR): D1c at 250; the sprint cap is re-baselined to D1 250 + D1b 249 + D1c 250 + D2 250 = **999**. D2 inherits two obligations: bind the printed `S2D_LIVE_*`/`S2D_REPLAY_*` markers (its probe overlay and REPLAY-PROBE), and build the CLI worker arm with its own worker rig and list.
+
+**Controller legs outside the sandbox** (pinned rc.5, default macOS `TMPDIR`, isolated AILANG state per leg), PASS (SKIP), all rc 0:
+
+| Leg | base `e9347c44` | D1c `587e52e5` |
+|---|---|---|
+| cut / b9 / bind | 50 / 52 / 53 | 50 / 52 / 53 |
+| authority / ledger / census / census-scan | 40 / 44 / 30 / 1 | 40 / 44 / 30 / 1 |
+| prep | 10 (base list) | 28, all 15 required names PASS, none skipped |
+| rats / sockets / default-tmp / probe-control | 71 / 16 / 161 / 2 † | 71 / 16 / 161 / 2 |
+| pkg-transitionreg / floor / trial | 129 / 196 (5) / 54 † | 129 / 196 (5) / 54 |
+| pkg-coordinator / pkg-broker | 371 / 1,528 (22) † | 371 / 1,528 (22) |
+| pkg-daemon / cli-package | 1,446 (10) / 2,393 (48) † | 1,448 (10) / 2,394 (48) ‡ |
+| whole `host/verifygate` | — | ok (387 s) |
+
+† Measured at iteration 500 on `df0b28fc`, whose code is byte-identical to `e9347c44` outside `design_docs/`; not re-run on the new SHA. ‡ `cli-package` hit the runner's 600 s bound at 1,370 PASS / 0 FAIL under rig load ~15 (other fleet work); re-run alone under a 1,500 s bound: rc 0, 2,394 PASS / 48 SKIP / 0 FAIL in 572 s. The new CLI test takes 6.6 s. compile, vet, vet-linux, fmt-D1c, comments and law-inventory were rc 0. Each PASS delta is a new D1c test.
+
+**Judge (sonnet): PASS 82/100, 0 blocking.**
+- **Rubric:** plan/E1 21/25, tests/mutants 21/25, safety/scope 19/20, deviations/docs 11/15, size/hygiene 10/15.
+- **Coverage:** all three named tests and their peers (`TestPackageScopeWorkerScenarioHelpers`, `TestPackageScopedDispatch`, `TestCLIAgainstSeToolsDaemon`, `TestCLIPackageWorkerRigStaged`) PASS with no skips.
+- **Mutations:** 6 of 7 killed by their named test: worker MCP on the lead token; worker A2A on the lead token; replay compared against the other record; `DenyRead` dropped (fixture); production `mcpclient.go` drops the last tool (M4); production `required:` label renamed (M4b). The survivor is deleting the four `S2D_*` markers, which no test reads yet. The controller re-ran M4 itself: mutant rc 1 (`workspace-search` missing), control rc 0.
+- **Non-blocking findings:**
+  - (1) The executor's report says the CLI test checks "the published manifest matched the independent 21-name expectation". It does not: it checks the lead's 13 default names and the log only. The helper is reusable; the worker arm is D2's (E10).
+  - (2) The phase markers are printed, not asserted (E10).
+  - (3) The helpers fit D2's `TestPackageScopedBrokerSurfaces/{mcp,a2a,replay}`; D2 must add cold-call observers.
+
+**PR CI on `4342ba34`:** 4/4 green at attempt 1 (`go host build + test gate`, `go race gate`, `go real AILANG binary gate`, `ailang-code verify gate`). Dev did not move during CI (`mergeable` CLEAN, base = `e9347c44`), so the merge tree is the tested tree.
+
+**Dev CI on `268583cb`:** 4/4 green at attempt 1. LANDED.
+
+**Ruled out:**
+- That the `cli-package` timeout was caused by D1c: 0 FAIL at the kill, the new test takes 6.6 s, and the alone re-run passed.
+- That the `seRig.call` refactor changed request bytes: `seMCPCallBody` marshals the same map with `json.Marshal` (sorted keys), and `TestPackageScopeWorkerRouteHelpers` pins the exact bytes.
+
+**Frictions:**
+1. The executor's sandbox cannot run `prep` (loopback bind), so E1 is verified only by the controller's outside leg, as at 500.
+2. The executor's report overstated one test's coverage (judge finding 1). The judge caught it because the directive named the claim as something to check against the code.
+3. `cli-package` ran 572 s alone at load ~15, close to the runner's 600 s bound; under fleet load the bound is shorter than the work.
+
+**Process fix:** none to the charter. E10 is the plan-level record.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 291 D2 is attended (packet in the plan plus E2(c), E3, E9, E10). The loop moves on to row 151 (D-WORLD-143 = A), then 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C), in the tranche's order.
