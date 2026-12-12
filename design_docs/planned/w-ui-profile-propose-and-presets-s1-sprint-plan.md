@@ -670,3 +670,29 @@ E6:
   read 1,000.
 - **E8a (scope).** E8 is a verification step only, with no product code. The design's S1 row has no CI-ailang check; E8
   adds one observation because CI's `ailang-verify` job does not pin `AILANG_BIN`.
+
+### S1a execution findings and amendment E11 (iteration 523)
+
+S1a landed as one commit (236 own changed lines of a 250 cap). The judge, `pi:openrouter/minimax/minimax-m3` in its own slot,
+scored it **PASS 92** with 0 blocking findings and ran 15 mutants (the plan's seven plus eight of its own). Two plan claims
+were wrong, and the executor and the judge each measured them independently:
+
+- **M32c gives no parse error on rc.5.** `--` comment lines are legal, so `ailang check` passes. The mutant is still killed,
+  by `TestProfilePreviewLaws` and by `verify_ail.sh` Leg 1: `ailang verify` reports the literal-true `ensures` as
+  `skipped`, and `REQUIRED_VERIFIED` requires `verified`. M32b dies the same two ways.
+- **M31 (un-export) has exactly one killer, `TestProfilePreviewLaws`.** `ailang verify` still reports the un-exported law as
+  verified, so `REQUIRED_VERIFIED` is satisfied.
+
+The judge also found two survivors outside E9's accepted conjunct case (MY-5):
+
+- **MY-3: a changed `previewClass` string survives S1a.** The laws test checks how many classes there are, not their
+  spelling. The controller reproduced this on a scratch copy: control rc 0, mutant `"toolchain-unpinned"` →
+  `"toolchain-pinned"` rc 0, and the file was restored (`cmp`).
+- **MY-7: dropping the onboarding `REQUIRED_VERIFIED` entry survives.** `verify_ail.sh:480` reads
+  `REQUIRED_VERIFIED.get(mod, set())`, so a missing entry means no requirement. This holds for every sketch, so it is a
+  property of the gate that predates this sprint, not an S1 defect. It is queued as a hygiene row and is not S1's job.
+
+- **E11 (S1c/S1d, class-string witnesses).** The refusal tables assert the stderr prefix
+  `ailang-worldd profile preview: refused (<class>: `, so a mutated class string reddens its rows. The S1c and S1d
+  executors must each observe, and report, one class-string mutant per class their rows cover, killed by those rows. By the
+  end of S1d every one of the nine refusal classes must have a killing row; name any class without one. No change to S1a.
