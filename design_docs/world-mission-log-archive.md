@@ -39333,3 +39333,78 @@ Frictions 6 and 1 get one process-fix line in the charter's evidence hygiene, af
 **Record judge (Agent `sonnet`, 57,835 tok, 10 tools):** ACCURATE WITH CORRECTIONS, 93/100. It re-derived both PRs' head and merge SHAs, run 48097664696 attempt by attempt, dev check-runs on both merges, the two census-red dev runs, rotation integrity (3 stamps; the 495 stamp byte-identical in the archive; 6,488 lines before and after), the plan sizes and E1–E6, E3's `version --json` correction, and every base-leg number against `gates.GhnQEb/base/*.result`. Its corrections: a double period, fixed; the 602 s and 600 s figures come from Go's `FAIL` lines; the plan's superseded sandbox table stays, because E4 overrides it. It could not check the tranche notes, which the controller had verified (#899 = `1e58c636`; row 296 = `w-exec-probe-reverse-listener-hello-window-flake`).
 
 **Next:** row 291 S2d **D1** (executor `codex:gpt-6.2-sol`; first re-measure `whole` and `ci-race-unset` on base with the E6 runner, hash `200aac47…`), then D1b after E1's `prep` list lands. D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C). Credentials v12 is one-way at Mark's next attended daemon upgrade.
+
+## 499 — 2026-12-08 — row 291 `w-package-scoped-grants` S2d D1 landed (PR #915): activation fixtures, static release guidance in help and gate messages, preset-census selector controls, Quickstart §23 worker bodies; 250 lines at the checkpoint cap; issuance still refused on every public path; judge sonnet PASS 90, 0 blocking; dev red on arrival = row 266 instance 12, cleared by rerun [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2d has its first loop checkpoint; D1b (test-only) is next and D2 (enablement) stays attended.
+
+**Pick:** row 291 S2d D1, 498's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN (`--open` printed nothing; `--check` valid, 132 rows).
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 11 comments (issue-scoped watermark absent, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). No rotation due. `mission-world` inbox: 0 unread.
+- **Gate 1:** base `357c1940` (= origin/dev = local dev). All 14 skill files in both copies match origin. Open PRs from this account: #913 and #914, both `feat/ple-*` from the attended PLE session (not this loop's; left alone). Orphan traces: none; the slots held 498's merged branches.
+- **Dev was red on arrival:** `357c1940` (the attended #912 merge) failed `go real AILANG binary gate` on `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`, "1 decisions (1 named sha256:4c08a484…); the record names sha256:4c08a484…" (run 48121009690, job 147671271366). Parent `f6e64cbb` was 4/4 green and PR #912's head `e133bda1` was 4/4 green. #912 does change `host/store/credentials.go` (plus a credentials-schema file), which the rig's real credentials store reads, and a 2-line fixture in the same package's `episode_finish_surface_test.go`, so "untouched" is not the argument; the green PR head and the green attempt 2 on the same tree are. This is **row 266 instance 12** and the first outside the race leg. `rerun --failed` made attempt 2 4/4 green. Row 266 is a hygiene row under rule (d), so the queue head stood. Row 266 now carries the source reading behind the hypothesis: `t0` is read before the first POST, and the candidate fix is one line.
+
+**Routing evidence:** base=357c19402dc5938ff506d1a4d46de1cd7fcf617a@2026-12-08T18:09:38Z
+- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`.
+- No designer and no planner: the S2d plan landed at 498 with its judge.
+- The standing request asked that every role run as the routing table specifies and that the evaluator be present. Both roles this pick needed (executor, evaluator) ran on their resolved lanes, with no fallback.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` (branch `sprint/world-iter499-row291-s2d-d1` at `357c1940`). The first probe ran from `/tmp` and failed (rc 1, "Not inside a trusted directory"); re-run from the worktree, rc 0. Directive `/tmp/codex_directive_iter499_d1.txt` (≥200 B asserted, stdin closed, `GOCACHE`/`GOMODCACHE` and the run scratch `--add-dir`). 166,827 tok, rc 0, about 11 minutes; `D1_STATUS: COMPLETE`. `prep` was UNINFORMATIVE UNDER SANDBOX (loopback bind), as labelled.
+- **Evaluator:** Agent `sonnet`, background, in slot `judge-1` at `6c182904`: 42,628 tok, 5 tool calls, 2.0 min. generator ≠ judge: cross-vendor. The run was short, so the controller re-ran one of its mutations itself: (d), the documented path changed in the docs only. The control passed and the mutant failed `TestPackageScopeActivationFixtures`, as the judge reported.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 166,827 · evaluator Agent `sonnet` 42,628.
+- **Metered:** $0. Codex 43.0% used of 67.6% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 18:12Z).
+
+**D1** (PR #915, merge `a98f1800`; commit `6c182904`, controller-committed for the sandboxed executor):
+- `host/daemon/package_scope_surfaces_test.go` (new, 100 lines): `TestPackageScopeActivationFixtures`, the linked-worktree fixture, the staged reservation with an absent `src/` ancestor, a lead-credential MCP read, and the parser for Quickstart §23's three worker bodies (Write, Edit, Delete; `packages/san/src/example.ail`).
+- `cmd/ailang-worldd`: `TestPackageWorkerHelp` (help text; fixture store and tree observed unchanged under a terminal trap), `TestPackageWorkerHostAwareness` (both generated gate copies), `TestSessionNewPresetEqualsDeclaredEffects` selector controls via `broker.Allows`, and `TestAttendedPackageMintReuse` comparing the documented argv and observing its public refusal before any terminal open.
+- Production edits are prose only: eight lines of static guidance in `sessionNewHelp`, and the deny message in `hosts_awareness.go` and `mcp_stdio.go`.
+- Docs: `docs/QUICKSTART.md` §23 (§9 byte-identical) and `docs/presets.md`.
+- **Size:** 246+/4− = **250**, at the checkpoint cap (plan 230; the daemon fixture took 100 lines against 82). The running total is 250 of 750, so D1b 247 + D2 250 = 747. E2's stop rule binds D1b.
+- The #911 overlap was only the file `session_new.go`; the edit sits in `sessionNewHelp`, clear of `ephemeralContainer`. No #912 collision.
+
+**Base re-pin (amendment E7):** the plan's runner hard-pins base `2f9d1b69`, which is nine commits behind dev (six non-merge), so `base` legs would refuse. The controller copied the scratch directory to `~/.ailang/state/world-iter499/run-scratch` and changed line 4 only (sha256 `2830daa3…`). E7 in the plan records it.
+
+**Controller legs outside the sandbox** (pinned rc.5, default macOS `TMPDIR`, isolated AILANG state per leg), rc / PASS / SKIP:
+
+| Leg | base `357c1940` | D1 `6c182904` |
+|---|---|---|
+| cut | 0 / 50 / 0 | 0 / 50 / 0 |
+| b9 | 0 / 52 / 0 | 0 / 52 / 0 |
+| census | 0 / 28 / 0 | 0 / 29 / 0 |
+| census-scan | 0 / 1 / 0 | 0 / 1 / 0 |
+| prep | 0 / 10 / 0 | 0 / 11 / 0 |
+| rats | 0 / 71 / 0 | 0 / 71 / 0 |
+| sockets | 0 / 16 / 0 | 0 / 16 / 0 |
+| default-tmp | 0 / 161 / 0 | 0 / 161 / 0 |
+| cli-package | 0 / 2,385 / 48 (re-run alone) | 0 / 2,387 / 48 |
+| pkg-daemon | 0 / 1,438 / 10 | 0 / 1,439 / 10 |
+| floor | 0 / 196 / 5 | 0 / 196 / 5 |
+| trial | 0 / 54 / 0 | 0 / 54 / 0 |
+
+help, compile, vet, vet-linux, fmt-D1, comments and law-inventory were rc 0 on both. Each PASS delta is a new D1 test. The first base `cli-package` run hit its 600 s bound (rc 124, 1,896 PASS) while the executor ran concurrently; the re-run alone passed.
+
+**Judge (sonnet): PASS 90/100, 0 blocking.** Rubric: plan 22/25, tests/mutants 24/25, safety/scope 19/20, docs 13/15, size/hygiene 12/15. Eight mutations, each restored, each reddened its named test: the help paragraph deleted; the deny text reverted in `hosts_awareness.go`, and separately in `mcp_stdio.go`; §23's Edit and Delete bodies swapped; the third body removed; the path changed in the docs only; the fixture creating `packages/san/src`; the Delete grant scope set to `worktree`. The seven cut-arm tests passed 7/7, and `TestSeToolsQuickstartPayloadsVerbatim` passed. Non-blocking:
+- (1) D1 is at the cap.
+- (2) "D1 builds refuse issuance" and "S2d D2 enabled" go stale at D2, so D2 must update `session_new.go`, QUICKSTART §23 and `presets.md` together.
+- (3) The module-root-equals-worktree-root sentence is pinned only by a substring; its behaviour is D2's.
+- (4) The host-awareness and argv checks pin wording, not behaviour (acceptable for D1).
+- (5) The gate deny text is longer.
+
+The judge did not read the design doc in full; it grepped it for "module root".
+
+**PR CI:** head `6c182904` 4/4 green at attempt 1. **Dev CI on `a98f1800`:** 4/4 green at attempt 2. Attempt 1 (run 48136543077, job 147726475647) was red only on `go real AILANG binary gate`: `host/daemon` `TestDaemonBindsExecLongAndShutsItDown/close`, "daemon teardown = {PGID:26933 Status:abandoned}, <nil>, active=0". The attended PLE merges #913 (`13d77813`) and #914 (`61b81c49`) landed on dev between PR CI and the merge, each 4/4 green on its own, so the merge tree (`93a1974b`) is not the PR head's tree (`07ee88ab`) and its combination had no CI before dev. The test is exec-long teardown (row 145's), which D1 does not touch. On the merged tree in slot `check-1` it passed 20/20 (`-count=20`, isolated state), and `rerun --failed` made attempt 2 green. This is its second recorded instance (the first, on `/shutdown`, is in iteration 493's log entry), so under D-WORLD-109 (2) it is logged here, not filed as a row.
+
+**Ruled out:**
+- That #912 caused dev's red: the PR head was 4/4 green and attempt 2 was green on the same tree (#912 does touch the credentials store the rig uses, so this rests on the two greens, not on an untouched read set).
+- That D1 opens issuance: the four cut arms pass unchanged, and `TestAttendedPackageMintReuse` observes the documented argv refused with zero terminal opens.
+
+**Frictions:**
+1. The plan's runner hard-pins its base SHA, so any dev movement between plan and checkpoint means a hand-edited runner copy. This is the second checkpoint-runner amendment in two fires (E6, E7).
+2. Running base legs concurrently with the executor put `cli-package` over its 600 s bound (rc 124). Base and executor work compete for the rig.
+3. The loop merged #915 with `--match-head-commit` while dev had moved two attended merges past the PR's base. `mergeStateStatus` read `CLEAN`, so the combined tree reached dev with no CI of its own. It came back green, but the check that would have caught a real interaction is a re-poll on the merge-result tree, which this fire did not run first.
+4. The codex probe recipe gives no working directory; run from `/tmp` it fails "Not inside a trusted directory" (rc 1), which reads as a dead lane. Run it from the worktree.
+
+**Process fix:** none to the charter this fire. Friction 1 is recorded as E7 with the rule for the next checkpoint (re-pin by the same one-line change and record the hash).
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 291 E1 (name a pre-switch test for every D1b helper and add them to the runner's D1b `prep` list, recording the new runner hash), then D1b (executor `codex:gpt-6.2-sol`, test-only, ≤250, E2 stop rule; re-pin the runner base per E7 if dev has moved). D2 is attended. After row 291, the tranche orders rows 151 (D-WORLD-143 = A), 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C).
