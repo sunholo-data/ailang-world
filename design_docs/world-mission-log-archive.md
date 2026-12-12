@@ -39593,3 +39593,65 @@ The worker's public MCP call is refused 401 `unknown session credential` and its
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 291 D2 is attended (packet in the plan plus E2(c), E3, E9, E10). The loop moves on to row 151 (D-WORLD-143 = A), then 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C), in the tranche's order.
+
+## 502 — 2026-12-09 — row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorums BLOCKED, the fourth blocked round; the controller's own SPLIT was blocked by the judge as unauthorised, so the row is PARKED needs-human-review on D-WORLD-146 with the split recommended; judge sonnet round 2 PASS 84 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 151 (the v1.0.0 release headline, D-WORLD-81) now has a design on Mark's ruling A. Nothing is plannable until D-WORLD-146 is answered.
+
+**Pick:** row 151, 501's **Next** (D-WORLD-143 = A, attended 2026-12-08).
+- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN on arrival.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 14 comments (the issue-scoped watermark is absent, so the whole issue was read); #752 since the mission watermark: 0. Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). `mission-world` inbox: 0 unread (positive control: 143 read).
+- **Gate 1:** local dev `e9347c44` was 5 behind origin/dev `cba0bd4c`, so charter and log were read from origin. All 28 skill files (SKILL.md + 13 resources, in both the resolved symlink copy and the pin) match origin/dev. No open PRs from this account. Dev CI on `cba0bd4c`: 4 checks, all green.
+- **Orphan traces:** none. The slots held 501's landed branches.
+- **Reality check:** the design doc was r4 (`34a4e30b`), written before the ruling. Since then the attended PRs #824 (A2UI views store, Go validator and routes, merge `831fa67a`), #879, #902 and `9ffb1198` had landed. The controller measured: no catalog document and no view law in the tree (control: the `a2ui` grep finds 3 files); 0 hits for `createSurface`/`updateComponents` and for `propose_view`. #824's catalogId is a Go constant only (`views.go:30`).
+
+**Routing evidence:** base=abb94a981e588c08b178e233aaae1ba1c1450e0a@2026-12-09T07:41:54Z (Gate 1 base `cba0bd4c…`@2026-12-09T06:09:45Z)
+- **Resolver:** designer `recipe claude:claude-opus-5-5 declared:provider-pin` (the seed). The rotation's next entry after `codex:gpt-6.2-sol` (pointer file) is the GLM rung, at `pi:ollama/glm-5.4:cloud` in the driver's fallback list. It probed rc 0 and the pointer is now `pi:ollama/glm-5.4:cloud`. The planner (`codex:gpt-6.2-sol declared:planner-lane-default-pin`) and executor (`codex:gpt-6.2-sol declared:provider-pin`) were not spawned: no doc reached a plannable state. Evaluator: `agent-tool sonnet declared:alias-pin`.
+- **Designer run 1 (r5):** `mission_pi_run.sh` verdict `ok`, 917 s, 104 tools; 218,587 in / 126,997 out tok (cache read 9.4M); $0 metered (Ollama subscription).
+- **Designer run 2 (r6):** verdict `provider_quota` rc 19 at 1,235 s and 160 tools (Ollama 429 "session usage limit"); 299,840 in / 198,691 out tok (cache read 16.2M). The lane was recorded dead (`mission-lane-dead.sh designer`). The partial was measured under the pi rule (b) for a non-empty diff: every r5 reviewer fix was applied, and the run was cutting length (947 lines against the directive's 900) when the quota hit. The controller did not fall back. It restored one sentence the trim had cut and announced it would restore ("D-WORLD-64 stands as written") and filled §11.
+- **Quorum:** `ailang design-quorum --author pi:ollama/glm-5.4:cloud` seated kimi-k3.1-pro, fable-5.2 and gpt-6.2-astra, with Z-AI sitting out.
+  - r5 (`…06-28-44Z`): BLOCKED, 3 of 3 present ($0.113 kimi).
+  - r6 (`…06-52-31Z`): BLOCKED, 3 of 3 present (fable, astra, gemini-4-neon in the reserve seat at $0.098; kimi absent, unreachable).
+  - Controller verdict pass both rounds.
+- **Evaluator:** Agent `sonnet`, foreground, its own judge slots; generator ≠ judge (Z-AI designer, Anthropic judge).
+  - Round 1 at `936e4292` (`judge-1`): 83,886 tok, 24 tools, 2.7 min — **71 FAIL**, one blocking finding.
+  - Round 2 at `98448e48` (`judge-2`): 38,851 tok, 6 tools — **84 PASS**, 0 blocking.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · designer `pi:ollama/glm-5.4:cloud` 345,584 + 498,531 (in+out) · evaluator Agent `sonnet` 83,886 + 38,851.
+- **Metered:** $0.21 (quorum seats only). Codex 46.0% used of 78.1% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 06:52Z).
+- The operator's standing request (spawn every role per the routing table; evaluator required) was met for the roles this pick needed. The planner and executor had no plannable input, which is stated above rather than skipped silently.
+
+**Controller measurements (first-party, at google/A2UI `238bc7c2` and origin/dev):**
+
+| # | Claim | Command → observed |
+|---|---|---|
+| M0 | v1.0 `Component` shape | `jq '.["$defs"].Component' agent_to_renderer.json` → `allOf` ComponentCommon + catalog `anyComponent` + `component` ≠ `Surface`, `unevaluatedProperties: false`; ComponentCommon keys `@accessibility,@catalogId,@metadata,id`, required `id`. So #824's `type`/`props` entry is non-conformant. |
+| M1 | which message carries `components` | `CreateSurfaceMessage.createSurface` keys `surfaceId, catalogId, sendDataModel, components, dataModel, metadata`, required `surfaceId`; `UpdateComponentsMessage` needs an entry with id `root`; catalogId should carry a domain prefix. `server_to_client.json` 404 at that commit. |
+| M2 | #824 and zero chart series | `views.go:341` → `chart requires at least 1 series`, so r5's `"series": []` example was wrong |
+| M3 | today's view write paths | `POST /surface/episode-views.json` → `persistEpisodeView` (`surface_views.go:242`, actor `agent`; func at :74); scheduler direct (`scheduler_present.go:79`); MCP via `coord.Dispatch` (`projection/mcp.go:156`) |
+| M4 | binding spelling (r6 fable premise) | `DataBinding` = `{"@path"}`, `FunctionCall` = `{"@call", catalogId}` + catalog fn or `IndexSystemFunction`; control: 21 defs. r6's spelling is right; the value-depth rule is the real gap |
+| M5 | sketch on the current pin | Appendix A text (sha256 `7e7e150e…`, 152 lines) on v1.0.0-rc.5: `check` clean, `ai-check -strict` verified 14/14, `test` 69 passed / 0 failed |
+
+**The doc (PR #921, merge `abb94a98`):** `design_docs/planned/w-agent-generated-projections.md` r4 → r6. It has 969 lines and +820/−620 across `936e4292` (r5/r6) and `98448e48` (the disposition correction).
+- r5 makes the v1.0 flat list the committed object under a World catalog document. It keeps the nested tree as renderer-internal, records #824/#879/#902/`9ffb1198` as DONE, and re-cuts the slices to the missing work. The slices are S1 (catalog document, `.ail` law, differential test; ≈725), S2 (v2 committed shape with read-compat; ≈1,000), S3 (renderer converter and stock projection; ≈750), S4 (agent write path; ≈1,000) and S5 (front card; ≈500).
+- r6 answers r5's three rejects. It separates World-catalog conformance from a lossy stock projection (A16a/A16b) and routes S4 through the coordinator. It also adds V68–V79, two of them honestly UNMEASURED.
+
+**Disposition (four blocked rounds: r3, r4, r5, r6).** The r6 objections span three surfaces: S1/S2 (fable: the key rule must apply at every depth of a property value), S4 (astra: the HTTP POST must route through the coordinator; gemini: probe `Coordinator.Dispatch` now, atomicity, an idempotency key) and §3.1/§3.2 (gemini: `purpose`/`title` in v2). The controller first routed a SPLIT itself. The round-1 judge blocked it: the split rule requires a reviewer to flip to pass, none did, and r6 was the single re-quorum after a revision. **The correction is PARKED needs-human-review on D-WORLD-146** (A split, recommended · B r7 · C plan S1 now), with the split kept as the recommendation. The correction is commit `98448e48`, and round 2 passed it.
+
+**Gate 3b:** PR #921 CI on head `98448e48`. Attempt 1 went 3/4: the race leg failed on row 266's `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (`episode_finish_surface_rig_test.go:410`, same message shape as earlier instances; instance 13, on a docs-only diff). Its two DATA RACE blocks were the job's own known-positive control. `rerun --failed` gave 4/4 at attempt 2. `MERGEABLE CLEAN` with base still `cba0bd4c`; merged `--match-head-commit` → `abb94a98`. **Dev CI on `abb94a98`:** 4/4 green at attempt 1. LANDED (the doc; the row is parked).
+
+**Ruled out:**
+- That r6's binding spelling was wrong (fable r6 premise): M4 shows `@path` and `@call`.
+- That the race red came from this PR: the diff is one Markdown file, and the test is row 266's known flake at its 13th instance.
+- Falling back to the next designer lane after rc 19: the partial was complete for every fix, so a second lane would have repeated finished work. Gate-3 pi rule (b).
+
+**Frictions:**
+1. **Stale pin in the brief.** CLAUDE.md and the shared prompt still say v0.64.1. CI has pinned v1.0.0-rc.5 since 2026-12-07, so the designer gated the sketch on v0.64.1 and the controller re-ran it on rc.5 (M5). The doc carries a pin note.
+2. **Controller routing error, caught by the judge.** The controller applied the split rule without its precondition (a reviewer flipping to pass). The judge caught it at round 1, which is the generator ≠ judge property working.
+3. **Designer lane out of quota.** The Ollama Cloud session quota ran out mid-revision (rc 19). The ollama provider line reports request counts only, so `ailang mission quota` could not have predicted it.
+4. **Local gate red from observatory pollution.** `verify_ail.sh` failed locally on `contract quality gate: Extra data`. It passed with an isolated `AILANG_STATE_DIR`, matching the recorded observatory-pollution pattern.
+
+**Process fix:** none to the charter. CLAUDE.md's pin line is stale (v0.64.1 vs rc.5); it is noted here for an attended edit, because CLAUDE.md is the attended operator's file.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 (D-WORLD-142 = A), then 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146; under A, the next row-151 iteration does the split and re-quorums the parent once.

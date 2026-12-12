@@ -9,68 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 502 — 2026-12-09 — row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorums BLOCKED, the fourth blocked round; the controller's own SPLIT was blocked by the judge as unauthorised, so the row is PARKED needs-human-review on D-WORLD-146 with the split recommended; judge sonnet round 2 PASS 84 [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 151 (the v1.0.0 release headline, D-WORLD-81) now has a design on Mark's ruling A. Nothing is plannable until D-WORLD-146 is answered.
-
-**Pick:** row 151, 501's **Next** (D-WORLD-143 = A, attended 2026-12-08).
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN on arrival.
-- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 14 comments (the issue-scoped watermark is absent, so the whole issue was read); #752 since the mission watermark: 0. Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). `mission-world` inbox: 0 unread (positive control: 143 read).
-- **Gate 1:** local dev `e9347c44` was 5 behind origin/dev `cba0bd4c`, so charter and log were read from origin. All 28 skill files (SKILL.md + 13 resources, in both the resolved symlink copy and the pin) match origin/dev. No open PRs from this account. Dev CI on `cba0bd4c`: 4 checks, all green.
-- **Orphan traces:** none. The slots held 501's landed branches.
-- **Reality check:** the design doc was r4 (`34a4e30b`), written before the ruling. Since then the attended PRs #824 (A2UI views store, Go validator and routes, merge `831fa67a`), #879, #902 and `9ffb1198` had landed. The controller measured: no catalog document and no view law in the tree (control: the `a2ui` grep finds 3 files); 0 hits for `createSurface`/`updateComponents` and for `propose_view`. #824's catalogId is a Go constant only (`views.go:30`).
-
-**Routing evidence:** base=abb94a981e588c08b178e233aaae1ba1c1450e0a@2026-12-09T07:41:54Z (Gate 1 base `cba0bd4c…`@2026-12-09T06:09:45Z)
-- **Resolver:** designer `recipe claude:claude-opus-5-5 declared:provider-pin` (the seed). The rotation's next entry after `codex:gpt-6.2-sol` (pointer file) is the GLM rung, at `pi:ollama/glm-5.4:cloud` in the driver's fallback list. It probed rc 0 and the pointer is now `pi:ollama/glm-5.4:cloud`. The planner (`codex:gpt-6.2-sol declared:planner-lane-default-pin`) and executor (`codex:gpt-6.2-sol declared:provider-pin`) were not spawned: no doc reached a plannable state. Evaluator: `agent-tool sonnet declared:alias-pin`.
-- **Designer run 1 (r5):** `mission_pi_run.sh` verdict `ok`, 917 s, 104 tools; 218,587 in / 126,997 out tok (cache read 9.4M); $0 metered (Ollama subscription).
-- **Designer run 2 (r6):** verdict `provider_quota` rc 19 at 1,235 s and 160 tools (Ollama 429 "session usage limit"); 299,840 in / 198,691 out tok (cache read 16.2M). The lane was recorded dead (`mission-lane-dead.sh designer`). The partial was measured under the pi rule (b) for a non-empty diff: every r5 reviewer fix was applied, and the run was cutting length (947 lines against the directive's 900) when the quota hit. The controller did not fall back. It restored one sentence the trim had cut and announced it would restore ("D-WORLD-64 stands as written") and filled §11.
-- **Quorum:** `ailang design-quorum --author pi:ollama/glm-5.4:cloud` seated kimi-k3.1-pro, fable-5.2 and gpt-6.2-astra, with Z-AI sitting out.
-  - r5 (`…06-28-44Z`): BLOCKED, 3 of 3 present ($0.113 kimi).
-  - r6 (`…06-52-31Z`): BLOCKED, 3 of 3 present (fable, astra, gemini-4-neon in the reserve seat at $0.098; kimi absent, unreachable).
-  - Controller verdict pass both rounds.
-- **Evaluator:** Agent `sonnet`, foreground, its own judge slots; generator ≠ judge (Z-AI designer, Anthropic judge).
-  - Round 1 at `936e4292` (`judge-1`): 83,886 tok, 24 tools, 2.7 min — **71 FAIL**, one blocking finding.
-  - Round 2 at `98448e48` (`judge-2`): 38,851 tok, 6 tools — **84 PASS**, 0 blocking.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · designer `pi:ollama/glm-5.4:cloud` 345,584 + 498,531 (in+out) · evaluator Agent `sonnet` 83,886 + 38,851.
-- **Metered:** $0.21 (quorum seats only). Codex 46.0% used of 78.1% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, 06:52Z).
-- The operator's standing request (spawn every role per the routing table; evaluator required) was met for the roles this pick needed. The planner and executor had no plannable input, which is stated above rather than skipped silently.
-
-**Controller measurements (first-party, at google/A2UI `238bc7c2` and origin/dev):**
-
-| # | Claim | Command → observed |
-|---|---|---|
-| M0 | v1.0 `Component` shape | `jq '.["$defs"].Component' agent_to_renderer.json` → `allOf` ComponentCommon + catalog `anyComponent` + `component` ≠ `Surface`, `unevaluatedProperties: false`; ComponentCommon keys `@accessibility,@catalogId,@metadata,id`, required `id`. So #824's `type`/`props` entry is non-conformant. |
-| M1 | which message carries `components` | `CreateSurfaceMessage.createSurface` keys `surfaceId, catalogId, sendDataModel, components, dataModel, metadata`, required `surfaceId`; `UpdateComponentsMessage` needs an entry with id `root`; catalogId should carry a domain prefix. `server_to_client.json` 404 at that commit. |
-| M2 | #824 and zero chart series | `views.go:341` → `chart requires at least 1 series`, so r5's `"series": []` example was wrong |
-| M3 | today's view write paths | `POST /surface/episode-views.json` → `persistEpisodeView` (`surface_views.go:242`, actor `agent`; func at :74); scheduler direct (`scheduler_present.go:79`); MCP via `coord.Dispatch` (`projection/mcp.go:156`) |
-| M4 | binding spelling (r6 fable premise) | `DataBinding` = `{"@path"}`, `FunctionCall` = `{"@call", catalogId}` + catalog fn or `IndexSystemFunction`; control: 21 defs. r6's spelling is right; the value-depth rule is the real gap |
-| M5 | sketch on the current pin | Appendix A text (sha256 `7e7e150e…`, 152 lines) on v1.0.0-rc.5: `check` clean, `ai-check -strict` verified 14/14, `test` 69 passed / 0 failed |
-
-**The doc (PR #921, merge `abb94a98`):** `design_docs/planned/w-agent-generated-projections.md` r4 → r6. It has 969 lines and +820/−620 across `936e4292` (r5/r6) and `98448e48` (the disposition correction).
-- r5 makes the v1.0 flat list the committed object under a World catalog document. It keeps the nested tree as renderer-internal, records #824/#879/#902/`9ffb1198` as DONE, and re-cuts the slices to the missing work. The slices are S1 (catalog document, `.ail` law, differential test; ≈725), S2 (v2 committed shape with read-compat; ≈1,000), S3 (renderer converter and stock projection; ≈750), S4 (agent write path; ≈1,000) and S5 (front card; ≈500).
-- r6 answers r5's three rejects. It separates World-catalog conformance from a lossy stock projection (A16a/A16b) and routes S4 through the coordinator. It also adds V68–V79, two of them honestly UNMEASURED.
-
-**Disposition (four blocked rounds: r3, r4, r5, r6).** The r6 objections span three surfaces: S1/S2 (fable: the key rule must apply at every depth of a property value), S4 (astra: the HTTP POST must route through the coordinator; gemini: probe `Coordinator.Dispatch` now, atomicity, an idempotency key) and §3.1/§3.2 (gemini: `purpose`/`title` in v2). The controller first routed a SPLIT itself. The round-1 judge blocked it: the split rule requires a reviewer to flip to pass, none did, and r6 was the single re-quorum after a revision. **The correction is PARKED needs-human-review on D-WORLD-146** (A split, recommended · B r7 · C plan S1 now), with the split kept as the recommendation. The correction is commit `98448e48`, and round 2 passed it.
-
-**Gate 3b:** PR #921 CI on head `98448e48`. Attempt 1 went 3/4: the race leg failed on row 266's `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (`episode_finish_surface_rig_test.go:410`, same message shape as earlier instances; instance 13, on a docs-only diff). Its two DATA RACE blocks were the job's own known-positive control. `rerun --failed` gave 4/4 at attempt 2. `MERGEABLE CLEAN` with base still `cba0bd4c`; merged `--match-head-commit` → `abb94a98`. **Dev CI on `abb94a98`:** 4/4 green at attempt 1. LANDED (the doc; the row is parked).
-
-**Ruled out:**
-- That r6's binding spelling was wrong (fable r6 premise): M4 shows `@path` and `@call`.
-- That the race red came from this PR: the diff is one Markdown file, and the test is row 266's known flake at its 13th instance.
-- Falling back to the next designer lane after rc 19: the partial was complete for every fix, so a second lane would have repeated finished work. Gate-3 pi rule (b).
-
-**Frictions:**
-1. **Stale pin in the brief.** CLAUDE.md and the shared prompt still say v0.64.1. CI has pinned v1.0.0-rc.5 since 2026-12-07, so the designer gated the sketch on v0.64.1 and the controller re-ran it on rc.5 (M5). The doc carries a pin note.
-2. **Controller routing error, caught by the judge.** The controller applied the split rule without its precondition (a reviewer flipping to pass). The judge caught it at round 1, which is the generator ≠ judge property working.
-3. **Designer lane out of quota.** The Ollama Cloud session quota ran out mid-revision (rc 19). The ollama provider line reports request counts only, so `ailang mission quota` could not have predicted it.
-4. **Local gate red from observatory pollution.** `verify_ail.sh` failed locally on `contract quality gate: Extra data`. It passed with an isolated `AILANG_STATE_DIR`, matching the recorded observatory-pollution pattern.
-
-**Process fix:** none to the charter. CLAUDE.md's pin line is stale (v0.64.1 vs rc.5); it is noted here for an attended edit, because CLAUDE.md is the attended operator's file.
-
-**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
-
-**Next:** row 273 Phase 3 (D-WORLD-142 = A), then 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146; under A, the next row-151 iteration does the split and re-quorums the parent once.
-
 ## 503 — 2026-12-09 — row 273 `w-agent-world-context-and-messages` Phase 3 design landed (PR #930): new doc `w-agent-messages-read-and-draft` r0→r2 under D-WORLD-142 = A; the landed `ailang-messages` connector contradicts A (its read marks messages read; config admits write modes), so S1 fixes that first; r0 and r1 quorums BLOCKED 2 of 2 present; r2 applies the r1 fixes verbatim under the narrow-refinement carve-out; judge sonnet PASS 83, 0 blocking [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) now has a plannable design. The next step is the S1 plan.
@@ -1667,3 +1605,60 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Bar-moving check (Gate 5 2c):** the last three landings (519 S2g1, 520 S2g2, 521 row 269 split) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (20 rows, 20 tagged `[PRODUCT]`, 502–521).
 
 **Next:** row 273 S2h waits on **D-WORLD-148**. Meanwhile row 269 **Phase 2a S1 plan** (exact-byte Go preview, terminal-only: `profile preview`, `onboarding.ail` `goPreviewRefusal`, O01/O12), with NB1's gates bound to the S3/S5 plans; then the **Phase 2b activation design** (measure A first). Row 303 and rows 265/266, 297–299, 301, 302 are hygiene under rule (d). Row 151 waits on D-WORLD-146; row 300 needs a measurement first.
+
+## 522 — 2026-12-12 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1 sprint plan LANDED (PR #980): exact-byte Go `profile preview` in four checkpoints S1a–S1d (≈932 of a 1,000 cap, against the design's 350–500); judges sonnet PASS 80 (r1, 0 blocking, nine survivors → E1–E10) and PASS 90 (r2 on the amendments, 0 blocking) [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a (onboarding rig repos from the World UI) now has an executable S1 plan: a terminal-only preview that prints the exact profile bytes `profile init` would write, without running anything or writing a file. S3 will reuse its generator for the browser proposal card.
+
+**Pick:** row 269 Phase 2a S1 plan, which was 521's **Next** (row 273 S2h still waits on D-WORLD-148).
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 134 rows valid, 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`, billing CLEAN, kill switch (`mission-world.disabled`) absent. Directives: #845 had 0 allowlisted comments of 40 (issue-scoped watermark absent, whole issue read). Step 6a: 0 crash and 0 transcript notices (#845 40 comments, #752 46; control 107:4 ok). `mission-world` inbox: 0 unread. No rotation due (#845 created 2026-12-07, 40 comments).
+- **Gate 1:** local dev was 6 behind origin (521's own merges); fast-forwarded to `87f507f5` (untracked files only). No open PRs. All 14 skill files match origin in both the resolved symlink copy and the pin copy. Dev CI on `87f507f5`: success, 4 checks, none failing.
+- **Already-landed check:** no `*-s1-sprint-plan.md` for this design on origin/dev. **Orphan traces:** none (every slot held 521's landed work).
+- **Reality check (controller, at `87f507f5`):** `grep -rn 'runProfilePreview\|"preview"' cmd/ailang-worldd/` → 0 hits, control `runProfileInit` → 2 files; `design_docs/sketches/onboarding.ail` absent (17 sketches); `profile_init.go` 0 commits since `90c7b40a`; `runProfile` :216, `runProfileInit` :238, `runProfileActivate` :848.
+
+**Routing evidence:** base=`87f507f59a58da7ee4e835359c458fc801d068ec`@2026-12-12T14:09:48Z (Gate 1 = Gate 3 snap, no drift); Gate 3b target ``5b8996fef33c70e484af4e974a40befafb1093a4`@2026-12-12T15:32:59Z (this iteration's own merge)`; Gate 4 base=``5b8996fef33c70e484af4e974a40befafb1093a4`@2026-12-12T15:33:13Z`.
+- **Resolver (driver env):** `derive-planner-lane.sh` → `opus fail-closed:env-pin`; planner `agent-tool opus fail-closed:env-pin` (codex over ration, `MISSION_ROUTING_NOTE`); executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (not spawned); evaluator `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`.
+- **Evaluator reroute, both answers:** the resolver computed the collision against the executor pin `claude:claude-sonnet-5-5`, and no executor ran. The only generator was the Opus planner (plus the controller's Opus amendments), so Agent `sonnet` is independent of every generator, as at 521. The spawn-pin hook accepted both Agent spawns.
+- **Planner:** Agent `opus`, foreground, slot `plan-1` on `plan/world-iter522-row269-s1` at `87f507f5`: 246,035 tok, 71 tool calls, 1,749 s, `PLAN_STATUS: FINAL`. It also ran one census-measurement sub-agent of its own (it reports 60 tool calls, ~147k tok; that count is the planner's word). Only the two plan files changed; JSON well-formed (`jq -e`).
+- **Judge r1:** Agent `sonnet`, foreground, own slot `judge-1` at `0c946951`: 94,434 tok, 17 tool calls, 467 s. **PASS 80**, 0 blocking.
+- **Judge r2:** a fresh Agent `sonnet`, own slot `judge-2` at `32d2ce69`, on the controller's amendments only: 52,530 tok, 9 tool calls, 115 s. **PASS 90**, 0 blocking. Its speed was checked against its artifacts (below) before relying on it.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner Agent `opus` 246,035 · evaluator Agent `sonnet` 94,434 + 52,530.
+- **Metered:** $0. Budget $5.
+- **Operator's standing request met:** the planner ran on its routing-table lane (the resolver's `agent-tool opus`) through the Agent tool. Both evaluator rounds were spawned with the Agent tool, in their own slots. No role failed to spawn. No designer (the design is r2, quorum-reviewed at 521) and no executor this fire.
+
+**What landed (PR #980; commits `0c946951`, `32d2ce69`, `ada26429`; merge `5b8996fe`; docs only):**
+- `design_docs/planned/w-ui-profile-propose-and-presets-s1-sprint-plan.md` and `sprint_w-ui-profile-propose-and-presets-s1.json`.
+- **Checkpoints** (own changed lines): S1a law floor (sketch `onboarding.ail` with `goPreviewRefusal` + `previewSizeOk`, `verify_ail.sh` Leg 2j with 25 exact names, the five verifygate module pins, semantic-laws binding, Go mirror, `TestProfilePreviewLaws`) 237; S1b shared seam + generator core 232 (246 without the output-cap move); S1c CLI, argument rows, inventory non-mutation, QUICKSTART line + verbatim test ≈229; S1d toolchain/marker/version/output-cap rows ≈220. Per-checkpoint cap 250; sprint cap 1,000 (E6, was 950). Over-cap = stop and report; never trim a witness.
+- **Shared seam, extracted not copied** (`profile_init.go`): `proposalBytes` (replaces init's inline marshal+parse :300–307), `assembleProposal` (the toolchain loop out of `proposeProfile` :381–451), `goResolved` (the result half of `resolveInitGo` :582–614).
+- **O01:** expected bytes come from a real `profile init` run with a counting fake `go` (counter = 1 proves the instrument is live); preview must match byte-for-byte including the LF; 36 refusal rows each assert class, invocation counter 0 and unchanged inventories.
+- **Planner trial (witness-complete, scratch):** 780 + 33 = 813 changed lines; named family 57 PASS / 0 FAIL; `verify_ail.sh` rc 0 (44 modules, Leg 2j 25/25); verifygate rc 0 (169 PASS, 271.5 s); AILANG rc.5 (`109f119`) check clean, verify 2/2, test 27/27, ai-check pass; 38 mutants observed killed. Census moves: `LEG1_MODULES` 17/43 → 18/44; verifygate :96 45/43 → 46/44, :221 43 → 44, :231 45 → 46, :335 43 → 44; semantic-laws 27/21 → 28/22.
+- **Premises the planner found false:** design §6's 350–500 target (813 measured); design §7's S1 file table omits `design_docs/semantic-laws.json` and `profile_init_test.go`; Z3 alone does not kill O12's "proof predicate → true" mutant (the plan adds a contract-text check); and the directive's `bounded.py` was not in the scratch dir (the controller's `cp … 2>/dev/null` had failed silently).
+
+**Judges (sonnet).**
+- **r1 PASS 80** (fidelity 18/20, premises 14/15, mutation 14/20, sizing 12/15, census/CI 12/15, contract/runner 10/15). Re-measured 12 premises: all MATCH. Applied the trial: 57 PASS / 0 FAIL. 7 named mutants re-run (M15 reader-only removal is an equivalent mutant), 19 own. Survivors: X1 (executable-bit check), X2 (module cache accepts a file), X3/X4 (cap `>` → `>=` at marker read and output), X5 (`--help` exit), X6 (`VERSION` trim), X7 (`go` line equal to the pin), X12 (other-marker loop before the `go.mod` read), X16 (help synopsis), S1 (a weakened sketch conjunct).
+- **Controller reproduction** (own scratch copy of the trial, `~/.ailang/state/world-iter522/ctl-scratch/`): control 57 PASS / 0 FAIL; X1 57/0 and X3 57/0, i.e. both survive; file restored byte-identical (`cmp`). → amendments **E1–E10** (witness rows for X1–X7, X12, X16; S1b size; cap 950 → 1,000; M15 equivalence; PATH-`ailang` observation in S1a since CI's `ailang-verify` job does not pin `AILANG_BIN`; O12 claim scoped to whole-predicate replacement; runner ceilings are not measurements).
+- **r2 PASS 90** (survivors real 25/25, rows kill 35/35, consistency 18/25, parity 12/15). It wrote the E1–E3 rows into a scratch `TestAmendRows` (7 subtests): control 65 PASS / 0 FAIL; X1, X2, X3, X4 each 63/2 and X12 62/3, with only the claiming E-row failing. **Controller check of r2:** its six logs exist under `~/.ailang/state/world-iter522/judge2-scratch/` and the counts match (`grep -c -- '--- PASS'`/`'--- FAIL'`), mutated file restored (`cmp`). Its non-blocking findings (stale 950 at three plan sites and the JSON `over_cap_rule`; E3's success rows need their own exit-0 loop; X2 must be a relaxation, a deletion does not compile; E5's 232 was deliberate) → refinements E1a/E2a/E3a/E5a/E6a/E8a in `ada26429`.
+
+**Controller legs outside the sandbox** (base `87f507f5`, slot `base-1`, isolated state): whole `cmd/ailang-worldd` rc 0, `ok … 552.181s` (runner `outside-s1.sh` sha256 `9be318ef…`, load 3.9–7.1). The planner's other base readings (`^TestProfileInit` 10 top-level / 18 PASS, broker guard 41 PASS, `verify_ail.sh` rc 0 in ≈47 s with 43 modules) are as it reported.
+
+**Gate 3b:** PR #980 CI on head `ada26429`: **3/4 at attempt 1** — the race leg (run 48988263784) failed on a slow runner: `cmd/ailang-worldd` `panic: test timed out after 15m0s` at 900.139 s (`TestOperatorFilesReconcile/observe_error`, `TestOperatorMintRecovery/abort_rollback`: `context deadline exceeded`), `host/coordinator` `TestPackageScopedConcurrentBudgetReplay/multi-effect-plan`, `host/daemon` 825.6 s. The PR changes no code (`git diff --stat 87f507f5 ada26429 -- . ':!design_docs'` empty, control 2 doc files), and `87f507f5` was 4/4 on dev. `gh run rerun --failed` → attempt 2 → **4/4** (SHA-pinned poll, fresh log path per attempt). `MERGEABLE CLEAN` with base `87f507f5` (dev unmoved), merged with `--match-head-commit` → `5b8996fe`; merge tree byte-identical to the head (empty diff). Closing-keyword scan of the body and commits: 0 hits (control fired). Secret scan of the PR body and both plan files: clean, hits 0, control ok.
+
+**Dev CI on `5b8996fe`:** run 48992080056 confirmed to exist for the merge SHA before polling; **4/4 at attempt 1** → **LANDED**.
+
+**Ruled out:**
+- **Running S1a in the same fire.** The 508 precedent lands the plan, then executes next fire. The executor lane today is `claude:claude-sonnet-5-5` (codex over ration), which is also this fire's judge model, so an executor run now would have needed a different judge.
+- **Folding the r1 survivors into a planner re-run.** Each has a concrete witness row and a named mutant; the r2 judge confirmed every row kills its mutant, so a second planner run would have bought nothing.
+- **Treating the race red as caused by the PR.** Docs-only diff, the same code was green on dev, and the failure is the slow-runner timeout class (rows 247/258/267).
+
+**Frictions:**
+1. **The controller's scratch setup failed silently.** `cp …/bounded.py $S/ 2>/dev/null; ls $S` printed an empty listing and the controller still wrote "holds `bounded.py`" into the directive. The planner caught it and copied the file from `world-iter519`. Rule 3a aimed at the controller's own prep: the empty `ls` was the reading. One instance; no rule change.
+2. **The design's slice estimate was low again** (350–500 → 813 trial, ≈932 planned): the third design in a row whose slices measured 2–6× their estimate. The cause is the same: witness rows. Recorded so the Phase 2b design sizes from a trial.
+3. **Race leg slow-runner red on a docs-only PR** (`cmd/ailang-worldd` at the 15-minute race bound). Same class as rows 247/258/267.
+
+**Process fix:** none. E1–E10 and the r2 refinements bind the S1 plan.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (520 S2g2, 521 row 269 split, 522 S1 plan) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** 0/20 (20 rows, 20 tagged `[PRODUCT]`, 503–522).
+
+**Next:** row 269 Phase 2a **S1a executor run** (law floor: `onboarding.ail`, Leg 2j, the five verifygate pins, semantic binding, Go mirror, `TestProfilePreviewLaws`, E8's PATH-`ailang` observation), then S1b, S1c, S1d. Row 273 S2h waits on **D-WORLD-148**. Then the Phase 2b activation design (measure A first), sized from a trial. Row 151 waits on D-WORLD-146. Hygiene rows 303, 265/266, 297–299, 301, 302 under rule (d); row 300 needs a measurement first.
