@@ -597,3 +597,51 @@ and 11.72 at the end, which is within the measured 300–470 s range.
 - Log: `$S/trial-verifygate.log`.
 
 The controller still runs the `verifygate` leg on the real S1a and S1d commits.
+
+## Controller amendments (iteration 522, after judge round 1)
+
+The judge, Agent `sonnet` in its own slot at `0c946951`, scored **PASS 80** (fidelity 18, premises 14, mutation 14,
+sizing 12, census/CI 12, contract/runner 10) with **0 blocking** findings. It re-measured 12 premises (all MATCH),
+confirmed the trial (57 PASS / 0 FAIL on the named family, `verify_ail.sh` rc 0), and ran 7 named mutants plus 19 of
+its own (12 X-series, 5 sketch S-series, and 2 equivalents). The survivors below bind the executor. **Where an
+amendment and the plan text above disagree, the amendment wins.** The controller reproduced X1 and X3 first-party on a
+scratch copy of the trial tree (`~/.ailang/state/world-iter522/ctl-scratch/`): control 57 PASS / 0 FAIL; X1 (delete
+`|| info.Mode().Perm()&0o111 == 0`) 57 PASS / 0 FAIL; X3 (`profile_preview.go:227` `>` → `>=`) 57 PASS / 0 FAIL. Both
+survive, and the file was restored byte-identical (`cmp`).
+
+- **E1 (S1d, toolchain witnesses).** Add two rows, both `toolchain-unpinned`: **"go is not executable"** (`bin/go`
+  regular, mode 0644), killing X1 (drop the `Perm()&0o111 == 0` clause); and **"`--go-mod-cache` is a regular file"**,
+  killing X2 (relax `!info.IsDir()` so a regular file passes). Reword **M26** to mutate the `IsDir` clause alone. The
+  existing "no module cache" row stays.
+- **E2 (S1d, precedence beyond P1–P4).** Add **P5**: no `go.mod` + `uv.lock` → `marker-missing`; and **P6**: oversize
+  `go.mod` + `uv.lock` → `marker-oversize`. Together they kill X12 (the other-marker loop moved before the `go.mod`
+  read). Name X12 as P5's mutant, with P5 and P6 as its killers.
+- **E3 (S1d, exact-cap boundaries in Go).** Add a marker row with a `go.mod` of exactly `previewReadCap` (65,536) bytes,
+  which is NOT refused as `marker-oversize` (it may refuse later at a non-cap stage; assert the class is not
+  `marker-oversize`), and one of 65,537 bytes, refused `marker-oversize`. Add an output row with `previewReadCap` set
+  (restored by `t.Cleanup`) to exactly the success document's length, which succeeds, and to length − 1, which refuses
+  `unrepresentable`. These kill X3 and X4 (`>` → `>=` at the marker read and at the output cap).
+- **E4 (S1c/S1d, small survivors).** Add rows that kill each of these: X5, `profile preview --help` exits 0 with the
+  synopsis on stdout (S1c); X16, `profileHelp` contains the preview synopsis line (S1c; extend the help assertion, do
+  not edit `TestProfileInitHelp`'s existing checks); X6, a `VERSION` first line with a trailing CR/space still matches
+  (S1d); and X7, a `go.mod` `go` line EQUAL to the pinned version is accepted (S1d).
+- **E5 (S1b size).** The per-file allocation for S1b sums to **246** (56 + 125 + 62 + 3), not 232. S1b runs within 4
+  lines of its 250 cap. If it measures over, the over-cap rule applies: stop, report the numstat, and the controller
+  moves the parser-refusal row to S1d. Never trim a row.
+- **E6 (sprint cap).** E1–E4 add an estimated 40–55 lines: about 8 in S1c and 32–47 in S1d. The running estimate
+  becomes ≈ 237 + 246 + 229 + ≈220 = **≈932**, so the sprint cap moves **950 → 1,000**. That is a 68-line margin for
+  estimate error. The per-checkpoint cap stays 250.
+- **E7 (M15 wording).** Removing `io.LimitReader` ALONE is an equivalent mutant, because the following
+  `len(data) > previewReadCap` guard still refuses. M15 is "remove both the reader limit and the length guard". The
+  executor must not report the reader-only form as a survivor.
+- **E8 (CI `ailang-verify` runs the newest `ailang`, not the pin).** S1a's fast gate also runs `ailang check` and
+  `ailang verify` on `design_docs/sketches/onboarding.ail` with the `ailang` on `PATH`, and records that binary's
+  `--version`. The judge observed `v1.0.0-116-g830bd20897` → check clean, verify 2/2. A disagreement with the pin is
+  a FINDING to report, never something to work around.
+- **E9 (O12 claim scope).** The contract-text check proves every fact is NAMED in the `ensures`. It does not prove the
+  contract is complete: dropping the `result != 9 || (…)` conjunct (the judge's S1) survives both the Go test and
+  `ailang verify`. That is accepted. In the plan and the final report, quote O12's "replace a proof predicate with
+  true" as killed for the **whole-predicate** replacement (M32/M32c) only, never for a weakened conjunct.
+- **E10 (runner).** The named-test bound (600 s), `verify_ail` (1,200 s against ≈47 s measured) and `compile`
+  (1,200 s) are generous ceilings, not derived bounds. They are kept because a ceiling only bounds the wait and a
+  generous one cannot produce a false red. The executor does not cite them as measurements.

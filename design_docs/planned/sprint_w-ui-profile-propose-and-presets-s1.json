@@ -21,7 +21,7 @@
   "trial_patch": "$HOME/.ailang/state/world-iter522/plan-scratch/trial-s1.patch",
   "trial_patch_sha256": "9ba708a437e37bbf8f5a43b84c37030626b632fcf64deced2855e7a4955401f6",
   "estimated_changed_lines": 865,
-  "cap_changed_lines": 950,
+  "cap_changed_lines": 1000,
   "checkpoint_cap_changed_lines": 250,
   "over_cap_rule": "If a checkpoint measures over 250, or the running total over 950, the executor stops and reports its numstat. It never trims an assertion, row or mutant witness to fit.",
   "outcome": "A",
@@ -371,7 +371,8 @@
     "verify_ail (trial)": "rc 0; 44 modules; Leg 2j 25/25",
     "semantic-share (trial)": "rc 0",
     "cmdworldd whole": "PENDING - controller: outside-s1.sh <tree> cmdworldd",
-    "verifygate (trial)": "rc 0, 271.5 s (load 8.8-11.7), 169 PASS, 0 FAIL, 1 SKIP (TestKernelRefusesExecOfWriterOpenFile); 5 TestModuleManifest* pass with 46/44"
+    "verifygate (trial)": "rc 0, 271.5 s (load 8.8-11.7), 169 PASS, 0 FAIL, 1 SKIP (TestKernelRefusesExecOfWriterOpenFile); 5 TestModuleManifest* pass with 46/44",
+    "cmdworldd_whole_package": "rc 0, ok 552.181s at 87f507f5 (outside-s1.sh cmdworldd, load 3.9–7.1, iteration 522 controller)"
   },
   "false_premises": [
     "directive: $S held no bounded.py (copied from world-iter519/run-scratch)",
@@ -383,5 +384,25 @@
     "scope": "credentials migration (next free version), sibling envelope + proof + judge + CAS/claim, guarded routes disabled in prod, onboardingActionRefusal/onboardingTransitionAllowed + SQL drift; O02-O04, O12",
     "estimate_changed_lines": "2000-2600 (8-11 checkpoints)",
     "from_s1": "onboarding.ail module + binding + Leg 2j exist; no module-pin move; S3 reuses previewGoProposal"
+  },
+  "estimated_changed_lines_after_amendments": 932,
+  "controller_amendments": {
+    "judge_522": {
+      "judge": "Agent sonnet, own slot judge-1 at 0c946951, PASS 80, 0 blocking",
+      "controller_reproduced": [
+        "X1 survives (57 PASS/0 FAIL, control 57/0)",
+        "X3 survives (57 PASS/0 FAIL)"
+      ],
+      "E1": "S1d: rows go-not-executable and go-mod-cache-is-a-regular-file (toolchain-unpinned); kill X1, X2; M26 mutates the IsDir clause alone",
+      "E2": "S1d: P5 no go.mod + uv.lock -> marker-missing; P6 oversize go.mod + uv.lock -> marker-oversize; kill X12",
+      "E3": "S1d: exact-cap rows (go.mod 65536 not marker-oversize, 65537 marker-oversize; output cap = len succeeds, len-1 unrepresentable); kill X3, X4",
+      "E4": "S1c/S1d: rows killing X5 (--help exit 0), X16 (profileHelp has preview synopsis), X6 (VERSION trailing whitespace), X7 (go line equal to pin accepted)",
+      "E5": "S1b per-file sum is 246 not 232; over-cap -> stop, controller moves the parser-refusal row to S1d",
+      "E6": "sprint cap 950 -> 1000; estimate ~932 (237+246+229+~220); per-checkpoint cap stays 250",
+      "E7": "M15 = remove both LimitReader and the length guard; reader-only removal is equivalent",
+      "E8": "S1a fast gate also runs check+verify on onboarding.ail with the PATH ailang and records its --version",
+      "E9": "O12 kills whole-predicate replacement only (M32/M32c); a weakened conjunct survives and is accepted",
+      "E10": "named/verify_ail/compile bounds are ceilings, not measurements"
+    }
   }
 }
