@@ -1,7 +1,8 @@
 # Row 269 Phase 2a — UI Profile Proposal & Presets
 
-- **Status** r0 (iteration 521). Split from the parent under D-WORLD-141 = C. It carries only the
-  sections that no reviewer objected to. Activation is out of scope (§3).
+- **Status** r1 (iteration 521). Revised after the r0 pick-time quorum BLOCKED on §2.2 precedent
+  analysis and the credentials schema version (§10). Split from the parent under D-WORLD-141 = C; it
+  carries only the sections no reviewer objected to. Activation is out of scope (§3).
 - **Provenance** Charter row 269, filed attended 2026-11-25. Parent:
   [`w-ui-profile-preset-onboarding.md`](w-ui-profile-preset-onboarding.md) r1. Measured at `fb4d1fde` (V01).
 - **Dependency** [Row 243 V4](w-world-address-bar-verbs-v4.md) §2–§3 and §5.1–§5.2 (operator
@@ -28,11 +29,12 @@ profiles and presets (these stay attended terminal work), and standing allowance
 | P3 | `profile activate` reads the proposal, parses it, checks the project, then renames it. It compares no separately supplied digest. Its success line gives no restart instruction (V05). | The terminal path still works, so it is how a browser proposal becomes active until Phase 2b (§3.2). |
 | P4 | Serve loads the profiles directory only at startup. Episode start/mint refuses an unloaded or changed profile and says to restart serve (V06, V07). The daemon re-probes only boot-snapshot out-of-time profiles (V08). | A preset may name a profile only when health reports that profile loaded (§2.4). |
 | P5 | `preset init` derives fixed grants. It runs Git child processes and `loadMintProfile`, then writes indented JSON plus LF with `O_EXCL`, mode 0600. The schema gained an optional `launch.protocol` (#951), but init has no flag for it (V09, V10). | Reuse the schema and grant derivation. Replace the Git children with static reads. Leave `protocol` absent. |
-| P6 | V4 SQL restricts `operator_actions.kind` to `start`/`finish`, keyed by episode, at credentials schema 10 (V11). | Onboarding gets its own sibling table, envelope and proof on the same runner. |
+| P6 | V4 SQL restricts `operator_actions.kind` to `start`/`finish`, keyed by episode. Version 10 is when the operator tables arrived; the credentials store is now at **13** (11 allowances, 12 package reservations, 13 narrow_children), upgraded by an ordered `if version < N` chain, and a binary refuses a newer `user_version` (V11, V25). | Onboarding gets its own sibling table, envelope and proof on the same runner, in a **new** credentials migration (§2.2.2). |
 | P7 | The V4 catalogue and launcher accept Codex only (V12). | The walkthrough uses Codex. agy stays deferred (§6). |
 | P8 | #877 added `POST /surface/episode-launch`, which the #862 composer's Launch button calls. It is gated by a **standing allowance** bound to the preset's SHA-256, and it spawns `ailang-worldd run <preset> --headless` (V13, V14). | This is a second start path. Preset creation never creates an allowance, and "Start episode" uses V4 (§2.5). |
 | P9 | #868 added a System & Storage section to Repos. #854 added allowance grant/revoke, and #870 made Repos fetches `credentials: 'omit'`. Repos still shows a copyable terminal `episode start` command for each preset (V15). | New Repos sections follow the `omit` convention and leave the allowance and storage sections alone. S5 adds the V4 "Start episode" entry next to the copy box. |
 | P10 | #897 added an optional `deny_read` field to the exec profile schema. `profile init` does not emit it (V16). | The proposal generator's output is unchanged. Review rendering shows `deny_read`/`protected` if a later generator emits them. |
+| P12 | #854 already ships a passkey-confirmed, non-episode configuration write on Repos: `POST /surface/allowances` (`prepare`/`grant`/`revoke`). Its pending challenge lives in an in-memory map. `grant` judges the assertion with the **mint** judge under a synthetic `MintRequestRow`, so the browser signs the 90-byte `world-approval/v1` mint message. It advances no passkey counter, and the daemon itself inserts the row. It writes no files (V26–V31). | This is the nearest precedent. §2.2.1 explains why onboarding does not reuse or extend it. |
 | P11 | `/surface/profiles.json` labels an active file `loaded` when health has the same **project**. It does not compare the on-disk digest with the loaded digest (V17). | A preset's profile check compares the health digest with the raw file SHA. The badge alone is not enough. |
 
 ## 2. Mechanism
@@ -72,16 +74,18 @@ extension. V4 actions are episode-scoped, use canonical episode argv and take an
 A configuration target has neither episode authority nor an episode lock key. A sibling therefore
 keeps the V4 byte contract unchanged and lets the start/finish proof types reject onboarding
 assertions. It shares V4's companion LaunchAgent, runner ownership and heartbeat, credentials DB,
-key enrollment, HTTP guards and card ceremony. A credentials migration adds a versioned sibling
-table for drafts, actions and effect receipts. There is no second runner and no browser-to-runner
-listener.
+key enrollment, HTTP guards and card ceremony. A new credentials migration (§2.2.2) adds a versioned
+sibling table for drafts, actions and effect receipts. There is no second runner and no
+browser-to-runner listener.
 
 - Repos exposes two typed forms. GET requests and address-bar classification stay read-only. Add
   guarded V4-style POSTs for draft and confirmation, and GETs by opaque action ID for card and status,
-  all under `/surface/operator/onboarding/`. There is no new bar grammar and no CLI passthrough.
+  under a new route family `/surface/onboarding-actions`. It is not nested under V4's
+  `/surface/operator-actions/`: that family matches every sub-path and parses the first segment as
+  an action ID (V18). There is no new bar grammar and no CLI passthrough.
   Bodies are strict JSON with V4's size, duplicate-key and type guards and closed inputs per kind.
   The runner takes bounded draft work from the private queue and returns a frozen review. Drafts
-  count against the shared V4 pending budget of 16. A repeated operation id with the same input links
+  count against the shared V4 pending budget of 16 (V32). A repeated operation id with the same input links
   to the original action. A repeated id with changed input is a conflict. A target, keyed by store,
   destination-directory identity and filename, has at most one active action. Inert drafts expire
   ten minutes after insertion whatever the runner has done. Browser polling and reloads are reads.
@@ -100,7 +104,8 @@ listener.
   is whole Unix seconds, strictly after now and at most 600 s after issuance. The WebAuthn challenge
   is the unpadded base64url SHA-256 of that message. Use an enrolled passkey with UV, exact RP and
   origin, revocation checks and a monotonic nonzero counter. This schema accepts passkeys only. In one
-  transaction, the daemon CASes the action from requested to confirmed and records the passkey use.
+  transaction, the daemon CASes the action from requested to confirmed and advances the passkey
+  counter, as V4's confirmation CAS already does (V31).
   A replay returns the existing status without advancing the counter or creating a second claim.
   Before each new effect, the runner derives the message again and rejudges the stored assertion
   against the current key. It also checks claim owner and generation, status, expiry, every byte
@@ -119,6 +124,53 @@ listener.
 | Running | The owner reserves, dispatches and records each observed effect separately. An effect identity covers action, kind, target and bytes. |
 | Succeeded / failed / expired / cancelled | Keep the status and the operation tombstone. A proven refusal before any effect is terminal for that action. |
 | Uncertain | Keep the effect reservation and block redispatch. Observation may prove the delivered outcome. Unresolved effects go to attended reconciliation. |
+
+### 2.2.1 Nearest precedent: #854 standing allowances. Decision: stay a V4 sibling
+
+#854 (commit `e85b6482`) is the only passkey-confirmed, non-episode configuration write that ships
+today, and it lives on the same Repos page (P12). Onboarding does **not** reuse or extend it. It stays
+a sibling of V4 operator actions. Each of the four differences below decides that alone:
+
+| # | #854 today (measured) | Onboarding needs | Decision |
+|---|---|---|---|
+| a | The effect is one daemon-side `INSERT INTO standing_allowances` through `openAllowanceWriter`, in the request handler (V28, V29). | The effect is a **file** write into the profiles/presets directories. The serving daemon must never perform it; the runner performs it after a durable claim (§2.2). | Reusing #854's handler would put the file effect in the daemon. Not acceptable. |
+| b | The pending challenge is an in-memory map capped at 64. `take` deletes it and checks `PrepareExpiry`, so a pending grant does not survive a daemon restart. There is no claim, reservation, receipt or uncertain state (V27). | Durable draft → confirmed → claimed → running → receipt states, with crash recovery and an `uncertain` state that blocks redispatch (§2.2 table, O05). | An in-memory challenge cannot carry a file effect across a crash. Use V4's durable queue. |
+| c | `grant` calls `authority.JudgeAssertion` on a synthetic `MintRequestRow{RequestID: "mr-0000000000000000", EpisodeID: <preset>}`. The browser hashes a `world-approval/v1` message, so an allowance assertion is a **mint-shaped** assertion. Only the digest content separates it from a real mint. The store never moves the passkey counter on grant (V28, V30, V31). | Its own prefix `world-onboarding-action/v1`, its own proof type, and a counter advance inside the confirmation CAS. | Extending #854 would put onboarding inside the mint message domain too. A sibling with its own prefix keeps the kinds apart by construction (below). |
+| d | The Repos allowance section has its own status line ("Waiting for passkey to grant allowance for …"), its own `grantAllowanceWithPasskey`/`revokeAllowance` functions, and fetches `/surface/allowances` (V26). | Its own card and prompts. | Onboarding adds separate Repos sections and a separate card script. It does not call, wrap or edit the allowance functions, endpoints or status elements. |
+
+**Cross-kind refusal.** Every WebAuthn assertion signs `SHA-256(message)` as its clientData challenge.
+- An onboarding message starts with `world-onboarding-action/v1` NUL.
+- Allowance-grant and mint messages start with `world-approval/v1` (V30).
+- V4 messages start with `world-operator-action/v1` (V31).
+
+The preimages differ in prefix, so an assertion made for one kind can satisfy another kind's expected
+challenge only through a SHA-256 collision. Each judge also looks its expected challenge up in its own
+place: onboarding by action ID in the sibling table, allowances by challenge in the in-memory map that
+only `prepare` fills (V27). Onboarding confirmation therefore never calls `authority.JudgeAssertion` or
+the allowance handler. The allowance and mint paths never read the sibling table. O03 kills each
+crossing.
+
+**Prompt distinction (d).** The onboarding card's heading and the status text before the passkey call
+name the kind and target, for example "Save profile proposal `<project>` — passkey" or "Create preset
+`<name>` — passkey". Each sits in the onboarding card, never in an allowance row. The allowance wording
+("grant allowance", "standing allowance") never appears in onboarding text, and onboarding wording
+never appears in allowance text. O13 checks both.
+
+**Not changed here.** Two things about #854 are pre-existing behaviour, and this doc does not change
+them: it reuses the mint message, and its grant does not advance the passkey counter. §8 routes them
+to the controller as observations.
+
+### 2.2.2 Credentials migration
+
+At `fb4d1fde` the credentials store is at version 13 (V25), so the sibling table would be migration
+**13 → 14**. The number is **assigned at S2 implementation time**, not now. Other rows also add
+credentials migrations (versions 11–13 arrived from three different rows), so S2 re-measures
+`credentialsSchemaVersion` on its base. It then takes the next free number and adds one
+`if version < onboardingVersion` step plus the fresh-store concatenation (V25). If a parallel
+migration lands first, S2 rebases and renumbers before merging. Its migration test upgrades from the
+then-current version and from a fresh store, and asserts the existing tables are unchanged. A binary
+older than the migration refuses the upgraded store (V25), so rollback means restoring the
+pre-upgrade backup. S2 documents that in the quickstart.
 
 ### 2.3 Profile proposal
 
@@ -184,8 +236,9 @@ picker. A request naming one anyway is refused, and no file is written.
   time. Before offering **Start episode**, observe the exact file receipt and the preset's
   availability in the V4 catalogue.
 - **Start uses V4 only.** "Start episode" opens the existing V4 start card
-  (`episode start <ep> --preset <name> --launch --headless`, V18), which re-resolves and pins the
-  preset, task, profile, grant vector and base, and needs its own passkey. It never calls
+  (`episode start <ep> --preset <name> --launch --headless`, V18). V4 needs its own passkey, refuses a
+  catalogue entry without a profile digest or a non-Codex agent (V12), and the start runs the daemon
+  profile check (V07). It never calls
   `POST /surface/episode-launch`. That route runs under a standing allowance, which is a reusable
   authority that preset creation must not mint (P8). After creation the new preset has no allowance,
   so the composer's Launch button refuses it with `AllowanceRequired` (V13). That stays true until the
@@ -244,7 +297,8 @@ It does not choose between Phase 2b's options.
 | Threat | Control | Tests in §5 |
 |---|---|---|
 | Another page or local process submits requests | V4 Host/Origin/fetch/media guards and caps. Local software can forge headers, so the proof and the runner's recheck protect the effect. Runner state, owner UID, installed binary and key enrollment are trusted as in V4. | O02–O05 |
-| Replay or confused deputy across kinds, files, service or store; a V4 proof reused for onboarding or the reverse | Distinct prefix, challenge and proof types; raw digest; destination and operation binding; expiry; single-use CAS; effect receipts. | O03–O05 |
+| Replay or confused deputy across kinds, files, service or store; a V4, mint or allowance-grant assertion reused for onboarding or the reverse | Distinct prefix (`world-onboarding-action/v1` vs `world-approval/v1` and `world-operator-action/v1`), challenge and proof types; per-kind challenge lookup; raw digest; destination and operation binding; expiry; single-use CAS with a counter advance; effect receipts (§2.2.1). | O03–O05 |
+| An onboarding prompt is confused with an allowance prompt on the shared Repos page | Separate card, kind-named prompt text, no shared functions or endpoints (§2.2.1 d). | O13 |
 | Path traversal, symlink steering, destination race or file swap | Pinned root FD, no-follow traversal, actual spelling and identity, component comparison, immutable staged bytes, atomic no-replace publication. | O01, O06, O07 |
 | Hostile repo markers, tooling, commands or review content | Static detection with bounded reads, checked toolchain facts, fixed templates, escaped rendering. Repo code can run later only inside granted broker confinement. Start pins the Git commit separately. | O01, O02, O11, O13 |
 | A preset names a profile the daemon has not loaded, or one whose bytes changed on disk | §2.4 health-digest equality with the raw file, re-checked before publish. Daemon start checks still decide exec eligibility. | O11 |
@@ -281,14 +335,14 @@ separately against a green positive control.
 |---|---|---|
 | O01 `TestProfilePreview` | `profile preview` emits one parseable document whose bytes, including the LF, match the terminal Go builder exactly. On success and on refusal, the inventories of the profile/preset dirs, the repo and the tool fixtures do not change, and a fake tool invocation counter stays at zero. It refuses missing or invalid arguments, an unpinned or changed toolchain, a missing, oversize, non-regular or linked marker, and an unrepresentable result. | Put the writer or detector subprocess on the preview path; accept each missing/invalid input separately; follow the marker link; remove the read/output cap or the parse guard; trim the LF; switch the detected command shape. |
 | O02 `TestOnboardingRequest` | A valid draft writes one inert row, and normal Repos and Read verbs still work. GET, wrong method, bad Host/Origin/site/media/size and strict-JSON failure leave no row. It refuses an unknown kind (including `profile-activate`), wrong option or type, unknown or duplicate key, suffix JSON, NUL and invalid UTF-8. Oversize caps refuse. Path, bytes and reason render as escaped text. | Admit each invalid header/method/decoder case separately; route a GET to insert; admit `profile-activate`; remove each cap; set innerHTML from the review or the reason. |
-| O03 `TestOnboardingProof` | Two valid UV proofs each bind their own exact intent. Missing, forged, revoked, cross-schema, expired or changed inputs refuse before any effect. A counter replay fails, and a duplicate confirmation returns the existing result. | Bypass each UV/RP/origin/enrollment/revocation/counter/expiry check separately; change the strict expiry equality; accept SSH or a V4 mint/start/finish proof; omit each signed field separately (file SHA and LF, challenge, kind, id, store, service, policy, expiry); skip the worker's rejudgement. |
+| O03 `TestOnboardingProof` | Two valid UV proofs each bind their own exact intent. Missing, forged, revoked, cross-schema, expired or changed inputs refuse before any effect. A counter replay fails, and a duplicate confirmation returns the existing result. | Bypass each UV/RP/origin/enrollment/revocation/counter/expiry check separately; change the strict expiry equality; accept SSH or a V4 mint/start/finish proof; accept an allowance-grant assertion or a mint assertion (`world-approval/v1`) as an onboarding confirmation; let an onboarding assertion pass `POST /surface/allowances` `grant` or the mint judge; route onboarding confirmation through `authority.JudgeAssertion`; skip the counter advance in the confirmation CAS; omit each signed field separately (file SHA and LF, challenge, kind, id, store, service, policy, expiry); skip the worker's rejudgement. |
 | O04 `TestOnboardingClaim` | A paused, stale, absent, skewed or incompatible runner refuses. Target contention, the cap, and changed bytes on a repeated id conflict. Double taps and lost POST/confirm replies give one claim, one effect and one passkey use. Cancel or expiry before the claim prevents the effect. | Relax each readiness check, the queue cap, the cancellation/expiry CAS or the target index; bypass the per-op digest check; repeat the claim or counter on reconnect; split proof and counter into two transactions. |
 | O05 `TestOnboardingRecovery` | Inject faults at the claim, reserve, install and receipt boundaries. An unowned, expired or uncertain reservation cannot dispatch. An exact installed inode with matching bytes can reconcile, and a verified delivered effect is recorded once. | Remove the current-owner CAS; reserve after the effect; retry on timeout; adopt a matching hash without inode provenance; infer failure from a missing receipt; dispatch after expiry, revocation or a service-identity change. |
 | O06 `TestOnboardingPaths` | A configured path resolves under the roots. Refuse absent, invalid or unsafe config, a prefix sibling, a dirty or relative path, a case alias, an external or internal link, a linked checkout, an unsafe destination, and a changed root/repo/destination inode. The canonical display matches the FD walk. | Accept an empty allowlist; allow a browser edit; use string-prefix containment; clean away a prohibited component; case-fold the spelling; follow each source/destination/marker link; ignore a changed inode or a writable parent; skip the linked-worktree refusal. |
 | O07 `TestOnboardingProposal` | Before confirmation no output file exists. A valid proof installs exactly the reviewed LF-terminated bytes at `<project>.proposed.json`, mode 0600, and the fixture daemon's loader still skips it. A mismatched artifact, a changed marker choice, a wrong project, an existing proposal or active name (including a symlink or case alias), a loaded/excluded project, or a stage/publish/sync failure is never reported as a successful write. The row renders inert with escaped instruction text and no control (§2.6). | Move each filesystem mutation before the proof; re-render from the repo after review; skip the byte/project/toolchain checks, the active/proposed/health existence guard, atomic no-replace, fsync or mode; write `<project>.json`; treat an I/O failure as success; render the instruction as a button, link or prefill. |
 | O11 `TestOnboardingPreset` | A valid template round-trips, and after its own passkey the file matches the review exactly with `launch.protocol` absent. Refuse a bad name/agent/model/mode/grants, a symlinked or linked checkout or unsafe Git layout, a bad, missing or moved base or remote, a wrong repo, and a profile that is proposed-only, unloaded, excluded, or loaded with a digest different from the on-disk raw SHA. Refuse an existing name and a newly unsupported V4 launch. A preset without a profile has no `Workspace.Exec`/`ExecLong`. Creation writes no allowance row, and `POST /surface/episode-launch` for the new preset returns `AllowanceRequired`. | Remove each guard separately (including the remote URL SHA, the health-digest equality and the `started_at`/build pin); trust the `loaded` badge; grant Workspace.Exec without a profile; insert an extra grant; allow arbitrary overrides; overwrite a file; run a child process during the draft; write an allowance on create. |
 | O12 `TestOnboardingDerivationLaws` and `TestProfilePreviewLaws` | The drift driver reads named rows from the actual sketch, runs the implementation mirrors and exercises each planned refusal. A missing required identity fails. | Delete each required law, check or test identity; change a refusal or transition only in Go or SQL; replace a meaningful proof predicate with true. |
-| O13 `TestOnboardingReposWalkthroughInChrome` | Runs the steps below with Codex. Observes exactly **three** confirmed passkey gestures (proposal, preset, V4 start), one confined start, and a real fixture `workspace-exec` result. Page source and browser events show no terminal command path anywhere in the run. The proposal's activation text is a non-interactive escaped element. | Auto-confirm on page load; skip any card; start when the preset is published; start through `/surface/episode-launch` or a fallback agent; offer the unloaded project in the picker; make the activation text actionable; suppress the broker result assertion. |
+| O13 `TestOnboardingReposWalkthroughInChrome` | Runs the steps below with Codex. Observes exactly **three** confirmed passkey gestures (proposal, preset, V4 start), one confined start, and a real fixture `workspace-exec` result. Page source and browser events show no terminal command path anywhere in the run. The proposal's activation text is a non-interactive escaped element. Each passkey prompt text names its onboarding kind and target and contains no allowance wording. The allowance section's DOM and requests are identical before and after. | Auto-confirm on page load; skip any card; start when the preset is published; start through `/surface/episode-launch` or a fallback agent; offer the unloaded project in the picker; make the activation text actionable; show an onboarding prompt in the allowance status line or call `grantAllowanceWithPasskey`/`/surface/allowances`; suppress the broker result assertion. |
 | O14 `TestOnboardingStaticDetectors` (S7) | Go, Python, Node and AILANG static fixtures each produce the intended parsed command set and bounded read roots with zero tool invocations. Mixed markers follow one reviewed root. | Execute from a marker or manifest; interpolate a repo-supplied command; follow a marker or toolchain link; mix roots; accept missing pinned facts; truncate one command family. |
 
 **Browser walkthrough: option (i).** The fixture daemon boots with fixture profile `fx-active`
@@ -344,7 +398,7 @@ commands verbatim against disposable fixtures.
 | Sprint | Independently landable scope | Gate |
 |---|---|---|
 | S1 — exact-byte Go preview | **M1** Add `profile preview --repo <abs> --project <name> --go-root <abs> --go-mod-cache <abs> --go-version <literal>` for terminal operators. It uses fixed installed Go facts and shares the Go command shape and parse/serialize path with init. JSON goes to stdout, diagnostics to stderr. It runs no child process, takes no profile directory argument and writes no file. **M2** Add `goPreviewRefusal`, the drift test and a runnable quickstart. Target 350–500 changed lines. S1 needs no runner, passkey, daemon or service, and gives S3 its generator. | O01, O12 (S1); the `^TestProfileInit` family; common gates. Temp repo, fake executables, synthetic facts. |
-| S2 — sibling proof and queue | Migration and rollback compatibility, the strict signed sibling envelope with two kinds, passkey proof/claim/cap, and inert fixtures over guarded routes. Kinds stay disabled in production until S3/S5 wire their handlers. If this exceeds one V4 sprint budget, cut after codec+proof. | O02–O04, O12; V4 start/finish proof, replay and schema parity unchanged. |
+| S2 — sibling proof and queue | Credentials migration at the next free version (14 at `fb4d1fde`, re-measured on S2's base; §2.2.2) and rollback compatibility, the strict signed sibling envelope with two kinds, passkey proof/claim/cap, and inert fixtures over guarded routes. Kinds stay disabled in production until S3/S5 wire their handlers. If this exceeds one V4 sprint budget, cut after codec+proof. | O02–O04, O12; V4 start/finish proof, replay and schema parity unchanged. |
 | S3 — browser profile proposals | Attended runner configuration with the fixture installer, safe draft, exclusive proposal publisher, the Repos propose card, receipt, and inert row (§2.6). | O02–O07, O12. |
 | S5 — preset and Codex start | Static Git validator, §2.4 health-digest check, exact-byte preset writer, the Repos preset form, the V4 "Start episode" entry, the walkthrough and the runbook. | O02–O06, O11–O13. |
 | S6 — agy exit | **Deferred.** The V4 launcher still accepts Codex only (V12). Extending the typed launch lane is V4 work that this doc's gates do not need. | — |
@@ -369,7 +423,16 @@ S1 touches exactly these files:
 Later collision points: V4 action proof/store/migration; runner dispatch and config under
 `cmd/ailang-worldd`; handler registration under `host/daemon` (`daemon.go` route table, V13);
 `host/surfacepage/repos/repos.js`, which #854, #868 and #870 all changed (V15); and the shared
-`composer.js`, which S5 does not edit. The local worktree scan found S1-file deltas only in stale
+`composer.js`, which S5 does not edit. #854's backend is listed below because it shares Repos, the
+credentials store and the approval judge with these sprints:
+
+| #854 file (V26–V29) | Shared with | Sprints |
+|---|---|---|
+| `host/daemon/surface_allowances.go`, `surface_allowances_test.go` | Repos POST guards; the `approvalRoute` family | S3, S5 (read-only reference; not edited) |
+| `host/daemon/daemon.go:1313–1314` (allowance routes) | route table where `/surface/onboarding-actions` registers | S2, S3 |
+| `host/store/allowances.go`, `allowance_schema.sql`, `host/store/credentials.go` | credentials migration chain and version | S2 |
+| `host/authority/judge.go`, `host/approval/passkey_assert.go` | passkey judging that onboarding must **not** route through | S2 (O03 cross-kind arms) |
+| `host/surfacepage/repos/repos.js` (`grantAllowanceWithPasskey`, `revokeAllowance`) | Repos page | S3, S5 (new sections only) | The local worktree scan found S1-file deltas only in stale
 `docs/QUICKSTART.md` branches (V24). Before routing each sprint, the controller must check open PRs
 and active worktree diffs against these tables.
 
@@ -387,6 +450,10 @@ and active worktree diffs against these tables.
   No reviewer objected to §2.1–§2.3 or §2.5, which this doc carries.
 - D-WORLD-141 = C (Mark, attended 2026-12-08): "re-quorum §2.1–§2.3 + §2.5 as their own doc;
   activation becomes a separate design measuring A first, then B only if A fails."
+- Controller observations (pre-existing, outside this row, measured in V28–V31): #854's browser
+  allowance grant judges a `world-approval/v1` mint-shaped message under a synthetic mint row, while
+  terminal SSHSIG grants use `world-allowance/v1` (`AllowanceMessage`). The grant also does not advance
+  the passkey counter. These are candidates for a separate issue, not work for this doc.
 - Activation is a separate future doc (row 269 Phase 2b). It measures option A first: a live
   single-profile load that extends the daemon's existing boot-snapshot re-probe/promote path (V08).
   It considers B, a restart under a fence, only if A fails.
@@ -407,17 +474,31 @@ All commands ran in this worktree at `fb4d1fde`. Each Observed entry is an excer
 | V08 | `nl -ba host/daemon/workspace.go \| sed -n '320,400p'`; `grep -n startOutOfTimeReprobe host/daemon/daemon.go` | `:323–325` "one-shot background re-probe for any directory exec profiles that ran out of the 9 s startup budget … promoted live without a restart"; `:345` copies `e.outOfTimeProfiles`; `:359` caps the budget at 3 min; `:384 e.toolState.RegisterProfile(p)`; `:394` publishes to `byProject`. `daemon.go:1084` calls it once. |
 | V09 | `grep -n 'Workspace.Exec\|loadMintProfile(\|O_EXCL\|"origin"' cmd/ailang-worldd/preset.go`; `nl -ba cmd/ailang-worldd/preset.go \| sed -n '641,656p'` | `:457` "Workspace.Exec requires a preset profile", `:459` the same for ExecLong; `:548` remote default `"origin"`; `:641 json.MarshalIndent`; `:649 os.OpenFile(path, …O_EXCL, 0o600)`; `:653 f.Write(append(data, '\n'))`. |
 | V10 | `nl -ba cmd/ailang-worldd/preset.go \| sed -n '612,623p'`; `grep -n 'Protocol' cmd/ailang-worldd/preset.go`; `git log --oneline 90c7b40a..HEAD -- cmd/ailang-worldd/preset.go` | `:614–615` runs `worktree.Output(ctx, git, …)` for `rev-parse`, `check-ref-format` and `remote get-url`; `:620 loadMintProfile`. `:59 Protocol string \`json:"protocol,omitempty"\``; `:416` "launch protocol must be acp when set". The init flags (`:548–553`) include no protocol flag. Three commits since the parent base, including `056e8fb9 … headless ACP launcher (#951)`. |
-| V11 | `sed -n '1,6p' host/store/operator_schema.sql`; `grep -n 'operatorSchemaVersion\s*=' host/store/*.go` | "Credentials schema 10"; `episode_id TEXT NOT NULL`; `kind … CHECK (kind IN ('start', 'finish'))`. `operator_runner.go:12 const operatorSchemaVersion = 10`. |
-| V12 | `grep -n 'p.Preset.Agent != "codex"\|start.Agent != "codex"\|filepath.Base(in.binary) != "codex"' cmd/ailang-worldd/operator_{catalogue,launch}.go`; `grep -n 'func TestOperatorStartWalkthroughInChrome\|virtualPasskey(t' cmd/ailang-worldd/operator_browser_chrome_test.go` | `operator_catalogue.go:64 … p.Preset.Agent != "codex"`; `operator_launch.go:57` and `:88` pin Codex. The existing Chrome test at `:143` creates a virtual passkey at `:167`. |
+| V11 | `sed -n '1,6p' host/store/operator_schema.sql`; `grep -n 'operatorSchemaVersion\s*=' host/store/*.go` | Header "Credentials schema 10. Used for both a fresh store and the v9 upgrade" (the version that introduced these tables); `episode_id TEXT NOT NULL`; `kind … CHECK (kind IN ('start', 'finish'))`. `operator_runner.go:12 const operatorSchemaVersion = 10`. The current version is in V25. |
+| V12 | `grep -n 'p.Preset.Agent != "codex"\|start.Agent != "codex"\|filepath.Base(in.binary) != "codex"' cmd/ailang-worldd/operator_{catalogue,launch}.go`; `grep -n 'func TestOperatorStartWalkthroughInChrome\|virtualPasskey(t' cmd/ailang-worldd/operator_browser_chrome_test.go` | `operator_catalogue.go:64 … p.Preset.Agent != "codex" \|\| p.ProfileDigest == "" {`; `operator_launch.go:57` and `:88` pin Codex. The existing Chrome test at `:143` creates a virtual passkey at `:167`. |
 | V13 | `grep -n 'episode-launch' host/daemon/daemon.go`; `nl -ba host/daemon/surface_episode_launch.go \| sed -n '98,101p;226,250p;318p'` | `daemon.go:1317 POST /surface/episode-launch`. The handler comment reads "validates the preset and active standing allowance … spawns `ailang-worldd run <preset> --headless --task <file>`". `:240` "no active standing allowance covers preset %q; grant one at /surface/repos" (code `AllowanceRequired`); `:244 al.PresetSHA256 != presetSHA256` → `AllowanceDrift`; `:318 args := []string{"run", preset, "--headless", …}`. |
 | V14 | `git show --stat 5740167f \| head -16`; `grep -n "episode-launch" host/surfacepage/app/composer.js` | #862 changed `app/composer.js` (+2162), `app.css` and a test only. `composer.js:2039 fetchFn('/surface/episode-launch', {`. |
 | V15 | `git show --stat a00b8d7e \| tail -6`; `grep -n "fetch('/surface\|credentials: 'omit'" host/surfacepage/repos/repos.js \| head`; `nl -ba host/surfacepage/repos/repos.js \| sed -n '163,175p'` | #868 changed `surface_resources.go`, `repos/index.html` (+4) and `repos.js` (+70). `repos.js:566–569` fetch presets/profiles/allowances/resources with `credentials: 'omit'`; `:165` "Grant allowance (Passkey)"; `:173 'ailang-worldd episode start <ep> --preset ' + p.name + ' --task <file> --launch'` is a copy box. |
 | V16 | `grep -n 'deny_read' cmd/ailang-worldd/profile_init.go; echo rc=$? control=$(grep -c deny_read host/broker/exec_profile.go)` | The init grep printed nothing, `rc=1`; the positive control printed `control=4` (`exec_profile.go:80 DenyRead … json:"deny_read,omitempty"`, `:209` strict key list adds `"deny_read"`, `:235–236` parse). |
 | V17 | `nl -ba host/daemon/surface_onboarding.go \| sed -n '84,112p'` | `:86–88` state `proposed`; `:96 ProbeStatus: "unloaded"`; `:97–99` an `active` row becomes `loaded` when `loadedByProj[project]` exists, keyed by project with no digest comparison; `:112 row.Digest = parsed.Digest` from disk. |
-| V18 | `nl -ba host/surfacepage/app/app.js \| sed -n '3400,3405p'`; `grep -n 'operatorPath =' host/daemon/surface_operator.go` | `reviewValid` accepts `ailang-worldd episode start <id> --preset <p> --launch [--headless]`; `operatorPath = "/surface/operator-actions"` at `:21`. |
+| V18 | `nl -ba host/surfacepage/app/app.js \| sed -n '3400,3405p'`; `grep -n 'operatorPath =' host/daemon/surface_operator.go`; `nl -ba host/daemon/surface_operator.go \| sed -n '139,141p'`; `grep -n 'id, suffix, hasSuffix' host/daemon/surface_operator.go` | `reviewValid` accepts `ailang-worldd episode start <id> --preset <p> --launch [--headless]`; `operatorPath = "/surface/operator-actions"` at `:21`; `:140 family := func(p string) bool { return p == operatorPath \|\| strings.HasPrefix(p, operatorPath+"/") }`; `:162 id, suffix, hasSuffix := strings.Cut(strings.TrimPrefix(r.URL.Path, operatorPath+"/"), "/")`. |
 | V19 | `grep -n 'sha256.Sum256(data)' host/broker/exec_profile.go` | `:225 sum := sha256.Sum256(data)`. The digest is computed over the exact bytes read. |
 | V20 | `grep -n 'usage: ailang-worldd service' cmd/ailang-worldd/service.go; grep -c '"restart"' cmd/ailang-worldd/service.go` | `:40 usage: ailang-worldd service install\|status\|upgrade\|stop\|start\|uninstall`, a positive control that lists `stop`/`start`. The `"restart"` count is `0`. |
 | V21 | `grep -n 'func TestOperatorDerivationLaws' host/store/*_test.go`; `grep -n 'export func allowed' design_docs/sketches/operatoraction.ail` | `operatorderive_drift_test.go:43`; sketch `:157 export func allowed(kind: string, from: string, to: string) -> bool`. |
 | V22 | `grep -n '"release": "v1.0.0-rc.5"\|"role": "gate-primary"' pins/ailang-releases.json` | `:28 "release": "v1.0.0-rc.5"`; `:35 {"role": "gate-primary", "since": "2026-12-07", …}`. CLAUDE.md's v0.64.1 text is older than this pin. |
 | V23 | `git log --oneline 90c7b40a..HEAD -- cmd/ailang-worldd/profile_init.go \| wc -l`; same for `scripts/verify_ail.sh` | `0` (empty); control `17` (e.g. `63720775 fix(connector): … (row 273 S2a)`). |
 | V24 | For each `git worktree list` entry: `git -C <wt> diff --name-only fb4d1fde...HEAD -- <S1 files>` | 71 worktrees. Only `docs/QUICKSTART.md` appears, in `eval/world-iter362-row256-r1`, `review/world-iter362-validation`, `mergecheck/world-iter451` and `check/world-iter456-merge` (stale). No other S1 file appears. |
+| V25 | `nl -ba host/store/credentials.go \| sed -n '52,61p'`; `grep -n 'user_version\|version < ' host/store/credentials.go` | `:58–60` "version 10 adds operator actions; version 11 adds standing session allowances and draw ledger (row 224); version 12 adds package reservations; version 13 adds narrow_children"; `:61 const credentialsSchemaVersion = 13`. `:418` "user_version %d is newer than this binary's %d; use a compatible binary"; `:457 if version < 10`, `:460 if version < 11`, `:463 if version < packageReservationsVersion`, `:466 if version < narrowChildrenVersion`; `:490` fresh store execs `credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL`. |
+| V26 | `git show --stat e85b6482 \| tail -6`; `grep -n 'allowances' host/daemon/daemon.go \| sed -n '2,3p'`; `grep -n 'function grantAllowanceWithPasskey\|function revokeAllowance\|Waiting for passkey' host/surfacepage/repos/repos.js` | #854 changed `daemon.go` (5), `surface_allowances.go` (+546), `surface_allowances_test.go` (+151), `surface_approve_post_guard_test.go` (2), `repos.js` (+138). `daemon.go:1313 GET /surface/allowances.json`, `:1314 POST /surface/allowances`, both `d.approvalRoute(…)`. `repos.js:51 async function grantAllowanceWithPasskey`, `:73` "Waiting for passkey to grant allowance for ", `:103 async function revokeAllowance`. |
+| V27 | `nl -ba host/daemon/surface_allowances.go \| sed -n '28p;52,98p;228,233p'`; `grep -n 'allowanceChallenges' host/daemon/daemon.go` | `:28 maxPreparedAllowances = 64`; `:52–55 type allowanceChallengeStore struct { mu sync.Mutex; items map[string]preparedAllowance }`; `:93 delete(s.items, challengeHex)`; `:94 if now >= p.PrepareExpiry`; `:229–232` actions "prepare", "grant", "revoke". `daemon.go:451 allowanceChallenges allowanceChallengeStore` is a plain struct field, with no persistence. |
+| V28 | `nl -ba host/daemon/surface_allowances.go \| sed -n '430p;444,453p;471,476p;130,131p'` | `:430 prep, ok := d.allowanceChallenges.take(now, body.Challenge)`; `:444–452 syntheticRow := store.MintRequestRow{RequestID: "mr-0000000000000000", … EpisodeID: prep.PresetName, …}`; `:453 authority.JudgeAssertion(ctx, ro, syntheticRow, …)`; `:471 d.openAllowanceWriter()` → `:131 store.OpenCredentials(d.credentialsPath)`; `:476 wr.GrantAllowance(ctx, store.StandingAllowanceRow{…`. |
+| V29 | `grep -n 'allowanceSchemaVersion\s*=\|func .*GrantAllowance\|INSERT INTO' host/store/allowances.go`; `sed -n '23,26p' host/store/allowance_schema.sql`; `grep -c 'os.WriteFile\|os.OpenFile\|os.Create' host/daemon/surface_allowances.go; echo control=$(grep -c 'os.OpenFile' host/daemon/surface_episode_launch.go)` | `:12 allowanceSchemaVersion = 11`; `:70 func (c *Credentials) GrantAllowance`; `:83 INSERT INTO standing_allowances (`. Schema: `CREATE UNIQUE INDEX … standing_allowances_active_preset ON standing_allowances(preset_name) WHERE revoked_at IS NULL`. File-write count in `surface_allowances.go`: `0`; control `1` (`surface_episode_launch.go:54`). |
+| V30 | `nl -ba host/surfacepage/repos/repos.js \| sed -n '66,71p'`; `grep -n 'func MessageHash' -A2 host/approval/request.go`; `grep -n 'MessagePrefix =\|AllowancePrefix =\|OperatorActionPrefix ' host/approval/*.go \| grep -v _test`; `grep -n 'MessageHash(in.Admit' host/approval/passkey_assert.go` | `repos.js:66 new Uint8Array(90)`, `:67 msg.set(new TextEncoder().encode('world-approval/v1'), 0)`, `:71 crypto.subtle.digest('SHA-256', msg)`. `request.go:225 func MessageHash` → `SignedMessage`; `request.go:26 MessagePrefix = "world-approval/v1"`; `allowance.go:29 AllowancePrefix = "world-allowance/v1"` (used by `AllowanceMessage`, called only from the SSHSIG verifier at `:251`); `operator_action.go:29 OperatorActionPrefix = "world-operator-action/v1"`; `passkey_assert.go:40 h, hErr := MessageHash(in.Admit.StoredDigest, in.Challenge, in.Admit.ExpiresAt)`. |
+| V31 | `for f in host/store/allowances.go host/store/operator_cas.go; do echo $f $(grep -c 'usePasskey(' $f); done`; `grep -n 'usePasskey(' host/store/operator_cas.go`; `grep -n 'OperatorActionMessageHash' host/approval/operator_signed.go` | `allowances.go 0`; `operator_cas.go 1` (positive control): `:100 if err := usePasskey(ctx, tx, binding.Name, PasskeyUse{CredentialID: id, SignCount: int64(count)})`. `operator_signed.go:120 h, hErr := OperatorActionMessageHash(d, challenge, expiry)`. |
+| V32 | `grep -n 'pending >= 16' host/store/operator_actions.go` | `:206 case pending >= 16:` |
+
+## 10. Quorum log
+
+| Round | Doc | Author | Seats | Verdicts | Where the objections landed |
+|---|---|---|---|---|---|
+| r0 pick-time (2026-12-12T10:20:27Z) | r0, 423 lines | `claude:claude-opus-5-5` | oc-glm-5-4, oc-kimi-k3-1-pro, codex:gpt-6.3-astra all ABSENT (unreachable ×2, quota); reserve gemini-4-neon | gemini-4-neon reject; controller pass; $0.0546 | §2.2 had no precedent analysis of #854's existing Repos passkey ceremony, and #854's backend was missing from the collision surface. P6/V11 cited the wrong credentials schema version (10, not 13). r1 adds §2.2.1, §2.2.2 and P12, fixes P6/V11, adds V25–V32 and the cross-kind arms in O03 and O13. |
