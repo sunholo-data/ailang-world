@@ -1,0 +1,387 @@
+{
+  "design_doc": "design_docs/planned/w-ui-profile-propose-and-presets.md",
+  "design_revision": "r2",
+  "queue_row": 269,
+  "phase": "sprint-plan",
+  "iteration": 522,
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_id": "w-ui-profile-propose-and-presets-s1",
+  "sprint_plan": "design_docs/planned/w-ui-profile-propose-and-presets-s1-sprint-plan.md",
+  "planner_lane": "agent-tool opus fail-closed:env-pin (claude-opus-5-5)",
+  "executor_lane": "resolved at run time (today claude:claude-sonnet-5-5 via the claude CLI); contract is lane-agnostic",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "branch": "plan/world-iter522-row269-s1",
+  "base_commit": "87f507f59a58da7ee4e835359c458fc801d068ec",
+  "previous_sprint": null,
+  "executor_form": "One run of at most 30 minutes per checkpoint, no Git writes. Copy every created or modified file (cumulative) to .snap/<checkpoint>/. The controller measures increments, removes .snap before whole-package legs, verifies, and builds one commit per checkpoint.",
+  "pinned_ailang": "$HOME/.pinned-ailang/v1.0.0-rc.5/ailang (AILANG v1.0.0-rc.5, commit 109f119)",
+  "design_target_changed_lines": "350-500",
+  "trial_changed_lines": 813,
+  "trial_patch": "$HOME/.ailang/state/world-iter522/plan-scratch/trial-s1.patch",
+  "trial_patch_sha256": "9ba708a437e37bbf8f5a43b84c37030626b632fcf64deced2855e7a4955401f6",
+  "estimated_changed_lines": 865,
+  "cap_changed_lines": 950,
+  "checkpoint_cap_changed_lines": 250,
+  "over_cap_rule": "If a checkpoint measures over 250, or the running total over 950, the executor stops and reports its numstat. It never trims an assertion, row or mutant witness to fit.",
+  "outcome": "A",
+  "gate": "Per checkpoint: the executor fence (compile/vet/fmt + named onboarding_gate tests + the ^TestProfileInit family at 10 top-level PASS), then controller legs from outside-s1.sh, including whole cmd/ailang-worldd (1500 s bound) and verifygate (760 s bound) where listed.",
+  "outcome_reason": "Terminal-only exact-byte Go preview sharing init's assembleProposal/proposalBytes/goResolved seam. goPreviewRefusal is pure .ail with Z3 contracts and named tests, mirrored in Go and replayed by TestProfilePreviewLaws. No runner, passkey, daemon or exec site.",
+  "runner": {
+    "path": "$HOME/.ailang/state/world-iter522/plan-scratch/outside-s1.sh",
+    "sha256": "9be318efb94b424db148e25acb0dfd29bfdd12b2284f1427aa623745a1d9e4f4",
+    "bounded_py_sha256": "63656c4d030d3cf61d80e2eef4e9c46f78ccfe2f61cbaf823354c79b19654d70"
+  },
+  "shared_seam": {
+    "proposalBytes": "new in profile_init.go; replaces init's inline marshalProposal+ParseExecProfile at :300-307",
+    "assembleProposal": "the toolchain loop from proposeProfile (:381-451), extracted; proposeProfile passes a resolver closure",
+    "goResolved": "the initResolved literal from resolveInitGo (:582-614); resolveInitGo keeps LookPath+toolprobe and calls goResolved(filepath.Clean(...), ...)"
+  },
+  "milestones": [
+    {
+      "id": "S1a",
+      "title": "Law floor: onboarding.ail, verify_ail Leg 2j, five verifygate pins, semantic binding, Go mirror, TestProfilePreviewLaws",
+      "files": 6,
+      "added": 227,
+      "deleted": 10,
+      "increment": 237,
+      "changed_lines_cumulative": 237,
+      "sketch_lines": 59,
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "scripts/verify_ail.sh",
+        "host/verifygate/module_manifest_gate_test.go",
+        "design_docs/semantic-laws.json",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_preview_test.go"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/onboarding.ail": {
+          "added": 59,
+          "deleted": 0
+        },
+        "scripts/verify_ail.sh": {
+          "added": 33,
+          "deleted": 2
+        },
+        "host/verifygate/module_manifest_gate_test.go": {
+          "added": 8,
+          "deleted": 7
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 3,
+          "deleted": 1
+        },
+        "cmd/ailang-worldd/profile_preview.go": {
+          "added": 68,
+          "deleted": 0
+        },
+        "cmd/ailang-worldd/profile_preview_test.go": {
+          "added": 56,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestProfilePreviewLaws",
+        "verify_ail.sh Leg 2j (25 exact names)"
+      ],
+      "modified_existing_tests": [
+        "module_manifest_gate_test.go census pins 45/43 -> 46/44 (x5 sites): a new module moves them deliberately"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./cmd/ailang-worldd ./host/verifygate; GOOS=linux go vet ./cmd/ailang-worldd ./host/verifygate; go test -count=1 -run '^$' ./cmd/ailang-worldd ./host/verifygate ./host/broker ./host/store; (cd design_docs && $PIN ai-check -timeout 5s sketches/onboarding.ail && $PIN verify sketches/onboarding.ail && $PIN test --format json sketches/onboarding.ail); ./scripts/semantic_share.sh --check; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$TREE\" named-s1a profileinit verify_ail verifygate semantic-share lawratchet fmt vet vet-linux compile",
+      "mutants": [
+        "M29",
+        "M30",
+        "M31",
+        "M32b",
+        "M32c",
+        "M33",
+        "Leg2j-sentinel"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S1b",
+      "title": "Shared seam + generator core + exact-byte O01 core (direct generator call)",
+      "files": 4,
+      "added": 210,
+      "deleted": 22,
+      "increment": 232,
+      "changed_lines_cumulative": 469,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_init.go",
+        "cmd/ailang-worldd/profile_init_test.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_preview_test.go"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/profile_init.go": {
+          "added": 41,
+          "deleted": 21
+        },
+        "cmd/ailang-worldd/profile_init_test.go": {
+          "added": 1,
+          "deleted": 1
+        },
+        "cmd/ailang-worldd/profile_preview.go": {
+          "added": 52,
+          "deleted": 0
+        },
+        "cmd/ailang-worldd/profile_preview_test.go": {
+          "added": 116,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestProfilePreview (success: init-generated bytes, shared-builder bytes, counter 1->0, unclean go env, parser row)"
+      ],
+      "modified_existing_tests": [
+        "TestProfileInitGoRepo: +1 want string 'go: go env in the root gave GOROOT ' (M38 witness; no assertion removed)"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./cmd/ailang-worldd ./host/verifygate; GOOS=linux go vet ./cmd/ailang-worldd ./host/verifygate; go test -count=1 -run '^$' ./cmd/ailang-worldd ./host/verifygate ./host/broker ./host/store; onboarding_gate TestProfilePreview ./cmd/ailang-worldd; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; go test -count=1 -v -run '^TestProfileInit' ./cmd/ailang-worldd (10 top-level ^--- PASS, 0 FAIL)",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$TREE\" named-s1b profileinit broker-guard context-roots no-exec-site boundary cmdworldd fmt vet vet-linux compile",
+      "mutants": [
+        "M19",
+        "M34",
+        "M35",
+        "M36",
+        "M37",
+        "M38"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S1c",
+      "title": "CLI dispatch/help, argument shape, inventory non-mutation, QUICKSTART block + verbatim test",
+      "files": 4,
+      "added": 220,
+      "deleted": 1,
+      "increment": 221,
+      "changed_lines_cumulative": 690,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_init.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_preview_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/profile_init.go": {
+          "added": 10,
+          "deleted": 1
+        },
+        "cmd/ailang-worldd/profile_preview.go": {
+          "added": 56,
+          "deleted": 0
+        },
+        "cmd/ailang-worldd/profile_preview_test.go": {
+          "added": 143,
+          "deleted": 0
+        },
+        "docs/QUICKSTART.md": {
+          "added": 11,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestProfilePreviewQuickstartLineRunsVerbatim",
+        "TestProfilePreview extended: CLI success + inventory, 13 argument rows + P1"
+      ],
+      "modified_existing_tests": [],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./cmd/ailang-worldd ./host/verifygate; GOOS=linux go vet ./cmd/ailang-worldd ./host/verifygate; go test -count=1 -run '^$' ./cmd/ailang-worldd ./host/verifygate ./host/broker ./host/store; onboarding_gate TestProfilePreview ./cmd/ailang-worldd; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestProfilePreviewQuickstartLineRunsVerbatim ./cmd/ailang-worldd; ^TestProfileInit family 10/10",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$TREE\" named-s1c profileinit broker-guard no-exec-site context-roots cmdworldd fmt vet vet-linux compile",
+      "mutants": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10",
+        "M11",
+        "M12",
+        "M18"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S1d",
+      "title": "Pinned toolchain, go.mod marker (no-follow, bounded), version agreement, output cap",
+      "files": 3,
+      "added": 175,
+      "deleted": 0,
+      "increment": 175,
+      "changed_lines_cumulative": 865,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_preview_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/profile_preview.go": {
+          "added": 60,
+          "deleted": 0
+        },
+        "cmd/ailang-worldd/profile_preview_test.go": {
+          "added": 109,
+          "deleted": 0
+        },
+        "docs/QUICKSTART.md": {
+          "added": 6,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestProfilePreview extended: 23 toolchain/marker/version/unrepresentable rows + P2-P4"
+      ],
+      "modified_existing_tests": [],
+      "executor_fence": "as S1c",
+      "commit_fence": "\"$S/outside-s1.sh\" \"$TREE\" named-s1d profileinit broker-guard no-exec-site context-roots verify_ail verifygate semantic-share cmdworldd fmt vet vet-linux compile",
+      "mutants": [
+        "M13",
+        "M14b",
+        "M15",
+        "M16",
+        "M17",
+        "M20",
+        "M21",
+        "M22",
+        "M23",
+        "M24",
+        "M25",
+        "M26",
+        "M27",
+        "M28b"
+      ],
+      "checkpoints_are_green": true
+    }
+  ],
+  "named_mutants_observed_in_trial": {
+    "killed": [
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "M05",
+      "M06",
+      "M07",
+      "M08",
+      "M09",
+      "M10",
+      "M11",
+      "M12",
+      "M13",
+      "M14b",
+      "M15",
+      "M16",
+      "M17",
+      "M18",
+      "M19",
+      "M20",
+      "M21",
+      "M22",
+      "M23",
+      "M24",
+      "M25",
+      "M26",
+      "M27",
+      "M28b",
+      "M29",
+      "M30",
+      "M31",
+      "M32b",
+      "M33",
+      "M34",
+      "M35",
+      "M36",
+      "M37",
+      "M38"
+    ],
+    "killed_by_ailang_leg_only": [
+      "M32c"
+    ],
+    "null_control_survived_as_expected": [
+      "M28"
+    ],
+    "log": "$HOME/.ailang/state/world-iter522/plan-scratch/mutants.log + mutants2.log; driver mutants.py"
+  },
+  "censuses": {
+    "LEG1_MODULES sketch/total": [
+      "17/43",
+      "18/44"
+    ],
+    "verifygate files/ailFiles :96": [
+      "45/43",
+      "46/44"
+    ],
+    "verifygate pristineMarker :221": [
+      "43 module(s)",
+      "44 module(s)"
+    ],
+    "verifygate pristine files :231": [
+      45,
+      46
+    ],
+    "verifygate ai-check count :335": [
+      43,
+      44
+    ],
+    "verifygate verbatim LEG1_MODULES :591-635": [
+      "43 lines",
+      "44 lines"
+    ],
+    "verify_ail Leg 2 sketch legs": [
+      "8 (2b..2i)",
+      "9 (+2j, 25 names)"
+    ],
+    "semantic-laws bindings/sources": [
+      "27/21",
+      "28/22"
+    ],
+    "subprocess census (host/broker)": [
+      "15 driver files, 0 cmd exec.Command",
+      "unchanged"
+    ],
+    "TestProductionContextRoots cmd/ailang-worldd": [
+      "40",
+      "40"
+    ],
+    "lawratchet scope": [
+      "no cmd/",
+      "unchanged"
+    ]
+  },
+  "ail_trial": {
+    "binary": "AILANG v1.0.0-rc.5 (109f119)",
+    "check": "no errors",
+    "verify": "2/2 verified (previewSizeOk, goPreviewRefusal)",
+    "test": "27 passed (25 named + 2 properties), 0 failed",
+    "ai_check": "check.passed true, verify.errors 0, counterexample 0",
+    "registry": "none (pkg search: go toolchain, exec profile, refusal, gomod -> no packages; control 'core' lists world/core@0.1.4)",
+    "kernel_world_lines": 0
+  },
+  "base_gates": {
+    "profileinit": "rc 0, 10 top-level PASS / 18 total, 0 SKIP",
+    "TestProfilePreview*": "[no tests to run] at base (new names)",
+    "broker-guard": "rc 0, 41 PASS",
+    "verify_ail (base archive)": "rc 0; 16 required identities, 42 named tests, 1195 se-tools tests; 43 ai-check modules",
+    "verify_ail (trial)": "rc 0; 44 modules; Leg 2j 25/25",
+    "semantic-share (trial)": "rc 0",
+    "cmdworldd whole": "PENDING - controller: outside-s1.sh <tree> cmdworldd",
+    "verifygate (trial)": "rc 0, 271.5 s (load 8.8-11.7), 169 PASS, 0 FAIL, 1 SKIP (TestKernelRefusesExecOfWriterOpenFile); 5 TestModuleManifest* pass with 46/44"
+  },
+  "false_premises": [
+    "directive: $S held no bounded.py (copied from world-iter519/run-scratch)",
+    "design §6: S1 target 350-500 lines; measured 813 trial / 865 split",
+    "design §4/§5 O12: ensures{true} still verifies; needs the ensures-names probe",
+    "design §7: omits design_docs/semantic-laws.json (required by semantic_share --check) and profile_init_test.go (+1/-1 M38 witness)"
+  ],
+  "s2_outline": {
+    "scope": "credentials migration (next free version), sibling envelope + proof + judge + CAS/claim, guarded routes disabled in prod, onboardingActionRefusal/onboardingTransitionAllowed + SQL drift; O02-O04, O12",
+    "estimate_changed_lines": "2000-2600 (8-11 checkpoints)",
+    "from_s1": "onboarding.ail module + binding + Leg 2j exist; no module-pin move; S3 reuses previewGoProposal"
+  }
+}
