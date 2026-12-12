@@ -43,11 +43,20 @@ func (g *Gateway) scopeForCall(cfg *Config, tool, mode string, effectiveArgs map
 	return scope, prefix != "" && granted && InboxGranted(scope[len(prefix):], inbox) && !containsControlChar(inbox)
 }
 
-func (g *Gateway) authorizeMessagesDraft(cfg *Config, tool, mode string, args map[string]any) error {
-	inbox, _ := args["inbox"].(string)
-	argsErr := validateMessagesDraftArgs(args)
-	inboxErr := validateMessagesDraftInbox(inbox)
-	sizeErr := validateMessagesDraftSize(args)
+func (g *Gateway) authorizeMessagesCall(cfg *Config, tool, mode string, args map[string]any) error {
+	var argsErr, inboxErr, sizeErr error
+	if mode == ModeDraft {
+		inbox, _ := args["inbox"].(string)
+		argsErr = validateMessagesDraftArgs(args)
+		inboxErr = validateMessagesDraftInbox(inbox)
+		sizeErr = validateMessagesDraftSize(args)
+	} else {
+		argsErr = validateMessagesReadKeys(args)
+		if argsErr == nil && tool == "read_message" {
+			_, argsErr = messagesReadID(args)
+		}
+		_, inboxErr = messagesReadInbox(args)
+	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()

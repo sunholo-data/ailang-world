@@ -334,6 +334,7 @@ func TestMessagesReadStoreFailure(t *testing.T) {
 		{"different id", "msg-other", miss},
 		{"ambiguous different id", "msg-other", ambiguous},
 		{"gcp different id", "1" + fullMissID[1:], gcp},
+		{"absent short trailing text", shortMissID, strings.TrimSuffix(miss, "\n") + " x\n"},
 		{"ambiguous trailing text", shortMissID, strings.TrimSuffix(ambiguous, "\n") + " x\n"},
 		{"local trailing text", fullMissID, strings.TrimSuffix(local, "\n") + " x\n"},
 		{"gcp trailing text", fullMissID, strings.TrimSuffix(gcp, "\n") + " x\n"},

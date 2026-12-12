@@ -196,6 +196,140 @@ func TestMessagesReadScopeIsStaged(t *testing.T) {
 	}
 }
 
+func TestMessagesNamedReadAuthorization(t *testing.T) {
+	const inbox, nbsp, colon = "mission-world", "mission-world\u00a0", "pkg:sunholo/ailang_parse"
+	const read, draft = messagesScopePrefix + "inbox-read:", messagesScopePrefix + "inbox-draft:" + inbox
+	const elsewhere, broad = read + "elsewhere", messagesScopePrefix + "read"
+	cfg := messagesTestConfig(t)
+	named := func(name string, budget int) []Grant {
+		return []Grant{{Scope: read + name, Budget: budget}, {Scope: broad, Budget: 5}, {Scope: draft, Budget: 3}, {Scope: elsewhere, Budget: 4}}
+	}
+	only := func(scope string, budget int) []Grant { return []Grant{{Scope: scope, Budget: budget}} }
+	for _, tool := range []string{"list_messages", "read_message"} {
+		argsFor := func(name any) map[string]any {
+			args := map[string]any{}
+			if name != nil {
+				args["inbox"] = name
+			}
+			if tool == "read_message" {
+				args["id"] = "msg-42"
+			}
+			return args
+		}
+		key := "since"
+		if tool == "read_message" {
+			key = "all"
+		}
+		forbidden := func(name string) map[string]any {
+			args := argsFor(name)
+			args[key] = true
+			return args
+		}
+		badKeys := forbidden(inbox)
+		badKeys["zzz"] = true
+		type testCase struct {
+			name       string
+			grants     []Grant
+			args       map[string]any
+			want       error
+			diagnostic string
+		}
+		cases := []testCase{
+			{"exact", named(inbox, 2), argsFor(inbox), nil, ""},
+			{"exact NBSP", named(nbsp, 2), argsFor(nbsp), nil, ""},
+			{"colon inbox", named(colon, 2), argsFor(colon), nil, ""},
+			{"draft only", only(draft, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"broad read only", only(broad, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"legacy tool only", only(messagesScopePrefix+tool, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"different case", only(read+"Mission-world", 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"different inbox", only(elsewhere, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"NBSP mismatch", only(read+nbsp, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"other connector", only("connector:other:inbox-read:"+inbox, 1), argsFor(inbox), MessagesScopeRefused, ""},
+			{"exhausted", named(inbox, 0), argsFor(inbox), ErrBudgetExhausted, read + inbox},
+			{"forbidden key", named(inbox, 2), forbidden(inbox), MessagesArgumentsRefused, "forbidden"},
+			{"first forbidden key", named(inbox, 2), badKeys, MessagesArgumentsRefused, `argument "` + key + `" is forbidden`},
+			{"missing inbox", named(inbox, 2), argsFor(nil), MessagesArgumentsRefused, `missing required argument "inbox"`},
+			{"empty inbox", named(inbox, 2), argsFor(""), MessagesArgumentsRefused, `missing required argument "inbox"`},
+			{"non-string inbox", named(inbox, 2), argsFor(42), MessagesArgumentsRefused, `argument "inbox" must be a string`},
+			{"padded inbox", named(inbox, 2), argsFor(" mission-world"), MessagesArgumentsRefused, `invalid argument "inbox"`},
+			{"leading dash inbox", named(inbox, 2), argsFor("-x"), MessagesArgumentsRefused, "must not start with '-'"},
+			{"control char inbox", named(inbox, 2), argsFor("a\x7fb"), MessagesArgumentsRefused, "control characters"},
+			{"wildcard inbox", named(inbox, 2), argsFor("*"), MessagesArgumentsRefused, `invalid argument "inbox"`},
+			{"keys before inbox", named(inbox, 2), forbidden(""), MessagesArgumentsRefused, "forbidden"},
+			{"inbox before scope", nil, argsFor(""), MessagesArgumentsRefused, `missing required argument "inbox"`},
+			{"keys before budget", named(inbox, 0), forbidden(inbox), MessagesArgumentsRefused, "forbidden"},
+			{"scope before budget", only(elsewhere, 0), argsFor(inbox), MessagesScopeRefused, "not granted"},
+		}
+		if tool == "read_message" {
+			for _, row := range []struct {
+				name, inbox string
+				id          any
+				diagnostic  string
+			}{
+				{"missing id", inbox, nil, `missing required argument "id"`},
+				{"empty id", inbox, "", `missing required argument "id"`},
+				{"non-string id", inbox, 42, `argument "id" must be a string`},
+				{"padded id", inbox, " msg-42 ", "must not contain whitespace"},
+				{"NBSP in id", inbox, "msg\u00a042", "must not contain whitespace"},
+				{"tab in id", inbox, "msg\t42", "must not contain whitespace"},
+				{"leading dash id", inbox, "-x", "must not start with '-'"},
+				{"control char id", inbox, "a\x7fb", "control characters"},
+				{"id before inbox", "", "", `missing required argument "id"`},
+			} {
+				args := argsFor(row.inbox)
+				if row.id == nil {
+					delete(args, "id")
+				} else {
+					args["id"] = row.id
+				}
+				cases = append(cases, testCase{row.name, named(inbox, 2), args, MessagesArgumentsRefused, row.diagnostic})
+			}
+		}
+		for _, tc := range cases {
+			t.Run(tool+"/"+tc.name, func(t *testing.T) {
+				gw, calls := newMessagesTestGateway(t, cfg, tc.grants...)
+				call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, tool, ModeRead, args) }
+				if tc.want == nil {
+					name := tc.args["inbox"].(string)
+					checkMessagesNamedCall(t, gw, calls, call, tc.args, read+name, nil, "", 0)
+				} else {
+					checkMessagesNamedCall(t, gw, calls, call, tc.args, "", tc.want, tc.diagnostic, 0)
+				}
+			})
+		}
+		t.Run(tool+"/independent inbox budgets", func(t *testing.T) {
+			gw, calls := newMessagesTestGateway(t, cfg, named(inbox, 1)...)
+			t.Run("public boundary", func(t *testing.T) {
+				assertMessagesRefusedWithBudgets(t, gw, calls, tool, "inbox-read:"+inbox, argsFor(inbox), MessagesContentReadRefused)
+			})
+			call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, tool, ModeRead, args) }
+			checkMessagesNamedCall(t, gw, calls, call, argsFor(inbox), read+inbox, nil, "", 0)
+			checkMessagesNamedCall(t, gw, calls, call, argsFor("elsewhere"), elsewhere, nil, "", 0)
+		})
+	}
+	t.Run("draft", func(t *testing.T) {
+		gw, calls := newMessagesTestGateway(t, cfg, named(inbox, 2)...)
+		call := func(args map[string]any) error { return gw.authorizeMessagesCall(cfg, "send_message", ModeDraft, args) }
+		checkMessagesNamedCall(t, gw, calls, call, map[string]any{"inbox": inbox, "message": "hi"}, draft, nil, "", 0)
+	})
+}
+
+func checkMessagesNamedCall(t *testing.T, gw *Gateway, calls *[][]string, call func(map[string]any) error, args map[string]any, scope string, want error, diagnostic string, wantCalls int) {
+	t.Helper()
+	budgets := maps.Clone(gw.budgets)
+	if want == nil {
+		budgets[scope]--
+	}
+	beforeCalls := len(*calls)
+	err := call(args)
+	if !errors.Is(err, want) || (diagnostic != "" && (err == nil || !strings.Contains(err.Error(), diagnostic))) {
+		t.Errorf("error = %v, want %v with diagnostic %q", err, want, diagnostic)
+	}
+	if gotCalls := len(*calls) - beforeCalls; gotCalls != wantCalls || !maps.Equal(gw.budgets, budgets) {
+		t.Errorf("runner calls = %d, budgets = %v, want %d calls and budgets %v", gotCalls, gw.budgets, wantCalls, budgets)
+	}
+}
+
 func checkMessagesDraftScope(t *testing.T, gw *Gateway, calls *[][]string, scope string, args map[string]any, want error) {
 	t.Helper()
 	budgets := maps.Clone(gw.budgets)
