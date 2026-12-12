@@ -240,6 +240,8 @@ func TestMessagesNamedReadAuthorization(t *testing.T) {
 		}
 		cases := []testCase{
 			{"exact", named(inbox, 2), argsFor(inbox), nil, ""},
+			{"exhausted broad legacy", []Grant{{Scope: broad, Budget: 0}, {Scope: read + inbox, Budget: 1}}, argsFor(inbox), nil, ""},
+			{"exhausted exact legacy", []Grant{{Scope: messagesScopePrefix + tool, Budget: 0}, {Scope: read + inbox, Budget: 1}}, argsFor(inbox), nil, ""},
 			{"exact NBSP", named(nbsp, 2), argsFor(nbsp), nil, ""},
 			{"colon inbox", named(colon, 2), argsFor(colon), nil, ""},
 			{"draft only", only(draft, 1), argsFor(inbox), MessagesScopeRefused, ""},
@@ -319,6 +321,20 @@ func TestMessagesNamedReadAuthorization(t *testing.T) {
 		gw, calls = newMessagesTestGateway(t, cfg, named(inbox, 2)...)
 		checkMessagesDraftScope(t, gw, calls, draft, args, nil)
 	})
+}
+
+func TestMessagesBudgetsArePerInbox(t *testing.T) {
+	const inbox, other = messagesFixtureInbox, "elsewhere"
+	const first, second = messagesReadScopePrefix + inbox, messagesReadScopePrefix + other
+	const draft = messagesScopePrefix + "inbox-draft:" + inbox
+	gw, calls := newMessagesTestGateway(t, messagesTestConfig(t), Grant{Scope: first, Budget: 1}, Grant{Scope: second, Budget: 1}, Grant{Scope: draft, Budget: 1})
+	args := messagesContentArgs("list_messages", inbox)
+	checkMessagesGatewayCall(t, gw, calls, "list_messages", args, first, nil, "")
+	checkMessagesGatewayCall(t, gw, calls, "list_messages", args, first, ErrBudgetExhausted, first)
+	checkMessagesGatewayCall(t, gw, calls, "list_messages", messagesContentArgs("list_messages", other), second, nil, "")
+	if rec := checkMessagesGatewayCall(t, gw, calls, "send_message", map[string]any{"inbox": inbox, "message": "hi"}, draft, nil, ""); rec == nil || rec.Draft == nil {
+		t.Fatalf("record = %v, want draft proposal", rec)
+	}
 }
 
 func checkMessagesGatewayCall(t *testing.T, gw *Gateway, calls *[][]string, tool string, args map[string]any, scope string, want error, diagnostic string) *CallRecord {

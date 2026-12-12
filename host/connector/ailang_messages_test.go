@@ -138,6 +138,12 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		[]string{"messages", "list", "--inbox", inbox, "--unread", "--limit", "50", "--json"})
 	checkArgv("read_message", "read_message", map[string]any{"inbox": inbox, "id": "msg-42"},
 		[]string{"messages", "read", "--peek", "--json", "msg-42"})
+	const colon = "pkg:sunholo/ailang_parse"
+	listArgs := map[string]any{"inbox": colon, "unread": true}
+	checkMessagesReadArgv(t, cfg, "list_messages", listArgs, maps.Clone(listArgs),
+		[]string{"messages", "list", "--inbox", colon, "--unread", "--limit", "20", "--json"})
+	readArgs := messagesContentArgs("read_message", inbox)
+	checkMessagesReadArgv(t, cfg, "read_message", readArgs, maps.Clone(readArgs), []string{"messages", "read", "--peek", "--json", "msg-42"})
 	wantInboxes := []string{"messages", "inboxes", "--json"}
 	checkArgv("discovery", "list_inboxes", nil, wantInboxes)
 	checkArgv("discovery with inbox", "list_inboxes", map[string]any{"inbox": inbox}, wantInboxes)
@@ -178,6 +184,7 @@ func TestAilangMessagesAllToolsAndArgValidation(t *testing.T) {
 		{"list_inboxes forbidden key", "list_inboxes", map[string]any{"all": true}, `argument "all" is forbidden`},
 		{"list_messages empty inbox", "list_messages", map[string]any{"inbox": ""}, `missing required argument "inbox"`},
 		{"read_message empty inbox", "read_message", map[string]any{"inbox": "", "id": "msg-42"}, `missing required argument "inbox"`},
+		{"read_message empty inbox and id", "read_message", map[string]any{"inbox": "", "id": ""}, `missing required argument "inbox"`},
 		{"read_message empty id", "read_message", map[string]any{"inbox": inbox, "id": ""}, `missing required argument "id"`},
 		{"read_message NBSP in id", "read_message", map[string]any{"inbox": inbox, "id": "msg\u00a042"}, "must not contain whitespace"},
 		{"read_message tab in id", "read_message", map[string]any{"inbox": inbox, "id": "msg\t42"}, "must not contain whitespace"},
@@ -457,6 +464,8 @@ func TestMessagesConfigRefusesWriteModes(t *testing.T) {
 
 func TestMessagesLegacyReadScopeAdmitsOnlyListInboxes(t *testing.T) {
 	cfg := messagesTestConfig(t)
+	cfg.Tools["list_inboxes"] = ToolSpec{Mode: ModeRead, Description: "Discover inboxes"}
+	cfg.Tools["send_message"] = ToolSpec{Mode: ModeDraft, Description: "Propose a message"}
 	const inbox, colon = messagesFixtureInbox, "pkg:sunholo/ailang_parse"
 	content := map[string][]string{
 		"list_messages": {"messages", "list", "--inbox", inbox, "--limit", "20", "--json"},
@@ -488,6 +497,18 @@ func TestMessagesLegacyReadScopeAdmitsOnlyListInboxes(t *testing.T) {
 	named := messagesReadScopePrefix + inbox
 	gw.budgets[named] = 1
 	checkMessagesProjection(t, gw, "list_inboxes", "list_messages", "read_message")
+	draft := messagesScopePrefix + "inbox-draft:" + inbox
+	gw.budgets[draft] = 1
+	checkMessagesProjection(t, gw, "list_inboxes", "list_messages", "read_message", "send_message")
+	for _, tool := range gw.ProjectedTools() {
+		if tool.Tool != "list_inboxes" && tool.Tool != "send_message" {
+			continue
+		}
+		if want := cfg.Tools[tool.Tool].Description; tool.Description != want {
+			t.Errorf("%s description = %q, want %q", tool.Tool, tool.Description, want)
+		}
+	}
+	delete(gw.budgets, draft)
 	delete(gw.budgets, broad.Scope)
 	checkMessagesProjection(t, gw, "list_messages", "read_message")
 	gw.budgets[named] = 0
@@ -813,8 +834,16 @@ func TestDefaultMessagesRunnerBoundsOverflow(t *testing.T) {
 	start := time.Now()
 	rec, err := gw.Call(t.Context(), EpisodeContext{}, TransportAilangMessages, "list_inboxes", nil)
 	if took := time.Since(start); rec != nil || err != MessagesOutputTooLarge || took >= 5*time.Second || !maps.Equal(gw.budgets, want) {
-		t.Fatalf("record=%v err=%v took=%v budgets=%v, want prompt typed cap refusal and budgets %v", rec, err, took, gw.budgets, want)
+		t.Errorf("record=%v err=%v took=%v budgets=%v, want prompt typed cap refusal and budgets %v", rec, err, took, gw.budgets, want)
 	}
+	t.Run("list_messages", func(t *testing.T) {
+		args := messagesContentArgs("list_messages", messagesFixtureInbox)
+		start := time.Now()
+		rec, err := callMessagesContent(t, messagesTestConfig(t), nil, bin, "list_messages", args)
+		if took := time.Since(start); rec != nil || err != MessagesOutputTooLarge || took >= 5*time.Second {
+			t.Fatalf("record=%v err=%v took=%v, want prompt typed cap refusal", rec, err, took)
+		}
+	})
 }
 
 func TestMessagesBinaryCapturedUnderLock(t *testing.T) {
