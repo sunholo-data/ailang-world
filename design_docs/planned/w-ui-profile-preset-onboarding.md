@@ -1,6 +1,8 @@
 # Row 269 — UI Profile & Preset Onboarding
 
-- **Status** r1 (iteration 478, revised from r0 after a blocked pick-time quorum). **Re-quorum BLOCKED (round 2, 3 of 3)** on §2.4 alone; Phase 2 is PARKED on [D-WORLD-141](../world-mission.md) (activation mechanism). See §10.
+- **Status** **SUPERSEDED** (iteration 521) by the split under [D-WORLD-141](../world-mission.md) = C. Was r1 (iteration 478), re-quorum BLOCKED 3 of 3 on §2.4 alone (§10).
+  §2.1–§2.3 and §2.5 moved to [`w-ui-profile-propose-and-presets.md`](w-ui-profile-propose-and-presets.md) (row 269 Phase 2a).
+  §2.4 activation moves to a separate future design (row 269 Phase 2b): measure live load (A) first, restart (B) only if A fails. The rest of this doc is history.
 - **Provenance** Filed attended 2026-11-25. Measurement base `90c7b40a` (W01).
 - **Dependency** [Row 243 V4](w-world-address-bar-verbs-v4.md) §2–§3 and §5.1–§5.2.
 
