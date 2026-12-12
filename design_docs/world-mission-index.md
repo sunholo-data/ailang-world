@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 520 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2g2 LANDED (PR #976): named messages content reads are activated in code — the S1 refusal is lifted, eve... |
 | 519 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2g1 LANDED (PR #974): one shared named-call authorization serves drafts and named reads and is verified ... |
 | 518 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2f2 LANDED (PR #972): read-tool arguments are validated as sent, one effective id feeds both the argv an... |
 | 517 | 2026-12-11 | row 273 `w-agent-messages-read-and-draft` S2f1 LANDED (PR #970): read misses past the advisory preamble now return the same refusal as a foreign ro... |
