@@ -182,7 +182,8 @@ func (g *Gateway) ProjectedTools() []ProjectedTool {
 		sort.Strings(toolNames)
 		for _, tn := range toolNames {
 			spec := cfg.Tools[tn]
-			if !g.toolProjectedLocked(name, tn, spec.Mode) {
+			visible, inboxes := g.toolProjectedLocked(name, tn, spec.Mode)
+			if !visible {
 				continue
 			}
 			out = append(out, ProjectedTool{
@@ -190,7 +191,7 @@ func (g *Gateway) ProjectedTools() []ProjectedTool {
 				Connector:   name,
 				Tool:        tn,
 				Mode:        spec.Mode,
-				Description: spec.Description,
+				Description: messagesToolDescription(tn, spec, inboxes),
 				PinArgs:     spec.PinArgs,
 			})
 		}
@@ -235,12 +236,12 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s: tool %q is not allowlisted", connName, toolName)
 	}
-	namedDraft := cfg.Transport == TransportAilangMessages && spec.Mode == ModeDraft
+	named := cfg.Transport == TransportAilangMessages && namedMessagesPrefix(cfg, toolName, spec.Mode) != ""
 	var scope string
-	if !namedDraft {
+	if !named {
 		scope = g.matchingScopeLocked(connName, toolName, spec.Mode)
 	}
-	if scope == "" && !namedDraft {
+	if scope == "" && !named {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s/%s: not granted by session Mcp.Call scopes", connName, toolName)
 	}
@@ -262,11 +263,13 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	if err != nil {
 		return nil, err
 	}
-	if namedDraft {
+	if named {
 		if err := g.authorizeMessagesCall(cfg, toolName, spec.Mode, effectiveArgs); err != nil {
 			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
 		}
-		effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
+		if spec.Mode == ModeDraft {
+			effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
+		}
 	}
 
 	reqJSON, err := json.Marshal(effectiveArgs)
@@ -277,7 +280,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	reqHash := "sha256:" + hex.EncodeToString(reqSum[:])
 
 	// Debit budget fail-closed before dispatching upstream.
-	if !namedDraft {
+	if !named {
 		g.mu.Lock()
 		if g.budgets[scope] <= 0 {
 			g.mu.Unlock()

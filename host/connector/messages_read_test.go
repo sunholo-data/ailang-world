@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -23,6 +24,25 @@ func messagesFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
+func callMessagesContent(t *testing.T, cfg *Config, runner MessagesRunner, bin, tool string, args map[string]any) (*CallRecord, error) {
+	t.Helper()
+	const fixtureScope = messagesReadScopePrefix + messagesFixtureInbox
+	gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: fixtureScope, Budget: 2}, Grant{Scope: messagesScopePrefix + "read", Budget: 3})
+	scope := messagesReadScopePrefix + args["inbox"].(string)
+	gw.budgets[scope] = 1
+	gw.SetMessagesRunner(runner)
+	if bin != "" {
+		gw.SetMessagesBinary(bin)
+	}
+	want := maps.Clone(gw.budgets)
+	want[scope]--
+	rec, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, tool, args)
+	if !maps.Equal(gw.budgets, want) {
+		t.Errorf("budgets=%v, want %v", gw.budgets, want)
+	}
+	return rec, err
+}
+
 func checkMessagesOutput(t *testing.T, tool string, args map[string]any, raw, want string, wantErr error, secrets ...ResolvedSecret) string {
 	t.Helper()
 	calls := 0
@@ -30,10 +50,18 @@ func checkMessagesOutput(t *testing.T, tool string, args map[string]any, raw, wa
 		calls++
 		return raw, nil
 	}
-	bin := filepath.Join(t.TempDir(), "archived-ailang")
-	out, err := callAilangMessages(context.Background(), messagesTestConfig(t), runner, bin, tool, args, secrets)
-	if calls != 1 || err != wantErr || out != want {
-		t.Fatalf("calls=%d out=%q err=%v, want one call, %q, %v", calls, out, err, want, wantErr)
+	cfg := messagesTestConfig(t)
+	cfg.Secrets = make(map[string]SecretSpec, len(secrets))
+	for _, secret := range secrets {
+		cfg.Secrets[secret.EnvName] = SecretSpec{Provider: SecretProviderFile0600, Path: writeSecretFile(t, t.TempDir(), "fixture.token", string(secret.Value), 0o600)}
+	}
+	rec, err := callMessagesContent(t, cfg, runner, "", tool, args)
+	var out string
+	if rec != nil {
+		out = rec.Response
+	}
+	if calls != 1 || err != wantErr || out != want || (rec == nil) != (wantErr != nil) {
+		t.Fatalf("calls=%d record=%v out=%q err=%v, want one call, %q, %v", calls, rec, out, err, want, wantErr)
 	}
 	if wantErr == MessageNotInGrantedInbox && err.Error() != "message not in granted inbox" {
 		t.Fatalf("read refusal text = %q", err.Error())
@@ -249,10 +277,10 @@ func messagesExitOne(stderr string) error {
 	return &messagesCLIError{cause: messagesTestExit(1), stderr: []byte(stderr)}
 }
 
-func checkMessageRefusal(t *testing.T, out string, err, want error, text string) {
+func checkMessageRefusal(t *testing.T, rec *CallRecord, err, want error, text string) {
 	t.Helper()
-	if out != "" || err != want || err.Error() != text {
-		t.Fatalf("out=%q err=%v, want empty output and bare %q", out, err, text)
+	if rec != nil || err != want || err.Error() != text {
+		t.Fatalf("record=%v err=%v, want nil record and bare %q", rec, err, text)
 	}
 }
 
@@ -266,11 +294,11 @@ func checkReadProcessRefusal(t *testing.T, id, stdout, stderr string, status int
 		}
 	}
 	args := map[string]any{"inbox": messagesFixtureInbox, "id": id}
-	out, err := callAilangMessages(t.Context(), messagesTestConfig(t), nil, bin, "read_message", args, nil)
+	rec, err := callMessagesContent(t, messagesTestConfig(t), nil, bin, "read_message", args)
 	if marker, err := os.ReadFile(bin + ".ran"); err != nil || string(marker) != "x" {
 		t.Fatalf("stand-in marker=%q err=%v, want one invocation", marker, err)
 	}
-	checkMessageRefusal(t, out, err, want, text)
+	checkMessageRefusal(t, rec, err, want, text)
 }
 
 func checkMessagesFailure(t *testing.T, tool, id, stdout string, runErr, want error, text string) {
@@ -281,12 +309,11 @@ func checkMessagesFailure(t *testing.T, tool, id, stdout string, runErr, want er
 		return stdout, runErr
 	}
 	args := map[string]any{"inbox": messagesFixtureInbox, "id": id}
-	bin := filepath.Join(t.TempDir(), "archived-ailang")
-	out, err := callAilangMessages(t.Context(), messagesTestConfig(t), runner, bin, tool, args, nil)
+	rec, err := callMessagesContent(t, messagesTestConfig(t), runner, "", tool, args)
 	if calls != 1 {
 		t.Fatalf("runner calls=%d, want one", calls)
 	}
-	checkMessageRefusal(t, out, err, want, text)
+	checkMessageRefusal(t, rec, err, want, text)
 }
 
 func TestReadMessageRefusalIndistinguishable(t *testing.T) {
@@ -401,9 +428,7 @@ func TestMessagesReadStoreFailure(t *testing.T) {
 		checkReadProcessRefusal(t, shortMissID, "{}", miss, 1, MessagesStoreUnavailable, storeText)
 	})
 	t.Run("overflowing stderr", func(t *testing.T) {
-		// E37(c): an absent read over the 4096-byte stderr cap is generic.
-		// A foreign read returns MessageNotInGrantedInbox. S2g must give both the
-		// same visible text or record why the oracle is acceptable. E37 measured 707 bytes.
+		// S2g2 keeps the two refusal classes distinct for stderr overflow. Plan amendment E42(f) records why.
 		checkReadProcessRefusal(t, shortMissID, "", strings.Repeat(messagesAdvisory, 7)+miss, 1, MessagesStoreUnavailable, storeText)
 	})
 }
