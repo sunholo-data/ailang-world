@@ -28,7 +28,8 @@
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["publishReconcilable", "pendingPublishes"], "test": "host/broker/trustlaw_drift_test.go", "func": "TestPublishRecoveryLaws"},
     {"source": "design_docs/sketches/approvallaw.ail", "laws": ["operationIdOk"], "test": "host/store/operatorid_drift_test.go", "func": "TestOperatorOperationIDLaw"},
     {"source": "design_docs/sketches/operatoraction.ail", "laws": ["runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound", "finishPushLine", "finishRemoteLine", "finishPRNumber", "mintResolution", "startActionShape", "finishActionShape"], "test": "host/store/operatorderive_drift_test.go", "func": "TestOperatorDerivationLaws"},
-    {"source": "design_docs/sketches/narrow.ail", "laws": ["narrowExpiryAllowed", "narrowProfileMatches", "narrowScopeAttenuated", "narrowPackageDirsDisjoint", "narrowBudgetConserved", "narrowParentRemainingAfterDebit", "narrowReclaimUnused", "narrowParentAfterReclaim"], "test": "host/approval/narrow_test.go", "func": "TestNarrowSketchDrift", "go": "host/approval/narrow.go"}
+    {"source": "design_docs/sketches/narrow.ail", "laws": ["narrowExpiryAllowed", "narrowProfileMatches", "narrowScopeAttenuated", "narrowPackageDirsDisjoint", "narrowBudgetConserved", "narrowParentRemainingAfterDebit", "narrowReclaimUnused", "narrowParentAfterReclaim"], "test": "host/approval/narrow_test.go", "func": "TestNarrowSketchDrift", "go": "host/approval/narrow.go"},
+    {"source": "design_docs/sketches/onboarding.ail", "laws": ["previewSizeOk", "goPreviewRefusal"], "test": "cmd/ailang-worldd/profile_preview_test.go", "func": "TestProfilePreviewLaws", "go": "cmd/ailang-worldd/profile_preview.go"}
   ],
   "unbound": [
   ],
@@ -47,6 +48,7 @@
     {"path": "design_docs/sketches/policylaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/narrow.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/onboarding.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/logepoch.ail", "role": "history", "note": "predecessor of world/logepoch.ail; proof-only, no Go mirror"},
     {"path": "design_docs/sketches/transitions.ail", "role": "history", "note": "predecessor of world/transitions.ail; proof-only"},
     {"path": "design_docs/sketches/worldkernel.ail", "role": "history", "note": "predecessor of the world/ kernel; proof-only"},

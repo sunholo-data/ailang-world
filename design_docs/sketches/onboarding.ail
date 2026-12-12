@@ -1,0 +1,59 @@
+module sketches/onboarding
+
+-- Row 269 Phase 2a (design_docs/planned/w-ui-profile-propose-and-presets.md §4): pure
+-- onboarding laws over decoded facts. S1 lands goPreviewRefusal, the terminal
+-- `profile preview` refusal order; S2+ add the action, path, transition, install and
+-- preset laws. Mirrors: cmd/ailang-worldd/profile_preview.go (TestProfilePreviewLaws).
+
+-- Every preview read (go.mod, GOROOT/VERSION) and the printed document: 0..65536 bytes.
+export func previewSizeOk(n: int) -> bool ! {}
+ensures { result == (n >= 0 && n <= 65536) }
+tests [(0, true), (65536, true), (65537, false), (-1, false), (512, true)]
+{ n >= 0 && n <= 65536 }
+
+-- Refusal: 0 none, 1 missing argument, 2 invalid argument, 3 toolchain unpinned,
+-- 4 marker missing, 5 marker linked or not regular, 6 marker oversize,
+-- 7 another toolchain marker at the root, 8 toolchain changed, 9 unrepresentable result.
+-- Precedence: shape, then toolchain identity, then marker, then the pinned version, then the result.
+export func goPreviewRefusal(argsPresent: bool, argsValid: bool, toolPinned: bool, markerPresent: bool,
+  markerRegular: bool, markerBytes: int, otherMarkers: bool, toolSame: bool, parses: bool, outBytes: int) -> int ! {}
+ensures { result >= 0 && result <= 9
+  && (result == 0) == (argsPresent && argsValid && toolPinned && markerPresent && markerRegular
+       && previewSizeOk(markerBytes) && not otherMarkers && toolSame && parses && previewSizeOk(outBytes))
+  && (argsPresent || result == 1)
+  && (not argsPresent || argsValid || result == 2)
+  && (not argsPresent || not argsValid || toolPinned || result == 3)
+  && (result != 9 || (argsPresent && argsValid && toolPinned && markerPresent && markerRegular
+       && previewSizeOk(markerBytes) && not otherMarkers && toolSame)) }
+tests [((true, true, true, true, true, 120, false, true, true, 900), 0),
+  ((false, true, true, true, true, 120, false, true, true, 900), 1),
+  ((true, false, true, true, true, 120, false, true, true, 900), 2),
+  ((true, true, false, true, true, 120, false, true, true, 900), 3),
+  ((true, true, true, false, true, 0, false, true, true, 900), 4),
+  ((true, true, true, true, false, 120, false, true, true, 900), 5),
+  ((true, true, true, true, true, 65537, false, true, true, 900), 6),
+  ((true, true, true, true, true, 120, true, true, true, 900), 7),
+  ((true, true, true, true, true, 120, false, false, true, 900), 8),
+  ((true, true, true, true, true, 120, false, true, false, 900), 9),
+  ((true, true, true, true, true, 120, false, true, true, 65537), 9),
+  ((false, false, false, false, false, 70000, true, false, false, 70000), 1),
+  ((true, false, false, false, false, 0, true, false, false, 0), 2),
+  ((true, true, false, false, false, 0, true, false, false, 0), 3),
+  ((true, true, true, false, false, 70000, true, false, false, 0), 4),
+  ((true, true, true, true, false, 70000, true, false, false, 0), 5),
+  ((true, true, true, true, true, 70000, true, false, false, 0), 6),
+  ((true, true, true, true, true, 65536, true, false, false, 0), 7),
+  ((true, true, true, true, true, 65536, false, false, false, 0), 8),
+  ((true, true, true, true, true, 65536, false, true, true, 65536), 0)]
+{
+  if not argsPresent then 1
+  else if not argsValid then 2
+  else if not toolPinned then 3
+  else if not markerPresent then 4
+  else if not markerRegular then 5
+  else if not previewSizeOk(markerBytes) then 6
+  else if otherMarkers then 7
+  else if not toolSame then 8
+  else if not parses || not previewSizeOk(outBytes) then 9
+  else 0
+}
