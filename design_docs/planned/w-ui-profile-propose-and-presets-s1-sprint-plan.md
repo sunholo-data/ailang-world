@@ -696,3 +696,43 @@ The judge also found two survivors outside E9's accepted conjunct case (MY-5):
   `ailang-worldd profile preview: refused (<class>: `, so a mutated class string reddens its rows. The S1c and S1d
   executors must each observe, and report, one class-string mutant per class their rows cover, killed by those rows. By the
   end of S1d every one of the nine refusal classes must have a killing row; name any class without one. No change to S1a.
+
+### S1b execution findings and amendment E12 (iteration 524)
+
+S1b landed as one commit (215 own changed lines of a 250 cap; sprint running total 451 of 1,000). The executor was
+`claude:claude-sonnet-5-5`. The judge, Agent `opus` in its own slot, scored it **PASS 93** with 0 blocking findings
+over 41 instruments (control 20 PASS / 0 FAIL). All seven plan mutants (M17, M19, M34–M38) died with the executor's
+counts, M01 died on the counter, and the null mutant survived as intended. Base and head `profile init` binaries gave
+identical bytes, stdout and exit codes on five fixtures, apart from the parse-failure stderr wording (taken from the
+trial, disclosed).
+
+Findings:
+
+- **Init's parse-failure wording changed** from `the proposal does not pass the profile parser, so nothing was written: <err>`
+  to `the proposal does not pass the profile parser: <err>, so nothing was written`. No test or doc pins either form
+  (D6/J20 survives), and no test reaches that branch with a parser-refused proposal.
+- **Equivalent in S1b:** the preview note's source string (D1/J21), because `previewGoProposal` discards notes;
+  `refuse` clearing `outBytes`, or `newPreviewCheck` starting with `parses` false (J13, J15), because S1b's one refusal
+  path already clears `parses`.
+- **M37** is killed by init's non-zero exit in the unclean-go-env block, not by the block's final byte compare. It is
+  still killed.
+- **The executor's report placed `TestProfilePreviewQuickstartLineRunsVerbatim` in S1d.** The plan puts it in S1c, and
+  the plan is right.
+- **J07–J09 (pre-existing):** changing `GOPROXY` or dropping `GOFLAGS` / `GOTELEMETRY` in `goResolved` survives
+  the init family at head and at base (controller reproduced `GOPROXY` → `direct` at both: 20/0 at head, 19/0 at
+  base). This predates S1 → queue row 305, not S1's job.
+
+Two survivors bind S1c. The controller reproduced each on a scratch copy of `3f2d1ca1` (control 20 PASS / 0 FAIL; each
+mutant 20 / 0; restores proved with `cmp`):
+
+- **J26: `previewGoProposal` ignoring its `project` argument survives.** Every success path uses `go-fixture`.
+- **J16: `refuse` returning `previewUnrepresentable` instead of `goPreviewRefusal(c.f)` survives.** S1b has only one
+  refusal path.
+
+- **E12 (S1c).** **(a)** Add one success comparison under a second project name (for example `other-fixture`): the
+  CLI's stdout for that project must equal real init's file for that project. This kills J26, and the S1c executor
+  must observe that. **(b)** The S1c executor must observe and report J16 killed by S1c's argument rows (E11's
+  class-string assertions do it). **(c)** S1c extends `TestProfilePreview` without rewriting S1b's assertion lines. New
+  variable names are allowed (S1b's `out` is a `[]byte`), and so is a doc-comment update once the command exists.
+  E12(a) adds roughly 8 lines to S1c (≈229 → ≈237). The running estimate is then ≈ 237 + 215 + 237 + 220 = **≈909**,
+  under the 1,000 cap.
