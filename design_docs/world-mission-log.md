@@ -9,90 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 501 — 2026-12-09 — row 291 `w-package-scoped-grants` S2d D1c landed (PR #919): daemon MCP/A2A worker route helpers, sibling read evidence through the live handler, reusable CLI tool-list rendering; test-only at 250 of 250, each helper run by a named pre-switch test (E1); cap re-baselined to 999 (E10); judge sonnet PASS 82, 0 blocking [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 291 S2d now has D1 + D1b + D1c (749 lines). The attended D2 enablement is next.
-
-**Pick:** row 291 D1c, 500's **Next**.
-- **Clause map:** 1.0 clauses 1–7 MET, none UNMET, so no critical-path row competes. **Ledger:** 0 OPEN.
-- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`; billing CLEAN; kill switch absent. #845: 0 allowlisted directives of 13 comments (the issue-scoped watermark is absent, so the whole issue was read). Step 6a: 0 crash notices and 0 transcript notices on #845/#752 (control 107:4). `mission-world` inbox: 0 unread (positive control: the read listing returned 143).
-- **Gate 1:** local dev = origin/dev = `e9347c44`. All 28 skill files (SKILL.md + 13 resources, in both the resolved symlink copy and the pin) match origin/dev; the positive control (gate-0 at its last edit's parent) fired. No open PRs from this account. Dev CI on `e9347c44`: 4 checks, all green.
-- **Orphan traces:** none. `exec-1` held 500's landed D1b branch; `record-1` held 500's landed record.
-- **Reality check:** no D1c commit on origin (`git log --grep D1c` finds only 500's record and E8). A `git grep` on origin/dev found none of the three new test names (control: `TestPackageScopeWorkerScenarioHelpers` found 1). Code at `e9347c44` is byte-identical to D1b's measured tree `df0b28fc` outside `design_docs/` (`git diff --stat` empty).
-
-**Routing evidence:** base=e9347c44a5ea7e7a3d3e4fd876072657db463299@2026-12-09T02:09:49Z
-- **Resolver:** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`.
-- No designer and no planner: the S2d plan landed at 498 with its judge, and E1/E8 make the pre-switch names a controller step. Both roles this pick needed ran on their resolved lanes, with no fallback. The operator's standing request (spawn every role per the routing table; evaluator required) was met.
-- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` (branch `sprint/world-iter501-row291-s2d-d1c` at `e9347c44`). Probe from the worktree rc 0. Directive `/tmp/codex_directive_iter501_d1c.txt` (asserted ≥200 B; stdin closed), with `GOCACHE`/`GOMODCACHE` and the run scratch as `--add-dir`. 152,006 tok, rc 0, `D1C_STATUS: PARTIAL` — its only gap was `prep`, UNINFORMATIVE UNDER SANDBOX (loopback bind), labelled as such.
-- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `587e52e5`: 56,354 tok, 12 tool calls, 4.9 min. generator ≠ judge: cross-vendor.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 152,006 · evaluator Agent `sonnet` 56,354.
-- **Metered:** $0. Codex 44.0% used of 74.2% allowed, resetting 2026-12-10T09:08Z (`ailang mission quota`, observed 02:11Z).
-
-**E1, applied before D1c ran:** the runner was copied to `~/.ailang/state/world-iter501/run-scratch`. Line 4's base was re-pinned to `e9347c44` (E7's one-line change); `fmt-D1c` was added to the gofmt case with a D1c row in `milestones.json`; and three names were appended to the non-base `prep` leg's run and `require_pass` lists (sha256 `23dcb4a9…`). The names were fixed in the directive before the executor ran:
-- `TestPackageScopeWorkerRouteHelpers` (daemon) — E8 item (a)
-- `TestPackageScopeSiblingReadEvidence` (daemon) — E8 item (b)
-- `TestCLIPackageWorkerToolListRendering` (CLI) — E8 item (c)
-
-**D1c** (PR #919, merge `268583cb`; `587e52e5`, controller-committed for the sandboxed executor), three `_test.go` files, +244/−6 = **250**; running total D1 250 + D1b 249 + D1c 250 = **749**:
-
-| Helper | Called by | Positive observation |
-|---|---|---|
-| `seMCPCallBody` (also now behind `seRig.call`) | `TestPackageScopeWorkerRouteHelpers` | exact JSON-RPC frame bytes |
-| `scopeA2A` | `TestPackageScopeWorkerRouteHelpers` | exact A2A task frame; worker refused `-32001 unknown session credential`; lead twin `completed` with its invocation metadata |
-| `scopeLiveMCP` | `TestPackageScopeWorkerRouteHelpers` | lead MCP write commits with its effect record, inside `S2D_LIVE_*` markers |
-| `scopeRecord` | `TestPackageScopeWorkerRouteHelpers` | stored invocation ids `mcp:<ep>:…` and `a2a:<ep>:<task>`; empty registry ref |
-| `replayScopeInvocations` | `TestPackageScopeWorkerRouteHelpers` | real coordinator `Replay` of both records returns the archived bytes (sha256 = output ref); head and journal unchanged |
-| `scopeWorkerGrants` | both daemon tests | the staged credential's persisted grants drive the staged write handler (exact bytes on disk, head unchanged) and the live read handler |
-| (fixture) | `TestPackageScopeSiblingReadEvidence` | normal sibling read returns exact bytes; `deny_read` sibling refused with the exact message; both files keep sha256 and line count |
-| `cliRenderedToolNames` | `TestCLIPackageWorkerToolListRendering` | lead `tools list` parses to exactly the 13 default names; world log unchanged |
-
-The worker's public MCP call is refused 401 `unknown session credential` and its A2A call `-32001`, with head, entry count and target absent before and after: issuance is still closed. The four cut arms and the public replay-disabled assertion are unchanged. No production file changed.
-
-**Amendment E10** (`4342ba34`, in the same PR): D1c at 250; the sprint cap is re-baselined to D1 250 + D1b 249 + D1c 250 + D2 250 = **999**. D2 inherits two obligations: bind the printed `S2D_LIVE_*`/`S2D_REPLAY_*` markers (its probe overlay and REPLAY-PROBE), and build the CLI worker arm with its own worker rig and list.
-
-**Controller legs outside the sandbox** (pinned rc.5, default macOS `TMPDIR`, isolated AILANG state per leg), PASS (SKIP), all rc 0:
-
-| Leg | base `e9347c44` | D1c `587e52e5` |
-|---|---|---|
-| cut / b9 / bind | 50 / 52 / 53 | 50 / 52 / 53 |
-| authority / ledger / census / census-scan | 40 / 44 / 30 / 1 | 40 / 44 / 30 / 1 |
-| prep | 10 (base list) | 28, all 15 required names PASS, none skipped |
-| rats / sockets / default-tmp / probe-control | 71 / 16 / 161 / 2 † | 71 / 16 / 161 / 2 |
-| pkg-transitionreg / floor / trial | 129 / 196 (5) / 54 † | 129 / 196 (5) / 54 |
-| pkg-coordinator / pkg-broker | 371 / 1,528 (22) † | 371 / 1,528 (22) |
-| pkg-daemon / cli-package | 1,446 (10) / 2,393 (48) † | 1,448 (10) / 2,394 (48) ‡ |
-| whole `host/verifygate` | — | ok (387 s) |
-
-† Measured at iteration 500 on `df0b28fc`, whose code is byte-identical to `e9347c44` outside `design_docs/`; not re-run on the new SHA. ‡ `cli-package` hit the runner's 600 s bound at 1,370 PASS / 0 FAIL under rig load ~15 (other fleet work); re-run alone under a 1,500 s bound: rc 0, 2,394 PASS / 48 SKIP / 0 FAIL in 572 s. The new CLI test takes 6.6 s. compile, vet, vet-linux, fmt-D1c, comments and law-inventory were rc 0. Each PASS delta is a new D1c test.
-
-**Judge (sonnet): PASS 82/100, 0 blocking.**
-- **Rubric:** plan/E1 21/25, tests/mutants 21/25, safety/scope 19/20, deviations/docs 11/15, size/hygiene 10/15.
-- **Coverage:** all three named tests and their peers (`TestPackageScopeWorkerScenarioHelpers`, `TestPackageScopedDispatch`, `TestCLIAgainstSeToolsDaemon`, `TestCLIPackageWorkerRigStaged`) PASS with no skips.
-- **Mutations:** 6 of 7 killed by their named test: worker MCP on the lead token; worker A2A on the lead token; replay compared against the other record; `DenyRead` dropped (fixture); production `mcpclient.go` drops the last tool (M4); production `required:` label renamed (M4b). The survivor is deleting the four `S2D_*` markers, which no test reads yet. The controller re-ran M4 itself: mutant rc 1 (`workspace-search` missing), control rc 0.
-- **Non-blocking findings:**
-  - (1) The executor's report says the CLI test checks "the published manifest matched the independent 21-name expectation". It does not: it checks the lead's 13 default names and the log only. The helper is reusable; the worker arm is D2's (E10).
-  - (2) The phase markers are printed, not asserted (E10).
-  - (3) The helpers fit D2's `TestPackageScopedBrokerSurfaces/{mcp,a2a,replay}`; D2 must add cold-call observers.
-
-**PR CI on `4342ba34`:** 4/4 green at attempt 1 (`go host build + test gate`, `go race gate`, `go real AILANG binary gate`, `ailang-code verify gate`). Dev did not move during CI (`mergeable` CLEAN, base = `e9347c44`), so the merge tree is the tested tree.
-
-**Dev CI on `268583cb`:** 4/4 green at attempt 1. LANDED.
-
-**Ruled out:**
-- That the `cli-package` timeout was caused by D1c: 0 FAIL at the kill, the new test takes 6.6 s, and the alone re-run passed.
-- That the `seRig.call` refactor changed request bytes: `seMCPCallBody` marshals the same map with `json.Marshal` (sorted keys), and `TestPackageScopeWorkerRouteHelpers` pins the exact bytes.
-
-**Frictions:**
-1. The executor's sandbox cannot run `prep` (loopback bind), so E1 is verified only by the controller's outside leg, as at 500.
-2. The executor's report overstated one test's coverage (judge finding 1). The judge caught it because the directive named the claim as something to check against the code.
-3. `cli-package` ran 572 s alone at load ~15, close to the runner's 600 s bound; under fleet load the bound is shorter than the work.
-
-**Process fix:** none to the charter. E10 is the plan-level record.
-
-**Harness share (last 20):** 0/20 HARNESS of 20 tagged. **Bar-moving landings:** none possible, because no clause is UNMET.
-
-**Next:** row 291 D2 is attended (packet in the plan plus E2(c), E3, E9, E10). The loop moves on to row 151 (D-WORLD-143 = A), then 273 Phase 3 (D-WORLD-142 = A) and 269 Phase 2 split (D-WORLD-141 = C), in the tranche's order.
-
 ## 502 — 2026-12-09 — row 151 `w-agent-generated-projections` design r5/r6 landed (PR #921): D-WORLD-143 = A adopted and reconciled with #824/#879/#902; r5 and r6 quorums BLOCKED, the fourth blocked round; the controller's own SPLIT was blocked by the judge as unauthorised, so the row is PARKED needs-human-review on D-WORLD-146 with the split recommended; judge sonnet round 2 PASS 84 [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 151 (the v1.0.0 release headline, D-WORLD-81) now has a design on Mark's ruling A. Nothing is plannable until D-WORLD-146 is answered.
@@ -1677,3 +1593,77 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 - While 148 is open: the row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first.
 - Rows 265/266 and the other race flakes, plus 297–299, 301 and 302, are hygiene under rule (d).
 - S1 and S2 go live only with an attended daemon restart.
+
+## 521 — 2026-12-12 — row 269 `w-ui-profile-preset-onboarding` Phase 2 split under D-WORLD-141 = C (PR #978): new Phase 2a design `w-ui-profile-propose-and-presets` r0→r2 carries the parent's reviewer-clean proposal and preset sections and cuts activation to a future Phase 2b design; pick-time quorum r0 and r1 BLOCKED at N−3, r2 under the narrow-refinement carve-out; judge sonnet PASS 87, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2 (onboarding rig repos from the World UI) has a plannable design again after twelve days parked; the next step is the Phase 2a S1 plan.
+
+**Pick:** row 269 Phase 2 split (D-WORLD-141 = C, answered attended 2026-12-08). 520's **Next** named row 273 S2h first, but S2h waits on D-WORLD-148 (OPEN), and the 2026-12-08 refill tranche orders the 269 split before rows 296/297/295/294/277.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged. `mission_decisions.sh --check`: 134 rows valid.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`, billing CLEAN, kill switch (`mission-world.disabled`) absent. Directives: #845 had 0 allowlisted comments of 39 (issue-scoped watermark absent, read whole; mission-scoped watermark 2026-10-27). Step 6a: 0 crash and 0 transcript notices (#845 39 comments, #752 46; control 107:4 ok). `mission-world` inbox: 0 unread. No rotation due (#845 created 2026-12-07).
+- **Gate 1:** local dev = origin/dev = `fb4d1fde`. No open PRs. All 14 skill files match origin in both the resolved symlink copy and the pin copy. Dev CI on `fb4d1fde`: success, 4 checks, none failing.
+- **Already-landed check:** no Phase 2 split on origin/dev; the parent doc's last commit was iteration 478's record.
+- **Reality check (controller, at `fb4d1fde`):** `runProfileActivate` `profile_init.go:848`, rename `:926`; the episode refusals moved to `episode.go:589/:599` (the parent cited 538–545); `operator_schema.sql:5` still `kind IN ('start', 'finish')`; the boot-snapshot re-probe moved to `workspace.go:326/:384`. Twenty commits touched the surface since the parent's base (#877 launch endpoint, #862 configurator, #868/#854/#870 Repos), so the designer directive required every premise re-measured.
+
+**Routing evidence:** base=`fb4d1fdefc46948b8fb4c85ba62fccc98dc38b23`@2026-12-12T10:10:10Z (Gate 1 = Gate 3 snap, no drift); Gate 3b target `f466a9c6b4d8bba6ca819c7bebf4f00157785598` (this iteration's own merge); Gate 4 base=`f466a9c6b4d8bba6ca819c7bebf4f00157785598`@2026-12-12T10:56:12Z.
+- **Resolver (driver env):** designer `recipe claude:claude-opus-5-5 declared:provider-pin` (the seed); planner `agent-tool opus fail-closed:env-pin`; executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, `MISSION_ROUTING_NOTE`); evaluator `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`.
+- **Designer rotation:** pointer `claude:claude-opus-5-5` → next `codex:gpt-6.2-sol` is over ration (`MISSION_OVER_RATION=codex google`) → `pi:ollama/glm-5.4:cloud` probe rc 0 with `errorMessage 429 … weekly usage limit` → `pi:ollama/kimi-k3.1-pro:cloud` same 429. Both recorded dead (`mission-lane-dead.sh designer`). → `claude:claude-opus-5-5`, probe through `claude-role`/`claude-sub` returned `ok`. Pointer stays `claude:claude-opus-5-5`. Classification: quota (capacity), not capability.
+- **Designer r0:** `claude-sub -p --model claude-opus-5-5` in slot `exec-1` on `design/world-iter521-row269-split`, 311 s, 33 turns, 58 in + 106,520 cache-create + 2,412,752 cache-read, 33,255 out; CLI list-price equivalent $2.00 (subscription, $0 metered). Committed unchanged as `c2d37bf0`.
+- **Designer r1** (the one protocol revision the diet allows; `--resume` of the r0 session): 191 s, 23 turns, 44 in + 35,097 cache-create + 2,910,386 cache-read, 19,281 out. Committed unchanged as `8e661471`.
+- **r2:** the controller applied the r1 re-quorum reviewer's `proposed_fix` under the narrow-refinement carve-out (`f882f0b6`); no designer run.
+- **Quorum:** `ailang design-quorum --author claude:claude-opus-5-5` (Claude benched). Seats `oc-glm-5-4`, `oc-kimi-k3-1-pro` (unreachable, Ollama Cloud weekly limit) and `codex:gpt-6.3-astra` (quota) ABSENT both rounds; reserve `gemini-4-neon` present. So both rounds ran at N−3 with one external reviewer. No absence was `budget`, so no solo re-run applies.
+  - r0 (`…10-20-27Z`): BLOCKED, gemini reject, $0.0546. Objection: §2.2 justified a new sibling ceremony only against V4 and never inspected #854's existing Repos passkey ceremony; P6/V11 claimed credentials schema 10. The controller measured both before routing the revision (credentials `credentialsSchemaVersion = 13`, `credentials.go:61`; #854's grant judges a synthetic `MintRequestRow` via `authority.JudgeAssertion`, parks its challenge in memory and writes the DB row from the daemon) and handed the designer the measurements.
+  - r1 (`…10-27-57Z`): BLOCKED, gemini reject, $0.0647. New surfaces, not r0's: the Repos→V4 start-card handoff was unverified and §2.6's receipt fields had no data source. Concrete `proposed_fix`, no dispute of direction → carve-out.
+  - Controller verdict pass both rounds.
+- **Evaluator:** Agent `sonnet`, foreground, own slot `judge-1` at `f882f0b6`: 65,000 tok, 11 tool calls, 50 s. **PASS 87**, 0 blocking. The resolver's `generator-equals-judge` reroute to `pi:openrouter/minimax/minimax-m3` was computed against the executor pin `claude:claude-sonnet-5-5`; no executor ran this iteration and the generators were Opus (designer and controller), so Sonnet is independent of every generator. The Agent spawn was accepted by the spawn-pin hook. Both answers recorded here.
+- **Planner and executor:** not spawned. The deliverable of this pick is the split design; S1 has no plan yet, and the 503→504 precedent lands the design, then plans next fire.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · designer `claude:claude-opus-5-5` 33,255 + 19,281 out (cache-read 5.32M) · evaluator Agent `sonnet` 65,000.
+- **Metered:** $0.12 (two gemini quorum seats). Budget $5.
+- **Operator's standing request met:** the designer ran on its routing-table lane (a `provider:model` recipe, so the claude CLI, not the Agent tool, after the rotation's quota fall-through); the evaluator was spawned with the Agent tool and ran. No role failed to spawn.
+
+**What landed (PR #978; merge `f466a9c6`; four commits, docs only):**
+- **`design_docs/planned/w-ui-profile-propose-and-presets.md` (new, r2, 545 lines).**
+  - Carries §2.1 (paths, toolchain facts), §2.2 (the V4-sibling `OnboardingAction`, now two kinds: `profile-propose`, `preset-create`), §2.3 (proposal), §2.5 (presets) with threats, laws, gates, sprint split and files.
+  - **§3 boundary:** what ships without activation; the interim attended terminal path (`profile activate --dry-run` digest check, `profile activate`, `service stop` + `service start`; there is no `service restart` verb, V20); the interface Phase 2b consumes (a succeeded `profile-propose` receipt, §3.3). No activation kind, restart, fence or reload; no A-vs-B choice.
+  - **§2.4:** a preset may name a profile only when health lists the project with a digest equal to the on-disk raw SHA and no exclusion. New finding: the Repos `loaded` badge compares project only (V17, `surface_onboarding.go:97–99`).
+  - **§2.5:** start goes through V4 only, via a `/surface?start-preset=<name>` bar prefill that never submits; the #877 `POST /surface/episode-launch` standing-allowance route is refused for this flow (a new preset has no allowance → `AllowanceRequired`).
+  - **§2.2.1:** #854 analysed as the nearest precedent; sibling kept (file effect by the runner after a durable claim vs a daemon-side DB row; durable state machine vs an in-memory challenge; own `world-onboarding-action/v1` prefix and counter advance vs a mint-shaped assertion). O03 gains cross-kind arms. **§2.2.2:** the migration is 13 → 14 at this base, number assigned at S2.
+  - Walkthrough option (i): the test daemon boots with an active fixture profile; three passkey gestures remain (proposal, preset, V4 start). S6 (agy) deferred; S7 (other detectors) kept last.
+- **Parent `w-ui-profile-preset-onboarding.md`:** Status SUPERSEDED with pointers; body unchanged.
+- Commits: `c2d37bf0` (r0), `8e661471` (r1), `f882f0b6` (r2).
+
+**Judge (sonnet) PASS 87 on `f882f0b6`:** fidelity 19/20, premises 23/25, carve-out 17/20, soundness 17/20, plannability 11/15. Re-ran 11 V-rows (V05, V13, V16, V17, V22, V25, V28, V30, V31, V33, V34): all MATCH. Carve-out VALID: the objection did not dispute direction; every element of the fix applied; additions beyond its text follow from it, the most inventive being the receipt left-join key.
+- **NB1:** the two r2 surfaces (the prefill and the receipt left-join with its terminal-proposal marker) have no gate or mutation in §5 → binding input to the S3/S5 plans (recorded on row 269).
+- NB2 `onboarding.ail` absent (an S1 deliverable); NB3 CLAUDE.md pin stale (v0.64.1 vs rc.5); NB4 V33/V34 controller-measured; NB5 no V-row for the prefill's `--launch --headless` (V18 covers it).
+
+**Controller measurements (first-party, at `fb4d1fde`):**
+
+| # | Claim | Command → observed |
+|---|---|---|
+| M1 | credentials schema | `credentials.go:61 const credentialsSchemaVersion = 13`; comment `:52–60` (10 operator actions, 11 allowances, 12 package reservations, 13 narrow_children); `operator_runner.go:12 operatorSchemaVersion = 10` |
+| M2 | #854 grant path | `git show --stat e85b6482`: 5 files; `surface_allowances.go:444–453` synthetic `MintRequestRow{RequestID:"mr-0000000000000000"}` → `authority.JudgeAssertion`; `:52–96` in-memory `allowanceChallengeStore`; `:471–490` daemon-side `GrantAllowance`; routes `daemon.go:1313–1314` |
+| M3 | passkey counter | `usePasskey(` in `mint_requests.go:371`, `operator_cas.go:100`, `key_decisions.go:124`, `verb_requests.go:287`; 0 on the allowance path → row 303 |
+| M4 | V4 start entry (V33) | `app.js:2726–2733` `/surface` query grammar = {} or brane+at; `:3398–3399` task 1–8192 UTF-8 bytes, no NUL; `:3434/:3443` POST `/surface/operator-actions`; `:3492` `GET /surface/verb.json?q=`; `repos.js` no prefill, `:173` copy box |
+| M5 | Repos profile rows (V34) | `surfaceProfileEntry` `:27–36` has no receipt fields; credentials references in `surface_onboarding.go` 0, control 3 in `surface_allowances.go` |
+
+**Gate 3b:** PR #978 CI on head `f882f0b6`: **4/4 at attempt 1** (run 48963884871). Merge: `MERGEABLE CLEAN` with base `fb4d1fde`, merged with `--match-head-commit` → `f466a9c6`; merge tree byte-identical to the head (empty diff). Closing-keyword scan of the title, body and commits: 0 hits (control fired). Secret scan of the PR body and both docs: clean, hits 0, control ok.
+
+**Dev CI on `f466a9c6`:** run 48965790490 confirmed to exist for the merge SHA before polling; **4/4 at attempt 1** (verify, host build + test, race, real-binary) → **LANDED**.
+
+**Ruled out:**
+- **Choosing activation option A or B in this doc.** D-WORLD-141 = C puts activation in its own design that measures A first; the split doc only names the interface.
+- **Reusing #854's allowance ceremony for onboarding.** Its effect is a daemon-side DB row from an in-memory challenge judged as a mint request; onboarding needs a runner-side file write after a durable claim, and a distinct proof domain (§2.2.1).
+- **Folding the #854 counter/domain findings into the doc.** They are pre-existing properties of HEAD, so they became row 303, not a revision (Gate 2 decomposition rule (c)).
+- **A third quorum round or a second designer revision.** The protocol allows one revision and one re-quorum; the r1 objection met the carve-out, and the diet's ceiling is one doc plus one revision.
+
+**Frictions:**
+1. **Quorum at N−3 two rounds running.** Ollama Cloud's weekly limit took both open-weight seats and the codex bucket took astra, so one external reviewer decided both rounds. The r1 block landed on surfaces r0 never mentioned, which is what a single reviewer reading a growing doc does. Not a routing change (one instance at this severity), recorded so a recurrence is recognisable. **FLAG (routing-models check rc 1 on this entry):** the fleet `ailang design-quorum` default pool seats `codex:gpt-6.3-astra`, which is outside the D-FLEET-12 OpenAI allowlist (`gpt-6.2-sol`, `gpt-6-luna`, `gpt-6.1-sol`); it was ABSENT on quota both rounds, so it never reviewed. The pool is fleet-owned (harness), so this is reported, not worked.
+2. **The parent's line numbers had drifted in nine days** (four of four controller spot checks moved). The directive's "re-measure every claim at HEAD" rule paid for itself: the designer found #877's second start path and the project-only `loaded` badge, both of which changed the design.
+3. **The resolver's evaluator reroute assumes an executor ran.** On a design-only iteration the `generator-equals-judge` collision it computes (executor pin vs evaluator pin) does not exist. Recorded both answers; one instance, no skill proposal.
+
+**Process fix:** none.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (519 S2g1, 520 S2g2, 521 row 269 split) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (20 rows, 20 tagged `[PRODUCT]`, 502–521).
+
+**Next:** row 273 S2h waits on **D-WORLD-148**. Meanwhile row 269 **Phase 2a S1 plan** (exact-byte Go preview, terminal-only: `profile preview`, `onboarding.ail` `goPreviewRefusal`, O01/O12), with NB1's gates bound to the S3/S5 plans; then the **Phase 2b activation design** (measure A first). Row 303 and rows 265/266, 297–299, 301, 302 are hygiene under rule (d). Row 151 waits on D-WORLD-146; row 300 needs a measurement first.

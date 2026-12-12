@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 521 | 2026-12-12 | row 269 `w-ui-profile-preset-onboarding` Phase 2 split under D-WORLD-141 = C (PR #978): new Phase 2a design `w-ui-profile-propose-and-presets` r0→r... |
 | 520 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2g2 LANDED (PR #976): named messages content reads are activated in code — the S1 refusal is lifted, eve... |
 | 519 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2g1 LANDED (PR #974): one shared named-call authorization serves drafts and named reads and is verified ... |
 | 518 | 2026-12-12 | row 273 `w-agent-messages-read-and-draft` S2f2 LANDED (PR #972): read-tool arguments are validated as sent, one effective id feeds both the argv an... |
