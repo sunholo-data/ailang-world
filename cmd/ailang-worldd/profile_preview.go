@@ -188,9 +188,14 @@ func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byt
 		return nil, c.refuse(changed, "GOROOT VERSION is %q, not --go-version %s", first, g.version)
 	}
 	for _, line := range strings.Split(string(gomod), "\n") {
+		line, _, _ := strings.Cut(line, "//")
 		f := strings.Fields(line)
-		if len(f) == 2 && (f[0] == "toolchain" && f[1] != g.version || f[0] == "go" && version.Compare("go"+f[1], g.version) > 0) {
-			return nil, c.refuse(changed, "go.mod says %q; go would not run %s there", line, g.version)
+		if len(f) != 2 {
+			continue
+		}
+		if f[0] == "toolchain" && (!version.IsValid(f[1]) || f[1] != g.version) ||
+			f[0] == "go" && (!version.IsValid("go"+f[1]) || version.Compare("go"+f[1], g.version) > 0) {
+			return nil, c.refuse(changed, "go.mod says %q; go would not run %s there", strings.TrimSpace(line), g.version)
 		}
 	}
 	found := []initDetected{{kind: initKindGo, dir: ".", markers: []string{"go.mod"}, commands: []string{"go-test", "go-vet", "gofmt-l"}}}
@@ -226,7 +231,11 @@ func previewRead(c *previewCheck, path string) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(f, int64(previewReadCap)+1))
 	if err != nil || len(data) > previewReadCap {
-		return nil, c.refuse(func(f *goPreviewFacts) { f.markerBytes = previewOverCap }, "%s: over %d bytes (%v)", path, previewReadCap, err)
+		why := fmt.Sprintf("%s: over %d bytes", path, previewReadCap)
+		if err != nil {
+			why += fmt.Sprintf(" (%v)", err)
+		}
+		return nil, c.refuse(func(f *goPreviewFacts) { f.markerBytes = previewOverCap }, "%s", why)
 	}
 	return data, nil
 }

@@ -408,6 +408,24 @@ the repo's own files. It needs no daemon and no terminal, and it never activates
 Seed `GOCACHE` yourself if you want warm builds (§10). `ailang-worldd profile init --help` has
 every flag.
 
+**Preview the bytes without running anything.** `profile preview` prints on stdout the exact file
+`profile init` would write, from Go facts you pin once instead of `go env`. The repo's root must
+hold `go.mod` and none of `pyproject.toml`, `uv.lock`, `package.json` or `ailang.toml`. The last
+path component of `go.mod` and `GOROOT/VERSION` is not followed as a link, and both are read under
+a 64 KiB cap. It runs no program and writes no file. Pin the facts from the Go you trust (for
+example `GOROOT_PIN=$(go env GOROOT)`, `GOMODCACHE_PIN=$(go env GOMODCACHE)`,
+`GOVERSION_PIN=$(go env GOVERSION)`), then:
+
+```bash
+/tmp/ailang-worldd profile preview --repo "$HOME/dev/my-project" --project my-project \
+  --go-root "$GOROOT_PIN" --go-mod-cache "$GOMODCACHE_PIN" --go-version "$GOVERSION_PIN"
+```
+
+A refusal prints `refused (<class>: …)` on stderr and nothing on stdout: `missing-argument`,
+`invalid-argument`, `toolchain-unpinned`, `marker-missing`, `marker-linked`, `marker-oversize`,
+`marker-unsupported` (another toolchain's file at the root), `toolchain-changed` (`GOROOT/VERSION`
+or a `go.mod` `go`/`toolchain` line disagrees with `--go-version`) or `unrepresentable`.
+
 **The Claude Code plugin.** The `ailang-world` plugin (row 189) teaches an agent inside an
 episode how to work through World, and teaches you, in any repo, the commands above:
 `/world-start <episode>` prints the `episode start` line for that repo (you run it and type
