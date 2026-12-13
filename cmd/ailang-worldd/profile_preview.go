@@ -6,7 +6,8 @@ package main
 // core: previewGoProposal assembles the Go proposal through init's own assembleProposal and
 // proposalBytes, so its bytes are init's. `ailang-worldd profile preview` and its argument
 // checks (project grammar, clean absolute paths, a full release version, a directory repo)
-// exist; the toolchain, marker and version checks and the output cap arrive in S1d.
+// come first, then the pinned toolchain, the root go.mod (read without following a link,
+// under previewReadCap), the other-marker refusal, the version comparisons and the output cap.
 
 import (
 	"errors"
@@ -16,12 +17,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 )
 
 // previewReadCap bounds every read and the printed document (onboarding.ail previewSizeOk).
 var previewReadCap = 64 << 10
+
+// previewOverCap is the size fact for a read or document that ran past previewReadCap.
+const previewOverCap = 65537
 
 // Refusal codes, in goPreviewRefusal's precedence order.
 const (
@@ -138,9 +144,11 @@ func runProfilePreview(args []string, stdout, stderr io.Writer) int {
 }
 
 // previewGoProposal is the static Go generator: argument shape first, then the bytes from
-// init's own assembleProposal and proposalBytes. S1d adds the toolchain, marker and version checks.
+// init's own assembleProposal and proposalBytes. Checks run in goPreviewRefusal's order.
 func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byte, error) {
 	invalid := func(f *goPreviewFacts) { f.argsValid = false }
+	unpinned := func(f *goPreviewFacts) { f.toolPinned = false }
+	changed := func(f *goPreviewFacts) { f.toolSame = false }
 	if !broker.ExecProjectOk(project) {
 		return nil, c.refuse(invalid, "--project %q is outside %s", project, broker.ExecProjectGrammar)
 	}
@@ -155,6 +163,36 @@ func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byt
 	if info, err := os.Lstat(repo); err != nil || !info.IsDir() {
 		return nil, c.refuse(invalid, "--repo %s is not a directory (no link is followed)", repo)
 	}
+	for _, exe := range []string{"go", "gofmt"} {
+		if info, err := os.Lstat(filepath.Join(g.goroot, "bin", exe)); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return nil, c.refuse(unpinned, "%s is not a regular executable", filepath.Join(g.goroot, "bin", exe))
+		}
+	}
+	if info, err := os.Lstat(g.modcache); err != nil || !info.IsDir() {
+		return nil, c.refuse(unpinned, "--go-mod-cache %s is not a directory", g.modcache)
+	}
+	rootVersion, err := previewRead(newPreviewCheck(), filepath.Join(g.goroot, "VERSION"))
+	if err != nil {
+		return nil, c.refuse(unpinned, "GOROOT VERSION: %v", err)
+	}
+	gomod, err := previewRead(c, filepath.Join(repo, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range []string{"pyproject.toml", "uv.lock", "package.json", "ailang.toml"} {
+		if _, err := os.Lstat(filepath.Join(repo, m)); err == nil {
+			return nil, c.refuse(func(f *goPreviewFacts) { f.otherMarkers = true }, "%s holds %s: preview proposes only a go.mod root", repo, m)
+		}
+	}
+	if first, _, _ := strings.Cut(string(rootVersion), "\n"); strings.TrimSpace(first) != g.version {
+		return nil, c.refuse(changed, "GOROOT VERSION is %q, not --go-version %s", first, g.version)
+	}
+	for _, line := range strings.Split(string(gomod), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && (f[0] == "toolchain" && f[1] != g.version || f[0] == "go" && version.Compare("go"+f[1], g.version) > 0) {
+			return nil, c.refuse(changed, "go.mod says %q; go would not run %s there", line, g.version)
+		}
+	}
 	found := []initDetected{{kind: initKindGo, dir: ".", markers: []string{"go.mod"}, commands: []string{"go-test", "go-vet", "gofmt-l"}}}
 	p, _, err := assembleProposal(project, ".", found, nil, func(initDetected) (initResolved, error) {
 		return goResolved(g.goroot, g.modcache, g.version, "pinned facts gave"), nil
@@ -165,6 +203,30 @@ func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byt
 	}
 	if err != nil {
 		return nil, c.refuse(func(f *goPreviewFacts) { f.parses = false }, "%v", err)
+	}
+	if len(data) > previewReadCap {
+		return nil, c.refuse(func(f *goPreviewFacts) { f.outBytes = previewOverCap }, "the proposal is %d bytes, over %d", len(data), previewReadCap)
+	}
+	return data, nil
+}
+
+// previewRead reads a regular file without following a link (O_NOFOLLOW on the last
+// component; O_NONBLOCK so a FIFO cannot hang it) and refuses more than previewReadCap bytes.
+func previewRead(c *previewCheck, path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, c.refuse(func(f *goPreviewFacts) { f.markerPresent = false }, "%s does not exist", path)
+	case err != nil:
+		return nil, c.refuse(func(f *goPreviewFacts) { f.markerRegular = false }, "open %s: %v (no link is followed)", path, err)
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, c.refuse(func(f *goPreviewFacts) { f.markerRegular = false }, "%s is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(previewReadCap)+1))
+	if err != nil || len(data) > previewReadCap {
+		return nil, c.refuse(func(f *goPreviewFacts) { f.markerBytes = previewOverCap }, "%s: over %d bytes (%v)", path, previewReadCap, err)
 	}
 	return data, nil
 }
