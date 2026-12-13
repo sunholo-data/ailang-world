@@ -875,3 +875,44 @@ Run it once on the trial (rc 0) and once on the base tree (rc 3) before the firs
   - `$S/trial-proof-v.log`
   - `$S/base-legs.out`, `$S/trial-legs.out`
   - `$S/bounded.py`, sha256 `63656c4d030d3cf61d80e2eef4e9c46f78ccfe2f61cbaf823354c79b19654d70`
+
+## S2a1 execution findings and amendments E7–E8 (controller, iteration 529)
+
+S2a1a + S2a1b were built by the executor `claude:claude-sonnet-5-5` and judged twice by Agent `opus`, each in
+its own slot. Round 1 (at `672b3183`) scored PASS 86 with two blocking findings, both reproduced by the
+controller:
+- **B1.** The E1 golden hashed only the `ensures`. A `requires { false }` line, `requires { schemaOk }` or a
+  widened class helper (`|| c == "format"`) still verified 3/3, passed every row and passed
+  `TestOnboardingDerivationLaws`. A weaker contract is still a true contract, so the window has to cover
+  everything that gives the `ensures` its meaning.
+- **B2.** E1's ten pairs missed approver/assertion; that swap survived in the Go table and the sketch body.
+
+Round 2 (executor fix in the judge's text, `769b3ff0`): the golden covers both class helpers, the signature,
+any `requires` and the `ensures` (`contractGolden` `b224ba3a…`); an eleventh row (approver/assertion);
+`minRows`/Leg 2j **39** (64 names); a duplicate-row check (round-1 nit N2). S2a1b = 58 lines (cap 60). The
+round-2 judge scored **PASS 94**, 0 blocking; all 342 pairwise precedence swaps (171 Go, 171 sketch) are killed.
+Landed S2a1 total: 269 lines (211 + 58) of the 1,500 cap.
+
+**E7 (binds S2a2; round-2 NB-1 and NB-2).**
+- **(a)** The kind check has one invalid-kind witness (`profile-activate`; the only `""` row has schema false).
+  `kindOK := f.Kind != "profile-activate"` and `… || f.Kind == ""` survive every instrument (judge NA5/NA6;
+  controller reproduced NA5). S2a2 appends the judge's measured row
+  `((true, true, true, "", true, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "kind")`
+  and a second invalid-kind row with a valid-kind prefix (e.g. `"preset"`), each expecting `"kind"`; `minRows`
+  and Leg 2j go 39 → **41** (66 names); `contractGolden` is unchanged (rows sit after the window). The two new
+  rows must kill NA5, NA6 and the leading-prefix variant.
+- **(b)** `strings.Fields` collapses whitespace inside string literals, and the comment stripper drops `--`
+  lines inside a multi-line string. No literal in the window contains whitespace today (31 measured). S2a2 adds
+  one assertion: the test fails if any string literal inside the contract window contains whitespace.
+
+**E8 (non-blocking, filed rather than planned).**
+- Round-1 N1 (pre-existing in S2a1a, still open at round 2): Go-only mutants that depend on the action kind
+  (`{f.ConflictFree || f.Kind == OnboardingPresetCreate, "conflict"}`, same for approver and review) survive.
+  Fix when S2a7 lands, or under row 307: replay each valid-kind row with the other valid kind, expecting the
+  same class.
+- Round-1 N3 (forward note for S2a6): Plan decision 6 lists the Confirm judge's steps as admission → digest →
+  lifetime → format, while the law puts format first. Confirm must set facts and let
+  `OnboardingActionRefusal` pick the class (Plan decision 2); the S2a6 directive repeats this.
+- Pinned `verify` cannot see any adjacent-pair swap in the sketch body (executor KS1–KS10, judge sweep): the
+  rows, through pinned `test` and Leg 2j, are the only killers. Every later sketch law in S2 needs the same
+  adjacent-pair row discipline, not just a Z3 contract.
