@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 530 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a2 LANDED (PR #997): the `world/onboarding-action/v1` envelope types and `CanonicalOnboarding... |
 | 529 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a1a + S2a1b LANDED (PR #994): the `onboardingActionRefusal` law floor (211 lines, trial-verba... |
 | 528 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2 sprint plan LANDED (PR #992): S2a (codec, proof and law) planned and trialled in 8 checkpoin... |
 | 527 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1e LANDED (PR #990): the QUICKSTART preview block run verbatim, E15's go.mod line fixes and a ... |

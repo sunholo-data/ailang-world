@@ -40188,3 +40188,69 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **S2b executor run** (codex; sort the draft validator's keys, `TestMessagesDraftReportsFirstBadKey`, ≤250). Then S2c1/S2c2 (E28), S2d … S2g. Real-store fixture captures before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Rows 297, 298 and 299 are hygiene under rule (d). S1 and S2 go live only with an attended daemon restart.
+
+## 510 — 2026-12-10 — row 273 `w-agent-messages-read-and-draft` S2b LANDED (PR #953): the draft validator reports the first forbidden key deterministically (sorted key walk) with a 32-draft witness; judge sonnet PASS 93, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) completes S2b. A draft that carries two forbidden keys now always gets the same diagnostic (`from` before `github`), so the refusal an agent sees is reproducible. Nothing is wired yet. The S1 content-read refusal still stands.
+
+**Pick:** row 273 Phase 3 S2b, which was 509's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent.
+  - Directives: #845 had 0 allowlisted comments of 25 (watermark absent, so the whole issue was read).
+  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4).
+  - The `mission-world` inbox had 0 unread.
+  - No rotation is due (#845 was created 2026-12-07, 25 comments), so no external-issue sweep.
+- **Gate 1:** local dev equalled origin `5e6b3edb` (attended #946–#952 landed after 509's record; none touch `host/connector`). No open PRs. All 14 resolved skill files and the pin's 14 match `sunholo-data/ailang` origin/dev. Dev CI on `5e6b3edb`: 4 checks, all success.
+- **Already-landed check:** no S2b commit on origin/dev. **Orphan traces:** none; all eight slots were clean and held 508/509 work.
+
+**Routing evidence:** base=`5e6b3edb4bdff7b83ea4c3ddf20afd956164e14f`@2026-12-10T14:09:42Z (Gate 1 = Gate 3 snap); Gate 3b target `bb5f38c2d5092066ea96228d74173a9691b40f8b` (this iteration's own merge); Gate 4 base=`bb5f38c2d5092066ea96228d74173a9691b40f8b`@2026-12-10T14:35:44Z.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner this fire (the S2 plan landed at 508).
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter510-row273-s2b` at `5e6b3edb`.
+  - Probe rc 0 (`ok`, from the slot).
+  - Directive `/tmp/codex_directive_iter510_s2b.txt` (7,438 B asserted, stdin closed, GOCACHE/GOMODCACHE added).
+  - rc 0 in about 4 minutes (14:12:16Z → 14:16:33Z), **71,253 tok**, `STATUS: COMPLETE`.
+  - The snapshot `.snap/S2b` matched the tree file-for-file by sha256 and was archived to `~/.ailang/state/world-iter510/snap-S2b` before deletion.
+- **Evaluator:** Agent `sonnet`, foreground, in slot `judge-1` at `722f69a4`: 43,833 tok, 6 tool calls, 73 s, **PASS 93**, 0 blocking. Generator ≠ judge holds (codex executor, Anthropic judge).
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (71,253 tok) · evaluator Agent `sonnet` (43,833 tok).
+- **Metered:** $0. Codex was at 1.0% used of 3.7% allowed at 14:36Z (weekly window resets 2026-12-17T10:08Z).
+- **Operator's standing request met:** the executor ran on its routing-table lane (the codex recipe; the table makes it a `provider:model` role, not an Agent-tool role). The evaluator was spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #953; commits `722f69a4`, `862b8cd5`; merge `bb5f38c2`):**
+- `host/connector/ailang_messages.go` +4/−1: `validateMessagesDraft` walks `slices.Sorted(maps.Keys(args))` and reads `args[key]`. Every branch, diagnostic and return is unchanged.
+- `host/connector/ailang_messages_test.go` +15: `TestMessagesDraftReportsFirstBadKey` builds a fresh `from` + `github` draft 32 times through `assertMessagesRefused` and asserts `argument "from"` present, `argument "github"` absent, `MessagesArgumentsRefused`, no record, zero runner calls, and an unchanged scope budget and budget map.
+- The S2 plan records the S2b result (+8).
+- Size: **20** own changed lines (`git diff --numstat 5e6b3edb 722f69a4`; the plan allocated 16, and the extra 4 are the whole-budget-map assertion). The cap is 250. The sprint total is 206 of 1,500, projected ≈1,459.
+
+**Judge (sonnet).** PASS 93 on `722f69a4`, 0 blocking.
+- It re-ran E13a-REVERSE (sole killer `TestMessagesDraftReportsFirstBadKey`) and E13a-MAP (the original unordered walk; failed 10/10). The executor reported 5/5.
+- Its own diff-derived mutants: `args["message"]` for every key (killed by `TestMessagesDraftRefusesForbiddenKeys`), skipping `from` in the loop (killed by both), and the two test assertions dropped one at a time (each covered by the other).
+- Survivors, judged implausible: a sort applied only for three or more keys (the witness carries four keys), and a shortest-key-first order (`from` is shorter than `github`). It reported a string-type-check reorder as unverified, because it never confirmed its rewrite had applied.
+- NB-2: the whole-budget-map assertion overlaps `assertMessagesUntouched`. The controller confirmed this in `assertMessagesRefused`, which already checks the scope budget and calls on every call. Kept: within the cap, and harmless.
+- NB-3: the `go.mod` version was unchecked. The controller confirmed `go 1.26.6`, so `slices.Sorted`, `maps.Keys` and `range 32` are all in the language.
+- **Controller reproduction (first-party, in `exec-1`):** E13a-MAP applied (numstat 1/4, imports dropped). `go vet` was clean, so the mutant compiles. 5/5 runs failed on the assertion (`iteration 0/5/3: … argument "github" is forbidden`), not on a compile error. E13a-REVERSE failed only `TestMessagesDraftReportsFirstBadKey` in the whole package. Both were restored by sha.
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter510/run-scratch/outside-s2.sh`, 509's `outside-s2-e31.sh` re-pinned to base `5e6b3edb` and the iter-510 scratch dir, sha256 `80e1aea2…`; isolated state per leg):
+- **Base `5e6b3edb`** (slot `base-1`, `outside-base.xM9PrC`): connector 149 PASS; compile, vet, vet-linux and fmt rc 0.
+- **Candidate `722f69a4`** (`outside-current.OkKFpy`): named-s2b 23 PASS, connector 150 PASS, race-connector 150 PASS; compile, vet, vet-linux and fmt rc 0.
+- Not run: `verify_ail`, `verifygate`, `whole`, `daemon`. S2b touches no `.ail`, script or package other than `host/connector`, whose whole-package and race legs ran. CI's four jobs ran the full tree.
+
+**Gate 3b:** PR #953 CI on head `862b8cd5`: 4/4 green at attempt 1 (SHA-pinned poll). `MERGEABLE CLEAN`, dev unmoved since `5e6b3edb`, merged with `--match-head-commit`, giving `bb5f38c2`. `git diff --stat 862b8cd5 bb5f38c2` is empty. **Dev CI on `bb5f38c2`:** 4/4 green at attempt 1 (run 48569662584; SHA-pinned poll, cross-checked by a direct run listing) → LANDED. PR run 48566481644 attempt 1.
+
+**Ruled out:**
+- Adding a 2-key witness row to kill the sort-only-for-three-or-more-keys survivor. No plausible change introduces a key-count threshold, and the plan's B row names exactly the two mutants that are killed.
+- Removing the whole-budget-map assertion to meet the 16-line allocation. It is 4 lines inside a 250 cap and never weakens a witness. The plan's own rule is never to trim an assertion to fit.
+- Running `verify_ail`/`verifygate` for S2b. No sketch, script or module-set change, and the plan's S2b commit fence is `connector` alone.
+
+**Frictions:**
+1. **My first mutant reproduction read exit codes only.** For E13a-MAP, a compile error also exits rc 1, and the rule is that a compile error is not a kill. I re-ran it with `go vet` plus the assertion text, which is what turned the five rc 1s into evidence. Read the failure line, not the rc, when reproducing a kill.
+2. **The judge's reason for calling the three-key survivor implausible was wrong, though the verdict holds.** It wrote that a sort applied only for three or more keys "would be caught by any test with 3 or more keys". The mutant survives precisely because the witness carries four keys. Rule (b) of reproducing a judge's finding before dismissing it applies to its reasoning too. I re-derived the conclusion myself before recording it.
+3. **The judge flagged two of its own measurements as unverified** (a reorder rewrite it never confirmed, and a budget mutant it never ran). They are honest absences, not findings, and are recorded that way rather than as passes.
+
+**Follow-through (record judge):** Agent `sonnet`, read-only, on `dfd9b64a`: **ACCURATE 94** (60,573 tok, 7 tool calls). It verified: the numstat (+4/−1, +15, 20; plan note +8; 206 = 186 + 20); the empty merge-vs-head diff; PR #953's head and merge; both CI runs (48566481644 and 48569662584, attempt 1, 4/4 each, and the check-runs on each SHA); the executor's tokens, rc, final message and directive size; the snapshot archive; every base and candidate leg count and the runner sha256; the rotations (507 stamp byte-identical in the status archive, entry 490 with its full body, index row 510); the row-273 edit; the plan note; and the dashboard. Its one correction was this unfilled line. The judge's tokens and mutant matrix, the controller's mutant reproduction, and the Gate 0/1 readings are the controller's word. Secret scan: clean, 0 hits.
+
+**Process fix:** none.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S2c1 executor run** (codex; draft migration with E17/E25 NBSP row and E18 redaction rows, ≤250), then S2c2 (named read-scope staging), S2d … S2g. Real-store fixture captures before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Rows 297, 298 and 299 are hygiene under rule (d). S1 and S2 go live only with an attended daemon restart.

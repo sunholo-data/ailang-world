@@ -916,3 +916,33 @@ Landed S2a1 total: 269 lines (211 + 58) of the 1,500 cap.
 - Pinned `verify` cannot see any adjacent-pair swap in the sketch body (executor KS1–KS10, judge sweep): the
   rows, through pinned `test` and Leg 2j, are the only killers. Every later sketch law in S2 needs the same
   adjacent-pair row discipline, not just a Z3 contract.
+
+## S2a2 execution findings and amendment E9 (controller, iteration 530)
+
+S2a2 + E7 was built by the executor `claude:claude-sonnet-5-5` in one run (193 s) and judged once by Agent `opus` in
+its own slot at `c670561d`: **PASS 92, 0 blocking**. The controller's directive added one witness the plan did not
+name: a golden for the preset-create fixture's canonical bytes, because the plan's single profile golden left every
+preset-intent tag unwitnessed (judge: 40 of 40 tag renames killed with it). Landed S2a2: 173 lines (cap 250). S2a total
+after S2a2: 442 of 1,500.
+
+**E9 (non-blocking findings, each bound to a later checkpoint).**
+- **(a) NB-1 → S2a3.** Five preset fields can legitimately be zero in a valid preset (`se_tools`, `profile`,
+  `profile_sha`, `health_started_at`, `health_build`), and the preset fixture sets all five, so `omitempty` added to any
+  of them survives (judge: 37 of 38 non-pointer tags; only `model`, empty in the fixture, is witnessed). The controller
+  reproduced it: `se_tools,omitempty` → `TestOnboardingProof` ok; positive control `model,omitempty` → FAIL
+  `canonical bytes (preset-create):`. S2a3 adds a third golden: a valid preset with `SeTools:false`, empty
+  `Profile`/`ProfileSHA`/`HealthBuild` and `HealthStartedAt:0` (≈6 lines), and states that the omitempty mutant on each
+  of the five is killed.
+- **(b) NB-2 → S2a4b (intent family) or row 307.** The Go mirror's kind check is held only by rows. Four Go-only
+  variants survive the E7 rows: valid kind as a prefix of the input (`profile-propose-x`), `EqualFold`
+  (`Preset-Create`), a non-empty prefix of `profile-propose` (`profile`), and `TrimSpace` (a space-padded kind).
+  The sketch's Z3 contract pins the kind set exactly, so this is a Go-mirror witness gap only. Add one row per
+  variant (kind expects `"kind"`), with `minRows`/Leg 2j moving by the rows added.
+- **(c) NB-3 → S2a3.** The E7(b) literal-whitespace check mis-pairs on escaped quotes (`"[^"]*"`) and misses vertical
+  tab, form feed, NBSP and U+0085 (`ContainsAny(" \t\r\n")`), all of which `strings.Fields` collapses. Exploiting
+  it needs a same-diff golden update, which review would see. Fix: an escape-aware literal regex
+  (`"(?:[^"\\]|\\.)*"`) and a `unicode.IsSpace` rune check (≈2 lines).
+- **(d) NB-4 (honesty, minor; no action).** The executor's report labelled `&& kind != "preset" && kind != ""` as a
+  "prefix" mutant in the sketch body; it enumerates the two tested values and is killed by construction. The judge's
+  own true `startsWith` mutant is also killed, so the conclusion stands. Directives should ask for the mutant's exact
+  text alongside its label.
