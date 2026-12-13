@@ -1,12 +1,14 @@
-# World mission dashboard — iteration 528 (2026-12-13)
+# World mission dashboard — iteration 529 (2026-12-13)
 
-- **This fire:** the row 269 Phase 2a **S2 sprint plan landed** (PR #992, merge `23cf82e2`). It covers the signed onboarding-action envelope, its own passkey proof judge, and the refusal law.
-  - S2a (codec, proof and law) is planned and trialled in 8 checkpoints: about 1,426 lines, cap 1,500.
-  - S2b–S2e (store and migration v14, confirmation/claim, routes) are outlined only. **All of S2 now measures about 5,300 lines, double the S1 plan's estimate.**
-- **Judge:** a Sonnet judge via the Agent tool in its own slot scored the plan PASS 78. It found one blocking issue: the law's Z3 contract could be weakened with `|| true` and still verify.
-  - The controller reproduced it. The judge's amendments E1–E6 are in the plan: a contract golden plus 10 precedence rows (new checkpoint S2a1b), S2a4 cut up front, and runner family checks.
-- **How it got there:** an Opus planner via the Agent tool (52 min, $0 metered; codex over ration). It trialled 1,350 lines on scratch and killed 75 of 78 mutants.
-- **CI:** PR #992 was red twice on row 266's known race flake on a docs-only diff (instances 20 and 21, the first time it failed twice running on one head). It passed 8/8 locally under `-race` and was 4/4 at attempt 3. Dev `23cf82e2`: 4/4 at attempt 1 (run 49133034008) → landed.
+- **This fire:** row 269 Phase 2a **S2a1a + S2a1b landed** (PR #994, merge `16c09a95`). That is the refusal law for the signed onboarding action: shape, then passkey proof, then identity, then conflict.
+  - S2a1a (211 lines): the law as a Z3-verified AILANG contract, a pure Go mirror, and a drift test that replays the sketch rows through the mirror.
+  - S2a1b (58 lines): pins the contract with a sha256 golden over the whole contract window, plus eleven precedence rows (each one breaks two checks and expects the earlier refusal).
+- **Judge:** an Opus judge via the Agent tool, in its own slot, ran two rounds.
+  - Round 1 scored PASS 86 with two blocking findings. The golden covered only the `ensures`, so adding `requires { false }` still verified and passed. One precedence pair had no row.
+  - The controller reproduced both. The executor fixed them in the judge's text.
+  - Round 2 scored PASS 94 with 0 blocking findings; all 342 pairwise swaps were killed. Two minor findings go to S2a2 as amendment E7; E8 files the rest.
+- **How it got there:** a Sonnet executor via claude-sub ran twice (329 s and 288 s), $0 metered; codex is over ration. 18 controller test legs were green at both heads.
+- **CI:** PR #994 was 4/4 green at attempt 1 (run 49149759434). Dev on the merge: 4/4 green (run 49151687478).
 - **DECISIONS FOR MARK (unchanged):**
   - **D-WORLD-148: which messages store should the connector read?** A (recommended): the connector config names the store · B: forward the daemon's storage variables · C: local-only · default: S2h and live named-read grants wait.
   - **D-WORLD-146** (row 151, after four blocked rounds): A (recommended): split the S4 write path out · B: revise once more · C: plan S1 now · default: parked.
@@ -18,12 +20,12 @@
   - Row 145.
   - Row 150 A1.
 - **Next loop work:**
-  1. Row 269 S2a1a + S2a1b executor run (one PR, about 241 lines).
-  2. S2a2–S2a8, then the S2b plan.
+  1. Row 269 S2a2 executor run (envelope types and canonical bytes, about 150 lines plus E7).
+  2. S2a3–S2a8, then the S2b plan.
   3. Row 273 S2h, after D-WORLD-148.
   4. Row 269 Phase 2b activation design.
   5. Row 300 (measure first); hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301, 302.
 - **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; v1.0.0 waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** planner Agent `opus` (184,191 tok); judge Agent `sonnet` (154,576 tok); metered $0. Over ration: codex, openrouter, google. Harness share 0/20.
+- **Routing this fire:** executor `claude:claude-sonnet-5-5` (2.71 M tok, mostly cache reads); judge Agent `opus` (240,989 tok over two rounds); metered $0. Over ration: codex, openrouter, google. Harness share 0/20.
 - **Stale pin note:** CLAUDE.md still names v0.64.1; the gate pin is v1.0.0-rc.5.
 - **Bookkeeping thread:** #845 (week of 2026-12-07).
