@@ -756,3 +756,29 @@ The executor and the judge both found three survivors from walking the diff. The
 The judge's further "survivors" from deleting assertions in the test (the row loop's inventory, counter or class-prefix checks, and the CLI counter) pass by construction, because deleting an assertion cannot redden correct code. They are not witness gaps. The real point behind them holds: in S1c every refusal happens before any read, so the counter and inventory checks have no production mutant that only they kill. They start doing work in S1d. The help paragraph's prose is not asserted (accepted, documentation).
 
 - **E14 (S1d).** **(a)** Add an argument row **"nonexistent --repo"** (an absolute path that does not exist → `invalid-argument`). It must kill D3. **(b)** Assert that `profileHelp` contains `profile <init|preview|list|activate>`. This must kill D7. Extend the help assertion in the preview test; do not edit `TestProfileInitHelp`. Together they add about 3 lines to S1d (≈223 → ≈226). The running estimate becomes 236 + 215 + 210 + ≈226 + ≈58 ≈ **945**.
+
+### S1d execution findings and amendment E15 (iteration 526)
+
+S1d landed as one commit (221 own changed lines of a 250 cap; sprint running total 882 of 1,000). The executor was `claude:claude-sonnet-5-5`. The judge, Agent `opus` in its own slot at `b1a89130`, scored it **PASS 88** with 0 blocking findings (control 66 PASS / 0 FAIL). Every plan and amendment mutant behaved as planned: M13–M17, M20–M27, M28b, X1–X4, X6, X7, X12, D3 (E14a) and D7 (E14b) were killed, and M28 and the reader-only M15 survived as intended (E7). All nine refusal classes now have a killing row (E11). Corrections to the plan text, measured by both roles:
+
+- **The over-cap `go.mod` row is 65,572 bytes**, not 65,573 (a 36-byte base plus 65,536).
+- **M17 and the `unrepresentable` class string are killed first by S1b's direct-call assertion**, which fails before the table runs. With that assertion disabled, the table rows "go-root the parser refuses", "output over the cap" and "output cap is inclusive" still kill them.
+- **Dropping `O_NONBLOCK` is killed only by a hang** on the FIFO row, which costs the whole `go test` timeout when it fires.
+- **D3's nil dereference aborts the test binary** (34 PASS / 2 FAIL); it is not recovered as a failed row. It is still killed.
+
+The judge and the executor found non-equivalent survivors. The controller reproduced the two product-visible ones on a binary built from `b1a89130`, with a fake GOROOT at `go1.26.6` (control rc 0; the negative control `go 1.27` refuses `toolchain-changed`):
+
+- **A `go` or `toolchain` line with a trailing comment is accepted.** `go 1.27 // newer` → rc 0, bytes printed. The `len(f) == 2` filter skips the line. Go itself would switch toolchains there, so init's bytes would differ. This is a false acceptance.
+- **A malformed version on a `go` line is accepted.** `go banana` → rc 0. Go would refuse that `go.mod`.
+- **Unwitnessed but correct today:** `uv.lock` plus a newer `go` line refuses `marker-unsupported` (the judge's J24b: moving only the `go`-line check ahead of the marker loop survives); an invalid argument plus an unpinned toolchain (J4: moving the repo-directory check after the toolchain checks survives); a `VERSION` that is a link, FIFO or oversize file (J1: reading `VERSION` with `os.ReadFile` survives).
+- **The help paragraph overstates two things.** "a repo whose root holds only go.mod" — only the four named markers are refused. "without following links" — only the last path component is checked, so a symlinked `--go-root` is followed.
+
+Accepted, not bound (each refuses in the safe direction or is cosmetic): an OLDER `toolchain` line is refused although `GOTOOLCHAIN=auto` would run the pin (plan decision 3's premise is too broad there); a symlinked `--go-mod-cache` is refused while a symlinked `--go-root` is followed; refusal messages nest a second class name (`toolchain-unpinned: GOROOT VERSION: marker-linked: …`); a permission-denied `go.mod` is classed `marker-linked`; the remaining judge survivors J3, J10, J11 and J12 (prefix VERSION compare, owner-bit-only executable check, `version.Compare` on the toolchain line, scanning only the first lines of `go.mod`) have no row. These go to the queue as one hygiene row, not to S1e.
+
+- **E15 (S1e).** In addition to E13(b):
+  **(a)** Parse `go` and `toolchain` lines with any trailing `//` comment removed, so `go 1.27 // newer` refuses `toolchain-changed`; add that row. It must kill the `len(f) == 2` survivor.
+  **(b)** A `go` or `toolchain` line whose version is not valid (`go/version.IsValid` on `"go"+f[1]`, or on the toolchain name) refuses `toolchain-changed`; add a `go banana` row.
+  **(c)** Make the help paragraph true: say the root must hold `go.mod` and none of `pyproject.toml`, `uv.lock`, `package.json` or `ailang.toml`, and that the last path component of `go.mod` and `GOROOT/VERSION` is not followed. Keep it within 5 lines. Do not edit `TestProfileInitHelp`.
+  **(d)** Add three witness rows: `uv.lock` plus a newer `go` line → `marker-unsupported` (kills J24b); a relative `--repo` plus a missing `bin/gofmt` → `invalid-argument` (kills J4); a `VERSION` that is a symlink → `toolchain-unpinned` (kills J1).
+  **(e)** Drop the `(<nil>)` from the oversize message when the read did not fail.
+  E15 adds about 20 lines to S1e (≈58 → ≈78). The running estimate becomes 236 + 215 + 210 + 221 + ≈78 ≈ **960**, under the 1,000 cap. If S1e measures over 250 or the sprint over 1,000, the over-cap rule applies.
