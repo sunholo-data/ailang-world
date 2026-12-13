@@ -125,7 +125,18 @@ tests [((true, true, true, "profile-propose", true, true, true, true, true, fals
   ((true, true, true, "preset-create", true, true, true, true, true, false, true, true, true, true, true, true, false, false, false), "counter"),
   ((true, true, true, "preset-create", true, true, true, true, true, false, true, true, true, true, true, true, true, false, false), "identity"),
   ((true, true, true, "preset-create", true, false, false, false, false, false, true, true, true, true, true, true, true, true, true), "paths"),
-  ((true, true, true, "preset-create", true, true, true, true, true, false, true, false, false, false, false, false, true, true, true), "admission")]
+  ((true, true, true, "preset-create", true, true, true, true, true, false, true, false, false, false, false, false, true, true, true), "admission"),
+  ((true, false, false, "profile-propose", true, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "strings"),
+  ((true, true, false, "profile-activate", true, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "id"),
+  ((true, true, true, "profile-activate", false, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "kind"),
+  ((true, true, true, "profile-propose", false, false, true, true, true, false, true, true, true, true, true, true, true, true, true), "binding"),
+  ((true, true, true, "profile-propose", true, true, false, false, true, false, true, true, true, true, true, true, true, true, true), "artifact"),
+  ((true, true, true, "profile-propose", true, true, true, false, false, false, true, true, true, true, true, true, true, true, true), "intent"),
+  ((true, true, true, "profile-propose", true, true, true, true, false, true, true, true, true, true, true, true, true, true, true), "review"),
+  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, false, false, true, true, true, true, true), "digest"),
+  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, false, false, true, true, true, true), "lifetime"),
+  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, true, true, false, false, true, true), "assertion"),
+  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, true, false, false, true, true, true), "approver")]
 {
   if not schemaOk then "schema"
   else if not stringsOk then "strings"

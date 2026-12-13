@@ -829,7 +829,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"previewSizeOk": 5, "goPreviewRefusal": 20, "onboardingActionRefusal": 28}
+rows = {"previewSizeOk": 5, "goPreviewRefusal": 20, "onboardingActionRefusal": 39}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

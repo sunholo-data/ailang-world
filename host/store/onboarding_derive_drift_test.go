@@ -1,8 +1,12 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -30,10 +34,15 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 				LifetimeOK: b(tb, a, 13), ApproverOK: b(tb, a, 14), AssertionOK: b(tb, a, 15), CounterOK: b(tb, a, 16),
 				IdentityCurrent: b(tb, a, 17), ConflictFree: b(tb, a, 18)})
 		},
-	}, 28)
-	covered := map[string]bool{}
+	}, 39)
+	covered, seen := map[string]bool{}, map[string]int{}
 	for _, r := range laws["onboardingActionRefusal"] {
 		covered[r.Want.(string)] = true
+		if k := fmt.Sprint(r.Args); seen[k] != 0 {
+			t.Errorf("duplicate-row check failed: onboardingActionRefusal rows at sketch lines %d and %d have identical arguments", seen[k], r.Line)
+		} else {
+			seen[k] = r.Line
+		}
 	}
 	for _, c := range append([]string{""}, onboardingClasses...) {
 		if !covered[c] {
@@ -47,9 +56,8 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, _ := strings.Cut(string(src), "export func onboardingActionRefusal(")
+	_, after, _ := strings.Cut(string(src), "func onboardingShapeClass(")
 	ensures, _, _ := strings.Cut(after, "\ntests [")
-	_, ensures, _ = strings.Cut(ensures, "ensures {")
 	var code []string
 	for _, l := range strings.Split(ensures, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(l), "--") {
@@ -57,6 +65,33 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 		}
 	}
 	ensures = strings.Join(code, "\n")
+	contract := ensures
+	_, ensures, _ = strings.Cut(ensures, "ensures {")
+	// The contract is pinned: Z3 proves a weakened one just as happily, so any edit to it must change
+	// this constant in the same diff. It covers the two class helpers, the law's signature, any
+	// requires and the ensures; comment lines and whitespace do not count.
+	const contractGolden = "b224ba3a5a334ca13667b2a314402d2d161b6e32bf6dbd5774ecb23bdc4cd88b"
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(contract), " ")))
+	if got := hex.EncodeToString(sum[:]); got != contractGolden {
+		t.Errorf("golden check failed: onboardingActionRefusal's contract hashes to %s, want %s", got, contractGolden)
+	}
+	if regexp.MustCompile(`\btrue\b`).MatchString(ensures) {
+		t.Errorf("true-token check failed: onboardingActionRefusal's ensures contains a bare true")
+	}
+	depth, top := 0, 1
+	for i, c := range ensures {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '&' && depth == 0 && strings.HasPrefix(ensures[i:], "&&"):
+			top++
+		}
+	}
+	if top != 6 {
+		t.Errorf("conjunct-count check failed: onboardingActionRefusal's ensures has %d top-level conjuncts, want 6", top)
+	}
 	for _, name := range []string{"schemaOk", "stringsOk", "idOk", "kind", "bindingOk", "pathsOk", "artifactOk", "intentOk",
 		"reviewOk", "tooLarge", "passkeyOk", "admitted", "digestBound", "lifetimeOk", "approverOk", "assertionOk", "counterOk",
 		"identityCurrent", "conflictFree", `result == ""`, `result == "schema"`, "onboardingShapeClass(result)",
