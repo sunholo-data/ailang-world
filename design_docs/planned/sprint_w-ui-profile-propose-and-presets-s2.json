@@ -1,0 +1,590 @@
+{
+  "sprint_id": "w-ui-profile-propose-and-presets-s2a",
+  "sprint": "Row 269 Phase 2a S2a: onboarding codec + proof + law",
+  "sprint_number": "S2a (of S2a-S2e)",
+  "sprint_plan": "design_docs/planned/w-ui-profile-propose-and-presets-s2-sprint-plan.md",
+  "design_doc": "design_docs/planned/w-ui-profile-propose-and-presets.md",
+  "design_revision": "r2",
+  "queue_row": 269,
+  "phase": "2a",
+  "previous_sprint": {
+    "id": "S1",
+    "plan": "design_docs/planned/w-ui-profile-propose-and-presets-s1-sprint-plan.md",
+    "changed_lines": 996,
+    "cap": 1000,
+    "merged_pr": 990
+  },
+  "iteration": 528,
+  "planner_lane": "agent-tool opus (claude-opus-5-5)",
+  "executor_lane": "resolved at run time",
+  "executor_form": "one run per checkpoint, <=30 min, no git writes, .snap/<checkpoint>/ cumulative copies",
+  "base_commit": "c23225ea23abe41b773727b18054292c92cb3cf5",
+  "branch": "plan/world-iter528-row269-s2",
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1",
+  "pinned_ailang": {
+    "path": "~/.pinned-ailang/v1.0.0-rc.5/ailang",
+    "version": "AILANG v1.0.0-rc.5",
+    "env": [
+      "AILANG_BIN",
+      "WORLD_PKG_AILANG_BIN",
+      "WORLD_TOOL_AILANG_BIN"
+    ]
+  },
+  "design_target_changed_lines": "S1 plan outline: 2,000-2,600 for all of S2 (found false)",
+  "trial_changed_lines": {
+    "added": 1346,
+    "deleted": 4,
+    "total": 1350,
+    "sum_of_commit_increments": 1388
+  },
+  "trial_patch": "$S/trial-s2a.patch",
+  "trial_patch_sha256": "0bebf7d452f12bd51e342b8854ead2760b60ccfa23349b2a6a2606641ade8541",
+  "estimated_changed_lines": 1383,
+  "cap_changed_lines": 1500,
+  "checkpoint_cap_changed_lines": 250,
+  "over_cap_rule": "a checkpoint over 250 or a cumulative over 1,500 stops the sprint for a re-split; never trim a row, assertion or mutant witness; no production+witness checkpoint planned >=225",
+  "milestones": [
+    {
+      "id": "S2a1",
+      "title": "Law floor: onboardingActionRefusal (19 facts, 28 rows) appended to onboarding.ail, REQUIRED_VERIFIED + Leg 2j rows, semantic binding, Go mirror, TestOnboardingDerivationLaws",
+      "estimated_increment": 211,
+      "estimated_cumulative": 211,
+      "cap": 250,
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "scripts/verify_ail.sh",
+        "design_docs/semantic-laws.json",
+        "host/approval/onboarding_law.go",
+        "host/store/onboarding_derive_drift_test.go"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/onboarding.ail": {
+          "added": 91,
+          "deleted": 0
+        },
+        "scripts/verify_ail.sh": {
+          "added": 3,
+          "deleted": 3
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 2,
+          "deleted": 1
+        },
+        "host/approval/onboarding_law.go": {
+          "added": 42,
+          "deleted": 0
+        },
+        "host/store/onboarding_derive_drift_test.go": {
+          "added": 69,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestOnboardingDerivationLaws",
+        "verify_ail.sh Leg 2j (25 -> 53 exact names)"
+      ],
+      "required_families": [],
+      "modified_existing_tests": [],
+      "mutants": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L6b",
+        "L7",
+        "L8",
+        "L9",
+        "Leg2j-sentinel"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; (cd design_docs && $PIN ai-check -timeout 5s sketches/onboarding.ail && $PIN verify sketches/onboarding.ail && $PIN test --format json sketches/onboarding.ail)",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a1 verify_ail verifygate semantic-share lawratchet store fmt vet vet-linux compile"
+    },
+    {
+      "id": "S2a2",
+      "title": "Envelope types + CanonicalOnboardingAction, golden bytes, HTML-escape row",
+      "estimated_increment": 150,
+      "estimated_cumulative": 361,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_action.go",
+        "host/approval/onboarding_action_test.go",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_action.go": {
+          "added": 100,
+          "deleted": 0
+        },
+        "host/approval/onboarding_action_test.go": {
+          "added": 49,
+          "deleted": 0
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 0
+        }
+      },
+      "new_tests": [
+        "TestOnboardingProof"
+      ],
+      "required_families": [
+        "envelope"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "E1",
+        "E2",
+        "E3",
+        "E4"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a2 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile"
+    },
+    {
+      "id": "S2a3",
+      "title": "Validate machinery (independent checks, onboardingJudgement, verdict via the mirror) + schema/strings/id/kind/presence/review/size and the 128 KiB boundary",
+      "estimated_increment": 166,
+      "estimated_cumulative": 527,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_action.go",
+        "host/approval/onboarding_action_test.go",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_action.go": {
+          "added": 95,
+          "deleted": 0
+        },
+        "host/approval/onboarding_action_test.go": {
+          "added": 70,
+          "deleted": 0
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "E5",
+        "E6",
+        "E7",
+        "E8",
+        "E24",
+        "E25",
+        "N0 (null control, survives)"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a3 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile"
+    },
+    {
+      "id": "S2a4",
+      "title": "Binding, paths, artifact + per-kind intent rules; intent family, accepted controls, survivor rows (split S2a4a/S2a4b if it reaches 225)",
+      "estimated_increment": 218,
+      "estimated_cumulative": 745,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_action.go",
+        "host/approval/onboarding_action_test.go"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_action.go": {
+          "added": 105,
+          "deleted": 0
+        },
+        "host/approval/onboarding_action_test.go": {
+          "added": 113,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "E10",
+        "E11",
+        "E12",
+        "E13",
+        "E14",
+        "E15",
+        "E16",
+        "E17",
+        "E18",
+        "E19",
+        "E20",
+        "E21",
+        "E22",
+        "E23",
+        "E26",
+        "E27",
+        "E27a",
+        "E28",
+        "E29",
+        "E30",
+        "E31",
+        "E32",
+        "E33",
+        "E34",
+        "E35",
+        "E36",
+        "E37"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a4 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile"
+    },
+    {
+      "id": "S2a5",
+      "title": "Strict decode, OnboardingSignatureDigest, 99-byte OnboardingActionMessage(Hash); decode family",
+      "estimated_increment": 162,
+      "estimated_cumulative": 907,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_action.go",
+        "host/approval/onboarding_action_test.go",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_action.go": {
+          "added": 60,
+          "deleted": 3
+        },
+        "host/approval/onboarding_action_test.go": {
+          "added": 95,
+          "deleted": 0
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 4,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5 (equivalent; kill control D5+D6 by 'decode an unknown key')",
+        "D6",
+        "D7",
+        "D8",
+        "D9",
+        "D10",
+        "D11"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a5 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile"
+    },
+    {
+      "id": "S2a6",
+      "title": "onboarding_signed.go: ConfirmOnboardingAction + onboardingProof W1-W14 (no W15); confirm rows for format/admission/digest/lifetime/approver/assertion, 600 s boundary",
+      "estimated_increment": 206,
+      "estimated_cumulative": 1113,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_signed.go",
+        "host/approval/onboarding_signed_test.go",
+        "host/approval/onboarding_action.go",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_signed.go": {
+          "added": 80,
+          "deleted": 0
+        },
+        "host/approval/onboarding_signed_test.go": {
+          "added": 124,
+          "deleted": 0
+        },
+        "host/approval/onboarding_action.go": {
+          "added": 1,
+          "deleted": 0
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P21",
+        "P6",
+        "P9",
+        "P9b",
+        "N1 (null control, survives)"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a6 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile no-exec-site"
+    },
+    {
+      "id": "S2a7",
+      "title": "W15 counter, Binds/ApprovedBy/PasskeyUse (clone), W-step and precedence rows, crosskind and binding families",
+      "estimated_increment": 180,
+      "estimated_cumulative": 1293,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_signed.go",
+        "host/approval/onboarding_signed_test.go"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_signed.go": {
+          "added": 38,
+          "deleted": 0
+        },
+        "host/approval/onboarding_signed_test.go": {
+          "added": 142,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "P7",
+        "P8",
+        "P14",
+        "P15",
+        "P16",
+        "P18",
+        "P20"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a7 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile no-exec-site"
+    },
+    {
+      "id": "S2a8",
+      "title": "CheckOnboardingAction (runner recheck, R2); recheck and silent families",
+      "estimated_increment": 90,
+      "estimated_cumulative": 1383,
+      "cap": 250,
+      "changed_files": [
+        "host/approval/onboarding_signed.go",
+        "host/approval/onboarding_signed_test.go",
+        "design_docs/semantic-laws.json"
+      ],
+      "file_budgets": {
+        "host/approval/onboarding_signed.go": {
+          "added": 29,
+          "deleted": 0
+        },
+        "host/approval/onboarding_signed_test.go": {
+          "added": 60,
+          "deleted": 0
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "P11",
+        "P12",
+        "P19"
+      ],
+      "executor_fence": "gofmt -l <touched .go>; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; ./scripts/semantic_share.sh --check; onboarding_gate TestOnboardingDerivationLaws ./host/store ; onboarding_gate TestOnboardingProof ./host/approval",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2a8 approval store verifygate lawratchet semantic-share verify_ail broker-guard context-roots pure-approval no-mint-judge no-exec-site v4-parity fmt vet vet-linux compile all"
+    }
+  ],
+  "gate": {
+    "named": [
+      "onboarding_gate TestOnboardingProof ./host/approval",
+      "onboarding_gate TestOnboardingDerivationLaws ./host/store"
+    ],
+    "oracles": [
+      "O03 (pure part)",
+      "O12"
+    ],
+    "scripts": [
+      "./scripts/verify_ail.sh",
+      "./scripts/semantic_share.sh --check",
+      "go test ./host/lawratchet"
+    ]
+  },
+  "named_mutants_observed_in_trial": {
+    "driver": "$S/tools/mutants.py",
+    "driver_sha256": "d0e8cf5de3ebc2071153b6df836dd8510f2318a4d27a3377c959e9c8f0e25cc9",
+    "output": "$S/mutants2.out",
+    "total": 78,
+    "killed": 75,
+    "survived_as_planned": [
+      "N0 (null)",
+      "N1 (null)",
+      "D5 (equivalent; D5+D6 killed by 'decode an unknown key')"
+    ],
+    "separate": {
+      "L6b": "killed by ensures-names probe; verify reports SKIPPED",
+      "D5+D6": "killed"
+    },
+    "first_run_survivors_fixed": [
+      "E16",
+      "E27a",
+      "E31",
+      "E32",
+      "P15",
+      "P17 (fields removed)"
+    ]
+  },
+  "ail_trial": {
+    "check": "No errors found",
+    "verify": "3 exported functions: 3 verified",
+    "test": "56 tests: 56 passed, 0 failed, 0 skipped",
+    "ai_check": "rc 0, check.passed true, verified 3, counterexample 0, errors 0",
+    "sketch_sha256": "e51426f500ab9abed46c391c16c543b4c1aa75f135ddd583c14811382d098bdd",
+    "path_ailang_dev": "v1.0.0-134-g06a47fd44: check ok, 3 VERIFIED",
+    "releases_latest": "UNMEASURED"
+  },
+  "base_gates": {
+    "tree": "$S/base-tree (git archive c23225ea, commit 91698d6c)",
+    "run": "$S/outside/20261213T151937-87705",
+    "compile": 0,
+    "vet": 0,
+    "vet_linux": 0,
+    "semantic_share": 0,
+    "lawratchet": 0,
+    "verify_ail": "0 (all 25 onboarding names)",
+    "broker_guard": "0 (41 PASS)",
+    "context_roots": "0 (1 PASS)",
+    "v4_parity": "0 (20 PASS)",
+    "v4_parity_store": "0 (34 PASS)",
+    "approval": 0,
+    "store": 0,
+    "verifygate": "0 (472 s)",
+    "fmt": "0 (re-run without daemon.go)",
+    "named_s2a": "3 (tests absent at base, expected)"
+  },
+  "trial_gates": {
+    "run": "$S/outside/20261213T154401-59902",
+    "all_green_except": "pure-approval control (fixed, re-run rc 0 at $S/outside/20261213T155101-86356)",
+    "verify_ail": "0 (all 53 onboarding names, 61 s)",
+    "verifygate": "0 (255 s)",
+    "named_s2a8": "9 PASS",
+    "v4_parity": "20/34 PASS",
+    "all": "rc 1 (524 s): 50 ok; host/surfacepage TestDecidePageScript and scripts/marketingcheck TestMarketingSupervisorFakeDaemonCleanup/shell-hup FAIL under load, both green alone on trial and base (load flakes, untouched packages)"
+  },
+  "censuses": {
+    "leg1_modules": "44 unchanged",
+    "verifygate_pins": "module_manifest_gate_test.go:96,:221,:231,:335 unchanged",
+    "required_verified_onboarding": "+onboardingActionRefusal (verify_ail.sh:352)",
+    "leg2j_names": "25 -> 53 (verify_ail.sh:832)",
+    "semantic_laws": "bindings 28->29, sources 22, unique bound laws 117->118, exemptions 93->101",
+    "credentials_schema_version": "13 unchanged (credentials.go:61; S2b -> 14)",
+    "context_roots": "unchanged",
+    "broker_census": "unchanged"
+  },
+  "runner": {
+    "path": "$S/outside-s2.sh",
+    "sha256": "738a7ded7e9884d11a6a1464ab9bb162c19cc425e4e8f129acbda4668797d8e5",
+    "legs": [
+      "named-s2a1..named-s2a8",
+      "v4-parity",
+      "approval",
+      "store",
+      "authority",
+      "daemon",
+      "cmdworldd",
+      "verifygate",
+      "lawratchet",
+      "boundary",
+      "all",
+      "broker-guard",
+      "context-roots",
+      "verify_ail",
+      "semantic-share",
+      "fmt",
+      "vet",
+      "vet-linux",
+      "compile",
+      "no-exec-site",
+      "pure-approval",
+      "no-mint-judge"
+    ]
+  },
+  "false_premises": [
+    "S1 plan S2 outline 2,000-2,600: codec+proof alone measured 1,350; all S2 ~5,300",
+    "design section 7 daemon.go:1313-1314 is the allowance block; the V4 family registers via the operatorRoutes wrapper at :1334 (S2d chooses)",
+    "lawratchet counts a function named in a drift-test comment as covered (demonstrated; exemptions used instead; finding for row 307)",
+    "CLAUDE.md pinned v0.64.1 is stale (gate-primary v1.0.0-rc.5)",
+    "planner's first pure-approval control files import no os (fixed, sentinel-checked)"
+  ],
+  "s2_outline": [
+    {
+      "id": "S2b",
+      "scope": "credentials v14 (rebase-and-renumber), sibling tables, admission/dedupe/shared cap 16 (operator_actions.go:206)/10-min expiry, onboardingTransitionAllowed + SQL/CAS drift, lawratchet scope + host/store/onboarding_*.go",
+      "estimate_extrapolated": 1230,
+      "cap": 1400,
+      "status": "planned separately"
+    },
+    {
+      "id": "S2c",
+      "scope": "confirmation CAS + usePasskey in one transaction, replay, claim, host/authority/judge_onboarding.go (never JudgeAssertion), O04",
+      "estimate_extrapolated": 1030,
+      "cap": 1150,
+      "status": "planned separately"
+    },
+    {
+      "id": "S2d",
+      "scope": "guarded POST /surface/onboarding-actions + card/status GETs, production-off, O02",
+      "estimate_extrapolated": 860,
+      "cap": 1000,
+      "status": "planned separately"
+    },
+    {
+      "id": "S2e",
+      "scope": "confirm POST route + HTTP cross-kind arms (allowance grant, start/finish), inert e2e",
+      "estimate_extrapolated": 820,
+      "cap": 950,
+      "status": "planned separately"
+    }
+  ],
+  "shared_seam": "none new; reuses Admit, checkApprover, assertionSteps, strictObject, operatorActionIDPattern, operatorPresetMax from host/approval",
+  "controller_amendments": [],
+  "estimated_changed_lines_after_amendments": 1383,
+  "outcome": "planned",
+  "outcome_reason": "S2a fully planned and scratch-trialled; S2b-S2e outlined with extrapolated sizes"
+}

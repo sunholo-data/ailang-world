@@ -1,0 +1,804 @@
+# Row 269 Phase 2a · Sibling proof and queue · S2 (S2a planned; S2b–S2e outlined)
+
+- **Design** [`w-ui-profile-propose-and-presets.md`](w-ui-profile-propose-and-presets.md) r2 (judged PASS 87 at
+  iteration 521). This plan does not re-design. Where it has to make the design concrete, it says so in **Plan
+  decisions** below.
+- **Iteration** 528 (unattended). Planner `agent-tool opus` (claude-opus-5-5).
+- **Base** `c23225ea23abe41b773727b18054292c92cb3cf5` (= origin/dev, re-checked after the last fetch). Branch
+  `plan/world-iter528-row269-s2`.
+- **Previous sprint** S1 complete at 996 of 1,000 lines (iteration 527, PR #990).
+- **Scope** of design §6 S2: the credentials migration, the strict signed sibling envelope with two kinds, the
+  passkey proof, the claim, the shared cap, and inert fixtures over guarded routes. Kinds stay disabled in
+  production until S3/S5. Oracles O02–O04 and O12, with V4 start/finish proof, replay and schema parity
+  unchanged.
+- **The cut.** The design says: "If this exceeds one V4 sprint budget, cut after codec+proof." It does. A
+  witness-complete scratch trial of the codec and proof alone measured **1,350** own changed lines (+1,346 / −4).
+  The S1 plan's whole-S2 estimate was 2,000–2,600; the measured codec+proof extrapolates to about 5,300 (see
+  **Premises found false**). S2 therefore splits into five sub-sprints. Each has its own sprint cap and a hard cap of
+  **250 own changed lines per checkpoint**:
+
+| Sub-sprint | Scope | Estimate | Sprint cap | Status |
+|---|---|---|---|---|
+| **S2a** codec + proof + law | `onboardingActionRefusal` law floor, `world/onboarding-action/v1` envelope, strict decode, `world-onboarding-action/v1` message, the pure confirmation and recheck judges (`host/approval` only) | **1,383** (measured trial, re-cut into 8 checkpoints) | **1,500** | **planned here, trialled** |
+| S2b | credentials v14 migration, sibling tables, admission/dedupe/shared cap 16/10-min expiry, `onboardingTransitionAllowed` + SQL/CAS drift | ~1,230 (extrapolated) | ~1,400 | planned separately |
+| S2c | confirmation CAS with counter advance, replay, claim, `judge_onboarding` | ~1,030 (extrapolated) | ~1,150 | planned separately |
+| S2d | guarded `POST /surface/onboarding-actions` + card/status GETs, inert in production | ~860 (extrapolated) | ~1,000 | planned separately |
+| S2e | confirm POST route + HTTP cross-kind arms | ~820 (extrapolated) | ~950 | planned separately |
+
+The extrapolations are labelled as such. The method is under **S2b–S2e outline**.
+
+## Plan decisions (design made concrete; each is measured in the trial)
+
+1. **Placement.** All of S2a is pure Go in `host/approval` plus the law floor. It adds no store, route, daemon,
+   authority or `cmd/` code. That means no migration and no context-roots or broker census movement. The
+   `pure-approval` controller leg forbids `os`, `io`, `net`, `database/sql`, `os/exec`, `log`, `syscall`,
+   `time.Now`, `time.Sleep` and both `rand` packages in `host/approval/onboarding_*.go`. Its control is the `"os"`
+   import in `host/store/credentials_migrate.go`.
+2. **One law, set-facts-then-classify.** `onboardingActionRefusal` is appended to the existing
+   `design_docs/sketches/onboarding.ail` (module `sketches/onboarding`), so **no verifygate module pin moves**.
+   - Signature: 19 facts (`schemaOk, stringsOk, idOk, kind: string, bindingOk, pathsOk, artifactOk, intentOk,
+     reviewOk, tooLarge, passkeyOk, admitted, digestBound, lifetimeOk, approverOk, assertionOk, counterOk,
+     identityCurrent, conflictFree`), returning one of 19 classes or `""`.
+   - `ensures` states five things: `result == ""` exactly when every fact holds; `schemaOk || result == "schema"`;
+     a shape failure implies a shape class (unexported `onboardingShapeClass`); shape ok with a proof failure
+     implies a proof class (`onboardingProofClass`); then identity before conflict. This is the design §4 order:
+     shape, then proof, then policy/identity, then conflict.
+   - 28 inline rows: one per class, success for both kinds, and 8 multi-fault precedence rows.
+   - Go never decides precedence. `onboardingJudgement` (a `map[string]error`) records **every** failing check
+     independently, and `verdict(kind)` calls the mirror `OnboardingActionRefusal(facts)` to pick the class. The
+     S1 pattern (production sets facts, the mirror picks) is kept, with the stronger property that every shape
+     check is evaluated.
+   - `identityCurrent` and `conflictFree` are always true in S2a. They are the store and runner facts
+     S2b/S2c set. They are in the law now so the precedence is proven once.
+3. **The envelope** (design §2.2, field order as declared there):
+   - `schema`, `id` (`oa-` + 32 lowercase hex, the V4 `operatorActionIDPattern`), `kind`, `store`, `service`
+     {domain, label, record, plist, build, address}, `policy`, `checkout`, `checkout_chain` [{dev, ino}],
+     `destination`, `destination_id`, `target`, `artifact`, `profile`|`preset` (exactly one, pointer +
+     `omitempty`), `review`.
+   - Canonical bytes are compact JSON in declared order, no trailing LF, `SetEscapeHTML(false)`, capped at
+     `MaxOnboardingActionBytes = 128 << 10`. An action of exactly 131,072 bytes is accepted, one byte more is `size`.
+   - Profile intent: `{project, root, toolchains}`. Preset intent: `{checkout, name, base, base_oid, remote,
+     remote_url, agent, model, mode, se_tools, profile, profile_sha, health_started_at, health_build}`.
+   - The parent's `profile-activate` kind is refused as `kind` by `Validate` and as a decode refusal by
+     `DecodeOnboardingAction`.
+   - Intent rules:
+     - Profile: target `<project>.proposed.json`, a clean relative root that is neither `..` nor `../…`, and 1–8
+       strictly ascending `sha256:` toolchains.
+     - Preset: checkout equality, a name that is not `se-tools` and at most 51 bytes (V4 `operatorPresetMax`),
+       target `<name>.json` and never `.proposed.json`, the Git facts (`gitRef`, 40/64-hex `gitOID`, remote and
+       URL), agent in {codex, agy, claude}, a model, and mode in {headless, interactive}.
+     - Preset profile pin: a pin needs `se_tools`, `profile_sha`, `health_started_at` and `health_build`. With no
+       profile, no pin field may be set.
+4. **Strict decode.** The order is: 128 KiB cap, UTF-8, NUL, the V4 `strictObject` (duplicate keys, suffix JSON,
+   non-object), `DisallowUnknownFields`, **canonical equality** (`bytes.Equal(Canonical(decoded), input)`), then
+   `Validate`. Refusals wrap as `ErrOnboardingDecode: <cause>`. A submitted path string or a re-serialised document
+   is never proof: only canonical bytes decode.
+5. **Proof message.** It is exactly the design's byte string: `world-onboarding-action/v1` ‖ NUL ‖ digest[32] ‖
+   challenge[32] ‖ expiryBE[8], **99 bytes**, with digest = SHA-256(canonical envelope). Negative expiry refuses
+   (`ErrNegativeExpiry`). The challenge hash differs from the operator, mint and verb challenges for the same
+   digest, challenge and expiry (asserted).
+6. **Two pure judges in a new file `onboarding_signed.go`.** These are the V4 operator law's shape, over the
+   onboarding message, passkeys only:
+   - `ConfirmOnboardingAction`: shape, `Admit` → `admission`, stored digest ≠ canonical digest → `digest`,
+     `ExpiresAt − CreatedAt > 600` → `lifetime`, format ≠ webauthn → `format` (wrapping `ErrVerbFormat`;
+     SSH and typed refuse), `checkApprover` → `approver` (revoked, unenrolled), no passkey → `assertion`, then
+     `assertionSteps` W1–W14 over `OnboardingActionMessageHash` → `assertion`, W15 regression → `counter`.
+   - `CheckOnboardingAction` (the runner's recheck): shape, `Now >= Expiry` → `admission`, the key judged at now,
+     and R2 (an assertion counter above the enrolled one means the confirmation never recorded it) → `counter`.
+   - `SignedOnboardingAction` accessors: `Binds(action, challenge, expiry)`, `ApprovedBy()` =
+     `"webauthn:" + name`, and `PasskeyUse()`, which returns a **clone** of the credential ID.
+   - The `confirmed` and `artifactHash` fields were dropped in the trial (mutant P17: unread). S2c adds what its CAS
+     reads.
+   - Neither judge calls `JudgeAssertion`, `ApproveByAssertion`, `MessageHash`, `SignedMessage`,
+     `OperatorActionMessage` or `ConfirmOperatorAction`. The `no-mint-judge` controller leg enforces this from
+     S2a2, with control `authority.JudgeAssertion` in `surface_allowances.go`.
+7. **Lawratchet honesty.** The ratchet counts an exported function as covered if its name appears **anywhere** in
+   a bound drift-test file, comments included. The planner demonstrated this: with the `Validate` and `Confirm`
+   exemptions removed, a drift-test comment naming `OnboardingAction.Validate` and `ConfirmOnboardingAction`
+   turned both green. Rewording the comment turned them red again.
+   - So the drift test's comments name **no** production function.
+   - The 8 exported non-law functions carry written `ratchet.exempt` rows, each landing **with its function**
+     (the ratchet fails a stale exemption):
+     - codec class A: `CanonicalOnboardingAction`, `DecodeOnboardingAction`
+     - crypto class A: `OnboardingActionMessage`, `OnboardingActionMessageHash`, `OnboardingSignatureDigest`
+     - wrapper: `OnboardingAction.Validate`
+     - verification pipeline class A: `ConfirmOnboardingAction`, `CheckOnboardingAction`
+   - The weakness itself is pre-existing in `host/lawratchet`. It is recorded for row 307 hygiene and **not** fixed
+     here.
+
+## Allocation and checkpoint order
+
+**Trial numstat.** The trial is the full S2a over `git archive c23225ea` in `$S/trial` (base commit `bde335e`,
+head `5bc119a`). The patch is `$S/trial-s2a.patch`, 1,437 lines, sha256
+`0bebf7d452f12bd51e342b8854ead2760b60ccfa23349b2a6a2606641ade8541`. Here `$S` =
+`~/.ailang/state/world-iter528/plan-scratch`.
+
+| File | + | − | changed |
+|---|---|---|---|
+| `design_docs/sketches/onboarding.ail` | 91 | 0 | 91 |
+| `scripts/verify_ail.sh` | 3 | 3 | 6 |
+| `design_docs/semantic-laws.json` | 10 | 1 | 11 |
+| `host/approval/onboarding_law.go` (new) | 42 | 0 | 42 |
+| `host/store/onboarding_derive_drift_test.go` (new) | 69 | 0 | 69 |
+| `host/approval/onboarding_action.go` (new) | 359 | 0 | 359 |
+| `host/approval/onboarding_action_test.go` (new) | 316 | 0 | 316 |
+| `host/approval/onboarding_signed.go` (new) | 147 | 0 | 147 |
+| `host/approval/onboarding_signed_test.go` (new) | 309 | 0 | 309 |
+| **total** | **1,346** | **4** | **1,350** |
+
+The sum of the trial's per-commit increments is 1,388. It is higher than the net 1,350 because lines were rewritten
+between commits. Per-commit increments, `git diff --shortstat c^ c`:
+
+| Trial commit | What | Increment |
+|---|---|---|
+| `b9ccf03` | S2a1 law floor | 211 |
+| `3183d03` | envelope + canonical + Validate (common) | 384 |
+| `f11f4c8` | intent rules | 120 |
+| `db022f5` | decode, digest, message | 162 |
+| `c68530f` | drift comment reword (lawratchet honesty) | 4 |
+| `927eb01` | confirm law | 348 |
+| `7e7625a` | crosskind, binding, recheck, silent | 134 |
+| `5bc119a` | mutant-survivor rows (E16, E27a, E31, E32, P15) and P17 field drop | 25 |
+
+**Checkpoints.** Each is one executor run of at most 30 minutes. Each leaves the tree green with its own witnesses
+in the same commit. The estimates come from a line-by-line attribution of the trial's files
+(`$S/tools/attribute.py`, run on the pre-survivor-fix files), plus the survivor-fix rows, plus split overhead.
+
+| Checkpoint | Scope | Estimate | Cap | Running total |
+|---|---|---|---|---|
+| **S2a1** law floor | sketch law + 28 rows, verify_ail REQUIRED_VERIFIED + Leg 2j rows, semantic binding, Go mirror, `TestOnboardingDerivationLaws` | **211** (measured) | 250 | 211 |
+| **S2a2** envelope types + canonical | constants, types, `CanonicalOnboardingAction`, golden bytes, HTML-escape row, 1 exemption | 150 | 250 | 361 |
+| **S2a3** Validate machinery + common checks | `onboardingJudgement`, `facts`/`verdict`, `Validate`, string leaves, schema/strings/id/kind/presence/review/size + the 128 KiB boundary, 1 exemption | 166 | 250 | 527 |
+| **S2a4** binding, paths, artifact + intent rules | service/store/policy, checkout/chain/destination/target, artifact, per-kind intent rules; 31 intent rows + accepted controls + survivor rows | 218 | 250 | 745 |
+| **S2a5** decode, digest, message | `DecodeOnboardingAction`, `OnboardingSignatureDigest`, `OnboardingActionMessage(Hash)`; decode family; 4 exemptions | 162 | 250 | 907 |
+| **S2a6** confirmation law (no counter) | `onboarding_signed.go` types, `ConfirmOnboardingAction`, `onboardingProof` W1–W14, confirm rows for format/admission/digest/lifetime/approver/assertion, the 600 s boundary, 1 exemption | 206 | 250 | 1,113 |
+| **S2a7** counter, accessors, cross-kind, binding | W15, `Binds`/`ApprovedBy`/`PasskeyUse`, W-step assertion rows, precedence rows, the crosskind and binding families | 180 | 250 | 1,293 |
+| **S2a8** runner recheck | `CheckOnboardingAction`, R2, recheck family, silent family, 1 exemption | 90 | 250 | 1,383 |
+
+**S2a sprint cap 1,500** = 1,383 + 117 margin (8.5%). The margin covers estimate error only.
+- If a checkpoint measures over its 250 cap, the executor **stops and reports** with its numstat. It never trims an
+  assertion, row or mutant witness to fit. The controller re-splits.
+- The splitting rule: no checkpoint that carries production code plus witnesses may be planned within 10% of the
+  cap (≥ 225). Two checkpoints were re-cut under it:
+  - **S2a1** first measured 238. The mirror was compressed to a `{ok, class}` table, giving 211 (measured).
+  - **S2a6** attributed 227 before the re-cut. Its 6 W-step assertion rows and the precedence rows move to S2a7,
+    and about 6 lines of control overhead are added, giving ~206.
+- **S2a4 (218) is the nearest.** If its measured diff reaches 225 before its last row, the executor stops at a green
+  sub-point and the controller splits it:
+  - **S2a4a**: binding/paths/artifact plus their envelope rows, ~95.
+  - **S2a4b**: intent rules plus the intent family and survivor rows, ~123.
+
+  This needs no amendment beyond recording it.
+
+### Per-file allocations (adds/deletes, estimated from the trial)
+
+| File | S2a1 | S2a2 | S2a3 | S2a4 | S2a5 | S2a6 | S2a7 | S2a8 |
+|---|---|---|---|---|---|---|---|---|
+| `design_docs/sketches/onboarding.ail` | +91 | | | | | | | |
+| `scripts/verify_ail.sh` | +3/−3 | | | | | | | |
+| `design_docs/semantic-laws.json` | +2/−1 (binding) | +1 | +1 | | +4 | +1 | | +1 |
+| `host/approval/onboarding_law.go` | +42 | | | | | | | |
+| `host/store/onboarding_derive_drift_test.go` | +69 | | | | | | | |
+| `host/approval/onboarding_action.go` | | ~+100 (header, consts, regex skeleton, types, Canonical) | ~+95 (judgement, Validate, leaves, common checks) | ~+105 (binding/paths/artifact, intent rules) | ~+60 (decode, digest, message) | | | |
+| `host/approval/onboarding_action_test.go` | | ~+49 (helpers, golden, escape) | ~+70 (common rows, size boundary) | ~+113 (binding/path/artifact rows, intent family, controls, survivors) | ~+97 (decode family, digest, message golden, distinct challenges) | | | |
+| `host/approval/onboarding_signed.go` | | | | | | ~+80 (types, Confirm, proof without W15) | ~+38 (W15, accessors) | ~+29 (Check, R2) |
+| `host/approval/onboarding_signed_test.go` | | | | | | ~+124 (passkey fixture, confirm controls, 6 classes, 600 s) | ~+142 (counter, accessors, W rows, precedence, crosskind, binding) | ~+60 (recheck, silent) |
+| **checkpoint total** | **211** | **150** | **166** | **218** | **162** | **206** | **180** | **90** |
+
+## S2a1 · Law floor
+
+- **Files.**
+  - `design_docs/sketches/onboarding.ail` (append)
+  - `scripts/verify_ail.sh`
+  - `design_docs/semantic-laws.json`
+  - `host/approval/onboarding_law.go` (new: mirror only)
+  - `host/store/onboarding_derive_drift_test.go` (new)
+- **Sketch.** Use the trial text verbatim: `$S/trial/design_docs/sketches/onboarding.ail`, sha256
+  `e51426f500ab9abed46c391c16c543b4c1aa75f135ddd583c14811382d098bdd`, lines 60–128. The content is Plan decision 2.
+  - Registry search with the pin (`pkg search` "onboarding", "webauthn", "passkey", "refusal", "canonical json"):
+    "No packages found" for all five. The control "core" lists `sunholo/agui@0.2.2`.
+  - Decision: depend on nothing. This is a product-specific refusal order, and `world/core` has no onboarding
+    concept.
+- **`verify_ail.sh`** (+3/−3):
+  - `REQUIRED_VERIFIED["design_docs/sketches/onboarding.ail"]` gains `"onboardingActionRefusal"` (:352).
+  - Leg 2j `rows` gains `"onboardingActionRefusal": 28` (:832). The exact names go from 25 to 53.
+  - The Leg 2j header comment says "S1, S2a" (:821).
+  - `LEG1_MODULES` and the five verifygate pins **do not move**, because the module count stays at 44.
+- **`semantic-laws.json`.** One more `bindings` row (multiple rows per source are allowed):
+  `{"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingActionRefusal"], "test": "host/store/onboarding_derive_drift_test.go", "func": "TestOnboardingDerivationLaws", "go": "host/approval/onboarding_law.go"}`.
+  - The `"go"` key makes the ratchet require the Go file's exported pure functions to equal-fold a law name.
+    `OnboardingActionRefusal` matches.
+  - No `sources` row changes; the onboarding source is already `mirrored`.
+- **Go mirror** `onboarding_law.go` (42 lines): the `OnboardingFacts` struct, the kind constants
+  `OnboardingProfilePropose` and `OnboardingPresetCreate`, and `OnboardingActionRefusal(f) string`, a
+  `{ok, class}` table walked in law order. Trial sha256 `3072335e…c157`.
+- **New test** `TestOnboardingDerivationLaws` (`host/store`, O12; trial sha256 `2463a24a…07ef`):
+  - It calls `sketchtest.Load` + `Pick("onboardingActionRefusal")` + `Replay` with `minRows 28`, and requires the
+    rows to cover all 19 classes plus `""`.
+  - Ensures-names probe: comment lines are stripped, then the `ensures` must name all 19 facts, `result == ""`,
+    `result == "schema"`, both class helpers, `"identity"` and `"conflict"`.
+  - Its comments name no production function (Plan decision 7).
+- **Mutants**, observed in the trial (driver `$S/tools/mutants.py`):
+
+| Id | Mutation | Killed by |
+|---|---|---|
+| L1 | swap identity/conflict in the Go mirror only | `TestOnboardingDerivationLaws`: "sketch line 126 onboardingActionRefusal[…preset-create…]" |
+| L2 | rename a class in Go only (`bindings`) | `TestOnboardingDerivationLaws`, sketch line 107 |
+| L3 | invert `TooLarge` in Go | `TestOnboardingDerivationLaws`, line 101 (and `TestOnboardingProof` from S2a3) |
+| L4 | `kindOK := f.Kind != ""` in Go | `TestOnboardingDerivationLaws`, line 106 (`profile-activate` row) |
+| L5 | un-export the law | `TestOnboardingDerivationLaws`: "sketch carries no rows for law onboardingActionRefusal" (and REQUIRED_VERIFIED) |
+| L6 | `ensures { true }` with the old clause left as `ensuresX` | pinned `verify`/`test` rc 1 (parse) → verify_ail Leg 1 |
+| L6b | whole `ensures` → `{ true }` | `TestOnboardingDerivationLaws` ensures-names probe ("does not name \"schemaOk\" …"). `verify` reports **SKIPPED**, not a violation, so the probe is the killer. REQUIRED_VERIFIED should also refuse a skipped identity; that second kill is UNMEASURED for L6b. |
+| L7 | delete the last sketch row | `TestOnboardingDerivationLaws` (minRows 28) **and** verify_ail Leg 2j (sentinel run below) |
+| L8 | drop `size` from `onboardingShapeClass` | pinned `verify`: "✗ VIOLATION onboardingActionRefusal" |
+| L9 | swap identity/conflict in the sketch body | pinned `verify` VIOLATION, and `test` rc 1 |
+| Leg-2j sentinel | sketch with the last row deleted, real `verify_ail.sh` | rc 1: "✗ onboarding sketch test leg: 52/53 named tests, missing/failing ['onboardingActionRefusal_test_28']" (`$S/sentinel-2j.log`). Green control on the unmodified copy: rc 0 (`$S/sentinel-2j-control.log`). |
+
+- **Executor fast gate (S2a1).**
+  - From `design_docs/`: `$PIN ai-check -timeout 5s sketches/onboarding.ail`, `$PIN verify …` (3 verified),
+    `$PIN test --format json …` (56 passed).
+  - `./scripts/semantic_share.sh --check`.
+  - `go test -count=1 -timeout 280s ./host/lawratchet`.
+  - `onboarding_gate TestOnboardingDerivationLaws ./host/store`.
+  - The common fence (Run contract).
+- **Controller legs.** `outside-s2.sh <tree> named-s2a1 verify_ail verifygate semantic-share lawratchet store fmt vet vet-linux compile`.
+
+## S2a2 · Envelope types and canonical bytes
+
+- **Files.** `host/approval/onboarding_action.go` (new), `host/approval/onboarding_action_test.go` (new),
+  `design_docs/semantic-laws.json` (+1: the `CanonicalOnboardingAction` exemption).
+- **Code.**
+  - Constants `OnboardingActionSchema`, `MaxOnboardingActionBytes`, and the `OnboardingService`,
+    `OnboardingFileID`, `OnboardingAction`, `OnboardingProfileIntent` and `OnboardingPresetIntent` types with the
+    JSON tags in design order.
+  - `CanonicalOnboardingAction` (encoder with `SetEscapeHTML(false)`, trailing LF trimmed).
+  - Regex declarations may land here or in S2a4. Unused package-level vars compile.
+- **Witnesses** (`TestOnboardingProof/envelope`, first rows):
+  - The golden canonical bytes of the fixture profile action (`obAction`).
+  - Both kinds are built as fixtures (`Validate` controls join in S2a3).
+  - An HTML-escape row: `<`, `>` and `&` stay literal.
+- **Mutants.**
+  - E1 (swap `store`/`service` field order): "canonical bytes:" golden.
+  - E2 (`checkout_chain` tag → `chain`): golden.
+  - E3 (`SetEscapeHTML(true)`): "canonical bytes escape HTML".
+  - E4 (`store` → `json:"-"`): golden.
+- **Controller legs.** `named-s2a2 approval lawratchet semantic-share pure-approval no-mint-judge v4-parity fmt vet vet-linux compile`.
+
+## S2a3 · Validate machinery and common checks
+
+- **Files.** `onboarding_action.go`, `onboarding_action_test.go`, `semantic-laws.json` (+1: `OnboardingAction.Validate`).
+- **Code.**
+  - `OnboardingRefusalError{Class, Err}` + `Unwrap`.
+  - `onboardingJudgement` with `fail`, `facts(kind)` and `verdict(kind)`.
+  - `Validate`, and `shape(j)` with every check independent.
+  - The string-leaf walk, including **explicit dereference** of the intent pointers. The existing `stringLeaves`
+    does not descend through pointers; the trial found this.
+  - Checks for schema, strings (NUL / invalid UTF-8 / control characters in any leaf), id, kind, intent presence,
+    review non-empty, and canonical size.
+- **Witnesses** (`TestOnboardingProof/envelope`):
+  - Each row asserts the **class** via `errors.As(*OnboardingRefusalError)`, not just an error. The rows cover
+    schema v0, the V4 schema, NUL in review, invalid UTF-8 in a service field, NUL in each intent, a short and an
+    upper-case id, `profile-activate` and the V4 start kind, no intent, an empty review, over 128 KiB, the
+    128 KiB boundary, and the precedence row "schema before kind and review".
+  - The boundary pads the review so the canonical action is exactly 131,072 bytes, which is accepted. One byte more
+    is refused as `size`.
+- **Mutants.**
+  - E5 (schema check off): "profile-propose schema v0: class \"\", want \"schema\"".
+  - E6/E7 (skip the profile/preset leaves): "NUL in the profile/preset intent".
+  - E8 (id check off): "short id".
+  - E24 (review check off): "empty review".
+  - E25 (`>` → `>=` on the cap): "an action of exactly 131072 bytes".
+  - **N0** (`|| false`, a null mutant) **survives**. It is the driver's no-false-kill control.
+- **Controller legs.** As S2a2, with `named-s2a3`.
+
+## S2a4 · Binding, paths, artifact and intent rules
+
+- **Files.** `onboarding_action.go`, `onboarding_action_test.go`.
+- **Code.**
+  - The regexes: `sha256Tag`, `launchdDomain`, `launchdLabel`, loopback `127.0.0.1|[::1]:port` with the port
+    ≤ 65535 via `strconv`, `onboardingTarget`, `gitRef`, `gitOID`, `gitRemote`, `agentModel`.
+  - `cleanAbs`.
+  - Binding checks: a clean absolute store; service domain, label, record, plist, build and address; a tagged policy.
+  - Path checks: a clean absolute checkout other than `/`; a chain of 1–64 entries with nonzero inodes; a nonzero
+    destination inode; the target grammar with no `..`, `.proposed.json` for a proposal and a plain `.json` (never
+    `.proposed.json`) for a preset.
+  - Artifact check: tagged.
+  - Intent rules per Plan decision 3.
+- **Witnesses.**
+  - `TestOnboardingProof/envelope` binding/paths/artifact rows (relative/unclean store, system domain, bad label,
+    untagged record, short plist, upper-case build, non-loopback address, port 65536, untagged policy,
+    relative/root checkout, no chain, 65 chain identities, chain/destination without inode, unclean destination,
+    target with a separator, dot-dot target, an active profile name, untagged artifact, both intents), and the
+    precedence rows "binding before artifact" and "intent before size".
+  - `TestOnboardingProof/intent`: 11 profile rows (including "the parent itself" `..`) and 20 preset rows.
+  - Accepted controls: 8 toolchains, a 51-byte name, and claude interactive with a SHA-256 base OID.
+- **Mutants**, each with its row:
+
+| Mutant | Row |
+|---|---|
+| E10 (`path.IsAbs` for `cleanAbs`) | "unclean store" |
+| E11 (skip the domain) | "system domain" |
+| E12 (port ≤ 99999) | "port 65536" |
+| E13 (any IPv4) | "non-loopback address" |
+| E14 (policy unchecked) | "untagged policy" |
+| E37 (record unchecked) | "untagged record" |
+| E15 (allow `/`) | "root checkout" |
+| E16 (no 64 cap) | "65 chain identities" (survivor fix: distinct inodes) |
+| E17 / E18 (zero inode) | "chain identity without inode" / "destination without inode" |
+| E19 (allow `..`) | "dot-dot target" |
+| E20 / E21 (suffix rules) | "an active profile name" / "a proposal name for a preset" |
+| E22 (artifact unchecked) | "untagged artifact" |
+| E23 (both intents) | "both intents" |
+| E26 (project ≠ target) | "project is not the target's" |
+| E27 / E27a (parent root) | "parent root" / "the parent itself" (survivor fix) |
+| E28 (`>=` → `>`) | "a repeated toolchain" |
+| E29 (9 toolchains) | "nine toolchains" |
+| E30 (checkout) | "another checkout" |
+| E31 (`se-tools`) | "the se-tools name" (survivor fix: target kept consistent) |
+| E32 (no 51 cap) | "a 52-byte name" (survivor fix) |
+| E33 (agent) | "unknown agent" |
+| E34 (pin without `se_tools`) | "profile without se-tools" |
+| E35 (pin without profile) | "no profile, started_at" |
+| E36 (OID) | "short base OID" |
+
+- **Controller legs.** As S2a2, with `named-s2a4`.
+
+## S2a5 · Strict decode, digest and message
+
+- **Files.** `onboarding_action.go`, `onboarding_action_test.go`, `semantic-laws.json` (+4: Decode, Message,
+  MessageHash, SignatureDigest).
+- **Code.**
+  - `ErrOnboardingDecode`.
+  - `DecodeOnboardingAction` (Plan decision 4).
+  - `OnboardingSignatureDigest` (Validate, then SHA-256 of the canonical bytes).
+  - `OnboardingActionMessage`: negative expiry refused, 99 bytes.
+  - `OnboardingActionMessageHash`.
+- **Witnesses** (`TestOnboardingProof/decode`):
+  - Round trips of both kinds.
+  - 13 decode refusals: canonical but over the cap, invalid UTF-8, a NUL byte, an array, a repeated key, a
+    repeated nested key, trailing data, an unknown key, a type error, whitespace, reordered keys, a null preset,
+    and an escaped slash.
+  - A `profile-activate` decode row.
+  - "an invalid action has a digest" refused.
+  - The message golden (hex), the hash distinct from the operator, mint and verb hashes, and negative expiry.
+- **Mutants.**
+  - D1 (cap off): "decode canonical but over the cap".
+  - D2 (UTF-8): "decode invalid UTF-8".
+  - D3 (NUL): "decode a NUL byte".
+  - D4 (`strictObject` off): "decode an array".
+  - D6 (canonical equality off): "decode whitespace".
+  - D7 (`Validate` off): "decode a profile-activate action".
+  - D8 (operator prefix): the message golden + distinctness.
+  - D9 (challenge/digest order): message golden.
+  - D10 (negative expiry): "negative expiry".
+  - D11 (digest without `Validate`): "an invalid action has a digest".
+  - **D5 (drop `DisallowUnknownFields`) is an equivalent mutant.** An unknown key decodes, then re-canonicalises
+    without it, and canonical equality refuses it. **Kill control:** the composite D5+D6 is killed by
+    "decode an unknown key: <nil>, want … not strict canonical JSON" (`onboarding_action_test.go:280`). So the
+    unknown-key row is live, and D5 alone is semantically masked.
+- **Controller legs.** As S2a2, with `named-s2a5`.
+
+## S2a6 · Confirmation law without the counter
+
+- **Files.** `host/approval/onboarding_signed.go` (new), `host/approval/onboarding_signed_test.go` (new),
+  `semantic-laws.json` (+1: `ConfirmOnboardingAction`), and one constant in `onboarding_action.go`
+  (`OnboardingActionLifetime = 10 * time.Minute`).
+- **Code.**
+  - `SignedOnboardingAction`, `OnboardingConfirmInput`, `ConfirmOnboardingAction`, `onboardingDigest`.
+  - `onboardingProof` through W1–W14. The W15 case lands in S2a7. Until then `CounterOK` is always true; the law
+    already proves where `counter` sits.
+- **Witnesses** (`TestOnboardingProof/confirm`):
+  - The virtual passkey fixture `obPasskey` (EdDSA seed 84) and the helpers `obC`/`obIn`/`obAssert`/`obRefused`.
+  - Accepted controls for both kinds.
+  - Rows for format (ssh, typed), admission (consumed, clock behind the row, expiry equals now, expired), digest
+    (stored bytes differ, the row's digest is another action's), lifetime (a 601 s lifetime), approver (revoked,
+    enrolled after now, an ssh approver, no enrolled passkey, bad approver name), and assertion (no proof,
+    malformed assertion, an SSHSIG, forged, unknown credential, another challenge, another expiry).
+  - The 600 s boundary: 600 is accepted, 601 refused.
+- **Mutants.**
+  - P1 (accept SSH/typed): "ssh format".
+  - P2 (admission off): "consumed".
+  - P3 (digest off): "the row's digest is another action's".
+  - P4 (`>` → `>=` 600): the accepted controls (a 600 s lifetime) and "a 600 s lifetime" fail.
+  - P5 (lifetime 2⁴⁰): "a 601 s lifetime".
+  - P21 (lifetime constant 11 min): "a 601 s lifetime".
+  - P6 (`checkApprover` off): "revoked".
+  - P9 (operator message hash): both kinds' accepted controls fail.
+  - P9b (mint `MessageHash`): both accepted controls fail.
+  - P18 (skip shape in Confirm): moves to S2a7 with its precedence row ("precedence: shape before admission").
+  - **N1** (`expiry + 0*now`) is a **null mutant** and survives; it is the second no-false-kill control.
+- **Controller legs.** `named-s2a6 approval lawratchet semantic-share pure-approval no-mint-judge no-exec-site v4-parity fmt vet vet-linux compile`.
+
+## S2a7 · Counter, accessors, cross-kind and binding
+
+- **Files.** `onboarding_signed.go`, `onboarding_signed_test.go`.
+- **Code.** The W15 case (a confirmation must advance the counter), `Binds`, `ApprovedBy`, and `PasskeyUse` (a clone).
+- **Witnesses.**
+  - `TestOnboardingProof/confirm`, its remaining rows:
+    - Counter: "counter replay", "counter behind", "counter reset to zero", and the counter accepts (stored/asserted
+      pairs, including zero/zero).
+    - The accessors on the accepted controls: `Binds` refuses another digest, challenge or expiry; `ApprovedBy` ==
+      `"webauthn:mark-mac"`; mutating the returned credential ID does not change a second `PasskeyUse()`.
+    - The 6 W-step assertion rows: no UV, no UP, another RP id, another origin, cross-origin, a registration.
+    - The 4 precedence rows: shape before admission, format before assertion, admission before digest, approver
+      before assertion.
+  - `TestOnboardingProof/crosskind`:
+    - A V4 operator assertion, an A3 mint or #854 allowance-grant (`world-approval/v1`) assertion and a V3 verb
+      assertion over the same digest are each refused by `ConfirmOnboardingAction` as `assertion`
+      (`ErrChallenge`).
+    - An onboarding assertion is refused by `ConfirmOperatorAction` and by `ApproveByAssertion` (the mint judge;
+      the allowance grant judges the same mint-shaped message).
+  - `TestOnboardingProof/binding`: 20 single-field edits after signing, each refused as `assertion` (wrapping
+    `ErrChallenge`). The fields: id, kind, store, the six service fields, policy, checkout, checkout chain,
+    destination, destination id, target, profile root, profile toolchains, review, preset intent.
+- **Mutants.**
+  - P7 (W15 off): "counter replay".
+  - P8 (`<=` → `<`): "counter replay".
+  - P14 (`Binds` ignores the challenge): "Binds another challenge".
+  - P15 (`PasskeyUse` returns the backing slice): "PasskeyUse hands out the proof's own credential ID" (survivor
+    fix).
+  - P16 (`ApprovedBy` without prefix): accessor row.
+  - P20 (expiry + 1 stored): accessor/`Binds` row.
+  - P18 (shape skipped): "precedence: shape before admission".
+- **Controller legs.** As S2a6, with `named-s2a7`.
+
+## S2a8 · Runner recheck
+
+- **Files.** `onboarding_signed.go`, `onboarding_signed_test.go`, `semantic-laws.json` (+1: `CheckOnboardingAction`).
+- **Code.** `OnboardingCheckInput`, `CheckOnboardingAction`, and the R2 case.
+- **Witnesses.**
+  - `TestOnboardingProof/recheck`: 6 rows (now at expiry, revoked since, a counter the confirmation never recorded,
+    ssh format, another frozen action, an invalid frozen action) and a long-expiry accept. The recheck
+    bounds expiry, not lifetime, matching V4 `TestOperatorRunnerRecheckBoundsExpiryNotLifetime`.
+  - `TestOnboardingProof/silent`: the pure entry points write nothing (the existing `silent` helper, as
+    `TestOperatorPureEntryPointsWriteNothing`).
+- **Mutants.**
+  - P11 (`>=` → `>`): "recheck now at expiry".
+  - P12 (R2 off): "recheck a counter the confirmation never recorded".
+  - P19 (shape skipped in Check): "recheck an invalid frozen action".
+- **Controller legs.** The final S2a set:
+  `named-s2a8 approval store verifygate lawratchet semantic-share verify_ail broker-guard context-roots pure-approval no-mint-judge no-exec-site v4-parity fmt vet vet-linux compile all`.
+  The `all` leg is `go test ./...`, once, before push.
+
+## Mutant run summary (planner, trial head `5bc119a`)
+
+- **Driver** `$S/tools/mutants.py`, sha256 `d0e8cf5de3ebc2071153b6df836dd8510f2318a4d27a3377c959e9c8f0e25cc9`.
+  - It runs on a fresh `git archive` copy at `$S/mut`, one mutant at a time, restoring the file each time.
+  - Suites: `proof` = `go test -run '^TestOnboardingProof$' ./host/approval`; `laws` =
+    `-run '^TestOnboardingDerivationLaws$' ./host/store`; `ail` = pinned `verify` + `test` from `design_docs/`.
+  - Output: `$S/mutants2.out`, log `$S/mutants2.log`.
+- **Control:** proof rc 0 (9 PASS, 0 FAIL); laws rc 0 ("28 sketch rows replayed"); ail rc 0 ("✓ VERIFIED
+  onboardingActionRefusal"; test passed 56).
+- **Result:** 78 mutants. **75 killed**, and 3 survived as planned:
+  - N0 and N1 are null controls.
+  - D5 is equivalent, with the composite kill control above.
+- Run separately: **L6b** (killed by the probe) and **D5+D6** (killed by the unknown-key row).
+- **Survivors in the first run, and their fixes** (re-run green):
+  - E16: the 65-entry chain was all-zero inodes, so the inode check caught it first. Rows now use distinct inodes.
+  - E27a: no row had the root exactly `..`. Added "the parent itself".
+  - E31/E32: the name rows changed the name but not the target, so the target equality caught them first. Rows now
+    keep the target consistent, and a 51-byte accepted control was added.
+  - P15: there was no aliasing check. Added the `PasskeyUse` copy row.
+  - P17: an unread field. The fields were removed.
+  - P10 and P20 were accidental nulls in the first driver. P10 was removed; P20 was re-anchored to `expiry + 1`.
+  - E12 was a build error. It was re-anchored to `n <= 99999`.
+
+## Witnesses not reachable in S2a (who owns them)
+
+O03 lists arms that need the store or HTTP. S2a proves the pure part, and each remaining arm is assigned:
+
+- "Skip the counter advance in the confirmation CAS", "a duplicate confirmation returns the existing result",
+  "split proof and counter into two transactions": **S2c** (`usePasskey` in the same transaction as the CAS, as
+  `operator_cas.go:100` does).
+- "Route onboarding confirmation through `authority.JudgeAssertion`": **S2c** `judge_onboarding`. The S2a runner's
+  `no-mint-judge` leg already scans `host/authority/judge_onboarding.go` once it exists.
+- "Let an onboarding assertion pass `POST /surface/allowances` `grant`": the pure judge arm is in S2a7 crosskind
+  (`ApproveByAssertion`). The HTTP arm is **S2e**. Open row 303 records that the allowance grant judges a
+  mint-shaped assertion without advancing the counter (`surface_allowances.go:444–453`). S2e must not depend on
+  303 being fixed.
+- "Skip the worker's rejudgement": the pure recheck is S2a8. The call site is S3, where the runner effect lands.
+- UV, RP, origin and enrollment checks are the shared `assertionSteps` W1–W14 (`passkey_assert.go:60`). S2a7's
+  W-step rows prove that onboarding routes through them. Mutating `assertionSteps` itself is killed by V4's
+  existing `TestOperatorConfirmAuthenticity` as well.
+
+## Existing assertions and migration ledger
+
+- No existing test changes in S2a. `v4-parity` (20 approval + 6 store V4 tests: golden, message, strict JSON,
+  `PasskeyUse` copy, recheck bounds, confirm proof/authenticity/counter/binding/expiry, derivation laws, lifecycle,
+  claim) runs unchanged in every checkpoint. Base: 20 PASS + 34 PASS (store, with subtests). Trial: the same.
+- No credentials migration in S2a. The v14 migration is S2b (outline below).
+
+## Censuses that move or must stay green
+
+| Census | Base value (positive control) | After S2a |
+|---|---|---|
+| `verify_ail.sh` `LEG1_MODULES` sketch / total | 18 / 44 | unchanged (append to `onboarding.ail`) |
+| verifygate pins `module_manifest_gate_test.go:96` (46/44), `:221` (44 modules), `:231` (46), `:335` (44) | as listed | **unchanged**. The trial changes no verifygate file, and the whole verifygate leg is green on the trial (255 s). |
+| `REQUIRED_VERIFIED` onboarding entry (:352) | {previewSizeOk, goPreviewRefusal} | + onboardingActionRefusal |
+| Leg 2j exact names (:832) | 25 | 53 (base log "all 25"; trial log "all 53 onboarding sketch named tests pass") |
+| world/ `EXACT_TOTAL_VERIFIED` / final line | "16 required identities verified, 42 named tests pass, 1195 se-tools" | unchanged (sketches never count; trial final line identical) |
+| `semantic-laws.json` bindings / sources / unique bound laws / exemptions | 28 / 22 / 117 / 93 | 29 / 22 / 118 / 101 |
+| lawratchet scope | `host/approval/*.go`, `host/store/operator_*.go`, … (no `host/store/onboarding_*`) | unchanged in S2a. S2b should add `host/store/onboarding_*.go` (outline). |
+| `credentialsSchemaVersion` (`credentials.go:61`) | 13 | unchanged (S2b → 14) |
+| `TestProductionContextRoots` (host/store) | 1 PASS | unchanged: S2a adds no store production code |
+| broker subprocess census | 41 PASS | unchanged |
+| `route_table_test.go` `/v1/` routes | 16 | unchanged (S2d adds `/surface/` routes only, which it does not count) |
+
+## CI fan-out (`.github/workflows/ci.yml`)
+
+| Job | Step that reads S2a | What it exercises |
+|---|---|---|
+| `ailang-verify` (:18) | `./scripts/verify_ail.sh` | REQUIRED_VERIFIED + Leg 2j (53 names). Legs 1–2 run the `releases/latest` ailang (:43, :69–76), not the pin. The planner checked the sketch with the PATH dev build `v1.0.0-134-g06a47fd44` too: `check` "No errors", 3 VERIFIED. The `releases/latest` binary itself is **UNMEASURED**; the controller should watch this job. |
+| `go-verify` (:116) | `verify_go.sh` (`go build` + `go test ./...`) | `host/approval` (O03), `host/store` (O12), `host/verifygate`, `host/lawratchet` |
+| `go-verify` | SSHSIG cross-check (:143–157, `go test ./host/approval/...` named) | unaffected; S2a adds no SSH path |
+| `go-verify` | `test_semantic_share.sh` (:400), `semantic_share.sh --check && semantic_share.sh` (:404), `go test ./host/lawratchet/` (:408) | the new binding row and 8 exemptions |
+| `go-race-verify` (:465) | `-race` over the same | pure code, no goroutines added |
+| `go-real-binary` (:557) | named list | not touched |
+
+No `.github/workflows` change: no census forces one.
+
+## Run contract and fences
+
+**Executor (lane-agnostic).**
+- Resolved at run time. One run per checkpoint, each at most 30 minutes.
+- **No git writes.** After each checkpoint it copies every file it created or modified, cumulatively, to
+  `.snap/<checkpoint>/<repo path>`. The controller builds one commit per checkpoint.
+- The trial at `$S/trial` (and `$S/trial-s2a.patch`) is a reference implementation. The executor may read it, but
+  re-observes every gate and every mutant of its checkpoint itself, in a throwaway copy, against a green control.
+- Load the AILANG reference before touching `.ail` (`$PIN prompt`). `$PIN` =
+  `$HOME/.pinned-ailang/v1.0.0-rc.5/ailang`. The CLAUDE.md v0.64.1 sentence is stale (see False premises).
+
+**Every Go command runs with:**
+
+```sh
+export PATH=/opt/homebrew/bin:$PATH PIN=$HOME/.pinned-ailang/v1.0.0-rc.5/ailang
+export AILANG_BIN=$PIN WORLD_PKG_AILANG_BIN=$PIN WORLD_TOOL_AILANG_BIN=$PIN
+export AILANG_STATE_DIR=$(mktemp -d) AILANG_CACHE_DIR=$(mktemp -d); unset GOFLAGS
+onboarding_gate() {
+  result="$(go test -count=1 -timeout 280s -json -run "^$1$" "$2")" || { printf '%s\n' "$result" >&2; return 1; }
+  printf '%s\n' "$result" | jq -se --arg name "$1" 'any(.[]; .Action == "pass" and .Test == $name)'
+}
+```
+
+**Common executor fence (every checkpoint).**
+- `gofmt -l` on the touched `.go` files must print nothing. **Never gofmt `host/daemon/daemon.go`**: it is not
+  gofmt-clean at base (24 diff lines), and S2a does not touch it.
+- `go vet ./host/approval ./host/store`, and the same under `GOOS=linux`.
+- `go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate` is the
+  test-compile fence. **`go build ./...` is not one.**
+- `go test -count=1 -timeout 280s ./host/lawratchet` and `./scripts/semantic_share.sh --check`.
+- `onboarding_gate TestOnboardingProof ./host/approval` (from S2a2) and
+  `onboarding_gate TestOnboardingDerivationLaws ./host/store` (every checkpoint).
+- The checkpoint's family subtests must appear as `--- PASS: TestOnboardingProof/<family>` in `-v` output:
+  envelope (S2a2+), intent (S2a4+), decode (S2a5+), confirm (S2a6+), crosskind and binding (S2a7+), recheck and
+  silent (S2a8). An absent family counts as a failure.
+
+**Controller.**
+- Remove `.snap/` before any whole-package leg. Census tests walk untracked copies.
+- Run `$S/outside-s2.sh <tree> <legs…>` with the checkpoint's legs (above).
+- Record `uptime` with every timing (the runner prints it).
+- **Commit fence per checkpoint.** Record the actual incremental and cumulative numstat. A checkpoint over 250, or a
+  cumulative total over 1,500, stops the sprint for a re-split.
+- Known unrelated flakes, recorded by exact name and never fixed here:
+  - `cmd/ailang-worldd` `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`,
+    `TestOperatorFilesReconcile/publish_mint_drift`
+  - `host/verifygate` `TestMissionConfigDefaultFlowIntegration` (row 289)
+  - `host/broker`: the sandbox-start flake (row 297) and `TestExecProtectedCheckTimeout/reserve-after-before`
+  - `host/daemon` `TestCommitInvocationReceiptIdentity`, `TestDaemonBindsExecLongAndShutsItDown` (row 266 flake
+    instances recorded at iteration 527)
+  - `cmd/world-publish` `TestAppsVerbSlowConfirmation`
+  - `host/surfacepage` `TestDecidePageScript` and `scripts/marketingcheck` `TestMarketingSupervisorFakeDaemonCleanup/shell-hup`: new instances under load in the planner's `all` run, green alone on base and trial. Re-run an untouched-package red alone before attributing it.
+
+**Runner** `$S/outside-s2.sh`:
+- sha256 `738a7ded7e9884d11a6a1464ab9bb162c19cc425e4e8f129acbda4668797d8e5`.
+- bash 3.2, `set -u`, no `rg`. `BASE_SHA` and `S` are on their own lines, and later fires **re-pin** both. It refuses
+  an empty tree or empty leg list, a missing pin and a missing `bounded.py`.
+- Each leg gets an isolated `AILANG_STATE_DIR`/`AILANG_CACHE_DIR`, runs under `bounded.py`, and writes
+  `<leg>.log` under `$S/outside/<timestamp>-<pid>/`. It prints
+  `LEG <name> rc=<n> pass=<n> fail=<n> secs=<n> for <sha> (load …)`.
+- Named legs fail unless the named top-level test reports `--- PASS`.
+- Legs:
+  - named: `named-s2a1` … `named-s2a8` (s2a2–s2a8 run `TestOnboardingProof` plus a `-laws` sub-leg), `v4-parity`
+    (+ `-store`)
+  - whole packages: `approval` 600 s, `store` 1470, `authority` 900, `daemon` 1470, `cmdworldd` 1470, `verifygate`
+    760, `lawratchet` 300, `boundary` 600, `all` 3000 (`go test -timeout 1450s ./...`)
+  - single tests: `broker-guard`, `context-roots`
+  - scripts: `verify_ail` (1200), `semantic-share`
+  - static:
+    - `fmt` (the S2 touched list, never `daemon.go`), `vet` and `vet-linux` (approval, store, authority, daemon,
+      verifygate), `compile` (`go test -run '^$' ./...`)
+    - `no-exec-site` (S2 production files; control `host/broker/exec_long.go`)
+    - `pure-approval` (control `credentials_migrate.go`)
+    - `no-mint-judge` (control `surface_allowances.go`)
+- **Sentinels**, run on a modified copy `$S/sent`:
+  - `time.Now` appended to `onboarding_signed.go` makes `pure-approval` rc 1.
+  - A `// JudgeAssertion` line in `onboarding_law.go` makes `no-mint-judge` rc 1 ("references=1").
+  - The Leg-2j sentinel (above) makes `verify_ail.sh` rc 1.
+
+## Verification log (planner, first-party at `c23225ea`)
+
+| Id | Command | Observed |
+|---|---|---|
+| B1 | `git rev-parse HEAD`; `git fetch origin dev && git rev-parse origin/dev` | `c23225ea23abe41b773727b18054292c92cb3cf5` both |
+| B2 | `ls host/approval/onboarding* host/store/onboarding* host/authority/judge_onboarding*` (bash) | "No such file" ×3. `host/daemon/surface_onboarding.go` exists: row 269 Phase 1 read-only endpoints (#664/#665), not S2's file |
+| B3 | `grep -n 'const credentialsSchemaVersion' host/store/credentials.go` | `61:const credentialsSchemaVersion = 13` (design V25 holds; S2b migrates to 14) |
+| B4 | `grep -n 'version != 13' host/store/credentials_test.go` | `121: … version != 13 {` (the S2b version pin) |
+| B5 | `grep -r 'DROP TABLE IF EXISTS narrow_children' --include='*_test.go' . \| wc -l`; same `-l` | 12 sites in 11 files (the S2b version-bump ripple; precedent `357c1940` v13) |
+| B6 | `grep -n 'case pending >= 16' host/store/operator_actions.go` | `206:` inside `insertOperatorAction`. It counts `operator_actions` only, so a shared cap must edit it (S2b). |
+| B7 | `grep -n 'func usePasskey' host/store/passkeys.go`; callers | `225:`; callers `key_decisions.go:124`, `mint_requests.go:371`, `operator_cas.go:100`, `verb_requests.go:287`; 0 in `allowances.go` (row 303) |
+| B8 | `sed -n 1310,1316p host/daemon/daemon.go`; `grep -n 'operatorRoutes(mux)'` | allowance routes at `:1313–1314` (design §7 correct); the V4 family is a middleware wrapper `d.operatorRoutes(mux)` at `:1334`, `surface_operator.go:139` |
+| B9 | `grep -n operatorActionIDPattern\|operatorPresetMax host/approval/operator_action.go` | `:46 ^oa-[0-9a-f]{32}$`; `:50 operatorPresetMax = 51`. S2a reuses both; the id namespace is shared with V4 (S2b note) |
+| B10 | `grep -n onboarding.ail scripts/verify_ail.sh` | REQUIRED_VERIFIED `:352`; Leg 2j `:821–846`, rows `:832` `{"previewSizeOk": 5, "goPreviewRefusal": 20}` |
+| B11 | `grep -n 'files != 46\|across 44\|got != 44' host/verifygate/module_manifest_gate_test.go` | `:96`, `:221`, `:231`, `:335`. S2a moves none of them. |
+| B12 | python over `semantic-laws.json` (base / trial) | bindings 28/29, sources 22/22, unique bound laws 117/118, exemptions 93/101; ratchet scope has no `host/store/onboarding_*` |
+| B13 | `gofmt -l host/daemon/daemon.go`; `gofmt -d … \| grep -c '^[-+][^-+]'` | listed; 24 lines (pre-existing drift, so S2 must not reformat it) |
+| B14 | V4 analogue numstat (`git show --numstat`) | `d6ae2544` 530, `0b2a9b21` 243, `51a6e0e9` 531, `7281c090` 241, `1e088583` 497, `786f6743` 658, `e582b846` 401, `a8fa50de` 840, `e27c93ef` 1,226, `1aa6badc` 1,263 |
+| B15 | `gh pr list --state open` | `[]` (no open PRs); `git log c23225ea..origin/dev` empty |
+| B16 | `$PIN --version`; `grep '"gate-primary"' pins/ailang-releases.json` | `AILANG v1.0.0-rc.5`; gate-primary is rc.5 (CLAUDE.md's v0.64.1 line is stale) |
+| B17 | `$PIN pkg search` ×5 (bounded) | "No packages found" ×5; control "core" → `sunholo/agui@0.2.2` |
+
+### Base legs (pristine `git archive c23225ea` at `$S/base-tree`, commit `91698d6c`; run `$S/outside/20261213T151937-87705`; load 2.6 → 16)
+
+| Leg | rc | Reading |
+|---|---|---|
+| compile | 0 | 53 s |
+| vet / vet-linux | 0 / 0 | 3 s / 5 s |
+| semantic-share | 0 | 3 s |
+| lawratchet | 0 | 2 s |
+| verify_ail | 0 | 53 s; "all 25 onboarding sketch named tests pass"; final line as in Censuses |
+| broker-guard | 0 | 41 PASS, 9 s |
+| context-roots | 0 | 1 PASS |
+| v4-parity / v4-parity-store | 0 / 0 | 20 PASS / 34 PASS |
+| approval (whole) | 0 | 1 s |
+| store (whole) | 0 | 27 s |
+| verifygate (whole) | 0 | 472 s |
+| named-s2a1 / named-s2a2 / named-s2a2-laws | 3 | **expected**: the tests do not exist at base (instrument check: a missing named test cannot read green) |
+| pure-approval, no-exec-site, no-mint-judge | 0 | vacuous at base (no onboarding files) |
+| fmt | 0 | re-run after the touched list dropped `daemon.go` (`…/20261213T154401-59903`): `gofmt -l` over `credentials.go`, `credentials_test.go` → empty. The first base run's fmt rc 1 was `daemon.go`'s pre-existing drift. |
+
+### Trial legs (`$S/trial` head `5bc119a`; run `$S/outside/20261213T154401-59902`; load 7–14)
+
+| Leg | rc | Reading |
+|---|---|---|
+| fmt | 0 | 8 touched files, `gofmt -l` empty |
+| pure-approval | 1 → **0** | The first run was red on the **control** (the old control files import no `"os"`). The control was fixed to `credentials_migrate.go` and re-run: 0 effectful, control 1 (`…/20261213T155101-86356`). Base re-run rc 0. |
+| no-exec-site / no-mint-judge | 0 / 0 | 0 sites; controls ≥ 1 |
+| named-s2a1 | 0 | 1 PASS, 4 s ("28 sketch rows replayed") |
+| named-s2a8 / -laws | 0 / 0 | 9 PASS (top + 8 families) / 1 PASS |
+| v4-parity / -store | 0 / 0 | 20 / 34 PASS (unchanged from base) |
+| lawratchet | 0 | 2 s |
+| semantic-share | 0 | 3 s |
+| vet / vet-linux | 0 / 0 | 4 s / 5 s |
+| compile | 0 | 34 s |
+| verify_ail | 0 | 61 s; "all 53 onboarding sketch named tests pass"; final line unchanged |
+| broker-guard / context-roots | 0 / 0 | 41 / 1 PASS |
+| approval / store (whole) | 0 / 0 | 0.8 s / 17.4 s |
+| verifygate (whole) | 0 | 255 s |
+| all (`go test ./...`) | 1 | 524 s, load 3.4–10.7: 50 `ok`, 2 FAIL in packages S2a does not touch. `host/surfacepage` `TestDecidePageScript` (node harness: 'loading' ≠ 'decided') and `scripts/marketingcheck` `TestMarketingSupervisorFakeDaemonCleanup/shell-hup` (cleanup bound 29.8 s). Each **passes alone**: surfacepage 2/2 on the trial and 2/2 on the base tree, marketingcheck 1/1 on the trial. These are load flakes, not S2a (`$S/outside/20261213T155438-90485`). |
+
+### Scratch AILANG evidence (pinned `AILANG v1.0.0-rc.5`, from the trial's `design_docs/`, isolated state)
+
+- `check sketches/onboarding.ail`: "✓ No errors found!"
+- `verify`: "✓ VERIFIED goPreviewRefusal", "✓ VERIFIED onboardingActionRefusal", "✓ VERIFIED previewSizeOk",
+  "3 exported functions: 3 verified".
+- `test`: "56 tests: 56 passed, 0 failed, 0 skipped". These are 53 named rows plus contract properties.
+- `ai-check -timeout 5s`: rc 0, `check.passed true`, `verify.outcome verified`, `obligations 3`, `verified 3`,
+  `counterexample 0`, `errors 0`.
+- PATH ailang (dev `v1.0.0-134-g06a47fd44`, a CI-latest stand-in): `check` "No errors"; `verify` 3 VERIFIED.
+- Kernel `world/` lines: 0.
+
+## Collision surface
+
+| File | S2 sub-sprint | Other open work | Risk |
+|---|---|---|---|
+| `design_docs/sketches/onboarding.ail` | S2a1 (append), S2b (append `onboardingTransitionAllowed`) | none open (S1 done) | none |
+| `scripts/verify_ail.sh` :352, :821–846 | S2a1, S2b | Any row adding a sketch leg. 17 commits touched it since `90c7b40a` (S1 B7). | Low: one-line edits; rebase by hand |
+| `design_docs/semantic-laws.json` | S2a1–S2a8 (+ S2b+) | every law-adding row | Low: append-only rows; keep exemptions sorted after `decision_signed` |
+| `host/approval/onboarding_*.go` | S2a | none | none (new files) |
+| `host/store/credentials.go` `:61`, `:94–119`, `:418`, `:433–468`, `:490` | S2b | any row adding a credentials migration (rows 303/305 do not, today) | Medium: **rebase-and-renumber** rule (design §2.2.2) |
+| `host/store/operator_actions.go:206` | S2b (shared cap) | V4 operator rows | Medium |
+| `host/daemon/daemon.go` routes `:1313–1334` | S2d | row 303 (allowances), row 307 (preview edge hygiene) | Medium; never gofmt the file |
+| `host/daemon/surface_allowances.go:444–453` | S2e (read-only cross-kind arm) | **row 303** | S2e must not assume 303's fix |
+| `apps/world-assistant/*`, README, QUICKSTART | none in S2a | **row 273 S2h**, pending after D-WORLD-148 | none for S2a. S2d/S2e QUICKSTART text must rebase over 273 S2h if it lands first |
+| `cmd/ailang-worldd/profile_init*.go`, `profile_preview*.go` | none in S2 | **row 305** (`profile init` Go env pins), **row 307** | none for S2 |
+
+## Premises found false (planner)
+
+1. **S1 plan, "S2 outline": "Estimate 2,000–2,600 changed lines, which is 8–11 checkpoints."** The codec+proof alone
+   measured 1,350 (1,383 split). The V4 ratio, trial ÷ analogue = 1,350 ÷ 1,304 = 1.04 (~1.06 with split overhead),
+   puts all of S2 at about **5,300**. This is the design's own cut condition, so S2 splits into S2a–S2e, each with
+   its own cap.
+2. **Design §7, "`host/daemon/daemon.go:1313–1314` (allowance routes) — route table where `/surface/onboarding-actions`
+   registers"**: only half true. `:1313–1314` are the allowance routes as stated. But the V4 family the onboarding
+   family "shares guards" with registers through a middleware wrapper, `d.operatorRoutes(mux)` at `:1334`. Either
+   site works with Go 1.22 method patterns. S2d decides and records which. **Not** a design change.
+3. **`host/lawratchet` "a bound drift test names the function" is satisfied by a comment.** This was demonstrated
+   in the trial (Plan decision 7). S2a writes exemptions instead of relying on it. The weakness goes to row 307
+   hygiene as a finding; it is not fixed here.
+4. **CLAUDE.md "Pinned binary … v0.64.1"** is stale. `pins/ailang-releases.json` gate-primary is v1.0.0-rc.5 (B16).
+   This was already known (S1 B16); it is not S2's job.
+5. **The planner's own first `pure-approval` control** (`approvaltest/passkey.go` + `credentials.go` importing `"os"`)
+   was false: both import 0. It read green at base only because the leg exits early with no files. It is fixed
+   and sentinel-checked.
+6. **The design's "Expiry is whole Unix seconds, strictly after now"** holds through `Admit` (`admit.go:44`), and
+   "at most 600 s after issuance" through the lifetime check. Both are true and witnessed. Listed here because the
+   S1 outline phrased the lifetime as V4's, and V4's `TestOperatorConfirmExpiry` bounds a different quantity
+   (recheck expiry). S2a keeps both: lifetime at confirm, expiry at recheck.
+
+## S2b–S2e outline (sized by extrapolation; each planned separately)
+
+**Method.** Each V4 analogue commit is scaled by 1.06 (trial ÷ analogue ratio plus split overhead), then rounded up
+for onboarding-only extras. These are **extrapolations, not trials**. Each sub-sprint's planner re-measures on its
+own base and scratch-trials its first checkpoint.
+
+- **S2b · store, migration and transition law** (~1,230; cap ~1,400). Analogues: `7281c090` (schema 10, 241),
+  `1e088583` (admission/dedupe/cap/expiry, 497), `a8fa50de` (lifecycle law, 840 → partly reused).
+  - Credentials migration **14**. Re-measure `credentialsSchemaVersion` on S2b's base, and **rebase and renumber**
+    if another migration lands first (design §2.2.2).
+    - The upgrade chain is at `credentials.go:433–468`, the fresh-store concatenation at `:490`, the "newer than
+      this binary" refusal at `:418`, and the `credentialsTables(version)` switch at `:94–119`.
+    - Ripple: the `credentials_test.go:121` version pin, and 12 `DROP TABLE IF EXISTS narrow_children` sites in 11
+      test files (B5), which need the new tables dropped too. Precedent: `357c1940`.
+  - Sibling tables for drafts, actions and effect receipts, with the 64 KiB artifact as immutable bytes.
+  - Admission, dedupe (the same id with the same input links; with changed input it conflicts), at most one active
+    action per target index, 10-minute inert expiry, and the **shared** pending cap of 16. That edits
+    `operator_actions.go:206`, so both tables count. Decide whether ids are disjoint across the two tables, since
+    they share the `oa-` namespace (B9).
+  - `onboardingTransitionAllowed` appended to `onboarding.ail`, with an exhaustive SQL/CAS drift test
+    (`TestOnboardingDerivationLaws` grows, or a second binding row).
+  - Add `host/store/onboarding_*.go` to the lawratchet scope.
+  - Watch `TestProductionContextRoots`: a new `context.Background()`/`WithoutCancel()` in `host/store` reds its
+    exact census.
+- **S2c · confirmation CAS, claim, judge** (~1,030; cap ~1,150). Analogues: `786f6743` (confirm/claim CAS, 658) and
+  `e582b846` (authority judges, 401).
+  - The requested → confirmed CAS and `usePasskey` in **one transaction**, as `operator_cas.go:100` does.
+  - A replay returns the existing status with no second counter advance and no second claim.
+  - The runner claim by owner and generation.
+  - `host/authority/judge_onboarding.go` (never `JudgeAssertion`; the `no-mint-judge` leg covers it).
+  - O04 `TestOnboardingClaim`.
+  - Never hold one store budget across an attended typed confirmation.
+- **S2d · draft and read routes** (~860; cap ~1,000). Analogue: `e27c93ef` (surface requests, 1,226, of which about
+  half is V4-only episode argv).
+  - A guarded `POST /surface/onboarding-actions` with V4 Host/Origin/fetch/media/size/strict-JSON guards, and the
+    card and status GETs by opaque id.
+  - A **production-off switch** until S3/S5 (design §6).
+  - O02 `TestOnboardingRequest`.
+  - New file `host/daemon/surface_onboarding_actions.go`. The runner's `fmt`/`no-exec-site`/`no-mint-judge` already
+    list it.
+- **S2e · confirm route** (~820; cap ~950). Analogue: `1aa6badc` (confirm route, 1,263, V4 extras removed).
+  - The confirm POST.
+  - The HTTP cross-kind arms: an onboarding assertion refused by `POST /surface/allowances` `grant` and by the start
+    and finish proofs. A V4, mint or allowance assertion refused by the onboarding confirm route.
+  - Inert-fixture end-to-end through the routes.
+
+S2 total ≈ 1,383 + 1,230 + 1,030 + 860 + 820 ≈ **5,320**.
+
+## Executor notes
+
+- Build S2a strictly in checkpoint order. Each checkpoint must compile **and** pass with only its own and earlier
+  code: regex vars and types may land early, functions may not be called before they exist.
+- `onboardingJudgement` must keep every check independent. A short-circuiting validator would pass most rows but
+  would make the precedence rows depend on Go order rather than the law. Mutants P18/P19 and the precedence rows
+  guard this.
+- The string-leaf walk must dereference the intent pointers explicitly. The existing `stringLeaves` helper does not
+  descend through pointers (rows "NUL in the profile/preset intent", mutants E6/E7).
+- Row hygiene that the survivors taught: a refusal row must break **exactly one** fact.
+  - An all-zero 65-entry chain hits the inode check first.
+  - A changed preset name without the matching target hits target equality first.
+  - Build every row from a valid fixture, and change only what the row names.
+- Use `errors.As(err, *approval.OnboardingRefusalError)` and assert `.Class` on every refusal row. Asserting only
+  `err != nil` would let a misclassified refusal pass.
+- Do not reuse `JudgeAssertion`, `ApproveByAssertion`, `MessageHash`, `SignedMessage`, `OperatorActionMessage(Hash)`
+  or `ConfirmOperatorAction` in any onboarding production file. The tests call them only to prove cross-kind
+  refusal.
+- Exemptions land in the same checkpoint as their function. The ratchet fails a stale exemption and an unexempted
+  function alike.
+- Runner `$S/outside-s2.sh`, sha256 `738a7ded7e9884d11a6a1464ab9bb162c19cc425e4e8f129acbda4668797d8e5`. Later fires re-pin `BASE_SHA` and `S` and record the new hash.
+- Scratch artefacts:
+  - `$S/trial`, `$S/trial-s2a.patch`
+  - `$S/tools/mutants.py`, `$S/mutants2.out`, `$S/mutants2.log`
+  - `$S/tools/attribute.py`
+  - `$S/sentinel-2j.log`, `$S/sentinel-2j-control.log`
+  - `$S/trial-proof-v.log`
+  - `$S/base-legs.out`, `$S/trial-legs.out`
+  - `$S/bounded.py`, sha256 `63656c4d030d3cf61d80e2eef4e9c46f78ccfe2f61cbaf823354c79b19654d70`
