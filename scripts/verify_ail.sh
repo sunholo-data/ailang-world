@@ -349,7 +349,7 @@ mod = sys.argv[1]
 # Before adding an identity here: read the FLOOR-RAISE COUPLING INVENTORY at the head of this file.
 SE_CORE = {"noDotDotSegment", "pathOk", "argKeyAllowed", "inputKeyAllowed"}
 REQUIRED_VERIFIED = {
-    "design_docs/sketches/onboarding.ail": {"previewSizeOk", "goPreviewRefusal"},
+    "design_docs/sketches/onboarding.ail": {"previewSizeOk", "goPreviewRefusal", "onboardingActionRefusal"},
     "design_docs/sketches/messagesauthority.ail": {
         "toolClass", "modeAdmitted", "draftArgAllowed", "draftSizeOk", "correlationOk",
         "inboxNameOk", "inboxGranted", "messageInInbox", "readArgAllowed", "listLimit", "messagesRefusal"},
@@ -818,7 +818,7 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
 print(f"   ✓ all {len(required)} messages authority sketch named tests pass")
 PY
 
-# ── Leg 2j — the onboarding sketch's named inline tests (row 269 Phase 2a S1) ─
+# ── Leg 2j — the onboarding sketch's named inline tests (row 269 Phase 2a S1, S2a) ─
 echo "── Leg 2j: onboarding sketch named inline tests"
 ( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/onboarding.ail )
 if [ "$?" -eq 124 ]; then
@@ -829,7 +829,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"previewSizeOk": 5, "goPreviewRefusal": 20}
+rows = {"previewSizeOk": 5, "goPreviewRefusal": 20, "onboardingActionRefusal": 39}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
