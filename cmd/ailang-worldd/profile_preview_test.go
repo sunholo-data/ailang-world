@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
@@ -141,6 +142,20 @@ func symlink(t *testing.T, target, link string) {
 	}
 }
 
+func remove(t *testing.T, p string) {
+	t.Helper()
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func moveAside(t *testing.T, p string) {
+	t.Helper()
+	if err := os.Rename(p, p+".aside"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestProfilePreview is O01's core: the generator's bytes, direct and through the command,
 // are real init's bytes, with no toolchain program run and no file touched.
 func TestProfilePreview(t *testing.T) {
@@ -231,6 +246,17 @@ func TestProfilePreview(t *testing.T) {
 		t.Fatalf("a go-root the parser refuses gave %v, want an unrepresentable refusal", err)
 	}
 
+	if !strings.Contains(profileHelp, "profile <init|preview|list|activate>") {
+		t.Fatal("profileHelp lacks the usage line naming every profile subcommand")
+	}
+	std := func(f previewFix) []string { return f.args("go-fixture") }
+	gomodOf := func(n int) string { // a go.mod of exactly n bytes: the fixture text padded with newlines
+		base := "module example.com/fixture\n\ngo 1.26\n"
+		return base + strings.Repeat("\n", n-len(base))
+	}
+	in := func(f previewFix, parts ...string) string {
+		return filepath.Join(append([]string{f.repo}, parts...)...)
+	}
 	rows := []struct {
 		name, class string
 		args        func(previewFix) []string
@@ -255,6 +281,91 @@ func TestProfilePreview(t *testing.T) {
 		{"precedence: missing before invalid", "missing-argument", func(f previewFix) []string {
 			return append(replaceFlag(dropFlag(f.args("go-fixture"), "--go-version"), "--repo", "repo"), "extra")
 		}, nil},
+		{"nonexistent --repo", "invalid-argument", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--repo", filepath.Join(f.home, "absent-repo"))
+		}, nil},
+		{"no gofmt", "toolchain-unpinned", std, func(t *testing.T, f previewFix) { remove(t, filepath.Join(f.goroot, "bin", "gofmt")) }},
+		{"go is a link", "toolchain-unpinned", std, func(t *testing.T, f previewFix) {
+			moveAside(t, filepath.Join(f.goroot, "bin", "go"))
+			symlink(t, filepath.Join(f.goroot, "bin", "go.aside"), filepath.Join(f.goroot, "bin", "go"))
+		}},
+		{"go is not executable", "toolchain-unpinned", std, func(t *testing.T, f previewFix) {
+			if err := os.Chmod(filepath.Join(f.goroot, "bin", "go"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no VERSION", "toolchain-unpinned", std, func(t *testing.T, f previewFix) { remove(t, filepath.Join(f.goroot, "VERSION")) }},
+		{"no module cache", "toolchain-unpinned", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--go-mod-cache", filepath.Join(f.home, "absent"))
+		}, nil},
+		{"module cache is a regular file", "toolchain-unpinned", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--go-mod-cache", filepath.Join(f.home, "cache-file"))
+		}, func(t *testing.T, f previewFix) { writeFile(t, filepath.Join(f.home, "cache-file"), "x\n") }},
+		{"no go.mod", "marker-missing", std, func(t *testing.T, f previewFix) { moveAside(t, in(f, "go.mod")) }},
+		{"go.mod is a link", "marker-linked", std, func(t *testing.T, f previewFix) {
+			moveAside(t, in(f, "go.mod"))
+			symlink(t, in(f, "go.mod.aside"), in(f, "go.mod"))
+		}},
+		{"go.mod is a directory", "marker-linked", std, func(t *testing.T, f previewFix) {
+			moveAside(t, in(f, "go.mod"))
+			if err := os.Mkdir(in(f, "go.mod"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"go.mod is a fifo", "marker-linked", std, func(t *testing.T, f previewFix) {
+			moveAside(t, in(f, "go.mod"))
+			if err := syscall.Mkfifo(in(f, "go.mod"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"go.mod over the cap", "marker-oversize", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.26\n"+strings.Repeat("\n", 65536))
+		}},
+		{"go.mod one byte over the cap", "marker-oversize", std, func(t *testing.T, f previewFix) { writeFile(t, in(f, "go.mod"), gomodOf(65537)) }},
+		{"pyproject.toml too", "marker-unsupported", std, func(t *testing.T, f previewFix) { writeFile(t, in(f, "pyproject.toml"), "{}\n") }},
+		{"uv.lock too", "marker-unsupported", std, func(t *testing.T, f previewFix) { writeFile(t, in(f, "uv.lock"), "{}\n") }},
+		{"package.json too", "marker-unsupported", std, func(t *testing.T, f previewFix) { writeFile(t, in(f, "package.json"), "{}\n") }},
+		{"ailang.toml too", "marker-unsupported", std, func(t *testing.T, f previewFix) { writeFile(t, in(f, "ailang.toml"), "{}\n") }},
+		{"VERSION differs", "toolchain-changed", std, func(t *testing.T, f previewFix) { writeFile(t, filepath.Join(f.goroot, "VERSION"), "go1.26.5\n") }},
+		{"go.mod toolchain line", "toolchain-changed", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.26\n\ntoolchain go1.27.0\n")
+		}},
+		{"go.mod newer go line", "toolchain-changed", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.27\n")
+		}},
+		{"go-root the parser refuses", "unrepresentable", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--go-root", filepath.Join(f.mod, "go:root"))
+		}, func(t *testing.T, f previewFix) {
+			for _, exe := range []string{"go", "gofmt"} {
+				writeExe(t, filepath.Join(f.mod, "go:root", "bin", exe), "echo x >> '"+f.counter+"'\n")
+			}
+			writeFile(t, filepath.Join(f.mod, "go:root", "VERSION"), "go1.26.6\n")
+		}},
+		{"output over the cap", "unrepresentable", std, func(t *testing.T, f previewFix) {
+			old := previewReadCap
+			previewReadCap = 600
+			t.Cleanup(func() { previewReadCap = old })
+		}},
+		{"precedence: unpinned before marker (P2)", "toolchain-unpinned", std, func(t *testing.T, f previewFix) {
+			remove(t, filepath.Join(f.goroot, "bin", "gofmt"))
+			moveAside(t, in(f, "go.mod"))
+		}},
+		{"precedence: VERSION before go.mod (P3)", "toolchain-unpinned", std, func(t *testing.T, f previewFix) {
+			remove(t, filepath.Join(f.goroot, "VERSION"))
+			moveAside(t, in(f, "go.mod"))
+		}},
+		{"precedence: marker before changed (P4)", "marker-unsupported", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "uv.lock"), "x\n")
+			writeFile(t, filepath.Join(f.goroot, "VERSION"), "go1.26.5\n")
+		}},
+		{"precedence: missing go.mod before other marker (P5)", "marker-missing", std, func(t *testing.T, f previewFix) {
+			moveAside(t, in(f, "go.mod"))
+			writeFile(t, in(f, "uv.lock"), "x\n")
+		}},
+		{"precedence: oversize go.mod before other marker (P6)", "marker-oversize", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), gomodOf(65537))
+			writeFile(t, in(f, "uv.lock"), "x\n")
+		}},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
@@ -275,4 +386,41 @@ func TestProfilePreview(t *testing.T) {
 			}
 		})
 	}
+	// Boundaries that must succeed (exit 0, the pristine bytes): the cap is inclusive, and a go line equal to the pin, or a VERSION line with a CR or space, is not a change.
+	ok := []struct {
+		name  string
+		setup func(*testing.T, previewFix)
+	}{
+		{"go.mod of exactly the cap", func(t *testing.T, f previewFix) { writeFile(t, in(f, "go.mod"), gomodOf(65536)) }},
+		{"go line equal to the pin", func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.26.6\n")
+		}},
+		{"VERSION first line with CR and space", func(t *testing.T, f previewFix) {
+			writeFile(t, filepath.Join(f.goroot, "VERSION"), "go1.26.6 \r\ntime x\n")
+		}},
+	}
+	for _, r := range ok {
+		t.Run(r.name, func(t *testing.T) {
+			f := newPreviewFix(t)
+			_, base, _ := runPreviewCLI(f.args("go-fixture")...)
+			r.setup(t, f)
+			if code, out, errs := runPreviewCLI(f.args("go-fixture")...); code != exitOK || errs != "" || out != base || base == "" {
+				t.Fatalf("exit %d, stderr %q, stdout %q; want exit 0 and %q", code, errs, out, base)
+			}
+		})
+	}
+	t.Run("output cap is inclusive", func(t *testing.T) {
+		f := newPreviewFix(t)
+		_, doc, _ := runPreviewCLI(f.args("go-fixture")...)
+		old := previewReadCap
+		t.Cleanup(func() { previewReadCap = old })
+		previewReadCap = len(doc)
+		if code, out, _ := runPreviewCLI(f.args("go-fixture")...); code != exitOK || out != doc || doc == "" {
+			t.Fatalf("a cap of exactly the document's %d bytes gave exit %d, stdout %q", len(doc), code, out)
+		}
+		previewReadCap = len(doc) - 1
+		if code, out, errs := runPreviewCLI(f.args("go-fixture")...); code != exitUsage || out != "" || !strings.HasPrefix(errs, "ailang-worldd profile preview: refused (unrepresentable: ") {
+			t.Fatalf("a cap one byte short gave exit %d, stdout %q, stderr %q", code, out, errs)
+		}
+	})
 }

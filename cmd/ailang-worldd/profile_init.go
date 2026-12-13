@@ -79,9 +79,10 @@ outside ` + broker.ExecProjectGrammar + `, an output file that already exists
 active <profiles-dir>/<project>.json, and a repo with no detectable toolchain.
 
 profile preview prints, on stdout, the exact bytes profile init would write for
-a Go repo, from the Go facts you pass instead of go env. It runs no program and
-writes no file; it refuses a missing or malformed argument and a --repo that is
-not a directory.
+a repo whose root holds only go.mod, from the Go facts you pass instead of go env.
+It runs no program, reads go.mod and GOROOT/VERSION under a 64 KiB cap without
+following links, and writes no file; it refuses a missing or malformed argument,
+a --repo that is not a directory, and an unpinned or changed toolchain.
 
   --repo <dir>          the repository to read (required for init)
   --project <name>      the profile's project (required for init)
