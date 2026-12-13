@@ -43,9 +43,10 @@ import (
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
-const profileHelp = `usage: ailang-worldd profile <init|list|activate> [flags]
+const profileHelp = `usage: ailang-worldd profile <init|preview|list|activate> [flags]
 
   ailang-worldd profile init --repo <dir> --project <name> [--out <file>] [--profiles-dir <dir>]
+  ailang-worldd profile preview --repo <abs> --project <name> --go-root <abs> --go-mod-cache <abs> --go-version <goX.Y.Z>
   ailang-worldd profile list [--profiles-dir <dir>] [--json]
   ailang-worldd profile activate <project> [--profiles-dir <dir>] [--dry-run]
 
@@ -76,6 +77,11 @@ nothing is written and the parser's error is printed. Refused: a --project
 outside ` + broker.ExecProjectGrammar + `, an output file that already exists
 (the file is written once, O_EXCL, and never overwritten), an --out naming the
 active <profiles-dir>/<project>.json, and a repo with no detectable toolchain.
+
+profile preview prints, on stdout, the exact bytes profile init would write for
+a Go repo, from the Go facts you pass instead of go env. It runs no program and
+writes no file; it refuses a missing or malformed argument and a --repo that is
+not a directory.
 
   --repo <dir>          the repository to read (required for init)
   --project <name>      the profile's project (required for init)
@@ -221,6 +227,8 @@ func runProfile(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "init":
 		return runProfileInit(args[1:], stdout, stderr)
+	case "preview":
+		return runProfilePreview(args[1:], stdout, stderr)
 	case "list":
 		return runProfileList(args[1:], stdout, stderr)
 	case "activate":

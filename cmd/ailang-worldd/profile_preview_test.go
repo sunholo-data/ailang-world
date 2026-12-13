@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -83,6 +87,10 @@ func newPreviewFix(t *testing.T) previewFix {
 	return previewFix{repo: repo, mod: mod, goroot: goroot, version: "go1.26.6", counter: counter, home: home}
 }
 
+func (f previewFix) args(project string) []string {
+	return []string{"--repo", f.repo, "--project", project, "--go-root", f.goroot, "--go-mod-cache", f.mod, "--go-version", f.version}
+}
+
 func (f previewFix) invocations(t *testing.T) int {
 	t.Helper()
 	raw, err := os.ReadFile(f.counter)
@@ -95,8 +103,46 @@ func (f previewFix) invocations(t *testing.T) int {
 	return strings.Count(string(raw), "x\n")
 }
 
-// TestProfilePreview is O01's core, through a direct call (the command arrives in S1c): the
-// generator's bytes are real init's bytes, with no toolchain program run.
+// inventory is every entry under the roots: path, mode, size, and a hash or link target.
+func inventory(t *testing.T, roots ...string) []string {
+	t.Helper()
+	var out []string
+	for _, root := range roots {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			info, lerr := os.Lstat(p)
+			if err != nil || lerr != nil {
+				t.Fatalf("inventory %s: %v %v", p, err, lerr)
+			}
+			line := fmt.Sprintf("%s %v %d", p, info.Mode(), info.Size())
+			if info.Mode().IsRegular() {
+				raw, _ := os.ReadFile(p)
+				line += fmt.Sprintf(" %x", sha256.Sum256(raw))
+			} else if info.Mode()&os.ModeSymlink != 0 {
+				dest, _ := os.Readlink(p)
+				line += " -> " + dest
+			}
+			out = append(out, line)
+			return nil
+		})
+	}
+	return out
+}
+
+func runPreviewCLI(args ...string) (int, string, string) {
+	var out, errw bytes.Buffer
+	code := run(append([]string{"profile", "preview"}, args...), &out, &errw)
+	return code, out.String(), errw.String()
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestProfilePreview is O01's core: the generator's bytes, direct and through the command,
+// are real init's bytes, with no toolchain program run and no file touched.
 func TestProfilePreview(t *testing.T) {
 	f := newPreviewFix(t)
 	initDir := t.TempDir()
@@ -130,6 +176,38 @@ func TestProfilePreview(t *testing.T) {
 	if n := f.invocations(t); n != 0 {
 		t.Fatalf("preview ran a toolchain program %d times", n)
 	}
+	// The command: exit 0, init's bytes on stdout, no program run, nothing under repo, cache or HOME changed.
+	roots := []string{f.repo, f.mod, f.home}
+	before := inventory(t, roots...)
+	if code, cliOut, errs := runPreviewCLI(f.args("go-fixture")...); code != exitOK || errs != "" || cliOut != string(want) {
+		t.Fatalf("preview exit %d, stderr %q, stdout %q; want init's %q", code, errs, cliOut, want)
+	}
+	// A second project name: the bytes carry the project (init's file for it is the oracle).
+	otherDir := t.TempDir()
+	if code, _, errs := runProfileInitCLI("--repo", f.repo, "--project", "other-fixture", "--profiles-dir", otherDir); code != exitOK {
+		t.Fatalf("init other-fixture exit %d: %s", code, errs)
+	}
+	otherWant, _ := os.ReadFile(filepath.Join(otherDir, "other-fixture.proposed.json"))
+	if err := os.Remove(f.counter); err != nil {
+		t.Fatal(err)
+	}
+	if _, cliOut, _ := runPreviewCLI(f.args("other-fixture")...); cliOut != string(otherWant) || cliOut == string(want) {
+		t.Fatalf("preview for other-fixture printed %q, want init's %q", cliOut, otherWant)
+	}
+	if n := f.invocations(t); n != 0 {
+		t.Fatalf("the preview command ran a toolchain program %d times", n)
+	}
+	if after := inventory(t, roots...); !reflect.DeepEqual(before, after) {
+		t.Fatalf("preview changed the fixtures:\nbefore %v\nafter  %v", before, after)
+	}
+	var help, helpErr bytes.Buffer
+	synopsis := "ailang-worldd profile preview --repo <abs> --project <name> --go-root <abs> --go-mod-cache <abs> --go-version <goX.Y.Z>"
+	if code := run([]string{"profile", "preview", "--help"}, &help, &helpErr); code != exitOK || !strings.Contains(help.String(), synopsis) {
+		t.Fatalf("profile preview --help: exit %d, stdout %q, stderr %q", code, help.String(), helpErr.String())
+	}
+	if !strings.Contains(profileHelp, synopsis) {
+		t.Fatalf("profileHelp lacks the preview synopsis %q", synopsis)
+	}
 	// init cleans go env's paths before they reach the shared builder: a go that prints
 	// unclean GOROOT and GOMODCACHE still gives the bytes preview prints for the clean facts.
 	writeExe(t, filepath.Join(f.goroot, "bin", "go"), "if [ \"$1\" = env ]; then printf '%s\\n%s\\n%s\\n' '"+f.goroot+"/' '"+
@@ -151,5 +229,50 @@ func TestProfilePreview(t *testing.T) {
 	var ref *previewRefusal
 	if !errors.As(err, &ref) || ref.code != previewUnrepresentable || !strings.HasPrefix(err.Error(), "unrepresentable: ") {
 		t.Fatalf("a go-root the parser refuses gave %v, want an unrepresentable refusal", err)
+	}
+
+	rows := []struct {
+		name, class string
+		args        func(previewFix) []string
+		setup       func(*testing.T, previewFix)
+	}{
+		{"no --repo", "missing-argument", func(f previewFix) []string { return dropFlag(f.args("go-fixture"), "--repo") }, nil},
+		{"no --project", "missing-argument", func(f previewFix) []string { return dropFlag(f.args("go-fixture"), "--project") }, nil},
+		{"no --go-root", "missing-argument", func(f previewFix) []string { return dropFlag(f.args("go-fixture"), "--go-root") }, nil},
+		{"no --go-mod-cache", "missing-argument", func(f previewFix) []string { return dropFlag(f.args("go-fixture"), "--go-mod-cache") }, nil},
+		{"no --go-version", "missing-argument", func(f previewFix) []string { return dropFlag(f.args("go-fixture"), "--go-version") }, nil},
+		{"relative --repo", "invalid-argument", func(f previewFix) []string { return replaceFlag(f.args("go-fixture"), "--repo", "repo") }, nil},
+		{"unclean --go-root", "invalid-argument", func(f previewFix) []string { return replaceFlag(f.args("go-fixture"), "--go-root", f.goroot+"/") }, nil},
+		{"relative --go-mod-cache", "invalid-argument", func(f previewFix) []string { return replaceFlag(f.args("go-fixture"), "--go-mod-cache", "gomod") }, nil},
+		{"project grammar", "invalid-argument", func(f previewFix) []string { return f.args("Go_Fixture") }, nil},
+		{"language-only version", "invalid-argument", func(f previewFix) []string { return replaceFlag(f.args("go-fixture"), "--go-version", "go1.26") }, nil},
+		{"unprefixed version", "invalid-argument", func(f previewFix) []string { return replaceFlag(f.args("go-fixture"), "--go-version", "1.26.6") }, nil},
+		{"positional", "invalid-argument", func(f previewFix) []string { return append(f.args("go-fixture"), "extra") }, nil},
+		{"profiles dir flag", "invalid-argument", func(f previewFix) []string { return append(f.args("go-fixture"), "--profiles-dir", f.home) }, nil},
+		{"repo is a link", "invalid-argument", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--repo", filepath.Join(filepath.Dir(f.repo), "repo-link"))
+		}, func(t *testing.T, f previewFix) { symlink(t, f.repo, filepath.Join(filepath.Dir(f.repo), "repo-link")) }},
+		{"precedence: missing before invalid", "missing-argument", func(f previewFix) []string {
+			return append(replaceFlag(dropFlag(f.args("go-fixture"), "--go-version"), "--repo", "repo"), "extra")
+		}, nil},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			f := newPreviewFix(t)
+			if r.setup != nil {
+				r.setup(t, f)
+			}
+			before := inventory(t, f.repo, f.mod, f.home)
+			code, out, errs := runPreviewCLI(r.args(f)...)
+			if code != exitUsage || out != "" || !strings.HasPrefix(errs, "ailang-worldd profile preview: refused ("+r.class+": ") {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d and refusal class %s", code, out, errs, exitUsage, r.class)
+			}
+			if n := f.invocations(t); n != 0 {
+				t.Fatalf("a refusal ran a toolchain program %d times", n)
+			}
+			if after := inventory(t, f.repo, f.mod, f.home); !reflect.DeepEqual(before, after) {
+				t.Fatalf("a refusal changed the fixtures:\nbefore %v\nafter  %v", before, after)
+			}
+		})
 	}
 }
