@@ -1682,6 +1682,7 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 - `MERGEABLE`/`CLEAN` on the polled head with dev unmoved at `5a5c0886`; merged with `--match-head-commit` → `54f1e00a`; merge tree byte-identical to the head (0-line diff); no issue closed.
 - Closing-keyword scan of the two commit messages and the PR body: 0 hits (the known-bad control fired). Secret scan of the PR body, the commit messages and the four committed files: clean, hits 0, control ok.
 - **Dev CI on `54f1e00a`:** run 49080905344 (`push`, existence confirmed before polling): **4/4 at attempt 1** → **LANDED**.
+- **Record PR #989** (docs only) went 3/4 at attempt 1: `go host build + test gate` failed on `host/daemon` `TestCommitInvocationReceiptIdentity/A_landed_uncertain_then_B_on_top` (`commit_budget_test.go:323` HeadConflict), row 265's known flake, here in the non-race job. Recorded on row 265 as instance (9); the failed job was re-run.
 
 **Ruled out:**
 - **Fixing the two false acceptances inside S1d after it was judged.** That would land code no judge saw. S1e is the next checkpoint and has room (≈78 of 250).
