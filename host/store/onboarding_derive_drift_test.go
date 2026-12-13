@@ -34,7 +34,7 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 				LifetimeOK: b(tb, a, 13), ApproverOK: b(tb, a, 14), AssertionOK: b(tb, a, 15), CounterOK: b(tb, a, 16),
 				IdentityCurrent: b(tb, a, 17), ConflictFree: b(tb, a, 18)})
 		},
-	}, 39)
+	}, 41)
 	covered, seen := map[string]bool{}, map[string]int{}
 	for _, r := range laws["onboardingActionRefusal"] {
 		covered[r.Want.(string)] = true
@@ -75,6 +75,14 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 	if got := hex.EncodeToString(sum[:]); got != contractGolden {
 		t.Errorf("golden check failed: onboardingActionRefusal's contract hashes to %s, want %s", got, contractGolden)
 	}
+	// strings.Fields collapses whitespace inside a literal, so the golden cannot see one change: none may have any.
+	lits := regexp.MustCompile(`"[^"]*"`).FindAllString(contract, -1)
+	for _, l := range lits {
+		if strings.ContainsAny(l, " \t\r\n") {
+			t.Errorf("literal-whitespace check failed: the contract window has the string literal %s with whitespace", l)
+		}
+	}
+	t.Logf("%d string literals in the contract window", len(lits))
 	if regexp.MustCompile(`\btrue\b`).MatchString(ensures) {
 		t.Errorf("true-token check failed: onboardingActionRefusal's ensures contains a bare true")
 	}

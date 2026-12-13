@@ -136,7 +136,9 @@ tests [((true, true, true, "profile-propose", true, true, true, true, true, fals
   ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, false, false, true, true, true, true, true), "digest"),
   ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, false, false, true, true, true, true), "lifetime"),
   ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, true, true, false, false, true, true), "assertion"),
-  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, true, false, false, true, true, true), "approver")]
+  ((true, true, true, "profile-propose", true, true, true, true, true, false, true, true, true, true, false, false, true, true, true), "approver"),
+  ((true, true, true, "", true, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "kind"),
+  ((true, true, true, "preset", true, true, true, true, true, false, true, true, true, true, true, true, true, true, true), "kind")]
 {
   if not schemaOk then "schema"
   else if not stringsOk then "strings"
