@@ -782,3 +782,21 @@ Accepted, not bound (each refuses in the safe direction or is cosmetic): an OLDE
   **(d)** Add three witness rows: `uv.lock` plus a newer `go` line → `marker-unsupported` (kills J24b); a relative `--repo` plus a missing `bin/gofmt` → `invalid-argument` (kills J4); a `VERSION` that is a symlink → `toolchain-unpinned` (kills J1).
   **(e)** Drop the `(<nil>)` from the oversize message when the read did not fail.
   E15 adds about 20 lines to S1e (≈58 → ≈78). The running estimate becomes 236 + 215 + 210 + 221 + ≈78 ≈ **960**, under the 1,000 cap. If S1e measures over 250 or the sprint over 1,000, the over-cap rule applies.
+
+### S1e execution findings and amendment E16 (iteration 527)
+
+The controller issued **E16** in the S1e executor directive, before the run:
+
+- **E16(a) corrects E15(d)'s J4 row.** E15(d) said "a relative `--repo` plus a missing `bin/gofmt`". That cannot kill J4 (moving the `os.Lstat(repo)` directory check after the module-cache check), because a relative path is refused by the earlier clean-absolute loop, which J4 does not move. The row uses an absolute, clean `--repo` that is a regular file instead. The judge confirmed this on a built binary: under J4 the relative form prints the same refusal as the unmutated code.
+- **E16(b) applies E15(c) to the QUICKSTART block too.** The deferred block said "a repo whose root holds only `go.mod`" and "follows no link", which is the same overstatement E15(c) removes from the help.
+
+S1e landed as one commit, `36cedb0e`: 114 own changed lines (S1e cap 118 = 1,000 − 882), so the sprint total is **996 of 1,000** and **S1 is complete**. The executor was `claude:claude-sonnet-5-5`. The judge was Agent `opus` in its own slot, and it scored **PASS 91** with 0 blocking findings (control 73 PASS / 0 FAIL). Every directive mutant behaved as planned: S1, S2, J24b, J4, J1, Q1, Q2 and E15e were each killed by their own row; M01 and M18 are now killed by both `TestProfilePreview` and the verbatim test (E13(d)); S2t (dropping `IsValid` on the `toolchain` line) is equivalent, because `--go-version` is already validated, so an invalid name always differs from it. The judge ran QUICKSTART's line against a real Go repo with pins taken from `go env` in that repo's root, and the bytes were `cmp`-identical to `profile init --out`.
+
+Non-blocking findings. The controller reproduced the first on a built binary (the negative control `toolchain go1.27.0` refuses). All of them go to hygiene row 307, not to S1, which has 4 lines left:
+
+- **N1:** a three-field `toolchain` line (`go 1.26` plus `toolchain go1.27.0 extra`) is accepted, rc 0, while init fails there. The `len(f) != 2` skip is the cause (the judge's H2 survives).
+- **H1:** no row has a comment with no space after `//`. The shipped code refuses `go 1.27 //newer`, so this is only a missing witness.
+- **N3:** QUICKSTART's class list and the help prose are not asserted.
+- **N4:** QUICKSTART does not say to take the pins in the repo's root. Pins taken elsewhere can name a different Go, and then the bytes differ from init's.
+- **N5:** E15(b)'s premise is only partly true. Init succeeds on `go banana` because `go env` still works, so preview over-refuses there (the safe direction).
+- **N6:** the help's last clause does not mention the marker refusals.
