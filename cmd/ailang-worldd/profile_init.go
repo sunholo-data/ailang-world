@@ -78,11 +78,11 @@ outside ` + broker.ExecProjectGrammar + `, an output file that already exists
 (the file is written once, O_EXCL, and never overwritten), an --out naming the
 active <profiles-dir>/<project>.json, and a repo with no detectable toolchain.
 
-profile preview prints, on stdout, the exact bytes profile init would write for
-a repo whose root holds only go.mod, from the Go facts you pass instead of go env.
-It runs no program, reads go.mod and GOROOT/VERSION under a 64 KiB cap without
-following links, and writes no file; it refuses a missing or malformed argument,
-a --repo that is not a directory, and an unpinned or changed toolchain.
+profile preview prints, on stdout, the exact bytes profile init would write from the
+Go facts you pass instead of go env. The repo root must hold go.mod and none of
+pyproject.toml, uv.lock, package.json or ailang.toml. The last component of go.mod and
+GOROOT/VERSION is not followed as a link; reads are under a 64 KiB cap. It runs no
+program and writes no file; it refuses a bad argument or an unpinned or changed toolchain.
 
   --repo <dir>          the repository to read (required for init)
   --project <name>      the profile's project (required for init)

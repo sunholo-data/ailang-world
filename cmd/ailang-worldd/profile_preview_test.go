@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -333,6 +334,26 @@ func TestProfilePreview(t *testing.T) {
 		{"go.mod newer go line", "toolchain-changed", std, func(t *testing.T, f previewFix) {
 			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.27\n")
 		}},
+		{"go line with a comment", "toolchain-changed", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.27 // newer\n")
+		}},
+		{"go line not a version", "toolchain-changed", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo banana\n")
+		}},
+		{"other marker before go line (J24b)", "marker-unsupported", std, func(t *testing.T, f previewFix) {
+			writeFile(t, in(f, "go.mod"), "module example.com/fixture\n\ngo 1.27\n")
+			writeFile(t, in(f, "uv.lock"), "x\n")
+		}},
+		{"--repo a regular file, no gofmt (J4)", "invalid-argument", func(f previewFix) []string {
+			return replaceFlag(f.args("go-fixture"), "--repo", filepath.Join(f.home, "repo-file"))
+		}, func(t *testing.T, f previewFix) {
+			writeFile(t, filepath.Join(f.home, "repo-file"), "x\n")
+			remove(t, filepath.Join(f.goroot, "bin", "gofmt"))
+		}},
+		{"VERSION is a link (J1)", "toolchain-unpinned", std, func(t *testing.T, f previewFix) {
+			moveAside(t, filepath.Join(f.goroot, "VERSION"))
+			symlink(t, filepath.Join(f.goroot, "VERSION.aside"), filepath.Join(f.goroot, "VERSION"))
+		}},
 		{"go-root the parser refuses", "unrepresentable", func(f previewFix) []string {
 			return replaceFlag(f.args("go-fixture"), "--go-root", filepath.Join(f.mod, "go:root"))
 		}, func(t *testing.T, f previewFix) {
@@ -386,6 +407,13 @@ func TestProfilePreview(t *testing.T) {
 			}
 		})
 	}
+	t.Run("oversize message names no error", func(t *testing.T) {
+		f := newPreviewFix(t)
+		writeFile(t, in(f, "go.mod"), gomodOf(65537))
+		if _, _, errs := runPreviewCLI(f.args("go-fixture")...); !strings.HasSuffix(errs, "go.mod: over 65536 bytes)\n") || strings.Contains(errs, "nil") {
+			t.Fatalf("oversize refusal says %q, want it to end in %q", errs, "go.mod: over 65536 bytes)")
+		}
+	})
 	// Boundaries that must succeed (exit 0, the pristine bytes): the cap is inclusive, and a go line equal to the pin, or a VERSION line with a CR or space, is not a change.
 	ok := []struct {
 		name  string
@@ -423,4 +451,47 @@ func TestProfilePreview(t *testing.T) {
 			t.Fatalf("a cap one byte short gave exit %d, stdout %q, stderr %q", code, out, errs)
 		}
 	})
+}
+
+// TestProfilePreviewQuickstartLineRunsVerbatim runs QUICKSTART's preview line: the shell expands
+// exactly that line's arguments against disposable fixtures, and the output is init's bytes.
+func TestProfilePreviewQuickstartLineRunsVerbatim(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, l := range quickstartCommandLines(string(raw)) {
+		if strings.HasPrefix(l, "/tmp/ailang-worldd profile preview ") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("QUICKSTART holds %d profile preview lines, want 1: %q", len(lines), lines)
+	}
+	f := newPreviewFix(t)
+	project := filepath.Join(f.home, "dev", "my-project")
+	if err := os.MkdirAll(filepath.Dir(project), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.repo, project); err != nil {
+		t.Fatal(err)
+	}
+	sh := exec.Command("/bin/sh", "-c", `printf '%s\0' `+strings.TrimPrefix(lines[0], "/tmp/ailang-worldd "))
+	sh.Env = []string{"HOME=" + f.home, "GOROOT_PIN=" + f.goroot, "GOMODCACHE_PIN=" + f.mod, "GOVERSION_PIN=" + f.version, "PATH=/usr/bin:/bin"}
+	argv, err := sh.Output()
+	if err != nil {
+		t.Fatalf("the shell could not expand %q: %v", lines[0], err)
+	}
+	var out, errw bytes.Buffer
+	if code := run(strings.Split(strings.TrimSuffix(string(argv), "\x00"), "\x00"), &out, &errw); code != exitOK {
+		t.Fatalf("QUICKSTART's line %q exit %d: %s", lines[0], code, errw.String())
+	}
+	want, err := previewGoProposal(newPreviewCheck(), project, "my-project", pinnedGo{f.goroot, f.mod, f.version})
+	if err != nil || out.String() != string(want) {
+		t.Fatalf("QUICKSTART's line printed %q, want %q (%v)", out.String(), want, err)
+	}
+	if n := f.invocations(t); n != 0 {
+		t.Fatalf("QUICKSTART's line ran a toolchain program %d times", n)
+	}
 }
