@@ -583,8 +583,53 @@
     }
   ],
   "shared_seam": "none new; reuses Admit, checkApprover, assertionSteps, strictObject, operatorActionIDPattern, operatorPresetMax from host/approval",
-  "controller_amendments": [],
-  "estimated_changed_lines_after_amendments": 1383,
+  "controller_amendments": [
+    {
+      "id": "E1",
+      "binds": "S2a1",
+      "finding": "B1 (blocking) + N0",
+      "text": "S2a1 splits into S2a1a (trial S2a1, 211) and S2a1b (~30: ensures golden sha256 + no-true token + 6-conjunct count in TestOnboardingDerivationLaws; 10 adjacent-pair precedence rows; minRows 28->38, Leg 2j rows 28->38, exact names 63; kills T1-T5 and the GS/KS adjacent swaps), two commits in one PR and one merge; S2a1b over 60 lines = stop and report",
+      "reproduced_by_controller": "T1: rc.5 verify 3/3 verified and TestOnboardingDerivationLaws ok with || true on the schema conjunct"
+    },
+    {
+      "id": "E2",
+      "binds": "S2a4",
+      "finding": "N1",
+      "text": "S2a4 is cut up front: S2a4a binding/paths/artifact (~95) + row destination / refuses paths (kills X1); S2a4b intent (~123) + untagged toolchain sorting above its predecessor (kills X13) + decode at exactly 131072 bytes accepted (kills X17; moves to S2a5 if decode is not yet present)"
+    },
+    {
+      "id": "E3",
+      "binds": "runner",
+      "finding": "N3",
+      "text": "named-s2aN legs also require --- PASS: TestOnboardingProof/<family> for every family due by N (envelope S2a2+, intent S2a4b+, decode S2a5+, confirm S2a6+, crosskind+binding S2a7+, recheck+silent S2a8); trial rc 0 and base rc 3 readings before first use"
+    },
+    {
+      "id": "E4",
+      "binds": "S2a3 + pure-approval leg",
+      "finding": "N2",
+      "text": "(a) add a control-character refusal (runes below 0x20 and 0x7F) with its own row, or narrow the prose to NUL and invalid UTF-8; adding is preferred; (b) pure-approval greps math/rand/v2 and context. too; re-run its sentinel"
+    },
+    {
+      "id": "E5",
+      "binds": "sizing",
+      "text": "S2a estimate 1383 -> ~1426; sprint cap stays 1500 (margin 74, 4.9%)"
+    },
+    {
+      "id": "E6",
+      "binds": "none (filed)",
+      "text": "N4 duplicated git/agent regexes in host/approval without a drift test -> row 307 hygiene; N5 CLAUDE.md stale v0.64.1 pin -> fleet/attended"
+    }
+  ],
+  "estimated_changed_lines_after_amendments": 1426,
   "outcome": "planned",
-  "outcome_reason": "S2a fully planned and scratch-trialled; S2b-S2e outlined with extrapolated sizes"
+  "outcome_reason": "S2a fully planned and scratch-trialled; S2b-S2e outlined with extrapolated sizes",
+  "judge_r1": {
+    "model": "Agent sonnet",
+    "commit": "1a203e28",
+    "score": 78,
+    "verdict": "PASS",
+    "blocking": [
+      "B1"
+    ]
+  }
 }

@@ -43,7 +43,8 @@ The extrapolations are labelled as such. The method is under **S2b–S2e outline
      a shape failure implies a shape class (unexported `onboardingShapeClass`); shape ok with a proof failure
      implies a proof class (`onboardingProofClass`); then identity before conflict. This is the design §4 order:
      shape, then proof, then policy/identity, then conflict.
-   - 28 inline rows: one per class, success for both kinds, and 8 multi-fault precedence rows.
+   - 28 inline rows: 21 single-class and success rows, and 7 multi-fault precedence rows (rows 22–28; the
+     planner first wrote 8, judge N2). Amendment E1 adds 10 adjacent-pair rows in S2a1b.
    - Go never decides precedence. `onboardingJudgement` (a `map[string]error`) records **every** failing check
      independently, and `verdict(kind)` calls the mirror `OnboardingActionRefusal(facts)` to pick the class. The
      S1 pattern (production sets facts, the mirror picks) is kept, with the stronger property that every shape
@@ -273,7 +274,8 @@ in the same commit. The estimates come from a line-by-line attribution of the tr
   - `Validate`, and `shape(j)` with every check independent.
   - The string-leaf walk, including **explicit dereference** of the intent pointers. The existing `stringLeaves`
     does not descend through pointers; the trial found this.
-  - Checks for schema, strings (NUL / invalid UTF-8 / control characters in any leaf), id, kind, intent presence,
+  - Checks for schema, strings (NUL / invalid UTF-8 in any leaf; the trial does not check other control characters, judge N2 —
+    amendment E4), id, kind, intent presence,
     review non-empty, and canonical size.
 - **Witnesses** (`TestOnboardingProof/envelope`):
   - Each row asserts the **class** via `errors.As(*OnboardingRefusalError)`, not just an error. The rows cover
@@ -772,6 +774,77 @@ own base and scratch-trials its first checkpoint.
   - Inert-fixture end-to-end through the routes.
 
 S2 total ≈ 1,383 + 1,230 + 1,030 + 860 + 820 ≈ **5,320**.
+
+## Judge r1 findings and amendments E1–E6 (controller, iteration 528)
+
+The judge was Agent `sonnet` in its own slot at `1a203e28`. It scored the plan **PASS 78** with one blocking
+finding (B1). Its premises table re-measured 17 rows, and all 17 matched. Its logs are under
+`~/.ailang/state/world-iter528/judge-scratch/`. The amendments below use the judge's proposed text. The controller
+reproduced B1 first-party before writing them.
+
+**B1 reproduction (controller).** Scratch copy of the trial at `~/.ailang/state/world-iter528/ctl-scratch/T`, run
+from `design_docs/` with pinned `v1.0.0-rc.5`. The control reads `3 exported functions: 3 verified`. With the
+schema conjunct rewritten to `(schemaOk || result == "schema" || true)`, the reading is unchanged:
+`3 exported functions: 3 verified`, and `go test -run '^TestOnboardingDerivationLaws$' ./host/store` is `ok`. The
+file was restored and is byte-identical (`cmp`). The judge's T2–T5 (`|| true` on the conflict, identity,
+shape-class and proof-class conjuncts) survive the same way (`judge-scratch/mine-T.out`). Z3 proves a weaker
+contract just as happily, and the ensures-names probe only checks that names are present.
+
+**E1 (binds S2a1; B1 + N0). S2a1 splits into S2a1a and S2a1b. They land as two commits in one PR and one merge.**
+S2a1 was 211 lines. Adding B1's probe and N0's ten rows takes it to about 235, over the plan's own 225 trigger.
+- **S2a1a** is the trial's S2a1 unchanged: 211 lines. It never lands on `dev` without S2a1b.
+- **S2a1b** (about 30 lines):
+  - **(a) Ensures golden.** `TestOnboardingDerivationLaws` strips comment lines and collapses whitespace in the
+    `ensures { … }` text of `onboardingActionRefusal`. It compares the sha256 of the result with a pinned constant,
+    so any edit to the contract needs a deliberate constant update in the same diff. It also fails on any
+    standalone `true` token in the ensures code lines (the unmutated text has 0), and asserts exactly 6 top-level
+    conjuncts.
+  - **(b) Ten adjacent-pair precedence rows** in the sketch, one per pair the judge found unwitnessed:
+    strings/id, id/kind, kind/binding, binding/paths, artifact/intent, intent/review, review/size,
+    digest/lifetime, lifetime/approver, assertion/counter. Each row breaks exactly the two named facts and
+    expects the earlier class.
+  - **(c) Counts move.** `minRows` goes from 28 to **38**, and Leg 2j `rows` from 28 to **38** (exact names
+    25 + 38 = **63**). The L7 row and the Leg 2j sentinel use the new numbers.
+  - **(d) Mutants.** T1–T5 are killed by (a). The ten adjacent swaps in both the Go mirror (GS) and the sketch
+    body (KS) are killed by (b). L6b now has two independent killers. Record the kill control: proof 9 PASS,
+    laws 1 PASS, `verify` 3/3, `test` 66/66 once the rows land.
+- If S2a1b measures over 60 lines, stop and report. It must not absorb S2a2 work.
+
+**E2 (binds S2a4; N1). S2a4 is cut into S2a4a and S2a4b before it starts, not "if it reaches 225".** The three rows
+below add about 6–8 lines to 218, which takes it to 224–226.
+- **S2a4a** covers binding, paths and artifact plus their envelope rows (~95), plus the row "destination `/`
+  refuses `paths`", which kills X1.
+- **S2a4b** covers the intent rules plus the intent family and survivor rows (~123). It adds two rows:
+  - "untagged toolchain that sorts above its predecessor (for example `zz-go1.26.6`)" refuses on the tag check,
+    which kills X13;
+  - "decode at exactly 131,072 canonical bytes is accepted" kills X17. If the decode machinery is not yet
+    present at S2a4b, this row moves to S2a5 instead.
+- The judge confirmed in its `T3` tree that all three rows kill their mutants.
+
+**E3 (binds the runner for every S2a fire; N3). Named legs assert the family subtests due at each checkpoint, not
+only the top-level `TestOnboardingProof`.** The next fire's re-pinned `outside-s2.sh` makes `gate` for
+`named-s2aN` also require `^    --- PASS: TestOnboardingProof/<family>` for every family due by N:
+- envelope from S2a2;
+- intent from S2a4b;
+- decode from S2a5;
+- confirm from S2a6;
+- crosskind and binding from S2a7;
+- recheck and silent at S2a8.
+
+Run it once on the trial (rc 0) and once on the base tree (rc 3) before the first use. Record both readings.
+
+**E4 (binds S2a3 and the `pure-approval` leg; N2).**
+- **(a)** The S2a3 strings check gains a control-character refusal (any rune below 0x20, and 0x7F) with its own row, or the prose says "NUL and invalid UTF-8" only. The executor picks one and records
+  it. Adding the check is preferred, because review text is shown to an operator.
+- **(b)** `pure-approval`'s effectful-import grep adds `"math/rand/v2"` and `context.`. Re-run its sentinel.
+
+**E5 (sizing).** S2a's estimate moves from 1,383 to about 1,426 (+~35 S2a1b, +~8 S2a4). The sprint cap stays
+**1,500**. The margin is now 74 lines (4.9%). A further overrun is a stop-and-report, and the controller re-cuts.
+
+**E6 (non-blocking, filed rather than planned).**
+- **N4:** `host/approval`'s `gitRef`, `gitOID`, `gitRemote` and `agentModel` regexes duplicate the preset
+  decoder's and have no drift test. This joins row 307's hygiene list. `PRESET_ID` matches V4.
+- **N5:** CLAUDE.md's stale `v0.64.1` pin sentence is a fleet/attended fix. It is not edited in a product sprint.
 
 ## Executor notes
 
