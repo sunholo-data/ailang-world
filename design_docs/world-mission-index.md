@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 527 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1e LANDED (PR #990): the QUICKSTART preview block run verbatim, E15's go.mod line fixes and a ... |
 | 526 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1d LANDED (PR #988): the pinned toolchain, marker, version and output-cap checks (`previewRead... |
 | 525 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1c LANDED (PR #986): the `profile preview` command and its argument shape (dispatch/help, `run... |
 | 524 | 2026-12-12 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1b LANDED (PR #984): the shared seam (`proposalBytes`, `assembleProposal`, `goResolved`) and t... |
