@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 528 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2 sprint plan LANDED (PR #992): S2a (codec, proof and law) planned and trialled in 8 checkpoin... |
 | 527 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1e LANDED (PR #990): the QUICKSTART preview block run verbatim, E15's go.mod line fixes and a ... |
 | 526 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1d LANDED (PR #988): the pinned toolchain, marker, version and output-cap checks (`previewRead... |
 | 525 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S1c LANDED (PR #986): the `profile preview` command and its argument shape (dispatch/help, `run... |
