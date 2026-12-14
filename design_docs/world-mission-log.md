@@ -9,95 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 513 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` E33 re-size + S2d1 LANDED (PR #961): witness-complete trials measure S2d–S2h at 1,504 lines (S2d splits, S2f named as the 1,500 stop); S2d1 hands the archived tool binary to the messages runner with no PATH fallback; judges sonnet r1 PASS 86 → r2 PASS 88, 0 blocking [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) did E33 and began S2d.
-- E33 was the re-size owed before S2d. It found that the rest of the sprint is about 70% larger than planned.
-- S2d1 makes the `ailang-messages` transport run only the daemon's archived, verified tool binary. It no longer runs whatever `ailang` is on PATH.
-- Content reads still refuse at the S1 preflight. Nothing is live until an attended daemon restart.
-
-**Pick:** row 273 Phase 3, E33 then S2d. That was 512's **Next**.
-- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
-- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
-- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
-  - Directives: #845 had 0 allowlisted comments of 28 (watermark absent, so the whole issue was read).
-  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
-  - No rotation was due (#845 was created 2026-12-07), so there was no external-issue sweep.
-- **Gate 1:** local dev `271f3e5b` was 5 behind origin `97048b45` (512's record merge), so state was read from origin. No open PRs. All 14 skill files (resolved symlink and pin) match origin.
-  - **Dev CI on `97048b45` was red on arrival:** 3/4 (run 48674395247).
-  - The race gate failed `cmd/ailang-worldd` `TestOperatorRunnerProcessHandoff/after-kill` at `operator_runner_process_test.go:382`: `write |1: broken pipe`. The second runner child was gone before it was asked for `runner-lock`.
-  - `97048b45` is a docs-only record merge, and its parent `49f81364` was 4/4. This test has no prior record in the charter or log, so this is instance 1.
-  - `rerun --failed` gave **4/4 at attempt 2**.
-  - Diagnostic gap: `ask` reports an encode failure without the child's stderr.
-- **Already-landed check:** no S2d commit on origin/dev. **Orphan traces:** none; all eight slots were clean.
-
-**Routing evidence:** base=`97048b453eca84a87fb04411993ad568a8859a4e`@2026-12-11T02:09:40Z (Gate 1 = Gate 3 snap at 02:11:46Z); Gate 3b target `4a05dcc9e2fc8c85f4fa7c435a6122b360d447bb`@2026-12-11T03:18:58Z (this iteration's own merge).
-- **Resolver (driver env):** planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (derive-planner-lane agrees); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer (the doc and plan exist).
-- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1`, detached at `97048b45`.
-  - Probe rc 0. Directive `/tmp/codex_planner_directive_iter513.txt` (delivery asserted, stdin closed).
-  - rc 0 in about 23 minutes (02:12:52Z → 02:35:53Z), **220,161 tok**, `STATUS: COMPLETE`.
-- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter513-row273-s2d1` at `1483d4d9`.
-  - Directive `/tmp/codex_directive_iter513_s2d1.txt`.
-  - rc 0 in about 6 minutes (02:38:20Z → 02:44:12Z), **107,208 tok**, `STATUS: COMPLETE`.
-  - The snapshot `.snap/S2d1` matched the tree and its manifest by sha256. It was archived to `~/.ailang/state/world-iter513/snap-S2d1`.
-- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `fa6bb189`: 52,741 tok, 7 tool calls, 179 s, **PASS 86**, 0 blocking.
-- **Evaluator r2:** Agent `sonnet`, fresh, slot `judge-2` at `b311e467`: 51,458 tok, 9 tool calls, 218 s, **PASS 88**, 0 blocking.
-- Generator ≠ judge holds in both rounds (codex planner and executor, Anthropic judges). Round 2 exists because two controller commits needed an independent reader.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` (220,161 tok) · executor `codex:gpt-6.2-sol` (107,208 tok) · evaluator Agent `sonnet` (52,741 + 51,458 tok).
-- **Metered:** $0.
-- **Operator's standing request met:** the planner and executor ran on their routing-table lanes. Both are `provider:model` roles, so they used the codex recipe rather than the Agent tool. Both evaluator rounds were spawned with the Agent tool. No role failed to spawn.
-
-**What landed (PR #961; merge `4a05dcc9`):**
-- **`d12b8cf4` (planner, plan) — E33 result.**
-  - The planner wrote cumulative scratch trials of S2d–S2h, each carrying its assigned witness rows. Every trial compiled and its named tests passed.
-  - Measured by numstat: S2d 345, S2e 321, S2f 274, S2g 396, S2h 168. That is 1,504 remaining and 2,120 for the sprint (2,348 with a 10%/4-line margin).
-  - Proposed splits: S2d1/S2d2 173/198, S2e 222/129, S2f 122/152, S2g 182/224.
-  - The controller re-measured every total and S2d1 with its own overlay walk and got the same numbers.
-  - The 56 trial files are archived at `~/.ailang/state/world-iter513/e33/trials`.
-- **`1483d4d9` (controller) — amendment E34.**
-  - S2d runs as S2d1 then S2d2, allocated 191 and 218.
-  - The 1,500 cap stands. **S2f is the named stop**: S2f1 reaches 1,547 by allocation, and S2f2 reaches 1,612 on measured numstat.
-  - Before any S2f run, the controller amends, with a judge, to choose between (i) re-baselining the cap, as row 291 did with C10/E10, and (ii) moving S2h into S3.
-- **`98cb7056` (executor) — S2d1.**
-  - `host/daemon/connectors.go` hands `workspace.bin`, made absolute, to the gateway through `SetMessagesBinary`. The gateway captures it beside the runner under its mutex.
-  - `MessagesRunner` takes the binary as its own parameter. `defaultMessagesRunner` runs exactly that binary through `toolprobe.OutputEnv`, and `exec.LookPath("ailang")` is gone.
-  - Runner errors and undecodable `list_inboxes` output return `MessagesStoreUnavailable` with no diagnostic text. The E12 comment is in place.
-  - New tests: `TestDaemonMessagesUsesPinnedToolBinary`, and `TestMessagesRunnerBindsProbeLimits` (S2d1 half, with a PATH stand-in that must never run). `TestAilangMessagesSecretRedaction` now checks five failure shapes with the whole diagnostic absent.
-- **`fa6bb189` (controller fix).** My directive restated S2d's original `MessagesStoreUnavailable` for a missing or relative binary and missed that E26 had replaced it with E21's distinct error. The executor followed the directive and flagged the conflict under DEVIATIONS. The fix returns `MessagesBinaryUnavailable` (no store text, one log line with no path). The E26 revert mutant is now sole-killed by `TestMessagesRunnerBindsProbeLimits`.
-- **`b311e467` (controller test, judge r1 NB1).** It adds an `empty` workspace row: `filepath.Abs("")` is the CWD, so without the daemon's non-empty guard the gateway would accept a directory. I reproduced the survivor on the old test (PASS under the mutant), and the new row kills it.
-- **`19bc04ee` (controller, plan) — S2d1 result and E35.** E35 lists the S2d2 obligations: a `-race` witness of the binary read under the lock, and a non-zero-exit-with-valid-JSON row. S2e/S2f pin which tools pass `json.Valid`.
-- Size: **233** own changed lines against the 250 cap (`git diff --numstat 1483d4d9 b311e467`; allocation 191, trial 173). The sprint total is **849** of 1,500.
-
-**Judges (sonnet).**
-- **r1 PASS 86 on `fa6bb189`:** 21 mutants. Four survivors: the empty-binary guard (NB1, fixed), the binary read outside the lock, the default runner dropping its error, and `json.Valid` on all tools (unreachable while S1 refuses content).
-- **r2 PASS 88 on `b311e467`:** 18 compiling mutants. It confirmed NB1 closed by the `empty` row and found no pre-existing assertion weakened (the `MessagesNeverAcks` helper is stricter). A new low-severity survivor is the nil-workspace guard, which production never exercises.
-
-**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter513/run-scratch/outside-s2.sh`: 512's, re-pinned to base `97048b45`, plus a `named-s2d1` leg; isolated state per leg):
-- **Base `97048b45`** (pristine `base-1`): named-base 55, connector 203, toolprobe 0 (no test files), connector-consumers 7, daemon 1,484/10 skip (434 s), broker 1,528/22 skip (277 s); compile and vet rc 0.
-- **Candidate `b311e467`:** named-base 60, named-s2d1 117, named-s2d-daemon 4, connector 212, race-connector 212, connector-consumers 7, projection 160, toolprobe 0, daemon 1,488/10 skip (629 s); compile, vet, vet-linux, fmt and census-scan rc 0.
-- A first candidate run on `fa6bb189` was stopped during its daemon leg because I edited the tree under it. Its reading is void, and the run above replaces it.
-- Not run: `broker`, which E34 moves to S2d2's fence because S2d1 does not touch `host/toolprobe`.
-
-**Gate 3b:** PR #961 CI on head `19bc04ee` was **4/4 at attempt 1** (race 149705956502, host 149705956432, real-binary 149705956295, verify 149705955985). It was `MERGEABLE CLEAN` with base still `97048b45`, so I merged with `--match-head-commit`, giving `4a05dcc9`. `git diff --stat 19bc04ee 4a05dcc9` is empty. A run was confirmed to exist for the merge SHA before polling. **Dev CI on `4a05dcc9`:** **4/4 green at attempt 1** (run 48704838118; jobs race 149713274827, real-binary 149713274922, host 149713274549, verify 149713275122) → **LANDED**.
-
-**Ruled out:**
-- Running S2d whole at 345 lines. It is over the 250 checkpoint cap, so E34 splits it.
-- Re-baselining the 1,500 cap now. Nothing crosses it before S2f, and the choice between re-baselining and moving S2h to S3 is better made with S2e's measured lines in hand.
-- Running E33 in parallel with the S2d executor. E33 said "before", and the re-size changed S2d's shape.
-- Fixing the read-outside-the-lock survivor in S2d1. It needs a concurrency witness, and S2d2 rewrites the runner path anyway. It is E35(a).
-
-**Frictions:**
-1. **My directive contradicted a binding amendment.** I wrote S2d1's error type from S2d's body text and the trial's departure from it, without re-reading E21/E26. The executor obeyed the directive over the amendment and said so. Directives for a heavily amended plan should quote the amendments that touch the checkpoint, grepped by checkpoint name, rather than paraphrase the body.
-2. **I edited the executor tree while my own outside run was using it** (the NB1 test row during the daemon leg). I stopped it and re-ran everything on the final commit. Controller edits wait for in-flight legs, or go in a separate slot.
-3. **A `sed '1a …'` (BSD syntax) produced an EMPTY poller script.** Bash ran it, exited 0 and printed nothing: a "completed rc=0" for a poll that never polled. I caught it because the log had no `SETTLED`/`TIMEOUT` line. Pollers are written whole, and the verdict line must name its subject.
-4. The planner's 220k tokens over 23 minutes were the cost of witness-complete trials. The previous trials (iteration 508) under-sized S2c by 73%, which is what made E33 necessary.
-
-**Process fix:** none in the shared skill. Frictions 1–3 are controller habits, and 3 is already covered by standing rule 7 (assert the artifact).
-
-**Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
-
-**Next:** row 273 Phase 3 **S2d2 executor run** (codex; bounded toolprobe capture, probe parameters, chunk writer, stderr bound, exact stdout boundary, plus the E35(a)/(b) witnesses; allocated 218, cap 250), then S2e1/S2e2, then the **S2f cap amendment** (E34(b): re-baseline or move S2h to S3, with a judge) before any S2f run. Real-store fixture captures come before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d), and the new `TestOperatorRunnerProcessHandoff/after-kill` flake is at instance 1 (no row yet). S1 and S2 go live only with an attended daemon restart.
-
 ## 514 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2d2 LANDED (PR #963): the messages transport captures at most 4 MiB of stdout and 4 KiB of internal stderr, with a typed cap refusal and diagnostic-free store errors; judge sonnet PASS 76, 0 blocking; E36 binds the default-runner overflow witness to S2e2 [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) finished S2d.
@@ -1767,5 +1678,99 @@ Base legs on `a462d3cc` were all rc 0, `named-s2a4a` included (that leg runs `Te
 
 **Next:** row 269 Phase 2a **S2a4b executor run**: the intent rules (`gitRef`, `gitOID`, `gitRemote`, `agentModel`, the per-kind `check` methods) with the intent family and survivor rows (≈123 lines), plus E2's two rows, E9(b)'s four kind rows and E11's four rows. Runner leg `named-s2a4b` (adds the `intent` family).
 - Then S2a5–S2a8, then plan S2b.
+- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
+- Row 308 (the sweep batch) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 533 — 2026-12-14 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a4b LANDED (PR #1004): the intent rules and the `TestOnboardingProof/intent` family, plus E2's untagged-toolchain row, E9(b)'s four kind rows, E11's witness rows and the controller's E12 correction of E11(c); 137 lines; judge `pi:openrouter/minimax/minimax-m3` r1 PASS 96, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2a now refuses an onboarding action whose profile or preset intent is malformed: a project or preset name that does not name its target, a root that climbs out of the checkout, unordered or untagged toolchains, malformed Git facts, an unknown agent or mode, or a profile pin without its health facts. S2a is at 884 of its 1,500-line cap. S2a5 (strict decode, digest and message) is next.
+
+**Pick:** row 269 Phase 2a S2a4b + E2's X13 row + E9(b) + E11, which was 532's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid (134 rows).
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 had 0 allowlisted comments of 3 (its watermark file is absent, so the read covered the whole issue).
+  - Step 6a: rc 0, 0 crash notices on #1002 and #845. The same single transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–532).
+  - `mission-world` inbox: 0 unread. Two controlplane notices on the shared list: the mission Go cache is now 50 GB (49 GB at 532), and this fire's planner/executor codex lanes are degraded (probe rc 75; executor handed to `claude:claude-sonnet-5-5`, the same lane as 529–532). Both informational.
+  - Not a rotation week (rotated at 532); no sweep due.
+- **Gate 1:** local dev fast-forwarded to origin/dev = `0b67ac02` (532's record merge; untracked files only in the main checkout). No open PRs from this account.
+  - Dev CI on `0b67ac02`: 4/4 green at attempt 1 (run 49238460567; check-runs total 4, all success).
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 94 behind its origin) differs from the pin on `SKILL.md`, `gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md`, the same five files as at 530–532. The pin copy's own rule (c) says the copy equal to `origin/dev` wins, so every gate was read from the pin.
+  - **The rig rebooted between 532 and 533**: `uptime` read 1 h 06 at Gate 3 (10 days at 532). Load was 16–30 during the base legs. Nothing was lost: all mission slots were clean and every 532 branch had landed.
+- **Already-landed check:** `gitRef`, `gitOID`, `gitRemote` and `agentModel` absent from `host/approval/onboarding_action.go` at base; `git log origin/dev -i --grep S2a4b` returned only 532's record commit (which names S2a4b as next).
+- **Orphan traces:** none. Every mission slot was clean and held landed work.
+
+**Routing evidence:** base=`0b67ac02c65606a2eeb7d9745412b0ffb20acd30`@2026-12-14T10:57:56Z (Gate 1). The Gate 3 snap was identical (no drift). Gate 3b targets: PR head `460ae25d`, then this iteration's own merge `9dd6c55d`.
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`. `MISSION_OVER_RATION` was `codex` only, so the reroute target was in ration and used as printed. No designer or planner was due (design r2 quorum-reviewed at 521; plan landed at 528).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role`. Probe rc 0 (`ok`). Slot `exec-1` on `sprint/world-iter533-row269-s2a4b` at `0b67ac02`, bounded at 1,800 s.
+  - Run 1: rc 0, 253 s, 21 turns; 32 in + 71,095 cache-create + 1,008,512 cache-read + 19,059 out. `STATUS: DONE`, no git writes, `.snap/S2a4b/`.
+  - Subscription, so $0 metered.
+- **Evaluator:** `scripts/mission_pi_run.sh --model openrouter/minimax/minimax-m3`, slot `judge-1` at `460ae25d`, `--max-seconds 3600 --tool-stall-seconds 900`. Probe (bare `pi --no-tools --no-extensions`) rc 0, `stop`.
+  - The PI handshake preamble was delivered verbatim (diffed against the skill text); the judge reports `session_protocol_ack` `acked=true`.
+  - Verdict `ok`, fenced, 611 s, 143 tool executions, 0 provider errors. Tokens: 533,901 in + 9,177,216 cache-read + 66,612 out. **$0.79 metered** (NDJSON `usage.cost`).
+  - Tree restored: `git status --porcelain` shows only `.judge/`.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,098,698 · evaluator `pi:openrouter/minimax/minimax-m3` 9,777,729.
+- **Metered:** $0.79 of the $5 budget.
+- **Operator's standing request met:** the request asked for the roles to be spawned exactly as the skill's routing table specifies. The resolver answered `recipe <provider:model>` for the executor and `reroute <provider:model>` for the evaluator, and the routing table says the Agent tool is not a valid path for a `provider:model` lane. So each role ran through its own lane's recipe, not the Agent tool. The independent evaluator ran: generator `claude-sonnet-5-5` (Anthropic), judge `minimax-m3` (MiniMax), a different model and vendor. No designer or planner was due, and no role failed to spawn.
+
+**What landed (PR #1004; commit `460ae25d`, 136 added, 1 removed, 2 files):**
+- **S2a4b (plan §S2a4, the half E2 cut):** `host/approval/onboarding_action.go` (+51/−1, pure):
+  - the regexes `gitRef`, `gitOID` (40 or 64 hex), `gitRemote` and `agentModel`;
+  - `OnboardingProfileIntent.check`: the project matches the exec grammar and names the `.proposed.json` target; the root is relative, clean, and neither `..` nor `../…`; 1–8 toolchains, each `sha256:`-tagged and strictly above its predecessor;
+  - `OnboardingPresetIntent.check`: the checkout equals the action's; the name is not `se-tools`, is at most 51 bytes, matches the grammar and names the `.json` target; base, base OID, remote and remote URL; agent in {codex, agy, claude}, a model, mode in {headless, interactive}; a profile pin needs se-tools, its sha, `health_started_at` and `health_build`, and with no profile no pin field may be set;
+  - `shape` calls the check of the intent the action carries through a `switch` (profile first), recording into `intent`; the law still picks the class.
+  - No new exported function, so `semantic-laws.json` is unchanged and the lawratchet stays green.
+- `host/approval/onboarding_action_test.go` (+85): `t.Run("intent", obIntent)` with the plan's 11 profile and 20 preset rows and its three accepted controls (8 toolchains under a sub-directory root; claude interactive with a 64-hex base OID and no profile; a 51-byte name); the amendment rows in `obEnvelope`.
+- **Executor decision, judge-confirmed:** the dispatch is a `switch`, not two `if`s. With two `if`s, "both intents" alone no longer kills E23 (the preset check also fails on the profile target and masks the dropped exclusivity rule). The judge reproduced this (its F4); E23 is still killed by "no intent" in either form.
+- **E12, a controller decision recorded in the directive:** E11(c) asked for a 255-byte target to be accepted. That is impossible once the intent rules land: `episodePattern` caps a project at 64 bytes (`host/approval/request.go:93`). The rows are "a 256-byte target" → `paths` and "a 255-byte target passes paths" → `intent`. The plan's own earlier lesson (iteration 527: read amendment rows against the code before handing them on) caught it before the run.
+- **E9(b), a controller decision:** the four kind rows are `Validate` rows, not sketch rows, so `minRows` and Leg 2j stay at 66 names.
+- E2's decode-boundary row (X17) moves to S2a5, as E2 provides.
+- The controller checked `.snap/S2a4b/` against the tree with `cmp` (2 of 2) and committed from the tree.
+- Runner re-pinned at `~/.ailang/state/world-iter533/run-scratch/outside-s2.sh` (sha256 `722cd424…`): only `BASE_SHA` (`0b67ac02`) and `S` changed from 532's `abe38623…`.
+
+**Executor mutants:** the plan's E23–E36 (E27a and E35 included), the toolchain lower bound, descending order, mode, the remote-URL tag, the dispatch removed, X13, the four E9(b) `kindOK` variants, E11(a)(b)(d), the three E12 bound mutants, the four accepted-control breakers and P18: all killed. N0 (`|| false` on the toolchain-count clause) survived, as the null control must.
+
+**Controller reproduction** (`ctl-scratch/repro.sh` on a copy of `460ae25d`; control rc 0, every file restored by `cmp`): `{0,254}` → `*` / `{0,255}` killed by "a 256-byte target" (`class "intent", want "paths"`); → `{0,253}` killed by "a 255-byte target passes paths"; X13 killed by its row (`class "", want "intent"`); E36 killed by "short base OID"; the four E9(b) variants each killed by their named row; N0 rc 0.
+
+**Judge r1 (`pi:openrouter/minimax/minimax-m3`, `460ae25d`): PASS 96, 0 blocking.** Fidelity 25, gates 14, mutation 28, size/census 15, honesty 14.
+- **What it re-ran:** every directive gate, including `TestOnboardingProof` with both families and the whole of `host/approval`. It reported `verify_ail.sh` rc 1 in its sandbox, and rc 1 at base too (`Observatory:` lines before the JSON). The controller's `verify_ail` leg was rc 0 at both the head and the base with an isolated `AILANG_STATE_DIR`, so that reading is the sandbox's environment (the same as at 531 and 532).
+- **Mutants:** its own walk of every changed production line plus the plan's set. It re-derived every executor verdict and confirmed the E12 correction and the E9(b) placement.
+- **Non-blocking survivors, checked by the controller** (same harness):
+  - F1: `gitRef` without `-` in its class survives. No row uses a dashed base, and the shipped code ACCEPTS `feature/x-y`.
+  - F2: `gitRemote` `{1,64}` → `+` survives. No row sets a remote over 64 bytes.
+  - F5 is **refuted**: `agentModel` without `-` is killed by the accepted control's `claude-opus-5-5` model (`:284`). The judge named "model with a space" as the killing row; it is not.
+  - The judge's proposed rows "base with a dash" → `intent` and "model with a dash" → `intent` would each assert the mutant's behaviour. **Amendment E13** binds the shipped behaviour to S2a5: an accepted dashed base, and a 65-byte remote → `intent` with an accepted 64-byte control.
+
+**Controller legs outside the sandbox** on `460ae25d` (load 10–18), all rc 0:
+- named-s2a4b with families `[envelope intent]` (rc 3 at base, where the intent family is absent: the leg discriminates), `-laws`, v4-parity (20 + 34), lawratchet, semantic-share, verify_ail;
+- pure-approval, no-mint-judge, no-exec-site, context-roots, broker-guard (41);
+- fmt, vet, vet-linux, compile;
+- the whole of `host/approval`, `host/store` and `host/verifygate` (196 s).
+
+Base legs on `0b67ac02` were all rc 0 except the expected `FAMILIES named-s2a4b` rc 3.
+
+**Gate 3b:**
+- Keyword scan: 0 hits on the title, body and commit (positive control 1). Secret scan clean on the title, body, commit and diff (`verdict=clean hits=0 control=ok`).
+- PR #1004 CI run 49274676501 on head `460ae25d`: **4/4 green at attempt 1**. `mergeable` MERGEABLE / CLEAN.
+- Merged with `--match-head-commit 460ae25d…` → merge `9dd6c55d9476fa01881a79166e53da45c635e06f`.
+
+**Dev CI on the merge:** run 49277244912 (push, `9dd6c55d`): **4/4 green at attempt 1** → LANDED.
+
+**Ruled out:**
+- **A second judge round for F1 and F2.** Neither is a wrong refusal or acceptance, and the rows that pin them are small and named (E13 at S2a5).
+- **Treating the judge's `verify_ail` rc 1 as a red.** The controller's isolated-state leg was rc 0 at head and base.
+- **E11(c) as written** ("a 255-byte target → `""`"). It is unsatisfiable once the intent rules land; E12 replaces it.
+
+**Frictions:**
+1. **The controller's own mutant harness produced four vacuous kills.** The scratch E9(b) mutants need `import "strings"` in `onboarding_law.go`, and the guard `'"strings"' not in s` skipped the import, because the file already contains `"strings"` as a class name. All four "killed" with rc 1 from `undefined: strings`. Caught because no failing row printed (rule (e): a paired reading that disagrees with a single reading means suspect the instrument). Re-run with the import: four genuine kills. One instance; no rule change, since the existing read-the-failing-line discipline caught it.
+2. **The judge again proposed rows that would pin their own mutant** (2 of 3 here; 1 at 532), and it named a wrong killing row for F5. Reproducing before acting caught both. This is the second instance in two iterations. The existing "reproduce a judge's finding before acting on it" rule covers it, and the directive already carried the "state the class under the SHIPPED code" sentence that 532's friction prompted. The judge did not follow it; note it for a third instance.
+
+**Process fix:** none. E13 binds S2a5.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (531 S2a3, 532 S2a4a, 533 S2a4b) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (window 514–533; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S2a5 executor run**: strict decode, digest and message (≈162 lines), plus E2's X17 row ("decode at exactly 131,072 canonical bytes is accepted") and E13's three rows. Runner leg `named-s2a5` (adds the `decode` family).
+- Then S2a6–S2a8, then plan S2b.
 - Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
 - Row 308 (the sweep batch) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
