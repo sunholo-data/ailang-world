@@ -1086,3 +1086,63 @@ own row (`:391` 131,073 bytes refused `(size)`; `:341` profile-activate wrapped;
 UTF-8 (R1) or the cap after NUL (R2) survives, because only the reported cause changes. The judge's rows: "invalid UTF-8 before
 a NUL" (`"\xff\x00"` in review → `ErrOperatorUTF8`), and "over the cap and invalid UTF-8" (131,073 × `0xff` →
 `ErrOnboardingDecode` and not `ErrOperatorUTF8`). W4 and D3b change only a cause or a message.
+
+## S2a6 execution findings and amendment E15 (controller, iteration 535)
+
+S2a6 + E14 was built by the executor `claude:claude-sonnet-5-5` in one run (297 s) and judged once by Agent `opus` (fresh
+context, resolver `reroute opus generator-equals-judge`; codex and openrouter were over ration this fire) in its own slot at
+`c400667b`: **PASS 93, 0 blocking**. Landed S2a6: 236 lines (cap 250). S2a total after S2a6: 1,295 of 1,500.
+
+**Two inputs changed under the plan this fire.**
+- **The pinned AILANG is v1.0.0** (`104720cf`, PR #1008). The run contract's `v1.0.0-rc.5` lines are stale; the S2a6
+  executor, judge and runner used `$HOME/.pinned-ailang/v1.0.0/ailang`. Base legs at `104720cf` were all rc 0 on v1.0.0
+  (FAMILIES `named-s2a6` rc 3, as it must be before the confirm family exists). Later directives use v1.0.0.
+- **`$S` no longer exists.** The driver's per-iteration state pruning (`_mc_prune_iter_state`: keep the newest 2
+  `world-iter*` dirs plus anything modified within 24 h) deleted `world-iter528/plan-scratch`, so the trial tree,
+  `trial-s2a.patch`, `tools/mutants.py` and `tools/attribute.py` are gone. The plan named the trial reference-only, and
+  S2a6 was built from this plan's spec and the shipped V4 operator law (`operator_signed.go`). The runner survives as each
+  fire's re-pinned copy (`world-iter535/run-scratch/outside-s2.sh`, sha256 `ab52ae76…`, only `BASE_SHA`, `S` and `PIN`
+  changed from 534's). Fleet ticket `prune:iter-state-deletes-live-plan-scratch` (charter row 309).
+
+**As built.** `ConfirmOnboardingAction` mirrors `ConfirmOperatorAction` over the onboarding message, passkeys only, but every
+check (format, admission, digest, lifetime, approver, assertion W1–W14) records a fact and `OnboardingActionRefusal` picks the
+class (Plan decision 2, E8 N3). The only early return is the nil-passkey branch, which skips the assertion steps after P3w has
+already recorded `approver`. W15 and the accessors are S2a7's.
+
+**Executor deviations, each ruled on by the judge (all accepted).**
+- "Stored bytes differ" is refused as **admission**, not digest: `Admit` refuses `StoredDigest != BytesDigest` as
+  `RefuseDigestMismatch`, which is P1 in the V4 law and in Plan decision 6. This plan's S2a6 witness list mislabelled the
+  row. The digest class is witnessed twice ("the row's digest is another action's", "the row stores other bytes").
+- "No passkey" is refused as **approver** (P3w), as this plan's own approver list says ("no enrolled passkey"). All seven
+  assertion rows are present.
+- The lifetime cause reuses `ErrOperatorLifetime` (nit, row 307). The accepted control uses `t.Errorf`.
+
+**Judge survivors, reproduced by the controller** (`ctl-scratch/repro.sh` on `git archive c400667b`: control rc 0; each mutant
+rc 0 against the shipped rows; N1 survives in both phases; the test file restored by `cmp`):
+- L-neq, `ExpiresAt-CreatedAt != 600`: nothing accepts a lifetime below 600 s.
+- H-exp-created600, the message hash bound to `CreatedAt+600` instead of the row's expiry: same gap.
+- A-nowCreated, `checkApprover` judged at `CreatedAt` instead of now.
+- V-verdict-kind, `j.verdict(OnboardingProfilePropose)`: a `profile-activate` action whose digest and assertion are its own
+  is then **accepted**. Nothing in the confirm family carries an invalid kind.
+
+With the judge's proposed rows added to the same copy, the control stays rc 0 and each mutant fails on its own row
+(`:134` "a 300 s lifetime" for L-neq and H-exp-created600; `:139` "enrolled at now"; `:149` "a profile-activate action",
+accepted).
+
+**E15 (binds S2a7; ≈20 lines, confirm family).**
+- **(a)** "a 300 s lifetime" is accepted: `resign(t, &in, obCreated+300)`, then Confirm returns a proof and a nil error.
+  Kills L-neq and H-exp-created600.
+- **(b)** "enrolled at now" is accepted: `in.Approver.EnrolledAt = obNow`. Kills A-nowCreated.
+- **(c)** "a profile-activate action" is refused as `kind`: `bad := obAction(kind); bad.Kind = "profile-activate"`, its
+  canonical digest `bd` as `StoredDigest` and `BytesDigest`, and an assertion over
+  `OnboardingActionMessageHash(bd, obC, obExp)`. Kills V-verdict-kind.
+- **(d)** The same construction with `bad.Schema = "world/onboarding-action/v0"`, refused as `schema`. The judge verified it
+  kills SH-off (P18, which this plan already moves to S2a7); it is the single-fault complement of the planned
+  "precedence: shape before admission" row.
+- The S2a7 directive names these mutants and requires each to be killed by its row.
+
+**To row 307 (hygiene), not planned:** the nil-passkey branch records no fact, so its safety rests on the shared P3w (with
+`checkApprover` off, "no enrolled passkey" panics at `bytes.Clone` instead of refusing; fix:
+`j.fail("assertion", "%w", ErrApproverNotPasskey)` in that branch, equivalent under the law); the two digest rows pass
+`want nil` (assert `&BindingError{Field: "digest"}` via `errors.As`); `ErrOperatorLifetime` ties the onboarding cause text to
+the V4 lifetime; Plan decision 3's "as a decode refusal" for profile-activate contradicts E14(b).
