@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
@@ -76,9 +77,9 @@ func TestOnboardingDerivationLaws(t *testing.T) {
 		t.Errorf("golden check failed: onboardingActionRefusal's contract hashes to %s, want %s", got, contractGolden)
 	}
 	// strings.Fields collapses whitespace inside a literal, so the golden cannot see one change: none may have any.
-	lits := regexp.MustCompile(`"[^"]*"`).FindAllString(contract, -1)
+	lits := regexp.MustCompile(`"(?:[^"\\]|\\.)*"`).FindAllString(contract, -1)
 	for _, l := range lits {
-		if strings.ContainsAny(l, " \t\r\n") {
+		if strings.IndexFunc(l, unicode.IsSpace) >= 0 {
 			t.Errorf("literal-whitespace check failed: the contract window has the string literal %s with whitespace", l)
 		}
 	}

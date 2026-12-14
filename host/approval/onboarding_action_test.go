@@ -4,6 +4,7 @@ package approval_test
 // one family to TestOnboardingProof; S2a2 pins the canonical bytes of both kinds.
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -30,6 +31,34 @@ func obAction(kind string) approval.OnboardingAction {
 	a.Target = "fx-new.proposed.json"
 	a.Profile = &approval.OnboardingProfileIntent{Project: "fx-new", Root: ".", Toolchains: []string{obSHA("5"), obSHA("6")}}
 	return a
+}
+
+type obEdit = func(*approval.OnboardingAction)
+
+// obClass is the law's class of a refusal, "" when there is none.
+func obClass(t *testing.T, err error) string {
+	t.Helper()
+	var re *approval.OnboardingRefusalError
+	if err == nil {
+		return ""
+	} else if !errors.As(err, &re) {
+		t.Fatalf("an unclassed refusal: %v", err)
+	}
+	return re.Class
+}
+
+func obRows(t *testing.T, kind string, rows []struct {
+	name, class string
+	edit        obEdit
+}) {
+	t.Helper()
+	for _, r := range rows {
+		a := obAction(kind)
+		r.edit(&a)
+		if got := obClass(t, a.Validate()); got != r.class {
+			t.Errorf("%s %s: class %q, want %q (%v)", kind, r.name, got, r.class, a.Validate())
+		}
+	}
 }
 
 // TestOnboardingProof is design §5 O03 over the pure law; each checkpoint adds one family.
@@ -61,7 +90,70 @@ func obEnvelope(t *testing.T) {
 			t.Fatalf("canonical bytes (%s):\n got %s\nwant %s (%v)", g.kind, c, g.want, err)
 		}
 	}
+	// A valid preset with no profile pin: every field that may be zero is zero, and each is still written.
+	z := obAction(approval.OnboardingPresetCreate)
+	z.Preset.SeTools, z.Preset.Profile, z.Preset.ProfileSHA, z.Preset.HealthStartedAt, z.Preset.HealthBuild = false, "", "", 0, ""
+	zWant := head("preset-create") + `"destination":"/p/presets","destination_id":{"dev":1,"ino":9},"target":"fx-preset.json","artifact":"` +
+		obSHA("e") + `","preset":{"checkout":"/r/fx","name":"fx-preset","base":"main","base_oid":"` + strings.Repeat("f", 40) +
+		`","remote":"origin","remote_url":"` + obSHA("7") + `","agent":"codex","model":"","mode":"headless","se_tools":false,` +
+		`"profile":"","profile_sha":"","health_started_at":0,"health_build":""},"review":"Create preset fx-preset"}`
+	if c, err := approval.CanonicalOnboardingAction(z); err != nil || string(c) != zWant {
+		t.Fatalf("canonical bytes (zero-field preset):\n got %s\nwant %s (%v)", c, zWant, err)
+	}
+	for _, k := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
+		if a := obAction(k); a.Validate() != nil {
+			t.Errorf("valid %s fixture refused: %v", k, a.Validate())
+		}
+	}
+	if z.Validate() != nil {
+		t.Errorf("valid zero-field preset refused: %v", z.Validate())
+	}
 	if c, _ := approval.CanonicalOnboardingAction(approval.OnboardingAction{Review: "<&>"}); !strings.Contains(string(c), `"<&>"`) {
 		t.Errorf("canonical bytes escape HTML: %s", c)
+	}
+	obRows(t, approval.OnboardingProfilePropose, []struct {
+		name, class string
+		edit        obEdit
+	}{
+		{"schema v0", "schema", func(a *approval.OnboardingAction) { a.Schema = "world/onboarding-action/v0" }},
+		{"V4 schema", "schema", func(a *approval.OnboardingAction) { a.Schema = approval.OperatorActionSchema }},
+		{"NUL in review", "strings", func(a *approval.OnboardingAction) { a.Review += "\x00" }},
+		{"invalid UTF-8 in a service field", "strings", func(a *approval.OnboardingAction) { a.Service.Label = "\xff" }},
+		{"NUL in the profile intent", "strings", func(a *approval.OnboardingAction) { a.Profile.Root = "\x00" }},
+		{"ESC in review", "strings", func(a *approval.OnboardingAction) { a.Review += "\x1b" }},
+		{"CR in review", "strings", func(a *approval.OnboardingAction) { a.Review += "\r" }},
+		{"TAB in review", "strings", func(a *approval.OnboardingAction) { a.Review += "\t" }},
+		{"DEL in a service field", "strings", func(a *approval.OnboardingAction) { a.Service.Label = "dev\x7f" }},
+		{"LF in the profile intent", "strings", func(a *approval.OnboardingAction) { a.Profile.Project = "fx\nnew" }},
+		{"LF in a service field", "strings", func(a *approval.OnboardingAction) { a.Service.Label = "dev\nworld" }},
+		{"short id", "id", func(a *approval.OnboardingAction) { a.ID = "oa-short" }},
+		{"upper-case id", "id", func(a *approval.OnboardingAction) { a.ID = "oa-" + strings.Repeat("A", 32) }},
+		{"profile-activate", "kind", func(a *approval.OnboardingAction) { a.Kind = "profile-activate" }},
+		{"V4 start kind", "kind", func(a *approval.OnboardingAction) { a.Kind = "start" }},
+		{"no intent", "intent", func(a *approval.OnboardingAction) { a.Profile = nil }},
+		{"both intents", "intent", func(a *approval.OnboardingAction) { a.Preset = obAction(approval.OnboardingPresetCreate).Preset }},
+		{"empty review", "review", func(a *approval.OnboardingAction) { a.Review = "" }},
+		{"LF in review is accepted", "", func(a *approval.OnboardingAction) { a.Review = "Save profile proposal\nfx-new" }},
+		{"over 128 KiB", "size", func(a *approval.OnboardingAction) { a.Review = strings.Repeat("r", approval.MaxOnboardingActionBytes) }},
+		{"precedence: schema before kind and review", "schema", func(a *approval.OnboardingAction) { a.Schema, a.Kind, a.Review = "", "x", "" }},
+	})
+	obRows(t, approval.OnboardingPresetCreate, []struct {
+		name, class string
+		edit        obEdit
+	}{
+		{"the profile intent on a preset", "intent", func(a *approval.OnboardingAction) {
+			a.Preset, a.Profile = nil, obAction(approval.OnboardingProfilePropose).Profile
+		}},
+		{"NUL in the preset intent", "strings", func(a *approval.OnboardingAction) { a.Preset.Model = "\x00" }},
+		{"C0 control in the preset intent", "strings", func(a *approval.OnboardingAction) { a.Preset.Model = "\x01" }},
+	})
+	a := obAction(approval.OnboardingPresetCreate)
+	c, _ := approval.CanonicalOnboardingAction(a)
+	a.Review += strings.Repeat("r", approval.MaxOnboardingActionBytes-len(c))
+	if c, _ := approval.CanonicalOnboardingAction(a); len(c) != approval.MaxOnboardingActionBytes || a.Validate() != nil {
+		t.Errorf("an action of exactly %d bytes: %v", len(c), a.Validate())
+	}
+	if a.Review += "r"; obClass(t, a.Validate()) != "size" {
+		t.Errorf("an action one byte over the cap: %v", a.Validate())
 	}
 }

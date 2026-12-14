@@ -94,6 +94,7 @@
       {"go": "host/approval/decision_signed.go", "func": "DecideBySignature", "why": "verification pipeline (class A): crypto steps in a fixed order; its request-shape refusals are the bound decisionStep law"},
       {"go": "host/approval/decision_signed.go", "func": "VerifyDecisionSSHSIG", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/onboarding_action.go", "func": "CanonicalOnboardingAction", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound onboardingActionRefusal law"},
+      {"go": "host/approval/onboarding_action.go", "func": "OnboardingAction.Validate", "why": "wrapper: folds the bound onboardingActionRefusal law over the envelope shape facts, pinned row by row by TestOnboardingProof"},
       {"go": "host/approval/operator_action.go", "func": "CanonicalOperatorAction", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound operatorActionRefusal law"},
       {"go": "host/approval/operator_action.go", "func": "DecodeOperatorAction", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound operatorActionRefusal law"},
       {"go": "host/approval/operator_action.go", "func": "DecodeOperatorObject", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound operatorActionRefusal law"},
