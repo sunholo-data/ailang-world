@@ -113,8 +113,8 @@ func TestMarketingChromeSixShots(t *testing.T) {
 			}
 		}
 	}
-	for bin, release := range map[string]string{interp: "v1.0.0-rc.5", tool: daemon.ToolBinaryRelease} {
-		if out := marketingChromeCommand(t, 60*time.Second, bin, "--version"); !strings.Contains(out, release) {
+	for bin, release := range map[string]string{interp: "v1.0.0", tool: daemon.ToolBinaryRelease} {
+		if out := marketingChromeCommand(t, 60*time.Second, bin, "--version"); strings.SplitN(out, "\n", 2)[0] != "AILANG "+strings.TrimPrefix(release, "AILANG ") {
 			t.Fatalf("%s must report %s: %s", bin, release, out)
 		}
 	}
