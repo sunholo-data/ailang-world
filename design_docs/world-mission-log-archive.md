@@ -40514,3 +40514,71 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **S2d2 executor run** (codex; bounded toolprobe capture, probe parameters, chunk writer, stderr bound, exact stdout boundary, plus the E35(a)/(b) witnesses; allocated 218, cap 250), then S2e1/S2e2, then the **S2f cap amendment** (E34(b): re-baseline or move S2h to S3, with a judge) before any S2f run. Real-store fixture captures come before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d), and the new `TestOperatorRunnerProcessHandoff/after-kill` flake is at instance 1 (no row yet). S1 and S2 go live only with an attended daemon restart.
+
+## 514 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2d2 LANDED (PR #963): the messages transport captures at most 4 MiB of stdout and 4 KiB of internal stderr, with a typed cap refusal and diagnostic-free store errors; judge sonnet PASS 76, 0 blocking; E36 binds the default-runner overflow witness to S2e2 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) finished S2d.
+- S2d2 bounds what the `ailang-messages` transport reads from its archived tool binary: at most 4 MiB of stdout, counted in raw bytes, and 4 KiB of stderr that never leaves the process.
+- A stdout overflow cancels the child and returns the typed `MessagesOutputTooLarge` with no partial output. Every other failure, including a non-zero exit that printed valid JSON, is a diagnostic-free `MessagesStoreUnavailable`.
+- Content reads still refuse at the S1 preflight. Nothing is live until an attended daemon restart.
+
+**Pick:** row 273 Phase 3 S2d2. That was 513's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
+  - Directives: #845 had 0 allowlisted comments of 30 (watermark absent, so the whole issue was read).
+  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
+  - No rotation was due (#845 was created 2026-12-07; today is Friday), so there was no external-issue sweep.
+- **Gate 1:** local dev `271f3e5b` was 10 behind origin `9cb7147a` (513's record merge), so state was read from origin. No open PRs. All 14 skill files at the resolved symlink match origin. Dev CI on `9cb7147a` was green (CI success; check-runs 4, none not-green).
+- **Already-landed check:** no S2d2 commit on origin/dev. **Orphan traces:** none. The `exec-1` slot still held 513's merged branch.
+
+**Routing evidence:** base=`9cb7147a236fb2b9839e27320cbf55a700246639`@2026-12-11T06:09:39Z (Gate 1; the Gate 3 snap at 06:10:50Z matched); Gate 3b target `db0565976969916c8f0b546599ef809330f4a390`@2026-12-11T06:54:32Z (this iteration's own merge; the drift line was that merge); Gate 4 base=`db0565976969916c8f0b546599ef809330f4a390`@2026-12-11T07:12:18Z.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner, because the doc and the plan exist.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter514-row273-s2d2` at `9cb7147a`.
+  - Probe rc 0. Directive `/tmp/codex_directive_iter514_s2d2.txt`, with delivery asserted and stdin closed. It quoted E21/E26, E34(a) and E35(a)(b)(c) verbatim (513's friction 1).
+  - rc 0 in about 7 minutes (06:12:53Z → 06:19:41Z), **95,626 tok**, `STATUS: COMPLETE`.
+  - Snapshot `.snap/S2d2` matched the tree and its manifest by sha256, and was moved to `~/.ailang/state/world-iter514/snap`.
+- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `938ffa17`: 53,603 tok, 11 tool calls, 165 s, **PASS 76**, 0 blocking.
+- Generator ≠ judge holds (codex executor, Anthropic judge). There was no round 2, because no controller code commit followed the judge.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (95,626 tok) · evaluator Agent `sonnet` (53,603 tok).
+- **Metered:** $0.
+- **Operator's standing request met:** the executor ran on its routing-table lane (a `provider:model` role, so the codex recipe rather than the Agent tool), and the evaluator was spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #963; merge `db056597`):**
+- **`938ffa17` (executor) — S2d2.**
+  - `host/toolprobe`: `probeCommand` is the one credential-scrubbed `exec.CommandContext` site, shared by the unchanged `OutputEnv` and the new `OutputEnvBounded`. The chunk writer retains at most the cap and cancels the child once on overflow. A stdout overflow returns `ErrOutputTooLarge` with no stdout or stderr. A stderr overflow drops only the diagnostic.
+  - `host/connector`: `defaultMessagesRunner` runs `OutputEnvBounded` through the `runMessagesProbe` seam with caps of 4 MiB and 4 KiB. The cap becomes `MessagesOutputTooLarge` (a controller naming decision, recorded in the plan). Any other probe error becomes `MessagesStoreUnavailable`, and the stderr stays on the unexported `messagesCLIError` for S2f. `callAilangMessages` also refuses runner output over 4 MiB.
+  - New tests: `TestBoundedOutputWriter`, `TestOutputEnvBoundedOmitsOverflow`, `TestMessagesRunnerOutputCapRefuses`, `TestMessagesBinaryCapturedUnderLock` (E35(a), `-race`) and `TestDefaultMessagesRunnerRefusesNonZeroExit` (E35(b)), plus a `bounded probe` row in `TestMessagesRunnerBindsProbeLimits`.
+  - Size: **249** own changed lines against the 250 cap (`git diff --numstat 9cb7147a 938ffa17`; allocation 218 plus E35's 20–30). The sprint total is **1,098** of 1,500.
+- **`664915c3` (controller, plan) — the S2d2 result and E36.**
+
+**Judge (sonnet) r1 PASS 76 on `938ffa17`:** 25 mutants. Every D-row mutant in the plan was killed, along with E35a under `-race -count=20` and E35b. Survivors:
+- **M18:** the default runner reverted to the unbounded `OutputEnv`. It matters.
+- **M13:** the writer's overflow cancel dropped. It matters.
+- **M20:** the bounded variant's own timeout dropped. Minor, because callers pass a shorter deadline.
+- **M21c:** the credential scrub dropped. It is covered by the AC10 census, which passed.
+- **M22:** `max(0, …)` dropped. Equivalent.
+- **Controller reproduction:** under M18 and under M13 the whole `host/connector` and `host/toolprobe` suites pass. A 15-line prototype witness (the default runner, an absolute stand-in that writes 4 MiB+1 bytes and then `exec sleep 20`, a typed cap refusal required within 5 s) fails both mutants at the 10.00 s call deadline and passes unmutated 5 of 5. It is archived at `~/.ailang/state/world-iter514/e36_proto_witness_test.go.txt`.
+- **E36:** the witness cannot enter S2d2, which is at 249 of 250, and another unplanned split is a stop under E28. It is bound to S2e2 and must exist before S2g lifts the refusal. The production code is correct; the gap is a missing witness. Sizing: by allocation, S2e1 245 plus S2e2 142+16 reaches 1,501. So **if S2e1 lands above 244 own lines, the E34(b) cap amendment comes before S2e2 rather than S2f.**
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter514/run-scratch/outside-s2.sh`, sha256 `6c5dc09e…`: 513's runner re-pinned to `9cb7147a`, plus `named-s2d2` and `race-s2d2` legs; isolated state per leg):
+- **Base `9cb7147a`** (pristine `base-1`): named-base 60, connector 212, race-connector 212, toolprobe 0 (no test files), connector-consumers 7, projection 160, broker 1,528/22 skip (308 s), daemon 1,488/10 skip (510 s); compile, vet, vet-linux, fmt and census-scan rc 0.
+- **Candidate `938ffa17`:** named-base 60, named-s2d2 125, race-s2d2 20 (`-race -count=20`), named-s2d-probe 1, named-s2d-daemon 4, connector 220, race-connector 220, toolprobe 5, connector-consumers 7, projection 160, broker 1,528/22 skip (296 s), daemon 1,488/10 skip (419 s); compile, vet, vet-linux, fmt and census-scan rc 0.
+
+**Gate 3b:** PR #963 CI on head `664915c3` was **4/4 at attempt 1** (race 149794272292, verify 149794272264, real-binary 149794272240, host 149794272003). It was `MERGEABLE CLEAN` with base still `9cb7147a`, so I merged with `--match-head-commit`, giving `db056597`. `git diff --stat 664915c3 db056597` is empty. A run was confirmed to exist for the merge SHA before polling. **Dev CI on `db056597`:** **4/4 green at attempt 1** (run 48731986245; jobs real-binary 149803273432, race 149803273383, verify 149803273214, host 149803272898) → **LANDED**.
+
+**Ruled out:**
+- Adding the E36 witness to S2d2. It would take the checkpoint to about 265 against the hard 250, and E28 makes another unplanned split a stop-and-report.
+- A round-2 judge. No controller code commit followed round 1, so the verdict stands on the landed tree. The plan commit is documentation only.
+- Treating M18/M13 as defects. The production code bounds and cancels correctly, as the judge's reading and the prototype's unmutated runs show. What is missing is a witness.
+
+**Frictions:**
+1. **The directive asked for witnesses per mechanism, not per production call site.** Every new guard was killed at its unit, but nothing drove the default runner through real overflow, so reverting the call site to the unbounded probe survived. Directives for a checkpoint that wires a new primitive into a production path should require one end-to-end row through that path.
+2. **`mission-worktree.sh acquire` refused an abbreviated SHA** (`failed:unknown_sha`). The full SHA worked. This is the existing no-`--short` rule, applied to the slot helper.
+3. **A `git push` exit code read through `PIPESTATUS` in the zsh tool shell came back empty.** `ls-remote` confirmed the push. This is already in memory (the controller shell is zsh).
+
+**Process fix:** none in the shared skill. Friction 1 is a directive habit with one instance. 2 and 3 are covered by existing rules.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S2e1 executor run** (codex; per-row `to_inbox` verification, decoder shapes, ordered list filtering; allocation 245, cap 250). If S2e1 lands above 244 lines, the E34(b) cap amendment comes next (with a judge). Then S2e2, which carries E36's default-runner overflow witness. Real-store fixture captures come before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. After that: row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d). The `TestOperatorRunnerProcessHandoff/after-kill` flake did not recur this iteration (still instance 1). S1 and S2 go live only with an attended daemon restart.
