@@ -542,7 +542,8 @@ func TestDemoSeedCommitFailures(t *testing.T) {
 func requireBinaryRelease(t *testing.T, bin, want string) {
 	t.Helper()
 	out, err := exec.CommandContext(boundedTestContext(t), bin, "--version").Output()
-	if err != nil || !strings.Contains(string(out), want) {
+	// The first line must be exactly the release: "v1.0.0" is a substring of "v1.0.0-rc.5".
+	if line := strings.TrimPrefix(strings.SplitN(string(out), "\n", 2)[0], "AILANG "); err != nil || line != strings.TrimPrefix(want, "AILANG ") {
 		t.Fatalf("%s --version = %q (%v), want release %s", bin, out, err, want)
 	}
 }
@@ -673,7 +674,7 @@ func demoSpend(t *testing.T, db string) map[store.EffectKey]int64 {
 
 func TestDemoSeedReadTestCheck(t *testing.T) {
 	interp, tool := cliSeBins(t)
-	requireBinaryRelease(t, interp, "v1.0.0-rc.5")
+	requireBinaryRelease(t, interp, "v1.0.0")
 	requireBinaryRelease(t, tool, daemon.ToolBinaryRelease)
 	r := newDemoSeRig(t, interp, tool)
 	source, err := os.ReadFile(filepath.Join("..", "..", demoLogepochPath))
@@ -745,7 +746,7 @@ func TestDemoSeedRejectsToolReportRefusals(t *testing.T) {
 
 func testDemoRealRefusalArms(t *testing.T) {
 	interp, tool := cliSeBins(t)
-	requireBinaryRelease(t, interp, "v1.0.0-rc.5")
+	requireBinaryRelease(t, interp, "v1.0.0")
 	requireBinaryRelease(t, tool, daemon.ToolBinaryRelease)
 	r := newDemoSeRig(t, interp, tool)
 	bad := filepath.Join(r.ws, "demo", "bad")

@@ -1,7 +1,7 @@
 package broker
 
 // Generate testdata/package_scope_policy_write.json from the repo root with .plan-scratch present.
-//	pin="$HOME/.pinned-ailang/v1.0.0-rc.5/ailang"; fx="$(mktemp -d "$PWD/.plan-scratch/child.XXXXXX")"
+//	pin="$HOME/.pinned-ailang/v1.0.0/ailang"; fx="$(mktemp -d "$PWD/.plan-scratch/child.XXXXXX")"
 //	mkdir -p "$fx/home" "$fx/wt/packages/san"
 //	printf 'security_mode = "restricted"\nallowed_caps = ["FS", "IO"]\nfs_sandbox = "%s"\ntimeout_ms = 8000\nfs_deny_write = []\nentry = "main"\n\n[budgets]\nFS = 0\n' "$fx/wt/packages/san" > "$fx/policy.toml"
 //	(cd "$fx/wt/packages/san" && printf '%s\n' '{"op":"write","path":"ok.ail","content":"X\n"}' | env -i HOME="$fx/home" TMPDIR="$fx" PATH=/usr/bin:/bin LANG=C LC_ALL=C "$pin" policy-tool --policy "$fx/policy.toml" > "$fx/write.json")
