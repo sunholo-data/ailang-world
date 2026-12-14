@@ -79,6 +79,7 @@ func TestOnboardingProof(t *testing.T) {
 	t.Run("envelope", obEnvelope)
 	t.Run("intent", obIntent)
 	t.Run("decode", obDecode)
+	t.Run("confirm", obConfirm)
 }
 
 func obEnvelope(t *testing.T) {
@@ -337,7 +338,7 @@ func obDecode(t *testing.T) {
 			t.Errorf("decode %s: %v, want %v", r.name, err, r.want)
 		}
 	}
-	if _, err := approval.DecodeOnboardingAction(sub(`"kind":"profile-propose"`, `"kind":"profile-activate"`)); obClass(t, err) != "kind" {
+	if _, err := approval.DecodeOnboardingAction(sub(`"kind":"profile-propose"`, `"kind":"profile-activate"`)); obClass(t, err) != "kind" || errors.Is(err, approval.ErrOnboardingDecode) {
 		t.Errorf("decode a profile-activate action: %v", err)
 	}
 	d, err := approval.OnboardingSignatureDigest(obAction(approval.OnboardingProfilePropose))
@@ -350,7 +351,7 @@ func obDecode(t *testing.T) {
 		t.Errorf("an invalid action has a digest: %v", err)
 	}
 	gd, gc := [32]byte(bytes.Repeat([]byte{0x11}, 32)), [32]byte(bytes.Repeat([]byte{0x22}, 32))
-	if gm, err := approval.OnboardingActionMessage(gd, gc, 1600); err != nil || hex.EncodeToString(gm) != "776f726c642d6f6e626f617264696e672d616374696f6e2f763100111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222220000000000000640" {
+	if gm, err := approval.OnboardingActionMessage(gd, gc, 0x0102030405060708); err != nil || hex.EncodeToString(gm) != "776f726c642d6f6e626f617264696e672d616374696f6e2f763100111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222220102030405060708" {
 		t.Errorf("message golden %x %v", gm, err)
 	}
 	c := [32]byte{0x6f, 0x62}
@@ -368,6 +369,9 @@ func obDecode(t *testing.T) {
 			t.Errorf("the onboarding challenge equals the %s challenge", name)
 		}
 	}
+	if zm, err := approval.OnboardingActionMessage(d, c, 0); err != nil || len(zm) != 99 {
+		t.Errorf("zero expiry is accepted: %d bytes, %v", len(zm), err)
+	}
 	if _, err := approval.OnboardingActionMessage(d, c, -1); !errors.Is(err, approval.ErrNegativeExpiry) {
 		t.Errorf("negative expiry: %v", err)
 	}
@@ -380,5 +384,10 @@ func obDecode(t *testing.T) {
 	cx, _ := approval.CanonicalOnboardingAction(x)
 	if got, err := approval.DecodeOnboardingAction(cx); len(cx) != approval.MaxOnboardingActionBytes || err != nil || got.Review != x.Review {
 		t.Errorf("decode at exactly %d canonical bytes: %v", len(cx), err)
+	}
+	x.Review += "r"
+	cx, _ = approval.CanonicalOnboardingAction(x)
+	if _, err := approval.DecodeOnboardingAction(cx); len(cx) != approval.MaxOnboardingActionBytes+1 || !errors.Is(err, approval.ErrOnboardingDecode) {
+		t.Errorf("decode at %d canonical bytes: %v", len(cx), err)
 	}
 }

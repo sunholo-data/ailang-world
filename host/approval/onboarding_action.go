@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -51,6 +52,9 @@ const (
 	OnboardingActionPrefix     = "world-onboarding-action/v1"
 	OnboardingActionMessageLen = len(OnboardingActionPrefix) + 1 + 32 + 32 + 8
 )
+
+// OnboardingActionLifetime is the longest a confirmation request may live (ExpiresAt − CreatedAt).
+const OnboardingActionLifetime = 10 * time.Minute
 
 // ErrOnboardingDecode wraps every refusal of DecodeOnboardingAction before Validate.
 var ErrOnboardingDecode = errors.New("approval: onboarding action is not strict canonical JSON")
