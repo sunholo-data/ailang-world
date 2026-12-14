@@ -33,6 +33,15 @@ func obAction(kind string) approval.OnboardingAction {
 	return a
 }
 
+// obChain is n checkout identities with distinct nonzero inodes.
+func obChain(n int) []approval.OnboardingFileID {
+	c := make([]approval.OnboardingFileID, n)
+	for i := range c {
+		c[i] = approval.OnboardingFileID{Dev: 1, Ino: uint64(i + 2)}
+	}
+	return c
+}
+
 type obEdit = func(*approval.OnboardingAction)
 
 // obClass is the law's class of a refusal, "" when there is none.
@@ -136,11 +145,48 @@ func obEnvelope(t *testing.T) {
 		{"LF in review is accepted", "", func(a *approval.OnboardingAction) { a.Review = "Save profile proposal\nfx-new" }},
 		{"over 128 KiB", "size", func(a *approval.OnboardingAction) { a.Review = strings.Repeat("r", approval.MaxOnboardingActionBytes) }},
 		{"precedence: schema before kind and review", "schema", func(a *approval.OnboardingAction) { a.Schema, a.Kind, a.Review = "", "x", "" }},
+		{"relative store", "binding", func(a *approval.OnboardingAction) { a.Store = "w/credentials.db" }},
+		{"unclean store", "binding", func(a *approval.OnboardingAction) { a.Store = "/w/../w/credentials.db" }},
+		{"doubled separator in store", "binding", func(a *approval.OnboardingAction) { a.Store = "/w//credentials.db" }},
+		{"system domain", "binding", func(a *approval.OnboardingAction) { a.Service.Domain = "system" }},
+		{"bad label", "binding", func(a *approval.OnboardingAction) { a.Service.Label = "world" }},
+		{"untagged record", "binding", func(a *approval.OnboardingAction) { a.Service.Record = strings.Repeat("a", 64) }},
+		{"short plist", "binding", func(a *approval.OnboardingAction) { a.Service.Plist = "sha256:" + strings.Repeat("b", 63) }},
+		{"upper-case build", "binding", func(a *approval.OnboardingAction) { a.Service.Build = "sha256:" + strings.Repeat("C", 64) }},
+		{"non-loopback address", "binding", func(a *approval.OnboardingAction) { a.Service.Address = "10.0.0.1:7644" }},
+		{"port 65536", "binding", func(a *approval.OnboardingAction) { a.Service.Address = "127.0.0.1:65536" }},
+		{"untagged policy", "binding", func(a *approval.OnboardingAction) { a.Policy = "d" }},
+		{"IPv6 loopback is accepted", "", func(a *approval.OnboardingAction) { a.Service.Address = "[::1]:7644" }},
+		{"port 65535 is accepted", "", func(a *approval.OnboardingAction) { a.Service.Address = "127.0.0.1:65535" }},
+		{"user domain is accepted", "", func(a *approval.OnboardingAction) { a.Service.Domain = "user/501" }},
+		{"relative checkout", "paths", func(a *approval.OnboardingAction) { a.Checkout = "r/fx" }},
+		{"root checkout", "paths", func(a *approval.OnboardingAction) { a.Checkout = "/" }},
+		{"no checkout chain", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain = nil }},
+		{"65 chain identities", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain = obChain(65) }},
+		{"64 chain identities are accepted", "", func(a *approval.OnboardingAction) { a.CheckoutChain = obChain(64) }},
+		{"chain identity without inode", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain[1].Ino = 0 }},
+		{"relative destination", "paths", func(a *approval.OnboardingAction) { a.Destination = "p/profiles" }},
+		{"unclean destination", "paths", func(a *approval.OnboardingAction) { a.Destination = "/p/profiles/" }},
+		{"destination /", "paths", func(a *approval.OnboardingAction) { a.Destination = "/" }},
+		{"destination without inode", "paths", func(a *approval.OnboardingAction) { a.DestinationID.Ino = 0 }},
+		{"target with a separator", "paths", func(a *approval.OnboardingAction) { a.Target = "a/b.proposed.json" }},
+		{"dot-dot target", "paths", func(a *approval.OnboardingAction) { a.Target = "fx..proposed.json" }},
+		{"an active profile name", "paths", func(a *approval.OnboardingAction) { a.Target = "fx-new.json" }},
+		{"untagged artifact", "artifact", func(a *approval.OnboardingAction) { a.Artifact = strings.Repeat("e", 64) }},
+		{"precedence: binding before artifact", "binding", func(a *approval.OnboardingAction) { a.Policy, a.Artifact = "", "" }},
+		{"precedence: binding before intent", "binding", func(a *approval.OnboardingAction) { a.Store, a.Profile = "w/credentials.db", nil }},
+		{"precedence: paths before intent", "paths", func(a *approval.OnboardingAction) { a.Checkout, a.Profile = "/", nil }},
+		{"precedence: artifact before intent", "artifact", func(a *approval.OnboardingAction) { a.Artifact, a.Profile = strings.Repeat("e", 64), nil }},
+		{"precedence: intent before size", "intent", func(a *approval.OnboardingAction) {
+			a.Profile, a.Review = nil, strings.Repeat("r", approval.MaxOnboardingActionBytes)
+		}},
 	})
 	obRows(t, approval.OnboardingPresetCreate, []struct {
 		name, class string
 		edit        obEdit
 	}{
+		{"a proposal name for a preset", "paths", func(a *approval.OnboardingAction) { a.Target = "fx-preset.proposed.json" }},
+		{"a preset target without .json", "paths", func(a *approval.OnboardingAction) { a.Target = "fx-preset" }},
 		{"the profile intent on a preset", "intent", func(a *approval.OnboardingAction) {
 			a.Preset, a.Profile = nil, obAction(approval.OnboardingProfilePropose).Profile
 		}},
