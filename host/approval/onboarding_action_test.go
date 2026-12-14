@@ -73,6 +73,7 @@ func obRows(t *testing.T, kind string, rows []struct {
 // TestOnboardingProof is design §5 O03 over the pure law; each checkpoint adds one family.
 func TestOnboardingProof(t *testing.T) {
 	t.Run("envelope", obEnvelope)
+	t.Run("intent", obIntent)
 }
 
 func obEnvelope(t *testing.T) {
@@ -139,6 +140,10 @@ func obEnvelope(t *testing.T) {
 		{"upper-case id", "id", func(a *approval.OnboardingAction) { a.ID = "oa-" + strings.Repeat("A", 32) }},
 		{"profile-activate", "kind", func(a *approval.OnboardingAction) { a.Kind = "profile-activate" }},
 		{"V4 start kind", "kind", func(a *approval.OnboardingAction) { a.Kind = "start" }},
+		{"a valid kind as a prefix", "kind", func(a *approval.OnboardingAction) { a.Kind = "profile-propose-x" }},
+		{"a kind in the wrong case", "kind", func(a *approval.OnboardingAction) { a.Kind = "Preset-Create" }},
+		{"a prefix of a valid kind", "kind", func(a *approval.OnboardingAction) { a.Kind = "profile" }},
+		{"a space-padded kind", "kind", func(a *approval.OnboardingAction) { a.Kind = " profile-propose" }},
 		{"no intent", "intent", func(a *approval.OnboardingAction) { a.Profile = nil }},
 		{"both intents", "intent", func(a *approval.OnboardingAction) { a.Preset = obAction(approval.OnboardingPresetCreate).Preset }},
 		{"empty review", "review", func(a *approval.OnboardingAction) { a.Review = "" }},
@@ -149,7 +154,9 @@ func obEnvelope(t *testing.T) {
 		{"unclean store", "binding", func(a *approval.OnboardingAction) { a.Store = "/w/../w/credentials.db" }},
 		{"doubled separator in store", "binding", func(a *approval.OnboardingAction) { a.Store = "/w//credentials.db" }},
 		{"system domain", "binding", func(a *approval.OnboardingAction) { a.Service.Domain = "system" }},
+		{"system domain with a uid", "binding", func(a *approval.OnboardingAction) { a.Service.Domain = "system/0" }},
 		{"bad label", "binding", func(a *approval.OnboardingAction) { a.Service.Label = "world" }},
+		{"upper-case label", "binding", func(a *approval.OnboardingAction) { a.Service.Label = "Dev.Ailang.World" }},
 		{"untagged record", "binding", func(a *approval.OnboardingAction) { a.Service.Record = strings.Repeat("a", 64) }},
 		{"short plist", "binding", func(a *approval.OnboardingAction) { a.Service.Plist = "sha256:" + strings.Repeat("b", 63) }},
 		{"upper-case build", "binding", func(a *approval.OnboardingAction) { a.Service.Build = "sha256:" + strings.Repeat("C", 64) }},
@@ -163,6 +170,7 @@ func obEnvelope(t *testing.T) {
 		{"root checkout", "paths", func(a *approval.OnboardingAction) { a.Checkout = "/" }},
 		{"no checkout chain", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain = nil }},
 		{"65 chain identities", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain = obChain(65) }},
+		{"1 chain identity is accepted", "", func(a *approval.OnboardingAction) { a.CheckoutChain = obChain(1) }},
 		{"64 chain identities are accepted", "", func(a *approval.OnboardingAction) { a.CheckoutChain = obChain(64) }},
 		{"chain identity without inode", "paths", func(a *approval.OnboardingAction) { a.CheckoutChain[1].Ino = 0 }},
 		{"relative destination", "paths", func(a *approval.OnboardingAction) { a.Destination = "p/profiles" }},
@@ -170,6 +178,8 @@ func obEnvelope(t *testing.T) {
 		{"destination /", "paths", func(a *approval.OnboardingAction) { a.Destination = "/" }},
 		{"destination without inode", "paths", func(a *approval.OnboardingAction) { a.DestinationID.Ino = 0 }},
 		{"target with a separator", "paths", func(a *approval.OnboardingAction) { a.Target = "a/b.proposed.json" }},
+		{"a 256-byte target", "paths", func(a *approval.OnboardingAction) { a.Target = strings.Repeat("a", 242) + ".proposed.json" }},
+		{"a 255-byte target passes paths", "intent", func(a *approval.OnboardingAction) { a.Target = strings.Repeat("a", 241) + ".proposed.json" }},
 		{"dot-dot target", "paths", func(a *approval.OnboardingAction) { a.Target = "fx..proposed.json" }},
 		{"an active profile name", "paths", func(a *approval.OnboardingAction) { a.Target = "fx-new.json" }},
 		{"untagged artifact", "artifact", func(a *approval.OnboardingAction) { a.Artifact = strings.Repeat("e", 64) }},
@@ -201,5 +211,80 @@ func obEnvelope(t *testing.T) {
 	}
 	if a.Review += "r"; obClass(t, a.Validate()) != "size" {
 		t.Errorf("an action one byte over the cap: %v", a.Validate())
+	}
+}
+
+func obIntent(t *testing.T) {
+	p := func(f func(*approval.OnboardingProfileIntent)) obEdit {
+		return func(a *approval.OnboardingAction) { f(a.Profile) }
+	}
+	obRows(t, approval.OnboardingProfilePropose, []struct {
+		name, class string
+		edit        obEdit
+	}{
+		{"project grammar", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Project = "Fx-New" })},
+		{"project is not the target's", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Project = "fx-other" })},
+		{"absolute root", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Root = "/r/fx" })},
+		{"parent root", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Root = "../fx" })},
+		{"the parent itself", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Root = ".." })},
+		{"unclean root", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Root = "sub/" })},
+		{"no toolchain", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Toolchains = nil })},
+		{"nine toolchains", "intent", p(func(i *approval.OnboardingProfileIntent) {
+			i.Toolchains = []string{obSHA("1"), obSHA("2"), obSHA("3"), obSHA("4"), obSHA("5"), obSHA("6"), obSHA("7"), obSHA("8"), obSHA("9")}
+		})},
+		{"untagged toolchain", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Toolchains[1] = "go1.26.6" })},
+		{"untagged toolchain that sorts above its predecessor", "intent", p(func(i *approval.OnboardingProfileIntent) {
+			i.Toolchains = []string{obSHA("5"), "zz-go1.26.6"}
+		})},
+		{"descending toolchains", "intent", p(func(i *approval.OnboardingProfileIntent) {
+			i.Toolchains[0], i.Toolchains[1] = i.Toolchains[1], i.Toolchains[0]
+		})},
+		{"a repeated toolchain", "intent", p(func(i *approval.OnboardingProfileIntent) { i.Toolchains[1] = i.Toolchains[0] })},
+	})
+	a := obAction(approval.OnboardingProfilePropose)
+	a.Profile.Root, a.Profile.Toolchains = "sub/dir", []string{obSHA("1"), obSHA("2"), obSHA("3"), obSHA("4"), obSHA("5"), obSHA("6"), obSHA("7"), obSHA("8")}
+	if err := a.Validate(); err != nil {
+		t.Errorf("a sub-directory root and eight toolchains: %v", err)
+	}
+	q := func(f func(*approval.OnboardingPresetIntent)) obEdit {
+		return func(a *approval.OnboardingAction) { f(a.Preset) }
+	}
+	obRows(t, approval.OnboardingPresetCreate, []struct {
+		name, class string
+		edit        obEdit
+	}{
+		{"another checkout", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Checkout = "/r/other" })},
+		{"name grammar", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Name = "Fx" })},
+		{"the se-tools name", "intent", func(a *approval.OnboardingAction) { a.Preset.Name, a.Target = "se-tools", "se-tools.json" }},
+		{"a 52-byte name", "intent", func(a *approval.OnboardingAction) {
+			a.Preset.Name = strings.Repeat("a", 52)
+			a.Target = a.Preset.Name + ".json"
+		}},
+		{"name is not the target's", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Name = "fx-other" })},
+		{"base with a space", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Base = "ma in" })},
+		{"short base OID", "intent", q(func(i *approval.OnboardingPresetIntent) { i.BaseOID = "abc" })},
+		{"remote with a slash", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Remote = "a/b" })},
+		{"untagged remote URL", "intent", q(func(i *approval.OnboardingPresetIntent) { i.RemoteURL = "https://x" })},
+		{"unknown agent", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Agent = "gemini" })},
+		{"model with a space", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Model = "o 3" })},
+		{"unknown mode", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Mode = "daemon" })},
+		{"profile grammar", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Profile = "Fx" })},
+		{"profile without se-tools", "intent", q(func(i *approval.OnboardingPresetIntent) { i.SeTools = false })},
+		{"profile without its sha", "intent", q(func(i *approval.OnboardingPresetIntent) { i.ProfileSHA = "" })},
+		{"profile without started_at", "intent", q(func(i *approval.OnboardingPresetIntent) { i.HealthStartedAt = 0 })},
+		{"profile without a build", "intent", q(func(i *approval.OnboardingPresetIntent) { i.HealthBuild = "b" })},
+		{"no profile, a sha", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Profile, i.HealthStartedAt, i.HealthBuild = "", 0, "" })},
+		{"no profile, started_at", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Profile, i.ProfileSHA, i.HealthBuild = "", "", "" })},
+		{"no profile, a build", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Profile, i.ProfileSHA, i.HealthStartedAt = "", "", 0 })},
+	})
+	b := obAction(approval.OnboardingPresetCreate)
+	b.Preset.Profile, b.Preset.ProfileSHA, b.Preset.HealthStartedAt, b.Preset.HealthBuild, b.Preset.SeTools = "", "", 0, "", false
+	b.Preset.Agent, b.Preset.Mode, b.Preset.Model, b.Preset.BaseOID = "claude", "interactive", "claude-opus-5-5", strings.Repeat("0", 64)
+	if err := b.Validate(); err != nil {
+		t.Errorf("a preset without a profile, claude interactive, a SHA-256 base: %v", err)
+	}
+	b.Preset.Name = strings.Repeat("a", 51)
+	if b.Target = b.Preset.Name + ".json"; b.Validate() != nil {
+		t.Errorf("a 51-byte preset name: %v", b.Validate())
 	}
 }
