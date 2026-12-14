@@ -4,6 +4,10 @@ package approval_test
 // one family to TestOnboardingProof; S2a2 pins the canonical bytes of both kinds.
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -74,6 +78,7 @@ func obRows(t *testing.T, kind string, rows []struct {
 func TestOnboardingProof(t *testing.T) {
 	t.Run("envelope", obEnvelope)
 	t.Run("intent", obIntent)
+	t.Run("decode", obDecode)
 }
 
 func obEnvelope(t *testing.T) {
@@ -263,6 +268,9 @@ func obIntent(t *testing.T) {
 		{"name is not the target's", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Name = "fx-other" })},
 		{"base with a space", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Base = "ma in" })},
 		{"short base OID", "intent", q(func(i *approval.OnboardingPresetIntent) { i.BaseOID = "abc" })},
+		{"a dashed base is accepted", "", q(func(i *approval.OnboardingPresetIntent) { i.Base = "feature/x-y" })},
+		{"a 65-byte remote", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Remote = strings.Repeat("r", 65) })},
+		{"a 64-byte remote is accepted", "", q(func(i *approval.OnboardingPresetIntent) { i.Remote = strings.Repeat("r", 64) })},
 		{"remote with a slash", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Remote = "a/b" })},
 		{"untagged remote URL", "intent", q(func(i *approval.OnboardingPresetIntent) { i.RemoteURL = "https://x" })},
 		{"unknown agent", "intent", q(func(i *approval.OnboardingPresetIntent) { i.Agent = "gemini" })},
@@ -286,5 +294,91 @@ func obIntent(t *testing.T) {
 	b.Preset.Name = strings.Repeat("a", 51)
 	if b.Target = b.Preset.Name + ".json"; b.Validate() != nil {
 		t.Errorf("a 51-byte preset name: %v", b.Validate())
+	}
+}
+
+func obDecode(t *testing.T) {
+	for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
+		c, _ := approval.CanonicalOnboardingAction(obAction(kind))
+		if a, err := approval.DecodeOnboardingAction(c); err != nil || a.Validate() != nil {
+			t.Fatalf("%s round trip: %v", kind, err)
+		} else if back, _ := approval.CanonicalOnboardingAction(a); !bytes.Equal(back, c) {
+			t.Fatalf("%s round trip changed the bytes", kind)
+		}
+	}
+	good, _ := approval.CanonicalOnboardingAction(obAction(approval.OnboardingProfilePropose))
+	sub := func(old, new string) []byte { return bytes.Replace(good, []byte(old), []byte(new), 1) }
+	for _, r := range []struct {
+		name string
+		b    []byte
+		want error
+	}{
+		{"canonical but over the cap", func() []byte {
+			a := obAction(approval.OnboardingProfilePropose)
+			a.Review = strings.Repeat("r", approval.MaxOnboardingActionBytes)
+			c, _ := approval.CanonicalOnboardingAction(a)
+			return c
+		}(), approval.ErrOnboardingDecode},
+		{"invalid UTF-8", sub(`"review":"S`, "\"review\":\"\xff"), approval.ErrOperatorUTF8},
+		{"a NUL byte", sub(`"review":"S`, "\"review\":\"\x00"), approval.ErrOperatorNUL},
+		{"an array", []byte(`[` + string(good) + `]`), approval.ErrOperatorShape},
+		{"a repeated key", sub(`"kind":`, `"kind":"x","kind":`), approval.ErrOperatorDuplicateKey},
+		{"a repeated nested key", sub(`"label":`, `"label":"x","label":`), approval.ErrOperatorDuplicateKey},
+		{"trailing data", append(bytes.Clone(good), `{}`...), approval.ErrOperatorTrailing},
+		{"an unknown key", sub(`"review":`, `"why":"x","review":`), approval.ErrOnboardingDecode},
+		{"a type error", sub(`"dev":1`, `"dev":"1"`), approval.ErrOnboardingDecode},
+		{"whitespace", sub(`"id":`, `"id": `), approval.ErrNotCanonical},
+		{"reordered keys", sub(`"schema":"world/onboarding-action/v1","id":"oa-11111111111111111111111111111111"`,
+			`"id":"oa-11111111111111111111111111111111","schema":"world/onboarding-action/v1"`), approval.ErrNotCanonical},
+		{"a null preset", sub(`"review":`, `"preset":null,"review":`), approval.ErrNotCanonical},
+		{"an escaped slash", sub(`"/w/credentials.db"`, `"\/w\/credentials.db"`), approval.ErrNotCanonical},
+	} {
+		if _, err := approval.DecodeOnboardingAction(r.b); !errors.Is(err, r.want) || !errors.Is(err, approval.ErrOnboardingDecode) {
+			t.Errorf("decode %s: %v, want %v", r.name, err, r.want)
+		}
+	}
+	if _, err := approval.DecodeOnboardingAction(sub(`"kind":"profile-propose"`, `"kind":"profile-activate"`)); obClass(t, err) != "kind" {
+		t.Errorf("decode a profile-activate action: %v", err)
+	}
+	d, err := approval.OnboardingSignatureDigest(obAction(approval.OnboardingProfilePropose))
+	if err != nil || d != sha256.Sum256(good) {
+		t.Fatalf("signature digest %x %v", d, err)
+	}
+	bad := obAction(approval.OnboardingProfilePropose)
+	bad.Review = ""
+	if _, err := approval.OnboardingSignatureDigest(bad); obClass(t, err) != "review" {
+		t.Errorf("an invalid action has a digest: %v", err)
+	}
+	gd, gc := [32]byte(bytes.Repeat([]byte{0x11}, 32)), [32]byte(bytes.Repeat([]byte{0x22}, 32))
+	if gm, err := approval.OnboardingActionMessage(gd, gc, 1600); err != nil || hex.EncodeToString(gm) != "776f726c642d6f6e626f617264696e672d616374696f6e2f763100111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222220000000000000640" {
+		t.Errorf("message golden %x %v", gm, err)
+	}
+	c := [32]byte{0x6f, 0x62}
+	m, err := approval.OnboardingActionMessage(d, c, 1600)
+	want := append(append(append([]byte("world-onboarding-action/v1\x00"), d[:]...), c[:]...), binary.BigEndian.AppendUint64(nil, 1600)...)
+	if err != nil || !bytes.Equal(m, want) || len(m) != 99 || approval.OnboardingActionMessageLen != 99 {
+		t.Errorf("message %x (%d bytes) %v", m, len(m), err)
+	}
+	if h, err := approval.OnboardingActionMessageHash(d, c, 1600); err != nil || h != sha256.Sum256(m) {
+		t.Errorf("message hash %x %v", h, err)
+	}
+	for name, h := range map[string]func([32]byte, [32]byte, int64) ([32]byte, error){"V4 operator": approval.OperatorActionMessageHash,
+		"A3 mint": approval.MessageHash, "V3 verb": approval.VerbMessageHash} {
+		if other, _ := h(d, c, 1600); other == sha256.Sum256(m) {
+			t.Errorf("the onboarding challenge equals the %s challenge", name)
+		}
+	}
+	if _, err := approval.OnboardingActionMessage(d, c, -1); !errors.Is(err, approval.ErrNegativeExpiry) {
+		t.Errorf("negative expiry: %v", err)
+	}
+	if _, err := approval.OnboardingActionMessageHash(d, c, -1); !errors.Is(err, approval.ErrNegativeExpiry) {
+		t.Errorf("negative expiry hash: %v", err)
+	}
+	x := obAction(approval.OnboardingProfilePropose)
+	c0, _ := approval.CanonicalOnboardingAction(x)
+	x.Review += strings.Repeat("r", approval.MaxOnboardingActionBytes-len(c0))
+	cx, _ := approval.CanonicalOnboardingAction(x)
+	if got, err := approval.DecodeOnboardingAction(cx); len(cx) != approval.MaxOnboardingActionBytes || err != nil || got.Review != x.Review {
+		t.Errorf("decode at exactly %d canonical bytes: %v", len(cx), err)
 	}
 }

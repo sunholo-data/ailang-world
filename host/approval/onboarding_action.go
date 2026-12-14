@@ -6,7 +6,10 @@ package approval
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -40,11 +43,17 @@ func loopback(addr string) bool {
 	return err == nil && n <= 65535
 }
 
-// The envelope's schema and the cap on its canonical bytes.
+// The envelope's schema and canonical cap, and the message a passkey signs: prefix, NUL, the
+// envelope's SHA-256, the challenge, the expiry (uint64 big-endian).
 const (
-	OnboardingActionSchema   = "world/onboarding-action/v1"
-	MaxOnboardingActionBytes = 128 << 10
+	OnboardingActionSchema     = "world/onboarding-action/v1"
+	MaxOnboardingActionBytes   = 128 << 10
+	OnboardingActionPrefix     = "world-onboarding-action/v1"
+	OnboardingActionMessageLen = len(OnboardingActionPrefix) + 1 + 32 + 32 + 8
 )
+
+// ErrOnboardingDecode wraps every refusal of DecodeOnboardingAction before Validate.
+var ErrOnboardingDecode = errors.New("approval: onboarding action is not strict canonical JSON")
 
 // OnboardingService is the installed service identity an action pins (design §2.2).
 type OnboardingService struct {
@@ -295,4 +304,66 @@ func (p OnboardingPresetIntent) check(j onboardingJudgement, target, checkout st
 	case !pinned && (p.ProfileSHA != "" || p.HealthStartedAt != 0 || p.HealthBuild != ""):
 		j.fail("intent", "a preset without a profile carries no profile or health pin")
 	}
+}
+
+// DecodeOnboardingAction is the strict inverse of CanonicalOnboardingAction: over-limit input,
+// invalid UTF-8, NUL, a non-object, a repeated key, trailing data, an unknown key, a type error and
+// bytes that do not re-encode identically are refused (ErrOnboardingDecode), then Validate.
+func DecodeOnboardingAction(b []byte) (OnboardingAction, error) {
+	refuse := func(err error) (OnboardingAction, error) {
+		return OnboardingAction{}, fmt.Errorf("%w: %w", ErrOnboardingDecode, err)
+	}
+	switch {
+	case len(b) > MaxOnboardingActionBytes:
+		return refuse(fmt.Errorf("%d bytes, at most %d", len(b), MaxOnboardingActionBytes))
+	case !utf8.Valid(b):
+		return refuse(ErrOperatorUTF8)
+	case bytes.IndexByte(b, 0) >= 0:
+		return refuse(ErrOperatorNUL)
+	}
+	if err := strictObject(b); err != nil {
+		return refuse(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	var a OnboardingAction
+	if err := dec.Decode(&a); err != nil {
+		return refuse(err)
+	}
+	if c, err := CanonicalOnboardingAction(a); err != nil || !bytes.Equal(c, b) {
+		return refuse(ErrNotCanonical)
+	}
+	return a, a.Validate()
+}
+
+// OnboardingSignatureDigest is the SHA-256 of a's canonical bytes, the digest the message signs.
+func OnboardingSignatureDigest(a OnboardingAction) ([32]byte, error) {
+	if err := a.Validate(); err != nil {
+		return [32]byte{}, err
+	}
+	c, err := CanonicalOnboardingAction(a)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(c), nil
+}
+
+// OnboardingActionMessage is the 99-byte message a confirmation signs (design §2.2).
+func OnboardingActionMessage(digest, challenge [32]byte, expiry int64) ([]byte, error) {
+	if expiry < 0 {
+		return nil, ErrNegativeExpiry
+	}
+	m := make([]byte, 0, OnboardingActionMessageLen)
+	m = append(append(append(append(m, OnboardingActionPrefix...), 0), digest[:]...), challenge[:]...)
+	return binary.BigEndian.AppendUint64(m, uint64(expiry)), nil
+}
+
+// OnboardingActionMessageHash is the SHA-256 of OnboardingActionMessage: the passkey's challenge,
+// which the browser sends base64url-encoded without padding.
+func OnboardingActionMessageHash(digest, challenge [32]byte, expiry int64) ([32]byte, error) {
+	m, err := OnboardingActionMessage(digest, challenge, expiry)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(m), nil
 }
