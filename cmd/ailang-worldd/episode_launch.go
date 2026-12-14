@@ -30,6 +30,11 @@ import (
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
+// launchPrelaunchBudget bounds every daemon round trip launch makes before it
+// starts the agent (health, episode report, session check). A var only so a
+// test can exercise the no-answer refusal without waiting the full budget.
+var launchPrelaunchBudget = 8 * time.Second
+
 const episodeLaunchHelp = `usage: ailang-worldd episode launch <episode> --preset <name> [--presets-dir D] [--hosts-dir D] [--headless] [--acp] [--acp-cmd CMD]
   --preset NAME    required; daemon and paths; must match the pinned start
   --presets-dir D  private preset directory
@@ -284,8 +289,9 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	if err != nil {
 		return fail(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), launchPrelaunchBudget)
 	defer cancel()
+	prelaunchStart := time.Now()
 	h, err := fetchDaemonHealth(p.Addr)
 	if err != nil {
 		return fail(err)
@@ -384,8 +390,28 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		return expired()
 	}
 	status, _, body, err := c.doRequest(ctx, http.MethodGet, "/v1/session/self", nil, map[string]string{"Authorization": "Bearer " + token})
+	if err != nil {
+		// No answer is not an expiry: the session may well be live (start --resume
+		// reads the credentials store directly). Saying "expired" here sent an
+		// operator to the wrong fix on 2026-12-14, when a slow store query made
+		// this check take 6-8 s against the budget below.
+		return fail(presetRefusal(
+			fmt.Sprintf("World did not answer episode %s's session check (%s of the %s launch budget used): %v", ep,
+				time.Since(prelaunchStart).Round(100*time.Millisecond), launchPrelaunchBudget, err),
+			"launch confirms a live session with the daemon before starting the agent; no answer says nothing about whether the session is live (episode start --resume reads that directly)",
+			"ailang-worldd service status; ailang-worldd doctor --quick; then run the same launch again"))
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return expired()
+	}
 	var self daemon.SessionSelf
-	if err != nil || status != http.StatusOK || json.Unmarshal(body, &self) != nil || self.Episode != ep || self.SecondsLeft <= 0 {
+	if status != http.StatusOK || json.Unmarshal(body, &self) != nil {
+		return fail(presetRefusal(
+			fmt.Sprintf("episode %s's session check got an unexpected answer from World (HTTP %d)", ep, status),
+			"launch confirms a live session with the daemon before starting the agent",
+			"ailang-worldd service status; ailang-worldd doctor --quick; then run the same launch again"))
+	}
+	if self.Episode != ep || self.SecondsLeft <= 0 {
 		return expired()
 	}
 	if mode == "interactive" {
