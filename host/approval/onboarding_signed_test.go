@@ -4,6 +4,8 @@ package approval_test
 // from a valid fixture on exactly one fact and asserted by its class and its cause.
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -61,6 +63,23 @@ func obRefused(t *testing.T, name string, in approval.OnboardingConfirmInput, cl
 	}
 }
 
+// obRewrite edits the action, then restores a consistent row (its own digest, its own assertion) so
+// only the facts the edit breaks fail.
+func obRewrite(t *testing.T, in *approval.OnboardingConfirmInput, e obEdit) {
+	t.Helper()
+	e(&in.Action)
+	c, err := approval.CanonicalOnboardingAction(in.Action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := sha256.Sum256(c)
+	h, err := approval.OnboardingActionMessageHash(d, obC, in.Admit.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Admit.StoredDigest, in.Admit.BytesDigest, in.Artifact = d, d, obPasskey.Assert(paOrigin, paRPID, h, 2)
+}
+
 func obConfirm(t *testing.T) {
 	otherBytes := [32]byte{0x62}
 	admit := func(v approval.Verdict) error { return &approval.NotAdmittedError{Verdict: v} }
@@ -69,6 +88,22 @@ func obConfirm(t *testing.T) {
 		in.Admit.ExpiresAt, in.Artifact = exp, obAssert(t, in.Action, exp, 2)
 	}
 	type edit = func(*testing.T, *approval.OnboardingConfirmInput)
+	// count re-signs with the assertion counter n over the enrolled counter stored.
+	count := func(stored, n uint32) edit {
+		return func(t *testing.T, in *approval.OnboardingConfirmInput) {
+			in.Approver.Passkey.SignCount, in.Artifact = stored, obAssert(t, in.Action, obExp, n)
+		}
+	}
+	// assert signs the valid message at origin and rpID with the Edit e.
+	assert := func(origin, rpID string, e approvaltest.Edit) edit {
+		return func(_ *testing.T, in *approval.OnboardingConfirmInput) {
+			h, _ := approval.OnboardingActionMessageHash(in.Admit.StoredDigest, obC, obExp)
+			in.Artifact = obPasskey.Assert(origin, rpID, h, 2, e)
+		}
+	}
+	forged := func(t *testing.T, in *approval.OnboardingConfirmInput) {
+		in.Artifact = obAssert(t, in.Action, obExp, 2, approvaltest.Edit{BadSignature: true})
+	}
 	for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
 		otherKind := approval.OnboardingPresetCreate
 		if kind == otherKind {
@@ -117,15 +152,101 @@ func obConfirm(t *testing.T) {
 			{"another expiry", "assertion", approval.ErrChallenge, func(t *testing.T, in *approval.OnboardingConfirmInput) {
 				in.Artifact = obAssert(t, in.Action, obExp+1, 2)
 			}},
+			{"counter replay", "counter", approval.ErrSignCountRegression, count(2, 2)},
+			{"counter behind", "counter", approval.ErrSignCountRegression, count(5, 2)},
+			{"counter reset to zero", "counter", approval.ErrSignCountRegression, count(5, 0)},
+			{"no UV", "assertion", approval.ErrUserVerification, assert(paOrigin, paRPID, approvaltest.Edit{Clear: 0x04})},
+			{"no UP", "assertion", approval.ErrUserPresence, assert(paOrigin, paRPID, approvaltest.Edit{Clear: 0x01})},
+			{"another RP id", "assertion", approval.ErrRPIDHash, assert(paOrigin, "evil.ts.net", approvaltest.Edit{})},
+			{"another origin", "assertion", approval.ErrOriginMismatch, assert("https://x.ts.net:8444", paRPID, approvaltest.Edit{})},
+			{"cross-origin", "assertion", approval.ErrCrossOrigin, assert(paOrigin, paRPID, approvaltest.Edit{CrossOrigin: true})},
+			{"a registration", "assertion", approval.ErrClientDataType, assert(paOrigin, paRPID, approvaltest.Edit{Type: "webauthn.create"})},
+			{"a profile-activate action", "kind", nil, func(t *testing.T, in *approval.OnboardingConfirmInput) {
+				obRewrite(t, in, func(a *approval.OnboardingAction) { a.Kind = "profile-activate" })
+			}},
+			{"a v0 schema", "schema", nil, func(t *testing.T, in *approval.OnboardingConfirmInput) {
+				obRewrite(t, in, func(a *approval.OnboardingAction) { a.Schema = "world/onboarding-action/v0" })
+			}},
+			{"precedence: shape before admission", "review", nil, func(t *testing.T, in *approval.OnboardingConfirmInput) {
+				obRewrite(t, in, func(a *approval.OnboardingAction) { a.Review = "" })
+				in.Admit.Consumed = true
+			}},
+			{"precedence: format before assertion", "format", approval.ErrVerbFormat, func(t *testing.T, in *approval.OnboardingConfirmInput) {
+				in.Format = approval.FormatSSH
+				forged(t, in)
+			}},
+			{"precedence: admission before digest", "admission", admit(approval.RefuseConsumed), func(_ *testing.T, in *approval.OnboardingConfirmInput) {
+				in.Admit.Consumed, in.Admit.StoredDigest, in.Admit.BytesDigest = true, otherBytes, otherBytes
+			}},
+			{"precedence: approver before assertion", "approver", approval.ErrApproverRevoked, func(t *testing.T, in *approval.OnboardingConfirmInput) {
+				in.Approver.RevokedAt = 950
+				forged(t, in)
+			}},
 		} {
 			in := obIn(t, kind)
 			r.edit(t, &in)
 			obRefused(t, kind+" "+r.name, in, r.class, r.want)
 		}
-		in := obIn(t, kind)
-		resign(t, &in, obCreated+600) // the boundary: 600 accepted, 601 refused (above)
-		if s, err := approval.ConfirmOnboardingAction(in); s == nil || err != nil {
-			t.Errorf("%s a 600 s lifetime: %v", kind, err)
+		// accepted: the lifetime boundary (600 accepted, 601 refused above) and below it, a counter that
+		// advances (zero/zero is exempt), an approver enrolled at now.
+		for name, e := range map[string]edit{"a 600 s lifetime": func(t *testing.T, in *approval.OnboardingConfirmInput) { resign(t, in, obCreated+600) },
+			"a 300 s lifetime":   func(t *testing.T, in *approval.OnboardingConfirmInput) { resign(t, in, obCreated+300) },
+			"enrolled at now":    func(_ *testing.T, in *approval.OnboardingConfirmInput) { in.Approver.EnrolledAt = obNow },
+			"counter 1 then 2":   count(1, 2),
+			"counter 0 then 0":   count(0, 0),
+			"counter 0 then 1":   count(0, 1),
+			"counter 7 then 300": count(7, 300)} {
+			in := obIn(t, kind)
+			e(t, &in)
+			if s, err := approval.ConfirmOnboardingAction(in); s == nil || err != nil {
+				t.Errorf("%s %s: %v", kind, name, err)
+			}
+		}
+		obAccessors(t, kind)
+	}
+}
+
+// obAccessors: the accepted control's Binds, ApprovedBy and PasskeyUse, and the unverified zero values.
+func obAccessors(t *testing.T, kind string) {
+	s, err := approval.ConfirmOnboardingAction(obIn(t, kind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := obAction(kind)
+	if err := s.Binds(a, obC, obExp); err != nil {
+		t.Errorf("%s Binds its own action: %v", kind, err)
+	}
+	otherKind := obAction(approval.OnboardingPresetCreate)
+	if kind == approval.OnboardingPresetCreate {
+		otherKind = obAction(approval.OnboardingProfilePropose)
+	}
+	c2 := obC
+	c2[0] ^= 1
+	for _, r := range []struct {
+		name, field string
+		a           approval.OnboardingAction
+		c           [32]byte
+		exp         int64
+	}{{"another digest", "digest", otherKind, obC, obExp}, {"another challenge", "challenge", a, c2, obExp}, {"another expiry", "expiry", a, obC, obExp + 1}} {
+		var be *approval.BindingError
+		if err := s.Binds(r.a, r.c, r.exp); !errors.As(err, &be) || be.Field != r.field {
+			t.Errorf("%s Binds %s: %v", kind, r.name, err)
+		}
+	}
+	if got := s.ApprovedBy(); got != "webauthn:mark-mac" {
+		t.Errorf("%s ApprovedBy %q", kind, got)
+	}
+	cid, n, ok := s.PasskeyUse()
+	if want := obPasskey.CredentialID(); !ok || n != 2 || !bytes.Equal(cid, want) {
+		t.Fatalf("%s PasskeyUse %x %d %v", kind, cid, n, ok)
+	}
+	cid[0] ^= 0xff
+	if again, _, _ := s.PasskeyUse(); !bytes.Equal(again, obPasskey.CredentialID()) {
+		t.Errorf("%s PasskeyUse hands out the proof's own credential ID", kind)
+	}
+	for _, z := range []*approval.SignedOnboardingAction{nil, {}} {
+		if _, _, ok := z.PasskeyUse(); z.Binds(a, obC, obExp) != approval.ErrNotVerified || z.ApprovedBy() != "" || ok {
+			t.Errorf("%s an unverified proof binds or approves", kind)
 		}
 	}
 }
