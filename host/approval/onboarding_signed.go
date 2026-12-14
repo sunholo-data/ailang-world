@@ -3,7 +3,7 @@ package approval
 // Row 269 Phase 2a S2a6 (design §2.3, plan decisions 2 and 6): the pure law of an onboarding-action
 // confirmation, operator_signed.go's shape over the onboarding message, passkeys only. Every check is
 // evaluated and recorded in the onboardingJudgement; only OnboardingActionRefusal picks the class. The
-// counter (W15) and the accessors land in S2a7. No I/O; now is an input.
+// counter (W15) is recorded as a fact after the assertion steps. No I/O; now is an input.
 
 import (
 	"bytes"
@@ -67,7 +67,7 @@ func onboardingDigest(a OnboardingAction) ([32]byte, error) {
 
 // onboardingProof records the format, the approver (P2-P5, P3w, judged at now) and the assertion
 // (W1-W14 over the onboarding message hash). The assertion needs the approver's passkey; without one
-// the approver is already refused. W15 (the counter) is S2a7's.
+// the approver is already refused. W15: a confirmation must advance the counter (0/0 is exempt).
 func onboardingProof(j onboardingJudgement, d [32]byte, in OnboardingConfirmInput) AuthData {
 	if in.Format != FormatWebAuthn {
 		j.fail("format", "%w: %q", ErrVerbFormat, in.Format)
@@ -82,6 +82,44 @@ func onboardingProof(j onboardingJudgement, d [32]byte, in OnboardingConfirmInpu
 	ad, err := assertionSteps(in.Artifact, in.Approver, h, hErr)
 	if err != nil {
 		j.fail("assertion", "%w", err)
+	} else if p := in.Approver.Passkey; (ad.SignCount != 0 || p.SignCount != 0) && ad.SignCount <= p.SignCount { // W15
+		j.fail("counter", "%w: enrolled %d, this assertion %d", ErrSignCountRegression, p.SignCount, ad.SignCount)
 	}
 	return ad
+}
+
+// Binds reports whether s is a verified confirmation of exactly this action, challenge and expiry.
+func (s *SignedOnboardingAction) Binds(a OnboardingAction, challenge [32]byte, expiry int64) error {
+	if s == nil || !s.ok {
+		return ErrNotVerified
+	}
+	d, err := OnboardingSignatureDigest(a)
+	switch {
+	case err != nil:
+		return err
+	case s.digest != d:
+		return &BindingError{Field: "digest"}
+	case s.challenge != challenge:
+		return &BindingError{Field: "challenge"}
+	case s.expiry != expiry:
+		return &BindingError{Field: "expiry"}
+	}
+	return nil
+}
+
+// ApprovedBy is format ":" name ("webauthn:mark-mac"); "" unless verified.
+func (s *SignedOnboardingAction) ApprovedBy() string {
+	if s == nil || !s.ok {
+		return ""
+	}
+	return s.format + ":" + s.name
+}
+
+// PasskeyUse is the credential ID (a copy) and the assertion's counter a confirmation CAS binds; ok
+// only for a verified webauthn confirmation.
+func (s *SignedOnboardingAction) PasskeyUse() (credentialID []byte, signCount uint32, ok bool) {
+	if s == nil || !s.ok || s.format != FormatWebAuthn {
+		return nil, 0, false
+	}
+	return bytes.Clone(s.credentialID), s.signCount, true
 }
