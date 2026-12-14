@@ -86,3 +86,44 @@ func TestInvocationIntentsPlanDrivesFromTheJournalRange(t *testing.T) {
 		t.Fatalf("query plan uses objects_by_semantic_id: %q", strings.Join(plan, " | "))
 	}
 }
+
+// The effect-journal reads must also start from the journal key, never from
+// objects_by_semantic_id: EffectSpend runs on every tool call, and the
+// store-wide plan cost 2.4 s per call on a 185-call episode (2026-12-14).
+func TestEffectJournalPlansDriveFromTheJournal(t *testing.T) {
+	s := openMem(t)
+	for name, q := range map[string]struct {
+		sql  string
+		args []any
+	}{
+		"exists":   {effectIntentExistsSQL, []any{"effect:ep:0", EffectIntentV1}},
+		"spend":    {effectSpendSQL, []any{"effect:ep:", "effect:ep;", EffectIntentV1}},
+		"receipts": {episodeEffectReceiptsSQL, []any{EffectOutcomeV1, "effect:ep:", "effect:ep;", EffectIntentV1, "effect:ep:", 10}},
+	} {
+		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q.sql, q.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var plan []string
+		for rows.Next() {
+			var a, b, c int
+			var detail string
+			if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(detail, "SEARCH ") {
+				plan = append(plan, detail)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(plan, " | ")
+		if len(plan) < 2 || !strings.HasPrefix(plan[0], "SEARCH j USING INDEX sqlite_autoindex_journal_1 (invocation_id") ||
+			strings.Contains(joined, "objects_by_semantic_id (semantic_id=?)") {
+			// A (semantic_id=? AND hash_ref=?) probe is a point lookup and fine; a
+			// semantic_id-only search walks every object of that kind in the store.
+			t.Errorf("%s: query plan = %q, want the journal invocation_id key first and no semantic_id-only scan", name, joined)
+		}
+	}
+}
