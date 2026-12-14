@@ -1008,3 +1008,41 @@ The rows below use the shipped behaviour instead.
   one fact.
 - **(d)** the accepted control "1 chain identity is accepted" → `""`; kills `< 1` → `< 2`.
 - The S2a4b directive names these four mutants and requires each killed by its row.
+
+## S2a4b execution findings and amendment E13 (controller, iteration 533)
+
+S2a4b + E2's X13 row + E9(b) + E11 + E12 was built by the executor `claude:claude-sonnet-5-5` in one run (253 s) and judged
+once by `pi:openrouter/minimax/minimax-m3` in its own slot at `460ae25d`: **PASS 96, 0 blocking**. Landed S2a4b: 137 lines
+(cap 250). S2a total after S2a4b: 884 of 1,500. E2's decode row (X17) moves to S2a5, as E2 provides: the decode machinery
+lands there.
+
+**E12 (controller, pre-run): a correction of E11(c).** E11(c) asked for "a 255-byte target → `""`". It cannot be accepted
+once the intent rules land, because `episodePattern` caps a profile project at 64 bytes (`host/approval/request.go:93`) and a
+preset name at 51. The rows as built are "a 256-byte target" → `paths` and "a 255-byte target passes paths" → `intent`. They
+kill `{0,254}` → `*`, → `{0,255}` and → `{0,253}`; the controller reproduced all three.
+
+**As built.**
+- `shape` dispatches to the carried intent through a `switch` (profile first). The executor measured two `if`s as weaker:
+  with them, "both intents" alone no longer kills E23. The judge confirmed this (its F4). E23 is still killed by "no intent"
+  in either form.
+- E9(b)'s four kind rows are `Validate` rows in `obEnvelope`, not sketch rows, so `minRows` and Leg 2j stay at 66. The
+  controller re-ran all four `kindOK` variants through the real test, each killed by its named row.
+  - A first controller attempt reported four kills that were compile errors: the scratch `strings` import was skipped
+    because the file already contains the text `"strings"` as a class name.
+  - Read the failing line, not the rc.
+
+**Judge survivors, reproduced by the controller** (`ctl-scratch/copy`, each mutant through `TestOnboardingProof`, control
+rc 0, file restored by `cmp`):
+- `gitRef` without `-` in its class survives. No row uses a dashed base. The shipped code ACCEPTS `feature/x-y`.
+- `gitRemote` `{1,64}` → `+` survives. No row sets a remote over 64 bytes.
+- The judge's third, `agentModel` without `-`, is **killed**. The accepted control's model is `claude-opus-5-5`, and its
+  line `:284` fails under the mutant. The judge named the wrong killing row.
+
+The judge proposed "base with a dash" → `intent` and "model with a dash" → `intent`. Each would assert the mutant's
+behaviour. The rows below use the shipped behaviour instead.
+
+**E13 (binds S2a5; ≈4 lines, intent family).**
+- **(a)** Accepted control "a dashed base" (`Base = "feature/x-y"`) → `""`. It kills the `gitRef` dash removal.
+- **(b)** "a 65-byte remote" → `intent`, with the accepted control "a 64-byte remote" → `""`. Together they kill
+  `{1,64}` → `+` and an off-by-one on the bound.
+- The S2a5 directive names both mutants and requires each to be killed by its row.

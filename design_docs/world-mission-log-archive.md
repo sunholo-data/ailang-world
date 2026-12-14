@@ -40425,3 +40425,92 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **E33 re-sizing of S2d–S2h** (controller, from base scratch trials), then the **S2d executor run** (codex; archived binary, one bounded process, capture; ≤250), then S2e … S2g. Real-store fixture captures before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 (PLE stateRoot cache) needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d). S1 and S2 go live only with an attended daemon restart.
+
+## 513 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` E33 re-size + S2d1 LANDED (PR #961): witness-complete trials measure S2d–S2h at 1,504 lines (S2d splits, S2f named as the 1,500 stop); S2d1 hands the archived tool binary to the messages runner with no PATH fallback; judges sonnet r1 PASS 86 → r2 PASS 88, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) did E33 and began S2d.
+- E33 was the re-size owed before S2d. It found that the rest of the sprint is about 70% larger than planned.
+- S2d1 makes the `ailang-messages` transport run only the daemon's archived, verified tool binary. It no longer runs whatever `ailang` is on PATH.
+- Content reads still refuse at the S1 preflight. Nothing is live until an attended daemon restart.
+
+**Pick:** row 273 Phase 3, E33 then S2d. That was 512's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
+  - Directives: #845 had 0 allowlisted comments of 28 (watermark absent, so the whole issue was read).
+  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
+  - No rotation was due (#845 was created 2026-12-07), so there was no external-issue sweep.
+- **Gate 1:** local dev `271f3e5b` was 5 behind origin `97048b45` (512's record merge), so state was read from origin. No open PRs. All 14 skill files (resolved symlink and pin) match origin.
+  - **Dev CI on `97048b45` was red on arrival:** 3/4 (run 48674395247).
+  - The race gate failed `cmd/ailang-worldd` `TestOperatorRunnerProcessHandoff/after-kill` at `operator_runner_process_test.go:382`: `write |1: broken pipe`. The second runner child was gone before it was asked for `runner-lock`.
+  - `97048b45` is a docs-only record merge, and its parent `49f81364` was 4/4. This test has no prior record in the charter or log, so this is instance 1.
+  - `rerun --failed` gave **4/4 at attempt 2**.
+  - Diagnostic gap: `ask` reports an encode failure without the child's stderr.
+- **Already-landed check:** no S2d commit on origin/dev. **Orphan traces:** none; all eight slots were clean.
+
+**Routing evidence:** base=`97048b453eca84a87fb04411993ad568a8859a4e`@2026-12-11T02:09:40Z (Gate 1 = Gate 3 snap at 02:11:46Z); Gate 3b target `4a05dcc9e2fc8c85f4fa7c435a6122b360d447bb`@2026-12-11T03:18:58Z (this iteration's own merge).
+- **Resolver (driver env):** planner `recipe codex:gpt-6.2-sol declared:planner-lane-default-pin` (derive-planner-lane agrees); executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer (the doc and plan exist).
+- **Planner:** `codex:gpt-6.2-sol` in slot `plan-1`, detached at `97048b45`.
+  - Probe rc 0. Directive `/tmp/codex_planner_directive_iter513.txt` (delivery asserted, stdin closed).
+  - rc 0 in about 23 minutes (02:12:52Z → 02:35:53Z), **220,161 tok**, `STATUS: COMPLETE`.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter513-row273-s2d1` at `1483d4d9`.
+  - Directive `/tmp/codex_directive_iter513_s2d1.txt`.
+  - rc 0 in about 6 minutes (02:38:20Z → 02:44:12Z), **107,208 tok**, `STATUS: COMPLETE`.
+  - The snapshot `.snap/S2d1` matched the tree and its manifest by sha256. It was archived to `~/.ailang/state/world-iter513/snap-S2d1`.
+- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `fa6bb189`: 52,741 tok, 7 tool calls, 179 s, **PASS 86**, 0 blocking.
+- **Evaluator r2:** Agent `sonnet`, fresh, slot `judge-2` at `b311e467`: 51,458 tok, 9 tool calls, 218 s, **PASS 88**, 0 blocking.
+- Generator ≠ judge holds in both rounds (codex planner and executor, Anthropic judges). Round 2 exists because two controller commits needed an independent reader.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner `codex:gpt-6.2-sol` (220,161 tok) · executor `codex:gpt-6.2-sol` (107,208 tok) · evaluator Agent `sonnet` (52,741 + 51,458 tok).
+- **Metered:** $0.
+- **Operator's standing request met:** the planner and executor ran on their routing-table lanes. Both are `provider:model` roles, so they used the codex recipe rather than the Agent tool. Both evaluator rounds were spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #961; merge `4a05dcc9`):**
+- **`d12b8cf4` (planner, plan) — E33 result.**
+  - The planner wrote cumulative scratch trials of S2d–S2h, each carrying its assigned witness rows. Every trial compiled and its named tests passed.
+  - Measured by numstat: S2d 345, S2e 321, S2f 274, S2g 396, S2h 168. That is 1,504 remaining and 2,120 for the sprint (2,348 with a 10%/4-line margin).
+  - Proposed splits: S2d1/S2d2 173/198, S2e 222/129, S2f 122/152, S2g 182/224.
+  - The controller re-measured every total and S2d1 with its own overlay walk and got the same numbers.
+  - The 56 trial files are archived at `~/.ailang/state/world-iter513/e33/trials`.
+- **`1483d4d9` (controller) — amendment E34.**
+  - S2d runs as S2d1 then S2d2, allocated 191 and 218.
+  - The 1,500 cap stands. **S2f is the named stop**: S2f1 reaches 1,547 by allocation, and S2f2 reaches 1,612 on measured numstat.
+  - Before any S2f run, the controller amends, with a judge, to choose between (i) re-baselining the cap, as row 291 did with C10/E10, and (ii) moving S2h into S3.
+- **`98cb7056` (executor) — S2d1.**
+  - `host/daemon/connectors.go` hands `workspace.bin`, made absolute, to the gateway through `SetMessagesBinary`. The gateway captures it beside the runner under its mutex.
+  - `MessagesRunner` takes the binary as its own parameter. `defaultMessagesRunner` runs exactly that binary through `toolprobe.OutputEnv`, and `exec.LookPath("ailang")` is gone.
+  - Runner errors and undecodable `list_inboxes` output return `MessagesStoreUnavailable` with no diagnostic text. The E12 comment is in place.
+  - New tests: `TestDaemonMessagesUsesPinnedToolBinary`, and `TestMessagesRunnerBindsProbeLimits` (S2d1 half, with a PATH stand-in that must never run). `TestAilangMessagesSecretRedaction` now checks five failure shapes with the whole diagnostic absent.
+- **`fa6bb189` (controller fix).** My directive restated S2d's original `MessagesStoreUnavailable` for a missing or relative binary and missed that E26 had replaced it with E21's distinct error. The executor followed the directive and flagged the conflict under DEVIATIONS. The fix returns `MessagesBinaryUnavailable` (no store text, one log line with no path). The E26 revert mutant is now sole-killed by `TestMessagesRunnerBindsProbeLimits`.
+- **`b311e467` (controller test, judge r1 NB1).** It adds an `empty` workspace row: `filepath.Abs("")` is the CWD, so without the daemon's non-empty guard the gateway would accept a directory. I reproduced the survivor on the old test (PASS under the mutant), and the new row kills it.
+- **`19bc04ee` (controller, plan) — S2d1 result and E35.** E35 lists the S2d2 obligations: a `-race` witness of the binary read under the lock, and a non-zero-exit-with-valid-JSON row. S2e/S2f pin which tools pass `json.Valid`.
+- Size: **233** own changed lines against the 250 cap (`git diff --numstat 1483d4d9 b311e467`; allocation 191, trial 173). The sprint total is **849** of 1,500.
+
+**Judges (sonnet).**
+- **r1 PASS 86 on `fa6bb189`:** 21 mutants. Four survivors: the empty-binary guard (NB1, fixed), the binary read outside the lock, the default runner dropping its error, and `json.Valid` on all tools (unreachable while S1 refuses content).
+- **r2 PASS 88 on `b311e467`:** 18 compiling mutants. It confirmed NB1 closed by the `empty` row and found no pre-existing assertion weakened (the `MessagesNeverAcks` helper is stricter). A new low-severity survivor is the nil-workspace guard, which production never exercises.
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter513/run-scratch/outside-s2.sh`: 512's, re-pinned to base `97048b45`, plus a `named-s2d1` leg; isolated state per leg):
+- **Base `97048b45`** (pristine `base-1`): named-base 55, connector 203, toolprobe 0 (no test files), connector-consumers 7, daemon 1,484/10 skip (434 s), broker 1,528/22 skip (277 s); compile and vet rc 0.
+- **Candidate `b311e467`:** named-base 60, named-s2d1 117, named-s2d-daemon 4, connector 212, race-connector 212, connector-consumers 7, projection 160, toolprobe 0, daemon 1,488/10 skip (629 s); compile, vet, vet-linux, fmt and census-scan rc 0.
+- A first candidate run on `fa6bb189` was stopped during its daemon leg because I edited the tree under it. Its reading is void, and the run above replaces it.
+- Not run: `broker`, which E34 moves to S2d2's fence because S2d1 does not touch `host/toolprobe`.
+
+**Gate 3b:** PR #961 CI on head `19bc04ee` was **4/4 at attempt 1** (race 149705956502, host 149705956432, real-binary 149705956295, verify 149705955985). It was `MERGEABLE CLEAN` with base still `97048b45`, so I merged with `--match-head-commit`, giving `4a05dcc9`. `git diff --stat 19bc04ee 4a05dcc9` is empty. A run was confirmed to exist for the merge SHA before polling. **Dev CI on `4a05dcc9`:** **4/4 green at attempt 1** (run 48704838118; jobs race 149713274827, real-binary 149713274922, host 149713274549, verify 149713275122) → **LANDED**.
+
+**Ruled out:**
+- Running S2d whole at 345 lines. It is over the 250 checkpoint cap, so E34 splits it.
+- Re-baselining the 1,500 cap now. Nothing crosses it before S2f, and the choice between re-baselining and moving S2h to S3 is better made with S2e's measured lines in hand.
+- Running E33 in parallel with the S2d executor. E33 said "before", and the re-size changed S2d's shape.
+- Fixing the read-outside-the-lock survivor in S2d1. It needs a concurrency witness, and S2d2 rewrites the runner path anyway. It is E35(a).
+
+**Frictions:**
+1. **My directive contradicted a binding amendment.** I wrote S2d1's error type from S2d's body text and the trial's departure from it, without re-reading E21/E26. The executor obeyed the directive over the amendment and said so. Directives for a heavily amended plan should quote the amendments that touch the checkpoint, grepped by checkpoint name, rather than paraphrase the body.
+2. **I edited the executor tree while my own outside run was using it** (the NB1 test row during the daemon leg). I stopped it and re-ran everything on the final commit. Controller edits wait for in-flight legs, or go in a separate slot.
+3. **A `sed '1a …'` (BSD syntax) produced an EMPTY poller script.** Bash ran it, exited 0 and printed nothing: a "completed rc=0" for a poll that never polled. I caught it because the log had no `SETTLED`/`TIMEOUT` line. Pollers are written whole, and the verdict line must name its subject.
+4. The planner's 220k tokens over 23 minutes were the cost of witness-complete trials. The previous trials (iteration 508) under-sized S2c by 73%, which is what made E33 necessary.
+
+**Process fix:** none in the shared skill. Frictions 1–3 are controller habits, and 3 is already covered by standing rule 7 (assert the artifact).
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S2d2 executor run** (codex; bounded toolprobe capture, probe parameters, chunk writer, stderr bound, exact stdout boundary, plus the E35(a)/(b) witnesses; allocated 218, cap 250), then S2e1/S2e2, then the **S2f cap amendment** (E34(b): re-baseline or move S2h to S3, with a judge) before any S2f run. Real-store fixture captures come before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. Then row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d), and the new `TestOperatorRunnerProcessHandoff/after-kill` flake is at instance 1 (no row yet). S1 and S2 go live only with an attended daemon restart.

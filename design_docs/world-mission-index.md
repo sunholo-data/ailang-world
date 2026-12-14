@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 533 | 2026-12-14 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a4b LANDED (PR #1004): the intent rules and the `TestOnboardingProof/intent` family, plus E2'... |
 | 532 | 2026-12-14 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a4a LANDED (PR #1001): binding, paths and artifact checks with their envelope rows, plus E2's... |
 | 531 | 2026-12-14 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a3 LANDED (PR #999): `OnboardingAction.Validate` and its common checks (the bound law picks e... |
 | 530 | 2026-12-13 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a2 LANDED (PR #997): the `world/onboarding-action/v1` envelope types and `CanonicalOnboarding... |
