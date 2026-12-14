@@ -838,10 +838,7 @@ func (s *Store) AppendEffectOutcome(ctx context.Context, id string, outcome Effe
 	}
 	defer func() { _ = tx.Rollback() }()
 	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM journal j
-		JOIN objects o ON o.hash_ref = j.object_ref
-		WHERE j.invocation_id = ? AND j.kind = 'intent'
-			AND o.semantic_id = ?)`, id, EffectIntentV1).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, effectIntentExistsSQL, id, EffectIntentV1).Scan(&exists); err != nil {
 		return 0, hashref.HashRef{}, fmt.Errorf("store: find effect outcome intent: %w", err)
 	}
 	if exists == 0 {
@@ -1130,6 +1127,31 @@ type EffectKey struct {
 	Scope  string
 }
 
+// Effect-journal queries, named so their plans are pinned by
+// TestEffectJournalPlansDriveFromTheJournal.
+const (
+	effectIntentExistsSQL = `SELECT EXISTS(SELECT 1 FROM journal j
+		JOIN objects o ON o.hash_ref = j.object_ref
+		WHERE j.invocation_id = ? AND j.kind = 'intent'
+			AND +o.semantic_id = ?)`
+	effectSpendSQL = `SELECT o.payload
+		FROM journal j JOIN objects o ON o.hash_ref = j.object_ref
+		WHERE j.kind = 'intent' AND j.invocation_id >= ? AND j.invocation_id < ?
+		AND +o.semantic_id = ?`
+	episodeEffectReceiptsSQL = `SELECT o.payload, oc.payload
+		FROM journal j JOIN objects o ON o.hash_ref = j.object_ref
+		LEFT JOIN journal jo ON jo.invocation_id = j.invocation_id AND jo.kind = 'outcome'
+		LEFT JOIN objects oc ON oc.hash_ref = jo.object_ref AND oc.semantic_id = ?
+		WHERE j.kind = 'intent' AND j.invocation_id >= ? AND j.invocation_id < ?
+		AND +o.semantic_id = ? AND instr(substr(j.invocation_id, length(?) + 1), ':') = 0
+		ORDER BY j.seq LIMIT ?`
+)
+
+// The unary + on o.semantic_id in this file's journal joins keeps the planner
+// off objects_by_semantic_id, which would drive the join from every effect
+// intent in the store (see invocationIntentsSQL). Live store, 185-call episode:
+// 2.4 s -> 1 ms per EffectSpend, which runs on every tool call.
+//
 // EffectSpend sums Cost over every effect intent of episodeID, grouped by the
 // intent's own Effect and Scope. It scans only the episode's `effect:<ep>:`
 // key range (invocation intents live outside the effect namespace), is
@@ -1142,10 +1164,7 @@ func (s *Store) EffectSpend(ctx context.Context, episodeID string) (map[EffectKe
 	if err := requireDeadline(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT o.payload
-		FROM journal j JOIN objects o ON o.hash_ref = j.object_ref
-		WHERE j.kind = 'intent' AND j.invocation_id >= ? AND j.invocation_id < ?
-		AND o.semantic_id = ?`,
+	rows, err := s.db.QueryContext(ctx, effectSpendSQL,
 		"effect:"+episodeID+":", "effect:"+episodeID+";", EffectIntentV1)
 	if err != nil {
 		return nil, fmt.Errorf("store: effect spend: %w", err)
@@ -1182,13 +1201,7 @@ func (s *Store) EpisodeEffectReceipts(ctx context.Context, episodeID string, lim
 		return nil, fmt.Errorf("store: invalid episode effect receipt query")
 	}
 	prefix := "effect:" + episodeID + ":"
-	rows, err := s.db.QueryContext(ctx, `SELECT o.payload, oc.payload
-		FROM journal j JOIN objects o ON o.hash_ref = j.object_ref
-		LEFT JOIN journal jo ON jo.invocation_id = j.invocation_id AND jo.kind = 'outcome'
-		LEFT JOIN objects oc ON oc.hash_ref = jo.object_ref AND oc.semantic_id = ?
-		WHERE j.kind = 'intent' AND j.invocation_id >= ? AND j.invocation_id < ?
-		AND o.semantic_id = ? AND instr(substr(j.invocation_id, length(?) + 1), ':') = 0
-		ORDER BY j.seq LIMIT ?`,
+	rows, err := s.db.QueryContext(ctx, episodeEffectReceiptsSQL,
 		EffectOutcomeV1, prefix, "effect:"+episodeID+";", EffectIntentV1, prefix, limit)
 	if err != nil {
 		return nil, err
