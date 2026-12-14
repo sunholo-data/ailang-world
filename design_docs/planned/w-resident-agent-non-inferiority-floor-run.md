@@ -289,7 +289,7 @@ The tuning ledger is `design_docs/verification/world-floor-tuning-ledger.jsonl`.
 
 **M1 (1 d) — corpus, prompt, grader (no model quota used).**
 - AC1.1: the loader yields exactly 23 ids plus hashes, and refuses a fixture with 22 or 24.
-- AC1.2: **grader agreement.** Re-grade ≥ 200 banked rows (V18) whose YAML is unchanged since the row's timestamp. `stdout_ok` agrees on 100% of them, or every disagreement is listed with its cause and agreement is ≥ 99%. The sample covers `pipeline`, `cli_args` and `api_call_json`.
+- AC1.2: **grader agreement.** Re-grade ≥ 200 banked rows (V18) whose YAML is unchanged since the row's timestamp. `stdout_ok` agrees on 100% of them, or every disagreement is listed with its cause and agreement is ≥ 99% **Recalibrated 2026-12-14 (attended):** the 99% is measured over the rows whose disagreement no older binary reproduces (`version` rows measure the language, not the grader). It holds with zero `unexplained` disagreements and at least `--min-rows` judged rows; raw agreement is still reported. Evidence `verification/world-ac12-2026-12-14/`. The sample covers `pipeline`, `cli_args` and `api_call_json`.
 - AC1.3: grader unit table: exact, JSON-equal and normalized outputs pass; a near-miss, an extra line and wrong stdin fail.
 - AC1.4: a diff test shows the rendered shell and World prompts differ only in the tools block and the solution path.
 

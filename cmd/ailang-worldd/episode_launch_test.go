@@ -24,6 +24,8 @@ type launchFixture struct {
 	start                          *store.EpisodeStart
 	expired, revoked, missingStart bool
 	selfEpisode                    string
+	selfStatus                     int           // non-zero: /v1/session/self answers with this status
+	selfDelay                      time.Duration // /v1/session/self waits this long (or until the client gives up)
 }
 
 func newLaunchFixture(t *testing.T, agent string) *launchFixture {
@@ -67,7 +69,20 @@ func newLaunchFixture(t *testing.T, agent string) *launchFixture {
 	f.fake(agent, "printf '%s\\n' '{\"type\":\"fixture\"}'\n")
 	oldClient, oldHealth := launchClient, fetchDaemonHealth
 	t.Cleanup(func() { launchClient, fetchDaemonHealth = oldClient, oldHealth })
-	launchClient = func(string) *client { return memoryDaemon(f.serve) }
+	launchClient = func(string) *client {
+		c := memoryDaemon(f.serve)
+		inner := c.http.Transport
+		// Like a real transport: a request whose context ended gets that error,
+		// not the recorder's default empty 200.
+		c.http.Transport = finishTransport(func(r *http.Request) (*http.Response, error) {
+			resp, err := inner.RoundTrip(r)
+			if err == nil && r.Context().Err() != nil {
+				return nil, r.Context().Err()
+			}
+			return resp, err
+		})
+		return c
+	}
 	fetchDaemonHealth = func(string) (daemon.HealthResponse, error) {
 		return daemon.HealthResponse{DBPath: f.db, CredentialsDB: f.creds}, nil
 	}
@@ -100,6 +115,17 @@ func (f *launchFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(daemon.EpisodeReport{Start: start})
 	case "/v1/session/self":
+		if f.selfDelay > 0 {
+			select {
+			case <-time.After(f.selfDelay):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if f.selfStatus != 0 {
+			w.WriteHeader(f.selfStatus)
+			return
+		}
 		if f.revoked {
 			w.WriteHeader(401)
 			return
@@ -380,6 +406,14 @@ func TestLaunchRefusalsStartNothing(t *testing.T) {
 			}
 		}, nil},
 		{"wrong-session", "--branch world/ep", func(f *launchFixture) { f.selfEpisode = "other" }, nil},
+		// 2026-12-14: a slow daemon is not an expired session; neither is a daemon error.
+		{"no-answer", "World did not answer episode ep's session check", func(f *launchFixture) {
+			old := launchPrelaunchBudget
+			f.t.Cleanup(func() { launchPrelaunchBudget = old })
+			launchPrelaunchBudget = 500 * time.Millisecond
+			f.selfDelay = 5 * time.Second
+		}, nil},
+		{"daemon-error", "unexpected answer from World (HTTP 500)", func(f *launchFixture) { f.selfStatus = 500 }, nil},
 		{"no-start", "has no start record", func(f *launchFixture) { f.missingStart = true }, nil},
 		{"preset-mismatch", "does not match", func(f *launchFixture) { f.rewrite(func(s *store.EpisodeStart) { s.Preset.Name = "other" }) }, nil},
 		{"no-task", "has no task", func(f *launchFixture) { f.rewrite(func(s *store.EpisodeStart) { s.Task = nil }) }, nil},
@@ -410,8 +444,12 @@ func TestLaunchRefusalsStartNothing(t *testing.T) {
 			f := newLaunchFixture(t, "claude")
 			tc.change(f)
 			before := launchFileSnapshot(t, f.root)
-			if code, _, errOut := f.run(tc.extra...); code == 0 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "why:") || !strings.Contains(errOut, "next:") {
+			code, _, errOut := f.run(tc.extra...)
+			if code == 0 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "why:") || !strings.Contains(errOut, "next:") {
 				t.Fatal(code, errOut)
+			}
+			if (tc.name == "no-answer" || tc.name == "daemon-error") && strings.Contains(errOut, "expired") {
+				t.Fatalf("a daemon that did not confirm the session must not be reported as an expiry: %s", errOut)
 			}
 			if after := launchFileSnapshot(t, f.root); !reflect.DeepEqual(before, after) {
 				t.Fatal("refusal changed files or directories", before, after)
