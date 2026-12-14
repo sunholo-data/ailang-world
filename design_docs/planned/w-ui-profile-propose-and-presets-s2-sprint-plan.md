@@ -946,3 +946,31 @@ after S2a2: 442 of 1,500.
   "prefix" mutant in the sketch body; it enumerates the two tested values and is killed by construction. The judge's
   own true `startsWith` mutant is also killed, so the conclusion stands. Directives should ask for the mutant's exact
   text alongside its label.
+
+## S2a3 execution findings and amendment E10 (controller, iteration 531)
+
+S2a3 + E4(a) + E9(a) + E9(c) was built by the executor `claude:claude-sonnet-5-5` in one run (269 s) and judged once by
+`pi:openrouter/minimax/minimax-m3` in its own slot at `b0f8a888`: **PASS 98, 0 blocking**. Landed S2a3: 194 lines (cap 250).
+S2a total after S2a3: 636 of 1,500.
+
+**E4(a) as built (controller decision, judge-reviewed).** Every string leaf refuses C0 controls (below 0x20) and DEL as
+`strings`; only `review` may hold LF. Evidence for the exemption: the V4 sibling builds its review text with a line feed
+(`host/store/operator_finish_review.go:53`), and design §2.2 carries "the exact rendered review text", so a blanket refusal
+would refuse the multi-line review S2c's runner freezes. CR, TAB and ESC stay refused in review. Rows pin both sides of
+the scope ("LF in the profile intent", "LF in a service field" refused; "LF in review is accepted"). C1 controls, U+2028 and
+bidi overrides are out of scope (judge note); add them only if a later surface renders review text as markup.
+
+**E9(c) sentinels, re-run by the controller through the real drift test** (`ctl-scratch/sentinel.sh`): a vertical tab, an
+NBSP and an escaped quote followed by a space in a contract-window literal each fail `TestOnboardingDerivationLaws` with
+`literal-whitespace check failed` naming the right literal. Against the base test the first two produce no such message and
+the third produces 30 messages on mis-paired fragments. The judge had checked these with a standalone program only.
+
+**E10 (binds S2a4a).**
+- **(a) P18 becomes killable at S2a4a, and S2a4a must kill it.** P18 (return from `shape` after the first failing check) and
+  P19 (reverse the Go check order) both survive at S2a3. That is equivalent there: the Go order (schema, strings, id, intent,
+  review, size) is a subsequence of the law order, and with no early return the order is unobservable. Once S2a4a adds the
+  binding, paths and artifact checks, the law puts them before intent. The S2a4a directive must name P18 and require a
+  precedence row in which a binding, paths or artifact failure and an intent failure co-occur and the earlier law class wins
+  even when the Go check for it runs later.
+- **(b)** The combined P18+P19 mutant that moves schema last is killed by "precedence: schema before kind and review"
+  (executor and judge M15c). The judge's schema-first variant (M15b) survives for the same reason as P18 alone. No action.
