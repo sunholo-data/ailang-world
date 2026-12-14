@@ -22,6 +22,10 @@ var (
 	launchdLabel     = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 	loopbackAddress  = regexp.MustCompile(`^(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$`)
 	onboardingTarget = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,254}$`)
+	gitRef           = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
+	gitOID           = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	gitRemote        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	agentModel       = regexp.MustCompile(`^[A-Za-z0-9._:-]{0,128}$`)
 )
 
 func cleanAbs(p string) bool { return path.IsAbs(p) && path.Clean(p) == p }
@@ -136,7 +140,7 @@ func (j onboardingJudgement) fail(class, format string, args ...any) {
 	}
 }
 
-// facts holds every fact S2a4a does not check true: later checkpoints add their checks.
+// facts holds every fact S2a4b does not check true: later checkpoints add their checks.
 func (j onboardingJudgement) facts(kind string) OnboardingFacts {
 	ok := func(c string) bool { _, bad := j[c]; return !bad }
 	return OnboardingFacts{SchemaOK: ok("schema"), StringsOK: ok("strings"), IDOK: ok("id"), Kind: kind, BindingOK: ok("binding"),
@@ -200,6 +204,12 @@ func (a OnboardingAction) shape(j onboardingJudgement) {
 		a.Kind == OnboardingPresetCreate && (a.Preset == nil || a.Profile != nil) {
 		j.fail("intent", "a %s action carries exactly its own intent", a.Kind)
 	}
+	switch { // the intent the action carries; a second one is already refused above
+	case a.Profile != nil:
+		a.Profile.check(j, a.Target)
+	case a.Preset != nil:
+		a.Preset.check(j, a.Target, a.Checkout)
+	}
 	// Binding, paths and artifact follow the intent check here though the law puts them before it:
 	// the Go order differs from the law order on purpose, so the precedence rows can witness that
 	// Go never decides (a return after the first failing check would be observable).
@@ -244,5 +254,45 @@ func (a OnboardingAction) shape(j onboardingJudgement) {
 	}
 	if c, err := CanonicalOnboardingAction(a); err != nil || len(c) > MaxOnboardingActionBytes {
 		j.fail("size", "canonical action is %d bytes, at most %d", len(c), MaxOnboardingActionBytes)
+	}
+}
+
+// check is profile-propose's intent rule: the exec project grammar, the target it names, a clean
+// relative root and 1 to 8 ascending toolchain identities.
+func (p OnboardingProfileIntent) check(j onboardingJudgement, target string) {
+	switch {
+	case !episodePattern.MatchString(p.Project) || target != p.Project+".proposed.json":
+		j.fail("intent", "profile.project %q does not name target %q", p.Project, target)
+	case path.IsAbs(p.Root) || path.Clean(p.Root) != p.Root || p.Root == ".." || strings.HasPrefix(p.Root, "../"):
+		j.fail("intent", "profile.root %q is not a clean relative root", p.Root)
+	case len(p.Toolchains) < 1 || len(p.Toolchains) > 8:
+		j.fail("intent", "profile.toolchains has %d identities, want 1 to 8", len(p.Toolchains))
+	}
+	for i, t := range p.Toolchains {
+		if !sha256Tag.MatchString(t) || i > 0 && p.Toolchains[i-1] >= t {
+			j.fail("intent", "profile.toolchains[%d] is not an ascending sha256: identity", i)
+		}
+	}
+}
+
+// check is preset-create's intent rule (design §2.5): the action's checkout, a launch preset name
+// naming the target, Git facts, a catalogue agent and mode, and a profile pin only with se-tools.
+func (p OnboardingPresetIntent) check(j onboardingJudgement, target, checkout string) {
+	pinned := p.Profile != ""
+	switch {
+	case p.Checkout != checkout:
+		j.fail("intent", "preset.checkout %q is not the action's %q", p.Checkout, checkout)
+	case p.Name == "se-tools" || len(p.Name) > operatorPresetMax || !episodePattern.MatchString(p.Name) || target != p.Name+".json":
+		j.fail("intent", "preset.name %q does not name target %q", p.Name, target)
+	case !gitRef.MatchString(p.Base) || !gitOID.MatchString(p.BaseOID) || !gitRemote.MatchString(p.Remote) || !sha256Tag.MatchString(p.RemoteURL):
+		j.fail("intent", "preset base, base_oid, remote or remote_url is malformed")
+	case p.Agent != "codex" && p.Agent != "agy" && p.Agent != "claude", !agentModel.MatchString(p.Model),
+		p.Mode != "headless" && p.Mode != "interactive":
+		j.fail("intent", "preset agent %q, model %q or mode %q", p.Agent, p.Model, p.Mode)
+	case pinned && (!episodePattern.MatchString(p.Profile) || !p.SeTools || !sha256Tag.MatchString(p.ProfileSHA) ||
+		p.HealthStartedAt <= 0 || !sha256Tag.MatchString(p.HealthBuild)):
+		j.fail("intent", "preset profile %q needs se_tools, its raw sha256 and the health pin", p.Profile)
+	case !pinned && (p.ProfileSHA != "" || p.HealthStartedAt != 0 || p.HealthBuild != ""):
+		j.fail("intent", "a preset without a profile carries no profile or health pin")
 	}
 }
