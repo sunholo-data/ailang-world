@@ -974,3 +974,37 @@ the third produces 30 messages on mis-paired fragments. The judge had checked th
   even when the Go check for it runs later.
 - **(b)** The combined P18+P19 mutant that moves schema last is killed by "precedence: schema before kind and review"
   (executor and judge M15c). The judge's schema-first variant (M15b) survives for the same reason as P18 alone. No action.
+
+## S2a4a execution findings and amendment E11 (controller, iteration 532)
+
+S2a4a + E2's destination-root row + E10(a) was built by the executor `claude:claude-sonnet-5-5` in one run (141 s) and judged
+once by `pi:openrouter/minimax/minimax-m3` in its own slot at `d09908e0`: **PASS 97, 0 blocking**. Landed S2a4a: 111 lines
+(cap 250). S2a total after S2a4a: 747 of 1,500.
+
+**E10(a) as built.** The binding, paths and artifact checks run after the intent check in `shape`, while the law puts them
+before intent; the comment says so. The rows "precedence: binding / paths / artifact before intent" each kill P18 (a return
+after the first failing check): `profile-propose precedence: binding before intent: class "intent", want "binding"`
+(executor, judge, and the controller's own scratch copy). P19 (reverse the Go blocks) stays equivalent, because every check
+records into its own class and the law picks the class; the rows assert the class, never the message.
+
+**Judge survivors, reproduced by the controller** (`ctl-scratch/repro.sh`; each mutant against `TestOnboardingProof` in a copy
+of `d09908e0`, control rc 0, every mutant rc 0, file restored by `cmp`). Each is a witness gap, not a wrong refusal: the shipped
+code is right and no row pins it.
+- `launchdLabel` widened to `[A-Za-z0-9-]` survives: no row sets an upper-case label.
+- `launchdDomain` widened to `(gui|user|system)` survives: the "system domain" row uses a bare `system`, which fails either way.
+- `onboardingTarget`'s `{0,254}` widened to `*` survives. The judge called this equivalent because the 128 KiB cap "dominates";
+  that is wrong, since a 300-byte target is far below the cap and is then accepted.
+- The chain lower bound `< 1` moved to `< 2` survives: no row accepts a one-entry chain.
+
+The judge's proposed fix for the label ("upper-case label is accepted", class `""`) would have pinned the mutant's behaviour.
+The rows below use the shipped behaviour instead.
+
+**E11 (binds S2a4b; ≈8 lines, envelope family).**
+- **(a)** "upper-case label" (`Dev.Ailang.World`) → `binding`; kills the label case widening.
+- **(b)** "system domain with a uid" (`system/0`) → `binding`; kills the domain widening. Keep the bare `system` row.
+- **(c)** "a 256-byte target" (a valid grammar target of 256 bytes ending `.proposed.json`) → `paths`, and the accepted control
+  "a 255-byte target" → `""`; kills `{0,254}` → `*` and an off-by-one on the bound. Both rows set the profile intent's
+  `project` to the target without `.proposed.json`, so S2a4b's project-names-target rule stays satisfied and each row breaks
+  one fact.
+- **(d)** the accepted control "1 chain identity is accepted" → `""`; kills `< 1` → `< 2`.
+- The S2a4b directive names these four mutants and requires each killed by its row.
