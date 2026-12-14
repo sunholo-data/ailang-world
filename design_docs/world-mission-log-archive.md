@@ -40582,3 +40582,92 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
 
 **Next:** row 273 Phase 3 **S2e1 executor run** (codex; per-row `to_inbox` verification, decoder shapes, ordered list filtering; allocation 245, cap 250). If S2e1 lands above 244 lines, the E34(b) cap amendment comes next (with a judge). Then S2e2, which carries E36's default-runner overflow witness. Real-store fixture captures come before S2e. S2h and any live named-read grant wait on **D-WORLD-148**. After that: row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d). The `TestOperatorRunnerProcessHandoff/after-kill` flake did not recur this iteration (still instance 1). S1 and S2 go live only with an attended daemon restart.
+
+## 515 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2e1 LANDED (PR #965): the messages transport checks each row's literal `to_inbox`, decodes rc.5 list/read shapes and re-filters lists in order with a capped emission; judge sonnet PASS 93, 0 blocking; E37 binds S2f1 to the real CLI miss preamble [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) started S2e.
+- S2e1 makes the internal `ailang-messages` transport decode `list_messages`/`read_message` output instead of passing raw runner bytes through.
+- Each row's literal `to_inbox` string must equal the effective inbox exactly. A read of a foreign row is the new `MessageNotInGrantedInbox`. A list drops foreign rows in order, counts them, and stops emitting at the limit.
+- Content reads still refuse at the S1 preflight. Nothing is live until an attended daemon restart.
+
+**Pick:** row 273 Phase 3 S2e1. That was 514's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
+  - Directives: #845 had 0 allowlisted comments of 31 (watermark absent, so the whole issue was read).
+  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
+  - Inbox: no unread `mission-world` messages. Two stale World-inbox rows from September and October were seen and already handled by earlier iterations. One fleet FYI (`govulncheck` red on the ailang repo) is not this repo's.
+  - No rotation was due (#845 was created 2026-12-07; today is Friday), so there was no external-issue sweep.
+- **Gate 1:** local dev `271f3e5b` was behind origin `e5d5c606` (514's record merge), so state was read from origin. No open PRs. All 14 skill files at the resolved symlink match origin.
+  - Dev CI on `e5d5c606` was green: CI success at attempt 1, check-runs 4, none not-green.
+  - The record PR #964 was 4/4 at attempt 1, so it had no flake.
+- **Already-landed check:** no S2e commit on origin/dev. **Orphan traces:** none. The `plan-1` slot still holds 513's E33 planner residue (two plan edits and `.e33/`), which 513 already archived and committed (`d12b8cf4`). The slot reset on its next acquire.
+- **Fixture premise (pending since 508):** the controller ran rc.5 (`7e01f825…`) read-only against the `gcp` store, schema only. At rc.5 `cmd/ailang/messages.go:210–219`, `openStore` takes the Firestore branch and opens no SQLite, so the 508 SQLite-write worry does not apply.
+  - List: a JSON array of objects.
+  - Empty list: stdout exactly `null\n`.
+  - Read `--peek`: one object.
+  - Every row: 12 keys (11 strings, `simhash` a number), with `to_inbox` byte-equal to `--inbox`.
+  - The local SQLite shape stays unmeasured (D-WORLD-148).
+
+**Routing evidence:** base=`e5d5c606cbf30cbde0117f13a40cf440351aadc7`@2026-12-11T10:09:50Z (Gate 1; the Gate 3 snap at 10:11:41Z matched); Gate 3b target `0ea60a907800f280e68f3ad60ee740b0be369d13`@2026-12-11T11:11:22Z (this iteration's own merge); Gate 4 base=`0ea60a907800f280e68f3ad60ee740b0be369d13`@2026-12-11T11:11:56Z.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner, because the doc and the plan exist.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter515-row273-s2e1` at `e5d5c606`.
+  - Probe rc 0. Directive `/tmp/codex_directive_iter515_s2e1.txt`, with delivery asserted and stdin closed. It quoted E20, the E33 S2e1 split, E35(c) and E36(c) verbatim, plus the measured row schema.
+  - rc 0 in about 7 minutes (10:14:41Z → 10:21:15Z), **110,868 tok**, `STATUS: COMPLETE`.
+  - Snapshot `.snap/S2e1` matched the tree and its manifest by sha256, and was moved to `~/.ailang/state/world-iter515/snap`.
+- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `75cb5c51`: 48,436 tok, 4 tool calls, 146 s, **PASS 93**, 0 blocking.
+  - Its report said it had not read the plan, so the controller resumed it by `SendMessage` for an amendment check: 74,085 tok, 7 tool calls, 30 s. Every binding item was compliant, and the score stayed 93.
+- Generator ≠ judge holds (codex executor, Anthropic judge). There was no round 2, because no controller code commit followed the judge. The plan commit is documentation only.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (110,868 tok) · evaluator Agent `sonnet` (48,436 + 74,085 tok).
+- **Metered:** $0.
+- **Operator's standing request met:** the executor ran on its routing-table lane (a `provider:model` role, so the codex recipe rather than the Agent tool), and the evaluator was spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #965; merge `0ea60a90`):**
+- **`75cb5c51` (executor) — S2e1.**
+  - `host/connector/messages_read.go` (new): rows decode into `map[string]json.RawMessage`, so the key match is exact. Only the literal string `to_inbox` is compared with `MessageInInbox` against `args["inbox"]`, read by type assertion.
+  - **Read:** exactly one object. A missing, non-string or foreign `to_inbox` returns `MessageNotInGrantedInbox`. Every other shape returns `MessagesStoreUnavailable`: empty, malformed, trailing data, `null`, an array, a scalar, or a non-string `id`. The result is `{"id","to_inbox"}`.
+  - **List:** an array or `null`. Foreign and non-object rows are dropped and counted in order. Emission stops at `ListLimit`, and later drops are still counted. A matching row with a non-string `id` is dropped while there is room to emit it. The output is `{"messages":[...],"dropped":N}`, with a zero-length array when empty.
+  - **Wiring and redaction:** `callAilangMessages` routes the two content tools there after the S2d runner, cap and store-error checks. `list_inboxes` keeps `json.Valid` (E35(c)). Emitted strings are redacted after the authority check, which keeps parity with base's whole-output redaction.
+  - **Tests:** `TestReadMessageRefusesForeignInbox`, `TestListMessagesDropsForeignRows` and `TestMessagesRejectsOutputShape` drive `callAilangMessages` with a counting fake runner. Two fixtures carry the measured 12-key row with synthetic values.
+  - **Size:** **219** own changed lines against the 250 cap (`git diff --numstat e5d5c606 75cb5c51`: +8, +88, +121, +1, +1; allocation 245). The sprint total is **1,317** of 1,500.
+- **`2a624b91` (controller, plan):** the S2e1 result, the shape capture, and **E37**.
+
+**Judge (sonnet) r1 PASS 93 on `75cb5c51`:** 34 mutants. Every plan E-row mutant was killed: M7, M7-KEY/CASE/TRIM/NBSP, M8, M8-ORDER and M8-EMPTY. So were limit bypass, both off-by-one emissions, break-at-limit, trailing data, `null`/array on read, `Redact` dropped on `id` and on `to_inbox`, wiring reverted per tool, bad-id handling, and project-before-authority.
+- **Equivalent survivors:** ignoring the list row-unmarshal error, and ignoring the `to_inbox` unmarshal error. Both leave `""`, which `MessageInInbox` rejects.
+- **Non-blocking, carried forward:** (1) a matching non-string-`id` list row past the limit is skipped uncounted; (2) a matching row with no `id` projects `"id":""`. S2e2's allowlist pins both.
+- **The executor's own mutation report** (23 mutants) agreed. Its one survivor, `json.Valid` applied to every tool, is equivalent because the content decoders already refuse invalid JSON with the same sentinel.
+- **Controller reproduction** (outside the sandbox, the file restored byte-identical each time): the read `MessageInInbox` drop was killed only by `TestReadMessageRefusesForeignInbox`; break-at-limit and `Redact`-on-`id` only by `TestListMessagesDropsForeignRows`; the `row == nil` guard only by `TestMessagesRejectsOutputShape`.
+
+**E37 (binding, S2f1 premise; measured this iteration):** `messages read --peek --json msg_doesnotexist_515` on rc.5 returned **rc 1**, empty stdout, and **7 stderr lines (707 bytes)**. Six were the CLI's `Observatory: … DB exceeds 2GB threshold` advisory, with paths under `$HOME/.ailang/state`. The seventh was `Error: no message found with prefix 'msg_doesnotexist_515'`.
+- The connector child gets `HOME`. So the plan's exact single-line miss match would class every real miss on this rig as a generic store failure while a foreign row returns `MessageNotInGrantedInbox`. That is the absent-vs-foreign oracle M9 exists to stop.
+- E37 makes S2f1 match the last non-empty stderr line past an advisory-shaped preamble. It adds a preamble fixture row and a near-miss row, and it handles the stderr-overflow case.
+- Sizing: S2e1 at 219 is under E36(c)'s 244, so the E34(b) cap amendment stays before S2f1 (S2e2 at 142 + 16 brings the total to 1,475).
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter515/run-scratch/outside-s2.sh`, sha256 `447bbe0f…`: 514's runner re-pinned to `e5d5c606`, plus a `named-s2e1` leg; isolated state per leg):
+- **Base `e5d5c606`** (pristine `base-1`): named-base 60, connector 220, race-connector 220, toolprobe 5, connector-consumers 7, projection 160; compile, vet, vet-linux and census-scan rc 0.
+- **Candidate `75cb5c51`:** named-base 60, named-s2e1 165 (all 25 top-level names PASS), connector 261, race-connector 261, toolprobe 5, connector-consumers 7, projection 160; compile, vet, vet-linux, fmt and census-scan rc 0.
+- **Repo Profile guards:** `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential` PASS; whole `host/verifygate` rc 0 (344 s).
+- **Final tree `2a624b91`:** whole `go test -p 2 ./...` rc 0, **9,960 PASS / 91 skip / 0 fail** in 1,149 s (load 11.2).
+
+**Gate 3b:** PR #965 CI on head `2a624b91` was **4/4 at attempt 1** (verify 149923736186, real-binary 149923736082, host 149923735831, race 149923735536). It was `MERGEABLE CLEAN` with base still `e5d5c606`, so I merged with `--match-head-commit`, giving `0ea60a90`. A run was confirmed to exist for the merge SHA (48770710808) before polling. **Dev CI on `0ea60a90`:** **4/4 green at attempt 1** (run 48770710808; jobs verify 149933808458, race 149933808864, host 149933809049, real-binary 149933809236) → **LANDED**.
+
+**Ruled out:**
+- Deferring the fixture capture again. Under the `gcp` store, rc.5's `openStore` opens Firestore only (source read at the tag), so a read-only `list`/`read --peek` cannot write a SQLite schema. That was 508's only reason to wait. D-WORLD-148 still governs which store the connector reads, not the shape.
+- Checking in a real captured row (the Repo Profile's real-response rule). The rows are private fleet messages, the repo is public, and the plan forbids it. The 12-key schema is recorded, and the fixtures carry it with synthetic values.
+- Taking the judge's 34-mutant claim on trust. It made 4 tool calls and said it had not read the plan, so the controller reproduced 4 kills first-party and resumed the judge for the amendment check.
+- A round-2 judge. No controller code commit followed round 1.
+
+**Frictions:**
+1. **The judge's first report was thin on the plan.** It scored PASS 93 after reading only the directive's quoted amendments. A resume closed it for 30 s, with every item compliant. A judge directive should require a per-amendment compliance line rather than just "read the amendments".
+2. **The 508 plan's `bounded.py` was gone** from `world-iter508/plan-scratch`, and macOS has no `timeout`. The controller wrote a 10-line bounded runner into the iteration scratch. This is already covered by the iter-491 rule.
+3. **A `rm -f $O/*.log` in a background sweep was refused** by the harness's empty-variable guard. A fresh directory per run (`mkdir`, not reuse) avoided it, which is also the stale-artifact rule's preferred form.
+
+**Process fix:** none in the shared skill. Friction 1 is a directive habit with one instance (World-local: judge directives now ask for an amendment line). 2 and 3 are covered by existing rules.
+
+**Harness share (last 20):** 0/20 HARNESS of 20 tagged (this entry included). **Bar-moving landings:** none possible, because no clause is UNMET.
+
+**Next:** row 273 Phase 3 **S2e2 executor run** (codex; the complete allowlist, `payload_bytes`, `untrusted_text` wrapping, E18 configured-secret redaction, and E36's default-runner overflow witness; allocation 142 + 16, cap 250).
+- After that, the **E34(b) cap amendment** with a judge (re-baseline, or move S2h into S3) comes before S2f1. S2f1 carries E37.
+- S2h and any live named-read grant wait on **D-WORLD-148**.
+- Then the row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d).
+- S1 and S2 go live only with an attended daemon restart.
