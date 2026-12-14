@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,36 @@ func TestInvocationIntentsReadsOneKeyRangeWithOutcomes(t *testing.T) {
 		if _, err := s.InvocationIntents(ctx, "mcp:ep:", 0, limit); !errors.As(err, &limitErr) {
 			t.Errorf("limit %d: err = %v, want InvalidLimitError", limit, err)
 		}
+	}
+}
+
+// The page must be driven by the episode's journal key range, never by the
+// store-wide objects_by_semantic_id index: that plan probes the episode range
+// once per intent object in the whole store, so /v1/session/self grew with the
+// store and timed out an episode relaunch (2026-12-14, law-audit-01).
+func TestInvocationIntentsPlanDrivesFromTheJournalRange(t *testing.T) {
+	s := openMem(t)
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+invocationIntentsSQL, "mcp:ep:", "mcp:ep;", 0, JournalIntentV1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan []string
+	for rows.Next() {
+		var a, b, c int
+		var detail string
+		if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) < 2 || !strings.HasPrefix(plan[0], "SEARCH j USING INDEX sqlite_autoindex_journal_1 (invocation_id>? AND invocation_id<?)") ||
+		!strings.HasPrefix(plan[1], "SEARCH o USING INDEX sqlite_autoindex_objects_1 (hash_ref=?)") {
+		t.Fatalf("query plan = %q, want the journal invocation_id range first, then objects by hash_ref", strings.Join(plan, " | "))
+	}
+	if strings.Contains(strings.Join(plan, " | "), "objects_by_semantic_id") {
+		t.Fatalf("query plan uses objects_by_semantic_id: %q", strings.Join(plan, " | "))
 	}
 }

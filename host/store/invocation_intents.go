@@ -32,12 +32,19 @@ func (e *InvalidIntentPrefixError) Error() string {
 // invocationIntentsSQL reads one key range of the journal's UNIQUE
 // (invocation_id, kind) index — the access path EffectSpend uses — so its
 // cost is the range's rows, never the whole log or journal.
+// The unary + on o.semantic_id keeps the planner off objects_by_semantic_id.
+// Without it SQLite drives the join from EVERY intent object in the store and
+// probes the episode's journal range for each one: O(store intents x episode
+// intents). On the live store (25,818 intents, a 185-call episode) one page took
+// 1.24 s in the sqlite3 CLI and 6-8 s in the daemon, which timed out
+// /v1/session/self under the launcher's 8 s budget. With the + the plan is the
+// journal's (invocation_id, kind) range, then objects by primary key.
 const invocationIntentsSQL = `SELECT j.seq, j.object_ref, o.payload, oc.payload
 FROM journal j JOIN objects o ON o.hash_ref = j.object_ref
 LEFT JOIN journal x ON x.invocation_id = j.invocation_id AND x.kind = 'outcome'
 LEFT JOIN objects oc ON oc.hash_ref = x.object_ref
 WHERE j.kind = 'intent' AND j.invocation_id >= ? AND j.invocation_id < ?
-AND j.seq > ? AND o.semantic_id = ?
+AND j.seq > ? AND +o.semantic_id = ?
 ORDER BY j.seq LIMIT ?`
 
 // InvocationIntents returns up to limit invocation intents whose id starts
