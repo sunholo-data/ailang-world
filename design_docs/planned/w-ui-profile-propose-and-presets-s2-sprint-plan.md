@@ -1046,3 +1046,43 @@ behaviour. The rows below use the shipped behaviour instead.
 - **(b)** "a 65-byte remote" → `intent`, with the accepted control "a 64-byte remote" → `""`. Together they kill
   `{1,64}` → `+` and an off-by-one on the bound.
 - The S2a5 directive names both mutants and requires each to be killed by its row.
+
+## S2a5 execution findings and amendment E14 (controller, iteration 534)
+
+S2a5 + E2's X17 row + E13 was built by the executor `claude:claude-sonnet-5-5` in one run (267 s) and judged once by Agent
+`opus` (fresh context, resolver `reroute opus generator-equals-judge`; openrouter was over ration this fire) in its own slot
+at `b39bada7`: **PASS 92, 0 blocking**. Landed S2a5: 175 lines (cap 250). S2a total after S2a5: 1,059 of 1,500.
+
+**As built.** Production code is the trial's `db022f5` without `OnboardingActionLifetime` and its `time` import (S2a6 owns the
+lifetime). One controller addition beyond the plan: a LITERAL hex golden for the 99-byte message (digest `0x11`×32, challenge
+`0x22`×32), because the trial's message check rebuilt its expected bytes with the same `append` construction as production.
+With the rebuild and distinctness checks disabled, the golden alone kills D8 (operator prefix), D9 (digest/challenge order),
+a dropped NUL and a little-endian expiry (judge). D5 alone is equivalent as the plan says; D5+D6 is killed by "an unknown key".
+
+**Judge survivors, reproduced by the controller** (`ctl-scratch/repro.sh` on a copy of `b39bada7`: control rc 0; X17 killed at
+`:382` as the positive control; N0 survives; the file restored by `cmp`). None is a wrong refusal or acceptance at the shipped
+code; each is a boundary nothing pins:
+- X17b, the decode cap at `> Max+1`: a 131,073-byte action then reaches `Validate` and is refused as a bare `size`, not as
+  `ErrOnboardingDecode`.
+- D7b, a `Validate` refusal wrapped in `ErrOnboardingDecode`: no row asserts that shape refusals are NOT decode refusals.
+- D10b, `expiry <= 0`: nothing accepts a zero expiry.
+- M9, `uint64(uint32(expiry))`: the golden's expiry 1600 pins only the low two bytes.
+
+The controller then added the judge's four proposed rows to the same copy: the control stays rc 0, and each mutant fails on its
+own row (`:391` 131,073 bytes refused `(size)`; `:341` profile-activate wrapped; `:372` zero expiry; `:354` golden tail
+`…0000000005060708`). Unlike the last two rounds, none of the judge's rows pins its mutant.
+
+**E14 (binds S2a6; ≈10 lines, decode family).**
+- **(a)** After the X17 row, add one byte to the review and assert the 131,073-byte canonical action fails
+  `DecodeOnboardingAction` with `errors.Is(err, ErrOnboardingDecode)`. Kills X17b.
+- **(b)** The `profile-activate` decode row also asserts `!errors.Is(err, ErrOnboardingDecode)` (a shape refusal is not a
+  decode refusal). Kills D7b.
+- **(c)** "zero expiry is accepted": `OnboardingActionMessage(d, c, 0)` returns 99 bytes and a nil error. Kills D10b.
+- **(d)** The message golden's expiry becomes `0x0102030405060708` and its hex tail `0102030405060708`. Kills M9; M6
+  (little-endian) stays killed.
+- The S2a6 directive names these four mutants and requires each to be killed by its row.
+
+**To row 307 (hygiene), not planned:** the byte-guard order of Plan decision 4 is unwitnessed. Moving the NUL check before
+UTF-8 (R1) or the cap after NUL (R2) survives, because only the reported cause changes. The judge's rows: "invalid UTF-8 before
+a NUL" (`"\xff\x00"` in review → `ErrOperatorUTF8`), and "over the cap and invalid UTF-8" (131,073 × `0xff` →
+`ErrOnboardingDecode` and not `ErrOperatorUTF8`). W4 and D3b change only a cause or a message.
