@@ -1146,3 +1146,76 @@ accepted).
 `j.fail("assertion", "%w", ErrApproverNotPasskey)` in that branch, equivalent under the law); the two digest rows pass
 `want nil` (assert `&BindingError{Field: "digest"}` via `errors.As`); `ErrOperatorLifetime` ties the onboarding cause text to
 the V4 lifetime; Plan decision 3's "as a decode refusal" for profile-activate contradicts E14(b).
+
+## S2a7a execution findings, the S2a re-split and amendment E16 (controller, iteration 536)
+
+S2a7 + E15 was built by the executor `claude:claude-sonnet-5-5` in one run (304 s), building Phase A (S2a7a) first and
+snapshotting it at a green point, as the directive required. The whole of S2a7 measured **229** own changed lines, under
+the 250 checkpoint cap but over the sprint cap: S2a stood at 1,295, and 1,295 + 229 = 1,524 > 1,500. Under the run
+contract's commit fence ("a cumulative total over 1,500 stops the sprint for a re-split") the executor stopped
+(`STATUS: STOPPED cap`) with Phase A in the worktree and Phase A + B in a separate snapshot. Nothing was trimmed.
+
+**Landed S2a7a: 171 lines** (`onboarding_signed.go` +40/−2, `onboarding_signed_test.go` +125/−4). S2a total after S2a7a:
+**1,466 of 1,500**.
+- W15 is the `counter` fact, recorded in `onboardingProof` only after the assertion steps pass; 0/0 is exempt as in V4.
+- `Binds` (digest, challenge, expiry; `ErrNotVerified` unless verified), `ApprovedBy` (`webauthn:<name>`), `PasskeyUse`
+  (a clone of the credential ID; ok only when verified and webauthn).
+- The confirm family gains the counter rows (replay 2/2, behind 5/2, reset 5/0; accepts 1→2, 0→0, 0→1, 7→300), the
+  accessor rows (`obAccessors`), the 6 W-step rows, the 4 precedence rows and E15 (a)–(d), the latter through a new
+  `obRewrite` helper (the edited action's own canonical digest as stored and bytes digest, and an assertion over its own
+  message hash — E15's construction, factored).
+- No `semantic-laws.json` change: the ratchet skips pointer-receiver methods (`lawratchet.go:150-152`), and an exemption
+  for `SignedOnboardingAction.Binds` is itself red ("names no exported pure function in scope"; judge, in a copy). V4's
+  `SignedOperatorAction` methods carry none either.
+
+**Judge r1 (Agent `opus`, own slot at `85937b5c`): PASS 92, 0 blocking.** It measured the one-fact property itself (a
+debug hook in a copy): all 74 confirm refusal rows break exactly one fact and the 4 precedence rows exactly two. 48 mutants:
+37 killed, both nulls survived, 5 equivalent survivors (C-drop-ad0, C-indep, A-const, U-ok, U-fmt; reasons in its
+report), and 4 non-equivalent survivors in two families. All of the plan's S2a7 mutants (P7, P8, P14, P15, P16, P18, P20)
+and E15's four (L-neq, H-exp-created600, A-nowCreated, V-verdict-kind) are killed by their own rows on the committed file.
+
+**Non-equivalent survivors, reproduced by the controller** (`ctl-scratch/repro/repro.sh` on `git archive 85937b5c`:
+control rc 0; each mutant rc 0 against the shipped rows; with the judge's rows added the control stays rc 0 and each
+mutant fails on its own row, `:240` and `:245`; the copy restored byte-identical):
+- **F1** — `Binds` accepting an invalid action (`case err != nil: return nil`; also `return err` dropped or
+  `onboardingDigest` in place of `OnboardingSignatureDigest`, which refuse with the wrong type). V4 witnesses this
+  (`operator_signed_test.go:99`); S2a7a dropped it.
+- **F2** — `name: "mark-mac"` in place of `name: in.Approver.Name`: the approver name is never varied.
+
+**THE RE-SPLIT (controller routing call, under this plan's "the controller re-cuts").** S2a closes at S2a7a with 1,466
+of its 1,500 lines. What remains of the old S2a7 and S2a8 cannot fit the 34-line margin, so it becomes its own
+sub-sprint:
+
+**E16 (binds the next checkpoint).**
+- **(a) Sub-sprint S2a′ ("S2a tail"), cap 250, one checkpoint `S2a′1`** = the old S2a7's remainder plus the old S2a8:
+  - the `TestOnboardingProof/crosskind` and `TestOnboardingProof/binding` families exactly as §S2a7 specifies (measured
+    58 lines in this fire's Phase B, including the two `t.Run` lines and a `strings` import);
+  - F1 and F2's rows (≈8 lines), placed in `obAccessors` after the `ApprovedBy` check:
+    ```go
+    	if err := s.Binds(approval.OnboardingAction{}, obC, obExp); obClass(t, err) != "schema" {
+    		t.Errorf("%s Binds an invalid action: %v", kind, err)
+    	}
+    	in := obIn(t, kind)
+    	in.Approver.Name = "mark-air"
+    	if s, err := approval.ConfirmOnboardingAction(in); err != nil || s.ApprovedBy() != "webauthn:mark-air" {
+    		t.Errorf("%s ApprovedBy another approver: %v", kind, err)
+    	}
+    ```
+  - §S2a8 unchanged (`CheckOnboardingAction`, R2, the recheck and silent families, one exemption; ≈90).
+  - Estimate ≈156, under the 225 splitting threshold. If the measured diff reaches 225 before the last row, the executor
+    stops at a green point after the crosskind/binding/F1/F2 part and the controller splits S2a′1 there.
+- **(b)** The S2 total therefore reads S2a 1,466 + S2a′ (≤250). The S2b–S2e caps are unchanged; the re-split moves no
+  scope between sub-sprints and changes no design decision.
+- **(c)** This fire's Phase B files are reference-only, never to be adopted unjudged:
+  `~/.ailang/state/world-iter536/ctl-scratch/snap/S2a7-over-cap/host/approval/` (`onboarding_signed_test.go` sha256
+  `5922e313…`, `onboarding_action_test.go` `5870d09b…`). The executor re-observes every gate and mutant itself. (The
+  same state-prune exposure as row 309 applies; if the files are gone, build from §S2a7.)
+- **(d)** Runner legs for S2a′1: `named-s2a8` (families envelope intent decode confirm crosskind binding recheck silent)
+  plus the final S2a set listed under §S2a8, including `all` once before push.
+
+**To row 307 (hygiene), not planned:** judge N1 — the test's `assert` helper drops the `OnboardingActionMessageHash` error
+and hashes `StoredDigest` rather than the action's own digest (equal at the fixture); `obAccessors` uses `t.Fatalf` on the
+`PasskeyUse` mismatch, hiding the second kind's result.
+
+**Report honesty (judge N2):** the executor's quoted line numbers came from the Phase A + B file (one higher than the
+committed file); every verdict it reported reproduced on the committed file.

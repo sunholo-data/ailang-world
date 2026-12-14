@@ -9,98 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 516 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2e2 LANDED (PR #968): the messages transport projects only the allowlisted fields, wraps title and read payload as untrusted text, counts payload bytes before redaction and redacts every emitted string; E38 re-baselines the sprint cap to 2,470 after S2e2 crossed 1,500; judge sonnet PASS 90, 0 blocking [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) finished S2e.
-- S2e2 replaces S2e1's two-field internal result with the plan's full allowlist. Fields come in a fixed order: `id`, `to_inbox`, `from_agent_claimed`, `status`, `created_at`, `correlation_id`, `message_type`, `category`, `payload_bytes`, `title`, and `payload` on read only.
-- Title and the read payload are single-key `{"untrusted_text":…}` objects, even when empty.
-- `payload_bytes` counts the decoded UTF-8 bytes before redaction. Every emitted string is redacted after the authority check.
-- A present non-string allowlisted field makes a row malformed. A malformed read is a store error. A malformed list row is dropped and counted while there is room to emit. Matching rows past the limit are not decoded or counted.
-- The E36(a) witness now guards the production default runner against an overflowing, blocking child.
-- Content reads still refuse at the S1 preflight, and nothing is live until an attended daemon restart.
-
-**Pick:** row 273 Phase 3 S2e2. That was 515's **Next**.
-- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
-- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged. `mission_decisions.sh --check`: 134 rows valid.
-- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
-  - Directives: #845 had 0 allowlisted comments of 33. Neither watermark file exists (`mission-845-last-seen` absent), so the whole issue was read.
-  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
-  - Inbox: one unread `mission-world` row, from `cli`, about a `credentials.db.writer.lock` busy-wait under concurrent episodes. It is already filed as queue row 301 by `814c14e8` (#967). One `controlplane` drift notice is the driver's own (source clone 53 behind; this fire ran pinned).
-  - No rotation was due (#845 was created 2026-12-07), so there was no external-issue sweep.
-- **Gate 1:** local dev = origin/dev = `814c14e8`. No open PRs. All 14 skill files at the resolved symlink, and all 14 in the pin, match origin.
-  - Dev CI on `814c14e8` was green: CI success, check-runs 4, none not-green.
-  - Two commits had landed since 515's record (`dce7dfd2` agentq app, `814c14e8` rows 301/302). Neither touches Go code, so the S2 base is equivalent to `0ea60a90`.
-- **Already-landed check:** no S2e2 commit on origin/dev. **Orphan traces:** none. `plan-1` still holds 513's archived E33 residue.
-
-**Routing evidence:** base=`814c14e886738eced9663ef147b97b206d2c4691`@2026-12-11T14:09:52Z (Gate 1; the Gate 3 snap at 14:11:51Z matched); Gate 3b target `a4c5a8955e2a243e39ae6583230997492d23d244`@2026-12-11T15:34:11Z (this iteration's own merge); Gate 4 base=`a4c5a8955e2a243e39ae6583230997492d23d244`@2026-12-11T16:10:59Z.
-- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner, because the doc and the plan exist.
-- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter516-row273-s2e2` at `814c14e8`.
-  - Probe rc 0. Directive `/tmp/codex_directive_iter516_s2e2.txt`, with delivery asserted and stdin closed. It quoted the S2e paragraph 2, E18, E33/E34(c), E36(a) and the E37 carry-forwards verbatim, and decided both carry-forwards.
-  - rc 0 in about 8 minutes (14:13:51Z → 14:22:11Z), **104,514 tok**, `STATUS: CAP-EXCEEDED` (188 own lines, sprint 1,505).
-  - Snapshot `.snap/S2e2` matched the tree and its manifest by sha256, and was moved to `~/.ailang/state/world-iter516/snap`.
-- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `2b4636cc`: 65,773 tok, 17 tool calls, 188 s, **PASS 90**, 0 blocking. It returned an amendment-compliance table with every binding item compliant, as 515's friction 1 asked.
-- Generator ≠ judge holds (codex executor, Anthropic judge). There was no round 2, because no controller code commit followed the judge. The follow-up plan commit `173905d6` is documentation only.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (104,514 tok) · evaluator Agent `sonnet` (65,773 tok).
-- **Metered:** $0.
-- **Operator's standing request met:** the executor ran on its routing-table lane (a `provider:model` role, so the codex recipe rather than the Agent tool), and the evaluator was spawned with the Agent tool. No role failed to spawn.
-
-**What landed (PR #968; merge `a4c5a895`):**
-- **`f897ce67` (executor) — S2e2.**
-  - `host/connector/messages_read.go`: the `messageOutput` struct carries the full allowlist in fixed order, with an `untrustedMessageText` wrapper and an `omitempty` pointer for the read-only payload. `project` decodes nine optional string fields from the exact-key row map. A present non-string field, including `null`, returns not-ok. It counts `payload_bytes` with `len`, redacts every emitted field (the list payload is never emitted), and attaches the payload only for read.
-  - **Tests:** `TestMessagesOutputAllowlist` (`fat_row.json`: the 12 measured keys plus `correlation_id` and the forbidden extras, payload `é界` = 5 bytes and 2 runes, per-field non-string rows, the late malformed row), `TestMessagesBodiesWrappedUntrusted` (`injection_body.json`, one-key wrappers on read title, read payload and list title), `TestMessagesContentFieldsRedacted` (E18), and `TestDefaultMessagesRunnerBoundsOverflow` (E36(a), in `ailang_messages_test.go`).
-  - **Migration:** the positive expected strings of nine S2e1 rows changed to the full projection. The judge confirmed that no raw input, refusal row, error, drop count or limit changed.
-  - **Size:** **188** own changed lines against the 250 checkpoint cap (`git diff --numstat 814c14e8 f897ce67`: +52/−12, +94/−10, +18/−0, +1, +1; allocation 158). The sprint total is **1,505**, which crosses the 1,500 cap by 5.
-- **`2b4636cc` (controller, plan):** the S2e2 result and **E38**. **`173905d6` (controller, plan):** judge r1 recorded, with its NB1 and NB2 wording folded in and NB3 carried to S2f1.
-
-**E38 (binding; the E34(b) cap amendment, judged this iteration):** S2e2, not S2f1, is the first crossing.
-- **Option (i):** the sprint cap is re-baselined to **2,470**. The remaining allocations with margin are S2f1 163 (135 plus about 28 for E37's rows), S2f2 168, S2g1 201, S2g2 247 and S2h 185, which projects to 2,469.
-- The per-checkpoint 250 cap is unchanged, and the stop rule applies again at 2,470.
-- **Option (ii)** (S2h into S3) was rejected. It cannot cure a crossing that has already happened at 1,505. S2h's real gate is D-WORLD-148 either way.
-- The judge re-derived every number and ruled (i) correct. It noted 1 line of slack, so a further judged amendment is likely.
-
-**Judge (sonnet) r1 PASS 90 on `2b4636cc`:** 31 mutations, 24 of them valid, all killed. That includes M10, M10-CLAIM, both M10-SIZE forms, skipped `Redact` on each of title, from_agent, correlation_id, payload and `to_inbox`, M12, DROP-CATEGORY, null-as-empty, the dropped read payload, the late-row bound, E36-M18 and E36-M13.
-- **Non-blocking:** NB1 (E38 slack) and NB2 (S2h 168 vs 185) were folded into E38. NB3 (`payload_bytes` counts decoded bytes, so invalid UTF-8 becomes U+FFFD, unpinned) goes to S2f1 beside the payload cap. NB4–NB6 need no action (wrapper key order is pinned by exact strings, the E36 witness takes 10 s only under a mutant, and strict list `payload` decoding follows E37(1)).
-- **The executor's own mutation report** (18 mutants) agreed. Its sole killers were M10-SIZE (redacted), the four E18 arms, LATE, E36-M18 and E36-M13.
-- **Controller reproduction** (outside the sandbox, `go test ./host/connector ./host/toolprobe`, each file restored byte-identical): E36-M18 (the default runner on the unbounded `toolprobe.OutputEnv`) and E36-M13 (the overflow `cancel` dropped) each fail **only** `TestDefaultMessagesRunnerBoundsOverflow`. Skipping `Redact` on the read payload fails only `TestMessagesContentFieldsRedacted`.
-
-**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter516/run-scratch/outside-s2.sh`, sha256 `fb118fb9…`: 515's runner re-pinned to `814c14e8`, plus `named-s2e2` and `named-s2e1-base` legs; isolated state per leg):
-- **Base `814c14e8`** (pristine `base-1`): named-base 60, named-s2e1-base 165, connector 261, race-connector 261, toolprobe 5, connector-consumers 7, projection 160; compile, vet, vet-linux and census-scan rc 0.
-- **Candidate `f897ce67`:** named-base 60, named-s2e2 181 (all 29 top-level names PASS), connector 277, race-connector 277, toolprobe 5, connector-consumers 7, projection 160, broker subprocess guard (`flake-start`) 3; compile, vet, vet-linux, fmt and census-scan rc 0.
-- **Final tree `173905d6`:** whole `host/verifygate` rc 0 (169 PASS, 352 s); whole `go test -p 2 ./...` rc 0, **9,976 PASS / 91 skip / 0 fail** in 1,249 s (load about 8).
-
-**Gate 3b:** PR #968 CI on head `173905d6` attempt 1 was **3/4**. `go host build + test gate` (job 150062948894) failed on `TestOperatorWorktreeWindow/ref_changed` in `cmd/ailang-worldd`, a package this diff does not touch.
-- That test is recorded as flaky in the log archive (it passes alone at base and head), and it passed in the controller's whole run.
-- A controller re-run with `-count=3` passed at both base `814c14e8` and candidate `173905d6`.
-- `gh run rerun --failed` on run 48807841664: **4/4** (verify 150076192898, real-binary 150076190342, host 150076113584, race 150076116336). It was `MERGEABLE CLEAN` with base still `814c14e8`, so I merged with `--match-head-commit`, giving `a4c5a895`. The merge tree is byte-identical to `173905d6` (an empty `git diff --stat`).
-
-**Dev CI on `a4c5a895`** (run 48815003256), with a run confirmed to exist for the merge SHA before polling:
-- **Attempt 1 was 2/4.**
-  - `go host build + test gate` failed on `host/daemon` `TestDaemonBindsExecLongAndShutsItDown/shutdown` (teardown `Status:abandoned`, PGID 74504). That is queue row 299's known flake.
-  - `go real AILANG binary gate` failed on `cmd/ailang-worldd` `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`, the runner's existing `flake-worldd` leg.
-  - This diff touches neither package. The controller's `flake-exec` and `flake-worldd` legs were rc 0 at base `814c14e8` (3 and 1 PASS) and at head `173905d6` (3 and 1 PASS), and the whole run passed both.
-- `gh run rerun --failed` gave **4/4 at attempt 2** (host 150100464447, real-binary 150100465304, race 150100467119, verify 150100468976) → **LANDED**.
-
-**Ruled out:**
-- Trimming S2e2 to fit under 1,500. The directive forbade trimming witnesses, and E34(b) exists for exactly this crossing.
-- Option (ii) of E34(b), for the reasons in E38(c).
-- Treating the PR's `TestOperatorWorktreeWindow` red as this diff's. The package is untouched, the test passes 3/3 at base and head, and it is a recorded flake.
-- Taking the judge's mutation claims on trust. The controller reproduced the three E36 and redaction kills first-party.
-- A round-2 judge. No controller code commit followed round 1.
-
-**Frictions:**
-1. **The executor's CAP-EXCEEDED was foreseeable from E36(c)'s own arithmetic.** 1,317 + 158 left 25 lines of room for a checkpoint whose history overshoots by about 30. The directive's "finish and mark CAP-EXCEEDED" instruction is what kept the run useful. A stop-before-crossing would have discarded 8 minutes of correct work and forced the same amendment anyway.
-2. **Three distinct known flakes cost two re-runs.** The PR hit `TestOperatorWorktreeWindow/ref_changed`. Dev hit row 299 `TestDaemonBindsExecLongAndShutsItDown/shutdown` together with `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`. All three are in packages this diff does not touch, and all pass locally at base and head. Row 266 and row 299 already track the class.
-
-**Process fix:** none in the shared skill. Friction 1 is World-local: when a checkpoint's allocation leaves less sprint room than the recent overshoot, the directive says "finish and report CAP-EXCEEDED" and the controller drafts the judged cap amendment in the same iteration. That is what happened here.
-
-**Bar-moving check (Gate 5 2c):** the last three landings (514 S2d2, 515 S2e1, 516 S2e2) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (20 rows, 20 tagged).
-
-**Next:** row 273 Phase 3 **S2f1 executor run** (codex): E37's miss classifier on the last non-empty stderr line past the advisory preamble, the four miss fixtures, the preamble and near-miss rows, the overflowed-stderr indistinguishability witness, the payload byte cap, and judge NB3 (decoded-byte count for invalid UTF-8). Allocation 163, checkpoint cap 250, sprint cap 2,470 (E38).
-- Then S2f2, S2g1 and S2g2. A further crossing of 2,470 needs a new judged amendment.
-- S2h and any live named-read grant wait on **D-WORLD-148**.
-- Then the row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d).
-- S1 and S2 go live only with an attended daemon restart.
-
 ## 517 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2f1 LANDED (PR #970): read misses past the advisory preamble now return the same refusal as a foreign row, and an authorized read payload over 64 KiB is refused; judge sonnet PASS 82, 0 blocking; E39 binds the effective-id oracle and the per-arm witness gaps to S2f2 [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) finished S2f1.
@@ -1777,5 +1685,78 @@ Base legs on `c1db1fa3` were all rc 0 except the expected `FAMILIES named-s2a5` 
 
 **Next:** row 269 Phase 2a **S2a7 executor run**: W15 (counter), `Binds`/`ApprovedBy`/`PasskeyUse`, the W-step assertion rows, the precedence rows, the crosskind and binding families (≈180 lines), plus E15's four confirm rows. Runner leg `named-s2a7`.
 - Then S2a8, then plan S2b.
+- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
+- Row 308 (the sweep batch), row 309 (ticket, fleet-owned) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 536 — 2026-12-15 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a7a LANDED (PR #1014): the onboarding counter (W15) and the proof accessors plus E15's four confirm rows; 171 lines; S2a re-split at its 1,500-line cap (the whole S2a7 measured 229) → sub-sprint S2a′; judge Agent `opus` r1 PASS 92, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a can now refuse a passkey confirmation whose counter did not advance (replay, behind, reset), and a verified onboarding proof exposes what the later confirmation CAS binds: `Binds` (digest, challenge, expiry), `ApprovedBy` and a copy of the passkey use. S2a closes at 1,466 of 1,500 lines; the cross-kind and binding families and the runner recheck move to sub-sprint S2a′ (cap 250, one checkpoint).
+
+**Pick:** row 269 Phase 2a S2a7 + E15's four confirm rows, which was 535's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid (134 rows).
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 had 0 allowlisted comments of 10; no watermark file, so it was read whole.
+  - Step 6a: rc 0, 0 crash notices on #1002 and #845 (control 107:4). The same single transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–535).
+  - Shared controlplane list: the mission Go cache notice (54 GB), informational. The `mission-world` inbox had no unread message.
+  - Not a rotation week for the sweep (rotated at 532); no sweep due.
+- **Gate 1:** local dev was 3 behind origin/dev (`4de4d75f`, the merge of out-of-loop PR #1013: `cmd/ailang-worldd/episode_launch_test.go`, `scripts/floor/*`, AC1.2 evidence). No open PRs from this account.
+  - **Dev CI on `4de4d75f`: RED.** The race job failed `host/broker` `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential/host/broker/exec_long.go/driver0` ("driveExecLongHostNode Start: sandbox-start: cannot identify gated sandbox process"); the job's two DATA RACE blocks are the gate's own known-positive control. This is row 297's flake, its **fifth observed instance**; #1013 touches no broker code, and the parent merge `aa07565f` was green. Re-ran the failed job: run 49399605032 attempt 2 **4/4 green**.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 95 behind its origin) differs from origin on `SKILL.md`, `gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md`; the pin copy (`9ed54dca`) equals origin on all thirteen resource files. Gates 0–1 are identical in both; every gate was read from the pin, per origin's own rule (c).
+- **Already-landed check:** `git log origin/dev -i --grep S2a7` returned only record commits; `Binds` on `SignedOnboardingAction` absent at base.
+- **Orphan traces:** none. Every mission slot was clean.
+
+**Routing evidence:** base=`4de4d75fb02873fd0c030b546f57b94004c635e8`@2026-12-14T22:58:21Z (Gate 1; re-measured identical before the slot acquire). Gate 3b targets: PR head `85937b5c`, then this iteration's own merge `25a7d18af0c1dea72c00bc3e4c84a8f012571d3e`.
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute opus generator-equals-judge` (`MISSION_OVER_RATION` = `codex openrouter`). No designer or planner was due (design r2 quorum-reviewed at 521; plan landed at 528; the re-split is a controller amendment).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role`. Probe rc 0 (`ok`). Slot `exec-1` on `sprint/world-iter536-row269-s2a7` at `4de4d75f`, bounded at 1,800 s.
+  - Run 1: rc 0, 304 s, 24 turns; 46 in + 90,940 cache-create + 1,693,022 cache-read + 28,247 out. `STATUS: STOPPED cap`, no git writes, `.snap/S2a7a/` (both files `cmp`-identical to the worktree) and `.snap/S2a7-over-cap/` (preserved at `world-iter536/ctl-scratch/snap/`).
+  - Subscription, so $0 metered.
+- **Evaluator:** Agent tool, `subagent_type general-purpose`, `model opus`, foreground (`run_in_background: false`), prompt starting `MISSION-ROLE: evaluator`, directive file `judge-scratch/directive-r1.md`. Slot `judge-1` detached at `85937b5c`. 369 s, 34 tool uses, 124,970 subagent tokens. It wrote `REPORT-r1.md`; the full report is its final message, saved by the controller to `judge-scratch/REPORT-r1-full.md`. Tree restored: `git status --porcelain` empty.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,812,255 · evaluator Agent `opus` (`claude-opus-5-5`) 124,970.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** the resolver answered `recipe <provider:model>` for the executor, and the routing table says the Agent tool is not a valid path for that answer, so the executor ran through the claude lane recipe. The evaluator answer was `reroute opus`, an alias, so the judge was spawned with the Agent tool (`model: opus`). The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`, a different model in a fresh context (same vendor; the cross-vendor lane, openrouter, was over ration — `judge-independence: same-vendor-different-model-fresh-context`). No designer or planner was due, and no role failed to spawn.
+
+**The cap, and why the checkpoint stopped.** S2a stood at 1,295 of its 1,500-line sprint cap after S2a6, so S2a7 (planned ≈180, + E15 ≈20) had a 205-line budget. The directive made the executor build Phase A (W15, accessors, counter/accessor/W-step/precedence rows, E15) first, snapshot it green, and stop if Phase B (crosskind + binding) would pass 205. Phase B measured 58, for 229 in all (1,524 > 1,500), so it stopped with Phase A in the worktree. The run contract's fence ("a cumulative total over 1,500 stops the sprint for a re-split") then made the re-split the controller's: **amendment E16** closes S2a at S2a7a and moves the rest (crosskind, binding, the judge's two rows, and the old S2a8) to sub-sprint **S2a′**, cap 250, one checkpoint ≈156.
+
+**What landed (PR #1014; commit `85937b5c`, 165 added, 6 removed, 2 files):**
+- `host/approval/onboarding_signed.go` (+40/−2): W15 in `onboardingProof` — after a successful `assertionSteps`, `(ad.SignCount != 0 || p.SignCount != 0) && ad.SignCount <= p.SignCount` records `counter` wrapping `ErrSignCountRegression`; `Binds`, `ApprovedBy`, `PasskeyUse` on `*SignedOnboardingAction` (V4's shape); header comment updated.
+- `host/approval/onboarding_signed_test.go` (+125/−4): counter refusals (2/2, 5/2, 5/0) and accepts (1→2, 0→0, 0→1, 7→300); the six W-step rows; the four precedence rows (`review` over `consumed`, `format` over a forged assertion, `consumed` over another digest, `revoked` over a forged assertion); E15 (a)–(d) through a new `obRewrite`; `obAccessors`.
+- No `semantic-laws.json` change: the ratchet skips pointer-receiver methods, and an exemption for one is itself red (judge, in a copy).
+
+**Executor mutants** (on its Phase A + B test file; every verdict reproduced by the judge on the committed file): P7, P8, the 0/0 exemption removed, P14, P15, P16, P20, P18, L-neq, H-exp-created600, A-nowCreated, V-verdict-kind killed; two nulls survived.
+
+**Judge r1 (Agent `opus`, `85937b5c`): PASS 92, 0 blocking.** Fidelity 23, gates 15, mutation 25, size/census 15, honesty 14.
+- **What it re-ran:** every directive gate, including `verify_ail.sh` (rc 0, Leg 2j all 66), the whole `host/approval` package, and a debug-hook fact census in a copy (74 confirm refusal rows break exactly one fact; the 4 precedence rows exactly two).
+- **48 mutants:** 37 killed; nulls N1/N1b survived; 5 equivalent survivors (C-drop-ad0, C-indep, A-const, U-ok, U-fmt, each with its reason); 4 non-equivalent in two families.
+- **Non-equivalent survivors, reproduced by the controller** (`ctl-scratch/repro/repro.sh` on `git archive 85937b5c`; control rc 0; each mutant rc 0 against the shipped rows): F1 `Binds` accepting an invalid action (`case err != nil: return nil`); F2 the approver name never varied (`name: "mark-mac"`).
+- **The judge's proposed rows, checked both ways:** with them added the control stays rc 0 and each mutant fails on its row (`:240` "Binds an invalid action", `:245` "ApprovedBy another approver"); the copy restored by `cmp`. **E16** binds them to S2a′1.
+- **To row 307:** N1 (the `assert` helper drops an error and hashes `StoredDigest`; `t.Fatalf` in `obAccessors`). N2 (the executor quoted Phase-A+B line numbers) is report hygiene only.
+
+**Controller legs outside the sandbox** on `85937b5c` (load 17–35), all rc 0: named-s2a6 with families `[envelope intent decode confirm]` rc 0, named-s2a7 legs rc 0 with FAMILIES rc 3 (crosskind/binding deferred; also rc 3 at base), `-laws`, v4-parity (20 + 34), fmt, vet, vet-linux, compile, verify_ail, lawratchet, semantic-share, pure-approval, no-mint-judge, no-exec-site, broker-guard (41), context-roots, whole `host/approval`. Base legs at `4de4d75f`: all rc 0, FAMILIES named-s2a7 rc 3.
+
+**Gate 3b:**
+- Keyword scan: 0 hits on the title, body and commit (positive control 1). Secret scan clean on the title, body, commit and diff (`verdict=clean hits=0 control=ok`).
+- PR #1014 CI run 49417426619 on head `85937b5c`: **4/4 green at attempt 1**. `MERGEABLE CLEAN`, dev unmoved since `4de4d75f`, merged with `--match-head-commit 85937b5c…` → merge `25a7d18af0c1dea72c00bc3e4c84a8f012571d3e`.
+
+**Dev CI on the merge:** run 49420248039 (push, `25a7d18a`): **4/4 green at attempt 1** → LANDED.
+
+**Ruled out:**
+- **Landing the over-cap Phase B in this PR.** The fence makes a cumulative overrun a stop-and-re-split, and Phase B was neither through the full leg set nor judged; it is reference-only for S2a′1.
+- **Trimming rows to fit 205.** Forbidden by the plan; the cap is a planning error bound, not a reason to drop witnesses.
+- **A second judge round for F1/F2.** Neither is a wrong refusal or acceptance at the shipped code (`Binds` has no production caller until S2c), and each fix is a named row already checked both ways.
+- **Exemptions for the three new methods.** The ratchet skips pointer receivers; an exemption would be stale and red.
+
+**Frictions:**
+1. **The S2a sprint cap was spent by the amendments.** E11–E15 added ≈180 lines of reproduced judge rows across S2a4b–S2a6 against a 117-line margin, so the last two checkpoints could not fit. The directive's Phase-A snapshot made the stop cheap; the re-split is recorded as E16.
+2. **Dev arrived red again on an out-of-loop merge** (row 297, fifth instance), cleared by a re-run.
+3. The Agent-tool judge again wrote only a short report file; its final message carried the full report (known, 524–535).
+
+**Process fix:** none. E16 records the re-split; the S2a′1 directive uses the v1.0.0 pin and names the Phase-B snapshot as reference-only.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (534 S2a5, 535 S2a6, 536 S2a7a) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (window 517–536; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S2a′1 executor run** (E16): the crosskind and binding families, E16's two accessor rows, and the old S2a8 (`CheckOnboardingAction`, R2, recheck and silent families, one exemption); ≈156 of a 250 cap; runner leg `named-s2a8` plus the final S2a set with `all` once before push.
+- Then plan S2b.
 - Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
 - Row 308 (the sweep batch), row 309 (ticket, fleet-owned) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
