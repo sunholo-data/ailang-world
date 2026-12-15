@@ -1749,7 +1749,7 @@ Base legs on `c1db1fa3` were all rc 0 except the expected `FAMILIES named-s2a5` 
 
 **Frictions:**
 1. **The S2a sprint cap was spent by the amendments.** E11–E15 added ≈180 lines of reproduced judge rows across S2a4b–S2a6 against a 117-line margin, so the last two checkpoints could not fit. The directive's Phase-A snapshot made the stop cheap; the re-split is recorded as E16.
-2. **Dev arrived red again on an out-of-loop merge** (row 297, fifth instance), cleared by a re-run.
+2. **Row 297's broker sandbox-start flake, twice:** dev arrived red on out-of-loop merge #1013 (fifth instance, race job), cleared by a re-run; and this fire's own docs-only record PR #1015 hit it in the host test job (sixth instance, run 49423673825 job 152130327596), recorded in a follow-up record commit. Six instances, now in two different jobs: the row is due a measurement (its own rule 3m) once a critical-path slot frees.
 3. The Agent-tool judge again wrote only a short report file; its final message carried the full report (known, 524–535).
 
 **Process fix:** none. E16 records the re-split; the S2a′1 directive uses the v1.0.0 pin and names the Phase-B snapshot as reference-only.
