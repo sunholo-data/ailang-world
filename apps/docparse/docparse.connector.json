@@ -14,7 +14,7 @@
     },
     "convert": {
       "mode": "write",
-      "description": "Convert a document inside the episode worktree to another path strictly within the worktree via --convert (MCP tool: connector__docparse__convert; grant scope: connector:docparse:convert; supports nested directories, optional .docx --reference-doc templates, protected-path guards, and package_dir scoping)."
+      "description": "Convert a document inside the episode worktree to another path strictly within the worktree via --convert (MCP tool: connector__docparse__convert; grant scope: connector:docparse:convert; supports office, .dxf via docparse-cad/v1 .cad.json -> .dxf, and .ifc via docparse-bim/v1 .bim.json -> .ifc targets, nested directories, optional .docx/.pptx/.odt --reference-doc templates, protected-path guards, and package_dir scoping)."
     }
   }
 }

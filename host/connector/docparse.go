@@ -35,7 +35,8 @@ const (
 )
 
 // docparseKnownFormats is the deterministic offline format list advertised by
-// the built-in docparse connector (v0.66+ office, engineering, CAD, telemetry).
+// the built-in docparse connector (v0.66+ office, engineering, CAD, BIM, telemetry,
+// plus v0.71+ JSON spec inputs such as docparse-cad/v1 .cad.json and docparse-bim/v1 .bim.json).
 var docparseKnownFormats = []string{
 	"csv",
 	"docx",
@@ -49,6 +50,7 @@ var docparseKnownFormats = []string{
 	"idf",
 	"ies",
 	"ifc",
+	"json",
 	"mbox",
 	"md",
 	"odp",
@@ -491,8 +493,10 @@ func callDocparseConvert(
 		if err != nil {
 			return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
 		}
-		if !strings.EqualFold(path.Ext(refCleanRel), ".docx") {
-			return "", fmt.Errorf("connector %s/%s: argument %q must be a .docx file", cfg.Name, toolName, "reference_doc")
+		switch strings.ToLower(path.Ext(refCleanRel)) {
+		case ".docx", ".pptx", ".odt":
+		default:
+			return "", fmt.Errorf("connector %s/%s: argument %q must be a .docx, .pptx, or .odt file", cfg.Name, toolName, "reference_doc")
 		}
 	}
 

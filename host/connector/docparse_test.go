@@ -169,7 +169,7 @@ func TestDocparseFormatsIncludesEngineeringCADTelemetry(t *testing.T) {
 	}
 	want := []string{
 		"pdf", "docx", "pptx", "xlsx", "xls", "csv", "tsv",
-		"dxf", "idf", "ifc", "step", "stp", "fcstd", "ply", "sec", "xml", "ies",
+		"dxf", "idf", "ifc", "json", "step", "stp", "fcstd", "ply", "sec", "xml", "ies",
 		"eml", "mbox", "ics",
 		"html", "htm", "xhtml", "md", "txt", "rtf", "odt", "odp", "ods", "epub",
 	}
@@ -1026,5 +1026,245 @@ echo "Wrote $out_dir/$base.md and $out_dir/$base.json"
 	}
 	if !strings.HasPrefix(lines[2], "docs/brief.pdf --convert out/brief.docx --reference-doc ") {
 		t.Fatalf("unexpected convert argv: %q", lines[2])
+	}
+}
+
+func TestDocparseConvertCADAndBIMTargets(t *testing.T) {
+	worktree := t.TempDir()
+	cadDir := filepath.Join(worktree, "specs", "cad")
+	bimDir := filepath.Join(worktree, "specs", "bim")
+	pkgDir := filepath.Join(worktree, "packages", "eng")
+	for _, d := range []string{cadDir, bimDir, pkgDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cadSpec := []byte(`{"schema":"docparse-cad/v1","units":"mm","entities":[{"type":"LINE","start":[0,0],"end":[100,0]}]}`)
+	bimSpec := []byte(`{"schema":"docparse-bim/v1","project":"TowerA","elements":[{"type":"IfcWall","name":"W1"}]}`)
+	if err := os.WriteFile(filepath.Join(cadDir, "bracket.cad.json"), cadSpec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bimDir, "tower.bim.json"), bimSpec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gw := loadDocparseTestGateway(t, 10, 20)
+	var recordedArgs [][]string
+	var mu sync.Mutex
+	gw.SetDocparseRunner(func(ctx context.Context, workdir string, args []string) (string, error) {
+		mu.Lock()
+		recordedArgs = append(recordedArgs, append([]string(nil), args...))
+		mu.Unlock()
+		if len(args) < 3 || args[1] != "--convert" {
+			return "", fmt.Errorf("unexpected convert argv: %v", args)
+		}
+		inBytes, err := os.ReadFile(filepath.Join(workdir, filepath.FromSlash(args[0])))
+		if err != nil {
+			return "", err
+		}
+		outPayload := fmt.Sprintf("TARGET:%s|SRC:%s\n", filepath.Ext(args[2]), string(inBytes))
+		if err := os.WriteFile(filepath.Join(workdir, filepath.FromSlash(args[2])), []byte(outPayload), 0o600); err != nil {
+			return "", err
+		}
+		return "ok", nil
+	})
+
+	epCtx := EpisodeContext{EpisodeID: "ep-cad-bim", Worktree: worktree}
+
+	cases := []struct {
+		name     string
+		input    string
+		output   string
+		srcBytes []byte
+		wantExt  string
+	}{
+		{
+			name:     "cad_json_to_dxf",
+			input:    "specs/cad/bracket.cad.json",
+			output:   "out/cad/bracket.dxf",
+			srcBytes: cadSpec,
+			wantExt:  ".dxf",
+		},
+		{
+			name:     "bim_json_to_ifc",
+			input:    "specs/bim/tower.bim.json",
+			output:   "out/bim/tower.ifc",
+			srcBytes: bimSpec,
+			wantExt:  ".ifc",
+		},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+				"input":  tc.input,
+				"output": tc.output,
+			})
+			if err != nil {
+				t.Fatalf("convert %s -> %s: %v", tc.input, tc.output, err)
+			}
+			var res docparseConvertResult
+			if err := json.Unmarshal([]byte(rec.Response), &res); err != nil {
+				t.Fatalf("unmarshal result: %v (%s)", err, rec.Response)
+			}
+			outBytes, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(tc.output)))
+			if err != nil {
+				t.Fatalf("read written output %s: %v", tc.output, err)
+			}
+			wantOut := fmt.Sprintf("TARGET:%s|SRC:%s\n", tc.wantExt, string(tc.srcBytes))
+			if string(outBytes) != wantOut {
+				t.Fatalf("output content = %q, want %q", string(outBytes), wantOut)
+			}
+			if res.Input != tc.input || res.Output != tc.output {
+				t.Fatalf("unexpected paths: %+v", res)
+			}
+			if res.SourceSHA256 != sha256Hex(tc.srcBytes) {
+				t.Fatalf("source_sha256 = %q, want %q", res.SourceSHA256, sha256Hex(tc.srcBytes))
+			}
+			if res.OutputSHA256 != sha256Hex(outBytes) || res.Size != int64(len(outBytes)) {
+				t.Fatalf("output hash/size mismatch: %+v", res)
+			}
+			mu.Lock()
+			gotArgv := recordedArgs[i]
+			mu.Unlock()
+			wantArgv := []string{tc.input, "--convert", tc.output}
+			if !reflect.DeepEqual(gotArgv, wantArgv) {
+				t.Fatalf("CLI argv = %v, want %v", gotArgv, wantArgv)
+			}
+		})
+	}
+
+	// Verify protected-path and package_dir guards still hold for .dxf/.ifc outputs.
+	if _, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+		"input":  "specs/cad/bracket.cad.json",
+		"output": ".git/bracket.dxf",
+	}); err == nil || !strings.Contains(err.Error(), "protected path") {
+		t.Fatalf("expected protected path refusal for .dxf, got %v", err)
+	}
+	pkgCtx := EpisodeContext{EpisodeID: "ep-cad-pkg", Worktree: worktree, PackageDir: "packages/eng"}
+	if _, err := gw.Call(context.Background(), pkgCtx, "docparse", "convert", map[string]any{
+		"input":  "specs/bim/tower.bim.json",
+		"output": "out/bim/tower.ifc",
+	}); err == nil || !strings.Contains(err.Error(), "package_dir") {
+		t.Fatalf("expected package_dir refusal for .ifc outside scope, got %v", err)
+	}
+	if _, err := gw.Call(context.Background(), pkgCtx, "docparse", "convert", map[string]any{
+		"input":  "specs/bim/tower.bim.json",
+		"output": "packages/eng/tower.ifc",
+	}); err != nil {
+		t.Fatalf("expected .ifc inside package_dir to succeed: %v", err)
+	}
+}
+
+func TestDocparseConvertReferenceDocSupportedAndRejectedExtensions(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeDocparseScript(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	worktree := t.TempDir()
+	outside := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(worktree, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, "docs", "source.md"), []byte("deck-content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	validTemplates := []struct {
+		name    string
+		refPath string
+		outPath string
+		content []byte
+	}{
+		{"docx", "templates/brand.docx", "out/report.docx", []byte("docx-template-bytes")},
+		{"pptx", "templates/brand.pptx", "out/deck.pptx", []byte("pptx-template-bytes")},
+		{"odt", "templates/brand.odt", "out/memo.odt", []byte("odt-template-bytes")},
+		{"upper_pptx", "templates/UPPER.PPTX", "out/upper.pptx", []byte("upper-pptx-bytes")},
+	}
+	for _, tc := range validTemplates {
+		if err := os.WriteFile(filepath.Join(worktree, filepath.FromSlash(tc.refPath)), tc.content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Unsupported extensions inside worktree.
+	for _, bad := range []string{"templates/bad.exe", "templates/bad.txt", "templates/bad.json"} {
+		if err := os.WriteFile(filepath.Join(worktree, filepath.FromSlash(bad)), []byte("bad"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Symlink escapes for newly allowed .pptx and .odt extensions.
+	for _, ext := range []string{".pptx", ".odt"} {
+		outsideRef := filepath.Join(outside, "escape"+ext)
+		if err := os.WriteFile(outsideRef, []byte("outside-ref"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideRef, filepath.Join(worktree, "templates", "escape"+ext)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gw := loadDocparseTestGateway(t, 10, 30)
+	epCtx := EpisodeContext{EpisodeID: "ep-ref-exts", Worktree: worktree}
+
+	for _, tc := range validTemplates {
+		t.Run("accept_"+tc.name, func(t *testing.T) {
+			rec, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+				"input":         "docs/source.md",
+				"output":        tc.outPath,
+				"reference_doc": tc.refPath,
+			})
+			if err != nil {
+				t.Fatalf("convert with reference_doc %q: %v", tc.refPath, err)
+			}
+			var res docparseConvertResult
+			if err := json.Unmarshal([]byte(rec.Response), &res); err != nil {
+				t.Fatalf("unmarshal result: %v (%s)", err, rec.Response)
+			}
+			if res.ReferenceDoc != tc.refPath || res.ReferenceSHA256 != sha256Hex(tc.content) {
+				t.Fatalf("unexpected reference metadata: %+v", res)
+			}
+			if !reflect.DeepEqual(res.Flags, []string{"--reference-doc", tc.refPath}) {
+				t.Fatalf("unexpected flags: %v", res.Flags)
+			}
+			outBytes, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(tc.outPath)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(outBytes), "ref="+string(tc.content)) {
+				t.Fatalf("reference_doc content not passed through: %q", string(outBytes))
+			}
+		})
+	}
+
+	rejected := []struct {
+		name string
+		ref  string
+		sub  string
+	}{
+		{"exe", "templates/bad.exe", ".docx, .pptx, or .odt"},
+		{"txt", "templates/bad.txt", ".docx, .pptx, or .odt"},
+		{"json", "templates/bad.json", ".docx, .pptx, or .odt"},
+		{"traversal_pptx", "../escape.pptx", `".."`},
+		{"traversal_odt", "../escape.odt", `".."`},
+		{"symlink_pptx", "templates/escape.pptx", "escapes episode worktree"},
+		{"symlink_odt", "templates/escape.odt", "escapes episode worktree"},
+	}
+	for _, tc := range rejected {
+		t.Run("reject_"+tc.name, func(t *testing.T) {
+			_, err := gw.Call(context.Background(), epCtx, "docparse", "convert", map[string]any{
+				"input":         "docs/source.md",
+				"output":        "out/rejected.docx",
+				"reference_doc": tc.ref,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.sub) {
+				t.Fatalf("got err=%v, want substring %q", err, tc.sub)
+			}
+		})
 	}
 }
