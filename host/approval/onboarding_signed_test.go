@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
@@ -236,6 +237,14 @@ func obAccessors(t *testing.T, kind string) {
 	if got := s.ApprovedBy(); got != "webauthn:mark-mac" {
 		t.Errorf("%s ApprovedBy %q", kind, got)
 	}
+	if err := s.Binds(approval.OnboardingAction{}, obC, obExp); obClass(t, err) != "schema" {
+		t.Errorf("%s Binds an invalid action: %v", kind, err)
+	}
+	in := obIn(t, kind)
+	in.Approver.Name = "mark-air"
+	if s, err := approval.ConfirmOnboardingAction(in); err != nil || s.ApprovedBy() != "webauthn:mark-air" {
+		t.Errorf("%s ApprovedBy another approver: %v", kind, err)
+	}
 	cid, n, ok := s.PasskeyUse()
 	if want := obPasskey.CredentialID(); !ok || n != 2 || !bytes.Equal(cid, want) {
 		t.Fatalf("%s PasskeyUse %x %d %v", kind, cid, n, ok)
@@ -248,5 +257,137 @@ func obAccessors(t *testing.T, kind string) {
 		if _, _, ok := z.PasskeyUse(); z.Binds(a, obC, obExp) != approval.ErrNotVerified || z.ApprovedBy() != "" || ok {
 			t.Errorf("%s an unverified proof binds or approves", kind)
 		}
+	}
+}
+
+func obCrossKind(t *testing.T) {
+	assert := func(hash func([32]byte, [32]byte, int64) ([32]byte, error), d, c [32]byte, exp int64, key *approvaltest.Passkey) []byte {
+		h, err := hash(d, c, exp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key.Assert(paOrigin, paRPID, h, 2)
+	}
+	for name, hash := range map[string]func([32]byte, [32]byte, int64) ([32]byte, error){
+		"V4 operator": approval.OperatorActionMessageHash,
+		"A3 mint":     approval.MessageHash,
+		"V3 verb":     approval.VerbMessageHash,
+	} {
+		in := obIn(t, approval.OnboardingProfilePropose)
+		in.Artifact = assert(hash, in.Admit.StoredDigest, obC, obExp, obPasskey)
+		obRefused(t, name+" assertion", in, "assertion", approval.ErrChallenge)
+	}
+	op := opIn(t, approval.FormatWebAuthn)
+	op.Artifact = assert(approval.OnboardingActionMessageHash, op.Admit.StoredDigest, op.Challenge, op.Admit.ExpiresAt, opPasskey)
+	if s, err := approval.ConfirmOperatorAction(op); s != nil || !errors.Is(err, approval.ErrChallenge) {
+		t.Errorf("V4 confirm of an onboarding assertion: %v, %v", s, err)
+	}
+	mint := paInput(t, obPasskey)
+	mint.Response = assert(approval.OnboardingActionMessageHash, mint.Admit.StoredDigest, mint.Challenge, mint.Admit.ExpiresAt, obPasskey)
+	if s, err := approval.ApproveByAssertion(mint); s != nil || !errors.Is(err, approval.ErrChallenge) {
+		t.Errorf("mint judge of an onboarding assertion: %v, %v", s, err)
+	}
+}
+
+func obBinding(t *testing.T) {
+	for name, edit := range map[string]obEdit{
+		"id": func(a *approval.OnboardingAction) { a.ID = "oa-" + strings.Repeat("f", 32) },
+		"kind": func(a *approval.OnboardingAction) {
+			preset := obAction(approval.OnboardingPresetCreate)
+			a.Kind, a.Target, a.Profile, a.Preset = preset.Kind, preset.Target, nil, preset.Preset
+		},
+		"store":              func(a *approval.OnboardingAction) { a.Store = "/o/credentials.db" },
+		"service domain":     func(a *approval.OnboardingAction) { a.Service.Domain = "gui/502" },
+		"service label":      func(a *approval.OnboardingAction) { a.Service.Label += "x" },
+		"service record":     func(a *approval.OnboardingAction) { a.Service.Record = obSHA("0") },
+		"service plist":      func(a *approval.OnboardingAction) { a.Service.Plist = obSHA("0") },
+		"service build":      func(a *approval.OnboardingAction) { a.Service.Build = obSHA("0") },
+		"service address":    func(a *approval.OnboardingAction) { a.Service.Address = "127.0.0.1:1" },
+		"policy":             func(a *approval.OnboardingAction) { a.Policy = obSHA("0") },
+		"checkout":           func(a *approval.OnboardingAction) { a.Checkout = "/r/other" },
+		"checkout chain":     func(a *approval.OnboardingAction) { a.CheckoutChain[1].Ino++ },
+		"destination":        func(a *approval.OnboardingAction) { a.Destination = "/p/other" },
+		"destination id":     func(a *approval.OnboardingAction) { a.DestinationID.Ino++ },
+		"target":             func(a *approval.OnboardingAction) { a.Target, a.Profile.Project = "fx-two.proposed.json", "fx-two" },
+		"profile root":       func(a *approval.OnboardingAction) { a.Profile.Root = "sub" },
+		"profile toolchains": func(a *approval.OnboardingAction) { a.Profile.Toolchains = a.Profile.Toolchains[:1] },
+		"review":             func(a *approval.OnboardingAction) { a.Review += "!" },
+		"preset intent mode": func(a *approval.OnboardingAction) { a.Preset.Mode = "interactive" },
+		"preset intent base": func(a *approval.OnboardingAction) { a.Preset.Base = "dev" },
+	} {
+		kind := approval.OnboardingProfilePropose
+		if strings.HasPrefix(name, "preset intent") {
+			kind = approval.OnboardingPresetCreate
+		}
+		in := obIn(t, kind)
+		edit(&in.Action)
+		// Keep the row consistent with the edited action and retain the original assertion.
+		d, err := approval.OnboardingSignatureDigest(in.Action)
+		if err != nil {
+			t.Fatalf("another %s: %v", name, err)
+		}
+		in.Admit.StoredDigest, in.Admit.BytesDigest = d, d
+		obRefused(t, "another "+name, in, "assertion", approval.ErrChallenge)
+	}
+}
+
+func obCheckIn(in approval.OnboardingConfirmInput) approval.OnboardingCheckInput {
+	p := *in.Approver.Passkey
+	p.SignCount = 2 // The confirmation recorded the assertion's counter.
+	in.Approver.Passkey = &p
+	return approval.OnboardingCheckInput{Action: in.Action, Challenge: in.Challenge, Expiry: in.Admit.ExpiresAt,
+		Now: in.Admit.Now, Artifact: in.Artifact, Format: in.Format, Approver: in.Approver}
+}
+
+func obRecheck(t *testing.T) {
+	const kind = approval.OnboardingProfilePropose
+	for _, row := range []struct {
+		name, class string
+		cause       error
+		edit        func(*approval.OnboardingCheckInput)
+	}{
+		{"now at expiry", "admission", nil, func(in *approval.OnboardingCheckInput) { in.Now = in.Expiry }},
+		{"revoked since", "approver", approval.ErrApproverRevoked, func(in *approval.OnboardingCheckInput) { in.Approver.RevokedAt = obNow + 1 }},
+		{"a counter the confirmation never recorded", "counter", approval.ErrOperatorCounter, func(in *approval.OnboardingCheckInput) { in.Approver.Passkey.SignCount = 1 }},
+		{"ssh format", "format", approval.ErrVerbFormat, func(in *approval.OnboardingCheckInput) { in.Format = approval.FormatSSH }},
+		{"another frozen action", "assertion", approval.ErrChallenge, func(in *approval.OnboardingCheckInput) { in.Action.Review += "!" }},
+		{"an invalid frozen action", "review", nil, func(in *approval.OnboardingCheckInput) {
+			invalid := obIn(t, kind)
+			obRewrite(t, &invalid, func(a *approval.OnboardingAction) { a.Review = "" })
+			in.Action, in.Artifact = invalid.Action, invalid.Artifact
+		}},
+	} {
+		in := obCheckIn(obIn(t, kind))
+		in.Now = obExp - 1
+		row.edit(&in)
+		s, err := approval.CheckOnboardingAction(in)
+		if s != nil || obClass(t, err) != row.class || row.cause != nil && !errors.Is(err, row.cause) {
+			t.Errorf("recheck %s: %v, %v; want class %q cause %v and no proof", row.name, s, err, row.class, row.cause)
+		}
+	}
+	in := obCheckIn(obIn(t, kind))
+	in.Approver.EnrolledAt = obCreated + 1
+	if s, err := approval.CheckOnboardingAction(in); err != nil || s.Binds(in.Action, obC, obExp) != nil {
+		t.Errorf("recheck approver enrolled after creation: %v", err)
+	}
+	in = obCheckIn(obIn(t, kind))
+	in.Expiry = obCreated + 3600
+	in.Artifact = obAssert(t, in.Action, in.Expiry, 2)
+	if s, err := approval.CheckOnboardingAction(in); err != nil || s.Binds(in.Action, obC, in.Expiry) != nil {
+		t.Errorf("recheck refused an unexpired recorded expiry: %v", err)
+	}
+}
+
+func obSilent(t *testing.T) {
+	in := obIn(t, approval.OnboardingProfilePropose)
+	check := obCheckIn(in)
+	if got := silent(t, func() {
+		_, _ = approval.ConfirmOnboardingAction(in)
+		_, _ = approval.CheckOnboardingAction(check)
+		in.Format, check.Format = approval.FormatSSH, approval.FormatSSH
+		_, _ = approval.ConfirmOnboardingAction(in)
+		_, _ = approval.CheckOnboardingAction(check)
+	}); got != "" {
+		t.Errorf("an onboarding entry point wrote %q", got)
 	}
 }
