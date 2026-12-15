@@ -23,9 +23,11 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -279,6 +281,60 @@ func fileURI(canonical string, params url.Values) string {
 		u.RawQuery = params.Encode()
 	}
 	return u.String()
+}
+
+// acquireWriterLockWithWait acquires the exclusive writer lock for dbPath,
+// retrying *WriterAlreadyActive contention in jittered 50–100 ms steps up to
+// maxWait. Non-contention errors (e.g., UnsupportedPlatformError, permission
+// errors) fail immediately. Respects ctx cancellation cleanly. Once maxWait
+// expires, returns the exact *WriterAlreadyActive error.
+func acquireWriterLockWithWait(ctx context.Context, dbPath string, maxWait time.Duration) (*writerLock, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	lock, err := acquireWriterLock(dbPath)
+	if err == nil || !IsWriterAlreadyActive(err) || maxWait <= 0 {
+		return lock, err
+	}
+	lastErr := err
+	deadline := time.Now().Add(maxWait)
+	base := 50 * time.Millisecond
+	const (
+		stepIncrement = 15 * time.Millisecond
+		maxBase       = 80 * time.Millisecond
+		jitterMax     = 20 * time.Millisecond
+	)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, lastErr
+		}
+		sleep := base + rand.N(jitterMax)
+		if sleep > remaining {
+			sleep = remaining
+		}
+		if base < maxBase {
+			base += stepIncrement
+			if base > maxBase {
+				base = maxBase
+			}
+		}
+		timer := time.NewTimer(sleep)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		lock, err = acquireWriterLock(dbPath)
+		if err == nil {
+			return lock, nil
+		}
+		if !IsWriterAlreadyActive(err) {
+			return nil, err
+		}
+		lastErr = err
+	}
 }
 
 // WriterLockHeld reports whether a writer currently holds the single-writer

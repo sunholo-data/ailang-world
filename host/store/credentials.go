@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // credentialsSchemaSQL is the credentials schema through version 9.
@@ -236,7 +237,22 @@ func SameDatabase(a, b string) (bool, error) {
 // store is opened as it is, never upgraded here: unbound mints and revokes
 // work on it, and a bound mint is refused (UnboundCredentialsStoreError).
 func OpenCredentials(path string) (*Credentials, error) {
-	return openCredentialsWritable(path, false)
+	return openCredentialsWritable(nil, path, false, 0)
+}
+
+// OpenCredentialsWithWait opens (or creates) the credentials store at path,
+// retrying transient *WriterAlreadyActive contention on its writer lock in
+// jittered 50–100 ms steps up to maxWait. It is intended for short-lived CLI
+// writers (`episode start`, `session new`/`revoke`, `allowance`) that may
+// overlap briefly; the daemon and world.db remain strictly non-waiting.
+//
+// Respects ctx cancellation cleanly. Once maxWait expires without acquiring
+// the lock, returns the exact *WriterAlreadyActive error.
+func OpenCredentialsWithWait(ctx context.Context, path string, maxWait time.Duration) (*Credentials, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return openCredentialsWritable(ctx, path, false, maxWait)
 }
 
 // UpgradeCredentials brings an existing credentials store to
@@ -247,7 +263,7 @@ func OpenCredentials(path string) (*Credentials, error) {
 // calls it at startup — after that, a daemon of an older build would refuse
 // the store, which is why the session verbs never upgrade it.
 func UpgradeCredentials(path string) (upgraded bool, err error) {
-	c, err := openCredentialsWritable(path, true)
+	c, err := openCredentialsWritable(nil, path, true, 0)
 	if err != nil {
 		return false, err
 	}
@@ -255,7 +271,7 @@ func UpgradeCredentials(path string) (upgraded bool, err error) {
 	return upgraded, c.Close()
 }
 
-func openCredentialsWritable(path string, upgrade bool) (*Credentials, error) {
+func openCredentialsWritable(ctx context.Context, path string, upgrade bool, maxWait time.Duration) (*Credentials, error) {
 	mode := credOpenWrite
 	if upgrade {
 		mode = credOpenUpgrade
@@ -271,7 +287,12 @@ func openCredentialsWritable(path string, upgrade bool) (*Credentials, error) {
 	if err != nil {
 		return nil, err
 	}
-	lock, err := acquireWriterLock(canonical)
+	var lock *writerLock
+	if maxWait > 0 && ctx != nil {
+		lock, err = acquireWriterLockWithWait(ctx, canonical, maxWait)
+	} else {
+		lock, err = acquireWriterLock(canonical)
+	}
 	if err != nil {
 		return nil, err
 	}

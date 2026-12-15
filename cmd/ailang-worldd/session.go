@@ -158,6 +158,33 @@ func requireExistingStore(db string) error {
 	return nil
 }
 
+// cliCredentialsLockWait is the default bounded wait for transient
+// credentials.db writer-lock contention across concurrent CLI invocations
+// (e.g., parallel `episode start --from-allowance`, `session revoke`,
+// `allowance grant/revoke`). Overridable in tests.
+var cliCredentialsLockWait = 4 * time.Second
+
+// credentialsLockWait returns the bounded wait budget for acquiring
+// credentials.db's writer lock under ctx. When ctx carries a tight deadline,
+// it reserves a small headroom for the write itself so an uncontended timeout
+// still returns *store.WriterAlreadyActive instead of context.DeadlineExceeded.
+func credentialsLockWait(ctx context.Context) time.Duration {
+	wait := cliCredentialsLockWait
+	if wait <= 0 {
+		return 0
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		const writeHeadroom = 500 * time.Millisecond
+		if rem := time.Until(deadline) - writeHeadroom; rem < wait {
+			if rem <= 0 {
+				return 0
+			}
+			wait = rem
+		}
+	}
+	return wait
+}
+
 // openCredentialsForSession opens the credentials store for writing. It takes
 // the CREDENTIALS store's writer lock, which no daemon ever holds, so it works
 // while one serves. The single exception is a schema-4 world store whose
@@ -168,7 +195,7 @@ func openCredentialsForSession(ctx context.Context, db, creds string) (*store.Cr
 	if _, err := store.MigrateCredentials(ctx, db, creds); err != nil {
 		return nil, err
 	}
-	st, err := store.OpenCredentials(creds)
+	st, err := store.OpenCredentialsWithWait(ctx, creds, credentialsLockWait(ctx))
 	if err != nil {
 		if store.IsWriterAlreadyActive(err) {
 			return nil, fmt.Errorf("%w — another session new/mint/revoke is writing this credentials store; let it finish and run this again", err)

@@ -155,7 +155,7 @@ func TestDaemonCredentialWriterSites(t *testing.T) {
 				}
 				if pkg, isIdent := sel.X.(*ast.Ident); isIdent && pkg.Name == "store" {
 					switch sel.Sel.Name {
-					case "OpenCredentials", "UpgradeCredentials":
+					case "OpenCredentials", "OpenCredentialsWithWait", "UpgradeCredentials":
 						sites[fn.Name.Name] += sel.Sel.Name
 					case "OpenCredentialsReadOnly":
 						readOnly++

@@ -651,7 +651,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason}
 	storeCtx, storeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer storeCancel()
-	creds, recordErr := store.OpenCredentials(credsPath)
+	creds, recordErr := store.OpenCredentialsWithWait(storeCtx, credsPath, credentialsLockWait(storeCtx))
 	if recordErr == nil {
 		recordErr = creds.AppendEpisodeLaunch(storeCtx, ep, entry)
 		recordErr = errors.Join(recordErr, creds.Close())

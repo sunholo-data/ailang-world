@@ -173,7 +173,7 @@ func runAllowanceGrant(args []string, stdout, stderr io.Writer, env sessionEnv) 
 	writeCtx, writeCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer writeCancel()
 
-	st, err := store.OpenCredentials(credPath)
+	st, err := store.OpenCredentialsWithWait(writeCtx, credPath, credentialsLockWait(writeCtx))
 	if err != nil {
 		fmt.Fprintf(stderr, "ailang-worldd allowance grant: open credentials %q: %v\n", credPath, err)
 		return exitFatal
@@ -359,7 +359,7 @@ func runAllowanceRevoke(args []string, stdout, stderr io.Writer, env sessionEnv)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	st, err := store.OpenCredentials(credPath)
+	st, err := store.OpenCredentialsWithWait(ctx, credPath, credentialsLockWait(ctx))
 	if err != nil {
 		fmt.Fprintf(stderr, "ailang-worldd allowance revoke: %v\n", err)
 		return exitFatal
