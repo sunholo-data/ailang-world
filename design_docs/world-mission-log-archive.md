@@ -40763,3 +40763,111 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 - S2h and any live named-read grant wait on **D-WORLD-148**.
 - Then the row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297, 298 and 299 are hygiene under rule (d).
 - S1 and S2 go live only with an attended daemon restart.
+
+## 517 — 2026-12-11 — row 273 `w-agent-messages-read-and-draft` S2f1 LANDED (PR #970): read misses past the advisory preamble now return the same refusal as a foreign row, and an authorized read payload over 64 KiB is refused; judge sonnet PASS 82, 0 blocking; E39 binds the effective-id oracle and the per-arm witness gaps to S2f2 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 273 Phase 3 (goal D-WORLD-94: all of Mark's agent work through World) finished S2f1.
+- A `read_message` failure now returns `MessageNotInGrantedInbox`, the same bare sentinel and text a foreign row returns, when every one of these holds:
+  - the CLI exited with status 1 and wrote no stdout;
+  - the last stderr line is one of rc.5's four exact miss forms for the id;
+  - every earlier stderr line carries the Go `log` prefix (E37).
+- The four forms follow rc.5's own `resolveMessageID` split. Below 36 characters: `no message found with prefix '<id>'` and `ambiguous prefix '<id>' …`. At 36 or more: `message not found` and `inbox message not found: <id>`.
+- Every other failure stays the bare `MessagesStoreUnavailable`, and stderr is never attached. That includes exit 2, output plus error, a timeout or signal, near-miss text, a non-log preamble, an overflowed stderr, and any list or inbox failure.
+- An authorized read whose decoded payload exceeds 65,536 bytes is refused as the new `MessageTooLarge`, after the `to_inbox` check. Lists are unchanged.
+- NB3 is pinned: bytes are counted on the decoded string, so each invalid UTF-8 byte counts as U+FFFD (3 bytes).
+- All of this is still behind the S1 content refusal at `Gateway.Call`. Nothing is live until S2g and an attended daemon restart.
+
+**Pick:** row 273 Phase 3 S2f1. That was 516's **Next**.
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged. `mission_decisions.sh --check`: 134 rows valid.
+- **Gate 0:** stamped first. `gh` was `sunholo-voight-kampff`, billing CLEAN, kill switch absent (`mission-world.disabled`).
+  - Directives: #845 had 0 allowlisted comments of 34. `mission-845-last-seen` is absent, so the whole issue was read.
+  - Step 6a: 0 crash and 0 transcript notices on #845/#752 (control 107:4 ok).
+  - Inbox: no unread `mission-world` messages.
+  - No rotation was due (#845 was created 2026-12-07), so there was no external-issue sweep.
+- **Gate 1:** local dev was 6 behind origin and was fast-forwarded (`git pull --ff-only`). Afterwards local dev = origin/dev = `bece5f12`. No open PRs.
+  - All 14 skill files at the resolved symlink match origin.
+  - Dev CI on `bece5f12`: CI success, check-runs 4, none not-green.
+  - The only merges since 515's record were this loop's own (#968, #969), so no attended merges needed mapping.
+- **Already-landed check:** no S2f1 commit on origin/dev. **Orphan traces:** none. `plan-1` still holds 513's archived E33 residue.
+- **Premise check (controller, before the directive):** I read the four miss strings and the advisory prefix in the pinned `v1.0.0-rc.5` source, under `bash -c` because the zsh `$T:cmd` modifier ate the first attempt.
+  - Short forms: `internal/messaging/inbox.go:532/536` and `internal/storage/firestore/messaging_inbox.go:201/205`.
+  - Local full-ID form: `cmd/ailang/messages_crud.go`, the `msg == nil` branch.
+  - Firestore full-ID form: `notfound.go` `ErrMessageNotFound`, wrapped `%w: %s`.
+  - The id-length split: `cmd/ailang/messages_util.go:199`.
+  - The advisory prefix: `internal/observatory/health.go:72/74`, which uses `log.Printf` with standard flags.
+  - The planner's E33 trial accepted a bare `message not found`, which rc.5 never prints, so the directive warned the executor off it.
+
+**Routing evidence:** base=`bece5f129dc7c76ccc20dd3b248356c19e13e9ae`@2026-12-11T18:09:43Z (Gate 1; the Gate 3 snap at 18:11:59Z matched); Gate 3b target `e988b115d84d3a4fca629ca4cee966d865e06d4e` (this iteration's own merge); Gate 4 base=`e988b115d84d3a4fca629ca4cee966d865e06d4e`@2026-12-11T18:48:00Z.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. No designer or planner, because the doc and the plan exist.
+- **Executor:** `codex:gpt-6.2-sol` in slot `exec-1` on branch `sprint/world-iter517-row273-s2f1` at `bece5f12`.
+  - The first probe, run from `/tmp`, returned rc 1 with `Not inside a trusted directory and --skip-git-repo-check was not specified`. That was an instrument error, not a lane failure. Re-run from the slot, the probe returned rc 0 and `ok`.
+  - Directive `/tmp/codex_directive_iter517_s2f1.txt` (22,454 B), with delivery asserted and stdin closed.
+  - rc 0 in about 8 minutes (18:13:58Z → 18:22:03Z), **97,681 tok**, `STATUS: COMPLETE`.
+  - Snapshot `.snap/S2f1` matched the tree and its manifest by sha256. It was moved to `~/.ailang/state/world-iter517/snap` and removed from the tree before any leg ran.
+- **Evaluator r1:** Agent `sonnet`, foreground, slot `judge-1` at `430dbe9d`: 87,063 tok, 22 tool calls, 274 s, **PASS 82**, 0 blocking. It returned the amendment-compliance table and its own 42-mutant ledger, and left the tree clean.
+- Generator ≠ judge holds (codex executor, Anthropic judge). There was no round 2, because no controller code commit followed the judge. The follow-up plan commit `6c8713a9` is documentation only.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (97,681 tok) · evaluator Agent `sonnet` (87,063 tok).
+- **Metered:** $0.
+- **Operator's standing request met:** the executor ran on its routing-table lane (a `provider:model` role, so the codex recipe rather than the Agent tool), and the evaluator was spawned with the Agent tool. No role failed to spawn.
+
+**What landed (PR #970; merge `e988b115`):**
+- **`430dbe9d` (executor) — S2f1.**
+  - `host/connector/ailang_messages.go` (+7/−3): `messagesCLIError.hasStdout`, set in `runMessagesProbe`. The `read_message` arm of the error branch calls `readMessageMiss`.
+  - `host/connector/messages_read.go` (+39/−0): `MessageTooLarge`, `maxMessagePayload = 64 << 10`, the log-prefix regexp, and `readMessageMiss` (`errors.As` to `*messagesCLIError`, an `ExitCode() == 1` cause, no stdout, exactly one terminator, no `\r` or trailing blanks, log-prefixed earlier lines, the exact last line by id length). The cap check follows the projection in `readMessageOutput`.
+  - **Tests** (`messages_read_test.go` +180):
+    - `TestReadMessageRefusalIndistinguishable`: foreign, plus the four fixtures, each plain and with a synthetic six-line advisory, plus two process rows through the production runner.
+    - `TestMessagesReadStoreFailure`: 14 near-miss stderr rows; timeout, cancel, signal and exit 0; a non-CLI error; malformed JSON; output plus error on the seam and in a process; the list miss; exit 2 in a process; and the E37(c) overflowing-stderr process row.
+    - `TestMessagesReadPayloadCap`: 65,536, 65,537, 21,846 × U+754C, 70 KiB, both NB3 rows, foreign before size, and the 70 KiB list row.
+  - **Fixtures:** `absent_id.err`, `ambiguous_prefix.err`, `absent_full_local.err`, `absent_full_gcp.err`.
+  - **Size:** **233** own changed lines against the 250 cap (`git diff --numstat bece5f12 430dbe9d`), 70 over the 163 allocation. The sprint total is **1,738 of 2,470**.
+- **`6c8713a9` (controller, plan):** the S2f1 result and **E39**.
+
+**E39 (binding, S2f2):**
+- (a) **Effective id (judge NB1).** The classifier reads raw `args["id"]`, while the argv uses the trimming `stringArg`. A padded id is therefore generic when absent but a refusal when foreign. That is an absent/foreign oracle, unreachable while S1 holds. My directive's `args["id"].(string)` wording caused it. S2f2 derives the id once, uses it for the argv and the classifier, and adds a padded-id row.
+- (b) **Per-arm exactness (NB2).** Add different-id rows for the ambiguous and gcp arms, trailing-text rows for the ambiguous, local and gcp forms, and 35- and 36-byte boundary rows.
+- (c) **Preamble shape (NB3).** Add near-miss rows for the regex anchor, the space after the time, digit counts and an in-line `\r`, if they fit; otherwise S2g1.
+- (d) **NB5.** Correct the test comment: E37's 707 bytes included the miss line, so the real preamble is about 650 bytes.
+- (e) **Sizing.** The projection is 2,539 at allocation, so S2h crosses 2,470. A judged cap amendment is due before S2h, or earlier if S2f2 and S2g1 together overshoot by more than 116 lines.
+
+**Judge (sonnet) r1 PASS 82 on `430dbe9d`:** 42 of its own mutants. It killed all four arm drops, the short-absent id binding, `len < 37`, both stdout conditions, three exit-status variants, the terminator, the trailing-blank checks, `errors.As`, the preamble loop, last-line selection, both M9-LEAK forms, both M9-LIST forms, and every cap mutant (`>=`, ±1, removed, wrong sentinel, truncate, before-authority, rune count, raw-JSON length).
+- **Real witness gaps that survived:** id-ambiguous, id-gcp, gcp-suffix, ambiguous-suffix, `len < 35`.
+- **Minor survivors:** the preamble `\r`, the regex anchor, the regex trailing space, digit counts.
+- **Equivalent:** `stderr == nil`. **Untested:** typed-nil `cli`.
+- It confirmed production is correct on every survivor input. Rubric: 27/30, 22/30, 15/15, 9/10, 9/15.
+- **The executor's own mutation report** (24 mutants, all killed, restores verified) agreed wherever the two overlapped. It did not try per-arm id binding or the length boundary, because my directive's mutant list named neither (judge NB6).
+- **Controller reproduction** (outside the sandbox, whole `./host/connector`, file restored byte-identical each time):
+  - Dropping the E37 prefix check fails only `TestMessagesReadStoreFailure`.
+  - Cap `>` → `>=` fails only `TestMessagesReadPayloadCap`.
+  - Ignoring the id in the gcp full-ID arm **survived**. I measured that before the judge ran and did not tell the judge, so its id-gcp survivor is an independent second reading.
+
+**Controller legs outside the sandbox** (runner `~/.ailang/state/world-iter517/run-scratch/outside-s2.sh`, sha256 `4fdb8a0e…`: 516's runner re-pinned to `bece5f12`, plus `named-s2e2-base` and `named-s2f1` legs; isolated state per leg):
+- **Base `bece5f12`** (pristine `base-1`): named-base 60, named-s2e2-base 181, connector 277, race-connector 277, toolprobe 5, connector-consumers 7, projection 160; compile, vet and vet-linux rc 0.
+- **Candidate `430dbe9d` tree:** named-base 60, named-s2f1 227 (all 32 top-level names PASS), connector 323, race-connector 323, toolprobe 5, connector-consumers 7, projection 160; compile, vet, vet-linux, fmt and census-scan rc 0.
+- **Final tree `6c8713a9`:** whole `host/verifygate` rc 0 (169 PASS, 1 skip, 198 s). `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential` ok. Whole `go test -p 2 ./...` rc 0, **10,022 PASS / 91 skip / 0 fail** in 804 s.
+
+**Gate 3b:** PR #970 CI on head `6c8713a9` (run 48847881256) was **4/4 at attempt 1**. The PR was `MERGEABLE CLEAN` with its base still `bece5f12`, so I merged with `--match-head-commit`, giving `e988b115`. The merge tree is byte-identical to `6c8713a9` (an empty `git diff --stat`).
+
+**Dev CI on `e988b115`** (run 48851173374), with a run confirmed to exist for the merge SHA before polling: **4/4 at attempt 1** (verify 150216700066, host 150216700220, race 150216699520, real-binary 150216700021; check-runs 4, none not-green) → **LANDED**.
+
+**Ruled out:**
+- Fixing the judge's witness gaps in a controller round 2 this iteration. None of them is a production defect (the judge confirmed production behaviour on every survivor input). The id rows belong with S2f2's effective-id work, which changes the same lines, and a round-2 judge would have cost a second evaluation for test-only rows.
+- Reading NB1 as a reason to block. The oracle needs content reads, which S1 still refuses at `Gateway.Call`, and E33 already gives "read needs a valid string ID" to S2f2.
+- Treating the first codex probe's rc 1 as a dead lane. It ran from `/tmp`, which codex does not trust. The same probe from the slot returned rc 0.
+
+**Frictions:**
+1. **My directive introduced NB1.** Decision A said `id := args["id"].(string)`, while the plan says "the effective ID" and the argv builder trims. In the directive I quoted the classifier's inputs from the decoder's side (S2e1 reads `args["inbox"]` raw, correctly, because the authority comparison must not trim) and did not check the argv side. Rule: when a directive names an input for a comparison against a CLI's echo, name the same derivation the argv uses.
+2. **My directive's mutant list missed per-arm id binding and the length boundary,** so the executor reported "all killed" over a list that could not see the gaps (judge NB6). The judge's own-mutant instruction ("one per distinct condition and per match arm, each arm's form AND each arm's id binding separately") is what found them. Rule: an executor mutant list for a multi-arm matcher names one mutant per arm per bound value, not one per matcher.
+
+**Process fix:** none in the shared skill. Both frictions are World-local directive-writing rules, recorded here for the next S2 directive.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (515 S2e1, 516 S2e2, 517 S2f1) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (20 rows, 20 tagged).
+
+**Next:** row 273 Phase 3 **S2f2 executor run** (codex).
+- Plan scope: effective read key and inbox/ID validation, limit conversion, and the exact list, peek and discovery argv witnesses.
+- Plus E39(a)–(d): one effective id for the argv and the classifier with a padded-id row, per-arm id and suffix rows, 35- and 36-byte rows, preamble near-misses if they fit, and the 707-byte comment.
+- Allocation 168 + about 25, checkpoint cap 250, sprint cap 2,470.
+- Then S2g1 and S2g2. A judged cap amendment is due before S2h (projection 2,539).
+- S2h and any live named-read grant wait on **D-WORLD-148**.
+- Then the row 269 Phase 2 split (D-WORLD-141 = C). Row 151 waits on D-WORLD-146. Row 300 needs a measurement first. Rows 266, 297–299, 301 and 302 are hygiene under rule (d).
+- S1 and S2 go live only with an attended daemon restart.
