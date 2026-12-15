@@ -38,7 +38,7 @@ func TestCLICredentialWriterSites(t *testing.T) {
 				if sel, ok := n.(*ast.SelectorExpr); ok {
 					if pkg, isIdent := sel.X.(*ast.Ident); isIdent && pkg.Name == "store" {
 						switch sel.Sel.Name {
-						case "OpenCredentials", "UpgradeCredentials":
+						case "OpenCredentials", "OpenCredentialsWithWait", "UpgradeCredentials":
 							sites[fn.Name.Name] += sel.Sel.Name
 						case "OpenCredentialsReadOnly":
 							readOnly++
@@ -49,7 +49,7 @@ func TestCLICredentialWriterSites(t *testing.T) {
 			})
 		}
 	}
-	want := map[string]string{"executeOperatorLaunch": "OpenCredentials", "runnerWrite": "OpenCredentials", "openCredentialsForSession": "OpenCredentials", "launchEpisode": "OpenCredentials", "finishRevoke": "OpenCredentials", "putFinishVerbRequest": "OpenCredentials", "runAllowanceGrant": "OpenCredentials", "runAllowanceRevoke": "OpenCredentials", "runApprove": "OpenCredentials", "runInitSeed": "OpenCredentials"}
+	want := map[string]string{"executeOperatorLaunch": "OpenCredentials", "runnerWrite": "OpenCredentials", "openCredentialsForSession": "OpenCredentialsWithWait", "launchEpisode": "OpenCredentialsWithWait", "finishRevoke": "OpenCredentialsWithWait", "putFinishVerbRequest": "OpenCredentials", "runAllowanceGrant": "OpenCredentialsWithWait", "runAllowanceRevoke": "OpenCredentialsWithWait", "runApprove": "OpenCredentials", "runInitSeed": "OpenCredentials"}
 	if !reflect.DeepEqual(sites, want) || readOnly < 20 {
 		t.Fatalf("writer sites %v (read-only opens %d), want exactly %v and at least 20 read-only opens", sites, readOnly, want)
 	}

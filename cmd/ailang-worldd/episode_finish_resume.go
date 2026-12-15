@@ -155,7 +155,7 @@ type finishRevokeTarget struct {
 }
 
 func finishRevoke(ctx context.Context, credentials, ep string, stdout io.Writer, pinned ...finishRevokeTarget) error {
-	creds, err := store.OpenCredentials(credentials)
+	creds, err := store.OpenCredentialsWithWait(ctx, credentials, credentialsLockWait(ctx))
 	if err != nil {
 		return err
 	}
