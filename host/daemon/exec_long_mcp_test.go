@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,8 +123,8 @@ func TestExecLongMCPEndToEnd(t *testing.T) {
 	}
 	additive := r.mint("ep1", append(append([]string(nil), seGrantEffects...), broker.EffectWorkspaceExecLong)...)
 	got := r.toolsList(additive)
-	want := append(append([]string(nil), seDefaultToolNames[:11]...), execLongCollectTool, execLongStartTool)
-	want = append(want, seDefaultToolNames[11:]...)
+	want := append(append([]string(nil), seDefaultToolNames...), execLongCollectTool, execLongStartTool)
+	slices.Sort(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("additive long tools/list: got %v, want %v", got, want)
 	}
