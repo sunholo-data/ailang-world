@@ -156,6 +156,9 @@ type Config struct {
 	// WorkspaceImages optionally exposes the native MCP `workspace-read-image`
 	// tool for sessions with a live Workspace.Read (worktree) grant.
 	WorkspaceImages WorkspaceImageProvider
+	// WorkspaceCheckpoints optionally exposes the native MCP worktree
+	// checkpoint/restore/diff and episode-summary tools.
+	WorkspaceCheckpoints WorkspaceCheckpointProvider
 }
 
 // Handler serves the two projection routes. Both handlers run resolution and
@@ -164,21 +167,22 @@ type Config struct {
 // requests: every request builds its OWN fresh session, snapshot and request
 // set.
 type Handler struct {
-	resolver       authority.Resolver
-	reader         transitionreg.Reader
-	heads          HeadReader
-	deny           DenyWriter
-	fail           ErrorWriter
-	errorLog       io.Writer
-	agent          protocol.AgentInfo
-	maxWait        time.Duration
-	invokeWait     time.Duration
-	coord          *coordinator.Coordinator
-	credentialWait time.Duration
-	mcp            http.Handler
-	mintTask        func() (string, error)
-	connectors      ConnectorProvider
-	workspaceImages WorkspaceImageProvider
+	resolver             authority.Resolver
+	reader               transitionreg.Reader
+	heads                HeadReader
+	deny                 DenyWriter
+	fail                 ErrorWriter
+	errorLog             io.Writer
+	agent                protocol.AgentInfo
+	maxWait              time.Duration
+	invokeWait           time.Duration
+	coord                *coordinator.Coordinator
+	credentialWait       time.Duration
+	mcp                  http.Handler
+	mintTask             func() (string, error)
+	connectors           ConnectorProvider
+	workspaceImages      WorkspaceImageProvider
+	workspaceCheckpoints WorkspaceCheckpointProvider
 }
 
 // New validates the config at startup (Decision 6: a zero/negative/omitted
@@ -216,8 +220,9 @@ func New(cfg Config) (*Handler, error) {
 		invokeWait:     cfg.InvokeWait,
 		coord:          cfg.Coordinator,
 		credentialWait: cfg.CredentialWait, mintTask: mintMCPTask,
-		connectors:      cfg.Connectors,
-		workspaceImages: cfg.WorkspaceImages,
+		connectors:           cfg.Connectors,
+		workspaceImages:      cfg.WorkspaceImages,
+		workspaceCheckpoints: cfg.WorkspaceCheckpoints,
 	}
 	var err error
 	h.mcp, err = newMCPHandler(h, cfg)

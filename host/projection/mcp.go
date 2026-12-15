@@ -90,6 +90,14 @@ func (a mcpAdapter) Tools(ctx context.Context, session protocol.Session) ([]prot
 	if a.h.workspaceImages != nil && a.h.workspaceImages.CanReadImage(binding) {
 		tools = append(tools, workspaceReadImageDescriptor())
 	}
+	if a.h.workspaceCheckpoints != nil {
+		if a.h.workspaceCheckpoints.CanWriteCheckpoints(binding) {
+			tools = append(tools, workspaceCheckpointDescriptor(), workspaceRestoreDescriptor())
+		}
+		if a.h.workspaceCheckpoints.CanReadCheckpoints(binding) {
+			tools = append(tools, workspaceCheckpointDiffDescriptor(), episodeSummaryDescriptor())
+		}
+	}
 	if a.h.connectors != nil {
 		ctools, cerr := connectorToolDescriptors(a.h.connectors.Tools(ctx, binding))
 		if cerr != nil {
@@ -112,6 +120,9 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	}
 	if inv.Name == workspaceReadImageTool {
 		return a.invokeWorkspaceReadImage(ctx, binding, inv.Arguments)
+	}
+	if isWorkspaceCheckpointTool(inv.Name) {
+		return a.invokeWorkspaceCheckpointTool(ctx, binding, inv.Name, inv.Arguments)
 	}
 	if a.h.connectors != nil {
 		if connName, toolName, ok := parseConnectorMCPName(inv.Name); ok {

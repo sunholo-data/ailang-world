@@ -50,7 +50,9 @@ var (
 
 var seDefaultToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
-	"ailang-verify", "ailang-write", "builtins-search", "examples-search", "workspace-exec", "workspace-list", "workspace-read-image", "workspace-search",
+	"ailang-verify", "ailang-write", "builtins-search", "episode-summary", "examples-search",
+	"workspace-checkpoint", "workspace-checkpoint-diff", "workspace-exec", "workspace-list",
+	"workspace-read-image", "workspace-restore", "workspace-search",
 }
 
 var seToolNames = []string{
@@ -658,7 +660,7 @@ func TestSeToolsQuickstartPayloadsVerbatim(t *testing.T) {
 }
 
 var seReadToolNames = []string{"ailang-read", "workspace-list", "workspace-search"}
-var seReadMCPToolNames = []string{"ailang-read", "workspace-list", "workspace-read-image", "workspace-search"}
+var seReadMCPToolNames = []string{"ailang-read", "episode-summary", "workspace-checkpoint-diff", "workspace-list", "workspace-read-image", "workspace-search"}
 
 // TestSeToolsMCPVisibilityFollowsGrants checks the exact Workspace.Read list
 // and verifies that the same session cannot call ailang-write.
@@ -669,7 +671,7 @@ func TestSeToolsMCPVisibilityFollowsGrants(t *testing.T) {
 		t.Fatalf("Read-only tools/list = %v, want %v", got, seReadMCPToolNames)
 	}
 	withDiscovery := r.mint("ep1", broker.EffectWorkspaceRead, broker.EffectAilangDiscover)
-	want := []string{"ailang-read", "builtins-search", "examples-search", "workspace-list", "workspace-read-image", "workspace-search"}
+	want := []string{"ailang-read", "builtins-search", "episode-summary", "examples-search", "workspace-checkpoint-diff", "workspace-list", "workspace-read-image", "workspace-search"}
 	if got := r.toolsList(withDiscovery); !reflect.DeepEqual(got, want) {
 		t.Fatalf("read-only with worktree discovery tools/list = %v, want %v", got, want)
 	}
