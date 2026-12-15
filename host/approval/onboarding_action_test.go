@@ -80,6 +80,10 @@ func TestOnboardingProof(t *testing.T) {
 	t.Run("intent", obIntent)
 	t.Run("decode", obDecode)
 	t.Run("confirm", obConfirm)
+	t.Run("crosskind", obCrossKind)
+	t.Run("binding", obBinding)
+	t.Run("recheck", obRecheck)
+	t.Run("silent", obSilent)
 }
 
 func obEnvelope(t *testing.T) {

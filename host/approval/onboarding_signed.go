@@ -1,9 +1,9 @@
 package approval
 
-// Row 269 Phase 2a S2a6 (design §2.3, plan decisions 2 and 6): the pure law of an onboarding-action
-// confirmation, operator_signed.go's shape over the onboarding message, passkeys only. Every check is
+// Row 269 Phase 2a (design §2.3, plan decisions 2 and 6): the pure laws of onboarding-action
+// confirmation and runner recheck, over the onboarding message, passkeys only. Every check is
 // evaluated and recorded in the onboardingJudgement; only OnboardingActionRefusal picks the class. The
-// counter (W15) is recorded as a fact after the assertion steps. No I/O; now is an input.
+// counter (W15 or R2) is recorded as a fact after the assertion steps. No I/O; now is an input.
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 )
 
 // SignedOnboardingAction is a verified onboarding-action confirmation. Its fields are unexported, so
-// only ConfirmOnboardingAction returns one with ok set; the zero value binds nothing.
+// only ConfirmOnboardingAction and CheckOnboardingAction return one with ok set; the zero value binds nothing.
 type SignedOnboardingAction struct {
 	ok                bool
 	digest, challenge [32]byte
@@ -34,6 +34,17 @@ type OnboardingConfirmInput struct {
 	Approver  Approver
 }
 
+// OnboardingCheckInput is the runner's frozen action, recorded challenge and expiry, clock, stored
+// assertion and format, and current approver.
+type OnboardingCheckInput struct {
+	Action      OnboardingAction
+	Challenge   [32]byte
+	Expiry, Now int64
+	Artifact    []byte
+	Format      string
+	Approver    Approver
+}
+
 // ConfirmOnboardingAction is the onboarding confirmation law: the action's shape, admission (P1), the
 // row's digest, the lifetime (at most OnboardingActionLifetime), then the proof. Each is recorded
 // whatever the others say, and the bound law picks the class.
@@ -50,13 +61,23 @@ func ConfirmOnboardingAction(in OnboardingConfirmInput) (*SignedOnboardingAction
 	if in.Admit.ExpiresAt-in.Admit.CreatedAt > int64(OnboardingActionLifetime/time.Second) {
 		j.fail("lifetime", "%w", ErrOperatorLifetime)
 	}
-	ad := onboardingProof(j, d, in)
-	if err := j.verdict(in.Action.Kind); err != nil {
-		return nil, err
+	return onboardingProof(j, d, OnboardingCheckInput{Action: in.Action, Challenge: in.Challenge,
+		Expiry: in.Admit.ExpiresAt, Now: in.Admit.Now, Artifact: in.Artifact, Format: in.Format, Approver: in.Approver}, true)
+}
+
+// CheckOnboardingAction rechecks the runner's frozen action before an effect. It checks expiry (R1),
+// the current approver, the assertion, and whether confirmation recorded its counter (R2).
+func CheckOnboardingAction(in OnboardingCheckInput) (*SignedOnboardingAction, error) {
+	j := onboardingJudgement{}
+	in.Action.shape(j)
+	if in.Now >= in.Expiry { // R1
+		j.fail("admission", "%w", &NotAdmittedError{Verdict: RefuseExpired})
 	}
-	p := in.Approver.Passkey
-	return &SignedOnboardingAction{ok: true, digest: d, challenge: in.Challenge, expiry: in.Admit.ExpiresAt,
-		name: in.Approver.Name, format: FormatWebAuthn, credentialID: bytes.Clone(p.CredentialID), signCount: ad.SignCount}, nil
+	d, err := onboardingDigest(in.Action)
+	if err != nil {
+		j.fail("digest", "%w", err)
+	}
+	return onboardingProof(j, d, in, false)
 }
 
 // onboardingDigest is the SHA-256 of a's canonical bytes without Validate: the shape is judged apart.
@@ -67,25 +88,35 @@ func onboardingDigest(a OnboardingAction) ([32]byte, error) {
 
 // onboardingProof records the format, the approver (P2-P5, P3w, judged at now) and the assertion
 // (W1-W14 over the onboarding message hash). The assertion needs the approver's passkey; without one
-// the approver is already refused. W15: a confirmation must advance the counter (0/0 is exempt).
-func onboardingProof(j onboardingJudgement, d [32]byte, in OnboardingConfirmInput) AuthData {
+// the approver is already refused. W15 checks the counter advances (0/0 is exempt). R2 checks the
+// stored counter is at or past the assertion's counter.
+func onboardingProof(j onboardingJudgement, d [32]byte, in OnboardingCheckInput, confirm bool) (*SignedOnboardingAction, error) {
 	if in.Format != FormatWebAuthn {
 		j.fail("format", "%w: %q", ErrVerbFormat, in.Format)
 	}
-	if err := checkApprover(AdmitInput{Now: in.Admit.Now}, in.Approver, FormatWebAuthn); err != nil {
+	if err := checkApprover(AdmitInput{Now: in.Now}, in.Approver, FormatWebAuthn); err != nil {
 		j.fail("approver", "%w", err)
 	}
-	if in.Approver.Passkey == nil {
-		return AuthData{}
+	var count uint32
+	p := in.Approver.Passkey
+	if p != nil {
+		h, hErr := OnboardingActionMessageHash(d, in.Challenge, in.Expiry)
+		ad, err := assertionSteps(in.Artifact, in.Approver, h, hErr)
+		count = ad.SignCount
+		switch {
+		case err != nil:
+			j.fail("assertion", "%w", err)
+		case confirm && (ad.SignCount != 0 || p.SignCount != 0) && ad.SignCount <= p.SignCount: // W15
+			j.fail("counter", "%w: enrolled %d, this assertion %d", ErrSignCountRegression, p.SignCount, ad.SignCount)
+		case !confirm && ad.SignCount > p.SignCount: // R2
+			j.fail("counter", "%w: enrolled %d, this assertion %d", ErrOperatorCounter, p.SignCount, ad.SignCount)
+		}
 	}
-	h, hErr := OnboardingActionMessageHash(d, in.Challenge, in.Admit.ExpiresAt)
-	ad, err := assertionSteps(in.Artifact, in.Approver, h, hErr)
-	if err != nil {
-		j.fail("assertion", "%w", err)
-	} else if p := in.Approver.Passkey; (ad.SignCount != 0 || p.SignCount != 0) && ad.SignCount <= p.SignCount { // W15
-		j.fail("counter", "%w: enrolled %d, this assertion %d", ErrSignCountRegression, p.SignCount, ad.SignCount)
+	if err := j.verdict(in.Action.Kind); err != nil {
+		return nil, err
 	}
-	return ad
+	return &SignedOnboardingAction{ok: true, digest: d, challenge: in.Challenge, expiry: in.Expiry,
+		name: in.Approver.Name, format: FormatWebAuthn, credentialID: bytes.Clone(p.CredentialID), signCount: count}, nil
 }
 
 // Binds reports whether s is a verified confirmation of exactly this action, challenge and expiry.

@@ -99,6 +99,7 @@
       {"go": "host/approval/onboarding_action.go", "func": "OnboardingActionMessageHash", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/onboarding_action.go", "func": "OnboardingSignatureDigest", "why": "crypto (class A): signed-message bytes, digests or signature verification, not expressible as an .ail law"},
       {"go": "host/approval/onboarding_action.go", "func": "OnboardingAction.Validate", "why": "wrapper: folds the bound onboardingActionRefusal law over the envelope shape facts, pinned row by row by TestOnboardingProof"},
+      {"go": "host/approval/onboarding_signed.go", "func": "CheckOnboardingAction", "why": "verification pipeline (class A): crypto steps in a fixed order; its refusals are the bound onboardingActionRefusal law, whose class it sets facts for"},
       {"go": "host/approval/onboarding_signed.go", "func": "ConfirmOnboardingAction", "why": "verification pipeline (class A): crypto steps in a fixed order; its refusals are the bound onboardingActionRefusal law, whose class it sets facts for"},
       {"go": "host/approval/operator_action.go", "func": "CanonicalOperatorAction", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound operatorActionRefusal law"},
       {"go": "host/approval/operator_action.go", "func": "DecodeOperatorAction", "why": "codec (class A): byte-exact encoding/decoding, stays in Go; validation is the bound operatorActionRefusal law"},
