@@ -394,3 +394,33 @@ After both complete drafts, I ran `mkdir -p .plan-trial && git archive HEAD | ta
 | D14 | :77 phase got nil instead of CHECK |
 
 No complete verify_ail, whole-repository build/test, production route, installed service or migration trial is claimed. Those controller gates remain mandatory.
+
+## Judge r1 and amendment E1 (controller, iteration 538)
+
+Judge Agent `sonnet` (cross-vendor; own slot at `cbdb2ce2`): **r1 PASS 87, 0 blocking** (fidelity 22, gates 19,
+mutation 22, size 11, safety 13). It re-derived every codebase claim it sampled (schema 13, the 12 downgrade sites in
+11 files, bindings 29 / sources 22 / exemptions 101 / scope 13, bound laws 200, Leg 2j 66, roots 70/0/7 over 491
+files) and re-ran 13 of S2b1's 19 trial mutants in a copy (G1, G2, D1–D4, D7, D8, D10–D14 incl. D12, D13c): each was
+green at control, red on its own row, green on restore. The controller measured S2b1 at 162 (162/0) and ran
+`TestOnboardingSchema` and `TestOnboardingProof` outside the sandbox: both pass.
+
+**E1 (binds the named checkpoints; no line budget change except (a)).**
+- (a) **S2b8 F6.** The +25 for F6 in `onboarding_transition_drift_test.go` is under-budgeted: a `go/parser` walk
+  with package-level constants, SQL-literal normalisation and an exact writer set is nearer 60–90. Budget F6 at ≈70 and
+  S2b8 at ≈260. That is over the 250 cap, so **plan S2b8 as two runs from the start**: S2b8a the freeze CAS with F1–F5
+  (≈190), S2b8b F6 (≈70). Sprint total ≈1,393 of 1,400.
+- (b) **S2b3 M4.** The failed-Exec branch at `credentials.go:470–471` returns
+  `fmt.Errorf("store: upgrade credentials %q: %w", display, err)`. The mutant keeps that wrapping:
+  `_ = tx.Commit(); return fmt.Errorf("store: upgrade credentials %q: %w", display, err)`.
+- (c) **S2b2 L2.** The pair test checks duplicates BEFORE Cartesian coverage, so L2's diagnostic names the duplicate
+  pair rather than the missing one. Pin that order.
+- (d) **No-production-caller sentinel.** The `var _ = (*store.Credentials).RequestOnboardingDraft` injection into
+  `host/daemon/surface_operator.go` runs only in a disposable copy, never in the tracked tree.
+- (e) **S2b8 scope.** The freeze CAS is a deliberate extension of the S2 outline's S2b list (it names no freeze); it is
+  taken from the design's "runner freezes the review once" and carries no S2c–S2e scope (no confirmation CAS,
+  passkey counter, claim, judge, route or file effect).
+- (f) **Leg names are specifications.** `named-s2bN`, `v4-parity-store`, `no-onboarding-caller`, `older-reader` and
+  `ripple` do not exist yet. The controller adds them to the S2 runner (`outside-s2.sh`) before S2b1's run.
+
+Ruled out: the judge read `7281c090` as 207 against the S2 plan's 241; `git show --numstat` gives 207 added + 34
+deleted = 241 changed lines, so the S2 plan's figure is right in its own unit.

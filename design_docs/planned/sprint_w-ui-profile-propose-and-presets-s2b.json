@@ -37,7 +37,7 @@
     "total": 162,
     "sum_of_commit_increments": 162
   },
-  "trial_patch": ".plan-trial/.evidence/S2b1.patch",
+  "trial_patch": "~/.ailang/state/world-iter538/plan-scratch/trial-s2b1.patch",
   "trial_patch_sha256": "0b78cf768be27988268e42dbed2d139ed77efcafc617a95c0a282597ac8dee07",
   "estimated_changed_lines": 1348,
   "cap_changed_lines": 1400,
@@ -747,16 +747,30 @@
       "binds": "S2b1",
       "finding": "G1 G2",
       "text": "Recheck clock and proof credential-ID clone. Verbatim first rows in plan."
+    },
+    {
+      "id": "E1",
+      "iteration": 538,
+      "summary": "S2b8 split into S2b8a (freeze CAS, F1-F5, ~190) and S2b8b (F6 SQL site inventory, ~70); M4 keeps the fmt.Errorf wrapping; L2 duplicates checked before coverage; the surface_operator.go sentinel runs only in a disposable copy; freeze CAS recorded as a deliberate extension of the S2 outline; new runner leg names are specifications the controller adds before S2b1",
+      "plan_section": "Judge r1 and amendment E1"
     }
   ],
-  "estimated_changed_lines_after_amendments": 1348,
+  "estimated_changed_lines_after_amendments": 1393,
   "outcome": "planned",
   "outcome_reason": "S2b planned, S2b1 alone scratch-trialled. 162 lines, 19 kills and 19 green restores. Previous merge 4de0cf41.",
   "judge_r1": {
-    "model": null,
-    "commit": null,
-    "score": null,
-    "verdict": "unjudged",
-    "blocking": []
+    "judge": "agent-tool sonnet (claude-sonnet-5-5)",
+    "commit": "cbdb2ce27241446eec29f892b27ac889e29c5f8d",
+    "verdict": "PASS",
+    "score": 87,
+    "blocking": 0,
+    "breakdown": {
+      "fidelity": 22,
+      "gates": 19,
+      "mutation": 22,
+      "size": 11,
+      "safety": 13
+    },
+    "trial_mutants_rerun": 13
   }
 }
