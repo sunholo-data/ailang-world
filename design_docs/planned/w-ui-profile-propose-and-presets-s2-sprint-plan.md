@@ -1219,3 +1219,63 @@ and hashes `StoredDigest` rather than the action's own digest (equal at the fixt
 
 **Report honesty (judge N2):** the executor's quoted line numbers came from the Phase A + B file (one higher than the
 committed file); every verdict it reported reproduced on the committed file.
+
+## S2a′1 execution findings and amendment E17 (controller, iteration 537)
+
+S2a′1 (E16) was built by the executor codex `gpt-6.2-sol` in one run (531 s, `STATUS: DONE`), in E16's order: Part 1
+(crosskind, binding, F1, F2; 82 lines, snapshot `.snap/S2a-tail-1/`), then Part 2 (`OnboardingCheckInput`,
+`CheckOnboardingAction`, R2, the recheck and silent families, the exemption). **221** own changed lines (199/22), under
+S2a′'s 250 cap and 4 under the 225 split point; no re-split. With S2a′1 landed, **Phase 2a's pure law is complete**:
+S2a 1,466 + S2a′ 221 = 1,687 lines across S2a1–S2a7a and S2a′1.
+
+**Landed (commit `412a7a01`):**
+- `onboarding_signed.go` (+53/−22): `CheckOnboardingAction` records shape, R1 (`Now >= Expiry` → `admission`, cause
+  `NotAdmittedError{RefuseExpired}`), a digest fact, then the shared `onboardingProof`, which now takes an
+  `OnboardingCheckInput` and a `confirm` flag (W15 on confirm, R2 `ad.SignCount > p.SignCount` → `counter` wrapping
+  `ErrOperatorCounter` on recheck) and builds the `SignedOnboardingAction` itself. `ConfirmOnboardingAction` maps its
+  input into the same struct (`Expiry` = `Admit.ExpiresAt`, `Now` = `Admit.Now`). Differences from V4
+  `CheckOperatorAction`, each ruled justified by the judge: facts rather than early returns (Plan decision 2); a shape
+  fact (P19); no stored-digest compare (the recheck input carries none); WebAuthn only.
+- `onboarding_signed_test.go` (+141): `obCrosskind`, `obBinding` (20 rows over 19 field groups — the preset intent is two
+  rows, mode and base; the kind and target edits move the intent/name fields that shape requires), `obRecheck` (the six
+  plan rows, an approver enrolled after creation, the long-expiry accept), `obSilent`, and E16's F1/F2 rows verbatim.
+- `onboarding_action_test.go` (+4): the four `t.Run` lines. `semantic-laws.json` (+1): the `CheckOnboardingAction`
+  exemption (no drift-test comment names it; honest under Plan decision 7).
+
+**Judge r1 (Agent `sonnet`, cross-vendor, own slot at `412a7a01`): PASS 92, 0 blocking.** Every plan mutant (P11, P12, P19,
+F1, F2) and every confirm-path refactor mutant is killed. Equivalent or unreachable survivors: the null N1; W15's
+exemption on `p` alone (`ad <= p` with `p == 0` forces `ad == 0`); the Check digest fact (canonical encoding of this
+struct cannot fail; the same dead path exists in Confirm); `Now` → `Expiry-1` in Check (the rows' own `Now`).
+Two **non-equivalent** survivors, reproduced by the controller (`ctl-scratch/repro/run.sh` on `git archive 412a7a01`:
+control rc 0; each mutant rc 0 against the shipped rows; with the proposed rows added, rc 0 at the shipped code and rc 1
+under each mutant, failing on its own row; the copy restored byte-identical):
+- **G1** — the recheck's approver clock is unpinned: `in.Now = in.Expiry` before `onboardingProof` in
+  `CheckOnboardingAction` survives, because no recheck row enrols the approver between `Now` and `Expiry`.
+- **G2** — the proof's credential-ID clone is unwitnessed: `credentialID: p.CredentialID` (no `bytes.Clone`) survives;
+  P15 pins only `PasskeyUse`'s own clone.
+
+**E17 (binds S2b's first checkpoint; ≈10 lines in `host/approval/onboarding_signed_test.go`).** Add to `obRecheck` and
+`obAccessors` respectively:
+```go
+	in = obCheckIn(obIn(t, kind))
+	in.Now, in.Approver.EnrolledAt = obExp-1, obExp
+	if s, err := approval.CheckOnboardingAction(in); s != nil || obClass(t, err) != "approver" || !errors.Is(err, approval.ErrApproverClockBehind) {
+		t.Errorf("recheck approver enrolled after now: %v %v", s, err)
+	}
+```
+```go
+	cf := obIn(t, kind)
+	s2, _ := approval.ConfirmOnboardingAction(cf)
+	cf.Approver.Passkey.CredentialID[0] ^= 0xff
+	if cid, _, _ := s2.PasskeyUse(); !bytes.Equal(cid, obPasskey.CredentialID()) {
+		t.Errorf("%s proof aliases the input credential ID", kind)
+	}
+```
+They were not added here because they would take S2a′1 to ≈233, past E16's 225 split point, and neither survivor is a
+wrong refusal or acceptance at the shipped code (no production caller until S2c). The S2b planner re-measures both
+mutants on its own base.
+
+**Controller legs outside the sandbox at `412a7a01`:** named-s2a8 with FAMILIES [envelope intent decode confirm crosskind
+binding recheck silent] rc 0 (rc 3 at base `86eb94f6`), and the rest of the final S2a set rc 0. `all` (`go test ./...`):
+51 packages ok, one red — `host/verifygate` `TestMissionConfigDefaultFlowIntegration` (a 10 s fixture deadline under
+load; row 289, named in the run contract), 3/3 PASS alone at head and at base.

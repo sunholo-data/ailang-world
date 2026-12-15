@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 537 | 2026-12-15 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a′1 LANDED (PR #1016): the runner recheck (`CheckOnboardingAction`, R2) and the crosskind, bi... |
 | 536 | 2026-12-15 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a7a LANDED (PR #1014): the onboarding counter (W15) and the proof accessors plus E15's four c... |
 | 535 | 2026-12-14 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a6 LANDED (PR #1010): the onboarding confirmation law without the counter (`onboarding_signed... |
 | 534 | 2026-12-14 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a5 LANDED (PR #1006): strict onboarding decode, the signature digest and the 99-byte proof me... |
