@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -82,4 +83,56 @@ func TestOnboardingSchema(t *testing.T) {
 	exec("D12 held", targetConflict, draft, "d", "op4", preset, "s", "1", highID, "a.json", 1600)
 	exec("D14 phase", "CHECK constraint failed", `UPDATE onboarding_effects SET phase='observed' WHERE action_id='b'`)
 	exec("D14 observed", "", `UPDATE onboarding_effects SET phase='observed',observed_at=1200 WHERE action_id='b'`)
+
+	// Clone the valid draft with a fresh identity and target for each probe.
+	insert := func(row, want, overrides string) {
+		columns := strings.Fields("id operation_id kind store dest_dev dest_ino basename input input_digest created_at expires_at generation state envelope digest challenge artifact assertion approved_by confirmed_at owner owner_generation terminal_at")
+		values := append([]string(nil), columns...)
+		for _, assignment := range strings.Fields("id='probe' operation_id='probe' store='probe' " + overrides) {
+			column, value, _ := strings.Cut(assignment, "=")
+			values[slices.Index(columns, column)] = value
+		}
+		exec(row, want, "INSERT INTO onboarding_actions ("+strings.Join(columns, ",")+") SELECT "+strings.Join(values, ",")+" FROM onboarding_actions WHERE id='c'")
+	}
+	for _, column := range []string{"dest_dev", "dest_ino"} {
+		for _, value := range []string{"''", "'01'", "'1a'", "'1'||char(0)", "'18446744073709551616'", "'100000000000000000000'"} {
+			insert(column+" "+value, "("+column, column+"="+value)
+		}
+	}
+	insert("fractional creation", "typeof(created_at) = 'integer'", "created_at=1e-14 expires_at=600") // The sum rounds to 600.
+	insert("zero creation", "typeof(created_at) = 'integer'", "created_at=0 expires_at=600")
+	insert("overflowing expiry", "typeof(expires_at) = 'integer'", "created_at=9223372036854775807 expires_at=9223372036854775807+600")
+	// Mention each column in isolation to exercise its UPDATE OF guard.
+	for _, column := range strings.Fields("id operation_id kind store dest_dev dest_ino basename input_digest created_at expires_at") {
+		exec("immutable "+column, "immutable onboarding draft", "UPDATE onboarding_actions SET "+column+"="+column+" WHERE id='b'")
+	}
+	for _, column := range strings.Fields("envelope digest challenge") {
+		exec("frozen "+column, "frozen onboarding review", "UPDATE onboarding_actions SET "+column+"="+column+" WHERE id='b'")
+	}
+	const review = "envelope=x'01' digest=zeroblob(32) challenge=zeroblob(32) artifact=x'01'"
+	const proof = "assertion=x'01' approved_by='key' confirmed_at=1001"
+	const owner = "owner='worker' owner_generation=1"
+	insert("draft review", "state <> 'draft' OR envelope IS NULL", review)
+	insert("requested proof", "state NOT IN ('draft','requested') OR assertion IS NULL", "state='requested' "+review+" "+proof)
+	insert("requested without review", "OR envelope IS NOT NULL", "state='requested'")
+	insert("owner generation alone", "CHECK constraint failed: (owner IS NULL)", "owner_generation=1")
+	insert("claimed without owner", "CHECK constraint failed: (owner IS NOT NULL)", "state='claimed' "+review+" "+proof)
+	for _, group := range []struct{ fields, check string }{{review, "(envelope IS NULL)"}, {proof, "(assertion IS NULL)"}} {
+		fields := strings.Fields(group.fields)
+		for i := 1; i < len(fields); i++ {
+			insert("missing "+fields[i], "CHECK constraint failed: "+group.check, "state='cancelled' terminal_at=1001 "+strings.Join(fields[:i], " "))
+		}
+	}
+	for _, row := range []struct{ state, extra string }{
+		{"confirmed", ""}, {"claimed", owner}, {"running", owner}, {"succeeded", "terminal_at=1001"}, {"uncertain", owner},
+	} {
+		fields := "state='" + row.state + "' " + row.extra + " "
+		insert(row.state+" without review", "OR envelope IS NOT NULL", fields+proof)
+		insert(row.state+" without proof", "OR assertion IS NOT NULL", fields+review)
+	}
+	for _, state := range []string{"failed", "expired", "cancelled"} {
+		insert(state+" without terminal time", "CHECK constraint failed: (terminal_at IS NOT NULL)", "state='"+state+"'")
+	}
+	insert("succeeded without terminal time", "CHECK constraint failed: (terminal_at IS NOT NULL)", "state='succeeded' "+review+" "+proof)
+	insert("zero target", "", "dest_dev='0' dest_ino='0'")
 }
