@@ -733,7 +733,9 @@ onboarding_gate() {
 for onboarding-only extras. These are **extrapolations, not trials**. Each sub-sprint's planner re-measures on its
 own base and scratch-trials its first checkpoint.
 
-- **S2b · store, migration and transition law** (~1,230; cap ~1,400). Analogues: `7281c090` (schema 10, 241),
+- **S2b · store, migration and transition law** (~1,230; cap ~1,400). **Planned iteration 538:**
+  [`w-ui-profile-propose-and-presets-s2b-sprint-plan.md`](w-ui-profile-propose-and-presets-s2b-sprint-plan.md) (S2b1–S2b8,
+  1,348 of 1,400; S2b1 trialled at 162). The outline below is superseded by it. Analogues: `7281c090` (schema 10, 241),
   `1e088583` (admission/dedupe/cap/expiry, 497), `a8fa50de` (lifecycle law, 840 → partly reused).
   - Credentials migration **14**. Re-measure `credentialsSchemaVersion` on S2b's base, and **rebase and renumber**
     if another migration lands first (design §2.2.2).

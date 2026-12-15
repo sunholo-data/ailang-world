@@ -1,0 +1,426 @@
+# Row 269 Phase 2a · S2b · Store, migration and transition law
+
+[Design r2](w-ui-profile-propose-and-presets.md) §§2.2–2.2.2, 3.3, 4–6 · [S2 plan and E1–E17](w-ui-profile-propose-and-presets-s2-sprint-plan.md) · [machine plan](sprint_w-ui-profile-propose-and-presets-s2b.json)
+
+Iteration **538** · planner **codex:gpt-6.3-astra** · unattended · detached base `648ea7447283da5303c371346a6901369f7fd10c` (= local origin/dev).
+Previous sprint **S2a′1**, iteration 537, PR #1016, merge `4de0cf41`, 221/250 (V1–V2).
+
+**Exit condition.** A credentials writer can queue and freeze inert work for either kind, and a reader can recover the same review or its expiry. Only the migration and V4's shared accounting become reachable through existing code. Zero production callers of the onboarding API. No confirmation, claim, file effect, HTTP, CLI, allowance, activation, daemon or runner change. SQLite transactions and byte handling need the host's credentials authority. Decoded decisions belong in the checked sketch under S1–S6 of the coding standards. No kernel or package projection change.
+
+## Allocation
+
+Each checkpoint is one independently green run. Numbers are **additions plus deletions including tests**. Budget every incremental edit even when a later checkpoint rewrites it. Measure the cumulative base diff separately. Both ceilings bind. File names without directories below are under `host/store/`. A single + number means zero deletions.
+
+| Checkpoint | Deliverable | Lines | Hard cap | Running |
+|---|---|---:|---:|---:|
+| S2b1 | E17 and isolated sibling DDL | 162 | 250 | 162 |
+| S2b2 | Checked transition matrix and SQL enforcement | 191 | 250 | 353 |
+| S2b3 | Credentials 14, downgrade fixtures and rollback note | 145 | 250 | 498 |
+| S2b4 | Admission and expiry decisions, ratchet | 135 | 250 | 633 |
+| S2b5 | Cross-table accounting and V4 compatibility | 140 | 250 | 773 |
+| S2b6 | Store access, reads, sweep and drift | 160 | 250 | 933 |
+| S2b7 | Admit and reconnect, both writers exercised | 200 | 250 | 1133 |
+| S2b8 | Freeze CAS and immutable review | 215 | 250 | 1348 |
+
+**1,348 / 1,400**. V3 gives 241 + 497 + 840 = 1,578 for the V4 analogues before the onboarding differences. Replacing the general SQL extractor with a single database transition guard and executed matrix saves most of the lifecycle cost. The file allocations replace S2's 1,230 extrapolation. No scope cut. The remaining 52 lines cover estimate error only. At 225 before the last witness, stop at a green boundary for a controller split. Never drop a witness to fit.
+
+## Plan decisions
+
+1. **B9, two identifiers** (V5–V8, V29, V38). The action grammars overlap exactly. Make allocated action IDs disjoint across the two tables for the life of the database, including tombstones. A copied status ID should identify one object even across route families. The V4 prune path retains the action link, so tombstones can enforce this check even after payload removal. Keep random `oa-` + 32 lower hex, generated upstream, and reject a collision inside either insert transaction. Never link to the other family. No new namespace or V4 proof change. Operation IDs are separate 32-lower-hex browser retry keys, unique within onboarding across both kinds. V4's existing retry ledger stays separate. Identical operation ID and identical input return the original status even at capacity, after expiry or with a newly generated candidate action ID. A new operation reusing an existing action ID conflicts. Compare a stored SHA-256 over the kind, requested basename and exact bounded input bytes (each prefixed by its big-endian uint32 byte length). Include every operator choice, including the checkout and all options. Exclude generated ID, challenge, time and server observations. A retry returns the original frozen host identity even if the server now observes a different destination, never retargeting the row. Retain both input and digest. S2d supplies strict decoded inputs in a stable encoding. The store computes the digest itself.
+2. **Pending and active are different** (V5–V7, r2 §2.2). Count unexpired operator requested/confirmed plus onboarding draft/requested/confirmed. Reserve a slot at insertion, release on claim or terminal transition, and exclude due rows even if the corresponding writer has been offline. Claimed/running/uncertain still hold their target, consume no pending slot and never expire by a reader's clock. Index the active rows on (store, destination device, destination inode, basename) with `WHERE terminal_at IS NULL`. Store both uint64s as canonical unsigned decimal TEXT to preserve high bits. A draft needs a server-resolved target key before insertion. Refuse missing identity. Never use a browser path as identity. S2d/S3 must obtain it from trusted configuration and compare it again on freeze. No episode lock. Two distinct operations for one active target conflict even with equal input.
+3. **Atomicity** (V4–V7). Use the file-backed writer lock, one connection and one transaction per write. Do reads, expiry, cap, ID checks and insertion through that transaction. Never nest a DB query on the single connection. Preserve V4 operation/review replay before capacity, episode exclusion, error types and v10–13 writes. V4 may read the sibling count and ID on v14 only. It never advances an onboarding row. Sweep onboarding only on onboarding writes. Count by clock even when no sweep has committed. No long-held transaction over attended input.
+4. **Time and bytes** (V6, V8). The store assigns positive whole Unix seconds at insert and exactly +600 with overflow refusal. Freeze, retries and polling never extend it. At equality project expired with terminal time equal to expiry, persist on the next successful sweep, and deny freeze even before a sweep. Confirmed work also expires before claim. Preserve operation tombstones. Separate 1..65536 raw bytes including final LF from the canonical 1..131072 envelope and future passkey assertion. Require BLOB storage and compare the tagged SHA-256 of exactly those bytes. Never trim, reserialize the file or re-render on read. Freeze once, protect against SQL updates after freeze, and return independent buffers. Retain the envelope, confirmation and effect evidence needed by §3.3. No pruning API here.
+5. **Bindings** (V9–V12). Add a separate transition binding to the same sketch. The existing binding points to approval's refusal mirror with 41 rows and a separately pinned contract window. The transition mirror is executable SQLite. Use a second test file and binding with `how` describing SQL replay, as distinct from the original Go binding. Keep O12's original named test mandatory. A further binding groups the two queue predicates in S2b4. The v14 DDL includes the final trigger before any store opens at 14. Production cannot request an arbitrary transition. Only specific CAS statements may change state. SQL guards the whole relation, while later sprints must separately prove authority at each new edge.
+6. **Proof boundary** (V6, V8, V26, V30). Keep the file in artifact and reserve assertion for the later WebAuthn evidence. The review digest is SHA-256 of the canonical envelope. S2c must check the stored file tag again, bind the assertion bytes and credential before the same-transaction counter CAS, and retain confirmation time. S2b's freeze accepts no proof argument. Validate the envelope first. Then apply the two final facts of `approval.OnboardingActionRefusal` to the decoded envelope, with earlier checks marked clear only for this inert decision. Identity mismatches precede conflict. This comparison confers no signing authority. Test the order with F3. V4 still uses its existing artifact column for assertion bytes.
+
+## Checkpoints
+
+Each table gives the required assertion and a **single-line mutant**. Multiple edits in a cell are independent runs. G means the common executor gates and the per-checkpoint controller legs below plus all named tests and families due so far. The JSON commit_fence is the exact leg list per checkpoint. Mutants run one at a time in disposable copies. Require a green control, the specified row's diagnostic on red, then byte restoration and a green rerun. A compile error, another failing assertion, skip, missing identity or timeout earns no kill.
+
+### S2b1 · E17 and isolated schema
+
+**E17 (binds S2b's first checkpoint; ≈10 lines in `host/approval/onboarding_signed_test.go`).** Add to `obRecheck` and
+`obAccessors` respectively:
+```go
+	in = obCheckIn(obIn(t, kind))
+	in.Now, in.Approver.EnrolledAt = obExp-1, obExp
+	if s, err := approval.CheckOnboardingAction(in); s != nil || obClass(t, err) != "approver" || !errors.Is(err, approval.ErrApproverClockBehind) {
+		t.Errorf("recheck approver enrolled after now: %v %v", s, err)
+	}
+```
+```go
+	cf := obIn(t, kind)
+	s2, _ := approval.ConfirmOnboardingAction(cf)
+	cf.Approver.Passkey.CredentialID[0] ^= 0xff
+	if cid, _, _ := s2.PasskeyUse(); !bytes.Equal(cid, obPasskey.CredentialID()) {
+		t.Errorf("%s proof aliases the input credential ID", kind)
+	}
+```
+
+| First rows | Mutation and expected killer |
+|---|---|
+| G1 above, `TestOnboardingProof/recheck` | Insert `in.Now = in.Expiry` immediately before the recheck's `return onboardingProof(j, d, in, false)`. Require “recheck approver enrolled after now”. |
+| G2 above, `TestOnboardingProof/confirm` | Replace `credentialID: bytes.Clone(p.CredentialID)` with `credentialID: p.CredentialID` in the proof constructor. Require “proof aliases the input credential ID” for both kinds. |
+
+Files · `host/approval/onboarding_signed_test.go` +11, `onboarding_schema.go` +8, `onboarding_schema.sql` +64, `onboarding_schema_test.go` +79 (all four measured). Embed versioned DDL without installing it. A single action row starts as the draft. Keep operation, input, target, creation, expiry, generation, frozen bytes, digest, challenge, approval, owner and terminal fields. A separate `onboarding_effects` table holds effect identity, action FK, phase, reservation and observation evidence including staging and installed inode, path, digest and times. Keep uncertainty active. Test the actual embedded DDL in an isolated SQLite fixture with FK enforcement. G + `TestOnboardingSchema` and the following rows.
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| D1 | Both kinds insert as drafts, activation fails the kind CHECK | add `'profile-activate'` to the kind IN list |
+| D2 | 600 seconds succeeds, 601 fails | `expires_at = created_at + 600` → `expires_at BETWEEN created_at + 600 AND created_at + 601` |
+| D3 | A draft carrying a proof fails | replace `state NOT IN ('draft','requested')` with `state <> 'requested'` in the no-proof guard |
+| D4 | Second ID and operation for the same active target fail UNIQUE, another destination and reuse after terminal succeed | `CREATE UNIQUE INDEX onboarding_active_target` → `CREATE INDEX onboarding_active_target` |
+| D5 | 65536-byte BLOB succeeds, 65537 fails CHECK | `length(artifact) BETWEEN 1 AND 65536` → `length(artifact) BETWEEN 1 AND 65537` |
+| D6 | Short TEXT fails even at a valid byte length | `typeof(artifact) = 'blob'` → `1 = 1` |
+| D7 | Replacing a frozen file fails and reread equals original | `WHEN OLD.artifact IS NOT NULL` → `WHEN 0` |
+| D8 | Orphan effect fails FK and a real reservation succeeds | delete `REFERENCES onboarding_actions(id)` from the action FK |
+| D9 | Same operation with another target fails UNIQUE | `operation_id TEXT NOT NULL UNIQUE` → `operation_id TEXT NOT NULL` |
+| D10 | Changing the original request fails with immutable onboarding draft | remove `input,` between basename and input_digest in the immutable draft trigger |
+| D11 | 131073-byte envelope fails CHECK | `length(envelope) BETWEEN 1 AND 131072` → `length(envelope) BETWEEN 1 AND 131073` |
+| D12 | After confirmation, claim, running and reservation, uncertainty keeps the target locked | replace index predicate with `WHERE terminal_at IS NULL AND state <> 'uncertain';` |
+| D13a–d | Each change of store, device, inode or basename alone permits another active target | in the index drop exactly one of `store`, `dest_dev`, `dest_ino`, `basename` per run |
+| D14 | An observed effect needs observed_at, updating both succeeds | replace `CHECK ((phase = 'observed') = (observed_at IS NOT NULL))` with `CHECK (1)` |
+
+The isolated fixture exercises metadata constraints via SQL. It supplies abbreviated values where validation belongs to the later host API. Neither the fixture nor the migration invokes an effect.
+
+### S2b2 · O12 transition law
+
+Files · `design_docs/sketches/onboarding.ail` +84, `onboarding_schema.sql` +12, `onboarding_transition_drift_test.go` +86, `design_docs/semantic-laws.json` +2/−1, `scripts/verify_ail.sh` +3/−3. G + `TestOnboardingTransitionLaw`, `TestProfilePreviewLaws`, pinned sketch and full verify_ail, verifygate. Append `onboardingTransitionAllowed` on two string states, total on malformed inputs. Write the Z3 postcondition first, result iff the exact relation below. Both string inputs have an unrestricted domain. Omit requires for this total predicate so unknown states and all refusals remain provable. Implement separately by source-state branches. The two kinds share the same graph. In the binding specify `source` as `design_docs/sketches/onboarding.ail`, `laws` as `["onboardingTransitionAllowed"]`, `test` as `host/store/onboarding_transition_drift_test.go`, `func` as `TestOnboardingTransitionLaw`, and describe the actual trigger in `how`. Omit `go` for SQL. Bind both S2b4 names explicitly to `host/store/onboarding_queue.go` and `TestOnboardingQueueLaws` in `host/store/onboarding_queue_drift_test.go`.
+
+| From | All legal successors |
+|---|---|
+| draft | requested, failed, expired, cancelled |
+| requested | confirmed, expired, cancelled |
+| confirmed | claimed, expired, cancelled |
+| claimed | running, failed, expired, cancelled |
+| running | succeeded, failed, uncertain |
+| uncertain | succeeded, failed |
+| succeeded, failed, expired, cancelled | none |
+
+Only an attended resolution or definitive evidence may settle uncertain. A claimed expiry needs an explicit pre-reservation CAS. A running failure requires proven non-delivery. Never redispatch uncertain work. Encode all 100 ordered pairs once in inline tests (19 true, 81 false, two rows per line, cancelled last on each axis). Load with sketchtest, reject duplicates and require exact Cartesian coverage against the ten SQL CHECK states and both kinds. Compare exact state and kind sets independently. Pin SHA-256 of the raw signature through contract before `tests [`, including any requires, to catch weakening (E1/E7). Execute every pair for each kind against the real embedded BEFORE UPDATE OF state trigger. Use valid source rows and destination-shaped assignments with ancillary columns consistent, rolled back per pair. Require one affected row and actual target on true, the specific transition abort on false, including self-loops. A different CHECK failure is not evidence. Use fresh rows with frozen fields stable except the draft freeze. Omit frozen column names from UPDATE on any already frozen source so the immutable-review trigger cannot obscure a rejection. A rejected edge must raise the explicit transition error before row checks. Drive the SQL trigger even for future S2c/S3 transitions, keeping the advertised host surface limited to the actually implemented sites. Assert 200 executions. Test actual production CAS sites again in S2b6–8.
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| L1 | Missing pair and exact Leg 2j name refused | delete `, (("cancelled", "cancelled"), false)` from the last line |
+| L2 | Duplicate rejected at constant count | replace `(("cancelled", "cancelled"), false)` with `(("cancelled", "expired"), false)` |
+| L3 | Golden rejects a weakened or unreachable contract even if verification succeeds | insert `requires { false }` before ensures, separately replace ensures opening with `ensures { true \|\|` |
+| L4 | Body violates proof and named requested→confirmed row | change the body comparison `to == "confirmed"` to `to == "claimed"` |
+| L5 | SQL matrix rejects an extra edge and a missing edge | replace `('confirmed','expired','cancelled')` in the requested arm with `('confirmed','claimed','expired','cancelled')`, separately with `('expired','cancelled')` |
+| L6 | CHECK domain mismatch is fatal | add `'waiting'` to the SQL state list |
+| L7 | Missing proof identity fails Leg 1 | rename only the exported function to `onboardingTransitionGone` |
+| L8 | False-row value flip caught by SQL replay | `(("draft", "running"), false)` → `(("draft", "running"), true)` |
+
+### S2b3 · Migration 14
+
+Files · `credentials.go` +14/−3, `credentials_test.go` +2/−2, `onboarding_migration_test.go` +92, `docs/QUICKSTART.md` +8 and the 24 lines below. G + `TestOnboardingMigration14`, `TestCredentialsSchemaMatchesCanonicalDDL`, `TestOperatorSchema10`, `TestNarrowChildrenUpgradeFromV12`, `TestOperatorEpisodeOwnerReadSchema`, ripple tests below, whole store, authority, daemon and cmdworldd outside. V28 confirms the v12 fixture follows the version constant.
+
+At the base line numbers in verification row V4 change :61 to 14, keep :65 at 9 and :69 derived. Insert the exact sorted 17-table case ahead of :96 in :94–121 with both new names after narrow_children. Preserve the 15-table v13 case. Keep :396–412's exact validation and upgrade mode and :417–418's newer-version refusal. Append `if version < onboardingVersion` after :466–468 in :433–468. Use the same embedded SQL last at :490. Preserve transactional DDL and stamps :474/:494. Leave credentials_schema.sql alone. Change the independent literal 13 and diagnostic at credentials_test.go:121–122. Near the service upgrade instructions document a consistent pre-upgrade backup with writers stopped, v14 on fresh create or explicit startup upgrade, older binary refusal, stop writers and restore that backup before rollback, and the loss of later writes. Never suggest lowering user_version.
+
+On the rollback row, collide with `CREATE INDEX onboarding_pending ON session_credentials(episode_id)` in a disposable v13 fixture. Use V7's full-schema helper. Separately compare each pre-existing table using a deterministic ordered dump with NULL and binary values distinguished. Take observation hashes and line counts only after setup. M3's credential is a normal result of the v13 positive-control path on a disposable DB, never a seed in a watched store. The controller checks QUICKSTART against M5's actual older-reader diagnostic.
+
+**All downgrade sites** (V13–V14, V39). Prefix each existing inline DROP sequence with `DROP TABLE IF EXISTS onboarding_effects; DROP TABLE IF EXISTS onboarding_actions; ` in child-first order. Paths in the first nine rows are in `cmd/ailang-worldd/`. Preserve every existing refusal assertion. Controller runs each named test in its package.
+
+| File and base lines | +/− | Witness |
+|---|---|---|
+| approve_await_refusals_test.go:148,149 | 2/2 | TestApproveAwaitNeedsSchema7AndItsRequest |
+| approve_passkey_refusals_test.go:59 | 1/1 | TestApprovePasskeyRefusalsBeforeAnyEffect |
+| approve_passkey_test.go:99 | 1/1 | TestApproveByPasskey |
+| approve_sig_test.go:219 | 1/1 | TestApproveBySignatureRefusalsBeforeAnyEffect |
+| approver_label_test.go:85 | 1/1 | TestApproverListAndRevokeShowPasskeys |
+| approver_passkey_test.go:157 | 1/1 | TestPasskeyEnrollFlagRules |
+| approver_rig_test.go:67 | 1/1 | TestApproverEnrollRefusals, TestApproverRevoke, TestApproverList |
+| episode_finish_surface_test.go:253 | 1/1 | TestPutFinishVerbRequestRefusals |
+| operator_service_test.go:290 | 1/1 | TestOperatorServiceStartup |
+| host/authority/judge_test.go:61 | 1/1 | TestJudgeAssertionIsTheCLIJudge |
+| host/daemon/surface_approve_rig_test.go:180 | 1/1 | TestRequestsJSON, TestApprovePOSTRefusalArms |
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| M1 | Fresh file version 14, reopen read-only, exact table set and DDL including indexes and triggers | remove `+ onboardingSchemaSQL` at fresh exec |
+| M2 | Build genuine 13 from prior concatenation, normal open stays 13, upgrade once to 14, full sqlite_schema equals fresh, repeat returns false | change `version < onboardingVersion` to `version < onboardingVersion-1` |
+| M3 | Before and after, compare ordered old DDL and ordered row dumps per old table by SHA-256 and line count, including a nonempty normal credential fixture | append `DELETE FROM session_credentials;` to migration SQL |
+| M4 | Induce late index-name collision, require error, original schema and stamp 13 after rollback | replace the failed Exec branch's return with `_ = tx.Commit(); return err` so M4 must detect partial DDL even though an error was reported |
+| M5 | Future 15 open refuses with CredentialsSchemaError and specific newer diagnostic, unchanged file SHA/lines | `case version > credentialsSchemaVersion:` → `case version > credentialsSchemaVersion+1:` |
+| M6 | A v14 missing the child table refuses even on upgrade | remove `"onboarding_effects",` in v14 table list |
+| M7 | Downgrade fixtures still open at intended versions | at each listed line separately omit `DROP TABLE IF EXISTS onboarding_actions;` and require the named path to reject the unexpected table set. If a generic error masks it, run a disposable probe immediately after the DROP sequence requiring the exact expected application table list |
+
+Re-run the same version-14 fixture with a disposable base reader (base source and a test using OpenCredentialsReadOnly). Assert the specific 14 vs 13 refusal, compare SHA/lines before and after. Control with a v13 file opened by the same reader. Mutate its :417 as M5. This is a controller probe, outside the shipped diff.
+
+### S2b4 · Bind admission and lazy expiry
+
+Files · `design_docs/sketches/onboarding.ail` +36, `scripts/verify_ail.sh` +2/−2, `design_docs/semantic-laws.json` +2/−2, `onboarding_queue.go` +33, `onboarding_queue_drift_test.go` +58. G + `TestOnboardingQueueLaws`, `TestProfilePreviewLaws`, pinned sketch, verify_ail, lawratchet. Add the scope glob and binding together. Keep the Go mirrors internal. The queue law classifies after shape and identity checks. Z3 requires a nonnegative pending count and ensures exact equivalence for each outcome. Return link iff seen and same, conflict iff seen and changed or unseen and occupied, capacity iff unseen, free and pending ≥16, admit otherwise. Use a separate input tuple per row below. Exercise adjacent decisions in conflict, especially changed input with a full queue and identical input with its own occupied target. The expiry law takes a state, expiry and now, and ensures exactly the three pending states expire when due. Pin both raw contracts as in L3. Parse with sketchtest.Pick/Replay, require exact distinct inputs. Admission never invokes the proof judge. Freeze checks only the envelope and the two final facts in decision 6.
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| Q1 | `onboardingQueueDecision` has 8 cases in (seen, same, occupied, pending) order. Link (1,1,0,0) (1,1,1,16). Conflict (1,0,0,0) (1,0,1,16) (0,0,1,15) (0,0,1,16). Admit (0,0,0,15). Capacity (0,0,0,16) | swap the Go switch line `case seen && same:` for `case seen && same && !occupied:`, separately change `case seen \|\| occupied:` to `case occupied:`, then to `case seen:`, and change `pending >= 16` to `pending > 16` in separate runs |
+| Q2 | `onboardingExpired` has 12 rows, equality for every state and one second before and after draft expiry | change `expires <= now` to `expires < now`, separately change the membership term `state == "confirmed"` to `state == "confirmed" \|\| state == "claimed"` |
+| Q3 | Exact sketch rows and strong proofs for both | place the last row alone on its own line. Delete `((false, false, false, 16), "capacity")` or `(("draft", 1600, 1601), true)` together with its separator in separate runs, then apply L3 to each contract separately |
+| Q4 | Scope actually rejects an unbound export | append `func UnboundOnboardingProbe() bool { return true }` to onboarding_queue.go and require TestLawRatchetHoldsAtHEAD to name it |
+
+### S2b5 · V4 side of the shared budget
+
+Files · `operator_actions.go` +18/−6, `onboarding_queue.go` +34, `onboarding_capacity_test.go` +82. G + `TestOnboardingCapacity/operator`, `TestOperatorAdmissionBoundaries`, `TestOperatorReconnect`, `TestOperatorDuplicateTap`, `TestOperatorActionLifecycleLaw`, `TestOperatorPrune` and `TestOperatorTerminalExclusion`. Pass version and now from RequestOperatorAction into the private insertion path. Replace :199–207's single-table pending calculation and cutoff with a transaction helper returning both counts and collision facts, feeding Q1. Keep V4's episode and ID guards. On v10–13 skip all sibling SQL. Propagate query errors. Use direct valid fixture rows until the second writer lands. Give the candidate a fresh episode, operation, review and ID unless that fact is under test. Stagger insertion times so only the intended row is due at each clock boundary. In C2, admit 15 V4 rows created at 1100, one sibling at 1000. At 1599 a V4 candidate is full, at 1600 the very same insert succeeds. For C4 drop the sibling table only on an isolated already-open v14 fixture. A missing table must never be treated as an older schema. In each V4 positive fixture adjust CreatedAt and ExpiresAt on the candidate too so it passes the independent deadline guard (V5).
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| C1 | 14 live V4 + one draft permit V4 #16, a distinct #17 refuses ErrOperatorCapacity. Repeat with requested and confirmed sibling. At capacity replay an existing V4 request and check same ID | replace `pending += siblingPending` with `pending += 0 * siblingPending`, separately change the V4 cutoff to `pending >= 15` in the shared mirror |
+| C2 | At exact sibling expiry another V4 insert succeeds, without changing sibling state | change `expires_at > ?` to `expires_at >= ?` in sibling count |
+| C3 | V4 candidate matching even a terminal onboarding ID conflicts, independent ID succeeds | add `AND terminal_at IS NULL` to the sibling ID lookup |
+| C4 | Genuine v10 and v13 normal writers still admit, v14 missing sibling query fails closed | replace `version >= onboardingVersion` with `version >= 10`, separately replace the sibling query error return with `return pending, occupied, nil` |
+
+### S2b6 · Deadline-bound reads and expiry
+
+Files · `onboarding_actions.go` +84, `onboarding_actions_test.go` +76. G + `TestOnboardingQueue/read`, `TestOnboardingQueue/expiry`, `TestNoNewDeadlineFreeStoreReads`. Define row and scanner, version/deadline guard, `(*Credentials).ReadOnboardingAction(ctx,id,now)` and transaction-only sweep. Project expiry on a read without writing. Use an UPDATE with state and time predicates, setting terminal_at to expires_at. Keep uncertain work untouched. Execute the real sweep against all ten states on both sides and at equality, comparing to Q2 and L's parsed rows, checking cardinalities and tombstones. Record this site for F6. Do not copy the V4 sweep to a second Go file, which would add an operator state site (V26).
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| R1 | No deadline yields ErrNoDeadline, v13 yields OlderCredentialsStoreError Need 14, unknown ID yields ErrOperatorMissing | remove `requireDeadline(ctx)` guard by changing its error test to `err != nil && false`, separately change `c.version < onboardingVersion` to `c.version < 13`, replace missing mapping with `return row, sql.ErrNoRows` |
+| R2 | Read-only second handle shows draft at 599, expired at 600, raw row stays draft and original deadline survives | change read projection to `onboardingExpired(row.State, row.ExpiresAt, now-1)` |
+| R3 | Sweep exactly the three due sources, zero on repeat, keep later rows and retained IDs | change sweep `expires_at <= ?` to `expires_at < ?`, separately delete `'confirmed'` from the state list |
+| R4 | Sweeping at +601 still stamps +600 | change `terminal_at = expires_at` to `terminal_at = expires_at + 1` |
+
+### S2b7 · Admission and reconnect
+
+Files · `onboarding_actions.go` +89, `onboarding_actions_test.go` +91, `onboarding_capacity_test.go` +20. G + `TestOnboardingQueue/admit`, `TestOnboardingQueue/retry`, `TestOnboardingCapacity/onboarding`. Define `(*Credentials).RequestOnboardingDraft(ctx,request,now)`. Its request carries candidate ID, operation ID, kind, store path, destination file ID, basename and bounded bytes. All three methods return an onboarding row and error. The row carries the raw input, original digest, immutable target, revision, timestamps and any review columns. Keep nullable SQL values distinguishable on load. Require deadline, v14, locked canonical store, valid candidate and operation IDs, closed kind, target shape and identity, 1..131072 input bytes and valid clock. Use V4's operation grammar. Reject NUL or separators in basename. In one transaction sweep, find retry, compare digest, check both ID spaces, active key and pending count, use Q1, insert generation 1 or return original and commit. Use ErrOperatorInput, ErrOperatorConflict, ErrOperatorCapacity and ErrOperatorExpired consistently. Require both write paths to fail closed without a deadline or on v13, with the R1 guard mutants. Use the same typed guards on freeze. Race tests use a shared writable handle with distinct contexts and a start barrier, no sleeps.
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| A1 | Each kind stores one draft, no frozen bytes, proof or effect. Reject bad operation, malformed action ID, activation, zero inode and traversal separately | replace each respective guard with `false` in its invalidity disjunction, e.g. `!ValidOperatorOperationID(r.OperationID)` → `false`, `!actionID.MatchString(r.ID)` → `false`, `r.Kind != approval.OnboardingProfilePropose && r.Kind != approval.OnboardingPresetCreate` → `false`, `r.DestinationID.Ino == 0` → `false`, `!basename.MatchString(r.Target)` → `false`. Require typed input refusal before SQL |
+| A2 | Foreign store, clock zero or overflowing +600, empty and 131073 input fail, 131072 succeeds | change `r.Store != c.lock.dbPath` to `false`, `now <= 0` to `now < 0`, `now > math.MaxInt64-600` to `false`, `len(r.Input) == 0` to `false`, `len(r.Input) > 131072` to `len(r.Input) >= 131072` and independently `len(r.Input) > 131073` |
+| A3 | Lost response with regenerated candidate returns same ID and original creation, including at capacity and after expiry. Same operation with one changed byte, kind or basename conflicts | replace retry lookup `WHERE operation_id = ?` with `WHERE id = ?`, separately replace digest comparison `bytes.Equal(row.InputDigest, sum[:])` with `true`, separately replace `[]byte(r.Kind)` and `[]byte(r.Target)` in digest framing with `nil` one at a time |
+| A4 | Different operations racing same target yield one success, one typed conflict. After expiry free target but retain original link. Same action ID on another operation or a V4 ID (even terminal) conflicts | replace `idBusy \|\| targetBusy` with `idBusy \|\| (false && targetBusy)` so a raw SQL error leaks, separately use `(false && idBusy) \|\| targetBusy` and narrow the V4 ID lookup to `id = ? AND terminal_at IS NULL` |
+| A5 | 15 V4 including confirmed plus one onboarding block a distinct onboarding #17. At 14+1 race both writers for #16, exactly one ErrOperatorCapacity, total 16. Repeat with 15 onboarding plus one V4 and refuse another V4. At equality a due V4 frees one slot for onboarding. Claimed work releases a slot | change `pending := operatorPending` to `pending := 0 * operatorPending`, separately change V4 `expires_at > ?` to `expires_at >= ?` for onboarding admission, and change sibling count `IN ('draft','requested','confirmed')` to `IN ('draft','requested','confirmed','claimed')` |
+| A6 | Two simultaneous identical taps return the same durable ID, raw count one | delete the link arm by changing `case "link":` to `case "never":` in caller with fail-closed default |
+
+### S2b8 · Freeze CAS and site coverage
+
+Files · `onboarding_freeze.go` +87, `onboarding_freeze_test.go` +103, `onboarding_transition_drift_test.go` +25. G + `TestOnboardingFreeze`, final controller set. `(*Credentials).FreezeOnboardingDraft` accepts expected ID, generation and input digest, canonical envelope bytes, raw file, challenge [32]byte and injected now. Reuse approval.DecodeOnboardingAction. Recompute file tag and canonical signature digest. Bind stored ID, kind, canonical store, destination identity and basename. Runner checks actual service, policy and filesystem in S3. CAS draft→requested, increment generation, guard original creation and strict expiry and verify one row. Never accept proof here. Use the existing refusal law for shape before identity before conflict. Return typed errors for stale/expired work. Keep runner input interpretation in later kind handlers.
+
+| Row | Assertion | One-line edit |
+|---|---|---|
+| F1 | Each kind, exact file bytes including LF, envelope, digest, challenge, unchanged expiry, generation 2 and no proof after reopen. Mutate input and read slices then reread | change artifact SQL argument to `file[:len(file)-1]`, separately set `generation = generation` |
+| F2 | 65536 succeeds, empty and 65537 fail before SQL (pin distinct size and LF causes). Wrong raw SHA or absent LF with recomputed tag refused | `len(file) > 65536` → `len(file) >= 65536` and independently `len(file) > 65537`, `len(file) == 0` → `false` with safe LF test, `a.Artifact != tag` → `false`, `!bytes.HasSuffix(file, []byte{10})` → `false` |
+| F3 | Noncanonical envelope wraps ErrOnboardingDecode. For each of ID, kind, store, device, inode and target independently, a valid envelope against mismatched draft refuses. Identity precedes stale revision | replace decoder argument `raw` with `bytes.TrimSpace(raw)` for a trailing-space row. Replace one comparison with `false` per run in the identity disjunction for `a.ID != row.ID`, `a.Kind != row.Kind`, `a.Store != row.Store`, `a.DestinationID.Dev != row.DestinationID.Dev`, `a.DestinationID.Ino != row.DestinationID.Ino`, `a.Target != row.Target`. Keep the lookup ID independent of a.ID. Vary draft kind only for that mismatch. For the double fault replace `IdentityCurrent: current` with `IdentityCurrent: current \|\| stale` |
+| F4 | Stale generation or input digest and a second freeze conflict, equality expires even without sweep, before creation refuses, +599 succeeds | replace each WHERE fragment separately, `generation = ?` → `generation >= ?` with stale 0, `input_digest = ?` → `input_digest IS NOT NULL AND ? IS NOT NULL`, `state = 'draft'` → `state IN ('draft','cancelled')` against a cancelled draft with its exact current generation (a trigger abort instead of zero rows kills this), `expires_at > ?` → `expires_at >= ?`, `created_at <= ?` → `created_at <= ? + 1` with now = created_at − 1. Exercise actual SQL inside test transaction even when a Go precheck masks an edit |
+| F5 | Two writers racing one revision yield one requested row and one conflict. Install a fixture BEFORE UPDATE trigger using RAISE(IGNORE) for an otherwise valid freeze. Demand typed conflict on zero affected and original bytes on reread | replace `return operatorChangedOne(res, err)` with `_, _ = res, err; return nil` in the CAS helper |
+| F6 | Walk all production store Go files with go/parser including package-level constants (V26's function-only walk would miss this mutant). Enumerate SQL string literals, normalize whitespace, require exact state writer set (one draft INSERT, sweep and freeze UPDATEs) and link each actual transition to a true parsed pair. Fail on unfamiliar DML including REPLACE | append `const strayWrite = "UPDATE onboarding_actions SET state='running'"` to onboarding_freeze.go. For SQL-only drift change freeze SET to `state='failed'` |
+
+## Oracle handoff
+
+S2b owns O12 for the transition, queue and expiry laws, O04's contention, cap, retry and expiry, the inert store part of O02, and E17 under O03. Keep both approval and store V4 parity. S2c owns TestOnboardingClaim, heartbeat readiness, cancellation, owner/generation, the judge and atomic confirmation with usePasskey, replay and counter rollback. S2d owns TestOnboardingRequest, all strict JSON, method, guard and escaped-output arms behind production-off. S2e owns confirmation HTTP and allowance/mint/start/finish crossings. S3/S5 own pre-effect rejudgement, reservation, provenance, recovery and file effects (O05–07, O11, O13). Extend the SQL site inventory with each later writer. No inference of authority from a stored flag.
+
+## Censuses and CI fan-out
+
+| Census | Base → S2b |
+|---|---|
+| Credentials / application tables (V4) | 13 / 15 → 14 / 17 at S2b3 |
+| Context roots (V15) | 67 names, Background 70, TODO 0, WithoutCancel 7, including 3 store Background pins, unchanged. Production files scanned 491 → 495 for four new production Go files. Never add roots or change pins |
+| Lawratchet / semantic inventory (V9–V10) | Policy files 67 → 69 → 70 → 71 at S2b4/6/8 (V22). Scope globs 13 → 14 with `host/store/onboarding_*.go`. Bindings 29 → 30 → 31, sources 22, bound laws 200 → 201 → 203, exemptions 101 unchanged. Unbound and Go-only stay 0. SQL methods are pointer-receiver I/O, no exemptions |
+| REQUIRED_VERIFIED and Leg 2j (V11, V35) | Append onboardingTransitionAllowed at S2b2 and onboardingQueueDecision, onboardingExpired at S2b4. 3 → 4 → 6 proofs. Preserve 5 + 20 + 41 names. Add 100 then 8 + 12, totals 66 → 166 → 186. Set exact counts at :832. Demand each identity once with status pass |
+| Module and kernel gates (V11) | 18 sketches, 44 modules, 46 files, 16 kernel identities, 42 kernel tests, 1195 se-tools tests all fixed. No module_manifest_gate_test.go edit |
+| Process sites (V16) | 17 in 15 files, unchanged. Require real broker guard outside |
+| CI (V17) | ailang-verify :18/:43/:69–115 uses latest on early legs and pinned package leg. Watch latest separately. go-verify :117/:312 builds and tests, :402/:406/:410 semantic scripts and ratchet, go-race-verify :467/:557 exercises concurrency. Keep go-real-binary :560. No CI edits |
+
+## Run contract and fences
+
+Lane resolved at run time, one run per checkpoint ≤30 min. No git writes. Copy **every** changed and created file cumulatively to `.snap/<checkpoint>/<repo path>` after green. Controller compares incremental snapshots and cumulative base with `git diff --no-index --numstat` between clean extracts with overlays (rc 1 means differences). Include new files, tests, docs, adds and deletes. Stop on cap breach or missing witness and report actual counts. No code copied unjudged from scratch. Controller runs whole-tree and inventory legs on clean tracked trees, excluding .snap and .plan-trial. The semantic-share report needs a populated tracked list (T6). No shared log, home, state database or live service writes. For unchanged claims observe SHA-256 and line count on both sides (absent is legitimate). Never seed a watched path. Only disposable test fixtures under the worktree.
+
+Every Go invocation including controller and mutation commands starts under this environment from its tree root. Leave GOCACHE inherited. Load `"$PIN" prompt` before any sketch work.
+```sh
+export PATH=/opt/homebrew/bin:$PATH
+unset GOFLAGS
+export PIN="$HOME/.pinned-ailang/v1.0.0/ailang"
+export AILANG_BIN="$PIN" WORLD_PKG_AILANG_BIN="$PIN" WORLD_TOOL_AILANG_BIN="$PIN"
+mkdir -p "$PWD/.snap"
+export TMPDIR="$(mktemp -d "$PWD/.snap/.s2b.XXXXXXXX")"
+export AILANG_STATE_DIR="$(mktemp -d "$TMPDIR/state.XXXXXXXX")"
+export AILANG_CACHE_DIR="$(mktemp -d "$TMPDIR/cache.XXXXXXXX")"
+onboarding_gate() {
+  result="$(go test -count=1 -timeout 280s -json -run "^$1$" "$2")" || { printf '%s\n' "$result" >&2; return 1; }
+  printf '%s\n' "$result" | jq -se --arg n "$1" 'any(.[]; .Action == "pass" and .Test == $n)'
+}
+```
+
+Use fail-fast execution (`set -eo pipefail`), check every exit and inspect output. Store the generated Go build tree in the temporary directory above. V34 and T8 distinguish that disposable scratch space from checkpoint overlays. Run whole-package checks on a clean tree without any snapshot copies or the preserved trial. The temporary directory alone may exist under .snap during a check. Require `TestProductionGoSurface` (six allow-listed reproducers) alongside the root census. Never change an allow-list for scratch files.
+
+**G each run.** Run `gofmt -l` on touched Go sources and require clean output. Require these legs and every cumulative checkpoint test.
+
+```sh
+go vet ./host/approval ./host/store
+GOOS=linux go vet ./host/approval ./host/store
+go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate
+go test -count=1 -timeout 280s ./host/lawratchet
+bash scripts/semantic_share.sh --check
+onboarding_gate TestOnboardingProof ./host/approval
+onboarding_gate TestOnboardingDerivationLaws ./host/store
+onboarding_gate TestProductionContextRoots ./host/store
+onboarding_gate TestProductionGoSurface ./host/store
+onboarding_gate TestOnboardingSchema ./host/store
+onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store
+onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store
+onboarding_gate TestOperatorSchema10 ./host/store
+```
+
+For a root-census negative control from S2b6, insert `_ = context.Background()` in ReadOnboardingAction and separately `_ = context.WithoutCancel(ctx)`. Require TestProductionContextRoots to report the new reference in that file. Use the top-level name with onboarding_gate, then check slash-qualified families in the same JSON. Require individual JSON pass records for envelope, intent, decode, confirm, crosskind, binding, recheck, silent and every due store family. Reject any skipped or missing expected name. On sketch edits run ai-check, verify and test from design_docs on sketches/onboarding.ail with the pin. Require check passed, exact proved identities, zero errors, counterexamples, inconclusive or skipped and exact named tests. Mutate the proof and test manifests independently as L7/L1. Never accept a bare exit code.
+
+**Controller outside the sandbox.** Re-pin the S2 runner's BASE_SHA, S and PIN for each fire, hash and record it, use bounded isolated legs and record uptime. New leg names are specifications. Run `named-s2a8` with all eight families and `named-s2bN` cumulatively as above. Demonstrate missing TestOnboardingSchema on base with TestOnboardingProof positive. Also run `v4-parity` (18 TestOperator* in approval plus TestApprovalLawSketchRows and TestApprovalValidationSketchRows), `v4-parity-store` (V16's ten plus TestOperatorOperationIDLaw, with TestOperatorPrune and TestOperatorTerminalExclusion from S2b5), `context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller` each time. Compile means test compilation across ./... . Preserve E4 import checks including context and math/rand/v2. No onboarding calls into mint or operator proof judges. Require a real control hit and an injected violation per static instrument (V31, V33). In scan-only copies add `"os"` to approval imports, `authority.JudgeAssertion()` to the store freeze path and `exec.Command("probe")` to a production store body, one per run. Require the precise offending path from the instrument before any build. Never execute these edits. At S2b2/4 add verify_ail, verifygate and TestProfilePreviewLaws. At S2b3 add ripple, authority, daemon, cmdworldd and older-reader. The ripple leg calls onboarding_gate once per S2b3 witness in its named package. At S2b7/8 add `go test -race -count=1 -run '^TestOnboarding' ./host/store` and check every due name. Before landing run the union plus broker-guard, boundary, `./scripts/verify_ail.sh`, `go build ./...`, `go test -count=1 ./host/verifygate`, `go test -timeout 1450s ./...` (all). Run broker-guard as `onboarding_gate TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential ./host/broker`. Compare any red alone on clean base and candidate, including row 289's TestMissionConfigDefaultFlowIntegration (E17). Record failures, never waive them. A blocked socket or lock is UNINFORMATIVE UNDER SANDBOX. Consult the parent run contract at lines 576–592 for the historical flake list. Never edit unrelated files to clear a gate.
+
+**No production caller.** Scan actual clean candidate files including new ones, excluding tests. Require the RequestOperatorAction call in host/daemon/surface_operator.go as control (V18). For RequestOnboardingDraft, ReadOnboardingAction and FreezeOnboardingDraft require exactly their declarations once due, zero other occurrences in production Go, including method values. Require no new route literal, no raw sibling SQL outside store, and the changed production file allowlist above. Inject `var _ = (*store.Credentials).RequestOnboardingDraft` in surface_operator.go after S2b7 and demand rejection. Earlier use the same sentinel text in a scan-only copy. The scan is an instrument check. The independent evidence is a clean-tree production diff review and a successful `go build ./host/daemon ./cmd/ailang-worldd` with only the onboarding method declarations renamed to private probe names in a disposable copy, plus a compile failure naming the injected use. Run the build pair once an API exists (use ReadOnboardingAction for S2b6). Retain the accounting helper and migration. S2d owns routes.
+
+## Collision surface
+
+V19–20 and V23 show recent store churn in journal reads, S2a's drift test, #912 and row 291's schema work. Check all 12 fixture sites, operator_actions.go, credentials.go, QUICKSTART, the sketch, verify script, inventory and approval test against open PRs and active slots before routing. Treat another migration as blocking until rebased and renumbered throughout (including tests and rollback note). Row 303 touches the adjacent allowance proof domain, 305/307 profile and approval hygiene, 273 the shared docs, later S2c–e the queue/API. These are watch items. V24 found three older worktrees touching QUICKSTART and no other hit on the 31 paths in 41 peer worktrees. V25 could not verify live PRs or remote freshness. Refresh both checks at routing.
+
+## Premises found false
+
+* V2/V11/V21/V29 supersede design V22, the old run contract and S2's stale charter diagnosis. Use final v1.0.0. E15 already recorded the change.
+* V9–10 show 200 bound laws when wildcard rows expand. S2's 118 is unsuitable as this base's gate. V27 reproduces 118 only as 117 distinct explicit names plus the literal star. E1's 63 and the original 53 Leg 2j names are superseded by E7's 66.
+* V12 locates onboarding.ail under design_docs/sketches. S2a already added a store drift test, so S2b is the first production store work in this series. The 12 sites and pin line are accurate (V13).
+* V4's comments about only v1/current and the old SQL comment about foreign keys disagree with enforceSchema and connection setup. Retain intermediate versions and drop children first.
+* E17's two code blocks occupy 11 lines (T1). The S2 JSON (V29) predates the tail split. Use the amended plan for carry-over.
+
+## Verification log
+
+Commands run at this base, outputs excerpted. For path variables use `d=design_docs/planned; f=$d/w-ui-profile-propose-and-presets; s=$f-s2-sprint-plan.md; j=$d/sprint_w-ui-profile-propose-and-presets-s2.json; q=$d/sprint_w-ui-profile-propose-and-presets-s2b.json`. Go and pin commands used the run environment above, initially with `TMPDIR="$(mktemp -d "$PWD/.s2b.XXXXXXXX")"` through V33 and T7. V34 and T8–9 explain and test the final location. V numbers distinguish observations from future obligations.
+
+| ID | Command | Observed |
+|---|---|---|
+| V1 | `git rev-parse HEAD origin/dev; git log -1 --oneline 4de0cf41` | Both 648ea7447283da5303c371346a6901369f7fd10c. 4de0cf41 Merge pull request #1016 … world-iter537-row269-s2a-tail. |
+| V2 | `sed -n '1223,1230p;1253,1274p' design_docs/planned/w-ui-profile-propose-and-presets-s2-sprint-plan.md; grep -nE '^## (2\|4\|5\|6)\|^### 2.2' design_docs/planned/w-ui-profile-propose-and-presets.md` | E17 iteration 537, 221 (199/22), G1/G2 and two blocks copied above. Design headings include §2.2 sibling, §2.2.2 migration and §§4–6. |
+| V3 | `for c in 7281c090 1e088583 a8fa50de 357c1940; do git show --stat $c \| tail -1; done` | 19 files +207/−34, 4 +497, 8 +826/−14, 28 +2299/−30 (#912). |
+| V4 | `nl -ba host/store/credentials.go \| sed -n '49,69p;94,121p;229,255p;347,377p;396,420p;426,499p'; sed -n '75p' host/store/credentials_schema.sql` | 49–50 narrowChildrenSQL, 61 version 13, 65 floor 9, 69 export. 94–121 switch, 96–97 v13 15 entries. 235 existing file, 242–250 upgrade. 349 comment v1/current. 360/368 FK on vs SQL :75. 366 one connection. 396 inclusive known, 404 exact tables, 406 upgrade mode. 417–418 newer refusal. 433,436,439,442,445,448,451,454,457,460,463,466 test <2 through <13, 468 end. 474 stamp, 490 concatenation through narrowChildrenSQL, 494 stamp. |
+| V5 | `nl -ba host/store/operator_actions.go \| sed -n '39,50p;133,219p'; git grep -n 'INSERT INTO operator_actions' -- 'host/store/*.go' ':!*test.go'` | Operation grammar validator, deadline and v10 floor. Request checks c.lock.dbPath, begins transaction, expires then looks up operation and review before insert. 199–207 active episode/ID, requested + confirmed, pending >= 16. Single insert hit :209. Expiry <= now. |
+| V6 | `sed -n '1,32p;47,56p' host/store/operator_schema.sql; nl -ba host/store/operator_cas.go \| sed -n '60,109p;138,161p'` | start/finish, owner and terminal CHECKs, partial operator_active_episode and operation ledger. CAS replays matching artifact, binds proof, usePasskey :100 before confirmed UPDATE, claim checks runner generation and owner. |
+| V7 | `sed -n '15,36p' host/store/operator_actions_test.go; sed -n '12,88p' host/store/operator_schema_test.go; sed -n '250,258p' host/store/store.go` | operatorRequest uses oa-%032x and %032x, times 1000/1600. operatorSchema reads sqlite_schema. TestOperatorSchema10 probes v9, collision rollback, repeat, parity and preserved credential. requireDeadline rejects nil and missing deadline. |
+| V8 | `grep -nE 'operatorActionIDPattern\|MaxOnboardingActionBytes\|OnboardingActionLifetime\|uint64\|cleanAbs\(a.Store\|DestinationID.Ino\|a.Validate\(' host/approval/{operator_action,onboarding_action}.go; sed -n '80p;119p' host/approval/onboarding_signed.go` | operator_action.go:46 ^oa-[0-9a-f]{32}$ and :133. onboarding_action.go:51 128 << 10, :57 10 minutes, :74–75 uint64, :213 same matcher, :231 clean store, :249 nonzero inode, :340 Validate. signed :80 onboardingProof with false and :119 bytes.Clone. |
+| V9 | `jq '[(.bindings\|length),(.sources\|length),(.ratchet.exempt\|length),(.ratchet.scope\|length),.bindings[-1]]' design_docs/semantic-laws.json; bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh \| head -9` | 29, 22, 101, 13. Last binding onboardingActionRefusal → TestOnboardingDerivationLaws in onboarding_derive_drift_test.go, go host/approval/onboarding_law.go. Script bound_laws 200, go_only_groups 0, unbound_laws 0. |
+| V10 | `sed -n '86,112p' scripts/semantic_share.sh; sed -n '81,101p;143,163p' host/lawratchet/lawratchet.go; grep -n 'func TestLawRatchetHoldsAtHEAD' host/lawratchet/*test.go` | Star expands laws with rows, bound keyed by source/name, how permits non-Go replay. Scope glob excludes tests, pointer receiver skipped. TestLawRatchetHoldsAtHEAD present. |
+| V11 | `grep -nE 'onboarding\|^EXACT_' scripts/verify_ail.sh; sed -n '182,232p' scripts/verify_ail.sh \| awk '/\.ail$/{n++}/sketches.*ail$/{s++}END{print n,s}'; sed -n '96p;221p;231p;335p' host/verifygate/module_manifest_gate_test.go` | 352 three identities, 832 rows 5/20/41, exact 16/42/1195. 44 18. Verifygate 96 files 46/44, 221 marker 16/16 across 44, 231 count 46, 335 count 44. |
+| V12 | `git ls-files \| grep onboarding; sed -n '26,40p;69,79p' host/store/onboarding_derive_drift_test.go; grep -n 'sketchtest.Pick' cmd/ailang-worldd/profile_preview_test.go; grep -nE '^func (Load\|Pick\|Replay)' host/sketchtest/sketchtest.go` | Only onboarding.ail hit design_docs/sketches/onboarding.ail. Store hit onboarding_derive_drift_test.go only. Approval and daemon hits positive. Store picks onboardingActionRefusal with floor 41 and golden b224ba3a…, preview picks its two laws. Load/Pick/Replay at 39/89/107. |
+| V13 | `git grep -nE 'version != 13\|DROP TABLE IF EXISTS narrow_children' -- '*_test.go' \| cut -d: -f1-2; sed -n '121,122p' host/store/credentials_test.go` | 12 narrow_children sites in the 11 files at the exact lines in S2b3. credentials_test.go:121 version != 13 and :122 want 13. |
+| V14 | `git grep -nE '^func Test\|^func [a-z]\|DROP TABLE IF EXISTS narrow_children' -- $(git grep -l 'DROP TABLE IF EXISTS narrow_children' -- '*_test.go') \| awk '/:func /{s=$0} /DROP TABLE IF EXISTS narrow_children/{print s}'; git grep -nE 'approverStoreV4\(t\)\|DROP TABLE verb_requests' -- host/authority/judge_test.go host/daemon/surface_approve_{post,read}_test.go cmd/ailang-worldd/approver*test.go \| cut -c1-80` | Enclosing functions in S2b3 order, including twice TestApproveAwaitNeedsSchema7AndItsRequest and helpers approverStoreV4, jgExec, setVersion. Helper callers include approver_enroll_test.go:244, judge_test.go:180 and surface_approve_read_test.go:66. |
+| V15 | `go test -count=1 -timeout 280s -v -run '^Test(OnboardingProof\|OnboardingDerivationLaws\|ProductionContextRoots\|CredentialsSchemaMatchesCanonicalDDL\|OperatorSchema10\|OperatorActionLifecycleLaw)$' ./host/approval ./host/store; go test -count=1 ./host/lawratchet; grep -n 'host/store/.*Background' host/store/context_roots_test.go` | Proof and all eight families PASS, 41 sketch rows PASS, both schema tests and operator lifecycle PASS. Context roots PASS 70/0/7, 67 names, 491 files. Store pins at 131–133. lawratchet ok. |
+| V16 | `go test -count=1 -timeout 280s -v -run '^Test(Operator.*\|ApprovalLawSketchRows\|ApprovalValidationSketchRows)$' ./host/approval \| grep -c '^--- PASS:'; go test -count=1 -timeout 280s -v -run '^TestOperator(AdmissionBoundaries\|DuplicateTap\|Reconnect\|Schema10Constraints\|ClaimBeforeExpiry\|ClaimRace\|CancelConfirmed\|Schema10\|ActionLifecycleLaw\|DerivationLaws)$' ./host/store \| grep -E '^--- \|^ok\|^FAIL'; go test -count=1 -timeout 280s -v -run '^Test(OperatorOperationIDLaw\|OnboardingSchema\|NoNewDeadlineFreeStoreReads)$' ./host/store \| grep -E '^--- PASS:\|^ok'; go test -count=1 -timeout 280s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$' ./host/broker \| grep -E 're-derived N\|^(--- \|ok\|FAIL)\|denied\|permitted'` | 20 approval passes and ten named store passes, OperationIDLaw and NoNewDeadlineFreeStoreReads PASS. OnboardingSchema absent with these positives. Broker 17 sites/15 files then tcp6 [::1]:0 bind operation not permitted — **UNINFORMATIVE UNDER SANDBOX**. |
+| V17 | `grep -nE 'ailang-verify\|releases/latest\|verify_ail\|verify_go\|semantic_share\|lawratchet\|^  go-' .github/workflows/ci.yml; sed -n '69,79p' .github/workflows/ci.yml` | 18/43 latest, 69–79 separate v1.0.0, 115 verify_ail. 117 go-verify, 312 verify_go, 402/406 semantic scripts, 410 ratchet, 467/557 race, 560 real binary. |
+| V18 | `git grep -nE '(RequestOnboardingDraft\|FreezeOnboardingDraft\|ReadOnboardingAction\|RequestOperatorAction)' -- 'host/daemon/*.go' 'cmd/*.go' ':!*test.go'` | Only surface_operator.go:297 wr.RequestOperatorAction. Zero proposed selectors in this search. |
+| V19 | `git log --oneline -20 -- host/store; git log -4 --oneline -- scripts/verify_ail.sh design_docs/semantic-laws.json docs/QUICKSTART.md` | a7cdaa7d and 65278580 journal reads, b0f8a888 through 04072662 S2a, 357c1940 narrow, aa353b74 reservations, caa5d698 operator. Shared files include 412a7a01, c400667b, 08b31665 and b39bada7. |
+| V20 | `grep -nE '^(269\|273\|303\|305\|307\|309)\.' design_docs/world-mission.md \| cut -c1-190; sed -n '25,33p' docs/QUICKSTART.md` | 6463 row 269 split, 6467 row 273 Phase 3, 6505/6507/6509 hygiene, 6512 row 309 resolved. QUICKSTART :25–33 install/upgrade. |
+| V21 | `"$PIN" version; "$PIN" prompt \| wc -l; grep -n v1.0.0 CLAUDE.md; sed -n '28,29p;35p' pins/ailang-releases.json; go version; go env GOCACHE; (cd design_docs && "$PIN" ai-check sketches/onboarding.ail \| jq '[.check.passed,.verify.verified,.verify.errors,.verify.results[].function]'; "$PIN" test --format json sketches/onboarding.ail \| jq '[.failed_tests,([.tests[]\|select(.status=="pass")]\|length)]')` | AILANG v1.0.0 commit 32083c8, prompt 3022 lines read before planning the sketch. CLAUDE :25 and pins :28–35 final. Go 1.26.6 darwin/arm64 inherited .cache/ailang-mission-go. ai-check true, verified 3, errors 0, previewSizeOk, goPreviewRefusal, onboardingActionRefusal. test failed 0, pass 66. |
+| V22 | `go test -count=1 -v -run '^TestLawRatchetHoldsAtHEAD$' ./host/lawratchet` plus G vet, Linux vet and compile commands above | 67 policy files, 101 exemptions, 0 problems, PASS. Both vet rc 0, compile rc 0 with all four packages ok |
+| V23 | `git log --oneline -6 -- host/store/credentials.go host/store/operator_actions.go` and `git log --oneline -5 -- docs/QUICKSTART.md` | 357c1940, aa353b74, c523eff5 row 273, e34d5dbe V4, a8fa50de, e27c93ef. Docs 08b31665, 36cedb0e, a98f1800, 6c182904, 13d77813 |
+| V24 | Local scan below, `git worktree list --porcelain` | 42 total. Control finds semantic-laws.json and onboarding_signed_test.go. 31 unique files, 41 peers inspected. Only docs/QUICKSTART.md in .eval-world-iter362-row256-r1, .exec-world-iter362-row256 and .probe-world-iter362-quorum |
+| V25 | GitHub search_issues for `repo:sunholo-data/ailang-world is:pr is:open` and control `repo:sunholo-data/ailang-world is:pr 1016` | Both return “This app connection requires reauthentication.” Local #1016 control V1. Open PRs unknown |
+| V26 | `sed -n '119,137p' host/approval/onboarding_action.go`, `sed -n '29,67p;215,266p' host/store/operatoraction_drift_test.go`, `cat host/store/operatorid_drift_test.go` | Canonical encoder disables HTML and trims terminal LF, no Validate call. Operator lifecycle reads CHECKs and function body literals, operationIdOk replay floor 7 |
+| V27 | `jq '[(.bindings\|length),([.bindings[]\|select(.laws=="*")]\|length),([.bindings[]\|select(.laws!="*")\|.laws[]]\|unique\|length),([.bindings[]\|.laws\|if type=="array" then .[] else . end]\|unique\|length)]' design_docs/semantic-laws.json` | 29 bindings, 6 wildcard bindings, 117 explicit distinct names, 118 counting star as one name. Use V9 for expanded coverage |
+| V28 | `git grep -nE 'func Test\|PRAGMA user_version\|credentialsSchemaVersion' -- host/store/narrow_test.go`, `sed -n '139,177p' host/store/verb_requests_test.go`, `go test -count=1 -timeout 280s -v -run '^Test(CredentialsNewerThanTenIsRefused\|CredentialsSchema9VerbRequests\|NarrowChildrenUpgradeFromV12\|OperatorSchema10\|CredentialsMethodsRequireADeadline\|OperatorEpisodeOwnerReadSchema)$' ./host/store \| grep -E '^--- \|^ok\|FAIL'` | narrow :189/:193/:227 v12 fixture, derived target. verb :155–177 dynamic version+1 and exact newer refusal across writable, read-only and upgrade. Six named PASS |
+| V29 | `sed -n '364,366p;371p;416p;428p;524p' "$f.md"; sed -n '520,522p;551,556p;902p;1097p' "$s"; jq '[.iteration,.milestones[-1].id,.controller_amendments[-1].id]' "$j"` and `git grep -nE 'operatorOperationID =\|func operatorChangedOne\|func TestOperatorOperationIDLaw' -- host/store/operator*.go` | r2 S2 gates O02–04 and O12, rc.5. Parent plan 53 names, 118, rc.5 then E7 66 and E15 v1.0.0. JSON 528, S2a8, E6. operator_actions.go:38 exact 32 lower hex, operator_cas.go:168 changed-one helper, operatorid_drift_test.go:13 |
+| V30 | `grep -nE 'func OnboardingActionRefusal\|IdentityCurrent\|ConflictFree\|OnboardingProfilePropose\|OnboardingPresetCreate' host/approval/onboarding_law.go; git grep -nE 'TestProductionContextRoots\|DeepEqual\(got, contextRootPins\)' host/store/context_roots_test.go` | :21–22 two kinds, :27 function, :36 identity then conflict. Roots :154 test and :251 exact DeepEqual |
+| V31 | `git grep -nE 'usePasskey\(\|JudgeAssertion\(\|exec.CommandContext\(\|"os"' -- host/store/operator_cas.go host/daemon/surface_allowances.go host/broker/exec_long.go host/store/credentials_migrate.go; git grep -nE 'exec\.Command(Context)?\(\|"os/exec"' -- 'host/broker/*.go' ':!*test.go' \| head -10` | operator CAS :100 usePasskey, surface_allowances.go:453 JudgeAssertion, credentials_migrate.go:31 os, exec_long.go:589 exec.Command |
+| V32 | `files=($(jq -r '.milestones[].changed_files[]' "$q" \| sort -u \| grep '\.go$' \| while read f; do [ ! -f "$f" ] \|\| echo "$f"; done)); echo "tracked Go ${#files[@]}"; gofmt -l "${files[@]}"; echo rc=$?; printf 'package x\nvar  n=1\n' \| gofmt -l` | 15 existing Go files, clean rc 0. Deliberately unformatted control prints <standard input> |
+| V33 | Production scan below, including injected method value in memory | Base 491 files, one V4 positive, zero sibling calls/routes, one injected hit. S2b1 archive 492, 1, 0, 1 |
+| V34 | `sed -n '258,311p' host/store/context_roots_test.go`, then `go test -count=1 -timeout 280s -v -run '^TestProduction(GoSurface\|ContextRoots)$' ./host/store` in the planning tree with the preserved trial, and in a new pristine extract using `mkdir -p .plan-trial/.snap/base && git archive HEAD \| tar -x -C .plan-trial/.snap/base` and the final run environment | Surface walks all non-test Go files apart from .git, vendor and .snap directories. Planning tree with archive and first TMPDIR gives roots PASS, surface FAIL, 499 outside including .plan-trial/cmd/ailang-worldd/allowance.go. Pristine base both PASS, 491 production and 6 allowed. See T8 |
+| V35 | `git grep -nE 'func TestOperator.*\(' -- 'host/approval/*_test.go' \| wc -l; git grep -nE 'func Test(ApprovalLawSketchRows\|ApprovalValidationSketchRows)\(' -- 'host/approval/*_test.go'`, `sed -n '552,592p' "$s"`, `sed -n '817,846p' scripts/verify_ail.sh` | 18 + two named at :152/:395. Parent executor env, controller legs and flake list. Leg 2j forms law_test_1 through law_test_n and checks pass set, unexpected names, length and failed_tests |
+| V36 | `sed -n '89,118p;205,267p;332,349p' host/approval/onboarding_action.go; git grep -nE 'func OpenCredentialsReadOnly\|ErrOnboardingDecode' -- host/store/credentials.go host/approval/onboarding_action.go`, `sed -n '30,110p' host/sketchtest/sketchtest.go` | Artifact, DestinationID, Target and kind suffix rules. Strict comparison before Validate, ErrOnboardingDecode :60, signature digest helper. OpenCredentialsReadOnly :290. Parse looks for exported functions and newline tests lists, splits pairs and tuple arguments |
+| V37 | `sed -n '86,111p;165,189p' "$f.md"; sed -n '736,751p' "$s"; sed -n '1,30p' host/store/credentials_schema.sql; sed -n '93,101p;413,433p;461,482p' host/store/credentials.go` | r2 operation retry, destination key, caps and rollback. Parent estimate 1230 and B9. session_credentials has episode_id. Upgrade transaction begins :427, statement loop :469, stamp :474 and commit :477 |
+| V38 | `sed -n '220,251p' host/store/operator_actions.go; sed -n '187,237p' host/store/operator_actions_test.go`, then `go test -count=1 -timeout 280s -v -run '^TestOperator(Prune\|TerminalExclusion)$' ./host/store` in the T8 pristine base and trial | Prune clears presentation and proof after 30 days, retains action and operation IDs, test replays the old link and accepts a fresh operation. Both named PASS in both trees |
+| V39 | `jq -r '.milestones[2].modified_existing_tests[]' "$q" \| while read name; do git grep -n "^func $name(" -- 'host/store/*_test.go' 'cmd/ailang-worldd/*_test.go' 'host/authority/*_test.go' 'host/daemon/*_test.go'; done` | 15 unique declarations. Credentials :82, eleven cmd tests at :141/24/88/163/42/100/165/33/352/230/282, authority :172, daemon :27/78. See S2b3 for names |
+
+V24 reproduction in zsh, with `q=design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2b.json`. An early query omitting the final array expansion missed its positive control and was discarded.
+
+```sh
+files=($(jq -r '.milestones[].changed_files[]' "$q" | sort -u))
+echo "files=${#files[@]}"
+git diff --name-only 412a7a01^ 412a7a01 -- "${files[@]}"
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt; do
+  [ "$wt" = "$PWD" ] && continue
+  echo inspected
+  hits=$(git -C "$wt" diff --name-only 648ea744...HEAD -- "${files[@]}" && git -C "$wt" diff --name-only HEAD -- "${files[@]}" && git -C "$wt" ls-files --others --exclude-standard -- "${files[@]}") || { echo "unchecked $wt"; continue; }
+  [ -z "$hits" ] || printf '%s %s\n' "$wt" "$hits"
+done | awk '/^inspected$/{n++;next} {print} END{print "inspected",n}'
+```
+
+V33 baseline and S2b1 scan. For later checkpoints subtract the expected declarations and apply the full production gate above.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import re
+for root in [Path('.'),Path('.plan-trial')]:
+    paths=[p for d in ['host','cmd'] for p in (root/d).rglob('*.go') if not p.name.endswith('_test.go')]
+    text='\n'.join(p.read_text() for p in paths)
+    pos=text.count('.RequestOperatorAction(')
+    rx=r'\b(?:RequestOnboardingDraft|ReadOnboardingAction|FreezeOnboardingDraft)\b|/surface/onboarding-actions'
+    print(root,len(paths),pos,len(re.findall(rx,text)),len(re.findall(rx,text+'\nvar _ = (*store.Credentials).RequestOnboardingDraft')))
+    assert pos and not re.search(rx,text) and re.search(rx,text+'\nvar _ = (*store.Credentials).RequestOnboardingDraft')
+PY
+```
+
+## S2b1 scratch measurement
+
+After both complete drafts, I ran `mkdir -p .plan-trial && git archive HEAD | tar -x -C .plan-trial`. I implemented only S2b1 there. All evidence paths below are relative to that extract. Treat the trial as a reference, never a source of approval. The first estimate was 176. Adding D10–D14 within the test budget gave **162 measured**, with no re-cut. I used the new estimate and increased the later allowances for the two queue contracts and CAS tests by 40 in total. S2b2–8 remain estimates. Budget risk is highest in the matrix fixture and freeze race coverage. If a green split still exceeds the sprint cap, defer the whole freeze API and its CAS-specific rows to a separately budgeted S2b′ before S2c. Keep the actual writer census for insertion and expiry in S2b.
+
+| T1 · file | + | − |
+|---|---:|---:|
+| host/approval/onboarding_signed_test.go | 11 | 0 |
+| host/store/onboarding_schema.go | 8 | 0 |
+| host/store/onboarding_schema.sql | 64 | 0 |
+| host/store/onboarding_schema_test.go | 79 | 0 |
+| **Total** | **162** | **0** |
+
+| ID | Command in .plan-trial under the run environment | Observed |
+|---|---|---|
+| T1 | `git ls-files --full-name -- :/host/store/onboarding_schema.go :/host/store/onboarding_schema.sql :/host/store/onboarding_schema_test.go :/host/approval/onboarding_signed_test.go` then `git show HEAD:host/approval/onboarding_signed_test.go > .evidence/pristine/host/approval/onboarding_signed_test.go` and `git diff --no-index --numstat "$orig" "$f"` per file | Only approval test tracked at base. orig is that pristine file there, /dev/null for each of the other three. Counts above. Same diffs without --numstat saved in .evidence/S2b1.patch |
+| T2 | `python3 .evidence/mutants.py \| tee .evidence/mutants.log` with pipefail. Driver runs `go test -count=1 -timeout 280s -v -run '^TestOnboardingProof/recheck$' ./host/approval`, analogous confirm, and `go test -count=1 -timeout 280s -v -run '^TestOnboardingSchema$' ./host/store` | G1 and G2 each survived the original full proof test on this base, rc 0. With E17 both die. Each control green, red rc 1 on its own message, restored SHA and lines equal, rerun PASS. Table below |
+| T3 | `awk '/\.control 0/{c++} /\.red 1/{r++} /\.restore 0/{s++} END{print c,r,s}' .evidence/mutants.log` and `shasum -a 256 .evidence/{mutants.py,mutants.log,S2b1.patch}` | 19 19 19. Driver b551e68f…, log 8f9cf86c…, patch 0b78cf76… (full driver and patch hashes in JSON) |
+| T4 | `go test -count=1 -timeout 280s -json -run '^Test(OnboardingSchema\|OnboardingProof\|OnboardingDerivationLaws\|ProductionContextRoots\|NoNewDeadlineFreeStoreReads)$' ./host/approval ./host/store` saved via tee to .evidence/named.jsonl. Also `go test -count=1 -timeout 280s -v -run '^Test(OnboardingSchema\|OnboardingProof\|OnboardingDerivationLaws\|ProductionContextRoots)$' ./host/approval ./host/store` | Five named PASS plus all eight proof families. Context 70/0/7, 67 names, 492 files. Drift 41. SQLite file worked |
+| T5 | G vet, Linux vet, test-compile, lawratchet and `gofmt -l` on each changed Go file. V16 approval and store filters with -json, adding OperationIDLaw to the ten and counting only top-level pass events | Both vets ok. Four packages compiled. Lawratchet ok. Three fmt rc 0, no names. 20 and 11 top-level passes |
+| T6 | `bash scripts/semantic_share.sh --check; echo $?` at base and trial. `bash scripts/semantic_share.sh` in trial. `git ls-files \| wc -l; git -C .. ls-files \| wc -l` there and `sed -n '39,45p;180,210p' scripts/semantic_share.sh` | --check rc 0 both. **Finding** · full report in nested archive raises ZeroDivisionError. Tracked census 0 vs parent 8023. Report computes line shares after --check exits. Base full report works (V9). Do not count the archive as tracked coverage |
+| T7 | `shasum -a 256 design_docs/sketches/onboarding.ail ../design_docs/sketches/onboarding.ail`, then from design_docs `"$PIN" ai-check sketches/onboarding.ail`, `"$PIN" verify sketches/onboarding.ail`, `"$PIN" test --format json sketches/onboarding.ail` | Both 2d7ec04e… . Check true, verified all three V21 names, errors/inconclusive/skipped/counterexample 0. Z3 4.16.0, 3/3, tests 66 pass, 0 fail. No changed sketch in S2b1 |
+| T8 | V34 two named tests inside .plan-trial under both TMPDIR choices. `git diff --no-index --numstat .snap/base/host host; git diff --no-index --stat .snap/base/cmd cmd; echo "cmd rc $?"` | Initial roots PASS, surface FAIL on .s2b.YQMnHT3V/go-build1519767548/b001/_testmain.go. With .snap runtime both PASS, 492 production and 6 allowed. Independent numstat 11/8/64/79 additions only, cmd rc 0 |
+| T9 | `go test -count=1 -timeout 280s -json -run '^Test(ProductionGoSurface\|ProductionContextRoots\|NoNewDeadlineFreeStoreReads\|CredentialsSchemaMatchesCanonicalDDL\|OperatorSchema10\|OnboardingProof\|OnboardingDerivationLaws\|OnboardingSchema)$' ./host/approval ./host/store \| tee .evidence/final-named.jsonl \| jq -r 'select(.Action=="pass" and .Test!=null)\|.Test'` | Final run environment. All eight top-level names and eight proof families printed, rc 0 |
+
+**T2 diagnostic excerpts.** For each row the driver requires the named test failure and the literal marker shown. G1 and G2 also require the failing family. Logs are `.evidence/<id>.{control,red,restore}.log`.
+
+| ID | Firing line and observation |
+|---|---|
+| G1 | signed test :382 recheck approver enrolled after now, returned proof |
+| G2 | signed test :252 both profile-propose and preset-create proof aliases the input credential ID |
+| D1, D2, D3 | schema test :38 activation, :39 expiry, :40 proof each got nil instead of CHECK |
+| D4, D9 | :42 active, :45 operation got nil instead of UNIQUE |
+| D5, D6, D7 | :59 oversize and :60 text got nil instead of CHECK, :63 rewrite got nil instead of frozen onboarding review |
+| D8 | :73 orphan got nil instead of FOREIGN KEY |
+| D10, D11, D12 | :47 retry bytes, :58 envelope, :76 held each got nil instead of trigger, CHECK, UNIQUE respectively |
+| D13a, b, c, d | :53 store, :53 device, :37 inode, :53 basename each unexpectedly failed UNIQUE |
+| D14 | :77 phase got nil instead of CHECK |
+
+No complete verify_ail, whole-repository build/test, production route, installed service or migration trial is claimed. Those controller gates remain mandatory.
+
+## Judge r1 and amendment E1 (controller, iteration 538)
+
+Judge Agent `sonnet` (cross-vendor; own slot at `cbdb2ce2`): **r1 PASS 87, 0 blocking** (fidelity 22, gates 19,
+mutation 22, size 11, safety 13). It re-derived every codebase claim it sampled (schema 13, the 12 downgrade sites in
+11 files, bindings 29 / sources 22 / exemptions 101 / scope 13, bound laws 200, Leg 2j 66, roots 70/0/7 over 491
+files) and re-ran 13 of S2b1's 19 trial mutants in a copy (G1, G2, D1–D4, D7, D8, D10–D14 incl. D12, D13c): each was
+green at control, red on its own row, green on restore. The controller measured S2b1 at 162 (162/0) and ran
+`TestOnboardingSchema` and `TestOnboardingProof` outside the sandbox: both pass.
+
+**E1 (binds the named checkpoints; no line budget change except (a)).**
+- (a) **S2b8 F6.** The +25 for F6 in `onboarding_transition_drift_test.go` is under-budgeted: a `go/parser` walk
+  with package-level constants, SQL-literal normalisation and an exact writer set is nearer 60–90. Budget F6 at ≈70 and
+  S2b8 at ≈260. That is over the 250 cap, so **plan S2b8 as two runs from the start**: S2b8a the freeze CAS with F1–F5
+  (≈190), S2b8b F6 (≈70). Sprint total ≈1,393 of 1,400.
+- (b) **S2b3 M4.** The failed-Exec branch at `credentials.go:470–471` returns
+  `fmt.Errorf("store: upgrade credentials %q: %w", display, err)`. The mutant keeps that wrapping:
+  `_ = tx.Commit(); return fmt.Errorf("store: upgrade credentials %q: %w", display, err)`.
+- (c) **S2b2 L2.** The pair test checks duplicates BEFORE Cartesian coverage, so L2's diagnostic names the duplicate
+  pair rather than the missing one. Pin that order.
+- (d) **No-production-caller sentinel.** The `var _ = (*store.Credentials).RequestOnboardingDraft` injection into
+  `host/daemon/surface_operator.go` runs only in a disposable copy, never in the tracked tree.
+- (e) **S2b8 scope.** The freeze CAS is a deliberate extension of the S2 outline's S2b list (it names no freeze); it is
+  taken from the design's "runner freezes the review once" and carries no S2c–S2e scope (no confirmation CAS,
+  passkey counter, claim, judge, route or file effect).
+- (f) **Leg names are specifications.** `named-s2bN`, `v4-parity-store`, `no-onboarding-caller`, `older-reader` and
+  `ripple` do not exist yet. The controller adds them to the S2 runner (`outside-s2.sh`) before S2b1's run.
+
+Ruled out: the judge read `7281c090` as 207 against the S2 plan's 241; `git show --numstat` gives 207 added + 34
+deleted = 241 changed lines, so the S2 plan's figure is right in its own unit.
