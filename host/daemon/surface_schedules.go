@@ -523,6 +523,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
 					rec = updated
 				}
+			} else if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
+				rec = updated
 			} else {
 				continue
 			}

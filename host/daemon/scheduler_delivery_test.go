@@ -447,6 +447,8 @@ type fakeGHConfig struct {
 	prURL          string
 	checksJSON     string
 	checksErr      string
+	prStateJSON    string
+	prStateErr     string
 	autoMergeErr   string
 	directMergeErr string
 }
@@ -459,6 +461,10 @@ func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
 	logPath := filepath.Join(binDir, "gh.log")
 	checksFile := filepath.Join(binDir, "checks.json")
 	if err := os.WriteFile(checksFile, []byte(cfg.checksJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateFile := filepath.Join(binDir, "state.json")
+	if err := os.WriteFile(stateFile, []byte(cfg.prStateJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.prURL == "" {
@@ -477,6 +483,21 @@ func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
 	b.WriteString("  \"pr create \"*)\n")
 	b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.prURL) + "\n")
 	b.WriteString("    exit 0\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr view \"*\"--json state\"*)\n")
+	if cfg.prStateErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.prStateErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else if cfg.prStateJSON != "" {
+		b.WriteString("    cat " + strconvQuoteSH(stateFile) + "\n")
+		b.WriteString("    exit 0\n")
+	} else if cfg.checksErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.checksErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    cat " + strconvQuoteSH(checksFile) + "\n")
+		b.WriteString("    exit 0\n")
+	}
 	b.WriteString("    ;;\n")
 	b.WriteString("  \"pr view \"*)\n")
 	if cfg.checksErr != "" {
@@ -925,4 +946,266 @@ func TestResolveGHBinaryAndEnrichedEnv(t *testing.T) {
 	if gotPath != wantPath {
 		t.Fatalf("enrichedGHEnv PATH = %q, want %q", gotPath, wantPath)
 	}
+}
+
+func TestMissionBranchExistsResetsMergedAndClosedPR(t *testing.T) {
+	setupRepoAndDaemon := func(t *testing.T, missionBranch string) (*Daemon, string) {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "demo-preset",
+			"repo": repoDir,
+			"base": "main",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Create the local mission branch pointing to HEAD (simulating a prior sprint).
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", missionBranch}); err != nil {
+			t.Fatalf("git branch %s: %v", missionBranch, err)
+		}
+		return a.d, repoDir
+	}
+
+	const missionBranch = "world/mission/docs-mission"
+
+	cases := []struct {
+		name           string
+		lastPRNumber   int
+		ghCfg          fakeGHConfig
+		wantExists     bool
+		wantBranchGone bool
+		wantNoGHCalls  bool
+	}{
+		{
+			name:           "merged-deletes-local-branch-and-returns-false",
+			lastPRNumber:   13,
+			ghCfg:          fakeGHConfig{prStateJSON: `{"state":"MERGED"}`},
+			wantExists:     false,
+			wantBranchGone: true,
+		},
+		{
+			name:           "closed-deletes-local-branch-and-returns-false",
+			lastPRNumber:   14,
+			ghCfg:          fakeGHConfig{prStateJSON: `{"state":"CLOSED"}`},
+			wantExists:     false,
+			wantBranchGone: true,
+		},
+		{
+			name:           "open-preserves-local-branch-and-returns-true",
+			lastPRNumber:   15,
+			ghCfg:          fakeGHConfig{prStateJSON: `{"state":"OPEN"}`},
+			wantExists:     true,
+			wantBranchGone: false,
+		},
+		{
+			name:           "gh-offline-preserves-local-branch-and-returns-true",
+			lastPRNumber:   16,
+			ghCfg:          fakeGHConfig{prStateErr: "error connecting to api.github.com"},
+			wantExists:     true,
+			wantBranchGone: false,
+		},
+		{
+			name:           "no-pr-number-preserves-local-branch-without-calling-gh",
+			lastPRNumber:   0,
+			ghCfg:          fakeGHConfig{prStateJSON: `{"state":"MERGED"}`},
+			wantExists:     true,
+			wantBranchGone: false,
+			wantNoGHCalls:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, repoDir := setupRepoAndDaemon(t, missionBranch)
+			ctx := boundedTestContext(t)
+			logPath := installFakeGH(t, tc.ghCfg)
+
+			rec := schedule.ScheduleRecord{
+				Spec: approval.ScheduleSpec{
+					ID:         "docs-mission",
+					Preset:     "demo-preset",
+					BranchMode: approval.BranchModeContinue,
+				},
+				LastPRNumber: tc.lastPRNumber,
+			}
+
+			got := d.missionBranchExists(ctx, rec, missionBranch)
+			if got != tc.wantExists {
+				t.Fatalf("missionBranchExists() = %v, want %v", got, tc.wantExists)
+			}
+
+			_, refErr := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch})
+			branchGone := refErr != nil
+			if branchGone != tc.wantBranchGone {
+				t.Fatalf("local branch %s gone = %v, want %v", missionBranch, branchGone, tc.wantBranchGone)
+			}
+
+			cmds := readFakeGHLog(t, logPath)
+			if tc.wantNoGHCalls && len(cmds) != 0 {
+				t.Fatalf("expected no gh calls, got %v", cmds)
+			}
+		})
+	}
+}
+
+func TestSchedulerTickAutoClearsAwaitingCIPROnMerge(t *testing.T) {
+	setupAwaitingCI := func(t *testing.T) (approvalRig, string, string, string, *[]episodeLaunchExec) {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "demo-preset",
+			"repo": repoDir,
+			"base": "main",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(presetBytes)
+		presetSHA := hex.EncodeToString(sum[:])
+
+		wsRoot := filepath.Join(t.TempDir(), "workspaces")
+		if err := os.MkdirAll(wsRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.d.cfg.WorkspaceRoot = wsRoot
+		a.d.workspace.root = wsRoot
+
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+		var launched []episodeLaunchExec
+		a.d.episodeLauncher = func(req episodeLaunchExec) error {
+			launched = append(launched, req)
+			return nil
+		}
+
+		const schedID = "aipla-ux"
+		const missionBranch = "world/mission/" + schedID
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", missionBranch}); err != nil {
+			t.Fatalf("git branch %s: %v", missionBranch, err)
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:             approval.ScheduleSchema,
+			ID:                 schedID,
+			Name:               "AIPLA UX",
+			Preset:             "demo-preset",
+			PresetSHA256:       presetSHA,
+			Task:               "Polish UX",
+			TriggerKind:        approval.TriggerInterval,
+			EverySeconds:       600,
+			AllowAutonomous:    true,
+			PauseUntilFinished: true,
+			BranchMode:         approval.BranchModeContinue,
+			DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+			Quotas:             approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatalf("Upsert: %v", err)
+		}
+
+		ep1 := "sched-20261209t090000z-ffff6666"
+		wt1 := filepath.Join(wsRoot, ep1)
+		if err := os.MkdirAll(wt1, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStart(schedID, ep1, base); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordFinish(schedID, ep1, true, 0, "episode completed", base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordDelivery(schedID, strings.Repeat("f", 40), "awaiting_ci", 13, "https://github.com/sunholo-data/ailang-world/pull/13", "PR #13 open awaiting green CI", base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.d.schedules.SetAwaitingReview(schedID, ep1, base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return a, repoDir, schedID, ep1, &launched
+	}
+
+	t.Run("merged-unblocks-resets-branch-and-launches-fresh", func(t *testing.T) {
+		a, repoDir, schedID, ep1, launched := setupAwaitingCI(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		// Tick 1: PR #13 is still OPEN -> must remain blocked on ep1.
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"OPEN"}`})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != ep1 {
+			t.Fatalf("OPEN PR must remain awaiting review, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "awaiting_ci" {
+			t.Fatalf("OPEN PR LastDeliveryStatus = %q, want awaiting_ci", rec.LastDeliveryStatus)
+		}
+		if len(*launched) != 0 {
+			t.Fatalf("OPEN PR must not launch, got %d launches", len(*launched))
+		}
+
+		// Tick 2: PR #13 is now MERGED -> clears awaiting_review_episode, marks merged,
+		// deletes stale local mission branch, and launches fresh without --branch.
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"MERGED"}`})
+		a.d.runSchedulerTick(ctx, base.Add(16*time.Minute))
+
+		rec, _ = a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("MERGED PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("MERGED PR LastDeliveryStatus = %q, want merged", rec.LastDeliveryStatus)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after merge", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after merge, got %d launches", len(*launched))
+		}
+		if slices.Contains((*launched)[0].Args, "--branch") {
+			t.Fatalf("expected fresh launch without --branch after merge, got args %v", (*launched)[0].Args)
+		}
+	})
+
+	t.Run("closed-unblocks-resets-branch-and-launches-fresh", func(t *testing.T) {
+		a, repoDir, schedID, _, launched := setupAwaitingCI(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"CLOSED"}`})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("CLOSED PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "awaiting_ci" {
+			t.Fatalf("CLOSED PR should not be marked merged, got %q", rec.LastDeliveryStatus)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after close", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after close, got %d launches", len(*launched))
+		}
+		if slices.Contains((*launched)[0].Args, "--branch") {
+			t.Fatalf("expected fresh launch without --branch after close, got args %v", (*launched)[0].Args)
+		}
+	})
 }

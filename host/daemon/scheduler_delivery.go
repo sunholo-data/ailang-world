@@ -86,19 +86,113 @@ func (d *Daemon) presetRepoAndBase(preset string) (repoDir, baseBranch string) {
 	return repoDir, strings.TrimSpace(parsed.Base)
 }
 
+// missionPRState queries GitHub via `gh pr view <num> --json state` and returns
+// "OPEN", "MERGED", "CLOSED", or "" (fail-soft on error or offline).
+func missionPRState(ctx context.Context, repoDir string, prNum int) string {
+	if prNum <= 0 || strings.TrimSpace(repoDir) == "" {
+		return ""
+	}
+	out, err := runGH(ctx, repoDir, "pr", "view", strconv.Itoa(prNum), "--json", "state")
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return ""
+	}
+	switch strings.ToUpper(strings.TrimSpace(parsed.State)) {
+	case "OPEN":
+		return "OPEN"
+	case "MERGED":
+		return "MERGED"
+	case "CLOSED":
+		return "CLOSED"
+	default:
+		return ""
+	}
+}
+
+// resetLocalMissionBranch deletes a stale local mission branch (best-effort,
+// ignoring errors if already absent) so the next fire launches a fresh branch
+// from origin/<base>.
+func resetLocalMissionBranch(ctx context.Context, repoDir, missionBranch string) {
+	if strings.TrimSpace(repoDir) == "" || strings.TrimSpace(missionBranch) == "" {
+		return
+	}
+	_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", "-D", missionBranch})
+}
+
 // missionBranchExists reports whether missionBranch already exists in the
 // preset's repository (so `branch_mode: "continue"` should pass `--branch` on
-// the next launch). When no local git repo is configured (e.g. in pure unit
-// tests), it falls back to whether a prior mission commit was recorded.
+// the next launch). If a prior PR for the mission has already been merged or
+// closed on GitHub, the stale local branch is deleted best-effort and false is
+// returned so the next fire branches off fresh origin/<base>. When no local git
+// repo is configured (e.g. in pure unit tests), it falls back to whether a
+// prior mission commit was recorded.
 func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleRecord, missionBranch string) bool {
 	repoDir, _ := d.presetRepoAndBase(rec.Spec.Preset)
 	if repoDir != "" {
 		if _, err := os.Stat(repoDir); err == nil {
-			_, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch})
-			return err == nil
+			if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err != nil {
+				return false
+			}
+			if rec.LastPRNumber > 0 {
+				state := missionPRState(ctx, repoDir, rec.LastPRNumber)
+				if state == "MERGED" || state == "CLOSED" {
+					resetLocalMissionBranch(ctx, repoDir, missionBranch)
+					return false
+				}
+			}
+			return true
 		}
 	}
 	return strings.TrimSpace(rec.LastMissionCommit) != ""
+}
+
+// reconcileAwaitingCIPR checks whether a schedule blocked on an `awaiting_ci`
+// PR has since been merged or closed on GitHub. When resolved, it updates
+// delivery state (marking "merged" if merged), deletes any stale local mission
+// branch for `branch_mode: "continue"`, clears awaiting_review_episode, and
+// returns the updated record with cleared=true.
+func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
+	if rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
+		return rec, false
+	}
+	repoDir, _ := d.presetRepoAndBase(rec.Spec.Preset)
+	if repoDir == "" {
+		return rec, false
+	}
+	if _, err := os.Stat(repoDir); err != nil {
+		return rec, false
+	}
+	state := missionPRState(ctx, repoDir, rec.LastPRNumber)
+	if state != "MERGED" && state != "CLOSED" {
+		return rec, false
+	}
+	if state == "MERGED" {
+		_ = d.schedules.RecordDelivery(
+			rec.Spec.ID,
+			"",
+			"merged",
+			rec.LastPRNumber,
+			rec.LastPRURL,
+			fmt.Sprintf("PR #%d merged on GitHub", rec.LastPRNumber),
+			nowUTC,
+		)
+	}
+	if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue {
+		resetLocalMissionBranch(ctx, repoDir, missionBranchForSpec(rec.Spec))
+	}
+	if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
+		return updated, true
+	}
+	if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+		return updated, true
+	}
+	rec.AwaitingReviewEpisode = ""
+	return rec, true
 }
 
 func (d *Daemon) runSchedulerDelivery(ctx context.Context, rec schedule.ScheduleRecord, episodeID string, now time.Time) (schedulerDeliveryResult, error) {
