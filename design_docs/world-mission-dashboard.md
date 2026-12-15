@@ -7,23 +7,14 @@
 - **Judge:** Sonnet via the Agent tool, own slot, different vendor from the planner. One round: **PASS 87, 0 blocking**. It re-ran 13 trial mutants and re-derived every sampled code claim. Its notes became amendment E1 (S2b8 split, a mutant's wording, a test order, a sentinel kept in a copy).
 - **CI:** PR #1019 4/4 green at attempt 1; dev CI on the merge 4/4 green at attempt 1.
 - **Dev red at Gate 1 (flake, instance 1):** the 537 record merge `648ea744` failed `go race gate` in `host/swarm` (a session/cancel notification checked before the mock reads it). Docs-only commit; rerun 4/4 green. Reproduced locally 7 of 3,000 under `-race -cpu=1,2`. Logged, not filed (D-WORLD-109: a row at the third instance).
-- **DECISIONS FOR MARK (unchanged):**
-  - **D-WORLD-148 — which messages store should the connector read?**
-    - A (recommended): the connector config names the store.
-    - B: forward the daemon's storage variables.
-    - C: local-only.
-    - Default: S2h and live named-read grants wait.
-  - **D-WORLD-146 (row 151, after four blocked rounds):**
-    - A (recommended): split the S4 write path out.
-    - B: revise once more.
-    - C: plan S1 now.
-    - Default: parked.
+- **DECISIONS FOR MARK:** none open. Mark's directive of 2026-12-15 resolved D-WORLD-148 = A (the connector config names the messages store; row 273 S2h unblocked) and D-WORLD-146 = A (row 151: split the S4 write path out).
+- **Order (Mark, 2026-12-15):** row 269 S2b → row 273 S2h → row 308 (#996 first) → row 300; row 151's split after.
 - **Attended, yours:** rows 273 S1/S2 live (attended daemon restart), row 291 D2, the credentials v12 one-way upgrade, row 290 PLE follow-ups, row 145, row 150 A1.
 - **Next loop work:**
   1. Row 269 S2b1 executor run (add the E1(f) runner legs first).
   2. S2b2–S2b8 in order, one checkpoint per fire.
-  3. Row 273 S2h, after D-WORLD-148.
-  4. Row 308 (sweep batch; #996 first), row 300 (measure first), and the hygiene rows.
+  3. Row 273 S2h (D-WORLD-148 = A).
+  4. Row 308 (sweep batch; #996 first), then row 300 (measure first); then row 151's split (D-WORLD-146 = A).
 - **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; v1.0.0 waits on rows 150/151 (D-WORLD-81).
 - **Routing this fire:** planner codex `gpt-6.3-astra` (371 k tok); judge Agent `sonnet` (136 k tok). Metered $0. Nothing over ration. Harness share 0/20.
 - **Housekeeping:** the mission Go cache is 56 GB (notice threshold 40 GB; never auto-cleaned). Keep-markers: `world-iter537`, `world-iter538`.
