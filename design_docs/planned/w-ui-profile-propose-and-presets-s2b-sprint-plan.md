@@ -424,3 +424,40 @@ green at control, red on its own row, green on restore. The controller measured 
 
 Ruled out: the judge read `7281c090` as 207 against the S2 plan's 241; `git show --numstat` gives 207 added + 34
 deleted = 241 changed lines, so the S2 plan's figure is right in its own unit.
+
+## S2b1 result, judge r2 and amendment E2 (controller, iteration 540)
+
+**S2b1 landed at 225 of 225/250** (+225/−0 over four files: `onboarding_schema.sql` +68, `onboarding_schema.go` +8,
+`onboarding_schema_test.go` +138, `host/approval/onboarding_signed_test.go` +11). The executor was codex
+`gpt-6.2-sol` in two rounds on iteration 539, whose fire was killed by a machine reboot before judge r2. Iteration 540
+rebased both commits unchanged onto `55aa026c` (`git patch-id --stable` identical) and ran r2.
+
+- **Judge r1** (iteration 539, Agent `sonnet`): PASS 79, 0 blocking. F1: most DDL clauses were unwitnessed, with 72
+  of 85 diff-derived SQL mutants surviving. F2: substring error matching. F3: the report cited a probe not in the tree.
+  Round 2 added 53 witness lines.
+- **Judge r2** (iteration 540, Agent `sonnet`, own slot at `e025caf3`): **PASS 87, 0 blocking** (fidelity 24, gates
+  20, mutation 18, size 11, safety 14). F1 is partly closed: 65 of 85 mutants are killed, 19 survive and 1 is a no-op.
+  Of the survivors, `dev-typeof`, `ino-typeof` and `pend-idx` are equivalent (the judge re-probed SQLite affinity and
+  BLOB handling itself). F2 is partly closed: in 11 of 11 spot-checks the row named for the clause failed first. F3
+  is closed. The six plan D-mutants it re-ran (D2, D4, D7, D10, D12, D14) are each killed on their own row.
+- **Controller reproduction** (disposable copy of `e025caf3`): `gen` and `eff-phase` survive (rc 0), `dev-leadzero`
+  is killed at `onboarding_schema_test.go:95`, and the restored control is green.
+
+**E2 (binds S2b3).**
+- (a) **Witness the 16 surviving non-equivalent DDL clauses at S2b3**, before migration 14 makes the DDL reachable,
+  in one table-driven block of about 16 lines in `onboarding_schema_test.go`:
+  - action: `input-typeof`, `input-max`, `input-min`, `idigest`, `gen`, `state-add`, `opid-notnull`, `env-typeof`,
+    `env-max2`, `digest-len`, `chal-len`, `art-min`;
+  - effects: `eff-id-len`, `eff-phase`, `eff-dig`, `eff-pk`.
+
+  Each row carries a column-specific marker, not a bare `CHECK constraint failed`. The mutant names are those of
+  `world-iter539/exec-scratch/schema-mutants.sh`. S2b3's acceptance re-runs that sweep and requires those 16 killed.
+  The no-op `eff-fk-state` gets a substitution that changes the bytes.
+- (b) **Tighten the bare markers** on D2, D3, D5, D6, D11 and D14 when S2b3 touches the file. The judge's
+  `want` → `"constraint"` weakening of the helper survives (F2 residual), so only per-row markers make a row specific.
+- (c) **Budget.** S2b3 goes from 145 to ≈161. The sprint projection becomes 1,393 − 162 + 225 + 16 = **≈1,472 of
+  1,400**. By the over-cap rule the sprint re-splits when the cumulative would pass 1,400. On these estimates that is
+  at S2b8a (cumulative ≈1,212 after S2b7), so S2b8a/S2b8b become a sub-sprint S2b′, as S2a′ was. The fire that
+  reaches S2b8 decides that against the measured cumulative, not this forecast.
+
+Ruled out: the 19-survivor count and the D-row table in the executor's round-2 report. The judge reproduced both.
