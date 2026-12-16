@@ -1902,6 +1902,85 @@ mission in `~/.config/ailang/mission-world.env`:
 
 ## Queue (top = next; tags: [NEXT] [IN-SPRINT] [PARKED] [LANDED] [RULED OUT] [ROUTED])
 
+### REFILL TRANCHE 2026-12-16 (Mark, attended) — MISSION-LOOP PARITY: RUN THE FLEET'S MISSION LOOPS ON WORLD
+
+**Ruling (Mark, attended 2026-12-16):** the remaining launchd mission loops (world, stapledon,
+triage, fleet) move onto World's scheduler, but **not before World meets the standard those loops
+run at today**. Mark's words: "add tickets to ailang world to bring it up to the same standards"
+and "update ailang world's roadmap to support it". This serves D-WORLD-94 (all of Mark's agent work
+through World). v1 and motoko are dead loops, out of scope until Mark reviews them. Ordered **after**
+the 2026-12-15 directive sequence (row 269 S2b → 273 S2h → 308 → 300). Row 310 is the design that
+every later row cites, and nothing is built before Mark approves it.
+
+**What the attended review measured (2026-12-16).** Three schedules already run on World
+(`docs-mission`, `aipla-ux`, `symbiosis-mission`); four loops still run on the shared shell driver.
+(a) Every docs-mission episode from 12-11 to 12-15 ran to the 240-minute TTL and logged that it
+**could not verify its own work**. The docs and build commands hit the 9 s `timeout_ms`, because no
+installed exec profile declared `long_timeout_ms` (the attended session added them on 2026-12-16).
+`verify-examples` "could not create temporary files", and "Git was unavailable". (b) docs-mission
+then sat **silently parked for 24 h** awaiting review of PR #2793. The PR had been downgraded to
+draft because `design_docs/docs-mission-log.md` fell outside `allowed_paths`, and verifier output
+under `tests/results/` was committed with it. (c) Fleet quota was badly underused that day: Codex
+10.0 % used against 28.4 % allowed, agy 6.0 % against 16.1 %. The schedules pace by run counts and
+cannot see provider quota. (d) The legacy loops depend on things a World episode cannot do today:
+separate designer, planner, executor and evaluator roles on different model families with a judge
+in its own slot, the design quorum, GitHub writes (bookkeeping reports, CI reruns, issue sweeps),
+message-plane send and ack, harness tickets, and cross-repo work (stapledon publishes packages).
+
+- (1) `[NEXT — NEW-DOC, design first]` **310 · `w-fleet-missions-on-world`** · clause-5 (MET; extends D-WORLD-94) ·
+  The design that maps every capability `tools/launchd/mission-control.sh` and the mission-control
+  skill (Gates 0–5) give a loop onto a World mechanism, existing or one of rows 311–318. Exit: a gap
+  table with a measured legacy-loop baseline per mission (slot verdicts, iterations per day, judge
+  PASS rate, metered $), a cutover protocol (shadow, compare, kill switch), and Mark's approval.
+- (2) `[NEXT after 310]` **311 · `w-schedule-roles-and-judge`** · Multi-role scheduled episodes. A schedule
+  may declare designer, planner, executor and evaluator, each bound to an agent and model with a
+  probe-based resolver and a fallback ladder, run in order inside one schedule run (or as a
+  `host/swarm` plan). The judge must come from a different model family than the work it judges,
+  run in its own slot, and its PASS threshold gates delivery on top of green CI. Exit: a
+  deliberately broken change is FAILed by the judge and is not auto-merged. The verdict is in the
+  episode record.
+- (3) `[NEXT after 310]` **312 · `w-quorum-effect`** · Design quorum as a granted, recorded and
+  replayable effect: N reviewers from other vendors, reject-by-default, `Model.Infer` budgets. A
+  scheduled episode can then run quorum-at-pick before a NEW-DOC item. Exit: a scheduled episode
+  records a quorum verdict, and a BLOCKED verdict stops delivery.
+- (4) `[NEXT after 310]` **313 · `w-github-write-connector`** · Scoped GitHub write tools, granted per repo
+  and per tool and recorded per call: post the iteration report to the bookkeeping issue; read
+  directives filtered by the operator's author allowlist (Gate 0); read PR checks and job logs;
+  `rerun --failed`; label, comment on and close issues (the triage sweep). Exit: a scheduled episode
+  reads a Mark directive and posts its report, and a comment from an author not on the allowlist is
+  ignored.
+- (5) `[NEXT after 273 S4]` **314 · `w-messages-send-ack-scheduled`** · Extends row 273 past the attended
+  send-draft. A **schedule** may hold unattended send, ack and reply scopes for named inboxes only,
+  capped by budget and rate, with provenance `world:<episode>`. Triage and fleet need these. Exit: a
+  triage schedule acks and routes a message in a test inbox, and a send to an inbox it was not
+  granted is refused.
+- (6) `[NEXT after 310]` **315 · `w-mission-tickets-connector`** · `ailang mission ticket file|open|resolve`
+  as connector tools, so product schedules file harness tickets and the fleet schedule resolves
+  them. Exit: the fleet loop resolves a test ticket as a World schedule.
+- (7) `[NEXT after 310]` **316 · `w-schedule-quota-pacing`** · Schedules admit by provider quota as well as
+  run counts. They read the fleet quota ledger (Codex, Anthropic, Google/agy and Ollama windows, as
+  `ailang mission quota` reports them), pace to each bucket's allowed line, prefer underused
+  buckets, refuse over-ration buckets, and show underuse on the Surface. Exit: with Codex below its
+  pace line, eligible Codex schedules fire more often, up to a cap.
+- (8) `[NEXT — hygiene, may run before 310]` **317 · `w-schedule-stall-and-delivery-hygiene`** · A schedule that is
+  parked awaiting review, or whose delivery was downgraded, notifies Mark prominently and shows in
+  `schedule list`. Re-check a downgraded PR when `allowed_paths` changes. Keep verifier output
+  (`tests/results/`) out of the delivery diff. Also check the profile-derived episode environment:
+  `profile init` should emit `long_timeout_ms` for test and build commands, `mktemp` must work under
+  World's `TMPDIR`, and episodes need read-only `git log/diff/status`. Exit: the docs-mission episode
+  completes `docusaurus-build`, `verify-examples` and `docs-sync` inside World, and the 12-15 stall
+  scenario raises a notice within one tick.
+- (9) `[NEXT after 310]` **318 · `w-mission-continuity-cross-repo`** · Mission state across episodes,
+  equivalent to the legacy loop's iteration log, heartbeat, slot verdicts and stall watchdog, with
+  attended ledger edits honoured. Also cross-repo episodes (stapledon: game repo plus
+  `ailang-packages` plus `Registry.Publish` plus a pin bump) and rig admission for GPU and GUI render
+  gates.
+- (10) `[PARKED until 311–318 land]` **319 · Cutover: `w-fleet-missions-on-world`** · Move stapledon, triage
+  and fleet, then the World mission last (it hosts itself), onto World schedules. Run at least three
+  shadow iterations per loop, compare them with the legacy slot verdicts, then drop the launchd kill
+  switch. Exit: every launchd `dev.ailang.mission-*` job is disabled, and the World schedules match or
+  beat their legacy baselines from row 310.
+
 ### REFILL TRANCHE 2026-12-08 (Mark, attended) — POST-S2d & WORLD-NATIVE MISSIONS
 Ordered immediately after row **291** (`w-package-scoped-grants` S2d D1; D2 activation stays attended) and the freshly unblocked rows **151** (`D-WORLD-143 = A`), **273 Phase 3** (`D-WORLD-142 = A`), and **269 Phase 2 split** (`D-WORLD-141 = C`):
 
@@ -6510,3 +6589,13 @@ attended: Mark + World coordinator) — record on issue #1; advisory-quorum ledg
 308. **[NEXT — triage batch from the weekly external-issue sweep, iteration 532 (Gate 0 step 5); positioned by normal ordering, below row 269's S2 checkpoints and every routable UNMET-clause row; each item is measured at HEAD before it is planned] w-weekly-sweep-2026-12-14** · clause-5 (MET; operator UX and daemon robustness) · **FOUR OPEN ISSUES HAD ZERO MENTIONS IN THE CHARTER, LOG, LOG ARCHIVE, STATUS ARCHIVE AND DASHBOARD** (sweep: 4 orphans of 6 enumerated; per-issue counts in log entry 532; known-tracked control `#999` = 2 in the charter; negative control fired). All four were filed by the fleet account from attended sessions; none is a directive. (a) **#996** scheduler stalls a schedule whose preset's exec profile was left out at daemon startup (aipla-ux dead about 2.5 days). Triage-lite verdict **REAL by code read at `a462d3cc`**: `host/daemon/workspace.go` re-probes only profiles whose probe ran out of time at startup (`startOutOfTimeReprobe` → `reprobeOutOfTimeProfiles`, which logs `re-probed ok after startup`); a profile left out at load (here a `read_roots` path that failed `EvalSymlinks`) has no retry, and `doctor` only reports it. Not yet reproduced live; the first step is a test that leaves a profile out at load, repairs the path, and asserts the schedule's next run. (b) **#926** opt-in bytecode VM for `ailang-run` and a warm VM worker for capsule transitions: a performance proposal; `se_tools/*.ail` and `host/capsule/*.go` carry no `bytecode` reference at HEAD. Needs a design and a measured latency baseline. (c) **#906** worktree-shaped exec-profile smoke test, toolchain auto-detect and a profile-health banner: overlaps row 269 (profile onboarding) and the exec-profile rows; needs a design after row 269 Phase 2a. (d) **#905** one-click episode finish (agent self-link, Surface Finish button, Herdr hotkey): overlaps the landed finish-confirm-on-surface work (row 266 tests it); measure what already exists before any design.
 
 309. **[HARNESS — RESOLVED by the fleet (`742e731f`), acknowledged iteration 537; filed iteration 535] ticket:prune:iter-state-deletes-live-plan-scratch** · **THE DRIVER'S PER-ITERATION STATE PRUNE DELETES A LIVE MULTI-ITERATION PLAN'S SCRATCH.** Measured at iteration 535: `~/.ailang/state/world-iter528/plan-scratch` (row 269's S2 trial tree, `trial-s2a.patch`, `tools/mutants.py`, `tools/attribute.py`) was gone, and `world-iter529` with it, while the plan's S2a6–S2a8 checkpoints still cite them; `find` over the state dir, slots and `/tmp` found no copy. Cause: `tools/launchd/mission-control.sh` `_mc_prune_iter_state` keeps the newest 2 `<mission>-iter*` dirs plus anything modified within 24 h. Not blocking (the plan names the trial reference-only; S2a6 was built from the plan's spec and the V4 operator law; the runner survives as each fire's re-pinned copy). Ticket id `inbox_1797274924661_f81f2b88`. Unpark on the fleet's `harness-resolved` reply (Gate 0). **RESOLVED by the fleet, acknowledged iteration 537:** `harness-resolved` reply `inbox_1797294756654_88d50e07` — fixed on origin/dev by ailang #2758 (`742e731f`): the prune honours a `.mission-keep` marker in `~/.ailang/state/<mission>-iter<N>/` (72 h from its last touch, at most 2 per mission, newest first; delete it when the plan lands). The pinned driver carries it. Iteration 537 marked `world-iter536` (E16's reference snapshot) and `world-iter537`. `world-iter528` itself cannot be restored.
+310. **[NEXT — NEW-DOC, design first; ordered after the 2026-12-15 directive sequence (269 S2b → 273 S2h → 308 → 300); filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-fleet-missions-on-world** · clause-5 (MET; D-WORLD-94) · **MAP EVERY LEGACY MISSION-LOOP CAPABILITY (driver + Gates 0–5) ONTO A WORLD MECHANISM, WITH A MEASURED PER-MISSION BASELINE AND A CUTOVER PROTOCOL.** Exit: Mark approves the design; nothing in 311–319 is built before that.
+311. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-roles-and-judge** · clause-5 (MET) · **MULTI-ROLE SCHEDULED EPISODES WITH A JUDGE FROM ANOTHER MODEL FAMILY IN ITS OWN SLOT, WHOSE PASS GATES DELIVERY ON TOP OF GREEN CI.**
+312. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-quorum-effect** · clause-5 (MET) · **DESIGN QUORUM AS A GRANTED, RECORDED, REPLAYABLE EFFECT; A BLOCKED VERDICT STOPS DELIVERY.**
+313. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-github-write-connector** · clause-6 (MET; extends row 277) · **SCOPED GITHUB WRITES: BOOKKEEPING REPORT, DIRECTIVES FILTERED BY THE AUTHOR ALLOWLIST, CHECKS AND LOGS, RERUN, ISSUE LABEL/COMMENT/CLOSE.**
+314. **[NEXT after row 273 S4; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-messages-send-ack-scheduled** · clause-5 (MET; extends row 273) · **UNATTENDED SEND/ACK/REPLY SCOPES FOR NAMED INBOXES THAT A SCHEDULE CAN HOLD (TRIAGE, FLEET).**
+315. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-mission-tickets-connector** · clause-5 (MET) · **`ailang mission ticket file|open|resolve` AS CONNECTOR TOOLS.**
+316. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-quota-pacing** · clause-5 (MET) · **SCHEDULES ADMIT BY PROVIDER QUOTA (CODEX/ANTHROPIC/AGY/OLLAMA WINDOWS) AS WELL AS RUN COUNTS, AND SHOW UNDERUSE.** Evidence 2026-12-16: Codex 10.0 % used against 28.4 % allowed.
+317. **[NEXT — hygiene, may run before 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-stall-and-delivery-hygiene** · clause-2 (MET; hygiene) · **A PARKED OR DOWNGRADED SCHEDULE NOTIFIES; VERIFIER OUTPUT STAYS OUT OF DELIVERY; PROFILES DECLARE `long_timeout_ms`; `mktemp` AND READ-ONLY GIT WORK IN EPISODES.** Evidence: docs-mission sat parked 24 h on PR #2793; its episodes from 12-11 to 12-15 could not verify.
+318. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-mission-continuity-cross-repo** · clause-5 (MET) · **MISSION STATE ACROSS EPISODES (LOG, HEARTBEAT, SLOT VERDICTS, LEDGER EDITS), CROSS-REPO EPISODES (STAPLEDON + PACKAGES + PUBLISH), RIG ADMISSION FOR GPU/GUI GATES.**
+319. **[PARKED until 311–318 land; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] cutover:w-fleet-missions-on-world** · clause-5 (MET) · **MOVE STAPLEDON, TRIAGE, FLEET, THEN THE WORLD MISSION ONTO WORLD SCHEDULES: SHADOW ≥3 ITERATIONS EACH, COMPARE WITH LEGACY SLOT VERDICTS, THEN KILL-SWITCH LAUNCHD.**
