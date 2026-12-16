@@ -42,6 +42,19 @@ CREATE TABLE onboarding_actions (
 CREATE UNIQUE INDEX onboarding_active_target ON onboarding_actions(store, dest_dev, dest_ino, basename)
 WHERE terminal_at IS NULL;
 CREATE INDEX onboarding_pending ON onboarding_actions(state, expires_at);
+CREATE TRIGGER onboarding_state_transition
+BEFORE UPDATE OF state ON onboarding_actions
+WHEN (CASE OLD.state
+    WHEN 'draft' THEN NEW.state IN ('requested','failed','expired','cancelled')
+    WHEN 'requested' THEN NEW.state IN ('confirmed','expired','cancelled')
+    WHEN 'confirmed' THEN NEW.state IN ('claimed','expired','cancelled')
+    WHEN 'claimed' THEN NEW.state IN ('running','failed','expired','cancelled')
+    WHEN 'running' THEN NEW.state IN ('succeeded','failed','uncertain')
+    WHEN 'uncertain' THEN NEW.state IN ('succeeded','failed')
+    ELSE 0 END) IS NOT TRUE
+BEGIN
+    SELECT RAISE(ABORT, 'onboarding: illegal state transition');
+END;
 CREATE TRIGGER onboarding_immutable_review
 BEFORE UPDATE OF envelope, digest, challenge, artifact ON onboarding_actions
 WHEN OLD.artifact IS NOT NULL
