@@ -261,7 +261,7 @@ const PROPERTIES = [
     icon: HeartPulse,
     title: 'Self-repair',
     text: 'Agents read their own status, history and summary. Refusals say exactly what was missing, and the verifier catches a confident mistake while it is still cheap. Agents recover without waking a human.',
-    claims: ['dogfood', 'selfRepair'],
+    claims: ['selfHealAB', 'dogfood', 'selfRepair'],
   },
 ];
 

@@ -54,13 +54,18 @@ export const CLAIMS = {
   },
   rollback: {
     grade: 'TESTED',
-    text: 'Agents checkpoint, restore and diff their workspace through World tools.',
-    evidence: 'https://github.com/sunholo-data/ailang-world/pull/1024',
+    text: 'Restoring a clean checkpoint undid a botched 4-file refactor in one call, for Claude Code, Codex and pi alike.',
+    evidence: `${REPO}design_docs/verification/world-self-heal-ab-2026-12-16/README.md`,
+  },
+  selfHealAB: {
+    grade: 'TESTED',
+    text: 'With checkpoint tools, agents recovered from a broken workspace with 56 to 71% fewer workspace calls than repairing by hand (one run per agent).',
+    evidence: `${REPO}design_docs/verification/world-self-heal-ab-2026-12-16/README.md`,
   },
   selfRepair: {
     grade: 'ASPIRATION',
     row: 316,
-    text: 'A measured share of failed steps that agents recover from without a human.',
+    text: 'Agents find and use recovery on their own, unprompted, measured over repeated runs.',
   },
   dogfood: {
     grade: 'ATTESTED',
@@ -98,7 +103,7 @@ export const CLAIMS = {
 export const AGENTS = [
   {name: 'Claude Code', grade: 'TESTED', via: 'MCP, ACP, plugin'},
   {name: 'Codex', grade: 'TESTED', via: 'MCP, ACP'},
-  {name: 'pi', grade: 'CLAIMED', via: 'hosts init', row: 313},
+  {name: 'pi', grade: 'TESTED', via: 'MCP adapter, hosts init', row: 313},
   {name: 'Antigravity', grade: 'CLAIMED', via: 'ACP, hosts init', row: 313},
   {name: 'Any ACP agent', grade: 'CLAIMED', via: '--acp-cmd', row: 312},
   {name: 'Any MCP client', grade: 'CLAIMED', via: '/mcp/', row: 312},
