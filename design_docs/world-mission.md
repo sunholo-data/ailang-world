@@ -1902,6 +1902,32 @@ mission in `~/.config/ailang/mission-world.env`:
 
 ## Queue (top = next; tags: [NEXT] [IN-SPRINT] [PARKED] [LANDED] [RULED OUT] [ROUTED])
 
+### HOLIDAY UNATTENDED REORDER 2026-12-16 (Mark, attended) — MAXIMISE UNBLOCKED WORK OVER CHRISTMAS
+
+**Ruling (Mark, attended 2026-12-16):** Mark will have limited availability over Christmas, so the
+queue is reordered to keep the loop landing high-value, **zero-human-gate** work continuously instead
+of stalling on attended approvals (such as row 310's approval gate before rows 311–318).
+
+**PICK IN THIS ORDER (overrides the tranche ordering below while any item here is routable):**
+
+1. **Finish the active in-flight 2026-12-15 sequence:** row **269 Phase 2a** (`S2b2`–`S2e`) → row **273 Phase 3** (`S2h`+) → **308** → **300**.
+2. **Unattended scheduler & daemon hygiene (no human gate):**
+   - **320** (`w-schedule-episode-ends-at-agent-exit`) — revoke scheduled episode session when agent exits so schedules run at full cadence.
+   - **321** (`w-daemon-claude-agents-carry-the-token`) — daemon-launched scheduled Claude agents carry the shared setup-token and fail closed if absent.
+   - **317** (`w-schedule-stall-and-delivery-hygiene`) — surface parked/downgraded schedules, keep verifier output out of diffs, profile `long_timeout_ms` + `TMPDIR` + read-only git.
+   - **296** (schedule hot-reload on `schedules.json` mtime + `[ROADMAP-GAP]` / `[DECISION]` review-brief tagging).
+   - **322** (scheduler writer-lock contention fix).
+3. **MCP App Marketplace & Confined Browser (`Row 323`, unblocked milestones first):**
+   - **323 M3** (`w-mcp-app-marketplace-and-browser-confinement.md` — Confined Chrome Browser MCP: ephemeral profile, domain allowlist, download capture into `world/app-run/v1`). Does NOT depend on row 294.
+   - **323 M4** (Signed `world/app-manifest/v1` registry, `app-run` cross-app chaining & agent-facing `app-run-read` / `app-run-list` MCP tools). Does NOT depend on row 294.
+   - **294** (`w-credential-egress-proxy.md` M1–M3) → **323 M2** (Cloud Data MCPs: BigQuery / Google Analytics over the egress proxy) — **routable immediately once Mark ratifies row 294's §7 decisions (`D-PROXY-1..4`)**; skip past while §7 remains unratified.
+4. **Unattended OS / connector depth (no human gate):**
+   - **297** (`w-world-os-assistant.md` — calm scheduled heartbeats + durable scoped state + Review Brief cards).
+   - **295** (`w-evidence-backed-approvals.md` M2+ — bind evidence into approval digest).
+   - **277** (`w-world-connectors.md`) & **290** (`w-external-harness-long-horizon.md`).
+5. **Mission-loop parity design (`310`):**
+   - Draft **310** (`w-fleet-missions-on-world` design doc + measured legacy baselines) and park **311–319** for Mark's approval on return. If Mark approves 310 earlier, 311–318 become routable immediately.
+
 ### REFILL TRANCHE 2026-12-16 (Mark, attended) — MISSION-LOOP PARITY: RUN THE FLEET'S MISSION LOOPS ON WORLD
 
 **Ruling (Mark, attended 2026-12-16):** the remaining launchd mission loops (world, stapledon,
