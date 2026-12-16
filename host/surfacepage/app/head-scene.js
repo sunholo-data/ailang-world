@@ -20,481 +20,79 @@
     scene.className = 'hc-scene';
     scene.setAttribute('aria-label', 'Branch heads');
     scene.hidden = true;
-    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div></div></div><div class="hc-repo-bands" aria-label="Projects" hidden></div><div class="hc-cylinder" aria-label="Cylinder projection" hidden><svg class="hc-cyl-svg" aria-hidden="true"></svg><div class="hc-cyl-nodes"></div><div class="hc-cyl-nav"><button type="button" class="hc-cyl-step" data-cyl-step="-1" aria-label="Rotate cylinder left">‹</button><span class="hc-cyl-focus-label"></span><button type="button" class="hc-cyl-step" data-cyl-step="1" aria-label="Rotate cylinder right">›</button></div></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
+    scene.innerHTML = '<canvas class="hc-graph" aria-hidden="true"></canvas><div class="hc-scroll"><div class="hc-space"><div class="hc-rear-layer" hidden></div></div></div><div class="hc-repo-bands" aria-label="Projects" hidden></div><div class="hc-time-axis" role="group" aria-label="Time, UTC" hidden></div><canvas class="hc-inspection" aria-hidden="true"></canvas><div class="hc-inspect-tip" aria-hidden="true" hidden></div>';
     container.append(scene);
 
     const scroll = scene.querySelector('.hc-scroll'), space = scene.querySelector('.hc-space'), canvas = scene.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const timeAxis = scene.querySelector('.hc-time-axis');
     const repoBands = scene.querySelector('.hc-repo-bands');
-    const cylinderEl = scene.querySelector('.hc-cylinder');
-    const cylSvg = cylinderEl.querySelector('.hc-cyl-svg');
-    const cylNodes = cylinderEl.querySelector('.hc-cyl-nodes');
-    const cylFocusLabel = cylinderEl.querySelector('.hc-cyl-focus-label');
     const svgNS = 'http://www.w3.org/2000/svg';
-    const svgEl = (tag, attrs = {}, text) => {
-      const node = document.createElementNS(svgNS, tag);
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v !== undefined && v !== null && v !== '') node.setAttribute(k, String(v));
-      }
-      if (text !== undefined) node.textContent = String(text);
-      return node;
-    };
     let viewMode = typeof WorldHeadCamera !== 'undefined' && WorldHeadCamera.loadViewMode ? WorldHeadCamera.loadViewMode() : 'plane';
-    let cylFocusIndex = 0, cylRoll = 0, cylTargetRoll = 0, cylAnim = 0, cylDrag = null, cylWheelAccum = 0, cylSuppressClickUntil = 0;
+    let appliedWarpKey = 'plane';
     scene.dataset.viewMode = viewMode;
 
-    function buildCylinderRings() {
-      const fallback = [
-        { z: 1.4, label: 'Now' },
-        { z: 2.3, label: '1h ago' },
-        { z: 3.8, label: '4h ago' },
-        { z: 6.2, label: 'Yesterday' },
-      ];
-      if (!layout?.time || !timeTicks?.length || !model?.TT?.length) return fallback;
-      const refMs = model.TT[layout.time.referenceIndex];
-      if (!Number.isFinite(refMs)) return fallback;
-      const rings = [{ z: 1.4, label: 'Now' }];
-      const candidates = [...timeTicks]
-        .filter(t => t.index < layout.time.referenceIndex && Number.isFinite(t.ms))
-        .sort((a, b) => b.index - a.index);
-      const formatAgo = ms => {
-        const diffMin = Math.max(1, Math.round((refMs - ms) / 60000));
-        if (diffMin < 60) return `${diffMin}m ago`;
-        const diffHr = Math.round(diffMin / 60);
-        if (diffHr < 24) return `${diffHr}h ago`;
-        const diffDay = Math.round(diffHr / 24);
-        if (diffDay === 1) return 'Yesterday';
-        return tickDate.format(new Date(ms));
+    function currentViewport() {
+      return {
+        scrollX: scroll.scrollLeft || 0,
+        scrollY: scroll.scrollTop || 0,
+        width: scroll.clientWidth || scene.clientWidth || 0,
+        height: scroll.clientHeight || scene.clientHeight || 0,
       };
-      for (const tick of candidates) {
-        if (rings.length >= 4) break;
-        const depth = layout.time.depthAt(tick.index);
-        const z = clamp(1.4 + Math.log1p(Math.max(0, depth - 1)) * 1.85, 1.9, 7.6);
-        if (rings.some(r => Math.abs(r.z - z) < 0.85)) continue;
-        rings.push({ z, label: formatAgo(tick.ms) });
-      }
-      return rings.length >= 2 ? rings : fallback;
     }
 
-    function rotateCylinderTo(targetIndex, animate = true) {
-      const n = model?.GROUPS?.length || 0;
-      if (!n) return;
-      const nextIdx = ((targetIndex % n) + n) % n;
-      cylFocusIndex = nextIdx;
-      const targetAngle = (nextIdx * 2 * Math.PI) / n;
-      const delta = WorldHeadCamera.shortestAngleDelta
-        ? WorldHeadCamera.shortestAngleDelta(cylRoll, targetAngle)
-        : ((((targetAngle - cylRoll + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
-      cylTargetRoll = cylRoll + delta;
-      cancelAnimationFrame(cylAnim);
-      cylAnim = 0;
-      syncRepoBands();
-      if (!animate || options.reduced?.() || Math.abs(delta) < 0.001) {
-        cylRoll = cylTargetRoll;
-        renderCylinder();
+    function warpPoint(x, y, vp = currentViewport()) {
+      if (viewMode !== 'cylinder' || !vp.width || !vp.height || !WorldHeadCamera.warpCurvedPlane) {
+        return { x, y, dx: 0, dy: 0, u: 0, e: 0, s: 0, scale: 1, opacity: 1, tiltDeg: 0 };
+      }
+      const w = WorldHeadCamera.warpCurvedPlane(x - vp.scrollX, y - vp.scrollY, vp.width, vp.height);
+      return { ...w, x: x + w.dx, y: y + w.dy };
+    }
+
+    function lineToWarped(targetCtx, x0, y0, x1, y1, steps = 6, move = true, vp = currentViewport()) {
+      if (viewMode !== 'cylinder') {
+        if (move) targetCtx.moveTo(x0, y0);
+        targetCtx.lineTo(x1, y1);
         return;
       }
-      const startRoll = cylRoll;
-      const t0 = performance.now(), dur = 340;
-      const step = now => {
-        const k = clamp((now - t0) / dur, 0, 1);
-        const eased = 1 - Math.pow(1 - k, 3);
-        cylRoll = startRoll + delta * eased;
-        renderCylinder();
-        if (k < 1) cylAnim = requestAnimationFrame(step);
-        else { cylAnim = 0; cylRoll = cylTargetRoll; renderCylinder(); syncRepoBands(); }
+      const p0 = warpPoint(x0, y0, vp);
+      if (move) targetCtx.moveTo(p0.x, p0.y);
+      else targetCtx.lineTo(p0.x, p0.y);
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const p = warpPoint(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, vp);
+        targetCtx.lineTo(p.x, p.y);
+      }
+    }
+
+    function cubicAt(x0, y0, cx0, cy0, cx1, cy1, x1, y1, t) {
+      const mt = 1 - t;
+      const mt2 = mt * mt, t2 = t * t;
+      return {
+        x: mt2 * mt * x0 + 3 * mt2 * t * cx0 + 3 * mt * t2 * cx1 + t2 * t * x1,
+        y: mt2 * mt * y0 + 3 * mt2 * t * cy0 + 3 * mt * t2 * cy1 + t2 * t * y1,
       };
-      cylAnim = requestAnimationFrame(step);
     }
 
-    function rotateCylinderBy(stepCount, animate = true) {
-      rotateCylinderTo(cylFocusIndex + (Number(stepCount) || 0), animate);
-    }
-
-    function renderCylinder() {
-      const active = Boolean(viewMode === 'cylinder' && model && layout && angle >= .94 && model.GROUPS?.length);
-      cylinderEl.hidden = !active;
-      scene.dataset.viewMode = viewMode;
-      if (!active) return;
-      const width = Math.max(360, scene.clientWidth || layout.width || 1100);
-      const height = Math.max(320, (scene.clientHeight || layout.height || 640) - 56);
-      const groups = model.GROUPS;
-      if (cylFocusIndex >= groups.length) {
-        cylFocusIndex = 0;
-        cylRoll = 0;
-        cylTargetRoll = 0;
-      }
-      const proj = WorldHeadCamera.cylinderProject(groups, {
-        width,
-        height,
-        focusIndex: cylFocusIndex,
-        roll: cylRoll,
-        rings: buildCylinderRings(),
-      });
-
-      cylSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      const svgFrag = document.createDocumentFragment();
-
-      // Subtle hollow vanishing circle at (cx, cy)
-      svgFrag.append(svgEl('circle', {
-        cx: proj.cx.toFixed(1),
-        cy: proj.cy.toFixed(1),
-        r: proj.vanishingRadius.toFixed(1),
-        class: 'hc-cyl-vanish',
-      }));
-
-      // Concentric circular time rings centered on (cx, cy)
-      for (const ring of proj.rings) {
-        svgFrag.append(svgEl('circle', {
-          cx: ring.cx.toFixed(1),
-          cy: ring.cy.toFixed(1),
-          r: ring.r.toFixed(1),
-          class: 'hc-cyl-ring',
-          'stroke-dasharray': ring.dashed ? '3 4' : '',
-        }));
-        if (ring.label) {
-          svgFrag.append(svgEl('text', {
-            x: (ring.cx + ring.r + 6).toFixed(1),
-            y: (ring.cy + 4).toFixed(1),
-            class: 'hc-cyl-ring-label',
-          }, ring.label));
-        }
-      }
-
-      const nodesFrag = document.createDocumentFragment();
-      const ordered = proj.orderedLanes || proj.lanes;
-
-      // Draw back/ceiling lanes first, focused 6 o'clock lane last
-      for (const laneInfo of ordered) {
-        const g = laneInfo.group;
-        const accentCol = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(g.accent || '')
-          ? g.accent
-          : (model.repoAccentOf?.(g.shared) || '#0d9488');
-        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
-
-        const laneG = svgEl('g', {
-          class: `hc-cyl-lane${laneInfo.focused ? ' is-focused' : ''}`,
-          'data-cyl-index': laneInfo.index,
-          opacity: laneInfo.opacity.toFixed(2),
-        });
-
-        // Longitudinal inner-wall ribbon polygon spanning [theta - halfW, theta + halfW] from zMin to zMax
-        const ptsAttr = laneInfo.ribbon.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-        laneG.append(svgEl('polygon', {
-          points: ptsAttr,
-          fill: accentCol,
-          'fill-opacity': laneInfo.focused ? '0.16' : laneInfo.yScore > 0.1 ? '0.12' : '0.09',
-          stroke: accentCol,
-          'stroke-width': laneInfo.focused || laneInfo.yScore > 0.85 ? '1.6' : '0.9',
-        }));
-
-        // Dashed centerline running along theta from near rim to vanishing circle
-        laneG.append(svgEl('line', {
-          x1: laneInfo.near.x.toFixed(1),
-          y1: laneInfo.near.y.toFixed(1),
-          x2: laneInfo.far.x.toFixed(1),
-          y2: laneInfo.far.y.toFixed(1),
-          stroke: accentCol,
-          'stroke-width': laneInfo.focused ? '1.2' : '1',
-          'stroke-dasharray': '4 4',
-          opacity: '0.6',
-        }));
-
-        // Rim label pill following the barrel rim
-        const deg = ((laneInfo.theta - Math.PI / 2) * 180) / Math.PI;
-        const uprightDeg = Math.abs(Math.sin(laneInfo.theta)) < 0.25 ? deg : (Math.sin(laneInfo.theta) < 0 ? 0 : deg * 0.35);
-        const rimX = laneInfo.rimLabel.x, rimY = laneInfo.rimLabel.y;
-        const labelText = repoLabel.length > 22 ? repoLabel.slice(0, 21) + '…' : repoLabel;
-        const pillW = Math.max(92, Math.min(148, labelText.length * 6.8 + 22));
-        const lblG = svgEl('g', {
-          class: 'hc-cyl-rim-label',
-          transform: `translate(${rimX.toFixed(1)},${rimY.toFixed(1)}) rotate(${uprightDeg.toFixed(1)})`,
-        });
-        lblG.append(svgEl('rect', {
-          x: (-pillW / 2).toFixed(1),
-          y: '-11',
-          width: pillW.toFixed(1),
-          height: '22',
-          rx: '11',
-          class: 'hc-cyl-rim-pill',
-          stroke: accentCol,
-          'stroke-width': laneInfo.focused || laneInfo.yScore > 0.85 ? '1.8' : '1',
-        }));
-        lblG.append(svgEl('text', {
-          x: '0',
-          y: '3.5',
-          'text-anchor': 'middle',
-          class: `hc-cyl-rim-text${laneInfo.focused ? ' is-focused' : ''}`,
-        }, labelText));
-        laneG.append(lblG);
-
-        // Gather heads belonging to this repo group (live/open first, then shared baseline)
-        const groupHeads = layout.heads
-          .filter(h => model.groupOf?.(h.lane) === g)
-          .sort((a, b) => Number(b.live) - Number(a.live) || Number(model.N[b.id]?.kind === 'open') - Number(model.N[a.id]?.kind === 'open') || a.depth - b.depth);
-        const primaryHead = groupHeads[0] || headsByLane.get(g.shared);
-
-        if (primaryHead) {
-          const shownHeads = laneInfo.focused
-            ? groupHeads.slice(0, 4)
-            : laneInfo.yScore > 0.1
-              ? groupHeads.slice(0, 2)
-              : [primaryHead];
-          const placedPts = [];
-          let prevZ = 0;
-
-          shownHeads.forEach((h, hIdx) => {
-            const n = model.N[h.id];
-            if (!n) return;
-            const rawZ = clamp(1.5 + Math.log1p(Math.max(0, (h.depth || 1) - 1)) * 1.45, 1.5, 6.6);
-            const z = prevZ ? clamp(Math.max(rawZ, prevZ + 0.9), 1.5, 7.4) : rawZ;
-            prevZ = z;
-            const pt = laneInfo.projectAtDepth(z);
-            placedPts.push({ h, n, z, pt });
-          });
-
-          // Branch connectors along the lane's inner-barrel projection
-          for (let k = 1; k < placedPts.length; k++) {
-            const a = placedPts[k - 1].pt, b = placedPts[k].pt;
-            laneG.append(svgEl('line', {
-              x1: a.x.toFixed(1),
-              y1: a.y.toFixed(1),
-              x2: b.x.toFixed(1),
-              y2: b.y.toFixed(1),
-              stroke: accentCol,
-              'stroke-width': laneInfo.focused ? '2.2' : '1.4',
-              opacity: laneInfo.focused ? '0.75' : '0.45',
-            }));
-          }
-
-          if (laneInfo.yScore <= 0.1) {
-            // Far ceiling / upper walls: tiny colored dots so the hollow center stays airy
-            for (const { pt } of placedPts) {
-              laneG.append(svgEl('circle', {
-                cx: pt.x.toFixed(1),
-                cy: pt.y.toFixed(1),
-                r: '3.2',
-                fill: accentCol,
-                opacity: '0.7',
-              }));
-            }
-          } else {
-            // Lower floor & side walls: crisp DOM episode cards
-            placedPts.forEach(({ h, n, z, pt }, hIdx) => {
-              const isOpen = n.kind === 'open';
-              const isLive = Boolean(h.live || n.open?.sessionLive);
-              const title = options.title?.(n) || n.title || n.episode || n.label || n.id;
-              const isPrimary = hIdx === 0;
-              const btn = document.createElement('button');
-              btn.type = 'button';
-              btn.className = `hc-cyl-card${laneInfo.focused ? ' is-focused' : ' is-wall'}${isPrimary ? ' is-primary' : ' is-depth'}${isLive ? ' is-live' : ''}`;
-              btn.dataset.cylIndex = String(laneInfo.index);
-              btn.dataset.cylState = String(h.id);
-              btn.dataset.cylFocused = laneInfo.focused ? '1' : '0';
-              const zIdx = Math.round(500 + laneInfo.yScore * 300 - z * 25 + (laneInfo.focused ? 400 : 0));
-              btn.style.transform = `translate3d(${pt.x.toFixed(1)}px,${pt.y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${pt.tiltDeg.toFixed(1)}deg) scale(${pt.scale.toFixed(3)})`;
-              btn.style.opacity = pt.opacity.toFixed(2);
-              btn.style.zIndex = String(zIdx);
-              btn.style.setProperty('--hc-repo-accent', accentCol);
-
-              const headSpan = document.createElement('span');
-              headSpan.className = 'hc-cyl-card-head';
-              const dot = document.createElement('span');
-              dot.className = 'hc-repo-dot';
-              dot.setAttribute('aria-hidden', 'true');
-              const repoSpan = document.createElement('span');
-              repoSpan.className = 'hc-cyl-repo';
-              repoSpan.textContent = repoLabel;
-              headSpan.append(dot, repoSpan);
-              if (isLive) {
-                const pill = document.createElement('span');
-                pill.className = 'hc-pill is-live';
-                pill.textContent = 'Live';
-                headSpan.append(pill);
-              } else if (isOpen) {
-                const seal = document.createElement('span');
-                seal.className = 'hc-world-seal';
-                seal.title = 'World episode';
-                seal.textContent = 'λ';
-                headSpan.append(seal);
-              }
-              btn.append(headSpan);
-
-              const titleSpan = document.createElement('span');
-              titleSpan.className = 'hc-cyl-title';
-              titleSpan.textContent = String(title);
-              btn.append(titleSpan);
-
-              if (n.rel) {
-                const relSpan = document.createElement('span');
-                relSpan.className = 'hc-cyl-rel';
-                relSpan.textContent = shortAge(n.rel);
-                btn.append(relSpan);
-              }
-              nodesFrag.append(btn);
-            });
-          }
-        }
-
-        svgFrag.append(laneG);
-      }
-
-      // Top-right radial ring compass
-      const rx = width - 52, ry = 48, rr = 26;
-      const compassG = svgEl('g', { class: 'hc-cyl-compass', 'aria-label': 'Cylinder compass' });
-      compassG.append(svgEl('circle', {
-        cx: rx.toFixed(1),
-        cy: ry.toFixed(1),
-        r: rr,
-        class: 'hc-cyl-compass-ring',
-      }));
-      // 6 o'clock active floor marker tick
-      compassG.append(svgEl('line', {
-        x1: rx.toFixed(1),
-        y1: (ry + rr - 2).toFixed(1),
-        x2: rx.toFixed(1),
-        y2: (ry + rr + 4).toFixed(1),
-        class: 'hc-cyl-compass-tick',
-      }));
-      for (const laneInfo of proj.lanes) {
-        const g = laneInfo.group;
-        const accentCol = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(g.accent || '')
-          ? g.accent
-          : (model.repoAccentOf?.(g.shared) || '#0d9488');
-        const repoLabel = model.laneTitle?.(g.shared) || model.LANES?.[g.shared]?.name || g.id || 'shared';
-        const dx = rx + (rr - 6.5) * Math.cos(laneInfo.theta);
-        const dy = ry + (rr - 6.5) * Math.sin(laneInfo.theta);
-        const dot = svgEl('circle', {
-          cx: dx.toFixed(1),
-          cy: dy.toFixed(1),
-          r: laneInfo.focused ? '4.8' : '3',
-          fill: accentCol,
-          class: `hc-cyl-compass-dot${laneInfo.focused ? ' is-active' : ''}`,
-          'data-cyl-index': laneInfo.index,
-        });
-        dot.append(svgEl('title', {}, repoLabel));
-        compassG.append(dot);
-      }
-      svgFrag.append(compassG);
-
-      cylSvg.replaceChildren(svgFrag);
-      cylNodes.replaceChildren(nodesFrag);
-
-      const focusedGroup = groups[cylFocusIndex];
-      const focusedName = focusedGroup ? (model.laneTitle?.(focusedGroup.shared) || focusedGroup.id || 'shared') : '';
-      cylFocusLabel.textContent = `${focusedName} (${cylFocusIndex + 1}/${groups.length})`;
-    }
-
-    cylinderEl.addEventListener('click', event => {
-      if (performance.now() < cylSuppressClickUntil) return;
-      const stepBtn = event.target.closest('[data-cyl-step]');
-      if (stepBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        rotateCylinderBy(Number(stepBtn.dataset.cylStep || 0), true);
+    function bezierWarped(targetCtx, x0, y0, cx0, cy0, cx1, cy1, x1, y1, steps = 8, vp = currentViewport()) {
+      if (viewMode !== 'cylinder') {
+        targetCtx.moveTo(x0, y0);
+        targetCtx.bezierCurveTo(cx0, cy0, cx1, cy1, x1, y1);
         return;
       }
-      const card = event.target.closest('.hc-cyl-card[data-cyl-index]');
-      if (card) {
-        event.preventDefault();
-        event.stopPropagation();
-        const idx = Number(card.dataset.cylIndex);
-        const id = card.dataset.cylState;
-        if (card.dataset.cylFocused === '1' && id && model?.N?.[id]) {
-          options.open?.(id);
-        } else if (Number.isFinite(idx)) {
-          rotateCylinderTo(idx, true);
-        }
-        return;
+      for (let i = 0; i <= steps; i++) {
+        const raw = cubicAt(x0, y0, cx0, cy0, cx1, cy1, x1, y1, i / steps);
+        const p = warpPoint(raw.x, raw.y, vp);
+        if (i === 0) targetCtx.moveTo(p.x, p.y);
+        else targetCtx.lineTo(p.x, p.y);
       }
-      const cylTarget = event.target.closest('[data-cyl-index]');
-      if (cylTarget) {
-        event.preventDefault();
-        event.stopPropagation();
-        const idx = Number(cylTarget.dataset.cylIndex);
-        if (Number.isFinite(idx)) rotateCylinderTo(idx, true);
-      }
-    });
-
-    cylinderEl.addEventListener('pointerdown', event => {
-      if (viewMode !== 'cylinder' || event.button !== 0 || event.target.closest('button, .hc-cyl-compass-dot')) return;
-      cylDrag = { pid: event.pointerId, startX: event.clientX, lastX: event.clientX, moved: false };
-      try { cylinderEl.setPointerCapture(event.pointerId); } catch (_) {}
-    });
-    cylinderEl.addEventListener('pointermove', event => {
-      if (!cylDrag || event.pointerId !== cylDrag.pid) return;
-      const totalDx = event.clientX - cylDrag.startX;
-      if (!cylDrag.moved && Math.abs(totalDx) < 6) return;
-      cylDrag.moved = true;
-      const dx = event.clientX - cylDrag.lastX;
-      cylDrag.lastX = event.clientX;
-      cancelAnimationFrame(cylAnim);
-      cylAnim = 0;
-      cylRoll -= dx * 0.006;
-      cylTargetRoll = cylRoll;
-      const n = model?.GROUPS?.length || 0;
-      if (n) {
-        const idx = Math.round((cylRoll / (2 * Math.PI)) * n);
-        const nextFocus = ((idx % n) + n) % n;
-        if (nextFocus !== cylFocusIndex) {
-          cylFocusIndex = nextFocus;
-          syncRepoBands();
-        }
-      }
-      renderCylinder();
-    });
-    const finishCylDrag = event => {
-      if (!cylDrag || event.pointerId !== cylDrag.pid) return;
-      const wasMoved = cylDrag.moved;
-      cylDrag = null;
-      if (wasMoved) {
-        cylSuppressClickUntil = performance.now() + 250;
-        rotateCylinderTo(cylFocusIndex, true);
-      }
-    };
-    cylinderEl.addEventListener('pointerup', finishCylDrag);
-    cylinderEl.addEventListener('pointercancel', finishCylDrag);
-    cylinderEl.addEventListener('wheel', event => {
-      if (viewMode !== 'cylinder') return;
-      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : (event.shiftKey ? event.deltaY : 0);
-      if (!delta) return;
-      event.preventDefault();
-      event.stopPropagation();
-      cylWheelAccum += delta;
-      if (Math.abs(cylWheelAccum) >= 55) {
-        const dir = Math.sign(cylWheelAccum);
-        cylWheelAccum = 0;
-        rotateCylinderBy(dir, true);
-      }
-    }, { passive: false });
-
-    const onCylKeydown = event => {
-      if (viewMode !== 'cylinder' || scene.hidden || cylinderEl.hidden || angle < .94) return;
-      if (event.ctrlKey || event.altKey || event.metaKey) return;
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], dialog')) return;
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        event.stopPropagation();
-        rotateCylinderBy(-1, true);
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        event.stopPropagation();
-        rotateCylinderBy(1, true);
-      }
-    };
-    window.addEventListener('keydown', onCylKeydown, true);
+    }
 
     repoBands.addEventListener('click', event => {
       const btn = event.target.closest('.hc-repo-band[data-repo-head]');
       if (!btn) return;
       event.preventDefault();
       event.stopPropagation();
-      const idx = Number(btn.dataset.repoIndex);
-      if (viewMode === 'cylinder' && Number.isFinite(idx)) {
-        rotateCylinderTo(idx, true);
-        return;
-      }
       const headID = btn.dataset.repoHead;
       if (headID && model?.N?.[headID]) {
         options.select?.(headID);
@@ -574,8 +172,9 @@
       polygon.setAttribute('points', points.map(([x,y]) => x + ',' + y).join(' '));
     }
 
-    function projectFace(entry, point, width, height, {displayed = {width,height}, yaw = 0, pane = false} = {}) {
+    function projectFace(entry, point, width, height, {displayed = {width,height}, yaw = 0, pane = false, baseOpacity = null} = {}) {
       const {el, sides} = entry;
+      entry.lastPose = {point, width, height, displayed, yaw, pane, baseOpacity};
       const scaleX = displayed.width / width, scaleY = displayed.height / height;
       const rawLift = !pane && entry.elevation?.liftPx ? entry.elevation.liftPx : 0;
       const liftProgress = clamp((angle - .5) / .5, 0, 1);
@@ -588,7 +187,17 @@
       entry.block = block;
       el.style.width = width + 'px';
       el.style.height = height + 'px';
-      el.style.transform = `translate3d(${renderPoint.x}px,${renderPoint.y}px,0) translate(-50%,-50%) perspective(800px) rotateY(${yaw}deg) scale(${scaleX}, ${scaleY})`;
+      if (viewMode === 'cylinder') {
+        const w = warpPoint(renderPoint.x, renderPoint.y);
+        const totalYaw = yaw + w.tiltDeg;
+        const effScaleX = scaleX * w.scale, effScaleY = scaleY * w.scale;
+        el.style.transform = `translate3d(${w.x}px,${w.y}px,0) translate(-50%,-50%) perspective(1200px) rotateY(${totalYaw}deg) scale(${effScaleX}, ${effScaleY})`;
+        if (baseOpacity !== null) el.style.opacity = String(baseOpacity * w.opacity);
+        else el.style.opacity = w.opacity < .999 ? w.opacity.toFixed(3) : '';
+      } else {
+        el.style.transform = `translate3d(${renderPoint.x}px,${renderPoint.y}px,0) translate(-50%,-50%) perspective(800px) rotateY(${yaw}deg) scale(${scaleX}, ${scaleY})`;
+        el.style.opacity = baseOpacity !== null ? String(baseOpacity) : '';
+      }
       // A pane can be elevated above the street. Its true camera depth,
       // independent of the projected y or focus, determines what it occludes.
       const depth = renderPoint.depth > 0 ? renderPoint.depth : block?.depth;
@@ -596,6 +205,23 @@
       el.classList.toggle('hc-lit-cheek', Boolean(block?.side && renderPoint.x > layout.ground.vx));
       placePlane(sides[0], block?.top, left, top, scaleX, scaleY);
       placePlane(sides[1], block?.side, left, top, scaleX, scaleY);
+    }
+
+    function syncWarpedDOM() {
+      if (!model || !layout) return;
+      for (const entry of cards.values()) {
+        if (!entry.lastPose) continue;
+        const p = entry.lastPose;
+        projectFace(entry, p.point, p.width, p.height, {displayed: p.displayed, yaw: p.yaw, pane: p.pane, baseOpacity: p.baseOpacity});
+      }
+      for (const entry of rearLinks.values()) {
+        if (entry.paths) {
+          if (entry.miniArgs) placeMiniature(entry, entry.miniArgs.point, entry.miniArgs.width, entry.miniArgs.height);
+        } else if (entry.lastPose) {
+          const p = entry.lastPose;
+          projectFace(entry, p.point, p.width, p.height, {displayed: p.displayed, yaw: p.yaw, pane: p.pane, baseOpacity: p.baseOpacity});
+        }
+      }
     }
 
     function cameraTravel(a, b, from, to, t) {
@@ -843,9 +469,11 @@
 
     function drawGlyph(node, point, alpha, colors) {
       const {colour, hollow, round, polygon, merge} = glyphInfo(node);
-      const size = 2 + 7 * clamp(point.scale ?? 1, 0, 1);
-      const x = point.x - size / 2, y = point.y - size / 2;
-      ctx.globalAlpha = alpha;
+      const w = viewMode === 'cylinder' ? warpPoint(point.x, point.y) : null;
+      const px = w ? w.x : point.x, py = w ? w.y : point.y;
+      const size = (2 + 7 * clamp(point.scale ?? 1, 0, 1)) * (w ? w.scale : 1);
+      const x = px - size / 2, y = py - size / 2;
+      ctx.globalAlpha = alpha * (w ? w.opacity : 1);
       if (merge) {
         ctx.save();
         ctx.translate(x, y);
@@ -864,7 +492,7 @@
         ctx.moveTo(x + size * polygon[0], y + size * polygon[1]);
         for (let i = 2; i < polygon.length; i += 2) ctx.lineTo(x + size * polygon[i], y + size * polygon[i + 1]);
         ctx.closePath();
-      } else if (round) ctx.arc(point.x, point.y, size / 2, 0, Math.PI * 2);
+      } else if (round) ctx.arc(px, py, size / 2, 0, Math.PI * 2);
       else ctx.rect(x, y, size, size);
       if (hollow) ctx.stroke();
       else ctx.fill();
@@ -887,13 +515,25 @@
     }
 
     function placeMiniature(entry, point, width, height) {
+      entry.miniArgs = {point, width, height};
       const ground = layout.ground;
       const block = WorldHeadCamera.block(ground, point, width, height, point.blockDepth ?? ground.paneDepth);
-      const outline = vertices => vertices ? 'M' + vertices.map(p => p.x + ',' + p.y).join('L') + 'Z' : '';
+      const vp = viewMode === 'cylinder' ? currentViewport() : null;
+      const outline = vertices => {
+        if (!vertices) return '';
+        const pts = vp ? vertices.map(p => warpPoint(p.x, p.y, vp)) : vertices;
+        return 'M' + pts.map(p => p.x + ',' + p.y).join('L') + 'Z';
+      };
       entry.paths[0].setAttribute('d', outline(block.side) + outline(block.top));
       entry.paths[1].setAttribute('d', outline(block.front));
       // Narrow the ink as well as the faces near the vanishing point.
       entry.el.style.strokeWidth = Math.min(.85, height * .10) + 'px';
+      if (vp) {
+        const w = warpPoint(point.x, point.y, vp);
+        entry.el.style.opacity = w.opacity < .999 ? w.opacity.toFixed(3) : '';
+      } else {
+        entry.el.style.opacity = '';
+      }
     }
 
     function syncRearLinks() {
@@ -968,14 +608,20 @@
     function drawPane(node, point, head, alpha, theme) {
       const {width,height} = paneSize(head, point);
       const x = point.x - width / 2, y = point.y - height / 2;
-      ctx.globalAlpha = alpha;
+      const vp = viewMode === 'cylinder' ? currentViewport() : null;
+      const wCenter = vp ? warpPoint(point.x, point.y, vp) : null;
+      ctx.globalAlpha = alpha * (wCenter ? wCenter.opacity : 1);
       const laneColor = accent(model.LANES[node.lane]);
       ctx.strokeStyle = colorsForPane(theme.edge, laneColor, 40);
       ctx.lineWidth = Math.min(1, height * .10);
       const block = blockAt(point, width, height, true);
       const path = (vertices, fill) => {
         ctx.beginPath();
-        vertices.forEach(({x, y}, index) => index ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+        vertices.forEach((v, index) => {
+          const p = vp ? warpPoint(v.x, v.y, vp) : v;
+          if (index) ctx.lineTo(p.x, p.y);
+          else ctx.moveTo(p.x, p.y);
+        });
         ctx.closePath();
         ctx.fillStyle = fill;
         ctx.fill();
@@ -1005,7 +651,8 @@
         paneTitles.set(key, visible);
       }
       ctx.fillStyle = theme.text;
-      ctx.fillText(visible, x + 8, point.y + .5);
+      const textPt = vp ? warpPoint(x + 8, point.y + .5, vp) : {x: x + 8, y: point.y + .5};
+      ctx.fillText(visible, textPt.x, textPt.y);
     }
 
     function drawGround(left, right, top, bottom, opacity, ink) {
@@ -1015,6 +662,7 @@
       if (bottom <= horizon || eye <= 0) return;
       const project = (x, z) => WorldHeadCamera.project(ground, x, 0, z);
       const near = eye / (bottom - horizon);
+      const vp = currentViewport();
 
       // Render a visible shaded runway/rail strip under EVERY repo's shared track
       // so sibling projects read as first-class main threads, not just the center repo.
@@ -1041,26 +689,23 @@
         fade.addColorStop(1, runway.accent);
         ctx.fillStyle = ctx.strokeStyle = fade;
         ctx.beginPath();
-        ctx.moveTo(vx, horizon);
-        ctx.lineTo(leftCurb.x, leftCurb.y);
-        ctx.lineTo(rightCurb.x, rightCurb.y);
+        lineToWarped(ctx, vx, horizon, leftCurb.x, leftCurb.y, 6, true, vp);
+        lineToWarped(ctx, leftCurb.x, leftCurb.y, rightCurb.x, rightCurb.y, 6, false, vp);
+        lineToWarped(ctx, rightCurb.x, rightCurb.y, vx, horizon, 6, false, vp);
         ctx.closePath();
         ctx.globalAlpha = opacity * .14;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.moveTo(vx, horizon);
-        ctx.lineTo(leftCurb.x, leftCurb.y);
-        ctx.moveTo(vx, horizon);
-        ctx.lineTo(rightCurb.x, rightCurb.y);
+        lineToWarped(ctx, vx, horizon, leftCurb.x, leftCurb.y, 6, true, vp);
+        lineToWarped(ctx, vx, horizon, rightCurb.x, rightCurb.y, 6, true, vp);
         ctx.globalAlpha = opacity * .68;
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
         ctx.beginPath();
         ctx.setLineDash([4, 6]);
-        ctx.moveTo(vx, horizon);
-        ctx.lineTo(centerNear.x, centerNear.y);
+        lineToWarped(ctx, vx, horizon, centerNear.x, centerNear.y, 6, true, vp);
         ctx.globalAlpha = opacity * .24;
         ctx.lineWidth = 1;
         ctx.stroke();
@@ -1079,8 +724,7 @@
         for (let i = 1; i <= 3; i++) {
           const x = side * (street / 2 + i * pitch);
           const a = project(x, near);
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(vx, horizon);
+          lineToWarped(ctx, a.x, a.y, vx, horizon, 6, true, vp);
         }
       }
       ctx.stroke();
@@ -1091,11 +735,11 @@
       ctx.strokeStyle = ink;
       ctx.globalAlpha = opacity * .38;
       ctx.beginPath();
+      const tickSteps = viewMode === 'cylinder' ? 12 : 1;
       for (const tick of timeTicks) {
         const y = offset ? layout.time.groundYAt(tick.index, offset) : tick.y;
         if (y < top || y > bottom) continue;
-        ctx.moveTo(left, y);
-        ctx.lineTo(right, y);
+        lineToWarped(ctx, left, y, right, y, tickSteps, true, vp);
       }
       ctx.stroke();
     }
@@ -1110,6 +754,8 @@
       const lift = entry?.lift || 0;
       const level = entry?.elevation?.level || 'ground';
       const project = (x, depth) => WorldHeadCamera.project(ground, x, 0, depth);
+      const vp = viewMode === 'cylinder' ? currentViewport() : null;
+      const wp = p => vp ? warpPoint(p.x, p.y, vp) : p;
       const worldX = (point.x - ground.vx) * z;
       const left = worldX - width * z / 2, right = worldX + width * z / 2;
       // Parallel light above the left foreground casts every shadow to the
@@ -1118,7 +764,7 @@
       const roofElevation = ground.streetY - ground.horizon - (liftedY - height/2 - ground.horizon) * z;
       const dx = roofElevation * .35, dz = roofElevation * .5 / ground.focal;
       const outline = [floor[0], floor[1], project(right + dx, z + dz),
-        project(right + dx, back + dz), project(left + dx, back + dz), floor[3]];
+        project(right + dx, back + dz), project(left + dx, back + dz), floor[3]].map(wp);
       ctx.fillStyle = colors.shadow;
       ctx.globalAlpha = (level === 'high' ? .20 : level === 'low' ? .15 : .12) * opacity;
       ctx.beginPath();
@@ -1130,9 +776,10 @@
       // Elevated cards cast a grounded drop shadow on their lane footprint and,
       // for high-lift (working / blocked) episodes, a vertical tether/stem to the ground anchor.
       if (lift > 0.5) {
-        const foot = project(worldX, z);
+        const foot = wp(project(worldX, z));
         if (level === 'high') {
-          const cardBottomY = liftedY + height / 2;
+          const wCard = vp ? warpPoint(point.x, liftedY, vp) : {x: point.x, y: liftedY, scale: 1};
+          const cardBottomY = wCard.y + (height * wCard.scale) / 2;
           const tetherColor = entry.isBlocked ? '#e73c17' : (entry.accent || colors.edge);
           if (foot.y > cardBottomY + 2) {
             ctx.save();
@@ -1141,7 +788,7 @@
             ctx.globalAlpha = opacity * .72;
             ctx.setLineDash([3, 3]);
             ctx.beginPath();
-            ctx.moveTo(point.x, cardBottomY);
+            ctx.moveTo(wCard.x, cardBottomY);
             ctx.lineTo(foot.x, foot.y);
             ctx.stroke();
             ctx.setLineDash([]);
@@ -1169,14 +816,15 @@
       }
 
       if (picked?.lane !== head.lane) return;
-      let preceding = project(worldX, z);
+      let preceding = wp(project(worldX, z));
       ctx.strokeStyle = colors.edge;
       ctx.lineWidth = 1;
       for (const id of trail) {
         const p = points.get(id);
         if (!(p.depth > 0)) continue;
         // A mark sits on the ground immediately below the actual state.
-        const foot = project((p.x - ground.vx) * p.depth, p.depth);
+        const rawFoot = project((p.x - ground.vx) * p.depth, p.depth);
+        const foot = wp(rawFoot);
         if (id !== picked.id && preceding.y - foot.y < 12) continue;
         ctx.globalAlpha = opacity * .28;
         ctx.beginPath();
@@ -1238,6 +886,7 @@
         ink.stroke();
       };
       const endpoints = [];
+      const vp = {scrollX: x, scrollY: y, width, height};
       ink.lineJoin = ink.lineCap = 'round';
       for (const {from, to} of edges) {
         const a = points.get(from), b = points.get(to);
@@ -1248,10 +897,11 @@
         const dx = target.x - origin.x, dy = target.y - origin.y;
         const horizontal = Math.abs(dx) >= Math.abs(dy) * .45;
         const cx = horizontal ? dx * .33 : 0, cy = horizontal ? 0 : dy * .37;
+        const wOrigin = viewMode === 'cylinder' ? warpPoint(origin.x, origin.y, vp) : origin;
+        const wTarget = viewMode === 'cylinder' ? warpPoint(target.x, target.y, vp) : target;
         if (Math.hypot(dx, dy) > 5) {
           ink.beginPath();
-          ink.moveTo(origin.x, origin.y);
-          ink.bezierCurveTo(origin.x + cx, origin.y + cy, target.x - cx, target.y - cy, target.x, target.y);
+          bezierWarped(ink, origin.x, origin.y, origin.x + cx, origin.y + cy, target.x - cx, target.y - cy, target.x, target.y, 8, vp);
           ink.setLineDash([]);
           ink.strokeStyle = colors.halo;
           ink.lineWidth = 5;
@@ -1261,15 +911,24 @@
           ink.lineWidth = 2;
           ink.stroke();
           ink.setLineDash([]);
-          const mid = {x:(origin.x + target.x) / 2, y:(origin.y + target.y) / 2};
-          const dir = Math.atan2(dy, dx);
+          let mid, dir;
+          if (viewMode === 'cylinder') {
+            const pBefore = warpPoint(...Object.values(cubicAt(origin.x, origin.y, origin.x + cx, origin.y + cy, target.x - cx, target.y - cy, target.x, target.y, 0.46)), vp);
+            const pMid = warpPoint(...Object.values(cubicAt(origin.x, origin.y, origin.x + cx, origin.y + cy, target.x - cx, target.y - cy, target.x, target.y, 0.5)), vp);
+            const pAfter = warpPoint(...Object.values(cubicAt(origin.x, origin.y, origin.x + cx, origin.y + cy, target.x - cx, target.y - cy, target.x, target.y, 0.54)), vp);
+            mid = pMid;
+            dir = Math.atan2(pAfter.y - pBefore.y, pAfter.x - pBefore.x);
+          } else {
+            mid = {x:(origin.x + target.x) / 2, y:(origin.y + target.y) / 2};
+            dir = Math.atan2(dy, dx);
+          }
           ink.beginPath();
           ink.moveTo(mid.x - 5 * Math.cos(dir - .55), mid.y - 5 * Math.sin(dir - .55));
           ink.lineTo(mid.x, mid.y);
           ink.lineTo(mid.x - 5 * Math.cos(dir + .55), mid.y - 5 * Math.sin(dir + .55));
           ink.stroke();
         }
-        endpoints.push([origin, color, from === active ? 3.3 : 2.6], [target, color, to === active ? 3.3 : 2.6]);
+        endpoints.push([wOrigin, color, from === active ? 3.3 : 2.6], [wTarget, color, to === active ? 3.3 : 2.6]);
       }
       for (const args of endpoints) mark(...args);
     }
@@ -1291,6 +950,11 @@
         pixelRatio = dpr;
       }
       const x = scroll.scrollLeft, y = scroll.scrollTop;
+      const warpKey = viewMode === 'cylinder' ? `${x}|${y}|${width}|${height}` : 'plane';
+      if (warpKey !== appliedWarpKey) {
+        syncWarpedDOM();
+        appliedWarpKey = warpKey;
+      }
       timeAxis.style.transform = 'translateY(' + (-y) + 'px)';
       ctx.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
       ctx.clearRect(x, y, width, height);
@@ -1298,7 +962,8 @@
       const active = inspected();
       const focus = model.N[active];
       const related = neighborhood.get(active);
-      const visible = (a, margin = 0) => a.x >= x - margin && a.y >= y - margin && a.x <= x + width + margin && a.y <= y + height + margin;
+      const vExtra = viewMode === 'cylinder' ? 120 : 0;
+      const visible = (a, margin = 0) => a.x >= x - margin && a.y >= y - margin - vExtra && a.x <= x + width + margin && a.y <= y + height + margin + vExtra;
       const pointOpacity = .78 + angle * .22;
       const paneOpacity = clamp((angle - .46) * 2.1, 0, 1);
       const contains = id => id === active || related?.has(id);
@@ -1312,10 +977,11 @@
           if (visible(point, head.width)) drawFootprint(head, point, histories.get(head.lane), picked, groundOpacity, colors);
         }
       }
+      const vp = {scrollX: x, scrollY: y, width, height};
       for (const {from, to} of layout.edges) {
         const a = points.get(from), b = points.get(to);
-        if (!a || !b || Math.max(a.x, b.x) < x - 48 || Math.max(a.y, b.y) < y - 48 ||
-            Math.min(a.x, b.x) > x + width + 48 || Math.min(a.y, b.y) > y + height + 48) continue;
+        if (!a || !b || Math.max(a.x, b.x) < x - 48 || Math.max(a.y, b.y) < y - 48 - vExtra ||
+            Math.min(a.x, b.x) > x + width + 48 || Math.min(a.y, b.y) > y + height + 48 + vExtra) continue;
         const parent = model.N[from], child = model.N[to];
         if (from === active || to === active) continue;
         const sameLane = parent.lane === child.lane;
@@ -1331,8 +997,7 @@
         ctx.strokeStyle = sameLane ? colors.edge : glyphInfo(child.kind === 'shared' ? parent : child).colour;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.bezierCurveTo(a.x + reach * sign, a.y, b.x - reach * sign, b.y, b.x, b.y);
+        bezierWarped(ctx, a.x, a.y, a.x + reach * sign, a.y, b.x - reach * sign, b.y, b.x, b.y, 8, vp);
         ctx.stroke();
 
       }
@@ -1364,7 +1029,12 @@
       const focus = active || (points.has(selected) ? selected : layout?.time.stop);
       const origin = lineage.link(focus) ? lineage.origin : focus;
       const point = inspectable && layout?.time.stop && points.get(origin);
-      lineage.update(model, layout, point ? origin : '', point ? shape(origin, point) : null);
+      let originShape = point ? shape(origin, point) : null;
+      if (originShape && viewMode === 'cylinder') {
+        const w = warpPoint(originShape.x, originShape.y);
+        originShape = {x: w.x, y: w.y, rx: originShape.rx * w.scale, ry: originShape.ry * w.scale};
+      }
+      lineage.update(model, layout, point ? origin : '', originShape);
       const key = [active, selected, inspectable].join('|');
       if (paintedSelection === key) return;
       paintedSelection = key;
@@ -1451,9 +1121,7 @@
         const groupHeads = layout.heads.filter(h => model.groupOf?.(h.lane) === g);
         const liveCount = groupHeads.filter(h => Boolean(h.live || model.N[h.id]?.open?.sessionLive)).length;
         const openCount = groupHeads.filter(h => model.N[h.id]?.kind === 'open' && model.N[h.id]?.open?.state !== 'ended').length;
-        const active = viewMode === 'cylinder'
-          ? idx === cylFocusIndex
-          : (layout.ground?.centerLane === g.shared || selectedGroup === g);
+        const active = layout.ground?.centerLane === g.shared || selectedGroup === g;
         items.push({
           index: idx,
           id: g.id || g.shared,
@@ -1574,13 +1242,13 @@
         const t = travel.progress;
         for (const {entry, head, old, end, from, to} of travel.departures) {
           const pose = cameraTravel(old, end, from, to, t);
-          entry.el.style.opacity = String(1 - t);
-          projectFace(entry, pose.point, head.width, head.height, {displayed:pose.size, yaw});
+          projectFace(entry, pose.point, head.width, head.height, {displayed:pose.size, yaw, baseOpacity:1 - t});
         }
       }
+      const vpNow = currentViewport();
+      appliedWarpKey = viewMode === 'cylinder' ? `${vpNow.scrollX}|${vpNow.scrollY}|${vpNow.width}|${vpNow.height}` : 'plane';
       updateSelection();
       syncRepoBands();
-      renderCylinder();
       if (inspectable && !preview.element.hidden) showPreview();
       // Project the grid and the DOM faces from the same camera frame.
       if (traveling) {
@@ -1743,17 +1411,20 @@
     function setViewMode(mode) {
       viewMode = mode === 'cylinder' ? 'cylinder' : 'plane';
       scene.dataset.viewMode = viewMode;
-      renderCylinder();
-      syncRepoBands();
-      if (viewMode === 'plane') repaint();
+      if (model && layout) {
+        syncWarpedDOM();
+        const vp = currentViewport();
+        appliedWarpKey = viewMode === 'cylinder' ? `${vp.scrollX}|${vp.scrollY}|${vp.width}|${vp.height}` : 'plane';
+        updateSelection();
+        syncRepoBands();
+        repaint();
+      }
     }
     function getViewMode() {
       return viewMode;
     }
-    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, setViewMode, getViewMode, rotateCylinderTo, rotateCylinderBy, destroy() {
+    return {render, element:scene, startTravel, center, frameNode, grabPan, pan, focus: focusHead, setViewMode, getViewMode, destroy() {
       if (frame) cancelAnimationFrame(frame);
-      if (cylAnim) cancelAnimationFrame(cylAnim);
-      window.removeEventListener('keydown', onCylKeydown, true);
       preview.destroy();
       resize.disconnect();
       appearance.disconnect();

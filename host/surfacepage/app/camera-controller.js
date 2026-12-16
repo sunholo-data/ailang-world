@@ -14,7 +14,7 @@
     let scopeStop = '', pinnedStop = '', history = [], flight, travelFrame = 0;
     const laneStates = new Map();
     WorldHeadGroundInput.create(scene.element, {
-      view:() => angle === 1 && destination === 1 && !space.hidden && !space.inert && layout && scene.getViewMode?.() !== 'cylinder' ?
+      view:() => angle === 1 && destination === 1 && !space.hidden && !space.inert && layout ?
         {layout, stops:hooks.stops()} : null,
       seek:(id, lane) => seek(id, lane, true),
       shift:count => shiftLane(count, {dragging:true}),
@@ -136,10 +136,6 @@
       animateTo(next, center?.id, {focusOnFace:Boolean(focus), fast});
     }
     function shiftLane(count, motion) {
-      if (scene.getViewMode?.() === 'cylinder') {
-        scene.rotateCylinderBy?.(count, true);
-        return;
-      }
       const target = neighbor(count, motion.dragging ? layout : scope);
       if (target) selectLane(target, {focusOnFace:true, ...motion});
       return target;
