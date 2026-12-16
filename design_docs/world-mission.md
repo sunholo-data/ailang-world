@@ -1986,6 +1986,18 @@ message-plane send and ack, harness tickets, and cross-repo work (stapledon publ
   about 1/day against 8). Exit: the launcher ends the episode (revokes the session, which triggers
   the scheduler's finish and delivery) within one tick of the agent process exiting, whatever its
   exit code, and a test kills the agent early and watches the next scheduled fire happen on time.
+- (0b) `[NEXT — hygiene, ahead of 311; may run before 310]` **321 · `w-claude-agent-own-credential`** · The
+  daemon's launchd job passes only `PATH`, so a `claude` agent launched by the scheduler gets no
+  `CLAUDE_CODE_OAUTH_TOKEN` (`host/childenv` forwards it only if it is set) and falls back to Mark's
+  **personal interactive login** (keychain or `~/.claude/.credentials.json`). A refresh there rotates
+  the refresh token his sessions share, which has cost the fleet days of outages (2026-09-06, 10-07;
+  very likely 12-16). Required: (a) a scheduled or daemon-launched `claude` agent **refuses to start**
+  unless World holds its own credential: a `claude setup-token` that only World uses, kept in World's
+  secret store and passed as `CLAUDE_CODE_OAUTH_TOKEN`; (b) the agent's `CLAUDE_CONFIG_DIR` is
+  per-episode, so the agent never reads or writes `~/.claude`; (c) a test fails if any launch path can
+  reach the personal login. Mark mints the token (attended). Exit: with no World token, a claude
+  schedule fails closed with a named error; with one, an episode runs and `~/.claude/.credentials.json`
+  plus the keychain item are byte-identical before and after.
 - (10) `[PARKED until 311–318 land]` **319 · Cutover: `w-fleet-missions-on-world`** · Move stapledon, triage
   and fleet, then the World mission last (it hosts itself), onto World schedules. Run at least three
   shadow iterations per loop, compare them with the legacy slot verdicts, then drop the launchd kill
@@ -6611,3 +6623,4 @@ attended: Mark + World coordinator) — record on issue #1; advisory-quorum ledg
 318. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-mission-continuity-cross-repo** · clause-5 (MET) · **MISSION STATE ACROSS EPISODES (LOG, HEARTBEAT, SLOT VERDICTS, LEDGER EDITS), CROSS-REPO EPISODES (STAPLEDON + PACKAGES + PUBLISH), RIG ADMISSION FOR GPU/GUI GATES.**
 319. **[PARKED until 311–318 land; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] cutover:w-fleet-missions-on-world** · clause-5 (MET) · **MOVE STAPLEDON, TRIAGE, FLEET, THEN THE WORLD MISSION ONTO WORLD SCHEDULES: SHADOW ≥3 ITERATIONS EACH, COMPARE WITH LEGACY SLOT VERDICTS, THEN KILL-SWITCH LAUNCHD.**
 320. **[NEXT — hygiene, first in the 2026-12-16 tranche; filed attended 2026-12-16; scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-episode-ends-at-agent-exit** · clause-2 (MET; hygiene) · **A HEADLESS SCHEDULED EPISODE MUST END WHEN ITS AGENT EXITS. TODAY IT WAITS OUT THE SESSION TTL, SO SCHEDULES FIRE AT A FRACTION OF THEIR CONFIGURED RATE** (docs: 240 min = `ttl_s` on every run 12-11 to 12-15; aipla-ux held 12 h after a 5-minute agent turn).
+321. **[NEXT — hygiene, ahead of 311; filed attended 2026-12-16; scope and exit in the REFILL TRANCHE 2026-12-16] w-claude-agent-own-credential** · clause-2 (MET; hygiene) · **A DAEMON-LAUNCHED CLAUDE AGENT MUST RUN ON WORLD'S OWN SETUP-TOKEN AND A PER-EPISODE CONFIG DIR, NEVER ON MARK'S PERSONAL LOGIN, AND MUST FAIL CLOSED WITHOUT ONE.**
