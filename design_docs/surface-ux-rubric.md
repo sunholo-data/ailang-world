@@ -19,14 +19,27 @@ This document anchors the daily `world-ui-polish` standing mission on `host/surf
    - One clear primary CTA per view; hide completed/irrelevant actions once an episode is merged or closed.
    - Zero invisible features: capabilities built in the backend (such as **A2UI `world/a2ui-view/v1`** cards, `why` provenance, and `episode-summary` / checkpoints) must be visibly and intuitively surfaced where operators actually look.
 
-## 2. Hard Guardrails for Every Daily Iteration
+## 2. Daily Priority Order
+
+Every `world-ui-polish` run selects its single daily slice in strict priority order:
+
+1. **Priority 1 — Operator Feedback Queue (`~/.ailang/world/ui-feedback.jsonl` / `GET /surface/ui-feedback.json`):**
+   - Check open operator notes first (`?status=open`).
+   - Fix open **👎 `bad`** notes in order of impact/recency, then mark them resolved via `POST /surface/ui-feedback` (`{"action":"resolve","id":"..."}`) or note the resolution in the commit message.
+   - Treat **👍 `good`** notes as explicit **non-regression invariants** — never undo, hide, or degrade elements Mark explicitly marked as looking good.
+2. **Priority 2 — Filed UX Issues & Rubric Backlog:**
+   - When no open `👎 bad` operator notes remain, take the top unshipped item from the prioritized backlog below (`#1031`, `#1032`, etc.).
+3. **Priority 3 — UI Research Phase (when queue & backlog are empty):**
+   - Research strong external developer/observability UI patterns (Linear, Raycast, Vercel, Datadog, Grafana, Edward Tufte, Nielsen Norman Group) and append 1–2 concrete, testable hypotheses to `design_docs/surface-ux-rubric.md` for the next sprint.
+
+## 3. Hard Guardrails for Every Daily Iteration
 
 - **Scope:** strictly `host/surfacepage/` and `design_docs/surface-ux-rubric.md` (enforced by `delivery_guardrails`: `max_files: 12`, `max_changed_lines: 600`, `require_green_ci: true`).
 - **Verification:** run `go-test ./host/surfacepage/...` (which runs both Go and Node JS test suites) and `gofmt-l host/surfacepage` before committing.
 - **Self-healing:** use `workspace-checkpoint` before risky refactors and `workspace-restore` if tests break.
 - **One focused slice per day:** leave a clear commit message stating the exact rubric principle and before/after improvement so Mark can review or revert in one click.
 
-## 3. Proactive Backlog (Prioritized)
+## 4. Proactive Backlog (Prioritized)
 
 1. **[#1031] Heads UI declutter pass:** hide duplicate 3-line project-chip cloud in Heads mode (~140px vertical space reclaimed), collapse refused-repo text into a `N refused ▾` badge, default Heads to Active lanes + `Current` scope with `Quiet (N) ▾`, add distance-based card LOD + hover `z-index` lift, and enforce `>= 64px` spacing on bottom scrubber date ticks.
 2. **[#1032] A2UI on Episode Overview:** mount `/surface/episode-views.json?episode=<id>` A2UI views directly in the normal Episode `Overview` tab (not hidden only inside `#review/<id>` / Apps Outputs), with a quiet empty state and deterministic fallback brief for finished episodes.

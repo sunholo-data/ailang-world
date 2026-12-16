@@ -29,6 +29,7 @@ const SCRIPT_PARTS = [
   'a2ui.js',
   'app.js',
   'composer.js',
+  'ui-feedback.js',
 ];
 
 const STYLE_PARTS = [
@@ -43,6 +44,7 @@ const STYLE_PARTS = [
   'time-ribbon.css',
   'node-trajectory.css',
   'a2ui.css',
+  'ui-feedback.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';
@@ -61,6 +63,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/episode-files.json',
   '/surface/episode-live.json',
   '/surface/verb.json',
+  '/surface/ui-feedback.json',
   '/v1/health',
 ]);
 
