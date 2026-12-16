@@ -292,11 +292,52 @@ func validToolSuffix(s string) bool {
 	return true
 }
 
+// isWorldMCPToolCall checks whether a PermissionToolCall targets strictly a
+// World MCP tool, supporting both title/name conventions (mcp(world/<tool>),
+// world/<tool>, world__<tool>) and agy acp's structured wrapper
+// (name="call_mcp_tool" with args.ServerName in {"world","ailang-world_world"}).
+func isWorldMCPToolCall(tc PermissionToolCall) bool {
+	if IsWorldMCPTool(tc.Title) || IsWorldMCPTool(tc.Name) {
+		return true
+	}
+	if strings.TrimSpace(tc.Name) != "call_mcp_tool" {
+		return false
+	}
+	raw := tc.Args
+	if len(raw) == 0 {
+		raw = tc.RawInput
+	}
+	if len(raw) == 0 {
+		return false
+	}
+	var payload struct {
+		ServerName      string `json:"ServerName"`
+		ServerNameLower string `json:"serverName"`
+		ToolName        string `json:"ToolName"`
+		ToolNameLower   string `json:"toolName"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return false
+	}
+	server := strings.TrimSpace(payload.ServerName)
+	if server == "" {
+		server = strings.TrimSpace(payload.ServerNameLower)
+	}
+	tool := strings.TrimSpace(payload.ToolName)
+	if tool == "" {
+		tool = strings.TrimSpace(payload.ToolNameLower)
+	}
+	if server != "world" && server != "ailang-world_world" {
+		return false
+	}
+	return validToolSuffix(tool)
+}
+
 // WorldOnlyPermissionPolicy is the default fail-closed PermissionPolicy.
-// It allows ONLY World MCP tools (matched by IsWorldMCPTool) and hard-denies
+// It allows ONLY World MCP tools (matched by isWorldMCPToolCall) and hard-denies
 // every native host filesystem, shell, network, or non-World tool.
 func WorldOnlyPermissionPolicy(_ context.Context, req RequestPermissionParams) RequestPermissionResult {
-	if IsWorldMCPTool(req.ToolCall.Title) {
+	if isWorldMCPToolCall(req.ToolCall) {
 		if optID, ok := selectOptionByKinds(req.Options, PermissionAllowOnce, PermissionAllowAlways); ok {
 			return RequestPermissionResult{
 				Outcome: PermissionOutcome{Outcome: OutcomeSelected, OptionID: optID},

@@ -541,3 +541,78 @@ func TestCancelSendsNotificationAndRespectsContextCancellation(t *testing.T) {
 		t.Fatalf("Cancel with canceled ctx = %v, want context.Canceled", err)
 	}
 }
+
+func TestWorldOnlyPermissionPolicyAgyCallMCPToolWrapper(t *testing.T) {
+	opts := []PermissionOption{
+		{OptionID: "allow", Name: "Allow once", Kind: PermissionAllowOnce},
+		{OptionID: "reject", Name: "Reject once", Kind: PermissionRejectOnce},
+	}
+	cases := []struct {
+		name       string
+		tc         PermissionToolCall
+		wantOption string
+	}{
+		{
+			name: "agy world call_mcp_tool allowed",
+			tc: PermissionToolCall{
+				ToolCallID: "c1",
+				Name:       "call_mcp_tool",
+				Title:      "MCP Tool episode-summary",
+				Args:       json.RawMessage(`{"ServerName":"world","ToolName":"episode-summary","Arguments":{}}`),
+			},
+			wantOption: "allow",
+		},
+		{
+			name: "agy ailang-world_world rawInput allowed",
+			tc: PermissionToolCall{
+				ToolCallID: "c2",
+				Name:       "call_mcp_tool",
+				Title:      "MCP Tool workspace-restore",
+				RawInput:   json.RawMessage(`{"serverName":"ailang-world_world","toolName":"workspace-restore"}`),
+			},
+			wantOption: "allow",
+		},
+		{
+			name: "non-world MCP server denied",
+			tc: PermissionToolCall{
+				ToolCallID: "c3",
+				Name:       "call_mcp_tool",
+				Title:      "MCP Tool read_file",
+				Args:       json.RawMessage(`{"ServerName":"filesystem","ToolName":"read_file"}`),
+			},
+			wantOption: "reject",
+		},
+		{
+			name: "world server with traversal toolName denied",
+			tc: PermissionToolCall{
+				ToolCallID: "c4",
+				Name:       "call_mcp_tool",
+				Title:      "MCP Tool evil",
+				Args:       json.RawMessage(`{"ServerName":"world","ToolName":"../exec"}`),
+			},
+			wantOption: "reject",
+		},
+		{
+			name: "malformed args denied",
+			tc: PermissionToolCall{
+				ToolCallID: "c5",
+				Name:       "call_mcp_tool",
+				Title:      "MCP Tool episode-summary",
+				Args:       json.RawMessage(`{not-json`),
+			},
+			wantOption: "reject",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := WorldOnlyPermissionPolicy(context.Background(), RequestPermissionParams{
+				SessionID: "s1",
+				ToolCall:  tc.tc,
+				Options:   opts,
+			})
+			if res.Outcome.Outcome != OutcomeSelected || res.Outcome.OptionID != tc.wantOption {
+				t.Fatalf("got outcome=%+v, want optionId=%q", res.Outcome, tc.wantOption)
+			}
+		})
+	}
+}
