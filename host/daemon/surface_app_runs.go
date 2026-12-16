@@ -770,8 +770,12 @@ func (d *Daemon) handleSurfaceAppRunsBlob(w http.ResponseWriter, r *http.Request
 	setSurfaceInputHeaders(w)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
-		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "app-runs blob does not accept cookies or authorization headers")
+	// Browser <a download> navigations always attach host-scoped cookies across
+	// ports (e.g. sibling apps on the same Tailscale hostname), so ignore Cookie
+	// headers on read-only blob downloads (matching handleSurfaceBlob) while still
+	// refusing Authorization headers.
+	if len(r.Header.Values("Authorization")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "app-runs blob does not accept authorization headers")
 		return
 	}
 

@@ -480,7 +480,10 @@
     const loadHistory = async () => {
       if (typeof win.fetch !== 'function') return;
       try {
-        const resp = await win.fetch(APP_RUNS_LIST_URL, { cache: 'no-store' });
+        const resp = await win.fetch(APP_RUNS_LIST_URL, {
+          cache: 'no-store',
+          credentials: 'omit',
+        });
         if (!resp.ok) return;
         const data = await resp.json();
         if (data && Array.isArray(data.runs)) {
@@ -511,6 +514,8 @@
       try {
         const resp = await win.fetch(DOCPARSE_RUN_URL, {
           method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
           body: built.formData,
         });
         const data = await resp.json().catch(() => null);
