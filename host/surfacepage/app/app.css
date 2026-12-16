@@ -559,7 +559,9 @@ button { user-select: none; -webkit-user-select: none; }
 .file-hover-preview pre span { display: inline-block; min-width: 100%; }
 .file-hover-thumb { display: block; max-width: 100%; max-height: 160px; object-fit: contain; border: 1px solid var(--colLine); border-radius: var(--r); background: var(--col); }
 .file-modes { flex-wrap: wrap; align-items: center; }
-.file-download-btn { display: inline-flex; align-items: center; margin-left: auto; font: inherit; font-size: 12.5px; min-height: 34px; padding: 4px 10px; border: 1px solid var(--cardLine); border-radius: var(--r); background: var(--col); color: var(--ink); text-decoration: none; }
+.btn-download { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 12px; font-weight: 500; line-height: 1.2; padding: 4px 10px; border: 1px solid var(--cardLine); border-radius: var(--r); background: var(--col); color: var(--ink); text-decoration: none; white-space: nowrap; }
+.btn-download:hover { border-color: var(--youInk); color: var(--youInk); }
+.file-download-btn { margin-left: auto; font-size: 12.5px; min-height: 34px; }
 .file-download-btn:hover { border-color: var(--youInk); }
 .file-media-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .file-media-figure { margin: 0; display: grid; gap: 6px; padding: 10px; border: 1px solid var(--colLine); border-radius: var(--r); background: var(--col); }
@@ -616,7 +618,8 @@ button { user-select: none; -webkit-user-select: none; }
 .file-activity-group { min-width: 0; border: 1px solid var(--colLine); border-radius: var(--r); overflow: hidden; }
 .file-activity-group h3 { margin: 0; padding: 8px 12px; background: var(--colHead); color: var(--ink); font-size: 12.5px; }
 .file-activity-group h3 span { margin-left: 4px; color: var(--inkSub); font-weight: 400; }
-.file-activity-row { grid-template-columns: minmax(92px, min(32%, 180px)) minmax(0, 1fr); padding-inline: 12px; }
+.file-activity-row { grid-template-columns: minmax(92px, min(32%, 180px)) minmax(0, 1fr) auto; align-items: center; padding-inline: 12px; }
+.file-row-download { font-size: 11px; padding: 2px 8px; min-height: 24px; }
 .file-activity-meta { color: var(--inkSub); font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width:700px) {
   .file-activity-filters :is(input,select) { min-height: 44px; }
@@ -1828,7 +1831,9 @@ a.brand:hover { background: var(--hBtnHover); }
   border-radius: 4px; background: var(--card); border: 1px solid var(--line); color: var(--sub);
 }
 .review-artifact-path { font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
-.review-artifact-link { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--app); text-decoration: none; }
+.review-artifact-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.review-artifact-dl { font-size: 11.5px; padding: 3px 9px; }
+.review-artifact-link { font-size: 12px; font-weight: 600; color: var(--app); text-decoration: none; }
 .review-artifact-link:hover { text-decoration: underline; }
 .review-artifact-media { padding: 14px; display: flex; justify-content: center; background: var(--stageBg); }
 .review-artifact-img { max-width: 100%; max-height: 460px; border-radius: 6px; border: 1px solid var(--line); object-fit: contain; }

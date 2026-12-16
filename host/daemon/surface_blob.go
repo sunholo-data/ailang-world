@@ -45,14 +45,18 @@ func (d *Daemon) handleSurfaceBlob(w http.ResponseWriter, r *http.Request) {
 	sideCount := len(q["side"])
 	source := q.Get("source")
 	sourceCount := len(q["source"])
-	if err != nil || len(q) != 3+sideCount+sourceCount ||
+	download := q.Get("download")
+	downloadCount := len(q["download"])
+	if err != nil || len(q) != 3+sideCount+sourceCount+downloadCount ||
 		sideCount > 1 || (sideCount == 1 && side != "before" && side != "after") ||
 		sourceCount > 1 || (sourceCount == 1 && source != "episode-read" && source != "episode-write") ||
+		downloadCount > 1 || (downloadCount == 1 && download != "1") ||
 		len(q["brane"]) != 1 || len(q["at"]) != 1 || len(q["path"]) != 1 ||
 		len(path) == 0 || len(path) > surfacefollow.MaxPreviewPath || strings.ContainsRune(path, 0) {
 		refuse(http.StatusBadRequest, "expected one brane, state and file path")
 		return
 	}
+	forceDownload := downloadCount == 1
 	if sideCount == 0 {
 		side = "after"
 	}
@@ -61,7 +65,7 @@ func (d *Daemon) handleSurfaceBlob(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusNotFound, "no prior blob for episode file")
 			return
 		}
-		d.handleSurfaceEpisodeBlob(w, r, q, path, source)
+		d.handleSurfaceEpisodeBlob(w, r, q, path, source, forceDownload)
 		return
 	}
 	repo, kind, id, idErr := surface.ParseQualifiedID(q.Get("at"))
@@ -94,13 +98,13 @@ func (d *Daemon) handleSurfaceBlob(w http.ResponseWriter, r *http.Request) {
 			writeSurfaceBlobError(refuse, err)
 			return
 		}
-		writeSurfaceBlob(w, r, blob)
+		writeSurfaceBlob(w, r, blob, forceDownload)
 		return
 	}
 	refuse(http.StatusNotFound, "no committed file blob for this selection")
 }
 
-func (d *Daemon) handleSurfaceEpisodeBlob(w http.ResponseWriter, r *http.Request, query url.Values, path, source string) {
+func (d *Daemon) handleSurfaceEpisodeBlob(w http.ResponseWriter, r *http.Request, query url.Values, path, source string, forceDownload bool) {
 	refuse := func(status int, reason string) {
 		d.writeSurfaceJSON(w, r, status, surfaceBlobSchema, surfaceReason{Schema: surfaceBlobSchema, Reason: reason})
 	}
@@ -147,7 +151,7 @@ func (d *Daemon) handleSurfaceEpisodeBlob(w http.ResponseWriter, r *http.Request
 					writeSurfaceBlobError(refuse, err)
 					return
 				}
-				writeSurfaceBlob(w, r, blob)
+				writeSurfaceBlob(w, r, blob, forceDownload)
 				return
 			}
 		}
@@ -219,13 +223,15 @@ func writeSurfaceBlobError(refuse func(int, string), err error) {
 	}
 }
 
-func writeSurfaceBlob(w http.ResponseWriter, r *http.Request, blob surfacefollow.Blob) {
+func writeSurfaceBlob(w http.ResponseWriter, r *http.Request, blob surfacefollow.Blob, forceDownload bool) {
 	w.Header().Set("Content-Type", blob.ContentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", surfaceBlobCSP)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if blob.Inline {
+	if forceDownload {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+safeBlobFilename(blob.Path)+`"`)
+	} else if blob.Inline {
 		w.Header().Set("Content-Disposition", "inline")
 	} else {
 		disp := mime.FormatMediaType("attachment", map[string]string{"filename": safeBlobFilename(blob.Path)})
@@ -241,7 +247,7 @@ func safeBlobFilename(path string) string {
 	base := filepath.Base(strings.ReplaceAll(path, "\\", "/"))
 	var b strings.Builder
 	for _, r := range base {
-		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' || r == '/' {
+		if r < 0x20 || r >= 0x7f || r == '"' || r == '\\' || r == '/' || r == ';' {
 			b.WriteByte('_')
 			continue
 		}

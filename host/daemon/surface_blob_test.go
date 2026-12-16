@@ -222,12 +222,28 @@ func TestSurfaceBlobSecurityAndMediaContract(t *testing.T) {
 		}
 	}
 
+	// download=1 forces Content-Disposition: attachment; filename="<safeBasename>" while keeping security headers intact.
+	w = get(endpoint(source.ID, "shared", merge, "img/pic.png", "after")+"&download=1", nil)
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), pngAfter) {
+		t.Fatalf("download=1 PNG after: status=%d len=%d", w.Code, w.Body.Len())
+	}
+	assertSecurityHeaders(w, "image/png", `attachment; filename="pic.png"`)
+
+	w = get(endpoint(source.ID, "shared", merge, "img/pic.png", "before")+"&download=1", nil)
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), pngBefore) {
+		t.Fatalf("download=1 PNG before: status=%d len=%d", w.Code, w.Body.Len())
+	}
+	assertSecurityHeaders(w, "image/png", `attachment; filename="pic.png"`)
+
 	// Bad queries -> 400.
 	for _, target := range []string{
 		endpoint(source.ID, "shared", merge, "img/pic.png", "middle"),
 		endpoint(source.ID, "shared", merge, "\x00", "after"),
 		endpoint(source.ID, "shared", merge, "img/pic.png", "after") + "&extra=1",
 		endpoint(source.ID, "shared", merge, "img/pic.png", "after") + "&path=other",
+		endpoint(source.ID, "shared", merge, "img/pic.png", "after") + "&download=0",
+		endpoint(source.ID, "shared", merge, "img/pic.png", "after") + "&download=yes",
+		endpoint(source.ID, "shared", merge, "img/pic.png", "after") + "&download=1&download=1",
 		"/surface/blob?brane=bad&at=bad&path=img/pic.png",
 	} {
 		if w := get(target, nil); w.Code != http.StatusBadRequest {
@@ -347,5 +363,54 @@ func TestSurfaceEpisodeBlobServesOnlyVerifiedCommittedOutputs(t *testing.T) {
 	w = blobReq("episode-write", "out.svg", "")
 	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), writeSVG) || w.Header().Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("episode-write SVG: code=%d ct=%q body=%s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if got := w.Header().Get("Content-Disposition"); got != "inline" {
+		t.Fatalf("episode-write inline Content-Disposition = %q, want inline", got)
+	}
+
+	// download=1 works on episode-read and episode-write blobs with attachment disposition and security headers intact.
+	for _, tc := range []struct {
+		source   string
+		path     string
+		wantBody []byte
+		wantDisp string
+	}{
+		{"episode-read", "input.png", readPNG, `attachment; filename="input.png"`},
+		{"episode-write", "out.svg", writeSVG, `attachment; filename="out.svg"`},
+	} {
+		q := url.Values{
+			"brane": {"repo0:brane:shared"}, "at": {"repo0:episode:wa1"},
+			"path": {tc.path}, "source": {tc.source}, "download": {"1"},
+		}
+		dw := followRequest(d, "/surface/blob?"+q.Encode())
+		if dw.Code != http.StatusOK || !bytes.Equal(dw.Body.Bytes(), tc.wantBody) {
+			t.Fatalf("%s download=1: code=%d len=%d", tc.source, dw.Code, dw.Body.Len())
+		}
+		if got := dw.Header().Get("Content-Disposition"); got != tc.wantDisp {
+			t.Fatalf("%s Content-Disposition = %q, want %q", tc.source, got, tc.wantDisp)
+		}
+		if got := dw.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("%s X-Content-Type-Options = %q", tc.source, got)
+		}
+		if got := dw.Header().Get("Content-Security-Policy"); got != surfaceBlobCSP {
+			t.Fatalf("%s CSP = %q", tc.source, got)
+		}
+	}
+}
+
+func TestSafeBlobFilenameSanitizesUnsafeChars(t *testing.T) {
+	cases := [][2]string{
+		{"dir/sub/report.pdf", "report.pdf"},
+		{`win\dir\file.png`, "file.png"},
+		{`bad"name;evil.txt`, "bad_name_evil.txt"},
+		{"line\r\nbreak.txt", "line__break.txt"},
+		{"café.txt", "caf_.txt"},
+		{"..", "blob"},
+		{"", "blob"},
+	}
+	for _, tc := range cases {
+		if got := safeBlobFilename(tc[0]); got != tc[1] {
+			t.Fatalf("safeBlobFilename(%q) = %q, want %q", tc[0], got, tc[1])
+		}
 	}
 }

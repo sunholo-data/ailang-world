@@ -691,6 +691,8 @@ assert.equal(app.blobPath('world:brane:shared', 'world:commit:abc', 'img/a.png',
   '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Acommit%3Aabc&path=img%2Fa.png&side=before');
 assert.equal(app.blobPath('world:brane:shared', 'world:episode:w1', 'out.svg', 'after', 'episode-write'),
   '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Aepisode%3Aw1&path=out.svg&source=episode-write');
+assert.equal(app.blobPath('world:brane:shared', 'world:episode:w1', 'out.svg', 'after', 'episode-write', true),
+  '/surface/blob?brane=world%3Abrane%3Ashared&at=world%3Aepisode%3Aw1&path=out.svg&source=episode-write&download=1');
 
 const blobCtx = {brane: 'world:brane:shared', node: 'world:commit:abc', source: 'committed'};
 const modImg = app.fileEvidenceHTML({
@@ -699,6 +701,7 @@ const modImg = app.fileEvidenceHTML({
 }, 'auto', blobCtx);
 hollow(modImg);
 assert(modImg.includes('file-media-compare') && modImg.includes('side=before') && modImg.includes('file-download-btn'));
+assert(modImg.includes('btn-download') && modImg.includes('&amp;download=1') && modImg.includes('download="pic.png"'));
 
 // SVG is ALWAYS rendered via <img> pointing at /surface/blob, never injected as inline <svg>.
 const svgView = app.fileEvidenceHTML({
@@ -757,6 +760,37 @@ assert(binView.includes('file-binary-card') && binView.includes('abcdef012345678
 const imgHover = app.filePreviewHTML({path: 'img/pic.png', status: 'A', kind: 'image', mime: 'image/png', size: {after: 100}}, blobCtx);
 hollow(imgHover);
 assert(imgHover.includes('<img class="file-hover-thumb" src="/surface/blob?'));
+
+// Universal Output Download: Episode Files tab, #review/<id> artifacts, and workspace output preview all include &download=1.
+const dlFilesHTML = app.filesTabHTML({
+  brane: 'world:brane:shared', id: 'world:episode:w42', trajectoryEpisode: 'w42',
+  landedFiles: [{path: 'docs/old.md', status: 'D'}, {path: 'docs/new.md', status: 'A'}],
+}, {
+  status: 'complete',
+  writes: [{path: 'out/chart.png', count: 1, op: 'write'}],
+  reads: [{path: 'in/spec.md', count: 1}],
+  produced: [],
+});
+hollow(dlFilesHTML);
+assert(dlFilesHTML.includes('class="btn-download file-row-download"') &&
+  dlFilesHTML.includes('path=out%2Fchart.png&amp;source=episode-write&amp;download=1') &&
+  dlFilesHTML.includes('download="chart.png"'));
+assert(dlFilesHTML.includes('path=in%2Fspec.md&amp;source=episode-read&amp;download=1') &&
+  dlFilesHTML.includes('download="spec.md"'));
+assert(dlFilesHTML.includes('path=docs%2Fold.md&amp;side=before&amp;download=1') &&
+  dlFilesHTML.includes('download="old.md"'));
+
+const dlReviewHTML = app.reviewViewHTML('w42', {
+  node: {
+    brane: 'world:brane:shared', id: 'world:episode:w42', episode: 'w42', title: 'Export charts',
+    landedFiles: [{path: 'out/chart.png', status: 'A'}],
+  },
+  activity: {status: 'complete', writes: [{path: 'out/chart.png', count: 1}], reads: [], produced: []},
+});
+hollow(dlReviewHTML);
+assert(dlReviewHTML.includes('class="btn-download review-artifact-dl"') &&
+  dlReviewHTML.includes('path=out%2Fchart.png&amp;source=episode-write&amp;download=1') &&
+  dlReviewHTML.includes('download="chart.png"'));
 
 
 assert.equal(app.verdict('8/8', 1, undefined, 3.5), 'Passed all 8 checks in one round · 3.5 agent-minutes');
