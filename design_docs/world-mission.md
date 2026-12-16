@@ -1975,6 +1975,17 @@ message-plane send and ack, harness tickets, and cross-repo work (stapledon publ
   attended ledger edits honoured. Also cross-repo episodes (stapledon: game repo plus
   `ailang-packages` plus `Registry.Publish` plus a pin bump) and rig admission for GPU and GUI render
   gates.
+- (0) `[NEXT — hygiene, FIRST in this tranche, may run before 310]` **320 · `w-schedule-episode-ends-at-agent-exit`** ·
+  A headless scheduled episode is not finished when its agent exits. The scheduler only records the
+  finish and runs delivery once the session stops being live, which today means its TTL expiring.
+  Measured 2026-12-16: `aipla-ux` episode `sched-20261216t074408z-d8de3c94` finished its turn at 07:49Z
+  (`turn.completed`, codex exited), but the session stays live until 19:44Z, holding the schedule
+  (overlap `skip`) and blocking a `service upgrade` without `--pause`. Every docs-mission run from
+  12-11 to 12-15 took exactly 240 min, its `ttl_s` of 14400, and the previous aipla-ux run took
+  1,455 min. So schedules fire a fraction of their configured rate (docs: 6/day against 8; aipla:
+  about 1/day against 8). Exit: the launcher ends the episode (revokes the session, which triggers
+  the scheduler's finish and delivery) within one tick of the agent process exiting, whatever its
+  exit code, and a test kills the agent early and watches the next scheduled fire happen on time.
 - (10) `[PARKED until 311–318 land]` **319 · Cutover: `w-fleet-missions-on-world`** · Move stapledon, triage
   and fleet, then the World mission last (it hosts itself), onto World schedules. Run at least three
   shadow iterations per loop, compare them with the legacy slot verdicts, then drop the launchd kill
@@ -6599,3 +6610,4 @@ attended: Mark + World coordinator) — record on issue #1; advisory-quorum ledg
 317. **[NEXT — hygiene, may run before 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-stall-and-delivery-hygiene** · clause-2 (MET; hygiene) · **A PARKED OR DOWNGRADED SCHEDULE NOTIFIES; VERIFIER OUTPUT STAYS OUT OF DELIVERY; PROFILES DECLARE `long_timeout_ms`; `mktemp` AND READ-ONLY GIT WORK IN EPISODES.** Evidence: docs-mission sat parked 24 h on PR #2793; its episodes from 12-11 to 12-15 could not verify.
 318. **[NEXT after 310; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-mission-continuity-cross-repo** · clause-5 (MET) · **MISSION STATE ACROSS EPISODES (LOG, HEARTBEAT, SLOT VERDICTS, LEDGER EDITS), CROSS-REPO EPISODES (STAPLEDON + PACKAGES + PUBLISH), RIG ADMISSION FOR GPU/GUI GATES.**
 319. **[PARKED until 311–318 land; filed attended 2026-12-16 (Mark: "add tickets to ailang world to bring it up to the same standards"); scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] cutover:w-fleet-missions-on-world** · clause-5 (MET) · **MOVE STAPLEDON, TRIAGE, FLEET, THEN THE WORLD MISSION ONTO WORLD SCHEDULES: SHADOW ≥3 ITERATIONS EACH, COMPARE WITH LEGACY SLOT VERDICTS, THEN KILL-SWITCH LAUNCHD.**
+320. **[NEXT — hygiene, first in the 2026-12-16 tranche; filed attended 2026-12-16; scope, evidence and exit in the REFILL TRANCHE 2026-12-16 at the top of the Queue] w-schedule-episode-ends-at-agent-exit** · clause-2 (MET; hygiene) · **A HEADLESS SCHEDULED EPISODE MUST END WHEN ITS AGENT EXITS. TODAY IT WAITS OUT THE SESSION TTL, SO SCHEDULES FIRE AT A FRACTION OF THEIR CONFIGURED RATE** (docs: 240 min = `ttl_s` on every run 12-11 to 12-15; aipla-ux held 12 h after a 5-minute agent turn).
