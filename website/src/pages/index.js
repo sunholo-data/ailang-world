@@ -81,19 +81,19 @@ function Claim({id, children}) {
 // twice, Codex once), never from a working store. Row 321 owns the capture recipe.
 const TOUR = [
   {
-    img: 'approve.png',
+    img: 'approve.jpg',
     kicker: 'Before',
     title: 'You see exactly what the agent may touch',
     text: 'An episode starts as a request: one repository, one new worktree, ten capabilities each scoped to that worktree with a budget, and an hour of life. Nothing runs until a person approves it.',
   },
   {
-    img: 'heads-live.png',
+    img: 'heads-live.jpg',
     kicker: 'During',
     title: 'Live work, confined and on the record',
     text: 'A running episode sits beside the main line it will merge into, marked confined and named by agent. The rail says what needs you, what is live and what you decided.',
   },
   {
-    img: 'apps.png',
+    img: 'apps.jpg',
     kicker: 'Up a level',
     title: 'World Apps: the same boundary, packaged',
     text: 'An app is a manifest: the agent, the capabilities it may use, the outputs it may write and the checks its work must pass. Run it again and it is the same typed transition.',
@@ -127,8 +127,8 @@ why: entry 24 (matched by entry index)
 all 7 link(s) verified`;
 
 function ProductShot() {
-  const light = useBaseUrl('/img/v1/product-timeline-light.png');
-  const dark = useBaseUrl('/img/v1/product-timeline-dark.png');
+  const light = useBaseUrl('/media/ailang-world-product-timeline-light.jpg');
+  const dark = useBaseUrl('/media/ailang-world-product-timeline-dark.jpg');
   return (
     <figure className={styles.shot}>
       <a href={dark} className={styles.shotLink}>
@@ -147,7 +147,7 @@ function ProductShot() {
 }
 
 function TourItem({t}) {
-  const src = useBaseUrl(`/img/v1/product-${t.img}`);
+  const src = useBaseUrl(`/media/ailang-world-product-${t.img}`);
   return (
     <article className={styles.tourItem}>
       <a href={src} className={styles.tourImgLink}>
