@@ -791,7 +791,7 @@
     const source = file.source || run?.source || (run?.live ? 'episode-write' : 'committed');
     const url = preview?.blobUrl || (brane && node ? blobPath(brane, node, file.path, 'after', source) : '');
     const ctx = brane && node ? { brane, node, source } : null;
-    const downloadLink = url ? `<a class="ws-preview-dl" href="${esc(url)}" download>Download</a>` : '';
+    const downloadLink = url ? fileDownloadLinkHTML(url, file.path, 'ws-preview-dl') : '';
     let body = '';
     if (preview?.loading) {
       body = '<p class="ws-muted">Loading output preview…</p>';
@@ -1433,8 +1433,10 @@
       if (!rows.length) return;
       const renderRow = (row, index) => {
         const metadata = describe(row);
+        const side = source === 'committed' && row.status === 'D' ? 'before' : 'after';
+        const dlHref = source && F?.brane && F?.id && row.path ? blobPath(F.brane, F.id, row.path, side, source, true) : '';
         return `<li class="file-change file-activity-row" data-file-row="${pathAttribute(row.path)}">
-          <span class="file-activity-meta">${esc(metadata)}</span>${filePathHTML(row.path, source, kind + ':' + index)}</li>`;
+          <span class="file-activity-meta">${esc(metadata)}</span>${filePathHTML(row.path, source, kind + ':' + index)}${fileDownloadLinkHTML(dlHref, row.path, 'file-row-download')}</li>`;
       };
       let body = '';
       if (groupByDir && rows.length > 8) {
@@ -2178,9 +2180,10 @@
     if (!activity || (activity.status !== 'complete' && activity.status !== 'partial')) return '';
     const writes = activity.writes || [], produced = activity.produced || [], reads = activity.reads || [];
     if (writes.length || produced.length) {
-      const shown = writes.slice(0, 6).map((row, idx) =>
-        `<li class="file-change file-activity-row"><span class="file-activity-meta">${row.count > 1 ? row.count + ' writes' : 'Modified'}</span>${filePathHTML(row.path, 'episode-write', 'overview-write:' + idx)}</li>`
-      ).join('');
+      const shown = writes.slice(0, 6).map((row, idx) => {
+        const dlHref = F?.brane && F?.id && row.path ? blobPath(F.brane, F.id, row.path, 'after', 'episode-write', true) : '';
+        return `<li class="file-change file-activity-row"><span class="file-activity-meta">${row.count > 1 ? row.count + ' writes' : 'Modified'}</span>${filePathHTML(row.path, 'episode-write', 'overview-write:' + idx)}${fileDownloadLinkHTML(dlHref, row.path, 'file-row-download')}</li>`;
+      }).join('');
       const extra = writes.length > 6 ? `<div class="muted">+${writes.length - 6} more modified in worktree</div>` : '';
       const prodNote = produced.length ? `<div class="muted">${produced.length} file${produced.length === 1 ? '' : 's'} changed after commands</div>` : '';
       return `<div class="overview-files-summary">
@@ -2380,9 +2383,31 @@
   const stackPath = (brane, at) => '/surface/stack.json?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at);
   const filePath = (brane, at, path, source = 'committed') => '/surface/file.json?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at) + '&path=' + encodeURIComponent(path) +
     (source === 'committed' ? '' : '&source=' + encodeURIComponent(source));
-  const blobPath = (brane, at, path, side = 'after', source = 'committed') => '/surface/blob?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at) + '&path=' + encodeURIComponent(path) +
+  const blobPath = (brane, at, path, side = 'after', source = 'committed', download = false) => '/surface/blob?brane=' + encodeURIComponent(brane) + '&at=' + encodeURIComponent(at) + '&path=' + encodeURIComponent(path) +
     (side && side !== 'after' ? '&side=' + encodeURIComponent(side) : '') +
-    (source && source !== 'committed' ? '&source=' + encodeURIComponent(source) : '');
+    (source && source !== 'committed' ? '&source=' + encodeURIComponent(source) : '') +
+    (download ? '&download=1' : '');
+
+  function blobBasename(path) {
+    const clean = String(path || '').replace(/\\/g, '/');
+    const slash = clean.lastIndexOf('/');
+    const base = slash >= 0 ? clean.slice(slash + 1) : clean;
+    return base || 'download';
+  }
+
+  function blobDownloadURL(url) {
+    if (!url) return '';
+    if (/(?:[?&])download=1(?:&|$)/.test(url)) return url;
+    return url + (url.includes('?') ? '&' : '?') + 'download=1';
+  }
+
+  function fileDownloadLinkHTML(href, path, extraClass = '') {
+    const dl = blobDownloadURL(href);
+    if (!dl) return '';
+    const cls = extraClass ? `btn-download ${extraClass}` : 'btn-download';
+    const base = blobBasename(path);
+    return `<a class="${cls}" href="${esc(dl)}" download="${esc(base)}" aria-label="Download ${pathAttribute(base)}">Download</a>`;
+  }
 
   function patchLines(source) {
     const lines = source.split('\n');
@@ -2548,9 +2573,9 @@
     return blocks.join('\n');
   }
 
-  function fileBlobURL(evidence, ctx, side = 'after') {
+  function fileBlobURL(evidence, ctx, side = 'after', download = false) {
     if (!ctx || !ctx.brane || !ctx.node || !evidence?.path) return '';
-    return blobPath(ctx.brane, ctx.node, evidence.path, side, ctx.source || 'committed');
+    return blobPath(ctx.brane, ctx.node, evidence.path, side, ctx.source || 'committed', download);
   }
 
   function filePreviewHTML(evidence, ctx = null) {
@@ -2628,8 +2653,8 @@
     }
 
     const defaultSide = evidence.status === 'D' ? 'before' : 'after';
-    const downloadHref = evidence.blobAvailable ? fileBlobURL(evidence, ctx, defaultSide) : '';
-    const downloadHTML = downloadHref ? `<a class="file-download-btn" href="${esc(downloadHref)}" download>Download</a>` : '';
+    const downloadHref = evidence.blobAvailable ? fileBlobURL(evidence, ctx, defaultSide, true) : '';
+    const downloadHTML = fileDownloadLinkHTML(downloadHref, evidence.path, 'file-download-btn');
     const controls = modeButtons.length || downloadHTML ? `<div class="file-modes" role="group" aria-label="File view">${
       modeButtons.map(([id, label]) => `<button type="button" data-file-mode="${id}" aria-pressed="${active === id}">${label}</button>`).join('')
     }${downloadHTML}</div>` : '';
@@ -2952,7 +2977,7 @@
           <header class="review-artifact-head">
             <span class="review-artifact-kind mono">${esc(art.kind)}</span>
             <span class="review-artifact-path mono">${esc(art.path)}</span>
-            ${art.url ? `<a class="review-artifact-link" href="${esc(art.url)}" target="_blank" rel="noopener">Open blob ↗</a>` : ''}
+            ${art.url ? `<div class="review-artifact-actions">${fileDownloadLinkHTML(art.url, art.path, 'review-artifact-dl')}<a class="review-artifact-link" href="${esc(art.url)}" target="_blank" rel="noopener">Open blob ↗</a></div>` : ''}
           </header>
           ${body}
         </article>`;
