@@ -174,7 +174,11 @@
 .heroGrid {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
   gap: 3.5rem;
   align-items: center;
 }
@@ -1216,5 +1220,133 @@
 
   .btn:hover {
     transform: none;
+  }
+}
+
+/* ---------- Product captures ---------- */
+.shot {
+  margin: 0;
+}
+
+.shotLink {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.45);
+}
+
+.shotImg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.shotCaption {
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--faint);
+}
+
+.tour {
+  display: grid;
+  gap: 3.5rem;
+  margin-top: 3rem;
+}
+
+.tourItem {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.tourItem:nth-child(even) {
+  grid-template-columns: 1fr 1.6fr;
+}
+
+.tourItem:nth-child(even) .tourImgLink {
+  order: 2;
+}
+
+.heroShot {
+  position: relative;
+  margin-top: 3.5rem;
+  max-width: 1100px;
+}
+
+.heroGrid .heroActions {
+  justify-content: center;
+}
+
+.tourImgLink {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 20px 40px -24px rgba(0, 0, 0, 0.35);
+}
+
+.tourImg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  margin-top: 3.5rem;
+}
+
+.term {
+  margin: 0;
+  border: 1px solid #1f2c3d;
+  border-radius: 10px;
+  background: #0c1117;
+  overflow: hidden;
+}
+
+.termCap {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid #1f2c3d;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.termTag {
+  margin-right: 0.5rem;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #2dd4bf;
+}
+
+.termPre {
+  margin: 0;
+  padding: 1rem;
+  background: transparent;
+  border-radius: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: #e2e8f0;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+@media (max-width: 996px) {
+  .tourItem,
+  .terms {
+    grid-template-columns: 1fr;
+  }
+  .tourItem:nth-child(even) {
+    grid-template-columns: 1fr;
+  }
+  .tourItem:nth-child(even) .tourImgLink {
+    order: 0;
   }
 }

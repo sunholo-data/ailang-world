@@ -4,6 +4,7 @@ import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
+import ThemedImage from '@theme/ThemedImage';
 import {
   AppWindow,
   ArrowRight,
@@ -76,47 +77,124 @@ function Claim({id, children}) {
 
 // ---------- Hero ----------
 
-const EPISODE = [
-  {t: '09:41', kind: 'ran', verb: 'proposed', what: 'edit host/store/lock.go', note: 'workspace-edit'},
-  {t: '09:41', kind: 'ok', verb: 'verified', what: 'types and contracts', note: 'Z3 · 0.4 s'},
-  {t: '09:42', kind: 'deny', verb: 'refused', what: 'curl https://…', note: 'no Net.Fetch grant'},
-  {t: '09:42', kind: 'read', verb: 'checkpoint', what: 'cp-3 before retry', note: 'restorable'},
-  {t: '09:43', kind: 'ok', verb: 'tested', what: 'go test ./host/store', note: '41 / 41'},
-  {t: '09:44', kind: 'you', verb: 'needs you', what: 'approve draft PR', note: 'passkey'},
+// Real captures from an isolated demo World (a small Go repo, three episodes: Claude Code
+// twice, Codex once), never from a working store. Row 321 owns the capture recipe.
+const TOUR = [
+  {
+    img: 'approve.jpg',
+    kicker: 'Before',
+    title: 'You see exactly what the agent may touch',
+    text: 'An episode starts as a request: one repository, one new worktree, ten capabilities each scoped to that worktree with a budget, and an hour of life. Nothing runs until a person approves it.',
+  },
+  {
+    img: 'heads-live.jpg',
+    kicker: 'During',
+    title: 'Live work, confined and on the record',
+    text: 'A running episode sits beside the main line it will merge into, marked confined and named by agent. The rail says what needs you, what is live and what you decided.',
+  },
+  {
+    img: 'apps.jpg',
+    kicker: 'Up a level',
+    title: 'World Apps: the same boundary, packaged',
+    text: 'An app is a manifest: the agent, the capabilities it may use, the outputs it may write and the checks its work must pass. Run it again and it is the same typed transition.',
+  },
 ];
 
-function EpisodeWindow() {
+const REPORT = `$ ailang-worldd episode report csv-import
+episode csv-import: 19 calls, entries 9-27, 09:18:47Z .. 09:19:39Z
+calls by tool:
+  ailang-read             6
+  workspace-exec          6
+  ailang-edit             4
+  ailang-write            2
+  workspace-list          1
+budgets (minted / used / left):
+  Workspace.Exec@worktree     50      6     44
+  Workspace.Read@worktree     50      7     43
+  Workspace.Write@worktree    50      6     44
+plan refusals (refused before any effect): 0
+handler refusals (effect allowed, handler ok:false): 0`;
+
+const WHY = `$ ailang-worldd why 24
+why: entry 24 (matched by entry index)
+  ✓ world   sha256:0c6f0bee…  revision 24
+  ✓ entry   sha256:e3db1667…  #24 writtenBy coordinator:mcp
+  ✓ record  sha256:80da66a8…  invocation mcp:csv-import:917b1703…
+  ✓ input   sha256:0959fcc3…  {"args":["./..."],"command":"go-test"}
+  ✓ plan    sha256:726f179f…  1 effect: Workspace.Exec@worktree
+  ✓ effect  sha256:7081c7c3…  e1 allowed, budget 47→46
+  ✓ output  sha256:5a16d258…  1512 B = world.stateRoot
+all 7 link(s) verified`;
+
+function ProductShot() {
+  const light = useBaseUrl('/img/product/timeline-light.jpg');
+  const dark = useBaseUrl('/img/product/timeline-dark.jpg');
   return (
-    <figure className={styles.window} aria-label="Illustration of an agent episode in World">
-      <div className={styles.windowBar}>
-        <span className={styles.windowDots} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className={styles.windowTitle}>episode · fix-flaky-lock-test</span>
-        <span className={styles.windowAgent}>claude-code via ACP</span>
-      </div>
-      <ol className={styles.timeline}>
-        {EPISODE.map((e, i) => (
-          <li key={i} className={clsx(styles.tl, styles[`tl_${e.kind}`])}>
-            <span className={styles.tlTime}>{e.t}</span>
-            <span className={styles.tlDot} aria-hidden="true" />
-            <span className={styles.tlVerb}>{e.verb}</span>
-            <span className={styles.tlWhat}>{e.what}</span>
-            <span className={styles.tlNote}>{e.note}</span>
-          </li>
-        ))}
-      </ol>
-      <div className={styles.why}>
-        <span className={styles.whyPrompt}>$ ailang-worldd why lock.go</span>
-        <span className={styles.whyPath}>
-          lock.go@a1f3 <ArrowRight size={12} /> edit e7 <ArrowRight size={12} /> proposal p12{' '}
-          <ArrowRight size={12} /> goal "fix the flaky lock test"
-        </span>
-      </div>
-      <figcaption className={styles.windowCaption}>Illustration of an episode. Product screenshots are coming.</figcaption>
+    <figure className={styles.shot}>
+      <a href={dark} className={styles.shotLink}>
+        <ThemedImage
+          className={styles.shotImg}
+          alt="The World surface timeline after three agent episodes landed on main"
+          sources={{light, dark}}
+        />
+      </a>
+      <figcaption className={styles.shotCaption}>
+        The World surface after three episodes in a demo repo: Claude Code twice, Codex once. Each
+        step landed through World&apos;s tools and carries its provenance.
+      </figcaption>
     </figure>
+  );
+}
+
+function TourItem({t}) {
+  const src = useBaseUrl(`/img/product/${t.img}`);
+  return (
+    <article className={styles.tourItem}>
+      <a href={src} className={styles.tourImgLink}>
+        <img className={styles.tourImg} src={src} alt={t.title} />
+      </a>
+      <div className={styles.tourText}>
+        <p className={styles.kicker}>{t.kicker}</p>
+        <h3 className={styles.h3}>{t.title}</h3>
+        <p className={styles.propText}>{t.text}</p>
+      </div>
+    </article>
+  );
+}
+
+function Tour() {
+  return (
+    <section className={styles.section}>
+      <div className={styles.container}>
+        <div className={styles.sectionHead}>
+          <p className={styles.kicker}>See it run</p>
+          <h2 className={styles.h2}>One episode, from request to proof</h2>
+          <p className={styles.lede}>
+            Real captures from a demo World, not mock-ups. The agents had no shell and no file tools
+            of their own: everything they did went through World.
+          </p>
+        </div>
+        <div className={styles.tour}>
+          {TOUR.map((t) => (
+            <TourItem key={t.img} t={t} />
+          ))}
+        </div>
+        <div className={styles.terms}>
+          <figure className={styles.term}>
+            <figcaption className={styles.termCap}>
+              <span className={styles.termTag}>After</span> What it did, and what it was allowed
+            </figcaption>
+            <pre className={styles.termPre}>{REPORT}</pre>
+          </figure>
+          <figure className={styles.term}>
+            <figcaption className={styles.termCap}>
+              <span className={styles.termTag}>Why</span> One step, walked back and checked
+            </figcaption>
+            <pre className={styles.termPre}>{WHY}</pre>
+          </figure>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -150,7 +228,9 @@ function Hero() {
             </a>
           </div>
         </div>
-        <EpisodeWindow />
+      </div>
+      <div className={clsx(styles.container, styles.heroShot)}>
+        <ProductShot />
       </div>
     </header>
   );
@@ -680,6 +760,7 @@ export default function Home() {
         <Hero />
         <main>
           <Film />
+          <Tour />
           <TrustProblem />
           <Properties />
           <AgentsCase />
