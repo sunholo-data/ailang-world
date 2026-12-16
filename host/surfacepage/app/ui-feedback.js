@@ -6,6 +6,7 @@
 
   const FEEDBACK_GET_URL = '/surface/ui-feedback.json';
   const FEEDBACK_POST_URL = '/surface/ui-feedback';
+  const TELEMETRY_POST_URL = '/surface/ui-telemetry';
 
   const MAX_SELECTOR_LEN = 200;
   const MAX_LABEL_LEN = 120;
@@ -13,6 +14,11 @@
   const MAX_VIEW_MODE_LEN = 40;
   const MAX_VIEWPORT_LEN = 40;
   const MAX_COMMENT_LEN = 500;
+  const MAX_TELEMETRY_MSG_LEN = 180;
+  const MAX_CLICK_TRAIL = 12;
+  const MAX_RECENT_ERRORS = 10;
+  const ATTACH_CLICK_TRAIL = 10;
+  const ATTACH_RECENT_ERRORS = 8;
 
   function clampText(s, maxLen) {
     const clean = String(s || '').replace(/\s+/g, ' ').trim();
@@ -117,6 +123,79 @@
     return Boolean(target.isContentEditable);
   }
 
+  function extractSafeClickLabel(el) {
+    if (!el || el.nodeType !== 1) return '';
+    if (isEditableTarget(el)) {
+      const attr =
+        (el.getAttribute &&
+          (el.getAttribute('aria-label') ||
+            el.getAttribute('title') ||
+            el.getAttribute('data-label') ||
+            el.getAttribute('name'))) ||
+        '';
+      if (attr.trim()) return clampText(attr, MAX_LABEL_LEN);
+      return clampText(String(el.tagName || '').toLowerCase(), MAX_LABEL_LEN);
+    }
+    return extractElementLabel(el);
+  }
+
+  function currentRoute(win) {
+    const loc = (win && win.location) || { pathname: '/surface', hash: '' };
+    return clampText((loc.pathname || '/surface') + (loc.hash || ''), MAX_ROUTE_LEN);
+  }
+
+  function extractSurfaceFetchPath(input, win) {
+    let rawUrl = '';
+    if (typeof input === 'string') {
+      rawUrl = input;
+    } else if (input && typeof input === 'object') {
+      if (typeof input.url === 'string') rawUrl = input.url;
+      else if (typeof input.href === 'string') rawUrl = input.href;
+    }
+    if (!rawUrl) return '';
+    try {
+      const base =
+        (win && win.location && (win.location.href || (win.location.origin ? win.location.origin + '/surface' : ''))) ||
+        'http://127.0.0.1/surface';
+      const parsed = new URL(rawUrl, base);
+      if (win && win.location && win.location.origin && parsed.origin !== win.location.origin) {
+        return '';
+      }
+      const pathname = parsed.pathname || '';
+      if (!pathname.startsWith('/surface/') || pathname === TELEMETRY_POST_URL) {
+        return '';
+      }
+      return clampText(pathname, MAX_SELECTOR_LEN);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function parseErrorReason(rawText, status, statusText) {
+    const trimmed = String(rawText || '').trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          const picked = parsed.reason || parsed.error || parsed.message;
+          if (typeof picked === 'string' && picked.trim()) {
+            return clampText(picked, MAX_TELEMETRY_MSG_LEN);
+          }
+        }
+      } catch (_) {}
+      return clampText(trimmed, MAX_TELEMETRY_MSG_LEN);
+    }
+    const fallback = statusText ? String(statusText) : status ? `HTTP ${status}` : 'HTTP error';
+    return clampText(fallback, MAX_TELEMETRY_MSG_LEN);
+  }
+
+  function pushRing(buf, item, maxLen) {
+    buf.push(item);
+    if (buf.length > maxLen) {
+      buf.splice(0, buf.length - maxLen);
+    }
+  }
+
   function formatShortTime(iso) {
     if (!iso) return '';
     const d = new Date(iso);
@@ -183,6 +262,148 @@
     let drawerFilter = 'open';
     let items = [];
     let toastTimer = null;
+
+    // Lightweight, secret-free local ring buffers for click trail and recent JS/HTTP errors.
+    const clickTrail = [];
+    const recentErrors = [];
+    let telemetryInFlight = false;
+    const origFetch =
+      typeof win.fetch === 'function'
+        ? win.fetch.__worldOrigFetch || win.fetch
+        : null;
+
+    function sendTelemetry(ev) {
+      if (!origFetch || telemetryInFlight) return;
+      telemetryInFlight = true;
+      try {
+        const p = origFetch.call(win, TELEMETRY_POST_URL, {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(ev),
+        });
+        if (p && typeof p.then === 'function') {
+          p.then(
+            () => { telemetryInFlight = false; },
+            () => { telemetryInFlight = false; }
+          );
+        } else {
+          telemetryInFlight = false;
+        }
+      } catch (_) {
+        telemetryInFlight = false;
+      }
+    }
+
+    function recordClick(target) {
+      if (!target || target.nodeType !== 1) return;
+      const selector = buildCompactSelector(target);
+      const label = extractSafeClickLabel(target);
+      if (!selector && !label) return;
+      pushRing(
+        clickTrail,
+        {
+          kind: 'click',
+          at: new Date().toISOString(),
+          route: currentRoute(win),
+          selector,
+          label,
+        },
+        MAX_CLICK_TRAIL
+      );
+    }
+
+    function recordError(ev) {
+      pushRing(recentErrors, ev, MAX_RECENT_ERRORS);
+      sendTelemetry(ev);
+    }
+
+    if (typeof win.fetch === 'function' && !win.fetch.__worldTelemetryWrapped) {
+      const wrappedFetch = function worldTelemetryFetch(input) {
+        const urlPath = extractSurfaceFetchPath(input, win);
+        if (!urlPath) {
+          return origFetch.apply(this, arguments);
+        }
+        let promise;
+        try {
+          promise = origFetch.apply(this, arguments);
+        } catch (err) {
+          recordError({
+            kind: 'http_error',
+            at: new Date().toISOString(),
+            route: currentRoute(win),
+            selector: urlPath,
+            status: 0,
+            message: clampText((err && err.message) || String(err || 'Fetch failed'), MAX_TELEMETRY_MSG_LEN),
+          });
+          throw err;
+        }
+        if (!promise || typeof promise.then !== 'function') return promise;
+        return promise.then(
+          (resp) => {
+            if (resp && typeof resp.status === 'number' && resp.status >= 400) {
+              const at = new Date().toISOString();
+              const route = currentRoute(win);
+              const status = resp.status;
+              const statusText = resp.statusText || '';
+              if (typeof resp.clone === 'function') {
+                try {
+                  const cloned = resp.clone();
+                  if (cloned && typeof cloned.text === 'function') {
+                    cloned.text().then(
+                      (txt) => {
+                        recordError({
+                          kind: 'http_error',
+                          at,
+                          route,
+                          selector: urlPath,
+                          status,
+                          message: parseErrorReason(txt, status, statusText),
+                        });
+                      },
+                      () => {
+                        recordError({
+                          kind: 'http_error',
+                          at,
+                          route,
+                          selector: urlPath,
+                          status,
+                          message: parseErrorReason('', status, statusText),
+                        });
+                      }
+                    );
+                    return resp;
+                  }
+                } catch (_) {}
+              }
+              recordError({
+                kind: 'http_error',
+                at,
+                route,
+                selector: urlPath,
+                status,
+                message: parseErrorReason('', status, statusText),
+              });
+            }
+            return resp;
+          },
+          (err) => {
+            recordError({
+              kind: 'http_error',
+              at: new Date().toISOString(),
+              route: currentRoute(win),
+              selector: urlPath,
+              status: 0,
+              message: clampText((err && err.message) || String(err || 'Fetch failed'), MAX_TELEMETRY_MSG_LEN),
+            });
+            throw err;
+          }
+        );
+      };
+      wrappedFetch.__worldTelemetryWrapped = true;
+      wrappedFetch.__worldOrigFetch = origFetch;
+      win.fetch = wrappedFetch;
+    }
 
     // Build floating fallback FAB for App Mode, modals, or when topbar button is obstructed/hidden.
     const fab = doc.createElement('button');
@@ -655,20 +876,27 @@
       errMsg.hidden = true;
       saveBtn.disabled = true;
       try {
+        const payload = {
+          action: 'add',
+          sentiment,
+          comment,
+          selector: selectedTarget.selector,
+          label: selectedTarget.label,
+          route: selectedTarget.route,
+          view_mode: selectedTarget.view_mode,
+          viewport: selectedTarget.viewport,
+        };
+        if (clickTrail.length > 0) {
+          payload.click_trail = clickTrail.slice(-ATTACH_CLICK_TRAIL);
+        }
+        if (recentErrors.length > 0) {
+          payload.recent_errors = recentErrors.slice(-ATTACH_RECENT_ERRORS);
+        }
         const res = await win.fetch(FEEDBACK_POST_URL, {
           method: 'POST',
           credentials: 'omit',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'add',
-            sentiment,
-            comment,
-            selector: selectedTarget.selector,
-            label: selectedTarget.label,
-            route: selectedTarget.route,
-            view_mode: selectedTarget.view_mode,
-            viewport: selectedTarget.viewport,
-          }),
+          body: JSON.stringify(payload),
         });
         if (!res.ok) {
           let reason = 'Could not save UI note';
@@ -710,7 +938,10 @@
     }, true);
 
     doc.addEventListener('click', (e) => {
-      if (!pickerActive) return;
+      if (!pickerActive) {
+        if (!isOwnUI(e.target)) recordClick(e.target);
+        return;
+      }
       if (isOwnUI(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -751,6 +982,32 @@
       win.addEventListener('resize', syncOverlayMount);
       win.addEventListener('hashchange', syncOverlayMount);
       win.addEventListener('scroll', syncOverlayMount, { passive: true });
+      win.addEventListener('error', (e) => {
+        const baseMsg =
+          (e && e.message) ||
+          (e && e.error && e.error.message) ||
+          'Script error';
+        const locPart = e && e.filename ? ` (${String(e.filename).split('/').pop()}${e.lineno ? ':' + e.lineno : ''})` : '';
+        recordError({
+          kind: 'js_error',
+          at: new Date().toISOString(),
+          route: currentRoute(win),
+          message: clampText(baseMsg + locPart, MAX_TELEMETRY_MSG_LEN),
+        });
+      });
+      win.addEventListener('unhandledrejection', (e) => {
+        const reason = e ? e.reason : null;
+        const msg =
+          reason && typeof reason === 'object' && typeof reason.message === 'string'
+            ? reason.message
+            : String(reason || 'Unhandled promise rejection');
+        recordError({
+          kind: 'js_error',
+          at: new Date().toISOString(),
+          route: currentRoute(win),
+          message: clampText(msg, MAX_TELEMETRY_MSG_LEN),
+        });
+      });
     }
     if (typeof win.MutationObserver === 'function') {
       const obs = new win.MutationObserver((mutations) => {
@@ -779,12 +1036,19 @@
       closeDrawer,
       fetchFeedback,
       syncOverlayMount,
+      getTelemetrySnapshot: () => ({
+        clickTrail: clickTrail.slice(),
+        recentErrors: recentErrors.slice(),
+      }),
     };
   }
 
   const api = {
     buildCompactSelector,
     extractElementLabel,
+    extractSafeClickLabel,
+    extractSurfaceFetchPath,
+    parseErrorReason,
     computePopoverPosition,
     isEditableTarget,
     formatShortTime,
