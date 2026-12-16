@@ -492,3 +492,43 @@ The test file carries the overshoot (+145 against +86).
   estimates (161 + 135 + 140 + 160 + 200), the cumulative after S2b7 is 461 + 796 = ≈1,257, and S2b8a (≈190) would
   pass 1,400. So S2b8a/b still become the sub-sprint S2b′. As E2 says, the fire that reaches that point decides on
   the measured cumulative.
+
+## S2b3 result, judge r1 and amendment E4 (controller, iteration 542)
+
+**S2b3 landed at 250 of 250** (+227/−23 over 16 files: `credentials.go` +9/−3, `credentials_test.go` +2/−2,
+`onboarding_migration_test.go` +165, `onboarding_schema_test.go` +31/−6, `docs/QUICKSTART.md` +8, and the 12
+downgrade sites +12/−12 in 11 files). Executor codex `gpt-6.2-sol`, one run of 1,635 s, `STATUS: DONE`. Every witness
+was in place at the cap, so no split was needed. The new test carries the overshoot (+165 against +92).
+
+- **Judge r1** (Agent `sonnet`, own slot at `d87eb97d`): **PASS 90, 0 blocking** (fidelity 23, gates 20, mutation 22,
+  size 11, safety 14). It re-ran M1–M6 (each killed on its own labelled row, M4 in E1(b)'s wrapped form) and M7 at six
+  of the 12 sites (all killed). It re-ran the 85-mutant DDL sweep on its own copy: 82 killed, 3 survivors, 0 NOOP.
+  E2's 16 are all killed, each on the row named for it. The survivors are `dev-typeof` and `ino-typeof` (equivalent:
+  TEXT affinity, NOT NULL, positive GLOB) and `pend-idx` (a non-unique performance index; see E4(c)).
+- **Controller legs** (outside the sandbox, at `d87eb97d`): the commit fence is green. The new `older-reader` leg builds
+  a v14 file with the candidate and opens it with a reader built from the base `ffb2a018`. The reader refuses with
+  exactly the text QUICKSTART quotes (`user_version 14 is newer than this binary's 13; use a compatible binary`), the
+  file's SHA-256 and line count are unchanged, a base-made v13 control opens, and the M5-style mutant of the base
+  reader is killed. On the base, `named-s2b3-store` is rc 3 (`TestOnboardingMigration14` absent), `older-reader` is
+  rc 3 (the base writes v13) and the ripple census is rc 1 (0 of 12 sites prefixed).
+
+**E4 (binds the named checkpoints).**
+- (a) **M3 sees only `session_credentials`.** The fixture holds one minted credential, and the other 14 old tables are
+  dumped empty. The controller reproduced the judge's finding against the whole `./host/store` package in a copy of
+  `d87eb97d`. Appending `DELETE FROM narrow_children;`, `DELETE FROM package_reservations;` or
+  `DELETE FROM operator_actions;` to the upgrade's onboarding statement survives all three (control green, restore
+  verified). **S2b4 seeds one row in every v13 table before M3's upgrade** (≈+15 lines in
+  `onboarding_migration_test.go`) and requires each per-table dump to be non-empty before comparing it. Use the
+  existing V4/allowance/narrow helpers where they exist, raw INSERTs otherwise.
+- (b) **Statement order is not observed.** Moving the onboarding step before the v13 step, or `onboardingSchemaSQL`
+  first in the fresh-create concatenation, survives, because M1 and M2 compare `sqlite_schema ORDER BY type, name`. It
+  is equivalent today, since the onboarding DDL references no older table. A later onboarding migration that does
+  reference one must add an ordering row. No line budget now.
+- (c) **`pend-idx`.** M1 and M2 compare against the same embedded file, so they cannot see the index removed. The first
+  checkpoint that reads by `(state, expires_at)` (S2b6's reads and sweep) pins the plan with `EXPLAIN QUERY PLAN`
+  naming `onboarding_pending`.
+- (d) **Budget.** The cumulative is 461 + 250 = 711 against the plan's 498. With S2b4 at 135 + 15, the forecast is
+  ≈1,517 + 89 + 15 ≈ **1,621 of 1,400**. If S2b4–S2b7 hold their estimates (150 + 140 + 160 + 200), the cumulative
+  after S2b7 is ≈1,361. S2b8a (≈190) would pass 1,400, so S2b8a/b still become the sub-sprint S2b′. Every checkpoint
+  so far has landed 40–90 lines over its estimate, so S2b7 may also cross. The fire that reaches each point re-measures
+  before routing.
