@@ -30,6 +30,7 @@ const SCRIPT_PARTS = [
   'app.js',
   'composer.js',
   'ui-feedback.js',
+  'docparse-workbench.js',
 ];
 
 const STYLE_PARTS = [
@@ -45,6 +46,7 @@ const STYLE_PARTS = [
   'node-trajectory.css',
   'a2ui.css',
   'ui-feedback.css',
+  'docparse-workbench.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';
@@ -65,6 +67,8 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/verb.json',
   '/surface/ui-feedback.json',
   '/surface/ui-telemetry.json',
+  '/surface/app-runs.json',
+  '/surface/app-runs/blob',
   '/v1/health',
 ]);
 
