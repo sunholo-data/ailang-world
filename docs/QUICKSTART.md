@@ -54,6 +54,14 @@ The writer-lock refusal names the World service, explains the single writer, and
 Start rotates logs over 10 MiB and asks for approval if the plist changed.
 Uninstall keeps the binary, databases, sessions, worktrees and logs.
 An upgrade refuses active sessions unless you explicitly pass `--pause`.
+
+Before upgrading to a binary with credentials schema 14, stop all credentials writers
+and take a consistent SQLite backup of `credentials.db`. Schema 14 is applied when a
+credentials store is created or when service startup explicitly upgrades an existing store.
+A schema 13 binary reports `store: credentials store "<path>": user_version 14 is newer than this binary's 13; use a compatible binary; refusing to use it`.
+To roll back to that binary, stop all credentials writers again and restore the
+pre-upgrade backup before starting it. Writes made after the backup will be lost.
+
 To change install flags on a running service, run `service install --replace` with the new flags;
 there is no separate `service stop`. It shows the plist diff and the binary change, then one `y`
 stops the service (10 s drain), keeps `.prev` copies of the binary, plist and `service.json`,

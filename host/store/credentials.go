@@ -58,8 +58,9 @@ var narrowChildrenSQL string
 // adds the key decisions of Human.Approve requests (row 201 A4); version 9 adds the verb requests a
 // key confirms on the surface (row 243 V3); version 10 adds operator actions; version 11 adds
 // standing session allowances and draw ledger (row 224); version 12 adds package reservations;
-// version 13 adds narrow_children (w-ple-competition-container-and-workers M3).
-const credentialsSchemaVersion = 13
+// version 13 adds narrow_children (w-ple-competition-container-and-workers M3);
+// version 14 adds onboarding actions and effects.
+const credentialsSchemaVersion = 14
 
 // CredentialsBindingWriteVersion preserves the existing floor for bound
 // session, start and resume writes on the previous schema.
@@ -94,6 +95,8 @@ const credentialsTable = "session_credentials"
 // credentialsTables is the exact, sorted application table set of a credentials store at version.
 func credentialsTables(version int) []string {
 	switch {
+	case version == onboardingVersion:
+		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "narrow_children", "onboarding_actions", "onboarding_effects", "operator_action_steps", "operator_actions", "operator_runner_state", "package_reservations", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == narrowChildrenVersion:
 		return []string{"allowance_draws", approversTable, "episode_starts", keyDecisionsTable, mintRequestsTable, "narrow_children", "operator_action_steps", "operator_actions", "operator_runner_state", "package_reservations", credentialsTable, "standing_allowances", surfaceApprovalsTable, verbRequestsTable, passkeysTable}
 	case version == packageReservationsVersion:
@@ -487,6 +490,9 @@ func upgradeCredentials(display string, db *sql.DB, version int) error {
 	if version < narrowChildrenVersion {
 		statements = append(statements, narrowChildrenSQL)
 	}
+	if version < onboardingVersion {
+		statements = append(statements, onboardingSchemaSQL)
+	}
 	for _, stmt := range statements {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("store: upgrade credentials %q: %w", display, err)
@@ -508,7 +514,7 @@ func initCredentialsSchema(display string, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("store: initialize credentials %q: begin: %w", display, err)
 	}
-	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL); err != nil {
+	if _, err := tx.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL + onboardingSchemaSQL); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store: initialize credentials %q: %w", display, err)
 	}

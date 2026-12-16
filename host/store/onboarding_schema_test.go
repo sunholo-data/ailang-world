@@ -47,8 +47,8 @@ func TestOnboardingSchema(t *testing.T) {
 	exec("D1 profile / D2 exact expiry", "", draft, "a", "op1", profile, "s", "1", "1", "a.json", 1600)
 	exec("D13c inode / D1 preset / D4 another destination", "", draft, "b", "op2", preset, "s", "1", highID, "a.json", 1600)
 	exec("D1 activation", "CHECK constraint failed", draft, "c", "op3", "profile-activate", "s", "1", "3", "a.json", 1600)
-	exec("D2 expiry", "CHECK constraint failed", draft, "c", "op3", profile, "s", "1", "3", "a.json", 1601)
-	exec("D3 proof", "CHECK constraint failed", `UPDATE onboarding_actions
+	exec("D2 expiry", "expires_at = created_at + 600", draft, "c", "op3", profile, "s", "1", "3", "a.json", 1601)
+	exec("D3 proof", "OR assertion IS NULL", `UPDATE onboarding_actions
 		SET assertion=x'01',approved_by='key',confirmed_at=1001 WHERE id='a'`)
 	exec("D4 active", targetConflict, draft, "c", "op3", preset, "s", "1", "1", "a.json", 1600)
 	exec("D4 terminal", "", `UPDATE onboarding_actions SET state='cancelled', terminal_at=1001 WHERE id='a'`)
@@ -62,9 +62,9 @@ func TestOnboardingSchema(t *testing.T) {
 	const freeze = `UPDATE onboarding_actions SET state='requested', envelope=?,
 		digest=zeroblob(32), challenge=zeroblob(32), artifact=? WHERE id='b'`
 	envelope := []byte{1}
-	exec("D11 envelope", "CHECK constraint failed", freeze, make([]byte, 131073), []byte{1})
-	exec("D5 oversize", "CHECK constraint failed", freeze, envelope, make([]byte, 65537))
-	exec("D6 text", "CHECK constraint failed", freeze, envelope, "text")
+	exec("D11 envelope", "length(envelope) BETWEEN", freeze, make([]byte, 131073), []byte{1})
+	exec("D5 oversize", "length(artifact) BETWEEN", freeze, envelope, make([]byte, 65537))
+	exec("D6 text", "typeof(artifact) = 'blob'", freeze, envelope, "text")
 	file := append(bytes.Repeat([]byte{'a'}, 65535), '\n')
 	exec("D5 exact", "", freeze, envelope, file)
 	exec("D7 rewrite", "frozen onboarding review", `UPDATE onboarding_actions SET artifact=x'02' WHERE id='b'`)
@@ -81,7 +81,7 @@ func TestOnboardingSchema(t *testing.T) {
 	exec("D8 reserve", "", reserve, "b")
 	exec("D12 uncertain", "", `UPDATE onboarding_actions SET state='uncertain' WHERE id='b'`)
 	exec("D12 held", targetConflict, draft, "d", "op4", preset, "s", "1", highID, "a.json", 1600)
-	exec("D14 phase", "CHECK constraint failed", `UPDATE onboarding_effects SET phase='observed' WHERE action_id='b'`)
+	exec("D14 phase", "(phase = 'observed') = (observed_at IS NOT NULL)", `UPDATE onboarding_effects SET phase='observed' WHERE action_id='b'`)
 	exec("D14 observed", "", `UPDATE onboarding_effects SET phase='observed',observed_at=1200 WHERE action_id='b'`)
 
 	// Clone the valid draft with a fresh identity and target for each probe.
@@ -134,5 +134,30 @@ func TestOnboardingSchema(t *testing.T) {
 		insert(state+" without terminal time", "CHECK constraint failed: (terminal_at IS NOT NULL)", "state='"+state+"'")
 	}
 	insert("succeeded without terminal time", "CHECK constraint failed: (terminal_at IS NOT NULL)", "state='succeeded' "+review+" "+proof)
+	const effectProbe = "INSERT INTO onboarding_effects(identity,action_id,phase,reserved_at,path,digest) VALUES "
+	for _, witness := range []struct{ row, marker, values string }{
+		{"input-typeof", "typeof(input) = 'blob'", "input='text'"},
+		{"input-max", "length(input) BETWEEN", "input=zeroblob(131073)"},
+		{"input-min", "length(input) BETWEEN", "input=x''"},
+		{"idigest", "length(input_digest) = 32", "input_digest=x'01'"},
+		{"gen", "generation > 0", "generation=0"},
+		{"state-add", "state IN ('draft','requested','confirmed','claimed','running',", "state='waiting'"},
+		{"opid-notnull", "NOT NULL constraint failed: onboarding_actions.operation_id", "operation_id=NULL"},
+		{"env-typeof", "typeof(envelope) = 'blob'", "envelope='text'"},
+		{"env-max2", "length(envelope) BETWEEN", "envelope=x''"},
+		{"digest-len", "length(digest) = 32", "digest=x'01'"},
+		{"chal-len", "length(challenge) = 32", "challenge=x'01'"},
+		{"art-min", "length(artifact) BETWEEN", "artifact=x''"},
+		{"eff-id-len", "length(identity) = 32", "(x'01','b','reserved',1100,'a.json',zeroblob(32))"},
+		{"eff-phase", "phase IN ('reserved','observed')", "(CAST(x'01'||zeroblob(31) AS BLOB),'b','x',1100,'a.json',zeroblob(32))"},
+		{"eff-dig", "length(digest) = 32", "(CAST(x'01'||zeroblob(31) AS BLOB),'b','reserved',1100,'a.json',x'01')"},
+		{"eff-pk", "UNIQUE constraint failed: onboarding_effects.identity", "(zeroblob(32),'b','reserved',1100,'a.json',zeroblob(32))"},
+	} {
+		if strings.HasPrefix(witness.row, "eff-") {
+			exec(witness.row, witness.marker, effectProbe+witness.values)
+		} else {
+			insert(witness.row, witness.marker, "state='requested' "+review+" "+witness.values)
+		}
+	}
 	insert("zero target", "", "dest_dev='0' dest_ino='0'")
 }
