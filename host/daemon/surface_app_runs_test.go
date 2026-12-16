@@ -370,6 +370,28 @@ func TestSurfaceDocparseRejectsBadInputsAndCrossOrigin(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("symlink blob status = %d, want 403", rec.Code)
 		}
+
+		// Browser <a download> carries host-scoped cookies across ports on Tailscale;
+		// ambient Cookie headers must be ignored on blob downloads while Authorization stays refused.
+		if err := os.WriteFile(filepath.Join(outDir, "ok.md"), []byte("# ok\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		reqCookie := httptest.NewRequest(http.MethodGet, "http://localhost:7644/surface/app-runs/blob?app=docparse&run=run-1700000000-abcdef&file=ok.md&download=1", nil)
+		reqCookie.Host = "localhost:7644"
+		reqCookie.Header.Set("Cookie", "sibling_app=abc123")
+		recCookie := httptest.NewRecorder()
+		h.ServeHTTP(recCookie, reqCookie)
+		if recCookie.Code != http.StatusOK {
+			t.Fatalf("blob with ambient Cookie status = %d, want 200: %s", recCookie.Code, recCookie.Body.String())
+		}
+		reqAuth := httptest.NewRequest(http.MethodGet, "http://localhost:7644/surface/app-runs/blob?app=docparse&run=run-1700000000-abcdef&file=ok.md", nil)
+		reqAuth.Host = "localhost:7644"
+		reqAuth.Header.Set("Authorization", "Bearer secret")
+		recAuth := httptest.NewRecorder()
+		h.ServeHTTP(recAuth, reqAuth)
+		if recAuth.Code != http.StatusForbidden {
+			t.Fatalf("blob with Authorization status = %d, want 403", recAuth.Code)
+		}
 	})
 }
 
