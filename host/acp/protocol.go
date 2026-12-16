@@ -193,9 +193,11 @@ type PermissionOption struct {
 // PermissionToolCall identifies the tool call awaiting permission.
 type PermissionToolCall struct {
 	ToolCallID string          `json:"toolCallId"`
+	Name       string          `json:"name,omitempty"`
 	Title      string          `json:"title,omitempty"`
 	Kind       string          `json:"kind,omitempty"`
 	Status     string          `json:"status,omitempty"`
+	Args       json.RawMessage `json:"args,omitempty"`
 	RawInput   json.RawMessage `json:"rawInput,omitempty"`
 }
 
