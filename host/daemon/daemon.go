@@ -452,6 +452,9 @@ type Daemon struct {
 	uiErrors                surfaceUIErrorLog
 	uiFeedbackMu            sync.Mutex
 	uiTelemetryMu           sync.Mutex
+	appRunsMu               sync.Mutex
+	docparseBin             string
+	docparseRunner          func(ctx context.Context, workdir string, args []string) ([]byte, error)
 	episodeLauncher         func(episodeLaunchExec) error
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
@@ -1327,6 +1330,9 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
 	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory))  // W3-3: unified component & app directory
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
+	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
+	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
+	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
 	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))           // row 269 Phase 1: Repos & Presets UI
 	mux.HandleFunc("GET /surface/repos.js", d.approvalRoute(d.handleSurfaceReposScript))      // row 269 Phase 1: Repos & Presets script
