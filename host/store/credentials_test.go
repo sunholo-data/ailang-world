@@ -118,8 +118,8 @@ func TestCredentialsSchemaMatchesCanonicalDDL(t *testing.T) {
 		t.Fatalf("v4 world table differs from the version-1 credentials table: %s", got)
 	}
 	var version int
-	if err := c.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 13 {
-		t.Fatalf("credentials user_version = %d %v, want 13 (w-ple M3 narrow_children)", version, err)
+	if err := c.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
+		t.Fatalf("credentials user_version = %d %v, want 14 (onboarding actions and effects)", version, err)
 	}
 }
 
