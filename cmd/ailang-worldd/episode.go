@@ -689,7 +689,17 @@ func allowedTools(grants []broker.Capability) []string {
 		}
 	}
 	if broker.Allows(snap, broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: "worktree"}).Allowed {
-		out = append(out, "mcp__"+worldMCPServer+"__workspace-read-image")
+		out = append(out,
+			"mcp__"+worldMCPServer+"__workspace-read-image",
+			"mcp__"+worldMCPServer+"__workspace-checkpoint-diff",
+			"mcp__"+worldMCPServer+"__episode-summary",
+		)
+	}
+	if broker.Allows(snap, broker.Requirement{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"}).Allowed {
+		out = append(out,
+			"mcp__"+worldMCPServer+"__workspace-checkpoint",
+			"mcp__"+worldMCPServer+"__workspace-restore",
+		)
 	}
 	return out
 }

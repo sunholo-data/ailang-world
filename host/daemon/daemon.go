@@ -446,18 +446,18 @@ type Daemon struct {
 	surfaceUsage surfaceUsageMemo
 	// execProfilesDir and presetsDir are read-only operator directories surfaced
 	// on GET /surface/profiles.json and GET /surface/presets.json (row 269).
-	execProfilesDir string
-	presetsDir          string
-	allowanceChallenges allowanceChallengeStore
-	uiErrors            surfaceUIErrorLog
+	execProfilesDir         string
+	presetsDir              string
+	allowanceChallenges     allowanceChallengeStore
+	uiErrors                surfaceUIErrorLog
 	episodeLauncher         func(episodeLaunchExec) error
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
-	schedulerMu         sync.Mutex
-	schedulerCancel     context.CancelFunc
-	schedulerDone       chan struct{}
-	appsDir         string // row 274 M1: GET /surface/apps.json
-	connectors      *daemonConnectors
+	schedulerMu             sync.Mutex
+	schedulerCancel         context.CancelFunc
+	schedulerDone           chan struct{}
+	appsDir                 string // row 274 M1: GET /surface/apps.json
+	connectors              *daemonConnectors
 
 	// resolver maps an inbound Authorization: Bearer session credential to a
 	// binding (w-session-authority D5/D6). New wires it to authority.New over
@@ -1069,9 +1069,10 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		MaxWait:        readDeadline,
 		InvokeWait:     invokeDeadline,
 		CredentialWait: credentialBudget, CallbackTimeout: invokeDeadline, MaxCallbacks: procbound.MaxOutstanding, WriteWait: writeTimeout,
-		Coordinator:     d.coord,
-		Connectors:      connectors,
-		WorkspaceImages: d.workspaceImageProvider(),
+		Coordinator:          d.coord,
+		Connectors:           connectors,
+		WorkspaceImages:      d.workspaceImageProvider(),
+		WorkspaceCheckpoints: d.workspaceCheckpointProvider(),
 	})
 	if err != nil {
 		return nil, d.abort(StageConfig, "cannot construct the A2A projection", err)
@@ -1307,9 +1308,9 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/confirm.js", d.approvalRoute(d.handleSurfaceConfirmScript))
 	mux.HandleFunc("GET /surface/operator-card.js", d.approvalRoute(operatorScript))
 	mux.HandleFunc("GET /surface/confirmations/{id}", d.approvalRoute(d.handleSurfaceConfirmation))
-	mux.HandleFunc("GET /surface/verb.json", d.approvalRoute(d.handleSurfaceVerb))            // row 243 V1: the bar's verbs, read-only
-	mux.HandleFunc("GET /surface/profiles.json", d.approvalRoute(d.handleSurfaceProfiles))    // row 269 Phase 1: read-only exec profiles
-	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))      // row 269 Phase 1: read-only launch presets
+	mux.HandleFunc("GET /surface/verb.json", d.approvalRoute(d.handleSurfaceVerb))         // row 243 V1: the bar's verbs, read-only
+	mux.HandleFunc("GET /surface/profiles.json", d.approvalRoute(d.handleSurfaceProfiles)) // row 269 Phase 1: read-only exec profiles
+	mux.HandleFunc("GET /surface/presets.json", d.approvalRoute(d.handleSurfacePresets))   // row 269 Phase 1: read-only launch presets
 	mux.HandleFunc("GET /surface/allowances.json", d.approvalRoute(d.handleSurfaceAllowances))
 	mux.HandleFunc("POST /surface/allowances", d.approvalRoute(d.handleSurfaceAllowancesPost))
 	mux.HandleFunc("GET /surface/schedules.json", d.approvalRoute(d.handleSurfaceSchedules))

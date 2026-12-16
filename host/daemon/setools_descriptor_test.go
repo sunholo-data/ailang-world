@@ -49,15 +49,22 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 		expected[e["id"].(string)] = map[string]any{"name": e["id"], "description": e["description"], "inputSchema": e["inputSchema"], "outputSchema": e["outputSchema"]}
 	}
 	names := seToolNames
-	if len(wire.Result.Tools) != len(names)+1 {
-		t.Fatalf("live exact census: %d tools, want %d (+1 native workspace-read-image)", len(wire.Result.Tools), len(names)+1)
+	nativeTools := map[string]bool{
+		"workspace-read-image":      true,
+		"workspace-checkpoint":      true,
+		"workspace-restore":         true,
+		"workspace-checkpoint-diff": true,
+		"episode-summary":           true,
+	}
+	if len(wire.Result.Tools) != len(names)+len(nativeTools) {
+		t.Fatalf("live exact census: %d tools, want %d (+%d native workspace tools)", len(wire.Result.Tools), len(names)+len(nativeTools), len(nativeTools))
 	}
 	seen := map[string]bool{}
 	for _, tool := range wire.Result.Tools {
 		name, _ := tool["name"].(string)
-		if name == "workspace-read-image" {
+		if nativeTools[name] {
 			if seen[name] || tool["description"] == "" || tool["inputSchema"] == nil {
-				t.Fatalf("native workspace-read-image descriptor invalid: %+v", tool)
+				t.Fatalf("native %s descriptor invalid: %+v", name, tool)
 			}
 			seen[name] = true
 			continue
@@ -67,8 +74,10 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if !seen["workspace-read-image"] {
-		t.Fatal("live exact census: missing native workspace-read-image")
+	for name := range nativeTools {
+		if !seen[name] {
+			t.Fatalf("live exact census: missing native %s", name)
+		}
 	}
 	for _, name := range names {
 		if !seen[name] {
