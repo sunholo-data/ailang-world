@@ -110,10 +110,15 @@ func docparseFallbackDirs() []string {
 		dirs = append([]string{
 			filepath.Join(home, ".local", "bin"),
 		}, dirs...)
-		dirs = append(dirs,
-			filepath.Join(home, "go", "bin"),
-			filepath.Join(home, ".pinned-ailang", "v1.0.0"),
-		)
+		dirs = append(dirs, filepath.Join(home, "go", "bin"))
+		pinnedRoot := filepath.Join(home, ".pinned-ailang")
+		if entries, err := os.ReadDir(pinnedRoot); err == nil {
+			for i := len(entries) - 1; i >= 0; i-- {
+				if entries[i].IsDir() {
+					dirs = append(dirs, filepath.Join(pinnedRoot, entries[i].Name()))
+				}
+			}
+		}
 	}
 	return dirs
 }
