@@ -532,3 +532,45 @@ was in place at the cap, so no split was needed. The new test carries the oversh
   after S2b7 is ≈1,361. S2b8a (≈190) would pass 1,400, so S2b8a/b still become the sub-sprint S2b′. Every checkpoint
   so far has landed 40–90 lines over its estimate, so S2b7 may also cross. The fire that reaches each point re-measures
   before routing.
+
+## S2b4 result, judge r1 and amendment E5 (controller, iteration 543)
+
+**S2b4 landed at 221 of 250** (+199/−22 over six files: `onboarding.ail` +34, `onboarding_queue.go` +20,
+`onboarding_queue_drift_test.go` +61, `onboarding_migration_test.go` +79/−18, `semantic-laws.json` +3/−2,
+`verify_ail.sh` +2/−2). Executor codex `gpt-6.2-sol`, one run of 621 s, `STATUS: DONE`, 32 of 32 mutants killed (Q1–Q4,
+L3 on both contracts, two sketch-body proof mutants, two extra, and E4(a)'s 15 table deletions). Censuses: 6 proofs,
+186 Leg 2j tests, 31 bindings, 203 bound laws, 14 scope globs, 69 policy files, 497 production files, no pin edit.
+E4(a) took 97 of the lines against its ≈15 estimate: M3 seeds one row in every v13 table through the real writers
+(allowance, mint, narrow and revoke, operator request, passkey) plus raw INSERTs for five tables, and requires each dump
+to hold exactly one row.
+
+- **Deviation, adopted.** M3 runs the production `upgradeCredentials` step on the raw fixture handle, so a lost parent
+  row is seen by the dump rather than hidden behind an FK refusal. M2 runs the public `UpgradeCredentials` on a
+  `VACUUM INTO` copy (FK enforced: every non-memory credentials DSN carries `_pragma=foreign_keys(1)`) and compares the
+  same dumps. The judge showed `compare(upgraded)` is load-bearing: a DELETE only on the public path survives without it.
+- **Judge r1** (Agent `sonnet`, own slot at `273f12b8`): **PASS 93, 0 blocking** (fidelity 24, gates 20, mutation 24,
+  size 11, safety 14). It re-derived the four-outcome table from this plan's prose, re-ran Q1–Q4, all four L3 edits and
+  8 of the 15 E4(a) deletions (each killed on its own table's M3 dump line), and found the sketch-body mutants
+  (`pending > 16`, `expires < now`) survive the Go replay by construction but are killed by `verify` and `ailang test`,
+  so verify_ail's legs cover them.
+- **Controller legs** (outside the sandbox, at `273f12b8`): the commit fence is green, including `named-s2b4`
+  (store 213 PASS, sketch 186 = 8 + 12 new) and broker-guard and boundary. Base `8e9ee0d4` negative controls:
+  `named-s2b4-store` rc 3 (`TestOnboardingQueueLaws` absent) and the sketch count rc 3 (166, 0 queue, 0 expiry). The
+  controller reproduced the `narrow_children` deletion — which survived at `d87eb97d` — killed at
+  `onboarding_migration_test.go:149` (control green, restore byte-identical). Full `./...` had five reds in
+  `host/broker`, `host/surfacepage` and `host/verifygate` at load 15–37; the diff touches none of them and each passed
+  alone on both candidate and base at load ≈5.
+
+**E5 (binds the next fire).**
+- (a) **Re-plan before S2b5.** Every checkpoint has landed over its estimate: S2b1 225 vs 162 (+63), S2b2 236 vs 191
+  (+45), S2b3 250 vs 161 (+89), S2b4 221 vs 150 (+71). Iteration 542's retro set the trigger at ≥60 over for S2b4, and
+  it fired. The cumulative is 711 + 221 = **932** against the plan's 633. Adding the unchanged S2b5–S2b7 estimates
+  (140 + 160 + 200) gives ≈1,432 after S2b7, already over the 1,400 sprint cap before S2b8. So the next fire routes the
+  **planner**, not the executor: re-estimate S2b5–S2b8 from the measured test cost (tests have run 1.6–2.0× their
+  estimates; production code has held), split at the 1,400 cap, and carry S2b8a/b and anything past the cap into the
+  sub-sprint S2b′. No scope cut and no dropped witness.
+- (b) **Migration tests follow the S2b4 shape.** A later migration test drives the internal step on a raw handle for
+  row-preservation and the public upgrade with FK on for the stamp and schema, comparing the same dumps.
+- (c) **Sketch-body mutants are verify_ail's to kill.** The Go drift tests replay rows, never the sketch bodies; the
+  body is held by Z3 (`verify`) and the inline tests (`ailang test`). A checkpoint that adds a law must keep both legs
+  in its fence.
