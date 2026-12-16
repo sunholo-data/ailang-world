@@ -34,7 +34,12 @@ func TestUIFeedbackPickerAssetsEmbedded(t *testing.T) {
 		`WorldUIFeedback`,
 		`/surface/ui-feedback.json`,
 		`/surface/ui-feedback`,
+		`/surface/ui-telemetry`,
 		`buildCompactSelector`,
+		`extractSafeClickLabel`,
+		`extractSurfaceFetchPath`,
+		`click_trail`,
+		`recent_errors`,
 		`computePopoverPosition`,
 		`shouldShowFallbackFab`,
 		`findActiveModalDialog`,
@@ -293,6 +298,182 @@ textareaEl.dispatch('keydown', keyN, false);
 popoverEl.dispatch('keydown', keyN, false);
 assert.equal(keyN.prevented, false, 'typing n in popover textarea must not be prevented');
 assert.equal(keyN.stopped, true, 'typing n in popover stops propagation before global hotkeys');
+
+// --- Telemetry ring buffer & fetch wrapper tests ---
+// extractSafeClickLabel never reads input/textarea value or content
+const secretInput = {
+  nodeType: 1,
+  tagName: 'INPUT',
+  value: 'super-secret-token',
+  textContent: 'super-secret-token',
+  getAttribute(k) { return k === 'aria-label' ? 'API token input' : null; },
+};
+assert.equal(api.extractSafeClickLabel(secretInput), 'API token input');
+const bareTextarea = {
+  nodeType: 1,
+  tagName: 'TEXTAREA',
+  value: 'private draft text',
+  textContent: 'private draft text',
+  getAttribute() { return null; },
+};
+assert.equal(api.extractSafeClickLabel(bareTextarea), 'textarea');
+
+// extractSurfaceFetchPath strips query, excludes /surface/ui-telemetry and cross-origin URLs
+const testLocWin = { location: { origin: 'http://127.0.0.1:7644', href: 'http://127.0.0.1:7644/surface#apps' } };
+assert.equal(api.extractSurfaceFetchPath('/surface/apps/launch?token=abc', testLocWin), '/surface/apps/launch');
+assert.equal(api.extractSurfaceFetchPath('http://127.0.0.1:7644/surface/episode-launch', testLocWin), '/surface/episode-launch');
+assert.equal(api.extractSurfaceFetchPath('/surface/ui-telemetry', testLocWin), '');
+assert.equal(api.extractSurfaceFetchPath('/v1/health', testLocWin), '');
+assert.equal(api.extractSurfaceFetchPath('https://evil.example/surface/apps.json', testLocWin), '');
+
+// End-to-end telemetry + auto-attach on UI Note submit
+(async () => {
+  const tBody = makeEl('body');
+  const tBtn = makeEl('button');
+  tBtn.id = 'ui-note-btn';
+  const tBadge = makeEl('span');
+  tBadge.id = 'ui-note-count';
+  const tStage = makeEl('main');
+  tStage.id = 'stage';
+  tStage.dataset.view = 'apps';
+  const tDocListeners = new Map();
+  const tWinListeners = new Map();
+  const tDoc = {
+    body: tBody,
+    createElement: makeEl,
+    getElementById(id) {
+      if (id === 'ui-note-btn') return tBtn;
+      if (id === 'ui-note-count') return tBadge;
+      if (id === 'stage') return tStage;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener(type, fn, capture) {
+      const key = type + ':' + (capture ? 'cap' : 'bub');
+      if (!tDocListeners.has(key)) tDocListeners.set(key, []);
+      tDocListeners.get(key).push(fn);
+    },
+  };
+
+  const fetchCalls = [];
+  const tWin = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { origin: 'http://127.0.0.1:7644', href: 'http://127.0.0.1:7644/surface#apps', pathname: '/surface', hash: '#apps' },
+    getComputedStyle() { return { display: 'inline-flex', visibility: 'visible', opacity: '1' }; },
+    addEventListener(type, fn) {
+      if (!tWinListeners.has(type)) tWinListeners.set(type, []);
+      tWinListeners.get(type).push(fn);
+    },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    fetch(url, opts) {
+      fetchCalls.push({ url, opts });
+      if (url === '/surface/ui-feedback.json') {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ items: [] }) });
+      }
+      if (url === '/surface/apps/launch') {
+        const raw = JSON.stringify({ reason: 'app launch blocked by policy' });
+        let consumed = false;
+        return Promise.resolve({
+          ok: false,
+          status: 403,
+          statusText: 'Forbidden',
+          clone() {
+            return { text: () => Promise.resolve(raw) };
+          },
+          text() {
+            consumed = true;
+            return Promise.resolve(raw);
+          },
+          get _consumed() { return consumed; },
+        });
+      }
+      if (url === '/surface/ui-telemetry') {
+        // Simulate a failing telemetry endpoint to verify zero recursion loops!
+        return Promise.resolve({ ok: false, status: 500, statusText: 'Internal Server Error' });
+      }
+      if (url === '/surface/ui-feedback') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: () => Promise.resolve({ id: 'fb-1-abcdef', status: 'open', sentiment: 'bad', comment: 'broken' }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+    },
+  };
+
+  const tCtrl = api.initUIFeedback(tDoc, tWin);
+  assert.ok(tCtrl, 'telemetry initUIFeedback returned controller');
+
+  // Record 14 non-picker clicks -> ring buffer caps at 12
+  for (let i = 0; i < 14; i++) {
+    const b = makeEl('button');
+    b.id = 'btn-' + i;
+    b.textContent = 'Button ' + i;
+    for (const fn of (tDocListeners.get('click:cap') || [])) fn({ target: b });
+  }
+  assert.equal(tCtrl.getTelemetrySnapshot().clickTrail.length, 12, 'clickTrail capped at 12');
+  assert.equal(tCtrl.getTelemetrySnapshot().clickTrail[0].selector, '#btn-2');
+  assert.equal(tCtrl.getTelemetrySnapshot().clickTrail[11].selector, '#btn-13');
+
+  // Trigger window error and unhandledrejection
+  for (const fn of (tWinListeners.get('error') || [])) {
+    fn({ message: 'ReferenceError: x is not defined', filename: '/surface/app.js', lineno: 42 });
+  }
+  for (const fn of (tWinListeners.get('unhandledrejection') || [])) {
+    fn({ reason: new Error('launch promise rejected') });
+  }
+
+  // Trigger failing /surface/apps/launch fetch -> caller still reads body untouched
+  const resp = await tWin.fetch('/surface/apps/launch', { method: 'POST' });
+  assert.equal(resp.status, 403);
+  assert.equal(resp._consumed, false, 'caller response body must not be consumed by telemetry wrapper');
+  const callerBody = await resp.text();
+  assert.ok(callerBody.includes('app launch blocked by policy'), 'caller can still read response text');
+  // Flush microtasks for cloned.text()
+  await new Promise(r => setImmediate(r));
+
+  const snap = tCtrl.getTelemetrySnapshot();
+  assert.equal(snap.recentErrors.length, 3, 'recorded 2 js_error + 1 http_error');
+  assert.equal(snap.recentErrors[0].kind, 'js_error');
+  assert.equal(snap.recentErrors[1].kind, 'js_error');
+  assert.equal(snap.recentErrors[2].kind, 'http_error');
+  assert.equal(snap.recentErrors[2].status, 403);
+  assert.equal(snap.recentErrors[2].selector, '/surface/apps/launch');
+  assert.equal(snap.recentErrors[2].message, 'app launch blocked by policy');
+
+  // Verify failed /surface/ui-telemetry POSTs did not cause recursion
+  const telemetryPosts = fetchCalls.filter(c => c.url === '/surface/ui-telemetry');
+  assert.ok(telemetryPosts.length >= 1 && telemetryPosts.length <= 3, 'telemetry posts bounded without recursion: ' + telemetryPosts.length);
+
+  // Activate picker, click a target, submit UI Note -> auto-attaches click_trail (10) & recent_errors (3)
+  tCtrl.setPickerActive(true);
+  const targetBtn = makeEl('button');
+  targetBtn.id = 'launch-app';
+  targetBtn.textContent = 'Launch';
+  for (const fn of (tDocListeners.get('click:cap') || [])) {
+    fn({ target: targetBtn, preventDefault() {}, stopPropagation() {} });
+  }
+  const tPopover = tBody.children.find(c => c.id === 'ui-feedback-popover');
+  const tComment = tPopover.children.find(c => c.id === 'ui-feedback-comment');
+  tComment.value = 'Launch button silently failed';
+  tPopover.dispatch('submit', { preventDefault() {} }, false);
+  await new Promise(r => setImmediate(r));
+
+  const fbPost = fetchCalls.find(c => c.url === '/surface/ui-feedback');
+  assert.ok(fbPost, 'POST /surface/ui-feedback called');
+  const parsedBody = JSON.parse(fbPost.opts.body);
+  assert.equal(parsedBody.click_trail.length, 10, 'UI note attaches last 10 clicks');
+  assert.equal(parsedBody.click_trail[9].selector, '#btn-13');
+  assert.equal(parsedBody.recent_errors.length, 3, 'UI note attaches recent errors');
+  assert.equal(parsedBody.recent_errors[2].status, 403);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 `
 	out, err := exec.CommandContext(ctx, node, "-e", harness, scriptPath).CombinedOutput()
 	if err != nil {

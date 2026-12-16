@@ -451,6 +451,7 @@ type Daemon struct {
 	allowanceChallenges     allowanceChallengeStore
 	uiErrors                surfaceUIErrorLog
 	uiFeedbackMu            sync.Mutex
+	uiTelemetryMu           sync.Mutex
 	episodeLauncher         func(episodeLaunchExec) error
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
@@ -1321,6 +1322,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
 	mux.HandleFunc("GET /surface/ui-feedback.json", d.approvalRoute(d.handleSurfaceUIFeedback))
 	mux.HandleFunc("POST /surface/ui-feedback", d.approvalRoute(d.handleSurfaceUIFeedbackPost))
+	mux.HandleFunc("GET /surface/ui-telemetry.json", d.approvalRoute(d.handleSurfaceUITelemetry))
+	mux.HandleFunc("POST /surface/ui-telemetry", d.approvalRoute(d.handleSurfaceUITelemetryPost))
 	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
 	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory))  // W3-3: unified component & app directory
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,8 +21,10 @@ import (
 const (
 	// SurfaceUIFeedbackSchema is the response schema for GET /surface/ui-feedback.json.
 	SurfaceUIFeedbackSchema = "world/surface-ui-feedback/v1"
+	// SurfaceUITelemetrySchema is the response schema for GET /surface/ui-telemetry.json.
+	SurfaceUITelemetrySchema = "world/surface-ui-telemetry/v1"
 
-	maxUIFeedbackPostBytes   = 16 * 1024 // 16 KiB
+	maxUIFeedbackPostBytes   = 32 * 1024 // 32 KiB
 	maxUIFeedbackItems       = 200
 	maxUIFeedbackPromptItems = 25
 
@@ -31,21 +34,48 @@ const (
 	maxUIFeedbackRouteLen    = 200
 	maxUIFeedbackViewModeLen = 40
 	maxUIFeedbackViewportLen = 40
+
+	maxUIFeedbackClickTrail   = 12
+	maxUIFeedbackRecentErrors = 10
+
+	maxUITelemetryPostBytes   = 4 * 1024 // 4 KiB
+	maxUITelemetryStoredLines = 500
+	defaultUITelemetryLimit   = 50
+	maxUITelemetryLimit       = 200
+	maxUITelemetryFieldLen    = 200
 )
+
+// uiTelemetryEvent is one bounded, secret-free UI click or error event.
+type uiTelemetryEvent struct {
+	Kind     string `json:"kind"`
+	At       string `json:"at,omitempty"`
+	Route    string `json:"route,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Status   int    `json:"status,omitempty"`
+	Message  string `json:"message,omitempty"`
+}
+
+type surfaceUITelemetryResponse struct {
+	Schema string             `json:"schema"`
+	Events []uiTelemetryEvent `json:"events"`
+}
 
 // surfaceUIFeedbackItem is one persisted operator UI note in ui-feedback.jsonl.
 type surfaceUIFeedbackItem struct {
-	ID         string `json:"id"`
-	CreatedAt  string `json:"created_at"`
-	ResolvedAt string `json:"resolved_at,omitempty"`
-	Status     string `json:"status"`    // "open" or "resolved"
-	Sentiment  string `json:"sentiment"` // "good" or "bad"
-	Comment    string `json:"comment"`
-	Selector   string `json:"selector,omitempty"`
-	Label      string `json:"label,omitempty"`
-	Route      string `json:"route,omitempty"`
-	ViewMode   string `json:"view_mode,omitempty"`
-	Viewport   string `json:"viewport,omitempty"`
+	ID           string             `json:"id"`
+	CreatedAt    string             `json:"created_at"`
+	ResolvedAt   string             `json:"resolved_at,omitempty"`
+	Status       string             `json:"status"`    // "open" or "resolved"
+	Sentiment    string             `json:"sentiment"` // "good" or "bad"
+	Comment      string             `json:"comment"`
+	Selector     string             `json:"selector,omitempty"`
+	Label        string             `json:"label,omitempty"`
+	Route        string             `json:"route,omitempty"`
+	ViewMode     string             `json:"view_mode,omitempty"`
+	Viewport     string             `json:"viewport,omitempty"`
+	ClickTrail   []uiTelemetryEvent `json:"click_trail,omitempty"`
+	RecentErrors []uiTelemetryEvent `json:"recent_errors,omitempty"`
 }
 
 type surfaceUIFeedbackResponse struct {
@@ -54,15 +84,17 @@ type surfaceUIFeedbackResponse struct {
 }
 
 type surfaceUIFeedbackPostBody struct {
-	Action    string `json:"action,omitempty"`
-	ID        string `json:"id,omitempty"`
-	Sentiment string `json:"sentiment,omitempty"`
-	Comment   string `json:"comment,omitempty"`
-	Selector  string `json:"selector,omitempty"`
-	Label     string `json:"label,omitempty"`
-	Route     string `json:"route,omitempty"`
-	ViewMode  string `json:"view_mode,omitempty"`
-	Viewport  string `json:"viewport,omitempty"`
+	Action       string             `json:"action,omitempty"`
+	ID           string             `json:"id,omitempty"`
+	Sentiment    string             `json:"sentiment,omitempty"`
+	Comment      string             `json:"comment,omitempty"`
+	Selector     string             `json:"selector,omitempty"`
+	Label        string             `json:"label,omitempty"`
+	Route        string             `json:"route,omitempty"`
+	ViewMode     string             `json:"view_mode,omitempty"`
+	Viewport     string             `json:"viewport,omitempty"`
+	ClickTrail   []uiTelemetryEvent `json:"click_trail,omitempty"`
+	RecentErrors []uiTelemetryEvent `json:"recent_errors,omitempty"`
 }
 
 func (d *Daemon) uiFeedbackPath() string {
@@ -70,6 +102,82 @@ func (d *Daemon) uiFeedbackPath() string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(filepath.Clean(d.cfg.DBPath)), "ui-feedback.jsonl")
+}
+
+func (d *Daemon) uiTelemetryPath() string {
+	if strings.TrimSpace(d.cfg.DBPath) == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(filepath.Clean(d.cfg.DBPath)), "ui-telemetry.jsonl")
+}
+
+func validUITelemetryKind(kind string) bool {
+	switch kind {
+	case "click", "js_error", "http_error":
+		return true
+	default:
+		return false
+	}
+}
+
+func sanitizeUITelemetryEvent(raw uiTelemetryEvent, defaultAt string) (uiTelemetryEvent, error) {
+	kind := strings.TrimSpace(raw.Kind)
+	if !validUITelemetryKind(kind) {
+		return uiTelemetryEvent{}, errors.New("kind must be click, js_error, or http_error")
+	}
+	if raw.Status < 0 || raw.Status > 999 {
+		return uiTelemetryEvent{}, errors.New("status must be between 0 and 999")
+	}
+	at, err := sanitizeFeedbackField(raw.At, maxUITelemetryFieldLen, false)
+	if err != nil {
+		return uiTelemetryEvent{}, errors.New("at: " + err.Error())
+	}
+	if at == "" {
+		at = defaultAt
+	}
+	route, err := sanitizeFeedbackField(raw.Route, maxUITelemetryFieldLen, false)
+	if err != nil {
+		return uiTelemetryEvent{}, errors.New("route: " + err.Error())
+	}
+	selector, err := sanitizeFeedbackField(raw.Selector, maxUITelemetryFieldLen, false)
+	if err != nil {
+		return uiTelemetryEvent{}, errors.New("selector: " + err.Error())
+	}
+	label, err := sanitizeFeedbackField(raw.Label, maxUITelemetryFieldLen, false)
+	if err != nil {
+		return uiTelemetryEvent{}, errors.New("label: " + err.Error())
+	}
+	message, err := sanitizeFeedbackField(raw.Message, maxUITelemetryFieldLen, false)
+	if err != nil {
+		return uiTelemetryEvent{}, errors.New("message: " + err.Error())
+	}
+	return uiTelemetryEvent{
+		Kind:     kind,
+		At:       at,
+		Route:    route,
+		Selector: selector,
+		Label:    label,
+		Status:   raw.Status,
+		Message:  message,
+	}, nil
+}
+
+func sanitizeUITelemetrySlice(raw []uiTelemetryEvent, maxLen int, defaultAt string) ([]uiTelemetryEvent, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if len(raw) > maxLen {
+		raw = raw[len(raw)-maxLen:]
+	}
+	out := make([]uiTelemetryEvent, 0, len(raw))
+	for i, ev := range raw {
+		clean, err := sanitizeUITelemetryEvent(ev, defaultAt)
+		if err != nil {
+			return nil, fmt.Errorf("event[%d]: %w", i, err)
+		}
+		out = append(out, clean)
+	}
+	return out, nil
 }
 
 func sanitizeFeedbackField(raw string, maxRunes int, allowNewlines bool) (string, error) {
@@ -377,6 +485,16 @@ func (d *Daemon) handleSurfaceUIFeedbackPost(w http.ResponseWriter, r *http.Requ
 			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "viewport: "+err.Error())
 			return
 		}
+		clickTrail, err := sanitizeUITelemetrySlice(body.ClickTrail, maxUIFeedbackClickTrail, "")
+		if err != nil {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "click_trail: "+err.Error())
+			return
+		}
+		recentErrors, err := sanitizeUITelemetrySlice(body.RecentErrors, maxUIFeedbackRecentErrors, "")
+		if err != nil {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "recent_errors: "+err.Error())
+			return
+		}
 
 		var randBuf [3]byte
 		if _, err := rand.Read(randBuf[:]); err != nil {
@@ -384,16 +502,18 @@ func (d *Daemon) handleSurfaceUIFeedbackPost(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		item := surfaceUIFeedbackItem{
-			ID:        fmt.Sprintf("fb-%d-%s", nowUnix, hex.EncodeToString(randBuf[:])),
-			CreatedAt: nowRFC3339,
-			Status:    "open",
-			Sentiment: sentiment,
-			Comment:   comment,
-			Selector:  selector,
-			Label:     label,
-			Route:     route,
-			ViewMode:  viewMode,
-			Viewport:  viewport,
+			ID:           fmt.Sprintf("fb-%d-%s", nowUnix, hex.EncodeToString(randBuf[:])),
+			CreatedAt:    nowRFC3339,
+			Status:       "open",
+			Sentiment:    sentiment,
+			Comment:      comment,
+			Selector:     selector,
+			Label:        label,
+			Route:        route,
+			ViewMode:     viewMode,
+			Viewport:     viewport,
+			ClickTrail:   clickTrail,
+			RecentErrors: recentErrors,
 		}
 
 		d.uiFeedbackMu.Lock()
@@ -450,6 +570,82 @@ func (d *Daemon) handleSurfaceUIFeedbackPost(w http.ResponseWriter, r *http.Requ
 	default:
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "action must be add, resolve, or reopen")
 	}
+}
+
+func clampPromptSnippet(raw string, maxRunes int) string {
+	s := strings.Join(strings.Fields(raw), " ")
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n >= maxRunes-1 {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return strings.TrimSpace(b.String()) + "…"
+}
+
+func formatUIFeedbackDiagnosticHint(it surfaceUIFeedbackItem) string {
+	var parts []string
+	if len(it.RecentErrors) > 0 {
+		start := 0
+		if len(it.RecentErrors) > 3 {
+			start = len(it.RecentErrors) - 3
+		}
+		errs := make([]string, 0, len(it.RecentErrors)-start)
+		for _, ev := range it.RecentErrors[start:] {
+			var seg []string
+			if k := strings.TrimSpace(ev.Kind); k != "" {
+				seg = append(seg, k)
+			}
+			if ev.Status > 0 {
+				seg = append(seg, strconv.Itoa(ev.Status))
+			}
+			if sel := clampPromptSnippet(ev.Selector, 60); sel != "" {
+				seg = append(seg, sel)
+			}
+			head := strings.Join(seg, " ")
+			msg := clampPromptSnippet(ev.Message, 80)
+			switch {
+			case head != "" && msg != "":
+				errs = append(errs, head+": "+msg)
+			case head != "":
+				errs = append(errs, head)
+			case msg != "":
+				errs = append(errs, msg)
+			}
+		}
+		if len(errs) > 0 {
+			parts = append(parts, "recent_errors: ["+strings.Join(errs, "; ")+"]")
+		}
+	}
+	if len(it.ClickTrail) > 0 {
+		start := 0
+		if len(it.ClickTrail) > 5 {
+			start = len(it.ClickTrail) - 5
+		}
+		clicks := make([]string, 0, len(it.ClickTrail)-start)
+		for _, ev := range it.ClickTrail[start:] {
+			entry := clampPromptSnippet(ev.Selector, 60)
+			if entry == "" {
+				entry = clampPromptSnippet(ev.Label, 40)
+			}
+			if entry != "" {
+				clicks = append(clicks, entry)
+			}
+		}
+		if len(clicks) > 0 {
+			parts = append(parts, "last_clicks: ["+strings.Join(clicks, ", ")+"]")
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "  " + strings.Join(parts, " | ")
 }
 
 func formatUIFeedbackPromptItem(it surfaceUIFeedbackItem) string {
@@ -511,6 +707,10 @@ func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
 		for _, it := range badItems {
 			b.WriteString(formatUIFeedbackPromptItem(it))
 			b.WriteByte('\n')
+			if hint := formatUIFeedbackDiagnosticHint(it); hint != "" {
+				b.WriteString(hint)
+				b.WriteByte('\n')
+			}
 		}
 	}
 	if len(goodItems) > 0 {
@@ -522,4 +722,279 @@ func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
 	}
 	b.WriteString("\nAddress the top open `👎 Needs work` item(s) first, protect `👍 Looks good` items from regressions, and cite any addressed feedback IDs (e.g. `fb-1797416401-f12f26`) in your commit message.")
 	return b.String()
+}
+
+func readUITelemetryLocked(path string) ([]uiTelemetryEvent, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	var events []uiTelemetryEvent
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 16*1024), 256*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var ev uiTelemetryEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		if !validUITelemetryKind(ev.Kind) {
+			continue
+		}
+		events = append(events, ev)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func appendUITelemetryLineLocked(path string, ev uiTelemetryEvent) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	line, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func writeUITelemetryAtomicLocked(path string, events []uiTelemetryEvent) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	for _, ev := range events {
+		line, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	tmp, err := os.CreateTemp(dir, ".ui-telemetry-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+func appendUITelemetryLocked(path string, ev uiTelemetryEvent) error {
+	existing, err := readUITelemetryLocked(path)
+	if err != nil {
+		return err
+	}
+	if len(existing)+1 > maxUITelemetryStoredLines {
+		existing = append(existing, ev)
+		existing = existing[len(existing)-maxUITelemetryStoredLines:]
+		return writeUITelemetryAtomicLocked(path, existing)
+	}
+	return appendUITelemetryLineLocked(path, ev)
+}
+
+// handleSurfaceUITelemetry serves GET /surface/ui-telemetry.json behind approvalRoute.
+func (d *Daemon) handleSurfaceUITelemetry(w http.ResponseWriter, r *http.Request, _ []string) {
+	setSurfaceInputHeaders(w)
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "ui-telemetry endpoint does not accept cookies or authorization headers")
+		return
+	}
+
+	kindFilter := ""
+	limit := defaultUITelemetryLimit
+	if r.URL.RawQuery != "" {
+		q := r.URL.Query()
+		for k := range q {
+			if k != "kind" && k != "limit" {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+				return
+			}
+		}
+		if vals := q["kind"]; len(vals) > 0 {
+			if len(vals) > 1 {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "kind query parameter must not be repeated")
+				return
+			}
+			if vals[0] != "" {
+				if !validUITelemetryKind(vals[0]) {
+					writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "kind must be click, js_error, or http_error")
+					return
+				}
+				kindFilter = vals[0]
+			}
+		}
+		if vals := q["limit"]; len(vals) > 0 {
+			if len(vals) > 1 {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "limit query parameter must not be repeated")
+				return
+			}
+			if vals[0] != "" {
+				n, err := strconv.Atoi(vals[0])
+				if err != nil || n <= 0 {
+					writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "limit must be a positive integer")
+					return
+				}
+				if n > maxUITelemetryLimit {
+					n = maxUITelemetryLimit
+				}
+				limit = n
+			}
+		}
+	}
+
+	path := d.uiTelemetryPath()
+	if path == "" {
+		d.approvalInternal(w, r, errors.New("ui-telemetry store path is not configured"))
+		return
+	}
+
+	d.uiTelemetryMu.Lock()
+	rawEvents, err := readUITelemetryLocked(path)
+	d.uiTelemetryMu.Unlock()
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	events := make([]uiTelemetryEvent, 0, min(len(rawEvents), limit))
+	for i := len(rawEvents) - 1; i >= 0 && len(events) < limit; i-- {
+		ev := rawEvents[i]
+		if kindFilter != "" && ev.Kind != kindFilter {
+			continue
+		}
+		events = append(events, ev)
+	}
+
+	writeApprovalJSON(w, http.StatusOK, surfaceUITelemetryResponse{
+		Schema: SurfaceUITelemetrySchema,
+		Events: events,
+	})
+}
+
+// handleSurfaceUITelemetryPost serves POST /surface/ui-telemetry behind approvalRoute.
+func (d *Daemon) handleSurfaceUITelemetryPost(w http.ResponseWriter, r *http.Request, origins []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "ui-telemetry mutation does not accept cookies or authorization headers")
+		return
+	}
+	origin := r.Header.Values("Origin")
+	if len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins) {
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", crossOriginReason(r.Header.Get("Origin")))
+		return
+	}
+	fetch := r.Header.Values("Sec-Fetch-Site")
+	if len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")) {
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", "Sec-Fetch-Site must be same-origin when sent")
+		return
+	}
+	if !jsonMediaType(r.Header.Get("Content-Type")) {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "the body must be application/json")
+		return
+	}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUITelemetryPostBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", fmt.Sprintf("the body is over %d bytes", maxUITelemetryPostBytes))
+			return
+		}
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "could not read request body")
+		return
+	}
+
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	var body uiTelemetryEvent
+	if err := dec.Decode(&body); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON body: "+err.Error())
+		return
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON body: unexpected trailing data")
+		return
+	}
+
+	path := d.uiTelemetryPath()
+	if path == "" {
+		d.approvalInternal(w, r, errors.New("ui-telemetry store path is not configured"))
+		return
+	}
+
+	nowRFC3339 := time.Unix(d.approveNow(), 0).UTC().Format(time.RFC3339)
+	ev, err := sanitizeUITelemetryEvent(body, nowRFC3339)
+	if err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
+		return
+	}
+
+	d.uiTelemetryMu.Lock()
+	err = appendUITelemetryLocked(path, ev)
+	d.uiTelemetryMu.Unlock()
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	writeApprovalJSON(w, http.StatusCreated, ev)
 }
