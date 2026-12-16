@@ -461,3 +461,34 @@ rebased both commits unchanged onto `55aa026c` (`git patch-id --stable` identica
   reaches S2b8 decides that against the measured cumulative, not this forecast.
 
 Ruled out: the 19-survivor count and the D-row table in the executor's round-2 report. The judge reproduced both.
+
+## S2b2 result, judge r1 and amendment E3 (controller, iteration 541)
+
+**S2b2 landed at 236 of 250** (+232/−4 over five files: `onboarding.ail` +69, `onboarding_schema.sql` +13,
+`onboarding_transition_drift_test.go` +145, `semantic-laws.json` +2/−1, `verify_ail.sh` +3/−3). Executor codex
+`gpt-6.2-sol`, one run, `STATUS: DONE`, 13/13 of its mutants killed (L1–L8 with L3 and L5 in two parts, plus three SQL
+mutants). The run passed the 225 stop point with every witness present and stayed under the cap, so no split was needed.
+The test file carries the overshoot (+145 against +86).
+
+- **Judge r1** (Agent `sonnet`, own slot at `7736a0ae`): **PASS 88, 0 blocking** (fidelity 23, gates 20, mutation 21,
+  size 11, safety 13). It re-ran L2 (the diagnostic names the duplicate pair, as E1(c) requires), L3a, L3b, L4, L5a,
+  L5b, L6, L7 and L8. All were killed. Of nine mutants it derived from the diff, seven were killed and two survived:
+  - `RAISE(ABORT` → `RAISE(FAIL` survives. The controller reproduced it in a copy: control rc 0, mutant rc 0.
+  - `IS NOT TRUE` → `= 0` survives. It differs only on a NULL `NEW.state`, and the NOT NULL column already rejects that.
+- **Controller legs** (outside the sandbox, at `7736a0ae`): the commit fence is green. The base `07ce4879` is the
+  negative control: `named-s2b2-store` rc 3 with `TestOnboardingTransitionLaw` absent, and the sketch has 66 named
+  tests, 0 of them transition tests.
+
+**E3 (binds the named checkpoints; no line budget change).**
+- (a) **ABORT versus FAIL.** The two differ only when one UPDATE touches several rows. S2b8b's SQL site inventory must
+  show that every production writer of `onboarding_actions.state` updates a single row by primary key. Otherwise the
+  first checkpoint that adds a multi-row writer adds one row that tells the two apart: a two-row UPDATE where one row
+  is legal and one is not, which must leave both rows unchanged.
+- (b) **The S2b4 binding.** Plan decision 5 and S2b2 say to "bind both S2b4 names". That binding moves to S2b4, because
+  `onboarding_queue.go` and its laws do not exist yet and a binding to absent files fails `semantic_share.sh --check`.
+  S2b4 adds it.
+- (c) **Budget.** The cumulative is 225 + 236 = 461 against the plan's 353. Applying the measured S2b2 to E2's
+  forecast gives ≈1,472 + 45 ≈ **1,517 of 1,400**. The re-split point does not move: if S2b3–S2b7 hold their
+  estimates (161 + 135 + 140 + 160 + 200), the cumulative after S2b7 is 461 + 796 = ≈1,257, and S2b8a (≈190) would
+  pass 1,400. So S2b8a/b still become the sub-sprint S2b′. As E2 says, the fire that reaches that point decides on
+  the measured cumulative.
