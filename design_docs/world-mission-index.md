@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 541 | 2026-12-16 | dev red since #1040 FIXED (PR #1041) and row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b2 LANDED (PR #1042): the O12 transition law, its SQ... |
 | 540 | 2026-12-16 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b1 LANDED (PR #1025): E17's two rows and the isolated v14 onboarding sibling DDL, 225 of 225/... |
 | 538 | 2026-12-15 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b sprint plan LANDED (PR #1019): the store, credentials migration 14 and transition law in ei... |
 | 537 | 2026-12-15 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a′1 LANDED (PR #1016): the runner recheck (`CheckOnboardingAction`, R2) and the crosskind, bi... |

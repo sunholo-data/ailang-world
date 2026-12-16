@@ -1,23 +1,24 @@
-# World mission dashboard — iteration 540 (2026-12-16)
+# World mission dashboard — iteration 541 (2026-12-16)
 
-- **This fire:** row 269 Phase 2a **S2b1 landed** (PR #1025, merge `011f0973`). The credentials-14 onboarding tables (`onboarding_actions`, `onboarding_effects`) now exist as embedded DDL, tested in isolation. There is no migration or caller until S2b3. 225 of 225/250 lines.
-  - **Recovered work:** iteration 539 built S2b1 (codex `gpt-6.2-sol`, two rounds; judge r1 PASS 79) and then died in a machine reboot (≈12:57 local, 12-15) before judge r2. Its branch was never pushed. This fire rebased it unchanged (identical patch-ids) and ran judge r2.
-- **Judge r2:** Sonnet via the Agent tool, own slot, different vendor from the executor. **PASS 87, 0 blocking.** 65 of 85 SQL mutants are killed, 3 survivors are equivalent, and 16 are real gaps. Amendment E2 binds those 16 to S2b3. The sprint now projects ≈1,472 of 1,400 lines, so S2b8a/b re-split at the cap.
-- **CI:** PR #1025 4/4 green at attempt 1; dev CI on the merge 4/4 green at attempt 1 (run 49753718329).
-- **Flakes seen:** row 259 (`host/broker` seed restart) on the #1022 merge; row 289 (`verifygate` 10 s fixture) in the local sweep at load 54, green on re-run.
-- **Inbox:**
-  - `ple-harness` asked for docparse .dxf/.ifc support. #1022 already shipped it. Acked.
-  - `cli` reported a scheduler writer-lock collision at 07:44Z. #1023 fixes the failing open, but **the Studio service binary predates #1023 (built 12-15 08:58)**. The rest is filed as row 322.
+- **This fire, two landings:**
+  - **The dev red is fixed** (PR #1041, merge `07ce4879`; dev CI 4/4 green, run 49792458596). Your holiday reorder (#1040) put a `1.`–`5.` list under `## Queue`. The queue census read those lines as duplicate rows 1–5 and failed, and the `/surface` queue parser read 310 rows instead of 305. Only the list markers changed (`P1.`–`P5.`); your wording and order are as you wrote them.
+  - **Row 269 S2b2 landed** (PR #1042, merge `80fadb44`). The onboarding state-transition law is now proved by Z3. The embedded v14 DDL enforces the same 19 edges in a SQL trigger, and a test replays all 100 pairs for both kinds against it. 236 of 250 lines; there is still no migration or caller until S2b3.
+- **Judges:** Sonnet via the Agent tool, a different vendor from the generators. The fix scored **PASS 94** and S2b2 **PASS 88**, both with 0 blocking findings. S2b2's two survivors are equivalent for today's single-row writers; amendment E3 binds a witness to S2b8b.
+- **CI:** PR #1042's attempt 1 hit row 259's known `host/broker` flake; attempt 2 was green. Dev on the S2b2 merge: 4/4 green at attempt 1 (run 49801436618).
+- **Flakes:** row 259, from #1042's attempt 1. Row 297 also gains the race-gate instance iteration 540 noted but did not record.
 - **DECISIONS FOR MARK:** none open.
+- **Suggestion (not an ask):** before merging an attended charter PR, run `bash scripts/queue_census.sh --doc design_docs/world-mission.md --control-closed 1 --control-open 79`. It takes seconds.
 - **Attended, yours:**
-  - **upgrade the worldd service to a build at or after `55aa026c` (#1023)**;
-  - rows 273 S1/S2 live, row 291 D2, the credentials v12 one-way upgrade, row 290 PLE follow-ups, row 145, row 150 A1.
-- **Next loop work:**
-  1. Row 269 S2b2: the O12 transition law and an executed SQL trigger matrix (≈191).
-  2. S2b3–S2b8 in order, one checkpoint per fire. S2b3 carries E2's 16 witnesses.
-  3. Row 273 S2h (D-WORLD-148 = A).
-  4. Row 308 (#996 first), then row 300, then row 151's split (D-WORLD-146 = A).
+  - upgrade the worldd service to a build at or after `55aa026c` (#1023), for row 322;
+  - row 294 §7 (`D-PROXY-1..4`, unblocks 323 M2);
+  - row 310 approval (unblocks 311–318);
+  - rows 273 S1/S2 live, the row 291 D2, the credentials v12 one-way upgrade, row 290 PLE follow-ups, row 145, row 150 A1.
+- **Next loop work (P1 of the holiday reorder):**
+  1. Row 269 S2b3: migration 14, the 12-site ripple and E2's 16 witnesses (≈161).
+  2. Then S2b4–S2b7, then S2b8a/b as sub-sprint S2b′.
+  3. Then row 273 S2h, row 308 (#996 first) and row 300.
+  4. Then P2: rows 320, 321, 317, 296, 322.
 - **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; v1.0.0 waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor codex `gpt-6.2-sol` (iteration 539, 297 k tok); judge Agent `sonnet` (67 k tok). Metered $0. Nothing over ration.
-- **Housekeeping:** the mission Go cache is 64 GB (notice threshold 40 GB; never auto-cleaned). Keep-markers: `world-iter539`, `world-iter540` (`world-iter538` can go).
+- **Routing this fire:** executor codex `gpt-6.2-sol` (179 k tokens). Two judges, Agent `sonnet` (36 k + 62 k tokens). $0 metered. Nothing over ration.
+- **Housekeeping:** the mission Go cache is 60 GB (the notice threshold is 40 GB, and it is never cleaned automatically). Keep-markers are on `world-iter539` and `world-iter541`.
 - **Bookkeeping thread:** #1002 (week of 2026-12-14).
