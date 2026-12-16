@@ -133,9 +133,47 @@
     return 'timeline';
   }
 
+  function findActiveModalDialog(doc) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+    const openDialogs = doc.querySelectorAll('dialog[open]');
+    if (!openDialogs || openDialogs.length === 0) return null;
+    return openDialogs[openDialogs.length - 1];
+  }
+
+  function shouldShowFallbackFab(doc, btn, win) {
+    if (findActiveModalDialog(doc)) return true;
+    if (doc && typeof doc.querySelector === 'function') {
+      if (doc.querySelector('.a2ui-appmode-shell:not([hidden]), .modal:not([hidden])')) {
+        return true;
+      }
+    }
+    if (!btn) return true;
+    if (btn.hidden) return true;
+    if (typeof btn.closest === 'function' && btn.closest('[hidden]')) return true;
+    if (win && typeof win.getComputedStyle === 'function') {
+      try {
+        const cs = win.getComputedStyle(btn);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    if (typeof btn.getBoundingClientRect === 'function') {
+      const rect = btn.getBoundingClientRect();
+      if (rect) {
+        const vw = (win && win.innerWidth) || 1280;
+        const vh = (win && win.innerHeight) || 800;
+        if (rect.width <= 0 || rect.height <= 0) return true;
+        if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) return true;
+      }
+    }
+    return false;
+  }
+
   function initUIFeedback(doc, win) {
-    const btn = doc.getElementById('ui-note-btn');
-    const badge = doc.getElementById('ui-note-count');
+    if (!doc || !doc.body) return null;
+    const btn = typeof doc.getElementById === 'function' ? doc.getElementById('ui-note-btn') : null;
+    const badge = typeof doc.getElementById === 'function' ? doc.getElementById('ui-note-count') : null;
     if (!btn) return null;
 
     let pickerActive = false;
@@ -145,6 +183,27 @@
     let drawerFilter = 'open';
     let items = [];
     let toastTimer = null;
+
+    // Build floating fallback FAB for App Mode, modals, or when topbar button is obstructed/hidden.
+    const fab = doc.createElement('button');
+    fab.type = 'button';
+    fab.id = 'ui-note-fab';
+    fab.className = 'ui-note-fab';
+    fab.setAttribute('data-ui-feedback-ui', '1');
+    fab.setAttribute('aria-label', 'UI Note (Shift+F)');
+    fab.setAttribute('aria-pressed', 'false');
+    fab.setAttribute('aria-keyshortcuts', 'Shift+F');
+    fab.setAttribute('title', 'Click any element to leave a UI note (Shift+F)');
+    fab.hidden = true;
+
+    const fabLabel = doc.createElement('span');
+    fabLabel.textContent = 'UI Note';
+    const fabBadge = doc.createElement('span');
+    fabBadge.id = 'ui-note-fab-count';
+    fabBadge.className = 'ui-note-badge';
+    fabBadge.hidden = true;
+    fabBadge.textContent = '0';
+    fab.append(fabLabel, fabBadge);
 
     // Build slim picker banner
     const banner = doc.createElement('div');
@@ -279,7 +338,19 @@
     toast.setAttribute('aria-live', 'polite');
     toast.hidden = true;
 
-    doc.body.append(banner, popover, drawer, toast);
+    const overlayEls = [fab, banner, popover, drawer, toast];
+    doc.body.append(...overlayEls);
+
+    function syncOverlayMount() {
+      const targetHost = findActiveModalDialog(doc) || doc.body;
+      if (targetHost && fab.parentNode !== targetHost) {
+        targetHost.append(...overlayEls);
+      }
+      const nextHidden = !shouldShowFallbackFab(doc, btn, win);
+      if (fab.hidden !== nextHidden) {
+        fab.hidden = nextHidden;
+      }
+    }
 
     function showToast(msg) {
       toast.textContent = msg;
@@ -308,10 +379,11 @@
       const openCount = openItems.length;
       const hasBad = openItems.some((it) => it.sentiment === 'bad');
       bannerNotesBtn.textContent = `Notes (${openCount})`;
-      if (badge) {
-        badge.textContent = String(openCount);
-        badge.hidden = openCount === 0;
-        badge.classList.toggle('has-bad', hasBad);
+      for (const b of [badge, fabBadge]) {
+        if (!b) continue;
+        b.textContent = String(openCount);
+        b.hidden = openCount === 0;
+        b.classList.toggle('has-bad', hasBad);
       }
     }
 
@@ -324,8 +396,10 @@
 
     function setPickerActive(active) {
       pickerActive = Boolean(active);
+      if (pickerActive) syncOverlayMount();
       doc.body.classList.toggle('ui-picker-active', pickerActive);
       btn.setAttribute('aria-pressed', String(pickerActive));
+      fab.setAttribute('aria-pressed', String(pickerActive));
       banner.hidden = !pickerActive;
       if (!pickerActive) {
         clearHover();
@@ -462,6 +536,7 @@
     }
 
     function openDrawer() {
+      syncOverlayMount();
       drawer.hidden = false;
       renderDrawer();
       fetchFeedback();
@@ -473,7 +548,11 @@
 
     function isOwnUI(target) {
       if (!target || typeof target.closest !== 'function') return false;
-      return Boolean(target.closest('[data-ui-feedback-ui="1"]') || target.closest('#ui-note-btn'));
+      return Boolean(
+        target.closest('[data-ui-feedback-ui="1"]') ||
+        target.closest('#ui-note-btn') ||
+        target.closest('#ui-note-fab')
+      );
     }
 
     function openPopoverForElement(el) {
@@ -511,6 +590,16 @@
       setPickerActive(!pickerActive);
     });
 
+    fab.addEventListener('click', (e) => {
+      if (fabBadge && (e.target === fabBadge) && !fabBadge.hidden) {
+        e.stopPropagation();
+        if (drawer.hidden) openDrawer();
+        else closeDrawer();
+        return;
+      }
+      setPickerActive(!pickerActive);
+    });
+
     bannerNotesBtn.addEventListener('click', () => {
       if (drawer.hidden) openDrawer();
       else closeDrawer();
@@ -540,9 +629,18 @@
     commentInput.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         popover.requestSubmit();
       }
     });
+
+    // Prevent global surface hotkeys (e.g. 'n', '/', '?') from hijacking typing inside the popover.
+    for (const evName of ['keydown', 'keyup', 'keypress']) {
+      popover.addEventListener(evName, (e) => {
+        if (e.key === 'Escape') return;
+        e.stopPropagation();
+      });
+    }
 
     popover.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -648,6 +746,31 @@
       }
     }, true);
 
+    syncOverlayMount();
+    if (typeof win.addEventListener === 'function') {
+      win.addEventListener('resize', syncOverlayMount);
+      win.addEventListener('hashchange', syncOverlayMount);
+      win.addEventListener('scroll', syncOverlayMount, { passive: true });
+    }
+    if (typeof win.MutationObserver === 'function') {
+      const obs = new win.MutationObserver((mutations) => {
+        for (const m of mutations) {
+          const t = m.target;
+          if (t && typeof t.closest === 'function' && t.closest('[data-ui-feedback-ui="1"]')) {
+            continue;
+          }
+          syncOverlayMount();
+          return;
+        }
+      });
+      obs.observe(doc.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['open', 'hidden', 'class', 'style'],
+      });
+    }
+
     fetchFeedback();
 
     return {
@@ -655,6 +778,7 @@
       openDrawer,
       closeDrawer,
       fetchFeedback,
+      syncOverlayMount,
     };
   }
 
@@ -664,6 +788,8 @@
     computePopoverPosition,
     isEditableTarget,
     formatShortTime,
+    findActiveModalDialog,
+    shouldShowFallbackFab,
     initUIFeedback,
   };
 

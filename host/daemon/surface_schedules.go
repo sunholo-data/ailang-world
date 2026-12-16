@@ -252,6 +252,18 @@ func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, pr
 	return http.StatusOK, "", "", true
 }
 
+func scheduleTargetsSurfaceUI(spec approval.ScheduleSpec) bool {
+	if strings.TrimSpace(spec.ID) == "world-ui-polish" {
+		return true
+	}
+	for _, p := range spec.DeliveryGuardrails.AllowedPaths {
+		if strings.HasPrefix(strings.TrimSpace(p), "host/surfacepage") {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, now time.Time) (episodeID, taskPath string, err error) {
 	spec := rec.Spec
 	preset := strings.TrimSpace(spec.Preset)
@@ -261,6 +273,11 @@ func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.Schedul
 	task := strings.TrimSpace(spec.Task)
 	if task == "" || !utf8.ValidString(task) || strings.ContainsRune(task, 0) {
 		return "", "", errors.New("invalid task brief")
+	}
+	if scheduleTargetsSurfaceUI(spec) {
+		if feedbackSection := d.formatOpenUIFeedbackForPrompt(); feedbackSection != "" {
+			task = task + "\n\n" + feedbackSection
+		}
 	}
 	agent := strings.TrimSpace(spec.Agent)
 	if agent != "" && !appLaunchAgentOk(agent) {
