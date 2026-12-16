@@ -161,3 +161,72 @@ tests [((true, true, true, "profile-propose", true, true, true, true, true, fals
   else if not conflictFree then "conflict"
   else ""
 }
+
+-- O12: both onboarding kinds share one transition graph.
+export func onboardingTransitionAllowed(from: string, to: string) -> bool ! {}
+ensures { result == (
+     (from == "draft" && (to == "requested" || to == "failed" || to == "expired" || to == "cancelled"))
+  || (from == "requested" && (to == "confirmed" || to == "expired" || to == "cancelled"))
+  || (from == "confirmed" && (to == "claimed" || to == "expired" || to == "cancelled"))
+  || (from == "claimed" && (to == "running" || to == "failed" || to == "expired" || to == "cancelled"))
+  || (from == "running" && (to == "succeeded" || to == "failed" || to == "uncertain"))
+  || (from == "uncertain" && (to == "succeeded" || to == "failed"))) }
+tests [(("draft", "draft"), false), (("draft", "requested"), true),
+  (("draft", "confirmed"), false), (("draft", "claimed"), false),
+  (("draft", "running"), false), (("draft", "succeeded"), false),
+  (("draft", "failed"), true), (("draft", "expired"), true),
+  (("draft", "uncertain"), false), (("draft", "cancelled"), true),
+  (("requested", "draft"), false), (("requested", "requested"), false),
+  (("requested", "confirmed"), true), (("requested", "claimed"), false),
+  (("requested", "running"), false), (("requested", "succeeded"), false),
+  (("requested", "failed"), false), (("requested", "expired"), true),
+  (("requested", "uncertain"), false), (("requested", "cancelled"), true),
+  (("confirmed", "draft"), false), (("confirmed", "requested"), false),
+  (("confirmed", "confirmed"), false), (("confirmed", "claimed"), true),
+  (("confirmed", "running"), false), (("confirmed", "succeeded"), false),
+  (("confirmed", "failed"), false), (("confirmed", "expired"), true),
+  (("confirmed", "uncertain"), false), (("confirmed", "cancelled"), true),
+  (("claimed", "draft"), false), (("claimed", "requested"), false),
+  (("claimed", "confirmed"), false), (("claimed", "claimed"), false),
+  (("claimed", "running"), true), (("claimed", "succeeded"), false),
+  (("claimed", "failed"), true), (("claimed", "expired"), true),
+  (("claimed", "uncertain"), false), (("claimed", "cancelled"), true),
+  (("running", "draft"), false), (("running", "requested"), false),
+  (("running", "confirmed"), false), (("running", "claimed"), false),
+  (("running", "running"), false), (("running", "succeeded"), true),
+  (("running", "failed"), true), (("running", "expired"), false),
+  (("running", "uncertain"), true), (("running", "cancelled"), false),
+  (("succeeded", "draft"), false), (("succeeded", "requested"), false),
+  (("succeeded", "confirmed"), false), (("succeeded", "claimed"), false),
+  (("succeeded", "running"), false), (("succeeded", "succeeded"), false),
+  (("succeeded", "failed"), false), (("succeeded", "expired"), false),
+  (("succeeded", "uncertain"), false), (("succeeded", "cancelled"), false),
+  (("failed", "draft"), false), (("failed", "requested"), false),
+  (("failed", "confirmed"), false), (("failed", "claimed"), false),
+  (("failed", "running"), false), (("failed", "succeeded"), false),
+  (("failed", "failed"), false), (("failed", "expired"), false),
+  (("failed", "uncertain"), false), (("failed", "cancelled"), false),
+  (("expired", "draft"), false), (("expired", "requested"), false),
+  (("expired", "confirmed"), false), (("expired", "claimed"), false),
+  (("expired", "running"), false), (("expired", "succeeded"), false),
+  (("expired", "failed"), false), (("expired", "expired"), false),
+  (("expired", "uncertain"), false), (("expired", "cancelled"), false),
+  (("uncertain", "draft"), false), (("uncertain", "requested"), false),
+  (("uncertain", "confirmed"), false), (("uncertain", "claimed"), false),
+  (("uncertain", "running"), false), (("uncertain", "succeeded"), true),
+  (("uncertain", "failed"), true), (("uncertain", "expired"), false),
+  (("uncertain", "uncertain"), false), (("uncertain", "cancelled"), false),
+  (("cancelled", "draft"), false), (("cancelled", "requested"), false),
+  (("cancelled", "confirmed"), false), (("cancelled", "claimed"), false),
+  (("cancelled", "running"), false), (("cancelled", "succeeded"), false),
+  (("cancelled", "failed"), false), (("cancelled", "expired"), false),
+  (("cancelled", "uncertain"), false), (("cancelled", "cancelled"), false)]
+{
+  if from == "draft" then to == "requested" || to == "failed" || to == "expired" || to == "cancelled"
+  else if from == "requested" then to == "confirmed" || to == "expired" || to == "cancelled"
+  else if from == "confirmed" then to == "claimed" || to == "expired" || to == "cancelled"
+  else if from == "claimed" then to == "running" || to == "failed" || to == "expired" || to == "cancelled"
+  else if from == "running" then to == "succeeded" || to == "failed" || to == "uncertain"
+  else if from == "uncertain" then to == "succeeded" || to == "failed"
+  else false
+}
