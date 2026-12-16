@@ -5,7 +5,7 @@
 # the deployed site then serves them from its own origin (GitHub Pages, with range requests).
 #
 # Product captures (ailang-world-product-*.jpg) come from an isolated demo World, never a
-# working store; row 321 owns the capture recipe.
+# working store; row 333 owns the capture recipe.
 #
 # Source: films/world_intro.py in the ailang-explainers repo (narration: Gemini Sulafat en-GB,
 # voiced through AILANG std/ai.callSpeech by films/narrate/explainer-gemini).

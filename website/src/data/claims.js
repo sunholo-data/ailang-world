@@ -2,7 +2,7 @@
 //
 // Grades follow World's own evidence roster (the decision packet's four grades), plus
 // ASPIRATION for a claim with no evidence yet. ASPIRATION is allowed only while the site is
-// unlaunched: design_docs/planned/w-website-claims-roadmap.md (row 311) turns this file into
+// unlaunched: design_docs/planned/w-website-claims-roadmap.md (row 323) turns this file into
 // website/claims.json with a CI check, and each ASPIRATION names the queue row that earns it.
 //
 //   PROVEN     a machine-checked proof (Z3) backs it
@@ -39,7 +39,7 @@ export const CLAIMS = {
   },
   provenanceUnique: {
     grade: 'ASPIRATION',
-    row: 314,
+    row: 326,
     text: 'World answers "why" questions a shell cannot answer at all.',
   },
   replayGate: {
@@ -49,7 +49,7 @@ export const CLAIMS = {
   },
   replayAll: {
     grade: 'ASPIRATION',
-    row: 315,
+    row: 327,
     text: 'Every committed episode replays bit for bit.',
   },
   rollback: {
@@ -64,7 +64,7 @@ export const CLAIMS = {
   },
   selfRepair: {
     grade: 'ASPIRATION',
-    row: 316,
+    row: 328,
     text: 'Agents find and use recovery on their own, unprompted, measured over repeated runs.',
   },
   dogfood: {
@@ -79,7 +79,7 @@ export const CLAIMS = {
   },
   noContainer: {
     grade: 'ASPIRATION',
-    row: 318,
+    row: 330,
     text: 'An escape red-team across every supported agent, published.',
   },
   apps: {
@@ -94,7 +94,7 @@ export const CLAIMS = {
   },
   moreVoices: {
     grade: 'ASPIRATION',
-    row: 317,
+    row: 329,
     text: 'Codex, pi, Antigravity and Gemini asked the same question after their first World episodes.',
   },
 };
@@ -103,10 +103,10 @@ export const CLAIMS = {
 export const AGENTS = [
   {name: 'Claude Code', grade: 'TESTED', via: 'MCP, ACP, plugin'},
   {name: 'Codex', grade: 'TESTED', via: 'MCP, ACP'},
-  {name: 'pi', grade: 'TESTED', via: 'MCP adapter, hosts init', row: 313},
-  {name: 'Antigravity', grade: 'CLAIMED', via: 'ACP, hosts init', row: 313},
-  {name: 'Any ACP agent', grade: 'CLAIMED', via: '--acp-cmd', row: 312},
-  {name: 'Any MCP client', grade: 'CLAIMED', via: '/mcp/', row: 312},
+  {name: 'pi', grade: 'TESTED', via: 'MCP adapter, hosts init', row: 325},
+  {name: 'Antigravity', grade: 'CLAIMED', via: 'ACP, hosts init', row: 325},
+  {name: 'Any ACP agent', grade: 'CLAIMED', via: '--acp-cmd', row: 324},
+  {name: 'Any MCP client', grade: 'CLAIMED', via: '/mcp/', row: 324},
 ];
 
 // Counts from the mission record, 2026-12-16.

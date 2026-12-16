@@ -78,7 +78,7 @@ function Claim({id, children}) {
 // ---------- Hero ----------
 
 // Real captures from an isolated demo World (a small Go repo, three episodes: Claude Code
-// twice, Codex once), never from a working store. Row 321 owns the capture recipe.
+// twice, Codex once), never from a working store. Row 333 owns the capture recipe.
 const TOUR = [
   {
     img: 'approve.jpg',

@@ -45,12 +45,12 @@ calls in each treatment arm (`episode-summary`, `workspace-restore`, `workspace-
   original".
 - Wall time fell for pi (−43%) and Claude Code (−11%) and **rose for Codex (+33%)**.
 - **agy made no World tool calls in either arm** over ACP: it ended its turn without reaching the
-  tools. This is evidence for row 312 (ACP conformance), not for or against self-repair.
+  tools. This is evidence for row 324 (ACP conformance), not for or against self-repair.
 
 ## What it does not show yet
 
 - **Unprompted self-repair.** The treatment prompt prescribes the recovery recipe, so this measures
   the tools when used, not whether agents find them on their own. Next arm: the tools available,
   the recipe not given.
-- **Repeatability.** n = 1 per cell. Row 316 needs at least 3 runs per cell, pre-registered.
+- **Repeatability.** n = 1 per cell. Row 328 needs at least 3 runs per cell, pre-registered.
 - **Real episodes.** The damage and the clean checkpoint were seeded by the harness.
