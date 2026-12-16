@@ -32,7 +32,7 @@ func TestHeadCameraUsesTimelineGeometry(t *testing.T) {
 const headCameraHarness = `
 const assert = require('node:assert/strict');
 const {adaptModel} = require(process.argv[1]);
-const {layout, turn, project, block, paneSize} = require(process.argv[2]);
+const {layout, turn, project, block, paneSize, warpCurvedPlane} = require(process.argv[2]);
 const nearEqual = (a,b) => Math.abs(a-b)<1e-7;
 const checkRay = (a,b,g) => assert(nearEqual(
   (a.x-g.vx)*(b.y-g.horizon), (b.x-g.vx)*(a.y-g.horizon)), 'points share the camera vanishing point');
@@ -433,4 +433,14 @@ const middle = turn(side,end,.5);
 assert(middle.x > 55 && middle.x < 100, 'farther points show perspective during the same camera turn');
 assert(middle.scale > .5 && middle.scale < 1);
 assert(nearEqual(middle.depth*middle.scale,1),'camera turn carries a consistent depth and inverse scale');
+
+const centerWarp = warpCurvedPlane(500, 300, 1000, 600);
+assert.deepEqual([centerWarp.x, centerWarp.y, centerWarp.scale, centerWarp.opacity, centerWarp.tiltDeg], [500, 300, 1, 1, 0]);
+const flatEdgeWarp = warpCurvedPlane(500 + 500 * 0.42, 300, 1000, 600);
+assert.deepEqual([flatEdgeWarp.x, flatEdgeWarp.y, flatEdgeWarp.dy, flatEdgeWarp.tiltDeg], [710, 300, 0, 0]);
+const leftWall = warpCurvedPlane(50, 300, 1000, 600);
+const rightWall = warpCurvedPlane(950, 300, 1000, 600);
+assert(leftWall.dy < 0 && nearEqual(leftWall.dy, rightWall.dy), 'curved-plane Rama walls lift symmetrically');
+assert(nearEqual(leftWall.dx, -rightWall.dx) && leftWall.dx > 0, 'curved-plane walls foreshorten inward symmetrically');
+assert(nearEqual(leftWall.tiltDeg, -rightWall.tiltDeg) && leftWall.tiltDeg > 0, 'curved-plane walls tilt inward with opposite signs');
 `
