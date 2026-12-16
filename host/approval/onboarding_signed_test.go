@@ -253,6 +253,12 @@ func obAccessors(t *testing.T, kind string) {
 	if again, _, _ := s.PasskeyUse(); !bytes.Equal(again, obPasskey.CredentialID()) {
 		t.Errorf("%s PasskeyUse hands out the proof's own credential ID", kind)
 	}
+	cf := obIn(t, kind)
+	s2, _ := approval.ConfirmOnboardingAction(cf)
+	cf.Approver.Passkey.CredentialID[0] ^= 0xff
+	if cid, _, _ := s2.PasskeyUse(); !bytes.Equal(cid, obPasskey.CredentialID()) {
+		t.Errorf("%s proof aliases the input credential ID", kind)
+	}
 	for _, z := range []*approval.SignedOnboardingAction{nil, {}} {
 		if _, _, ok := z.PasskeyUse(); z.Binds(a, obC, obExp) != approval.ErrNotVerified || z.ApprovedBy() != "" || ok {
 			t.Errorf("%s an unverified proof binds or approves", kind)
@@ -369,6 +375,11 @@ func obRecheck(t *testing.T) {
 	in.Approver.EnrolledAt = obCreated + 1
 	if s, err := approval.CheckOnboardingAction(in); err != nil || s.Binds(in.Action, obC, obExp) != nil {
 		t.Errorf("recheck approver enrolled after creation: %v", err)
+	}
+	in = obCheckIn(obIn(t, kind))
+	in.Now, in.Approver.EnrolledAt = obExp-1, obExp
+	if s, err := approval.CheckOnboardingAction(in); s != nil || obClass(t, err) != "approver" || !errors.Is(err, approval.ErrApproverClockBehind) {
+		t.Errorf("recheck approver enrolled after now: %v %v", s, err)
 	}
 	in = obCheckIn(obIn(t, kind))
 	in.Expiry = obCreated + 3600

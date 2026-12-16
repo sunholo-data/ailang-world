@@ -112,7 +112,13 @@
         "D14"
       ],
       "executor_fence": "gofmt -l host/approval/onboarding_signed_test.go host/store/onboarding_schema.go host/store/onboarding_schema_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestProductionGoSurface ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b1 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller"
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b1 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller",
+      "actual_increment": 225,
+      "commits": [
+        "6fc9fa0d",
+        "e025caf3"
+      ],
+      "judge_r2": "Agent sonnet PASS 87, 0 blocking"
     },
     {
       "id": "S2b2",
@@ -179,7 +185,7 @@
     {
       "id": "S2b3",
       "title": "Migration 14 and rollback",
-      "estimated_increment": 145,
+      "estimated_increment": 161,
       "estimated_cumulative": 498,
       "cap": 250,
       "changed_files": [
@@ -753,9 +759,15 @@
       "iteration": 538,
       "summary": "S2b8 split into S2b8a (freeze CAS, F1-F5, ~190) and S2b8b (F6 SQL site inventory, ~70); M4 keeps the fmt.Errorf wrapping; L2 duplicates checked before coverage; the surface_operator.go sentinel runs only in a disposable copy; freeze CAS recorded as a deliberate extension of the S2 outline; new runner leg names are specifications the controller adds before S2b1",
       "plan_section": "Judge r1 and amendment E1"
+    },
+    {
+      "id": "E2",
+      "iteration": 540,
+      "summary": "S2b1 landed at 225 (judge r2 Agent sonnet PASS 87, 0 blocking). S2b3 witnesses the 16 surviving non-equivalent DDL clauses (input-typeof, input-max, input-min, idigest, gen, state-add, opid-notnull, env-typeof, env-max2, digest-len, chal-len, art-min, eff-id-len, eff-phase, eff-dig, eff-pk) with column-specific markers, re-runs schema-mutants.sh, and tightens the bare markers on D2, D3, D5, D6, D11, D14; S2b3 ~161; projection ~1,472 of 1,400, so S2b8a/S2b8b re-split into S2b prime at the cap",
+      "plan_section": "S2b1 result, judge r2 and amendment E2"
     }
   ],
-  "estimated_changed_lines_after_amendments": 1393,
+  "estimated_changed_lines_after_amendments": 1472,
   "outcome": "planned",
   "outcome_reason": "S2b planned, S2b1 alone scratch-trialled. 162 lines, 19 kills and 19 green restores. Previous merge 4de0cf41.",
   "judge_r1": {
