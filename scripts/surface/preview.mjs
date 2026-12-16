@@ -31,6 +31,7 @@ const SCRIPT_PARTS = [
   'composer.js',
   'ui-feedback.js',
   'docparse-workbench.js',
+  'agentq-workbench.js',
 ];
 
 const STYLE_PARTS = [
@@ -47,6 +48,7 @@ const STYLE_PARTS = [
   'a2ui.css',
   'ui-feedback.css',
   'docparse-workbench.css',
+  'agentq-workbench.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';

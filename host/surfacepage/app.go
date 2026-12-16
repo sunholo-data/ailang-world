@@ -58,7 +58,10 @@ var uiFeedbackScript []byte
 //go:embed app/docparse-workbench.js
 var docparseWorkbenchScript []byte
 
-var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript}, []byte("\n"))
+//go:embed app/agentq-workbench.js
+var agentqWorkbenchScript []byte
+
+var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript, agentqWorkbenchScript}, []byte("\n"))
 
 // AppStyle is /surface/app.css: the working copy's stylesheet, its fonts
 // self-hosted under /surface/fonts/.
@@ -102,7 +105,10 @@ var uiFeedbackStyle []byte
 //go:embed app/docparse-workbench.css
 var docparseWorkbenchStyle []byte
 
-var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle}, []byte("\n"))
+//go:embed app/agentq-workbench.css
+var agentqWorkbenchStyle []byte
+
+var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle, agentqWorkbenchStyle}, []byte("\n"))
 
 // AppLogo is /surface/ailang-logo.svg, the AILANG mark the shell inlines.
 //
