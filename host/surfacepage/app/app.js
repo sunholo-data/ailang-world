@@ -8604,7 +8604,7 @@
   const onRow = row => Object.keys(DISP).filter(id => DISP[id].row === row).sort((a, b) => DISP[a].x - DISP[b].x);
   document.addEventListener('keydown', e => {
     if (appModeCtrl || appModeHost) return;
-    if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.closest?.('dialog, #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
+    if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable || e.target.closest?.('dialog, [contenteditable="true"], [data-ui-feedback-ui="1"], #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
     if (e.target.closest?.('.camera-angles') && k === 'Enter') return;
     if (e.target.closest?.('#project-filter-bar') && (k === 'Enter' || k === ' ')) return;

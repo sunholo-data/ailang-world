@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 )
 
 var uiFeedbackIDPattern = regexp.MustCompile(`^fb-[0-9]+-[0-9a-f]{6}$`)
@@ -297,5 +302,175 @@ func TestSurfaceUIFeedbackCapAndConcurrency(t *testing.T) {
 	}
 	if capResp.Items[0].ID != fmt.Sprintf("fb-1700000000-%06x", 214) {
 		t.Fatalf("newest capped item = %s, want item 214", capResp.Items[0].ID)
+	}
+}
+
+func TestSurfaceUIFeedbackInjectedIntoSurfaceUISchedulePrompt(t *testing.T) {
+	a, _, _ := setupEpisodeLaunchRig(t)
+
+	// Capture written task files via a mock launcher.
+	var lastTaskBody string
+	a.d.episodeLauncher = func(exec episodeLaunchExec) error {
+		raw, err := os.ReadFile(exec.TaskFile)
+		if err != nil {
+			return err
+		}
+		lastTaskBody = string(raw)
+		return nil
+	}
+
+	// Empty queue injects nothing.
+	if got := a.d.formatOpenUIFeedbackForPrompt(); got != "" {
+		t.Fatalf("empty queue formatted = %q, want empty", got)
+	}
+
+	// Seed open bad, open good, and resolved bad items.
+	seed := []surfaceUIFeedbackItem{
+		{
+			ID:        "fb-1797416400-111111",
+			CreatedAt: "2026-12-16T10:00:00Z",
+			Status:    "resolved",
+			Sentiment: "bad",
+			Comment:   "Already fixed spacing issue",
+			Selector:  "#old-bug",
+			ViewMode:  "timeline",
+		},
+		{
+			ID:        "fb-1797416401-222222",
+			CreatedAt: "2026-12-16T10:01:00Z",
+			Status:    "open",
+			Sentiment: "good",
+			Comment:   "Rama cylinder curve feels crisp",
+			Selector:  "#head-space",
+			ViewMode:  "heads",
+		},
+		{
+			ID:        "fb-1797416402-333333",
+			CreatedAt: "2026-12-16T10:02:00Z",
+			Status:    "open",
+			Sentiment: "bad",
+			Comment:   "App launcher hides UI Note button",
+			Selector:  "#episode-draft",
+			ViewMode:  "apps",
+		},
+	}
+	a.d.uiFeedbackMu.Lock()
+	err := writeUIFeedbackAtomicLocked(a.d.uiFeedbackPath(), seed)
+	a.d.uiFeedbackMu.Unlock()
+	if err != nil {
+		t.Fatalf("write seed: %v", err)
+	}
+
+	now := time.Date(2026, 12, 16, 10, 30, 0, 0, time.UTC)
+
+	// 1. world-ui-polish schedule gets open bad + good items, excludes resolved.
+	uiRec := schedule.ScheduleRecord{
+		Spec: approval.ScheduleSpec{
+			ID:     "world-ui-polish",
+			Preset: "world-dev",
+			Task:   "Polish the World surface UI.",
+		},
+	}
+	if _, _, err := a.d.spawnScheduledEpisode(context.Background(), uiRec, now); err != nil {
+		t.Fatalf("spawn world-ui-polish: %v", err)
+	}
+	for _, want := range []string{
+		"Polish the World surface UI.",
+		"## Operator UI Feedback Queue (from /surface UI Note picker)",
+		"### 👎 Needs work",
+		`- [fb-1797416402-333333] (apps · #episode-draft): "App launcher hides UI Note button"`,
+		"### 👍 Looks good (do not regress)",
+		`- [fb-1797416401-222222] (heads · #head-space): "Rama cylinder curve feels crisp"`,
+		"Address the top open `👎 Needs work` item(s) first, protect `👍 Looks good` items from regressions",
+	} {
+		if !strings.Contains(lastTaskBody, want) {
+			t.Fatalf("world-ui-polish task missing %q;\ngot:\n%s", want, lastTaskBody)
+		}
+	}
+	if strings.Contains(lastTaskBody, "fb-1797416400-111111") || strings.Contains(lastTaskBody, "Already fixed spacing issue") {
+		t.Fatalf("resolved feedback leaked into prompt:\n%s", lastTaskBody)
+	}
+	badIdx := strings.Index(lastTaskBody, "fb-1797416402-333333")
+	goodIdx := strings.Index(lastTaskBody, "fb-1797416401-222222")
+	if badIdx < 0 || goodIdx < 0 || badIdx > goodIdx {
+		t.Fatalf("expected bad item before good item: badIdx=%d goodIdx=%d", badIdx, goodIdx)
+	}
+
+	// 2. Any schedule with AllowedPaths starting with "host/surfacepage" also gets feedback injected.
+	lastTaskBody = ""
+	allowedPathsRec := schedule.ScheduleRecord{
+		Spec: approval.ScheduleSpec{
+			ID:     "custom-surface-pass",
+			Preset: "world-dev",
+			Task:   "Tighten surface styling.",
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths: []string{"host/surfacepage/app/"},
+			},
+		},
+	}
+	if _, _, err := a.d.spawnScheduledEpisode(context.Background(), allowedPathsRec, now); err != nil {
+		t.Fatalf("spawn custom-surface-pass: %v", err)
+	}
+	if !strings.Contains(lastTaskBody, "## Operator UI Feedback Queue") {
+		t.Fatalf("schedule with host/surfacepage allowed path did not receive UI feedback:\n%s", lastTaskBody)
+	}
+
+	// 3. Non-UI schedules (docs-mission, aipla-ux) do NOT receive ui-feedback.jsonl.
+	for _, nonUI := range []schedule.ScheduleRecord{
+		{
+			Spec: approval.ScheduleSpec{
+				ID:     "docs-mission",
+				Preset: "world-dev",
+				Task:   "Update docs.",
+				DeliveryGuardrails: approval.DeliveryGuardrails{
+					AllowedPaths: []string{"docs/"},
+				},
+			},
+		},
+		{
+			Spec: approval.ScheduleSpec{
+				ID:     "aipla-ux",
+				Preset: "world-dev",
+				Task:   "Improve aipla UX.",
+				DeliveryGuardrails: approval.DeliveryGuardrails{
+					AllowedPaths: []string{"web/"},
+				},
+			},
+		},
+	} {
+		lastTaskBody = ""
+		if _, _, err := a.d.spawnScheduledEpisode(context.Background(), nonUI, now); err != nil {
+			t.Fatalf("spawn %s: %v", nonUI.Spec.ID, err)
+		}
+		if strings.Contains(lastTaskBody, "Operator UI Feedback Queue") || strings.Contains(lastTaskBody, "fb-1797416402-333333") {
+			t.Fatalf("non-UI schedule %s unexpectedly got UI feedback injected:\n%s", nonUI.Spec.ID, lastTaskBody)
+		}
+	}
+
+	// 4. Verify 25-item cap (newest first).
+	var many []surfaceUIFeedbackItem
+	for i := 0; i < 30; i++ {
+		many = append(many, surfaceUIFeedbackItem{
+			ID:        fmt.Sprintf("fb-1797417000-%06x", i),
+			CreatedAt: "2026-12-16T10:10:00Z",
+			Status:    "open",
+			Sentiment: "bad",
+			Comment:   fmt.Sprintf("open note %d", i),
+			Selector:  "#el",
+			ViewMode:  "timeline",
+		})
+	}
+	a.d.uiFeedbackMu.Lock()
+	err = writeUIFeedbackAtomicLocked(a.d.uiFeedbackPath(), many)
+	a.d.uiFeedbackMu.Unlock()
+	if err != nil {
+		t.Fatalf("write many: %v", err)
+	}
+	capped := a.d.formatOpenUIFeedbackForPrompt()
+	if !strings.Contains(capped, "fb-1797417000-00001d") { // item 29 (newest)
+		t.Fatalf("capped prompt missing newest item 29:\n%s", capped)
+	}
+	if strings.Contains(capped, "fb-1797417000-000000") || strings.Contains(capped, "fb-1797417000-000004") { // items 0..4 dropped
+		t.Fatalf("capped prompt should drop oldest 5 items beyond cap of 25:\n%s", capped)
 	}
 }

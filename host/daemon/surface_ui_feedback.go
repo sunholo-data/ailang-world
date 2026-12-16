@@ -21,8 +21,9 @@ const (
 	// SurfaceUIFeedbackSchema is the response schema for GET /surface/ui-feedback.json.
 	SurfaceUIFeedbackSchema = "world/surface-ui-feedback/v1"
 
-	maxUIFeedbackPostBytes = 16 * 1024 // 16 KiB
-	maxUIFeedbackItems     = 200
+	maxUIFeedbackPostBytes   = 16 * 1024 // 16 KiB
+	maxUIFeedbackItems       = 200
+	maxUIFeedbackPromptItems = 25
 
 	maxUIFeedbackCommentLen  = 500
 	maxUIFeedbackSelectorLen = 200
@@ -449,4 +450,76 @@ func (d *Daemon) handleSurfaceUIFeedbackPost(w http.ResponseWriter, r *http.Requ
 	default:
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "action must be add, resolve, or reopen")
 	}
+}
+
+func formatUIFeedbackPromptItem(it surfaceUIFeedbackItem) string {
+	var meta []string
+	if v := strings.TrimSpace(it.ViewMode); v != "" {
+		meta = append(meta, v)
+	}
+	if s := strings.TrimSpace(it.Selector); s != "" {
+		meta = append(meta, s)
+	}
+	comment := strings.Join(strings.Fields(it.Comment), " ")
+	if len(meta) > 0 {
+		return fmt.Sprintf("- [%s] (%s): %q", it.ID, strings.Join(meta, " · "), comment)
+	}
+	return fmt.Sprintf("- [%s]: %q", it.ID, comment)
+}
+
+// formatOpenUIFeedbackForPrompt formats open operator UI feedback items from
+// ui-feedback.jsonl as a compact markdown section for Surface UI schedules.
+// Returns "" when no open items exist.
+func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
+	if d == nil {
+		return ""
+	}
+	path := d.uiFeedbackPath()
+	if path == "" {
+		return ""
+	}
+
+	d.uiFeedbackMu.Lock()
+	rawItems, err := readUIFeedbackLocked(path)
+	d.uiFeedbackMu.Unlock()
+	if err != nil || len(rawItems) == 0 {
+		return ""
+	}
+
+	var badItems, goodItems []surfaceUIFeedbackItem
+	openCount := 0
+	for i := len(rawItems) - 1; i >= 0 && openCount < maxUIFeedbackPromptItems; i-- {
+		it := rawItems[i]
+		if it.Status != "open" {
+			continue
+		}
+		openCount++
+		if it.Sentiment == "good" {
+			goodItems = append(goodItems, it)
+		} else {
+			badItems = append(badItems, it)
+		}
+	}
+	if openCount == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("## Operator UI Feedback Queue (from /surface UI Note picker)\n")
+	if len(badItems) > 0 {
+		b.WriteString("\n### 👎 Needs work\n")
+		for _, it := range badItems {
+			b.WriteString(formatUIFeedbackPromptItem(it))
+			b.WriteByte('\n')
+		}
+	}
+	if len(goodItems) > 0 {
+		b.WriteString("\n### 👍 Looks good (do not regress)\n")
+		for _, it := range goodItems {
+			b.WriteString(formatUIFeedbackPromptItem(it))
+			b.WriteByte('\n')
+		}
+	}
+	b.WriteString("\nAddress the top open `👎 Needs work` item(s) first, protect `👍 Looks good` items from regressions, and cite any addressed feedback IDs (e.g. `fb-1797416401-f12f26`) in your commit message.")
+	return b.String()
 }
