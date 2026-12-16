@@ -31,7 +31,8 @@
     {"source": "design_docs/sketches/narrow.ail", "laws": ["narrowExpiryAllowed", "narrowProfileMatches", "narrowScopeAttenuated", "narrowPackageDirsDisjoint", "narrowBudgetConserved", "narrowParentRemainingAfterDebit", "narrowReclaimUnused", "narrowParentAfterReclaim"], "test": "host/approval/narrow_test.go", "func": "TestNarrowSketchDrift", "go": "host/approval/narrow.go"},
     {"source": "design_docs/sketches/onboarding.ail", "laws": ["previewSizeOk", "goPreviewRefusal"], "test": "cmd/ailang-worldd/profile_preview_test.go", "func": "TestProfilePreviewLaws", "go": "cmd/ailang-worldd/profile_preview.go"},
     {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingActionRefusal"], "test": "host/store/onboarding_derive_drift_test.go", "func": "TestOnboardingDerivationLaws", "go": "host/approval/onboarding_law.go"},
-    {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingTransitionAllowed"], "test": "host/store/onboarding_transition_drift_test.go", "func": "TestOnboardingTransitionLaw", "how": "replays each sketch pair for both kinds against the embedded SQLite BEFORE UPDATE OF state trigger"}
+    {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingTransitionAllowed"], "test": "host/store/onboarding_transition_drift_test.go", "func": "TestOnboardingTransitionLaw", "how": "replays each sketch pair for both kinds against the embedded SQLite BEFORE UPDATE OF state trigger"},
+    {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingQueueDecision", "onboardingExpired"], "test": "host/store/onboarding_queue_drift_test.go", "func": "TestOnboardingQueueLaws", "go": "host/store/onboarding_queue.go"}
   ],
   "unbound": [
   ],
@@ -62,7 +63,7 @@
   ],
   "ratchet": {
     "note": "Row 275 ratchet (D-WORLD-127), enforced by host/lawratchet: every exported pure function in a scope file is named by a binding's drift test or exempted here with a reason; a stale exemption fails too.",
-    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/connector/messages_law.go", "host/store/operator_*.go", "host/store/journal.go"],
+    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/connector/messages_law.go", "host/store/operator_*.go", "host/store/onboarding_*.go", "host/store/journal.go"],
     "exempt": [
       {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.HerdrReview", "why": "codec and rendering: bounds and decodes the wire catalogue and selects a named preflight message, exercised by TestOperatorHerdrSurface"},
       {"go": "host/store/operator_review.go", "func": "OperatorStartReview.HerdrAction", "why": "adapter: reuses the bound headless start action construction and appends the measured herdr terminal destination and runner binding, pinned by TestOperatorHerdrSurface"},

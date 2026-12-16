@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
 )
 
 func TestOnboardingMigration14(t *testing.T) {
@@ -72,44 +74,103 @@ func TestOnboardingMigration14(t *testing.T) {
 	}
 	stamp("M2", old.db, 13)
 	t.Cleanup(func() { _ = old.Close() })
-	if err := old.MintSession(testCtx(t), oneBoundRow()); err != nil {
-		t.Fatalf("M3 normal v13 mint: %v", err)
-	}
+	ctx, session := testCtx(t), oneBoundRow()
+	session.GrantsJSON = strings.Replace(session.GrantsJSON, "Workspace.Exec", "Workspace.Write", 1)
+	const allowanceID = "sa-0123456789abcdef"
+	payload := []byte(`{"schema":"world/standing-allowance/v1","preset_name":"sol"}`)
+	requirePackageOK(t, old.GrantAllowance(ctx, StandingAllowanceRow{
+		AllowanceID: allowanceID, PresetName: "sol", PresetSHA256: hex64("sol"), Payload: payload,
+		Digest: hex64(string(payload)), Challenge: hex64("challenge"), MaxPerDay: 1, TTLS: 1900,
+		ApprovedAt: 1000, ExpiresAt: 4000, ApprovedBy: "tty",
+	}))
+	start := EpisodeStart{Schema: "world/episode-start/v1", Episode: session.EpisodeID, TTLS: 1900}
+	_, err = old.MintSessionFromAllowance(ctx, session, start, AllowanceDrawRow{
+		DrawID: "ad-0123456789abcdef", AllowanceID: allowanceID, DayKey: "1970-01-01", EpisodeID: session.EpisodeID,
+		CredentialID: session.CredentialID, Repo: t.TempDir(), DrawnAt: session.CreatedAt, TTLS: 1900,
+	}, 1)
+	requirePackageOK(t, err)
+	const scope = "package:work/packages/sample"
+	child := hex64("child")
+	_, err = old.NarrowSession(ctx, NarrowSessionParams{
+		ParentCredentialID: session.CredentialID, ChildCredentialID: child, ChildExpiresAt: 2000, Now: 1200,
+		RequestedGrants: []approval.NarrowGrantSpec{{Effect: "Workspace.Write", Scope: scope, Budget: 1}},
+		Reservation:     &PackageReservation{Scope: scope, ParentDev: 1, ParentIno: 2, RootDev: 1, RootIno: 3},
+	})
+	requirePackageOK(t, err)
+	_, err = old.RevokeNarrowChild(ctx, RevokeNarrowChildParams{
+		ParentCredentialID: session.CredentialID, ChildCredentialID: child, Now: 1300,
+	})
+	requirePackageOK(t, err)
+	putOperator(t, old, operatorRequest(t, old, 1, session.EpisodeID, "start"), 1000)
+	approver, passkey := testPasskey("migration", 1)
+	requirePackageOK(t, old.EnrolPasskey(ctx, approver, passkey))
+	run("M3", old.db, `
+		INSERT INTO operator_runner_state VALUES (1, 7, 'runner', 1, 'test', 1000, 'start', 1, NULL);
+		INSERT INTO mint_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at)
+			VALUES ('mr-0123456789abcdef', x'7b7d', printf('%064x',1), printf('%064x',2), 'w900', 1000, 1600);
+		INSERT INTO surface_approvals VALUES ('mr-0123456789abcdef', 'webauthn', 'webauthn:migration', x'01', printf('%064x',1), 1100);
+		INSERT INTO key_decisions VALUES ('sha256:'||printf('%064x',3), 'sha256:'||printf('%064x',4),
+			'approve', 'webauthn', 'webauthn:migration', x'02', 1600, 1100, NULL);
+		INSERT INTO verb_requests (request_id, request, digest, challenge, episode_id, created_at, expires_at)
+			VALUES ('vr-0123456789abcdef', x'7b7d', printf('%064x',5), printf('%064x',6), 'w900', 1000, 1600);`)
 	if err := old.Close(); err != nil {
 		t.Fatalf("M2 close v13: %v", err)
 	}
-	oldQueries := []string{schema + " WHERE tbl_name NOT IN ('onboarding_actions','onboarding_effects')" + order}
-	for _, name := range credentialsTables(13) {
-		oldQueries = append(oldQueries, "SELECT * FROM "+name+"")
+	oldSchemaQuery := schema + " WHERE tbl_name NOT IN ('onboarding_actions','onboarding_effects')" + order
+	oldTables := credentialsTables(13)
+	oldQueries := []string{oldSchemaQuery}
+	for _, name := range oldTables {
+		oldQueries = append(oldQueries, "SELECT * FROM "+name)
 	}
 	type observation struct {
 		hash  [32]byte
 		lines int
 	}
-	observe := func(row, query string) observation {
-		lines := migration14Dump(t, row, raw, query)
+	observe := func(db *sql.DB, query string) observation {
+		lines := migration14Dump(t, "M3", db, query)
 		slices.Sort(lines)
 		return observation{sha256.Sum256([]byte(strings.Join(lines, "\n"))), len(lines)}
 	}
 	before := make([]observation, len(oldQueries))
 	for i, query := range oldQueries {
-		before[i] = observe("M3", query)
-	}
-	if changed, err := UpgradeCredentials(path); err != nil || !changed {
-		t.Fatalf("M2 upgrade: changed=%v err=%v", changed, err)
-	}
-	stamp("M2", raw, 14)
-	if !slices.Equal(freshSchema, migration14Dump(t, "M2", raw, schema+order)) {
-		t.Fatal("M2 upgraded sqlite_schema differs from fresh")
-	}
-	if changed, err := UpgradeCredentials(path); err != nil || changed {
-		t.Fatalf("M2 repeat upgrade: changed=%v err=%v", changed, err)
-	}
-	for i, query := range oldQueries {
-		if got := observe("M3", query); got != before[i] {
-			t.Fatalf("M3 changed dump for %s: got %x/%d lines, want %x/%d", query, got.hash, got.lines, before[i].hash, before[i].lines)
+		before[i] = observe(raw, query)
+		if i > 0 {
+			if before[i].lines == 0 {
+				t.Fatalf("M3 empty dump for %s", oldTables[i-1])
+			}
+			if before[i].lines != 1 {
+				t.Fatalf("M3 dump for %s has %d rows, want 1", oldTables[i-1], before[i].lines)
+			}
 		}
 	}
+	compare := func(db *sql.DB) {
+		for i, query := range oldQueries {
+			if got := observe(db, query); got != before[i] {
+				t.Fatalf("M3 changed dump for %s: got %x/%d lines, want %x/%d", query, got.hash, got.lines, before[i].hash, before[i].lines)
+			}
+		}
+	}
+	upgradePath := filepath.Join(t.TempDir(), CredentialsFileName)
+	_, err = raw.Exec("VACUUM INTO ?", upgradePath)
+	requirePackageOK(t, err)
+	// Run the migration SQL on the raw fixture so FK rejection cannot mask a lost parent row.
+	// M2 below exercises the public upgrade with FK enforcement on the same populated data.
+	if err := upgradeCredentials(path, raw, 13); err != nil {
+		t.Fatalf("M3 upgrade: %v", err)
+	}
+	compare(raw)
+	upgraded := rawDB(t, upgradePath)
+	if changed, err := UpgradeCredentials(upgradePath); err != nil || !changed {
+		t.Fatalf("M2 upgrade: changed=%v err=%v", changed, err)
+	}
+	stamp("M2", upgraded, 14)
+	if !slices.Equal(freshSchema, migration14Dump(t, "M2", upgraded, schema+order)) {
+		t.Fatal("M2 upgraded sqlite_schema differs from fresh")
+	}
+	if changed, err := UpgradeCredentials(upgradePath); err != nil || changed {
+		t.Fatalf("M2 repeat upgrade: changed=%v err=%v", changed, err)
+	}
+	compare(upgraded)
 	collisionPath := filepath.Join(t.TempDir(), CredentialsFileName)
 	collision := rawDB(t, collisionPath)
 	run("M4", collision, prior+"PRAGMA user_version = 13; CREATE INDEX onboarding_pending ON session_credentials(episode_id)")

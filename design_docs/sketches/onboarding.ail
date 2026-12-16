@@ -230,3 +230,37 @@ tests [(("draft", "draft"), false), (("draft", "requested"), true),
   else if from == "uncertain" then to == "succeeded" || to == "failed"
   else false
 }
+
+-- An identical retry links before conflicts and the pending limit.
+export func onboardingQueueDecision(seen: bool, same: bool, occupied: bool, pending: int) -> string ! {}
+requires { pending >= 0 }
+ensures { ((result == "link") == (seen && same))
+  && ((result == "conflict") == ((seen && not same) || (not seen && occupied)))
+  && ((result == "capacity") == (not seen && not occupied && pending >= 16))
+  && ((result == "admit") == (not seen && not occupied && pending < 16)) }
+tests [((true, true, false, 0), "link"), ((true, true, true, 16), "link"),
+  ((true, false, false, 0), "conflict"), ((true, false, true, 16), "conflict"),
+  ((false, false, true, 15), "conflict"), ((false, false, true, 16), "conflict"),
+  ((false, false, false, 15), "admit"),
+  ((false, false, false, 16), "capacity")]
+{
+  if seen && same then "link"
+  else if seen || occupied then "conflict"
+  else if pending >= 16 then "capacity"
+  else "admit"
+}
+
+-- Only pending onboarding work expires by the clock.
+export func onboardingExpired(state: string, expires: int, now: int) -> bool ! {}
+ensures { result == ((state == "draft" || state == "requested" || state == "confirmed") && expires <= now) }
+tests [(("draft", 1600, 1600), true), (("requested", 1600, 1600), true),
+  (("confirmed", 1600, 1600), true), (("claimed", 1600, 1600), false),
+  (("running", 1600, 1600), false), (("succeeded", 1600, 1600), false),
+  (("failed", 1600, 1600), false), (("expired", 1600, 1600), false),
+  (("uncertain", 1600, 1600), false), (("cancelled", 1600, 1600), false),
+  (("draft", 1600, 1599), false),
+  (("draft", 1600, 1601), true)]
+{
+  if state == "draft" || state == "requested" || state == "confirmed" then expires <= now
+  else false
+}

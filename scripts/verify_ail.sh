@@ -349,7 +349,7 @@ mod = sys.argv[1]
 # Before adding an identity here: read the FLOOR-RAISE COUPLING INVENTORY at the head of this file.
 SE_CORE = {"noDotDotSegment", "pathOk", "argKeyAllowed", "inputKeyAllowed"}
 REQUIRED_VERIFIED = {
-    "design_docs/sketches/onboarding.ail": {"previewSizeOk", "goPreviewRefusal", "onboardingActionRefusal", "onboardingTransitionAllowed"},
+    "design_docs/sketches/onboarding.ail": {"previewSizeOk", "goPreviewRefusal", "onboardingActionRefusal", "onboardingTransitionAllowed", "onboardingQueueDecision", "onboardingExpired"},
     "design_docs/sketches/messagesauthority.ail": {
         "toolClass", "modeAdmitted", "draftArgAllowed", "draftSizeOk", "correlationOk",
         "inboxNameOk", "inboxGranted", "messageInInbox", "readArgAllowed", "listLimit", "messagesRefusal"},
@@ -829,7 +829,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"previewSizeOk": 5, "goPreviewRefusal": 20, "onboardingActionRefusal": 41, "onboardingTransitionAllowed": 100}
+rows = {"previewSizeOk": 5, "goPreviewRefusal": 20, "onboardingActionRefusal": 41, "onboardingTransitionAllowed": 100, "onboardingQueueDecision": 8, "onboardingExpired": 12}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
