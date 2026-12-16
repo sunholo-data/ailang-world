@@ -324,6 +324,21 @@ const pending = new Set(['mission-nightly-42']);
   }
 
   let res = rerender();
+  // Heads keeps the controls and collapses only the duplicate project list.
+  const disclosure = bar._pfbDisclosure;
+  assert.equal(disclosure.hidden, true);
+  assert.equal(bar._pfbPills.hidden, false);
+  pf.syncProjectDisclosure(bar, true);
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
+  assert.equal(bar._pfbPills.hidden, true);
+  disclosure.dispatch('click');
+  assert.equal(bar._pfbPills.hidden, false);
+  assert.equal(disclosure.getAttribute('aria-expanded'), 'true');
+  disclosure.dispatch('click');
+  pf.syncProjectDisclosure(bar, false);
+  assert.equal(bar._pfbPills.hidden, false, 'Timeline restores the list');
+
   // Verify mode buttons
   const activeBtn = bar.findOne(el => el.getAttribute('data-pfb-mode') === 'active');
   const pinnedBtn = bar.findOne(el => el.getAttribute('data-pfb-mode') === 'pinned');
@@ -368,6 +383,9 @@ const pending = new Set(['mission-nightly-42']);
   searchEl.dispatch('input');
   assert.equal(bar.findOne(el => el.id === 'project-filter-search'), searchEl, 'search input element preserved during live typing');
   assert.equal(state.query, 'ailang');
+  pf.syncProjectDisclosure(bar, true);
+  assert.equal(bar._pfbPills.hidden, false, 'Heads keeps search results visible');
+  assert.equal(disclosure.hidden, true);
 
   // Verify Hide scheduled toggle button
   const schedBtn = bar.findOne(el => el.getAttribute('data-pfb-toggle-scheduled') === '1');

@@ -2222,6 +2222,7 @@ a.brand:hover { background: var(--hBtnHover); }
   color: var(--sealConfinedFg);
   font-weight: 600;
 }
+.pfb-pills[hidden] { display: none; }
 .pfb-pills {
   display: flex;
   flex-wrap: wrap;

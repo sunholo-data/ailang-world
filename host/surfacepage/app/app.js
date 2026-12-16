@@ -3993,6 +3993,21 @@
     return wrap;
   }
 
+  // Keep search results, focused projects and the empty-state reset reachable.
+  function syncProjectDisclosure(bar, heads) {
+    const button = bar._pfbDisclosure;
+    if (!button) return false;
+    const pills = bar._pfbPills;
+    const compact = heads && bar._pfbCanCollapse;
+    const collapsed = compact && !bar._pfbExpanded;
+    const changed = button.hidden !== !compact || pills.hidden !== collapsed;
+    button.hidden = !compact;
+    pills.hidden = collapsed;
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.textContent = `Projects (${bar._pfbCount}) ${collapsed ? '▾' : '▴'}`;
+    return changed;
+  }
+
   function renderProjectFilterBar(container, doc, result, handlers = {}) {
     if (!container || !doc || !result) return;
     container._pfbHandlers = handlers;
@@ -4063,6 +4078,17 @@
       controls.appendChild(worldOnlyBtn);
       controls.appendChild(schedBtn);
       controls.appendChild(quietSlot);
+
+      const disclosure = doc.createElement('button');
+      disclosure.type = 'button';
+      disclosure.className = 'pfb-toggle-btn';
+      disclosure.addEventListener('click', () => {
+        container._pfbExpanded = !container._pfbExpanded;
+        syncProjectDisclosure(container, true);
+        container._pfbHandlers?.onResize?.();
+      });
+      controls.appendChild(disclosure);
+      container._pfbDisclosure = disclosure;
 
       pillsWrap = doc.createElement('div');
       pillsWrap.className = 'pfb-pills';
@@ -4151,6 +4177,9 @@
     }
 
     // 5. Per-project pills
+    container._pfbCount = result.visibleProjects.length;
+    container._pfbCanCollapse = container._pfbCount > 0 && !result.query && !result.focusedProject;
+    syncProjectDisclosure(container, Boolean(handlers.heads));
     clearChildren(pillsWrap);
     if (result.visibleProjects.length > 0) {
       for (const proj of result.visibleProjects) {
@@ -4189,7 +4218,7 @@
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
       loadPinnedProjects, savePinnedProjects, togglePinnedProject, loadHideScheduled, saveHideScheduled,
       isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState, isWorldAuditedState,
-      summarizeProjects, filterProjectsAndModel, renderProjectFilterBar,
+      summarizeProjects, filterProjectsAndModel, renderProjectFilterBar, syncProjectDisclosure,
     } };
   if (typeof document === 'undefined') return;
 
@@ -4513,7 +4542,8 @@
     const v = viewName || $('stage')?.dataset.view || '';
     const hasProjects = Boolean(lastProjectFilterResult && lastProjectFilterResult.summary.projects.length > 0);
     const show = Boolean(unfilteredModel && hasProjects && st.d === 0 && (v === 'timeline' || v === 'heads' || v === 'turning'));
-    const changed = bar.hidden === show;
+    const disclosureChanged = syncProjectDisclosure(bar, v === 'heads' || v === 'turning');
+    const changed = bar.hidden === show || disclosureChanged;
     bar.hidden = !show;
     if (changed && T) {
       fit();
@@ -4527,6 +4557,8 @@
       return;
     }
     renderProjectFilterBar(bar, document, lastProjectFilterResult, {
+      heads: ['heads', 'turning'].includes($('stage')?.dataset.view),
+      onResize: () => { fit(); if (camera.active) camera.update(); },
       onMode: mode => {
         projectFilterState.mode = mode;
         projectFilterState.focusedProject = '';
@@ -6378,7 +6410,7 @@
     for (const [t, f] of tickTimes(864e5)) {
       const x = MX(f), d = new Date(t);
       h += `<div class="mday" style="left:${x}px"></div>`;
-      if (x - lastDateX >= 48 && x + 48 <= miniWidth) {
+      if (x - lastDateX >= 64 && x + 48 <= miniWidth) {
         h += `<div class="mdl" style="left:${x + 3}px">${d.getUTCDate()} ${MON[d.getUTCMonth()]}</div>`;
         lastDateX = x;
       }
