@@ -1,7 +1,7 @@
 # w-credential-egress-proxy — Blind Secret Management & Host-Side Credential-Injecting Egress Proxy — r0
 
-**Status:** r0 — design first, filed attended 2026-12-06 (Mark: *"yes lets file this all up on the roadmap"*). Queue **row 294**. No Go or `.ail` changes until Mark rules on §7's open decisions.
-**Authority:** Mark, attended 2026-12-06.
+**Status:** **RATIFIED (2026-12-17, Mark, attended)** — `D-PROXY-1=A`, `D-PROXY-2=A`, `D-PROXY-3=A`, `D-PROXY-4=A`. Queue **row 294** is unblocked for unattended M1–M3 implementation.
+**Authority:** Mark, attended 2026-12-06 (filed r0) and 2026-12-17 (ratified §7 all A).
 **Base:** ailang-world `dev` at `1216b03` (2026-12-06); every `file:line` below was read at this base.
 
 ## §1 Why
@@ -115,20 +115,20 @@ Key properties:
 | 1Password `op` CLI latency or rate limiting on bursty API calls | Per-handle short TTL in-memory cache (optional, zeroed on session end) or rate-limited fetch; decide in M2 without ever writing secrets to disk. |
 | Child learns secret indirectly via timing or oracle against a permissive upstream | Scope grants tightly by host + method + path + call budget; prefer Pattern 1 (typed brokered transitions) for irreversible writes. |
 
-## §7 Open Decisions for Mark
+## §7 Decisions (RATIFIED 2026-12-17 — Mark, attended: ALL A)
 
-These decisions are **OPEN** in r0 and must be ruled before M1 implementation begins:
+All four decisions were **RESOLVED = A** by Mark (attended 2026-12-17: *"go with the recommendations — ratify 294 all A"*). M1–M3 implementation is unblocked:
 
-- **D-PROXY-1 — Opaque handle vs host-rule automatic injection:**
+- **D-PROXY-1 — RESOLVED = A (Opaque handle `world-secret:<name>`):**
   - **A (recommended):** **Opaque handle (`world-secret:<name>`).** The child explicitly passes a placeholder (e.g. `Authorization: Bearer world-secret:github-ro` or `X-World-Secret: github-ro`) which the proxy verifies against the grant and replaces host-side. Explicit in code/traces, supports multiple credentials for the same host (e.g. read-only vs write token), and works cleanly with standard SDKs that require a non-empty API key string.
   - **B:** **Host-rule automatic injection.** The child sends no auth header; the proxy injects the credential solely based on destination host/path. Simpler for callers, but ambiguous when two accounts/scopes target the same host and breaks SDKs that validate a key is set before sending.
-- **D-PROXY-2 — Transport model (forbid TLS MITM vs CONNECT + ephemeral CA):**
+- **D-PROXY-2 — RESOLVED = A (Forbid TLS MITM; plain HTTP to local proxy → HTTPS upstream):**
   - **A (recommended):** **Forbid TLS MITM; plain HTTP to local proxy → HTTPS upstream.** The child talks plain HTTP to a local World proxy endpoint (loopback/Unix socket) using either a rewritten base URL (`http://127.0.0.1:<port>/proxy/<host>/...`) or plain-HTTP forward proxy, and the host proxy opens the real TLS connection upstream. No root CA installation, no MITM cert-pinning breakage, and simple Go `net/http` reverse-proxy code.
   - **B:** **HTTPS `CONNECT` with ephemeral per-session MITM CA.** Transparent to unmodified HTTPS clients, but requires injecting a trusted CA into every runtime (Go, Python/certifi, Node, curl) and breaks certificate-pinned clients.
-- **D-PROXY-3 — Effect taxonomy:**
+- **D-PROXY-3 — RESOLVED = A (Dedicated blind-use effect `Net.Proxy` / `Http.Egress`, deprecating `Secret.Read`):**
   - **A (recommended):** Introduce a dedicated blind-use effect (e.g. `Net.Proxy` or `Http.Egress` with a `secret:<handle>` scope/binding) and keep `Secret.Read` (`DESIGN.md:282`) unused/deprecated, because `Secret.Read` implies returning secret bytes to the caller — the exact thing blind secret management forbids.
   - **B:** Reuse `Secret.Read` as the grant name for blind proxy injection, redefining its semantics to "authorize host-side use of secret `<name>`".
-- **D-PROXY-4 — Redirect policy:**
+- **D-PROXY-4 — RESOLVED = A (Never auto-follow `3xx` redirects in the proxy):**
   - **A (recommended):** Never auto-follow redirects in the proxy; return `3xx` responses directly to the child so every redirected request is re-evaluated against the host/path grant.
   - **B:** Auto-follow same-origin redirects only, stripping auth and refusing cross-origin redirects.
 
