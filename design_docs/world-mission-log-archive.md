@@ -41846,3 +41846,79 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 - Then S2a2–S2a8, then plan S2b.
 - Row 151 waits on D-WORLD-146.
 - Hygiene rows 307 (+ lawratchet comment coverage, N4), 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 529 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a1a + S2a1b LANDED (PR #994): the `onboardingActionRefusal` law floor (211 lines, trial-verbatim) and its contract pins (58 lines: a sha256 golden over the whole contract window, eleven adjacent-pair rows, a duplicate-row check); judge Agent `opus` r1 PASS 86 with 2 blocking (reproduced, fixed), r2 PASS 94, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2a now has its law floor on `dev`: the refusal order for the signed onboarding action (shape, then passkey proof, then identity, then conflict) as a Z3-verified AILANG law with a pure Go mirror bound to it by row replay. S2a is at 269 of its 1,500-line cap; S2a2 (envelope types and canonical bytes) is next.
+
+**Pick:** row 269 Phase 2a S2a1a + S2a1b, which was 528's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #845 had 0 allowlisted comments of 51; #752 (prev) 0 of 46. Both watermarks absent, so both issues were read whole.
+  - Step 6a: 0 crash notices; 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–528).
+  - `mission-world` inbox: 0 unread. Two controlplane notices on the shared list (World and stapledon: the mission Go cache `~/.cache/ailang-mission-go` is 40 GB) — informational, no action from this loop.
+  - No rotation due (#845 opened Monday 2026-12-07; today is Sunday).
+- **Gate 1:** local dev = origin/dev = `7123c5c1` (untracked files only in the main checkout). No open PRs.
+  - Dev CI on `7123c5c1`: 4 checks, all success.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 87 commits behind its origin) differed from origin on `resources/gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md` — the same four files as 528. The pin copy matched origin on every file; this iteration followed the pin/origin version.
+- **Already-landed check:** `onboardingActionRefusal` absent from the tree; `git log origin/dev --grep=S2a1` showed only 528's plan commit.
+- **Orphan traces:** none. Every mission slot was clean and held landed work.
+
+**Routing evidence:** base=`16c09a95112a435ef860df0ae09f0329ded89642`@2026-12-13T19:12:36Z (Gate 4). Gate 1 base `7123c5c1073bb7f8c979ae53d475e5bdf02c0cea`@2026-12-13T18:10:13Z; the Gate 3 snap was identical (no drift). Gate 3b targets: PR head `769b3ff0`, then this iteration's own merge (below).
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`); evaluator `reroute opus generator-equals-judge` (the fallback chain's `pi:openrouter/minimax` is over ration, sonnet is the executor's model) → Agent `opus`. No designer or planner this fire.
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`, rc 0), slot `exec-1` on `sprint/world-iter529-row269-s2a1` at `7123c5c1`, bounded at 1,800 s per run.
+  - Run 1 (S2a1a + S2a1b): rc 0, 329 s, 27 turns; 54 in + 68,859 cache-create + 1,517,061 cache-read + 22,093 out. `STATUS: DONE`, no git writes, `.snap/S2a1a/` and `.snap/S2a1b/`.
+  - Run 2 (judge r1 fixes): rc 0, 288 s, 23 turns; 46 in + 47,410 cache-create + 1,040,563 cache-read + 14,830 out. `STATUS: DONE`, `.snap/S2a1b-r2/` byte-identical to the tree (`cmp` ×3).
+  - Subscription, so $0 metered (CLI list-price equivalents $0.65 and about $0.45).
+- **Evaluator:** Agent `opus` (`general-purpose`), foreground, two rounds, each in its own judge slot.
+  - r1: slot `judge-1` at `672b3183`; 722 s, 47 tool uses, 124,836 tokens; PASS 86, 2 blocking.
+  - r2: slot `judge-2` at `769b3ff0`; 679 s, 41 tool uses, 116,153 tokens; PASS 94, 0 blocking.
+  - Both returned the whole report in the final message (the harness blocks subagent report files); saved to `~/.ailang/state/world-iter529/ctl-scratch/judge/REPORT-r1.md` and `REPORT-r2.md`. Both left their worktrees clean.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,608,067 (r1) + 1,102,849 (r2) · evaluator Agent `opus` 124,836 (r1) + 116,153 (r2).
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** the executor ran on the lane the resolver named — `recipe claude:claude-sonnet-5-5`, for which the routing table says the Agent tool is NOT the valid path, so it ran through the claude-sub recipe. The evaluator ran through the Agent tool on the resolver's reroute (`opus`), twice, each in its own slot. Generator `claude-sonnet-5-5`, judge `claude-opus-5-5`. No role failed to spawn.
+
+**What landed (PR #994; commits `04072662` S2a1a, `769b3ff0` S2a1b):**
+- **S2a1a (211 lines, the planner trial's S2a1 unchanged):** `onboarding.ail` gains `onboardingShapeClass`, `onboardingProofClass` and the exported `onboardingActionRefusal` (19 facts, Z3 `ensures` of 6 conjuncts, 28 rows; file sha256 `e51426f5…` = trial); `host/approval/onboarding_law.go` (pure mirror, `{ok, class}` table, `3072335e…`); `TestOnboardingDerivationLaws` (`2463a24a…`); `verify_ail.sh` REQUIRED_VERIFIED + Leg 2j (25 → 53 names); one `semantic-laws.json` binding (28 → 29).
+- **S2a1b (58 lines over S2a1a):** `contractGolden` `b224ba3a…` = sha256 of the comment-stripped, whitespace-collapsed text from `func onboardingShapeClass(` through the law's `ensures` (helpers, signature, any `requires`, `ensures`); on the `ensures`-only text, no standalone `true` token and exactly 6 top-level conjuncts; the names probe kept; eleven adjacent-pair rows (E1's ten + approver/assertion); a duplicate-row check; `minRows`/Leg 2j 39 (64 names).
+- The controller rebuilt both commits from the executor's snapshots; the final tree was `shasum -c`-identical to the executor's (5/5), S2a1a alone was green (named 28 rows, `verify_ail` all 53, ratchet, semantic-share, fmt).
+- Runner re-pinned with E3 at `~/.ailang/state/world-iter529/run-scratch/outside-s2.sh` (sha256 `d704941f…`; base `7123c5c1`): `named-s2a2..8` now also require every family subtest due (`named-s2a4` split into `-s2a4a`/`-s2a4b`), and `pure-approval` greps `"math/rand/v2"` and `context.` (E4(b)). E3 readings: trial `named-s2a8` rc 0 with all 8 families; base rc 3. E4(b) sentinels: `context.` rc 1, `math/rand/v2` rc 1, clean control rc 0.
+
+**Judge r1 (Agent `opus`, `672b3183`): PASS 86** — fidelity 24, gates 15, mutation 20, size 15, honesty 12.
+- **B1 (blocking):** the E1 golden hashed only the `ensures`. **Controller reproduction** (`ctl-scratch/repro`, pinned rc.5): `requires { false }` added before `ensures` → `3 exported functions: 3 verified`, test 0 failed, `TestOnboardingDerivationLaws` `ok`. The judge also showed `requires { schemaOk }` and a widened shape class pass the real `verify_ail.sh`.
+- **B2 (blocking):** approver/assertion had no row. **Controller reproduction:** that swap in the Go table → `ok`; positive control, the lifetime/approver swap → FAIL at sketch line 137.
+- N1 (pre-existing kind-dependent Go mutants), N2 (duplicate rows not caught), N3 (Plan decision 6 order vs the law, for S2a6).
+- Also: every plan and E1(d) mutant killed; L6b's second killer (REQUIRED_VERIFIED refusing a skipped identity) measured for the first time.
+
+**Round 2.** The executor applied the judge's B1/B2 text plus N2 (S2a1b 43 → 58). **Judge r2 (Agent `opus`, `769b3ff0`): PASS 94, 0 blocking** — fidelity 24, gates 15, mutation 26, size 15, honesty 14.
+- B1, B2, N2 CLOSED by measurement at both commits; N1 still open; N3 carried to S2a6.
+- New attacks failed: `requires` after `tests [` or after `ensures` (parse error), a second helper definition (MOD007), `--` lines that hide code (the pinned parser treats every variant as comment), helper rename and CRLF (fail closed). All 342 pairwise precedence swaps killed (171 Go, 171 sketch).
+- **NB-1 (non-blocking, from S2a1a):** the kind check has one invalid-kind witness. Controller reproduction: `kindOK := f.Kind != "profile-activate"` → `ok`. **NB-2 (latent):** whitespace inside string literals is invisible to the golden (no such literal today).
+- **Amendments E7–E8** (record PR, appended to the S2 plan): E7 binds S2a2 — two invalid-kind rows (`""`, a valid-prefix kind; 39 → 41) and a no-whitespace-in-window-literals assertion. E8 files N1 (row 307 / S2a7), N3 (S2a6 directive) and the finding that pinned `verify` sees no adjacent-pair body swap.
+
+**Controller legs outside the sandbox** on `769b3ff0` (load 5–8): named-s2a1, verify_ail, semantic-share, lawratchet, fmt, vet, vet-linux, compile, pure-approval, no-exec-site, no-mint-judge, context-roots, broker-guard (41), v4-parity (20 + 34), whole `host/verifygate` (≈190 s), whole `host/store`, whole `host/approval` — all rc 0. The same set on `672b3183` was all rc 0. Base legs on `7123c5c1`: all rc 0 except `named-s2a1` rc 3 (the test does not exist at base — the expected reading).
+
+**Gate 3b:** keyword scan 0 hits on the title, body and commits (control 1); secret scans clean on the body, title, diff and commits. PR #994 CI run 49149759434 on head `769b3ff0`: 4/4 green at attempt 1 (no row 266 flake this time). `mergeable` MERGEABLE / CLEAN; merged with `--match-head-commit 769b3ff0…` → merge `16c09a95112a435ef860df0ae09f0329ded89642`.
+
+**Dev CI on the merge:** run 49151687478 (push, `16c09a95`): 4/4 green at attempt 1.
+
+**Ruled out:**
+- **Landing NB-1's one-row fix in this PR.** The judge measured it, but it would land code no judge had seen at that head; S2a2 takes it as E7 with its own review.
+- **A third judge round.** Round 2 had 0 blocking findings and closed both round-1 blockers by measurement at both commits.
+- **Running `go test ./...` before push.** S2a1 is not the sprint's last checkpoint; the changed packages and every census leg ran whole, and PR CI runs the full suite.
+
+**Frictions:**
+1. **E1's golden pinned the wrong window.** The iteration 528 judge proposed hashing the `ensures`; this iteration's judge showed a `requires` or a helper body changes the contract's meaning from outside it. A contract is its whole signature-to-ensures span plus the helpers it calls. One instance; captured as plan text (E7/E8), no rule change.
+2. **The amendment's own pair list had a hole** (approver/assertion). Hand-enumerated "every adjacent pair" lists are claims; the judge's 171-swap simulation is the instrument that settles them, and S2's later laws should be checked the same way.
+3. **zsh again:** an unquoted `$FILES` did not word-split in the commit-reconstruction step (no damage — `cp` failed on a joined path before touching the tree). Ran the rest under `/bin/bash`.
+
+**Process fix:** none. E7–E8 bind S2a2 and later checkpoints.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (527 S1e, 528 S2 plan, 529 S2a1) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** 0/20 (window 510–529; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S2a2 executor run** (envelope types and canonical bytes, ≈150 + E7's ≈4 lines; runner leg `named-s2a2` with the envelope family).
+- Then S2a3–S2a8 (S2a4 already cut into S2a4a/S2a4b), then plan S2b.
+- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
+- Hygiene rows 307 (+ E8 N1), 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
