@@ -700,3 +700,44 @@ Observed at V40 before editing. Commands run at the root except V46–V56, which
 | V57 | `git grep -nE 'RequestOnboardingDraft\|ReadOnboardingAction\|FreezeOnboardingDraft\|RequestOperatorAction\(' -- 'host/*.go' 'cmd/*.go' ':!*_test.go'; git grep -nE 'onboardingTransitionAllowed\|onboardingExpired\|onboardingQueueDecision' -- scripts/verify_ail.sh design_docs/semantic-laws.json` | Only daemon/surface_operator.go:297 V4 call and store/operator_actions.go:134 declaration. Inventory :34–35 transition SQL and two queue mirrors. Script :352 six proof identities, :832 counts 5/20/41/100/8/12. |
 | V58 | `git diff --numstat a26e689d^1 a26e689d -- . ':!design_docs/planned/**'` | Migration test +79/−18, queue drift test +61/−0, queue Go +20/−0, sketch +34/−0, inventory +3/−2, verify script +2/−2. |
 | V59 | `grep -nE 'REFERENCES\|CREATE TABLE\|CREATE INDEX' host/store/onboarding_schema.sql` | :2 actions, :44 pending index, :70 effects, :72 sole REFERENCES onboarding_actions(id). |
+
+## S2b5 result, judge r1 and amendment E7 (controller, iteration 544)
+
+**S2b5 landed at 213 of 250** (+205/−8 over three files: `operator_actions.go` +11/−8, `onboarding_queue.go` +34,
+`onboarding_capacity_test.go` +160). E6 planned 206 (58 production, 148 test); production came in at 53 and the test
+at 160, so the test multiplier held within 8%. Executor codex `gpt-6.2-sol`, one run of 409 s, `STATUS: DONE`. The
+private helper `onboardingQueueFacts` reads V4 pending (now `expires_at > now`), V4 ID anywhere and an active episode,
+and on v14 only one sibling query (live draft/requested/confirmed count, sibling ID anywhere); `insertOperatorAction`
+feeds `onboardingQueueDecision(false, false, occupied, pending)` and only `admit` inserts. The executor killed all
+eight prescribed mutants (C1 ×2 plus both C1 replay mutants, C2, C3, C4 ×2) and its own `'confirmed'` deletion; its
+V4 time-filter mutant survived as equivalent (V4 expiry runs first in the same transaction).
+
+- **Judge r1** (Agent `sonnet`, own slot at `f18bd0f5`): **PASS 84, 0 blocking** (fidelity 22, gates 20, mutation 19,
+  size 13, safety 10). It re-derived E6's measured table from the four merges (76/149, 91/145, 20/230, 63/158), the
+  split arithmetic (1,363 ≤ 1,400; S2b′ 774) and the F6 premise (`draft → failed` is a legal edge), and found every
+  row and bound amendment assigned. It ran 25 mutants of its own: every C-row mutant was killed on its row; survivors
+  were `opfilter` and `epiempty` (equivalent), `defarm` (the unreachable fail-closed `default:` arm) and `t_c1ids`
+  (covered by the later count), plus two gaps — `opid` (V4 ID `EXISTS … WHERE 0`) and `opstate` (V4 count without
+  `'confirmed'`). Both gaps pre-date S2b5 (the old single-query predicate was equally untested).
+- **Controller reproduction** (disposable copies of `f18bd0f5`, `TestOnboardingCapacity|TestOperator.*|TestOnboardingQueueLaws`):
+  `opid` and `opstate` survive (control 0, mutant 0, restore byte-identical, 0 FAIL). The executor's two C1 replay
+  mutants, which the judge did not re-run, are killed: `return OperatorActionRow{}, ErrOperatorCapacity` at the
+  operation replay fails at `onboarding_capacity_test.go:50` and `WHERE 0 AND episode_id = ?` at the review replay at
+  `:55` (both restored byte-identical, green).
+
+**E7 (binds S2b′ · S2b7b; no budget change outside it).**
+- (a) **V4-path witnesses for the shared helper.** S2b7b adds two rows to `TestOnboardingCapacity/operator`:
+  **C5** — below capacity, a fresh V4 request (new episode, operation and review) whose action ID equals an existing
+  V4 row's ID (one live, one terminal) returns `ErrOperatorConflict`, not a constraint error, with raw counts
+  unchanged; **C6** — 15 live V4 rows of which at least one is `confirmed` and no sibling refuse a distinct V4 #17 with
+  `ErrOperatorCapacity` after #16 is admitted. Kills: `opid` (`EXISTS(SELECT 1 FROM operator_actions WHERE 0 AND id = ?)`)
+  on C5 and `opstate` (V4 count `state IN ('requested')`) on C6, each on its own row. A4 and A5 already exercise the
+  same helper from the onboarding side; C5/C6 pin it from the V4 side. Budget ≈+22 test lines: S2b7b 192 → ≈214,
+  S2b′ ≈796 of 1,000.
+- (b) **The `default:` arm stays fail-closed and unpinned.** It is unreachable while the V4 caller passes
+  `seen = false`; S2b7a, which first passes real retry facts, adds a row only if a reachable `link` arm appears there.
+- (c) **Running count.** S2b cumulative is 932 + 213 = **1,145** against E6's 1,138. S2b6 at 225 would reach 1,370 of
+  1,400, inside the cap, so the split stands. The fire that routes S2b6 re-measures before routing, as E6 requires.
+
+Ruled out: the judge's note that the JSON carries no E6 record. It is at `.controller_amendments[]` (id `E6`,
+iteration 544); the judge looked under `.amendments`, which does not exist.
