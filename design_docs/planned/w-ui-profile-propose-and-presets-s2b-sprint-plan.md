@@ -1260,3 +1260,42 @@ unless labelled otherwise. No Go gates or mutant kills claimed.
 | V83 | `git grep -nE 'modes :=\|max-clock\|\[\]string\{"v4-first"\|t.Run\("(C5\|C6\|admit\|retry\|contention\|taps\|onboarding)"' -- host/store/onboarding_{actions,capacity}_test.go; sed -n '78,86p' host/approval/onboarding_action_test.go` | Actions :182 admit, :246 A2/max-clock, :284 retry, :344 sequential/race, :345 contention, :437 taps. Capacity :193 C5, :221 C6, :233 onboarding, :259 v4-first/onboarding-first/race. Proof registers envelope, intent, decode, confirm, crosskind, binding, recheck, silent. |
 | V84 | `git show HEAD:"$J" \| jq -c '.runner.legs, (.milestones[-2:][] \| [.id,.file_budgets])'` | Runner list goes from named-s2b7b to named-s2b8a and named-s2b8b. S2b8a freeze +92/0, test +132/0. S2b8b transition test +142/0. |
 | V85 | `jq -e . "$J" >/dev/null` then `jq -c '.milestones[-4:][] \| [.id, ([.file_budgets[] \| .added+.deleted] \| add), .estimated_cumulative, (.required_families \| length)]' "$J"` | Valid, rc 0. File sum / cumulative / families for S2b8a1 210/2314/42, a2 221/2535/61, a3 85/2620/64, b 199/2819/66. |
+
+## S2b8a1 result, judge r1 and amendment E13 (controller, iteration 549)
+
+**S2b8a1 landed at 219 of 250** (+219/−0: new `onboarding_freeze.go` +57, `onboarding_freeze_test.go` +162), 1.04× its
+210 plan (production 57 against 55, test 162 against 155). Every E12 a1 witness is present, so the 225 stop rule did
+not apply. **S2b′ closes at 928 of 1,000** (709 + 219), with the full landing union at this exit. S2b″ opens at zero on
+this green tip. Executor codex `gpt-6.2-sol`, one run of 863 s, `STATUS: DONE`. New: private
+`decodeOnboardingFreeze(raw, file)` (strict decode, then size, LF and tag, each a distinct sentinel wrapping
+`ErrOperatorInput`) and `matchOnboardingFreeze(a, row, stale)` (six identity comparisons on the stored row's decimal
+device/inode and basename, handed to `approval.OnboardingActionRefusal` as `IdentityCurrent`/`ConflictFree`); test
+`TestOnboardingFreeze` with `F2` (`max`, `over`, `empty`, `lf`, `tag`) and `F3` (`profile-propose`, `preset-create`,
+`trailing`, `shape`, `id`, `kind`, `store`, `device`, `inode`, `target`, `stale`, `identity-stale`). No SQL, access
+check, clock, exported method or production caller; `FreezeOnboardingDraft` still absent.
+
+One executor deviation, adjudicated: the LF refusal reports the trailing byte count. The executor added it after its
+first LF mutant failed to compile (`"bytes" imported and not used`); it keeps the plan's LF literal mutable and gives
+a real diagnostic. It changes no refusal class or sentinel, so no witness is owed for it.
+
+- **Judge r1** (Agent `sonnet`, own slot at `2614de54`): **PASS 92, 0 blocking** (fidelity 23, gates 20, mutation 22,
+  size 14, safety 13). It re-ran all 21 distinct plan-named edits from E12's map, each killed on its named child's own
+  assertion (`onboarding_freeze_test.go:136`, `:144`, `:148`, `:203`, `:206`, `:211`, `:217`, `:225`), plus ten of
+  its own: seven killed (decode wrap replaced, LF refusal wrapping the size sentinel, bare default refusal,
+  `ReviewOK: false`, `Admitted: false`, `TooLarge: true`, device compared against the inode), two equivalent (a
+  hard-coded valid kind; a tautological extra conjunct), one survivor (N1 below).
+- **N1, reproduced by the controller** (disposable copy of `2614de54`): moving the strict decode after the size and LF
+  checks (the only compilable reorder, since the tag check reads the decoded artifact) leaves `TestOnboardingFreeze`
+  green, rc 0 with 20 PASS; restore byte-identical, rerun rc 0. No leaf pairs a bad envelope with a bad file, so
+  E12's "start with decode" has no witness. Both refusals wrap `ErrOperatorInput`, so only the cause on a double fault
+  changes.
+
+**E13 (binds S2b8a3; no change to any other run).**
+- (a) **Decode-first witness.** S2b8a3 adds one leaf `TestOnboardingFreeze/F3/order`: a trailing-space envelope (as
+  `F3/trailing`) with an empty file must return `ErrOnboardingDecode` and must not match `errFreezeSize`. Kill: in
+  `decodeOnboardingFreeze`, move the decode block below the LF check (N1's form). ≈+8 test lines, so S2b8a3 plans
+  ≈93 and S2b″ ≈513 of 1,000. It sits in a3 rather than a2 so a2 keeps its 221 against the 225 stop rule; a2 does
+  not edit the decoder.
+- (b) **No witness owed** for the judge's two equivalent mutants (above) or for the LF diagnostic's byte count.
+- (c) **Machine plan.** Milestone `S2b8a1` records what landed; milestone `S2b8a3` gains the `F3/order` family and
+  mutant and ≈8 test lines; `.controller_amendments[]` gains E13.
