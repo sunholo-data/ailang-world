@@ -243,6 +243,15 @@ func TestOnboardingQueue(t *testing.T) {
 				count(t, c, tc.row+" "+r.Kind+" draft at 1000", 1)
 			})
 		}
+		t.Run("A2/max-clock", func(t *testing.T) {
+			const now = math.MaxInt64 - 600
+			c := openTestCredentials(t)
+			r := request(c)
+			if row, err := c.RequestOnboardingDraft(testCtx(t), r, now); err != nil || row.ID != r.ID || row.State != "draft" || row.ExpiresAt != math.MaxInt64 {
+				t.Fatalf("E9a max-clock onboarding at %d: want draft %q expiring at %d, got id=%q state=%q expiry=%d err=%v",
+					now, r.ID, int64(math.MaxInt64), row.ID, row.State, row.ExpiresAt, err)
+			}
+		})
 		for _, tc := range []struct {
 			name string
 			time int64
@@ -324,28 +333,12 @@ func TestOnboardingQueue(t *testing.T) {
 	}
 	runPair := func(t *testing.T, c *Credentials, mode string, first, second OnboardingRequest) [2]draftResult {
 		ctxs := [2]context.Context{testCtx(t), testCtx(t)}
-		run := func(i int, r OnboardingRequest) draftResult {
-			row, err := c.RequestOnboardingDraft(ctxs[i], r, now)
-			return draftResult{row, err}
-		}
-		if mode == "sequential" {
-			return [2]draftResult{run(0, first), run(1, second)}
-		}
 		var got [2]draftResult
-		start, ready, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-		for i, r := range [2]OnboardingRequest{first, second} {
-			go func() {
-				ready <- struct{}{}
-				<-start
-				got[i] = run(i, r)
-				done <- struct{}{}
-			}()
+		run := func(i int, r OnboardingRequest) {
+			row, err := c.RequestOnboardingDraft(ctxs[i], r, now)
+			got[i] = draftResult{row, err}
 		}
-		<-ready
-		<-ready
-		close(start)
-		<-done
-		<-done
+		raceTwo(mode, func() { run(0, first) }, func() { run(1, second) })
 		return got
 	}
 	modes := []string{"sequential", "race"}
