@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 544 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a: amendment E6 re-plans S2b at the 1,400 cap (S2b′ split, no scope cut) and S2b5 LANDED (PR #105... |
 | 543 | 2026-12-16 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b4 LANDED (PR #1049): the onboarding queue and expiry laws, their Go mirrors and E4(a)'s per-... |
 | 542 | 2026-12-16 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b3 LANDED (PR #1045): credentials migration 14 installs the onboarding tables, the 12-site do... |
 | 541 | 2026-12-16 | dev red since #1040 FIXED (PR #1041) and row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b2 LANDED (PR #1042): the O12 transition law, its SQ... |
