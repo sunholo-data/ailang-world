@@ -2,7 +2,9 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"strconv"
 
@@ -54,4 +56,61 @@ func matchOnboardingFreeze(a approval.OnboardingAction, row OnboardingActionRow,
 	default:
 		return &approval.OnboardingRefusalError{Class: class, Err: ErrOperatorInput}
 	}
+}
+
+// Freeze a draft into a requested action with the exact review bytes.
+func (c *Credentials) FreezeOnboardingDraft(ctx context.Context, id string, generation int64, inputDigest [32]byte, raw, file []byte, challenge [32]byte, now int64) (OnboardingActionRow, error) {
+	if err := c.onboardingAccess(ctx); err != nil {
+		return OnboardingActionRow{}, err
+	}
+	if c.lock == nil {
+		return OnboardingActionRow{}, ErrOperatorInput
+	}
+	a, err := decodeOnboardingFreeze(raw, file)
+	if err != nil {
+		return OnboardingActionRow{}, err
+	}
+	digest := sha256.Sum256(raw)
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return OnboardingActionRow{}, err
+	}
+	defer tx.Rollback()
+	const lookup = `SELECT ` + onboardingColumns + ` FROM onboarding_actions WHERE id = ?`
+	row, err := scanOnboardingAction(tx.QueryRowContext(ctx, lookup, id))
+	if err != nil {
+		return OnboardingActionRow{}, err
+	}
+	if row.Store != c.lock.dbPath {
+		return OnboardingActionRow{}, ErrOperatorInput
+	}
+	if row.State == "expired" {
+		return OnboardingActionRow{}, ErrOperatorExpired
+	}
+	stale := row.State != "draft" || row.Generation != generation || !bytes.Equal(row.InputDigest, inputDigest[:])
+	if err := matchOnboardingFreeze(a, row, stale); err != nil {
+		return OnboardingActionRow{}, err
+	}
+	if now < row.CreatedAt {
+		return OnboardingActionRow{}, ErrOperatorInput
+	}
+	if now >= row.ExpiresAt {
+		return OnboardingActionRow{}, ErrOperatorExpired
+	}
+	if err := freezeOnboardingCAS(ctx, tx, id, generation, inputDigest, raw, digest, challenge, file, now); err != nil {
+		return OnboardingActionRow{}, err
+	}
+	row, err = scanOnboardingAction(tx.QueryRowContext(ctx, lookup, id))
+	if err != nil {
+		return OnboardingActionRow{}, err
+	}
+	return row, tx.Commit()
+}
+
+func freezeOnboardingCAS(ctx context.Context, tx *sql.Tx, id string, generation int64, inputDigest [32]byte, raw []byte, digest, challenge [32]byte, file []byte, now int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE onboarding_actions
+		SET state = 'requested', envelope = ?, digest = ?, challenge = ?, artifact = ?, generation = generation + 1
+		WHERE id = ? AND state = 'draft' AND generation = ? AND input_digest = ? AND expires_at > ? AND created_at <= ?`,
+		raw, digest[:], challenge[:], file, id, generation, inputDigest[:], now, now)
+	return operatorChangedOne(res, err)
 }

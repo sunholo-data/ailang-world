@@ -1300,3 +1300,47 @@ a real diagnostic. It changes no refusal class or sentinel, so no witness is owe
 - (b) **No witness owed** for the judge's two equivalent mutants (above) or for the LF diagnostic's byte count.
 - (c) **Machine plan.** Milestone `S2b8a1` records what landed; milestone `S2b8a3` gains the `F3/order` family and
   mutant and ≈8 test lines; `.controller_amendments[]` gains E13.
+
+## S2b8a2 result, judge r1 and amendment E14 (controller, iteration 550)
+
+**S2b8a2 landed at 250 of 250** (+250/−0: `onboarding_freeze.go` +59, `onboarding_freeze_test.go` +191), 1.13× its
+221 plan (production 59 against 63, 0.94×; test 191 against 158, 1.21×). Every E12 a2 witness is present, so the 225
+stop rule (which applies only while witnesses remain) did not bind; the executor reports a 286-line first draft that it
+compressed through shared setup and table-driven clocks without dropping a leaf. **S2b″ stands at 250 of 1,000.**
+Executor codex `gpt-6.2-sol`, one run of 1,135 s, `STATUS: DONE`. New: exported
+`FreezeOnboardingDraft(ctx, id, generation, inputDigest, raw, file, challenge, now)` — access, nil lock
+(`ErrOperatorInput`) and the a1 decoder before `BeginTx`; `sha256(raw)` after decode; keyed scan on the tx; foreign
+store (`ErrOperatorInput`) and swept `expired` (`ErrOperatorExpired`) first; the stale fact (non-draft, generation or
+input-digest mismatch) handed to `matchOnboardingFreeze`, so identity precedes conflict; then `now < created_at`
+(`ErrOperatorInput`) and `now >= expires_at` (`ErrOperatorExpired`); private `freezeOnboardingCAS` UPDATE (SET
+`requested`, envelope, digest, challenge, artifact, `generation + 1`; WHERE id, `draft`, generation, input digest,
+`expires_at > ?`, `created_at <= ?`) through `operatorChangedOne`; reread on the tx; commit. Tests: `F1`
+(`profile-propose`, `preset-create`), `F4` (`generation`, `digest`, `second`, `cancelled`, `expiry`, `swept`, `early`,
+`last`, `key`, including the direct CAS drive in rolled-back transactions) and `R1` (`no-deadline`, `v13`, `missing`,
+`read-only`, `foreign`), plus method replays inside the a1 F2/F3 leaves. No production caller (declaration once,
+private helpers referenced only in their own file).
+
+- **Judge r1** (Agent `sonnet`, own slot at `d5358005`): **PASS 91, 0 blocking** (fidelity 24, gates 20, mutation 23,
+  size 11, safety 13). It re-ran all 20 plan-named R1/F1/F4 edits, each with a literal match and each failing on its
+  own child's assertion (`onboarding_freeze_test.go:297`, `:363`, `:369`, `:385`, `:413`, `:418`), plus ten of its
+  own: `sha256(raw)` → `sha256(file)`, challenge ← digest, `generation + 2`, both refusal-sentinel swaps,
+  `return row, tx.Commit()` → `return row, nil`, `state = state`, swept `&& false` (all assertion kills), and two it
+  read as timeout kills (below). No survivors.
+- **Controller reproduction** (disposable copy of `d5358005`, `-run '^TestOnboardingFreeze$/^F4$/^key$'`): control
+  rc 0; UPDATE `WHERE id = ?` → `WHERE id <> ?` rc 1 at `onboarding_freeze_test.go:363` ("F4/key direct CAS: want …
+  conflicts …, got <nil>"); restore byte-identical (sha256 `6657f891…`), rerun rc 0.
+- **Correction to the judge's "weak kill" reading.** Rereading through `c.db` instead of the tx is an **assertion**
+  kill, not a hang: on the single child `F1/profile-propose` it fails in 62 s at `:297` with `err=context deadline
+  exceeded`, because the store has one connection and `testCtx` carries a one-minute deadline. The judge's five-minute
+  figure was the whole `TestOnboardingFreeze` with every leaf waiting its minute. The deleted `defer tx.Rollback()`
+  mutant was not re-run; it has the same single-connection shape.
+
+**E14 (binds the first production caller and S2b8a3).**
+- (a) **Row on commit error.** `FreezeOnboardingDraft` ends `return row, tx.Commit()`, like `RequestOnboardingDraft`
+  (`onboarding_actions.go:182`), so a failed commit returns a populated row with a non-nil error. Nothing calls either
+  method yet. The first production caller (S2c or later) must treat any non-nil error as "no row" and must not read the
+  returned row on error. No witness is owed now: a commit failure is not injectable in this fixture without a new seam.
+- (b) **Re-measure.** S2b″ is 250 of 1,000. S2b8a3 stays as planned (≈93, test-only, F5 plus E13's `F3/order`) and
+  S2b8b stays at 199, projecting ≈542 of 1,000. No re-split. S2b8a3 keeps the 225 stop rule and the 2.3× raced-test
+  factor (E11(c)).
+- (c) **Machine plan.** Milestone `S2b8a2` records what landed; `.controller_amendments[]` gains E14.
