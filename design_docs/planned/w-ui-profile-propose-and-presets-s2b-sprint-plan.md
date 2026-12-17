@@ -1265,8 +1265,9 @@ unless labelled otherwise. No Go gates or mutant kills claimed.
 
 **S2b8a1 landed at 219 of 250** (+219/−0: new `onboarding_freeze.go` +57, `onboarding_freeze_test.go` +162), 1.04× its
 210 plan (production 57 against 55, test 162 against 155). Every E12 a1 witness is present, so the 225 stop rule did
-not apply. **S2b′ closes at 928 of 1,000** (709 + 219), with the full landing union at this exit. S2b″ opens at zero on
-this green tip. Executor codex `gpt-6.2-sol`, one run of 863 s, `STATUS: DONE`. New: private
+not apply. **S2b′ closes at 928 of 1,000** (709 + 219). The outside landing union was green apart from `daemon` and `cmdworldd`, which timed out under
+host load of 65–118 from an unrelated job (the same `daemon` leg also timed out on the base `6d5a652b`); the
+`all` leg was stopped, and PR CI is the full-suite gate. S2b″ opens at zero on this tip once CI is green. Executor codex `gpt-6.2-sol`, one run of 863 s, `STATUS: DONE`. New: private
 `decodeOnboardingFreeze(raw, file)` (strict decode, then size, LF and tag, each a distinct sentinel wrapping
 `ErrOperatorInput`) and `matchOnboardingFreeze(a, row, stale)` (six identity comparisons on the stored row's decimal
 device/inode and basename, handed to `approval.OnboardingActionRefusal` as `IdentityCurrent`/`ConflictFree`); test
