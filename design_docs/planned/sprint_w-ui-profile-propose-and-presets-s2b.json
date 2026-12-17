@@ -641,7 +641,16 @@
         "E9-ovfeq"
       ],
       "executor_fence": "gofmt -l host/store/onboarding_actions_test.go host/store/onboarding_capacity_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7c named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7c named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race",
+      "landed": {
+        "iteration": 548,
+        "commit": "d62f7e2dc63af37a8a1d46775c8ada816fce97e5",
+        "changed_lines": 221,
+        "by_file": {
+          "host/store/onboarding_capacity_test.go": 188,
+          "host/store/onboarding_actions_test.go": 33
+        }
+      }
     },
     {
       "id": "S2b8a",
@@ -977,6 +986,12 @@
       "iteration": 547,
       "plan_section": "S2b7b result, judge r1 and amendment E10 (controller, iteration 547)",
       "summary": "S2b7b landed 238/250 test-only (actions test 169, new freeze-test fixture 69; plan ~127); S2b-prime at 488/1000. Judge sonnet r1 PASS 92, 0 blocking; every plan-named A4/A6/E9(b) mutant killed on its child; own survivor if-!seen->if-true equivalent. Controller reproduced o_terminal killed at :421/:423. E10: the 1000 sub-sprint cap binds the tail (remainder 463 at plan -> ~514+ at >=1.11x); S2b7c reuses runPair and the C fixture; S2b8a moves F5 per E9(c); the S2b8b fire re-measures and opens sub-sprint S2b-double-prime for S2b8b at the green S2b8a boundary if it would pass 1000. Milestone S2b7b narrowed to what landed; new milestone S2b7c (capacity test 94, actions test 3)."
+    },
+    {
+      "id": "E11",
+      "iteration": 548,
+      "plan_section": "S2b7c result, judge r1 and amendment E11 (controller, iteration 548)",
+      "summary": "S2b7c landed 221/250 test-only (capacity test +188, actions test +13/-20; plan ~97, 2.28x); S2b-prime at 709/1000. Judge sonnet r1 PASS 90, 0 blocking; every plan-named A5/opid/opstate/o_ovfeq edit killed on its child; 10/10 own mutants killed. Controller reproduced the A5 V4-count expires_at>= mutant killed at :322. E11: S2b-double-prime opens at the S2b8a fire (remainder 366 at plan -> 1075 even at 1.00x): S2b-prime closes at the first green S2b8a run; S2b8a re-plans before routing and moves whole F-rows (F5 first) to a following run; raced rows budget ~2.3x."
     }
   ],
   "estimated_changed_lines_after_amendments": 2137,
