@@ -524,22 +524,17 @@
     },
     {
       "id": "S2b7b",
-      "title": "Target races, shared capacity and identical taps",
-      "estimated_increment": 224,
+      "title": "Target contention and identical taps (A4, E9(b), A6 + store-local fixture)",
+      "estimated_increment": 127,
       "estimated_cumulative": 1771,
       "cap": 250,
       "changed_files": [
         "host/store/onboarding_actions_test.go",
-        "host/store/onboarding_capacity_test.go",
         "host/store/onboarding_freeze_test.go"
       ],
       "file_budgets": {
         "host/store/onboarding_actions_test.go": {
-          "added": 48,
-          "deleted": 0
-        },
-        "host/store/onboarding_capacity_test.go": {
-          "added": 72,
+          "added": 55,
           "deleted": 0
         },
         "host/store/onboarding_freeze_test.go": {
@@ -566,24 +561,87 @@
         "TestOnboardingQueue/expiry",
         "TestOnboardingQueue/admit",
         "TestOnboardingQueue/retry",
-        "TestOnboardingCapacity/onboarding"
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps"
       ],
       "modified_existing_tests": [
-        "TestOnboardingQueue",
-        "TestOnboardingCapacity"
+        "TestOnboardingQueue"
       ],
       "mutants": [
         "A4",
-        "A5",
         "A6",
-        "E7-C5-opid",
-        "E7-C6-opstate",
-        "E9-ovfeq",
         "E9-tgtdev",
         "E9-tgtbase"
       ],
       "executor_fence": "gofmt -l host/store/onboarding_actions_test.go host/store/onboarding_capacity_test.go host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race",
+      "landed": {
+        "iteration": 547,
+        "commit": "afba0e12c835eb17b6656adb44e987b222d4438b",
+        "changed_lines": 238,
+        "by_file": {
+          "host/store/onboarding_actions_test.go": 169,
+          "host/store/onboarding_freeze_test.go": 69
+        }
+      }
+    },
+    {
+      "id": "S2b7c",
+      "title": "Shared capacity from the onboarding side, V4-side C5/C6, overflow boundary (A5, E7, E9(a))",
+      "estimated_increment": 97,
+      "estimated_cumulative": 1771,
+      "cap": 250,
+      "changed_files": [
+        "host/store/onboarding_capacity_test.go",
+        "host/store/onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/store/onboarding_capacity_test.go": {
+          "added": 94,
+          "deleted": 0
+        },
+        "host/store/onboarding_actions_test.go": {
+          "added": 3,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent",
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
+        "TestOnboardingQueue/read",
+        "TestOnboardingQueue/expiry",
+        "TestOnboardingQueue/admit",
+        "TestOnboardingQueue/retry",
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps",
+        "TestOnboardingCapacity/onboarding",
+        "TestOnboardingCapacity/operator/C5",
+        "TestOnboardingCapacity/operator/C6"
+      ],
+      "modified_existing_tests": [
+        "TestOnboardingCapacity",
+        "TestOnboardingQueue"
+      ],
+      "mutants": [
+        "A5",
+        "E7-C5-opid",
+        "E7-C6-opstate",
+        "E9-ovfeq"
+      ],
+      "executor_fence": "gofmt -l host/store/onboarding_actions_test.go host/store/onboarding_capacity_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7c named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
     },
     {
       "id": "S2b8a",
@@ -913,6 +971,12 @@
       "iteration": 546,
       "plan_section": "S2b7a result, judge r1 and amendment E9 (controller, iteration 546)",
       "summary": "S2b7a landed 250/250 (plan ~220); S2b-prime at 250/1000. Judge sonnet r1 PASS 91, 0 blocking. Controller reproduced survivors o_ovfeq (overflow >=) and per-column active-key o_tgtdev/o_tgtbase; the judge-reported o_tgtino is KILLED in the controller form on retry/capacity (:300); o_tgtstore equivalent under the store guard; o_idbusy/o_terminal already owned by A4. S2b7b: A2 admits now=MaxInt64-600; A4 adds two single-column-differing targets (dev, basename) admitted. S2b7b projects ~255 > 250, so its fire re-measures and splits whole rows: A5 + E7 C5/C6 + E9(a) to a new S2b7c. S2b8a re-measures and moves F5 to S2b8b if still above 225. S2b-prime ~920/1000."
+    },
+    {
+      "id": "E10",
+      "iteration": 547,
+      "plan_section": "S2b7b result, judge r1 and amendment E10 (controller, iteration 547)",
+      "summary": "S2b7b landed 238/250 test-only (actions test 169, new freeze-test fixture 69; plan ~127); S2b-prime at 488/1000. Judge sonnet r1 PASS 92, 0 blocking; every plan-named A4/A6/E9(b) mutant killed on its child; own survivor if-!seen->if-true equivalent. Controller reproduced o_terminal killed at :421/:423. E10: the 1000 sub-sprint cap binds the tail (remainder 463 at plan -> ~514+ at >=1.11x); S2b7c reuses runPair and the C fixture; S2b8a moves F5 per E9(c); the S2b8b fire re-measures and opens sub-sprint S2b-double-prime for S2b8b at the green S2b8a boundary if it would pass 1000. Milestone S2b7b narrowed to what landed; new milestone S2b7c (capacity test 94, actions test 3)."
     }
   ],
   "estimated_changed_lines_after_amendments": 2137,

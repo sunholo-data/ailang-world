@@ -822,3 +822,52 @@ on a retry miss, applies Q1 (`link` returns the stored row, `default:` fails clo
   whole to S2b8b. S2b′ projection: 250 + ≈130 + ≈130 + ≈250 + ≈160 ≈ **920 of 1,000**.
 - (d) **No witness owed** for `o_capfirst` (equivalent), `o_default` (E7(b), unreachable while Q1 is total) or
   `o_tgtstore` (above).
+
+## S2b7b result, judge r1 and amendment E10 (controller, iteration 547)
+
+**Re-measure and split before routing (E9(c)).** S2b7a measured 250 (93 production, 157 test), 1.14× its ≈220 plan.
+E9(c)'s pre-committed split was applied unchanged: S2b7b = A4 + E9(b) + A6 with the store-local fixture (planned
+48 + ≈7 + 72 = ≈127, all test), S2b7c = A5 + E7's C5/C6 + E9(a) (planned 72 + 22 + 3 = 97). At S2b7a's 1.35× test
+factor S2b7b projected ≈172, inside the 225 stop rule, so it was routed whole.
+
+**S2b7b landed at 238 of 250** (+238/−0, test-only: `onboarding_actions_test.go` +169, new
+`onboarding_freeze_test.go` +69). The fixture came in at plan (69 against 72); the actions test ran 169 against ≈55
+(3.1×), because A4 and A6 each run a sequential AND a raced form (the sequential form makes the typed-conflict and
+link arms deterministic) and each case is its own isolated child. Every A4, E9(b) and A6 witness is present, so the
+225 stop rule did not apply. **S2b′ stands at 488 of 1,000.** Executor codex `gpt-6.2-sol`, one run of 530 s,
+`STATUS: DONE`. New children: `TestOnboardingQueue/contention` (`/sequential`, `/race`, `/expiry`, `/ids`, `/device`,
+`/basename`) and `/taps` (`/profile-propose|preset-create` × `/sequential|/race`); new helper
+`onboardingDraftFixture(t, c, kind, n)` returning the request, LF-terminated file bytes, the canonical envelope
+(round-tripped through `approval.DecodeOnboardingAction`), a challenge and the test-framed input digest. No
+production change; still no production caller.
+
+- **Judge r1** (Agent `sonnet`, own slot at `afba0e12`): **PASS 92, 0 blocking** (fidelity 24, gates 20, mutation 24,
+  size 12, safety 12). It re-ran every plan-named A4, A6 and E9(b) edit from the plan text, each killed on its named
+  child (`:381` loser not typed, `:421` onboarding/terminal-V4 ID, `:439` single-column targets, `:455` identical
+  taps), plus nine of its own: eight killed (`dest_ino` irrelevant via A3 `/retry/capacity`, sweep clock, target
+  predicate without `terminal_at IS NULL` via `/contention/expiry`, both ID subqueries `AND 0`, digest without
+  `r.Target`, retry with a changed `ExpiresAt`, conflict→capacity, the race branch's winner swap inverted). One
+  survivor, `if !seen {` → `if true {`, is equivalent: Q1 returns `link` on `seen && same` and `conflict` on `seen`
+  before it reads the facts, so computing them on a retry changes only cost. `-count=30` and `-race -count=30` of the
+  two new children were green.
+- **Controller reproduction** (disposable copy of `afba0e12`, `-run '^TestOnboardingQueue$' ./host/store`): `o_terminal`
+  (`EXISTS(SELECT 1 FROM operator_actions WHERE id = ? AND terminal_at IS NULL)`) is killed — control rc 0, mutant rc 1
+  with 3 FAIL lines at `onboarding_actions_test.go:421` ("terminal V4 ID … want ErrOperatorConflict, got <nil>") and
+  `:423` (raw rows 2), restore byte-identical, rerun rc 0. E9's prior survivors `o_idbusy` and `o_terminal` are now
+  pinned by A4, `o_tgtdev` and `o_tgtbase` by E9(b).
+
+**E10 (binds S2b7c, S2b8a and S2b8b; no budget change inside S2b7c).**
+- (a) **The 1,000 sub-sprint cap now binds S2b′'s tail.** S2b′ is at 488. At plan the remainder is S2b7c 97 + S2b8a
+  224 + S2b8b 142 = 463 → 951. Measured checkpoint factors are 1.03× (S2b5), 1.11× (S2b6), 1.14× (S2b7a) and 1.87×
+  (S2b7b), so at even the lowest recent overrun (1.11×) the remainder projects ≈514 → ≈1,002. The judge projected
+  ≈1,050 at the observed rates. No witness is dropped and no cap is raised: (i) S2b7c reuses `runPair` and the C
+  fixture rather than writing a new harness; (ii) S2b8a's fire applies E9(c)'s F5 move to S2b8b if it still projects
+  above 225; (iii) **the fire that routes S2b8b re-measures S2b′ first, and if S2b8b would carry the sub-sprint past
+  1,000 it opens sub-sprint S2b″ for S2b8b at the green S2b8a boundary**, exactly as E6 split S2b into S2b′ —
+  rebasing the counter, keeping G cumulative and running the full landing union at that exit.
+- (b) **No witness owed** for the retry-before-facts order (`if !seen` → `if true`, equivalent; above).
+- (c) **Machine plan.** `sprint_w-ui-profile-propose-and-presets-s2b.json` milestone `S2b7b` is narrowed to what
+  landed (two files, A4/A6/E9(b) mutants, families `/contention` and `/taps`) and a new milestone `S2b7c` carries
+  `onboarding_capacity_test.go` 94 (A5 72 + C5/C6 22) and `onboarding_actions_test.go` 3 (E9(a)), mutants A5,
+  E7-C5-opid, E7-C6-opstate, E9-ovfeq, families `TestOnboardingCapacity/onboarding`, `/operator/C5`, `/operator/C6`,
+  and commit fence `named-s2b7c`.
