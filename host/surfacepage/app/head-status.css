@@ -212,7 +212,6 @@ button.triage-pill:hover { filter: brightness(0.97); transform: translateY(-0.5p
   white-space: nowrap;
 }
 .head-app-all-btn:hover { border-color: var(--appEdge); color: var(--app); }
-#head-status-detail { flex: 1 0 100%; width: 100%; max-height: min(25dvh, 200px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 #head-status-toggle:hover { background: var(--sel); }
 #head-status-toggle:focus-visible { outline-offset: -3px; }
 #head-status-health { display: flex; align-items: center; gap: 6px; color: var(--sub); }
@@ -227,21 +226,26 @@ button.triage-pill:hover { filter: brightness(0.97); transform: translateY(-0.5p
 }
 [aria-expanded="true"] > .status-chevron { transform: rotate(225deg); }
 
-#head-status-detail { max-height: min(25dvh, 200px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+/* Keep the expanded panel bounded and let sections reflow before text gets crowded. */
+#head-status-detail {
+  flex: 1 0 100%; min-width: 0; max-height: min(25dvh, 260px);
+  overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line);
+}
 #head-status-detail .now {
-  position: static; display: flex; flex-direction: row; align-items: stretch;
-  width: 100%; border: 0; padding: 0; gap: 0; background: transparent;
+  position: static; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  width: 100%; border: 0; border-radius: 0; box-shadow: none;
+  padding: 0; gap: 0; background: var(--card);
 }
 #head-status-detail :is(.nsec,.now-overview) {
-  display: flex; flex-direction: column; gap: 3px; border: 0;
-  padding: 10px 16px 12px; flex: 1 0 145px; min-width: 0; overflow-wrap: anywhere;
+  display: flex; flex-direction: column; gap: 7px; border: 0;
+  padding: 14px 18px; min-width: 0; overflow-wrap: anywhere;
+  box-shadow: inset -1px -1px var(--line);
 }
-#head-status-detail .now-overview { flex: 1.5 0 210px; }
-#head-status-detail .nsec { border-inline-start: 1px solid var(--line); }
-#head-status-detail .nh { margin-bottom: 3px; color: var(--text); }
+#head-status-detail .nh { font-size: 14px; line-height: 1.4; margin-bottom: 2px; color: var(--text); }
 #head-status-detail .now-clock .nh, #head-status-detail #activity-back { display: none; }
 #head-status-detail .now-health { flex-wrap: wrap; }
-#head-status-detail .nl { font-size: 12px; line-height: 1.4; }
+#head-status-detail :is(.nl,.run) { font-size: 13px; line-height: 1.5; }
 #head-status-detail .run, #head-status-detail a { color: var(--text); }
 #head-status-detail .run:hover, #head-status-detail a:hover { text-decoration: underline; }
 
@@ -252,8 +256,5 @@ button.triage-pill:hover { filter: brightness(0.97); transform: translateY(-0.5p
   #head-status-toggle { gap: 7px; padding-inline: 10px; font-size: 12px; }
   #head-status-toggle:has(#head-status-activity:not(:empty)) #head-status-health { display: none; }
   #head-status-detail { max-height: 29dvh; }
-  #head-status-detail .now { width: max-content; min-width: 100%; }
-  #head-status-detail :is(.nsec,.now-overview) { flex: none; width: min(66vw, 240px); padding: 8px 12px; }
-  #head-status-detail .nsec { width: min(52vw, 185px); }
   #head-status-detail :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; }
 }
