@@ -1,14 +1,19 @@
 package store
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
 )
 
@@ -156,6 +161,158 @@ func TestOnboardingQueue(t *testing.T) {
 				if err := plan.Err(); err != nil || !strings.Contains(strings.Join(details, "\n"), "onboarding_pending") {
 					t.Fatalf("E4c pending at %d: no detail naming onboarding_pending in %v (err=%v)", now, details, err)
 				}
+			})
+		}
+	})
+	const now int64 = 1000
+	request := func(c *Credentials) OnboardingRequest {
+		return OnboardingRequest{ID: "oa-00000000000000000000000000000001", OperationID: "00000000000000000000000000000001",
+			Kind: approval.OnboardingProfilePropose, Store: c.lock.dbPath, Target: "demo.proposed.json",
+			DestinationID: approval.OnboardingFileID{Dev: math.MaxUint64, Ino: 1 << 63}, Input: []byte("{\"x\":1}\n")}
+	}
+	count := func(t *testing.T, c *Credentials, boundary string, want int) {
+		t.Helper()
+		var got int
+		if err := c.db.QueryRowContext(testCtx(t), `SELECT count(*) FROM onboarding_actions`).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: raw onboarding rows=%d want=%d err=%v", boundary, got, want, err)
+		}
+	}
+	t.Run("admit", func(t *testing.T) {
+		t.Run("no-deadline", func(t *testing.T) {
+			c := openTestCredentials(t)
+			if _, err := c.RequestOnboardingDraft(t.Context(), request(c), now); !errors.Is(err, ErrNoDeadline) {
+				t.Errorf("R1w no deadline at 1000: want ErrNoDeadline, got %v", err)
+			}
+			count(t, c, "R1w no deadline at 1000", 0)
+		})
+		t.Run("v13", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), CredentialsFileName)
+			raw := rawDB(t, path)
+			if _, err := raw.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL); err != nil {
+				t.Fatalf("R1w v13 fixture DDL: %v", err)
+			}
+			setPositiveFixtureVersion(t, raw, 13)
+			c, err := OpenCredentials(path)
+			if err != nil {
+				t.Fatalf("R1w v13 fixture open: %v", err)
+			}
+			defer c.Close()
+			var older *OlderCredentialsStoreError
+			if _, err := c.RequestOnboardingDraft(testCtx(t), request(c), now); !errors.As(err, &older) || older.Version != 13 || older.Need != 14 {
+				t.Errorf("R1w v13 at 1000: want OlderCredentialsStoreError Need 14, got %v", err)
+			}
+			var tables int
+			if err := raw.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'onboarding_actions'`).Scan(&tables); err != nil || tables != 0 {
+				t.Fatalf("R1w v13 at 1000: onboarding table must remain absent, count=%d err=%v", tables, err)
+			}
+		})
+		for _, tc := range []struct{ row, kind string }{{"A1", approval.OnboardingProfilePropose}, {"A1", approval.OnboardingPresetCreate}, {"A2", approval.OnboardingProfilePropose}} {
+			t.Run(tc.row+"/"+tc.kind, func(t *testing.T) {
+				c, ctx := openTestCredentials(t), testCtx(t)
+				r := request(c)
+				r.Kind = tc.kind
+				if tc.row == "A2" {
+					r.Input = bytes.Repeat([]byte{0, 0xff}, 65536)
+				}
+				if _, err := c.RequestOnboardingDraft(ctx, r, now); err != nil {
+					t.Fatalf("%s %s draft at 1000 input=%d: admission failed: %v", tc.row, r.Kind, len(r.Input), err)
+				}
+				ro, err := OpenCredentialsReadOnly(r.Store)
+				if err != nil {
+					t.Fatalf("%s %s reopen draft: %v", tc.row, r.Kind, err)
+				}
+				defer ro.Close()
+				got, err := ro.ReadOnboardingAction(ctx, r.ID, now)
+				frame := binary.BigEndian.AppendUint32(nil, uint32(len(r.Kind)))
+				frame = binary.BigEndian.AppendUint32(append(frame, r.Kind...), uint32(len(r.Target)))
+				frame = binary.BigEndian.AppendUint32(append(frame, r.Target...), uint32(len(r.Input)))
+				sum := sha256.Sum256(append(frame, r.Input...))
+				want := OnboardingActionRow{ID: r.ID, OperationID: r.OperationID, Kind: r.Kind, Store: r.Store, Basename: r.Target,
+					DestDev: "18446744073709551615", DestIno: "9223372036854775808", State: "draft", Generation: 1,
+					CreatedAt: now, ExpiresAt: now + 600, Input: r.Input, InputDigest: sum[:]}
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s %s read-back at 1000: draft identity, state, timestamps, NULL fields, input or framed digest differs (generation=%d input length=%d want=%d digest length=%d err=%v)",
+						tc.row, r.Kind, got.Generation, len(got.Input), len(r.Input), len(got.InputDigest), err)
+				}
+				var effects int
+				if err := ro.db.QueryRowContext(ctx, `SELECT count(*) FROM onboarding_effects`).Scan(&effects); err != nil || effects != 0 {
+					t.Fatalf("%s %s read-back at 1000: want zero effects, got %d err=%v", tc.row, r.Kind, effects, err)
+				}
+				count(t, c, tc.row+" "+r.Kind+" draft at 1000", 1)
+			})
+		}
+		for _, tc := range []struct {
+			name string
+			time int64
+			edit func(*OnboardingRequest)
+		}{
+			{"A1/bad-operation", now, func(r *OnboardingRequest) { r.OperationID = "bad" }},
+			{"A1/bad-action", now, func(r *OnboardingRequest) { r.ID = "bad" }},
+			{"A1/activation", now, func(r *OnboardingRequest) { r.Kind = "profile-activate" }},
+			{"A1/zero-inode", now, func(r *OnboardingRequest) { r.DestinationID.Ino = 0 }},
+			{"A1/traversal", now, func(r *OnboardingRequest) { r.Target = "../x.json" }},
+			{"A1/separator", now, func(r *OnboardingRequest) { r.Target = "a/b.json" }},
+			{"A1/NUL", now, func(r *OnboardingRequest) { r.Target = "a\x00.json" }},
+			{"A2/foreign-store", now, func(r *OnboardingRequest) { r.Store += ".foreign" }},
+			{"A2/zero-clock", 0, func(*OnboardingRequest) {}},
+			{"A2/overflow-clock", math.MaxInt64 - 599, func(*OnboardingRequest) {}},
+			{"A2/empty-input", now, func(r *OnboardingRequest) { r.Input = nil }},
+			{"A2/oversize-input", now, func(r *OnboardingRequest) { r.Input = make([]byte, 131073) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c := openTestCredentials(t)
+				r := request(c)
+				tc.edit(&r)
+				if _, err := c.RequestOnboardingDraft(testCtx(t), r, tc.time); !errors.Is(err, ErrOperatorInput) {
+					t.Errorf("%s at %d: want ErrOperatorInput before SQL, got %v", tc.name, tc.time, err)
+				}
+				count(t, c, tc.name+" after refusal", 0)
+			})
+		}
+	})
+	t.Run("retry", func(t *testing.T) {
+		for i, tc := range []struct {
+			name, state string
+			at          int64
+			edit        func(*OnboardingRequest)
+		}{
+			{"lost-response", "draft", 1001, nil},
+			{"capacity", "draft", 1599, nil},
+			{"expiry", "expired", 1600, nil},
+			{"changed-input-byte", "", 1600, func(r *OnboardingRequest) { r.Input[0] ^= 1 }},
+			{"changed-kind", "", 1600, func(r *OnboardingRequest) { r.Kind = approval.OnboardingPresetCreate }},
+			{"changed-basename", "", 1600, func(r *OnboardingRequest) { r.Target = "other.proposed.json" }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c, ctx := openTestCredentials(t), testCtx(t)
+				r := request(c)
+				if _, err := c.RequestOnboardingDraft(ctx, r, now); err != nil {
+					t.Fatalf("A3 %s initial admission at 1000: %v", tc.name, err)
+				}
+				r.ID, r.DestinationID.Ino = fmt.Sprintf("oa-%032x", i+2), 3
+				if tc.name == "capacity" {
+					for n := 10; n < 25; n++ {
+						putOperator(t, c, operatorRequest(t, c, n, fmt.Sprintf("ep-%d", n), "start"), now)
+					}
+					fresh := r
+					fresh.OperationID = "00000000000000000000000000000002"
+					if _, err := c.RequestOnboardingDraft(ctx, fresh, tc.at); !errors.Is(err, ErrOperatorCapacity) {
+						t.Fatalf("A3 fresh operation at %d: want ErrOperatorCapacity, got %v", tc.at, err)
+					}
+				}
+				if tc.edit != nil {
+					tc.edit(&r)
+				}
+				got, err := c.RequestOnboardingDraft(ctx, r, tc.at)
+				if tc.edit != nil {
+					if !errors.Is(err, ErrOperatorConflict) {
+						t.Errorf("A3 %s at %d: want ErrOperatorConflict, got %v", tc.name, tc.at, err)
+					}
+				} else if err != nil || got.ID != request(c).ID || got.CreatedAt != now || got.ExpiresAt != now+600 || got.State != tc.state || got.DestIno != "9223372036854775808" {
+					t.Errorf("A3 %s at %d: want original ID, timestamps, inode and %s, got ID=%q created=%d expires=%d inode=%q state=%q err=%v",
+						tc.name, tc.at, tc.state, got.ID, got.CreatedAt, got.ExpiresAt, got.DestIno, got.State, err)
+				}
+				count(t, c, "A3 "+tc.name, 1)
 			})
 		}
 	})
