@@ -1,10 +1,18 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
 )
 
 const onboardingColumns = `id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest,
@@ -85,4 +93,89 @@ func sweepOnboardingActions(ctx context.Context, tx *sql.Tx, now int64) (int, er
 		}
 	}
 	return len(ids), nil
+}
+
+var (
+	onboardingActionID = regexp.MustCompile(`^oa-[0-9a-f]{32}$`)
+	onboardingBasename = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,254}$`)
+)
+
+// OnboardingRequest carries the candidate ID, retry key, resolved target and exact draft input.
+type OnboardingRequest struct {
+	ID, OperationID, Kind, Store string
+	DestinationID                approval.OnboardingFileID
+	Target                       string
+	Input                        []byte
+}
+
+// RequestOnboardingDraft records inert work or returns the original action for a matching retry.
+func (c *Credentials) RequestOnboardingDraft(ctx context.Context, r OnboardingRequest, now int64) (OnboardingActionRow, error) {
+	if err := c.onboardingAccess(ctx); err != nil {
+		return OnboardingActionRow{}, err
+	}
+	if !ValidOperatorOperationID(r.OperationID) ||
+		!onboardingActionID.MatchString(r.ID) ||
+		r.Kind != approval.OnboardingProfilePropose && r.Kind != approval.OnboardingPresetCreate ||
+		r.DestinationID.Ino == 0 ||
+		!onboardingBasename.MatchString(r.Target) ||
+		c.lock == nil || r.Store != c.lock.dbPath ||
+		now <= 0 ||
+		now > math.MaxInt64-600 ||
+		len(r.Input) == 0 ||
+		len(r.Input) > 131072 {
+		return OnboardingActionRow{}, ErrOperatorInput
+	}
+	hash := sha256.New()
+	for _, part := range [][]byte{[]byte(r.Kind), []byte(r.Target), r.Input} {
+		hash.Write(binary.BigEndian.AppendUint32(nil, uint32(len(part))))
+		hash.Write(part)
+	}
+	sum := hash.Sum(nil)
+
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return OnboardingActionRow{}, err
+	}
+	defer tx.Rollback()
+	if _, err := sweepOnboardingActions(ctx, tx, now); err != nil {
+		return OnboardingActionRow{}, err
+	}
+	row, err := scanOnboardingAction(tx.QueryRowContext(ctx, `SELECT `+onboardingColumns+` FROM onboarding_actions WHERE operation_id = ?`, r.OperationID))
+	seen := err == nil
+	if !seen && !errors.Is(err, ErrOperatorMissing) {
+		return OnboardingActionRow{}, err
+	}
+	same := bytes.Equal(row.InputDigest, sum[:])
+	pending, idBusy, targetBusy := 0, false, false
+	dev, ino := strconv.FormatUint(r.DestinationID.Dev, 10), strconv.FormatUint(r.DestinationID.Ino, 10)
+	if !seen {
+		pending, idBusy, err = onboardingQueueFacts(ctx, tx, c.version, now, r.ID, "")
+		if err != nil {
+			return OnboardingActionRow{}, err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM onboarding_actions
+			WHERE store = ? AND dest_dev = ? AND dest_ino = ? AND basename = ? AND terminal_at IS NULL)`,
+			r.Store, dev, ino, r.Target).Scan(&targetBusy); err != nil {
+			return OnboardingActionRow{}, err
+		}
+	}
+	switch onboardingQueueDecision(seen, same, idBusy || targetBusy, pending) {
+	case "link":
+		// Keep the row found by the retry lookup.
+	case "conflict":
+		return OnboardingActionRow{}, ErrOperatorConflict
+	case "capacity":
+		return OnboardingActionRow{}, ErrOperatorCapacity
+	case "admit":
+		row, err = scanOnboardingAction(tx.QueryRowContext(ctx, `INSERT INTO onboarding_actions
+			(id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest, created_at, expires_at, state, generation)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1) RETURNING `+onboardingColumns,
+			r.ID, r.OperationID, r.Kind, r.Store, dev, ino, r.Target, r.Input, sum[:], now, now+600))
+		if err != nil {
+			return OnboardingActionRow{}, err
+		}
+	default:
+		return OnboardingActionRow{}, ErrOperatorConflict
+	}
+	return row, tx.Commit()
 }
