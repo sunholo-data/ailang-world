@@ -172,7 +172,7 @@ func TestOnboardingFreeze(t *testing.T) {
 		}
 	})
 	t.Run("F3", func(t *testing.T) {
-		for _, name := range []string{"profile-propose", "preset-create", "trailing", "shape", "id", "kind",
+		for _, name := range []string{"profile-propose", "preset-create", "trailing", "order", "shape", "id", "kind",
 			"store", "device", "inode", "target", "stale", "identity-stale"} {
 			t.Run(name, func(t *testing.T) {
 				label, kind := "F3/"+name, approval.OnboardingProfilePropose
@@ -211,8 +211,11 @@ func TestOnboardingFreeze(t *testing.T) {
 				switch name {
 				case "id", "identity-stale", "store", "shape":
 					f.envelope = encode(t, label, want, name != "shape")
-				case "trailing":
+				case "trailing", "order":
 					f.envelope = append(f.envelope, ' ')
+				}
+				if name == "order" {
+					f.file = nil
 				}
 				generation := row.Generation
 				if name == "stale" || name == "identity-stale" {
@@ -222,6 +225,13 @@ func TestOnboardingFreeze(t *testing.T) {
 				got, err := decodeOnboardingFreeze(f.envelope, f.file)
 				var refusal *approval.OnboardingRefusalError
 				switch name {
+				case "order":
+					checkCause(t, label+" decoder", err, approval.ErrOnboardingDecode, "")
+					checkCause(t, label+" method", publicErr, approval.ErrOnboardingDecode, "")
+					if errors.Is(err, errFreezeSize) || errors.Is(publicErr, errFreezeSize) {
+						t.Fatalf("%s: want decode without size refusal, got decoder %v, method %v", label, err, publicErr)
+					}
+					return
 				case "trailing", "shape":
 					checkCause(t, label+" method", publicErr, ErrOperatorInput, "")
 					if name == "trailing" {
@@ -373,6 +383,76 @@ func TestOnboardingFreeze(t *testing.T) {
 				}
 			})
 		}
+	})
+	t.Run("F5", func(t *testing.T) {
+		const lookup = `SELECT ` + onboardingColumns + ` FROM onboarding_actions WHERE id = ?`
+		t.Run("race", func(t *testing.T) {
+			const label = "F5/race"
+			c, first, _ := fixture(t, label, approval.OnboardingProfilePropose)
+			draft := admit(t, label, c, first.request)
+			second := first
+			second.challenge[0] ^= 1
+			firstCtx, secondCtx := testCtx(t), testCtx(t)
+			var firstRow, secondRow OnboardingActionRow
+			var firstErr, secondErr error
+			raceTwo("race", func() {
+				firstRow, firstErr = freeze(firstCtx, c, first, draft.Generation, 1001)
+			}, func() {
+				secondRow, secondErr = freeze(secondCtx, c, second, draft.Generation, 1001)
+			})
+			if (firstErr == nil) == (secondErr == nil) {
+				t.Fatalf("%s: want one success and one conflict, got first %v, second %v", label, firstErr, secondErr)
+			}
+			winner, loser, winnerRow, loserErr := first, second, firstRow, secondErr
+			if firstErr != nil {
+				winner, loser, winnerRow, loserErr = second, first, secondRow, firstErr
+			}
+			// The single connection serializes both transactions, so the loser sees a stale row before the CAS.
+			checkCause(t, label+" loser", loserErr, ErrOperatorConflict, "conflict")
+
+			ctx := testCtx(t)
+			var count int
+			err := c.db.QueryRowContext(ctx, `SELECT count(*) FROM onboarding_actions`).Scan(&count)
+			if err != nil || count != 1 {
+				t.Fatalf("%s: want one durable row, got %d, %v", label, count, err)
+			}
+			raw, err := scanOnboardingAction(c.db.QueryRowContext(ctx, lookup, draft.ID))
+			checkCause(t, label+" raw read", err, nil, "")
+			if raw.State != "requested" || raw.Generation != 2 || !raw.Challenge.Valid ||
+				!bytes.Equal(raw.Challenge.V, winner.challenge[:]) || bytes.Equal(raw.Challenge.V, loser.challenge[:]) {
+				t.Fatalf("%s: want requested generation 2 with winner challenge %x, got %s generation %d challenge %x (valid %t)",
+					label, winner.challenge, raw.State, raw.Generation, raw.Challenge.V, raw.Challenge.Valid)
+			}
+			read, err := c.ReadOnboardingAction(ctx, draft.ID, 1001)
+			if err != nil || !reflect.DeepEqual(read, raw) || !reflect.DeepEqual(winnerRow, raw) {
+				t.Fatalf("%s: want raw, public and winner rows equal, got raw=%+v public=%+v winner=%+v err=%v",
+					label, raw, read, winnerRow, err)
+			}
+		})
+		t.Run("ignore", func(t *testing.T) {
+			const label = "F5/ignore"
+			c, f, _ := fixture(t, label, approval.OnboardingProfilePropose)
+			ctx, draft := testCtx(t), admit(t, label, c, f.request)
+			before, err := scanOnboardingAction(c.db.QueryRowContext(ctx, lookup, draft.ID))
+			checkCause(t, label+" setup read raw draft", err, nil, "")
+			_, err = c.db.ExecContext(ctx, `CREATE TRIGGER test_f5_ignore_onboarding_update
+				BEFORE UPDATE ON onboarding_actions BEGIN SELECT RAISE(IGNORE); END`)
+			checkCause(t, label+" setup install ignore trigger", err, nil, "")
+
+			_, err = freeze(ctx, c, f, draft.Generation, 1001)
+			checkCause(t, label+" ignored update", err, ErrOperatorConflict, "")
+			after, err := scanOnboardingAction(c.db.QueryRowContext(ctx, lookup, draft.ID))
+			if err != nil || !reflect.DeepEqual(after, before) {
+				t.Fatalf("%s: want raw draft unchanged after ignored update, got %+v, %v", label, after, err)
+			}
+
+			_, err = c.db.ExecContext(ctx, `DROP TRIGGER test_f5_ignore_onboarding_update`)
+			checkCause(t, label+" setup drop ignore trigger", err, nil, "")
+			got, err := freeze(ctx, c, f, draft.Generation, 1001)
+			if err != nil || got.State != "requested" || got.Generation != 2 {
+				t.Fatalf("%s setup: want valid freeze without trigger, got %s generation %d, %v", label, got.State, got.Generation, err)
+			}
+		})
 	})
 	t.Run("R1", func(t *testing.T) {
 		for _, name := range []string{"no-deadline", "v13", "missing", "read-only", "foreign"} {
