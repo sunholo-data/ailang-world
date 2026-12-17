@@ -777,3 +777,48 @@ per ID with exactly one changed row required, stamping `terminal_at = expires_at
   line comments (it counted `// ReadOnboardingAction reads …` as a use; control: a real `var _ = …` line still counts,
   and the injected scan-only copy still hits), and `build` prints a line on success (a silent `go build ./...` read as
   `INSTRUMENT ERROR: produced no output`). The runner gained `named-s2b6`, `race`, `build` and `build-pair`.
+
+## S2b7a result, judge r1 and amendment E9 (controller, iteration 546)
+
+**S2b7a landed at 250 of 250** (+250/−0 over two modified files: `onboarding_actions.go` +93,
+`onboarding_actions_test.go` +157). E6 + E8(a) planned ≈220 (104 production, ≈116 test); production came in at 93
+(0.89×) and the test at 157 (1.35×). Every A1–A3 and E8(a) witness is present, so the 225 stop rule did not apply.
+**S2b′ stands at 250 of 1,000.** Executor codex `gpt-6.2-sol`, one run of 606 s, `STATUS: DONE`, 22/22 prescribed and
+own mutants killed. `RequestOnboardingDraft` requires a deadline and v14, refuses every invalid shape with
+`ErrOperatorInput` before `BeginTx`, frames the digest as len32BE-prefixed kind, basename and input, then in one
+transaction sweeps, looks up the retry by `operation_id`, reads `onboardingQueueFacts` and the active-target EXISTS only
+on a retry miss, applies Q1 (`link` returns the stored row, `default:` fails closed) and inserts `draft`, generation 1,
+`expires_at = now + 600`. First production INSERT site; still no production caller.
+
+- **Judge r1** (Agent `sonnet`, own slot at `34fc295e`): **PASS 91, 0 blocking** (fidelity 23, gates 20, mutation 22,
+  size 11, safety 15). It re-ran every plan-named R1w/A1/A2/A3 edit and E8(a)'s scanner swap, each killed on its named
+  child. Several A1/A2 kills come from a raw CHECK/NOT NULL error leaking where `ErrOperatorInput` is required; that
+  still witnesses the typed refusal, and the guards sit ahead of `BeginTx`. Own mutants: eight killed (`o_devino`,
+  `o_exp601`, `o_gen2`, `o_sweepnow`, `o_nocommit`, `o_hashlen`, `o_fmtdev`, `o_linkblank`); `o_capfirst` equivalent
+  (Q1 tests `seen && same` first); `o_default` unreachable (E7(b)); `o_idbusy` and `o_terminal` deferred to A4;
+  gaps `o_ovfeq` (`now > math.MaxInt64-600` → `>=`) and the per-column active-key mutants `o_tgtstore`, `o_tgtdev`,
+  `o_tgtino`, `o_tgtbase`.
+- **Controller reproduction** (disposable copy of `34fc295e`, `-run '^TestOnboardingQueue$' ./host/store`, control
+  rc 0 before and after, restore byte-identical): `o_ovfeq`, `o_tgtdev`, `o_tgtbase`, `o_terminal` and
+  `o_idbusy` (`idBusy || (false && targetBusy)`) all survive with rc 0. **`o_tgtino` does not reproduce:** in the form
+  `AND (1 OR dest_ino = ?) AND` it is KILLED on `/retry/capacity` (`onboarding_actions_test.go:300`, "want
+  ErrOperatorCapacity, got … conflicts"), because A3's fresh capacity request differs from the live draft only in its
+  inode. The judge's survivor was a different edit form; the inode column is already pinned.
+
+**E9 (binds S2b′ · S2b7b; no budget change outside it).**
+- (a) **Overflow boundary.** A2 gains one admitting row at `now = math.MaxInt64-600` (the largest clock whose +600
+  fits). Kills `o_ovfeq` on `/admit`. ≈+3 test lines.
+- (b) **Active-target key, column by column.** A4 adds two admitting rows: with one live draft, a distinct operation
+  whose target differs from it in ONLY `dest_dev`, then ONLY `basename`, is admitted. Kills `o_tgtdev` and `o_tgtbase`
+  (`dest_ino` is already pinned by A3's capacity row, above). `o_tgtstore` is equivalent while the input guard pins `store` to the lock path (every row in
+  one file carries the same store), so no witness is owed. A4's existing edits (`idBusy || (false && targetBusy)`,
+  `(false && idBusy) || targetBusy`, "after expiry free target") already own `o_idbusy` and `o_terminal`. ≈+7 test
+  lines.
+- (c) **S2b7b must re-plan before routing.** E6 192 + E7 22 + E9 ≈10 = ≈224 planned. S2b6 ran 1.11× and S2b7a 1.14×
+  of plan, so S2b7b projects to ≈250–255 against the 250 cap. The S2b7b fire re-measures first and splits at a green
+  boundary by moving WHOLE rows: S2b7b keeps A4 (+ E9(b)) and A6 in `onboarding_actions_test.go`/the freeze fixture;
+  A5 with E7's C5/C6 and E9(a) moves to a new **S2b7c** (`onboarding_capacity_test.go`, `onboarding_actions_test.go`).
+  No witness is dropped. S2b8a likewise projects ≈250–258, so its fire re-measures and, if still above 225, moves F5
+  whole to S2b8b. S2b′ projection: 250 + ≈130 + ≈130 + ≈250 + ≈160 ≈ **920 of 1,000**.
+- (d) **No witness owed** for `o_capfirst` (equivalent), `o_default` (E7(b), unreachable while Q1 is total) or
+  `o_tgtstore` (above).
