@@ -12,6 +12,8 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 547 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b7b LANDED (PR #1059): target contention and identical taps (A4, E9(b), A6) with the s... |
+| 546 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b7a LANDED (PR #1056): `RequestOnboardingDraft`, the first production INSERT site, wit... |
 | 545 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b6 LANDED (PR #1053): deadline-bound onboarding reads and the keyed, transaction-only expiry ... |
 | 544 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a: amendment E6 re-plans S2b at the 1,400 cap (S2b′ split, no scope cut) and S2b5 LANDED (PR #105... |
 | 543 | 2026-12-16 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b4 LANDED (PR #1049): the onboarding queue and expiry laws, their Go mirrors and E4(a)'s per-... |
