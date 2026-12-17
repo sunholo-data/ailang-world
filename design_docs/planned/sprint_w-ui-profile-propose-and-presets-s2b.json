@@ -42,7 +42,7 @@
   "estimated_changed_lines": 1348,
   "cap_changed_lines": 1400,
   "checkpoint_cap_changed_lines": 250,
-  "over_cap_rule": "Stop and re-split at >250 incremental or >1400 cumulative. Stop at a green boundary at 225 before last witness. Never trim tests.",
+  "over_cap_rule": "Stop and re-split above 250 incremental or the current sub-sprint cap (1400 in S2b, 1000 in S2b′). Check both summed increments and base diff. Stop at a green boundary at 225 before the last witness. Never trim tests.",
   "milestones": [
     {
       "id": "S2b1",
@@ -370,8 +370,8 @@
     {
       "id": "S2b5",
       "title": "Shared V4 accounting",
-      "estimated_increment": 140,
-      "estimated_cumulative": 773,
+      "estimated_increment": 206,
+      "estimated_cumulative": 1138,
       "cap": 250,
       "changed_files": [
         "host/store/operator_actions.go",
@@ -380,15 +380,15 @@
       ],
       "file_budgets": {
         "host/store/operator_actions.go": {
-          "added": 18,
-          "deleted": 6
+          "added": 13,
+          "deleted": 11
         },
         "host/store/onboarding_queue.go": {
           "added": 34,
           "deleted": 0
         },
         "host/store/onboarding_capacity_test.go": {
-          "added": 82,
+          "added": 148,
           "deleted": 0
         }
       },
@@ -404,7 +404,11 @@
         "binding",
         "recheck",
         "silent",
-        "TestOnboardingCapacity/operator"
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4"
       ],
       "modified_existing_tests": [],
       "mutants": [
@@ -413,14 +417,14 @@
         "C3",
         "C4"
       ],
-      "executor_fence": "gofmt -l host/store/operator_actions.go host/store/onboarding_queue.go host/store/onboarding_capacity_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store",
+      "executor_fence": "gofmt -l host/store/operator_actions.go host/store/onboarding_queue.go host/store/onboarding_capacity_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
       "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b5 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller"
     },
     {
       "id": "S2b6",
-      "title": "Read projection and expiry",
-      "estimated_increment": 160,
-      "estimated_cumulative": 933,
+      "title": "Deadline-bound reads, keyed sweep and pending index",
+      "estimated_increment": 225,
+      "estimated_cumulative": 1363,
       "cap": 250,
       "changed_files": [
         "host/store/onboarding_actions.go",
@@ -432,7 +436,7 @@
           "deleted": 0
         },
         "host/store/onboarding_actions_test.go": {
-          "added": 76,
+          "added": 141,
           "deleted": 0
         }
       },
@@ -449,6 +453,10 @@
         "recheck",
         "silent",
         "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
         "TestOnboardingQueue/read",
         "TestOnboardingQueue/expiry"
       ],
@@ -457,33 +465,29 @@
         "R1",
         "R2",
         "R3",
-        "R4"
+        "R4",
+        "pend-idx"
       ],
-      "executor_fence": "gofmt -l host/store/onboarding_actions.go host/store/onboarding_actions_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b6 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller"
+      "executor_fence": "gofmt -l host/store/onboarding_actions.go host/store/onboarding_actions_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b6 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
     },
     {
-      "id": "S2b7",
-      "title": "Admit and reconnect",
-      "estimated_increment": 200,
-      "estimated_cumulative": 1133,
+      "id": "S2b7a",
+      "title": "Draft admission and retry",
+      "estimated_increment": 216,
+      "estimated_cumulative": 1579,
       "cap": 250,
       "changed_files": [
         "host/store/onboarding_actions.go",
-        "host/store/onboarding_actions_test.go",
-        "host/store/onboarding_capacity_test.go"
+        "host/store/onboarding_actions_test.go"
       ],
       "file_budgets": {
         "host/store/onboarding_actions.go": {
-          "added": 89,
+          "added": 104,
           "deleted": 0
         },
         "host/store/onboarding_actions_test.go": {
-          "added": 91,
-          "deleted": 0
-        },
-        "host/store/onboarding_capacity_test.go": {
-          "added": 20,
+          "added": 112,
           "deleted": 0
         }
       },
@@ -498,6 +502,66 @@
         "recheck",
         "silent",
         "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
+        "TestOnboardingQueue/read",
+        "TestOnboardingQueue/expiry",
+        "TestOnboardingQueue/admit",
+        "TestOnboardingQueue/retry"
+      ],
+      "modified_existing_tests": [
+        "TestOnboardingQueue"
+      ],
+      "mutants": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "executor_fence": "gofmt -l host/store/onboarding_actions.go host/store/onboarding_actions_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7a named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+    },
+    {
+      "id": "S2b7b",
+      "title": "Target races, shared capacity and identical taps",
+      "estimated_increment": 192,
+      "estimated_cumulative": 1771,
+      "cap": 250,
+      "changed_files": [
+        "host/store/onboarding_actions_test.go",
+        "host/store/onboarding_capacity_test.go",
+        "host/store/onboarding_freeze_test.go"
+      ],
+      "file_budgets": {
+        "host/store/onboarding_actions_test.go": {
+          "added": 48,
+          "deleted": 0
+        },
+        "host/store/onboarding_capacity_test.go": {
+          "added": 72,
+          "deleted": 0
+        },
+        "host/store/onboarding_freeze_test.go": {
+          "added": 72,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent",
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
         "TestOnboardingQueue/read",
         "TestOnboardingQueue/expiry",
         "TestOnboardingQueue/admit",
@@ -509,38 +573,32 @@
         "TestOnboardingCapacity"
       ],
       "mutants": [
-        "A1",
-        "A2",
-        "A3",
         "A4",
         "A5",
-        "A6"
+        "A6",
+        "E7-C5-opid",
+        "E7-C6-opstate"
       ],
-      "executor_fence": "gofmt -l host/store/onboarding_actions.go host/store/onboarding_actions_test.go host/store/onboarding_capacity_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+      "executor_fence": "gofmt -l host/store/onboarding_actions_test.go host/store/onboarding_capacity_test.go host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b7b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
     },
     {
-      "id": "S2b8",
-      "title": "Freeze and site inventory",
-      "estimated_increment": 215,
-      "estimated_cumulative": 1348,
+      "id": "S2b8a",
+      "title": "Freeze CAS and immutable review",
+      "estimated_increment": 224,
+      "estimated_cumulative": 1995,
       "cap": 250,
       "changed_files": [
         "host/store/onboarding_freeze.go",
-        "host/store/onboarding_freeze_test.go",
-        "host/store/onboarding_transition_drift_test.go"
+        "host/store/onboarding_freeze_test.go"
       ],
       "file_budgets": {
         "host/store/onboarding_freeze.go": {
-          "added": 87,
+          "added": 92,
           "deleted": 0
         },
         "host/store/onboarding_freeze_test.go": {
-          "added": 103,
-          "deleted": 0
-        },
-        "host/store/onboarding_transition_drift_test.go": {
-          "added": 25,
+          "added": 132,
           "deleted": 0
         }
       },
@@ -557,6 +615,57 @@
         "recheck",
         "silent",
         "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
+        "TestOnboardingQueue/read",
+        "TestOnboardingQueue/expiry",
+        "TestOnboardingQueue/admit",
+        "TestOnboardingQueue/retry",
+        "TestOnboardingCapacity/onboarding"
+      ],
+      "modified_existing_tests": [],
+      "mutants": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5"
+      ],
+      "executor_fence": "gofmt -l host/store/onboarding_freeze.go host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8a named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+    },
+    {
+      "id": "S2b8b",
+      "title": "Exact SQL writers and transition abort",
+      "estimated_increment": 142,
+      "estimated_cumulative": 2137,
+      "cap": 250,
+      "changed_files": [
+        "host/store/onboarding_transition_drift_test.go"
+      ],
+      "file_budgets": {
+        "host/store/onboarding_transition_drift_test.go": {
+          "added": 142,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent",
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
         "TestOnboardingQueue/read",
         "TestOnboardingQueue/expiry",
         "TestOnboardingQueue/admit",
@@ -567,15 +676,11 @@
         "TestOnboardingTransitionLaw"
       ],
       "mutants": [
-        "F1",
-        "F2",
-        "F3",
-        "F4",
-        "F5",
-        "F6"
+        "F6",
+        "E3(a)"
       ],
-      "executor_fence": "gofmt -l host/store/onboarding_freeze.go host/store/onboarding_freeze_test.go host/store/onboarding_transition_drift_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
+      "executor_fence": "gofmt -l host/store/onboarding_transition_drift_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
     }
   ],
   "gate": {
@@ -596,7 +701,19 @@
       "onboarding_gate TestOperatorSchema10 ./host/store",
       "onboarding_gate TestProductionGoSurface ./host/store",
       "onboarding_gate TestOperatorPrune ./host/store",
-      "onboarding_gate TestOperatorTerminalExclusion ./host/store"
+      "onboarding_gate TestOperatorTerminalExclusion ./host/store",
+      "onboarding_gate TestOperatorAdmissionBoundaries ./host/store",
+      "onboarding_gate TestOperatorReconnect ./host/store",
+      "onboarding_gate TestOperatorDuplicateTap ./host/store",
+      "onboarding_gate TestOperatorActionLifecycleLaw ./host/store",
+      "onboarding_gate TestOperatorSchema10Constraints ./host/store",
+      "onboarding_gate TestOperatorClaimBeforeExpiry ./host/store",
+      "onboarding_gate TestOperatorClaimRace ./host/store",
+      "onboarding_gate TestOperatorCancelConfirmed ./host/store",
+      "onboarding_gate TestOperatorDerivationLaws ./host/store",
+      "onboarding_gate TestOperatorOperationIDLaw ./host/store",
+      "onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store",
+      "onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store"
     ],
     "oracles": [
       "O02 inert store",
@@ -707,9 +824,11 @@
       "named-s2b4",
       "named-s2b5",
       "named-s2b6",
-      "named-s2b7",
+      "named-s2b7a",
+      "named-s2b7b",
+      "named-s2b8a",
+      "named-s2b8b",
       "race",
-      "named-s2b8",
       "broker-guard",
       "boundary",
       "build",
@@ -721,7 +840,9 @@
     "Final pin v1.0.0",
     "Leg 2j base 66, bound laws 200",
     "Intermediate credentials versions accepted and foreign keys enabled",
-    "A store drift test landed in S2a"
+    "A store drift test landed in S2a",
+    "E4(c) places the first state and expiry lookup at S2b6. S2b5 needs it for the sibling count. Keep the index witness at S2b6.",
+    "The F6 draft-to-failed edit stays inside the transition law. Require the exact freeze destination too."
   ],
   "s2_outline": [
     {
@@ -765,11 +886,23 @@
       "iteration": 540,
       "summary": "S2b1 landed at 225 (judge r2 Agent sonnet PASS 87, 0 blocking). S2b3 witnesses the 16 surviving non-equivalent DDL clauses (input-typeof, input-max, input-min, idigest, gen, state-add, opid-notnull, env-typeof, env-max2, digest-len, chal-len, art-min, eff-id-len, eff-phase, eff-dig, eff-pk) with column-specific markers, re-runs schema-mutants.sh, and tightens the bare markers on D2, D3, D5, D6, D11, D14; S2b3 ~161; projection ~1,472 of 1,400, so S2b8a/S2b8b re-split into S2b prime at the cap",
       "plan_section": "S2b1 result, judge r2 and amendment E2"
+    },
+    {
+      "id": "E6",
+      "iteration": 544,
+      "plan_section": "Re-plan E6 (planner, iteration 544)",
+      "summary": "Measured 932 through S2b4 (250 production, 682 tests). Budget production at 1.0× and tests at 1.8× before explicit extras. S2b5 costs 206 and S2b6 closes S2b at 1363/1400. S2b′ carries S2b7a–S2b8b at 774/1000. Milestone cumulatives span both sprints."
+    },
+    {
+      "id": "E7",
+      "iteration": 544,
+      "plan_section": "S2b5 result, judge r1 and amendment E7 (controller, iteration 544)",
+      "summary": "S2b5 landed 213/250 (plan 206); judge sonnet r1 PASS 84, 0 blocking. Two pre-existing V4-path test gaps (opid: V4 ID EXISTS; opstate: confirmed in the V4 count) reproduced by the controller; S2b7b adds C5/C6 to TestOnboardingCapacity/operator (~+22 test lines, S2b7b ~214, S2b-prime ~796/1000). S2b cumulative 1,145."
     }
   ],
-  "estimated_changed_lines_after_amendments": 1472,
+  "estimated_changed_lines_after_amendments": 2137,
   "outcome": "planned",
-  "outcome_reason": "S2b planned, S2b1 alone scratch-trialled. 162 lines, 19 kills and 19 green restores. Previous merge 4de0cf41.",
+  "outcome_reason": "E6 plans S2b5 onward from four measured merges. S2b5 is next.",
   "judge_r1": {
     "judge": "agent-tool sonnet (claude-sonnet-5-5)",
     "commit": "cbdb2ce27241446eec29f892b27ac889e29c5f8d",
@@ -784,5 +917,43 @@
       "safety": 13
     },
     "trial_mutants_rerun": 13
+  },
+  "sub_sprints": {
+    "S2b": {
+      "milestones": [
+        "S2b1",
+        "S2b2",
+        "S2b3",
+        "S2b4",
+        "S2b5",
+        "S2b6"
+      ],
+      "cap": 1400,
+      "measured_through_s2b4": 932,
+      "estimated_changed_lines": 1363,
+      "exit_condition": "Migration 14, bound laws, V4 shared accounting and replay, deadline-bound reads and tested single-key expiry sweep. No production onboarding callers.",
+      "oracles": [
+        "O03 E17",
+        "O04 V4 capacity and expiry",
+        "O12 proofs, mirrors, transition matrix and sweep replay"
+      ]
+    },
+    "S2b′": {
+      "milestones": [
+        "S2b7a",
+        "S2b7b",
+        "S2b8a",
+        "S2b8b"
+      ],
+      "cap": 1000,
+      "estimated_changed_lines": 774,
+      "base": "Landed S2b6 tip. Subtract the S2b planned total from continuous estimated_cumulative for local forecasts.",
+      "exit_condition": "Both kinds admit, reconnect and freeze once. Recover unchanged review or expiry on reopen. Prove exact SQL writers and no production onboarding callers before S2c.",
+      "oracles": [
+        "O02 inert store",
+        "O04 mixed capacity, contention, retry and expiry on writes",
+        "O12 admission, freeze and exact writer inventory"
+      ]
+    }
   }
 }

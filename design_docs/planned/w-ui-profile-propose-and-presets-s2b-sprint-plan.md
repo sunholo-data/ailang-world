@@ -574,3 +574,170 @@ to hold exactly one row.
 - (c) **Sketch-body mutants are verify_ail's to kill.** The Go drift tests replay rows, never the sketch bodies; the
   body is held by Z3 (`verify`) and the inline tests (`ailang test`). A checkpoint that adds a law must keep both legs
   in its fence.
+
+## Re-plan E6 (planner, iteration 544)
+
+At `229fa444809c4a3e7638f57efccf66d7dc6ee3b5` (V40). This replaces the forward allocation, exit and S2b5 instructions. Keep the other decisions, gates and every row above, including the independent edits within each row. This is a plan amendment only.
+
+### Measured cost
+
+Count additions plus deletions against each merge's first parent (V41–V45). Exclude `design_docs/planned/`. Test means `*_test.go`. Charge all remaining files to production, including the whole sketch, gate, inventory and QUICKSTART. Use the same rule on each file budget.
+
+| Merge | Run | Production planned → actual | Factor | Test planned → actual | Factor | Total planned → actual | Actual running |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 011f0973 | S2b1 | 72 → 76 | 1.06× | 90 → 149 | 1.66× | 162 → 225 | 225 |
+| 80fadb44 | S2b2 | 105 → 91 | 0.87× | 86 → 145 | 1.69× | 191 → 236 | 461 |
+| b9bb9282 | S2b3 | 25 → 20 | 0.80× | 136 → 230 | 1.69× | 161 → 250 | 711 |
+| a26e689d | S2b4 | 77 → 63 | 0.82× | 73 → 158 | 2.16× | 150 → 221 | 932 |
+| **Sum** | | **279 → 250** | **0.90×** | **385 → 682** | **1.77×** | **664 → 932** | **932** |
+
+633 is the original baseline. Add E2's 16 schema-test lines and E4(a)'s 15 migration-test lines once. The amended overrun is 268. The fourth test factor includes 97 lines for E4(a) (V58). The queue drift file alone took 61/58. Keep that outlier in the pooled rate.
+
+Use **1.0× production** to retain the original allowance despite 250/279. Use **1.8× tests**, rounding 682/385 up to the next tenth, then round each work package up to whole lines. Keep reuse explicit. Reuse the fixtures in V49–V51 for C and R. Charge the following extras and transfers.
+
+* C takes 58 + ceil(82 × 1.8). R takes 84 + ceil(76 × 1.8) + 4 for the index assertion alongside the sweep.
+* A takes 89 + 15 for guards, digest framing and transaction errors, plus ceil(111 × 1.8) + 32 for two-writer races. Split those 232 test lines 112/120.
+* F1–F5 take 87 + 5 for the CAS checks and ceil(103 × 1.8) + 18 for both kinds and raw CAS probes. Build 72 of those 204 test lines with A6. This leaves 132 for the freeze run. F6 takes ceil(70 × 1.8) + 16 for the single-row check and trigger probe.
+
+### Revised allocation
+
+All file budgets below are in `host/store/`. A bare number is additions only. Running counts include repeated edits. The last column resets at the sub-sprint boundary. JSON milestone cumulatives use the continuous running column.
+
+| Run | Rows | Production | Tests | Increment | Running | Within sprint |
+|---|---|---|---|---:|---:|---:|
+| Through S2b4 | landed | 250 | 682 | 932 | 932 | 932 |
+| S2b5 | C1–C4 | operator_actions.go +13/−11, onboarding_queue.go 34 | onboarding_capacity_test.go 148 | 206 | 1138 | 1138 |
+| S2b6 | R1–R4, index | onboarding_actions.go 84 | onboarding_actions_test.go 141 | 225 | 1363 | 1363 |
+| S2b′ · S2b7a | A1–A3 | onboarding_actions.go 104 | onboarding_actions_test.go 112 | 216 | 1579 | 216 |
+| S2b′ · S2b7b | A4–A6 | — | onboarding_actions_test.go 48, onboarding_capacity_test.go 72, onboarding_freeze_test.go 72 | 192 | 1771 | 408 |
+| S2b′ · S2b8a | F1–F5 | onboarding_freeze.go 92 | onboarding_freeze_test.go 132 | 224 | 1995 | 632 |
+| S2b′ · S2b8b | F6 | — | onboarding_transition_drift_test.go 142 | 142 | 2137 | 774 |
+
+**S2b exits at 1,363/1,400.** The next run would reach 1,579. Keep 37 for variance. Require migration 14, the bound laws, V4 accounting and replay, deadline-bound reads and a tested transaction sweep. Verify the sweep site at exit. Use SQL fixtures for sibling rows. No onboarding admission or freeze API is due here. Keep O03 E17 (G1/G2), O04's V4 capacity and expiry coverage, and O12's proofs, mirrors, matrix and sweep replay in S2b.
+
+**S2b′ exits at 774/1,000 before S2c.** As for S2a′1, allow 250 per independent checkpoint, here four. Both the incremental sum and base diff bind within each sprint. Rebase the sprint counter at S2b6's landed tip. Re-measure before routing each run. Keep the 225 stop rule and 250 hard limit. Move whole witnesses at a green boundary if necessary. The combined 2,137 is a forecast across two budgets.
+
+S2b′ completes the original exit for both kinds. Move O02's inert insertion and frozen review, O04's two writers, target contention, retry, expiry on writes and freeze CAS, and O12's remaining production replay and exact writer inventory there. Rerun E17 and all earlier gates. Require the same durable review or expiry on reopen. Both exits require zero production onboarding callers. Preserve the original exclusions and the S2c–S5 handoff.
+
+### Bound amendments and run boundaries
+
+| Amendment | Owner | Obligation |
+|---|---|---|
+| E1(a) | S2b8a | Land freeze and all F1–F5 together. Close that run before F6, which has its own S2b8b run. |
+| E1(d) | S2b5 | Enforce disposable copies for every sentinel from here on. Inject the method value only in a scan copy until its API exists. Use the rename/build pair with ReadOnboardingAction from S2b6 and RequestOnboardingDraft from S2b7a. Never inject into the tracked tree. |
+| E3(a) | S2b8b | Prove every UPDATE names one primary key. Use the single-key sweep design below from its introduction. Also run the ABORT probe below. |
+| E4(b) | no checkpoint — note only | The only FK in the sibling DDL is internal (V59). Add an order witness when a later migration depends on an older table. |
+| E4(c) | S2b6 | In the expiry test run `EXPLAIN QUERY PLAN` on the real due-ID SELECT with its clock bound. Require a detail naming `onboarding_pending`. Delete the index DDL at :44 in a fresh copy. Require the index diagnostic. |
+| E5(b) | no checkpoint — note only | No further migration here. For the next one use raw internal upgrade for preservation and public FK-on upgrade on a populated copy for stamp and schema. Compare the same nonempty dumps on both (V51). |
+| E5(c) | no checkpoint — note only | No new sketch law here. Any run adding one must retain pinned ai-check, Z3 verify and ailang test with named results, plus verify_ail and verifygate. Go replay alone cannot discharge a body edit. |
+
+* **S2b6** adds the row, scanner, access guard, read and transaction-only sweep. Reuse the C fixture with distinct keys. Select due IDs using the pending states and `expires_at <= ?`. Check iteration errors and close the cursor before updating. For each ID use one guarded UPDATE with `WHERE id = ?`, state and time guards, and require one change. Apply R3 edits to the selection, separately to the UPDATE. Keep all ten states, both sides and equality, parsed Q2/L comparisons, tombstones, repeat count, R1–R4 and both context probes. Check the sweep SQL and its edges now. Never add a bulk state writer without the E3(a) witness in that same run.
+* **S2b7a** ships the complete RequestOnboardingDraft transaction with A1–A3, including R1 write controls. Require `TestOnboardingQueue/admit` and `/retry`. Use a kind-independent plain basename check at draft time so the changed-kind retry isolates the digest. Preserve strict kind-specific envelope validation at freeze. Check the actual INSERT site here. **S2b7b** extends admit and retry with A4 and A6 and adds `TestOnboardingCapacity/onboarding` for A5. Keep all races and edits. For A5 leave the due V4 row unswept and the claimed sibling unexpired. Test release with enough other live rows to make counting the claim decisive.
+* Exercise the new store-local fixture in A6 for both kinds. Supply paired draft inputs, file bytes, canonical envelope, challenge and expected digest. Check the winning ID and target against the decoded envelope, one durable row and no review stored. Use the same builder, reopen and byte comparison helpers in F1–F5. Keep every freeze assertion and mutant in **S2b8a**, including R1 write refusals and direct SQL probes for masked predicates. No freeze call in S2b7b.
+* **S2b8b** extends TestOnboardingTransitionLaw. Walk package constants and bodies. Require precisely draft INSERT, guarded expiry by ID and draft→requested by ID. Compare exact sources and destinations as well as parsed legality. Keep both F6 edits. Also weaken the freeze key from `id = ?` to `id <> ?` and require the site diagnostic. For E3(a) use one test-only UPDATE on two fresh drafts, one to expired with terminal_at set, the other through the forbidden draft self-loop. Repeat on a fresh fixture with the CASE arms swapped so either scan order exposes a legal prefix. Check the specific transition error and reread both unchanged **inside** the transaction. Mutate :56 `RAISE(ABORT,` to `RAISE(FAIL,` and require a changed legal row in one orientation before rollback.
+* G stays cumulative across the split. Controller leg names follow the exact checkpoint suffix. Run race at the S2b6 exit and on every later run. Run the full applicable landing union at **both** exits. Refresh the collision checks and runner pin as above. Use a v13 reader for the older-reader control even after the sprint base changes.
+
+### S2b5 executor contract
+
+**206 lines** · production 58 (`operator_actions.go` +13/−11, `onboarding_queue.go` +34), test 148 (new `onboarding_capacity_test.go`). Only these files. No schema, sketch, proof, external caller or V4 test changes.
+
+1. Keep `func (c *Credentials) RequestOperatorAction(ctx context.Context, request OperatorRequest, now int64) (OperatorActionRow, error)` at operator_actions.go:134 (V46). Keep operatorAccess, input, expiry and lock checks, digests, BeginTx, deferred rollback, V4 expiry, both replay paths, operation ledger and commit order. At :183 append `c.version, now` to the call. At :196 append `version int, now int64` after `digest, review [32]byte` in `insertOperatorAction`. Neither is passed today. Use the same context and tx. Never query c.db inside it.
+2. Replace :197–208's locals, query and switch as needed. The count at :199–200 follows expiry at :165 and includes requested and confirmed. The conflict at :204 precedes `case pending >= 16:` at :206. Keep the INSERT at :209–212. Preserve active-episode exclusion and unconditional V4 ID exclusion. Feed the **existing** Q1 mirror `onboardingQueueDecision(false, false, occupied, pending)` only on a replay miss. Return ErrOperatorConflict or ErrOperatorCapacity for those outcomes. Only admit may insert. Fail closed on any other result.
+3. Add a private transaction helper in onboarding_queue.go. Accept ctx, tx, version, now, candidate ID and an optional V4 episode. Return pending, occupied and error. Use an empty episode to disable only the episode check for onboarding later. Query V4 count with `state IN ('requested','confirmed') AND expires_at > ?`, separate EXISTS for `id = ?` across all states and an active episode test. Bind now. Use `pending := operatorPending`. Preserve the exact ID predicate for A4. On V4 query error return the error.
+4. Gate all sibling SQL by the cached c.version (V48, V52). On v10–13 return the V4 facts without sibling SQL. Only under `if version >= onboardingVersion {` use one more QueryRowContext. Select a count over `state IN ('draft','requested','confirmed') AND expires_at > ?` and an independent `EXISTS(SELECT 1 FROM onboarding_actions WHERE id = ?)`. Bind now and candidate ID. Keep the ID subquery outside the pending filter. Scan into siblingPending and siblingBusy. In its error branch write `return pending, occupied, err`. On success use `pending += siblingPending` and OR siblingBusy into occupied. Never sweep onboarding on V4. No table probing, missing-table fallback, second connection or new threshold. Keep each SQL mutant target on one line. S2b7a binds the returned occupancy as `idBusy` and passes `idBusy || targetBusy`, pending and the retry facts to Q1.
+
+**Fixtures** (V47–V52). Use file-backed openTestCredentials, testCtx, operatorRequest, putOperator, getOperator, operatorCounts and operatorExec. Reuse onboardingTransitionFixture(state, false) and the INSERT at onboarding_transition_drift_test.go:90–94. Bind unique IDs, operations and targets. Use the locked store path and the times below. Pass state fields before review fields. Keep proof, terminal and owner columns consistent. Assert setup succeeds. Use different episode, operation, review and action ID for each new request except the single fact under test. Generate a fresh ep-N through operatorRequest so argv matches. Separate sibling IDs from that sequence. Use explicit whole seconds, no sleeps. For C4 use 1000/1600 at 1000. Check exact typed refusals with errors.Is and raw counts after refusals. Use an isolated file per case.
+
+**Add** `TestOnboardingCapacity` with `TestOnboardingCapacity/operator` and children C1, C2, C3 and C4. Require individual JSON pass records, including the parent. Run each edit independently on the named child with green control, row-specific red, byte restore and green rerun. HEAD means the existing line survives into the candidate. New means the executor must include the literal in steps 3–4. A failure only in Q1 or V4 parity earns no C kill.
+
+| Row | Required result and diagnostic | Independent one-line edits |
+|---|---|---|
+| C1 | Repeat for draft, requested and confirmed. At 1599 with 14 live V4 and one live sibling (all 1000/1600), admit #16. Refuse distinct #17 with ErrOperatorCapacity. Replay #16 by operation and by same review with fresh operation and ID. Both return the original ID. Expect 15 actions and 16 steps after the alias. Name the state and boundary. | New `pending += siblingPending` → `pending += 0 * siblingPending` admits #17. HEAD onboarding_queue.go:10 `case pending >= 16:` → `case pending >= 15:` refuses #16. |
+| C2 | One sibling draft 1000/1600, 15 V4 1100/1700. Use a single fresh 1599/2199 candidate. At 1599 require ErrOperatorCapacity and 15/15. At 1600 admit the unchanged candidate, require 16/16 and raw sibling still draft with NULL terminal_at and expiry 1600. | New sibling count only `expires_at > ?` → `expires_at >= ?` refuses the equality insert. |
+| C3 | Below capacity use a terminal expired sibling at 1600. Give a fresh live V4 candidate its ID alone. Require ErrOperatorConflict and 0/0. Change only the action ID and require success and 1/1. | New `EXISTS(SELECT 1 FROM onboarding_actions WHERE id = ?)` → `EXISTS(SELECT 1 FROM onboarding_actions WHERE id = ? AND terminal_at IS NULL)` loses the terminal conflict. |
+| C4 | Genuine v10 and v13 normal writers each admit and stay at their version. On a separate already-open v14 writer require a sibling SQL error naming `no such table: onboarding_actions` and unchanged V4 counts. Label old-version success and v14 error separately. | New `if version >= onboardingVersion {` → `if version >= 10 {` breaks old admission. Separately change only the sibling scan error's `return pending, occupied, err` → `return pending, occupied, nil` to lose the v14 error. |
+
+For C1 also mutate the two HEAD replay hits separately. At :175 replace `return row, tx.Commit()` with `return OperatorActionRow{}, ErrOperatorCapacity`. Require the operation replay to fail. At :180 replace `WHERE episode_id = ?` with `WHERE 0 AND episode_id = ?`. Require the alias replay to fail. For C3 use 1600/2200 on the candidate.
+
+For C4 build raw files with credentialsSchemaSQL + operatorSchemaSQL for 10. Append allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL for 13. Use setPositiveFixtureVersion, close raw, OpenCredentials normally and verify Version before and after. On an empty isolated open v14 fixture verify Version and a successful sibling query first. Drop onboarding_effects then onboarding_actions on that handle only. Do not reopen. Call the writer with a valid fresh request below capacity. A refusal at open, stale candidate, collision or generic non-nil error cannot witness C4. All four assertions are feasible with these fixtures.
+
+**Keep green** under G and the S2b5 JSON fences (V47, V53–V55).
+
+* Store · `TestOperatorAdmissionBoundaries`, `TestOperatorReconnect`, `TestOperatorDuplicateTap`, `TestOperatorActionLifecycleLaw`, `TestOperatorPrune`, `TestOperatorTerminalExclusion`. Complete store parity with `TestOperatorSchema10Constraints`, `TestOperatorClaimBeforeExpiry`, `TestOperatorClaimRace`, `TestOperatorCancelConfirmed`, `TestOperatorSchema10`, `TestOperatorDerivationLaws`, `TestOperatorOperationIDLaw`.
+* Store · `TestOnboardingDerivationLaws`, `TestOnboardingSchema`, `TestOnboardingTransitionLaw`, `TestOnboardingMigration14`, `TestOnboardingQueueLaws`, `TestCredentialsSchemaMatchesCanonicalDDL`, `TestNarrowChildrenUpgradeFromV12`, `TestOperatorEpisodeOwnerReadSchema`, `TestProductionContextRoots`, `TestProductionGoSurface`, `TestNoNewDeadlineFreeStoreReads`.
+* Approval · `TestOnboardingProof` and its eight families above, all 18 approval TestOperator names and both approval sketch-row tests in v4-parity. Cmd · `TestProfilePreviewLaws`. Preserve the S2b3 ripple list. Run the named controller legs cumulatively. No missing or skipped names.
+
+### Premises found false
+
+* E4(c)'s first state/expiry lookup falls in S2b5 once the strict sibling count is added. Keep the index witness on the actual S2b6 sweep (V45–V48).
+* F6's draft→failed mutant is a **legal** matrix edge (V48). A true-pair test alone would accept it. Pin draft→requested at freeze as well.
+
+The :199–207 citation still holds. With operatorRequest's default expiry, C2 would hit ErrOperatorExpired before counting. The original instruction to retime it is essential (V46, V49). Use Q1's cutoff in place of the old V4 cutoff. C1–C4 helper edits are prospective except for Q1. The accounting corrections above are separate from these code premises.
+
+### Verification log · E6
+
+Observed at V40 before editing. Commands run at the root except V46–V56, which run in `host/store/`. Use `p=design_docs/planned/w-ui-profile-propose-and-presets-s2b-sprint-plan.md` and `j=design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2b.json`. Outputs are excerpted. V41–V44 print production, test and total. These are source and history measurements. No Go gates or mutant runs are claimed.
+
+| ID | Command | Observed |
+|---|---|---|
+| V40 | `git rev-parse HEAD origin/dev` | Both 229fa444809c4a3e7638f57efccf66d7dc6ee3b5. |
+| V41 | `git diff --numstat 011f0973^1 011f0973 -- . ':!design_docs/planned/**' \| awk '{if ($3 ~ /_test.go$/) t+=$1+$2; else p+=$1+$2}END{print p,t,p+t}'` | 76 149 225 |
+| V42 | `git diff --numstat 80fadb44^1 80fadb44 -- . ':!design_docs/planned/**' \| awk '{if ($3 ~ /_test.go$/) t+=$1+$2; else p+=$1+$2}END{print p,t,p+t}'` | 91 145 236 |
+| V43 | `git diff --numstat b9bb9282^1 b9bb9282 -- . ':!design_docs/planned/**' \| awk '{if ($3 ~ /_test.go$/) t+=$1+$2; else p+=$1+$2}END{print p,t,p+t}'` | 20 230 250 |
+| V44 | `git diff --numstat a26e689d^1 a26e689d -- . ':!design_docs/planned/**' \| awk '{if ($3 ~ /_test.go$/) t+=$1+$2; else p+=$1+$2}END{print p,t,p+t}'` | 63 158 221 |
+| V45 | `jq -r '.milestones[:4][] \| [.id,.estimated_increment,([.file_budgets\|to_entries[]\|select(.key\|endswith("_test.go"))\|.value\|.added+.deleted]\|add),([.file_budgets[]\|.added+.deleted]\|add)]\|@tsv' "$j"; sed -n '446,459p;515,530p' "$p"` | Run, estimate, test files, all files · S2b1 162 90 162, S2b2 191 86 191, S2b3 161 120 145, S2b4 135 58 135. E2 adds ≈16 to schema tests, E4(a) ≈15 to migration tests. E4(c) calls S2b6 first. |
+| V46 | `nl -ba operator_actions.go \| sed -n '14,19p;38,50p;134,219p'` | 15–19 Input/Conflict/Capacity/Missing/Expired. 41 ValidOperatorOperationID. 44 deadline, 47 version < 10. :134 signature above. :139–147 store and clock, now >= request.ExpiresAt refuses. :148–156 digests. :160/164/165 BeginTx, rollback, expire. :168–182 operation then review. :183 insertOperatorAction(ctx, tx, request, action, digest, review). :188–193 step and commit. :196 func insertOperatorAction(ctx context.Context, tx *sql.Tx, r OperatorRequest, action []byte, digest, review [32]byte) (OperatorActionRow, error). :199–200 active episode OR ID, count requested/confirmed without time filter. :204 active != 0, :206 pending >= 16. :209 INSERT. :216–217 V4 expiry <= now. |
+| V47 | `git grep -nE '^func TestOperator(AdmissionBoundaries\|Reconnect\|DuplicateTap\|ActionLifecycleLaw\|Prune\|TerminalExclusion)\(' -- '*_test.go'` | operator_actions_test.go:62 TestOperatorAdmissionBoundaries, :143 TestOperatorDuplicateTap, :168 TestOperatorReconnect, :187 TestOperatorPrune, :238 TestOperatorTerminalExclusion. operatoraction_drift_test.go:29 TestOperatorActionLifecycleLaw. |
+| V48 | `cat onboarding_schema.go; nl -ba onboarding_queue.go; nl -ba onboarding_schema.sql \| sed -n '2,5p;14,20p;31,72p'; git grep -nE 'onboardingQueueDecision\|onboardingVersion\|insertOperatorAction\|onboardingSchemaSQL' -- '*.go' ':!*_test.go'` | Package store. onboarding_schema.go:5 onboardingVersion = 14, :7–8 embed. Queue :4 (seen, same, occupied bool, pending int) string, :6–13 link/conflict/capacity/admit, :10 case pending >= 16, :18–19 onboardingExpired. Only Q1 definition/comment in production. Insert call/definition only :183/196. DDL :2–4 actions PK and unique retry, :17 +600, :31–40 linked fields, :42–44 active target and onboarding_pending(state, expires_at), :48 draft allows requested, failed, expired, cancelled. :56 transition ABORT. :70–72 effects FK to actions. |
+| V49 | `nl -ba operator_actions_test.go \| sed -n '15,64p;112,159p'; sed -n '127,135p' credentials_test.go; sed -n '175,180p' mint_requests_test.go; sed -n '32p;133,158p;309,321p' ../approval/operator_action.go` | openTestCredentials temp file + cleanup, testCtx one-minute deadline. :15 operatorRequest builds oa-%032x, %032x, lock path, episode argv, 1000/1600. :28 putOperator and :37 getOperator inject now. :46 operatorExec, :53 operatorCounts actions/steps. :112 ep-%d, :124 raw confirmation, :143–159 duplicate taps. Approval lifetime ten minutes, validates ID/episode/argv, :313 clears ID for review hash. |
+| V50 | `nl -ba onboarding_transition_drift_test.go \| sed -n '16,20p;89,110p;128,145p'; sed -n '41,44p' onboarding_schema_test.go` | Transition test picks onboardingTransitionAllowed. :89–94 INSERT source then review, 1000/1600. :105 illegal state transition (1811). :128 onboardingTransitionFixture(state string, keepProof bool) (review, fields []any), four review and seven state fields, confirmed time 1001 and terminal 1600. Schema draft INSERT uses x'01' and zeroblob(32). |
+| V51 | `sed -n '169,177p;297,305p' schema_version_test.go; nl -ba onboarding_migration_test.go \| sed -n '18,20p;68,76p;119,173p'` | rawDB opens sqlite. setPositiveFixtureVersion writes PRAGMA user_version. :19 prior concatenates through narrowChildrenSQL, :68–76 v13 raw then OpenCredentials stays 13. :119–173 each old table one row, VACUUM INTO, upgradeCredentials on raw, compare(raw), UpgradeCredentials on copy, stamp/schema/repeat, compare(upgraded). |
+| V52 | `nl -ba credentials.go \| sed -n '36,52p;59,63p;95,108p;187,188p;242,244p;278,314p;383,390p;412,445p;481,495p;517p'` | Base SQL through 9, then operator 10, allowance 11, reservations 12, narrow 13, onboarding 14. :98–107 v14 both sibling tables, v10–13 operator tables only of these two families. Version returns c.version. Normal open uses write mode, file lock :297/307. :314 OpenCredentialsReadOnly. FK pragma, one connection. :413 user_version, :428–434 exact tables and cached version, upgrade mode only, :444 mismatch refusal. :493–494 upgrade and :517 fresh install onboardingSchemaSQL. |
+| V53 | `git ls-files 'onboarding*'; git grep -nE 'RequestOnboardingDraft\|ReadOnboardingAction\|FreezeOnboardingDraft\|func TestOnboarding(Queue\|Freeze\|Capacity\|TransitionLaw)\|ValidOperatorOperationID\|func operatorChangedOne\|func TestNoNewDeadlineFreeStoreReads' -- '*.go'; sed -n '248,258p' store.go; sed -n '67,72p' mint_requests.go` | Eight tracked files · derive drift, migration, queue and drift, schema Go/SQL/test, transition drift. Capacity test, actions and freeze pairs new. No three API hits or exact Queue/Capacity/Freeze tests. Controls QueueLaws :14, TransitionLaw :16, operator_actions.go:41 validator, operator_cas.go:168 changed-one, context_read_test.go:377 deadline census. ErrNoDeadline, requireDeadline and OlderCredentialsStoreError with Version and Need. |
+| V54 | `git grep -nE '^func Test(Operator(AdmissionBoundaries\|DuplicateTap\|Reconnect\|Schema10Constraints\|ClaimBeforeExpiry\|ClaimRace\|CancelConfirmed\|Schema10\|ActionLifecycleLaw\|DerivationLaws\|OperationIDLaw\|Prune\|TerminalExclusion\|EpisodeOwnerReadSchema)\|NarrowChildrenUpgradeFromV12\|ProductionContextRoots\|ProductionGoSurface\|CredentialsSchemaMatchesCanonicalDDL\|Onboarding[A-Za-z0-9]*)\(' -- '*_test.go'` | V47 plus operator_actions_test:277, operator_cas_test:22/80, operator_runner_test:177, operator_schema_test:34/91, operatorderive_drift_test:43, operatorid_drift_test:13. Narrow :189, roots/surface :154/259, credentials :82. Onboarding derivation :26, migration :18, queue laws :14, schema :11, transition :16. |
+| V55 | `git grep -nE '^func TestOperator' -- '../approval/*_test.go' \| wc -l; grep -nE '^func TestApproval(LawSketchRows\|ValidationSketchRows)' ../approval/approvallaw_drift_test.go; sed -n '78,87p' ../approval/onboarding_action_test.go; grep -nE 'proof aliases\|recheck approver enrolled' ../approval/onboarding_signed_test.go; grep -n TestProfilePreviewLaws ../../cmd/ailang-worldd/profile_preview_test.go` | 18. Sketch rows :152/395. TestOnboardingProof registers envelope, intent, decode, confirm, crosskind, binding, recheck, silent. E17 markers :260/382. Preview :24. |
+| V56 | `sed -n '60,95p;213,225p;249,255p;316,352p' ../approval/onboarding_action.go; sed -n '1p;20,39p' ../approval/onboarding_action_test.go; sed -n '21,37p' ../approval/onboarding_law.go; sed -n '168,180p' operator_cas.go; sed -n '217,252p' operatoraction_drift_test.go` | OnboardingFileID Dev/Ino uint64, action ID/kind/store/destination/target/artifact. Kind-specific intent and suffix. DecodeOnboardingAction wraps ErrOnboardingDecode for noncanonical bytes then validates. OnboardingSignatureDigest SHA-256. obAction private to approval_test. OnboardingProfilePropose and OnboardingPresetCreate. OnboardingActionRefusal identity before conflict. operatorChangedOne returns ErrOperatorConflict unless one affected on SQL success. V4 parser visits function bodies. |
+| V57 | `git grep -nE 'RequestOnboardingDraft\|ReadOnboardingAction\|FreezeOnboardingDraft\|RequestOperatorAction\(' -- 'host/*.go' 'cmd/*.go' ':!*_test.go'; git grep -nE 'onboardingTransitionAllowed\|onboardingExpired\|onboardingQueueDecision' -- scripts/verify_ail.sh design_docs/semantic-laws.json` | Only daemon/surface_operator.go:297 V4 call and store/operator_actions.go:134 declaration. Inventory :34–35 transition SQL and two queue mirrors. Script :352 six proof identities, :832 counts 5/20/41/100/8/12. |
+| V58 | `git diff --numstat a26e689d^1 a26e689d -- . ':!design_docs/planned/**'` | Migration test +79/−18, queue drift test +61/−0, queue Go +20/−0, sketch +34/−0, inventory +3/−2, verify script +2/−2. |
+| V59 | `grep -nE 'REFERENCES\|CREATE TABLE\|CREATE INDEX' host/store/onboarding_schema.sql` | :2 actions, :44 pending index, :70 effects, :72 sole REFERENCES onboarding_actions(id). |
+
+## S2b5 result, judge r1 and amendment E7 (controller, iteration 544)
+
+**S2b5 landed at 213 of 250** (+205/−8 over three files: `operator_actions.go` +11/−8, `onboarding_queue.go` +34,
+`onboarding_capacity_test.go` +160). E6 planned 206 (58 production, 148 test); production came in at 53 and the test
+at 160, so the test multiplier held within 8%. Executor codex `gpt-6.2-sol`, one run of 409 s, `STATUS: DONE`. The
+private helper `onboardingQueueFacts` reads V4 pending (now `expires_at > now`), V4 ID anywhere and an active episode,
+and on v14 only one sibling query (live draft/requested/confirmed count, sibling ID anywhere); `insertOperatorAction`
+feeds `onboardingQueueDecision(false, false, occupied, pending)` and only `admit` inserts. The executor killed all
+eight prescribed mutants (C1 ×2 plus both C1 replay mutants, C2, C3, C4 ×2) and its own `'confirmed'` deletion; its
+V4 time-filter mutant survived as equivalent (V4 expiry runs first in the same transaction).
+
+- **Judge r1** (Agent `sonnet`, own slot at `f18bd0f5`): **PASS 84, 0 blocking** (fidelity 22, gates 20, mutation 19,
+  size 13, safety 10). It re-derived E6's measured table from the four merges (76/149, 91/145, 20/230, 63/158), the
+  split arithmetic (1,363 ≤ 1,400; S2b′ 774) and the F6 premise (`draft → failed` is a legal edge), and found every
+  row and bound amendment assigned. It ran 25 mutants of its own: every C-row mutant was killed on its row; survivors
+  were `opfilter` and `epiempty` (equivalent), `defarm` (the unreachable fail-closed `default:` arm) and `t_c1ids`
+  (covered by the later count), plus two gaps — `opid` (V4 ID `EXISTS … WHERE 0`) and `opstate` (V4 count without
+  `'confirmed'`). Both gaps pre-date S2b5 (the old single-query predicate was equally untested).
+- **Controller reproduction** (disposable copies of `f18bd0f5`, `TestOnboardingCapacity|TestOperator.*|TestOnboardingQueueLaws`):
+  `opid` and `opstate` survive (control 0, mutant 0, restore byte-identical, 0 FAIL). The executor's two C1 replay
+  mutants, which the judge did not re-run, are killed: `return OperatorActionRow{}, ErrOperatorCapacity` at the
+  operation replay fails at `onboarding_capacity_test.go:50` and `WHERE 0 AND episode_id = ?` at the review replay at
+  `:55` (both restored byte-identical, green).
+
+**E7 (binds S2b′ · S2b7b; no budget change outside it).**
+- (a) **V4-path witnesses for the shared helper.** S2b7b adds two rows to `TestOnboardingCapacity/operator`:
+  **C5** — below capacity, a fresh V4 request (new episode, operation and review) whose action ID equals an existing
+  V4 row's ID (one live, one terminal) returns `ErrOperatorConflict`, not a constraint error, with raw counts
+  unchanged; **C6** — 15 live V4 rows of which at least one is `confirmed` and no sibling refuse a distinct V4 #17 with
+  `ErrOperatorCapacity` after #16 is admitted. Kills: `opid` (`EXISTS(SELECT 1 FROM operator_actions WHERE 0 AND id = ?)`)
+  on C5 and `opstate` (V4 count `state IN ('requested')`) on C6, each on its own row. A4 and A5 already exercise the
+  same helper from the onboarding side; C5/C6 pin it from the V4 side. Budget ≈+22 test lines: S2b7b 192 → ≈214,
+  S2b′ ≈796 of 1,000.
+- (b) **The `default:` arm stays fail-closed and unpinned.** It is unreachable while the V4 caller passes
+  `seen = false`; S2b7a, which first passes real retry facts, adds a row only if a reachable `link` arm appears there.
+- (c) **Running count.** S2b cumulative is 932 + 213 = **1,145** against E6's 1,138. S2b6 at 225 would reach 1,370 of
+  1,400, inside the cap, so the split stands. The fire that routes S2b6 re-measures before routing, as E6 requires.
+
+Ruled out: the judge's note that the JSON carries no E6 record. It is at `.controller_amendments[]` (id `E6`,
+iteration 544); the judge looked under `.amendments`, which does not exist.

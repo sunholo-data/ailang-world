@@ -180,7 +180,7 @@ func (c *Credentials) RequestOperatorAction(ctx context.Context, request Operato
 		WHERE episode_id = ? AND kind = ? AND review = ? AND state NOT IN ('expired', 'cancelled')
 		ORDER BY terminal_at IS NULL DESC, created_at DESC LIMIT 1`, a.Episode, a.Kind, review[:]))
 	if errors.Is(err, ErrOperatorMissing) {
-		row, err = insertOperatorAction(ctx, tx, request, action, digest, review)
+		row, err = insertOperatorAction(ctx, tx, request, action, digest, review, c.version, now)
 	}
 	if err != nil {
 		return OperatorActionRow{}, err
@@ -193,18 +193,21 @@ func (c *Credentials) RequestOperatorAction(ctx context.Context, request Operato
 	return row, tx.Commit()
 }
 
-func insertOperatorAction(ctx context.Context, tx *sql.Tx, r OperatorRequest, action []byte, digest, review [32]byte) (OperatorActionRow, error) {
-	var active, pending int
+func insertOperatorAction(ctx context.Context, tx *sql.Tx, r OperatorRequest, action []byte, digest, review [32]byte, version int, now int64) (OperatorActionRow, error) {
 	a := r.Action
-	if err := tx.QueryRowContext(ctx, `SELECT count(CASE WHEN episode_id = ? AND terminal_at IS NULL OR id = ? THEN 1 END),
-		count(CASE WHEN state IN ('requested', 'confirmed') THEN 1 END) FROM operator_actions`, a.Episode, a.ID).Scan(&active, &pending); err != nil {
+	pending, occupied, err := onboardingQueueFacts(ctx, tx, version, now, a.ID, a.Episode)
+	if err != nil {
 		return OperatorActionRow{}, err
 	}
-	switch {
-	case active != 0:
+	switch onboardingQueueDecision(false, false, occupied, pending) {
+	case "conflict":
 		return OperatorActionRow{}, ErrOperatorConflict
-	case pending >= 16:
+	case "capacity":
 		return OperatorActionRow{}, ErrOperatorCapacity
+	case "admit":
+		// Continue to the insert.
+	default:
+		return OperatorActionRow{}, ErrOperatorConflict
 	}
 	return scanOperatorAction(tx.QueryRowContext(ctx, `INSERT INTO operator_actions
 		(id, episode_id, kind, review, digest, action, challenge, created_at, expires_at, state, generation)
