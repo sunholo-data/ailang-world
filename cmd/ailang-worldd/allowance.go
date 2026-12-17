@@ -9,11 +9,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -22,7 +24,7 @@ const allowanceHelp = `usage: ailang-worldd allowance <grant|list|revoke> [flags
 Manage standing per-preset session allowances (row 224, D-WORLD-96):
   ailang-worldd allowance grant --preset <name> [--max-per-day 10] [--valid-days 30]
       [--presets-dir D] [--exec-profiles-dir D] [--credentials-db P]
-  ailang-worldd allowance list [--all] [--json] [--credentials-db P]
+  ailang-worldd allowance list [--all] [--json] [--presets-dir D] [--exec-profiles-dir D] [--credentials-db P]
   ailang-worldd allowance revoke <allowance-id|preset> [--reason TEXT] [--credentials-db P]
 
 D-WORLD-96 bounds:
@@ -217,8 +219,74 @@ type allowanceListItem struct {
 	ApprovedAt    string `json:"approved_at"`
 	ExpiresAt     string `json:"expires_at"`
 	Status        string `json:"status"`
+	Stale         bool   `json:"stale,omitempty"`
+	StaleReason   string `json:"stale_reason,omitempty"`
 	RevokedAt     string `json:"revoked_at,omitempty"`
 	RevokedReason string `json:"revoked_reason,omitempty"`
+}
+
+func dirExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+// checkAllowanceStale compares an active standing allowance's bound preset SHA-256
+// and exec profile digest against the current files on disk. When presetsDir or
+// profilesDir does not exist, that half of the check degrades gracefully.
+func checkAllowanceStale(presetsDir, profilesDir string, r store.StandingAllowanceRow) (bool, string) {
+	var reasons []string
+	var presetProfile string
+
+	if dirExists(presetsDir) {
+		presetPath := filepath.Join(presetsDir, r.PresetName+".json")
+		raw, err := os.ReadFile(presetPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				reasons = append(reasons, "preset missing")
+			} else {
+				reasons = append(reasons, "preset unreadable")
+			}
+		} else {
+			currentHex := strings.TrimPrefix(serviceHash(raw), "sha256:")
+			if currentHex != r.PresetSHA256 {
+				reasons = append(reasons, "preset changed")
+			}
+			var doc struct {
+				Profile string `json:"profile"`
+			}
+			if json.Unmarshal(raw, &doc) == nil {
+				presetProfile = doc.Profile
+			}
+		}
+	}
+
+	targetProfile := r.ProfileProject
+	if targetProfile == "" {
+		targetProfile = presetProfile
+	}
+	if targetProfile != "" && dirExists(profilesDir) {
+		profPath := filepath.Join(profilesDir, targetProfile+broker.ExecProfileSuffix)
+		raw, err := os.ReadFile(profPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				reasons = append(reasons, "exec profile missing")
+			} else {
+				reasons = append(reasons, "exec profile unreadable")
+			}
+		} else if parsed, err := broker.ParseExecProfile(raw); err != nil {
+			reasons = append(reasons, "exec profile invalid")
+		} else if parsed.Digest != r.ProfileDigest || r.ProfileProject == "" {
+			reasons = append(reasons, "exec profile changed")
+		}
+	}
+
+	if len(reasons) == 0 {
+		return false, ""
+	}
+	return true, strings.Join(reasons, ", ")
 }
 
 func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) int {
@@ -227,6 +295,8 @@ func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) i
 	fs.Usage = func() {}
 	all := fs.Bool("all", false, "include revoked allowances")
 	asJSON := fs.Bool("json", false, "emit JSON")
+	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "launch presets directory")
+	profilesDir := fs.String("exec-profiles-dir", defaultExecProfilesDir(), "exec profiles directory")
 	credFlag := fs.String("credentials-db", "", "credentials store path (default beside world.db)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -235,6 +305,14 @@ func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) i
 		}
 		fmt.Fprint(stderr, allowanceHelp)
 		return exitUsage
+	}
+	pDir := *presetsDir
+	if expanded, err := expandPresetPath(pDir); err == nil {
+		pDir = expanded
+	}
+	profDir := *profilesDir
+	if expanded, err := expandPresetPath(profDir); err == nil {
+		profDir = expanded
 	}
 	credPath := *credFlag
 	if credPath == "" {
@@ -274,6 +352,11 @@ func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) i
 		} else if now >= r.ExpiresAt {
 			status = "expired"
 		}
+		var stale bool
+		var staleReason string
+		if status == "active" {
+			stale, staleReason = checkAllowanceStale(pDir, profDir, r)
+		}
 		items = append(items, allowanceListItem{
 			AllowanceID:   r.AllowanceID,
 			PresetName:    r.PresetName,
@@ -287,6 +370,8 @@ func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) i
 			ApprovedAt:    time.Unix(r.ApprovedAt, 0).UTC().Format(time.RFC3339),
 			ExpiresAt:     time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339),
 			Status:        status,
+			Stale:         stale,
+			StaleReason:   staleReason,
 			RevokedAt:     revAt,
 			RevokedReason: r.RevokedReason,
 		})
@@ -302,8 +387,16 @@ func runAllowanceList(args []string, stdout, stderr io.Writer, env sessionEnv) i
 		return exitOK
 	}
 	for _, it := range items {
-		fmt.Fprintf(stdout, "%-19s %-16s %-8s today=%d/%-2d ttl=%ds expires=%s\n",
-			it.AllowanceID, it.PresetName, it.Status, it.DrawsToday, it.MaxPerDay, it.TTLS, it.ExpiresAt)
+		staleTag := ""
+		if it.Stale {
+			if it.StaleReason != "" {
+				staleTag = fmt.Sprintf("  STALE (%s)", it.StaleReason)
+			} else {
+				staleTag = "  STALE"
+			}
+		}
+		fmt.Fprintf(stdout, "%-19s %-16s %-8s today=%d/%-2d ttl=%ds expires=%s%s\n",
+			it.AllowanceID, it.PresetName, it.Status, it.DrawsToday, it.MaxPerDay, it.TTLS, it.ExpiresAt, staleTag)
 	}
 	return exitOK
 }

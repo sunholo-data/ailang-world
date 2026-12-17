@@ -111,6 +111,64 @@ type surfaceAllowanceItem struct {
 	ApprovedAt     int64    `json:"approved_at"`
 	ExpiresAt      int64    `json:"expires_at"`
 	ApprovedBy     string   `json:"approved_by"`
+	Stale          bool     `json:"stale,omitempty"`
+	StaleReason    string   `json:"stale_reason,omitempty"`
+}
+
+func surfaceDirExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+func (d *Daemon) checkSurfaceAllowanceStale(row store.StandingAllowanceRow, activeProfiles map[string]surfaceProfileEntry, presetsDirOK, profilesDirOK bool) (bool, string) {
+	var reasons []string
+	var presetProfile string
+
+	if presetsDirOK {
+		presetPath := filepath.Join(d.presetsDir, row.PresetName+".json")
+		raw, err := os.ReadFile(presetPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				reasons = append(reasons, "preset missing")
+			} else {
+				reasons = append(reasons, "preset unreadable")
+			}
+		} else {
+			sum := sha256.Sum256(raw)
+			if hex.EncodeToString(sum[:]) != row.PresetSHA256 {
+				reasons = append(reasons, "preset changed")
+			}
+			var doc struct {
+				Profile string `json:"profile"`
+			}
+			if json.Unmarshal(raw, &doc) == nil {
+				presetProfile = doc.Profile
+			}
+		}
+	}
+
+	targetProfile := row.ProfileProject
+	if targetProfile == "" {
+		targetProfile = presetProfile
+	}
+	if targetProfile != "" && (profilesDirOK || len(activeProfiles) > 0) {
+		pr, ok := activeProfiles[targetProfile]
+		if !ok {
+			reasons = append(reasons, "exec profile missing")
+		} else if pr.Error != "" {
+			reasons = append(reasons, "exec profile invalid")
+		} else if pr.Digest != row.ProfileDigest || row.ProfileProject == "" {
+			reasons = append(reasons, "exec profile changed")
+		}
+	}
+
+	if len(reasons) == 0 {
+		return false, ""
+	}
+	return true, strings.Join(reasons, ", ")
 }
 
 type surfaceAllowancePasskeyGroup struct {
@@ -160,11 +218,24 @@ func (d *Daemon) handleSurfaceAllowances(w http.ResponseWriter, r *http.Request,
 		d.approvalInternal(w, r, err)
 		return
 	}
+	var activeProfiles map[string]surfaceProfileEntry
+	presetsDirOK := surfaceDirExists(d.presetsDir)
+	profilesDirOK := surfaceDirExists(d.execProfilesDir)
+	if len(rows) > 0 {
+		profiles := d.readSurfaceProfiles()
+		activeProfiles = make(map[string]surfaceProfileEntry, len(profiles))
+		for _, pr := range profiles {
+			if pr.State == "active" {
+				activeProfiles[pr.Project] = pr
+			}
+		}
+	}
 	for _, row := range rows {
 		if now >= row.ExpiresAt {
 			continue
 		}
 		draws, _ := ro.CountAllowanceDraws(ctx, row.AllowanceID, day)
+		stale, staleReason := d.checkSurfaceAllowanceStale(row, activeProfiles, presetsDirOK, profilesDirOK)
 		item := surfaceAllowanceItem{
 			AllowanceID:    row.AllowanceID,
 			PresetName:     row.PresetName,
@@ -178,6 +249,8 @@ func (d *Daemon) handleSurfaceAllowances(w http.ResponseWriter, r *http.Request,
 			ApprovedAt:     row.ApprovedAt,
 			ExpiresAt:      row.ExpiresAt,
 			ApprovedBy:     row.ApprovedBy,
+			Stale:          stale,
+			StaleReason:    staleReason,
 		}
 		var al approval.StandingAllowance
 		if json.Unmarshal(row.Payload, &al) == nil {
