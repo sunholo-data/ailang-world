@@ -898,6 +898,12 @@
       "iteration": 544,
       "plan_section": "S2b5 result, judge r1 and amendment E7 (controller, iteration 544)",
       "summary": "S2b5 landed 213/250 (plan 206); judge sonnet r1 PASS 84, 0 blocking. Two pre-existing V4-path test gaps (opid: V4 ID EXISTS; opstate: confirmed in the V4 count) reproduced by the controller; S2b7b adds C5/C6 to TestOnboardingCapacity/operator (~+22 test lines, S2b7b ~214, S2b-prime ~796/1000). S2b cumulative 1,145."
+    },
+    {
+      "id": "E8",
+      "iteration": 545,
+      "plan_section": "S2b6 result, judge r1 and amendment E8 (controller, iteration 545)",
+      "summary": "S2b6 landed 250/250 (plan 225); S2b closes at 1,395/1,400. Judge sonnet r1 PASS 89, 0 blocking. One gap reproduced by the controller: o_swapcols (scanner Input/InputDigest swap) survives; S2b7a A1 reads each stored draft back and pins Input and InputDigest (~+4 test lines, S2b7a ~220, S2b-prime ~800/1000). Re-measure before S2b7a."
     }
   ],
   "estimated_changed_lines_after_amendments": 2137,

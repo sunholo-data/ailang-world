@@ -741,3 +741,39 @@ V4 time-filter mutant survived as equivalent (V4 expiry runs first in the same t
 
 Ruled out: the judge's note that the JSON carries no E6 record. It is at `.controller_amendments[]` (id `E6`,
 iteration 544); the judge looked under `.amendments`, which does not exist.
+
+## S2b6 result, judge r1 and amendment E8 (controller, iteration 545)
+
+**S2b6 landed at 250 of 250** (+250/−0 over two new files: `onboarding_actions.go` +88, `onboarding_actions_test.go`
++162). E6 planned 225 (84 production, 141 test); production came in at 88 and the test at 162 (+15%). Every witness is
+present, so the 225 stop rule did not apply (it binds only while witnesses remain). **S2b closes at 1,395 of 1,400**
+(merges 225 + 236 + 250 + 221 + 213 + 250). Executor codex `gpt-6.2-sol`, one run of 515 s, `STATUS: DONE`.
+`ReadOnboardingAction` requires a deadline and v14, maps a missing row to `ErrOperatorMissing` and projects expiry on
+the returned row only; `sweepOnboardingActions` is transaction-only: one due-ID SELECT (`onboardingDueIDs`), cursor
+closed before writing, then one `UPDATE … WHERE id = ? AND state IN ('draft','requested','confirmed') AND expires_at <= ?`
+per ID with exactly one changed row required, stamping `terminal_at = expires_at`. No production caller.
+
+- **Judge r1** (Agent `sonnet`, own slot at `a3540a54`): **PASS 89, 0 blocking** (fidelity 22, gates 20, mutation 21,
+  size 12, safety 14). It re-ran all ten executor-claimed kills (R1 ×3, R2, R3 ×4, R4, pend-idx), each on its named
+  line, plus ten of its own: five killed (`o_count`, `o_claimed`, `o_bulk`, `o_stamp`, `o_projstate`); `o_errguard`
+  and `o_nochg` equivalent; `o_rowserr` unreachable without a faulting connection; `o_nowrite` uninformative; and one
+  gap, `o_swapcols` (scanner `&a.Input, &a.InputDigest` swapped).
+- **Controller reproduction** (disposable copy of `a3540a54`, `-run '^TestOnboarding' ./host/store`): `o_swapcols`
+  survives — control rc 0, mutant rc 0, restore byte-identical. R2 pins `DestDev`/`DestIno` (the executor's
+  `own-scan-dest` swap is killed) but no test reads `Input` or `InputDigest` through the scanner.
+
+**E8 (binds S2b′ · S2b7a; no budget change outside it).**
+- (a) **Scanner witness for the raw input columns.** S2b7a's A1 reads each stored draft back through
+  `ReadOnboardingAction` and requires `Input` to equal the exact request bytes and `InputDigest` to equal the
+  store-computed 32-byte digest (the two differ in length, so a swap is visible). Kills `o_swapcols` on A1. ≈+4 test
+  lines: S2b7a 216 → ≈220, S2b′ ≈800 of 1,000.
+- (b) **Re-measure before S2b7a.** S2b6 ran 11% over E6 (production 1.05×, tests 1.15× of E6's 1.8×-scaled figure).
+  S2b′ keeps ≈200 lines of slack; the fire that routes S2b7a re-measures first, as E6 requires, and moves whole
+  witnesses at a green boundary rather than trimming one.
+- (c) **No witness owed for the equivalents.** `o_errguard` (a missing row scans state `""`, which never expires) and
+  `o_nochg` (the UPDATE guard repeats the SELECT inside one transaction, so zero changed rows cannot occur; the R3
+  UPDATE-side mutants are killed through that check) are equivalent; `o_rowserr` needs a faulting connection.
+- (d) **Controller instrument corrections** (runner only, no product change): `no-onboarding-caller` now ignores Go
+  line comments (it counted `// ReadOnboardingAction reads …` as a use; control: a real `var _ = …` line still counts,
+  and the injected scan-only copy still hits), and `build` prints a line on success (a silent `go build ./...` read as
+  `INSTRUMENT ERROR: produced no output`). The runner gained `named-s2b6`, `race`, `build` and `build-pair`.
