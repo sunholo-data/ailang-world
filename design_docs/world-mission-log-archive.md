@@ -41384,3 +41384,465 @@ Secret scan: clean, 0 hits. Corrections applied: (1) the sketch numstat is +57/�
 **Bar-moving check (Gate 5 2c):** the last three landings (521 row 269 split, 522 S1 plan, 523 S1a) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (20 rows, all tagged, window 504–523; the attended-only rule holds).
 
 **Next:** row 269 Phase 2a **S1b executor run** (shared seam `proposalBytes`/`assembleProposal`/`goResolved` + exact-byte O01 core, 232 of 250; E5 says to move the parser row to S1d if it measures over), then S1c, S1d (E1–E4, E11). Row 273 S2h waits on **D-WORLD-148**. Then the Phase 2b activation design (measure A first), sized from a trial. Row 151 waits on D-WORLD-146. Hygiene rows 304, 303, 265/266, 297–299, 301, 302 under rule (d); row 300 needs a measurement first.
+
+## 524 — 2026-12-12 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1b LANDED (PR #984): the shared seam (`proposalBytes`, `assembleProposal`, `goResolved`) and the generator core (`previewGoProposal`, `TestProfilePreview` O01 core through a direct call) in 215 of 250 lines; judge Agent `opus` PASS 93, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S1 is 2 of 4 checkpoints done (451 of the sprint's 1,000-line cap). Preview's bytes now come from the same builder `profile init` uses, and a test proves they equal real init's file byte for byte. The command arrives in S1c, and its checks in S1d.
+
+**Pick:** row 269 Phase 2a S1b, which was 523's **Next** (row 273 S2h still waits on D-WORLD-148).
+- **Clause map:** 1.0 clauses 1–7 MET; none UNMET, so no critical-path row competes.
+- **Ledger:** 134 rows valid, 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first. `gh` = `sunholo-voight-kampff`, billing CLEAN, kill switch (`mission-world.disabled`) absent. Directives: #845 had 0 allowlisted comments of 43 (issue-scoped watermark absent, whole issue read). Step 6a: 0 crash notices; **1 transcript-scan notice** on #845 (in window, fire `world-1797098934-59409`, i.e. iteration 523; key names only in the private controlplane notice). `mission-world` inbox: 0 unread. No rotation due (#845 created Monday 2026-12-07, 43 comments).
+- **Gate 1:** local dev `2c0291d7` was 5 commits behind origin/dev `cbb825cc` (523's two merges), so mission state was read from origin. No open PRs. Dev CI on `cbb825cc`: 4 checks, all success. The running skill is the resolved symlink target in the ailang checkout, read directly.
+- **Already-landed check:** `git log origin/dev --grep=S1b` showed only row 273's 507 S1b and this plan's own commits. **Orphan traces:** none. Every mission slot held 523's landed work, with no tracked changes.
+- **Reality check (controller, at `cbb825cc`):** `previewGoProposal|assembleProposal|proposalBytes|goResolved|pinnedGo` had 0 hits in `cmd/ailang-worldd/`; the control `goPreviewRefusal` had 13. The base's non-docs code is byte-identical to S1a's commit `b0808e8b` (`git diff b0808e8b cbb825cc -- . ':!design_docs'` = 0 lines), on which 523's whole-package legs were green.
+
+**Routing evidence:** base=`cbb825cc705ceb48cd692739a03c73099a5dc868`@2026-12-12T22:09:57Z (Gate 1; the Gate 3 snap was identical, so no drift); Gate 3b target `fa2ba187fae5ea1a9ecf9de23f2e3b92e97356bd`@2026-12-12T22:48:56Z (this iteration's own merge); Gate 4 base=`fa2ba187fae5ea1a9ecf9de23f2e3b92e97356bd`@2026-12-12T22:49:04Z.
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`, **but `openrouter` is in `MISSION_OVER_RATION` this fire** (`codex openrouter google`; it was `codex google` at 523). The next `MISSION_EVALUATOR_FALLBACK` entry, `claude:claude-sonnet-5-5`, is the executor's own model, so the judge went to the next one: **Agent `opus`**. There was no designer (design r2 quorum-reviewed at 521) and no planner (plan landed at 522).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`), slot `exec-1` on `sprint/world-iter524-row269-s1b` at `cbb825cc`, bounded at 1,800 s. Result: rc 0, 231 s, 20 turns. Tokens: 32 in + 70,869 cache-create + 955,956 cache-read + 17,427 out (2,191 thinking). Subscription, so $0 metered. `STATUS: DONE`, no git writes, and `.snap/S1b/` was byte-identical to the tree (`cmp` ×4).
+- **Evaluator:** Agent `opus` (`general-purpose`, foreground), own slot `judge-1` at `3f2d1ca1`: 577 s, 35 tool uses, 110,323 tokens. It restored its tree (`git diff --quiet` rc 0, porcelain empty). The harness blocked it from writing `.judge/REPORT.md`, so the controller saved its report to `~/.ailang/state/world-iter524/judge-REPORT.md`. Its mutant driver and per-mutant logs are in `/tmp/claude/`, and the controller read `mut-batch1.txt`/`mut-batch2.txt` (41 lines) against its summary before trusting it.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,044,284 · evaluator Agent `opus` 110,323.
+- **Metered:** $0. Budget $5.
+- **Operator's standing request met:** every role ran on the lane the routing table resolved. The executor used its `recipe` lane, so the Agent tool was not a valid path for it; the judge used the Agent tool (opus) after the resolver's reroute target was found over ration. The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`, a different model (same vendor, because the only other-vendor entry was over ration). No role failed to spawn.
+
+**What landed (PR #984; commits `3f2d1ca1` S1b, `7d71b916` plan E12; merge `fa2ba187`):**
+- `cmd/ailang-worldd/profile_init.go` (+42/−21): `proposalBytes` (marshal + `ParseExecProfile`), `assembleProposal` (the toolchain loop, with the resolver passed as a closure) and `goResolved` (the Go `initResolved` literal plus a `source` string for the note). Init's call sites use them. Init's parse-failure wording is re-ordered to the trial's form.
+- `cmd/ailang-worldd/profile_init_test.go` (+2/−1): `TestProfileInitGoRepo` pins `"go: go env in the root gave GOROOT "` (M38 witness).
+- `cmd/ailang-worldd/profile_preview.go` (+49/−4): `pinnedGo`, `previewRefusal`, `previewCheck`/`newPreviewCheck`/`refuse`, and `previewGoProposal`, which assembles and parses through init's builder. A failure is refused `unrepresentable` through `goPreviewRefusal`. The header says what S1b ships and that the command and its checks arrive in S1c–S1d.
+- `cmd/ailang-worldd/profile_preview_test.go` (+95/−1): `previewFix`/`newPreviewFix`/`invocations` and `TestProfilePreview`. It asserts:
+  - the expected bytes come from real init, and the counter reads 1, then 0;
+  - preview equals init's file and ends in `}\n`;
+  - the shared builder's bytes are equal too;
+  - init's file is still equal when `go env` prints unclean paths;
+  - a go-root containing `:` gives `unrepresentable`.
+
+  The executor also removed a dangling trailing comment that S1a had left, which named the S1c quickstart test.
+- Plan: section "S1b execution findings and amendment E12".
+- Numstat: 63 + 3 + 53 + 96 = **215** own changed lines (cap 250, estimate 232). Sprint running total 451 of 1,000.
+
+**Gates (executor, then controller outside any sandbox).**
+- **Executor fast gate:** both `onboarding_gate` runs printed `true`. `^TestProfileInit` showed 10 top-level PASS, 18 PASS in all, 0 FAIL. fmt, vet, linux vet and the compile fence were clean. No-exec-site found 0 hits (control 2). Broker guard 41 PASS; context roots PASS.
+- **Base legs** on a pristine `base` slot at `cbb825cc` (rule 3e), all rc 0: profileinit 18, broker-guard 41, context-roots, no-exec-site, boundary, fmt, vet, vet-linux, compile.
+- **Controller legs** (runner `~/.ailang/state/world-iter524/run-scratch/outside-s1.sh`, re-pinned to base `cbb825cc`, with `profile_init_test.go` added to its fmt list) on `3f2d1ca1` at load 4–6, all rc 0:
+  - named-s1b (2 PASS) and profileinit (18 PASS)
+  - broker-guard (41 PASS) and context-roots
+  - no-exec-site, boundary, fmt, vet, vet-linux, compile
+  - whole `cmd/ailang-worldd`: `ok … 438.055s`, 0 FAIL
+
+**Mutants.**
+- **Executor** (on a scratch copy; control 20/0): M34 (4 killers), M35, M36, M37, M38, M19 and M17 were all killed, and each sole killer was as the plan said. The null mutant M28 survived. Its diff-anchored extras D2–D5 and D7–D10 were killed. D1 survived (the preview note's source string, which is discarded) and so did D6 (init's parse-failure suffix, which nothing pins).
+- **Judge**, in its own slot: 41 instruments (control 20/0). All seven plan mutants died with the executor's counts, M01 died on the counter, and the null mutant survived. The guards are load-bearing: the byte compare is M19's only killer, and the `}\n` check is the only killer of a trimmed LF.
+- **Judge survivors:**
+  - **J16:** `refuse` hard-codes `unrepresentable` and survives, because S1b has one refusal path.
+  - **J26:** `previewGoProposal` ignores its `project` argument and survives, because every success path uses `go-fixture`.
+  - **J07–J09:** changing `GOPROXY`, or dropping `GOFLAGS`/`GOTELEMETRY`, survives.
+  - Equivalent in S1b: J13, J15, J20 (D6), J21 (D1).
+
+**Judge (Agent `opus`): PASS 93, 0 blocking.** Fidelity 23/25, gates 15/15, mutation 26/30, size/census 15/15, honesty 14/15. It built base and head `profile init` binaries and ran them on five fixtures. Bytes, stdout and exit codes were identical, except for the parse-failure stderr wording. Claims audit: the executor placed the quickstart test in S1d (the plan says S1c) and did not mention J16 or J26. Every other number matched.
+
+**Controller check of the judge.** The findings were reproduced on scratch copies before acting on any of them (`~/.ailang/state/world-iter524/ctl-scratch/repro.sh`; head control 20/0; restores proved with `cmp`):
+- **J26 reproduced** (`assembleProposal(project,` → `assembleProposal("go-fixture",`): 20/0, survives → **E12(a)** binds S1c to a second-project success comparison against real init.
+- **J16 reproduced** (`goPreviewRefusal(c.f)` → `previewUnrepresentable` in `refuse`): 20/0, survives → **E12(b)** binds S1c to observe it killed by the argument rows (E11's class-string assertions).
+- **J07 reproduced at head AND base** (`"GOPROXY": "off"` → `"direct"`): 20/0 at head, 19/0 at base. It predates S1 → **row 305** `w-profile-init-go-env-pins` (hygiene).
+- **M37's killer nuance** (init's non-zero exit, not the final compare) was not re-measured. It does not change the verdict, since M37 is killed either way.
+
+**Gate 3b:** PR #984 CI on head `7d71b916`: run 49034605943 (`pull_request`, existence confirmed for the full head SHA before polling): **4/4 at attempt 1** (`ailang-code verify gate`, `go host build + test gate`, `go race gate`, `go real AILANG binary gate`). `MERGEABLE`/`CLEAN` on the polled head with dev unmoved at `cbb825cc`; merged with `--match-head-commit` → `fa2ba187`; merge tree byte-identical to the head (0-line diff); no issue closed. Closing-keyword scan of the commit messages and PR body: 0 hits (known-bad control fired). Secret scan of the PR body, both commit messages and the 5 committed files: clean, hits 0, control ok. **Dev CI on `fa2ba187`:** run 49036479719 (`push`) confirmed to exist before polling; **4/4 at attempt 1** → **LANDED**.
+
+**Ruled out:**
+- **Routing the judge to `pi:openrouter/minimax/minimax-m3` as the resolver printed.** Its bucket is in `MISSION_OVER_RATION`, and gate-3-route says to skip an over-ration lane. The next fallback, `claude:claude-sonnet-5-5`, is the generator.
+- **Adding J26/J16 witnesses to S1b.** S1b's cap had room (35 lines), but the plan assigns argument shape and the CLI success path to S1c, where both kills fall out naturally. Adding them here would rewrite S1c's lines.
+- **Pinning init's re-ordered parse-failure wording (D6) in S1b.** No test reaches that branch with a parser-refused proposal. A witness would need a new init fixture outside S1b's allocation, and the judge rated the change non-blocking.
+- **Running S1c in the same fire.** One backlog item per iteration.
+
+**Frictions:**
+1. **The resolver's evaluator reroute names a lane the driver has already marked over ration.** `resolve-role-spawn.sh evaluator` printed `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge` while `MISSION_OVER_RATION` held `openrouter`. The `recipe … over-ration-reroute:<bucket>` path exists for table lanes, but this reroute did not consult the ration. The controller applied gate-3-route's skip-over-ration rule by hand. The code is `head=${FALLBACK%%,*}` with no `_rs_over` or family check. **Escalated, not fixed:** fleet ticket `resolver:evaluator-reroute-ignores-over-ration` (`--blocking none`), recorded as queue row 306 `[HARNESS]`.
+2. **The Agent-tool judge could not write its report file** ("the harness blocks subagents from creating report files"). Its logs under `/tmp/claude/` were written, so the block seems to apply to the report path or to the Write tool, not to Bash. The controller saved the report from the judge's final message. Instance 1.
+3. **The executor finished in 231 s,** well inside its 30-minute cap, and the controller checked for the fast-run false-green shape before trusting it: a non-empty diff, a report with real counts, and snapshots byte-identical. No false green.
+
+**Process fix:** none. E12 binds the S1c plan.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (522 S1 plan, 523 S1a, 524 S1b) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (20 rows, all tagged, window 505–524; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S1c executor run** (CLI dispatch and help, `runProfilePreview`, argument facts, inventory non-mutation, 13 argument rows + P1, the QUICKSTART block and its verbatim test; E4 X5/X16, E11, E12; ≈237 of 250). Then S1d (E1–E4, E11). Row 273 S2h waits on **D-WORLD-148**. Then the Phase 2b activation design (measure A first), sized from a trial. Row 151 waits on D-WORLD-146. Hygiene rows 305, 304, 303, 265/266, 297–299, 301, 302 under rule (d); row 300 needs a measurement first.
+
+## 525 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1c LANDED (PR #986): the `profile preview` command and its argument shape (dispatch/help, `runProfilePreview`, argument checks, CLI success + second-project row + 14 argument rows + P1) in 210 of 250 lines after an E13 re-split; judge `pi:openrouter/minimax/minimax-m3` PASS 86, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S1 now has 3 of 5 checkpoints done; E13 added S1e. The sprint stands at 661 of 1,000 lines. `ailang-worldd profile preview` now exists. It refuses a missing or malformed argument with a one-line class-prefixed reason, and on success it prints the bytes `profile init` would write. S1d adds the toolchain, marker, version and output-cap checks. S1e adds the QUICKSTART line and the test that runs it verbatim.
+
+**Pick:** row 269 Phase 2a S1c, which was 524's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET. None is UNMET, so no critical-path row competes.
+- **Ledger:** 134 rows valid, 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #845 had 0 allowlisted comments of 44. Both watermarks are absent, so the whole issue was read.
+  - Step 6a: 0 crash notices and 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, i.e. iteration 523; already reported at 524).
+  - `mission-world` inbox: 0 unread. No rotation due (#845 opened Monday 2026-12-07).
+- **Gate 1:** local dev `2c0291d7` was 9 commits behind origin/dev `591f3f4a` (523's and 524's merges), so mission state was read from origin.
+  - No open PRs.
+  - Dev CI on `591f3f4a`: 4 checks, all success.
+  - Skill drift: no copy of the 14 files differed from origin. Both the resolved symlink target and the pin copy were checked.
+- **Already-landed check:** `git log origin/dev --grep=S1c` showed only plan commits.
+- **Orphan traces:** none. `exec-1` held 524's landed S1b branch.
+- **Reality check (controller, at `591f3f4a`):** `runProfilePreview` had 0 hits in `cmd/ailang-worldd/`; the control `previewGoProposal` had 5. The base's non-docs code is byte-identical to 524's merge `fa2ba187` (0-line diff).
+
+**Routing evidence:** base=`591f3f4a8ff9502abf5c2f38ff4df432cdc12a1c`@2026-12-13T02:10:04Z (Gate 1). The Gate 3 snap was identical, so there was no drift. Gate 3b target `ebec8f6e5afe747e36928dee6660bc66d1d717ca` (this iteration's own merge). Gate 4 base=`ebec8f6e5afe747e36928dee6660bc66d1d717ca`.
+- **Resolver (driver env):**
+  - Executor: `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`).
+  - Evaluator: `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`. `MISSION_OVER_RATION` was `codex google` this fire, so `openrouter` was in ration and the reroute target was used as printed.
+  - No designer (design r2 was quorum-reviewed at 521) and no planner (the plan landed at 522; E13 is a controller re-split, which the plan's over-cap rule assigns to the controller).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`), in slot `exec-1` on `sprint/world-iter525-row269-s1c` at `591f3f4a`, bounded at 1,800 s per run.
+  - **Run 1:** rc 0, 84 s, 13 turns, 619,499 tokens. It returned `STATUS: CAP-EXCEEDED` at 266 lines with no gates run, which is correct under the over-cap rule; the controller re-measured the numstat. It also reported that the help and QUICKSTART text claim S1d's reads.
+  - **Run 2 (E13 directive):** rc 0, 829 s, 14 turns, 720,159 tokens. `STATUS: DONE`, no git writes, and `.snap/S1c/` was byte-identical to the tree (`cmp` ×3).
+  - Both runs were on the subscription, so $0 metered.
+- **Evaluator:** `scripts/mission_pi_run.sh --model openrouter/minimax/minimax-m3`, run in its own slot `judge-1` at `6ea598b1` with `--max-seconds 3600 --tool-stall-seconds 900`.
+  - Probe rc 0. The bare `pi` probe was used: `mission_scoped_run.sh pi-role -- pi …` refused with rc 64, "unsupported role lane".
+  - Verdict `ok`, fenced, 1,494 s, 190 tool executions, 191 turns. Tokens: 209,319 in + 13,519,360 cache-read + 37,563 out. **$0.92 metered** (NDJSON `usage.cost`).
+  - The PI handshake preamble was delivered verbatim. The judge's tree was restored (`git diff --quiet` rc 0; only `.judge/` untracked).
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,339,658 (2 runs) · evaluator `pi:openrouter/minimax/minimax-m3` 13,766,242.
+- **Metered:** $0.92 of the $5 budget.
+- **Operator's standing request met:** both spawned roles ran on the lanes the routing table resolved, each through its own lane's recipe. The resolver answered `recipe` / `reroute <provider:model>`, so the Agent tool was not a valid path for either. The independent evaluator ran: generator `claude-sonnet-5-5` (Anthropic), judge `minimax-m3` (MiniMax), a different model and vendor. No role failed to spawn.
+
+**What landed (PR #986; commits `81af995f` S1c, `6ea598b1` plan E13, `555856c0` plan E14; merge `ebec8f6e`):**
+- `cmd/ailang-worldd/profile_init.go` (+9/−1): the usage line `<init|preview|list|activate>`, the preview synopsis, a four-line help paragraph that states only what S1c does, and `case "preview"`.
+- `cmd/ailang-worldd/profile_preview.go` (+68/−5):
+  - `runProfilePreview`: a flag set with output to `io.Discard`; `--help` prints `profileHelp` and exits 0; a flag-parse failure gives `argsValid=false`; then the missing-argument loop, then the positional check; a refusal prints one line and exits `exitUsage`; success writes the bytes.
+  - The argument checks in `previewGoProposal`: project grammar, clean absolute `--repo`/`--go-root`/`--go-mod-cache`, `go/version` full release, and an `Lstat`-directory `--repo`.
+  - The header comment is updated and true.
+- `cmd/ailang-worldd/profile_preview_test.go` (+125/−2):
+  - `inventory`, `runPreviewCLI` and the needed helpers.
+  - The CLI success path: exit 0, empty stderr, init's bytes, counter 0, and the repo, module cache (including GOROOT) and HOME inventories unchanged.
+  - The second-project row (E12a), the `--help` and synopsis assertions (E4 X5/X16), and 14 argument rows + P1, each asserting exit `exitUsage`, empty stdout, the class-prefixed stderr, counter 0 and unchanged inventories.
+  - S1b's assertion lines are unchanged (E12c).
+- Plan: sections "S1c re-split: amendment E13" and "S1c execution findings and amendment E14".
+- Numstat: 10 + 73 + 127 = **210** own changed lines (cap 250, estimate ≈237 before E13). The sprint running total is 661 of 1,000, and the new estimate is ≈945.
+
+**Gates (executor, then controller outside any sandbox).**
+- **Executor fast gate:**
+  - `onboarding_gate` printed `true` for both `TestProfilePreview` and `TestProfilePreviewLaws`.
+  - `^TestProfileInit`: 10 top-level PASS, 18 in all, 0 FAIL. `TestProfilePreview`: 16 PASS (the test, 14 rows and P1).
+  - fmt, vet, linux vet and the compile fence were clean. No-exec-site found 0 (control 2).
+  - Broker guard: 41 PASS. Context roots: PASS. QUICKSTART is unchanged (rc 0).
+- **Base legs** on a pristine `base` slot at `591f3f4a` (rule 3e), all rc 0: named-s1b (2), profileinit (18), broker-guard (41), context-roots, no-exec-site, boundary, fmt, vet, vet-linux, compile.
+- **Controller legs** ran on `6ea598b1`. The runner is `~/.ailang/state/world-iter525/run-scratch/outside-s1.sh`, re-pinned to base `591f3f4a`. The load was about 26–32, because the judge was running at the same time.
+  - All rc 0: named-s1b (17 PASS), profileinit (18), broker-guard (41), context-roots, no-exec-site, boundary, fmt, vet, vet-linux, compile.
+  - **Whole `cmd/ailang-worldd`, attempt 1:** rc 1, `panic: test timed out after 10m0s`. The running test was `TestEpisodeResumeDeclineAndRefusals/decline`, 1 s in, which S1c does not touch.
+  - **Attempt 2:** the identical command at load ≈5 gave `ok … 491.475s` (rc 0). The same package took 438 s at load 4–6 at 524.
+
+**Mutants.**
+- **Executor** (run 2, on a scratch copy; control 35/0): killed M01–M12 (each M03–M12 by its own row; M02 by `no --go-version` and P1), M18, J26, J16 (16 fails), X5, X16, and the E11 spellings for `missing-argument`, `invalid-argument` and `unrepresentable`. The null mutant M28 survived.
+  - Six classes have no S1c row yet: `toolchain-unpinned`, `toolchain-changed` and four `marker-*` classes. Their rows belong to S1d.
+  - Diff-anchored: D1, D2, D4–D6, D8, D9 and D11–D13 were killed. D3, D7 and D10 survived.
+- **Judge**, in its own slot: 48 mutants (control 35/0). It reproduced every plan mutant with the executor's counts, plus D3, D7 and D10.
+  - It added 12 of its own. Equivalents in S1c: OWN-SWAP (positional check after the generator; both are `invalid-argument`) and D5 (reordered version checks).
+  - It also hand-ran a built binary: one success, with bytes matching init on the same repo apart from the pinned facts, and two refusals.
+
+**Judge (`pi:openrouter/minimax/minimax-m3`): PASS 86, 0 blocking.**
+- Scores: fidelity 22/25, gates 12/15 (the broker guard is `UNINFORMATIVE UNDER SANDBOX`, a bind denial), mutation 25/30, size/census 14/15, honesty 13/15.
+- Claims audit: every executor count matched. Its honesty deductions were that the executor did not name a sub-row for M01, and did not probe witness redundancy.
+
+**Controller check of the judge.** Its findings were reproduced on a scratch copy of `6ea598b1` before acting (`~/.ailang/state/world-iter525/ctl-scratch/repro.sh`; control 35/0; restores proved with `cmp`):
+- **D3 reproduced** (`info, err := os.Lstat(repo); err != nil || !info.IsDir()` → `info, _ := …; !info.IsDir()`): 35/0, survives. The committed code is safe. A built binary refused `--repo /nonexistent/x` with `invalid-argument`, exit 1, and no panic. → **E14(a)** binds S1d to add a nonexistent `--repo` row.
+- **D7 reproduced** (usage line without `preview`): 35/0, survives. → **E14(b)** binds S1d to assert the usage line.
+- **D10** (`fs.SetOutput(io.Discard)` removed) is accepted. The flag package would write to the process's real stderr, and the CLI's own writers cannot observe that.
+
+**Gate 3b:**
+- PR #986 CI on head `555856c0`: run 49059722646 (`pull_request`; existence confirmed for the full head SHA before polling): **4/4 at attempt 1**.
+- `MERGEABLE`/`CLEAN` on the polled head with dev unmoved at `591f3f4a`; merged with `--match-head-commit` → `ebec8f6e`; merge tree byte-identical to the head (0-line diff); no issue closed.
+- Closing-keyword scan of the three commit messages and the PR body: 0 hits (the known-bad control fired). Secret scan of the PR body, the three commit messages and the four committed files: clean, hits 0, control ok.
+- **Dev CI on `ebec8f6e`:** run 49061372733 (`push`, existence confirmed before polling): **3/4 at attempt 1**. `go host build + test gate` failed on `host/daemon` `TestDaemonBindsExecLongAndShutsItDown/shutdown` (`daemon teardown = {PGID:75147 Status:abandoned}, <nil>, active=0`, `workspace_exec_long_test.go:68`), which is row 299's known flake: the diff has 0 lines under `host/`, the race gate passed in the same run, and the PR head was 4/4. `rerun --failed` → **4/4 at attempt 2** → **LANDED**. The instance is recorded on row 299 (the first in the go host job).
+
+**Ruled out:**
+- **Landing S1c at 266 lines with a recorded overrun.** The plan's checkpoint cap is hard, and it hands the re-split to the controller.
+- **Moving the quickstart parts into S1d.** S1d would then reach about 275 lines, over its own cap. A small S1e after S1d also lands the quickstart's read sentence when it becomes true.
+- **Adding the D3/D7 witnesses to S1c after it was judged.** That would change judged code. Both are about 3 lines in S1d's allocation.
+- **The judge's OWN-INV2, OWN-COUNTER, OWN-CLI and OWN-NOCHECK as witness gaps.** Each deletes a test assertion, and that passes on correct code by construction. The real point is narrower: in S1c the counter and inventory checks have no production mutant only they kill, because every refusal happens before any read. S1d's reads give them that work.
+- **Attributing the first whole-package red to S1c.** It was Go's package timeout at load ≈30, with an untouched test running for 1 s, and the identical command passed at load ≈5.
+- **Running S1d in the same fire.** One backlog item per iteration.
+
+**Frictions:**
+1. **The plan's S1c estimate (≈237) missed by 29 lines (266).** The trial's quickstart parts were about 52 lines against the plan's 11 + ≈38, and the helpers about 40 lines. The over-cap rule worked as designed: the executor stopped after 84 s, and the re-split cost one extra 14-minute run. Instance 1.
+2. **The runner's `cmdworldd` bound (1,500 s through `bounded.py`) could never be reached.** `go test`'s own 600 s default fires first, so the real bound was 600 s, and it reddened at load ≈30. **Process fix:** the iteration-525 runner copy, which later iterations copy forward, now passes `-timeout 1450s` (cmdworldd) and `-timeout 740s` (verifygate).
+3. **`mission_scoped_run.sh pi-role -- pi …` refused the bare pi probe** (rc 64, "unsupported role lane"). The driver's own `_mc_probe_pi` form, bare `pi --no-tools --no-extensions`, worked. The skill's pi probe line names no wrapper, so this is a recipe gap rather than a defect. Instance 1, recorded only.
+
+**Process fix:** the runner `-timeout` (friction 2). E13 and E14 bind the rest of the sprint.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (523 S1a, 524 S1b, 525 S1c) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (20 rows, all tagged, window 506–525; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S1d executor run**. It covers the toolchain, marker, version and output-cap checks, `previewRead`, and 23 refusal rows plus P2–P6, under E1–E4 (X6/X7), E11 (every remaining class gets a killing row), E13(c) (the help read/cap sentences) and E14 (the nonexistent-`--repo` row and the usage-line assertion); about 226 of 250 lines. Then **S1e**: the QUICKSTART block and `TestProfilePreviewQuickstartLineRunsVerbatim`, from `world-iter525/exec-scratch/deferred-S1e/`, plus the refusal-class sentence; about 58 lines.
+- Row 273 S2h waits on **D-WORLD-148**.
+- Then the Phase 2b activation design (measure A first), sized from a trial.
+- Row 151 waits on D-WORLD-146.
+- Hygiene rows 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 526 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1d LANDED (PR #988): the pinned toolchain, marker, version and output-cap checks (`previewRead`, 23 plan rows + P2–P6, E1–E4 X6/X7, E14) in 221 of 250 lines; judge Agent `opus` PASS 88, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S1 now has 4 of 5 checkpoints done, and the sprint stands at 882 of 1,000 lines. `ailang-worldd profile preview` now refuses an unpinned or changed Go toolchain and a missing, linked, non-regular, oversize or unsupported root marker, and it caps its output. Every refusal class comes from the law. S1e adds the QUICKSTART block and its verbatim test (E13), plus E15's fixes for two false acceptances the judge found.
+
+**Pick:** row 269 Phase 2a S1d, which was 525's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET. None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #845 had 0 allowlisted comments of 46. Both watermarks are absent, so the whole issue was read.
+  - Step 6a: 0 crash notices and 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524 and 525).
+  - `mission-world` inbox: 1 unread, the fleet's `harness-resolved` reply for `resolver:evaluator-reroute-ignores-over-ration` (fleet iteration 196, #2726, `dd8affece`). Row 306 is marked RESOLVED and the message acknowledged. This fire's resolver printed `reroute opus generator-equals-judge`, which is the fix working on a live env (`MISSION_OVER_RATION` = `codex openrouter google`).
+  - No rotation due (#845 opened Monday 2026-12-07; today is Sunday).
+- **Gate 1:** local dev `2c0291d7` was 17 commits behind origin/dev `5a5c0886` and was fast-forwarded (untracked files only in the main checkout).
+  - No open PRs.
+  - Dev CI on `5a5c0886`: 4 checks, all success.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 72 commits behind its origin) differed from origin on `resources/gate-3-route.md` only: the running copy lacks fleet #2726's reroute sentence ("the target is the first entry of `$MISSION_EVALUATOR_FALLBACK` that is in ration and not the executor's model family"). The pin copy matched origin on all 14 files. This iteration followed the origin/pin version.
+- **Already-landed check:** `git log origin/dev --grep=S1d` showed only plan commits; `previewRead` had 0 hits in `cmd/ailang-worldd/` (control `runProfilePreview` 2).
+- **Orphan traces:** none. `exec-1` held 525's landed S1c branch; `judge-1` had only its own untracked `.judge/`.
+
+**Routing evidence:** base=`5a5c0886c850dc6f548cd8e4210beb34ed849732`@2026-12-13T06:10:06Z (Gate 1). The Gate 3 snap was identical, so there was no drift. Gate 3b target `54f1e00ac8ade92cbb3eadecd1ab69b2800cb2e5` (this iteration's own merge). Gate 4 base=`54f1e00ac8ade92cbb3eadecd1ab69b2800cb2e5`.
+- **Resolver (driver env):**
+  - Executor: `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`).
+  - Evaluator: `reroute opus generator-equals-judge` (the fleet #2726 resolver; `openrouter` is over ration this fire, so the minimax lane was skipped by the resolver itself, not by hand).
+  - No designer (design r2 was quorum-reviewed at 521) and no planner (the plan landed at 522; E15 is a controller amendment).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`, rc 0), in slot `exec-1` on `sprint/world-iter526-row269-s1d` at `5a5c0886`, bounded at 1,800 s.
+  - rc 0, 1,731 s, 28 turns. Tokens: 48 in + 100,242 cache-write + 1,941,288 cache-read + 32,748 out = 2,074,326. `STATUS: DONE`, no git writes, `.snap/S1d/` byte-identical to the tree (`cmp` ×3). Subscription, so $0 metered (the JSON's `total_cost_usd` 0.92 is list-price equivalent).
+- **Evaluator:** Agent `opus` (`general-purpose`), foreground, in its own slot `judge-1` at `b1a89130`. 745 s, 35 tool uses, 139,736 tokens. It could not write `.judge/REPORT.md` (the harness blocks subagent report-file writes), so the controller saved its final message to `~/.ailang/state/world-iter526/ctl-scratch/judge/REPORT.md`. Its worktree was left clean (`git diff --quiet` rc 0, porcelain empty).
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 2,074,326 · evaluator Agent `opus` 139,736.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** both spawned roles ran on the lanes the resolver named. The executor ran through its provider-pin recipe (the Agent tool is not a valid path for a `recipe` answer); the evaluator through the Agent tool as the `reroute opus` answer directs. The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`, a different model (same vendor; the resolver's fallback list offered no in-ration other-vendor lane this fire). No role failed to spawn.
+
+**What landed (PR #988; commits `b1a89130` S1d, `4fb16727` plan E15; merge `54f1e00ac8ade92cbb3eadecd1ab69b2800cb2e5`):**
+- `cmd/ailang-worldd/profile_preview.go` (+64/−2):
+  - After the argument checks, `previewGoProposal` checks `bin/go` and `bin/gofmt` (regular executables under `Lstat`), the module cache (a directory under `Lstat`), `GOROOT/VERSION` through `previewRead` with a fresh check, the root `go.mod` through `previewRead`, the four other markers, the VERSION first line / `toolchain` / `go` line comparisons, and the output cap. Each refusal clears its own fact, and `goPreviewRefusal` chooses the class.
+  - `previewRead`: `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`, `fstat` regular, `io.LimitReader(cap+1)`; not-exist clears `markerPresent`, other open errors and a non-regular file clear `markerRegular`, and an over-cap read sets `markerBytes`.
+  - The header comment is updated and true.
+- `cmd/ailang-worldd/profile_init.go` (+4/−3): the help paragraph now names what preview reads and refuses (E13(c)). The judge found two phrases broader than the code; E15(c) corrects them in S1e.
+- `cmd/ailang-worldd/profile_preview_test.go` (+148/−0): the plan's 23 S1d rows (the parser row now also in the table), P2–P6, E1's two toolchain rows, E3's exact-cap boundaries (a success loop plus "output cap is inclusive"), E4 X6/X7, E14(a) "nonexistent --repo" and E14(b) the usage-line assertion. No earlier assertion line changed (E12(c)). `TestProfilePreview` went from 16 to 47 PASS.
+- Plan: section "S1d execution findings and amendment E15".
+- Numstat: 7 + 66 + 148 = **221** own changed lines (cap 250, estimate ≈226). The sprint running total is 882 of 1,000, and the new estimate is ≈960.
+
+**Gates (executor, then controller outside any sandbox).**
+- **Executor fast gate:** both `onboarding_gate`s printed `true`; `^TestProfileInit` 10 top-level / 18 PASS, 0 FAIL; `TestProfilePreview` 47 PASS; fmt, vet ×2, compile fence clean; no-exec-site 0 (control 2); broker guard 41 PASS; context roots PASS; QUICKSTART unchanged (rc 0).
+- **Base legs** on a pristine `base-1` slot at `5a5c0886` (rule 3e), all rc 0, load ≈2.5: named-s1d (17), profileinit (18), broker-guard (41), context-roots, no-exec-site, boundary, fmt, vet, vet-linux, compile.
+- **Controller legs** on `b1a89130` (runner `~/.ailang/state/world-iter526/run-scratch/outside-s1.sh`, re-pinned to base `5a5c0886`), load 3.7–5.6 with the judge running, all rc 0: named-s1d (48 PASS), profileinit (18), broker-guard (41), no-exec-site, context-roots, fmt, vet, vet-linux, compile, `verify_ail.sh` (16 identities, 42 named tests, 1,195 se-tools tests), semantic-share (14 arms), whole `host/verifygate` (`ok 185.490s`) and whole `cmd/ailang-worldd` (`ok 400.003s`, under the 525 runner's `-timeout 1450s`).
+
+**Mutants.**
+- **Executor** (on a scratch copy; control 66/0): M13, M14b, M15 (E7 form), M16, M17, M20–M27, M28b, X1–X4, X6, X7, X12, D3 and D7 killed; M28 and reader-only M15 survived as intended. All nine class strings killed. A counter-only mutant (an `exec.Command` on the path) and an inventory-only mutant (`os.Chmod` in `previewRead`) were each killed by those assertions alone, which answers 525's point that S1c's counter and inventory checks had no work. Diff-anchored: 10 more killed; dropping `O_NONBLOCK` killed only by a hang; 3 non-equivalent survivors reported (`len(f) == 2` → `>= 2`; toolchain `!=` → `>`; module-cache `Lstat` → `Stat`) and 1 equivalent.
+- **Judge**, in its own slot (four `git archive` copies; control 66/0 each): reproduced every plan/amendment mutant with the executor's splits and the executor's three survivors, and ran 26 of its own: 13 killed, 6 equivalent, 1 accepted (help prose), and 7 non-equivalent survivors (J24b, J4, J1, J3, J10, J11, J12). It hand-ran a built binary: one success (929 bytes, `cmp`-identical to `profile init` on the same repo, counter 0 against init's 1) and ten refusals across the S1d classes, the FIFO `go.mod` returning in 0 s.
+
+**Judge (Agent `opus`): PASS 88, 0 blocking.**
+- Scores: fidelity 21/25, gates 15/15, mutation 23/30, size/census 15/15, honesty 14/15.
+- Claims audit: every executor count matched. It corrected two executor phrasings: D3's nil dereference aborts the test binary rather than being recovered, and the survivor list missed J24b, J4 and J1.
+
+**Controller check of the judge.** Reproduced on a binary built from `b1a89130` with a fake GOROOT at `go1.26.6` (`~/.ailang/state/world-iter526/ctl-scratch/`): control `go 1.26` rc 0; negative control `go 1.27` refuses `toolchain-changed`; **`go 1.27 // newer` rc 0 (false acceptance, reproduced)**; **`go banana` rc 0 (reproduced)**; `uv.lock` + `go 1.27` refuses `marker-unsupported` (correct today; J24b says nothing pins it). → **E15** binds S1e: (a) comment-tolerant `go`/`toolchain` parsing + row, (b) an invalid version refuses `toolchain-changed` + row, (c) a true help paragraph, (d) J24b, J4 and J1 witness rows, (e) no `(<nil>)` in the oversize message. The safe-direction refusals (an older `toolchain` line, a symlinked module cache), the nested class names in messages, the permission-denied class and J3/J10/J11/J12 go to one hygiene row, 307.
+
+**Gate 3b:** 
+- PR #988 CI on head `4fb16727`: run 49079268067 (`pull_request`; existence confirmed for the full head SHA before polling): **4/4 at attempt 1**.
+- `MERGEABLE`/`CLEAN` on the polled head with dev unmoved at `5a5c0886`; merged with `--match-head-commit` → `54f1e00a`; merge tree byte-identical to the head (0-line diff); no issue closed.
+- Closing-keyword scan of the two commit messages and the PR body: 0 hits (the known-bad control fired). Secret scan of the PR body, the commit messages and the four committed files: clean, hits 0, control ok.
+- **Dev CI on `54f1e00a`:** run 49080905344 (`push`, existence confirmed before polling): **4/4 at attempt 1** → **LANDED**.
+- **Record PR #989** (docs only) went 3/4 at attempt 1: `go host build + test gate` failed on `host/daemon` `TestCommitInvocationReceiptIdentity/A_landed_uncertain_then_B_on_top` (`commit_budget_test.go:323` HeadConflict), row 265's known flake, here in the non-race job. Recorded on row 265 as instance (9); the failed job was re-run.
+
+**Ruled out:**
+- **Fixing the two false acceptances inside S1d after it was judged.** That would land code no judge saw. S1e is the next checkpoint and has room (≈78 of 250).
+- **Calling the help overstatement BLOCKING.** "a repo whose root holds only go.mod" and "without following links" are broader than the code (four named markers; the last path component), not contrary to it; the judge rated it non-blocking, and E15(c) makes it exact in the next checkpoint.
+- **Making the older-`toolchain`-line refusal a defect to fix in S1e.** It refuses in the safe direction, and plan decision 3's premise is the thing to revisit; that is a design note for row 307, not a witness gap.
+- **Running S1e in the same fire.** One backlog item per iteration.
+
+**Frictions:**
+1. **The Agent-tool judge could not write its report file** (the harness blocks subagent report-file writes), so the deliverable arrived only as the final message. The controller saved it. Instance 1 for an Agent-tool judge in this mission; recorded only.
+2. **The running skill copy (the ailang main checkout) was 72 commits behind its origin**, and `gate-3-route.md` differed. Gate 1's directory-wide check caught it, and the pin copy matched origin. Already a known shape (the Repo Profile's diverged-checkout rule); recorded, not re-filed.
+3. **The executor used 1,731 of its 1,800 s**, mostly on the mutation list (≈45 mutants plus a 9-minute hang mutant). S1e is smaller, but the directive should keep hang-prone mutants under an explicit `-timeout`.
+
+**Process fix:** none beyond E15.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (524 S1b, 525 S1c, 526 S1d) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (window 507–526; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S1e executor run**: the QUICKSTART block and `TestProfilePreviewQuickstartLineRunsVerbatim` from `world-iter525/exec-scratch/deferred-S1e/`, the refusal-class sentence (E13(b)), and E15 (a)–(e); about 78 of 250 lines, sprint ≈960 of 1,000. That closes S1.
+- Row 273 S2h waits on **D-WORLD-148**.
+- Then the Phase 2b activation design (measure A first), sized from a trial.
+- Row 151 waits on D-WORLD-146.
+- Hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 527 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S1e LANDED (PR #990): the QUICKSTART preview block run verbatim, E15's go.mod line fixes and a true help paragraph in 114 of 118 lines; S1 complete at 996 of 1,000; judge Agent `opus` PASS 91, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a **S1 is complete**: all 5 checkpoints landed, and the sprint ends at 996 of 1,000 lines. `ailang-worldd profile preview` now has a QUICKSTART block whose one command line a test runs verbatim through `/bin/sh`. It now refuses a `go`/`toolchain` line with a trailing comment or an invalid version. Its help paragraph and QUICKSTART text say exactly what it reads and refuses.
+
+**Pick:** row 269 Phase 2a S1e, which was 526's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET. None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid, 134 rows.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #845 had 0 allowlisted comments of 47. Both watermarks are absent, so the whole issue was read.
+  - Step 6a: 0 crash notices; 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–526).
+  - `mission-world` inbox: 0 unread (positive control: the read list shows 152, newest the fleet's #2726 reply).
+  - No rotation due (#845 opened Monday 2026-12-07; today is Sunday).
+- **Gate 1:** local dev = origin/dev = `46b9cf71` (no fast-forward needed; untracked files only in the main checkout).
+  - No open PRs.
+  - Dev CI on `46b9cf71`: 4 checks, all success.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 80 commits behind its origin) differed from origin on `resources/gate-2-pick.md`, `gate-3-route.md` and `gate-4-record.md` (the GPT-6.3 Astra model names and fleet #2726's reroute sentence). The pin copy matched origin on all four files checked. This iteration followed the origin/pin version.
+- **Already-landed check:** `git log origin/dev --grep=S1e` showed only plan and record commits; `TestProfilePreviewQuickstartLineRunsVerbatim` had 0 hits in `cmd/ailang-worldd/`.
+- **Orphan traces:** none. All eight slots were clean (`status --porcelain` 0 each); `exec-1` held 526's landed S1d branch.
+
+**Routing evidence:** base=`46b9cf71bfe4e2bdd5bf89e81b55be5a9bb38a97`@2026-12-13T10:10:03Z (Gate 1). The Gate 3 snap was identical, so there was no drift. Gate 3b target `5f9500a5c842392a2d9ea057309b9762ce3ca3c4` (this iteration's own merge).
+- **Resolver (driver env):**
+  - Executor: `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`).
+  - Evaluator: `reroute opus generator-equals-judge` (`openrouter` over ration this fire, so the resolver skipped the minimax lane itself).
+  - No designer (design r2 was quorum-reviewed at 521) and no planner (the plan landed at 522; E16 is a controller amendment).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role` (probe `ok`, rc 0), in slot `exec-1` on `sprint/world-iter527-row269-s1e` at `46b9cf71`, bounded at 1,800 s.
+  - rc 0, 283 s, 14 turns. Tokens: 26 in + 55,586 cache-write + 687,293 cache-read + 13,824 out = 756,729. `STATUS: DONE`, no git writes, `.snap/S1e/` byte-identical to the tree (`cmp` ×4). Subscription, so $0 metered (the JSON's `total_cost_usd` 0.43 is list-price equivalent).
+  - The run was fast enough to distrust, so the controller re-measured everything it claimed (below) before banking it. Every count held.
+- **Evaluator:** Agent `opus` (`general-purpose`), foreground, in its own slot `judge-1` at `36cedb0e`. 816 s, 29 tool uses, 97,824 tokens. It could not write its report file (the harness blocks subagent report-file writes, the second instance after 526), so the controller saved its final message to `~/.ailang/state/world-iter527/ctl-scratch/judge/REPORT.md`. Its worktree was left clean (porcelain empty, HEAD `36cedb0e`).
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 756,729 · evaluator Agent `opus` 97,824.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** both spawned roles ran on the lanes the resolver named. The executor ran through its provider-pin recipe (the Agent tool is not a valid path for a `recipe` answer). The evaluator ran through the Agent tool, as the `reroute opus` answer directs. The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`. These are different models from the same vendor; the resolver's fallback list offered no in-ration lane from another vendor this fire. No role failed to spawn.
+
+**What landed (PR #990; commits `36cedb0e` S1e, `9c17f543` plan E16; merge `5f9500a5c842392a2d9ea057309b9762ce3ca3c4`):**
+- `cmd/ailang-worldd/profile_preview.go` (+12/−3):
+  - Each `go.mod` line is cut at `//` before `strings.Fields` (E15a).
+  - A `toolchain` line refuses `toolchain-changed` on `!version.IsValid(f[1]) || f[1] != pin`, and a `go` line on `!version.IsValid("go"+f[1]) || newer` (E15b).
+  - The oversize message appends `(err)` only when the read failed (E15e).
+- `cmd/ailang-worldd/profile_init.go` (+5/−5): the help paragraph names the four refused root markers and says only the last component of `go.mod` and `GOROOT/VERSION` is not followed (E15c). It is still 5 lines, and `TestProfileInitHelp` is untouched.
+- `docs/QUICKSTART.md` (+18/−0): the preview block after the `profile init --help` sentence, its one command line, and the refusal-class sentence (E13b). It is worded to match the code (E16b).
+- `cmd/ailang-worldd/profile_preview_test.go` (+71/−0):
+  - `TestProfilePreviewQuickstartLineRunsVerbatim` (from 525's deferred copy, which compiled unchanged apart from an `os/exec` import).
+  - Five refusal rows: a commented `go` line, `go banana`, J24b, J4 (E16a, an absolute non-directory `--repo`) and J1.
+  - An "oversize message names no error" subtest.
+  - `TestProfilePreview` went from 47 to 53 PASS.
+- Plan: section "S1e execution findings and amendment E16".
+- **E16** (controller, in the directive): (a) E15(d)'s J4 row said "a relative `--repo`", which cannot kill J4 because the earlier clean-absolute loop refuses it first. The row uses an absolute regular file instead. (b) E15(c)'s wording correction applies to the deferred QUICKSTART block too.
+- Numstat: 10 + 15 + 71 + 18 = **114** own changed lines. The S1e cap was 118 (1,000 − 882). **Sprint S1 total: 996 of 1,000.**
+
+**Gates (executor, then controller outside any sandbox).**
+- **Executor fast gate:** all 12 gates rc 0. The three `onboarding_gate`s printed `true`. `^TestProfileInit` had 10 top-level / 18 PASS. `TestProfilePreview` had 53. fmt, vet ×2 and the compile fence were clean. No-exec-site 0 (control 2). Broker guard 41 (the test's new `/bin/sh` is not flagged). Context roots PASS. `Quickstart|QUICKSTART|OperatorFiles|Demo` ok in 133 s.
+- **Base legs** on a pristine `base-1` slot at `46b9cf71` (rule 3e), all rc 0, load 3.7–6.5: named-s1d (48), profileinit (18), broker-guard (41), context-roots, no-exec-site, fmt, vet, vet-linux, compile.
+- **Controller legs** on `36cedb0e` (runner `~/.ailang/state/world-iter527/run-scratch/outside-s1.sh`, re-pinned to base `46b9cf71`), load 4.8–8.2 with the judge running, all rc 0: named-s1e (55 PASS, including the verbatim test), profileinit (18), broker-guard (41), no-exec-site, context-roots, fmt, vet, vet-linux, compile, whole `host/verifygate` (`ok 201.297s`) and whole `cmd/ailang-worldd` (`ok 478.579s`).
+
+**Mutants.**
+- **Executor** (scratch copy; control 73/0): S1 (old comment-skipping parse), S2 (`IsValid` off the `go` line), J24b, J4, J1, Q1 (QUICKSTART `--go-version go1.26`), Q2 (a second preview line) and E15e were each killed by their own row. M01 and M18 were each killed by both `TestProfilePreview` and the verbatim test (E13(d) discharged). S2t (`IsValid` off the `toolchain` line) is equivalent, because `--go-version` is validated, so an invalid name always differs from it. The J4 relative form was not run.
+- **Judge**, in its own copies (control 73/0): reproduced every executor mutant with the same splits. It measured the J4 relative form on a built binary: the output is identical under the mutant, so that form cannot kill J4 (E16(a) confirmed). It also ran 17 diff-anchored mutants of its own (H1–H17). 11 were killed. H7/H9 survive on wording only, and H12–H15 survive because the help prose and the QUICKSTART class list are not asserted. **H1** (cut on `"// "`) and **H2** (`len(f) < 2`) survive and are not equivalent.
+
+**Judge (Agent `opus`): PASS 91, 0 blocking.**
+- Scores: fidelity 23/25, gates 15/15, mutation 25/30, size/census 15/15, honesty 13/15.
+- **Rule 3k, the real artifact:** it ran QUICKSTART's line verbatim against a real `go mod init` repo, with pins from `go env` in that repo's root (go1.26.6). Exit 0, 1,095 bytes, `cmp`-identical to `profile init --out` for the same repo.
+- **`go.mod` line shapes on a built binary**, compared with init and the real `go` tool: `go 1.27 // newer`, `go 1.27//newer` and CRLF are now refused correctly. Several malformed shapes are accepted with bytes identical to init's, because `go env` still works there. A few are over-refused in the safe direction. One is still a false acceptance (N1).
+- **Claims audit:** every executor count matched. One claim was refuted: the executor said `strings.TrimSpace` was the only uncovered production piece, but H1, H2 and H9 also survive.
+
+**Controller check of the judge.** On a binary built from `36cedb0e` with a fake GOROOT at `go1.26.6` (`~/.ailang/state/world-iter527/ctl-scratch/repro.sh`):
+- Control `go 1.26` gave rc 0. The negative control `toolchain go1.27.0` refuses `toolchain-changed`.
+- **`go 1.26` plus `toolchain go1.27.0 extra` gave rc 0. This reproduces N1, a false acceptance on a malformed `go.mod` where init fails.**
+- `go 1.27 //newer` refuses `toolchain-changed`. So H1 is only a missing witness, not a product defect.
+- **Disposition:** N1, H1, N3 (class list and help prose unasserted), N4 (QUICKSTART does not say to take the pins in the repo's root), N5 (E15(b) over-refuses `go banana`, which init accepts) and N6 (the help omits the marker refusals) go to hygiene row 307. S1 has 4 lines left, and every one of these is non-blocking.
+
+**Gate 3b:**
+- **PR #990** CI on head `9c17f543` was run 49098955239 (`pull_request`; existence confirmed for the full head SHA before polling).
+  - **Attempt 1 was 2/4.** Both reds are known flakes in code this diff does not touch:
+    - `go real AILANG binary gate` (job 151032418165): `host/broker` `TestSeedRestartIgnoresASurvivingOldCopy/survivor`, `exec_seed_test.go:656` "the old staging dir survived the restart: <nil>". This is row 259; the diff has 0 `host/` lines.
+    - `go race gate` (job 151032417993): `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision (0.48s)`, with the same message shape as row 266. Its two DATA RACE blocks were the gate's own `racecontrol` control, and the test passed in the controller's local whole-package run on `36cedb0e`.
+  - `rerun --failed` gave **4/4 at attempt 2**.
+- **Merge:** `MERGEABLE`/`CLEAN` on the polled head, with dev unmoved at `46b9cf71`. Merged with `--match-head-commit` → `5f9500a5`. The merge tree is byte-identical to the head (0-line diff). No issue was closed.
+- **Scans:** the closing-keyword scan of the two commit messages and the PR body found 0 hits (the known-bad control fired). The secret scan of the five committed files, the commit messages and the PR body was clean: hits 0, control ok.
+- **Dev CI on `5f9500a5`:** run 49101992785 (`push`; existence confirmed before polling): **4/4 at attempt 1** → **LANDED**.
+
+**Ruled out:**
+- **Fixing N1 or N4 inside S1e after it was judged.** That would land code and doc text no judge saw, and S1 has 4 lines left. Both are hygiene-row work.
+- **Calling N1 BLOCKING.** It needs a malformed `go.mod` (a three-field `toolchain` line) on which init itself fails. The judge rated it non-blocking, and E15's two named false acceptances are fixed.
+- **Running E15(d)'s J4 row as worded.** Its relative `--repo` is refused by the earlier absolute-path loop, so it cannot witness J4. The judge measured this on a built binary.
+- **Trusting the 283-second executor run on its own report.** Every gate count and mutant result was re-measured by the controller's legs and by the judge, and all of them held.
+
+**Frictions:**
+1. **The Agent-tool judge could not write its report file again** (instance 2, after 526). The controller saved the final message. A judge directive that says "your final message IS the report" avoids the loss; this one said so.
+2. **The running skill copy (the ailang main checkout) was 80 commits behind its origin**, and three resource files differed (72 behind and one file at 526). The pin copy matched origin. This is the known diverged-checkout shape; recorded, not re-filed.
+3. **Two known flakes reddened PR attempt 1 together** (rows 259 and 266). That cost one re-run, about 17 minutes. Recorded on both rows.
+
+**Process fix:** none beyond E16.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (525 S1c, 526 S1d, 527 S1e) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** **0/20** (window 508–527; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S2 sprint plan** (sprint-planner; the S1 plan's "S2 outline" sizes it at 2,000–2,600 lines and expects a cut into S2a codec+proof, S2b store+claim and S2c routes, re-measuring `credentialsSchemaVersion` on its own base). Row 273 S2h still waits on D-WORLD-148.
+
+## 528 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2 sprint plan LANDED (PR #992): S2a (codec, proof and law) planned and trialled in 8 checkpoints (≈1,426 after amendments, cap 1,500); S2b–S2e outlined, all of S2 ≈5,300 against the S1 plan's 2,000–2,600; judge Agent `sonnet` PASS 78, B1 blocking (a weakenable `ensures`) reproduced and amended (E1–E6) [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a now has an executable S2a plan: the signed onboarding-action envelope, its own proof judge, and the `onboardingActionRefusal` law in `onboarding.ail`. This is the step that lets the browser propose a profile under a passkey without reusing the mint or allowance judges. The store, migration and routes (S2b–S2e) are sized but not yet planned.
+
+**Pick:** row 269 Phase 2a S2 plan, which was 527's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET. None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid, 134 rows.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #845 had 0 allowlisted comments of 49. Both watermarks are absent, so the whole issue was read.
+  - Step 6a: 0 crash notices; 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–527).
+  - `mission-world` inbox: 0 unread.
+  - No rotation due (#845 opened Monday 2026-12-07; today is Sunday).
+- **Gate 1:** local dev was 5 behind origin (527's merges); fast-forwarded to `c23225ea` (untracked files only in the main checkout).
+  - No open PRs.
+  - Dev CI on `c23225ea`: 4 checks, all success.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 87 commits behind its origin) differed from origin on `resources/gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md` (model names and fleet D-FLEET-54's re-screen sentence). The pin copy matched origin on every file. This iteration followed the origin/pin version.
+- **Already-landed check:** no `*-s2-sprint-plan.md` for this design on origin/dev; `git log origin/dev --grep=S2` showed only row 273 and record commits.
+- **Orphan traces:** none. Every mission slot held 527's landed work.
+
+**Routing evidence:** base=`c23225ea23abe41b773727b18054292c92cb3cf5`@2026-12-13T14:10:21Z (Gate 1). The Gate 3 snap was identical, so there was no drift. Gate 3b target: this iteration's own merge (below).
+- **Resolver (driver env):** `derive-planner-lane.sh` → `opus fail-closed:env-pin` (planner `agent-tool opus`; codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `agent-tool sonnet`. The generator was the Opus planner, so a Sonnet judge is independent of it. No designer (the design is r2, quorum-reviewed at 521) and no executor this fire.
+- **Planner:** Agent `opus` (`general-purpose`), foreground, slot `plan-1` on `plan/world-iter528-row269-s2` at `c23225ea`. 3,125 s, 175 tool uses, 184,191 tokens. `PLAN_STATUS: FINAL`, commit `1a203e28`, only the two plan files changed, JSON well-formed (`jq -e`).
+- **Evaluator:** Agent `sonnet` (`general-purpose`), foreground, its own slot `judge-1` at `1a203e28`. 635 s, 42 tool uses, 154,576 tokens. It returned its whole report in its final message (the harness blocks subagent report files). It left its worktree clean at `1a203e28`.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · planner Agent `opus` 184,191 · evaluator Agent `sonnet` 154,576.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** the planner ran on the lane the resolver named (`agent-tool opus`) through the Agent tool. The evaluator ran through the Agent tool on its resolved lane (`sonnet`), in its own slot. Generator `claude-opus-5-5`, judge `claude-sonnet-5-5`: different models from the same vendor. No role failed to spawn.
+
+**What landed (PR #992; commits `1a203e28` plan, `99b05c65` judge r1 amendments; docs only):**
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2-sprint-plan.md` and `sprint_w-ui-profile-propose-and-presets-s2.json`.
+- **The cut.** The design's own rule decides it: "cut after codec+proof if S2 exceeds one V4 sprint budget".
+  - S2a covers codec, proof and law: S2a1 211 · S2a2 150 · S2a3 166 · S2a4 218 · S2a5 162 · S2a6 206 · S2a7 180 · S2a8 90. The per-checkpoint cap is 250 and the sprint cap is 1,500.
+  - S2b covers the store and the migration to version 14 (~1,230), S2c confirmation, claim and judge (~1,030), S2d the draft and read routes (~860), and S2e the confirm route (~820). These figures are extrapolated from the S2a trial, and each sub-sprint gets its own planner run.
+- **Planner trial** (scratch, `~/.ailang/state/world-iter528/plan-scratch/`):
+  - 1,350 lines (+1,346/−4), patch sha256 `0bebf7d4…8541`.
+  - Pinned rc.5 on the sketch: `check` clean, `verify` 3/3, `test` 56/56, `ai-check` rc 0. The Leg 2j sentinel goes red when the last row is deleted (52/53), and the control is green.
+  - Mutants: 78 run, 75 killed. The survivors are N0 and N1 (null controls) and D5 (equivalent; D5+D6 together are killed).
+  - Runner legs on the trial: all green, including `verify_ail` (53 onboarding names), the whole `host/verifygate` package (255 s) and V4 parity (20 and 34 PASS).
+  - Whole `go test ./...`: rc 1, from two packages S2a does not touch (`host/surfacepage TestDecidePageScript`, `scripts/marketingcheck …/shell-hup`). Both pass when re-run alone on the trial and on base, so they are load flakes.
+  - Runner `outside-s2.sh`, sha256 `738a7ded…d8e5`.
+- **Premises the planner found false:**
+  - the S1 plan's 2,000–2,600 estimate for S2 (codec+proof alone measured 1,350, and all of S2 extrapolates to about 5,300);
+  - the design's route site `daemon.go:1313–1314` (the allowance block; the V4 family registers through `operatorRoutes` at `:1334`);
+  - `host/lawratchet` counts a function as covered when its name appears in a drift-test comment (demonstrated; the plan uses written exemptions instead; recorded for row 307);
+  - CLAUDE.md's v0.64.1 pin (the gate binary is rc.5).
+
+**Judge r1 (Agent `sonnet`): PASS 78.** The breakdown was fidelity 17/20, premises 14/15, mutation and witnesses 11/20, sizing 13/15, census/CI 14/15 and runner/contracts 9/15.
+- It re-measured 17 premise rows and all matched, including `credentialsSchemaVersion` 13 (`credentials.go:61`), the cap of 16 (`operator_actions.go:206`), the `usePasskey` callers (none in `allowances.go`), the route table, the verifygate pins and the ten V4 analogue commit sizes.
+- It applied the trial and confirmed every gate green: verifygate 198 s, `verify_ail.sh` 53 names, the Leg 2j sentinel. 12 of the 17 plan mutants it re-ran were killed as claimed, and N0 and D5 survived as planned.
+- **B1 (blocking):** the law's `ensures` can be weakened unnoticed. With `|| true` appended to any of five conjuncts (T1–T5), `verify` still reports VERIFIED, 56/56 tests pass, and the ensures-names probe passes.
+- **Non-blocking findings:**
+  - N0: ten adjacent precedence orders are unwitnessed. The plan said 8 multi-fault rows; there are 7.
+  - N1: three witness gaps — destination `/`, an untagged toolchain that sorts above its predecessor, and a decode at exactly 131,072 bytes.
+  - N2: two prose errors (the control-character claim, "both rand packages").
+  - N3: the runner's named legs assert only the top-level `TestOnboardingProof`.
+  - N4: duplicated Git/agent regexes with no drift test.
+  - N5: the stale CLAUDE.md pin.
+- **Controller reproduction of B1** (own scratch copy, `~/.ailang/state/world-iter528/ctl-scratch/T`, run from `design_docs/` with pinned rc.5): the control read `3 exported functions: 3 verified`. With the schema conjunct rewritten to `(schemaOk || result == "schema" || true)`, the reading was unchanged, and `TestOnboardingDerivationLaws` was `ok`. The file was restored (`cmp`).
+- **Amendments E1–E6** (commit `99b05c65`, using the judge's proposed text):
+  - **E1:** S2a1 splits into S2a1a (211) and S2a1b (~30), landing as two commits in one PR and one merge. S2a1b adds an ensures golden (sha256, no standalone `true` token, exactly 6 conjuncts) and the ten adjacent-pair precedence rows. `minRows` and Leg 2j rows go to 38, and the exact names to 63.
+  - **E2:** S2a4 is cut up front into S2a4a and S2a4b, with the three N1 rows. The judge confirmed in its `T3` tree that each row kills its mutant.
+  - **E3:** the runner's named legs also assert the family subtests due at each checkpoint.
+  - **E4:** a control-character refusal (preferred) or narrowed prose; `pure-approval` also greps `math/rand/v2` and `context.`.
+  - **E5:** the estimate goes to ≈1,426 and the cap stays 1,500.
+  - **E6:** N4 goes to row 307 and N5 to the fleet.
+- **No r2 round.** The amendments transcribe the judge's own proposed rows and probe, and it measured the N1 rows killing their mutants. The controller's only original content is the S2a1b ≤60-line stop rule and the E5 arithmetic.
+
+**Gate 3b:** PR #992 CI on head `99b05c65`: attempts 1 and 2 were 3/4, red only in the race job on row 266's `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (instances 20 and 21; same message shape; the two DATA RACE blocks were the gate's own `racecontrol`). The PR changes no code (`git diff --stat c23225ea 99b05c65 -- . ':!design_docs'` empty), and `c23225ea` was 4/4 on dev. Controller negative control: `go test -race -count=8` of that test at `1a203e28` passed 8 of 8. Attempt 3 (run 49126815268) was **4/4**, using a run-level poller with a fresh verdict path per attempt. Then: `MERGEABLE CLEAN` on that head with base `c23225ea` (dev unmoved); merged with `--match-head-commit` → `23cf82e2acea5279fa8af729f20e7d09c0458a37`; merge tree byte-identical to the head (empty diff). Closing-keyword scan of the body and commits: 0 hits. Secret scan of the PR body: `verdict=clean hits=0 control=ok`.
+
+**Dev CI on `23cf82e2`:** run 49133034008 confirmed to exist for the merge SHA before polling; **4/4 at attempt 1** → **LANDED**.
+
+**Ruled out:**
+- **Asking the planner to trial all of S2.** At ≈5,300 lines that is four planner fires of trial work. The design's cut rule already says to stop at codec+proof, and S2b–S2e get their own plans from measured S2a velocity.
+- **A second judge round on the amendments.** They are the judge's own rows. For B1, the controller's reproduction plus a golden-hash probe kills any `ensures` edit by construction.
+- **Fixing the `host/lawratchet` comment-satisfiable coverage here.** It is a gate-hygiene defect outside S2's scope, so it goes to row 307.
+
+**Frictions:**
+1. **The S2 size estimate was off by about 2×** (2,000–2,600 → ≈5,300). This is the fourth plan in a row whose slices measured well above their estimate, and the cause is the same: witness rows. Measuring the first sub-sprint's trial before outlining the rest is what caught it this time.
+2. **The planner's own `pure-approval` control was false at first** (neither control file imports `"os"`). It caught this with a sentinel. Rule 3a aimed at a new leg.
+3. **A Z3-verified `ensures` can be weakened with `|| true` and still verify** — by construction, since a weaker contract is still a true contract. A names-present probe does not pin the contract. Any future law in this repo needs a golden, not just a names check. One instance; no rule change.
+
+**Process fix:** none. E1–E6 bind the S2a plan.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (526 S1d, 527 S1e, 528 S2 plan) moved no UNMET clause, because none is UNMET. Not drift. **Harness share:** 0/20 (window 509–528; the attended-only rule holds).
+
+**Next:** row 269 Phase 2a **S2a1a + S2a1b executor run**: the law floor plus E1's ensures golden and ten precedence rows, as two commits in one PR (≈241 lines). Re-pin `outside-s2.sh` with E3's family assertions first.
+- Row 273 S2h waits on **D-WORLD-148**.
+- Then S2a2–S2a8, then plan S2b.
+- Row 151 waits on D-WORLD-146.
+- Hygiene rows 307 (+ lawratchet comment coverage, N4), 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.

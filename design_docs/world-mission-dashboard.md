@@ -1,30 +1,31 @@
-# World mission dashboard — iteration 548 (2026-12-17)
+# World mission dashboard — iteration 549 (2026-12-17)
 
-- **This fire: row 269 S2b′ · S2b7c landed** (PR #1063, merge `bd0a10f2`). It is test-only.
-  - `TestOnboardingCapacity/onboarding` pins A5, the shared 16-slot pending budget from the onboarding writer:
-    - 15 V4 + 1 onboarding refuse onboarding #17;
-    - at 14 + 1 a V4 and an onboarding writer compete for slot 16 (both orders and raced): one admission, one typed capacity refusal, 16 pending;
-    - a V4 row due at exactly its expiry frees its slot and is left unswept; claimed rows in either table release a slot.
-  - `/operator/C5` and `/C6` pin E7 from the V4 side; `/admit/A2/max-clock` pins E9's overflow boundary.
-  - 221 of 250 lines against a plan of about 97 (every witness present). **S2b′ stands at 709 of 1,000.** No production change.
-- **Judge:** Sonnet via the Agent tool, a different vendor from the codex generator. **PASS 90**, 0 blocking.
-  - It re-ran all six plan-named mutants; all ten of its own were killed.
-  - The controller reproduced the A5 V4-expiry kill.
-- **Amendment E11:** S2b″ opens at the S2b8a fire (the remainder passes 1,000 even at plan). S2b8a re-plans before routing and moves whole F-rows, F5 first. Raced rows are budgeted at ≈2.3×.
-- **CI:** PR #1063 4/4 green at attempt 2. Attempt 1 hit two flakes in untouched packages (`host/capsule` `TestBlockedChildOverflowKill`, row 254's marketing `shell-hup`). Dev on the merge: 4/4 green at attempt 2 (run 50087708463; attempt 1 hit row 247's FakeChrome deadline flake on an identical tree). Local full `./...` rc 0 in 844 s (52 packages).
-- **Flakes logged (D-WORLD-109):** the two above, plus 547's record-PR srt probe `arm6 --noproxy` "Failed to create bridge sockets". Each is a first or early instance, so none is a row yet.
+- **This fire: row 269 S2b′ · S2b8a1 landed** (PR #1065, merge `b7ec3cc1`). **S2b′ closes at 928 of 1,000.**
+  - Planner re-plan **E12** split the freeze along the validation seam:
+    - S2b8a1 (validation, F2/F3) closed S2b′;
+    - S2b8a2 (the exported CAS `FreezeOnboardingDraft`, F1/F4/R1 writes), S2b8a3 (F5) and S2b8b (F6) form **S2b″** (≈513 of 1,000).
+  - S2b8a1 adds package-private `decodeOnboardingFreeze` and `matchOnboardingFreeze`:
+    - decode is strict; the file must be 1–65,536 bytes, end in LF and match the artifact's SHA-256, and each failure is a distinct typed refusal;
+    - identity and staleness go through the bound refusal law.
+  - 219 of 250 lines (plan 210). No SQL, no export, no production caller yet.
+- **Judge:** Sonnet via the Agent tool, a different vendor from the codex planner and executor. **PASS 92**, 0 blocking.
+  - It re-ran all 21 plan-named mutants. Of its own, 7 were killed and 2 were equivalent; one survivor (decode order) was reproduced by the controller.
+  - → **Amendment E13:** S2b8a3 adds a bad-envelope + bad-file witness (`F3/order`).
+- **CI:** PR #1065 4/4 green at attempt 1. Dev on the merge: 4/4 green at attempt 2 (run 50129905861; attempt 1's race gate hit row 299's teardown flake in untouched `host/daemon`).
+- **Host load:** an unrelated Godot job (~1,400% CPU, load 65–118) made the local `daemon`/`cmdworldd` legs time out; the base timed out the same way. PR CI's full suite was the gate.
+- **Flakes logged (D-WORLD-109):** row 299's `TestDaemonBindsExecLongAndShutsItDown/shutdown` (`Status:abandoned`) on the dev merge's race gate; the row is already filed.
 - **DECISIONS FOR MARK:** none open.
 - **Attended, yours:**
   - upgrade the worldd service to a build at or after `55aa026c` (#1023), for row 322;
   - row 310 approval (unblocks 311–318);
   - rows 273 S1/S2 live, the row 291 D2, the credentials v12 one-way upgrade, row 290 PLE follow-ups, row 145, row 150 A1;
-  - ranking row 259 (`host/broker` seed-restart flake, six dev reds since iteration 540).
+  - ranking row 259 (`host/broker` seed-restart flake).
 - **Next loop work (P1 of the holiday reorder):**
-  1. Row 269 S2b′ · S2b8a, re-planned per E11(b); S2b′ closes at its green run.
-  2. Then S2b″: the remaining F-rows and S2b8b (F6, E3(a)).
+  1. Row 269 S2b″ · S2b8a2: the exported freeze CAS with F1, F4 and the R1 writes (221 planned; re-measure first).
+  2. Then S2b8a3 (F5 + E13's `F3/order`) and S2b8b (F6, E3(a)).
   3. Then row 273 S2h, row 308 (#996 first) and row 300.
   4. Then P2: rows 320, 321, 317, 296, 322. P3 includes row 294 → 323 M2.
 - **Bar:** 1.0 clauses 1–7 MET. Release `v1.0.0-rc.1`; v1.0.0 waits on rows 150/151 (D-WORLD-81).
-- **Routing this fire:** executor codex `gpt-6.2-sol` (107 k tokens); judge Agent `sonnet` (71 k tokens). No designer or planner was due. $0 metered. Nothing over ration.
-- **Housekeeping:** keep-markers are on `world-iter547` (lapses) and `world-iter548`. The mission Go cache is never cleaned automatically.
+- **Routing this fire:** planner codex `gpt-6.3-astra` (168 k tokens); executor codex `gpt-6.2-sol` (137 k); judge Agent `sonnet` (61 k). $0 metered. Nothing over ration.
+- **Housekeeping:** keep-markers are on `world-iter548` (lapses) and `world-iter549`. The mission Go cache is never cleaned automatically.
 - **Bookkeeping thread:** #1002 (week of 2026-12-14).
