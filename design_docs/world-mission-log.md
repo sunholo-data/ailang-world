@@ -1950,3 +1950,99 @@ The base `07ce4879` is the negative control. `named-s2b2-store` was rc 3 with `T
 - Then S2b7b (A4–A6 with E7's C5/C6) → S2b8a (F1–F5) → S2b8b (F6, E3(a)).
 - Copy `world-iter545/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward, re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`), add `named-s2b7a`, and extend `build-pair` to `RequestOnboardingDraft`.
 - Keep-marker: `world-iter545` (runner).
+
+## 546 — 2026-12-17 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b7a LANDED (PR #1056): `RequestOnboardingDraft`, the first production INSERT site, with A1–A3 and E8's read-back, 250 of 250; judge Agent `sonnet` r1 PASS 91, 0 blocking; amendment E9 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a sub-sprint S2b′ has its first checkpoint (250 of 1,000). A credentials writer can now queue an inert onboarding draft for either kind, and a lost-response retry gets the original row back, even at capacity or after expiry. Nothing in production calls the onboarding API yet; that starts at S2d.
+
+**Pick.** Row 269 S2b′ · S2b7a. It was 545's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --check`: 134 rows valid; `grep -c '| OPEN |'` 0 beside 134 RESOLVED).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new.
+  - Step 6a: rc 0, 0 crash notices in window, 0 transcript notices since the watermark. The #845 watermark file is still absent, so the read is single-watermark (DEGRADED, as at 543–545).
+  - Inbox: no unread message addressed to `mission-world` needing action (the newest unread controlplane items are this mission's own 545 report and fleet 202).
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files.
+  - Not a rotation week.
+- **Gate 1:**
+  - Local dev was 5 behind origin (545's merges); fast-forwarded. origin/dev = local dev = `f07c7c78` (545's record merge, #1054).
+  - Dev CI on `f07c7c78` is green: 4/4 check-runs.
+  - Open PRs from the account: #1028 and #1027, attended website branches. Neither touches `host/store`.
+- **Orphan traces:** none. No `world-iter546` state existed before this fire; the `exec-1` slot held 545's merged branch.
+- **Re-measure before routing (E6/E8(b)):** S2b5 and S2b6 merges measure 213 (53/160) and 250 (88/162). S2b6 ran 1.11× its E6 figure. S2b7a planned ≈220 (104 + 116) would project to ≈245, inside the 250 cap with the 225 stop rule as the guard, so it was routed as planned.
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `f07c7c78f14a59dc6df38abbb12c57b19940c2cc`@2026-12-17T07:45:26Z, unchanged at the exec, base and judge slot acquires.
+  - Gate 3b targets: PR head `9f0688bd019e91bed135de35c2685d83e1c1dd4a`, then merge `faf331b6790b921e40f7edd6110f21e2f4a95a38`.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`, evaluator `agent-tool sonnet declared:alias-pin`. `MISSION_OVER_RATION` is empty. No designer or planner was due: design r2, the S2b plan and E6 have landed.
+- **Executor:** codex `gpt-6.2-sol` through `mission_scoped_run.sh codex-role`, `--sandbox workspace-write`, from the exec slot. Probe rc 0 (`ok`). One run, rc 0 in 606 s, `STATUS: DONE`, 126,179 tokens. Directive: `world-iter546/exec-scratch/directive-run1.md`.
+- **Evaluator:** the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground). The prompt started with `MISSION-ROLE: evaluator`. It ran in its own slot `judge-1` at `34fc295e`, with directive `world-iter546/judge-scratch/directive-r1.md`: 937 s, 12 tool uses, 73,808 tokens.
+- **Token use:** controller `claude-opus-5-5`: tok not reported. Executor `codex:gpt-6.2-sol`: 126,179. Evaluator Agent `sonnet`: 73,808.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** The executor resolved to a codex pin and ran through the codex recipe, as the routing table says. The evaluator resolved to `agent-tool sonnet` and was spawned with the Agent tool; OpenAI generated and Anthropic `claude-sonnet-5-5` judged, in a fresh context and its own worktree. No role failed to spawn; no designer or planner was due.
+
+**What landed (PR #1056; commits `34fc295e` code, `9f0688bd` plan E9):**
+- **S2b7a code (executor), 250 of 250 (+250/−0, two modified files):**
+  - `host/store/onboarding_actions.go` +93: store-local grammars `onboardingActionID` (`^oa-[0-9a-f]{32}$`) and `onboardingBasename` (`^[a-z0-9][a-z0-9.-]{0,254}$`, kind-independent per E6); `OnboardingRequest{ID, OperationID, Kind, Store, DestinationID, Target, Input}`; `RequestOnboardingDraft(ctx, r, now)`: `onboardingAccess` first; one ten-term invalidity disjunction → `ErrOperatorInput` before `BeginTx`; the digest framed as len32BE(kind)‖kind‖len32BE(basename)‖basename‖len32BE(input)‖input; then one transaction: `sweepOnboardingActions` (its first production caller), the retry lookup `WHERE operation_id = ?` (`seen`, `same`), and only on a miss `onboardingQueueFacts(…, r.ID, "")` plus one active-target EXISTS; `onboardingQueueDecision(seen, same, idBusy || targetBusy, pending)`: `link` returns the stored row, `conflict`/`capacity` their typed errors, `admit` inserts `draft`, generation 1, `expires_at = now + 600`, decimal dev/ino, every review/proof/owner/terminal column NULL, `default:` fails closed.
+  - `host/store/onboarding_actions_test.go` +157: `TestOnboardingQueue/admit` (no-deadline and v13 write refusals; A1 per kind read back through `ReadOnboardingAction` with `Input` byte-exact and `InputDigest` equal to the test's own framing; seven typed A1 refusals; five A2 refusals and the 131072-byte success) and `/retry` (lost response, at the shared cap of 16 with a fresh operation refused for capacity, at expiry, and a changed byte, kind or basename each conflicting). `/read` and `/expiry` byte-for-byte unchanged.
+  - E6 + E8(a) planned ≈220 (104 production, ≈116 test). Production landed at 93 (0.89×) and tests at 157 (1.35×). Every witness is in place, so the 225 stop rule (which binds only while witnesses remain) did not apply.
+
+**Executor gates (in the sandbox; claims):** the S2b7a fence rc 0; whole store, approval and lawratchet rc 0; race rc 0; 22 of 22 mutants killed (R1w ×2, A1 ×5, `o_swapcols`, A2 ×6, A3 ×4, both root-census probes, and its own `own-generation` and `own-link`), plus the caller scan, its injected probe and the rename/build pair.
+
+**Controller legs (outside the sandbox, at `34fc295e`; `./...` at `9f0688bd`).**
+- **Runner.** `world-iter546/run-scratch/outside-s2.sh`, re-pinned to `f07c7c78` (`OLDER_SHA` kept at the v13 `ffb2a018`). It gains `named-s2b7a` (the named-s2b6 set plus the `/admit` and `/retry` families). `build-pair` now renames and injects both `ReadOnboardingAction` and `RequestOnboardingDraft`, and `no-onboarding-caller` requires each declared at most once.
+- **Every commit-fence leg rc 0:**
+  - `named-s2b7a`: store 272 PASS; families rc 0; sketch 186.
+  - `named-s2a8`, `v4-parity`, `v4-parity-store`, `context-roots`, `race` (249 PASS, no data race), `build`, `build-pair`.
+  - Static: fmt, vet, vet-linux, compile, pure-approval, no-mint-judge, no-exec-site, no-onboarding-caller (1 declaration each, 0 uses).
+  - semantic-share, lawratchet.
+  - Whole packages: approval, store, authority, daemon (429 s), cmdworldd (562 s), verifygate (276 s, load 11).
+  - ripple (5 legs), older-reader, broker-guard (41 PASS), boundary, verify_ail (49 s).
+- **Full `./...` (`all`) at `9f0688bd`: rc 1 in 908 s at load 26, two reds outside `host/store`:**
+  - `host/surfacepage` `TestDecidePageScript` ("node harness decide", `'loading' !== 'ready'`): green alone on candidate and on base. It is a known load flake (iterations 528 and 543 recorded it).
+  - `host/verifygate` `TestMissionConfigDefaultFlowIntegration` (`mission_config_gate_test.go:286` "default-flow fixture timed out"): red alone on BOTH candidate and base at load 34, with the identical line. Row 289's load flake. The whole `verifygate` leg passed on the candidate at load 11.
+- **Base negative controls (base slot at `f07c7c78`):** `named-s2b7a` families rc 3 with only `TestOnboardingQueue/admit` and `/retry` absent (store 247 PASS); `build-pair` rc 3 with `RequestOnboardingDraft declaring files=0`; `no-onboarding-caller` rc 0 (0 declarations).
+
+**Judge r1 (Agent `sonnet`): PASS 91, 0 blocking** (fidelity 23, gates 20, mutation 22, size 11, safety 15).
+- It re-ran every plan-named R1w/A1/A2/A3 edit and E8(a)'s scanner swap, each killed on its named child. Several A1/A2 kills come from a raw CHECK or NOT NULL error leaking where `ErrOperatorInput` is required. That still witnesses the typed refusal, since the guards sit ahead of `BeginTx` and the raw count is checked.
+- Its own mutants: eight killed (`o_devino`, `o_exp601`, `o_gen2`, `o_sweepnow`, `o_nocommit`, `o_hashlen`, `o_fmtdev`, `o_linkblank`). `o_capfirst` is equivalent, `o_default` unreachable (E7(b)), and `o_idbusy`/`o_terminal` are deferred to A4. It reported gaps `o_ovfeq` and the per-column active-key mutants `o_tgtstore`, `o_tgtdev`, `o_tgtino`, `o_tgtbase`.
+- Size: 250 measured. It projected S2b7b ≈246 and S2b8a ≈258 at the observed overrun, and suggested moving F5 to S2b8b.
+
+**Controller reproduction** (disposable copy of `34fc295e`, `-run '^TestOnboardingQueue$' ./host/store`, control rc 0 before and after, restore byte-identical):
+- `o_ovfeq`, `o_tgtdev`, `o_tgtbase`, `o_terminal` and `o_idbusy` survive with rc 0.
+- `o_tgtino` (as `AND (1 OR dest_ino = ?) AND`) is KILLED on `/retry/capacity` (`onboarding_actions_test.go:300`). A3's fresh capacity request differs from the live draft only in its inode.
+
+**Amendment E9** (in the plan; binds S2b′ · S2b7b):
+- (a) A2 admits at `now = math.MaxInt64-600`; kills `o_ovfeq`.
+- (b) A4 adds two admitting rows, a distinct operation whose target differs only in `dest_dev`, then only in `basename`; kills `o_tgtdev` and `o_tgtbase`. `o_tgtstore` is equivalent while the input guard pins `store` to the lock path. A4's existing edits own `o_idbusy` and `o_terminal`.
+- (c) S2b7b projects ≈250–255 against the 250 cap (E6 192 + E7 22 + E9 ≈10, at the measured 1.11–1.14×). Its fire re-measures and splits whole rows: S2b7b = A4 + E9(b) + A6; new S2b7c = A5 + E7's C5/C6 + E9(a). S2b8a likewise moves F5 to S2b8b if still above 225. S2b′ ≈920 of 1,000.
+- (d) No witness is owed for `o_capfirst`, `o_default` or `o_tgtstore`.
+
+**Gate 3b:**
+- PR #1056 head `9f0688bd`: 4/4 green at attempt 1 (run 50012418110).
+- Merge `faf331b6790b921e40f7edd6110f21e2f4a95a38` on dev.
+- Dev CI on the merge: run 50016215860. Attempts 1 and 2 were red on one job, `go host build + test gate` (jobs 154177887066 and 154187875513), each on row 259's `TestSeedRestartIgnoresASurvivingOldCopy/survivor` at `exec_seed_test.go:656`. The merge tree `de0c03d0` is byte-identical to the PR head's, and the diff has 0 `host/broker` lines. A second `rerun --failed` gave attempt 3 4/4 green (host job 154196739522). Only that observed green makes this LANDED. The attended successor `9605cb0e` was also 4/4 green at attempt 1 (run 50016755251).
+
+**Flakes recorded:**
+- Row 259 (`TestSeedRestartIgnoresASurvivingOldCopy/survivor`), three times on dev: merge `faf331b6` attempts 1 and 2 (host leg), then attended merge `7d641ee8` attempt 1 (race leg). Neither diff touches `host/broker`. This is the first time a re-run of this flake did not go green. The row now has six recorded reds since iteration 540; recorded for Mark's ranking, no reorder.
+- `host/surfacepage` `TestDecidePageScript`: local `./...` at load 26 (green alone on both trees).
+- Row 289 (`TestMissionConfigDefaultFlowIntegration`): local `./...` at load 26 and alone at load 34 on both candidate and base.
+
+**Ruled out:**
+- That either local `./...` red came from this diff: both are outside `host/store`. `TestDecidePageScript` passes alone on candidate and base. Row 289's test fails identically on base.
+- The judge's `o_tgtino` gap: killed in the controller's form on `/retry/capacity`, so no E9 row is owed for the inode column.
+- That `o_idbusy` was killed: the controller's first run read rc 1 with 0 FAIL lines. That was the controller's instrument, not a kill: an escaped `\&\&` broke compilation. Re-run with the literal text, it survives, as the judge said.
+
+**Retro:**
+- **One failed re-run is not a red verdict.** Row 259 failed attempts 1 and 2 on the same merge. Two checks kept it a flake rather than a revert: the tree was byte-identical to a 4/4-green PR head, and the diff touched no `host/broker` line. Attempt 3 went 4/4. The poll followed `actions/runs/<id>` pinned to the attempt number, not `check-runs`, which a re-run empties.
+- **A judge's survivor list is a claim in both directions.** It under-stated nothing this time but over-stated one survivor (`o_tgtino`), which a single re-run caught. Writing the amendment before reproducing every cited mutant would have bound a needless row to S2b7b.
+- **Watch your own mutation instrument.** rc 1 with zero FAIL lines is a compile error, never a kill; the controller nearly banked one. Rule 3d's negative control applies to the mutation harness too.
+- **The 250 cap is now binding every checkpoint.** S2b6 and S2b7a both landed at 250 with every witness present, and tests run 1.15–1.35× the plan. E9(c) pre-commits the S2b7b/S2b8a splits rather than discovering them mid-run.
+
+**Next:** row 269 S2b′ · S2b7b, re-measured and split per E9(c): S2b7b = A4 (+ E9(b)) + A6, ≈130 of 250.
+- Then S2b7c (A5 + E7's C5/C6 + E9(a)) → S2b8a (F1–F5; F5 to S2b8b if over 225) → S2b8b (F6, E3(a)).
+- Copy `world-iter546/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward, re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`), add `named-s2b7b`.
+- Keep-marker: `world-iter546` (runner).
