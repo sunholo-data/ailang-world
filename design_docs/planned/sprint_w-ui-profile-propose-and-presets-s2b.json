@@ -42,7 +42,7 @@
   "estimated_changed_lines": 1348,
   "cap_changed_lines": 1400,
   "checkpoint_cap_changed_lines": 250,
-  "over_cap_rule": "Stop and re-split above 250 incremental or the current sub-sprint cap (1400 in S2b, 1000 in S2b′). Check both summed increments and base diff. Stop at a green boundary at 225 before the last witness. Never trim tests.",
+  "over_cap_rule": "Stop and re-split above 250 incremental or the current sub-sprint cap (1400 in S2b, 1000 each in S2b′ and S2b″). Check both summed increments and base diff. Stop at a green boundary at 225 before the last witness. Never trim tests.",
   "milestones": [
     {
       "id": "S2b1",
@@ -653,10 +653,10 @@
       }
     },
     {
-      "id": "S2b8a",
-      "title": "Freeze CAS and immutable review",
-      "estimated_increment": 224,
-      "estimated_cumulative": 1995,
+      "id": "S2b8a1",
+      "title": "Private file, envelope and draft identity checks (F2, F3)",
+      "estimated_increment": 210,
+      "estimated_cumulative": 2314,
       "cap": 250,
       "changed_files": [
         "host/store/onboarding_freeze.go",
@@ -664,11 +664,11 @@
       ],
       "file_budgets": {
         "host/store/onboarding_freeze.go": {
-          "added": 92,
+          "added": 55,
           "deleted": 0
         },
         "host/store/onboarding_freeze_test.go": {
-          "added": 132,
+          "added": 155,
           "deleted": 0
         }
       },
@@ -693,31 +693,57 @@
         "TestOnboardingQueue/expiry",
         "TestOnboardingQueue/admit",
         "TestOnboardingQueue/retry",
-        "TestOnboardingCapacity/onboarding"
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps",
+        "TestOnboardingCapacity/onboarding",
+        "TestOnboardingCapacity/operator/C5",
+        "TestOnboardingCapacity/operator/C6",
+        "TestOnboardingQueue/admit/A2/max-clock",
+        "TestOnboardingFreeze/F2",
+        "TestOnboardingFreeze/F2/max",
+        "TestOnboardingFreeze/F2/empty",
+        "TestOnboardingFreeze/F2/over",
+        "TestOnboardingFreeze/F2/tag",
+        "TestOnboardingFreeze/F2/lf",
+        "TestOnboardingFreeze/F3",
+        "TestOnboardingFreeze/F3/profile-propose",
+        "TestOnboardingFreeze/F3/preset-create",
+        "TestOnboardingFreeze/F3/trailing",
+        "TestOnboardingFreeze/F3/shape",
+        "TestOnboardingFreeze/F3/id",
+        "TestOnboardingFreeze/F3/kind",
+        "TestOnboardingFreeze/F3/store",
+        "TestOnboardingFreeze/F3/device",
+        "TestOnboardingFreeze/F3/inode",
+        "TestOnboardingFreeze/F3/target",
+        "TestOnboardingFreeze/F3/stale",
+        "TestOnboardingFreeze/F3/identity-stale"
       ],
       "modified_existing_tests": [],
       "mutants": [
-        "F1",
         "F2",
-        "F3",
-        "F4",
-        "F5"
+        "F3"
       ],
       "executor_fence": "gofmt -l host/store/onboarding_freeze.go host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8a named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race"
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8a1 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller build-pair verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
     },
     {
-      "id": "S2b8b",
-      "title": "Exact SQL writers and transition abort",
-      "estimated_increment": 142,
-      "estimated_cumulative": 2137,
+      "id": "S2b8a2",
+      "title": "FreezeOnboardingDraft and keyed CAS (F1, F4, R1 write controls)",
+      "estimated_increment": 221,
+      "estimated_cumulative": 2535,
       "cap": 250,
       "changed_files": [
-        "host/store/onboarding_transition_drift_test.go"
+        "host/store/onboarding_freeze.go",
+        "host/store/onboarding_freeze_test.go"
       ],
       "file_budgets": {
-        "host/store/onboarding_transition_drift_test.go": {
-          "added": 142,
+        "host/store/onboarding_freeze.go": {
+          "added": 63,
+          "deleted": 0
+        },
+        "host/store/onboarding_freeze_test.go": {
+          "added": 158,
           "deleted": 0
         }
       },
@@ -740,7 +766,236 @@
         "TestOnboardingQueue/expiry",
         "TestOnboardingQueue/admit",
         "TestOnboardingQueue/retry",
-        "TestOnboardingCapacity/onboarding"
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps",
+        "TestOnboardingCapacity/onboarding",
+        "TestOnboardingCapacity/operator/C5",
+        "TestOnboardingCapacity/operator/C6",
+        "TestOnboardingQueue/admit/A2/max-clock",
+        "TestOnboardingFreeze/F2",
+        "TestOnboardingFreeze/F2/max",
+        "TestOnboardingFreeze/F2/empty",
+        "TestOnboardingFreeze/F2/over",
+        "TestOnboardingFreeze/F2/tag",
+        "TestOnboardingFreeze/F2/lf",
+        "TestOnboardingFreeze/F3",
+        "TestOnboardingFreeze/F3/profile-propose",
+        "TestOnboardingFreeze/F3/preset-create",
+        "TestOnboardingFreeze/F3/trailing",
+        "TestOnboardingFreeze/F3/shape",
+        "TestOnboardingFreeze/F3/id",
+        "TestOnboardingFreeze/F3/kind",
+        "TestOnboardingFreeze/F3/store",
+        "TestOnboardingFreeze/F3/device",
+        "TestOnboardingFreeze/F3/inode",
+        "TestOnboardingFreeze/F3/target",
+        "TestOnboardingFreeze/F3/stale",
+        "TestOnboardingFreeze/F3/identity-stale",
+        "TestOnboardingFreeze/F1",
+        "TestOnboardingFreeze/F1/profile-propose",
+        "TestOnboardingFreeze/F1/preset-create",
+        "TestOnboardingFreeze/F4",
+        "TestOnboardingFreeze/F4/generation",
+        "TestOnboardingFreeze/F4/digest",
+        "TestOnboardingFreeze/F4/second",
+        "TestOnboardingFreeze/F4/cancelled",
+        "TestOnboardingFreeze/F4/expiry",
+        "TestOnboardingFreeze/F4/swept",
+        "TestOnboardingFreeze/F4/early",
+        "TestOnboardingFreeze/F4/last",
+        "TestOnboardingFreeze/F4/key",
+        "TestOnboardingFreeze/R1",
+        "TestOnboardingFreeze/R1/no-deadline",
+        "TestOnboardingFreeze/R1/v13",
+        "TestOnboardingFreeze/R1/missing",
+        "TestOnboardingFreeze/R1/read-only",
+        "TestOnboardingFreeze/R1/foreign"
+      ],
+      "modified_existing_tests": [
+        "TestOnboardingFreeze"
+      ],
+      "mutants": [
+        "F1",
+        "F4",
+        "R1w"
+      ],
+      "executor_fence": "gofmt -l host/store/onboarding_freeze.go host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8a2 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller build-pair race"
+    },
+    {
+      "id": "S2b8a3",
+      "title": "Freeze race and ignored update (F5)",
+      "estimated_increment": 85,
+      "estimated_cumulative": 2620,
+      "cap": 250,
+      "changed_files": [
+        "host/store/onboarding_freeze_test.go"
+      ],
+      "file_budgets": {
+        "host/store/onboarding_freeze_test.go": {
+          "added": 85,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent",
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
+        "TestOnboardingQueue/read",
+        "TestOnboardingQueue/expiry",
+        "TestOnboardingQueue/admit",
+        "TestOnboardingQueue/retry",
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps",
+        "TestOnboardingCapacity/onboarding",
+        "TestOnboardingCapacity/operator/C5",
+        "TestOnboardingCapacity/operator/C6",
+        "TestOnboardingQueue/admit/A2/max-clock",
+        "TestOnboardingFreeze/F2",
+        "TestOnboardingFreeze/F2/max",
+        "TestOnboardingFreeze/F2/empty",
+        "TestOnboardingFreeze/F2/over",
+        "TestOnboardingFreeze/F2/tag",
+        "TestOnboardingFreeze/F2/lf",
+        "TestOnboardingFreeze/F3",
+        "TestOnboardingFreeze/F3/profile-propose",
+        "TestOnboardingFreeze/F3/preset-create",
+        "TestOnboardingFreeze/F3/trailing",
+        "TestOnboardingFreeze/F3/shape",
+        "TestOnboardingFreeze/F3/id",
+        "TestOnboardingFreeze/F3/kind",
+        "TestOnboardingFreeze/F3/store",
+        "TestOnboardingFreeze/F3/device",
+        "TestOnboardingFreeze/F3/inode",
+        "TestOnboardingFreeze/F3/target",
+        "TestOnboardingFreeze/F3/stale",
+        "TestOnboardingFreeze/F3/identity-stale",
+        "TestOnboardingFreeze/F1",
+        "TestOnboardingFreeze/F1/profile-propose",
+        "TestOnboardingFreeze/F1/preset-create",
+        "TestOnboardingFreeze/F4",
+        "TestOnboardingFreeze/F4/generation",
+        "TestOnboardingFreeze/F4/digest",
+        "TestOnboardingFreeze/F4/second",
+        "TestOnboardingFreeze/F4/cancelled",
+        "TestOnboardingFreeze/F4/expiry",
+        "TestOnboardingFreeze/F4/swept",
+        "TestOnboardingFreeze/F4/early",
+        "TestOnboardingFreeze/F4/last",
+        "TestOnboardingFreeze/F4/key",
+        "TestOnboardingFreeze/R1",
+        "TestOnboardingFreeze/R1/no-deadline",
+        "TestOnboardingFreeze/R1/v13",
+        "TestOnboardingFreeze/R1/missing",
+        "TestOnboardingFreeze/R1/read-only",
+        "TestOnboardingFreeze/R1/foreign",
+        "TestOnboardingFreeze/F5",
+        "TestOnboardingFreeze/F5/race",
+        "TestOnboardingFreeze/F5/ignore"
+      ],
+      "modified_existing_tests": [
+        "TestOnboardingFreeze"
+      ],
+      "mutants": [
+        "F5"
+      ],
+      "executor_fence": "gofmt -l host/store/onboarding_freeze_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8a3 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller build-pair race"
+    },
+    {
+      "id": "S2b8b",
+      "title": "Exact SQL writers and transition abort",
+      "estimated_increment": 199,
+      "estimated_cumulative": 2819,
+      "cap": 250,
+      "changed_files": [
+        "host/store/onboarding_transition_drift_test.go"
+      ],
+      "file_budgets": {
+        "host/store/onboarding_transition_drift_test.go": {
+          "added": 199,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "required_families": [
+        "envelope",
+        "intent",
+        "decode",
+        "confirm",
+        "crosskind",
+        "binding",
+        "recheck",
+        "silent",
+        "TestOnboardingCapacity/operator",
+        "TestOnboardingCapacity/operator/C1",
+        "TestOnboardingCapacity/operator/C2",
+        "TestOnboardingCapacity/operator/C3",
+        "TestOnboardingCapacity/operator/C4",
+        "TestOnboardingQueue/read",
+        "TestOnboardingQueue/expiry",
+        "TestOnboardingQueue/admit",
+        "TestOnboardingQueue/retry",
+        "TestOnboardingQueue/contention",
+        "TestOnboardingQueue/taps",
+        "TestOnboardingCapacity/onboarding",
+        "TestOnboardingCapacity/operator/C5",
+        "TestOnboardingCapacity/operator/C6",
+        "TestOnboardingQueue/admit/A2/max-clock",
+        "TestOnboardingFreeze/F2",
+        "TestOnboardingFreeze/F2/max",
+        "TestOnboardingFreeze/F2/empty",
+        "TestOnboardingFreeze/F2/over",
+        "TestOnboardingFreeze/F2/tag",
+        "TestOnboardingFreeze/F2/lf",
+        "TestOnboardingFreeze/F3",
+        "TestOnboardingFreeze/F3/profile-propose",
+        "TestOnboardingFreeze/F3/preset-create",
+        "TestOnboardingFreeze/F3/trailing",
+        "TestOnboardingFreeze/F3/shape",
+        "TestOnboardingFreeze/F3/id",
+        "TestOnboardingFreeze/F3/kind",
+        "TestOnboardingFreeze/F3/store",
+        "TestOnboardingFreeze/F3/device",
+        "TestOnboardingFreeze/F3/inode",
+        "TestOnboardingFreeze/F3/target",
+        "TestOnboardingFreeze/F3/stale",
+        "TestOnboardingFreeze/F3/identity-stale",
+        "TestOnboardingFreeze/F1",
+        "TestOnboardingFreeze/F1/profile-propose",
+        "TestOnboardingFreeze/F1/preset-create",
+        "TestOnboardingFreeze/F4",
+        "TestOnboardingFreeze/F4/generation",
+        "TestOnboardingFreeze/F4/digest",
+        "TestOnboardingFreeze/F4/second",
+        "TestOnboardingFreeze/F4/cancelled",
+        "TestOnboardingFreeze/F4/expiry",
+        "TestOnboardingFreeze/F4/swept",
+        "TestOnboardingFreeze/F4/early",
+        "TestOnboardingFreeze/F4/last",
+        "TestOnboardingFreeze/F4/key",
+        "TestOnboardingFreeze/R1",
+        "TestOnboardingFreeze/R1/no-deadline",
+        "TestOnboardingFreeze/R1/v13",
+        "TestOnboardingFreeze/R1/missing",
+        "TestOnboardingFreeze/R1/read-only",
+        "TestOnboardingFreeze/R1/foreign",
+        "TestOnboardingFreeze/F5",
+        "TestOnboardingFreeze/F5/race",
+        "TestOnboardingFreeze/F5/ignore",
+        "TestOnboardingTransitionLaw/sites",
+        "TestOnboardingTransitionLaw/abort"
       ],
       "modified_existing_tests": [
         "TestOnboardingTransitionLaw"
@@ -750,7 +1005,7 @@
         "E3(a)"
       ],
       "executor_fence": "gofmt -l host/store/onboarding_transition_drift_test.go; go vet ./host/approval ./host/store; GOOS=linux go vet ./host/approval ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/approval ./host/store ./host/lawratchet ./host/verifygate; go test -count=1 -timeout 280s ./host/lawratchet; bash scripts/semantic_share.sh --check; onboarding_gate TestOnboardingProof ./host/approval; onboarding_gate TestOnboardingDerivationLaws ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestOnboardingSchema ./host/store; onboarding_gate TestOnboardingTransitionLaw ./host/store; onboarding_gate TestProfilePreviewLaws ./cmd/ailang-worldd; onboarding_gate TestOnboardingMigration14 ./host/store; onboarding_gate TestOnboardingQueueLaws ./host/store; onboarding_gate TestOnboardingCapacity ./host/store; onboarding_gate TestOnboardingQueue ./host/store; onboarding_gate TestOnboardingFreeze ./host/store; onboarding_gate TestCredentialsSchemaMatchesCanonicalDDL ./host/store; onboarding_gate TestOperatorSchema10 ./host/store; onboarding_gate TestNoNewDeadlineFreeStoreReads ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestOperatorPrune ./host/store; onboarding_gate TestOperatorTerminalExclusion ./host/store; onboarding_gate TestOperatorAdmissionBoundaries ./host/store; onboarding_gate TestOperatorReconnect ./host/store; onboarding_gate TestOperatorDuplicateTap ./host/store; onboarding_gate TestOperatorActionLifecycleLaw ./host/store; onboarding_gate TestOperatorSchema10Constraints ./host/store; onboarding_gate TestOperatorClaimBeforeExpiry ./host/store; onboarding_gate TestOperatorClaimRace ./host/store; onboarding_gate TestOperatorCancelConfirmed ./host/store; onboarding_gate TestOperatorDerivationLaws ./host/store; onboarding_gate TestOperatorOperationIDLaw ./host/store; onboarding_gate TestNarrowChildrenUpgradeFromV12 ./host/store; onboarding_gate TestOperatorEpisodeOwnerReadSchema ./host/store",
-      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2b8b named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller build-pair verify_ail verifygate ripple authority daemon cmdworldd older-reader race broker-guard boundary build all"
     }
   ],
   "gate": {
@@ -896,11 +1151,15 @@
       "named-s2b6",
       "named-s2b7a",
       "named-s2b7b",
-      "named-s2b8a",
+      "named-s2b7c",
+      "named-s2b8a1",
+      "named-s2b8a2",
+      "named-s2b8a3",
       "named-s2b8b",
       "race",
       "broker-guard",
       "boundary",
+      "build-pair",
       "build",
       "all"
     ]
@@ -992,11 +1251,17 @@
       "iteration": 548,
       "plan_section": "S2b7c result, judge r1 and amendment E11 (controller, iteration 548)",
       "summary": "S2b7c landed 221/250 test-only (capacity test +188, actions test +13/-20; plan ~97, 2.28x); S2b-prime at 709/1000. Judge sonnet r1 PASS 90, 0 blocking; every plan-named A5/opid/opstate/o_ovfeq edit killed on its child; 10/10 own mutants killed. Controller reproduced the A5 V4-count expires_at>= mutant killed at :322. E11: S2b-double-prime opens at the S2b8a fire (remainder 366 at plan -> 1075 even at 1.00x): S2b-prime closes at the first green S2b8a run; S2b8a re-plans before routing and moves whole F-rows (F5 first) to a following run; raced rows budget ~2.3x."
+    },
+    {
+      "id": "E12",
+      "iteration": 549,
+      "plan_section": "Re-plan E12 (planner, iteration 549)",
+      "summary": "Measured S2b′ at 709. Close it with S2b8a1 private validation and F2/F3 at 919 planned. Rebase S2b″ for S2b8a2 exported CAS with F1/F4 and R1, S2b8a3 F5, then S2b8b F6 and E3(a). Plan 505 of 1000. Keep G cumulative, zero production callers and the full landing union at each exit."
     }
   ],
-  "estimated_changed_lines_after_amendments": 2137,
+  "estimated_changed_lines_after_amendments": 2819,
   "outcome": "planned",
-  "outcome_reason": "E6 plans S2b5 onward from four measured merges. S2b5 is next.",
+  "outcome_reason": "E12 uses 1395 measured in S2b and 709 measured through S2b7c. S2b8a1 is next.",
   "judge_r1": {
     "judge": "agent-tool sonnet (claude-sonnet-5-5)",
     "commit": "cbdb2ce27241446eec29f892b27ac889e29c5f8d",
@@ -1036,17 +1301,33 @@
       "milestones": [
         "S2b7a",
         "S2b7b",
-        "S2b8a",
+        "S2b7c",
+        "S2b8a1"
+      ],
+      "cap": 1000,
+      "estimated_changed_lines": 919,
+      "base": "Landed S2b6 tip. Count from 1395 measured across S2b.",
+      "exit_condition": "Both kinds admit and reconnect. Private freeze validation passes F2 and F3. No exported freeze or production onboarding callers. Full landing union at S2b8a1.",
+      "oracles": [
+        "O02 inert insertion and review validation",
+        "O04 mixed capacity, contention, retry and expiry on writes",
+        "O12 admission and refusal replay"
+      ]
+    },
+    "S2b″": {
+      "milestones": [
+        "S2b8a2",
+        "S2b8a3",
         "S2b8b"
       ],
       "cap": 1000,
-      "estimated_changed_lines": 774,
-      "base": "Landed S2b6 tip. Subtract the S2b planned total from continuous estimated_cumulative for local forecasts.",
-      "exit_condition": "Both kinds admit, reconnect and freeze once. Recover unchanged review or expiry on reopen. Prove exact SQL writers and no production onboarding callers before S2c.",
+      "estimated_changed_lines": 505,
+      "base": "green tip of the first S2b8a run",
+      "exit_condition": "Freeze each kind once by keyed CAS. Recover identical review or expiry on reopen. Prove exact SQL writers, transition abort and zero production onboarding callers before S2c. G cumulative and full landing union at S2b8b.",
       "oracles": [
-        "O02 inert store",
-        "O04 mixed capacity, contention, retry and expiry on writes",
-        "O12 admission, freeze and exact writer inventory"
+        "O02 inert frozen review",
+        "O04 freeze CAS, expiry, contention and zero changes",
+        "O12 production transition replay, exact writer inventory and E3(a)"
       ]
     }
   }
