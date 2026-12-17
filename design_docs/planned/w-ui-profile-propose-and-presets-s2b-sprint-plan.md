@@ -871,3 +871,49 @@ production change; still no production caller.
   `onboarding_capacity_test.go` 94 (A5 72 + C5/C6 22) and `onboarding_actions_test.go` 3 (E9(a)), mutants A5,
   E7-C5-opid, E7-C6-opstate, E9-ovfeq, families `TestOnboardingCapacity/onboarding`, `/operator/C5`, `/operator/C6`,
   and commit fence `named-s2b7c`.
+
+## S2b7c result, judge r1 and amendment E11 (controller, iteration 548)
+
+**Re-measure before routing (E10).** S2b7c was routed whole as E10 left it (A5 72 + E7's C5/C6 22 + E9(a) 3 = 97
+planned); at the race-bearing factor S2b7b measured (1.87×) it projected ≈181, inside the 225 stop rule.
+
+**S2b7c landed at 221 of 250** (+201/−20, test-only: `onboarding_capacity_test.go` +188, `onboarding_actions_test.go`
++13/−20), 2.28× its ≈97 plan. Every A5, C5, C6 and E9(a) witness is present, so the 225 stop rule did not apply.
+**S2b′ stands at 709 of 1,000.** Executor codex `gpt-6.2-sol`, one run of 561 s, `STATUS: DONE`. New children:
+`TestOnboardingCapacity/operator/C5` (`/requested`, `/cancelled`), `/operator/C6`, and `/onboarding`
+(`/onboarding-full`, `/v4-first`, `/onboarding-first`, `/race`, `/v4-full`, `/v4-expiry`, `/onboarding-claimed`,
+`/v4-claimed`); `TestOnboardingQueue/admit/A2/max-clock`. `runPair`'s barrier is lifted into a package-level
+`raceTwo(mode, first, second)` that both tests share (−20 lines in the actions test; the sequential order and the
+race barrier are unchanged). The raced A5 child asserts exactly one admission and one `ErrOperatorCapacity` plus 16
+pending by SQL; the two ordered children pin each writer's refusal deterministically. `v4-expiry` refuses at 1599,
+admits at 1600 and reads the due V4 row back unswept. No production change; still no production caller.
+
+- **Judge r1** (Agent `sonnet`, own slot at `d62f7e2d`): **PASS 90, 0 blocking** (fidelity 24, gates 20, mutation 24,
+  size 11, safety 11). It re-ran all six plan-named edits from the plan text (A5 ×3, `opid`, `opstate`, `o_ovfeq`),
+  each killed on its named child (`onboarding_capacity_test.go:251`, `:322`, `:337`, `:211`, `:229`;
+  `onboarding_actions_test.go:251`), and ten of its own, all killed: thresholds `> 16` and `>= 15`, each sibling
+  state dropped from the count, the sibling ID subquery `AND 0`, an onboarding sweep that also expires V4 rows
+  (`:329`, "want unswept due V4"), the V4 count without its clock filter, V4 `claimed` counted. `-count=30` of the
+  raced children and `-race -count=30` of `/onboarding` were green. NON-BLOCKING: the sibling count's
+  `expires_at > ?` → `>=`, reached from the V4 writer, is killed only by the pre-existing `C2` row (`:108`), not by
+  an A5 row — C2 is a live witness on exactly that predicate, so no witness is owed; and the size note below.
+- **Controller reproduction** (disposable copy of `d62f7e2d`, `-run '^(TestOnboardingCapacity|TestOnboardingQueue)$'
+  ./host/store`): the A5 V4-count edit `AND expires_at > ?` → `AND expires_at >= ?` has control rc 0 and mutant rc 1,
+  failing only `TestOnboardingCapacity/onboarding/v4-expiry` at `onboarding_capacity_test.go:322` ("want admitted …
+  sixteen operator actions already pending"); the restore is byte-identical and the rerun rc 0.
+
+**E11 (binds S2b8a and S2b8b; supersedes E10(a)(iii)'s trigger point, nothing else).**
+- (a) **S2b″ opens at the S2b8a fire, not the S2b8b fire.** At plan the remainder is S2b8a 224 + S2b8b 142 = 366,
+  so S2b′ would reach 1,075 even at 1.00×; E10(a)(iii)'s condition is already certain (the judge's recommendation).
+  S2b′ therefore closes at the first green S2b8a run (709 + at most 250 ≤ 959), with the full landing union at that
+  exit. Every later checkpoint — any S2b8a rows moved out of that first run, then S2b8b — belongs to sub-sprint
+  **S2b″** (counter rebased at that green boundary, own 1,000 cap, G cumulative, landing union at its exit), exactly
+  as E6 split S2b into S2b′.
+- (b) **S2b8a re-plans before routing.** Its plan is production `onboarding_freeze.go` 92 + test 132. Measured test
+  factors are 1.15× (S2b6), 1.35× (S2b7a), 1.87× (S2b7b) and 2.28× (S2b7c); the last two carry raced rows, and F5 is
+  a race. At ≥1.35× on the test alone S2b8a projects ≥270 against the 250 cap. The S2b8a fire re-measures and moves
+  WHOLE F-rows to a following run at a green boundary, as E9(c) did for S2b7: the production freeze lands with
+  enough of F1–F4 that every guard it adds has a witness in the same run, and F5 moves first (E9(c)). No witness is
+  dropped and no cap is raised; E1(a)'s "together" becomes consecutive green runs with no other work between them.
+- (c) **No witness owed** for the judge's C2-only kill above. Budget raced rows at ≈2.3× from here on.
+- (d) **Machine plan.** Milestone `S2b7c` records what landed; `.controller_amendments[]` gains E11.
