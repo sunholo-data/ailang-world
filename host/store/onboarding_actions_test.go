@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
@@ -10,6 +11,7 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -314,6 +316,173 @@ func TestOnboardingQueue(t *testing.T) {
 				}
 				count(t, c, "A3 "+tc.name, 1)
 			})
+		}
+	})
+	type draftResult struct {
+		row OnboardingActionRow
+		err error
+	}
+	runPair := func(t *testing.T, c *Credentials, mode string, first, second OnboardingRequest) [2]draftResult {
+		ctxs := [2]context.Context{testCtx(t), testCtx(t)}
+		run := func(i int, r OnboardingRequest) draftResult {
+			row, err := c.RequestOnboardingDraft(ctxs[i], r, now)
+			return draftResult{row, err}
+		}
+		if mode == "sequential" {
+			return [2]draftResult{run(0, first), run(1, second)}
+		}
+		var got [2]draftResult
+		start, ready, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		for i, r := range [2]OnboardingRequest{first, second} {
+			go func() {
+				ready <- struct{}{}
+				<-start
+				got[i] = run(i, r)
+				done <- struct{}{}
+			}()
+		}
+		<-ready
+		<-ready
+		close(start)
+		<-done
+		<-done
+		return got
+	}
+	modes := []string{"sequential", "race"}
+	t.Run("contention", func(t *testing.T) {
+		const kind = approval.OnboardingProfilePropose
+		newPair := func(c *Credentials) (OnboardingRequest, OnboardingRequest) {
+			a, b := request(c), request(c)
+			b.OperationID, b.ID, b.Input = fmt.Sprintf("%032x", 2), fmt.Sprintf("oa-%032x", 2), []byte("{\"x\":2}\n")
+			return a, b
+		}
+		admit := func(t *testing.T, c *Credentials, r OnboardingRequest, at int64, boundary string) OnboardingActionRow {
+			t.Helper()
+			got, err := c.RequestOnboardingDraft(testCtx(t), r, at)
+			if err != nil || got.ID != r.ID || got.State != "draft" || got.CreatedAt != at {
+				t.Fatalf("%s: want new draft %s created at %d, got id=%q state=%q created=%d err=%v",
+					boundary, r.ID, at, got.ID, got.State, got.CreatedAt, err)
+			}
+			return got
+		}
+		for _, mode := range modes {
+			t.Run(mode, func(t *testing.T) {
+				c := openTestCredentials(t)
+				a, b := newPair(c)
+				got := runPair(t, c, mode, a, b)
+				if mode == "race" && got[1].err == nil {
+					got[0], got[1], a, b = got[1], got[0], b, a
+				}
+				boundary := fmt.Sprintf("A4 %s %s same target at %d", kind, mode, now)
+				if got[0].err != nil || got[0].row.ID != a.ID {
+					t.Fatalf("%s: want winning ID %s, got %q err=%v", boundary, a.ID, got[0].row.ID, got[0].err)
+				}
+				if !errors.Is(got[1].err, ErrOperatorConflict) {
+					t.Fatalf("%s: want loser ErrOperatorConflict, got %v", boundary, got[1].err)
+				}
+				count(t, c, boundary, 1)
+			})
+		}
+		t.Run("expiry", func(t *testing.T) {
+			c := openTestCredentials(t)
+			a, b := newPair(c)
+			first := admit(t, c, a, now, "A4 "+kind+" original at 1000")
+			at := now + 600
+			admit(t, c, b, at, "A4 "+kind+" target reuse at exact expiry 1600")
+			a.ID = fmt.Sprintf("oa-%032x", 3)
+			got, err := c.RequestOnboardingDraft(testCtx(t), a, at)
+			if err != nil || got.ID != first.ID || got.CreatedAt != first.CreatedAt || got.State != "expired" {
+				t.Fatalf("A4 %s original link after target reuse at 1600: want %s created at %d expired, got %q created at %d %q err=%v",
+					kind, first.ID, first.CreatedAt, got.ID, got.CreatedAt, got.State, err)
+			}
+			count(t, c, "A4 "+kind+" after target reuse and retry at 1600", 2)
+		})
+		t.Run("ids", func(t *testing.T) {
+			c, ctx := openTestCredentials(t), testCtx(t)
+			a, b := newPair(c)
+			admit(t, c, a, now, "A4 "+kind+" ID fixture at 1000")
+			terminal := putOperator(t, c, operatorRequest(t, c, 3, "terminal", "start"), now)
+			operatorExec(t, c, `UPDATE operator_actions SET state = 'cancelled', terminal_at = ? WHERE id = ?`, now, terminal.ID)
+			var state string
+			var terminalAt int64
+			err := c.db.QueryRowContext(ctx, `SELECT state, terminal_at FROM operator_actions WHERE id = ?`, terminal.ID).Scan(&state, &terminalAt)
+			if err != nil || state != "cancelled" || terminalAt != now {
+				t.Fatalf("A4 %s terminal V4 fixture at 1000: state=%q terminal_at=%d err=%v", kind, state, terminalAt, err)
+			}
+			live := putOperator(t, c, operatorRequest(t, c, 4, "live", "start"), now)
+			if live.State != "requested" {
+				t.Fatalf("A4 %s live V4 fixture at 1000: want requested, got %q", kind, live.State)
+			}
+			b.Target = "other.proposed.json"
+			for _, occupied := range []struct{ space, id string }{{"onboarding", a.ID}, {"terminal V4", terminal.ID}, {"live V4", live.ID}} {
+				b.ID = occupied.id
+				boundary := fmt.Sprintf("A4 %s %s ID at %d below capacity, distinct target", kind, occupied.space, now)
+				if _, err := c.RequestOnboardingDraft(ctx, b, now); !errors.Is(err, ErrOperatorConflict) {
+					t.Errorf("%s: want ErrOperatorConflict, got %v", boundary, err)
+				}
+				count(t, c, boundary, 1)
+				operatorCounts(t, c, 2, 2)
+			}
+		})
+		for _, column := range []string{"device", "basename"} {
+			t.Run(column, func(t *testing.T) {
+				c := openTestCredentials(t)
+				a, b := newPair(c)
+				b.Input = a.Input
+				if column == "device" {
+					b.DestinationID.Dev--
+				} else {
+					b.Target = "other.proposed.json"
+				}
+				boundary := fmt.Sprintf("E9b %s only %s differs at %d", kind, column, now)
+				admit(t, c, a, now, boundary+" setup")
+				admit(t, c, b, now, boundary)
+				count(t, c, boundary, 2)
+			})
+		}
+	})
+	t.Run("taps", func(t *testing.T) {
+		for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
+			for _, mode := range modes {
+				t.Run(kind+"/"+mode, func(t *testing.T) {
+					c := openTestCredentials(t)
+					a, b := onboardingDraftFixture(t, c, kind, 1), onboardingDraftFixture(t, c, kind, 2)
+					b.request.OperationID = a.request.OperationID
+					boundary := fmt.Sprintf("A6 %s %s identical taps at %d", kind, mode, now)
+					got := runPair(t, c, mode, a.request, b.request)
+					id := got[0].row.ID
+					if got[0].err != nil || got[1].err != nil || got[1].row.ID != id || id != a.request.ID && id != b.request.ID {
+						t.Fatalf("%s: want both taps to return the same candidate ID, got %q/%q err=%v/%v",
+							boundary, id, got[1].row.ID, got[0].err, got[1].err)
+					}
+					count(t, c, boundary, 1)
+					if id == b.request.ID {
+						a = b
+					}
+					envelope, err := approval.DecodeOnboardingAction(a.envelope)
+					if err != nil {
+						t.Fatalf("%s: decode winning envelope: %v", boundary, err)
+					}
+					ro, err := OpenCredentialsReadOnly(a.request.Store)
+					if err != nil {
+						t.Fatalf("%s: reopen: %v", boundary, err)
+					}
+					defer ro.Close()
+					row, err := ro.ReadOnboardingAction(testCtx(t), id, now)
+					if err != nil || row.ID != envelope.ID || row.Kind != envelope.Kind || row.Store != envelope.Store ||
+						row.DestDev != strconv.FormatUint(envelope.DestinationID.Dev, 10) ||
+						row.DestIno != strconv.FormatUint(envelope.DestinationID.Ino, 10) || row.Basename != envelope.Target {
+						t.Fatalf("%s: stored draft differs from decoded envelope: id=%q kind=%q store=%q dev=%q ino=%q basename=%q want basename=%q err=%v",
+							boundary, row.ID, row.Kind, row.Store, row.DestDev, row.DestIno, row.Basename, envelope.Target, err)
+					}
+					if row.State != "draft" || !bytes.Equal(row.InputDigest, a.inputDigest[:]) ||
+						row.Envelope.Valid || row.Digest.Valid || row.Challenge.Valid || row.Artifact.Valid || row.Assertion.Valid {
+						t.Fatalf("%s: want inert draft with framed input digest and NULL review, got state=%q digest=%x want=%x review valid=%t/%t/%t/%t/%t",
+							boundary, row.State, row.InputDigest, a.inputDigest, row.Envelope.Valid, row.Digest.Valid,
+							row.Challenge.Valid, row.Artifact.Valid, row.Assertion.Valid)
+					}
+				})
+			}
 		}
 	})
 }
