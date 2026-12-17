@@ -2,10 +2,13 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -107,6 +110,16 @@ func TestOnboardingFreeze(t *testing.T) {
 		}
 		return raw
 	}
+	freeze := func(ctx context.Context, c *Credentials, f onboardingFixture, generation, now int64) (OnboardingActionRow, error) {
+		return c.FreezeOnboardingDraft(ctx, f.request.ID, generation, f.inputDigest, f.envelope, f.file, f.challenge, now)
+	}
+	checkCause := func(t *testing.T, label string, err, want error, class string) {
+		t.Helper()
+		var refusal *approval.OnboardingRefusalError
+		if !errors.Is(err, want) || class != "" && (!errors.As(err, &refusal) || refusal.Class != class) {
+			t.Fatalf("%s: want %v (refusal class %q), got %v", label, want, class, err)
+		}
+	}
 	t.Run("F2", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
@@ -129,6 +142,13 @@ func TestOnboardingFreeze(t *testing.T) {
 					}
 					want.Artifact = fmt.Sprintf("sha256:%x", sha256.Sum256(f.file))
 					f.envelope = encode(t, label, want, true)
+				}
+				_, publicErr := freeze(testCtx(t), c, f, row.Generation, 1001)
+				checkCause(t, label+" method", publicErr, tc.want, "")
+				if tc.want == errFreezeSize {
+					checkCause(t, label+" setup close database", c.db.Close(), nil, "")
+					_, closedErr := freeze(testCtx(t), c, f, row.Generation, 1001)
+					checkCause(t, label+" closed database", closedErr, errFreezeSize, "")
 				}
 				got, err := decodeOnboardingFreeze(f.envelope, f.file)
 				if tc.want == nil {
@@ -194,10 +214,21 @@ func TestOnboardingFreeze(t *testing.T) {
 				case "trailing":
 					f.envelope = append(f.envelope, ' ')
 				}
+				generation := row.Generation
+				if name == "stale" || name == "identity-stale" {
+					generation = 0
+				}
+				_, publicErr := c.FreezeOnboardingDraft(testCtx(t), f.request.ID, generation, [32]byte(row.InputDigest), f.envelope, f.file, f.challenge, 1001)
 				got, err := decodeOnboardingFreeze(f.envelope, f.file)
 				var refusal *approval.OnboardingRefusalError
 				switch name {
 				case "trailing", "shape":
+					checkCause(t, label+" method", publicErr, ErrOperatorInput, "")
+					if name == "trailing" {
+						checkCause(t, label+" method", publicErr, approval.ErrOnboardingDecode, "")
+					} else {
+						checkCause(t, label+" method", publicErr, ErrOperatorInput, "review")
+					}
 					if !errors.Is(err, ErrOperatorInput) || !reflect.DeepEqual(got, approval.OnboardingAction{}) ||
 						errors.Is(err, approval.ErrOnboardingDecode) != (name == "trailing") {
 						t.Fatalf("%s: want zero action and input with strict decode only for trailing, got %+v, %v", label, got, err)
@@ -213,6 +244,7 @@ func TestOnboardingFreeze(t *testing.T) {
 				err = matchOnboardingFreeze(got, row, name == "stale" || name == "identity-stale")
 				switch name {
 				case "profile-propose", "preset-create":
+					checkCause(t, label+" method", publicErr, nil, "")
 					if err != nil {
 						t.Fatalf("%s: want current draft match, got %v", label, err)
 					}
@@ -221,10 +253,169 @@ func TestOnboardingFreeze(t *testing.T) {
 					if name == "stale" {
 						class, cause, other = "conflict", ErrOperatorConflict, ErrOperatorInput
 					}
+					checkCause(t, label+" method", publicErr, cause, class)
+					if errors.Is(publicErr, other) {
+						t.Fatalf("%s method: want only %v, got %v", label, cause, publicErr)
+					}
 					if !errors.Is(err, cause) || errors.Is(err, other) || !errors.As(err, &refusal) || refusal.Class != class {
 						t.Fatalf("%s: want typed %s refusal wrapping %v, got %v", label, class, cause, err)
 					}
 				}
+			})
+		}
+	})
+	open := func(t *testing.T, label, path string, opener func(string) (*Credentials, error)) *Credentials {
+		t.Helper()
+		c, err := opener(path)
+		checkCause(t, label+" setup open credentials", err, nil, "")
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	t.Run("F1", func(t *testing.T) {
+		for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
+			t.Run(kind, func(t *testing.T) {
+				label := "F1/" + kind
+				c, f, a := fixture(t, label, kind)
+				ctx, want := testCtx(t), admit(t, label, c, f.request)
+				digest := sha256.Sum256(f.envelope)
+				if signed, err := approval.OnboardingSignatureDigest(a); err != nil || signed != digest {
+					t.Fatalf("%s setup: want signature digest equal to independent SHA-256, got %x, %v", label, signed, err)
+				}
+				want.State, want.Generation = "requested", 2
+				want.Envelope = sql.Null[[]byte]{V: bytes.Clone(f.envelope), Valid: true}
+				want.Artifact = sql.Null[[]byte]{V: bytes.Clone(f.file), Valid: true}
+				want.Digest = sql.Null[[]byte]{V: digest[:], Valid: true}
+				want.Challenge = sql.Null[[]byte]{V: bytes.Clone(f.challenge[:]), Valid: true}
+				check := func(stage string, got OnboardingActionRow, err error) {
+					t.Helper()
+					if err != nil || !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s %s: want exact frozen row and review bytes, got state=%s generation=%d artifact=%q terminal=%v err=%v",
+							label, stage, got.State, got.Generation, got.Artifact.V, got.TerminalAt, err)
+					}
+				}
+				got, err := freeze(ctx, c, f, 1, 1599)
+				check("returned", got, err)
+				f.envelope[0], f.file[0] = 0, 0
+				f.challenge[0] ^= 1
+				check("after caller mutation", got, nil)
+				reader := open(t, label, c.lock.dbPath, OpenCredentialsReadOnly)
+				read, err := reader.ReadOnboardingAction(ctx, want.ID, 1599)
+				check("reopened at 1599", read, err)
+				for _, row := range []OnboardingActionRow{got, read} {
+					check("before row mutation", row, nil)
+					for _, b := range [][]byte{row.Input, row.InputDigest, row.Envelope.V, row.Digest.V, row.Challenge.V, row.Artifact.V} {
+						b[0] ^= 1
+					}
+				}
+				again, err := reader.ReadOnboardingAction(ctx, want.ID, 1599)
+				check("after read mutation", again, err)
+				want.State, want.TerminalAt = "expired", sql.NullInt64{Int64: 1600, Valid: true}
+				expired, err := reader.ReadOnboardingAction(ctx, want.ID, 1600)
+				check("projected expiry with retained review at 1600", expired, err)
+			})
+		}
+	})
+	t.Run("F4", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			now  int64
+			want error
+		}{
+			"generation": {1599, ErrOperatorConflict}, "digest": {1599, ErrOperatorConflict},
+			"second": {1599, ErrOperatorConflict}, "cancelled": {1599, ErrOperatorConflict},
+			"expiry": {1600, ErrOperatorExpired}, "swept": {1600, ErrOperatorExpired},
+			"early": {999, ErrOperatorInput}, "last": {1599, nil}, "key": {1599, ErrOperatorMissing},
+		} {
+			t.Run(name, func(t *testing.T) {
+				label := "F4/" + name
+				c, f, _ := fixture(t, label, approval.OnboardingProfilePropose)
+				ctx, draft := testCtx(t), admit(t, label, c, f.request)
+				generation, now, want := draft.Generation, tc.now, tc.want
+				switch name {
+				case "generation":
+					generation = 0
+				case "digest":
+					f.inputDigest[0] ^= 1
+				case "second":
+					first, err := freeze(ctx, c, f, generation, 1001)
+					checkCause(t, label+" setup first freeze", err, nil, "")
+					generation = first.Generation
+				case "cancelled":
+					_, err := c.db.ExecContext(ctx, `UPDATE onboarding_actions SET state = 'cancelled', terminal_at = 1001 WHERE id = ?`, draft.ID)
+					checkCause(t, label+" setup cancel draft", err, nil, "")
+				case "swept":
+					if swept, err := c.RequestOnboardingDraft(ctx, f.request, now); err != nil || swept.State != "expired" {
+						t.Fatalf("%s setup: want sweep committed, got %s, %v", label, swept.State, err)
+					}
+				case "key":
+					f.request.ID = "oa-" + strings.Repeat("2", 32)
+				}
+				const lookup = `SELECT ` + onboardingColumns + ` FROM onboarding_actions WHERE id = ?`
+				before, err := scanOnboardingAction(c.db.QueryRowContext(ctx, lookup, draft.ID))
+				checkCause(t, label+" setup read raw row", err, nil, "")
+				tx, err := c.db.BeginTx(ctx, nil)
+				checkCause(t, label+" setup begin direct CAS", err, nil, "")
+				err = freezeOnboardingCAS(ctx, tx, f.request.ID, generation, f.inputDigest, f.envelope, sha256.Sum256(f.envelope), f.challenge, f.file, now)
+				checkCause(t, label+" setup roll back direct CAS", tx.Rollback(), nil, "")
+				var casWant error
+				if want != nil {
+					casWant = ErrOperatorConflict
+				}
+				checkCause(t, label+" direct CAS", err, casWant, "")
+				_, err = freeze(ctx, c, f, generation, now)
+				class := ""
+				if want == ErrOperatorConflict {
+					class = "conflict"
+				}
+				checkCause(t, label+" method", err, want, class)
+				after, err := scanOnboardingAction(c.db.QueryRowContext(ctx, lookup, draft.ID))
+				if want != nil && (err != nil || !reflect.DeepEqual(after, before)) {
+					t.Fatalf("%s: want raw row unchanged on refusal %v, got read error %v", label, want, err)
+				}
+			})
+		}
+	})
+	t.Run("R1", func(t *testing.T) {
+		for _, name := range []string{"no-deadline", "v13", "missing", "read-only", "foreign"} {
+			t.Run(name, func(t *testing.T) {
+				label := "R1/" + name
+				c, f, a := fixture(t, label, approval.OnboardingProfilePropose)
+				ctx := testCtx(t)
+				if name == "missing" {
+					_, err := freeze(ctx, c, f, 1, 1001)
+					checkCause(t, label, err, ErrOperatorMissing, "")
+				}
+				row := admit(t, label, c, f.request)
+				want := ErrOperatorInput
+				switch name {
+				case "no-deadline":
+					ctx, want = t.Context(), ErrNoDeadline
+				case "missing":
+					return
+				case "read-only":
+					c = open(t, label, c.lock.dbPath, OpenCredentialsReadOnly)
+				case "foreign":
+					a.ID, a.Store = "oa-"+strings.Repeat("2", 32), a.Store+".other"
+					_, err := c.db.ExecContext(ctx, `INSERT INTO onboarding_actions (id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest, created_at, expires_at, state, generation)
+						SELECT ?, ?, kind, ?, dest_dev, dest_ino, basename, input, input_digest, created_at, expires_at, state, generation FROM onboarding_actions WHERE id = ?`,
+						a.ID, strings.Repeat("2", 32), a.Store, row.ID)
+					checkCause(t, label+" setup insert foreign draft", err, nil, "")
+					f.request.ID, f.envelope = a.ID, encode(t, label, a, true)
+				case "v13":
+					path := filepath.Join(t.TempDir(), CredentialsFileName)
+					raw := rawDB(t, path)
+					_, err := raw.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL + "\nPRAGMA user_version = 13;")
+					checkCause(t, label+" setup create v13 schema", err, nil, "")
+					checkCause(t, label+" setup close raw DB", raw.Close(), nil, "")
+					old := open(t, label, path, OpenCredentials)
+					_, err = freeze(ctx, old, f, row.Generation, 1001)
+					var older *OlderCredentialsStoreError
+					if !errors.As(err, &older) || older.Version != 13 || older.Need != 14 {
+						t.Fatalf("%s: want older store error for version 13, need 14, got %v", label, err)
+					}
+					return
+				}
+				_, err := freeze(ctx, c, f, row.Generation, 1001)
+				checkCause(t, label, err, want, "")
 			})
 		}
 	})
