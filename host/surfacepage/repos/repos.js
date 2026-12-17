@@ -144,7 +144,11 @@
       const al = allowanceByPreset.get(p.name);
       if (al) {
         const exp = new Date(al.expires_at * 1000).toISOString().slice(0, 10);
-        pills.appendChild(el('span', 'pill ok', 'allowance: ' + al.draws_today + '/' + al.max_per_day + ' today · exp ' + exp));
+        if (al.stale) {
+          pills.appendChild(el('span', 'pill err', 'STALE' + (al.stale_reason ? ' (' + al.stale_reason + ')' : '')));
+        } else {
+          pills.appendChild(el('span', 'pill ok', 'allowance: ' + al.draws_today + '/' + al.max_per_day + ' today · exp ' + exp));
+        }
       }
       top.appendChild(pills);
       card.appendChild(top);
@@ -155,11 +159,19 @@
         card.appendChild(el('div', 'meta', (p.repo || '') + (p.base ? ' · base ' + p.base : '') + ' · ' + p.grants_count + ' grants'));
         const alRow = el('div', 'row');
         if (al) {
-          alRow.appendChild(el('div', 'meta', 'Standing allowance ' + al.allowance_id + ' · approved by ' + al.approved_by));
-          const revBtn = el('button', '', 'Revoke allowance');
-          revBtn.type = 'button';
-          revBtn.addEventListener('click', () => { revokeAllowance(al.allowance_id, p.name, revBtn); });
-          alRow.appendChild(revBtn);
+          if (al.stale) {
+            alRow.appendChild(el('div', 'meta stale-warn', 'STALE allowance ' + al.allowance_id + ' (' + (al.stale_reason || 'binding changed') + ') — Revoke & Re-grant (Passkey)'));
+            const revBtn = el('button', 'btn-warn', 'Revoke stale allowance');
+            revBtn.type = 'button';
+            revBtn.addEventListener('click', () => { revokeAllowance(al.allowance_id, p.name, revBtn); });
+            alRow.appendChild(revBtn);
+          } else {
+            alRow.appendChild(el('div', 'meta', 'Standing allowance ' + al.allowance_id + ' · approved by ' + al.approved_by));
+            const revBtn = el('button', '', 'Revoke allowance');
+            revBtn.type = 'button';
+            revBtn.addEventListener('click', () => { revokeAllowance(al.allowance_id, p.name, revBtn); });
+            alRow.appendChild(revBtn);
+          }
         } else if (passkeyGroup) {
           alRow.appendChild(el('div', 'meta', 'No active standing allowance (max 10/day · 30d)'));
           const grantBtn = el('button', '', 'Grant allowance (Passkey)');
@@ -596,7 +608,9 @@
       renderSchedules(schedules);
       renderPresets(presets, byName, allowanceByPreset, passkeyGroup);
       renderProfiles(profiles);
-      statusEl.textContent = schedules.length + ' schedules · ' + presets.length + ' presets · ' + allowances.length + ' active allowances · ' + profiles.length + ' profiles';
+      const staleCount = allowances.filter((a) => a.stale).length;
+      const staleSuffix = staleCount > 0 ? ' (' + staleCount + ' stale)' : '';
+      statusEl.textContent = schedules.length + ' schedules · ' + presets.length + ' presets · ' + allowances.length + ' active allowances' + staleSuffix + ' · ' + profiles.length + ' profiles';
     } catch (err) {
       statusEl.textContent = 'Error: ' + err.message;
     }

@@ -149,3 +149,133 @@ func TestSurfaceAllowancesLifecycleWithPasskey(t *testing.T) {
 		t.Fatalf("allowances after revoke = %+v", list3.Allowances)
 	}
 }
+
+func TestSurfaceAllowancesStaleDetection(t *testing.T) {
+	a := newApprovalRig(t)
+	a.enrolPasskey("mark", apPasskey, apOrigin)
+	presetsDir := t.TempDir()
+	profilesDir := t.TempDir()
+	a.d.presetsDir = presetsDir
+	a.d.execProfilesDir = profilesDir
+
+	origProfile := `{
+  "profile": "world/exec-profile/v1",
+  "project": "demo-proj",
+  "root": ".",
+  "path": ["/bin", "/usr/bin"],
+  "timeout_ms": 9000,
+  "probe": ["/bin/sh", "-c", "true"],
+  "commands": {
+    "check": {"argv": ["/bin/sh", "-c", "true"], "positional": "relpath", "max_args": 4}
+  }
+}`
+	profPath := filepath.Join(profilesDir, "demo-proj.json")
+	if err := os.WriteFile(profPath, []byte(origProfile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origPreset := `{
+  "schema": "world/preset/v1",
+  "name": "demo-preset",
+  "repo": "/tmp/demo-repo",
+  "remote": "origin",
+  "base": "main",
+  "agent": "claude",
+  "profile": "demo-proj",
+  "ttl_s": 7200,
+  "grants": [
+    {"effect": "Workspace.Read", "scope": "worktree", "budget": 100}
+  ],
+  "daemon": "service"
+}`
+	presetPath := filepath.Join(presetsDir, "demo-preset.json")
+	if err := os.WriteFile(presetPath, []byte(origPreset), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	postAllowances := func(body []byte) *httptest.ResponseRecorder {
+		return a.serve("POST", "/surface/allowances", apLoopback, body,
+			"Origin", apOrigin, "Sec-Fetch-Site", "same-origin", "Content-Type", "application/json")
+	}
+	getAllowances := func() surfaceAllowancesResponse {
+		t.Helper()
+		rec := a.serve("GET", "/surface/allowances.json", apLoopback, nil)
+		if rec.Code != 200 {
+			t.Fatalf("GET allowances status %d body %s", rec.Code, rec.Body)
+		}
+		var resp surfaceAllowancesResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Prepare and grant allowance.
+	prepRec := postAllowances([]byte(`{"v":1,"action":"prepare","preset":"demo-preset","max_per_day":5,"valid_days":7}`))
+	if prepRec.Code != 200 {
+		t.Fatalf("prepare status %d body %s", prepRec.Code, prepRec.Body)
+	}
+	var prep struct {
+		Digest    string `json:"digest"`
+		Challenge string `json:"challenge"`
+		ExpiresAt int64  `json:"expires_at"`
+	}
+	if err := json.Unmarshal(prepRec.Body.Bytes(), &prep); err != nil {
+		t.Fatal(err)
+	}
+	assertion := assertionFor(t, apPasskey, store.MintRequestRow{
+		Digest:    prep.Digest,
+		Challenge: prep.Challenge,
+		ExpiresAt: prep.ExpiresAt,
+	}, 2)
+	grantBody, err := json.Marshal(map[string]any{
+		"v":         1,
+		"action":    "grant",
+		"challenge": prep.Challenge,
+		"webauthn":  json.RawMessage(assertion),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := postAllowances(grantBody); rec.Code != 200 {
+		t.Fatalf("grant status %d body %s", rec.Code, rec.Body)
+	}
+
+	// 1. Fresh allowance is not stale.
+	resp := getAllowances()
+	if len(resp.Allowances) != 1 || resp.Allowances[0].Stale || resp.Allowances[0].StaleReason != "" {
+		t.Fatalf("expected fresh allowance, got %+v", resp.Allowances)
+	}
+
+	// 2. Modifying exec profile marks allowance stale.
+	editedProfile := strings.Replace(origProfile, `"timeout_ms": 9000`, `"timeout_ms": 8000`, 1)
+	if err := os.WriteFile(profPath, []byte(editedProfile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp = getAllowances()
+	if len(resp.Allowances) != 1 || !resp.Allowances[0].Stale || !strings.Contains(resp.Allowances[0].StaleReason, "exec profile changed") {
+		t.Fatalf("expected stale exec profile, got %+v", resp.Allowances)
+	}
+
+	// 3. Restoring exec profile and modifying preset marks allowance stale.
+	if err := os.WriteFile(profPath, []byte(origProfile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	editedPreset := strings.Replace(origPreset, `"ttl_s": 7200`, `"ttl_s": 3600`, 1)
+	if err := os.WriteFile(presetPath, []byte(editedPreset), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp = getAllowances()
+	if len(resp.Allowances) != 1 || !resp.Allowances[0].Stale || !strings.Contains(resp.Allowances[0].StaleReason, "preset changed") {
+		t.Fatalf("expected stale preset, got %+v", resp.Allowances)
+	}
+
+	// 4. Removing preset file marks allowance stale as preset missing.
+	if err := os.Remove(presetPath); err != nil {
+		t.Fatal(err)
+	}
+	resp = getAllowances()
+	if len(resp.Allowances) != 1 || !resp.Allowances[0].Stale || !strings.Contains(resp.Allowances[0].StaleReason, "preset missing") {
+		t.Fatalf("expected stale preset missing, got %+v", resp.Allowances)
+	}
+}
