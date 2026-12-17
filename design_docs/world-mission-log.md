@@ -1910,3 +1910,10 @@ Nothing calls these helpers yet; the exported `FreezeOnboardingDraft` CAS is S2b
 **Next:** row 269 S2b″ · S2b8a2 — the exported `FreezeOnboardingDraft` CAS with F1, F4 and the R1 write refusals (221 planned; re-measure first), then S2b8a3 (F5 + E13's `F3/order`), then S2b8b (F6, E3(a)).
 - Copy `world-iter549/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward, re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`), and add `named-s2b8a2` (the named-s2b8a1 set plus `TestOnboardingFreeze/F1`, `/F4`, `/R1` and their leaves); from a2, `no-onboarding-caller` requires the freeze declaration exactly once and `build-pair` adds it.
 - Keep-marker: `world-iter549` (runner).
+
+**Addendum (controller, same fire, after record PR #1066):**
+- **Flakes carried from 548**, from 548's record PR #1064, run 50096289993 attempt 1 on the docs-only head `40d036ba`; both went green at attempt 2. 548's notes asked 549 to log them and the #1066 entry missed them.
+  - Row 259's class: `host/broker` `TestSeedRestartIgnoresASurvivingOldCopy/survivor`, `exec_seed_test.go:656` "the old staging dir survived the restart: <nil>" (`go host build + test gate`, job 154455780260).
+  - Row 288's class: `cmd/world-publish` `TestAppsVerbSlowConfirmation`, `apps_test.go:209` (`go race gate`, job 154455780281).
+- **Correction to this entry's Retro:** the `mission-worktree.sh wait` "quirk" was a controller misuse. `wait` takes the slot PATH (`wait <path> [max_s]`) and was called as `wait world record`; `failed:unknown_worktree` was the helper correctly rejecting an unknown path. It is not an instrument defect, and there is nothing to file.
+- **Gate 4 re-check:** before close, the controller re-ran the `#1002` directive read and the `mission-world` inbox. Still 1 directive, already processed; no unread messages.
