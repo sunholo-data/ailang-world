@@ -152,15 +152,17 @@ func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleR
 }
 
 // reconcileAwaitingCIPR checks whether a schedule blocked on an `awaiting_ci`
-// PR has since been merged or closed on GitHub. When resolved, it updates
-// delivery state (marking "merged" if merged), deletes any stale local mission
-// branch for `branch_mode: "continue"`, clears awaiting_review_episode, and
-// returns the updated record with cleared=true.
+// PR has since been merged or closed on GitHub — or, for `auto_merge_on_green_ci`
+// schedules on repos where `gh pr merge --auto` is unavailable (no branch
+// protection rule), directly squash-merges the open PR once all CI checks are
+// green. When resolved, it updates delivery state (marking "merged" if merged),
+// deletes any stale local mission branch for `branch_mode: "continue"`, clears
+// awaiting_review_episode, and returns the updated record with cleared=true.
 func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
 	if rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
 		return rec, false
 	}
-	repoDir, _ := d.presetRepoAndBase(rec.Spec.Preset)
+	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)
 	if repoDir == "" {
 		return rec, false
 	}
@@ -168,17 +170,34 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 		return rec, false
 	}
 	state := missionPRState(ctx, repoDir, rec.LastPRNumber)
+	directMerged := false
+	if state == "OPEN" && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen {
+		if classifyPRChecks(ctx, repoDir, rec.LastPRNumber) == "green" {
+			if _, err := runGH(ctx, repoDir, "pr", "merge", strconv.Itoa(rec.LastPRNumber), "--squash", "--delete-branch"); err == nil {
+				state = "MERGED"
+				directMerged = true
+				if baseBranch != "" {
+					_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+					_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
+				}
+			}
+		}
+	}
 	if state != "MERGED" && state != "CLOSED" {
 		return rec, false
 	}
 	if state == "MERGED" {
+		note := fmt.Sprintf("PR #%d merged on GitHub", rec.LastPRNumber)
+		if directMerged {
+			note = fmt.Sprintf("squash-merged PR #%d on green CI", rec.LastPRNumber)
+		}
 		_ = d.schedules.RecordDelivery(
 			rec.Spec.ID,
 			"",
 			"merged",
 			rec.LastPRNumber,
 			rec.LastPRURL,
-			fmt.Sprintf("PR #%d merged on GitHub", rec.LastPRNumber),
+			note,
 			nowUTC,
 		)
 	}

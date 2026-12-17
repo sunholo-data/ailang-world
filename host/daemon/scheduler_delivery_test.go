@@ -1208,4 +1208,53 @@ func TestSchedulerTickAutoClearsAwaitingCIPROnMerge(t *testing.T) {
 			t.Fatalf("expected fresh launch without --branch after close, got args %v", (*launched)[0].Args)
 		}
 	})
+
+	t.Run("open-green-ci-direct-merges-and-unblocks", func(t *testing.T) {
+		a, repoDir, schedID, ep1, launched := setupAwaitingCI(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		// Tick 1: OPEN + failed check -> must NOT merge, stays awaiting_ci.
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			checksJSON:  `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`,
+		})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != ep1 || rec.LastDeliveryStatus != "awaiting_ci" {
+			t.Fatalf("failed CI must remain awaiting_ci, got awaiting=%q status=%q", rec.AwaitingReviewEpisode, rec.LastDeliveryStatus)
+		}
+		if raw, _ := os.ReadFile(logPath); strings.Contains(string(raw), "pr merge") {
+			t.Fatalf("failed CI must not invoke pr merge, log:\n%s", string(raw))
+		}
+
+		// Tick 2: OPEN + all checks green -> directly runs `gh pr merge 13 --squash --delete-branch`,
+		// marks merged, deletes stale local branch, clears awaiting_review_episode, and launches fresh.
+		logPath = installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			checksJSON:  `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+		})
+		a.d.runSchedulerTick(ctx, base.Add(16*time.Minute))
+		rec, _ = a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("direct-merged PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("direct-merged PR LastDeliveryStatus = %q, want merged", rec.LastDeliveryStatus)
+		}
+		rawLog, _ := os.ReadFile(logPath)
+		if !strings.Contains(string(rawLog), "pr merge 13 --squash --delete-branch") {
+			t.Fatalf("expected direct gh pr merge 13 --squash --delete-branch, log:\n%s", string(rawLog))
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after direct merge", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after direct merge, got %d launches", len(*launched))
+		}
+		if slices.Contains((*launched)[0].Args, "--branch") {
+			t.Fatalf("expected fresh launch without --branch after direct merge, got args %v", (*launched)[0].Args)
+		}
+	})
 }
