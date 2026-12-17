@@ -1,0 +1,162 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/sketchtest"
+)
+
+func TestOnboardingQueue(t *testing.T) {
+	seed := func(t *testing.T, c *Credentials, n int, state string, expires int64) string {
+		t.Helper()
+		key := fmt.Sprintf("%032x", n)
+		review, fields := onboardingTransitionFixture(state, false)
+		args := []any{"oa-" + key, key, "profile-propose", c.lock.dbPath, key + ".json", expires - 600, expires}
+		operatorExec(t, c, `INSERT INTO onboarding_actions
+			(id,operation_id,kind,store,dest_dev,dest_ino,basename,input,input_digest,created_at,expires_at,generation,
+			 state,assertion,approved_by,confirmed_at,owner,owner_generation,terminal_at,envelope,digest,challenge,artifact)
+			VALUES (?,?,?,?,'18446744073709551615','9223372036854775808',?,x'01',zeroblob(32),?,?,1,?,?,?,?,?,?,?,?,?,?,?)`,
+			append(append(args, fields...), review...)...)
+		return "oa-" + key
+	}
+	t.Run("read", func(t *testing.T) {
+		c, ctx := openTestCredentials(t), testCtx(t)
+		id := seed(t, c, 1, "draft", 1600)
+		if _, err := c.ReadOnboardingAction(t.Context(), id, 1599); !errors.Is(err, ErrNoDeadline) {
+			t.Fatalf("R1 draft at 1599 without deadline: want ErrNoDeadline, got %v", err)
+		}
+		path := filepath.Join(t.TempDir(), CredentialsFileName)
+		raw := rawDB(t, path)
+		if _, err := raw.Exec(credentialsSchemaSQL + operatorSchemaSQL + allowanceSchemaSQL + packageReservationsSQL + narrowChildrenSQL); err != nil {
+			t.Fatalf("R1 v13 fixture DDL: %v", err)
+		}
+		setPositiveFixtureVersion(t, raw, 13)
+		old, err := OpenCredentialsReadOnly(path)
+		if err != nil {
+			t.Fatalf("R1 v13 fixture open: %v", err)
+		}
+		defer old.Close()
+		var older *OlderCredentialsStoreError
+		if _, err := old.ReadOnboardingAction(ctx, id, 1599); !errors.As(err, &older) || older.Version != 13 || older.Need != 14 {
+			t.Fatalf("R1 v13 draft at 1599: want OlderCredentialsStoreError Need 14, got %v", err)
+		}
+		if _, err := c.ReadOnboardingAction(ctx, "oa-ffffffffffffffffffffffffffffffff", 1599); !errors.Is(err, ErrOperatorMissing) {
+			t.Fatalf("R1 missing ID at 1599: want ErrOperatorMissing, got %v", err)
+		}
+		ro, err := OpenCredentialsReadOnly(c.lock.dbPath)
+		if err != nil {
+			t.Fatalf("R2 draft at 1599 read-only second handle: %v", err)
+		}
+		defer ro.Close()
+		before, err := ro.ReadOnboardingAction(ctx, id, 1599)
+		if err != nil || before.State != "draft" || before.TerminalAt.Valid || before.Envelope.Valid ||
+			before.DestDev != "18446744073709551615" || before.DestIno != "9223372036854775808" {
+			t.Fatalf("R2 draft at 1599: state=%q terminal=%v envelope=%v dev=%q ino=%q err=%v",
+				before.State, before.TerminalAt, before.Envelope, before.DestDev, before.DestIno, err)
+		}
+		at, err := ro.ReadOnboardingAction(ctx, id, 1600)
+		if err != nil || at.State != "expired" || at.TerminalAt != (sql.NullInt64{Int64: 1600, Valid: true}) {
+			t.Fatalf("R2 draft at 1600: want expired terminal=1600, got state=%q terminal=%v err=%v", at.State, at.TerminalAt, err)
+		}
+		var state string
+		var terminal sql.NullInt64
+		var expires int64
+		err = c.db.QueryRowContext(ctx, `SELECT state, terminal_at, expires_at FROM onboarding_actions WHERE id = ?`, id).
+			Scan(&state, &terminal, &expires)
+		if err != nil || state != "draft" || terminal.Valid || expires != 1600 {
+			t.Fatalf("R2 raw draft after read at 1600: state=%q terminal=%v expires=%d err=%v", state, terminal, expires, err)
+		}
+	})
+	t.Run("expiry", func(t *testing.T) {
+		const transition = "onboardingTransitionAllowed"
+		path := filepath.Join("..", "..", "design_docs", "sketches", "onboarding.ail")
+		laws := sketchtest.Pick(t, sketchtest.Load(t, path, "sketches/onboarding"), transition)
+		toExpired := map[string]bool{}
+		for _, row := range laws[transition] {
+			if sketchtest.Str(t, row.Args, 1) == "expired" {
+				toExpired[sketchtest.Str(t, row.Args, 0)] = sketchtest.Bool(t, []any{row.Want}, 0)
+			}
+		}
+		for _, now := range []int64{1599, 1600, 1601} {
+			t.Run(fmt.Sprint(now), func(t *testing.T) {
+				c, ctx := openTestCredentials(t), testCtx(t)
+				readRaw := func(id string) OnboardingActionRow {
+					row, err := scanOnboardingAction(c.db.QueryRowContext(ctx, `SELECT `+onboardingColumns+` FROM onboarding_actions WHERE id = ?`, id))
+					if err != nil {
+						t.Fatalf("R3 retained row %s at %d: %v", id, now, err)
+					}
+					return row
+				}
+				var before []OnboardingActionRow
+				for _, expires := range []int64{1600, 1602} {
+					for _, state := range strings.Fields("draft requested confirmed claimed running succeeded failed expired cancelled uncertain") {
+						id := seed(t, c, len(before)+1, state, expires)
+						row := readRaw(id)
+						if row.ID != id || row.State != state || row.ExpiresAt != expires {
+							t.Fatalf("R3 seed %s/%s expires=%d at %d: got %+v", id, state, expires, now, row)
+						}
+						before = append(before, row)
+					}
+				}
+				sweep := func(want int) {
+					tx, err := c.db.BeginTx(ctx, nil)
+					if err != nil {
+						t.Fatalf("R3 pending at %d begin: %v", now, err)
+					}
+					defer tx.Rollback()
+					if got, err := sweepOnboardingActions(ctx, tx, now); err != nil || got != want {
+						t.Fatalf("R3 draft/requested/confirmed at %d: sweep count=%d want=%d err=%v", now, got, want, err)
+					}
+					if err := tx.Commit(); err != nil {
+						t.Fatalf("R3 pending at %d commit: %v", now, err)
+					}
+				}
+				sweep(map[int64]int{1599: 0, 1600: 3, 1601: 3}[now])
+				sweep(0)
+				for _, old := range before {
+					got, want := readRaw(old.ID), old
+					if onboardingExpired(old.State, old.ExpiresAt, now) {
+						if !toExpired[old.State] {
+							t.Fatalf("R3 %s -> expired at %d absent or false in transition law L", old.State, now)
+						}
+						want.State = "expired"
+						want.TerminalAt = sql.NullInt64{Int64: old.ExpiresAt, Valid: true}
+						if got.TerminalAt != want.TerminalAt {
+							t.Fatalf("R4 %s expires=%d at %d: terminal_at=%v want=%v", old.State, old.ExpiresAt, now, got.TerminalAt, want.TerminalAt)
+						}
+					}
+					if !reflect.DeepEqual(got, want) {
+						t.Errorf("R3 %s/%s expires=%d at %d: got %+v want %+v", old.ID, old.State, old.ExpiresAt, now, got, want)
+					}
+				}
+				var count int
+				if err := c.db.QueryRowContext(ctx, `SELECT count(*) FROM onboarding_actions`).Scan(&count); err != nil || count != len(before) {
+					t.Fatalf("R3 all states at %d: retained %d want %d err=%v", now, count, len(before), err)
+				}
+				plan, err := c.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+onboardingDueIDs, now)
+				if err != nil {
+					t.Fatalf("E4c pending at %d: explain due-ID SELECT: %v", now, err)
+				}
+				defer plan.Close()
+				var details []string
+				for plan.Next() {
+					var ignored any
+					var detail string
+					if err := plan.Scan(&ignored, &ignored, &ignored, &detail); err != nil {
+						t.Fatalf("E4c pending at %d: scan plan: %v", now, err)
+					}
+					details = append(details, detail)
+				}
+				if err := plan.Err(); err != nil || !strings.Contains(strings.Join(details, "\n"), "onboarding_pending") {
+					t.Fatalf("E4c pending at %d: no detail naming onboarding_pending in %v (err=%v)", now, details, err)
+				}
+			})
+		}
+	})
+}
