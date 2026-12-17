@@ -1344,3 +1344,46 @@ private helpers referenced only in their own file).
   S2b8b stays at 199, projecting ≈542 of 1,000. No re-split. S2b8a3 keeps the 225 stop rule and the 2.3× raced-test
   factor (E11(c)).
 - (c) **Machine plan.** Milestone `S2b8a2` records what landed; `.controller_amendments[]` gains E14.
+
+## S2b8a3 result, judge r1 and amendment E15 (controller, iteration 551)
+
+**S2b8a3 landed at 84 of 250** (+82/−2, `onboarding_freeze_test.go` only), 0.90× its 93 plan. Test-only: no
+production file changed. **S2b″ stands at 334 of 1,000.** Executor codex `gpt-6.2-sol`, one run of 424 s,
+`STATUS: DONE`. New leaves in `TestOnboardingFreeze`:
+- `F5/race`: one writable handle, two `FreezeOnboardingDraft` calls at generation 1 with distinct challenges and
+  separate `testCtx` deadlines, through `raceTwo("race", …)`; exactly one success and one `ErrOperatorConflict` carrying
+  the typed `conflict` class; exactly one row in the table, `requested`, generation 2, holding the winner's challenge
+  and not the loser's; raw reread, `ReadOnboardingAction` and the winner's returned row all equal.
+- `F5/ignore`: a fixture-only `BEFORE UPDATE … SELECT RAISE(IGNORE)` trigger in the leaf's own store; the freeze returns
+  `ErrOperatorConflict` from `operatorChangedOne` and the raw row is unchanged; then the trigger is dropped and the same
+  freeze succeeds (`requested`, generation 2), so the trigger is the only cause.
+- `F3/order` (E13(a)): a trailing-space envelope with a nil file returns `ErrOnboardingDecode` and not `errFreezeSize`,
+  through both `decodeOnboardingFreeze` and the method. It shares `F3/trailing`'s envelope edit and returns early, so
+  no other F3 leaf's assertions change.
+
+- **Executor mutants** (each in a disposable copy, control 0 / mutant 1 / restored 0): F5 `return
+  operatorChangedOne(res, err)` → `_, _ = res, err; return nil` killed by `F5/ignore` at `:443`; E13 decode block moved
+  below the LF check killed by `F3/order` at `:229`; two of its own on `F5/race` (stale match returns `row, nil`;
+  CAS `generation = ? + 1`), both killed at `:404`.
+- **Judge r1** (Agent `sonnet`, own slot at `a68aaf9b`): **PASS 94, 0 blocking** (fidelity 23, gates 20, mutation 24,
+  size 14, safety 13). It re-ran both plan-named kills from the plan text (`:443`, `:229`) and ten of its own, all
+  killed on their own child's assertion: `stale := false` (`:411`), stale returns `row, nil` (`:404`), zero challenge
+  and `generation = generation` (`:423`), pre-update row returned without reread (`:428`), stale off plus a relaxed
+  WHERE, `operatorChangedOne` → `ErrOperatorInput` and `_ = res; return err` (`:443`), the test trigger replaced by
+  `SELECT 1` (`:443`), size check ahead of decode (`:229`). Stability: `-count=30` and `-race -count=10` on `F5` green.
+- **Controller reproduction** (disposable copy of `a68aaf9b`, `-run '^TestOnboardingFreeze$/^F5$/^race$'`): control
+  rc 0; `stale := …` → `stale := false && (…)` rc 1 at `onboarding_freeze_test.go:411` ("F5/race loser: want … (refusal
+  class "conflict"), got store: operator action conflicts with existing work"); restore byte-identical (sha256
+  `6657f891…`), rerun rc 0.
+
+**E15 (binds S2b8b and any later change to the store's connection pool).**
+- (a) **Which path the race exercises.** `OpenCredentials` sets `db.SetMaxOpenConns(1)` (`credentials.go:390`), so
+  the two freeze transactions serialize and the loser always reads a `requested` row and fails at the Go stale check
+  through `matchOnboardingFreeze` (typed `conflict`). It never reaches the keyed CAS. `F5/race` pins that class, which is
+  stricter than F5's text asked. The CAS zero-change path is witnessed by `F5/ignore` (and by F4's direct CAS drive), so
+  every freeze guard still has a witness. If the writable pool ever grows past one connection, the loser may take the
+  CAS path and `F5/race` will fail at `:411` on the missing class: treat that as the pool change surfacing, not as a
+  flake, and re-decide the assertion then. No witness is owed now.
+- (b) **Re-measure.** S2b″ is 334 of 1,000. S2b8b stays at 199 planned (F6, E3(a)), projecting ≈533 of 1,000. No
+  re-split. S2b8b is the last S2b″ run and closes it with the full landing union.
+- (c) **Machine plan.** Milestone `S2b8a3` records what landed; `.controller_amendments[]` gains E15.
