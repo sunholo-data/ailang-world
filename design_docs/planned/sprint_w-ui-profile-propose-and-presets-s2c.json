@@ -1996,6 +1996,18 @@
       "iteration": 558,
       "plan_section": "S2c4b result, judge r1 and amendment E6 (controller, iteration 558)",
       "summary": "S2c4b delivered +26/-0 test-only (split, rollback, ignore, reread) in commit 5731ec63; S2c 1,027/1,150 and exits here (Gc + U). Judge r1 pi:openrouter/minimax/minimax-m3 PASS 97, 0 blocking; N1 (rollback WHEN not load-bearing) refuted by a skip-consume control; N2 (split duplicates confirm) is the plan row. E6(b): S2c' opens at S2c5 (922/1,000)."
+    },
+    {
+      "id": "E7",
+      "iteration": 559,
+      "plan_section": "S2c5 result, judge r1 and amendments E7–E8 (controller, iteration 559)",
+      "summary": "S2c5 re-estimated at ~210 (production ~34, new helper ~35, ~8 per field child, ~14 per selection child) vs plan 143; routed whole with a pre-declared split point (production + helper + group A absent/fault/paused/kind/wildcard/owner/generation first). Delivered 32 + 173 = 205 in commit af22040b, all 15 children; S2c' 205/1,000."
+    },
+    {
+      "id": "E8",
+      "iteration": 559,
+      "plan_section": "S2c5 result, judge r1 and amendments E7–E8 (controller, iteration 559)",
+      "summary": "Judge r1 Agent opus PASS 95, 0 blocking. F1 reproduced: an owner check that refuses only a higher expected generation survives; S2c6 adds a stored-generation-above row to runner/generation and renames bySelection's message (F2). Judge directives set GOTMPDIR outside the worktree (F4). S2c6 routes against 795 of S2c' after an E5(c) re-estimate."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,

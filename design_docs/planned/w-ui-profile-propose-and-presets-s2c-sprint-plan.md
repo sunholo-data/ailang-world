@@ -549,3 +549,28 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 **Amendment E6:**
 - **(a)** S2c is complete at **1,027 of 1,150** with S2c1–S2c4b. The sprint counter rebases here; G and the JSON cumulative do not.
 - **(b)** S2c′ opens at **S2c5** (E5(b)): S2c5, S2c6, S2c7, S2c8, S2c9 = 143 + 211 + 153 + 221 + 194 = **922 of 1,000**. Re-estimate each at E5(c)'s ~15 lines per public-path child before it routes; S2c4b came in far under that rate (≈6.5 per child) because it reused the harness whole, so the rate is an upper bound for children that add no helper.
+
+## S2c5 result, judge r1 and amendments E7–E8 (controller, iteration 559)
+
+**Amendment E7 (re-estimate before routing, per E5(c)/E6(b)).** S2c5 was re-estimated at about **210** against the plan's 143: production ~34; a new fixture helper ~35 (no harness exists for the runner); ~8 lines per heartbeat-field child and ~14 per selection child. That is under 225, so S2c5 routed whole, with a pre-declared split point: production, the helper and group A (`absent fault paused kind wildcard owner generation`, the new function's witnesses per E1(a)) first, then group B (the H-row children). No split was needed.
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 485 s; codex and OpenRouter were over ration): `host/store/onboarding_runner.go` **+32** (plan 32) and `host/store/onboarding_claim_test.go` **+173** (plan 111) = **205 of 225/250**. S2c′ stands at **205 of 1,000**.
+- `onboardingRunner` is a free function. Its SELECT is the constant `onboardingRunnerSelect` (`WHERE singleton = 1 AND readiness = ?`, bound to `a.Kind`). It maps `sql.ErrNoRows` → `ErrOperatorRunner`, propagates other errors, and requires `h.Owner == runner` and `h.Available(a.Service.Build, a.Kind, now)`. No production caller.
+- `TestOnboardingClaim/runner`: all 15 children, each with a positive neighbour. The shared `runnerRun` helper decodes a real frozen envelope with `approval.DecodeOnboardingAction`, publishes with `PutOperatorHeartbeat`, applies tx-local edits, and witnesses no writes with `total_changes()` on the tx's own connection around every call except `fault` (a closed tx). `paused` and `kind` drive the SELECT constant directly (`bySelection`) and require `Available(...) == false`; `wildcard` requires `Available == true`.
+- The executor reported every plan edit killed on its named child, all nine H rows also failing `TestOperatorRunnerUnavailable`, and three mutants of its own killed.
+
+**Runner** (`world-iter559/run-scratch/outside-s2.sh`, re-pinned to `6b6fd756`, byte-identical to `5731ec63` outside `design_docs/`). New legs `named-s2c5` (the `named-s2c4` set + `TestOnboardingClaim` and its 16 descendants + `TestOperatorRunnerUnavailable` + `TestOperatorDerivationLaws`) and `named-s2c5a` (group A only); TOUCHED gains the two new files; `race` names `TestOnboardingClaim`.
+- Base negative control at `6b6fd756`: `named-s2c5-store` rc 3 with exactly the 17 `TestOnboardingClaim` names missing (422 passes); `named-s2c4` and `no-onboarding-caller` green on the same tree.
+- Commit fence at `af22040b`: Gc plus `verify_ail`, `broker-guard`, `boundary` and `build`, every leg rc 0 (`named-s2c5-store` 439 passes, `race` 404, `broker-guard` 41); whole `verifygate` rc 0 (238 s).
+
+**Judge r1** (Agent `opus` — resolver `reroute opus generator-equals-judge`, because the executor was `claude-sonnet-5-5` and OpenRouter was over ration; slot `judge-1` at `af22040b`): **PASS 95, 0 blocking**, 5 non-blocking. It re-ran all 8 plan-named new-function edits and all 9 H rows from the plan text, each on its named child (every H row also fails `TestOperatorRunnerUnavailable`), and 12 mutants of its own.
+- **F1 (reproduced).** `generation` only tests an expected generation above the stored one. The owner check `h.Owner != runner` → `(h.Owner.Nonce != runner.Nonce || h.Owner.Generation < runner.Generation)` survives the child and the whole parent (controller copy of `af22040b`: rc 0, 0 FAIL). Adding `runnerRun(t, pp, pp, 0, "UPDATE operator_runner_state SET generation = 2", nil, false)` kills it at `:135` (controller copy: rc 1). The plan's row and mutant are met; the gap is the other direction.
+- **F2.** The positive direct-selection failure in `bySelection` reads `fixture row for %q`; under the `<>` mutant that line is the kill, so the message misleads.
+- **F3 (equivalent).** `a.Kind` → `h.Readiness` in `Available` (the SELECT already binds readiness to the kind) and dropping `singleton = 1` (PK plus `CHECK (singleton = 1)`) survive and are equivalent. A `WithoutCancel` query is killed only by `TestProductionContextRoots`, as E5(d) allows.
+- **F4 (judge setup).** A `TMPDIR` under `.judge/` inside the worktree makes `TestProductionGoSurface` fail on Go's own `_testmain.go`; with `GOTMPDIR` outside the tree the same run is rc 0.
+- **F5.** `stale`/`fresh` and `skew`/`now` share their negatives (about 4 avoidable lines); nothing the plan asks for is missing.
+
+**Amendment E8:**
+- **(a)** S2c6 adds F1's row to `TestOnboardingClaim/runner/generation` (a stored generation above the expected one refuses) and renames F2's message to `selection of %q`; both count against S2c6's budget. S2c6's own claim children witness owner generation in both directions.
+- **(b)** Judge directives set `GOTMPDIR` outside the worktree and run `TestProductionGoSurface` before creating `.judge/` copies (F4).
+- **(c)** S2c6 routes against S2c′'s remaining **795** (1,000 − 205). Re-estimate it at E5(c) before routing and re-split over 225 (planned 211, two new writer sites, the `/sites` 5 census and `claim` children).
