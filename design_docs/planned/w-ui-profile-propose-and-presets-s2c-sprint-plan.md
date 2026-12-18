@@ -603,3 +603,29 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 - **(a)** S2c6b adds one public claim against a heartbeat whose owner generation is not 1: the claim with expected generation +1 and with −1 each refuses with `ErrOperatorRunner` and unchanged durable state, and the exact owner claims and persists that generation (F1).
 - **(b)** S2c6b adds one success at heartbeat age 9 (for example published at 1590, claimed at 1599), so a forward skew of the readiness clock is witnessed (F2).
 - **(c)** S2c6b routes against S2c′'s remaining **602** (1,000 − 398). Re-estimate it at E5(c) before routing (14 children plus E10, reusing the S2c6a helpers); re-split over 225.
+
+## S2c6b result, judge r1 and amendment E11 (controller, iteration 561)
+
+**Re-estimate before routing (E10(c)).** S2c6b was re-estimated at about **160** (a direct-writer helper ~20, the 14 children at ~6–12 each, E10 ~17), under 225, so it routed whole with a pre-declared split order (E10; the direct-writer group; `swept expiry`; the access matrix). No split was needed.
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 425 s; codex and OpenRouter were over ration), commit `603b6027`: `host/store/onboarding_claim_test.go` **+219/−0**, test only; `onboarding_claim.go` is unchanged. S2c6 is complete (S2c6a 193 + S2c6b 219 = 412 against the plan's 211), and S2c′ stands at **617 of 1,000**.
+- Helpers: `direct` drives `claimOnboardingCAS` on a rolled-back writer tx (a hit changes one row; a miss changes none, leaves the row identical on the tx and is the typed conflict, never a SQLite code); `state` reads the raw state and `terminal_at`; `expire` runs `sweepOnboardingActions` at 1600 on a writer tx, requires count 1, commits and requires `expired` at 1600.
+- `key`, `revision`, `digest` (one table-driven loop, child names unchanged), `state`, `early`, `due`: each a direct miss, a direct hit neighbour and the public probe (`ErrOperatorMissing` for the absent ID; conflict, or `ErrOperatorExpired` at 1600 for `due`).
+- `expiry`: the claim at 1600 is refused and the raw row stays `confirmed` with no `terminal_at` until the sweep persists it. `swept`: after the sweep, a claim at 1599 is refused; an unswept twin claims at 1599.
+- `deadline`, `old`, `reader`, `begin`, `missing`, `foreign`: the S2c4 access matrix on the claim's public path, each with a positive neighbour.
+- E10(a) `generation`: a second `beat` republishes the owner at generation 2; expected 3 and 1 refuse with `ErrOperatorRunner`; the exact owner claims and the reopened row holds owner generation 2 at generation 3. E10(b) `aged`: age 9 claims; an age-10 twin refuses.
+
+**Runner** (`world-iter561/run-scratch/outside-s2.sh`, re-pinned to `7170165e`, byte-identical to `4c3f3b3e` outside `design_docs/`). New leg `named-s2c6b` = `named-s2c6` (all 23 claim names) + `claim/generation` and `claim/aged`.
+- Base negative control at `7170165e`: `named-s2c6b-store` rc 3 with exactly the 16 new names missing (448 passes); `named-s2c6a`, `no-onboarding-caller` and `build-pair` green on the same tree.
+- Commit fence at `603b6027`: Gc plus `verify_ail`, `broker-guard`, `boundary`, `build`, `ripple` and `authority`, every leg rc 0 (`named-s2c6b-store` 464 passes with all 25 claim names, `race` 429, `broker-guard` 41). The U legs are recorded in the iteration 561 log.
+
+**Judge r1** (Agent `opus` — resolver `reroute opus generator-equals-judge`; slot `judge-1` at `603b6027`; `GOTMPDIR` outside the worktree per E8(b)): **PASS 92, 0 blocking**, 5 non-blocking. It re-ran every plan-named S2c6b edit from the plan text on its named child, the three E10 mutants in both directions (each survives the base test file, and is killed at `:513`, `:516`, `:522`), and 12 production mutants of its own (all killed).
+- **N1 (reproduced from the executor's own log).** The S2c4 H edit `onboarding_actions.go:48` `err = ErrOperatorMissing` → `err = sql.ErrNoRows` is credited as a `missing` kill at `:485`, but `:485` is `newConfirmCase` (setup): the fixture's admission relies on that sentinel. → **E11(a)**.
+- **N2.** `direct` names the SQLite code on a typed-conflict failure but does not pin 1811; the `state` mutant's observed code is 1811 (`:399`). The preamble requires the code to be named and the typed conflict to be absent, which it is.
+- **N3.** 219 is under 225 but about 60 over the re-estimate; the helpers carry most of it. About 10 lines could be shared; no witness could be dropped.
+- **N4.** The zero-change and row-identity checks on a direct miss are redundant against the WHERE mutants, as at S2c3; E2(a) requires them.
+- **N5.** The reopened owner-generation check in `generation` is the only witness of the E10(a) bind edit; weakening it lets the bind mutant survive.
+
+**Amendment E11:**
+- **(a)** Premise found false: the S2c4 access-matrix H edit at `onboarding_actions.go:48` is not observable by any claim or confirmation child, because every fixture is admitted through `RequestOnboardingDraft`, which relies on `ErrOperatorMissing` (`onboarding_actions.go:145`); the edit fails setup (`onboarding_claim_test.go:485`, `onboarding_confirm_test.go:353`), which earns no kill under the Checkpoints preamble. Missing-row propagation is witnessed on the child's own assertion by the method's lookup-return edit (`:490`). S2c7 and later checkpoints record that edit as setup-killed, not as a kill, and every mutant harness rejects a diagnostic whose line is a fixture constructor.
+- **(b)** S2c7 routes against S2c′'s remaining **383**. Re-estimate it at E5(c) before routing; the `direct`, `state` and `expire` helpers are reusable. S2c8 routes in S2c′ only if its own re-estimate fits what remains after S2c7; otherwise S2c′ exits at S2c7 with Gc + U and S2c8–S2c9 open the next sub-sprint (the E5(b) precedent).

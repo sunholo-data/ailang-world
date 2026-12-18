@@ -7,8 +7,10 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"modernc.org/sqlite"
 )
 
 const runnerNow = 1010
@@ -134,6 +136,70 @@ func (k confirmCase) reseal(t *testing.T, envelope []byte, digest [32]byte) {
 	k.exec(t, `DROP TRIGGER IF EXISTS onboarding_immutable_review`)
 	if _, err := k.w.db.ExecContext(k.ctx, `UPDATE onboarding_actions SET envelope = ?, digest = ? WHERE id = ?`, envelope, digest[:], k.row.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// direct drives claimOnboardingCAS on a rolled-back tx: a hit changes one row; a miss changes none, leaves the row
+// identical and is the typed conflict, never a SQLite code.
+func (k confirmCase) direct(t *testing.T, cas OperatorCAS, o OperatorOwner, now int64, hit bool) {
+	t.Helper()
+	tx, err := k.w.db.BeginTx(k.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	snap := func() (row OnboardingActionRow, n int64) {
+		if err := tx.QueryRowContext(k.ctx, "SELECT total_changes()").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		row, err := scanOnboardingAction(tx.QueryRowContext(k.ctx, `SELECT `+onboardingColumns+` FROM onboarding_actions WHERE id = ?`, k.row.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row, n
+	}
+	stored, before := snap()
+	err = claimOnboardingCAS(k.ctx, tx, cas, o, now)
+	after, total := snap()
+	delta := total - before
+	if hit {
+		if err != nil || delta != 1 {
+			t.Fatalf("direct hit at %d: %d rows, %v", now, delta, err)
+		}
+		return
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) && !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("direct miss at %d: SQLite code %d (%v) is not the typed conflict", now, se.Code(), err)
+	}
+	if delta != 0 || !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(after, stored) {
+		t.Fatalf("direct miss at %d: %d rows, %v, row %+v, want 0 rows, ErrOperatorConflict and %+v", now, delta, err, after, stored)
+	}
+}
+
+func (k confirmCase) state(t *testing.T) (s string, terminal sql.NullInt64) {
+	t.Helper()
+	if err := k.w.db.QueryRowContext(k.ctx, `SELECT state, terminal_at FROM onboarding_actions WHERE id = ?`, k.row.ID).Scan(&s, &terminal); err != nil {
+		t.Fatal(err)
+	}
+	return s, terminal
+}
+
+func (k confirmCase) expire(t *testing.T) {
+	t.Helper()
+	tx, err := k.w.db.BeginTx(k.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if n, err := sweepOnboardingActions(k.ctx, tx, 1600); n != 1 || err != nil {
+		t.Fatalf("sweep at 1600: %d, %v", n, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if s, term := k.state(t); s != "expired" || term.Int64 != 1600 {
+		t.Fatalf("swept state = %q at %v, want expired at 1600", s, term)
 	}
 }
 
@@ -304,6 +370,159 @@ func TestOnboardingClaim(t *testing.T) {
 			k.claim(t, ErrOperatorConflict, k.cas(), o, 1011)
 			k.exec(t, `DROP TRIGGER test_s2c6_ignore`)
 			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		for _, c := range []struct {
+			name string
+			edit func(*OperatorCAS)
+			want error
+		}{
+			{"key", func(c *OperatorCAS) { c.ID = "absent" }, ErrOperatorMissing},
+			{"revision", func(c *OperatorCAS) { c.Generation = 1 }, ErrOperatorConflict},
+			{"digest", func(c *OperatorCAS) { c.Digest[0] ^= 1 }, ErrOperatorConflict},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				k := newConfirmCase(t, pp)
+				k.confirm(t)
+				o, bad := k.beat(t, 1011), k.cas()
+				c.edit(&bad)
+				k.direct(t, bad, o, 1011, false)
+				k.direct(t, k.cas(), o, 1011, true)
+				k.claim(t, c.want, bad, o, 1011)
+			})
+		}
+		t.Run("state", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1011)
+			k.direct(t, k.cas(), o, 1011, true)
+			k.exec(t, `UPDATE onboarding_actions SET state = 'cancelled', terminal_at = 1011 WHERE id = '`+k.row.ID+`'`)
+			k.direct(t, k.cas(), o, 1011, false)
+			k.claim(t, ErrOperatorConflict, k.cas(), o, 1011)
+		})
+		t.Run("early", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1009)
+			k.direct(t, k.cas(), o, 1009, false)
+			k.direct(t, k.cas(), o, 1010, true)
+			k.claim(t, ErrOperatorConflict, k.cas(), o, 1009)
+		})
+		t.Run("due", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.direct(t, k.cas(), k.beat(t, 1599), 1599, true)
+			o := k.beat(t, 1600)
+			k.direct(t, k.cas(), o, 1600, false)
+			k.claim(t, ErrOperatorExpired, k.cas(), o, 1600)
+		})
+		t.Run("expiry", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.claim(t, ErrOperatorExpired, k.cas(), k.beat(t, 1600), 1600)
+			if s, term := k.state(t); s != "confirmed" || term.Valid {
+				t.Fatalf("refused claim left %q at %v, want confirmed until a sweep", s, term)
+			}
+			k.expire(t)
+		})
+		t.Run("swept", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1599)
+			k.expire(t)
+			k.claim(t, ErrOperatorExpired, k.cas(), o, 1599)
+			twin := newConfirmCase(t, pp)
+			twin.confirm(t)
+			twin.claim(t, nil, twin.cas(), twin.beat(t, 1599), 1599)
+		})
+		t.Run("deadline", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o, live := k.beat(t, 1011), k.ctx
+			k.ctx = t.Context()
+			k.claim(t, ErrNoDeadline, k.cas(), o, 1011)
+			k.ctx = live
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("old", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o, version := k.beat(t, 1011), k.c.version
+			k.c.version = 13
+			before, err := k.durable(t), k.c.ClaimOnboarding(k.ctx, k.cas(), o, 1011)
+			var older *OlderCredentialsStoreError
+			if !errors.As(err, &older) || older.Version != 13 || older.Need != 14 || !reflect.DeepEqual(before, k.durable(t)) {
+				t.Fatalf("err = %v, want the older-store error for 13, need 14 and no durable change", err)
+			}
+			k.c.version = version
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("reader", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1011)
+			r, err := OpenCredentialsReadOnly(k.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = r.Close() })
+			k.c = r
+			k.claim(t, ErrOperatorInput, k.cas(), o, 1011)
+			k.c = k.w
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("begin", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o, live := k.beat(t, 1011), k.ctx
+			var cancel context.CancelFunc
+			k.ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+			cancel()
+			k.claim(t, context.Canceled, k.cas(), o, 1011)
+			k.ctx = live
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("missing", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1011)
+			absent := k.cas()
+			absent.ID = "absent"
+			k.claim(t, ErrOperatorMissing, absent, o, 1011)
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("foreign", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			o := k.beat(t, 1011)
+			k.exec(t, `DROP TRIGGER onboarding_immutable_draft`, `UPDATE onboarding_actions SET store = store || '.other'`)
+			k.claim(t, ErrOperatorInput, k.cas(), o, 1011)
+			k.exec(t, `UPDATE onboarding_actions SET store = replace(store, '.other', '')`)
+			k.claim(t, nil, k.cas(), o, 1011)
+		})
+		t.Run("generation", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.beat(t, 1011)
+			o := k.beat(t, 1011)
+			if o != (OperatorOwner{Nonce: "runner", Generation: 2}) {
+				t.Fatalf("owner = %+v, want runner at generation 2", o)
+			}
+			for _, g := range []int64{3, 1} {
+				k.claim(t, ErrOperatorRunner, k.cas(), OperatorOwner{Nonce: "runner", Generation: g}, 1011)
+			}
+			k.claim(t, nil, k.cas(), o, 1011)
+			k.reopen(t)
+			if got, _, _ := k.stored(t, 1011); got.State != "claimed" || got.OwnerGeneration.Int64 != 2 || got.Generation != 3 {
+				t.Fatalf("claimed = %+v, want owner generation 2 at generation 3", got)
+			}
+		})
+		t.Run("aged", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.claim(t, nil, k.cas(), k.beat(t, 1590), 1599)
+			twin := newConfirmCase(t, pp)
+			twin.confirm(t)
+			twin.claim(t, ErrOperatorRunner, twin.cas(), twin.beat(t, 1589), 1599)
 		})
 	})
 }
