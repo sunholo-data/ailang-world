@@ -529,3 +529,23 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 - **(b)** **S2c5 moves whole to the head of S2c′**, because 1,001 + S2c4b + 143 exceeds 1,150. S2c now exits at **S2c4b** with Gc + U, and the sprint counter rebases there. S2c′ becomes S2c5, S2c6, S2c7, S2c8 and S2c9: 143 + 211 + 153 + 221 + 194 = **922 of 1,000**.
 - **(c)** Re-estimate before routing. S2c4's tests cost about 15 lines per public-path child including the harness, against the plan's 7. Re-estimate each remaining checkpoint at that rate and re-split any whose estimate exceeds 225 before it routes.
 - **(d)** Premise found false: the plan says `begin` kills V41. It does not; the context-roots census is the witness for a `WithoutCancel` begin, at S2c4 and at S2c6–S2c7. A behavioural kill is not required.
+
+## S2c4b result, judge r1 and amendment E6 (controller, iteration 558)
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 178 s; codex was over ration): the four group-B children of `TestOnboardingConfirmation` in `host/store/onboarding_confirm_test.go`, **+26/−0**, test only. `onboarding_confirm.go` is unchanged. S2c stands at **1,027 of 1,150** and **exits here** (E5(b)).
+- `ignore`: a `BEFORE UPDATE OF state` trigger raises `IGNORE`, so the state CAS changes no row → `ErrOperatorConflict`, no usable row, durable state unchanged (`refuse`).
+- `reread`: an `AFTER UPDATE` trigger deletes the action → the reread returns `ErrOperatorMissing`, and the rollback restores the row (`refuse`).
+- `split`: the correct proof confirms on one transaction; the `confirm` witness (durable row, signer, counter 2, last use 1010).
+- `rollback`: a `BEFORE UPDATE OF approved_by` trigger aborts only when the key's `sign_count` has reached 2 on the transaction (`WHEN … >= 2`, the in-tx witness). SQLite 1811 with the marker, not `ErrOperatorConflict`; after reopen the row is `requested` with no approval, no last use and counter 1.
+
+**Kills** (executor, then reproduced by the controller in a copy of `5731ec63`, each on its named child, restores sha-verified): the `split` commit-and-begin insertion after verification → `:462` `approval: not a verified signature approval`; the same insertion before the state CAS → `rollback` `:467` (the `refuse` durable dump, which includes the stored counter at 2); state-CAS error `err` → `nil` → `ignore` `:455`; reread error `err` → `nil` → `reread` `:460`. Fixture controls: each trigger absent → its child fails; `rollback` with the `WHEN` never true fails.
+
+**Runner** (`world-iter558/run-scratch/outside-s2.sh`, re-pinned to `78b02165`, byte-identical to `4bf38247` outside `design_docs/`; `probe/` copied with it). Base negative control at `78b02165`: `named-s2c4-store` rc 3 with exactly the four group-B names missing; `named-s2c4a` green. Commit fence at `5731ec63`: Gc plus `verify_ail`, `broker-guard`, `boundary`, `build`, `ripple`, `authority` and `older-reader` (5/1 by design), every leg rc 0; `named-s2c4-store` 410 passes with all 22 children, `race` 387. The U legs (`verifygate`, `daemon`, `cmdworldd`, `all`) are recorded in the iteration 558 log.
+
+**Judge r1** (`pi:openrouter/minimax/minimax-m3`, slot `judge-1` at `5731ec63`): **PASS 97, 0 blocking**, 2 non-blocking. It re-ran the four plan-named kills and five of its own (drop the reread, commit before the reread, a different CAS zero-change error, consume after the CAS, and `refuse` without its dump combined with the rollback mutant — the post-reopen check then fires at `:471`); all killed.
+- **N1 (refuted by the controller).** "The `rollback` `WHEN` clause is not load-bearing." With the WHEN removed the child still passes on the real code, but the WHEN is what makes `rollback` witness that consumption ran before the CAS on the same tx: with consumption skipped (`_, by := proof, "webauthn:mark-mac"`), the child as written fails (`:467`, no error), while the same mutant with the WHEN removed passes. No change.
+- **N2.** `split` is the same one-line success witness as `profile-propose`. The plan's `split` row asks exactly that ("Correct proof … Require durable confirmation and count 2"); the row exists for its mutant. No change.
+
+**Amendment E6:**
+- **(a)** S2c is complete at **1,027 of 1,150** with S2c1–S2c4b. The sprint counter rebases here; G and the JSON cumulative do not.
+- **(b)** S2c′ opens at **S2c5** (E5(b)): S2c5, S2c6, S2c7, S2c8, S2c9 = 143 + 211 + 153 + 221 + 194 = **922 of 1,000**. Re-estimate each at E5(c)'s ~15 lines per public-path child before it routes; S2c4b came in far under that rate (≈6.5 per child) because it reused the harness whole, so the rate is an upper bound for children that add no helper.

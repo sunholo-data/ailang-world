@@ -1990,6 +1990,12 @@
       "iteration": 557,
       "plan_section": "S2c4 result, judge r1 and amendment E5 (controller, iteration 557)",
       "summary": "S2c4 delivered 358 in one run (82 production + 276 test for 18 group-A children; cap 250). Split at whole table rows into S2c4a 229ef8e4 (214) and S2c4a' 4bf38247 (144, insertions only); S2c 1,001/1,150. Judge r1 pi:openrouter/minimax/minimax-m3 PASS 91, 0 blocking. E5(a): S2c4b = split, rollback, ignore, reread against 149. E5(b): S2c5 moves to the head of S2c'; S2c exits at S2c4b (Gc + U); S2c' = 922/1,000. E5(c): re-estimate at ~15 lines per public-path child. E5(d): V41 is witnessed by TestProductionContextRoots, not by the begin child."
+    },
+    {
+      "id": "E6",
+      "iteration": 558,
+      "plan_section": "S2c4b result, judge r1 and amendment E6 (controller, iteration 558)",
+      "summary": "S2c4b delivered +26/-0 test-only (split, rollback, ignore, reread) in commit 5731ec63; S2c 1,027/1,150 and exits here (Gc + U). Judge r1 pi:openrouter/minimax/minimax-m3 PASS 97, 0 blocking; N1 (rollback WHEN not load-bearing) refuted by a skip-consume control; N2 (split duplicates confirm) is the plan row. E6(b): S2c' opens at S2c5 (922/1,000)."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
