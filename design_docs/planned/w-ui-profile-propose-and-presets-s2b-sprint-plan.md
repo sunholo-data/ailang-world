@@ -1387,3 +1387,56 @@ production file changed. **S2b″ stands at 334 of 1,000.** Executor codex `gpt-
 - (b) **Re-measure.** S2b″ is 334 of 1,000. S2b8b stays at 199 planned (F6, E3(a)), projecting ≈533 of 1,000. No
   re-split. S2b8b is the last S2b″ run and closes it with the full landing union.
 - (c) **Machine plan.** Milestone `S2b8a3` records what landed; `.controller_amendments[]` gains E15.
+
+## S2b8b result, judges r1–r2 and amendment E16 (controller, iteration 552)
+
+**S2b8b landed at 249 of 250** (+249/−0, `onboarding_transition_drift_test.go` only), 1.25× its 199 plan. Test-only:
+no production file changed. **S2b″ closes at 583 of 1,000.** Executor codex `gpt-6.2-sol`, two runs (606 s, then a
+408 s round-2 fix), both `STATUS: DONE`. `TestOnboardingTransitionLaw` gains two children:
+- `sites` (F6 and E3(a)'s single-key half): `go/parser` walks every non-test Go file in `host/store`, including package
+  and function-local constants and bodies, joins literal concatenations and resolves simple constant references
+  (an unresolved identifier becomes `<dynamic>`). Every `onboarding_actions` DML is classified, and anything other than
+  exactly the draft INSERT (`onboarding_actions.go:170`), the keyed expiry sweep (`:88`) and the keyed freeze
+  (`onboarding_freeze.go:111`) fails, REPLACE, DELETE and UPSERT included. Each writer's exact edge set is compared and
+  checked against a **true** parsed `onboardingTransitionAllowed` row. Each UPDATE must carry `id = ?` as a top-level
+  AND conjunct, and `pragma_table_info` must report `id` as the sole primary key.
+- `abort` (E3(a)): one CASE UPDATE over two fresh drafts, one legal `draft → expired` with `terminal_at` and one
+  forbidden `draft → draft` self-loop, in both orientations. It requires the exact 1811 transition error and both full
+  rows unchanged inside the transaction before rollback. Under `RAISE(FAIL,` the `legal=a` orientation leaves row a
+  `expired` and fails at `:388`. The pre-existing 200-pair loop alone stays green under that mutant.
+
+- **Executor mutants:** round 1 killed 8 of 8: F6-stray, F6-set, F6-key, E3(a)-FAIL, sweep `OR 1=1`, REPLACE const, a
+  DELETE split across `+`, and the INSERT's `'draft'` changed to `'requested'`. Round 2 killed G1–G3 (pair loop emptied,
+  `executions++` deleted, pair closure returning early) on the full parent run, and re-ran the four plan-named kills.
+- **Judge r1** (Agent `sonnet`, own slot at `6d711734`): **FAIL 78, 1 blocking.** The round-1 test added
+  `if executions == 0 && ranWitness { return }`. `sites` and `abort` always run, so a full parent run that executed zero
+  sketch pairs passed, which weakened the base's `executed %d transition pairs, want 200` guard. The controller reproduced
+  it in disposable copies: emptying the kinds loop gives rc 0 at `6d711734` and the base diagnostic at `472fddeb`.
+- **Round 2** (`2f9d44c2`, +4/−5): `ranWitness` is removed. The count relaxes only when `-test.run` is exactly one of
+  the three anchored witness filters (`/^sites$`, `/^abort$`, `/^(sites|abort)$`). Those select no sketch pair, so a
+  full run again requires 200.
+- **Judge r2** (Agent `sonnet`, fresh slot at `2f9d44c2`): **PASS 90, 0 blocking** (fidelity 23, gates 20, mutation 23,
+  size 10, safety 14). r1's finding is CLOSED, measured by m12, m13 and its own early-return mutant on both full and
+  unanchored runs. The F6 and `RAISE(FAIL,` kills were re-run. Its new reread-after-rollback mutant survives by
+  construction, since a FAIL prefix is rolled back before such a reread. That is why the committed test rereads inside
+  the transaction.
+  - NON-BLOCKING: runtime-computed SQL (a `var` table name, or `fmt.Sprintf` with `%s` for the table) is outside the
+    static census.
+  - NON-BLOCKING: the three-filter allowlist is exact-match, so an unanchored `/sites` run must also execute 200 pairs.
+- **Controller:**
+  - It reproduced r2's m13 kill (control 0, mutant 1 at `:144`, restored 0).
+  - All 38 out-of-sandbox legs were rc 0 at `2f9d44c2`, including `named-s2b8b` (store 343 PASS), race (320),
+    verifygate, broker-guard (41), older-reader and the full `./...` (52 packages ok, 521 s).
+  - Base negative control: `named-s2b8b` families rc 3 at `472fddeb`, with exactly `/sites` and `/abort` absent.
+
+**E16 (closes S2b″; binds the next writer of `onboarding_actions`).**
+- (a) **Site inventory is now a gate.** Every later checkpoint that adds or changes a writer of `onboarding_actions`
+  must extend `checkOnboardingWriters`' expected set in the same run, with its exact text, edges and single-key proof,
+  as the Oracle handoff requires. A writer built at runtime (`fmt.Sprintf` with a table placeholder, or a `var` table
+  name) is not visible to the census. Production code must keep onboarding DML as literals or literal concatenations.
+- (b) **Anchored-filter coupling.** Mutation and stability legs must use one of the three exact anchored filters (or the
+  full parent). Any other subtest filter on `TestOnboardingTransitionLaw` requires all 200 pairs.
+- (c) **Machine plan.** Milestone `S2b8b` records what landed. Its `required_families` gains
+  `TestOnboardingFreeze/F3/order`, which E13 added after the milestone was written; the controller runner already
+  checked it. `.controller_amendments[]` gains E16. S2b″ closes 583 of 1,000. Row 269 Phase 2a continues with **S2c**,
+  which the S2 plan lists as "planned separately" and so needs a planner run.
