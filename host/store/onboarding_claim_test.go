@@ -203,6 +203,33 @@ func (k confirmCase) expire(t *testing.T) {
 	}
 }
 
+// cancel calls the public path and requires `want` (nil: success); a refusal leaves durable state alone and is never a bare SQLite code.
+func (k confirmCase) cancel(t *testing.T, want error, id string, generation, now int64) {
+	t.Helper()
+	before := k.durable(t)
+	err := k.c.CancelOnboarding(k.ctx, id, generation, now)
+	var se *sqlite.Error
+	if errors.As(err, &se) && !errors.Is(err, want) {
+		t.Fatalf("cancel at %d: SQLite code %d (%v) is not the typed %v", now, se.Code(), err, want)
+	}
+	if want == nil && err != nil || want != nil && !errors.Is(err, want) {
+		t.Fatalf("cancel at %d: %v, want %v", now, err, want)
+	}
+	if after := k.durable(t); want != nil && !reflect.DeepEqual(before, after) {
+		t.Fatalf("refused cancel changed durable state: %v, want %v", after, before)
+	}
+}
+
+// action reads the whole stored row of `id` from the writer's connection.
+func (k confirmCase) action(t *testing.T, id string) OnboardingActionRow {
+	t.Helper()
+	row, err := scanOnboardingAction(k.w.db.QueryRowContext(k.ctx, `SELECT `+onboardingColumns+` FROM onboarding_actions WHERE id = ?`, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
 func TestOnboardingClaim(t *testing.T) {
 	pp, pc := approval.OnboardingProfilePropose, approval.OnboardingPresetCreate
 	t.Run("runner", func(t *testing.T) {
@@ -523,6 +550,73 @@ func TestOnboardingClaim(t *testing.T) {
 			twin := newConfirmCase(t, pp)
 			twin.confirm(t)
 			twin.claim(t, ErrOperatorRunner, twin.cas(), twin.beat(t, 1589), 1599)
+		})
+	})
+	t.Run("cancel", func(t *testing.T) {
+		for _, live := range []string{"draft", "requested", "confirmed"} {
+			t.Run(live, func(t *testing.T) {
+				k := newConfirmCase(t, pp)
+				id, generation := k.row.ID, k.row.Generation
+				switch live {
+				case "draft":
+					f := onboardingDraftFixture(t, k.w, pc, 2)
+					draft, err := k.w.RequestOnboardingDraft(k.ctx, f.request, 1000)
+					if err != nil {
+						t.Fatal(err)
+					}
+					id, generation = draft.ID, draft.Generation
+				case "confirmed":
+					generation = k.confirm(t).Generation
+				}
+				before := k.action(t, id)
+				if before.State != live {
+					t.Fatalf("fixture state = %q, want %q", before.State, live)
+				}
+				k.cancel(t, nil, id, generation, 1599)
+				k.reopen(t)
+				want := before
+				want.State, want.TerminalAt, want.Generation = "cancelled", sql.NullInt64{Int64: 1599, Valid: true}, generation+1
+				if got := k.action(t, id); !reflect.DeepEqual(got, want) {
+					t.Fatalf("cancelled %s = %+v, want %+v", live, got, want)
+				}
+				cas := OperatorCAS{ID: id, Generation: generation + 1}
+				k.claim(t, ErrOperatorConflict, cas, k.beat(t, 1599), 1599)
+			})
+		}
+		t.Run("claimed", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.claim(t, nil, k.cas(), k.beat(t, 1011), 1011)
+			claimed := k.action(t, k.row.ID)
+			if claimed.State != "claimed" || claimed.Generation != 3 || !claimed.Owner.Valid {
+				t.Fatalf("fixture = %+v, want claimed at generation 3 with an owner", claimed)
+			}
+			k.cancel(t, ErrOperatorConflict, k.row.ID, 3, 1599)
+			k.reopen(t)
+			if got := k.action(t, k.row.ID); !reflect.DeepEqual(got, claimed) {
+				t.Fatalf("cancel changed the claimed action: %+v, want %+v", got, claimed)
+			}
+			twin := newConfirmCase(t, pp)
+			twin.confirm(t)
+			twin.cancel(t, nil, twin.row.ID, 2, 1599)
+		})
+		t.Run("ignore", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.exec(t, `CREATE TRIGGER test_s2c7_ignore BEFORE UPDATE OF state ON onboarding_actions BEGIN SELECT RAISE(IGNORE); END`)
+			k.cancel(t, ErrOperatorConflict, k.row.ID, 2, 1599)
+			k.exec(t, `DROP TRIGGER test_s2c7_ignore`)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("retained", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+			k.reopen(t)
+			got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), k.raw, 1599)
+			if _, used, count := k.stored(t, 1599); err != nil || got.State != "cancelled" || used.Int64 != 1010 || count != 2 {
+				t.Fatalf("retry = %+v, %v; last use %v, count %d; want cancelled with use 1010 and count 2", got, err, used, count)
+			}
 		})
 	})
 }
