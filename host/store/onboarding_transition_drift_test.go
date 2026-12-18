@@ -185,6 +185,8 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 		{"onboarding_freeze.go", normalize(`UPDATE onboarding_actions
 			SET state = 'requested', envelope = ?, digest = ?, challenge = ?, artifact = ?, generation = generation + 1
 			WHERE id = ? AND state = 'draft' AND generation = ? AND input_digest = ? AND expires_at > ? AND created_at <= ?`), "requested", 111, []string{"draft"}},
+		{"onboarding_confirm.go", normalize(`UPDATE onboarding_actions SET state = 'confirmed', assertion = ?, approved_by = ?, confirmed_at = ?
+			WHERE id = ? AND state = 'requested' AND generation = ? AND digest = ? AND created_at <= ? AND expires_at > ?`), "confirmed", 9, []string{"requested"}},
 	}
 	db := rawDB(t, filepath.Join(t.TempDir(), "keys.db"))
 	if _, err := db.Exec(onboardingSchemaSQL); err != nil {
