@@ -12,6 +12,9 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 561 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c6b LANDED (PR #1090): the fourteen remaining `TestOnboardingClaim/claim` children and... |
+| 560 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c6a LANDED (PR #1088): public `ClaimOnboarding` on one transaction + the claim writer ... |
+| 559 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c5 LANDED (PR #1086): the transactional heartbeat check `onboardingRunner` + `TestOnbo... |
 | 558 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c4b LANDED (PR #1084): the four group-B confirmation children, +26 of 149, test-only; S... |
 | 557 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c4 LANDED as S2c4a + S2c4a′ (PR #1082): public atomic `ConfirmOnboarding`, 358 delivere... |
 | 556 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c3 LANDED (PR #1080): private confirmation writer, 191 of 250 (S2c 643 of 1,150); execu... |
