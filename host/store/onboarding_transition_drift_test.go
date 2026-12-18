@@ -187,6 +187,8 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 			WHERE id = ? AND state = 'draft' AND generation = ? AND input_digest = ? AND expires_at > ? AND created_at <= ?`), "requested", 111, []string{"draft"}},
 		{"onboarding_confirm.go", normalize(`UPDATE onboarding_actions SET state = 'confirmed', assertion = ?, approved_by = ?, confirmed_at = ?
 			WHERE id = ? AND state = 'requested' AND generation = ? AND digest = ? AND created_at <= ? AND expires_at > ?`), "confirmed", 9, []string{"requested"}},
+		{"onboarding_claim.go", normalize(`UPDATE onboarding_actions SET state = 'claimed', owner = ?, owner_generation = ?, generation = generation + 1
+			WHERE id = ? AND state = 'confirmed' AND generation = ? AND digest = ? AND confirmed_at <= ? AND expires_at > ?`), "claimed", 12, []string{"confirmed"}},
 	}
 	db := rawDB(t, filepath.Join(t.TempDir(), "keys.db"))
 	if _, err := db.Exec(onboardingSchemaSQL); err != nil {
