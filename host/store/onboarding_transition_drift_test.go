@@ -3,10 +3,16 @@ package store
 import (
 	"crypto/sha256"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -118,6 +124,23 @@ func TestOnboardingTransitionLaw(t *testing.T) {
 			})
 		}
 	}
+	ranWitness := false
+	t.Run("sites", func(t *testing.T) {
+		ranWitness = true
+		allowed := map[[2]string]bool{}
+		for _, row := range rows {
+			allowed[[2]string{sketchtest.Str(t, row.Args, 0), sketchtest.Str(t, row.Args, 1)}] = row.Want.(bool)
+		}
+		checkOnboardingWriters(t, allowed)
+	})
+	t.Run("abort", func(t *testing.T) {
+		ranWitness = true
+		checkOnboardingStatementAbort(t)
+	})
+	// An anchored sites/abort-only run selects none of the sketch pairs.
+	if executions == 0 && ranWitness {
+		return
+	}
 	if executions != 200 {
 		t.Fatalf("executed %d transition pairs, want 200", executions)
 	}
@@ -142,4 +165,231 @@ func onboardingTransitionFixture(state string, keepProof bool) (review, fields [
 		fields[6] = 1600
 	}
 	return review, fields
+}
+
+func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
+	normalize := func(sql string) string { return strings.Join(strings.Fields(sql), " ") }
+	type writer struct {
+		file, sql, destination string
+		line                   int
+		sources                []string
+	}
+	expected := []writer{
+		{"onboarding_actions.go", normalize(`INSERT INTO onboarding_actions
+			(id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest, created_at, expires_at, state, generation)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1) RETURNING
+			id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest,
+			created_at, expires_at, generation, state, envelope, digest, challenge, artifact, assertion,
+			approved_by, confirmed_at, owner, owner_generation, terminal_at`), "draft", 170, nil},
+		{"onboarding_actions.go", normalize(`UPDATE onboarding_actions SET state = 'expired', terminal_at = expires_at
+			WHERE id = ? AND state IN ('draft','requested','confirmed') AND expires_at <= ?`), "expired", 88, []string{"confirmed", "draft", "requested"}},
+		{"onboarding_freeze.go", normalize(`UPDATE onboarding_actions
+			SET state = 'requested', envelope = ?, digest = ?, challenge = ?, artifact = ?, generation = generation + 1
+			WHERE id = ? AND state = 'draft' AND generation = ? AND input_digest = ? AND expires_at > ? AND created_at <= ?`), "requested", 111, []string{"draft"}},
+	}
+	db := rawDB(t, filepath.Join(t.TempDir(), "keys.db"))
+	if _, err := db.Exec(onboardingSchemaSQL); err != nil {
+		t.Fatal(err)
+	}
+	var pk string
+	if err := db.QueryRow(`SELECT group_concat(name) FROM pragma_table_info('onboarding_actions') WHERE pk > 0`).Scan(&pk); err != nil || pk != "id" {
+		t.Fatalf("embedded onboarding_actions primary key = %q, want id alone: %v", pk, err)
+	}
+	dml := regexp.MustCompile(`\b(?:insert(?: or \w+)? into|upsert(?: into)?|update(?: or \w+)?|replace(?: into)?|delete from) (?:\w+\.)?["` + "`" + `\[]?onboarding_actions\b`)
+	insert := regexp.MustCompile(`^INSERT INTO onboarding_actions \(([^)]+)\) VALUES \(([^)]+)\) RETURNING `)
+	setState := regexp.MustCompile(`^UPDATE onboarding_actions SET state = '([^']+)'`)
+	// Restrict WHERE to AND-connected comparisons and a state IN list, excluding OR.
+	conjunct := regexp.MustCompile(`^(?:\w+ (?:=|<=|>=|<|>) (?:\?|'[a-z]+')|state IN \('[a-z]+'(?:,'[a-z]+')*\))$`)
+	counts := make([]int, len(expected))
+	check := func(pos token.Position, sql string) {
+		sql = normalize(sql)
+		if !dml.MatchString(strings.ToLower(sql)) {
+			return
+		}
+		var destination string
+		var sources []string
+		switch {
+		case insert.MatchString(sql):
+			m := insert.FindStringSubmatch(sql)
+			columns, values := strings.Split(m[1], ", "), strings.Split(m[2], ", ")
+			if i := slices.Index(columns, "state"); i >= 0 && len(columns) == len(values) {
+				destination = strings.Trim(values[i], "'")
+			}
+		case setState.MatchString(sql):
+			destination = setState.FindStringSubmatch(sql)[1]
+			_, where, _ := strings.Cut(sql, " WHERE ")
+			terms := strings.Split(where, " AND ")
+			keyed := slices.Contains(terms, "id = ?")
+			for _, term := range terms {
+				keyed = keyed && conjunct.MatchString(term)
+				if strings.HasPrefix(term, "state = '") {
+					sources = []string{strings.TrimSuffix(strings.TrimPrefix(term, "state = '"), "'")}
+				}
+				if list, ok := strings.CutPrefix(term, "state IN ("); ok {
+					sources = keys(sqlList(strings.TrimSuffix(list, ")")))
+				}
+			}
+			if !keyed {
+				t.Errorf("%s: UPDATE lacks a top-level single-key WHERE id = ? conjunct: %s", pos, sql)
+			}
+		default:
+			t.Errorf("%s: unfamiliar onboarding DML: %s", pos, sql)
+			return
+		}
+		for _, from := range sources {
+			if !allowed[[2]string{from, destination}] {
+				t.Errorf("%s: edge %s -> %s is not true in the sketch", pos, from, destination)
+			}
+		}
+		for i, want := range expected {
+			if pos.Filename == want.file && strings.HasPrefix(sql, "INSERT") == strings.HasPrefix(want.sql, "INSERT") {
+				if destination != want.destination || !slices.Equal(sources, want.sources) {
+					t.Errorf("%s: edges %v -> %s, want %v -> %s", pos, sources, destination, want.sources, want.destination)
+				}
+				if sql == want.sql {
+					counts[i]++
+					if counts[i] > 1 {
+						t.Errorf("%s: extra onboarding writer: %s", pos, sql)
+					}
+					return
+				}
+			}
+		}
+		t.Errorf("%s: unexpected onboarding writer (edges %v -> %s): %s", pos, sources, destination, sql)
+	}
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var production []*ast.File
+	packageNames := map[string]*ast.Object{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		production = append(production, parsed)
+		maps.Copy(packageNames, parsed.Scope.Objects)
+	}
+	// Join literal fragments and simple constant references; mark unknown identifiers.
+	var literal func(ast.Expr, int) (string, bool)
+	literal = func(expr ast.Expr, depth int) (string, bool) {
+		if depth > 64 {
+			return "", false
+		}
+		switch e := expr.(type) {
+		case *ast.BasicLit:
+			value, err := strconv.Unquote(e.Value)
+			return value, e.Kind == token.STRING && err == nil
+		case *ast.BinaryExpr:
+			if e.Op == token.ADD {
+				left, lok := literal(e.X, depth+1)
+				right, rok := literal(e.Y, depth+1)
+				return left + right, lok && rok
+			}
+		case *ast.ParenExpr:
+			return literal(e.X, depth+1)
+		case *ast.Ident:
+			obj := e.Obj
+			if obj == nil {
+				obj = packageNames[e.Name]
+			}
+			if obj != nil && obj.Kind == ast.Con {
+				if spec, ok := obj.Decl.(*ast.ValueSpec); ok && len(spec.Names) == len(spec.Values) {
+					if i := slices.IndexFunc(spec.Names, func(name *ast.Ident) bool { return name.Name == e.Name }); i >= 0 {
+						return literal(spec.Values[i], depth+1)
+					}
+				}
+			}
+			return "<dynamic>", true
+		}
+		return "", false
+	}
+	for _, file := range production {
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.BasicLit, *ast.BinaryExpr:
+				if sql, ok := literal(node.(ast.Expr), 0); ok {
+					check(fset.Position(node.Pos()), sql)
+					return false
+				}
+			}
+			return true
+		})
+	}
+	for i, want := range expected {
+		if counts[i] != 1 {
+			t.Errorf("%s:%d: expected exactly one writer, found %d: %s", want.file, want.line, counts[i], want.sql)
+		}
+	}
+}
+
+// A failed statement must erase even a legal prefix while leaving the transaction open.
+func checkOnboardingStatementAbort(t *testing.T) {
+	for _, legal := range []string{"a", "b"} {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("legal=%s: %v", legal, err)
+			}
+		}
+		db := rawDB(t, filepath.Join(t.TempDir(), "onboarding.db"))
+		_, err := db.Exec("PRAGMA foreign_keys=ON; " + onboardingSchemaSQL)
+		must(err)
+		tx, err := db.Begin()
+		must(err)
+		defer tx.Rollback()
+		for _, id := range []string{"a", "b"} {
+			_, err := tx.Exec(`INSERT INTO onboarding_actions
+				(id,operation_id,kind,store,dest_dev,dest_ino,basename,input,input_digest,created_at,expires_at,generation,state)
+				VALUES (?,?,'profile-propose','store','1','2',?,x'01',zeroblob(32),1000,1600,1,'draft')`, id, id, id+".json")
+			must(err)
+		}
+		snapshot := func(id string) []any {
+			cursor, err := tx.Query("SELECT state, terminal_at, * FROM onboarding_actions WHERE id = ?", id)
+			must(err)
+			defer cursor.Close()
+			columns, err := cursor.Columns()
+			must(err)
+			values, pointers := make([]any, len(columns)), make([]any, len(columns))
+			for i := range values {
+				pointers[i] = &values[i]
+			}
+			if !cursor.Next() {
+				t.Fatalf("legal=%s: missing row %s: %v", legal, id, cursor.Err())
+			}
+			must(cursor.Scan(pointers...))
+			if cursor.Next() {
+				t.Fatalf("legal=%s: duplicate row %s", legal, id)
+			}
+			must(cursor.Err())
+			return values
+		}
+		before := map[string][]any{"a": snapshot("a"), "b": snapshot("b")}
+		for id, row := range before {
+			if row[0] != "draft" || row[1] != nil {
+				t.Fatalf("legal=%s: initial row %s state=%v terminal_at=%v", legal, id, row[0], row[1])
+			}
+		}
+		_, err = tx.Exec(`UPDATE onboarding_actions SET
+			state = CASE id WHEN ? THEN 'expired' ELSE 'draft' END,
+			terminal_at = CASE id WHEN ? THEN expires_at ELSE NULL END WHERE id IN ('a','b')`, legal, legal)
+		const abort = "constraint failed: onboarding: illegal state transition (1811)"
+		if err == nil || err.Error() != abort {
+			t.Errorf("legal=%s: wanted transition abort for draft self-loop, got %v", legal, err)
+		}
+		for _, id := range []string{"a", "b"} {
+			after := snapshot(id)
+			if !reflect.DeepEqual(before[id], after) {
+				t.Errorf("legal=%s: row %s changed inside tx: state=%v terminal_at=%v, want draft/NULL and full unchanged row", legal, id, after[0], after[1])
+			} else {
+				t.Logf("legal=%s: row %s unchanged inside tx (draft/NULL)", legal, id)
+			}
+		}
+		must(tx.Rollback())
+	}
 }
