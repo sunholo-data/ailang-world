@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 	"modernc.org/sqlite"
 )
 
@@ -172,5 +173,136 @@ func TestOnboardingConfirmationCAS(t *testing.T) {
 		if !errors.As(err, &se) || se.Code() != 1811 || !strings.Contains(err.Error(), "fixture-s2c3-abort") || errors.Is(err, ErrOperatorConflict) {
 			t.Fatalf("err = %v, want SQLite 1811 with the fixture marker and not ErrOperatorConflict", err)
 		}
+	})
+}
+
+// confirmCase drives the public path: w is the writer (and the dump), c the handle under test.
+type confirmCase struct {
+	w, c *Credentials
+	ctx  context.Context
+	row  OnboardingActionRow
+	key  *approvaltest.Passkey
+	raw  []byte
+	path string
+}
+
+func newConfirmCase(t *testing.T, kind string) confirmCase {
+	t.Helper()
+	c, row, key, raw := onboardingProofRig(t, kind)
+	return confirmCase{c, c, testCtx(t), row, key, raw, c.lock.dbPath}
+}
+
+func (k confirmCase) cas() OperatorCAS {
+	return OperatorCAS{ID: k.row.ID, Digest: [32]byte(k.row.Digest.V), Generation: k.row.Generation}
+}
+
+func (k confirmCase) dump(t *testing.T) (out [][]string) {
+	t.Helper()
+	for _, q := range []string{"onboarding_actions", "approvers", "webauthn_credentials", "onboarding_effects"} {
+		out = append(out, migration14Dump(t, "confirm", k.w.db, "SELECT * FROM "+q))
+	}
+	return out
+}
+
+func (k confirmCase) exec(t *testing.T, queries ...string) {
+	t.Helper()
+	for _, q := range queries {
+		if _, err := k.w.db.ExecContext(k.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (k confirmCase) assert(t *testing.T, row OnboardingActionRow, count uint32, edits ...approvaltest.Edit) []byte {
+	t.Helper()
+	h, err := approval.OnboardingActionMessageHash([32]byte(row.Digest.V), [32]byte(row.Challenge.V), row.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k.key.Assert("http://localhost:7644", "localhost", h, count, edits...)
+}
+
+// refuse calls the public path and requires the typed cause, no usable row and no durable change
+// (witness: the raw rows, last use and stored counter compared after the call).
+func (k confirmCase) refuse(t *testing.T, want error, raw []byte, now int64) error {
+	t.Helper()
+	before := k.dump(t)
+	got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), raw, now)
+	if err == nil || (want != nil && !errors.Is(err, want)) || !reflect.DeepEqual(got, OnboardingActionRow{}) {
+		t.Fatalf("err = %v, row %+v; want %v and no row", err, got, want)
+	}
+	if after := k.dump(t); !reflect.DeepEqual(before, after) {
+		t.Fatalf("refusal changed durable state: %v, want %v", after, before)
+	}
+	return err
+}
+
+// stored reads the durable action, last use and counter through a fresh read-only handle.
+func (k confirmCase) stored(t *testing.T, now int64) (row OnboardingActionRow, used sql.NullInt64, count int64) {
+	t.Helper()
+	r, err := OpenCredentialsReadOnly(k.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if row, err = r.ReadOnboardingAction(k.ctx, k.row.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.QueryRow(`SELECT (SELECT last_used_at FROM approvers WHERE name = 'mark-mac'), sign_count FROM webauthn_credentials WHERE name = 'mark-mac'`).Scan(&used, &count); err != nil {
+		t.Fatal(err)
+	}
+	return row, used, count
+}
+
+// confirm succeeds at 1010, then proves the durable row, signer, reparsed ID and count 2 after
+// mutating the caller's input and the returned buffers independently.
+func (k confirmCase) confirm(t *testing.T) OnboardingActionRow {
+	t.Helper()
+	input := bytes.Clone(k.raw)
+	got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), input, 1010)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(k.raw)
+	row, used, count := k.stored(t, 1010)
+	resp, perr := approval.ParseAssertionResponse(row.Assertion.V)
+	if row.State != "confirmed" || !bytes.Equal(row.Assertion.V, want) || row.ApprovedBy.String != "webauthn:mark-mac" || row.ConfirmedAt.Int64 != 1010 ||
+		row.Generation != 2 || row.Owner.Valid || perr != nil || !bytes.Equal(resp.RawID, k.key.CredentialID()) || used.Int64 != 1010 || count != 2 || !reflect.DeepEqual(got, row) {
+		t.Fatalf("stored = %+v, used %v, count %d, %v; returned %+v", row, used, count, perr, got)
+	}
+	input[0] ^= 1
+	got.Assertion.V[0] ^= 1
+	got.Envelope.V[0] ^= 1
+	if again, _, _ := k.stored(t, 1010); !reflect.DeepEqual(again, row) {
+		t.Fatalf("mutating the input or returned buffers changed the durable row: %+v", again)
+	}
+	return row
+}
+
+func TestOnboardingConfirmation(t *testing.T) {
+	const profile = approval.OnboardingProfilePropose
+	for _, kind := range []string{profile, approval.OnboardingPresetCreate} {
+		t.Run(kind, func(t *testing.T) { newConfirmCase(t, kind).confirm(t) })
+	}
+	t.Run("missing", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.row.ID = "absent"
+		k.refuse(t, ErrOperatorMissing, k.raw, 1010)
+	})
+	t.Run("foreign", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.confirm(t)
+		k.exec(t, `DROP TRIGGER onboarding_immutable_draft`, `UPDATE onboarding_actions SET store = store || '.other'`)
+		k.refuse(t, ErrOperatorInput, k.raw, 1020)
+	})
+	t.Run("digest", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		orig := k.row
+		k.row.Digest.V = append([]byte{orig.Digest.V[0] ^ 1}, orig.Digest.V[1:]...)
+		k.refuse(t, ErrOperatorConflict, k.raw, 1010)
+		k.row = orig
+		k.confirm(t)
+		k.row.Digest.V = append([]byte{orig.Digest.V[0] ^ 1}, orig.Digest.V[1:]...)
+		k.refuse(t, ErrOperatorConflict, k.raw, 1020)
 	})
 }
