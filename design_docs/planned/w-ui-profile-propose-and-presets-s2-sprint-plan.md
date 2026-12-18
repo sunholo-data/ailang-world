@@ -753,7 +753,9 @@ own base and scratch-trials its first checkpoint.
   - Add `host/store/onboarding_*.go` to the lawratchet scope.
   - Watch `TestProductionContextRoots`: a new `context.Background()`/`WithoutCancel()` in `host/store` reds its
     exact census.
-- **S2c · confirmation CAS, claim, judge** (~1,030; cap ~1,150). Analogues: `786f6743` (confirm/claim CAS, 658) and
+- **S2c · confirmation CAS, claim, judge** (~1,030; cap ~1,150). **Planned iteration 553:**
+  [`w-ui-profile-propose-and-presets-s2c-sprint-plan.md`](w-ui-profile-propose-and-presets-s2c-sprint-plan.md) (S2c1–S2c6,
+  1,105 of 1,150, then S2c′ · S2c7–S2c9, 568 of 1,000). Analogues: `786f6743` (confirm/claim CAS, 658) and
   `e582b846` (authority judges, 401).
   - The requested → confirmed CAS and `usePasskey` in **one transaction**, as `operator_cas.go:100` does.
   - A replay returns the existing status with no second counter advance and no second claim.

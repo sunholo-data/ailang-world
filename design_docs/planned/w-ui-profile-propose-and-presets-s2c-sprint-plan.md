@@ -1,0 +1,448 @@
+# Row 269 Phase 2a · S2c and S2c′ · Confirmation, replay and runner claim
+
+[Design r2](w-ui-profile-propose-and-presets.md) §§2.2–2.2.2, 3.3, 4–7 · [S2](w-ui-profile-propose-and-presets-s2-sprint-plan.md) · [S2b through E16](w-ui-profile-propose-and-presets-s2b-sprint-plan.md) · [Machine plan](sprint_w-ui-profile-propose-and-presets-s2c.json)
+
+Iteration **553** · planner **codex:gpt-6.3-astra** · unattended · detached base `e55832dc1c7946dd3b511199de5bf6a116943e6a` (= local origin/dev).
+Previous sprint **S2b″ · S2b8b**, iteration 552, PR #1072, merge `9b4e0327`, 249/250 (V1, V14).
+
+**Exit condition.** At S2c4 both kinds can be confirmed once under credentials schema **14**. A lost reply recovers status. A failed CAS leaves the key and action unchanged. At S2c6 one live owner can claim that work before expiry. S2c′ adds cancellation before claim, recheck and O04 contention tests through S2c9. The authority judges verify only onboarding messages. No HTTP, daemon call, runner dispatch, reservation, file write, allowance change or activation. S2d/e own the guarded routes. This sprint adds no CLI. S3/S5 own live runner integration and effects. Phase 2b owns activation.
+
+## Round 2 (planner, iteration 553)
+
+* **N1, N5.** Follow r2's single credentials migration. Remove the two schema runs and the claim probes that depended on their extra fields. Keep the existing 14/13 migration gates. The 364-line reduction moves the split from confirmation to claim. The first run now covers enrollment.
+* **N2, N6.** Make the retry mutant compile by comparing the input digest with itself. Pin the signature and pending-count edits to their exact HEAD sites.
+* **N3.** Distinguish zero changes from SQLite trigger and constraint errors in the writer probes.
+* **N4.** Hand concurrent readiness publication to S3 as an explicit open question.
+
+## Allocation
+
+One independently green run per row. Count additions plus deletions including tests and repeated edits. Plan at most 225, hard cap 250 each. Rebase **only** the sprint counter at the green S2c6 exit. Both the sum of increments and the clean base diff must fit within each sprint. Check both again before each routing. G and the continuous JSON cumulative never reset.
+
+| Run | Deliverable | Raw production/test | Planned production/test | Lines | Running | Within sprint |
+|---|---|---:|---:|---:|---:|---:|
+| S2c1 | Transactional key lookup and UV fixture | 44/98 | 47/147 | 194 | 194 | 194 |
+| S2c2 | Proof, file, assertion binding and counter consumption | 58/96 | 61/144 | 205 | 399 | 399 |
+| S2c3 | Private confirmation UPDATE and site replay | 26/68 | 28/102 | 130 | 529 | 529 |
+| S2c4 | Public atomic confirmation, rollback and status replay | 65/102 | 69/153 | 222 | 751 | 751 |
+| S2c5 | Transactional heartbeat | 30/74 | 32/111 | 143 | 894 | 894 |
+| S2c6 | Owner and revision claim, confirmed expiry | 55/102 | 58/153 | 211 | 1105 | 1105 |
+| S2c′ · S2c7 | Cancellation before claim | 28/82 | 30/123 | 153 | 1258 | 153 |
+| S2c′ · S2c8 | Read-only authority judges and domain separation | 59/106 | 62/159 | 221 | 1479 | 374 |
+| S2c′ · S2c9 | O04 contention, double taps and lost replies | 0/84 raced | 0/194 | 194 | 1673 | 568 |
+
+**1,105/1,150** then **568/1,000** (1,673 overall). Cancellation would take S2c to 1,258. Keep 45 and 432 for variance. No transferable headroom. Re-split whole rows with their guards before exceeding either cap. Stop at a green boundary at 225 if any witness remains. Never trim tests.
+
+### Measured cost
+
+V2–V14 use first-parent numstat excluding **all** of `design_docs/` as requested. Only `*_test.go` counts as test. Match that filter on the budgets too. E6 includes the sketch and inventory. Subtract 87 planned and 72 actual from S2b2, 39 planned and 39 actual from S2b4. Use the routed amendments E2 (+16), E4 (+15), E8 (+4) and E13 (+8, already in JSON) once (V15).
+
+| Merge | Run | Production plan → actual | Factor | Test plan → actual | Factor |
+|---|---|---:|---:|---:|---:|
+| 011f0973 | S2b1 | 72 → 76 | 1.06 | 90 → 149 | 1.66 |
+| 80fadb44 | S2b2 | 18 → 19 | 1.06 | 86 → 145 | 1.69 |
+| b9bb9282 | S2b3 | 25 → 20 | 0.80 | 136 → 230 | 1.69 |
+| a26e689d | S2b4 | 38 → 24 | 0.63 | 73 → 158 | 2.16 |
+| cf14a3d9 | S2b5 | 58 → 53 | 0.91 | 148 → 160 | 1.08 |
+| d13bd825 | S2b6 | 84 → 88 | 1.05 | 141 → 162 | 1.15 |
+| faf331b6 | S2b7a | 104 → 93 | 0.89 | 116 → 157 | 1.35 |
+| 8a7581ae | S2b7b | 0 → 0 | — | 127 → 238 | 1.87 |
+| bd0a10f2 | S2b7c | 0 → 0 | — | 97 → 221 | 2.28 |
+| b7ec3cc1 | S2b8a1 | 55 → 57 | 1.04 | 155 → 162 | 1.05 |
+| e44255eb | S2b8a2 | 63 → 59 | 0.94 | 158 → 191 | 1.21 |
+| 4c85f72b | S2b8a3 | 0 → 0 | — | 93 → 84 | 0.90 |
+| 9b4e0327 | S2b8b | 0 → 0 | — | 199 → 249 | 1.25 |
+| **Sum** | | **517 → 489** | **0.946** | **1619 → 2306** | **1.424** |
+
+Race-bearing tests pooled (7b, 7c, 8a3) cost 543/317 = 1.71×. Budget the high observation 221/97 = 2.28× rounded to **2.3×** per E11(c). Use E12's **1.05×** for production (88/84) and round the pooled test rate up to **1.5×**. Round each product up separately. For example S2c2 costs ceil(58 × 1.05) + ceil(96 × 1.5) = 61 + 144. S2c9 costs ceil(84 × 2.3) = 194. S2c1 costs ceil(44 × 1.05) + ceil(98 × 1.5) = 47 + 147.
+
+Raw shares are estimates. V16 gives 209 + 116 production and 449 + 285 tests across the two analogues. Replace the SSH and wrapper paths with one store-local crypto check and two thin read-only adapters. Reuse the freeze, key and race fixtures. Allow 44 + 58 + 26 + 65 for lookup, proof, SQL and transaction, 30 + 55 + 28 for readiness, claim and cancel, 59 for authority. Budget 98 + 96 + 68 + 102 tests for the four confirmation seams, 74 + 102 + 82 for the runner, 106 for judges and 84 for races. Removing the two schema runs subtracts 164 + 200 from 2,037. Retain the other estimates for re-derivation and precise SQLite diagnostics. The outline's 1,030 is superseded.
+
+## Plan decisions
+
+1. **One credentials migration, already in S2b** (V17–V24, V43). Keep `credentialsSchemaVersion` and `onboardingVersion` at 14 and the 23-column projection unchanged. Store the exact `assertion`, `approved_by` and `confirmed_at` on confirmation, then `owner` and `owner_generation` on claim. Use `signed.PasskeyUse()` for the verified ID and signed counter on the confirmation tx as in operator_cas.go:91–100. For any later replay, recheck or receipt that needs those values, derive them from the exact stored assertion via `ParseAssertionResponse` (RawID) and `ParseAuthData(resp.AuthenticatorData, false)` (SignCount). Parsing confers no authority. Recheck verifies those bytes against current enrollment and uses the resulting proof. The live counter is only a comparison for verification. §3.3 uses confirmation time.
+2. **One transaction** (V21–V27). Take a fresh deadline and locked writer after the gesture. Never hold one store budget across an attended typed confirmation. No typed approval here. Begin once, defer rollback, read by ID, check store, revision and retry, fetch the enrolled credential by the response's raw ID on tx, verify against the exact row, then recheck the stored raw file including LF and the frozen identity. Bind the exact assertion and credential before `useApprover` and `usePasskey`. Then CAS state, reread on tx and commit. No nested c.db read. Never take a caller-supplied approver, verified flag or recheck proof. Use one owned assertion copy for proof and persistence. A private result carries the verification tx pointer and the assertion SHA-256. Reject substitution of either. The existing `Binds` alone cannot establish that comparison.
+3. **Counter and time** (V21–V25). Preserve S2a's pure 0/0 control and V4. At onboarding consumption require positive signed count even on 0/0 per r2 §2.2. Keep the existing webauthn_credentials range check (V23). Use explicit positive Unix seconds, 1000 creation, 1001 freeze, 1010 confirmation, 1011 claim, 1600 expiry. No sleeps. Keep confirmed_at for §3.3 through every later transition. Compare typed sentinels by `errors.Is`, structured refusal, schema and SQLite causes by `errors.As`. Never infer success from a populated return. E14 applies even to commit errors from request or freeze. No production call to either here. First caller must branch on err before touching any row field.
+4. **Retry** (V17, V21, V26). Keep generation 2 at confirmation as in V4. Claim increments to 3. Match action ID, envelope digest and exact assertion on replay before counter use. The original generation remains a valid retry token after claim. Return current status including projected expiry. Never reauthorize, claim or touch last_used_at on replay. A different assertion on the same confirmed ID conflicts. Even after a later valid use on another action an old identical receipt remains readable. Changed draft bytes for one operation still conflict. A due confirmed row projects expired at equality and the existing next successful admission sweep persists terminal_at = expires_at. No new expiry writer.
+5. **Runner** (V18, V28). Read the singleton in the claim transaction. Compare the complete expected OperatorOwner and call the existing `Available` with the signed service build, kind and now. Share protocol, owner and ten-second heartbeat. Treat `none` as paused. Test future skew separately. The existing wildcard `both` means V4 start/finish today. Require explicit matching onboarding readiness in this fixture by selecting `WHERE readiness = ?` with the frozen kind. No V4 wildcard grants onboarding. S3 must coordinate actual capability publication without disabling V4. No episode exclusion. The active target stays held through claim. Cancellation here covers unclaimed work. S3 must also arbitrate claimed cancellation against reservation before dispatch.
+6. **Judges** (V22–V25, V29). Read-only confirmation preview and runner recheck in `host/authority/judge_onboarding.go` use the current enrollment and the sibling domain. A preview is never a commit prerequisite on reconnect. `JudgeAssertion` takes a mint row, hashes a different message and returns the wrong proof type. A direct substitution cannot compile. Use the executable crossing below. HTTP crossings remain S2e.
+7. **Law and effect boundary** (V18, V28, V30–V32). Reuse the checked transition, admission, identity, queue, expiry and runner laws. Keep SQL, crypto, enrollment lookup, field equality and byte codecs at the host boundary. No kernel changes. No independent Go refusal ordering. The positive count is a host precondition for consuming the passkey. The pure verification law stays unchanged. Any new pure policy requires its own contracted sketch, named inline rows, parsed replay and inventory in the same run. Re-estimate before adding one. Keep onboarding DML literal. E16(a) requires the exact writer and edges in the same run. Use separate files for each UPDATE because the gate compares edges by file and verb before matching SQL.
+
+## Checkpoints
+
+Each table maps guard to required assertion and one-line mutant. **N** (default) means a literal required in new code. **H** means a HEAD literal. Each arrow or listed alternative is a separate edit at the indicated site. Names after the test root are exact child paths. Use distinct fixtures per child. Always assert error identity and unchanged raw state on refusal. For writes compare action, evidence, approver, counter and zero effects. For a SQL error propagation branch replace its `return err` with `return nil` (or the same tuple with nil error). Drive the specified SQL fault directly. Never credit another guard, panic, compile error, timeout or unrelated failure. For every direct zero-change probe require errors.Is(err, ErrOperatorConflict) on green. For the indicated wrong-error kills, first assert the exact extended code via `var se *sqlite.Error`, `errors.As(err, &se)` and `se.Code()`, and `!errors.Is(err, ErrOperatorConflict)` on the mutant diagnostic path, then fail for loss of the typed conflict. Reject a generic SQL failure. Confirm unchanged state in both cases (V44).
+
+### S2c1 · First-checkpoint executor contract · Look up the actual enrollment
+
+Base `e55832dc`. Add only two files in package store, **194 planned** (+47 production, +147 test, zero deletions). No caller outside tests, no export, no DML in production, no other test edits. Leave schema, approval, authority and the writer inventory unchanged. Use these signatures and keep each mutant span on one line.
+
+| File | New declarations |
+|---|---|
+| `host/store/onboarding_proof.go` | `func onboardingApprover(ctx context.Context, tx *sql.Tx, raw []byte) (approval.Approver, error)` |
+| `host/store/onboarding_proof_test.go` | `func onboardingProofRig(t *testing.T, kind string) (*Credentials, OnboardingActionRow, *approvaltest.Passkey, []byte)` and `func TestOnboardingEnrollment(t *testing.T)` |
+
+**Read contract (V23, V25, V38, V45).** Cap bytes before parsing. Call `approval.ParseAssertionResponse(raw)` (host/approval/passkey_json.go:15,77–98). On the supplied tx use `tx.QueryRowContext(ctx, query, resp.RawID)`. Follow host/store/passkeys.go:150–155,166–167,177–178 for `scanPasskey(row.Scan, &name, &format, &pub, &enrolled, &used, &revoked)` with strings, []byte, int64 and two sql.NullInt64 values respectively. Use this literal query expression.
+
+```go
+const query = `SELECT a.name, a.format, a.public_key, a.enrolled_at, a.last_used_at, a.revoked_at, ` + passkeyColumns +
+    ` FROM approvers a JOIN webauthn_credentials w ON w.name = a.name WHERE w.credential_id = ?`
+```
+
+Translate only sql.ErrNoRows to ErrApproverUnknown. Propagate parse, scan and `approval.ParseStoredCOSEKey(pub)` errors with a zero approver. Map all facts as in host/authority/judge_verb.go:52–58 using the actual enrollment. Return revocation for the law to judge in S2c2. Never reach outside tx for a second read.
+
+**Reusable rig (V26–27, V45–46).** Each child opens its own file via credentials_test.go:127 with testCtx (mint_requests_test.go:175). Use `onboardingDraftFixture(t, c, kind, 1)` (onboarding_freeze_test.go:28). Call `c.RequestOnboardingDraft(ctx, f.request, 1000)` and `c.FreezeOnboardingDraft(ctx, f.request.ID, 1, f.inputDigest, f.envelope, f.file, f.challenge, 1001)` (onboarding_actions.go:112, onboarding_freeze.go:62). E14 applies at both calls. Fail on error before reading any field, including on commit failure. Require requested generation 2, expiry 1600 and the exact challenge and envelope digest. Enrol two distinct real keys through `c.EnrolPasskey(ctx, a, p)` (passkeys.go:95). Use `approvaltest.NewPasskey(approval.AlgEdDSA, 61)` for mark-mac and seed 62 for a decoy, canonical public keys, 16-byte AAGUIDs, enrolled 900, count 1. Sign `approval.OnboardingActionMessageHash(sha256.Sum256(f.envelope), [32]byte(row.Challenge.V), row.ExpiresAt)` with `key.Assert("http://localhost:7644", "localhost", h, 2)` (host/approval/onboarding_action.go:367 and approvaltest/passkey.go:30,96). Return writer, frozen row, selected authenticator and UV assertion.
+
+**Guard-to-witness map.** Eight exact children. Use the profile rig unless named otherwise. Check errors with errors.Is and zero output on refusal, full independent approval.Approver equality including canonical key on success. Compare ordered raw actions, approvers, webauthn_credentials and zero effects before tx and after rollback (migration14Dump, onboarding_migration_test.go:200). Check each lookup makes no writes even on tx via SQLite total_changes() before and after the call on that same connection. For query, close the tx first. Each N edit is independent. The no-rows mutant keeps the errors import live.
+
+| Child | Guard and witness | Literal one-line mutant |
+|---|---|---|
+| profile-propose, preset-create | Joined key and tx visibility. Require mark-mac with NULL times mapped to zero, then set last use 950 and revocation 960 for that key only inside tx. Require both exact values on second lookup, same other facts | N `ON w.name = a.name` → `ON w.name <> a.name`. N `RevokedAt: revoked.Int64` → `RevokedAt: 0`. N `LastUsedAt: used.Int64` → `LastUsedAt: 0` |
+| max | 16384 bytes with trailing spaces still resolve the selected key | N `len(raw) > approval.MaxPasskeyResponseBytes` → `len(raw) >= approval.MaxPasskeyResponseBytes` |
+| over | 16385 bytes padded valid JSON and oversized garbage both yield ErrOperatorInput before parsing | N `len(raw) > approval.MaxPasskeyResponseBytes` → `len(raw) > approval.MaxPasskeyResponseBytes+1` |
+| parse | nil, typed y and SSH each give approval.ErrPasskeyResponse | N parse branch `return approval.Approver{}, err` → `return approval.Approver{}, ErrOperatorInput` |
+| unknown | Unenrolled raw ID with the two live keys still present gives ErrApproverUnknown | N `WHERE w.credential_id = ?` → `WHERE w.credential_id <> ?`. N `errors.Is(err, sql.ErrNoRows)` → `errors.Is(err, sql.ErrNoRows) && false` |
+| query | Rolled-back tx propagates sql.ErrTxDone even with valid input | N scan error branch `return approval.Approver{}, err` → `return approval.Approver{}, nil` |
+| key | Replace only the named approver's public key with x'00' on tx. Require approval.ErrCOSEKey | N stored key error branch `return approval.Approver{}, err` → `return approval.Approver{}, nil` |
+
+**Inherited guards (V30–31).** For TestProductionContextRoots insert N `_ = context.Background()` and N `_ = context.WithoutCancel(ctx)` separately at onboardingApprover entry. Require the exact new file and function in the failure. For TestOnboardingTransitionLaw delete H `executions++` at onboarding_transition_drift_test.go:110. Require the full parent to fail at :144 with zero of 200. Run /sites and /abort as specified in G.
+
+**Executor fence.** Set `i=S2c1`, source G below, assign `fence=$(jq -er '.milestones[0].executor_fence' "$j")` and run `eval "$fence"` in the same bash. Require all 30 named roots and their due children including the eight above. Run each exact filter green before its edit, e.g. `go test -count=1 -timeout 25s -run '^TestOnboardingEnrollment$/^unknown$' ./host/store`, then red for the specified assertion and green after restoration. Keep all 200 transition pairs, both abort orientations and `checkOnboardingWriters` at **three** (draft, sweep, freeze, V30). Keep Migration14 M1–M6, Queue, Capacity, Freeze, Proof including E17, preview, both V4 parity sets and all census controls green. Preserve the anchored-filter rule below.
+
+**Commit fence.** Controller runs `"$S/outside-s2.sh" "$TREE" named-s2c1 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair` on the clean overlay with the runner edits below. Save the two green files under `.snap/S2c1/host/store/`. No git writes. Stop before S2c2.
+
+### S2c2 · Verify and consume on tx
+
+`onboarding_proof.go` +61 and `onboarding_proof_test.go` +144. Private `verifyOnboarding` takes ctx, tx, requested row, assertion and now. Strict-decode, obtain S2c1 enrollment, call the V22 confirmation law and return a private bundle of signed proof, enrollment, assertion hash and verifying `*sql.Tx`. Private `consumeOnboarding` takes that bundle, row, raw assertion and now on tx. Recheck file via `decodeOnboardingFreeze` then `matchOnboardingFreeze` with stale false. Compare assertion hash, extract `id, count, ok := signed.PasskeyUse()`, check ok and positive count before signed.Binds, then check credential equality. Mark use with the enrolled name, format and `ap.Passkey.Key.Canonical()`. Advance the counter with `useKey := PasskeyUse{CredentialID: id, SignCount: int64(count)}` passed to usePasskey. Return only `signed.ApprovedBy()` and error for S2c3. Keep the two stages separately callable for substitution probes. Require both stages together on a single tx in production.
+
+TestOnboardingConsumption. Probe directly on tx, observe changes before rollback and unchanged values after. Use the same mutations on the public path at S2c4 where reachable. Change only the selected bundle field. Keep the tx and hash valid for the unsigned probe and check !ok before the count.
+
+| Child | Assertion | One-line edit |
+|---|---|---|
+| decode, enrollment | Trailing envelope space → ErrOnboardingDecode. Unknown signer → ErrApproverUnknown | N in the respective error return replace `err` with `ErrOperatorInput` |
+| digest, time | Flip stored digest → RefuseDigestMismatch. 999 → RefuseClockBehind, 1600 → RefuseExpired | `BytesDigest: sha256.Sum256(row.Envelope.V)` → `BytesDigest: [32]byte(row.Digest.V)`. `Now: now` → `Now: row.CreatedAt` |
+| proof | Forged signature plus bad file fails on assertion first. Require approval.ErrBadSignature | N law error return `err` → `ErrOperatorInput`. H passkey_assert.go:105 W14 `; err != nil {` → `; err != nil && false {` |
+| challenge, rp, origin | Sign another challenge, RP or origin independently. Require class assertion with ErrChallenge, ErrRPIDHash or ErrOriginMismatch | H passkey_assert.go:79 W6 `cd.Challenge != b64Challenge(h[:])` → `false`, :92 W10 `ad.RPIDHash != sha256.Sum256([]byte(p.RPID))` → `false`, :82 W7 `cd.Origin != p.Origin` → `false` |
+| uv, backup | Clear 0x04 or set 0x08 before signing. Require ErrUserVerification or ErrBackupEligibility | H passkey_assert.go:98 W12 `!ad.UV` → `false`, :101 W13 `ad.BE != p.BackupEligible` → `false` |
+| revoked, future, equal | At verification alone require class approver with ErrApproverRevoked or ErrApproverClockBehind, then class counter with approval.ErrSignCountRegression on 2/2 | H signed.go:85 `a.RevokedAt != 0` → `false`, :88 `admit.Now < a.EnrolledAt` → `false`, onboarding_signed.go:109 `ad.SignCount <= p.SignCount` → `ad.SignCount < p.SignCount` |
+| file, identity | Correct proof plus altered file → errFreezeTag. Altered target column → class identity | H onboarding_freeze.go:33 `a.Artifact != tag` → `a.Artifact != tag && false`. N decode error replace `err` with `ErrOperatorInput`. N match call error test `err != nil` → `err != nil && false` |
+| binds | Substitute a different challenge after verification, require BindingError.Field challenge | N `signed.Binds(a, [32]byte(row.Challenge.V), row.ExpiresAt)` call's `err != nil` → `err != nil && false` |
+| transaction | Verify on tx A, roll it back, then consume otherwise identical input on tx B. Require approval.ErrNotVerified, untouched enrollment and counter on B | `proof.tx != tx` → `false` |
+| assertion, credential | Add one JSON space after verification or substitute enrollment credential only. Require approval.ErrNotVerified before any last-use write | `sha256.Sum256(raw) != proof.hash` → `false`, `!bytes.Equal(id, ap.Passkey.CredentialID)` → `!bytes.Equal(id, ap.Passkey.CredentialID) && false` |
+| unsigned, zero | Zero proof fails approval.ErrNotVerified. Signed 0/0 fails store.ErrSignCountRegression before SQL | Check PasskeyUse before Binds. `if !ok {` → `if !ok && false {` with a distinct count-zero cause next. `if count == 0 {` → `if false {` |
+| use | Revoke after verification within the test tx → store.ErrApproverRevoked, no advance | `if err := useApprover(ctx, tx, use, now); err != nil {` → `if err := useApprover(ctx, tx, use, now); err != nil && false {` |
+| counter, advance | Set enrolled counter to 2 between stages → store.ErrSignCountRegression. Valid control sees 2 and last_used_at 1010 on tx. Rollback restores 1 and NULL | `if err := usePasskey(ctx, tx, ap.Name, useKey); err != nil {` → `if err := usePasskey(ctx, tx, ap.Name, useKey); err != nil && false {`. Separately replace that line with `if err := func(PasskeyUse) error { return nil }(useKey); err != nil {` |
+
+### S2c3 · Private confirmation writer
+
+`onboarding_confirm.go` +28, `onboarding_confirm_test.go` +96, `onboarding_transition_drift_test.go` +6. Add `confirmOnboardingCAS` on tx using operatorChangedOne. Only the private writer and its tests. In all three writer runs register the displayed normalized SQL **verbatim** in expected at :176, with actual source line, file and listed edges. Require /sites red independently on each key edit and on SET destination changed to `'failed'`. Every UPDATE has a top-level `id = ?`. Register (onboarding_confirm.go, confirmed, [requested]), (onboarding_claim.go, claimed, [confirmed]) and (onboarding_cancel.go, cancelled, [confirmed, draft, requested]) at their own checkpoints. At S2c4 keep the writer line fixed or account for any import-driven line shift in the same run's /sites expectation and budget. Use literal string SQL with no trailing semicolon.
+
+```sql
+UPDATE onboarding_actions SET state = 'confirmed', assertion = ?, approved_by = ?, confirmed_at = ?
+WHERE id = ? AND state = 'requested' AND generation = ? AND digest = ? AND created_at <= ? AND expires_at > ?
+```
+
+Edge requested → confirmed. TestOnboardingConfirmationCAS drives the real writer directly on rolled-back transactions. Every miss requires ErrOperatorConflict and preserved bytes. Use matching values in every other clause. A trigger error on a relaxed predicate is distinct from typed zero changes.
+
+| Child | Assertion | One-line edit |
+|---|---|---|
+| exact | 1000 and 1599 succeed. Compare assertion bytes, signer, reparsed credential and signed count, time, generation 2 and untouched frozen fields on tx | Bind `raw, by, now, cas.ID` → `raw[:len(raw)-1], by, now, cas.ID`. Separately `by, now,` → `by, now-1,` |
+| key, state | Absent ID, then cancelled frozen row at its current revision. Relaxed state hits transition ABORT 1811 with `!errors.Is(err, ErrOperatorConflict)` | `id = ?` → `id <> ?`, `state = 'requested'` → `state IN ('requested','cancelled')` |
+| revision, digest | Lower revision or flipped digest | `generation = ?` → `generation >= ?`, `digest = ?` → `digest <> ?` |
+| early, due | 999 and 1600 miss | `created_at <= ?` → `created_at <= ? + 1`, `expires_at > ?` → `expires_at >= ?` |
+| ignore, abort | Fixture BEFORE UPDATE raises IGNORE → conflict, ABORT → SQLite 1811 with fixture marker and !errors.Is(err, ErrOperatorConflict) | `return operatorChangedOne(res, err)` → `_ = res; return err`, separately → `_, _ = res, err; return nil` |
+
+### S2c4 · Atomic confirmation and replay
+
+`onboarding_confirm.go` +69, `onboarding_confirm_test.go` +153. Add `func (c *Credentials) ConfirmOnboarding(ctx context.Context, cas OperatorCAS, assertion []byte, now int64) (OnboardingActionRow, error)`. Use a shared private `beginOnboardingWrite` for `c.onboardingAccess(ctx)` (deadline and floor 14, V26), lock and BeginTx. Shared `onboardingWriteRow` reads by id, propagates scan errors and checks lock path. Verify expected digest before replay. On fresh work check explicit swept state and expiry before requested, then generation and fixed digest/challenge lengths before array conversion. A cancelled row never projects expired. Prefer `bytes.Equal` with cas.Digest[:] for digest length. DDL permits NULL on a draft. Snapshot the bounded assertion once for fresh verification and persistence. Use S2c2 then S2c3, reread via tx. On new work return `row, tx.Commit()`. Any error means no usable result. Replay returns the existing projection under deferred rollback. No consumer may read a row on any error.
+
+TestOnboardingConfirmation children below. Build fault triggers in disposable fixtures only. To change frozen columns first remove the specific immutability trigger in a private copy. Keep the transition trigger live. Check both raw values and typed diagnostics. For each new write method replay access, missing and foreign cases on its own public path. For each use a cancelled context with deadline before BeginTx and require context.Canceled. At the begin helper change `return c.db.BeginTx(ctx, nil)` to `return c.db.BeginTx(context.WithoutCancel(ctx), nil)` in an isolated mutant only (V41). Use the same handle with a live context as the positive control. Test already-closed or cancelled tx reads directly. Wrap scan errors without losing their cause. For each keyed read change `WHERE id = ?` to `WHERE id <> ?` on a successful single-row fixture. Require the precise missing-row error in place of success. Mutate the lookup and reread separately if they have separate literals.
+
+| Child | Assertion | One-line edit |
+|---|---|---|
+| deadline, old, reader, begin | ErrNoDeadline, actual 13 Need 14 (V46), ErrOperatorInput, context.Canceled | N deadline error return `return nil, err` → `return nil, ErrOperatorInput`, H onboarding_actions.go:36 `c.version < onboardingVersion` → `c.version < onboardingVersion-1`, lockless `return nil, ErrOperatorInput` → `return nil, ErrOperatorConflict`, method begin error replace `err` with `ErrOperatorInput` |
+| missing, foreign, digest | Missing typed, foreign locked path input, different digest conflicts even on replay | H onboarding_actions.go:48 `err = ErrOperatorMissing` → `err = sql.ErrNoRows`. N `row.Store != c.lock.dbPath` → `false`, `!bytes.Equal(row.Digest.V, cas.Digest[:])` → `false` |
+| state, generation, due | Cancelled, stale revision, equality. Use bad assertion too, require conflict, conflict, expired before parse | `row.State != "requested"` → `false`, `row.Generation != cas.Generation` → `false`, `onboardingExpired(row.State, row.ExpiresAt, now)` → `onboardingExpired(row.State, row.ExpiresAt, now-1)` on the fresh path |
+| challenge | Fixture with 33 bytes and original prefix using test-only ignored CHECKs. Restore CHECKs. Require ErrOperatorInput | `len(row.Challenge.V) != 32` → `len(row.Challenge.V) < 32` |
+| invalid, swapped | Bad signature keeps assertion class. Change file through a fixture without immutable-review trigger → errFreezeTag | At verify and consume error returns independently replace `err` with `ErrOperatorInput` |
+| profile-propose, preset-create | Valid 1010. After reopen exact confirmed row, time, signer, reparsed ID and count 2, live counter 2, NULL owner and last_used_at 1010. Mutate input and returned buffers independently | Repeat S2c2 skip-advance. `return row, tx.Commit()` → `return row, nil`. Change state write argument `raw` → `row.Artifact.V` |
+| split | Correct proof, still one live verification tx at consumption. Require durable confirmation and count 2 | Insert `if err := tx.Commit(); err == nil { tx, err = c.db.BeginTx(ctx, nil); if err != nil { return OnboardingActionRow{}, err }; defer tx.Rollback() }` immediately **after verification, before consumption**. Require ErrNotVerified in place of success |
+| rollback | BEFORE UPDATE OF approved_by raises ABORT **only when** the live key has reached 2 on tx. Require 1811 and marker, !errors.Is(err, ErrOperatorConflict), then raw requested, NULL approval and last use, counter 1 after reopen | Immediately before state CAS insert `if err := tx.Commit(); err == nil { tx, err = c.db.BeginTx(ctx, nil); if err != nil { return OnboardingActionRow{}, err }; defer tx.Rollback() }` on one line. The injected second tx still reaches the trigger. Require the persisted counter assertion to fire |
+| ignore, reread | IGNORE → typed conflict and complete rollback. AFTER UPDATE fixture deletes the action → reread ErrOperatorMissing, rollback restores it | State CAS error return replace `err` with `nil`. Reread error return replace `err` with `nil` separately |
+| repeat, changed, expired | Reopen and replay at 1020 gives identical row, no re-use. A trailing space conflicts. Advance the same key on a second action of the other kind before another retry. Require the original bytes, reparsed ID and count 2 and unchanged higher live count. At 1600 return projected expiry without a write | `if row.Assertion.Valid {` → `if false {`, `!bytes.Equal(row.Assertion.V, assertion)` → `false`, on replay `onboardingExpired(row.State, row.ExpiresAt, now)` → `onboardingExpired(row.State, row.ExpiresAt, now-1)` |
+
+For `state` keep generation and digest current. Add a swept unconfirmed row to `due`. Check `row.State == "expired"` → `false` with that fixture and now 1599. Test fresh clock 999 via admission (RefuseClockBehind). Confirm error propagation on each shared scan and method lookup by substituting `ErrOperatorInput` for the returned `err` on `missing`. Use the same typed call-site edits at S2c6–7. No second transaction for proof, lookup or counter.
+
+### S2c5 · Shared heartbeat on tx
+
+`onboarding_runner.go` +32, `onboarding_claim_test.go` +111. Begin TestOnboardingClaim/runner. Private `onboardingRunner` takes ctx, tx, expected owner, strict decoded action and now. Read owner, generation, protocol, build, readiness and seen_at from operator_runner_state by exact readiness, the only row by singleton PK. Map sql.ErrNoRows to ErrOperatorRunner. Propagate other errors. Require complete owner equality and h.Available(a.Service.Build, a.Kind, now). Fixtures use PutOperatorHeartbeat and transaction-local edits for impossible refreshes. Each negative has a positive neighbor, e.g. fresh at age 9 and stale at 10. Run TestOperatorDerivationLaws and TestOperatorRunnerUnavailable too.
+
+| Child under runner | Assertion | One-line edit |
+|---|---|---|
+| absent, fault | No row → ErrOperatorRunner, closed tx → sql.ErrTxDone | N `errors.Is(err, sql.ErrNoRows)` → `errors.Is(err, sql.ErrNoRows) && false`, query fault `return err` → `return ErrOperatorRunner` |
+| paused, kind, wildcard | none, opposite kind, both refuse. Require no row selected even when h.Available accepts both | N `WHERE readiness = ?` → `WHERE readiness <> ?` on wildcard. For none and other kind use `WHERE readiness = ?` → `WHERE readiness <> ?` with a direct selection assertion as below |
+| owner, generation | Different nonce alone or expected generation alone refuses | `h.Owner != runner` → `h.Owner.Generation != runner.Generation`, then → `h.Owner.Nonce != runner.Nonce` |
+| stale, skew | Age 10, future by 1 refuse | H operator_runner.go:27 `h.SeenAt > now-10` → `h.SeenAt >= now-10`, `h.SeenAt <= now` → `h.SeenAt <= now+1` |
+| protocol, build | Protocol 2, different executable refuse | H operator_runner.go:25 `h.Protocol == OperatorRunnerProtocol` → `true`, `h.Build == build` → `true` |
+| empty, zero | Matching but empty nonce or generation 0 refuse | H operator_runner.go:26 `h.Owner.Nonce != ""` → `true`, `h.Owner.Generation > 0` → `h.Owner.Generation >= 0` |
+| fresh, now | Each kind accepts its own readiness at ages 9 and 0 | H operator_runner.go:27 `now-10` → `now-9`, `h.SeenAt <= now` → `h.SeenAt < now` |
+
+For `paused` and `kind` a changed selection alone is masked by Available. Keep the SELECT in a literal constant. Drive it directly in the same child, expect sql.ErrNoRows. Also pass the complete heartbeat to Available and require false. H operator_runner.go:28 `h.Readiness == kind` → `true`. The separate public-path call-site edit at S2c6 must lose the refusal. No sleep or second heartbeat handle in production.
+
+### S2c6 · Claim and expiry
+
+`onboarding_claim.go` +58, `onboarding_claim_test.go` +147, `onboarding_transition_drift_test.go` +6.
+Add `func (c *Credentials) ClaimOnboarding(ctx context.Context, cas OperatorCAS, runner OperatorOwner, now int64) error`. Use the S2c4 shared begin/lookup. Refuse due or swept before readiness. Only confirmed can proceed. Strict decode the envelope and compare its hash to cas.Digest. Use the heartbeat in this tx and persist the supplied matching owner. State CHECK already excludes an owner on confirmed. Require operatorChangedOne, then commit. Never reclaim.
+
+```sql
+UPDATE onboarding_actions SET state = 'claimed', owner = ?, owner_generation = ?, generation = generation + 1
+WHERE id = ? AND state = 'confirmed' AND generation = ? AND digest = ? AND confirmed_at <= ? AND expires_at > ?
+```
+
+Edge confirmed → claimed. TestOnboardingClaim/claim. Reuse S2c3 direct writer approach for every WHERE predicate, plus public method probes. Propagate SQL errors. An expired refusal never commits a claim. Publish a fresh heartbeat for each probe at its own clock, including 1009 on the early case. Do not mask the time predicate with stale readiness. Use TestOnboardingClaim/runner as public-path cases too. A SELECT fault on the closed helper stays a direct probe.
+
+| Child under claim | Assertion | One-line edit |
+|---|---|---|
+| deadline, old, reader, begin, missing, foreign | S2c4 access matrix | Same S2c4 edits on shared helpers and claim returns, one at a time |
+| swept, expiry | Project expired at 1600, persisted confirmed until successful retry sweeps. Swept stays expired even with earlier injected clock | `row.State == "expired"` → `false`, `onboardingExpired(row.State, row.ExpiresAt, now)` → `false`, H onboarding_actions.go:90 `expires_at <= ?` → `expires_at < ?` |
+| cancelled, requested | Even with current revision and missing heartbeat, conflict before readiness | `row.State != "confirmed"` → `false` on cancelled previously confirmed and requested separately. Use ready owner for the direct SQL test |
+| decode, hash | Malformed envelope → ErrOnboardingDecode. Changed canonical bytes with original digest → conflict | Decode error return `err` → `ErrOperatorConflict`, `sha256.Sum256(row.Envelope.V) != cas.Digest` → `sha256.Sum256(row.Envelope.V) != cas.Digest && false` |
+| key, revision, digest, state | Direct zero changes under wrong ID, lower revision, flipped digest or exact cancelled revision. Use cancelled after confirmation at current generation for state. Relaxation hits transition ABORT 1811 with `!errors.Is(err, ErrOperatorConflict)`. Public conflicts except absent ID | `id = ?` → `id <> ?`, `generation = ?` → `generation >= ?`, `digest = ?` → `digest <> ?`, `state = 'confirmed'` → `state IN ('confirmed','cancelled')` |
+| early, due | Direct miss before 1010 and at 1600 with valid heartbeat. Public conflict and expiry respectively | `confirmed_at <= ?` → `confirmed_at <= ? + 1`, `expires_at > ?` → `expires_at >= ?` |
+| offline, ignore | Absent runner refuses, BEFORE UPDATE IGNORE gives conflict even with good runner | `if err := onboardingRunner(ctx, tx, runner, a, now); err != nil {` → `if err := onboardingRunner(ctx, tx, runner, a, now); err != nil && false {`. Changed-one error `return err` → `return nil` |
+| profile-propose, preset-create | Each claimed once at 1599, exact owner/generation and unchanged confirmed_at on reopen, generation 3, proof unchanged. A retry even with current revision conflicts | `runner.Nonce, runner.Generation, cas.ID,` → `runner.Nonce, runner.Generation+1, cas.ID,`, `generation = generation + 1` → `generation = generation`, `return tx.Commit()` → `return nil` |
+
+The public digest mismatch trips the hash check before SQL. The direct digest edit must still fail on its own. Vary only the SQL argument in that drive. Exercise the method's changed-one guard by IGNORE. A race on the one-connection pool cannot replace this test.
+
+### S2c7 · Cancel before claim
+
+`onboarding_cancel.go` +30, `onboarding_claim_test.go` +117, `onboarding_transition_drift_test.go` +6.
+Add `func (c *Credentials) CancelOnboarding(ctx context.Context, id string, generation, now int64) error`. Use shared begin and keyed lookup (store identity), one changed row and commit. The controller of a future attended UI supplies the observed generation. No route here. No owner release after claim. Use one literal statement.
+
+```sql
+UPDATE onboarding_actions SET state = 'cancelled', terminal_at = ?, generation = generation + 1
+WHERE id = ? AND state IN ('draft','requested','confirmed') AND generation = ? AND created_at <= ? AND expires_at > ?
+```
+
+Edges confirmed, draft, requested → cancelled (sorted). TestOnboardingClaim/cancel.
+
+| Child under cancel | Assertion | One-line edit |
+|---|---|---|
+| deadline, old, reader, begin, missing, foreign | Shared access and keyed lookup as S2c4 | S2c4 edits on shared helpers and cancel returns |
+| draft, requested, confirmed | Cancel each live state at 1599, retain evidence, operation, terminal second and revision +1. Claim refuses | Delete `'draft',`, `'requested',` or `,'confirmed'` independently in IN. `terminal_at = ?` → `terminal_at = ? - 1` |
+| key, stale | Direct absent key and lower generation affect zero | `id = ?` → `id <> ?`, `generation = ?` → `generation >= ?` |
+| early, due | 999 and 1600 typed conflict, no change | `created_at <= ?` → `created_at <= ? + 1`, `expires_at > ?` → `expires_at >= ?` |
+| claimed, ignore | Claimed at current generation stays owned. Relaxation permits the transition but hits owner CHECK 275 with `!errors.Is(err, ErrOperatorConflict)`. BEFORE UPDATE IGNORE yields conflict | `'requested','confirmed'` → `'requested','confirmed','claimed'`. Changed-one error `return err` → `return nil` |
+| retained | Reopen after confirmed cancellation. Identical proof retry returns cancelled without touching use | `return tx.Commit()` → `return nil` |
+
+### S2c8 · Read-only authority judges
+
+`host/authority/judge_onboarding.go` +62, `host/authority/judge_onboarding_test.go` +159. Provide `JudgeOnboardingAction(ctx context.Context, ro *store.Credentials, row store.OnboardingActionRow, raw []byte, now int64)` and `RecheckOnboardingAction(ctx context.Context, ro *store.Credentials, a approval.OnboardingAction, challenge [32]byte, expiry, now int64, raw []byte, by string)`, both returning `(*approval.SignedOnboardingAction, error)`. Neither takes an approver. No proof transport interface to the writer. Parse only passkeys. Use passkeyApprover and JudgeError steps. Judge the requested row, validating lengths before conversions. The recheck takes the runner's independently frozen inputs. Match exact signer. Neither writes. S3 must compare the evidence, status, claim, file, service and filesystem again before each effect.
+
+TestOnboardingJudge. Reuse jgRig, jgPasskey, ojOpen, jgExec and boundedTestContext. Build canonical profile and preset actions with a multiline review. Verify unchanged counter and last use on both success and refusal. Require nil proof on every error.
+
+| Child | Assertion | One-line edit |
+|---|---|---|
+| profile-propose, preset-create | Correct UV proof binds, signer webauthn:mark-mac, counter 2. Require nil error | N insert `if _, err := JudgeAssertion(ctx, ro, store.MintRequestRow{}, raw, now); err != nil { return nil, err }` before confirmation. Valid sibling now fails at request. Also require no-mint-judge red |
+| mint, allowance, start, finish | Same enrollment signs the other prefixes over equal digest, challenge and expiry. Each fails ErrChallenge | H passkey_assert.go:79 W6 `cd.Challenge != b64Challenge(h[:])` → `false`. Use the shared mint-shaped fixture twice with distinct payload digests for grant and mint |
+| shape, length, consumed | Strict decode rejects trailing space. Short/long digest and challenge refuse before conversion. Cancelled gives RefuseConsumed | N `approval.DecodeOnboardingAction(row.Envelope.V)` → `approval.DecodeOnboardingAction(append(row.Envelope.V, ' '))` on positive. For shape replace decode error cause with `approval.ErrNotVerified`. `len(row.Digest.V) != 32` → `len(row.Digest.V) < 32` and likewise for Challenge with 33 bytes. `Consumed: row.State != "requested"` → `Consumed: false` |
+| parse, unknown, closed, key | SSH, typed and empty fail parse. Unknown, closed ro, invalid COSE give exact steps | N `Step: JudgeStepParse` → `Step: JudgeStepLaw`. In lookup error return `return nil, err` → `return nil, ErrNotEnrolled`. H judge_verb.go:47,54 replace `JudgeStepStore` and `JudgeStepStoredKey` with `JudgeStepLaw` inside passkeyApprover independently |
+| counter, revoked, expiry | Equal counter, revoked and exact expiry fail at law with precise causes | N law return `Step: JudgeStepLaw` → `Step: JudgeStepParse`, H judge_verb.go:56 `RevokedAt: a.RevokedAt` → `RevokedAt: 0`, N `Now: now` → `Now: row.CreatedAt` on confirmation |
+| recheck, signer | Current counter 2 or later accepts 2 only for stored signer. Require PasskeyUse on reverified stored bytes to return original ID and count 2 even when live count is higher. Different or absent signer fails ErrOperatorApprover | N `s.ApprovedBy() != by` → `false`, recheck `return s, nil` → `return nil, nil` |
+| moved, forged, late, lost | Newly revoked, altered frozen action, equality and counter still 1 give revocation, challenge, expiry and ErrOperatorCounter. Repeat unknown key on recheck | N replace recheck law error with `return nil, ErrOperatorApprover`, `Now: now` → `Now: expiry - 1`, H onboarding_signed.go:111 `ad.SignCount > p.SignCount` → `false`, N recheck lookup error `return nil, err` → `return nil, ErrOperatorApprover` |
+
+### S2c9 · O04 reconnect and races
+
+`onboarding_claim_test.go` +194 only. TestOnboardingClaim/reconnect. For each kind run sequential and simultaneous taps with `raceTwo`, one writer and independent testCtx deadlines. Install fixture AFTER UPDATE counters for sign_count, confirmed and claimed, **before** the calls. Check trigger counts independently of final values and read on reopen. Trigger rows only in the disposable DB. No ledger in production. Run both modes on request, confirmation and claim. Collect errors and returned rows in separate slots, then assert after raceTwo joins. Run both kinds inside each child.
+
+| Child under reconnect | Assertion | One-line edit |
+|---|---|---|
+| sequential, race | Model the dropped POST result at the store. Run two requests for the same operation with different candidate IDs. Retry after reopen and recover the original ID. Freeze once, double confirm. Reopen after losing confirmation reply, retry. Race identical claims, retry after lost reply. Two confirms return same row, only one claim succeeds. Verify 1 action, 1 confirm, 1 key use, 1 claim, 0 effects. Reconfirm after claim returns claimed | H onboarding_actions.go:163 `case "link":` → `case "never":`. N S2c4 insert `_, _ = tx.ExecContext(ctx, "UPDATE webauthn_credentials SET sign_count = sign_count"); _ = tx.Commit()` before returning an identical replay. Require a second trigger event for mark-mac even if the decoy also fires. N S2c6 insert `if row.State == "claimed" { return nil }` before state check |
+| changed | One altered input byte with same operation conflicts. Same confirmed ID, changed assertion conflicts | H onboarding_actions.go:148 `bytes.Equal(row.InputDigest, sum[:])` → `bytes.Equal(row.InputDigest, row.InputDigest)`. N S2c4 `!bytes.Equal(row.Assertion.V, assertion)` → `false` |
+| target | Competing operation conflicts while claimed, distinct destination allowed. Require UNIQUE backstop via direct insert as well. Bypassing targetBusy reaches UNIQUE 2067 with `!errors.Is(err, ErrOperatorConflict)`. The direct duplicate must also give 2067 | H onboarding_actions.go:162 `idBusy \|\| targetBusy` → `idBusy \|\| (false && targetBusy)`. H onboarding_schema.sql:42 `CREATE UNIQUE INDEX onboarding_active_target` → `CREATE INDEX onboarding_active_target` |
+| cap | 15 V4 plus 1 confirmed refuse #17, retry links. Actual claim frees the slot but retains target | H onboarding_queue.go:15 `pending >= 16` → `pending > 16`. H onboarding_queue.go:45 in the count subquery insert `,'claimed'` immediately after `'confirmed'` before `) AND expires_at > ?`, changing `IN ('draft','requested','confirmed')` → `IN ('draft','requested','confirmed','claimed')` |
+| cancel-first, claim-first, duel | Ordered and raced cancellation vs claim at same generation, exactly one success. Loser conflict, one matching durable status and no effect | N S2c7 change changed-one error `return err` → `return nil` on claim-first. N S2c6 `row.State != "confirmed"` refusal `return ErrOperatorConflict` → `return nil` on cancel-first. On duel at 1011 insert `if now == 1011 { return ErrOperatorConflict }` before the claim commit and the cancel commit as separate ordered controls |
+
+A forced winner in an uncoordinated race is a vacuous mutant. For duel itself pass a marked test context only to both competitors on an already confirmed fixture. Insert `if ctx.Value("duel") != nil { return nil, ErrOperatorConflict }` in beginOnboardingWrite. Require the ordered production kills as well. O04's single delivered effect needs S3/S5. Here the exact count is zero.
+
+## Oracle handoff
+
+| Oracle | Owners |
+|---|---|
+| O03 | S2a proof and E17 stay live. S2c1–4 own current enrollment, assertion/file binding, single counter advance, rollback and status replay. S2c8 owns the judge boundary. S2e owns actual HTTP crossings with allowance, mint, start and finish. S3/S5 own pre-effect rejudgement at dispatch. |
+| O04 | Retain S2b admission, sweeps and cap. S2c4 kills split transactions. S2c5–7 and S2c9 own readiness, cancel, expiry, lost replies and one claim. S2d/e must repeat over transport. S3/S5 witness one effect and pre-reservation cancellation. |
+| O12 | Every checkpoint runs the real parsed refusal, queue and transition rows and operator runner replay. S2c3/6/7 own extra writer sites. Keep S2b3 migration parity live. Keep O02 inert review. S2d owns request guards and S3/S5 own O05–07, O11 and O13. |
+
+**S3 open question · simultaneous runner readiness (N4, V28, V47).** How will the single runner publish onboarding readiness while preserving V4 start and finish? `host/store/operator_schema.sql:34–41` fixes one row with a single readiness string and no CHECK on that field. V4's `both` and the S2c5 exact frozen kind cannot be advertised together. S3 must resolve and test coexistence before dispatch without disabling V4 or treating its wildcard as onboarding authority.
+
+## Censuses and CI fan-out
+
+* V17–V20, V30–V32. Credentials 14, 17 tables unchanged. Three action writers → four at S2c3 → five at S2c6 → six at S2c7. Preserve every CHECK, both immutable triggers, the 1811 abort and exact matrix. Old schema remains usable on existing paths. Keep the 12 child-first drops.
+* 500 production Go files → 506 (+5 store, +1 authority). Keep 67 named roots, Background 70, TODO 0, WithoutCancel 7, six allowed reproducers. No new roots. Any new store Background or WithoutCancel requires a same-run census review and pin update before routing. Repeat S2c1's two context mutations in scan copies.
+* Policy files 71 → 76. Exemptions 101, bindings 31, bound laws 203, unbound and Go-only 0. No new exemption. Keep the six onboarding proofs and all 186 inline identities (5 + 20 + 41 + 100 + 8 + 12). On any law edit first load the pin's prompt. Require ai-check, verify and test from design_docs, zero failed, skipped, inconclusive or missing names. Delete a required proof and inline row separately to witness the manifests. For machine evidence require every named test and proof result and reject zero matches. Keep the kernel floor. No new process site.
+* Keep all four CI jobs, including the independent race and real-binary jobs. No workflow edit. Recheck base and candidate separately on any unrelated red. Record the exact test and load. A blocked socket, lock or permission is **UNINFORMATIVE UNDER SANDBOX**. The controller reruns load-bearing premises outside.
+
+## Run contract and fences
+
+One executor run per checkpoint, at most 30 minutes. Resolve lane at routing. No git writes. Save all cumulative green files at `.snap/<checkpoint>/<repo path>`. The controller measures each overlay against its predecessor and its own sprint base using `git diff --no-index --numstat` on clean extracts, including additions, deletions and new files. Exclude snapshots and the trial from whole-tree checks. Use clean tracked trees for semantic-share reporting. Only disposable fixtures under the worktree. Never seed a watched path, home directory, shared log or database. Observe SHA-256 and line count on both sides, recording absence explicitly.
+
+**Executor G.** From tree root in bash use the following environment. Leave GOCACHE inherited. The JSON executor_fence is the exact expanded command list for each run. Set `i` to the milestone ID.
+
+```sh
+set -eo pipefail
+export PATH=/opt/homebrew/bin:$PATH
+unset GOFLAGS
+export PIN="$HOME/.pinned-ailang/v1.0.0/ailang"
+export AILANG_BIN="$PIN" WORLD_PKG_AILANG_BIN="$PIN" WORLD_TOOL_AILANG_BIN="$PIN"
+mkdir -p .snap
+export TMPDIR="$(mktemp -d "$PWD/.snap/.s2c.XXXXXXXX")"
+export AILANG_STATE_DIR="$TMPDIR/state" AILANG_CACHE_DIR="$TMPDIR/cache"
+mkdir -p "$AILANG_STATE_DIR" "$AILANG_CACHE_DIR"
+j=design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2c.json
+names=$(jq -ce --arg i "$i" '.milestones[] | select(.id==$i) | .required_families |
+  map(if startswith("Test") then . else "TestOnboardingProof/"+. end) | select(length>67)' "$j")
+onboarding_gate() {
+  go test -count=1 -timeout 280s -json -run "^$1$" "$2" > "$TMPDIR/$1.jsonl" || return 1
+  jq -se --arg n "$1" --argjson f "$names" '
+    . as $e | all(([$n]+[$f[]|select(startswith($n+"/"))])[];
+      . as $k | [$e[]|select(.Test==$k and (.Action=="pass" or .Action=="skip" or .Action=="fail"))|.Action]==["pass"])' "$TMPDIR/$1.jsonl"
+}
+```
+
+Require clean gofmt on touched Go, both vets, test compilation, lawratchet, semantic_share --check, all S2b8b named roots and families including E17, preview, migration, production surface, deadline census and all due new parents and children. Inspect all 200 pair names too. Require the exact JSON terminal record for each name. Preserve the gate even for a missing root. Every mutation runs alone against green in a disposable copy. For a compile-time-invalid substitution use the specified executable alternative. Do not accept it as a kill. Require the specified child and diagnostic, restore byte-for-byte (hash and lines), rerun green. Never count a skip, crash, compiler failure, timeout or unrelated failure as a kill. Never weaken a parent assertion to accommodate anchored filters. For TestOnboardingTransitionLaw only the full parent or the three exact filters at :140 are valid for focused work. Delete `executions++` at :110 and require :144 on the full run. No zero-execution escape.
+
+**Commit fences.** Run `"$S/outside-s2.sh" "$TREE" named-s2cN` with the additional legs in Gc and the table. Use the actual numeric suffix. Run the exact commit_fence from the JSON for each milestone. The machine commit_fence gives each full list.
+
+Gc = `named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair`.
+M = `verifygate ripple authority daemon cmdworldd older-reader`. U = M plus `verify_ail broker-guard boundary build all`. Both exits require the full union. Retain the same full fence at public confirmation (S2c4). Before routing S2c1 the controller repeats V1–V37 and rechecks the HEAD cites in V38–V47 and runs Gc and U on the clean base with named-s2b8b and the current 14/13 probe. Keep the independent named broker guard, full `verify_ail`, `go build ./...`, `go test -count=1 ./host/verifygate` and `go test -count=1 -timeout 1450s ./...` outside. Remove repeated legs within a call.
+
+| Checkpoint | executor_fence in addition to prior G | commit_fence after named leg |
+|---|---|---|
+| S2c1 | G + TestOnboardingEnrollment | Gc |
+| S2c2 | TestOnboardingConsumption | Gc |
+| S2c3 | TestOnboardingConfirmationCAS, /sites 4 | Gc |
+| S2c4 | TestOnboardingConfirmation | Gc + U |
+| S2c5 | TestOnboardingClaim/runner, TestOperatorRunnerUnavailable | Gc |
+| S2c6 | /claim and /sites 5 | Gc + U |
+| S2c7 | /cancel and /sites 6 | Gc |
+| S2c8 | TestOnboardingJudge and mint control, include authority in vet and compile | Gc + authority |
+| S2c9 | /reconnect | Gc + U |
+
+**Controller runner edits** (V33–V36). These are specifications. Re-pin BASE_SHA, S and PIN, hash the runner, bound each leg with bounded.py and record load and all sub-leg statuses. Keep positive and injected negative controls in disposable copies. Every new or changed route guard in the runner needs a positive predecessor or candidate and a failing copy.
+
+* Add each `named-s2cN` from `named-s2b8b`. Save L before gate rebinds leg. Extend families() to named-s2c*. Preserve all eight Proof children, complete store set, preview and SKETCH_WANT=s2b4. Add cumulative JSON family checks from the machine plan under each root (including C1–4), with authority in its own package from S2c8. Require missing new names on predecessor with positive prior roots. Extend race to the same due onboarding names via `go test -race -count=1 -timeout 1150s -json -run '^TestOnboarding' ./host/store` and authority from S2c8. Reject race warnings. Retain the 20 + 6 and 13 V4 checks.
+* Add all new Go files to TOUCHED and include judge_onboarding.go in no-exec-site. Leave daemon.go untouched. Keep pure-approval and no-mint-judge unchanged. Require live controls at V35. Inject `exec.Command("probe")`, approval `"os"` and `JudgeAssertion` separately into covered files. Require the instrument to reject each without running the edit. The judge route mutant also needs its behavioral kill.
+* **no-onboarding-caller.** The current three exported methods remain declaration-only. Neither the new store proof call nor the judge matches that old API regex. The private freeze rule **does** block reuse. From S2c2 allow exactly one call each to decodeOnboardingFreeze and matchOnboardingFreeze in onboarding_proof.go. Still forbid other outside references to those names, freezeOnboardingCAS and the errFreeze sentinels. Require all three private declarations. Check every non-test production file including new files, pruning .git, vendor, .snap and .plan-trial. Ignore standalone line comments in the API scan. Require exactly one declaration per due exported name and zero other references, including method values, to ReadOnboardingAction, RequestOnboardingDraft, FreezeOnboardingDraft, then ConfirmOnboarding, ClaimOnboarding, CancelOnboarding, JudgeOnboardingAction and RecheckOnboardingAction. Use identifier boundaries. Only onboarding_proof.go may call approval.ConfirmOnboardingAction from S2c2. From S2c8 also allow the one confirmation and one check in judge_onboarding.go. No other callers. Reject `/surface/onboarding-actions` anywhere in production Go. Reject sibling SQL outside store, daemon, HTTP, CLI, live runner or effect wiring. Require V4 positive and one independent injected selector hit per API. Inject the route string and a raw sibling SELECT in the daemon separately. Require one hit each. For private exceptions, duplicate a valid call and move it outside the allowed file independently. Both copies must fail.
+* **build-pair.** Overlay all candidate store and authority changes on the clean archive. Rename only due declarations to private probe names, including both judges from S2c8. Build daemon and worldd cleanly. Inject each original method value in surface_operator.go separately and each judge in a disposable daemon file importing authority. Require build failure naming that symbol. Restore each before the next. Review the clean production diff independently.
+* **older-reader.** Keep the existing 14/13 pair throughout (V34, V47). Require the v13 reader to refuse the candidate's 14 specifically and open its own 13 control. Record file hash and line count before and after each read. Mutate `ffb2a018:host/store/credentials.go:438` `case version > credentialsSchemaVersion:` → `case version > credentialsSchemaVersion+1:`. Require loss of the specific refusal and restored green. Keep all ripple witnesses, the QUICKSTART warning and the 12/12 census live. Exercise S2b3 M7 independently by deleting `DROP TABLE IF EXISTS onboarding_actions;` at each V34 site and require the intended table-set error.
+
+## Collision surface
+
+V37 is a local history check. No live PR claim. All 15 recent changes in the three trees are S2b-family work. Only onboarding_transition_drift_test.go is an existing implementation test scheduled for edits. Check every new filename for concurrent creation. Recheck schema number, all downgrade sites, passkeys/useApprover, authority judge helpers, V4 heartbeat and cancellation, shared capacity, proof and freeze helpers, SQL inventory and QUICKSTART against active slots and open PRs at routing. If another migration lands, recheck compatibility at routing. Row 303 shares the allowance/mint boundary. Do not rely on its fix. Rows 305/307 are adjacent profile work. Retain the S2b shared-docs watch for row 273 (S2b plan Collision surface). S2d/e and S3/S5 depend on these private seams. No edits to their surfaces here.
+
+## Premises found false
+
+* V17 (N1, corrected by V21, V24, V43). My inference that schema 14 could not recover the receipt was false. The exact stored assertion preserves the credential ID and signed counter even after later uses. The receipt needs confirmed_at and no claim timestamp. Removed migration 15.
+* V21. allowances.go never calls usePasskey. The other callers are key decisions, mint and verb consumption.
+* V22–V23. Pure confirmation and usePasskey both permit 0/0. Require positive count at the new durable boundary.
+* V24. Binds does not bind assertion bytes or distinguish runner recheck. Verify fresh on tx and compare exact bytes.
+* V28. No pause column exists. Use unavailable readiness and prove skew separately.
+* V33–V35. The caller leg misses new exports and blocks private validator reuse. The exec leg omits authority. The runner's route comment is stale.
+* V15. JSON file budgets alone miss E2, E4 and E8 test increments. The outline estimate cannot cover the measured work.
+
+## Verification log
+
+At detached HEAD before plan edits. Outputs excerpted. Let `b=design_docs/planned/w-ui-profile-propose-and-presets-s2b-sprint-plan.md`, `j` here denote its sibling machine JSON, `r=/Users/voightkampff/.ailang/state/world-iter552/run-scratch/outside-s2.sh` and `s=host/store`. For V2–V14 run `git diff --numstat "$m^1" "$m" -- . ':!design_docs/'` and sum additions plus deletions by `/_test.go$/` vs all remaining files. Each row gives production/test/total. No controller gate claimed.
+
+| ID | Command | Observation |
+|---|---|---|
+| V1 | `git rev-parse HEAD origin/dev; git log -1 --oneline 9b4e0327` | Both e55832dc1c7946dd3b511199de5bf6a116943e6a, #1072 world-iter552-row269-s2b8b. |
+| V2 | `m=011f0973` first-parent command above | 76/149/225 |
+| V3 | `m=80fadb44` first-parent command above | 19/145/164 |
+| V4 | `m=b9bb9282` first-parent command above | 20/230/250 |
+| V5 | `m=a26e689d` first-parent command above | 24/158/182 |
+| V6 | `m=cf14a3d9` first-parent command above | 53/160/213 |
+| V7 | `m=d13bd825` first-parent command above | 88/162/250 |
+| V8 | `m=faf331b6` first-parent command above | 93/157/250 |
+| V9 | `m=8a7581ae` first-parent command above | 0/238/238 |
+| V10 | `m=bd0a10f2` first-parent command above | 0/221/221 |
+| V11 | `m=b7ec3cc1` first-parent command above | 57/162/219 |
+| V12 | `m=e44255eb` first-parent command above | 59/191/250 |
+| V13 | `m=4c85f72b` first-parent command above | 0/84/84 |
+| V14 | `m=9b4e0327` first-parent command above | 0/249/249 |
+| V15 | `jq '.milestones[] \| [.id,.estimated_increment,.file_budgets]' "$j"` and `sed -n '578,611p;765,770p;931,980p;1270,1442p' "$b"` | E6 and E12 tables, E8 116 vs 112, E13 93, E14 error contract, E15 serialization, E16 site and count guard. Unfiltered diffs 80fadb44 and a26e689d include 69+3 and 34+5 in sketch/inventory. |
+| V16 | `git show --stat 786f6743; git show --stat e582b846` then `git show` each under host | 646+12 and 401+0. Production 27+16+166 and 116. Tests include artifact substitution, rollback trigger, replay after reopen, owner race and judge store lookups. |
+| V17 | `nl -ba "$s/onboarding_schema.sql"` | :3 PK, :16–19 times/generation/state, :21–24 review quartet, :25–30 assertion BLOB, approved_by, confirmed_at, owner, owner_generation, terminal_at only. :31–40 linked checks. :42–44 target and pending indexes. :58–68 immutable review/draft. :70–80 effects FK. |
+| V18 | `grep -nE 'confirmed\|onboardingTransitionAllowed\|onboardingExpired' design_docs/sketches/onboarding.ail` and V17 | SQL :49 requested → confirmed/expired/cancelled, :50 confirmed → claimed/expired/cancelled. Law :166–170,226–227 identical, true rows :180,185,187–188. :254–264 confirmed expires at equality, claimed does not. |
+| V19 | `nl -ba "$s/credentials.go" \| sed -n '53,71p;95,108p;390p;405,524p'` and `nl -ba "$s/onboarding_schema.go"` | :63 14, :67 9, :98–101 versions 14/13 have 17/15 tables. :390 one connection. :420–444 inclusive known, upgrade mode only, future refusal. :493–501 v14 last, Exec rollback and stamp. :517–521 fresh. Schema Go :5 14, :7–8 embed. |
+| V20 | `nl -ba "$s/onboarding_migration_test.go"; sed -n '137,192p' "$s/onboarding_capacity_test.go"; sed -n '121,128p' "$s/credentials_test.go"` | M6 :36, M1 :55/64, populated M3 :77–161, public copy :162–173, collision :174, future 15 vs 14 :192–195, dump :200. C4/v14 :175 uses fresh. Credentials pin :121–122. |
+| V21 | `git grep -n 'usePasskey(' -- '*.go' ':!*_test.go'; nl -ba "$s/operator_cas.go"; cat "$s/allowances.go"` | passkeys.go:225 `func usePasskey(ctx context.Context, tx *sql.Tx, name string, p PasskeyUse) error`. V4 :46–62 BeginTx, rollback, exact artifact replay. :81–110 Binds, ConfirmationFor, useApprover, enrollment comparison, :100 usePasskey, :104 UPDATE, changed-one and commit. :143–156 owner/generation and claim. :168 changed-one. Other calls key_decisions:124, mint_requests:371, verb_requests:287. GrantAllowance :70 inserts only. |
+| V22 | `nl -ba host/approval/onboarding_signed.go; cat host/approval/admit.go` | :51 `func ConfirmOnboardingAction(in OnboardingConfirmInput) (*SignedOnboardingAction, error)`. :28–35 Action = strict decoded envelope, Admit = Now, CreatedAt, ExpiresAt, Consumed (false only after requested check), StoredDigest from row, BytesDigest SHA-256 of exact envelope. Challenge [32]byte, Artifact = raw assertion, FormatWebAuthn, Approver from current key. :70 `func CheckOnboardingAction(in OnboardingCheckInput) (*SignedOnboardingAction, error)`. :39–46 Action, Challenge, Expiry, Now, Artifact assertion, Format, current Approver. Admit :44 consumed, clock, expiry, digest. |
+| V23 | `nl -ba "$s/passkeys.go"; sed -n '245,278p' "$s/approvers.go"; grep -n 'counter 0' host/approval/onboarding_signed_test.go` | passkeys :27–36 ID 1..1023, 32-bit count. :150–178 scanPasskey and join. :191 lookup through c.db. :226 forward or 0/0. Approvers :245–246 active exact key/format/enrollment, last use. V22 :109 W15 exempts 0/0, :111 R2. Test :197 accepts 0/0. |
+| V24 | `cat host/approval/{onboarding_action,passkey_assert}.go` and V22 | Signed :16–23 no assertion hash or confirmation marker, :123 Binds digest/challenge/expiry, :142 ApprovedBy format:name, :151 PasskeyUse clones ID and returns count. Action :316 strict decode, :344 digest, :355 onward sibling message/hash. assertionSteps :60 W1–W14 including W2 raw ID, W6 challenge, RP, UV, BE, signature. |
+| V25 | `sed -n '14,100p' host/approval/passkey_json.go; sed -n '65,110p' host/approval/approvaltest/passkey.go; sed -n '91,98p' host/approval/cose.go` | 16 KiB, json.Unmarshal, ParseAssertionResponse :77. Assert signs flags 0x05. Edit supports BadSignature. Invalid stored CBOR wraps ErrCOSEKey. |
+| V26 | `nl -ba "$s/onboarding_actions.go"; nl -ba "$s/onboarding_queue.go"; nl -ba "$s/onboarding_freeze.go"` | Columns :18–20 and scan :42–50. Access :32–39, read projection :59, sweep :88–91, retry :143/148, target :156, decision :162, draft :170 and commit :180. Queue :15 cap 16, :23–24 expiry, :41–50 sibling count. Freeze :20–59 validators, :62 method, :107 populated row with commit, :111 keyed CAS. |
+| V27 | `nl -ba "$s/onboarding_freeze_test.go"; nl -ba "$s/onboarding_capacity_test.go"; grep -nE 'func (rawDB\|testCtx\|operatorExec\|openTestCredentials)' "$s"/*_test.go` | Freeze :20–75 fixture both kinds and raw SHA, :365 direct tx, :388–455 race/ignore. Capacity :14–34 barrier, :259 ordered/raced. rawDB schema_version_test:169, testCtx mint_requests_test:175, operatorExec operator_actions_test:46, openTestCredentials credentials_test:127. |
+| V28 | `cat "$s/operator_schema.sql" "$s/operator_runner.go"; sed -n '264,286p' design_docs/sketches/operatoraction.ail; sed -n '43,56p' "$s/operatorderive_drift_test.go"; grep -n Readiness cmd/ailang-worldd/operator_runner.go "$s/operator_runner_test.go"` | :34 singleton has readiness, no pause bit. Available :24–28 exact protocol 1/build, positive generation, nonce, (now−10, now], both or kind. runnerAvailable :267 parsed by TestOperatorDerivationLaws. Runner :97/101 both/start, test :65 none. |
+| V29 | `nl -ba host/authority/judge.go; cat host/authority/judge_test.go; sed -n '44,59p' host/authority/judge_verb.go` | :65 JudgeAssertion takes MintRequestRow, :85 ApproveByAssertion. jgRig :30 mark-mac count 1, :172 TestJudgeAssertionIsTheCLIJudge. passkeyApprover :44–58 parse stored COSE and return current facts. |
+| V30 | `nl -ba "$s/onboarding_transition_drift_test.go"` | :74–146 parsed 200 incl. strict filter exception, :150–166 fixture, :169 checkOnboardingWriters. :176–188 exact three (draft INSERT, keyed sweep, keyed freeze). :194 PK, :201 restricted comparisons, :238–254 true pairs and file/verb match, :323 counts, :331–394 both ABORT orientations. |
+| V31 | `go test -count=1 -timeout 120s -v -run '^Test(ProductionContextRoots\|ProductionGoSurface\|OnboardingTransitionLaw\|LawRatchetHoldsAtHEAD\|OnboardingMigration14\|OnboardingProof)$' ./host/store ./host/approval ./host/lawratchet` under G with scratch under .plan-trial/.snap | Six PASS as measurements. 200 pairs, 500 files, 6 reproducers, 67 roots, Background/TODO/WithoutCancel 70/0/7, policy 71 exempt 101 problems 0. `grep -n host/store/ host/store/context_roots_test.go` :131–133 lookup_index and reference_index ×2. |
+| V32 | `bash scripts/semantic_share.sh \| head -10; jq '.ratchet.scope' design_docs/semantic-laws.json; grep -n onboarding scripts/verify_ail.sh; grep -nE 'verify_go\|verify_ail\|semantic_share\|lawratchet\|go-real' .github/workflows/ci.yml` | 203/0/0, store onboarding glob. :352 six proofs, :832 186 rows. CI :115,312,402/406/410,557,560. Go 1.26.6 darwin/arm64, PIN version 1.0.0 32083c8. |
+| V33 | `nl -ba "$r"` and `shasum -a 256 "$r"` | fdd09bdd893a909f2a892f23b91e83654839a56f3b3ac287d6643942816327ae. :150 named-s2b8b, :294 race checks parents, :301 build-pair three methods, :389 parity-store. :393–432 caller scan as described, Read/Request ≤1, Freeze exactly 1, private helper isolation :413–417, SQL outside store forbidden. No route check there. |
+| V34 | `git grep -n 'DROP TABLE IF EXISTS onboarding_actions' -- cmd host; sed -n '58,64p' docs/QUICKSTART.md; sed -n '351,388p' "$r"` | 12 sites. cmd/ailang-worldd test stems approve_await_refusals:148–149, approve_passkey_refusals:59, approve_passkey:99, approve_sig:219, approver_label:85, approver_passkey:157, approver_rig:67, episode_finish_surface:253, operator_service:290. authority/judge_test:61, daemon/surface_approve_rig_test:180. Quickstart 14/13, ripple and older-reader use v13 ffb2a018. |
+| V35 | `sed -n '437,471p' "$r"; git grep -nE 'authority.JudgeAssertion\|exec.Command\(\|"os"' -- host/daemon/surface_allowances.go host/broker/exec_long.go host/store/credentials_migrate.go` | no-mint-judge covers approval/store onboarding_*.go, authority/judge_onboarding.go and daemon/surface_onboarding_actions.go excluding tests. Forbids JudgeAssertion, ApproveByAssertion, bare MessageHash/SignedMessage calls, allowanceChallenges, OperatorActionMessage, ConfirmOperatorAction. Exec omits judge. Controls :526/:589/:31. |
+| V36 | `git grep -nE 'ConfirmOnboardingAction\|CheckOnboardingAction\|ReadOnboardingAction\|RequestOnboardingDraft\|FreezeOnboardingDraft\|\.RequestOperatorAction\(' -- '*.go' ':!*_test.go'` | Only declaration/comment hits for sibling at signed :51/70, actions :54/112, freeze :62. Zero production callers. Positive surface_operator.go:297 wr.RequestOperatorAction. |
+| V37 | `git log --oneline -15 origin/dev -- host/store host/approval host/authority; grep -nE '^(269\|303\|305\|307)\.' design_docs/world-mission.md` | 2f9d44c2 through 6fc9fa0d all S2b, row 269 and watch items at 6595,6637,6639,6641. |
+| V38 | `sed -n '29,74p' host/approval/approver.go; sed -n '91,107p' host/approval/cose.go; sed -n '16,45p' host/authority/judge_test.go; sed -n '91,115p' host/store/passkeys.go` | Approver last-use/revocation seconds, COSEKey.Canonical bytes, localhost:7644 jgPasskey, EnrolPasskey takes ApproverRow and PasskeyRow. |
+| V39 | `sed -n '14,37p' host/store/onboarding_capacity_test.go; sed -n '74,103p' host/store/onboarding_transition_drift_test.go; grep -nE 'func TestOperatorRunnerUnavailable' host/store/operator_runner_test.go` | raceTwo joins both, :82 kind/from->to, :10 runner control. Use distinct result slots. Never call Fatal inside raceTwo workers. |
+| V40 | `sed -n '106,114p;150,165p;389,392p' "$r"` | 20 approval, 6 store, 13 store roots. Parent gate saves L. The 8b shell list omits C1–4 individually. Preserve their machine checks. |
+| V41 | `sed -n '250,258p' host/store/store.go; git grep -nE '/surface/onboarding-actions\|/surface/operator-actions\|\.ConfirmOnboarding\(\|\.ClaimOnboarding\(\|\.CancelOnboarding\(\|JudgeOnboardingAction\|RecheckOnboardingAction' -- '*.go' ':!*_test.go'` | requireDeadline checks presence only. Only hit surface_operator.go:21, V4 operatorPath. |
+| V42 | `git grep -nE 'func checkApprover\|a\.RevokedAt != 0\|admit.Now < a\.EnrolledAt' -- 'host/approval/*.go' ':!*_test.go'; sed -n '55,109p' host/approval/passkey_assert.go` | signed.go:75,85,88 P4 and P5. W6, W7, W10, W12, W13, W14 authenticate challenge, origin, RP, UV, BE and signature. |
+| V43 | `nl -ba design_docs/planned/w-ui-profile-propose-and-presets.md` and numbered operator_cas.go:80–110, host/approval/{passkey_assert,onboarding_signed,authdata}.go | r2 :78–81,108–116,166–176 single migration, atomic advancement, status retry and rejudgement. :315–319 confirmation time. V4 :91–106 derives use and persists signer and artifact. W2 :66 checks RawID, :88 parses authData, authdata.go:50 reads signed uint32. Onboarding :104–105,118–119,151–155 captures and returns ID and count. W6/7/10/12/13/14 at passkey_assert.go:79/82/92/98/101/105. |
+| V44 | `nl -ba "$s/onboarding_schema.sql"; sed -n '168,180p' "$s/operator_cas.go"`. See go.mod and modernc.org/sqlite@v1.54.0 in GOMODCACHE, error.go:21, lib/sqlite.go:3214,3232,3234 | operatorChangedOne propagates SQL errors before checking affected rows. :45–56 disallow cancelled as source (1811), :51 allows claimed → cancelled but :39 forbids retained owner (275). :42–43 active target UNIQUE (2067). Driver exposes Code(). |
+| V45 | `nl -ba "$s/passkeys.go"; nl -ba "$s/approvers.go"; nl -ba host/approval/passkey_json.go; nl -ba host/authority/judge_verb.go` | Passkeys :66–89 enrollment checks, :95 EnrolPasskey, :150–155 scanner, :166–180 join and nullable times, :225–246 counter write. Approvers :25–42 public key and times, :47 ErrApproverUnknown. Response :15,36–46,77–98 cap constant, padded JSON and RawID. Judge :47/54/56 store, stored key and revocation. |
+| V46 | `nl -ba "$s/onboarding_freeze_test.go"; nl -ba "$s/onboarding_actions.go"; nl -ba "$s/onboarding_freeze.go"; nl -ba host/approval/approvaltest/passkey.go; nl -ba host/approval/onboarding_action.go` and V20, V27 | Fixture :20–75 accepts kind and int. :483–495 real 13 Need 14. Request :112, freeze :62 and :107, action fields :23–30, digest comparison :148 sole bytes use, :162–163 target/link. Passkey :30,50,53,96 seeded key, ID, Key and Assert, message hash :367. migration14Dump :200 takes t, label, db, query and returns []string. |
+| V47 | `nl -ba "$s/operator_schema.sql"; nl -ba "$s/operator_runner.go"; nl -ba "$s/onboarding_queue.go"; git show ffb2a018:host/store/credentials.go \| grep -n 'version > credentialsSchemaVersion'` | Singleton :34–35, readiness TEXT NOT NULL :41 without CHECK. Available :25–28. Queue :15 cap, :45 counts draft, requested and confirmed where expiry is later. Older reader guard :438. |
+
+## S2c1 scratch measurement
+
+Round 2 only. The earlier schema trial is superseded. These measurements use a fresh archive under `.plan-trial/`. No trial patch for landing. The controller deletes the archive and runs the outside fences separately.
+
+| ID | Command | Observation |
+|---|---|---|
+| T1 | `mkdir .plan-trial && git archive HEAD \| tar -x -C .plan-trial`. Add just the two S2c1 Go files in that archive, run `gofmt -w host/store/onboarding_proof*.go` and `git diff --no-index --numstat /dev/null "$f"` per file | 44 production + 143 tests = **187** additions, zero deletions. Seven below plan. |
+| T2 | `go test -count=1 -timeout 120s -v -run '^TestOnboardingEnrollment$' ./host/store` and `go test -count=1 -timeout 25s -json -run "^TestOnboardingEnrollment$/^$child$" ./host/store` for each exact filter | Full parent and eight children PASS. 8/8 focused controls passed. |
+| T3 | Apply each N edit in the enrollment table separately, repeat the T2 focused command with a 42 s outer bound and restore bytes after each edit | **13/13** failed in the named lookup assertion. Ten distinct edits. Both kinds caught join, revocation and last-use changes. Max, over, parse, query and key each caught one, unknown caught both. No compile errors, skips or timeouts. |
+| T4 | `shasum -a 256 host/store/onboarding_proof*.go` before and after mutations | Production 3d83d1dca628b00dbc6f7b5d5ff5e1aa9536e145300db463db471f7c56ae3f82. Test 6ea53af35586e668c5d69302dda6218755ac9b00ca1d02ba633c89dc65b29f76. Both unchanged. |
+| T5 | G with `i=S2c1` and j pointed to the parent worktree JSON, then the machine executor_fence in the same bash under 300 s outer bound | Both vets, four-package compile, lawratchet, semantic_share --check and all 30 named roots passed. Archive validation only, no tracked-share measurement. Full transition pass included 200 distinct expected pairs, sites with three writers and abort. |
+| T6 | `go test -race -count=1 -timeout 120s -json -run '^Test(OnboardingEnrollment\|OnboardingTransitionLaw)$' ./host/store`, then V31's two census roots and lawratchet | 212 named race passes, no skips. 501 files, six reproducers, 67 roots at 70/0/7, 72 policy files, 101 exemptions and zero problems. |
+| T7 | `go test -count=1 -timeout 120s -json -run "^($names)$" ./host/$pkg` separately for V40's three lists | 20/20 approval, 6/6 and 13/13 store roots passed. |
+| T8 | Each inherited S2c1 guard edit separately, `go test -count=1 -timeout 30s -run "^$root$" ./host/store` before, during and after | Both context probes named onboarding_proof.go and onboardingApprover. Removing the increment produced 0 of 200 at :144. All restored green. |
+| T9 | N2 and N6 edits separately in the archive with `go test -count=1 -timeout 25s -v` and anchored existing children | onboarding_actions.go:148 lost the changed-input-byte conflict at TestOnboardingQueue/retry. onboarding_queue.go:45 blocked TestOnboardingCapacity/onboarding/onboarding-claimed. passkey_assert.go:105 accepted forged at TestOnboardingProof/confirm. Each compiled, failed as intended and passed after restore. These are additional HEAD controls. Future checkpoint witnesses still required. |
+| T10 | Python sqlite3 in memory with archived onboarding_schema.sql, single matching row, execute each printed UPDATE then relax only its state predicate | All three originals affected zero. Cancelled → confirmed and cancelled → claimed returned 1811. Claimed → cancelled retaining owner returned 275. The Go typed-error checks remain due at S2c3, S2c6 and S2c7. |
+| T11 | `jq -e . design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2c.json >/dev/null`, compare key sets with round 1, check file budgets and counters, run `bash -n -c` on each fence, compare S2 with HEAD excluding the added sentence | jq returned 0. Same 42 top-level keys and 13 milestone keys. All 18 fences parse, 219 cumulative family checks. 1,105 + 568 = 1,673. Only the S2c sentence differs in the outline. |
+
+## Judges r1–r2 and amendment E1 (controller, iteration 553)
+
+**Round 1** (Agent `sonnet`, slot `judge-1` at `38a1cfb8`): **PASS 84, 0 blocking**, 6 non-blocking. It reproduced the S2c1 trial (18 children green) and killed 20 of 20 S2c1 mutants. Its N1 found that round 1's credentials migration 15 added three columns (`credential_id`, `sign_count`, `claimed_at`) that design r2 does not have. The controller reproduced it:
+- V4 keeps no per-row credential or counter columns. `operator_cas.go:91-100` derives both from `signed.PasskeyUse()` at confirm time and stores `approved_by` and the artifact.
+- Design §3.3's receipt needs the confirmation time, and v14 already stores `confirmed_at`. It needs no claim time.
+- `git tag --contains b9bb9282` is empty, so v14 is unreleased. Removing the migration therefore follows the design's single migration (§2.2.2). It is not a design change.
+
+The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs are removed (−364), and N2–N6 are folded in. S2c1 is now the enrollment lookup, trialled at 187.
+
+**Round 2** (Agent `sonnet`, fresh slot `judge-2` at `7fe4aa98`): **PASS 92, 0 blocking**, 5 non-blocking.
+- It judged v14 sufficient for every confirmation, replay, claim and receipt arm, and found no dangling references.
+- It closed r1's N2–N6.
+- It killed 10 of 10 S2c1 table mutants plus 3 of its own, and 10 later H mutants.
+- It recomputed six measured-cost rows and the whole allocation.
+
+**Controller reproduction:** in a copy of the round-2 trial, the control was rc 0. The mutant `errors.Is(err, sql.ErrNoRows) && false` (`onboarding_proof.go:29`) was rc 1 in `TestOnboardingEnrollment/unknown` at `:121`.
+
+**Amendment E1** binds round 2's non-blocking findings:
+- **(a) S2c5.** The four H rows "stale, skew", "protocol, build", "empty, zero" and "fresh, now" mutate `operator_runner.go:25-28`. HEAD's `TestOperatorRunnerUnavailable` and `TestOperatorDerivationLaws` already kill them. They are HEAD controls, not witnesses for the new `onboardingRunner`.
+  - S2c5's witnesses for the new function are its owner, wildcard and call-site edits. The executor must report those separately.
+  - Each H row must also show the new onboarding child failing, not only the HEAD tests.
+- **(b) S2c4 split point.** S2c4 (≈10 fault-injection children in 153 test lines) and S2c2 (12 children in 144) are dense. If S2c4 reaches 225 with witnesses left, stop at the green boundary between the confirm-replay/status children and the rollback/split children. Move the rollback/split children whole to `S2c4b` inside S2c's remaining 45 lines, or to the head of S2c′.
+- **(c) S2 outline.** The S2 plan's "~1,030" stays as the historical extrapolation, and the planned figure now sits beside it. S2c′ is a new sub-sprint with its own 1,000 cap, as S2b′ was. Its exit rebases only the sprint counter.
+- **(d) S2c1 row cites.** The three `return approval.Approver{}, err` sites in `onboarding_proof.go` are distinguished by line: parse `:19`, scan `:33` and stored key `:37` (trial line numbers; the executor re-pins them to its own file).
+- **(e) Fences need a git tree.** `scripts/semantic_share.sh --check` refuses to run outside a git tree ("run inside the repository"). The executor runs every fence from the exec slot, never from a bare archive.
+- **(f) Before S2c1 routes,** the controller adds the `named-s2c1` leg to the S2 runner. It is the `named-s2b8b` set plus `TestOnboardingEnrollment` and its eight children. It needs a positive control at the exec tip and a negative control on a base slot at the merge base (expect rc 3, with exactly the S2c1 families absent).
