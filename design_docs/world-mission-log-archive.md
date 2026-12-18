@@ -42361,3 +42361,84 @@ Base legs on `c1db1fa3` were all rc 0 except the expected `FAMILIES named-s2a5` 
 - Then S2a7–S2a8, then plan S2b.
 - Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
 - Row 308 (the sweep batch) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 535 — 2026-12-14 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a6 LANDED (PR #1010): the onboarding confirmation law without the counter (`onboarding_signed.go`, `ConfirmOnboardingAction`, the `TestOnboardingProof/confirm` family, the 600 s boundary) plus E14's four decode rows; 236 lines; built without the pruned trial; judge Agent `opus` r1 PASS 93, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2a can now judge a passkey confirmation of an onboarding action: format, admission, the row's digest, a lifetime of at most 600 s, the approver at now, and the WebAuthn assertion over the 99-byte onboarding message. Every check records a fact and the bound law picks the class. S2a is at 1,295 of its 1,500-line cap. S2a7 (counter, accessors, cross-kind and binding) is next.
+
+**Pick:** row 269 Phase 2a S2a6 + E14's four decode rows, which was 534's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid (134 rows).
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 had 0 allowlisted comments of 8; no watermark file, so it was read whole.
+  - Step 6a: rc 0, 0 crash notices on #1002 and #845. The same single transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–534).
+  - Shared controlplane list: the mission Go cache notice (53 GB), informational. The `mission-world` inbox had no unread message.
+  - Not a rotation week (rotated at 532); no sweep due.
+- **Gate 1:** local dev was 6 behind origin/dev; fast-forwarded (clean tree, untracked files only) to `104720cf`, the merge of PR #1008 (an out-of-loop commit moving every AILANG role from v1.0.0-rc.5 to v1.0.0). No open PRs from this account.
+  - **Dev CI on `104720cf`: RED.** The race job failed on `host/broker` `TestSeedRestartIgnoresASurvivingOldCopy/survivor` (`exec_seed_test.go:656` "the old staging dir survived the restart"); the job's two DATA RACE blocks are the gate's own known-positive control. This is row 259's flake (recorded at 2 earlier merges); #1008 touches no seed code. Re-ran the failed job: run 49365756463 attempt 2 **4/4 green**.
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 94 behind its origin) differs from origin on `SKILL.md`, `gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md`; the pin copy equals origin on all of them. Gates 0–1 are identical in both; gates 2–5 were read from the pin.
+- **Already-landed check:** `onboarding_signed.go` absent at base; `git log origin/dev -i --grep S2a6` returned only record commits.
+- **Orphan traces:** none. Every mission slot was clean.
+
+**Routing evidence:** base=`104720cff8105a6f38d3f407a260531f9eddc86f`@2026-12-14T18:58:36Z (Gate 1; re-measured identical before the slot acquire). Gate 3b targets: PR head `c400667b`, then this iteration's own merge `0d851781931f7ef0ef5158e06057bac1632c1c24`.
+- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute opus generator-equals-judge` (`MISSION_OVER_RATION` = `codex openrouter`). No designer or planner was due (design r2 quorum-reviewed at 521; plan landed at 528).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role`. Probe rc 0 (`ok`). Slot `exec-1` on `sprint/world-iter535-row269-s2a6` at `104720cf`, bounded at 1,800 s.
+  - Run 1: rc 0, 297 s, 24 turns; 42 in + 103,459 cache-create + 1,689,461 cache-read + 27,105 out. `STATUS: DONE`, no git writes, `.snap/S2a6/` (all five files `cmp`-identical to the worktree).
+  - Subscription, so $0 metered.
+- **Evaluator:** Agent tool, `subagent_type general-purpose`, `model opus`, foreground (`run_in_background: false`), prompt starting `MISSION-ROLE: evaluator`, directive file `judge-scratch/directive-r1.md`. Slot `judge-1` detached at `c400667b`. 405 s, 30 tool uses, 132,034 subagent tokens. It wrote a short report file (907 B); the full report is its final message, saved by the controller to `judge-scratch/REPORT-r1-full.md`. Tree restored: `git status --porcelain` empty.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,820,067 · evaluator Agent `opus` (`claude-opus-5-5`) 132,034.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:** the resolver answered `recipe <provider:model>` for the executor, and the routing table says the Agent tool is not a valid path for that answer, so the executor ran through the claude lane recipe. The evaluator answer was `reroute opus`, an alias, so the judge was spawned with the Agent tool (`model: opus`). The independent evaluator ran: generator `claude-sonnet-5-5`, judge `claude-opus-5-5`, a different model in a fresh context (same vendor; the cross-vendor lane, openrouter, was over ration — `judge-independence: same-vendor-different-model-fresh-context`). No designer or planner was due, and no role failed to spawn.
+
+**Two inputs changed under the plan:**
+- **Pin v1.0.0.** The plan's run contract names `v1.0.0-rc.5`; PR #1008 retired it. The executor, judge and runner used `~/.pinned-ailang/v1.0.0/ailang` (`AILANG v1.0.0`, commit `32083c8`). Base legs at `104720cf` on v1.0.0: all rc 0 except the expected `FAMILIES named-s2a6` rc 3.
+- **The plan's scratch is gone.** `world-iter528/plan-scratch` (the trial tree, `trial-s2a.patch`, `tools/mutants.py`, `tools/attribute.py`) no longer exists; `world-iter529` is gone too, `530`–`535` remain. Cause: the driver's `_mc_prune_iter_state` (keep the newest 2 `world-iter*` dirs plus anything modified in 24 h). The plan calls the trial reference-only, so S2a6 was built from the plan spec and the shipped V4 operator law. The runner survives as each fire's re-pinned copy. This is a harness defect, so it was **escalated, not fixed**: `ailang mission ticket file --signature prune:iter-state-deletes-live-plan-scratch --blocking none` (id `inbox_1797274924661_f81f2b88`), queue row 309.
+
+**What landed (PR #1010; commit `c400667b`, 234 added, 2 removed, 5 files):**
+- **S2a6 (plan §S2a6):** `host/approval/onboarding_signed.go` (+87, new, pure): `SignedOnboardingAction` (without `confirmed`/`artifactHash`, plan P17), `OnboardingConfirmInput`, `ConfirmOnboardingAction`, `onboardingDigest`, `onboardingProof`.
+  - `ConfirmOnboardingAction` records shape, admission (`Admit`, P1), digest (stored ≠ canonical), lifetime (`ExpiresAt − CreatedAt > 600`) and the proof, then calls `j.verdict(kind)`. The only early return is the nil-passkey branch, after P3w has recorded `approver`.
+  - `onboardingProof` records format (≠ webauthn, wrapping `ErrVerbFormat`), `checkApprover` at now, and `assertionSteps` (W1–W14) over `OnboardingActionMessageHash(d, challenge, expiry)`. No W15.
+- `host/approval/onboarding_action.go` (+4): `OnboardingActionLifetime = 10 * time.Minute` and the `time` import.
+- `design_docs/semantic-laws.json` (+1): `ConfirmOnboardingAction` (verification pipeline, class A). Removing it reds the ratchet ("1 problems"; executor and judge).
+- `host/approval/onboarding_signed_test.go` (+131, new): `obPasskey` (EdDSA seed 84), `obAssert`/`obIn`/`obRefused`, `obConfirm` — accepted controls for both kinds, 22 refusal rows per kind, the 600 s boundary.
+- `host/approval/onboarding_action_test.go` (+11/−2): `t.Run("confirm", obConfirm)`; E14 (a)–(d).
+
+**Executor deviations (judge: all accepted).** "Stored bytes differ" is refused as admission (P1 `RefuseDigestMismatch`, as in the V4 law and Plan decision 6), not digest as the plan's witness list said; "no enrolled passkey" as approver (P3w), as the plan's approver list says; `ErrOperatorLifetime` reused as the cause; `t.Errorf` in the accepted control.
+
+**Executor mutants:** P1, P2, P3, P4, P5, P6, P9, P9b, P21, assertion steps skipped, challenge and expiry dropped from the hash, X17b, D7b, D10b, M9, little-endian: all killed. N1 survived, as a null control must.
+
+**Judge r1 (Agent `opus`, `c400667b`): PASS 93, 0 blocking.** Fidelity 24, gates 15, mutation 25, size/census 15, honesty 14.
+- **What it re-ran:** every directive gate, including `verify_ail.sh` (rc 0, Leg 2j all 66) and `TestOnboardingProof` with all four families; a `len(j) > 1` probe showing no confirm row breaks more than one fact; 40+ mutants of its own.
+- **Equivalent, with reasons:** the digest compared to `BytesDigest`, `checkApprover` with `in.Format`, a fact set in the nil-passkey branch, the hash over `StoredDigest`, early returns after format/approver.
+- **Non-equivalent survivors, reproduced by the controller** (`ctl-scratch/repro.sh` on `git archive c400667b`; control rc 0; each mutant rc 0 against the shipped rows; N1 rc 0): L-neq (`!=` 600), H-exp-created600 (the hash over `CreatedAt+600`), A-nowCreated (approver at creation), V-verdict-kind (`j.verdict(OnboardingProfilePropose)`, under which a `profile-activate` action is **accepted**).
+- **The judge's proposed rows, checked both ways:** with them added, the control stays rc 0 and each mutant fails on its row (`:134` "a 300 s lifetime" ×2, `:139` "enrolled at now", `:149` "a profile-activate action"); N1 still survives; the test file restored by `cmp`. **Amendment E15** binds them, plus the judge's schema row for SH-off (P18), to S2a7.
+- **To row 307:** NB-5 (the nil-passkey branch records no fact; with `checkApprover` off, "no enrolled passkey" panics at `bytes.Clone`), NB-6 (digest rows pass `want nil`; `ErrOperatorLifetime` text; Plan decision 3 vs E14(b)).
+
+**Controller legs outside the sandbox** on `c400667b` (load 3–5), all rc 0: named-s2a6 with families `[envelope intent decode confirm]` (FAMILIES rc 3 at base: the leg discriminates), `-laws`, lawratchet, semantic-share, pure-approval, no-mint-judge, no-exec-site, v4-parity (20 + 34), fmt, vet, vet-linux, compile, verify_ail, context-roots, broker-guard (41), whole `host/approval`.
+
+**Gate 3b:**
+- Keyword scan: 0 hits on the title, body and commit (positive control 1). Secret scan clean on the title, body, commit and diff (`verdict=clean hits=0 control=ok`).
+- PR #1010 CI run 49370807368 on head `c400667b`: **4/4 green at attempt 1**. Merged with `--match-head-commit c400667b…` → merge `0d851781931f7ef0ef5158e06057bac1632c1c24`.
+- **An attended commit landed between the PR's CI and the merge:** PR #1009 (`d193cc6f`, `host/store/invocation_intents*.go`, merged 19:26Z) — disjoint files from S2a6. The merge commit combines both trees, which the dev-CI-on-merge run covers.
+
+**Dev CI on the merge:** run 49374229285 (push, `0d851781`). Attempt 1 was 3/4: the race job failed `cmd/ailang-worldd` `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (`episode_finish_surface_rig_test.go:410`), row 266's flake, named in the plan's known-unrelated list; neither #1010 nor #1009 touches that package. Re-ran the failed job: **attempt 2 4/4 green** → LANDED.
+
+**Ruled out:**
+- **A second judge round for E15.** None of the survivors is a wrong refusal or acceptance at the shipped code, and each fix is a small named row already checked both ways.
+- **Folding E15 into this PR.** S2a6 is green and judged as built; the rows land with S2a7, as E11, E13 and E14 did.
+- **Recreating the trial from memory or keeping scratch out of the prune by renaming it.** The first is not evidence; the second is a local workaround for a harness defect, which Gate 2 forbids. Ticket filed instead.
+
+**Frictions:**
+1. **The plan's reference trial was deleted mid-sprint** by the driver's iter-state prune (instance 1). Not blocking for S2a6–S2a8 (reference-only), but every multi-iteration plan that keeps scratch under `<mission>-iter<N>` has the same exposure. Ticketed.
+2. **Two race-job flakes, two re-runs:** dev arrived red on the out-of-loop pin merge #1008 (row 259, broker seed survivor; a re-run cleared it), and this fire's own merge hit row 266 (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`). Both are in packages no diff this fire touched.
+3. The Agent-tool judge again wrote only a short report file; its final message carried the full report. Known (524–534); the directive already asks for the report in the final message.
+
+**Process fix:** none. E15 binds S2a7; the S2a7 directive uses the v1.0.0 pin and drops the trial reference.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (533 S2a4b, 534 S2a5, 535 S2a6) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (window 516–535; the attended-only rule holds; this fire's harness defect was escalated as a ticket, not worked).
+
+**Next:** row 269 Phase 2a **S2a7 executor run**: W15 (counter), `Binds`/`ApprovedBy`/`PasskeyUse`, the W-step assertion rows, the precedence rows, the crosskind and binding families (≈180 lines), plus E15's four confirm rows. Runner leg `named-s2a7`.
+- Then S2a8, then plan S2b.
+- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
+- Row 308 (the sweep batch), row 309 (ticket, fleet-owned) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
