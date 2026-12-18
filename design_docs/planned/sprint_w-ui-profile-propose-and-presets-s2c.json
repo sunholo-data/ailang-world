@@ -1972,6 +1972,12 @@
       "iteration": 554,
       "plan_section": "S2c1 result, judge r1 and amendment E2 (controller, iteration 554)",
       "summary": "S2c1 landed 3a739164 at 202/250 (42+160; S2c 202/1,150). Judge r1 sonnet PASS 92, 0 blocking. E2(a): a raw-state dump compared after rollback is a rollback-integrity check, not a no-write witness (judge N1, controller-reproduced: DeepEqual(before, before) survives); every no-write claim from S2c2 cites total_changes() on the same connection or an in-tx reread. E2(b): S2c2 routes against S2c's remaining 948."
+    },
+    {
+      "id": "E3",
+      "iteration": 555,
+      "plan_section": "S2c2 result, judge r1 and amendment E3 (controller, iteration 555)",
+      "summary": "S2c2 landed 3d84fa06 at 250/250 (69+181; S2c 452/1,150). Judge r1 sonnet PASS 90, 0 blocking; its N1 stale-flag survivor was refuted by controller reproduction (rc 1, 8 children refused conflict). E3(a): S2c has 698 left against 706 planned for S2c3-S2c6, so S2c6 moves whole to the head of S2c' (S2c exits at S2c5 with Gc + U: 947/1,150; S2c' 779/1,000). E3(b): S2c3 routes against 698."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
