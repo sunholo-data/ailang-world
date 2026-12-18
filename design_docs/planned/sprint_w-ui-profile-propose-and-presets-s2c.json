@@ -2020,6 +2020,12 @@
       "iteration": 560,
       "plan_section": "S2c6a result, judge r1 and amendments E9–E10 (controller, iteration 560)",
       "summary": "Judge r1 Agent opus PASS 94, 0 blocking. F1 reproduced: a call site pinning the expected runner generation to 1 survives the claim group because every fixture heartbeat has generation 1; S2c6b adds a claim against a non-1 generation (+1 and -1 refuse, exact owner claims). F2: a +1 readiness clock survives; S2c6b adds an age-9 success. S2c6b routes against 602 of S2c' after an E5(c) re-estimate."
+    },
+    {
+      "id": "E11",
+      "iteration": 561,
+      "plan_section": "S2c6b result, judge r1 and amendment E11 (controller, iteration 561)",
+      "summary": "S2c6b landed test-only (+219): the 14 remaining claim children and E10 generation/aged; S2c6 complete, S2c' at 617 of 1,000. Judge r1 Agent opus PASS 92, 0 blocking. N1 reproduced: the S2c4 H edit onboarding_actions.go:48 (ErrOperatorMissing -> sql.ErrNoRows) fails fixture setup, not a child assertion, so it is recorded as setup-killed; the method's lookup-return edit is the missing-row witness. S2c7 routes against 383 after an E5(c) re-estimate; S2c8 routes in S2c' only if it fits, otherwise S2c' exits at S2c7."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
