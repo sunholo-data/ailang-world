@@ -2026,6 +2026,18 @@
       "iteration": 561,
       "plan_section": "S2c6b result, judge r1 and amendment E11 (controller, iteration 561)",
       "summary": "S2c6b landed test-only (+219): the 14 remaining claim children and E10 generation/aged; S2c6 complete, S2c' at 617 of 1,000. Judge r1 Agent opus PASS 92, 0 blocking. N1 reproduced: the S2c4 H edit onboarding_actions.go:48 (ErrOperatorMissing -> sql.ErrNoRows) fails fixture setup, not a child assertion, so it is recorded as setup-killed; the method's lookup-return edit is the missing-row witness. S2c7 routes against 383 after an E5(c) re-estimate; S2c8 routes in S2c' only if it fits, otherwise S2c' exits at S2c7."
+    },
+    {
+      "id": "E12",
+      "iteration": 562,
+      "plan_section": "S2c7a result, judge r1 and amendments E12–E13 (controller, iteration 562)",
+      "summary": "S2c7 re-estimated at ~235 (over 225) and split at whole table rows before routing: S2c7a = production (onboarding_cancel.go: CancelOnboarding + cancelOnboardingCAS, the plan SQL verbatim), the sixth writer registration and cancel children draft/requested/confirmed/claimed/ignore/retained; S2c7b = deadline/old/reader/begin/missing/foreign + key/stale/early/due. S2c7a landed +126 (dd799c15); S2c' at 743 of 1,000. Judge r1 Agent opus PASS 94, 0 blocking."
+    },
+    {
+      "id": "E13",
+      "iteration": 562,
+      "plan_section": "S2c7a result, judge r1 and amendments E12–E13 (controller, iteration 562)",
+      "summary": "N1 reproduced: the keyed-lookup edit in onboardingWriteRow is killed only by cancel/requested; draft survives (two rows in its store) and the confirmed/claimed/ignore failures are setup (k.confirm). S2c7b's missing/foreign are the keyed-lookup witnesses and its report credits own-assertion kills only. S2c7b routes against 257 after an E5(c) re-estimate; S2c8 cannot fit, so S2c' exits at S2c7b with Gc + U and S2c8-S2c9 open the next sub-sprint."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
