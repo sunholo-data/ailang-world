@@ -42515,3 +42515,83 @@ Base legs on `c1db1fa3` were all rc 0 except the expected `FAMILIES named-s2a5` 
 - Then plan S2b.
 - Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
 - Row 308 (the sweep batch), row 309 (ticket, fleet-owned) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
+
+## 537 — 2026-12-15 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a′1 LANDED (PR #1016): the runner recheck (`CheckOnboardingAction`, R2) and the crosskind, binding, recheck and silent families, plus E16's two accessor rows; 221 lines; Phase 2a's pure law complete; judge Agent `sonnet` r1 PASS 92, 0 blocking [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a's pure law is now complete. Before acting, a runner can recheck a confirmed onboarding action: it refuses an expired action, an approver revoked since confirmation, a passkey counter the confirmation never recorded, a non-passkey format, and a different or invalid frozen action. The onboarding judge refuses assertions made for operator, mint and verb messages, and the operator and mint judges refuse onboarding assertions. Every one of the 20 signed fields is bound.
+
+**Pick:** row 269 S2a′1 (amendment E16), which was 536's **Next**. Row 273 S2h still waits on D-WORLD-148.
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid.
+- **Gate 0:** stamped first.
+  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 had 0 allowlisted comments of 12. There is no watermark file, so the issue was read whole.
+  - Step 6a: rc 0, 0 crash notices on #1002 and #845 (control 107:4). The single transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523) was already reported at 524–536.
+  - `mission-world` inbox: one unread `harness-resolved` reply from `mission-fleet` for `ticket:prune:iter-state-deletes-live-plan-scratch` (row 309), fixed by ailang #2758 (`742e731f`). The pinned driver `464241b69` contains it. Row 309 is unparked and closed (see the record), and the reply is acknowledged.
+  - Shared controlplane list: the mission Go cache notice (55 GB), informational.
+  - Not a rotation week for the sweep (rotated at 532).
+- **Gate 1:** local dev = origin/dev = `86eb94f6` (the 536 record merge). No open PRs from this account. Dev CI on `86eb94f6`: 4/4 green (run 49431958638).
+  - **Skill drift:** the resolved symlink target (the ailang main checkout, 100 behind its origin) differs from origin on `SKILL.md`, `gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md`. The pin copy (`464241b69`) equals origin. Gates 0–1 were identical in both copies; gates 2–5 were read from the pin, per origin's rule (c).
+- **Already-landed check:** `git log origin/dev -i --grep` for S2a′, S2a8 and `CheckOnboardingAction` returned nothing, and `CheckOnboardingAction` was absent at base.
+- **Orphan traces:** none. Every mission slot was clean. The dirty worktrees `.wt-world-iter3xx`/`443` are long-known residue.
+
+**Routing evidence:** base=`86eb94f685136a8e02ee9b0c880c44eb2e8076ec`@2026-12-15T02:57:31Z (Gate 1; re-measured identical at the slot acquire). Gate 3b targets: PR head `412a7a01`, then this iteration's own merge `4de0cf41665bc7b863c2f9c030069a68942f9bcb`.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`; evaluator `agent-tool sonnet declared:alias-pin`. `MISSION_OVER_RATION` was empty. No designer or planner was due: the plan landed at 528, and E16 binds this checkpoint.
+- **Executor:** `codex exec --model gpt-6.2-sol --sandbox workspace-write` through `mission_scoped_run.sh codex-role`, with `--add-dir` for GOCACHE, GOMODCACHE and the exec scratch. Probe rc 0 (`ok`). Slot `exec-1` on `sprint/world-iter537-row269-s2a-tail` at `86eb94f6`, bounded at 1,800 s.
+  - Run 1: rc 0, 531 s, 125,015 tokens. `STATUS: DONE`. No git writes. `.snap/S2a-tail-1/` and `.snap/S2a-tail/` were preserved at `world-iter537/ctl-scratch/snap/`. The final snapshot is `cmp`-identical to the worktree, and the commit was checked by sha256.
+- **Evaluator:** Agent tool, `subagent_type general-purpose`, `model sonnet`, foreground. The prompt started with `MISSION-ROLE: evaluator`; the directive file was `judge-scratch/directive-r1.md`. Slot `judge-1` detached at `412a7a01`. 311 s, 19 tool uses, 70,361 subagent tokens. The tree was restored (`git status --porcelain` empty).
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` 125,015 · evaluator Agent `sonnet` (`claude-sonnet-5-5`) 70,361.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met:**
+  - The resolver answered `recipe codex:gpt-6.2-sol` for the executor. That is a provider pin, so the executor ran through the codex lane recipe; the routing table does not allow the Agent tool for it.
+  - The evaluator answer was `agent-tool sonnet`, so the judge was spawned with the Agent tool (`model: sonnet`).
+  - The judge is independent and cross-vendor: the generator was OpenAI `gpt-6.2-sol` and the judge Anthropic `claude-sonnet-5-5`, in a fresh context (`judge-independence: cross-vendor`).
+  - No designer or planner was due, and no role failed to spawn.
+
+**What landed (PR #1016; commit `412a7a01`, 199 added, 22 removed, 4 files):**
+- `host/approval/onboarding_signed.go` (+53/−22):
+  - `OnboardingCheckInput` and `CheckOnboardingAction` record shape, then R1 (`Now >= Expiry` → `admission`), then the digest fact.
+  - The shared `onboardingProof(j, d, OnboardingCheckInput, confirm)` runs W15 on confirm and R2 (`ad.SignCount > p.SignCount` → `counter`, `ErrOperatorCounter`) on recheck, and it builds the proof.
+  - `ConfirmOnboardingAction` maps its input into the same struct.
+- `host/approval/onboarding_signed_test.go` (+141): `obCrosskind`, `obBinding` (20 rows), `obRecheck` (the 6 plan rows, an approver enrolled after creation, and the long-expiry accept), `obSilent`, and E16's F1/F2 rows verbatim.
+- `host/approval/onboarding_action_test.go` (+4): four `t.Run` lines.
+- `design_docs/semantic-laws.json` (+1): the `CheckOnboardingAction` exemption.
+
+**Executor mutants** (re-run by the judge on the committed file): F1, F2, P11, P12, P19, recheck-lifetime, approver-created and approver-snapshot, crosskind-v4, binding-drop-review and the side effect (purity grep) were all killed; the null N1 survived.
+
+**Judge r1 (Agent `sonnet`, `412a7a01`): PASS 92, 0 blocking.** Scores: fidelity 23, gates 15, mutation 26, size/census 14, honesty 14.
+- **What it re-ran:** every directive gate. That includes `verify_ail.sh` (Leg 2j, all 66) and all eight `TestOnboardingProof` families.
+- **Its ruling on the V4 differences and the executor's declared plan details:** all justified.
+- **Mutants:** about 45, derived by walking every changed production line. All were killed except the equivalent or unreachable ones (N1; W15's exemption on `p` alone; the Check digest fact, which cannot fail; `Now` → `Expiry-1`) and two non-equivalent survivors:
+  - **G1:** the recheck judging the approver at `Expiry` instead of `Now`.
+  - **G2:** the proof's `credentialID` without `bytes.Clone`.
+- **Controller reproduction** (`ctl-scratch/repro/run.sh` on `git archive 412a7a01`): the control is rc 0. Each mutant is rc 0 against the shipped rows. The judge's two rows are rc 0 at the shipped code and rc 1 under each mutant (`zz_repro_test.go:15` "recheck approver enrolled after now", `:24` "proof aliases the input credential ID"). The copy was restored and verified by `cmp`.
+- **E17** binds both rows to S2b's first checkpoint.
+
+**Controller legs outside the sandbox** on `412a7a01` (load 6–18):
+- rc 0: named-s2a8 (pass 9; FAMILIES `[envelope intent decode confirm crosskind binding recheck silent]` rc 0), `-laws`, v4-parity (20 + 34), fmt, vet, vet-linux, compile, verify_ail, lawratchet, semantic-share, pure-approval, no-mint-judge, no-exec-site, broker-guard (41), context-roots, approval, store and verifygate.
+- `all`: rc 1, with 51 packages ok and one red. The red is `host/verifygate` `TestMissionConfigDefaultFlowIntegration` (`valid_ledger`/`invalid_ledger`: "default-flow fixture timed out … context deadline exceeded"). This is row 289's flake, named in the run contract. Re-run alone it gives 3/3 PASS at head and at base (`ctl-scratch/vg-*.log`).
+- **Base legs** at `86eb94f6`: all rc 0, with FAMILIES named-s2a8 rc 3 (the non-vacuity control).
+
+**Gate 3b:**
+- Keyword scan: 0 hits on the title, body and commit (positive control 1). Secret scan clean on the title, body, commit and diff (`verdict=clean hits=0 control=ok`).
+- PR #1016 CI on head `412a7a01`: run 49455699954, **4/4 green at attempt 1**; `MERGEABLE CLEAN`, dev unmoved since `86eb94f6`. Merged with `--match-head-commit 412a7a01…` → merge `4de0cf41665bc7b863c2f9c030069a68942f9bcb`.
+
+**Dev CI on the merge:** run 49458388309 (push, `4de0cf41`): **4/4 green at attempt 1** → LANDED.
+
+**Ruled out:**
+- **Adding E17's two rows in this PR.** They would take S2a′1 to about 233 lines, past E16's 225 split point. Neither survivor is a wrong refusal or acceptance at the shipped code: `CheckOnboardingAction` and the proof have no production caller until S2c.
+- **A second judge round.** There was no blocking finding, and the two rows are already checked both ways.
+- **Attributing the `all` red to the diff.** `host/verifygate` is untouched, its own leg was rc 0 in the same run, and the test passes alone at head and at base.
+
+**Frictions:**
+1. **The executor's mutant runs are again in-sandbox claims**, a known issue. The judge re-derived every verdict on the committed file. The two survivors were found by the judge's own line walk, not by the plan's mutant list.
+2. **Row 289's flake appeared again under load** inside the `all` leg. Recorded and not fixed here (run contract).
+
+**Process fix:** none. E17 records the two rows. Row 309's keep-marker is now used for `world-iter536` and `world-iter537`. Delete both markers when row 269 S2 lands.
+
+**Bar-moving check (Gate 5 2c):** the last three landings (535 S2a6, 536 S2a7a, 537 S2a′1) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (window 518–537; the attended-only rule holds).
+
+**Next:** **plan row 269 S2b** (store, credentials migration 14, the sibling tables, admission/dedupe/cap/expiry and the transition law; about 1,230 lines, cap about 1,400; plus E17's two rows in its first checkpoint).
+- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
+- Row 308 (the sweep batch) and the hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
