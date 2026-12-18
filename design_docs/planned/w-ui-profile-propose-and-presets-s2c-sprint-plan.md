@@ -502,3 +502,30 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 **Amendment E4:**
 - **(a)** A writer's registered line in `expected` is documentation, not a witness, until the checker compares it. No checkpoint may count an edit to it as a kill. S2c6 and S2c7 still register the actual line. Making the checker compare `pos.Line` would change the test for all writers, and needs its own row.
 - **(b)** S2c4 routes against S2c's remaining **507** (1,150 − 643). S2c4 and S2c5 are planned at 222 + 143 = 365, leaving 142. The per-run 225/250 rule, E1(b)'s split point for S2c4 and E2(a) are unchanged.
+
+## S2c4 result, judge r1 and amendment E5 (controller, iteration 557)
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 621 s; codex was over ration): `ConfirmOnboarding` with the private helpers `beginOnboardingWrite` and `onboardingWriteRow` in `host/store/onboarding_confirm.go` (+82, plan 69), and the 18 group-A children of `TestOnboardingConfirmation` in `onboarding_confirm_test.go` (+276, plan 153 for all 22). That is **358**, over the 250 hard cap. The executor stopped at E1(b)'s green boundary and wrote no group-B child (`split`, `rollback`, `ignore`, `reread`). It reported 25 of 26 kills; its survivor is V41 (below).
+
+**Split at whole table rows** (E5(a)). The delivered bytes were not changed; the final tree equals the executor's snapshot.
+- **S2c4a** `229ef8e4`: all production, the `confirmCase` harness and the children `profile-propose`, `preset-create`, `missing`, `foreign`, `digest`. **214** (82 + 132), under 225 because witnesses remain. `TestOnboardingConfirmation` 6 PASS and `./host/store` green on its own.
+- **S2c4a′** `4bf38247`: `deadline`, `old`, `reader`, `begin`, `state`, `generation`, `due`, `challenge`, `invalid`, `swapped`, `repeat`, `changed`, `expired` and the helpers `reopen`, `advance`. **144**, insertions only.
+- S2c now stands at **1,001 of 1,150** (149 left).
+
+**Runner** (`world-iter557/run-scratch/outside-s2.sh`, re-pinned to `3f51763f`, byte-identical to `e5c7b770` outside `design_docs/`).
+- New legs `named-s2c4` (all 22 children) and `named-s2c4a` (group A, 18). `race` names `TestOnboardingConfirmation`.
+- `no-onboarding-caller` bounds `ConfirmOnboarding` by identifier. `approval.ConfirmOnboardingAction` in `onboarding_proof.go` is its boundary control and must read 0. It allows at most one declaration, in `onboarding_confirm.go`, and no other reference, with an injected scan-only use as a live control. `build-pair` renames and injects `ConfirmOnboarding` too.
+- Base negative controls at `3f51763f`: `named-s2c4-store` rc 3 with exactly the 23 S2c4 names missing, and `named-s2c4a-store` rc 3 with exactly 19. `named-s2c3` (387 store passes) and `no-onboarding-caller` passed on the same tree.
+- Commit fence at `4bf38247`: Gc plus `verify_ail`, `broker-guard`, `boundary`, `build`, `ripple` and `authority`, every leg rc 0. `named-s2c4a-store` had 406 passes, `race` 383 and `broker-guard` 41. The long U legs (`older-reader`, `verifygate`, `daemon`, `cmdworldd`, `all`) are recorded in the iteration 557 log.
+
+**Judge r1** (`pi:openrouter/minimax/minimax-m3`, slot `judge-1` at `4bf38247`): **PASS 91, 0 blocking**, 4 non-blocking. It re-ran 21 plan-named kills, each on its named child, and 4 of its 5 own mutants were killed. It also confirmed that S2c4a is green alone and that S2c4a′ is insertions only.
+- **F1.** `bytes.Clone(assertion)` runs before `onboardingApprover`'s `MaxPasskeyResponseBytes` bound, so an oversize assertion is copied once and then refused with `ErrOperatorInput`. The result is identical either way. The S2e request-body bound owns the allocation; no change here.
+- **F2 (reproduced, equivalent).** Passing the caller's `assertion` instead of the owned `raw` to `confirmOnboardingCAS` survives the whole parent (controller copy of `4bf38247`: rc 0, 0 FAIL). Within one synchronous call the two slices hold identical bytes, and SQLite copies bound bytes at execution. Only a concurrent write by the caller, which is a data race, could tell them apart. This is not a witness gap.
+- **F3.** The overrun was spent on the per-child durable-state comparison (E2(a)) and the shared harness, not on avoidable code.
+- **F4 / V41 (reproduced).** The `begin` child does not kill `return c.db.BeginTx(context.WithoutCancel(ctx), nil)`: the cancellation surfaces at the next ctx-bound read on the tx, so the public error and state are identical (controller copy: rc 0). `TestProductionContextRoots` kills it statically, naming `host/store/onboarding_confirm.go|beginOnboardingWrite|WithoutCancel:1` (controller copy: rc 1, restored green).
+
+**Amendment E5:**
+- **(a)** S2c4 lands as S2c4a + S2c4a′. **S2c4b** carries `split`, `rollback`, `ignore` and `reread` whole, with their table mutants, against S2c's remaining 149. It reuses the `confirmCase` harness and expects no production change.
+- **(b)** **S2c5 moves whole to the head of S2c′**, because 1,001 + S2c4b + 143 exceeds 1,150. S2c now exits at **S2c4b** with Gc + U, and the sprint counter rebases there. S2c′ becomes S2c5, S2c6, S2c7, S2c8 and S2c9: 143 + 211 + 153 + 221 + 194 = **922 of 1,000**.
+- **(c)** Re-estimate before routing. S2c4's tests cost about 15 lines per public-path child including the harness, against the plan's 7. Re-estimate each remaining checkpoint at that rate and re-split any whose estimate exceeds 225 before it routes.
+- **(d)** Premise found false: the plan says `begin` kills V41. It does not; the context-roots census is the witness for a `WithoutCancel` begin, at S2c4 and at S2c6–S2c7. A behavioural kill is not required.

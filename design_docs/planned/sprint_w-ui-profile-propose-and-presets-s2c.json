@@ -1984,6 +1984,12 @@
       "iteration": 556,
       "plan_section": "S2c3 result, judge r1 and amendment E4 (controller, iteration 556)",
       "summary": "S2c3 landed e5c7b770 at 191/250 (13+176+2; S2c 643/1,150). Judge r1 pi:openrouter/minimax/minimax-m3 PASS 98, 0 blocking; its N1 (expected line is message-only, pre-existing) reproduced by the controller. E4(a): a registered writer line is documentation, never a kill, until the checker compares it. E4(b): S2c4 routes against 507."
+    },
+    {
+      "id": "E5",
+      "iteration": 557,
+      "plan_section": "S2c4 result, judge r1 and amendment E5 (controller, iteration 557)",
+      "summary": "S2c4 delivered 358 in one run (82 production + 276 test for 18 group-A children; cap 250). Split at whole table rows into S2c4a 229ef8e4 (214) and S2c4a' 4bf38247 (144, insertions only); S2c 1,001/1,150. Judge r1 pi:openrouter/minimax/minimax-m3 PASS 91, 0 blocking. E5(a): S2c4b = split, rollback, ignore, reread against 149. E5(b): S2c5 moves to the head of S2c'; S2c exits at S2c4b (Gc + U); S2c' = 922/1,000. E5(c): re-estimate at ~15 lines per public-path child. E5(d): V41 is witnessed by TestProductionContextRoots, not by the begin child."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,

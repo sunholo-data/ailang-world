@@ -3,13 +3,16 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 	"modernc.org/sqlite"
 )
 
@@ -171,6 +174,279 @@ func TestOnboardingConfirmationCAS(t *testing.T) {
 		var se *sqlite.Error
 		if !errors.As(err, &se) || se.Code() != 1811 || !strings.Contains(err.Error(), "fixture-s2c3-abort") || errors.Is(err, ErrOperatorConflict) {
 			t.Fatalf("err = %v, want SQLite 1811 with the fixture marker and not ErrOperatorConflict", err)
+		}
+	})
+}
+
+// confirmCase drives the public path: w is the writer (and the dump), c the handle under test.
+type confirmCase struct {
+	w, c *Credentials
+	ctx  context.Context
+	row  OnboardingActionRow
+	key  *approvaltest.Passkey
+	raw  []byte
+	path string
+}
+
+func newConfirmCase(t *testing.T, kind string) confirmCase {
+	t.Helper()
+	c, row, key, raw := onboardingProofRig(t, kind)
+	return confirmCase{c, c, testCtx(t), row, key, raw, c.lock.dbPath}
+}
+
+func (k confirmCase) cas() OperatorCAS {
+	return OperatorCAS{ID: k.row.ID, Digest: [32]byte(k.row.Digest.V), Generation: k.row.Generation}
+}
+
+func (k confirmCase) dump(t *testing.T) (out [][]string) {
+	t.Helper()
+	for _, q := range []string{"onboarding_actions", "approvers", "webauthn_credentials", "onboarding_effects"} {
+		out = append(out, migration14Dump(t, "confirm", k.w.db, "SELECT * FROM "+q))
+	}
+	return out
+}
+
+func (k confirmCase) exec(t *testing.T, queries ...string) {
+	t.Helper()
+	for _, q := range queries {
+		if _, err := k.w.db.ExecContext(k.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (k confirmCase) assert(t *testing.T, row OnboardingActionRow, count uint32, edits ...approvaltest.Edit) []byte {
+	t.Helper()
+	h, err := approval.OnboardingActionMessageHash([32]byte(row.Digest.V), [32]byte(row.Challenge.V), row.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k.key.Assert("http://localhost:7644", "localhost", h, count, edits...)
+}
+
+// refuse calls the public path and requires the typed cause, no usable row and no durable change
+// (witness: the raw rows, last use and stored counter compared after the call).
+func (k confirmCase) refuse(t *testing.T, want error, raw []byte, now int64) error {
+	t.Helper()
+	before := k.dump(t)
+	got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), raw, now)
+	if err == nil || (want != nil && !errors.Is(err, want)) || !reflect.DeepEqual(got, OnboardingActionRow{}) {
+		t.Fatalf("err = %v, row %+v; want %v and no row", err, got, want)
+	}
+	if after := k.dump(t); !reflect.DeepEqual(before, after) {
+		t.Fatalf("refusal changed durable state: %v, want %v", after, before)
+	}
+	return err
+}
+
+// stored reads the durable action, last use and counter through a fresh read-only handle.
+func (k confirmCase) stored(t *testing.T, now int64) (row OnboardingActionRow, used sql.NullInt64, count int64) {
+	t.Helper()
+	r, err := OpenCredentialsReadOnly(k.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if row, err = r.ReadOnboardingAction(k.ctx, k.row.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.QueryRow(`SELECT (SELECT last_used_at FROM approvers WHERE name = 'mark-mac'), sign_count FROM webauthn_credentials WHERE name = 'mark-mac'`).Scan(&used, &count); err != nil {
+		t.Fatal(err)
+	}
+	return row, used, count
+}
+
+func (k *confirmCase) reopen(t *testing.T) {
+	t.Helper()
+	if err := k.w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := OpenCredentials(k.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	k.w, k.c = c, c
+}
+
+// advance confirms a second action of the other kind with the same key at count 3 and time 1011.
+func (k confirmCase) advance(t *testing.T) {
+	t.Helper()
+	f := onboardingDraftFixture(t, k.w, approval.OnboardingPresetCreate, 2)
+	if _, err := k.w.RequestOnboardingDraft(k.ctx, f.request, 1000); err != nil {
+		t.Fatal(err)
+	}
+	row, err := k.w.FreezeOnboardingDraft(k.ctx, f.request.ID, 1, f.inputDigest, f.envelope, f.file, f.challenge, 1001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cas := OperatorCAS{ID: row.ID, Digest: sha256.Sum256(f.envelope), Generation: row.Generation}
+	if _, err := k.w.ConfirmOnboarding(k.ctx, cas, k.assert(t, row, 3), 1011); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// confirm succeeds at 1010, then proves the durable row, signer, reparsed ID and count 2 after
+// mutating the caller's input and the returned buffers independently.
+func (k confirmCase) confirm(t *testing.T) OnboardingActionRow {
+	t.Helper()
+	input := bytes.Clone(k.raw)
+	got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), input, 1010)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(k.raw)
+	row, used, count := k.stored(t, 1010)
+	resp, perr := approval.ParseAssertionResponse(row.Assertion.V)
+	if row.State != "confirmed" || !bytes.Equal(row.Assertion.V, want) || row.ApprovedBy.String != "webauthn:mark-mac" || row.ConfirmedAt.Int64 != 1010 ||
+		row.Generation != 2 || row.Owner.Valid || perr != nil || !bytes.Equal(resp.RawID, k.key.CredentialID()) || used.Int64 != 1010 || count != 2 || !reflect.DeepEqual(got, row) {
+		t.Fatalf("stored = %+v, used %v, count %d, %v; returned %+v", row, used, count, perr, got)
+	}
+	input[0] ^= 1
+	got.Assertion.V[0] ^= 1
+	got.Envelope.V[0] ^= 1
+	if again, _, _ := k.stored(t, 1010); !reflect.DeepEqual(again, row) {
+		t.Fatalf("mutating the input or returned buffers changed the durable row: %+v", again)
+	}
+	return row
+}
+
+func TestOnboardingConfirmation(t *testing.T) {
+	const profile = approval.OnboardingProfilePropose
+	bad := []byte("not an assertion")
+	for _, kind := range []string{profile, approval.OnboardingPresetCreate} {
+		t.Run(kind, func(t *testing.T) { newConfirmCase(t, kind).confirm(t) })
+	}
+	t.Run("deadline", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.ctx = t.Context()
+		k.refuse(t, ErrNoDeadline, k.raw, 1010)
+	})
+	t.Run("old", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.c.version = 13
+		var older *OlderCredentialsStoreError
+		if err := k.refuse(t, nil, k.raw, 1010); !errors.As(err, &older) || older.Version != 13 || older.Need != 14 {
+			t.Fatalf("err = %v, want the older-store error for 13, need 14", err)
+		}
+	})
+	t.Run("reader", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		r, err := OpenCredentialsReadOnly(k.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		k.c = r
+		k.refuse(t, ErrOperatorInput, k.raw, 1010)
+	})
+	t.Run("begin", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		live, cancel := k.ctx, func() {}
+		k.ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+		cancel()
+		k.refuse(t, context.Canceled, k.raw, 1010)
+		k.ctx = live
+		k.confirm(t)
+	})
+	t.Run("missing", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.row.ID = "absent"
+		k.refuse(t, ErrOperatorMissing, k.raw, 1010)
+	})
+	t.Run("foreign", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.confirm(t)
+		k.exec(t, `DROP TRIGGER onboarding_immutable_draft`, `UPDATE onboarding_actions SET store = store || '.other'`)
+		k.refuse(t, ErrOperatorInput, k.raw, 1020)
+	})
+	t.Run("digest", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		orig := k.row
+		k.row.Digest.V = append([]byte{orig.Digest.V[0] ^ 1}, orig.Digest.V[1:]...)
+		k.refuse(t, ErrOperatorConflict, k.raw, 1010)
+		k.row = orig
+		k.confirm(t)
+		k.row.Digest.V = append([]byte{orig.Digest.V[0] ^ 1}, orig.Digest.V[1:]...)
+		k.refuse(t, ErrOperatorConflict, k.raw, 1020)
+	})
+	t.Run("state", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.exec(t, `UPDATE onboarding_actions SET state = 'cancelled', terminal_at = 1001`)
+		k.refuse(t, ErrOperatorConflict, bad, 1010)
+		k.refuse(t, ErrOperatorConflict, bad, 1599)
+	})
+	t.Run("generation", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.row.Generation--
+		k.refuse(t, ErrOperatorConflict, bad, 1010)
+	})
+	t.Run("due", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.refuse(t, ErrOperatorExpired, bad, 1600)
+		k.exec(t, `UPDATE onboarding_actions SET state = 'expired', terminal_at = expires_at`)
+		k.refuse(t, ErrOperatorExpired, bad, 1599)
+	})
+	t.Run("challenge", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		conn, err := k.w.db.Conn(k.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{`PRAGMA ignore_check_constraints = 1`, `DROP TRIGGER onboarding_immutable_review`,
+			`UPDATE onboarding_actions SET challenge = challenge || x'00'`, `PRAGMA ignore_check_constraints = 0`} {
+			if _, err := conn.ExecContext(k.ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+		k.refuse(t, ErrOperatorInput, k.raw, 1010)
+	})
+	t.Run("invalid", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		var refusal *approval.OnboardingRefusalError
+		if err := k.refuse(t, approval.ErrBadSignature, k.assert(t, k.row, 2, approvaltest.Edit{BadSignature: true}), 1010); !errors.As(err, &refusal) || refusal.Class != "assertion" {
+			t.Fatalf("err = %v, want the assertion class", err)
+		}
+		var admission *approval.NotAdmittedError
+		if err := k.refuse(t, nil, k.raw, 999); !errors.As(err, &admission) || admission.Verdict != approval.RefuseClockBehind {
+			t.Fatalf("err = %v, want RefuseClockBehind", err)
+		}
+	})
+	t.Run("swapped", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.exec(t, `DROP TRIGGER onboarding_immutable_review`, `UPDATE onboarding_actions SET artifact = x'616c74657265640a'`)
+		k.refuse(t, errFreezeTag, k.raw, 1010)
+	})
+	t.Run("repeat", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		first := k.confirm(t)
+		k.reopen(t)
+		for i, used := range []int64{1010, 1011} {
+			again, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), k.raw, 1020)
+			row, last, count := k.stored(t, 1020)
+			if err != nil || !reflect.DeepEqual(again, first) || !reflect.DeepEqual(row, first) || last.Int64 != used || count != int64(2+i) {
+				t.Fatalf("replay %d: %+v, %v; stored last use %v, count %d; want %+v, last use %d, count %d", i, again, err, last, count, first, used, 2+i)
+			}
+			if i == 0 {
+				k.advance(t)
+			}
+		}
+	})
+	t.Run("changed", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.confirm(t)
+		k.refuse(t, ErrOperatorConflict, append(bytes.Clone(k.raw), ' '), 1020)
+	})
+	t.Run("expired", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.confirm(t)
+		before := k.dump(t)
+		got, err := k.c.ConfirmOnboarding(k.ctx, k.cas(), k.raw, 1600)
+		if err != nil || got.State != "expired" || got.TerminalAt.Int64 != 1600 || !reflect.DeepEqual(before, k.dump(t)) {
+			t.Fatalf("replay at expiry: %+v, %v; want projected expired at 1600 and no durable write", got, err)
 		}
 	})
 }
