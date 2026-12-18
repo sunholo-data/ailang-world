@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/sha256"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -124,9 +125,7 @@ func TestOnboardingTransitionLaw(t *testing.T) {
 			})
 		}
 	}
-	ranWitness := false
 	t.Run("sites", func(t *testing.T) {
-		ranWitness = true
 		allowed := map[[2]string]bool{}
 		for _, row := range rows {
 			allowed[[2]string{sketchtest.Str(t, row.Args, 0), sketchtest.Str(t, row.Args, 1)}] = row.Want.(bool)
@@ -134,11 +133,11 @@ func TestOnboardingTransitionLaw(t *testing.T) {
 		checkOnboardingWriters(t, allowed)
 	})
 	t.Run("abort", func(t *testing.T) {
-		ranWitness = true
 		checkOnboardingStatementAbort(t)
 	})
-	// An anchored sites/abort-only run selects none of the sketch pairs.
-	if executions == 0 && ranWitness {
+	// Only the exact anchored witness filters exclude every sketch pair.
+	switch flag.Lookup("test.run").Value.String() {
+	case "^TestOnboardingTransitionLaw$/^sites$", "^TestOnboardingTransitionLaw$/^abort$", "^TestOnboardingTransitionLaw$/^(sites|abort)$":
 		return
 	}
 	if executions != 200 {
