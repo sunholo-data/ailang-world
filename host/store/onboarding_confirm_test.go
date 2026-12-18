@@ -449,4 +449,30 @@ func TestOnboardingConfirmation(t *testing.T) {
 			t.Fatalf("replay at expiry: %+v, %v; want projected expired at 1600 and no durable write", got, err)
 		}
 	})
+	t.Run("ignore", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.exec(t, `CREATE TRIGGER test_s2c4_ignore BEFORE UPDATE OF state ON onboarding_actions BEGIN SELECT RAISE(IGNORE); END`)
+		k.refuse(t, ErrOperatorConflict, k.raw, 1010)
+	})
+	t.Run("reread", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.exec(t, `CREATE TRIGGER test_s2c4_reread AFTER UPDATE ON onboarding_actions BEGIN DELETE FROM onboarding_actions WHERE id = new.id; END`)
+		k.refuse(t, ErrOperatorMissing, k.raw, 1010)
+	})
+	t.Run("split", func(t *testing.T) { newConfirmCase(t, profile).confirm(t) })
+	t.Run("rollback", func(t *testing.T) {
+		k := newConfirmCase(t, profile)
+		k.exec(t, `CREATE TRIGGER test_s2c4_rollback BEFORE UPDATE OF approved_by ON onboarding_actions
+			WHEN (SELECT sign_count FROM webauthn_credentials WHERE name = 'mark-mac') >= 2 BEGIN SELECT RAISE(ABORT, 'fixture-s2c4-rollback'); END`)
+		err := k.refuse(t, nil, k.raw, 1010)
+		var se *sqlite.Error
+		if !errors.As(err, &se) || se.Code() != 1811 || !strings.Contains(err.Error(), "fixture-s2c4-rollback") || errors.Is(err, ErrOperatorConflict) {
+			t.Fatalf("err = %v, want SQLite 1811 with the fixture marker and not ErrOperatorConflict", err)
+		}
+		k.reopen(t)
+		row, used, count := k.stored(t, 1010)
+		if row.State != "requested" || row.Assertion.Valid || row.ApprovedBy.Valid || row.ConfirmedAt.Valid || used.Valid || count != 1 {
+			t.Fatalf("stored = %+v, last use %v, count %d; want requested, no approval, no last use, count 1", row, used, count)
+		}
+	})
 }
