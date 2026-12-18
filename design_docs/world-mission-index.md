@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 553 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c sprint plan LANDED (PR #1074): confirmation, replay, runner claim and `judge_onboarding` in... |
 | 552 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8b LANDED (PR #1072): F6 exact SQL writer census and E3(a) ABORT-vs-FAIL witness, 249... |
 | 551 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8a3 LANDED (PR #1070): F5 freeze race and ignored update plus E13's `F3/order`, test-... |
 | 550 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8a2 LANDED (PR #1068): the exported `FreezeOnboardingDraft` keyed CAS with F1, F4 and... |
