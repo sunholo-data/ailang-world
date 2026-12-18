@@ -419,3 +419,30 @@ Round 2 only. The earlier schema trial is superseded. These measurements use a f
 | T9 | N2 and N6 edits separately in the archive with `go test -count=1 -timeout 25s -v` and anchored existing children | onboarding_actions.go:148 lost the changed-input-byte conflict at TestOnboardingQueue/retry. onboarding_queue.go:45 blocked TestOnboardingCapacity/onboarding/onboarding-claimed. passkey_assert.go:105 accepted forged at TestOnboardingProof/confirm. Each compiled, failed as intended and passed after restore. These are additional HEAD controls. Future checkpoint witnesses still required. |
 | T10 | Python sqlite3 in memory with archived onboarding_schema.sql, single matching row, execute each printed UPDATE then relax only its state predicate | All three originals affected zero. Cancelled → confirmed and cancelled → claimed returned 1811. Claimed → cancelled retaining owner returned 275. The Go typed-error checks remain due at S2c3, S2c6 and S2c7. |
 | T11 | `jq -e . design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2c.json >/dev/null`, compare key sets with round 1, check file budgets and counters, run `bash -n -c` on each fence, compare S2 with HEAD excluding the added sentence | jq returned 0. Same 42 top-level keys and 13 milestone keys. All 18 fences parse, 219 cumulative family checks. 1,105 + 568 = 1,673. Only the S2c sentence differs in the outline. |
+
+## Judges r1–r2 and amendment E1 (controller, iteration 553)
+
+**Round 1** (Agent `sonnet`, slot `judge-1` at `38a1cfb8`): **PASS 84, 0 blocking**, 6 non-blocking. It reproduced the S2c1 trial (18 children green) and killed 20 of 20 S2c1 mutants. Its N1 found that round 1's credentials migration 15 added three columns (`credential_id`, `sign_count`, `claimed_at`) that design r2 does not have. The controller reproduced it:
+- V4 keeps no per-row credential or counter columns. `operator_cas.go:91-100` derives both from `signed.PasskeyUse()` at confirm time and stores `approved_by` and the artifact.
+- Design §3.3's receipt needs the confirmation time, and v14 already stores `confirmed_at`. It needs no claim time.
+- `git tag --contains b9bb9282` is empty, so v14 is unreleased. Removing the migration therefore follows the design's single migration (§2.2.2). It is not a design change.
+
+The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs are removed (−364), and N2–N6 are folded in. S2c1 is now the enrollment lookup, trialled at 187.
+
+**Round 2** (Agent `sonnet`, fresh slot `judge-2` at `7fe4aa98`): **PASS 92, 0 blocking**, 5 non-blocking.
+- It judged v14 sufficient for every confirmation, replay, claim and receipt arm, and found no dangling references.
+- It closed r1's N2–N6.
+- It killed 10 of 10 S2c1 table mutants plus 3 of its own, and 10 later H mutants.
+- It recomputed six measured-cost rows and the whole allocation.
+
+**Controller reproduction:** in a copy of the round-2 trial, the control was rc 0. The mutant `errors.Is(err, sql.ErrNoRows) && false` (`onboarding_proof.go:29`) was rc 1 in `TestOnboardingEnrollment/unknown` at `:121`.
+
+**Amendment E1** binds round 2's non-blocking findings:
+- **(a) S2c5.** The four H rows "stale, skew", "protocol, build", "empty, zero" and "fresh, now" mutate `operator_runner.go:25-28`. HEAD's `TestOperatorRunnerUnavailable` and `TestOperatorDerivationLaws` already kill them. They are HEAD controls, not witnesses for the new `onboardingRunner`.
+  - S2c5's witnesses for the new function are its owner, wildcard and call-site edits. The executor must report those separately.
+  - Each H row must also show the new onboarding child failing, not only the HEAD tests.
+- **(b) S2c4 split point.** S2c4 (≈10 fault-injection children in 153 test lines) and S2c2 (12 children in 144) are dense. If S2c4 reaches 225 with witnesses left, stop at the green boundary between the confirm-replay/status children and the rollback/split children. Move the rollback/split children whole to `S2c4b` inside S2c's remaining 45 lines, or to the head of S2c′.
+- **(c) S2 outline.** The S2 plan's "~1,030" stays as the historical extrapolation, and the planned figure now sits beside it. S2c′ is a new sub-sprint with its own 1,000 cap, as S2b′ was. Its exit rebases only the sprint counter.
+- **(d) S2c1 row cites.** The three `return approval.Approver{}, err` sites in `onboarding_proof.go` are distinguished by line: parse `:19`, scan `:33` and stored key `:37` (trial line numbers; the executor re-pins them to its own file).
+- **(e) Fences need a git tree.** `scripts/semantic_share.sh --check` refuses to run outside a git tree ("run inside the repository"). The executor runs every fence from the exec slot, never from a bare archive.
+- **(f) Before S2c1 routes,** the controller adds the `named-s2c1` leg to the S2 runner. It is the `named-s2b8b` set plus `TestOnboardingEnrollment` and its eight children. It needs a positive control at the exec tip and a negative control on a base slot at the merge base (expect rc 3, with exactly the S2c1 families absent).

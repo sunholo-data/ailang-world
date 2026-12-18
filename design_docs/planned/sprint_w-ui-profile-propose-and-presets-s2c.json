@@ -1960,11 +1960,18 @@
     }
   ],
   "shared_seam": "Credentials schema 14, passkey and state transaction, shared capacity, runner heartbeat and authority",
-  "controller_amendments": [],
+  "controller_amendments": [
+    {
+      "id": "E1",
+      "iteration": 553,
+      "plan_section": "Judges r1–r2 and amendment E1 (controller, iteration 553)",
+      "summary": "Round 2 removed migration 15 (judge r1 N1, controller-reproduced: V4 derives credential/counter from the signed proof; §3.3 needs only confirmed_at). E1 binds judge r2's non-blocking findings: (a) S2c5's operator_runner.go:25-28 H rows are HEAD controls; the new onboardingRunner's witnesses are its owner/wildcard/call-site edits; (b) S2c4 pre-authorised split between confirm-replay/status and rollback/split children; (c) S2c′ is a new 1,000-cap sub-sprint; (d) S2c1's three Approver{} return sites are pinned by line; (e) fences run from a git tree; (f) the controller adds the named-s2c1 runner leg with positive and base negative controls before S2c1 routes."
+    }
+  ],
   "estimated_changed_lines_after_amendments": 1673,
   "outcome": "planned",
   "outcome_reason": "S2c1 is next. Independent counters, continuous milestone estimates.",
-  "judge_r1": "Anthropic sonnet PASS 84, 0 blocking, 6 non-blocking. Round 2 addresses N1–N6.",
+  "judge_r1": "Round 1 (38a1cfb8): Agent sonnet PASS 84, 0 blocking, 6 non-blocking; N1 (migration 15 not in design r2) reproduced by the controller and removed in round 2. Round 2 (7fe4aa98): Agent sonnet PASS 92, 0 blocking, 5 non-blocking, bound as E1.",
   "sub_sprints": {
     "S2c": {
       "milestones": [
