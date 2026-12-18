@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 551 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8a3 LANDED (PR #1070): F5 freeze race and ignored update plus E13's `F3/order`, test-... |
 | 550 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8a2 LANDED (PR #1068): the exported `FreezeOnboardingDraft` keyed CAS with F1, F4 and... |
 | 549 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b8a1 LANDED (PR #1065): planner re-plan E12 splits the freeze into a1/a2/a3, a1 lands ... |
 | 548 | 2026-12-17 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b7c LANDED (PR #1063): the shared pending budget from the onboarding writer (A5), V4-s... |

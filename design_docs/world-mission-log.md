@@ -9,95 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 530 — 2026-12-13 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a2 LANDED (PR #997): the `world/onboarding-action/v1` envelope types and `CanonicalOnboardingAction`, with full-byte goldens for both kinds, plus amendment E7 (two invalid-kind rows; a literal-whitespace check on the contract window); 173 lines; judge Agent `opus` r1 PASS 92, 0 blocking [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2a now has its envelope on `dev`: the five types a passkey-confirmed onboarding action is built from, and the canonical encoding that will be digested, stored and signed. S2a is at 442 of its 1,500-line cap. S2a3 (Validate machinery and common checks, plus E9(a) and E9(c)) is next.
-
-**Pick:** row 269 Phase 2a S2a2 + E7, which was 529's **Next**. Row 273 S2h still waits on D-WORLD-148.
-- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
-- **Ledger:** 2 OPEN (D-WORLD-146, D-WORLD-148), unchanged; `mission_decisions.sh --check` valid (134 rows).
-- **Gate 0:** stamped first.
-  - `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
-  - Directives: #845 had 0 allowlisted comments of 53. Both watermarks are absent, so the step-6a read covered #845 and #752 whole.
-  - Step 6a: 0 crash notices; 1 transcript-scan notice on #845 (fire `world-1797098934-59409`, iteration 523; already reported at 524–529).
-  - `mission-world` inbox: 0 unread. One controlplane notice on the shared list: the mission Go cache `~/.cache/ailang-mission-go` is now 46 GB (40 GB at 529). This is informational; the loop takes no action.
-  - No rotation due (#845 opened Monday 2026-12-07; today is Sunday).
-- **Gate 1:** local dev fast-forwarded `7123c5c1` → `792eb3dc` (529's record merge; untracked files only in the main checkout). No open PRs.
-  - Dev CI on `792eb3dc`: 4 checks, all success.
-  - **Skill drift:** the resolved symlink target is the ailang main checkout, 92 commits behind its origin. It differed from origin on `SKILL.md` and on `resources/gate-2-pick.md`, `gate-3-route.md`, `gate-4-record.md` and `gate-5-retro.md`. That is 529's four resource files plus `SKILL.md`, whose origin copy now says the copy equal to `origin/dev` wins. The delta is model names, the evaluator-reroute target rule, and a pi probe note. This iteration followed the origin version.
-- **Already-landed check:** `host/approval/onboarding_action*.go` absent; `git log origin/dev --grep` for S2a2 / `CanonicalOnboardingAction` returned nothing.
-- **Orphan traces:** none. All eight mission slots were clean and held landed work.
-
-**Routing evidence:** base=`a8198d38c05ea33f2ab48b6cf6c894d18901d33d`@2026-12-13T22:44:57Z (Gate 4). Gate 1 base `792eb3dca63ab0309579e38036e3a21ed0fe24b0`@2026-12-13T22:10:24Z; the Gate 3 snap was identical (no drift). Gate 3b targets: PR head `c670561d`, then this iteration's own merge (below).
-- **Resolver (driver env):** executor `recipe claude:claude-sonnet-5-5 declared:provider-pin` (codex over ration, per `MISSION_ROUTING_NOTE`). Evaluator `reroute opus generator-equals-judge`: the fallback chain's `pi:openrouter/minimax` is over ration and sonnet is the executor's model, so it went to Agent `opus`. No designer or planner ran this fire.
-- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role`. Probe rc 0 (`ok`). It ran in slot `exec-1` on `sprint/world-iter530-row269-s2a2` at `792eb3dc`, bounded at 1,800 s.
-  - Run 1: rc 0, 193 s, 25 turns; 48 in + 69,771 cache-create + 1,402,937 cache-read + 18,458 out. `STATUS: DONE`, no git writes, `.snap/S2a2/`.
-  - Subscription, so $0 metered (CLI list-price equivalent $0.60).
-- **Evaluator:** Agent `opus` (`general-purpose`), foreground, one round, slot `judge-1` at `c670561d`. 611 s, 37 tool uses, 124,248 tokens; PASS 92, 0 blocking. It returned the whole report in its final message (the harness blocked the report file), saved to `~/.ailang/state/world-iter530/judge-scratch/REPORT-r1.md`. Worktree left clean.
-- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 1,491,214 · evaluator Agent `opus` 124,248.
-- **Metered:** $0 of the $5 budget.
-- **Operator's standing request met:** the executor ran on the lane the resolver named, `recipe claude:claude-sonnet-5-5`. The routing table says the Agent tool is NOT the valid path for that lane, so it ran through the claude-sub recipe. The evaluator ran through the Agent tool on the resolver's reroute (`opus`), in its own slot. Generator `claude-sonnet-5-5`, judge `claude-opus-5-5`. No role failed to spawn.
-
-**What landed (PR #997; commit `c670561d`, 170 added, 3 removed, 6 files):**
-- **S2a2 (plan §S2a2):** `host/approval/onboarding_action.go` (new, 89 lines, pure; imports `bytes` and `encoding/json` only). It adds:
-  - the constants `OnboardingActionSchema` and `MaxOnboardingActionBytes`;
-  - the `OnboardingService`, `OnboardingFileID`, `OnboardingAction`, `OnboardingProfileIntent` and `OnboardingPresetIntent` types, with JSON tags in design order;
-  - `CanonicalOnboardingAction`, which turns HTML escaping off and trims the trailing LF.
-- `host/approval/onboarding_action_test.go` (new, 67 lines): `TestOnboardingProof/envelope` with full-byte goldens for **both** kinds and the HTML-escape row. One `semantic-laws.json` exemption. Regex vars are deferred to S2a4, as the plan allows.
-- **Controller addition beyond the plan:** the preset-create golden. The plan's single profile golden left every preset-intent tag and the `profile`/`preset` omitempty pair without a killer (rule 3n: anchor mutants to the diff).
-- **E7(a):** two rows in `onboardingActionRefusal`, `""` (the judge's measured row) and `"preset"`, both expecting `"kind"`. `minRows` and Leg 2j go 39 → 41 (66 names). `contractGolden` `b224ba3a…` is unchanged.
-- **E7(b):** `TestOnboardingDerivationLaws` fails on any whitespace-bearing string literal in the contract window. It counts 31 literals; the judge counted 31 by hand (10 shape helper, 7 proof helper, 14 `ensures`).
-- The controller checked `.snap/S2a2/` against the tree with `cmp` (6 of 6 files) and committed from the tree. The committed files are `shasum -c`-identical to the executor's reported digests (6 of 6).
-- Runner re-pinned at `~/.ailang/state/world-iter530/run-scratch/outside-s2.sh` (sha256 `63514904…`): only `BASE_SHA` (`792eb3dc`) and `S` changed from 529's `d704941f…`.
-
-**Executor mutants, all killed:**
-- E1–E4 and P1–P3;
-- NA5, NA6 and a prefix form, in the Go mirror and in the sketch body;
-- the E7(b) sentinel, which fails with its own message (`literal-whitespace check failed: … "str ings"`).
-
-**Judge r1 (Agent `opus`, `c670561d`): PASS 92, 0 blocking.** Fidelity 24, gates 15, mutation 24, size 15, honesty 14.
-- **What it re-ran:** every gate, including the whole of `host/approval`, `host/store` and `host/lawratchet`, and `verify_ail.sh` (`all 66 onboarding sketch named tests pass`). Pinned `test` 69/69, `verify` 3/3.
-- **Mutants:** every plan, directive and E7 mutant killed. 40 of 40 tag renames killed. 34 of 35 adjacent field swaps killed; the survivor is Profile↔Preset, which is equivalent because only one intent is ever set. W1g/W2g/W3g show the whitespace check fires even with the golden updated.
-- **Non-blocking findings:**
-  - **NB-1:** `omitempty` on any of the five legitimately-zero preset fields survives, because the fixture sets all five. **Controller reproduction** (`ctl-scratch/repro`): `se_tools,omitempty` → `TestOnboardingProof` ok; positive control `model,omitempty` → FAIL `canonical bytes (preset-create):`.
-  - **NB-2:** four Go-only kind variants survive the rows (suffix-extended, `EqualFold`, a `profile` prefix, `TrimSpace`). The sketch's Z3 contract still pins the kind set exactly.
-  - **NB-3:** the literal regex mis-pairs on `\"`, and the whitespace set misses VT, FF, NBSP and U+0085. Exploiting either needs a same-diff golden edit.
-  - **NB-4:** the executor's sketch "prefix" mutant was mislabelled (it enumerates the tested values). The judge's true `startsWith` mutant is killed too.
-  - All four go to the S2 plan as **amendment E9**: NB-1 and NB-3 bind S2a3, NB-2 binds S2a4b or row 307.
-
-**Controller legs outside the sandbox** on `c670561d` (load 3.4–9.4), all rc 0:
-- named-s2a2 + envelope family + `-laws`, verify_ail, semantic-share, lawratchet;
-- fmt, vet, vet-linux, compile;
-- pure-approval, no-exec-site, no-mint-judge, context-roots, broker-guard (41);
-- v4-parity (20 + 34);
-- the whole of `host/approval`, `host/store` and `host/verifygate` (191 s).
-
-Base legs on `792eb3dc`: all rc 0, except `named-s2a2` rc 3, the expected reading because the test does not exist at base.
-
-**Gate 3b:**
-- Keyword scan: 0 hits on the title, body and commit (positive control 1). Secret scan clean on the title, body, commit and diff (`verdict=clean hits=0 control=ok`).
-- PR #997 CI run 49172746014 on head `c670561d`: 4/4 green at attempt 1. `mergeable` MERGEABLE / CLEAN. Merged with `--match-head-commit c670561d…` → merge `a8198d38c05ea33f2ab48b6cf6c894d18901d33d`.
-
-**Dev CI on the merge:** run 49174334737 (push, `a8198d38`). Attempt 1 was 3/4: `go host build + test gate` failed in its apt step, before any Go ran (`packages.microsoft.com … noble InRelease 403 Forbidden`, "no longer signed", exit 100), while the same job had passed on the PR head 30 minutes earlier. Re-running only that job gave attempt 2: 4/4 green → LANDED.
-
-**Ruled out:**
-- **A second judge round for NB-1 to NB-3.** None is blocking, NB-1's fix belongs with S2a3's preset rows, and landing it here would add code no judge had seen at this head (529's rule for NB-1 of S2a1).
-- **Running `go test ./...` before push.** S2a2 is not the sprint's last checkpoint. The changed packages ran whole, every census leg ran, and PR CI runs the full suite.
-
-**Frictions:**
-1. **The plan's single profile golden would have shipped 14 unwitnessed JSON tags.** The directive's preset golden closed it before the run, and the judge's tag sweep confirmed it (40/40). Even so, legitimately-zero fields need their own fixture (NB-1). One instance; captured as E9(a), no rule change.
-2. **`timeout` is not on this rig's PATH** (macOS). The lane probe ran under the plan's `bounded.py` instead. No damage.
-3. **A runner-side apt red on the dev merge** (Microsoft package repo 403 / unsigned, in the host job's tool-install step). It was attributed from the job log before any re-run, and one `rerun --failed` cleared it. It is a provider-side instance with no row; if it recurs, the install step needs a fallback (a CI change, so a row, not a fix inside a sprint).
-
-**Process fix:** none. E9 binds S2a3 and S2a4b.
-
-**Bar-moving check (Gate 5 2c):** the last three landings (528 S2 plan, 529 S2a1, 530 S2a2) moved no UNMET clause, because none is UNMET. That is not drift. **Harness share:** 0/20 (window 511–530; the attended-only rule holds).
-
-**Next:** row 269 Phase 2a **S2a3 executor run**: Validate machinery and common checks, ≈166 lines, plus E4(a)'s control-character refusal, E9(a)'s zero-field preset golden and E9(c)'s literal-check hardening. Runner leg `named-s2a3`.
-- Then S2a4a/S2a4b (with E9(b)'s kind rows), S2a5–S2a8, then plan S2b.
-- Row 273 S2h waits on **D-WORLD-148**. Row 151 waits on D-WORLD-146.
-- Hygiene rows 307, 305, 304, 303, 265/266, 297–299, 301 and 302 run under rule (d). Row 300 needs a measurement first.
-
 ## 531 — 2026-12-14 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2a3 LANDED (PR #999): `OnboardingAction.Validate` and its common checks (the bound law picks every class), plus E4(a) control-character refusal with LF allowed in review only, E9(a)'s zero-field preset golden and E9(c)'s escape-aware literal check; 194 lines; judge `pi:openrouter/minimax/minimax-m3` r1 PASS 98, 0 blocking [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2a can now refuse a malformed onboarding action with the law's class: schema, strings (now including control characters), id, kind, intent presence, review and the 128 KiB cap. S2a is at 636 of its 1,500-line cap. S2a4a (binding, paths and artifact, plus E10(a)) is next.
@@ -1949,3 +1860,122 @@ Nothing calls the method yet. F5 (race and ignore trigger, plus E13's `F3/order`
 - Copy `world-iter550/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward and re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`).
 - Add `named-s2b8a3`: the named-s2b8a2 set plus `TestOnboardingFreeze/F5`, its leaves and `/F3/order`.
 - Keep-marker: `world-iter550` (runner).
+
+## 551 — 2026-12-18 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8a3 LANDED (PR #1070): F5 freeze race and ignored update plus E13's `F3/order`, test-only, 84 of 250; judge Agent `sonnet` r1 PASS 94, 0 blocking; amendment E15 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a sub-sprint S2b″ moved from 250 to 334 of 1,000. The freeze method shipped at 550 now has witnesses for its last two guard paths:
+- **Two writers racing one revision:** one wins and one gets a typed conflict. The table holds exactly one requested row, and it carries the winner's challenge.
+- **An update the database silently ignores:** this surfaces as a typed conflict, and the original bytes are left in place.
+- **Decode-first ordering:** a bad envelope beside an empty file is refused as a decode error, never as a size error.
+
+No production file changed. S2b8b (F6 site coverage, E3(a)) is the last S2b″ run.
+
+**Pick.** Row 269 S2b″ · S2b8a3. It was 550's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --check`: valid, 134 rows).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new.
+  - Step 6a: rc 0, 0 crash notices in window, 0 transcript notices since the watermark. The #845 watermark file is still absent, so the read is single-watermark (DEGRADED, as at 543–550).
+  - Inbox: `ailang messages list --unread --inbox mission-world` printed "No messages found".
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files (per-file `cmp`). The driver checkout is 28 commits behind its origin, but no skill file differs.
+  - Not a rotation week.
+- **Gate 1:**
+  - origin/dev = `7cb30f4e` (550's record merge #1069). Local dev `17bca185` is 15 behind, so state was read from origin.
+  - Dev CI on `7cb30f4e`: 4/4 green (run 50175842074; `check-runs` total 4, none not-green).
+  - Open PRs from the account: #1028 and #1027 (attended website branches). Neither touches `host/store`.
+- **Orphan traces:** none. No `world-iter551` state existed before this fire, and no open PR or branch names S2b8a3.
+- **Re-measure before routing:** S2b8a2's test side came in at 1.21×. Even at that factor, a3's 93 projects ≈113, well inside the 250 cap, with the 225 stop rule as the guard. The a3 executor fence differs from a2's only in its `gofmt` file list (`diff` of the two `executor_fence` strings).
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `7cb30f4e1f3ca7aaadb4fcd369893f7d649559a1`@2026-12-17T23:07:21Z, unchanged at the exec slot acquire (`snap` = `last gate1`).
+  - Gate 3b targets: PR head `ff25d63e45feda401428d7c5462463a64049ffb2`, then merge ``4c85f72b3842f1c947eb1b024f572d2df65e235e``.
+  - Gate 4 base=4c85f72b3842f1c947eb1b024f572d2df65e235e@2026-12-17T23:52:51Z.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`, evaluator `agent-tool sonnet declared:alias-pin`. `MISSION_OVER_RATION` is empty. No designer or planner was due: design r2, the S2b plan, E12's `S2b8a3` paragraph, E13(a) and the machine milestone `S2b8a3` (fence, 42 freeze families, both mutants) already exist.
+- **Executor:** codex `gpt-6.2-sol` through `mission_scoped_run.sh codex-role`, `--sandbox workspace-write`, from the exec slot on `sprint/world-iter551-row269-s2b8a3`. Probe rc 0 (`ok`). One run: rc 0 in 424 s, `STATUS: DONE`, 99,577 tokens. Directive: `world-iter551/exec-scratch/directive-run1.md`. Wrapper cap 2,400 s.
+- **Directive gate baseline (false-green (4)):** the a3 executor fence ran on the base slot at `7cb30f4e` before the directive was sent. 68 of 69 gates were rc 0. The one red was the 42-family identity check, which is expected at base because the 4 new names are absent. Every instrument ran, including the `grep`-based caller gate that replaced `rg` at 550.
+- **Evaluator:** the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground). The prompt started with `MISSION-ROLE: evaluator`. It ran in its own slot `judge-1` at `a68aaf9b`, with directive `world-iter551/judge-scratch/directive-r1.md`: 408 s, 11 tool uses, 68,621 tokens.
+- **Token use:** controller `claude-opus-5-5`: tok not reported. Executor `codex:gpt-6.2-sol`: 99,577. Evaluator Agent `sonnet`: 68,621.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** The executor resolved to a codex pin and ran through the codex recipe, as the routing table says. The evaluator resolved to `agent-tool sonnet` and was spawned with the Agent tool. OpenAI generated; Anthropic `claude-sonnet-5-5` judged, in a fresh context and its own worktree. No role failed to spawn. No designer or planner was due (the routing table routes "plan exists" straight to the executor).
+
+**What landed (PR #1070; commits `a68aaf9b` test, `ff25d63e` plan E15; merge ``4c85f72b``):**
+- **S2b8a3 test (executor), 84 of 250 (+82/−2), `host/store/onboarding_freeze_test.go` only:**
+  - `F5/race`: one `openTestCredentials` handle and one draft admitted at 1000. Two `FreezeOnboardingDraft` calls run at generation 1 with distinct challenges (`second.challenge[0] ^= 1`) and separate `testCtx` deadlines, through `raceTwo("race", …)`. The goroutines only assign results. The test then requires:
+    - exactly one nil error;
+    - the loser carries `ErrOperatorConflict` with the typed `conflict` class;
+    - `count(*)` = 1 in the table;
+    - the raw row is `requested`, generation 2, with the winner's challenge and not the loser's;
+    - the raw reread, `ReadOnboardingAction` and the winner's returned row are all equal.
+  - `F5/ignore`: a fixture-only trigger, `test_f5_ignore_onboarding_update`, is set `BEFORE UPDATE … SELECT RAISE(IGNORE)` in the leaf's own store. The freeze returns `ErrOperatorConflict`, and the raw row is `DeepEqual` to the pre-call read. The trigger is then dropped and the same freeze succeeds (`requested`, generation 2), which is the control that the trigger is the only cause.
+  - `F3/order` (E13(a)): `order` joins the F3 table. It shares `trailing`'s `append(f.envelope, ' ')`, sets `f.file = nil`, and requires `ErrOnboardingDecode` without `errFreezeSize` from both `decodeOnboardingFreeze` and the method. It returns before any other F3 branch.
+  - Plan 93; actual 0.90×.
+- **Plan E15 (controller):** the S2b8a3 result and E15 are in the sprint plan. The machine plan records S2b8a3 as landed, and `.controller_amendments[]` gains E15.
+
+**Executor gates (in the sandbox; claims):**
+- The S2b8a3 `executor_fence` passed in full: every `onboarding_gate` `true`, and the per-name JSON check found the root and all 42 `TestOnboardingFreeze/…` families passing exactly once.
+- `F5` stability passed at `-count=20` and at `-race -count=5`. Whole store, approval, lawratchet, `-race` on `^TestOnboarding`, and the caller gate also passed.
+- Mutants, 4 of 4 killed:
+  - F5: `return operatorChangedOne(res, err)` → `_, _ = res, err; return nil`, killed by `F5/ignore` at `:443`.
+  - E13-decode-first: the decode block moved below the LF check, killed by `F3/order` at `:229`.
+  - Two of its own on `F5/race`, both killed at `:404`: the stale-match branch returns `row, nil`, and the CAS keyed `generation = ? + 1`.
+
+**Controller legs (outside the sandbox, at `a68aaf9b`):**
+- **Runner.** `world-iter551/run-scratch/outside-s2.sh`, re-pinned to `7cb30f4e` (`OLDER_SHA` kept at the v13 `ffb2a018`), with a new leg `named-s2b8a3`: the named-s2b8a2 set plus `TestOnboardingFreeze/F5`, `/F5/race`, `/F5/ignore` and `/F3/order`.
+- **All 27 leg lines rc 0** (0 not-zero):
+  - `named-s2b8a3`: store 341 PASS, every queue, capacity and freeze family present, sketch 186.
+  - Also `named-s2a8`, `v4-parity`, `v4-parity-store`, `context-roots`, whole approval and store, lawratchet, semantic-share, fmt, vet, vet-linux and compile.
+  - `pure-approval`, `no-mint-judge`, `no-exec-site`, `no-onboarding-caller` (freeze declared once and unused), and `build-pair`.
+  - `race` (318 PASS), `broker-guard` (41 PASS), `verifygate` (410 s), `build`, and `all` (the full `go test ./...`: 52 packages ok, 557 s, load 6–15).
+- **Base negative control (base slot at `7cb30f4e`):** `named-s2b8a3` families rc 3, with exactly the 4 new names absent (store 337 PASS).
+- The plan commit `ff25d63e` landed on the exec tree while the late legs ran. It is docs-only (plan md and json), and every leg reports its tree's code SHA as `a68aaf9b`.
+
+**Judge r1 (Agent `sonnet`): PASS 94, 0 blocking** (fidelity 23, gates 20, mutation 24, size 14, safety 13).
+- It re-ran both plan-named kills from the plan text (`:443`, `:229`), plus 10 of its own, all killed on their own child's assertion:
+  - `stale := false` (`:411`);
+  - stale returns `row, nil` (`:404`);
+  - a zero challenge, and `generation = generation` (`:423`);
+  - the pre-update row returned without a reread (`:428`);
+  - stale off plus a relaxed WHERE;
+  - `operatorChangedOne` → `ErrOperatorInput`, and `_ = res; return err` (`:443`);
+  - the test trigger replaced by `SELECT 1` (`:443`);
+  - the size check moved ahead of decode (`:229`).
+- Gates: all 42 families pass, `F5` at `-count=30` and `-race -count=10`, and `-race` on `^TestOnboarding`.
+- NON-BLOCKING:
+  - `F5/race` pins the loser's `conflict` class, which is stricter than F5's text (see E15(a)).
+  - The executor's stability counts (20/5) were below the directive's evaluator sizes; the judge re-ran at 30/10, green.
+  - It did not re-run the executor's `generation = ? + 1` mutant; it ran an equivalent relaxed WHERE instead.
+
+**Controller reproduction** (disposable copy of `a68aaf9b`, `-run '^TestOnboardingFreeze$/^F5$/^race$'`): control rc 0. The edit `stale := …` → `stale := false && (…)` gave rc 1 at `onboarding_freeze_test.go:411` ("F5/race loser: want … (refusal class "conflict"), got store: operator action conflicts with existing work"). With the stale check off, the loser reaches the keyed CAS, gets the unclassed zero-change conflict, and the class assertion catches it. Restore byte-identical (sha256 `6657f891…`), rerun rc 0.
+
+**Amendment E15** (in the plan):
+- (a) `OpenCredentials` sets `db.SetMaxOpenConns(1)` (`credentials.go:390`), so the two freeze transactions serialize. The race loser always fails at the Go stale check with a typed `conflict` and never reaches the CAS. `F5/ignore` and F4's direct drive witness the CAS zero-change path, so every freeze guard still has a witness. A future pool change would surface at `F5/race :411`. Treat that as the pool change, not a flake.
+- (b) Re-measure: S2b″ is at 334 of 1,000. S2b8b stays at 199, projecting ≈533. No re-split.
+- (c) Machine plan updated.
+
+**Gate 3b:**
+- PR #1070 opened at head `ff25d63e`. PR CI was run 50184548159, **4/4 green at attempt 1**, polled pinned to the full sha (`ALL GREEN for ff25d63e…`).
+- Merged with `--match-head-commit ff25d63e…` at `MERGEABLE`/`CLEAN` → merge `4c85f72b3842f1c947eb1b024f572d2df65e235e`.
+- Dev CI on the merge: run 50187072075 (`push`; its existence was confirmed before polling). **4/4 green at attempt 1** (`ALL GREEN for 4c85f72b…`). **LANDED.**
+
+**Flakes recorded** (D-WORLD-109: logged here, a row only at the third instance): none this fire. PR CI and dev CI were each 4/4 green at attempt 1, and every local leg was rc 0.
+
+**Ruled out:**
+- That S2b8a3 needed a planner run or a re-split. E12's `S2b8a3` paragraph, E13(a) and the machine milestone fully specified it, and a2's 1.21× test factor projected ≈113, inside the cap.
+- That `F5/race` exercises the keyed CAS. With one writable connection the loser always fails at the Go stale check, measured by the judge's `stale := false` kill and reproduced here at `:411`. The CAS zero-change path is `F5/ignore`'s job (E15(a)).
+- That `F5/ignore`'s conflict could come from something other than the trigger. The same leaf drops the trigger and the same freeze then succeeds, and the judge's `SELECT 1` trigger mutant fails at `:443`.
+- That the `F3/order` table entry changed another F3 leaf. It only adds `order` to two branches and returns early (judge fidelity check).
+
+**Retro:**
+- **A test-only checkpoint ran at 424 s against 1,135 s for a2.** The executor needed no production edits and only 4 mutants. The 2,400 s cap left ample headroom.
+- **Ask which path a race test exercises, not just whether it races.** The single-connection pool makes `raceTwo("race", …)` deterministic on the Go precheck. That is fine because `F5/ignore` covers the CAS, but it is only visible from `credentials.go:390`. The directive's request to "state which path the loser takes" surfaced it, and E15(a) records it for S2b8b and any pool change.
+- **The base-slot fence baseline caught nothing this time,** and that is the expected result after 550's `rg` → `grep` fix. It still ran first.
+
+**Next:** row 269 S2b″ · S2b8b: F6 and E3(a) site coverage, which closes S2b″ with the full landing union. Planned at 199; re-measure first.
+- Extend `TestOnboardingTransitionLaw/sites` and `/abort` as E6 says (V80–V81).
+- Walk all production store Go files, and require exactly one draft INSERT, keyed sweep and keyed freeze.
+- Copy `world-iter551/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward and re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`).
+- Add `named-s2b8b`: the named-s2b8a3 set plus the new transition-law families.
+- Keep-marker: `world-iter551` (runner).
