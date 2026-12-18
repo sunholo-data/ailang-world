@@ -464,3 +464,24 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 **Amendment E2:**
 - **(a)** From S2c2 on, a raw-state `dump` compared after rollback is a rollback-integrity check. It is not a no-write witness, and a table row may not cite it as one. Every "no writes" claim names `total_changes()` on the same connection, or an in-tx reread before rollback.
 - **(b)** S2c2 is routed against S2c's remaining **948** (1,150 − 202). The plan's per-run 225/250 rule is unchanged.
+
+## S2c2 result, judge r1 and amendment E3 (controller, iteration 555)
+
+**Landed `3d84fa06`** (codex `gpt-6.2-sol`, 788 s): `host/store/onboarding_proof.go` +69 and `onboarding_proof_test.go` +181 = **250 of 250** (plan 205: production 8 over, tests 37 over). S2c stands at **452 of 1,150**. All 24 `TestOnboardingConsumption` children were delivered. The executor reported 33 of 33 mutants killed: the 26 table edits, four context-root probes, the `executions++` deletion and two of its own.
+
+**Runner.** `named-s2c2` was added to the S2 runner (`world-iter555/run-scratch/outside-s2.sh`, re-pinned to `45860e76`, which is byte-identical to `3a739164` outside `design_docs/`). `no-onboarding-caller` now allows at most one call each to `decodeOnboardingFreeze` and `matchOnboardingFreeze`, and at most one `approval.ConfirmOnboardingAction` call, all in `onboarding_proof.go`. Injected scan-only copies (a duplicated call, and the calls moved to `surface_operator.go`) each register.
+- Base negative control at `45860e76`: `named-s2c2-store` rc 3, with exactly the 25 S2c2 names absent. `named-s2c1` and `no-onboarding-caller` passed on the same tree.
+- Commit fence at `3d84fa06`: Gc plus `verify_ail`, `broker-guard` and `build`, every leg rc 0. `named-s2c2-store` had 377 passes and `race` 354. `no-onboarding-caller` read 1, 1 and 1.
+
+**Judge r1** (Agent `sonnet`, slot `judge-1`): **PASS 90, 0 blocking**, 4 non-blocking. It re-ran 25 plan-named kills, each on its own child. Of its own 11 production mutants, 10 were killed.
+- **N1 (refuted).** The judge reported that `matchOnboardingFreeze(a, row, false)` → `true` survives. The controller reproduced it in a fresh copy of `3d84fa06`. The control passed (rc 0). The mutant failed (rc 1), with 8 children refused "(conflict)", including `advance`. The witness exists. No change.
+- **N2.** The relative order of the `!ok`/count checks and `Binds` cannot be observed by return value, because `Binds` on an unsigned proof also returns `ErrNotVerified`. Both checks are witnessed by their own kills (`unsigned`, `zero`).
+- **N3.** A bundle whose `ap.Passkey` is nil would panic in `consumeOnboarding`. It cannot reach production: Plan decision 2 requires both stages on one tx, and `onboardingApprover` always sets `Passkey`. S2c4's public path must take the bundle only from `verifyOnboarding` on the same tx.
+- **N4.** In `counter`, `useApprover` writes once before `usePasskey` refuses. That follows the plan's order. The child witnesses the single write with `total_changes()` (delta 1) and an in-tx reread before rollback.
+
+**Amendment E3:**
+- **(a) Re-split before the cap.** S2c has 698 lines left (1,150 − 452). S2c3 to S2c6 are planned at 130 + 222 + 143 + 211 = 706. Both S2c runs so far came in over plan (+8, +45). Following the plan's rule to re-split whole rows before exceeding a cap, **S2c6 (owner and revision claim, confirmed expiry) moves whole to the head of S2c′**.
+  - S2c now exits at **S2c5**: 452 + 130 + 222 + 143 = 947 of 1,150, leaving 203 for variance. S2c5's commit fence becomes **Gc + U**, because the sub-sprint exit requires the full union. The sprint counter rebases at the green S2c5 exit.
+  - S2c′ becomes S2c6, S2c7, S2c8 and S2c9: 211 + 153 + 221 + 194 = **779 of 1,000**, leaving 221. Its order and its exit (S2c9, Gc + U) are unchanged.
+  - S2c4's split point from E1(b) still applies inside S2c.
+- **(b)** S2c3 routes against S2c's remaining 698. The per-run 225/250 rule is unchanged, and E2(a) still binds every no-write claim.
