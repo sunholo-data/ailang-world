@@ -446,3 +446,21 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 - **(d) S2c1 row cites.** The three `return approval.Approver{}, err` sites in `onboarding_proof.go` are distinguished by line: parse `:19`, scan `:33` and stored key `:37` (trial line numbers; the executor re-pins them to its own file).
 - **(e) Fences need a git tree.** `scripts/semantic_share.sh --check` refuses to run outside a git tree ("run inside the repository"). The executor runs every fence from the exec slot, never from a bare archive.
 - **(f) Before S2c1 routes,** the controller adds the `named-s2c1` leg to the S2 runner. It is the `named-s2b8b` set plus `TestOnboardingEnrollment` and its eight children. It needs a positive control at the exec tip and a negative control on a base slot at the merge base (expect rc 3, with exactly the S2c1 families absent).
+
+## S2c1 result, judge r1 and amendment E2 (controller, iteration 554)
+
+**Landed `3a739164`** (codex `gpt-6.2-sol`, 590 s): `host/store/onboarding_proof.go` +42 and `onboarding_proof_test.go` +160 = **202 of 250** (plan 194: production 5 under, tests 13 over). S2c stands at **202 of 1,150**. The executor reported 18 of 18 mutants killed, the 13 table edits, both context probes, the `executions++` deletion and two of its own.
+
+**Runner (E1(f)).** `named-s2c1` was added to the S2 runner (`world-iter554/run-scratch/outside-s2.sh`, re-pinned to `84990836`, which is byte-identical to `e55832dc` outside `design_docs/`).
+- Base negative control at `84990836`: `named-s2c1-store` rc 3, with exactly the nine S2c1 names absent. `named-s2b8b` passed on the same tree.
+- Commit fence at `3a739164`: Gc plus `verify_ail`, `broker-guard` and `build`, all 30 legs rc 0. `named-s2c1-store` had 352 passes and `race` 329.
+
+**Judge r1** (Agent `sonnet`, slot `judge-1`): **PASS 92, 0 blocking**, 3 non-blocking. It reproduced all 12 plan-named kills on their named children. Of its own 20 mutants, 15 were killed, 2 survived and 3 did not compile.
+- **N1.** The before/after `dump` comparison runs after the deferred rollback, so it cannot see a write. Replacing it with `DeepEqual(before, before)` survives. `total_changes()` on the same connection is the only no-write witness, and it killed both injected DML mutants.
+  - Controller reproduction (copy of `3a739164`): the control passed (rc 0), the self-dump mutant passed (rc 0, 0 FAIL), and the judge's `AND a.revoked_at IS NULL` mutant failed (rc 1) at `onboarding_proof_test.go:129`. The restored copy passed.
+- **N2.** The size overrun of 8 lines against the plan is within the cap.
+- **N3.** `BackupEligible` and `AAGUID` are only witnessed at default values. `judge_verb.go` maps no other field, and later checkpoints own the law.
+
+**Amendment E2:**
+- **(a)** From S2c2 on, a raw-state `dump` compared after rollback is a rollback-integrity check. It is not a no-write witness, and a table row may not cite it as one. Every "no writes" claim names `total_changes()` on the same connection, or an in-tx reread before rollback.
+- **(b)** S2c2 is routed against S2c's remaining **948** (1,150 − 202). The plan's per-run 225/250 rule is unchanged.
