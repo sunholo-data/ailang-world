@@ -2008,6 +2008,18 @@
       "iteration": 559,
       "plan_section": "S2c5 result, judge r1 and amendments E7–E8 (controller, iteration 559)",
       "summary": "Judge r1 Agent opus PASS 95, 0 blocking. F1 reproduced: an owner check that refuses only a higher expected generation survives; S2c6 adds a stored-generation-above row to runner/generation and renames bySelection's message (F2). Judge directives set GOTMPDIR outside the worktree (F4). S2c6 routes against 795 of S2c' after an E5(c) re-estimate."
+    },
+    {
+      "id": "E9",
+      "iteration": 560,
+      "plan_section": "S2c6a result, judge r1 and amendments E9–E10 (controller, iteration 560)",
+      "summary": "S2c6 re-estimated at ~330 vs plan 211 and split before routing at whole rows: S2c6a = production, writer registration, E8(a), helpers and claim children profile-propose/preset-create/cancelled/requested/decode/hash/offline/ignore; S2c6b = key/revision/digest/state/early/due/swept/expiry/deadline/old/reader/begin/missing/foreign + E10. Delivered 53 + 138 + 2 = 193 in commit 4c3f3b3e; S2c' 398/1,000."
+    },
+    {
+      "id": "E10",
+      "iteration": 560,
+      "plan_section": "S2c6a result, judge r1 and amendments E9–E10 (controller, iteration 560)",
+      "summary": "Judge r1 Agent opus PASS 94, 0 blocking. F1 reproduced: a call site pinning the expected runner generation to 1 survives the claim group because every fixture heartbeat has generation 1; S2c6b adds a claim against a non-1 generation (+1 and -1 refuse, exact owner claims). F2: a +1 readiness clock survives; S2c6b adds an age-9 success. S2c6b routes against 602 of S2c' after an E5(c) re-estimate."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
