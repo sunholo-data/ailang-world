@@ -574,3 +574,32 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 - **(a)** S2c6 adds F1's row to `TestOnboardingClaim/runner/generation` (a stored generation above the expected one refuses) and renames F2's message to `selection of %q`; both count against S2c6's budget. S2c6's own claim children witness owner generation in both directions.
 - **(b)** Judge directives set `GOTMPDIR` outside the worktree and run `TestProductionGoSurface` before creating `.judge/` copies (F4).
 - **(c)** S2c6 routes against S2c′'s remaining **795** (1,000 − 205). Re-estimate it at E5(c) before routing and re-split over 225 (planned 211, two new writer sites, the `/sites` 5 census and `claim` children).
+
+## S2c6a result, judge r1 and amendments E9–E10 (controller, iteration 560)
+
+**Amendment E9 (re-estimate and split before routing, per E5(c)/E8(c)).** S2c6 was re-estimated at about **330** against the plan's 211: production ~58, registration ~6, E8(a) ~3, a claim helper ~35 and 23 children at ~10 each. That is over the 225 re-split line, so S2c6 was split at whole table rows before routing:
+- **S2c6a** (this run): all production, the writer registration, E8(a), the claim helpers and the children `profile-propose`, `preset-create`, `cancelled`, `requested`, `decode`, `hash`, `offline`, `ignore` (the method's own Go guards and its success and commit witnesses).
+- **S2c6b** (next): `key`, `revision`, `digest`, `state`, `early`, `due` (direct-writer WHERE probes), `swept`, `expiry`, `deadline`, `old`, `reader`, `begin`, `missing`, `foreign`, with their table mutants, plus E10(a)–(b). S2c6b is the S2c6 exit (Gc + U).
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 318 s; codex and OpenRouter were over ration), commit `4c3f3b3e`: `host/store/onboarding_claim.go` **+53** (plan 58), `onboarding_claim_test.go` **+137/−1**, `onboarding_transition_drift_test.go` **+2** (plan 6) = **193 of 225/250**. S2c′ stands at **398 of 1,000**.
+- `ClaimOnboarding(ctx, cas, runner, now)` follows the S2c6 paragraph in order on one transaction: the shared `beginOnboardingWrite` and `onboardingWriteRow`; `expired` and `onboardingExpired` → `ErrOperatorExpired` before readiness; `state != "confirmed"` → `ErrOperatorConflict`; strict `DecodeOnboardingAction` (its error unchanged) and `sha256(envelope) != cas.Digest` → conflict; `onboardingRunner` on the tx; the private `claimOnboardingCAS` (the plan's SQL block, binding `runner.Nonce, runner.Generation, cas.ID, cas.Generation, cas.Digest[:], now, now`, ending in `operatorChangedOne`); commit. No production caller.
+- `checkOnboardingWriters` registers the claim writer (`onboarding_claim.go`, destination `claimed`, sources `confirmed`, line 12): five writers.
+- `TestOnboardingClaim/claim`: the eight group-A children. Every refusal compares `confirmCase.dump` plus `operator_runner_state` before and after. `decode` and `hash` drop `onboarding_immutable_review` in the fixture's own store to change the envelope; the claim UPDATE touches none of the columns that trigger guards.
+- E8(a): `runner/generation` refuses a stored generation above the expected one, and `bySelection`'s message reads `selection of %q`.
+
+**Runner** (`world-iter560/run-scratch/outside-s2.sh`, re-pinned to `53c2c937`, byte-identical to `af22040b` outside `design_docs/`). New legs `named-s2c6a` (the `named-s2c5` set + `TestOnboardingClaim/claim` and its eight group-A children) and `named-s2c6` (all 23 claim names, the S2c6b leg); TOUCHED gains `onboarding_claim.go`; `no-onboarding-caller` allows at most one `ClaimOnboarding` declaration, in `onboarding_claim.go`, and no other reference, with an injected scan-only use as a live control; `build-pair` renames and injects `ClaimOnboarding`.
+- Base negative control at `53c2c937`: `named-s2c6a-store` rc 3 with exactly the nine S2c6a names missing and `named-s2c6-store` rc 3 with exactly 23 (439 passes each); `named-s2c5` and `no-onboarding-caller` green; `build-pair` rc 3 on `ClaimOnboarding declaring files=0`.
+- Commit fence at `4c3f3b3e`: Gc plus `verify_ail`, `broker-guard`, `boundary`, `build`, `ripple` and `authority`, every leg rc 0 (`named-s2c6a-store` 448 passes, `race` 413, `broker-guard` 41); `build-pair` refuses all five injected uses by name.
+
+**Judge r1** (Agent `opus` — resolver `reroute opus generator-equals-judge`; slot `judge-1` at `4c3f3b3e`; `GOTMPDIR` outside the worktree per E8(b)): **PASS 94, 0 blocking**, 6 non-blocking. It re-ran every plan-named S2c6a kill from the plan text on its named child, the E8(a) mutant in both directions (survives on the base test file, killed at `:184`), all seven machine-plan `sites` edits and the `begin` census kill, and 19 mutants of its own (9 killed).
+- **F1 (reproduced).** Every claim child publishes owner `{runner, 1}`, so a call site that pins the expected generation to 1 (`onboardingRunner(ctx, tx, OperatorOwner{Nonce: runner.Nonce, Generation: 1}, a, now)`) survives the whole `claim` group (controller copy of `4c3f3b3e`: control rc 0, mutant rc 0 with 0 FAIL, restore sha-identical). The persisted generation is witnessed in both directions only at the value 1. → **E10(a)**.
+- **F2.** The runner clock `now` → `now+1` at the call site survives, because each probe publishes its heartbeat at its own clock (age 0, as the plan prescribes); `now-1` is killed. → **E10(b)**.
+- **F3.** The four survivors that edit the expiry checks and the time binds are owned by S2c6b (`swept`, `expiry`/`due`, `due`, `early`); `/sites` cannot see bind edits.
+- **F4.** The registered line is documentation (E4(a)); no kill is credited to it.
+- **F5.** `decode` and `hash` share about 8 lines of setup. No change.
+- **F6.** The executor's report is terse but every claim the judge checked reproduced.
+
+**Amendment E10:**
+- **(a)** S2c6b adds one public claim against a heartbeat whose owner generation is not 1: the claim with expected generation +1 and with −1 each refuses with `ErrOperatorRunner` and unchanged durable state, and the exact owner claims and persists that generation (F1).
+- **(b)** S2c6b adds one success at heartbeat age 9 (for example published at 1590, claimed at 1599), so a forward skew of the readiness clock is witnessed (F2).
+- **(c)** S2c6b routes against S2c′'s remaining **602** (1,000 − 398). Re-estimate it at E5(c) before routing (14 children plus E10, reusing the S2c6a helpers); re-split over 225.
