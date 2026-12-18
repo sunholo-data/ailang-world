@@ -485,3 +485,20 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
   - S2c′ becomes S2c6, S2c7, S2c8 and S2c9: 211 + 153 + 221 + 194 = **779 of 1,000**, leaving 221. Its order and its exit (S2c9, Gc + U) are unchanged.
   - S2c4's split point from E1(b) still applies inside S2c.
 - **(b)** S2c3 routes against S2c's remaining 698. The per-run 225/250 rule is unchanged, and E2(a) still binds every no-write claim.
+
+## S2c3 result, judge r1 and amendment E4 (controller, iteration 556)
+
+**Landed `e5c7b770`** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 470 s; codex was over ration): `host/store/onboarding_confirm.go` +13, `onboarding_confirm_test.go` +176 and `onboarding_transition_drift_test.go` +2 = **191 of 250** (plan 130: production 15 under, tests 80 over, drift test 4 under). S2c stands at **643 of 1,150**. All nine `TestOnboardingConfirmationCAS` children were delivered, and `checkOnboardingWriters` now lists four writers. Every miss is witnessed by `total_changes()` on the tx around the writer call plus an in-tx reread before rollback (E2(a)). The executor reported 16 of 17 mutants killed: the plan's 11 edits, `/sites` red on each key edit and on `SET state = 'failed'`, both context-root probes, the `executions++` deletion (now `:143`) and two `expected` edits of its own (source, destination). Its survivor was the registered line number.
+
+**Runner.** `named-s2c3` was added to the S2 runner (`world-iter556/run-scratch/outside-s2.sh`, re-pinned to `1b2b5c78`, which is byte-identical to `3d84fa06` outside `design_docs/`). TOUCHED gains the two new files and `race` names `TestOnboardingConfirmationCAS`.
+- Base negative control at `1b2b5c78`: `named-s2c3-store` rc 3, with exactly the 10 S2c3 names absent. `named-s2c2` (377 store passes) and `no-onboarding-caller` passed on the same tree.
+- Commit fence at `e5c7b770`: Gc plus `verify_ail`, `broker-guard` and `build`, all 26 legs rc 0. `named-s2c3-store` had 387 passes, race 364 and broker-guard 41.
+
+**Judge r1** (`pi:openrouter/minimax/minimax-m3`, slot `judge-1`; the resolver rerouted the judge because the executor was `claude-sonnet-5-5`): **PASS 98, 0 blocking**, 4 non-blocking. It re-ran all 11 plan-named kills on their named children, and its 5 production mutants (generation + 1 bound, the two time binds replaced by the row's own times, `generation = generation + 1` in the SET, the state conjunct dropped, the envelope bound for the digest) were all killed.
+- **N1 (reproduced, pre-existing).** `checkOnboardingWriters` uses `want.line` only in an error message. Changing the registered line of all four writers (170, 88, 111 and 9) leaves `/sites` green. The controller reproduced the single-writer case (`9` → `10`, rc 0) in a fresh copy of `e5c7b770`.
+- **N2.** The two E2(a) witnesses are redundant against the plan's mutants: removing either one alone still kills every plan edit. The pair stays, as E2(a) requires.
+- **N3, N4.** The test file is 80 over its line plan (fixture and witness helpers); the drift-test entry is 2 lines, not 6.
+
+**Amendment E4:**
+- **(a)** A writer's registered line in `expected` is documentation, not a witness, until the checker compares it. No checkpoint may count an edit to it as a kill. S2c6 and S2c7 still register the actual line. Making the checker compare `pos.Line` would change the test for all writers, and needs its own row.
+- **(b)** S2c4 routes against S2c's remaining **507** (1,150 − 643). S2c4 and S2c5 are planned at 222 + 143 = 365, leaving 142. The per-run 225/250 rule, E1(b)'s split point for S2c4 and E2(a) are unchanged.

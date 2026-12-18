@@ -1978,6 +1978,12 @@
       "iteration": 555,
       "plan_section": "S2c2 result, judge r1 and amendment E3 (controller, iteration 555)",
       "summary": "S2c2 landed 3d84fa06 at 250/250 (69+181; S2c 452/1,150). Judge r1 sonnet PASS 90, 0 blocking; its N1 stale-flag survivor was refuted by controller reproduction (rc 1, 8 children refused conflict). E3(a): S2c has 698 left against 706 planned for S2c3-S2c6, so S2c6 moves whole to the head of S2c' (S2c exits at S2c5 with Gc + U: 947/1,150; S2c' 779/1,000). E3(b): S2c3 routes against 698."
+    },
+    {
+      "id": "E4",
+      "iteration": 556,
+      "plan_section": "S2c3 result, judge r1 and amendment E4 (controller, iteration 556)",
+      "summary": "S2c3 landed e5c7b770 at 191/250 (13+176+2; S2c 643/1,150). Judge r1 pi:openrouter/minimax/minimax-m3 PASS 98, 0 blocking; its N1 (expected line is message-only, pre-existing) reproduced by the controller. E4(a): a registered writer line is documentation, never a kill, until the checker compares it. E4(b): S2c4 routes against 507."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
