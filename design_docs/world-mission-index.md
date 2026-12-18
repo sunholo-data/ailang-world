@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 555 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c2 LANDED (PR #1078): verify and consume on tx, 250 of 250 (S2c 452 of 1,150); executor... |
 | 554 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c1 LANDED (PR #1076): transactional enrollment lookup + reusable UV proof rig, 202 of 2... |
 | 553 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c sprint plan LANDED (PR #1074): confirmation, replay, runner claim and `judge_onboarding` in... |
 | 552 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b″ · S2b8b LANDED (PR #1072): F6 exact SQL writer census and E3(a) ABORT-vs-FAIL witness, 249... |
