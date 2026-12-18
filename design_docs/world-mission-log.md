@@ -2082,3 +2082,78 @@ No production file changed. Next is S2c, which needs a planner run.
 - **One-direction witnesses.** The `generation` child proved "different generation refuses" with one inequality only; a mutant that accepts the other direction survives. Equality rows should witness both sides when the field is ordered.
 
 **Next:** row 269 **S2c′ · S2c6** executor (re-estimate at E5(c) first, against 795 of S2c′; carry E8(a): F1's `generation` row and F2's message rename). Runner: `world-iter559/run-scratch/outside-s2.sh` (re-pin `BASE_SHA` to the record merge; copy `run-scratch/probe/`; add a `named-s2c6` leg; keep `OLDER_SHA` at `ffb2a018`); judge directives set `GOTMPDIR` outside the worktree (E8(b)).
+
+## 560 — 2026-12-18 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c6a LANDED (PR #1088): public `ClaimOnboarding` on one transaction + the claim writer in the census + eight group-A `TestOnboardingClaim/claim` children, 193 of 225 after a pre-routing split (E9); executor `claude-sonnet-5-5` (codex over ration); judge Agent opus r1 PASS 94, 0 blocking, its F1 witness gap controller-reproduced and bound to S2c6b; amendments E9–E10 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2c′ advances: a confirmed onboarding action can now be claimed, once, by the runner whose heartbeat is current, on one transaction (`confirmed → claimed`, owner persisted). Nothing calls it yet; S2c6b adds the remaining 14 claim witnesses, then S2c7 cancellation.
+
+**Pick.** Row 269 S2c′ · S2c6 executor. It was 559's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --check`: valid, 134 rows; `--open` empty).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new.
+  - Step 6a: rc 0, 0 crash notices since the watermark (single-watermark DEGRADED read, as at 543–559); 0 transcript notices in window.
+  - Inbox: `mission-world` 0 unread.
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files (per-file `cmp`); no CWD-relative copy exists.
+  - Not a rotation week (#1002, week of 2026-12-14).
+- **Gate 1:** local dev `78b02165` was three merges behind origin/dev `53c2c937` (#1085, #1086, #1087), so state was read from origin. Dev CI on `53c2c937`: 4 check runs, none non-green. Open PRs from the account: #1028 and #1027 (attended website branches), neither touching `host/` or the plan.
+- **Orphan traces:** none. No `world-iter560` state existed before this fire; no branch, PR or commit named S2c6.
+- **Re-measure before routing:** every non-`design_docs/` path at `53c2c937` equals S2c5's fenced commit `af22040b` (`git diff --quiet`, rc 0; control `6b6fd756` rc 1). `confirmOnboardingCAS`, `beginOnboardingWrite`, `onboardingWriteRow` and `onboardingRunner` sit where the directive cites them; no `onboarding_claim.go` existed.
+- **E9 (re-estimate before routing, per E5(c)/E8(c)):** production 58 + registration 6 + E8(a) 3 + a claim helper ~35 + 23 children at ~10 ≈ 330, over the 225 re-split line. S2c6 was split before routing at whole table rows: S2c6a = production, registration, E8(a), helpers and the eight group-A children (`profile-propose preset-create cancelled requested decode hash offline ignore`, the method's own guards and its success/commit witnesses, est. ~205); S2c6b = the other 14 (`key revision digest state early due swept expiry deadline old reader begin missing foreign`).
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `53c2c9372289c6f0d3139fcc9639093833959db0`@2026-12-18T17:51:38Z; Gate 3 `snap` equal. Exec slot `exec-1` on branch `sprint/world-iter560-row269-s2c6a`, base slot `base-1` at it; judge slot `judge-1` at the fenced commit `4c3f3b3e`.
+  - Gate 3b targets: PR head `18f4682dbc35366ae3010bc729ed0494a1a9abff`, then merge `0d20e496c530d50633988fa0587cd9f2bac03e7f`.
+  - Gate 4 base=0d20e496c530d50633988fa0587cd9f2bac03e7f@2026-12-18T18:50:03Z.
+- **Resolver (driver env):**
+  - executor: `resolve-role-spawn.sh executor` → `recipe claude:claude-sonnet-5-5 declared:provider-pin` (`MISSION_ROUTING_NOTE`: codex probe rc 75 for planner and executor, quota observation stale);
+  - evaluator: `reroute opus generator-equals-judge`. `MISSION_OVER_RATION` = `codex openrouter`, so no pi/openrouter lane was offered; the reroute target `opus` is an Agent-tool lane and was used as printed.
+  - No designer or planner was due (the S2c′ rows are in the 553 plan; E9 is a controller re-estimate and split).
+- **Executor:** `claude-sub -p --model claude-sonnet-5-5` through `mission_scoped_run.sh claude-role`, `--permission-mode bypassPermissions`, stdin closed, directive asserted ≥200 B (`exec-scratch/directive-run1.md`, 21,366 B), cap 1,800 s. Probe rc 0 (`ok`). Run: rc 0, not capped, 318 s, 33 turns, `STATUS: DONE`, no git writes; snapshot files `cmp`-identical to the tree; exactly the three planned files changed.
+- **Evaluator:** Agent tool, `general-purpose`, model `opus`, foreground, in slot `judge-1` at `4c3f3b3e`, brief `judge-scratch/directive-r1.md` (the plan's S2c6 table, E9's split and E8(b)'s `GOTMPDIR` rule; no controller candidate findings). 476 s, 33 tool uses, 143,393 tokens, report `judge-1/.judge/REPORT-r1.md`.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `claude:claude-sonnet-5-5` 2,420,296 (60 in + 94,636 cache-create + 2,298,707 cache-read + 26,893 out, from the JSON `modelUsage`; list-price $0.88, subscription so $0 metered) · evaluator Agent `opus` 143,393 (subscription).
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** It asks for the Agent tool for each role exactly as the routing table specifies. The resolver answered `recipe claude:claude-sonnet-5-5` for the executor, which the routing table runs through its lane recipe (the Agent tool is not a valid path for a `provider:model` lane), and `reroute opus` for the evaluator, an Agent-tool lane: the judge was spawned with the Agent tool on `opus`. Generator (sonnet) ≠ judge (opus). No role failed to spawn; no fallback was used.
+
+**What landed (PR #1088; commits `4c3f3b3e` S2c6a, `18f4682d` plan note; merge `0d20e496c530d50633988fa0587cd9f2bac03e7f`):**
+- **`host/store/onboarding_claim.go` (+53, new):** `(*Credentials).ClaimOnboarding(ctx, cas, runner, now)` — shared begin and lookup; `expired` / `onboardingExpired` → `ErrOperatorExpired` before readiness; `state != "confirmed"` → `ErrOperatorConflict`; strict `DecodeOnboardingAction` (error unchanged) and `sha256(envelope) != cas.Digest` → conflict; `onboardingRunner` on the tx; the private `claimOnboardingCAS` (the plan's literal UPDATE, `confirmed → claimed`, owner and owner generation bound, `generation + 1`, `operatorChangedOne`); commit. No `c.db`, no new context root, no production caller.
+- **`host/store/onboarding_transition_drift_test.go` (+2):** the claim writer registered in `checkOnboardingWriters` (destination `claimed`, sources `confirmed`): five writers.
+- **`host/store/onboarding_claim_test.go` (+137/−1):** `TestOnboardingClaim/claim` with the eight group-A children; every refusal compares `confirmCase.dump` plus `operator_runner_state` before and after (E2(a)); `decode`/`hash` drop `onboarding_immutable_review` in the fixture's own store to change the envelope. E8(a): `runner/generation` also refuses a stored generation above the expected one; `bySelection` reads `selection of %q`.
+- **Plan:** "S2c6a result, judge r1 and amendments E9–E10" and JSON `.controller_amendments[]` E9, E10.
+- **Size:** 193 against 225 (E9 ~205; plan 211 for all of S2c6). S2c′ stands at **398 of 1,000**.
+- **Executor evidence (claims, then checked):** every plan-named S2c6a mutant killed on its named child, the E8(a) J5 mutant surviving on the base test file and killed by the new row, both `sites` mutants and the `executions++` fence control red, the `begin` `WithoutCancel` edit named by `TestProductionContextRoots`; fence lines all `true` except `onboarding_gate TestOnboardingClaim`, which is `false` by construction under the split (the reduced 157-name gate is `true`); `-count=10` and `-race -count=2` green.
+
+**Controller checks:** the executor's snapshot `cmp`-identical to the tree; hashes `onboarding_claim.go` `647f7f0a…`, `onboarding_claim_test.go` `3e08deab…`, `onboarding_transition_drift_test.go` `8ed0d1ec…`; closing-keyword scan 0 (control 1) on both commit messages and the PR body; secret scan clean (`verdict=clean`, `hits=0`, `control=ok`) on the five changed files, both messages, the PR title and body.
+- **Judge F1 reproduced** (`ctl-scratch/f1.sh`, disposable copy of `4c3f3b3e`, restore sha-identical): control `^TestOnboardingClaim$/^claim$` rc 0; mutant `onboardingRunner(ctx, tx, OperatorOwner{Nonce: runner.Nonce, Generation: 1}, a, now)` rc 0 with 0 FAIL.
+
+**Runner:**
+- `world-iter560/run-scratch/outside-s2.sh` is 559's runner re-pinned to `53c2c937` (sha256 `b2619691…`), with `probe/` copied; new legs `named-s2c6a` (the `named-s2c5` set + `TestOnboardingClaim/claim` and its eight group-A children) and `named-s2c6` (all 23 claim names, for S2c6b); `onboarding_claim.go` in `TOUCHED`; `no-onboarding-caller` bounds `ClaimOnboarding` (at most one declaration, in `onboarding_claim.go`, no other reference, injected scan-only control); `build-pair` renames and injects `ClaimOnboarding`.
+- **Base negative control** (`base-1` at `53c2c937`): `named-s2c6a-store` rc 3 with exactly the nine S2c6a names missing and `named-s2c6-store` rc 3 with exactly 23 (439 passes each); `named-s2c5` and `no-onboarding-caller` green (the injected `ClaimOnboarding` control hits 1); `build-pair` rc 3 on `ClaimOnboarding declaring files=0`. Sketch 186/186.
+- **Commit fence** at `4c3f3b3e` (`legs1`): Gc plus `verify_ail` (33 s), `broker-guard` (41), `boundary`, `build`, `ripple` and `authority`, every leg rc 0; `named-s2c6a-store` 448 passes, `race` 413; `build-pair` refuses all five injected uses by name.
+- `legs2` at `4c3f3b3e`: `verifygate` rc 0 (207 s, load ~9) and `older-reader` rc 0 (5/1 by design). The `daemon`, `cmdworldd` and `all` legs did not run this fire: S2c6a touches only `host/store`, which the fence covers whole, and CI runs the full `go test ./...`.
+
+**Judge r1 (Agent `opus`): PASS 94, 0 blocking, 6 non-blocking** (fidelity 24, gates 20, mutation 22, size 14, safety 14).
+- It ran `TestProductionGoSurface` before creating `.judge/` and kept `GOTMPDIR` outside the tree (E8(b)); every gate green.
+- It re-ran every plan-named S2c6a kill from the plan text on its named child, the E8(a) mutant both ways (survives on the base test, killed at `:184`), all seven machine-plan `sites` edits and the `begin` census kill, and 19 mutants of its own (9 killed).
+- **F1 (witness gap):** every claim fixture publishes owner `{runner, 1}`, so pinning the expected generation to 1 at the call site survives. Controller-reproduced (above). → **E10(a)**.
+- **F2:** a `now+1` readiness clock survives (each probe publishes at age 0, as the plan prescribes); `now-1` is killed. → **E10(b)**.
+- **F3:** the expiry-check and time-bind survivors are S2c6b's rows (`swept`, `expiry`/`due`, `due`, `early`).
+- **F4:** the registered line is documentation (E4(a)). **F5:** ~8 shared lines in `decode`/`hash`. **F6:** the executor's report is terse; every claim checked reproduced.
+- **E10(c):** S2c6b routes against 602 of S2c′ after its own E5(c) re-estimate.
+
+**Gate 3b:** PR #1088 CI attempt 1 read 3/4: `go race gate` red on row 265's known flake alone (`TestCommitInvocationReceiptIdentity/A_landed_uncertain_then_B_on_top`, `commit_budget_test.go:323` HeadConflict, `FAIL host/daemon 670.9 s`; the two `DATA RACE` warnings in that log are the race detector's known-positive control); S2c6a touches only `host/store`. `rerun --failed` → attempt 2 4/4 green (run 50358359155, head `18f4682d`). MERGEABLE/CLEAN; closing-keyword scan 0 (control 1) on the commit messages and the PR body; secret scan clean on the changed files, messages, title and body (`verdict=clean`, `control=ok`). Merged with `--match-head-commit 18f4682d…` → merge `0d20e496c530d50633988fa0587cd9f2bac03e7f`, whose tree equals the PR head tree (`fc42abe2`). Dev CI on the merge (run 50364699850) attempt 1 read 3/4: `go race gate` red on row 266's known flake alone (`TestFinishConfirmOnSurfaceDispatchesTheNamedDecision`, `episode_finish_surface_rig_test.go:410` "1 decisions (1 named sha256:3a626484…)", `FAIL cmd/ailang-worldd 499.0 s`; S2c6a does not touch `cmd/ailang-worldd`, and the same tree was race-green on the PR at attempt 2). `rerun --failed` → attempt 2 4/4 green. Both flakes are recorded on their rows (265 instance 10, 266 iteration-560 instance).
+
+**Ruled out:**
+- That S2c6 could route whole. E9's estimate (~330) was over the 225 line; the delivered S2c6a (193 for 8 of 23 children plus all production) bears it out.
+- That the `cancelled`/`requested` plan mutant needs a direct-SQL witness inside S2c6a. With a ready heartbeat the SQL `state = 'confirmed'` predicate also returns the conflict, so the no-heartbeat probe is the kill (`:244`, `:248`, judge-reproduced); the direct WHERE probes are S2c6b's `state`/`key`/… rows.
+- That the `hash` refusal could be coming from SQL `digest = ?`. The fixture keeps the original digest column, so with the hash check removed the claim succeeds (`:289`, judge-reproduced).
+
+**Retro:**
+- **The per-child rate held as an upper bound again.** S2c6a's test cost was ~12 lines per child including the claim helper, under E5(c)'s ~15; splitting before routing kept the run inside the cap with no controller-side commit split (contrast S2c4 at 358).
+- **A uniform fixture value hides a whole class of call-site mutants.** Every claim fixture used owner generation 1, so any edit that pins the expected generation to 1 is invisible. Same family as 559's one-direction witness: when a value flows from fixture to assertion unchanged, vary it away from the default at least once.
+- **Over-ration lanes narrowed the judge pool to one model.** Three iterations running (557 minimax, 558 minimax, 559–560 opus) the judge moved with the ration state; generator ≠ judge held each time.
+
+**Next:** row 269 **S2c′ · S2c6b** executor (re-estimate at E5(c) first, against 602 of S2c′; the 14 remaining claim children with their table mutants, plus E10(a) a non-1 owner generation claim and E10(b) an age-9 success). Runner: `world-iter560/run-scratch/outside-s2.sh` (re-pin `BASE_SHA` to the record merge; copy `run-scratch/probe/`; its `named-s2c6` leg is the S2c6b leg; keep `OLDER_SHA` at `ffb2a018`); judge directives keep `GOTMPDIR` outside the worktree (E8(b)). S2c6b is the S2c6 exit: run the U legs (`daemon`, `cmdworldd`, `all`) too.
