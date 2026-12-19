@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -310,7 +312,6 @@ func (k confirmCase) events(t *testing.T) (n [5]int) {
 
 // reconnect runs O04's dropped and doubled replies for both kinds, with the pairs run in order or raced by `mode`.
 func reconnect(t *testing.T, mode string) {
-	t.Helper()
 	for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
 		k := newConfirmCase(t, kind)
 		k.tally(t)
@@ -336,8 +337,8 @@ func reconnect(t *testing.T, mode string) {
 			t.Fatalf("%s lost request reply: %v, id %q, want the original %q", kind, err, again.ID, k.row.ID)
 		}
 		cas := k.cas()
-		confirms := both(t, mode, func(int, context.Context) (OnboardingActionRow, error) {
-			return k.w.ConfirmOnboarding(k.ctx, cas, k.raw, 1010)
+		confirms := both(t, mode, func(_ int, ctx context.Context) (OnboardingActionRow, error) {
+			return k.w.ConfirmOnboarding(ctx, cas, k.raw, 1010)
 		})
 		done := confirms[0].row
 		if confirms[0].err != nil || confirms[1].err != nil || done.State != "confirmed" || !reflect.DeepEqual(confirms[0].row, confirms[1].row) {
@@ -351,8 +352,8 @@ func reconnect(t *testing.T, mode string) {
 		want("lost confirmation reply", [5]int{1, 1, 0, 1, 0})
 		claim, o := OperatorCAS{ID: done.ID, Digest: [32]byte(done.Digest.V), Generation: done.Generation}, k.beat(t, 1011)
 		wins := 0
-		for _, s := range both(t, mode, func(int, context.Context) (OnboardingActionRow, error) {
-			return OnboardingActionRow{}, k.w.ClaimOnboarding(k.ctx, claim, o, 1011)
+		for _, s := range both(t, mode, func(_ int, ctx context.Context) (OnboardingActionRow, error) {
+			return OnboardingActionRow{}, k.w.ClaimOnboarding(ctx, claim, o, 1011)
 		}) {
 			if s.err == nil {
 				wins++
@@ -367,8 +368,8 @@ func reconnect(t *testing.T, mode string) {
 		if err := k.c.ClaimOnboarding(k.ctx, claim, o, 1011); !errors.Is(err, ErrOperatorConflict) {
 			t.Fatalf("%s lost claim reply: %v, want ErrOperatorConflict", kind, err)
 		}
-		if got, _, _ := k.stored(t, 1011); got.State != "claimed" || got.Owner.String != o.Nonce {
-			t.Fatalf("%s retried claim left %+v, want claimed by %+v", kind, got, o)
+		if got, used, _ := k.stored(t, 1011); got.State != "claimed" || got.Owner.String != o.Nonce || got.Generation != 3 || used.Int64 != 1010 {
+			t.Fatalf("%s retried claim left %+v, last use %v, want claimed by %+v at generation 3, last use 1010", kind, got, used, o)
 		}
 		want("claims", [5]int{1, 1, 1, 1, 0})
 		if again, err := k.c.ConfirmOnboarding(k.ctx, cas, k.raw, 1012); err != nil || again.State != "claimed" {
@@ -376,6 +377,15 @@ func reconnect(t *testing.T, mode string) {
 		}
 		want("reconfirm after claim", [5]int{1, 1, 1, 1, 0})
 	}
+}
+
+// readyClaim is a confirmed fixture with the tally installed, the CAS taken from the confirmed row and a heartbeat at 1011.
+func readyClaim(t *testing.T, kind string) (k confirmCase, cas OperatorCAS, o OperatorOwner) {
+	t.Helper()
+	k = newConfirmCase(t, kind)
+	k.tally(t)
+	row := k.confirm(t)
+	return k, OperatorCAS{ID: row.ID, Digest: [32]byte(row.Digest.V), Generation: row.Generation}, k.beat(t, 1011)
 }
 
 func TestOnboardingClaim(t *testing.T) {
@@ -874,6 +884,113 @@ func TestOnboardingClaim(t *testing.T) {
 				k.refuse(t, ErrOperatorConflict, k.assert(t, k.row, 3), 1011)
 				if n := k.events(t); n != [5]int{1, 1, 0, 1, 0} {
 					t.Fatalf("%s changed assertion: key uses, confirmations, claims, actions, effects = %v, want [1 1 0 1 0]", kind, n)
+				}
+			}
+		})
+		t.Run("target", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k, cas, o := readyClaim(t, kind)
+				k.claim(t, nil, cas, o, 1011)
+				same, before := onboardingDraftFixture(t, k.w, kind, 2).request, k.dump(t)
+				if _, err := k.w.RequestOnboardingDraft(k.ctx, same, 1012); !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(before, k.dump(t)) {
+					t.Fatalf("%s competing operation on a claimed target: %v, want ErrOperatorConflict and no durable change", kind, err)
+				}
+				for n, edit := range []func(*OnboardingRequest){func(r *OnboardingRequest) { r.DestinationID.Ino++ }, func(r *OnboardingRequest) { r.Target = "other.json" }} {
+					r := onboardingDraftFixture(t, k.w, kind, 3+n).request
+					edit(&r)
+					if row, err := k.w.RequestOnboardingDraft(k.ctx, r, 1012); err != nil || row.ID != r.ID || row.State != "draft" {
+						t.Fatalf("%s distinct destination %d: %+v, %v, want an admitted draft", kind, n, row, err)
+					}
+				}
+				before = k.dump(t)
+				_, err := k.w.db.ExecContext(k.ctx, `INSERT INTO onboarding_actions (id, operation_id, kind, store, dest_dev, dest_ino, basename, input, input_digest, created_at, expires_at, state, generation)
+					VALUES ('oa-dup', 'dup', ?, ?, ?, ?, ?, x'01', zeroblob(32), 1012, 1612, 'draft', 1)`,
+					kind, same.Store, strconv.FormatUint(same.DestinationID.Dev, 10), strconv.FormatUint(same.DestinationID.Ino, 10), same.Target)
+				var se *sqlite.Error
+				if !errors.As(err, &se) || se.Code() != 2067 || errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(before, k.dump(t)) {
+					t.Fatalf("%s direct duplicate of an active target: %v, want SQLite 2067 and no durable change", kind, err)
+				}
+			}
+		})
+		t.Run("cap", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k, cas, o := readyClaim(t, kind)
+				for i := 1; i <= 15; i++ {
+					putOperator(t, k.w, operatorRequest(t, k.w, 100+i, fmt.Sprintf("ep-%d", i), "start"), 1002)
+				}
+				extra := func(n int, edit func(*OnboardingRequest)) OnboardingRequest {
+					r := onboardingDraftFixture(t, k.w, kind, n).request
+					edit(&r)
+					return r
+				}
+				other := func(r *OnboardingRequest) { r.DestinationID.Ino++ }
+				before := k.dump(t)
+				if _, err := k.w.RequestOnboardingDraft(k.ctx, extra(2, other), 1012); !errors.Is(err, ErrOperatorCapacity) || !reflect.DeepEqual(before, k.dump(t)) {
+					t.Fatalf("%s request #17 at 15 V4 + 1 confirmed: %v, want ErrOperatorCapacity and no durable change", kind, err)
+				}
+				operatorCounts(t, k.w, 15, 15)
+				if row, err := k.w.RequestOnboardingDraft(k.ctx, extra(1, func(*OnboardingRequest) {}), 1012); err != nil || row.ID != k.row.ID || row.State != "confirmed" {
+					t.Fatalf("%s retry at capacity: %+v, %v, want the original confirmed row %q", kind, row, err, k.row.ID)
+				}
+				k.claim(t, nil, cas, o, 1011)
+				if _, err := k.w.RequestOnboardingDraft(k.ctx, extra(3, func(*OnboardingRequest) {}), 1012); !errors.Is(err, ErrOperatorConflict) {
+					t.Fatalf("%s claimed action's destination: %v, want ErrOperatorConflict (target retained)", kind, err)
+				}
+				if row, err := k.w.RequestOnboardingDraft(k.ctx, extra(2, other), 1012); err != nil || row.ID != extra(2, other).ID || row.State != "draft" {
+					t.Fatalf("%s request #17 after the claim: %+v, %v, want an admitted draft (slot freed)", kind, row, err)
+				}
+			}
+		})
+		t.Run("cancel-first", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k, cas, o := readyClaim(t, kind)
+				k.cancel(t, nil, cas.ID, cas.Generation, 1011)
+				k.claim(t, ErrOperatorConflict, cas, o, 1011)
+				if s, term := k.state(t); s != "cancelled" || !term.Valid || term.Int64 != 1011 {
+					t.Fatalf("%s after cancel then claim: %q terminal %v, want cancelled at 1011", kind, s, term)
+				}
+				if n := k.events(t); n != [5]int{1, 1, 0, 1, 0} {
+					t.Fatalf("%s cancel first: key uses, confirmations, claims, actions, effects = %v, want [1 1 0 1 0]", kind, n)
+				}
+			}
+		})
+		t.Run("claim-first", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k, cas, o := readyClaim(t, kind)
+				k.claim(t, nil, cas, o, 1011)
+				k.cancel(t, ErrOperatorConflict, cas.ID, cas.Generation, 1011)
+				if got, _, _ := k.stored(t, 1011); got.State != "claimed" || got.Owner.String != o.Nonce || got.TerminalAt.Valid {
+					t.Fatalf("%s after claim then cancel: %+v, want claimed by %+v, not terminal", kind, got, o)
+				}
+				if n := k.events(t); n != [5]int{1, 1, 1, 1, 0} {
+					t.Fatalf("%s claim first: key uses, confirmations, claims, actions, effects = %v, want [1 1 1 1 0]", kind, n)
+				}
+			}
+		})
+		t.Run("duel", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k, cas, o := readyClaim(t, kind)
+				out := both(t, "race", func(i int, ctx context.Context) (OnboardingActionRow, error) {
+					ctx = context.WithValue(ctx, "duel", true)
+					if i == 0 {
+						return OnboardingActionRow{}, k.w.CancelOnboarding(ctx, cas.ID, cas.Generation, 1011)
+					}
+					return OnboardingActionRow{}, k.w.ClaimOnboarding(ctx, cas, o, 1011)
+				})
+				wins, winner := 0, 0
+				for i, s := range out {
+					if s.err == nil {
+						wins, winner = wins+1, i
+					} else if !errors.Is(s.err, ErrOperatorConflict) {
+						t.Fatalf("%s duel loser %d: %v, want ErrOperatorConflict", kind, i, s.err)
+					}
+				}
+				got, _, _ := k.stored(t, 1011)
+				if wins != 1 || winner == 0 && (got.State != "cancelled" || !got.TerminalAt.Valid) || winner == 1 && (got.State != "claimed" || got.Owner.String != o.Nonce) {
+					t.Fatalf("%s duel: %d winners (last %d), durable %q owner %q terminal %v, want one winner and its status", kind, wins, winner, got.State, got.Owner.String, got.TerminalAt)
+				}
+				if n := k.events(t); n != [5]int{1, 1, winner, 1, 0} {
+					t.Fatalf("%s duel: key uses, confirmations, claims, actions, effects = %v, want [1 1 %d 1 0]", kind, n, winner)
 				}
 			}
 		})
