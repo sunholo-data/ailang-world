@@ -9,12 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
+
+const onboardingPath = "/surface/onboarding-actions"
 
 var (
 	errOnboardingKind  = errors.New("onboarding kind is profile-propose or preset-create")
@@ -109,4 +112,57 @@ func decodeOnboardingDraft(raw []byte) (onboardingDraft, error) {
 		return onboardingDraft{}, err
 	}
 	return onboardingDraft{Kind: body.Kind, OperationID: body.OperationID, Target: target, Input: input}, nil
+}
+
+type onboardingStatus struct {
+	V          int    `json:"v"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Target     string `json:"target"`
+	State      string `json:"state"`
+	Href       string `json:"href,omitempty"`
+	StatusHref string `json:"statusHref,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Now        int64  `json:"now"`
+	CreatedAt  int64  `json:"createdAt"`
+	ExpiresAt  int64  `json:"expiresAt"`
+	TerminalAt int64  `json:"terminalAt,omitempty"`
+}
+
+func onboardingStatusFor(row store.OnboardingActionRow, now int64) onboardingStatus {
+	out := onboardingStatus{V: 1, ID: row.ID, Kind: row.Kind, Target: row.Basename, State: row.State, Now: now,
+		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, TerminalAt: row.TerminalAt.Int64}
+	switch row.State {
+	case "draft", "requested", "confirmed", "claimed", "running", "succeeded", "failed", "expired", "cancelled", "uncertain":
+	default:
+		out.State, out.Reason = "unavailable", "unknown stored action state"
+		return out
+	}
+	if !verbs.ValidOperatorActionID(row.ID) || (row.Kind != approval.OnboardingProfilePropose && row.Kind != approval.OnboardingPresetCreate) {
+		out.State, out.Reason = "unavailable", "invalid stored action identity"
+		return out
+	}
+	out.Href = onboardingPath + "/" + row.ID
+	out.StatusHref = out.Href + "/status.json"
+	return out
+}
+
+func (d *Daemon) onboardingError(w http.ResponseWriter, err error) {
+	switch {
+	case isOlderStore(err):
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "Unavailable", "the credentials store predates onboarding actions")
+	case store.IsWriterAlreadyActive(err):
+		w.Header().Set("Retry-After", "1")
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "Busy", "credentials writer busy; retry")
+	case errors.Is(err, store.ErrOperatorMissing):
+		writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "no onboarding action")
+	case errors.Is(err, store.ErrOperatorCapacity):
+		writeApprovalRefusal(w, http.StatusConflict, "QueueFull", "sixteen actions are already pending")
+	case errors.Is(err, store.ErrOperatorConflict):
+		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "onboarding action changed or conflicts with existing work")
+	case errors.Is(err, store.ErrOperatorInput):
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid reviewed action")
+	default:
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "Disconnected", "onboarding actions could not be read or written; retry")
+	}
 }
