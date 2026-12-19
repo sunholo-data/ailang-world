@@ -2044,6 +2044,12 @@
       "iteration": 563,
       "plan_section": "S2c7b result, judge r1 and amendment E14 (controller, iteration 563)",
       "summary": "S2c7b landed whole, +128 test-only (0484d655): directCancel plus the ten cancel children (access matrix deadline/old/reader/begin/missing/foreign on the public path; direct-writer key/stale/early/due). S2c7 complete; S2c' exits at S2c7b at 871 of 1,000 with Gc + U. S2c8 and S2c9 open sub-sprint S2c'' (counter from 0; G and cumulative do not reset); re-estimate S2c8 before routing. Premise found false in the controller directive: a newConfirmCase fixture is requested at generation 2, not 1. Judge r1 pi minimax-m3 PASS 100, 0 blocking."
+    },
+    {
+      "id": "E15",
+      "iteration": 564,
+      "plan_section": "S2c8a result, judge r1 and amendment E15 (controller, iteration 564)",
+      "summary": "S2c8 re-estimated ~340 (> 225) and split: S2c8a landed 244 (18c30f12; JudgeOnboardingAction +52, judge_onboarding_test.go +192 with the obOpen rig and nine children profile-propose preset-create mint allowance start finish shape length consumed), accepted under the 250 hard cap. S2c8b = RecheckOnboardingAction + the 13 children parse unknown closed key counter revoked expiry recheck signer moved forged late lost, against S2c'' remaining 756; re-estimate before routing. S2c8b also: allowance signs MessageHash (world-approval/v1) over a distinct grant digest (premise found false: the controller read it as world-allowance/v1); a row-digest witness kills StoredDigest from the envelope; a confirmed-row consumed arm; the Now: row.CreatedAt survivor is the expiry row's mutant. The S2c8 file_budgets/estimated_increment are superseded. Judge r1 Agent opus PASS 84, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
