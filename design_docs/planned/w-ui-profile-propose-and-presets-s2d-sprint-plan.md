@@ -566,3 +566,23 @@ All measurements were made at `fdf35317` in a read-only worktree, with trials in
 - **V21.** `grep -rn 'onboarding-actions' --include=*.go host cmd` finds nothing at the base. The positive control, `surface/operator-actions`, is found in 13 Go files under `host` and `cmd` (`grep -rln … --include='*.go'`).
 - **V22.** Row 273 S2h is not on `origin/dev` (`git log --grep S2h`: planning and mission docs only).
 - **V23.** `jq -r '.ratchet.scope[]' design_docs/semantic-laws.json | grep -c daemon` → 0.
+
+## Judge r1 and amendment E1 (controller, iteration 569)
+
+The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at the plan commit `bcdb8ba5`; the planner was Agent `opus`. It scored the plan **PASS 82, 0 blocking** (fidelity 21, premises 16, executability 20, budget 11, safety 14). It re-ran all 20 trialled S2d1 mutants in a scratch copy of T3 and each was killed on the planned child and line (R4 at `-count=40`); with the base `onboarding_claim_test.go`, R2 and R3 survive, so the rider adds coverage. It re-measured 36 premises: 33 matched. Report: `~/.ailang/state/world-iter569/judge-scratch/REPORT-r1.md`.
+
+**Controller reproduction.**
+- **Finding 1 (cost):** the test column of **Measured cost** sums to **2,234**, not 2,034 (`160+181+178+302+173+359+224+383+274`, shell arithmetic); 2,234 ÷ 1,286 = **1.74×** planned and 2,234 ÷ 812 = **2.75×** raw. The production column (402, 1.04×) and the planned totals (1,286 and 387) re-add exactly.
+- **Finding 9 (runner):** `host/store/onboarding_claim_test.go` is already in the runner's `TOUCHED` list (`world-iter568/run-scratch/outside-s2.sh:62`; added at iteration 559, per the header comment at `:13`).
+
+**Amendment E1** (binding on S2d1–S2d6; the judge's proposed text where it gave one):
+- **(a) Cost.** Tests run **1.74×** planned, not 1.58×. At stress, S2d ≈ **920** and S2d′ ≈ **457** (≈1,377 in all), so the S2d/S2d′ split stands under each 1,000 cap with a thinner margin. **S2d3 (≈262) and S2d6 (≈257) exceed the 250 hard cap at stress**: the controller re-estimates each with 1.74× before routing, and their pre-declared a/b split points are the expected route, not a contingency.
+- **(b) S2d4 F2.** The planned `path` child asserts status and class only, so removing the clean-path check survives (judge-reproduced on the T2 sketch: `/surface/./onboarding-actions`, a trailing slash and `/../` still return 400 JSON). The child also asserts the reason text, or adds a `GET …/<valid id>/./status.json` case that the mutant turns into 404.
+- **(c) S2d4 F5.** The `family` child must use an **existing** row id (or POST), since an unknown id returns 404 with or without the mutant.
+- **(d) S2d5 G6.** "A two-line swap" is void: `enabled` depends on the decoded kind, so it cannot move above `readOperatorPOST` that way. The executor writes the concrete reorder and reports its kill line on `order`.
+- **(e) S2d6 D1.** `html/template` → `text/template` does not compile (`template.CSS(...)`), so it is a compile error, not a kill. Replace it with a mutant that compiles and removes escaping on one rendered field (e.g. the reviewed path or reason passed as `template.HTML`), killed on `card`.
+- **(f) S2d1 R2, R3.** The plan text ("also runs UPDATE …") rolls back with the transaction and survives as worded. The binding mutants are the planner's executed ones in `world-iter569/plan-scratch/tools/s2d1p-mutants.json` (with `tx.Commit()` and the approvers UPDATE).
+- **(g) `humanMu`.** Add one mutant: remove `d.humanMu.Lock()`/`Unlock()` in the POST handler; S2d4's concurrent `retry` child under `-race` must kill it, and the executor reports the line. This supersedes "`humanMu` is not mutated" above.
+- **(h) Runner.** The `v4-daemon` leg gets a negative control when the controller wires it (a deliberately absent test name makes the leg rc ≠ 0). "Premises found false" (6) and runner edit 2 are void: no `TOUCHED` change is needed for the claim test.
+- **(i) Cites.** `context_roots_test.go:NNN` means `host/store/context_roots_test.go`.
+- **(j) Design concretions.** `onboardingDirs` (nil in production), the `503 OnboardingDisabled` refusal and the `d.onboardingRoutes` wrapper are plan decisions under design §6 ("kinds stay disabled in production until S3/S5") and the S2 plan's "S2d decides and records which". They add no route, flag, schema or CLI surface beyond the design's, and S3/S5 fill or remove them; they are not design changes. O02's innerHTML mutant stays with S3/S5, as disclosed; D1–D3 (with E1(e)) cover escaping here.

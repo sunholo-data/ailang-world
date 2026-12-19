@@ -752,8 +752,21 @@
     "rider file host/store/onboarding_claim_test.go is not in runner TOUCHED (:55–59)"
   ],
   "design_questions": [],
-  "controller_amendments": [],
-  "judge_r1": null,
+  "controller_amendments": [
+    {
+      "id": "E1",
+      "iteration": 569,
+      "plan_section": "Judge r1 and amendment E1 (controller, iteration 569)",
+      "summary": "Judge sonnet r1 PASS 82, 0 blocking. (a) tests 2,234 not 2,034 -> 1.74x; stress S2d ~920, S2d-prime ~457; S2d3 ~262 and S2d6 ~257 take their pre-declared a/b splits after re-estimate. (b) S2d4 F2 path child asserts reason text or a ./status.json 404 case. (c) S2d4 F5 uses an existing row id. (d) S2d5 G6 concrete reorder by executor. (e) S2d6 D1 replaced by a compiling escaping mutant (template.HTML). (f) S2d1 R2/R3 binding form = plan-scratch/tools/s2d1p-mutants.json. (g) add humanMu removal mutant, killed by S2d4 retry under -race. (h) v4-daemon leg negative control; TOUCHED edit void. (i) host/store/context_roots_test.go. (j) onboardingDirs, 503 OnboardingDisabled, onboardingRoutes are plan decisions under design s6."
+    }
+  ],
+  "judge_r1": {
+    "verdict": "PASS",
+    "score": 82,
+    "blocking": 0,
+    "model": "sonnet",
+    "report": "~/.ailang/state/world-iter569/judge-scratch/REPORT-r1.md"
+  },
   "outcome": "planned",
   "outcome_reason": "S2d1 trialled at 176 (20/20 mutants killed); S2d/S2d′ split declared",
   "shared_seam": "host/store onboarding seams (RequestOnboardingDraft, ReadOnboardingAction) called only from host/daemon/surface_onboarding_actions.go"
