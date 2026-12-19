@@ -586,3 +586,26 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(h) Runner.** The `v4-daemon` leg gets a negative control when the controller wires it (a deliberately absent test name makes the leg rc ≠ 0). "Premises found false" (6) and runner edit 2 are void: no `TOUCHED` change is needed for the claim test.
 - **(i) Cites.** `context_roots_test.go:NNN` means `host/store/context_roots_test.go`.
 - **(j) Design concretions.** `onboardingDirs` (nil in production), the `503 OnboardingDisabled` refusal and the `d.onboardingRoutes` wrapper are plan decisions under design §6 ("kinds stay disabled in production until S3/S5") and the S2 plan's "S2d decides and records which". They add no route, flag, schema or CLI surface beyond the design's, and S3/S5 fill or remove them; they are not design changes. O02's innerHTML mutant stays with S3/S5, as disclosed; D1–D3 (with E1(e)) cover escaping here.
+
+## S2d1 result, judge r1 and amendment E2 (controller, iteration 570)
+
+**Base.** `b0592789` (this plan's merge `096b2d21` plus the iteration-569 record). Between `fdf35317` and it, only attended #1107 touched Go (`host/daemon/surface_app_agentq.go`, `surface_app_runs.go` and its test): no file in S2d1's scope, and no context root, exec site or route.
+
+**Delivered in one run** (OpenAI `codex gpt-6.2-sol` through the codex lane recipe, 561 s, `workspace-write` sandbox), commit `8bad74e6`: **182** own changed lines (`surface_onboarding_actions.go` +76, `surface_onboarding_actions_test.go` +95, `onboarding_claim_test.go` +9 −2) against 200 planned. S2d stands at **182 of 1,000**.
+- The production file and the rider are byte-identical to the planner's trial (`plan-scratch/T3` `da822fd`); the executor said so. The test file adds six lines to `profile-propose` (a second project, `2nd-app` at `/rig/other`) and widens `json`, `kind` and `input` with a nested case alias, a short kind alias and a digit-leading invalid project.
+- Executor evidence (then checked): the fence under G with **10** names, every line `true`; every JSON mutant killed on its own child line except the JSON's M4 form, which does not compile (it removes the only `verbs` use) and earns nothing. The plan-table M4 (`… && false`) is killed on `input` :92. C1 is killed at `host/store/context_roots_test.go:207` with Background 70 → 71. R1 :900 (the new `errors.As` line, SQLite 2067), R2 `cap` :944, R3 `sequential` and `race` :380, R4 `duel` :997 (1 of 40). On the base claim test R2, R3 (both modes) and R4 survive (R4 0 of 40). Four own mutants killed.
+
+**Runner** (`world-iter570/run-scratch/outside-s2.sh`, sha256 `998b468c…41c41`, 1,010 lines): re-pinned to `b0592789`; `named-s2d1` = `named-s2c9` plus `gate named-s2d1-daemon 900 ./host/daemon TestOnboardingRequest` with the four children; `v4-daemon` = the V19 23-test set; `v4-daemon-negctl` = the same plus one absent name (E1(h)).
+- **Base negative control** (`base-1` at `b0592789`): `named-s2d1-daemon` rc 3 with exactly the five new names missing; store 490, authority 38, preview, sketch (186/186) and approval green; `v4-daemon` rc 0 (68 PASS lines); `v4-daemon-negctl` rc 3 naming only the absent name.
+- **Executor fence, controller re-run outside the sandbox** at `8bad74e6`: every line rc 0 (gofmt, vet, linux vet, compile, seven `onboarding_gate`s `true`, both race legs). At the base only gofmt (absent files) and `TestOnboardingRequest` (`false`) were red.
+- **Commit fence** (`named-s2d1` + Gc + `v4-daemon`) at `8bad74e6`: all 21 legs rc 0 (`named-s2d1-daemon` 5 PASS, `race` 478, `no-onboarding-caller`, `build-pair`, `no-exec-site`, `no-mint-judge` green).
+
+**Judge r1** (Agent `sonnet`, slot `judge-1` at `8bad74e6`, ended clean; mutation in `world-iter570/judge-scratch/`): **PASS 93, 0 blocking**, 3 non-blocking (fidelity 24/25, non-vacuity 29/30, test quality 19/20, scope 15/15, safety 6/10). It re-ran the fence (rc 0), all 19 JSON mutants and the plan-table M4 and C1 (all killed on their own child lines as above), the rider mutants at HEAD and on the base claim test (R2, R3, R4 survive the base; R1 is killed at :896 on the base too, F1 sharpens its diagnostic), and 12 diff-anchored mutants of its own (11 killed; the empty-checkout `IsAbs` bypass survives as equivalent, since `path.Clean("")` is `"."`).
+- **F1.** `EpisodeIDPattern`'s 64-character bound (`{0,63}`, `host/verbs/operator.go:48`) has no 64/65-character case. The bound is in `verbs`, not this diff. → **E2(b)**.
+- **F2.** On the NUL path `decodeOnboardingDraft` returns a populated draft with the error (`surface_onboarding_actions.go:75`); no test asserts a zero draft on error. Safe while every caller checks `err`, which S2d3's handler does by plan decision 7 step 2. Controller-confirmed by reading `:75`. → **E2(a)**.
+- **F3.** The empty-checkout survivor is equivalent. No change.
+
+**Amendment E2** (binding on S2d2):
+- **(a)** `decodeOnboardingDraft` returns the zero `onboardingDraft` with every error, and `obRefused` asserts the zero draft, so a refused body can never hand a caller a target or input.
+- **(b)** `input` gains a 64-character project (admitted) and a 65-character project (refused).
+- Both fit S2d2's budget (re-estimate before routing as E1(a) requires).
