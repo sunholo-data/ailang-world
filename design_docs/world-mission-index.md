@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 564 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c″ · S2c8a LANDED (PR #1096): `JudgeOnboardingAction`, the read-only onboarding confirmation ... |
 | 563 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c7b LANDED (PR #1094): the ten remaining `TestOnboardingClaim/cancel` children (the ac... |
 | 562 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c7a LANDED (PR #1092): `CancelOnboarding` on one transaction (the plan's literal UPDAT... |
 | 561 | 2026-12-18 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c′ · S2c6b LANDED (PR #1090): the fourteen remaining `TestOnboardingClaim/claim` children and... |

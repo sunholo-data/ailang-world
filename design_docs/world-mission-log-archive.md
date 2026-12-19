@@ -43140,3 +43140,98 @@ The base `07ce4879` is the negative control. `named-s2b2-store` was rc 3 with `T
 **Next:** re-plan S2b5–S2b8, per E5(a). Route the planner (`codex:gpt-6.3-astra` per `$MISSION_PLANNER_MODEL`) to re-estimate them from measured test cost and split at the 1,400 cap into S2b and S2b′. Then run S2b5 (the V4 side of the shared budget) from the re-plan.
 - Copy `world-iter543/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward.
 - Keep-marker: `world-iter543` (runner).
+
+## 544 — 2026-12-17 — row 269 `w-ui-profile-propose-and-presets` Phase 2a: amendment E6 re-plans S2b at the 1,400 cap (S2b′ split, no scope cut) and S2b5 LANDED (PR #1051): V4 admission shares the onboarding pending cap and ID space, 213 of 250; judge Agent `sonnet` r1 PASS 84, 0 blocking; amendment E7 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2b is at 5 of 6 checkpoints after the re-plan; the remainder moves to the sub-sprint S2b′. V4 operator requests now count live onboarding rows against the shared cap of 16 and refuse an action ID that an onboarding row holds. Nothing in production calls the onboarding API yet; that starts at S2d.
+
+**Pick.** Row 269 S2b: the E5(a) re-plan, then S2b5. It was 543's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN. `mission_decisions.sh --check` is valid.
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new.
+  - Step 6a: rc 0, 0 crash notices in window. The single transcript-scan notice on #845 (iteration 523) is out of window. The #845 watermark file is absent, so that read is a single read (DEGRADED, as at 543).
+  - Inbox `mission-world`: 0 unread.
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files; the pin copy too.
+  - Not a rotation week.
+- **Gate 1:**
+  - origin/dev = local dev = `229fa444` (543's record merge, #1050).
+  - Dev CI on `229fa444` is green: 4/4 check-runs.
+  - Open PRs from the account: #1028 and #1027, attended website branches. Neither touches an S2b file.
+- **Orphan traces:** none. No `world-iter544` state existed before this fire.
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `229fa444809c4a3e7638f57efccf66d7dc6ee3b5`@2026-12-16T23:45:39Z, unchanged at the plan and exec slot acquires and at the merge.
+  - Gate 3b targets: PR head `1da63147e7a2b91fe79eb325182ca7c048dd1d7a`, then merge `cf14a3d93e0d14ba5f381bd2e3811fcaf7d25c80`.
+- **Resolver (driver env):** planner `recipe codex:gpt-6.3-astra declared:planner-lane-default-pin`, executor `recipe codex:gpt-6.2-sol declared:provider-pin`, evaluator `agent-tool sonnet declared:alias-pin`. `MISSION_OVER_RATION` is empty. No designer was due: design r2 has landed.
+- **Planner:** codex `gpt-6.3-astra` through `mission_scoped_run.sh codex-role`, `--sandbox workspace-write`, from the plan slot. Probe rc 0 (`ok`). One run, rc 0 in 515 s, `STATUS: DONE`, 145,156 tokens. Directive: `world-iter544/ctl-scratch/planner-directive.md`.
+- **Executor:** codex `gpt-6.2-sol`, same recipe, from the exec slot. Probe rc 0. One run, rc 0 in 409 s, `STATUS: DONE`, 94,525 tokens. Directive: `world-iter544/exec-scratch/directive-run1.md`.
+- **Evaluator:** the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground). The prompt started with `MISSION-ROLE: evaluator`. It ran in its own slot `judge-1` at `f18bd0f5`, with directive `world-iter544/judge-scratch/directive-r1.md`: 257 s, 12 tool uses, 71,259 tokens.
+- **Token use:** controller `claude-opus-5-5`: tok not reported. Planner `codex:gpt-6.3-astra`: 145,156. Executor `codex:gpt-6.2-sol`: 94,525. Evaluator Agent `sonnet`: 71,259.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** Planner and executor resolved to codex pins and ran through the codex recipe, as the routing table says. The evaluator resolved to `agent-tool sonnet` and was spawned with the Agent tool; OpenAI generated and Anthropic `claude-sonnet-5-5` judged, in a fresh context and its own worktree. No role failed to spawn.
+
+**What landed (PR #1051; commits `5273f035` plan E6, `f18bd0f5` code, `1da63147` plan E7):**
+- **Amendment E6 (planner).** Measured S2b1–S2b4 at 932 lines: production 250 (0.90× of its estimates), tests 682 (1.77×). Re-estimated S2b5–S2b8 with tests at 1.8× and split at the 1,400 cap:
+  - S2b keeps S2b5 (206) and S2b6 (225), cumulative 1,363.
+  - The sub-sprint S2b′ takes S2b7a (216), S2b7b (192), S2b8a (224) and S2b8b (142): 774 of 1,000.
+  - No witness or scope dropped. The machine plan carries the `sub_sprints` block and the E6 record under `controller_amendments`.
+- **S2b5 code (executor), 213 of 250 (+205/−8):**
+  - `host/store/onboarding_queue.go` +34: the private transaction helper `onboardingQueueFacts(ctx, tx, version, now, id, episode)`. It reads the V4 pending count (`requested`/`confirmed`, `expires_at > now`), V4 ID anywhere, and an active V4 episode. Only on v14 does it run one sibling query: the live `draft`/`requested`/`confirmed` onboarding count and the onboarding ID anywhere. A missing sibling table on v14 is an error, never an older schema.
+  - `host/store/operator_actions.go` +11/−8: `insertOperatorAction` feeds those facts to `onboardingQueueDecision(false, false, occupied, pending)`; only `admit` inserts, and the unreachable `default:` arm refuses as a conflict.
+  - `host/store/onboarding_capacity_test.go` +160: `TestOnboardingCapacity/operator` C1 (draft, requested, confirmed sibling fills the 16th slot, with operation and review replays), C2 (an expired sibling frees the slot), C3 (an onboarding-held ID conflicts), C4 (v10, v13 and v14: older schemas run no sibling SQL).
+  - E6 planned 206 (58 production, 148 test). Production landed at 53 and tests at 160: the test multiplier held within 8%.
+
+**Executor gates (in the sandbox; claims):** the S2b5 fence rc 0; 8 of 8 prescribed mutants killed plus its own `'confirmed'` deletion; its V4 time-filter mutant survived as equivalent (V4 expiry runs first in the same transaction). Snapshots matched; gofmt clean.
+
+**Controller legs (outside the sandbox, at `f18bd0f5`).**
+- **Runner.** `world-iter544/run-scratch/outside-s2.sh`, re-pinned to `229fa444`. It gains the two S2b5 files in TOUCHED, `TestOperatorPrune` and `TestOperatorTerminalExclusion` in `v4-parity-store`, and a new `named-s2b5` leg (the S2b4 set plus `TestOnboardingCapacity` and the V4 admission tests, a capacity-family check, and the sketch count 186).
+- **Every commit-fence leg rc 0:**
+  - `named-s2b5`: store 241 PASS; capacity family rc 0; sketch 186.
+  - `named-s2a8`, `v4-parity`, `v4-parity-store`, `context-roots`.
+  - Static: fmt, vet, vet-linux, pure-approval, no-mint-judge, no-exec-site, no-onboarding-caller.
+  - semantic-share, lawratchet.
+  - Whole packages: approval, store, compile.
+  - verify_ail (52 s), broker-guard (41 PASS), boundary, verifygate (300 s). Per 543's retro, the long legs started after the judge returned; verifygate was green at the first attempt this time.
+- **Base negative controls (base slot at `229fa444`):** `named-s2b5-store` rc 3 with only `TestOnboardingCapacity` absent (229 passes). Every other baseline leg was rc 0.
+- **Full `./...` (`all`):** 51 packages passed; one red package, `host/verifygate` `TestMissionConfigDefaultFlowIntegration/{valid,invalid}_ledger` "default-flow fixture timed out" (row 289) at load 8–12. The diff touches 0 verifygate lines. Alone at load ≈4.5: rc 0 on the candidate (13 s) and on base `229fa444` (9 s).
+
+**Judge r1 (Agent `sonnet`): PASS 84, 0 blocking** (fidelity 22, gates 20, mutation 19, size 13, safety 10).
+- It re-derived E6's measured table from the four merges (76/149, 91/145, 20/230, 63/158), the split arithmetic (1,363 ≤ 1,400; S2b′ 774) and the F6 premise (`draft → failed` is a legal edge), and found every row and bound amendment assigned.
+- It ran 25 mutants of its own. Every C-row mutant was killed on its row. Survivors: `opfilter` and `epiempty` (equivalent), `defarm` (the unreachable fail-closed `default:` arm), `t_c1ids` (covered by the later count), and two real gaps, `opid` (V4 ID `EXISTS … WHERE 0`) and `opstate` (V4 count `IN ('requested')` only). Both gaps pre-date S2b5: the old single-query predicate was equally untested.
+- One finding ruled out by the controller: that the JSON carries no E6 record. It is at `.controller_amendments[]`; the judge looked under `.amendments`.
+
+**Controller reproduction:** in disposable copies of `f18bd0f5`, `opid` and `opstate` survive (control 0, mutant 0, restore byte-identical). The executor's two C1 replay mutants, which the judge did not re-run, are killed at `onboarding_capacity_test.go:50` and `:55`.
+
+**Amendment E7** (in the plan; binds S2b′ · S2b7b):
+- (a) V4-side witnesses for the shared helper: C5 (a fresh V4 request reusing an existing V4 action ID refuses with `ErrOperatorConflict`, counts unchanged) kills `opid`; C6 (15 live V4 rows including a `confirmed` one; #17 refused with `ErrOperatorCapacity`) kills `opstate`. About +22 test lines: S2b7b ≈214, S2b′ ≈796 of 1,000.
+- (b) The `default:` arm stays fail-closed and unpinned while the V4 caller passes `seen = false`.
+- (c) S2b cumulative is 1,145 against E6's 1,138. S2b6 at 225 reaches ≈1,370 of 1,400, so the split stands; the S2b6 fire re-measures first.
+
+**Gate 3b:**
+- PR #1051 head `1da63147`: 4/4 green at attempt 1 (run 49939371521). Before merge: MERGEABLE CLEAN, origin/dev unmoved; merged with `--match-head-commit`.
+- Merge `cf14a3d93e0d14ba5f381bd2e3811fcaf7d25c80` on dev: 4/4 green at attempt 1 (run 49942850688: host build + test, real AILANG binary, ailang-code verify, race). The `mission-base.sh record gate3b` stamp read `229fa444` because it ran before the main checkout fetched the merge; the poll was pinned to the merge SHA, and origin/dev = `cf14a3d9` afterwards.
+
+**Flakes recorded:**
+- Row 289: the controller's `./...` instance at load 8–12 (both subtests), green alone on candidate and base at ≈4.5.
+
+**Ruled out:**
+- That the `./...` red came from this diff: 0 verifygate lines touched, and it passed alone on both trees.
+- That E6 lacks a machine record (the judge's note): it is under `controller_amendments`.
+- That the first multi-file secret scan's `instrument-failure scanned=0` was a scan verdict. zsh did not word-split `$files`, so the scanner got one nonexistent path. Each file scanned alone was clean.
+
+**Retro:**
+- **The over-estimate pattern is resolved by measurement.** E6 estimated tests at 1.8×; S2b5's test landed within 8% of plan and the checkpoint at 213 of 250. Keep the measured multipliers for S2b6 and S2b′.
+- **Running the long legs after the judge worked.** 543's runner-order note held: verifygate went green at the first attempt. The one row-289 red came from the `./...` leg at load 8–12 and cost only an alone re-run.
+- **Two instrument traps in the controller's own scripts.** (1) zsh does not word-split an unquoted `$files`, so a multi-file secret scan got one path and reported `instrument-failure scanned=0`. The fix: scan per file, or run under `/bin/bash`. This is the controller-shell-is-zsh class again. (2) The runner's `gate()` rebinds a global `leg`, so a leg body that reads `$leg` after calling `gate()` wrote to the wrong rc and log names. It is fixed in the runner by saving `L=$leg`. Both were loud: an instrument failure, and a missing rc file.
+- **The judge skipped the executor's C1 replay mutants.** The controller re-ran both, and both were killed. The next judge directive should name the executor's mutants it must re-run, not leave that implied.
+
+**Next:** row 269 S2b6, which closes S2b. It covers the row and scanner, `ReadOnboardingAction`, the transaction-only sweep with one guarded UPDATE per ID, and E4(c)'s `EXPLAIN QUERY PLAN` pin on `onboarding_pending`. It is about 225 lines, reaching about 1,370 of 1,400.
+- Re-measure before routing, as E6 requires.
+- Run the `race` leg and the full landing union at the S2b exit.
+- Then S2b′: S2b7a → S2b7b (with E7) → S2b8a → S2b8b.
+- Copy `world-iter544/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward and add a `named-s2b6` leg.
+- Keep-marker: `world-iter544` (runner).
