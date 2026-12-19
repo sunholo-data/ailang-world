@@ -1,11 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -266,6 +268,114 @@ func (k confirmCase) action(t *testing.T, id string) OnboardingActionRow {
 		t.Fatal(err)
 	}
 	return row
+}
+
+// reconnectSlot is one competitor's own result, read only after raceTwo joins.
+type reconnectSlot struct {
+	row OnboardingActionRow
+	err error
+}
+
+// both runs call(i, ctx) twice through raceTwo, each competitor with its own deadline and its own slot.
+func both(t *testing.T, mode string, call func(i int, ctx context.Context) (OnboardingActionRow, error)) (out [2]reconnectSlot) {
+	t.Helper()
+	ctx := [2]context.Context{testCtx(t), testCtx(t)}
+	raceTwo(mode, func() { out[0].row, out[0].err = call(0, ctx[0]) }, func() { out[1].row, out[1].err = call(1, ctx[1]) })
+	return out
+}
+
+// tally installs AFTER UPDATE triggers in this fixture's disposable store only: mark-mac counter updates, transitions to
+// confirmed and to claimed each append one s2c9 row to package_reservations (a reopened store admits no extra table).
+func (k confirmCase) tally(t *testing.T) {
+	t.Helper()
+	log := func(what string) string {
+		return `BEGIN INSERT INTO package_reservations VALUES ('s2c9', '` + what + `:' || (SELECT count(*) FROM package_reservations), '', '', '', ''); END`
+	}
+	k.exec(t, `CREATE TRIGGER test_s2c9_key AFTER UPDATE OF sign_count ON webauthn_credentials WHEN NEW.name = 'mark-mac' `+log("key"),
+		`CREATE TRIGGER test_s2c9_confirmed AFTER UPDATE OF state ON onboarding_actions WHEN NEW.state = 'confirmed' AND OLD.state <> 'confirmed' `+log("confirmed"),
+		`CREATE TRIGGER test_s2c9_claimed AFTER UPDATE OF state ON onboarding_actions WHEN NEW.state = 'claimed' AND OLD.state <> 'claimed' `+log("claimed"))
+}
+
+// events reads the trigger counts (mark-mac key uses, confirmations, claims) and the action and effect row counts.
+func (k confirmCase) events(t *testing.T) (n [5]int) {
+	t.Helper()
+	log := `SELECT count(*) FROM package_reservations WHERE episode_id = 's2c9' AND scope LIKE '`
+	for i, q := range []string{log + `key:%'`, log + `confirmed:%'`, log + `claimed:%'`, `SELECT count(*) FROM onboarding_actions`, `SELECT count(*) FROM onboarding_effects`} {
+		if err := k.w.db.QueryRowContext(k.ctx, q).Scan(&n[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return n
+}
+
+// reconnect runs O04's dropped and doubled replies for both kinds, with the pairs run in order or raced by `mode`.
+func reconnect(t *testing.T, mode string) {
+	t.Helper()
+	for _, kind := range []string{approval.OnboardingProfilePropose, approval.OnboardingPresetCreate} {
+		k := newConfirmCase(t, kind)
+		k.tally(t)
+		want := func(step string, n [5]int) {
+			t.Helper()
+			if got := k.events(t); got != n {
+				t.Fatalf("%s %s: key uses, confirmations, claims, actions, effects = %v, want %v", kind, step, got, n)
+			}
+		}
+		f := onboardingDraftFixture(t, k.w, kind, 1)
+		retry := func(i int, ctx context.Context) (OnboardingActionRow, error) {
+			r := f.request
+			r.ID = "oa-" + strings.Repeat(string(rune('a'+i)), 32)
+			return k.w.RequestOnboardingDraft(ctx, r, 1002)
+		}
+		for _, s := range both(t, mode, retry) {
+			if s.err != nil || s.row.ID != k.row.ID {
+				t.Fatalf("%s request: %v, id %q, want the original %q", kind, s.err, s.row.ID, k.row.ID)
+			}
+		}
+		k.reopen(t)
+		if again, err := retry(2, k.ctx); err != nil || again.ID != k.row.ID {
+			t.Fatalf("%s lost request reply: %v, id %q, want the original %q", kind, err, again.ID, k.row.ID)
+		}
+		cas := k.cas()
+		confirms := both(t, mode, func(int, context.Context) (OnboardingActionRow, error) {
+			return k.w.ConfirmOnboarding(k.ctx, cas, k.raw, 1010)
+		})
+		done := confirms[0].row
+		if confirms[0].err != nil || confirms[1].err != nil || done.State != "confirmed" || !reflect.DeepEqual(confirms[0].row, confirms[1].row) {
+			t.Fatalf("%s double confirm: %+v, want one confirmed row twice", kind, confirms)
+		}
+		want("double confirm", [5]int{1, 1, 0, 1, 0})
+		k.reopen(t)
+		if again, err := k.c.ConfirmOnboarding(k.ctx, cas, k.raw, 1010); err != nil || !reflect.DeepEqual(again, done) {
+			t.Fatalf("%s lost confirmation reply: %+v, %v, want %+v", kind, again, err, done)
+		}
+		want("lost confirmation reply", [5]int{1, 1, 0, 1, 0})
+		claim, o := OperatorCAS{ID: done.ID, Digest: [32]byte(done.Digest.V), Generation: done.Generation}, k.beat(t, 1011)
+		wins := 0
+		for _, s := range both(t, mode, func(int, context.Context) (OnboardingActionRow, error) {
+			return OnboardingActionRow{}, k.w.ClaimOnboarding(k.ctx, claim, o, 1011)
+		}) {
+			if s.err == nil {
+				wins++
+			} else if !errors.Is(s.err, ErrOperatorConflict) {
+				t.Fatalf("%s claim loser: %v, want ErrOperatorConflict", kind, s.err)
+			}
+		}
+		if wins != 1 {
+			t.Fatalf("%s claims: %d winners, want exactly 1", kind, wins)
+		}
+		k.reopen(t)
+		if err := k.c.ClaimOnboarding(k.ctx, claim, o, 1011); !errors.Is(err, ErrOperatorConflict) {
+			t.Fatalf("%s lost claim reply: %v, want ErrOperatorConflict", kind, err)
+		}
+		if got, _, _ := k.stored(t, 1011); got.State != "claimed" || got.Owner.String != o.Nonce {
+			t.Fatalf("%s retried claim left %+v, want claimed by %+v", kind, got, o)
+		}
+		want("claims", [5]int{1, 1, 1, 1, 0})
+		if again, err := k.c.ConfirmOnboarding(k.ctx, cas, k.raw, 1012); err != nil || again.State != "claimed" {
+			t.Fatalf("%s reconfirm after claim: %+v, %v, want the claimed row", kind, again, err)
+		}
+		want("reconfirm after claim", [5]int{1, 1, 1, 1, 0})
+	}
 }
 
 func TestOnboardingClaim(t *testing.T) {
@@ -745,6 +855,27 @@ func TestOnboardingClaim(t *testing.T) {
 			k.directCancel(t, k.row.ID, 2, 1599, true)
 			k.cancel(t, ErrOperatorConflict, k.row.ID, 2, 1600)
 			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+	})
+	t.Run("reconnect", func(t *testing.T) {
+		t.Run("sequential", func(t *testing.T) { reconnect(t, "sequential") })
+		t.Run("race", func(t *testing.T) { reconnect(t, "race") })
+		t.Run("changed", func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				k := newConfirmCase(t, kind)
+				k.tally(t)
+				r, before := onboardingDraftFixture(t, k.w, kind, 1).request, k.dump(t)
+				r.Input = bytes.Clone(r.Input)
+				r.Input[0] ^= 1
+				if _, err := k.w.RequestOnboardingDraft(k.ctx, r, 1002); !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(before, k.dump(t)) {
+					t.Fatalf("%s altered request: %v, want ErrOperatorConflict and no durable change", kind, err)
+				}
+				k.confirm(t)
+				k.refuse(t, ErrOperatorConflict, k.assert(t, k.row, 3), 1011)
+				if n := k.events(t); n != [5]int{1, 1, 0, 1, 0} {
+					t.Fatalf("%s changed assertion: key uses, confirmations, claims, actions, effects = %v, want [1 1 0 1 0]", kind, n)
+				}
+			}
 		})
 	})
 }

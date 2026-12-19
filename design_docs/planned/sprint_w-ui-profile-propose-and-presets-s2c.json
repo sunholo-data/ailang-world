@@ -2062,6 +2062,12 @@
       "iteration": 566,
       "plan_section": "S2c8b2 result, judge r1 and amendment E17 (controller, iteration 566)",
       "summary": "S2c8b2 re-estimated ~110 and routed whole: landed 119 lines (ec5f4e5a; RecheckOnboardingAction +28 -1 in judge_onboarding.go, judge_onboarding_test.go +89 -1: obConfirmed/obRecheck/obProved and the six children recheck signer moved forged late lost; E16(c) key requires approval.ErrCOSEKey). S2c8 complete; S2c'' at 464 of 1,000. E17(b): S2c9 adds a recheck parse arm (SSHSIG, typed, empty -> JudgeStepParse, ErrPasskeyResponse) killing the surviving return nil, nil (judge F1, controller-reproduced). E17(c): obConfirmed reads the stored Assertion column (F2). E17(d): S2c9 routes against remaining 536; re-estimate (race rows ~2x) and re-split over 225. Judge r1 Agent opus PASS 97, 0 blocking."
+    },
+    {
+      "id": "E18",
+      "iteration": 567,
+      "plan_section": "S2c9a result, judge r1 and amendment E18 (controller, iteration 567)",
+      "summary": "S2c9 re-estimated ~240 (> 225) and split at whole table rows: S2c9a = sequential, race, changed + E17(b)-(c), landed 143 test-only lines (d542b37b; onboarding_claim_test.go +131 -0: reconnectSlot, both, tally, events, reconnect and TestOnboardingClaim/reconnect/{sequential,race,changed}; judge_onboarding_test.go +10 -2: recheck parse arm in parse, obConfirmed reads the stored Assertion column). S2c'' at 607 of 1,000. S2c9b = target, cap, cancel-first, claim-first, duel; S2c'' exit with Gc + U; routes against remaining 393, re-estimate (race rows ~2x) and re-split over 225. E18(c) drop t.Helper() from reconnect (judge F1); E18(d) per-competitor contexts for confirm and claim in both (F2); E18(e) retried-claim read requires generation 3 and last_used_at 1010 (F5, O9 controller-reproduced). Judge r1 Agent opus PASS 95, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,

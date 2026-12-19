@@ -219,6 +219,8 @@ func TestOnboardingJudge(t *testing.T) {
 		for name, raw := range map[string][]byte{"ssh": jgSigner.Sign(approval.Namespace, []byte("m")), "typed": []byte("y\n"), "empty": nil} {
 			s, err := obJudge(t, r, r.row, raw)
 			obRefused(t, name, s, err, JudgeStepParse, approval.ErrPasskeyResponse)
+			s, err = obRecheck(t, r, r.action, raw, 1020, "webauthn:mark-mac", 1)
+			obRefused(t, name+" recheck", s, err, JudgeStepParse, approval.ErrPasskeyResponse)
 		}
 	})
 	t.Run("unknown", func(t *testing.T) {
@@ -310,7 +312,7 @@ func TestOnboardingJudge(t *testing.T) {
 }
 
 // obConfirmed is a profile-propose rig confirmed on the writer at 1010 by jgPasskey at count 2, then each
-// pre; raw is the confirming assertion, the recorded one.
+// pre; raw is the row's stored assertion column, read on the read-only handle.
 func obConfirmed(t *testing.T, raw *[]byte, pre ...func(string, *store.Credentials, store.OnboardingActionRow)) obRig {
 	t.Helper()
 	confirm := func(_ string, w *store.Credentials, frozen store.OnboardingActionRow) {
@@ -320,7 +322,13 @@ func obConfirmed(t *testing.T, raw *[]byte, pre ...func(string, *store.Credentia
 			t.Fatalf("setup: confirm: %v", err)
 		}
 	}
-	return obOpen(t, approval.OnboardingProfilePropose, false, append([]func(string, *store.Credentials, store.OnboardingActionRow){confirm}, pre...)...)
+	r := obOpen(t, approval.OnboardingProfilePropose, false, append([]func(string, *store.Credentials, store.OnboardingActionRow){confirm}, pre...)...)
+	stored, err := r.ro.ReadOnboardingAction(boundedTestContext(t), r.row.ID, 1010)
+	if err != nil || !stored.Assertion.Valid {
+		t.Fatalf("setup: stored assertion: %+v, %v", stored, err)
+	}
+	*raw = stored.Assertion.V
+	return r
 }
 
 // obRecheck rechecks raw as by at now against a, the row's challenge and expiry, and requires the counter
