@@ -764,6 +764,12 @@
       "iteration": 570,
       "plan_section": "## S2d1 result, judge r1 and amendment E2 (controller, iteration 570)",
       "summary": "S2d1 landed at 182 (commit 8bad74e6; codex gpt-6.2-sol; judge Agent sonnet r1 PASS 93, 0 blocking). Binding on S2d2: (a) decodeOnboardingDraft returns the zero draft with every error and obRefused asserts it (judge F2); (b) input gains a 64-character project admitted and a 65-character project refused (judge F1)."
+    },
+    {
+      "id": "E3",
+      "iteration": 571,
+      "plan_section": "## S2d2a result, judge r1 and amendment E3 (controller, iteration 571)",
+      "summary": "S2d2 split at re-estimate (≈250 > 225): S2d2a landed at 95 (commit f1b60c44; codex gpt-6.2-sol; preset-create input with verbs.MaxPresetName, zero draft on every error, 64/65-character projects; judge Agent sonnet r1 PASS 95, 0 blocking; judge M7 was a compile error miscounted as a kill, controller reproduced the real kill at json :101). S2d at 277 of 1,000. Binding on S2d2b: (a) re-estimate at 1.74× (≈138); (b) input gains a preset NUL case in model and a 65-character preset profile; (c) judge directives require per-mutant compile status, COMPILE-ERROR never counts."
     }
   ],
   "judge_r1": {
