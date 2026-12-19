@@ -376,6 +376,9 @@ func reconnect(t *testing.T, mode string) {
 			t.Fatalf("%s reconfirm after claim: %+v, %v, want the claimed row", kind, again, err)
 		}
 		want("reconfirm after claim", [5]int{1, 1, 1, 1, 0})
+		if _, used, _ := k.stored(t, 1012); used.Int64 != 1010 {
+			t.Fatalf("%s reconfirm after claim moved last use to %v, want 1010", kind, used)
+		}
 	}
 }
 
@@ -893,6 +896,9 @@ func TestOnboardingClaim(t *testing.T) {
 				k.claim(t, nil, cas, o, 1011)
 				same, before := onboardingDraftFixture(t, k.w, kind, 2).request, k.dump(t)
 				if _, err := k.w.RequestOnboardingDraft(k.ctx, same, 1012); !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(before, k.dump(t)) {
+					if se := (*sqlite.Error)(nil); errors.As(err, &se) {
+						t.Fatalf("%s competing operation on a claimed target: SQLite %d, not the typed conflict: %v", kind, se.Code(), err)
+					}
 					t.Fatalf("%s competing operation on a claimed target: %v, want ErrOperatorConflict and no durable change", kind, err)
 				}
 				for n, edit := range []func(*OnboardingRequest){func(r *OnboardingRequest) { r.DestinationID.Ino++ }, func(r *OnboardingRequest) { r.Target = "other.json" }} {
@@ -933,7 +939,8 @@ func TestOnboardingClaim(t *testing.T) {
 					t.Fatalf("%s retry at capacity: %+v, %v, want the original confirmed row %q", kind, row, err, k.row.ID)
 				}
 				k.claim(t, nil, cas, o, 1011)
-				if _, err := k.w.RequestOnboardingDraft(k.ctx, extra(3, func(*OnboardingRequest) {}), 1012); !errors.Is(err, ErrOperatorConflict) {
+				before = k.dump(t)
+				if _, err := k.w.RequestOnboardingDraft(k.ctx, extra(3, func(*OnboardingRequest) {}), 1012); !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(before, k.dump(t)) {
 					t.Fatalf("%s claimed action's destination: %v, want ErrOperatorConflict (target retained)", kind, err)
 				}
 				if row, err := k.w.RequestOnboardingDraft(k.ctx, extra(2, other), 1012); err != nil || row.ID != extra(2, other).ID || row.State != "draft" {
@@ -986,7 +993,7 @@ func TestOnboardingClaim(t *testing.T) {
 					}
 				}
 				got, _, _ := k.stored(t, 1011)
-				if wins != 1 || winner == 0 && (got.State != "cancelled" || !got.TerminalAt.Valid) || winner == 1 && (got.State != "claimed" || got.Owner.String != o.Nonce) {
+				if wins != 1 || winner == 0 && (got.State != "cancelled" || got.TerminalAt != sql.NullInt64{Int64: 1011, Valid: true}) || winner == 1 && (got.State != "claimed" || got.Owner.String != o.Nonce) {
 					t.Fatalf("%s duel: %d winners (last %d), durable %q owner %q terminal %v, want one winner and its status", kind, wins, winner, got.State, got.Owner.String, got.TerminalAt)
 				}
 				if n := k.events(t); n != [5]int{1, 1, winner, 1, 0} {
