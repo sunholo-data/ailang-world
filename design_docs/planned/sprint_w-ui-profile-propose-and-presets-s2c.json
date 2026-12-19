@@ -2056,6 +2056,12 @@
       "iteration": 565,
       "plan_section": "S2c8b1 result, judge r1 and amendment E16 (controller, iteration 565)",
       "summary": "S2c8b re-estimated ~237 (> 225) and split: S2c8b1 landed 101 test-only lines (7317ce09; judge_onboarding_test.go +89 -12: seven children parse unknown closed key counter revoked expiry, plus E15(c) expiry kills Now: row.CreatedAt, E15(d) allowance signs MessageHash over a grant digest, E15(e) shape row-digest arm RefuseDigestMismatch, E15(f) consumed confirmed arm). S2c'' at 345 of 1,000. S2c8b2 = RecheckOnboardingAction + recheck signer moved forged late lost, against S2c'' remaining 655; re-estimate before routing. E16(c): key adds errors.Is(err, approval.ErrCOSEKey) (judge F1, controller-reproduced). E16(d): a child needing cancel and a pre hook takes the generation from the cancel. Judge r1 Agent opus PASS 97, 0 blocking."
+    },
+    {
+      "id": "E17",
+      "iteration": 566,
+      "plan_section": "S2c8b2 result, judge r1 and amendment E17 (controller, iteration 566)",
+      "summary": "S2c8b2 re-estimated ~110 and routed whole: landed 119 lines (ec5f4e5a; RecheckOnboardingAction +28 -1 in judge_onboarding.go, judge_onboarding_test.go +89 -1: obConfirmed/obRecheck/obProved and the six children recheck signer moved forged late lost; E16(c) key requires approval.ErrCOSEKey). S2c8 complete; S2c'' at 464 of 1,000. E17(b): S2c9 adds a recheck parse arm (SSHSIG, typed, empty -> JudgeStepParse, ErrPasskeyResponse) killing the surviving return nil, nil (judge F1, controller-reproduced). E17(c): obConfirmed reads the stored Assertion column (F2). E17(d): S2c9 routes against remaining 536; re-estimate (race rows ~2x) and re-split over 225. Judge r1 Agent opus PASS 97, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
