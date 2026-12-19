@@ -670,3 +670,36 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(a)** S2d2b is the status projection and refusal map (S1–S4, E1–E4). Re-estimate it at 1.74× tests before routing. The planned ≈ 101 becomes ≈ 138.
 - **(b)** `input` gains a preset NUL case in `model` (`"model":"a\u0000b"`, refused `NUL`, zero draft) and a 65-character preset `profile` (refused `profile`).
 - **(c)** Judge directives require, for each mutant, the compile status as a separate line. A mutant whose build failed is reported `COMPILE-ERROR`, never as a kill. The controller reads the judge's raw mutation log for every kill it relies on.
+
+## S2d2b result, judge r1 and amendment E4 (controller, iteration 572)
+
+**Re-estimate.** Per E3(a), S2d2b (projection, refusal map and E3(b)) was re-estimated at ≈ 138 before routing, under 225, so it ran whole.
+
+**Base.** `12f55eca`: the S2d2a merge `1a8e09b4` plus the iteration-571 record. Both S2d2b files are byte-identical at `1a8e09b4` and `12f55eca`.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe: probe rc 0, then 575 s in a `workspace-write` sandbox, not capped. Commit `5b8b709f` changes **144** own lines: `surface_onboarding_actions.go` +56 and `surface_onboarding_actions_test.go` +88, nothing deleted. S2d stands at **421 of 1,000**.
+- **Production:**
+  - `const onboardingPath = "/surface/onboarding-actions"`, moved forward from S2d3 because the projection needs it. It is the one production occurrence of the literal.
+  - `onboardingStatus` (twelve fields in decision 9's order) and `onboardingStatusFor`, in V4's `operatorStatusFor` shape: an exact switch over the schema's ten states (the sketch's space-delimited `strings.Contains` membership is gone, so a multi-state string such as `draft requested` is refused), then the id and kind check, then the links.
+  - `onboardingError` (decision 8), in V4's `operatorError` order. The BadRequest reason is V4's "invalid reviewed action" (the directive asked for V4's wording; the sketch said "invalid onboarding draft").
+- **Tests:**
+  - new child `projection`: all ten states for both kinds with exact links; the exact JSON of a full projection (with `terminalAt`), of a draft (without it) and of an unavailable one; seven unavailable cases (unknown state, a multi-state string, empty id, `oa-XYZ`, `profile-activate`, `start`);
+  - new child `errors`: the seven classes through `httptest.NewRecorder` with wrapped errors, each checking status, class, a non-empty reason, `no-store`, `nosniff`, and `Retry-After` exactly `1` on Busy and absent elsewhere;
+  - E3(b) in `input`: a 64-character preset profile admitted (`:122–124`), a 65-character preset profile refused (`:125`), and a preset NUL in `model` refused (`:126`).
+- **Executor evidence** (then checked): the fence under the 13-name G, every line `true`; S1–S4, E1–E4, S5–S7, E5–E7, E3b-1, E3b-2 and three own mutants, 19/19 built and killed on their named children.
+
+**Runner** `world-iter572/run-scratch/outside-s2.sh` (1,013 lines; `BASE_SHA` re-pinned to `12f55eca`). The leg `named-s2d2b` is `named-s2d2a` plus `TestOnboardingRequest/projection` and `/errors`. `families()` now also covers `named-s2d*`: since iteration 570 the S2d legs had checked only the `envelope` proof family, not all eight.
+- **Base negative control** on `base-1` at `12f55eca`: `named-s2d2b-daemon` gave rc 3, naming exactly `projection` and `errors`. The predecessor `named-s2d2a` stayed green, and all eight proof families passed on both legs.
+- **Controller re-run** of the executor fence at `5b8b709f`, outside the sandbox: all 13 lines rc 0.
+- **Commit fence** (`named-s2d2b` + Gc + `v4-daemon`): all 27 leg `.rc` files are 0, including `named-s2d2b-daemon` (8 PASS), `race` (478) and `v4-daemon` (68).
+
+**Judge r1.** Agent `sonnet` ran in slot `judge-1` at `5b8b709f`; its mutation is in `world-iter572/judge-scratch/`. It scored **PASS 96, 0 blocking**: fidelity 29, verification 30, test quality 18, scope 10, safety 9.
+- It re-ran the fence (rc 0) and ran 50 mutants: the plan's S1–S4 and E1–E4, four E3(b) mutants, and 35 of its own from the diff (omitempty on each field, field swaps, reason texts, each status, `Retry-After`, the writer, kind variants, link handling and the const).
+- Per E3(c), each mutant carries a build line. 49 built and were killed on their named child. One (O17, `&&` → `||` in the kind check) was `COMPILE-ERROR` because `go test`'s vet pass rejects it as a "suspect or"; it was not counted, and its compiling replacements O17b and O17c were killed at `:163`.
+- **Controller check:** the raw log `judge-scratch/mut1.out` agrees with the summary: 49 `build: OK` lines, each with a kill on its named child (28 `projection`, 17 `errors`, 4 `input`), and one `build: COMPILE-ERROR`.
+- Findings, both non-blocking: (1) `onboardingError` never uses its receiver, so the test calls it on a nil `*Daemon` (the plan's shape); (2) the `errors` child checks only that each reason is non-empty, so a reworded reason survives. Confirmed by reading the test: `body.Reason == ""` is the only reason check.
+
+**Amendment E4** (binding on S2d3):
+- **(a)** S2d3 does not add `onboardingPath`; it reuses the const. The runner's route check (runner edit 5) counts exactly one production line, the const.
+- **(b)** The BadRequest reason becomes "invalid onboarding draft" (the sketch's wording: a draft has not been reviewed), and the `errors` child pins each class's exact reason text.
+- **(c)** Re-estimate S2d3 at 1.74× tests before routing. E1(a)'s stress figure (≈ 262) already exceeds the 250 cap, so the pre-declared S2d3a/S2d3b split is the expected route.

@@ -770,6 +770,12 @@
       "iteration": 571,
       "plan_section": "## S2d2a result, judge r1 and amendment E3 (controller, iteration 571)",
       "summary": "S2d2 split at re-estimate (≈250 > 225): S2d2a landed at 95 (commit f1b60c44; codex gpt-6.2-sol; preset-create input with verbs.MaxPresetName, zero draft on every error, 64/65-character projects; judge Agent sonnet r1 PASS 95, 0 blocking; judge M7 was a compile error miscounted as a kill, controller reproduced the real kill at json :101). S2d at 277 of 1,000. Binding on S2d2b: (a) re-estimate at 1.74× (≈138); (b) input gains a preset NUL case in model and a 65-character preset profile; (c) judge directives require per-mutant compile status, COMPILE-ERROR never counts."
+    },
+    {
+      "id": "E4",
+      "iteration": 572,
+      "plan_section": "## S2d2b result, judge r1 and amendment E4 (controller, iteration 572)",
+      "summary": "S2d2b landed whole at 144 (commit 5b8b709f; codex gpt-6.2-sol; onboardingPath const moved forward from S2d3, onboardingStatus/onboardingStatusFor, onboardingError; projection and errors children; E3(b) preset NUL in model and 64/65-character preset profile; judge Agent sonnet r1 PASS 96, 0 blocking, 49/49 compiled mutants killed, 1 COMPILE-ERROR not counted). S2d at 421 of 1,000. Runner families() now covers named-s2d*. Binding on S2d3: (a) reuse onboardingPath, route check counts exactly the const; (b) BadRequest reason becomes 'invalid onboarding draft' and the errors child pins exact reason texts; (c) re-estimate at 1.74x, the S2d3a/S2d3b split is the expected route."
     }
   ],
   "judge_r1": {
