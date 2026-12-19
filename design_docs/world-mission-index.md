@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 569 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d sprint plan LANDED (PR #1108): guarded draft and read routes in S2d1–S2d4 (698 of 1,000) pl... |
 | 568 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c″ · S2c9b LANDED (PR #1105): `TestOnboardingClaim/reconnect` gains `target cap cancel-first ... |
 | 567 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c″ · S2c9a LANDED (PR #1103): `TestOnboardingClaim/reconnect` with `sequential race changed` ... |
 | 566 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c″ · S2c8b2 LANDED (PR #1101): `RecheckOnboardingAction`, the runner's read-only onboarding r... |
