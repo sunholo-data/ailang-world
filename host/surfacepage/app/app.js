@@ -5960,7 +5960,7 @@
     });
     h += `<div class="pedge" style="left:${PL - 1}px;top:96px;height:${TICK_T + 36 - 96}px"></div><div class="pedge" style="left:${PR}px;top:96px;height:${TICK_T + 36 - 96}px"></div>`;
     h += `<div class="plot" id="plot" style="left:${PL}px;top:0;width:${PW}px;height:${TICK_T + 40}px"><div class="world" id="world"></div></div>`;
-    h += `<div class="tlbar" style="left:${PL}px;top:62px;width:${PW}px">
+    h += `<div class="tlbar" style="width:${PR - 16}px">
       <button type="button" class="phone-view" id="phone-activity">Activity</button><span class="range" id="range"></span><span id="tl-live-triage" class="tl-live-triage"></span><span style="flex:1"></span>
       <button type="button" class="cb decisions-chip" id="decisions-btn" data-decisions-btn="1" aria-pressed="${decisionsFilterActive}" hidden>Decisions</button>
       <span class="legend-wrap">

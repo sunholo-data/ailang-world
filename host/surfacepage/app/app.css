@@ -223,8 +223,26 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--you); outli
 .world { position: absolute; left: 0; top: 0; height: 936px; will-change: transform; }
 .lrule { position: absolute; height: 1px; background: var(--laneRule); pointer-events: none; }
 .pedge { position: absolute; width: 1px; background: var(--line); pointer-events: none; }
-.tlbar { position: absolute; height: 28px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--sub); }
+.tlbar { position: absolute; left: 16px; top: 52px; height: 40px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--sub); }
 .tlbar .range b { font-weight: 600; color: var(--text); font-family: var(--mono); font-size: 12px; }
+/* The plot starts at y=96. Use the space above navigation for live episodes
+   so long episode names never squeeze the range, paging or zoom controls. */
+@media (min-width: 701px) {
+  .tlbar .tl-live-triage { position: absolute; inset: -46px 0 auto; height: 42px; margin: 0; overflow-x: auto; }
+  .tlbar .tl-live-triage:empty { display: none; }
+  .tlbar .tl-live-pill { flex: none; white-space: nowrap; height: 32px; font-size: 14px; }
+  .tlbar, .tlbar .range b, .tlbar .cb.now-b { font-size: 15px; }
+  .tlbar .range { line-height: 19px; }
+  .tlbar .range b { white-space: nowrap; }
+  .tlbar .behind { white-space: nowrap; }
+  .tlbar .ctl, .tlbar .legend-wrap, .tlbar .cb, #timeline-zoom { flex: none; }
+  #timeline-zoom { display: flex; }
+  .tlbar .ctl { height: 38px; }
+  .tlbar .cb { min-width: 36px; height: 36px; font-size: 15px; }
+  .tlbar .ctl .cb:not(.now-b), .tlbar .rail-toggle { font-size: 20px; }
+  .tlbar .zoom .zl { height: 36px; line-height: 36px; font-size: 15px; }
+  .tlbar .legend-pop { font-size: 14px; }
+}
 .tlbar .behind { margin-left: 10px; color: var(--sub); }
 .ctl { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); height: 28px; overflow: hidden; }
 .cb { font: inherit; height: 26px; min-width: 28px; padding: 0 8px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: 14px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
