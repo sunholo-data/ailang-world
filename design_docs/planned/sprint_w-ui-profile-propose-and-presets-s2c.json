@@ -2068,6 +2068,12 @@
       "iteration": 567,
       "plan_section": "S2c9a result, judge r1 and amendment E18 (controller, iteration 567)",
       "summary": "S2c9 re-estimated ~240 (> 225) and split at whole table rows: S2c9a = sequential, race, changed + E17(b)-(c), landed 143 test-only lines (d542b37b; onboarding_claim_test.go +131 -0: reconnectSlot, both, tally, events, reconnect and TestOnboardingClaim/reconnect/{sequential,race,changed}; judge_onboarding_test.go +10 -2: recheck parse arm in parse, obConfirmed reads the stored Assertion column). S2c'' at 607 of 1,000. S2c9b = target, cap, cancel-first, claim-first, duel; S2c'' exit with Gc + U; routes against remaining 393, re-estimate (race rows ~2x) and re-split over 225. E18(c) drop t.Helper() from reconnect (judge F1); E18(d) per-competitor contexts for confirm and claim in both (F2); E18(e) retried-claim read requires generation 3 and last_used_at 1010 (F5, O9 controller-reproduced). Judge r1 Agent opus PASS 95, 0 blocking."
+    },
+    {
+      "id": "E19",
+      "iteration": 568,
+      "plan_section": "S2c9b result, judge r1 and amendment E19 (controller, iteration 568)",
+      "summary": "S2c9b re-estimated ~100 and routed whole; landed 131 test-only lines (673e082c; onboarding_claim_test.go +124 -7: readyClaim and TestOnboardingClaim/reconnect/{target,cap,cancel-first,claim-first,duel}, plus E18(c) no t.Helper() on reconnect, E18(d) per-competitor contexts, E18(e) retried-claim read requires generation 3 and last use 1010). S2c'' closes at 738 of 1,000; S2c and S2c' complete. Row 269 next: S2d planner (draft/read routes, outlined ~860). E19(b): the S2d plan carries a ~15-line test-only rider for judge F1-F4 (target request-path reads the SQLite extended code before failing for loss of the typed conflict; cap target-retained refusal compares k.dump; reconnect re-reads last use after the 1012 reconfirm (F3, controller-reproduced: survives reconnect both modes, killed by TestOnboardingConfirmation :431/:449); duel cancel-won branch requires terminal_at 1011). Judge r1 Agent opus PASS 94, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
