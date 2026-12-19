@@ -1,13 +1,18 @@
 package daemon
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/surfacepage"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
@@ -113,6 +118,12 @@ func TestOnboardingRequest(t *testing.T) {
 		}
 	})
 	t.Run("input", func(t *testing.T) {
+		profile := obPresetWith("profile", `"`+strings.Repeat("a", 64)+`"`)
+		if d, err := decodeOnboardingDraft(obBody(pc, profile)); err != nil || string(d.Input) != `{`+profile+`}` {
+			t.Fatalf("64-character preset profile draft %+v, %v", d, err)
+		}
+		obRefused(t, obBody(pc, obPresetWith("profile", `"`+strings.Repeat("a", 65)+`"`)), errOnboardingInput, "profile")
+		obRefused(t, obBody(pc, obPresetWith("model", `"a\u0000b"`)), errOnboardingInput, "NUL")
 		project := strings.Repeat("a", 64)
 		if d, err := decodeOnboardingDraft(obBody(pp, `"checkout":"/rig/src/app","project":"`+project+`"`)); err != nil || d.Target != project+".proposed.json" {
 			t.Fatalf("64-character project draft %+v, %v", d, err)
@@ -137,6 +148,83 @@ func TestOnboardingRequest(t *testing.T) {
 			{"se_tools", `false`, "profile"}, {"profile", `"App"`, "profile"}, {"checkout", `"./app"`, "checkout"},
 		} {
 			obRefused(t, obBody(pc, obPresetWith(c.key, c.value)), errOnboardingInput, c.field)
+		}
+	})
+	t.Run("projection", func(t *testing.T) {
+		const id = "oa-0123456789abcdef0123456789abcdef"
+		const href = "/surface/onboarding-actions/" + id
+		row := store.OnboardingActionRow{ID: id, Basename: "app.proposed.json", CreatedAt: 11, ExpiresAt: 53}
+		for _, kind := range []string{pp, pc} {
+			for _, state := range []string{"draft", "requested", "confirmed", "claimed", "running", "succeeded", "failed", "expired", "cancelled", "uncertain"} {
+				row.Kind, row.State = kind, state
+				want := onboardingStatus{V: 1, ID: id, Kind: kind, Target: row.Basename, State: state,
+					Href: href, StatusHref: href + "/status.json", Now: 31, CreatedAt: 11, ExpiresAt: 53}
+				if got := onboardingStatusFor(row, 31); got != want {
+					t.Fatalf("projection %s/%s = %+v, want %+v", kind, state, got, want)
+				}
+			}
+		}
+		row.Kind, row.State = pp, "succeeded"
+		row.TerminalAt = sql.NullInt64{Int64: 23, Valid: true}
+		full, err := json.Marshal(onboardingStatusFor(row, 31))
+		if err != nil || string(full) != `{"v":1,"id":"oa-0123456789abcdef0123456789abcdef","kind":"profile-propose","target":"app.proposed.json","state":"succeeded","href":"/surface/onboarding-actions/oa-0123456789abcdef0123456789abcdef","statusHref":"/surface/onboarding-actions/oa-0123456789abcdef0123456789abcdef/status.json","now":31,"createdAt":11,"expiresAt":53,"terminalAt":23}` {
+			t.Fatalf("full projection JSON %s, %v", full, err)
+		}
+		row.State, row.TerminalAt = "draft", sql.NullInt64{}
+		partial, err := json.Marshal(onboardingStatusFor(row, 31))
+		if err != nil || string(partial) != `{"v":1,"id":"oa-0123456789abcdef0123456789abcdef","kind":"profile-propose","target":"app.proposed.json","state":"draft","href":"/surface/onboarding-actions/oa-0123456789abcdef0123456789abcdef","statusHref":"/surface/onboarding-actions/oa-0123456789abcdef0123456789abcdef/status.json","now":31,"createdAt":11,"expiresAt":53}` {
+			t.Fatalf("draft projection JSON %s, %v", partial, err)
+		}
+		for _, c := range []struct{ id, kind, state, reason string }{
+			{id, pp, "waiting", "unknown stored action state"},
+			{id, pc, "draft requested", "unknown stored action state"},
+			{"", "start", "", "unknown stored action state"},
+			{"oa-XYZ", pp, "draft", "invalid stored action identity"},
+			{"", pc, "draft", "invalid stored action identity"},
+			{id, "profile-activate", "draft", "invalid stored action identity"},
+			{id, "start", "draft", "invalid stored action identity"},
+		} {
+			row.ID, row.Kind, row.State = c.id, c.kind, c.state
+			got := onboardingStatusFor(row, 31)
+			if got.State != "unavailable" || got.Reason != c.reason || got.Href != "" || got.StatusHref != "" {
+				t.Fatalf("invalid projection %s/%s/%s = %+v, want unavailable, %q and no links", c.id, c.kind, c.state, got, c.reason)
+			}
+		}
+		invalid, err := json.Marshal(onboardingStatusFor(row, 31))
+		if err != nil || string(invalid) != `{"v":1,"id":"oa-0123456789abcdef0123456789abcdef","kind":"start","target":"app.proposed.json","state":"unavailable","reason":"invalid stored action identity","now":31,"createdAt":11,"expiresAt":53}` {
+			t.Fatalf("unavailable projection JSON %s, %v", invalid, err)
+		}
+	})
+	t.Run("errors", func(t *testing.T) {
+		for _, c := range []struct {
+			err   error
+			code  int
+			class string
+		}{
+			{&store.OlderCredentialsStoreError{Version: 13, Need: 14, Feature: "onboarding actions"}, 503, "Unavailable"},
+			{&store.WriterAlreadyActive{DBPath: "/rig/credentials.db"}, 503, "Busy"},
+			{store.ErrOperatorMissing, 404, "NotFound"},
+			{store.ErrOperatorCapacity, 409, "QueueFull"},
+			{store.ErrOperatorConflict, 409, "Conflict"},
+			{store.ErrOperatorInput, 400, "BadRequest"},
+			{errors.New("unclassified"), 503, "Disconnected"},
+		} {
+			w := httptest.NewRecorder()
+			(*Daemon)(nil).onboardingError(w, fmt.Errorf("x: %w", c.err))
+			res := w.Result()
+			if res.StatusCode != c.code {
+				t.Errorf("%s status = %d, want %d", c.class, res.StatusCode, c.code)
+			}
+			var body surfacepage.ApproveRefusal
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.V != 1 || body.Error != c.class || body.Reason == "" {
+				t.Errorf("%s refusal = %s, %v; want v=1, class %s and a reason", c.class, w.Body, err, c.class)
+			}
+			if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("%s refusal headers = %v, want no-store and nosniff", c.class, res.Header)
+			}
+			if retry, present := res.Header["Retry-After"]; c.class == "Busy" && !reflect.DeepEqual(retry, []string{"1"}) || c.class != "Busy" && present {
+				t.Errorf("%s Retry-After = %v (present %t), want 1 only for Busy", c.class, retry, present)
+			}
 		}
 	})
 }
