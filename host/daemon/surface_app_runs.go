@@ -156,7 +156,17 @@ func (d *Daemon) runDocparse(ctx context.Context, workdir string, args []string)
 		return nil, err
 	}
 	env := enrichedGHEnv(os.Environ(), fallback)
-	return toolprobe.OutputEnv(ctx, bin, workdir, env, args...)
+	stdout, stderr, err := toolprobe.OutputEnvBounded(ctx, bin, workdir, env, 8<<20, 64<<10, args...)
+	if err != nil {
+		detail := strings.TrimSpace(string(stderr))
+		if detail == "" {
+			detail = strings.TrimSpace(string(stdout))
+		}
+		if detail != "" {
+			return stdout, fmt.Errorf("%s: %s", err.Error(), detail)
+		}
+	}
+	return stdout, err
 }
 
 func rawFileHeaderFilename(fh *multipart.FileHeader) string {
@@ -562,6 +572,9 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 
 	if runErr != nil {
 		msg := strings.TrimSpace(runErr.Error())
+		if outText := strings.TrimSpace(string(stdoutBytes)); outText != "" && !strings.Contains(msg, outText) {
+			msg = msg + ": " + outText
+		}
 		if len(msg) > maxAppRunErrorBytes {
 			msg = msg[:maxAppRunErrorBytes] + "…"
 		}

@@ -409,3 +409,20 @@ func TestResolveDocparseBinary(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, bin)
 	}
 }
+
+func TestRunDocparseSurfacesStderrOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "docparse")
+	script := "#!/bin/sh\necho 'docparse: unsupported docx XML element <w:sdt>' >&2\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{docparseBin: bin}
+	_, err := d.runDocparse(boundedTestContext(t), dir, []string{"bad.docx"})
+	if err == nil {
+		t.Fatal("expected error from failing docparse binary")
+	}
+	if !strings.Contains(err.Error(), "unsupported docx XML element") {
+		t.Fatalf("error = %q, want stderr diagnostic included", err.Error())
+	}
+}
