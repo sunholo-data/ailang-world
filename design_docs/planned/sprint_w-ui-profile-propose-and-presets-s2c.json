@@ -2038,6 +2038,12 @@
       "iteration": 562,
       "plan_section": "S2c7a result, judge r1 and amendments E12–E13 (controller, iteration 562)",
       "summary": "N1 reproduced: the keyed-lookup edit in onboardingWriteRow is killed only by cancel/requested; draft survives (two rows in its store) and the confirmed/claimed/ignore failures are setup (k.confirm). S2c7b's missing/foreign are the keyed-lookup witnesses and its report credits own-assertion kills only. S2c7b routes against 257 after an E5(c) re-estimate; S2c8 cannot fit, so S2c' exits at S2c7b with Gc + U and S2c8-S2c9 open the next sub-sprint."
+    },
+    {
+      "id": "E14",
+      "iteration": 563,
+      "plan_section": "S2c7b result, judge r1 and amendment E14 (controller, iteration 563)",
+      "summary": "S2c7b landed whole, +128 test-only (0484d655): directCancel plus the ten cancel children (access matrix deadline/old/reader/begin/missing/foreign on the public path; direct-writer key/stale/early/due). S2c7 complete; S2c' exits at S2c7b at 871 of 1,000 with Gc + U. S2c8 and S2c9 open sub-sprint S2c'' (counter from 0; G and cumulative do not reset); re-estimate S2c8 before routing. Premise found false in the controller directive: a newConfirmCase fixture is requested at generation 2, not 1. Judge r1 pi minimax-m3 PASS 100, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,

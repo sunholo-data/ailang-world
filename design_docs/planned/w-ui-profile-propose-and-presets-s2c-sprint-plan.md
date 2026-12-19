@@ -655,3 +655,31 @@ The planner re-planned in round 2 (`7fe4aa98`): migration 15 and its two runs ar
 - **(a)** S2c7b's `missing` and `foreign` are the keyed lookup's own witnesses on the cancel path; its report credits a kill only on the child's own assertion line, never on `k.confirm` or another fixture call (E11(a)).
 - **(b)** S2c7b routes against S2c′'s remaining **257** (1,000 − 743). Re-estimate it at E5(c) before routing (ten children reusing the `cancel` helper and the S2c6b `direct` idiom; a direct cancel probe helper).
 - **(c)** S2c8 (planned 221) cannot fit in what remains after S2c7b at any measured rate, so **S2c′ exits at S2c7b with Gc + U**, and S2c8–S2c9 open the next sub-sprint (the E5(b) and E11(b) precedent). The sprint counter rebases there; G and the JSON cumulative do not.
+
+## S2c7b result, judge r1 and amendment E14 (controller, iteration 563)
+
+**Re-estimate before routing (E13(b)).** S2c7b was re-estimated at about **120** (a direct-cancel helper ~25, the access matrix 6 × ~10, the four direct-writer children 4 × ~8) against S2c′'s remaining **257**, so it routed whole with a pre-declared split order (the helper and `key stale early due`; `deadline old reader begin`; `missing foreign`). No split was needed.
+
+**Delivered in one run** (Anthropic `claude-sonnet-5-5` through the claude lane recipe, 485 s; codex was over ration), commit `0484d655`: `host/store/onboarding_claim_test.go` **+128/−0**, test only; `onboarding_cancel.go` is unchanged since S2c7a. S2c7 is complete (S2c7a 126 + S2c7b 128 = 254 against the plan's 153), and S2c′ closes at **871 of 1,000**.
+- `directCancel` drives `cancelOnboardingCAS` on a rolled-back writer tx, as `direct` does for the claim writer: a hit changes one row; a miss changes none, leaves the row identical on the tx and is the typed conflict, never a SQLite code.
+- `deadline`, `old`, `reader`, `begin`: the S2c4 access matrix on `CancelOnboarding`'s public path (confirmed fixture, generation 2), each refusal through the `cancel` helper's durable compare (`old` inline), each followed by a successful cancel of the same fixture.
+- `missing`, `foreign`: single-action **requested** fixtures, so the keyed lookup's `id <> ?` mutant fails on the child's own line (E13(a)); a confirmed fixture killed it in `k.confirm` setup on the executor's first draft.
+- `key`, `stale`, `early`, `due`: a direct miss (absent ID; generation 1; 999; 1600), a direct hit neighbour (real ID; generation 2; 1000; 1599) and the public probe (`ErrOperatorMissing` for the absent ID, otherwise the typed conflict with durable state unchanged), then a public success.
+
+**Runner** (`world-iter563/run-scratch/outside-s2.sh`, re-pinned to `01a6d7f4`, byte-identical to `dd799c15` outside `design_docs/`; no leg changed — `named-s2c7` carried all 17 cancel names since 562).
+- Base negative control at `01a6d7f4`: `named-s2c7-store` rc 3 with exactly the ten S2c7b names missing (471 passes); `named-s2c7a`, `no-onboarding-caller` and `build-pair` green.
+- Exit fence at `0484d655` (E13(c): Gc + U): see the iteration 563 log for every leg; `named-s2c7-store` 481 passes with all 17 cancel names, `race` 446, `broker-guard` 41.
+
+**Judge r1** (`pi:openrouter/minimax/minimax-m3` — resolver `reroute pi:openrouter/minimax/minimax-m3 generator-equals-judge`; slot `judge-1` at `0484d655`; PI handshake acked; `GOTMPDIR` outside the worktree per E8(b)): **PASS 100, 0 blocking**, 6 non-blocking. It re-ran every plan-named S2c7b edit from the plan text on its named child (each killed on the child's own line; the `onboarding_actions.go:48` H edit setup-killed at `:706`, the `newConfirmCase` line, per E11(a)) and seven mutants of its own (two compile failures, not kills).
+- **F1.** The controller's directive said a requested fixture sits at generation 1; it is at 2 (`FreezeOnboardingDraft` advances it). The executor used `k.row.Generation`. → **E14(b)**.
+- **F2.** The H edit is setup-killed, as the executor labelled it.
+- **F3, F4.** Weakening the `cancel` helper's durable compare or `directCancel`'s row identity survives every current mutant; E2(a) requires both. No change.
+- **F5.** The executor's `key` kill line was `:722`; the real line is `:720` (`k.directCancel(t, "absent", …)`, controller-checked).
+- **F6.** `TestProductionGoSurface` fails once `.judge/` copies exist under the worktree; the E8(b) run before them was green.
+- Its OWN-MUT-5 (skip the writer) survives the access-matrix children, whose positive neighbours check only the error; S2c7a `draft`, `requested` and `confirmed` kill it on the reopened row. No change.
+- **Controller reproduction:** the keyed-lookup edit `onboarding_confirm.go:29` `WHERE id = ?` → `WHERE id <> ?` on a copy of `0484d655` (control rc 0): `missing` rc 1 at `:707` and `foreign` rc 1 at `:713`, each the child's own `k.cancel` refusal; restore sha-identical.
+
+**Amendment E14:**
+- **(a)** S2c′ **exits at S2c7b** (E13(c)) at **871 of 1,000**. S2c8 and S2c9 open sub-sprint **S2c″**; its counter starts at 0 against the same 1,000 (planned 221 + 194 = 415). G and the JSON cumulative do not reset.
+- **(b)** Premise found false (controller directive, not plan): a `newConfirmCase` fixture is `requested` at **generation 2**, not 1 — the freeze advances it. Later directives take the generation from the fixture.
+- **(c)** S2c8 routes next as S2c″'s first checkpoint. Re-estimate it at E5(c) before routing (`host/authority/judge_onboarding.go` is a new package surface: vet, compile and `authority` join the fence per the S2c8 table row); re-split over 225.

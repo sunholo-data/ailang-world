@@ -177,6 +177,44 @@ func (k confirmCase) direct(t *testing.T, cas OperatorCAS, o OperatorOwner, now 
 	}
 }
 
+// directCancel drives cancelOnboardingCAS on a rolled-back tx: a hit changes one row; a miss changes none, leaves the
+// row identical and is the typed conflict, never a SQLite code.
+func (k confirmCase) directCancel(t *testing.T, id string, generation, now int64, hit bool) {
+	t.Helper()
+	tx, err := k.w.db.BeginTx(k.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	snap := func() (row OnboardingActionRow, n int64) {
+		if err := tx.QueryRowContext(k.ctx, "SELECT total_changes()").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		row, err := scanOnboardingAction(tx.QueryRowContext(k.ctx, `SELECT `+onboardingColumns+` FROM onboarding_actions WHERE id = ?`, k.row.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row, n
+	}
+	stored, before := snap()
+	err = cancelOnboardingCAS(k.ctx, tx, id, generation, now)
+	after, total := snap()
+	delta := total - before
+	if hit {
+		if err != nil || delta != 1 {
+			t.Fatalf("direct cancel hit at %d: %d rows, %v", now, delta, err)
+		}
+		return
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) && !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("direct cancel miss at %d: SQLite code %d (%v) is not the typed conflict", now, se.Code(), err)
+	}
+	if delta != 0 || !errors.Is(err, ErrOperatorConflict) || !reflect.DeepEqual(after, stored) {
+		t.Fatalf("direct cancel miss at %d: %d rows, %v, row %+v, want 0 rows, ErrOperatorConflict and %+v", now, delta, err, after, stored)
+	}
+}
+
 func (k confirmCase) state(t *testing.T) (s string, terminal sql.NullInt64) {
 	t.Helper()
 	if err := k.w.db.QueryRowContext(k.ctx, `SELECT state, terminal_at FROM onboarding_actions WHERE id = ?`, k.row.ID).Scan(&s, &terminal); err != nil {
@@ -617,6 +655,96 @@ func TestOnboardingClaim(t *testing.T) {
 			if _, used, count := k.stored(t, 1599); err != nil || got.State != "cancelled" || used.Int64 != 1010 || count != 2 {
 				t.Fatalf("retry = %+v, %v; last use %v, count %d; want cancelled with use 1010 and count 2", got, err, used, count)
 			}
+		})
+		t.Run("deadline", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			live := k.ctx
+			k.ctx = t.Context()
+			k.cancel(t, ErrNoDeadline, k.row.ID, 2, 1599)
+			k.ctx = live
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("old", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			version := k.c.version
+			k.c.version = 13
+			before, err := k.durable(t), k.c.CancelOnboarding(k.ctx, k.row.ID, 2, 1599)
+			var older *OlderCredentialsStoreError
+			if !errors.As(err, &older) || older.Version != 13 || older.Need != 14 || !reflect.DeepEqual(before, k.durable(t)) {
+				t.Fatalf("err = %v, want the older-store error for 13, need 14 and no durable change", err)
+			}
+			k.c.version = version
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("reader", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			r, err := OpenCredentialsReadOnly(k.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = r.Close() })
+			k.c = r
+			k.cancel(t, ErrOperatorInput, k.row.ID, 2, 1599)
+			k.c = k.w
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("begin", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			live := k.ctx
+			var cancel context.CancelFunc
+			k.ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+			cancel()
+			k.cancel(t, context.Canceled, k.row.ID, 2, 1599)
+			k.ctx = live
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("missing", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.cancel(t, ErrOperatorMissing, "absent", k.row.Generation, 1599)
+			k.cancel(t, nil, k.row.ID, k.row.Generation, 1599)
+		})
+		t.Run("foreign", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.exec(t, `DROP TRIGGER onboarding_immutable_draft`, `UPDATE onboarding_actions SET store = store || '.other'`)
+			k.cancel(t, ErrOperatorInput, k.row.ID, k.row.Generation, 1599)
+			k.exec(t, `UPDATE onboarding_actions SET store = replace(store, '.other', '')`)
+			k.cancel(t, nil, k.row.ID, k.row.Generation, 1599)
+		})
+		t.Run("key", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.directCancel(t, "absent", 2, 1599, false)
+			k.directCancel(t, k.row.ID, 2, 1599, true)
+			k.cancel(t, ErrOperatorMissing, "absent", 2, 1599)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("stale", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.directCancel(t, k.row.ID, 1, 1599, false)
+			k.directCancel(t, k.row.ID, 2, 1599, true)
+			k.cancel(t, ErrOperatorConflict, k.row.ID, 1, 1599)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("early", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.directCancel(t, k.row.ID, 2, 999, false)
+			k.directCancel(t, k.row.ID, 2, 1000, true)
+			k.cancel(t, ErrOperatorConflict, k.row.ID, 2, 999)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
+		})
+		t.Run("due", func(t *testing.T) {
+			k := newConfirmCase(t, pp)
+			k.confirm(t)
+			k.directCancel(t, k.row.ID, 2, 1600, false)
+			k.directCancel(t, k.row.ID, 2, 1599, true)
+			k.cancel(t, ErrOperatorConflict, k.row.ID, 2, 1600)
+			k.cancel(t, nil, k.row.ID, 2, 1599)
 		})
 	})
 }
