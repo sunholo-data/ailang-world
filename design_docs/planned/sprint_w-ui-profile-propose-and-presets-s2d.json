@@ -1,0 +1,773 @@
+{
+  "sprint_id": "w-ui-profile-propose-and-presets-s2d",
+  "sprint": "S2d",
+  "sprint_number": "S2d/S2d′",
+  "phase": "Row 269 Phase 2a",
+  "queue_row": 269,
+  "iteration": 569,
+  "design_doc": "design_docs/planned/w-ui-profile-propose-and-presets.md",
+  "design_revision": "r2",
+  "sprint_plan": "design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md",
+  "s2_outline": "design_docs/planned/w-ui-profile-propose-and-presets-s2-sprint-plan.md (S2d bullet)",
+  "previous_sprint": {
+    "id": "S2c″ · S2c9b",
+    "iteration": 568,
+    "pr": 1105,
+    "lines": 131,
+    "closed_at": "738/1000",
+    "judge": "r1 PASS 94 → E19"
+  },
+  "base_commit": "fdf35317cf2fbfc4f60d197bd4f3f94eefe4f830",
+  "branch": null,
+  "worktree": "/Users/voightkampff/.ailang-slots/ailang-world/world/plan-1 (detached, read-only for the planner)",
+  "planner_lane": "Anthropic claude-opus-5-5",
+  "executor_lane": null,
+  "executor_form": "one executor run per checkpoint, ≤30 min, no git writes, .snap/<checkpoint>/ overlays",
+  "pinned_ailang": "~/.pinned-ailang/v1.0.0/ailang (no .ail touched in S2d)",
+  "cap_changed_lines": 1000,
+  "checkpoint_cap_changed_lines": {
+    "planned": 225,
+    "hard": 250
+  },
+  "design_target_changed_lines": 860,
+  "estimated_changed_lines": 987,
+  "estimated_changed_lines_stress": 1302,
+  "estimated_changed_lines_after_amendments": null,
+  "over_cap_rule": "Honest estimate exceeds 1,000 at S2c's measured overrun (1,302), so S2d (S2d1–S2d4, 698; stress 880) and S2d′ (S2d5–S2d6, 289; stress 422). Re-estimate each row before routing; above 225 split at its pre-declared point. Stop at a green boundary at 225; never trim tests.",
+  "sub_sprints": {
+    "S2d": {
+      "milestones": [
+        "S2d1",
+        "S2d2",
+        "S2d3",
+        "S2d4"
+      ],
+      "cap": 1000,
+      "estimated_changed_lines": 698,
+      "stress": 880,
+      "base": "fdf35317cf2fbfc4f60d197bd4f3f94eefe4f830",
+      "exit_condition": "Strict draft POST writes one inert row through RequestOnboardingDraft; retry links, changed input conflicts; 503 OnboardingDisabled before any store open by default. Full landing union.",
+      "oracles": [
+        "O02 inert draft",
+        "O04 request transport"
+      ]
+    },
+    "S2d′": {
+      "milestones": [
+        "S2d5",
+        "S2d6"
+      ],
+      "cap": 1000,
+      "estimated_changed_lines": 289,
+      "stress": 422,
+      "base": "green tip of S2d4",
+      "exit_condition": "V4 header/body guards proven on the onboarding POST; card and status.json GETs read-only and escaped; Repos and Read verbs still work. Full landing union.",
+      "oracles": [
+        "O02 guards, escaped card, verbs still work"
+      ]
+    }
+  },
+  "measured_cost": {
+    "instrument": "git diff --numstat m^1 m -- . ':!design_docs/' over the 15 S2c merges; *_test.go = test",
+    "merges": {
+      "081af917": [
+        42,
+        160
+      ],
+      "88998bd3": [
+        69,
+        181
+      ],
+      "c1687bfc": [
+        13,
+        178
+      ],
+      "2a73fb27": [
+        82,
+        276
+      ],
+      "78e97b67": [
+        0,
+        26
+      ],
+      "8feecf97": [
+        32,
+        173
+      ],
+      "0d20e496": [
+        53,
+        140
+      ],
+      "8b558085": [
+        0,
+        219
+      ],
+      "66e43dff": [
+        30,
+        96
+      ],
+      "e2aa0437": [
+        0,
+        128
+      ],
+      "95942bd1": [
+        52,
+        192
+      ],
+      "6a4430d0": [
+        0,
+        101
+      ],
+      "fa53aa8f": [
+        29,
+        90
+      ],
+      "ae0a1499": [
+        0,
+        143
+      ],
+      "59af492d": [
+        0,
+        131
+      ]
+    },
+    "production": {
+      "planned": 387,
+      "actual": 402,
+      "factor": 1.04,
+      "raw": 365,
+      "raw_factor": 1.1
+    },
+    "test": {
+      "planned": 1286,
+      "actual": 2034,
+      "factor": 1.58,
+      "raw": 812,
+      "raw_factor": 2.5
+    },
+    "reestimate_accuracy_mean": 1.17,
+    "factors_applied": {
+      "planned": "production ×1.05, test ×1.2",
+      "stress": "production ×1.04, untrialled test ×1.58, trialled test ×1.09"
+    },
+    "analogue": {
+      "commit": "e27c93ef",
+      "lines": "1186+/40−",
+      "http_test_file": "surface_operator_test.go 437 (≈200 rig reused by S2d)"
+    }
+  },
+  "plan_decisions": [
+    "Body {kind, operationId, input} strict via approval.DecodeOperatorObject; per-kind closed input; JSON type errors refused",
+    "Stored input = json.Marshal of the typed struct (stable bytes for the retry digest)",
+    "Draft checks lexical only; verbs.MaxPresetName not a literal 51; the approval law stays authoritative at freeze (S3/S5)",
+    "No server-side remote default; empty remote refused",
+    "Production-off = nil unexported onboardingDirs field; 503 OnboardingDisabled before any store open; GETs live and read-only",
+    "Sibling wrapper d.onboardingRoutes chained at daemon.go:1350 (+1/−1), not direct mux registration",
+    "POST mirrors handleOperatorRequest: 64 KiB, humanMu, readCtx, CanonicalPath, openConfirmationWriter (no new writer site)",
+    "Refusal map reuses writeApprovalRefusal classes; only new class OnboardingDisabled",
+    "Card: html/template, setSurfaceHeaders, no script; innerHTML mutant moves with the S3/S5 card script",
+    "O04: S2d request transport, S2e confirm transport, claim transport S3; N4 stays S3",
+    "No QUICKSTART; row 273 S2h not landed; rebase rule carries forward"
+  ],
+  "gate": {
+    "named": [
+      "onboarding_gate TestOnboardingRequest ./host/daemon",
+      "onboarding_gate TestOnboardingClaim ./host/store",
+      "onboarding_gate TestProductionContextRoots ./host/store",
+      "onboarding_gate TestDaemonCredentialWriterSites ./host/daemon",
+      "onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon",
+      "onboarding_gate TestApprovalRoutesRegistered ./host/daemon"
+    ],
+    "inherited": "every S2c9 named root and family (runner named-s2c9 body, :375)",
+    "v4_daemon_parity": [
+      "TestOperatorCardAssets",
+      "TestOperatorFinishLinkedCard",
+      "TestOperatorFinishCardRejectsForeignPRLink",
+      "TestOperatorConfirmHTTP",
+      "TestOperatorConfirmProjection",
+      "TestOperatorConfirmationAdmissionNeighbours",
+      "TestOperatorFinishAdmission",
+      "TestOperatorHerdrSurface",
+      "TestOperatorReviewRefusesForgedCatalogue",
+      "TestOperatorReplayConflicts",
+      "TestOperatorAdmissionHTTP",
+      "TestOperatorLinksProjection",
+      "TestApprovalGuards",
+      "TestApprovePOST (4 roots)",
+      "TestDaemonCredentialWriterSites",
+      "TestFrozenV1RouteTableMatchesMux",
+      "TestSurfaceAllowances (2 roots)",
+      "TestSurfaceOnboardingProfilesAndPresets",
+      "TestApprovalRoutesRegistered"
+    ],
+    "oracles": [
+      "O02 TestOnboardingRequest",
+      "O04 request transport",
+      "O12 unchanged laws, writer sites, context roots"
+    ],
+    "scripts": [
+      "./scripts/verify_ail.sh",
+      "./scripts/semantic_share.sh --check",
+      "go test ./host/lawratchet",
+      "go build ./...",
+      "go test -timeout 1450s ./...",
+      "go test -count=1 ./host/verifygate"
+    ]
+  },
+  "censuses": {
+    "context_roots": {
+      "expect": "unchanged (Background 70)",
+      "positive": "green on T3/T2",
+      "negative": "C1 measured red at context_roots_test.go:207"
+    },
+    "writer_sites": {
+      "expect": "unchanged six (surface_approve_post_guard_test.go:168)",
+      "positive": "green on T2",
+      "negative": "direct store.OpenCredentials measured red at :169"
+    },
+    "route_table": {
+      "expect": "/v1/ 16 (route_table_test.go:52)",
+      "positive": "green on T2",
+      "negative": "injected /v1/zz-probe measured red at :53"
+    },
+    "approval_routes": {
+      "expect": "unchanged",
+      "positive": "green on T2",
+      "negative": "a /surface/requests route without approvalRoute (S2c precedent)"
+    },
+    "lawratchet": {
+      "expect": "host/daemon outside ratchet.scope (semantic-laws.json:66, 0 daemon globs)",
+      "positive": "host/store/onboarding_*.go in scope",
+      "negative": "unbound exported pure function in scope reds (controller)"
+    },
+    "broker_no_exec": {
+      "expect": "no process site; no-exec-site lists surface_onboarding_actions*.go (runner :954)",
+      "positive": "leg rc 0 on T3",
+      "negative": "injected exec.Command must red"
+    },
+    "no_mint_judge": {
+      "expect": "lists the new file (runner :965)",
+      "positive": "leg rc 0 on T3",
+      "negative": "injected JudgeAssertion must red"
+    },
+    "no_onboarding_caller": {
+      "expect": "S2d3: one wr.RequestOnboardingDraft( and S2d6: one ro.ReadOnboardingAction( in host/daemon/surface_onboarding_actions.go only; route literal only as the one const; no production onboardingDirs assignment",
+      "positive": "rc 0 on T3 (measured)",
+      "negative": "rc 1 on T2 unedited (measured: declarations=2); injected duplicate, moved call, route literal in surface_operator.go, onboardingDirs assignment in daemon.go"
+    },
+    "build_pair": {
+      "expect": "rename also in the allowed daemon file from S2d3",
+      "positive": "rc 0 on T3 (measured)",
+      "negative": "rc 3 on T2 unedited (measured: left=2)"
+    }
+  },
+  "runner": {
+    "path": "$S/outside-s2.sh",
+    "reference": "~/.ailang/state/world-iter568/run-scratch/outside-s2.sh",
+    "reference_sha256": "6ba234f004b1ac5e0ab11c9b91108bcf6edf4f9f6cc7b93ffd9c05635b58cf4b",
+    "reference_lines": 974,
+    "sha256": null,
+    "edits": [
+      "re-pin BASE_SHA (:41) to fdf35317 and S (:43) to iteration 569; re-hash",
+      "TOUCHED (:55–59): add host/store/onboarding_claim_test.go; never host/daemon/daemon.go; add daemon-hunk check (+4/−1 from S2d3) with an extra-blank-line negative",
+      "named-s2d1…named-s2d6 = named-s2c9 body (:375) + gate $L-daemon ./host/daemon TestOnboardingRequest with cumulative children",
+      "new v4-daemon leg (23 tests)",
+      "no-onboarding-caller (:787–939): allow-one-call per due API in the new file, route-literal const-only check, no production onboardingDirs assignment, four injected negatives",
+      "build-pair (:671): rename also in host/daemon/surface_onboarding_actions.go from S2d3",
+      "fmt/no-exec-site/no-mint-judge unchanged (:948/:954/:965)"
+    ],
+    "legs": [
+      "named-s2d1",
+      "named-s2d2",
+      "named-s2d3",
+      "named-s2d4",
+      "named-s2d5",
+      "named-s2d6",
+      "v4-daemon",
+      "named-s2a8",
+      "v4-parity",
+      "v4-parity-store",
+      "context-roots",
+      "approval",
+      "store",
+      "lawratchet",
+      "semantic-share",
+      "fmt",
+      "vet",
+      "vet-linux",
+      "compile",
+      "pure-approval",
+      "no-mint-judge",
+      "no-exec-site",
+      "no-onboarding-caller",
+      "race",
+      "build-pair",
+      "verifygate",
+      "ripple",
+      "authority",
+      "daemon",
+      "cmdworldd",
+      "older-reader",
+      "verify_ail",
+      "broker-guard",
+      "boundary",
+      "build",
+      "all"
+    ]
+  },
+  "milestones": [
+    {
+      "id": "S2d1",
+      "title": "Profile draft decoder and E19(b) rider (trialled)",
+      "estimated_increment": 200,
+      "estimated_cumulative": 200,
+      "cap": 250,
+      "trial_measured": {
+        "production": 76,
+        "test": 89,
+        "rider": {
+          "added": 9,
+          "deleted": 2
+        },
+        "total": 176,
+        "instrument": "git diff --numstat 3aa15e6 da822fd in plan-scratch/T3"
+      },
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_actions_test.go",
+        "host/store/onboarding_claim_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding_actions.go": {
+          "added": 80,
+          "deleted": 0
+        },
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 107,
+          "deleted": 0
+        },
+        "host/store/onboarding_claim_test.go": {
+          "added": 11,
+          "deleted": 2
+        }
+      },
+      "new_tests": [
+        "TestOnboardingRequest"
+      ],
+      "modified_existing_tests": [
+        "TestOnboardingClaim (reconnect: sequential, race, target, cap, duel)"
+      ],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "mutants": [
+        "M1 N :47 DecodeOperatorObject(raw, &body, \"kind\", \"operationId\", \"input\") → json.Unmarshal(raw, &body) — TestOnboardingRequest/json surface_onboarding_actions_test.go:61",
+        "M2 N :50 !store.ValidOperatorOperationID(body.OperationID) → … && false — /input :76",
+        "M3 N :58 profile DecodeOperatorObject(body.Input, &p, \"checkout\", \"project\") → json.Unmarshal(body.Input, &p) — /json :61",
+        "M4 N :61 !verbs.EpisodeIDPattern.MatchString(p.Project) → … && false — /input :86",
+        "M5 N :56 case approval.OnboardingProfilePropose: → …, \"profile-activate\": — /kind :72",
+        "M6 N :64 p.Project+\".proposed.json\" → p.Project+\".json\" — /profile-propose :37",
+        "M20 N :68 !path.IsAbs(checkout) || → false || — /input :86",
+        "M21 N :68 || path.Clean(checkout) != checkout → || false — /input :86",
+        "M22 N :72 NUL check … && false — /input :86",
+        "M23 N :71 input, err := json.Marshal(in) → …; input = body.Input — /profile-propose :41",
+        "H1 operator_action.go:240 if !utf8.Valid(b) { → if false { — /json :61",
+        "H2 operator_action.go:243 if bytes.IndexByte(b, 0) >= 0 { → if false { — /json :61",
+        "H3 operator_action.go:254 if !slices.Contains(keys, name) { → … && false { — /json :61",
+        "H4 operator_action.go:280 if seen[k] { // D5 → if false { // D5 — /json :61",
+        "H5 operator_action.go:303 err != io.EOF { // D6 → false && err != io.EOF { — /json :61",
+        "C1 N _ = context.Background() at decodeOnboardingDraft entry — TestProductionContextRoots context_roots_test.go:207 (Background 70 → 71, :250)",
+        "R1 onboarding_actions.go:162 idBusy || targetBusy → idBusy || (false && targetBusy) — TestOnboardingClaim/reconnect/target :900 (errors.As, SQLite 2067); base kills at :896 without the code read",
+        "R2 onboarding_actions.go:165 conflict case also UPDATE webauthn_credentials SET sign_count = sign_count + 1 — /reconnect/cap :944; survives TestOnboardingClaim at base",
+        "R3 onboarding_confirm.go:61 replay writes last_used_at = now before return row, nil — /reconnect/sequential and /race :380; survives at base",
+        "R4 onboarding_cancel.go:9 terminal_at = ?, → terminal_at = ? - 1, (-count=40) — /reconnect/duel :997 (probabilistic, E19 F5); survives at base"
+      ],
+      "base_negative_control": "at fdf35317 go test -json -run '^TestOnboardingRequest$' ./host/daemon → no tests (pass check false); named-s2d1-daemon rc 3 naming exactly the 5 new names",
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d1 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon"
+    },
+    {
+      "id": "S2d2",
+      "title": "Preset draft input, status projection, refusal map",
+      "estimated_increment": 193,
+      "estimated_cumulative": 393,
+      "cap": 250,
+      "pre_declared_split": {
+        "S2d2a": "preset input (~92)",
+        "S2d2b": "projection and refusal map (~101)"
+      },
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding_actions.go": {
+          "added": 86,
+          "deleted": 0
+        },
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 106,
+          "deleted": 1
+        }
+      },
+      "new_tests": [],
+      "modified_existing_tests": [
+        "TestOnboardingRequest (kind list drops preset-create; json and input gain preset arms)"
+      ],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "preset-create",
+        "projection",
+        "errors",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "mutants": [
+        "M7 N preset strict decode → json.Unmarshal(body.Input, &p) — json (trial T :91)",
+        "M8 N p.Name == \"se-tools\" || → false || — input (T :123)",
+        "M9a/M9b N len(p.Name) > verbs.MaxPresetName → +1 / -1 — input (T :123) / preset-create 51-byte control (T :65)",
+        "M10 N name grammar → false — input",
+        "M11/M12 N case p.Base == \"\": / case p.Remote == \"\": → case false: — input",
+        "M13a/M13b N agent set → case false: / && p.Agent != \"claude\": → && true: — input / preset-create",
+        "M14a/M14b N mode set → case false: / && p.Mode != \"interactive\": → && true: — input / preset-create",
+        "M15/M16 N (!p.SeTools || → (false ||; || !verbs.EpisodeIDPattern.MatchString(p.Profile)) → || false) — input",
+        "M17 N case p.Profile != \"\" && → case true && — preset-create (T :65)",
+        "M18 N p.Name+\".json\" → p.Name+\".proposed.json\" — preset-create (T :60)",
+        "S1 N drop uncertain from the known-state list — projection",
+        "S2 N !verbs.ValidOperatorActionID(row.ID) || → false || — projection",
+        "S3 N kind check → false — projection",
+        "S4 N out.Href = onboardingPath + \"/\" + row.ID → onboardingPath + row.ID — projection",
+        "E1 N QueueFull http.StatusConflict → http.StatusServiceUnavailable — errors",
+        "E2 N delete w.Header().Set(\"Retry-After\", \"1\") — errors",
+        "E3 N case isOlderStore(err): → case false: — errors",
+        "E4 N ErrOperatorInput → 503 — errors"
+      ],
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d2 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon"
+    },
+    {
+      "id": "S2d3",
+      "title": "Family wrapper, POST write, production-off switch",
+      "estimated_increment": 189,
+      "estimated_cumulative": 582,
+      "cap": 250,
+      "pre_declared_split": {
+        "S2d3a": "wrapper, dispatch, decode, off (~112)",
+        "S2d3b": "store write and draft (~77)"
+      },
+      "changed_files": [
+        "host/daemon/daemon.go",
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/daemon.go": {
+          "added": 4,
+          "deleted": 1
+        },
+        "host/daemon/surface_onboarding_actions.go": {
+          "added": 90,
+          "deleted": 0
+        },
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 94,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "modified_existing_tests": [],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "preset-create",
+        "projection",
+        "errors",
+        "draft",
+        "off",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "production_off": {
+        "gate": "unexported Daemon field onboardingDirs onboardingDestinations (map[string]approval.OnboardingFileID), declared after daemon.go:530",
+        "default": "nil — New never sets it; every kind refuses 503 OnboardingDisabled after guards and decode, before humanMu, CanonicalPath, any credentials open or the clock",
+        "proof": "TestOnboardingRequest/off on the rig built by New (surface_approve_rig_test.go:41)",
+        "precedent": "episodeLauncher daemon.go:460, nil-by-default hook (surface_episode_launch.go:332–334)"
+      },
+      "route_registration": {
+        "choice": "sibling wrapper d.onboardingRoutes chained at daemon.go:1350: d.surfaceFontPaths(d.onboardingRoutes(d.operatorRoutes(mux)))",
+        "why": "measured: direct mux registration gives 307 on unclean paths, 405 text/plain before approvalRoute's Host 421, 404 text on a trailing slash; the wrapper gives 400/405/421/400 JSON on every method and sub-path, as operatorRoutes (surface_operator.go:139–140)"
+      },
+      "mutants": [
+        "P1 N if !enabled { → if false { — off",
+        "P2 N New sets d.onboardingDirs = onboardingDestinations{approval.OnboardingProfilePropose: {}} — off, and the runner's no-onboarding-caller assignment check",
+        "P3 H daemon.go:1350 chain without d.onboardingRoutes( — draft",
+        "P4 N Store: served → Store: served + \"/\" — draft (onboarding_actions.go:121)",
+        "P5 N DestinationID: dir → approval.OnboardingFileID{} — draft",
+        "P6 N d.approveNow()) in the request → d.approveNow()+1) — draft",
+        "P7 N decode-failure http.StatusBadRequest → http.StatusServiceUnavailable — off (decode arm)"
+      ],
+      "census_controls_measured": [
+        "store.OpenCredentials directly in handleOnboardingRequest → TestDaemonCredentialWriterSites red at surface_approve_post_guard_test.go:169",
+        "injected GET /v1/zz-probe → TestFrozenV1RouteTableMatchesMux red at route_table_test.go:53"
+      ],
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon; test \"$(git diff --numstat fdf35317cf2fbfc4f60d197bd4f3f94eefe4f830 -- host/daemon/daemon.go | cut -f1-2)\" = \"$(printf '4\\t1')\"",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d3 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon verifygate ripple authority daemon cmdworldd older-reader verify_ail broker-guard boundary build all"
+    },
+    {
+      "id": "S2d4",
+      "title": "Family, path and body over HTTP; O04 request transport (test-only)",
+      "estimated_increment": 116,
+      "estimated_cumulative": 698,
+      "cap": 250,
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 116,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "modified_existing_tests": [],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "preset-create",
+        "projection",
+        "errors",
+        "draft",
+        "off",
+        "family",
+        "path",
+        "body",
+        "retry",
+        "queue",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "mutants": [
+        "F1 N family exact-path only (return p == onboardingPath) — family",
+        "F2 N || path.Clean(r.URL.Path) != r.URL.Path → || false — path",
+        "F3 N || r.URL.RawQuery != \"\" → || false — path",
+        "F4 N case !verbs.ValidOperatorActionID(id): → case false: — family",
+        "F5 N case hasSuffix && suffix != \"status.json\": → case false: — family",
+        "F6 N OperationID: draft.OperationID → OperationID: hex.EncodeToString(id[:]) — retry",
+        "F7 N Conflict http.StatusConflict → http.StatusOK — retry",
+        "F8 H surface_approve.go:81 if !allowedApprovalHost(r.Host, o) { → if false { — family (421 arm)"
+      ],
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingRequest$/^retry$' ./host/daemon",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d4 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon verifygate ripple authority daemon cmdworldd older-reader verify_ail broker-guard boundary build all"
+    },
+    {
+      "id": "S2d5",
+      "title": "V4 header and body guards on the onboarding POST (test-only)",
+      "estimated_increment": 115,
+      "estimated_cumulative": 813,
+      "cap": 250,
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 115,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "modified_existing_tests": [],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "preset-create",
+        "projection",
+        "errors",
+        "draft",
+        "off",
+        "family",
+        "path",
+        "body",
+        "retry",
+        "queue",
+        "host",
+        "origin",
+        "fetch",
+        "media",
+        "session",
+        "size",
+        "order",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "mutants": [
+        "G1 H surface_operator.go:190 len(r.Header.Values(\"Authorization\")) != 0 || → false || — session",
+        "G2 H surface_operator.go:192 len(origin) != 1 || → false || — origin",
+        "G3 H surface_operator.go:194 len(fetch) > 1 || → false || — fetch",
+        "G4 H surface_operator.go:196 len(media) != 1 || → false || — media",
+        "G5 N readOperatorPOST(w, r, origins, 64<<10) → 64<<10+1 — size",
+        "G6 N enabled check moved above readOperatorPOST (two-line swap) — order"
+      ],
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d5 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon"
+    },
+    {
+      "id": "S2d6",
+      "title": "Card and status GETs; O02 verbs still work",
+      "estimated_increment": 174,
+      "estimated_cumulative": 987,
+      "cap": 250,
+      "pre_declared_split": {
+        "S2d6a": "read handler, status, missing, methods (~95)",
+        "S2d6b": "template, card, verbs (~79)"
+      },
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_actions_test.go"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding_actions.go": {
+          "added": 65,
+          "deleted": 0
+        },
+        "host/daemon/surface_onboarding_actions_test.go": {
+          "added": 109,
+          "deleted": 0
+        }
+      },
+      "new_tests": [],
+      "modified_existing_tests": [],
+      "required_families": [
+        "TestOnboardingRequest",
+        "profile-propose",
+        "json",
+        "kind",
+        "input",
+        "preset-create",
+        "projection",
+        "errors",
+        "draft",
+        "off",
+        "family",
+        "path",
+        "body",
+        "retry",
+        "queue",
+        "host",
+        "origin",
+        "fetch",
+        "media",
+        "session",
+        "size",
+        "order",
+        "status",
+        "card",
+        "missing",
+        "methods",
+        "verbs",
+        "TestOnboardingClaim/reconnect/sequential",
+        "TestOnboardingClaim/reconnect/race",
+        "TestOnboardingClaim/reconnect/target",
+        "TestOnboardingClaim/reconnect/cap",
+        "TestOnboardingClaim/reconnect/duel"
+      ],
+      "mutants": [
+        "D1 N import html/template → text/template — card",
+        "D2 N a.ID != row.ID → false — card",
+        "D3 N delete setSurfaceHeaders(w) — card",
+        "D4 N ReadOnboardingAction(ctx, id, now) → (ctx, id, 0) — status",
+        "D5 N if statusJSON { → if !statusJSON { — status",
+        "D6 N case r.Method == http.MethodGet: → case r.Method != http.MethodPost: — methods"
+      ],
+      "executor_fence": "f=$(gofmt -l host/daemon/surface_onboarding_actions.go host/daemon/surface_onboarding_actions_test.go host/store/onboarding_claim_test.go); test -z \"$f\"; go vet ./host/daemon ./host/store; GOOS=linux go vet ./host/daemon ./host/store; go test -count=1 -timeout 600s -run '^$' ./host/daemon ./host/store ./host/approval ./host/authority; onboarding_gate TestOnboardingRequest ./host/daemon; onboarding_gate TestOnboardingClaim ./host/store; onboarding_gate TestProductionContextRoots ./host/store; onboarding_gate TestProductionGoSurface ./host/store; onboarding_gate TestDaemonCredentialWriterSites ./host/daemon; onboarding_gate TestFrozenV1RouteTableMatchesMux ./host/daemon; onboarding_gate TestApprovalRoutesRegistered ./host/daemon; go test -race -count=3 -timeout 600s -run '^TestOnboardingClaim$/^reconnect$' ./host/store; go test -race -count=10 -timeout 600s -run '^TestOnboardingRequest$' ./host/daemon",
+      "commit_fence": "\"$S/outside-s2.sh\" \"$TREE\" named-s2d6 named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon verifygate ripple authority daemon cmdworldd older-reader verify_ail broker-guard boundary build all"
+    }
+  ],
+  "ail_trial": null,
+  "trial_patch": "~/.ailang/state/world-iter569/plan-scratch/T3 (scratch commit da822fd over 3aa15e6)",
+  "trial_patch_sha256": null,
+  "trial_changed_lines": {
+    "production": 76,
+    "test": 89,
+    "rider_added": 9,
+    "rider_deleted": 2,
+    "total": 176
+  },
+  "trial_gates": {
+    "tree": "plan-scratch/T3",
+    "fences": "gofmt, vet, vet-linux, compile, TestOnboardingRequest, TestOnboardingClaim, TestProductionContextRoots, TestProductionGoSurface, writer sites, route table, approval routes, -race -count=3 reconnect, -race and -count=10 TestOnboardingRequest: all green",
+    "runner": "fmt, no-exec-site, no-mint-judge, no-onboarding-caller, named-s2c9 (store 490, authority 38, preview 1), build-pair: rc 0",
+    "v4_daemon": "23/23 on T3 and T2"
+  },
+  "named_mutants_observed_in_trial": {
+    "total": 20,
+    "killed": 20,
+    "plus": "C1 context-root killed; 15 preset mutants killed in the full-decoder trial T; rider R2–R4 survive at base, R1 killed at base :896",
+    "output": "plan-scratch/mut-s2d1p.jsonl, mut-s2d1p-b/, mut-rider-base/, cr-mut.log, mut-s2d1.jsonl"
+  },
+  "base_gates": {
+    "tree": "fdf35317cf2fbfc4f60d197bd4f3f94eefe4f830",
+    "run": "targeted measurements only; whole host/daemon not run",
+    "outside": "unmeasured"
+  },
+  "false_premises": [
+    "design §7 / S2 collision table: daemon.go:1313–1314 and :1334 are now :1321–1322 and :1350",
+    "S2c runner-edit bullet 'Reject /surface/onboarding-actions anywhere in production Go': the runner has no route-string check",
+    "build-pair needs a change once a production caller lands (T2: rc 3, left=2)",
+    "five more host/daemon files besides daemon.go are not gofmt-clean at base",
+    "S2 outline ~860 superseded: 987 planned, 1,302 stress → S2d/S2d′",
+    "rider file host/store/onboarding_claim_test.go is not in runner TOUCHED (:55–59)"
+  ],
+  "design_questions": [],
+  "controller_amendments": [
+    {
+      "id": "E1",
+      "iteration": 569,
+      "plan_section": "Judge r1 and amendment E1 (controller, iteration 569)",
+      "summary": "Judge sonnet r1 PASS 82, 0 blocking. (a) tests 2,234 not 2,034 -> 1.74x; stress S2d ~920, S2d-prime ~457; S2d3 ~262 and S2d6 ~257 take their pre-declared a/b splits after re-estimate. (b) S2d4 F2 path child asserts reason text or a ./status.json 404 case. (c) S2d4 F5 uses an existing row id. (d) S2d5 G6 concrete reorder by executor. (e) S2d6 D1 replaced by a compiling escaping mutant (template.HTML). (f) S2d1 R2/R3 binding form = plan-scratch/tools/s2d1p-mutants.json. (g) add humanMu removal mutant, killed by S2d4 retry under -race. (h) v4-daemon leg negative control; TOUCHED edit void. (i) host/store/context_roots_test.go. (j) onboardingDirs, 503 OnboardingDisabled, onboardingRoutes are plan decisions under design s6."
+    }
+  ],
+  "judge_r1": {
+    "verdict": "PASS",
+    "score": 82,
+    "blocking": 0,
+    "model": "sonnet",
+    "report": "~/.ailang/state/world-iter569/judge-scratch/REPORT-r1.md"
+  },
+  "outcome": "planned",
+  "outcome_reason": "S2d1 trialled at 176 (20/20 mutants killed); S2d/S2d′ split declared",
+  "shared_seam": "host/store onboarding seams (RequestOnboardingDraft, ReadOnboardingAction) called only from host/daemon/surface_onboarding_actions.go"
+}
