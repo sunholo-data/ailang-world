@@ -763,8 +763,10 @@ own base and scratch-trials its first checkpoint.
   - `host/authority/judge_onboarding.go` (never `JudgeAssertion`; the `no-mint-judge` leg covers it).
   - O04 `TestOnboardingClaim`.
   - Never hold one store budget across an attended typed confirmation.
-- **S2d · draft and read routes** (~860; cap ~1,000). Analogue: `e27c93ef` (surface requests, 1,226, of which about
-  half is V4-only episode argv).
+- **S2d · draft and read routes** (~860; cap ~1,000). **Planned iteration 569:**
+  [`w-ui-profile-propose-and-presets-s2d-sprint-plan.md`](w-ui-profile-propose-and-presets-s2d-sprint-plan.md) (S2d1–S2d4,
+  698 of 1,000, then S2d′ · S2d5–S2d6, 289 of 1,000; S2d1 trialled at 176). Analogue: `e27c93ef` (surface requests,
+  1,226, of which about half is V4-only episode argv).
   - A guarded `POST /surface/onboarding-actions` with V4 Host/Origin/fetch/media/size/strict-JSON guards, and the
     card and status GETs by opaque id.
   - A **production-off switch** until S3/S5 (design §6).
