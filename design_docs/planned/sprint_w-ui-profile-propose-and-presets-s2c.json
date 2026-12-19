@@ -2050,6 +2050,12 @@
       "iteration": 564,
       "plan_section": "S2c8a result, judge r1 and amendment E15 (controller, iteration 564)",
       "summary": "S2c8 re-estimated ~340 (> 225) and split: S2c8a landed 244 (18c30f12; JudgeOnboardingAction +52, judge_onboarding_test.go +192 with the obOpen rig and nine children profile-propose preset-create mint allowance start finish shape length consumed), accepted under the 250 hard cap. S2c8b = RecheckOnboardingAction + the 13 children parse unknown closed key counter revoked expiry recheck signer moved forged late lost, against S2c'' remaining 756; re-estimate before routing. S2c8b also: allowance signs MessageHash (world-approval/v1) over a distinct grant digest (premise found false: the controller read it as world-allowance/v1); a row-digest witness kills StoredDigest from the envelope; a confirmed-row consumed arm; the Now: row.CreatedAt survivor is the expiry row's mutant. The S2c8 file_budgets/estimated_increment are superseded. Judge r1 Agent opus PASS 84, 0 blocking."
+    },
+    {
+      "id": "E16",
+      "iteration": 565,
+      "plan_section": "S2c8b1 result, judge r1 and amendment E16 (controller, iteration 565)",
+      "summary": "S2c8b re-estimated ~237 (> 225) and split: S2c8b1 landed 101 test-only lines (7317ce09; judge_onboarding_test.go +89 -12: seven children parse unknown closed key counter revoked expiry, plus E15(c) expiry kills Now: row.CreatedAt, E15(d) allowance signs MessageHash over a grant digest, E15(e) shape row-digest arm RefuseDigestMismatch, E15(f) consumed confirmed arm). S2c'' at 345 of 1,000. S2c8b2 = RecheckOnboardingAction + recheck signer moved forged late lost, against S2c'' remaining 655; re-estimate before routing. E16(c): key adds errors.Is(err, approval.ErrCOSEKey) (judge F1, controller-reproduced). E16(d): a child needing cancel and a pre hook takes the generation from the cancel. Judge r1 Agent opus PASS 97, 0 blocking."
     }
   ],
   "estimated_changed_lines_after_amendments": 1673,
