@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -20,8 +21,9 @@ type obRig struct {
 }
 
 // obOpen is a requested onboarding action of kind (multi-line review) frozen on a jgRig store, read on a
-// read-only handle. cancel cancels it at its frozen generation before the handle opens.
-func obOpen(t *testing.T, kind string, cancel bool) obRig {
+// read-only handle. cancel cancels it at its frozen generation before the handle opens; each pre then runs
+// on the writer, with the frozen row, before it does.
+func obOpen(t *testing.T, kind string, cancel bool, pre ...func(path string, w *store.Credentials, frozen store.OnboardingActionRow)) obRig {
 	t.Helper()
 	path, _ := jgRig(t)
 	path, err := filepath.EvalSymlinks(path) // the store's own path: a request's Store is its resolved dbPath
@@ -70,6 +72,9 @@ func obOpen(t *testing.T, kind string, cancel bool) obRig {
 			t.Fatalf("setup: cancel: %v", err)
 		}
 	}
+	for _, p := range pre {
+		p(path, w, row)
+	}
 	ro, err := store.OpenCredentialsReadOnly(path)
 	if err != nil {
 		t.Fatal(err)
@@ -81,14 +86,25 @@ func obOpen(t *testing.T, kind string, cancel bool) obRig {
 	return obRig{ro: ro, row: row, action: a}
 }
 
-// obSign is jgPasskey's assertion at count over the domain hash h of the row's digest, challenge and expiry.
-func obSign(t *testing.T, r obRig, hash func(d, c [32]byte, e int64) ([32]byte, error)) []byte {
+// obSQL is a pre that runs stmt on the store.
+func obSQL(t *testing.T, stmt string) func(string, *store.Credentials, store.OnboardingActionRow) {
+	return func(path string, _ *store.Credentials, _ store.OnboardingActionRow) { jgExec(t, path, stmt) }
+}
+
+// obAssert is pk's assertion at count over the domain hash of the row's envelope digest, challenge and expiry.
+func obAssert(t *testing.T, row store.OnboardingActionRow, pk *approvaltest.Passkey, hash func(d, c [32]byte, e int64) ([32]byte, error), count uint32) []byte {
 	t.Helper()
-	h, err := hash(sha256.Sum256(r.row.Envelope.V), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
+	h, err := hash(sha256.Sum256(row.Envelope.V), [32]byte(row.Challenge.V), row.ExpiresAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return jgPasskey.Assert(jgOrigin, jgRPID, h, 2)
+	return pk.Assert(jgOrigin, jgRPID, h, count)
+}
+
+// obSign is jgPasskey's assertion at count 2 over the domain hash h of the row's digest, challenge and expiry.
+func obSign(t *testing.T, r obRig, hash func(d, c [32]byte, e int64) ([32]byte, error)) []byte {
+	t.Helper()
+	return obAssert(t, r.row, jgPasskey, hash, 2)
 }
 
 // obUse is the passkey's stored counter and last use.
@@ -101,12 +117,18 @@ func obUse(t *testing.T, r obRig) [2]int64 {
 	return [2]int64{int64(p.SignCount), a.LastUsedAt}
 }
 
-// obJudge judges row with raw at 1010 and requires the counter and last use unchanged.
+// obJudge judges row with raw at 1010 and requires the counter (1) and last use unchanged.
 func obJudge(t *testing.T, r obRig, row store.OnboardingActionRow, raw []byte) (*approval.SignedOnboardingAction, error) {
 	t.Helper()
+	return obJudgeAt(t, r, row, raw, 1010, 1)
+}
+
+// obJudgeAt judges row with raw at now and requires the counter (stored at count) and last use unchanged.
+func obJudgeAt(t *testing.T, r obRig, row store.OnboardingActionRow, raw []byte, now, count int64) (*approval.SignedOnboardingAction, error) {
+	t.Helper()
 	before := obUse(t, r)
-	s, err := JudgeOnboardingAction(boundedTestContext(t), r.ro, row, raw, 1010)
-	if after := obUse(t, r); after != before || before != [2]int64{1, before[1]} {
+	s, err := JudgeOnboardingAction(boundedTestContext(t), r.ro, row, raw, now)
+	if after := obUse(t, r); after != before || before != [2]int64{count, before[1]} {
 		t.Fatalf("counter and last use %v, then %v", before, after)
 	}
 	return s, err
@@ -146,9 +168,8 @@ func TestOnboardingJudge(t *testing.T) {
 	}
 	t.Run("mint", func(t *testing.T) { obSibling(t, approval.MessageHash) })
 	t.Run("allowance", func(t *testing.T) {
-		obSibling(t, func(d, c [32]byte, e int64) ([32]byte, error) {
-			m, err := approval.AllowanceMessage(d, c, e)
-			return sha256.Sum256(m), err
+		obSibling(t, func(_, c [32]byte, e int64) ([32]byte, error) { // the grant: the mint message over its own payload digest
+			return approval.MessageHash(sha256.Sum256([]byte("grant")), c, e)
 		})
 	})
 	t.Run("start", func(t *testing.T) { obSibling(t, approval.OperatorActionMessageHash) })
@@ -159,6 +180,10 @@ func TestOnboardingJudge(t *testing.T) {
 		row.Envelope.V = append(bytes.Clone(r.row.Envelope.V), ' ')
 		s, err := obJudge(t, r, row, obSign(t, r, approval.OnboardingActionMessageHash))
 		obRefused(t, "trailing space", s, err, JudgeStepRequest, approval.ErrOnboardingDecode)
+		row = r.row
+		row.Digest.V = bytes.Repeat([]byte{7}, 32)
+		s, err = obJudge(t, r, row, obSign(t, r, approval.OnboardingActionMessageHash))
+		obRefused(t, "row digest", s, err, JudgeStepLaw, approval.RefuseDigestMismatch)
 	})
 	t.Run("length", func(t *testing.T) {
 		r := obOpen(t, approval.OnboardingProfilePropose, false)
@@ -180,6 +205,58 @@ func TestOnboardingJudge(t *testing.T) {
 		r := obOpen(t, approval.OnboardingProfilePropose, true)
 		s, err := obJudge(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash))
 		obRefused(t, "cancelled", s, err, JudgeStepLaw, approval.RefuseConsumed)
+		r = obOpen(t, approval.OnboardingProfilePropose, false, func(_ string, w *store.Credentials, frozen store.OnboardingActionRow) {
+			cas := store.OperatorCAS{ID: frozen.ID, Digest: [32]byte(frozen.Digest.V), Generation: frozen.Generation}
+			if _, err := w.ConfirmOnboarding(boundedTestContext(t), cas, obAssert(t, frozen, jgPasskey, approval.OnboardingActionMessageHash, 2), 1010); err != nil {
+				t.Fatalf("setup: confirm: %v", err)
+			}
+		})
+		s, err = obJudgeAt(t, r, r.row, obAssert(t, r.row, jgPasskey, approval.OnboardingActionMessageHash, 3), 1010, 2)
+		obRefused(t, "confirmed", s, err, JudgeStepLaw, approval.RefuseConsumed)
+	})
+	t.Run("parse", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false)
+		for name, raw := range map[string][]byte{"ssh": jgSigner.Sign(approval.Namespace, []byte("m")), "typed": []byte("y\n"), "empty": nil} {
+			s, err := obJudge(t, r, r.row, raw)
+			obRefused(t, name, s, err, JudgeStepParse, approval.ErrPasskeyResponse)
+		}
+	})
+	t.Run("unknown", func(t *testing.T) {
+		r, stranger := obOpen(t, approval.OnboardingProfilePropose, false), approvaltest.NewPasskey(approval.AlgEdDSA, 67)
+		s, err := obJudge(t, r, r.row, obAssert(t, r.row, stranger, approval.OnboardingActionMessageHash, 2))
+		obRefused(t, "stranger", s, err, JudgeStepUnknownKey, ErrNotEnrolled)
+		if je := (*JudgeError)(nil); !errors.As(err, &je) || !bytes.Equal(je.RawID, stranger.CredentialID()) {
+			t.Errorf("raw ID: %v, want %x", err, stranger.CredentialID())
+		}
+	})
+	t.Run("closed", func(t *testing.T) { // no counter read-back: it needs the handle this child closes
+		r := obOpen(t, approval.OnboardingProfilePropose, false)
+		_ = r.ro.Close()
+		s, err := JudgeOnboardingAction(boundedTestContext(t), r.ro, r.row, obSign(t, r, approval.OnboardingActionMessageHash), 1010)
+		obRefused(t, "closed", s, err, JudgeStepStore, nil)
+	})
+	t.Run("key", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false, obSQL(t, `UPDATE approvers SET public_key = X'00' WHERE name = 'mark-mac'`))
+		s, err := obJudge(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash))
+		obRefused(t, "stored key", s, err, JudgeStepStoredKey, nil)
+		if je := (*JudgeError)(nil); !errors.As(err, &je) || je.Approver != "mark-mac" {
+			t.Errorf("approver: %v, want mark-mac", err)
+		}
+	})
+	t.Run("counter", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false)
+		s, err := obJudge(t, r, r.row, obAssert(t, r.row, jgPasskey, approval.OnboardingActionMessageHash, 1))
+		obRefused(t, "equal counter", s, err, JudgeStepLaw, approval.ErrSignCountRegression)
+	})
+	t.Run("revoked", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false, obSQL(t, `UPDATE approvers SET revoked_at = 950 WHERE name = 'mark-mac'`))
+		s, err := obJudge(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash))
+		obRefused(t, "revoked", s, err, JudgeStepLaw, approval.ErrApproverRevoked)
+	})
+	t.Run("expiry", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false)
+		s, err := obJudgeAt(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash), r.row.ExpiresAt, 1)
+		obRefused(t, "at expiry", s, err, JudgeStepLaw, approval.RefuseExpired)
 	})
 }
 
