@@ -238,7 +238,7 @@ func TestOnboardingJudge(t *testing.T) {
 	t.Run("key", func(t *testing.T) {
 		r := obOpen(t, approval.OnboardingProfilePropose, false, obSQL(t, `UPDATE approvers SET public_key = X'00' WHERE name = 'mark-mac'`))
 		s, err := obJudge(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash))
-		obRefused(t, "stored key", s, err, JudgeStepStoredKey, nil)
+		obRefused(t, "stored key", s, err, JudgeStepStoredKey, approval.ErrCOSEKey)
 		if je := (*JudgeError)(nil); !errors.As(err, &je) || je.Approver != "mark-mac" {
 			t.Errorf("approver: %v, want mark-mac", err)
 		}
@@ -258,6 +258,94 @@ func TestOnboardingJudge(t *testing.T) {
 		s, err := obJudgeAt(t, r, r.row, obSign(t, r, approval.OnboardingActionMessageHash), r.row.ExpiresAt, 1)
 		obRefused(t, "at expiry", s, err, JudgeStepLaw, approval.RefuseExpired)
 	})
+	t.Run("recheck", func(t *testing.T) {
+		var raw []byte
+		r := obConfirmed(t, &raw)
+		s, err := obRecheck(t, r, r.action, raw, 1020, "webauthn:mark-mac", 2)
+		obProved(t, r, s, err, 2)
+		raw = nil // the live counter raised past the assertion's: the webauthn_credentials sign_count
+		r = obConfirmed(t, &raw, obSQL(t, `UPDATE webauthn_credentials SET sign_count = 7 WHERE name = 'mark-mac'`))
+		s, err = obRecheck(t, r, r.action, raw, 1020, "webauthn:mark-mac", 7)
+		obProved(t, r, s, err, 2)
+	})
+	t.Run("signer", func(t *testing.T) {
+		var raw []byte
+		r := obConfirmed(t, &raw)
+		for _, by := range []string{"webauthn:mark-ssh", "ssh:mark-mac", ""} {
+			s, err := obRecheck(t, r, r.action, raw, 1020, by, 2)
+			obRefused(t, "signer "+by, s, err, JudgeStepLaw, ErrOperatorApprover)
+		}
+	})
+	t.Run("moved", func(t *testing.T) {
+		var raw []byte
+		r := obConfirmed(t, &raw, obSQL(t, `UPDATE approvers SET revoked_at = 1015 WHERE name = 'mark-mac'`))
+		s, err := obRecheck(t, r, r.action, raw, 1020, "webauthn:mark-mac", 2)
+		obRefused(t, "revoked since", s, err, JudgeStepLaw, approval.ErrApproverRevoked)
+	})
+	t.Run("forged", func(t *testing.T) {
+		var raw []byte
+		r := obConfirmed(t, &raw)
+		a := r.action
+		a.Review += " now"
+		s, err := obRecheck(t, r, a, raw, 1020, "webauthn:mark-mac", 2)
+		obRefused(t, "altered review", s, err, JudgeStepLaw, approval.ErrChallenge)
+	})
+	t.Run("late", func(t *testing.T) {
+		var raw []byte
+		r := obConfirmed(t, &raw)
+		s, err := obRecheck(t, r, r.action, raw, r.row.ExpiresAt, "webauthn:mark-mac", 2)
+		obRefused(t, "at expiry", s, err, JudgeStepLaw, approval.RefuseExpired)
+	})
+	t.Run("lost", func(t *testing.T) {
+		r := obOpen(t, approval.OnboardingProfilePropose, false)
+		s, err := obRecheck(t, r, r.action, obSign(t, r, approval.OnboardingActionMessageHash), 1020, "webauthn:mark-mac", 1)
+		obRefused(t, "never confirmed", s, err, JudgeStepLaw, approval.ErrOperatorCounter)
+		stranger := approvaltest.NewPasskey(approval.AlgEdDSA, 67)
+		s, err = obRecheck(t, r, r.action, obAssert(t, r.row, stranger, approval.OnboardingActionMessageHash, 2), 1020, "webauthn:mark-mac", 1)
+		obRefused(t, "stranger", s, err, JudgeStepUnknownKey, ErrNotEnrolled)
+		if je := (*JudgeError)(nil); !errors.As(err, &je) || !bytes.Equal(je.RawID, stranger.CredentialID()) {
+			t.Errorf("raw ID: %v, want %x", err, stranger.CredentialID())
+		}
+	})
+}
+
+// obConfirmed is a profile-propose rig confirmed on the writer at 1010 by jgPasskey at count 2, then each
+// pre; raw is the confirming assertion, the recorded one.
+func obConfirmed(t *testing.T, raw *[]byte, pre ...func(string, *store.Credentials, store.OnboardingActionRow)) obRig {
+	t.Helper()
+	confirm := func(_ string, w *store.Credentials, frozen store.OnboardingActionRow) {
+		*raw = obAssert(t, frozen, jgPasskey, approval.OnboardingActionMessageHash, 2)
+		cas := store.OperatorCAS{ID: frozen.ID, Digest: [32]byte(frozen.Digest.V), Generation: frozen.Generation}
+		if _, err := w.ConfirmOnboarding(boundedTestContext(t), cas, *raw, 1010); err != nil {
+			t.Fatalf("setup: confirm: %v", err)
+		}
+	}
+	return obOpen(t, approval.OnboardingProfilePropose, false, append([]func(string, *store.Credentials, store.OnboardingActionRow){confirm}, pre...)...)
+}
+
+// obRecheck rechecks raw as by at now against a, the row's challenge and expiry, and requires the counter
+// (stored at count) and last use unchanged.
+func obRecheck(t *testing.T, r obRig, a approval.OnboardingAction, raw []byte, now int64, by string, count int64) (*approval.SignedOnboardingAction, error) {
+	t.Helper()
+	before := obUse(t, r)
+	s, err := RecheckOnboardingAction(boundedTestContext(t), r.ro, a, [32]byte(r.row.Challenge.V), r.row.ExpiresAt, now, raw, by)
+	if after := obUse(t, r); after != before || before != [2]int64{count, before[1]} {
+		t.Fatalf("counter and last use %v, then %v", before, after)
+	}
+	return s, err
+}
+
+// obProved wants the recheck's proof: webauthn:mark-mac, jgPasskey at count, bound to the rig's action.
+func obProved(t *testing.T, r obRig, s *approval.SignedOnboardingAction, err error, count uint32) {
+	t.Helper()
+	if err != nil || s == nil {
+		t.Fatalf("%v, %v", s, err)
+	}
+	id, n, ok := s.PasskeyUse()
+	if s.ApprovedBy() != "webauthn:mark-mac" || !ok || n != count || !bytes.Equal(id, jgPasskey.CredentialID()) ||
+		s.Binds(r.action, [32]byte(r.row.Challenge.V), r.row.ExpiresAt) != nil {
+		t.Fatalf("%q %v %d %x: %v", s.ApprovedBy(), ok, n, id, s.Binds(r.action, [32]byte(r.row.Challenge.V), r.row.ExpiresAt))
+	}
 }
 
 // obSibling is the same enrolment signing another domain over the row's digest, challenge and expiry.
