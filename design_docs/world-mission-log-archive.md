@@ -43422,3 +43422,115 @@ The base `07ce4879` is the negative control. `named-s2b2-store` was rc 3 with `T
 - Then S2b7c (A5 + E7's C5/C6 + E9(a)) → S2b8a (F1–F5; F5 to S2b8b if over 225) → S2b8b (F6, E3(a)).
 - Copy `world-iter546/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward, re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`), add `named-s2b7b`.
 - Keep-marker: `world-iter546` (runner).
+
+## 547 — 2026-12-17 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2b′ · S2b7b LANDED (PR #1059): target contention and identical taps (A4, E9(b), A6) with the store-local draft fixture, test-only, 238 of 250; judge Agent `sonnet` r1 PASS 92, 0 blocking; amendment E10 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a sub-sprint S2b′ moved from 250 to 488 of 1,000. The draft writer's contention behaviour is now pinned:
+- Two operations on one target get one draft and a typed conflict.
+- An expired draft frees its target, and its original operation still links.
+- Action IDs are disjoint across both tables, even against a terminal V4 row.
+- Two identical taps give one durable row.
+
+Nothing in production calls the onboarding API yet; that starts at S2d.
+
+**Pick.** Row 269 S2b′ · S2b7b. It was 546's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --check`: 134 rows valid; `grep -c '| OPEN |'` 0).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new, re-read before this record.
+  - Step 6a: rc 0, 0 crash notices in window, 0 transcript notices since the watermark. The #845 watermark file is still absent, so the read is single-watermark (DEGRADED, as at 543–546).
+  - Inbox: `ailang messages list --unread --inbox mission-world` printed "No messages found" at Gate 0 and again before this record.
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files (per-file `cmp`).
+  - Not a rotation week.
+- **Gate 1:**
+  - origin/dev = local dev = `5e81e9b1` (546's record merge, #1058).
+  - Dev CI on `5e81e9b1` is green: 4/4 check-runs.
+  - Open PRs from the account: #1028 and #1027, attended website branches. Neither touches `host/store`.
+- **Orphan traces:** none. No `world-iter547` state existed before this fire. The `exec-1` slot held 546's merged branch.
+- **Re-measure before routing (E9(c)):** S2b7a measured 250 (93/157, 1.14× plan, tests 1.35×). The pre-committed split was applied unchanged:
+  - S2b7b = A4 + E9(b) + A6 with the fixture, ≈127 planned and ≈172 at 1.35×, inside the 225 stop rule.
+  - A5 + E7's C5/C6 + E9(a) (97 planned) move whole to S2b7c.
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `5e81e9b13a30a34668ac1aa63ffecb4a965d3b8d`@2026-12-17T11:45:22Z, unchanged at the exec, base and judge slot acquires.
+  - Gate 3b targets: PR head `65058aaece40a476954c084d730188f42cad9777`, then merge `8a7581aebd254b1d7de2c334983e880e8375b241`.
+- **Resolver (driver env):** executor `recipe codex:gpt-6.2-sol declared:provider-pin`, evaluator `agent-tool sonnet declared:alias-pin`. `MISSION_OVER_RATION` is empty. No designer or planner was due: design r2, the S2b plan, E6 and E9(c)'s pre-committed split already exist. The controller re-measured and recorded the split in E10.
+- **Executor:** codex `gpt-6.2-sol` through `mission_scoped_run.sh codex-role`, `--sandbox workspace-write`, from the exec slot. Probe rc 0 (`ok`). One run, rc 0 in 530 s, `STATUS: DONE`, 107,546 tokens. Directive: `world-iter547/exec-scratch/directive-run1.md`.
+- **Evaluator:** the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground). The prompt started with `MISSION-ROLE: evaluator`. It ran in its own slot `judge-1` at `afba0e12`, with directive `world-iter547/judge-scratch/directive-r1.md`: 302 s, 12 tool uses, 65,495 tokens.
+- **Token use:** controller `claude-opus-5-5`: tok not reported. Executor `codex:gpt-6.2-sol`: 107,546. Evaluator Agent `sonnet`: 65,495.
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** The executor resolved to a codex pin and ran through the codex recipe, as the routing table says. The evaluator resolved to `agent-tool sonnet` and was spawned with the Agent tool. OpenAI generated and Anthropic `claude-sonnet-5-5` judged, in a fresh context and its own worktree. No role failed to spawn. No designer or planner was due.
+
+**What landed (PR #1059; commits `afba0e12` code, `65058aae` plan E10):**
+- **S2b7b code (executor), 238 of 250 (+238/−0, test-only):**
+  - `host/store/onboarding_actions_test.go` +169:
+    - A shared `runPair` harness: sequential, or raced from a ready/start barrier on the shared writable handle with distinct contexts and no sleeps.
+    - `TestOnboardingQueue/contention` covers A4 and E9(b):
+      - `/sequential` and `/race`: two operations on one target give one winner and a typed `ErrOperatorConflict`, raw count 1.
+      - `/expiry`: at 1600 a new operation on the same target is admitted, and the original operation, retried with a fresh candidate ID, still links to its row (created 1000, state `expired`).
+      - `/ids`: an onboarding ID, a `cancelled` V4 ID with `terminal_at` set, and a live V4 ID each conflict, with raw counts unchanged.
+      - `/device` and `/basename`: a target differing in exactly one key column is admitted.
+    - `TestOnboardingQueue/taps` covers A6. For each kind, sequential and raced, two identical taps return one durable ID. The stored row matches the decoded envelope (ID, kind, store, dev, ino, basename), carries the framed digest, and has all five review columns NULL. There is no freeze call.
+    - The existing `/read`, `/expiry`, `/admit` and `/retry` children are untouched.
+  - `host/store/onboarding_freeze_test.go` +69 (new): `onboardingDraftFixture(t, c, kind, n)`.
+    - It returns the request, the LF-terminated file bytes, a canonical envelope that round-trips through `approval.DecodeOnboardingAction` (`reflect.DeepEqual`), a challenge and the test-framed input digest.
+    - The preset kind needed `SeTools: true` to validate; the executor found this and fixed it in-run.
+  - Plan ≈127 (48 + ≈7 + 72). The fixture came in at plan (69). The actions test ran 3.1× because A4 and A6 each run a sequential and a raced form, and each case is its own child. Every witness is in place, so the 225 stop rule (which binds only while witnesses remain) did not apply.
+- **Plan E10 (controller):** S2b7b result and E10 in the sprint plan. In the machine plan, milestone S2b7b is narrowed to what landed and a new milestone S2b7c carries `onboarding_capacity_test.go` 94 + `onboarding_actions_test.go` 3.
+
+**Executor gates (in the sandbox; claims):**
+- The S2b7b `executor_fence` passed in full (every `onboarding_gate` `true`), as did the whole store, approval and lawratchet packages, `-race`, and `-count=20` of both new children.
+- 9 of 9 mutants were killed: A4 ×3 (`o_idbusy`, the ID half, `o_terminal`), E9(b) ×2 (`o_tgtdev`, `o_tgtbase`), A6 `case "never":`, a fixture-target self-check, and its own `own-expiry-target` and `own-expired-retry`.
+
+**Controller legs (outside the sandbox, at `afba0e12`; `./...` at `65058aae`, which differs only in the plan docs).**
+- **Runner.** `world-iter547/run-scratch/outside-s2.sh`, re-pinned to `5e81e9b1` (`OLDER_SHA` kept at the v13 `ffb2a018`). It gains `named-s2b7b` (the named-s2b7a set plus `/contention` and `/taps`), and `TOUCHED` gains `onboarding_freeze_test.go`. The executor's `.snap/` was moved out of the tree before the legs, so they ran on a clean tracked tree.
+- **Every commit-fence leg rc 0:**
+  - `named-s2b7b`: store 284 PASS, every queue and capacity family present, sketch 186.
+  - `named-s2a8`, `v4-parity`, `v4-parity-store`, `context-roots`, `race` (261 PASS), `build`, `build-pair`.
+  - Static: fmt, vet, vet-linux, compile, pure-approval, no-mint-judge, no-exec-site, no-onboarding-caller.
+  - semantic-share, lawratchet.
+  - Whole packages: approval, store, authority, daemon (407 s), cmdworldd (363 s), verifygate (196 s).
+  - ripple (5 legs), older-reader (`pass=5 fail=1 rc=0`, the expected v13 refusal, same shape as 546), broker-guard (41 PASS), boundary, verify_ail (31 s).
+- **Full `./...` (`all`) at `65058aae`: rc 0 in 490 s,** 52 packages `ok`, 0 `FAIL` (load 2.5–7). The `TestDecidePageScript` and row 289 load flakes that reddened 546's run did not appear at this lower load.
+- **Base negative control (base slot at `5e81e9b1`):** `named-s2b7b` families rc 3 with only `TestOnboardingQueue/contention` and `/taps` absent (store 272 PASS).
+
+**Judge r1 (Agent `sonnet`): PASS 92, 0 blocking** (fidelity 24, gates 20, mutation 24, size 12, safety 12).
+- It re-ran every plan-named A4, A6 and E9(b) edit from the plan text, each killed on its named child (`:381`, `:421`, `:439`, `:455`).
+- Its own mutants: eight killed (dest_ino irrelevant, sweep clock, target predicate without `terminal_at IS NULL`, both ID subqueries `AND 0`, digest without `r.Target`, retry with a changed `ExpiresAt`, conflict→capacity, the race branch's winner swap inverted). One survivor, `if !seen {` → `if true {`, is equivalent: Q1 decides `link`/`conflict` on `seen` before the facts matter.
+- `-count=30` and `-race -count=30` of both new children were green.
+- Its two NON-BLOCKING notes are the size overrun (238 against ≈127) and the budget outlook: at the observed overrun S2b′'s remainder projects about 1,050 against the 1,000 cap. E10 adopts the latter.
+
+**Controller reproduction** (disposable copy of `afba0e12`, `-run '^TestOnboardingQueue$' ./host/store`): `o_terminal` (`… WHERE id = ? AND terminal_at IS NULL`) has control rc 0 and mutant rc 1, with 3 FAIL lines at `onboarding_actions_test.go:421` ("terminal V4 ID … want ErrOperatorConflict, got <nil>") and `:423` (raw rows 2). The restore is byte-identical and the rerun rc 0. The equivalence of the judge's one survivor was checked by reading `onboardingQueueDecision`: `seen && same` → link, then `seen` → conflict, both before `occupied`/`pending`.
+
+**Amendment E10** (in the plan; binds S2b7c, S2b8a and S2b8b):
+- (a) The 1,000 sub-sprint cap now binds the tail. The remainder is 463 at plan (S2b7c 97 + S2b8a 224 + S2b8b 142). At even the lowest recent overrun, 1.11×, that is ≈514, giving ≈1,002.
+  - (i) S2b7c reuses `runPair` and the C fixture.
+  - (ii) S2b8a's fire applies E9(c)'s F5 move.
+  - (iii) The S2b8b fire re-measures S2b′ and, if S2b8b would pass 1,000, opens sub-sprint S2b″ for it at the green S2b8a boundary, as E6 split S2b into S2b′. No witness is dropped and no cap is raised.
+- (b) No witness is owed for the retry-before-facts order (equivalent).
+- (c) In the machine plan, S2b7b is narrowed and S2b7c added.
+
+**Gate 3b:**
+- PR #1059 head `65058aae`: 4/4 green at attempt 1 (run 50048688968). Merged at `MERGEABLE CLEAN` with `--match-head-commit`.
+- Merge `8a7581aebd254b1d7de2c334983e880e8375b241` on dev.
+- Dev CI on the merge: run 50053064603, 4/4 green at attempt 1 (jobs 154304215502 host, 154304215445 verify, 154304215164 race, 154304214741 real binary). Only that observed green makes this LANDED.
+
+**Flakes recorded:** none this fire. Row 259 did not recur on the PR or the merge; its count stays at six dev reds since iteration 540.
+
+**Ruled out:**
+- That the 238-line size breached the stop rule. It binds only while witnesses remain, and every A4, E9(b) and A6 witness is present (judge and controller both measured 169/69).
+- That the judge's `if !seen` → `if true` survivor is a gap: it is equivalent by Q1's order.
+- That the plan-doc commit invalidated the legs run at `afba0e12`. `65058aae` changes only `design_docs/planned/`, and the full `./...` ran at `65058aae` itself.
+
+**Retro:**
+- **The split held because it was pre-committed.** E9(c) made the split decision one fire early, so this fire's re-measure took one arithmetic check and no planner. When a checkpoint projects at the cap, record the split at the PREVIOUS result rather than discovering it mid-run.
+- **Duplicated sequential + raced forms are where the test overrun lives.** The fixture landed at plan, while the race-bearing test file ran 3.1×. The sequential form earns its lines, because it is what makes the typed-conflict and link mutants deterministic. Budget the next race rows at ≈2× for that pair, not the pooled 1.8× factor.
+- **A sub-sprint cap needs the same early warning as a checkpoint cap.** E10 moves the S2b″ decision onto the S2b8b fire as a predicate rather than leaving it to be found at 990 of 1,000.
+
+**Next:** row 269 S2b′ · S2b7c = A5 + E7's C5/C6 + E9(a) (≈97 planned; reuse `runPair` and the C fixture), re-measuring first.
+- Then S2b8a (F1–F5; F5 to S2b8b if over 225) → S2b8b (F6, E3(a); open S2b″ per E10(a)(iii) if it would pass 1,000).
+- Copy `world-iter547/run-scratch/{outside-s2.sh,bounded.py,sketch_count.py,probe/}` forward, re-pin `BASE_SHA` (keep `OLDER_SHA` at the v13 `ffb2a018`), and add `named-s2b7c` (the named-s2b7b set plus `TestOnboardingCapacity/onboarding`, `/operator/C5`, `/operator/C6`).
+- Keep-marker: `world-iter547` (runner).
