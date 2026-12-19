@@ -609,3 +609,64 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(a)** `decodeOnboardingDraft` returns the zero `onboardingDraft` with every error, and `obRefused` asserts the zero draft, so a refused body can never hand a caller a target or input.
 - **(b)** `input` gains a 64-character project (admitted) and a 65-character project (refused).
 - Both fit S2d2's budget (re-estimate before routing as E1(a) requires).
+
+## S2d2a result, judge r1 and amendment E3 (controller, iteration 571)
+
+**Split taken.** Re-estimated per E1(a) before routing, S2d2 with E2 came to ≈ 250 (production ≈ 90, tests ≈ 155 at 1.74×), over 225. So it ran as the pre-declared **S2d2a** (preset input plus E2), re-estimated at ≈ 119. **S2d2b** (status projection and refusal map) is the next run.
+
+**Base.** `f5487feb`: the S2d1 merge, the iteration-570 record, and #1113, which touched only `host/surfacepage/app/app.css` and `app.js`. Both S2d2a files are byte-identical at `a5dbca96` and `f5487feb`.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe: probe rc 0, then 439 s in a `workspace-write` sandbox. Commit `f1b60c44` changes **95** own lines: `surface_onboarding_actions.go` +37 −1 and `surface_onboarding_actions_test.go` +52 −5. S2d stands at **277 of 1,000**.
+- **Production** matches the planner's full-decoder trial with two exceptions:
+  - `verbs.MaxPresetName` replaces the literal `51`;
+  - E2(a): the NUL path now returns `onboardingDraft{}` with its error, and only the success path returns a populated draft.
+- **Tests:**
+  - new child `preset-create`;
+  - preset arms in `json` (an unknown input key, plus an `se_tools` type error that now also asserts the zero draft) and in `input` (ten field refusals);
+  - `kind` drops `preset-create`;
+  - `obRefused` asserts `reflect.DeepEqual(d, onboardingDraft{})` (E2(a));
+  - `input` gains the 64-character project (admitted, `:116–118`) and the 65-character project (refused, `:120`) (E2(b)).
+
+  Every S2d1 witness is kept.
+- **Executor evidence** (then checked):
+  - The fence under the 11-name G: every line `true`.
+  - M7–M18: all 15 killed on their planned children.
+  - Z1 (a populated draft on the NUL error) is killed at `input :132`, and it survives the base `obRefused`.
+  - Z2: `{0,64}` is killed at `:120` and `{0,62}` at `:118`.
+  - C1 is killed at `host/store/context_roots_test.go:207`, with Background 70 → 71.
+  - One own mutant: dropping `model` before encoding is killed at `preset-create :74`.
+
+**Runner** `world-iter571/run-scratch/outside-s2.sh` (1,012 lines; `BASE_SHA` re-pinned to `f5487feb`). The leg `named-s2d2a` is `named-s2d1` plus `TestOnboardingRequest/preset-create`.
+- **Base negative control** on `base-1` at `f5487feb`: `named-s2d2a-daemon` gave rc 3, naming exactly `preset-create`. The predecessor `named-s2d1` stayed green, with store 490, authority 38, preview, sketch 186/186 and daemon 5.
+- **Controller re-run** of the executor fence at `f1b60c44`, outside the sandbox: every line rc 0.
+- **Commit fence** (`named-s2d2a` + Gc + `v4-daemon`): all 27 leg `.rc` files are 0, including `named-s2d2a-daemon` (6 PASS), `race` (478) and `v4-daemon` (68).
+
+**Judge r1.** Agent `sonnet` ran in slot `judge-1` at `f1b60c44`; it ended clean, with its mutation in `world-iter571/judge-scratch/`. It scored **PASS 95, 0 blocking**: fidelity 29, verification 30, test quality 18, scope 10, safety 8.
+- It re-ran the fence (rc 0) and the plan's M7–M18.
+- It ran the E2(a) populated-draft mutants. On the preset path the kill is at `:139` and on the final return at `:132`; the preset mutant survives the base `obRefused`.
+- It ran both E2(b) halves (`:118`, `:120`).
+- It ran nine diff-anchored mutants of its own, and all were killed. They cover:
+  - a dropped `model` or `profile` key;
+  - the `agy` literal;
+  - the `se_tools` tag;
+  - `omitempty` on `Model`;
+  - swapping `Model` and `Mode`;
+  - the profile gate;
+  - the `se-tools` literal;
+  - a server-side `remote` default.
+
+**Controller reproduction.**
+- **Judge M7 is a miscount.** The judge's own log (`judge-scratch/mut1.out`) shows its M7 failed to compile: `undefined: approval.Unmarshal`. Its report nevertheless lists M7 as killed at `:101`. The controller re-ran M7 in a copy of `f1b60c44`, replacing `approval.DecodeOperatorObject(body.Input, &p, …nine keys…)` with `json.Unmarshal(body.Input, &p)`. The results:
+  - the control passes;
+  - the mutant compiles and fails only `json`, at `:101` (`"protocol":"acp"` accepted);
+  - the other four children pass;
+  - the file is restored by sha256 and passes again.
+
+  So M7 *is* killed, as the executor reported, but the judge's line for it is not evidence. Every other judge kill line was read in its log.
+- **F1:** the preset `profile` has no 65-character witness. It shares `EpisodeIDPattern` with `project`, whose boundary E2(b) witnesses. Confirmed: no preset `profile` case of 64 or more characters.
+- **F2:** NUL is witnessed only through the profile checkout (`:130`). Confirmed. The NUL check is shared, after encoding. But `model`, `base` and `remote` are preset strings with no lexical filter beyond non-empty, so a NUL there is caught only by that shared check.
+
+**Amendment E3** (binding on S2d2b):
+- **(a)** S2d2b is the status projection and refusal map (S1–S4, E1–E4). Re-estimate it at 1.74× tests before routing. The planned ≈ 101 becomes ≈ 138.
+- **(b)** `input` gains a preset NUL case in `model` (`"model":"a\u0000b"`, refused `NUL`, zero draft) and a 65-character preset `profile` (refused `profile`).
+- **(c)** Judge directives require, for each mutant, the compile status as a separate line. A mutant whose build failed is reported `COMPILE-ERROR`, never as a kill. The controller reads the judge's raw mutation log for every kill it relies on.
