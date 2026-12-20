@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 573 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d3a LANDED (PR #1119): the onboarding family wrapper, POST-only dispatch and production... |
 | 572 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d2b LANDED (PR #1116): the onboarding status projection (`onboardingStatus`, `onboardin... |
 | 571 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d2a LANDED (PR #1114): `preset-create` draft input in `decodeOnboardingDraft` plus amen... |
 | 570 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d1 LANDED (PR #1111): `decodeOnboardingDraft`, the strict profile draft decoder in new ... |
