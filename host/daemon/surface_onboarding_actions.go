@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"path"
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/surfacepage"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
@@ -205,12 +207,12 @@ func (d *Daemon) handleOnboardingRoutes(w http.ResponseWriter, r *http.Request, 
 		case hasSuffix && suffix != "status.json":
 			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "no onboarding action route")
 			return
-		case r.Method == http.MethodGet && hasSuffix:
-			d.handleOnboardingRead(w, r, id)
+		case r.Method == http.MethodGet:
+			d.handleOnboardingRead(w, r, id, hasSuffix)
 			return
 		}
 	}
-	writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use POST to request an onboarding draft")
+	writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use GET for a card or status, or POST to request a draft")
 }
 
 func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request, origins []string) {
@@ -257,8 +259,20 @@ func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request,
 	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, d.approveNow()))
 }
 
-// handleOnboardingRead projects the durable action's status without changing the store.
-func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id string) {
+var onboardingCard = template.Must(template.New("onboarding action").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onboarding action</title><style>{{.Style}}</style></head><body>
+<h1 id="onboarding-title">{{.Status.Kind}} {{.Status.Target}}</h1>
+<p id="onboarding-state" data-state="{{.Status.State}}">{{.Status.State}}{{if .Status.Reason}} · {{.Status.Reason}}{{end}}</p>
+<p>Checkout <code id="onboarding-checkout">{{.Checkout}}</code></p>
+{{if .Review}}<h2>Review</h2><pre id="onboarding-review">{{.Review}}</pre>{{end}}
+{{if .Artifact}}<h2>File</h2><pre id="onboarding-file">{{.Artifact}}</pre>{{end}}
+{{if .Status.StatusHref}}<p><a href="{{.Status.StatusHref}}">Action status (JSON)</a></p>{{end}}
+<p><a href="/surface/repos">Back to Repos</a></p>
+</body></html>`))
+
+// handleOnboardingRead projects the durable action as a card or status without changing the store.
+func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id string, statusJSON bool) {
 	ctx, cancel := d.readCtx(r)
 	defer cancel()
 	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
@@ -273,5 +287,28 @@ func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id
 		d.onboardingError(w, err)
 		return
 	}
-	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, now))
+	status := onboardingStatusFor(row, now)
+	if statusJSON {
+		writeApprovalJSON(w, http.StatusOK, status)
+		return
+	}
+	card := struct {
+		Status                     onboardingStatus
+		Checkout, Review, Artifact string
+		Style                      template.CSS
+	}{Status: status, Artifact: string(row.Artifact.V), Style: template.CSS(surfacepage.OperatorStyle)}
+	var in struct{ Checkout string }
+	if json.Unmarshal(row.Input, &in) == nil {
+		card.Checkout = in.Checkout
+	}
+	if row.Envelope.Valid {
+		a, err := approval.DecodeOnboardingAction(row.Envelope.V)
+		if err != nil || a.ID != row.ID {
+			d.onboardingError(w, store.ErrOperatorConflict)
+			return
+		}
+		card.Review = a.Review
+	}
+	setSurfaceHeaders(w)
+	_ = onboardingCard.Execute(w, card)
 }

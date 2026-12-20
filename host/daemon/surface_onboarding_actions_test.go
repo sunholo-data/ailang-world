@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -372,10 +374,10 @@ func TestOnboardingRequest(t *testing.T) {
 		before := f.evidence()
 		idPath := onboardingPath + "/oa-" + strings.Repeat("0", 32)
 		valid := obBody(pp, obProfile)
-		const methodReason = "use POST to request an onboarding draft"
+		const methodReason = "use GET for a card or status, or POST to request a draft"
 		obHTTPRefusal(t, "GET collection", f.do("GET", onboardingPath, nil, nil), 405, "MethodNotAllowed", methodReason)
 		obHTTPRefusal(t, "POST id", f.do("POST", idPath, valid, nil), 405, "MethodNotAllowed", methodReason)
-		obHTTPRefusal(t, "GET "+idPath, f.do("GET", idPath, nil, nil), 405, "MethodNotAllowed", methodReason)
+		obHTTPRefusal(t, "GET "+idPath, f.do("GET", idPath, nil, nil), 404, "NotFound", "no onboarding action")
 		obHTTPRefusal(t, "GET "+idPath+"/status.json", f.do("GET", idPath+"/status.json", nil, nil), 404, "NotFound", "no onboarding action")
 		obHTTPRefusal(t, "bad id and suffix", f.do("GET", onboardingPath+"/oa-XYZ/confirm", nil, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
 		for _, method := range []string{"GET", "POST"} {
@@ -664,21 +666,132 @@ func TestOnboardingRequest(t *testing.T) {
 		// Version 14 adds both onboarding tables; version 13 has neither.
 		setVersion(t, f.d.credentialsPath, "DROP TABLE onboarding_effects", "DROP TABLE onboarding_actions", "PRAGMA user_version = 13")
 		obHTTPRefusal(t, "older store status", f.do("GET", path, nil, nil), 503, "Unavailable", "the credentials store predates onboarding actions")
+		f.d.credentialsPath = filepath.Join(t.TempDir(), "absent.db")
+		for _, href := range []string{path, strings.TrimSuffix(path, "/status.json")} {
+			res := f.do("GET", href, nil, nil)
+			if _, err := os.Stat(f.d.credentialsPath); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("absent credentials path after GET %s: %v, want not exist", href, err)
+			}
+			obHTTPRefusal(t, "absent credentials "+href, res, 503, "Disconnected", "onboarding actions could not be read or written; retry")
+		}
 	})
 	t.Run("methods", func(t *testing.T) {
 		f, _ := newOnboardingHTTP(t, pp)
 		body := obBody(pp, obProfile)
 		draft := obHTTPStatus(t, f.do("POST", onboardingPath, body, nil))
 		before := obReadRow(t, f, draft.ID)
-		const reason = "use POST to request an onboarding draft"
+		const reason = "use GET for a card or status, or POST to request a draft"
 		for _, method := range []string{"POST", "PUT", "DELETE"} {
 			for _, path := range []string{draft.StatusHref, draft.Href} {
 				obHTTPRefusal(t, method+" "+path, f.do(method, path, body, nil), 405, "MethodNotAllowed", reason)
 			}
 		}
-		obHTTPRefusal(t, "GET card", f.do("GET", draft.Href, nil, nil), 405, "MethodNotAllowed", reason)
+		for _, path := range []string{draft.Href, draft.StatusHref} {
+			res := f.do("HEAD", path, nil, nil)
+			if err := approvalHeaders(res); res.Code != 405 || err != nil || res.Header().Get("Allow") != "" {
+				t.Fatalf("HEAD %s: %d %v (%v), want 405 refusal headers without Allow", path, res.Code, res.Header(), err)
+			}
+			// The HTTP transport suppresses HEAD bodies; the recorder can expose the refusal.
+			if res.Body.Len() != 0 {
+				obHTTPRefusal(t, "HEAD "+path, res, 405, "MethodNotAllowed", reason)
+			}
+		}
 		if after := obReadRow(t, f, draft.ID); !reflect.DeepEqual(after, before) || countOnboardingRows(t, f.d.credentialsPath) != 1 {
 			t.Fatalf("method refusals changed stored draft or row count: %+v -> %+v", before, after)
+		}
+	})
+	t.Run("card", func(t *testing.T) {
+		f, dirs := newOnboardingHTTP(t, pp)
+		const checkout = "/rig/<b>x</b>"
+		draft := obHTTPStatus(t, f.do("POST", onboardingPath, obBody(pp, `"checkout":"`+checkout+`","project":"app"`), nil))
+		card := func(state string, escaped, raw []string) {
+			t.Helper()
+			res := f.do("GET", draft.Href, nil, nil)
+			if res.Code != 200 || res.Header().Get("Content-Type") != "text/html; charset=utf-8" ||
+				res.Header().Get("Content-Security-Policy") != surfaceCSP || res.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatalf("%s card: %d %v, want 200 HTML with CSP and nosniff", state, res.Code, res.Header())
+			}
+			for _, want := range escaped {
+				if !strings.Contains(res.Body.String(), want) {
+					t.Fatalf("%s card omitted escaped text %q", state, want)
+				}
+			}
+			for _, bad := range append(raw, "<script") {
+				if strings.Contains(res.Body.String(), bad) {
+					t.Fatalf("%s card rendered raw text %q", state, bad)
+				}
+			}
+		}
+		card("draft", []string{"/rig/&lt;b&gt;x&lt;/b&gt;", `data-state="draft"`}, []string{"<b>x</b>"})
+		row := obReadRow(t, f, draft.ID)
+		file := []byte("{\"x\":\"</pre><i>y</i>\"}\n")
+		tag := func(s string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(s))) }
+		a := approval.OnboardingAction{Schema: approval.OnboardingActionSchema, ID: row.ID, Kind: row.Kind, Store: row.Store,
+			Service: approval.OnboardingService{Domain: "gui/501", Label: "dev.ailang.world", Address: "127.0.0.1:7644",
+				Record: tag("record"), Plist: tag("plist"), Build: tag("build")},
+			Policy: tag("policy"), Checkout: checkout, CheckoutChain: []approval.OnboardingFileID{{Dev: 1, Ino: 2}, {Dev: 1, Ino: 3}},
+			Destination: "/config/profiles", DestinationID: dirs[row.Kind], Target: row.Basename, Artifact: tag(string(file)),
+			Profile: &approval.OnboardingProfileIntent{Project: "app", Root: ".", Toolchains: []string{tag("toolchain")}}, Review: "<script>x</script>&"}
+		envelope, err := approval.CanonicalOnboardingAction(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := f.d.openConfirmationWriter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = w.FreezeOnboardingDraft(boundedTestContext(t), row.ID, row.Generation, [32]byte(row.InputDigest), envelope, file, sha256.Sum256([]byte("challenge")), apT0)
+		closeErr := w.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("freeze card: %v, close: %v", err, closeErr)
+		}
+		card("frozen", []string{"/rig/&lt;b&gt;x&lt;/b&gt;", "&lt;script&gt;x&lt;/script&gt;&amp;", "{&#34;x&#34;:&#34;&lt;/pre&gt;&lt;i&gt;y&lt;/i&gt;&#34;}\n", `data-state="requested"`},
+			[]string{"<b>x</b>", a.Review, "</pre><i>y</i>", string(file)})
+		a.ID = "oa-" + strings.Repeat("0", 32)
+		if a.ID == row.ID {
+			a.ID = "oa-" + strings.Repeat("1", 32)
+		}
+		envelope, err = approval.CanonicalOnboardingAction(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate damaged storage beyond the frozen-review trigger.
+		setVersion(t, f.d.credentialsPath, "DROP TRIGGER onboarding_immutable_review", fmt.Sprintf("UPDATE onboarding_actions SET envelope = X'%x' WHERE id = '%s'", envelope, row.ID))
+		obHTTPRefusal(t, "wrong envelope id", f.do("GET", draft.Href, nil, nil), 409, "Conflict", "onboarding action changed or conflicts with existing work")
+		a.ID, a.Review = row.ID, ""
+		envelope, err = approval.CanonicalOnboardingAction(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setVersion(t, f.d.credentialsPath, fmt.Sprintf("UPDATE onboarding_actions SET envelope = X'%x' WHERE id = '%s'", envelope, row.ID))
+		obHTTPRefusal(t, "invalid envelope review", f.do("GET", draft.Href, nil, nil), 409, "Conflict", "onboarding action changed or conflicts with existing work")
+	})
+	t.Run("verbs", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp)
+		draft := obHTTPStatus(t, f.do("POST", onboardingPath, obBody(pp, obProfile), nil))
+		for _, path := range []string{"/surface/repos", "/surface/profiles.json", "/surface/presets.json", "/surface/verb.json?q=profile+list"} {
+			if res := f.do("GET", path, nil, nil); res.Code != 200 {
+				t.Fatalf("GET %s: %d %s, want 200", path, res.Code, res.Body)
+			}
+		}
+		before, rows := f.evidence().db, countOnboardingRows(t, f.d.credentialsPath)
+		for _, path := range []string{draft.Href, draft.StatusHref} {
+			if res := f.do("GET", path, nil, nil); res.Code != 200 {
+				t.Fatalf("GET %s: %d %s, want 200", path, res.Code, res.Body)
+			}
+		}
+		if after := f.evidence().db; after != before || countOnboardingRows(t, f.d.credentialsPath) != rows {
+			t.Fatalf("onboarding GETs changed credentials sha256 or row count: %x -> %x", before, after)
+		}
+		w, err := f.d.openConfirmationWriter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		for _, path := range []string{draft.Href, draft.StatusHref} {
+			if res := f.do("GET", path, nil, nil); res.Code != 200 {
+				t.Fatalf("held-writer GET %s: %d %s, want 200", path, res.Code, res.Body)
+			}
 		}
 	})
 }
