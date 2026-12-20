@@ -774,6 +774,7 @@ own base and scratch-trials its first checkpoint.
   - New file `host/daemon/surface_onboarding_actions.go`. The runner's `fmt`/`no-exec-site`/`no-mint-judge` already
     list it.
 - **S2e · confirm route** (~820; cap ~950). Analogue: `1aa6badc` (confirm route, 1,263, V4 extras removed).
+  **Planned iteration 579:** [S2e sprint plan](w-ui-profile-propose-and-presets-s2e-sprint-plan.md) (S2e1–S2e4, 606 of 950, then S2e′ · S2e5–S2e8, 666 of 950; S2e1 trialled at 85 on a PATCHED-RIG).
   - The confirm POST.
   - The HTTP cross-kind arms: an onboarding assertion refused by `POST /surface/allowances` `grant` and by the start
     and finish proofs. A V4, mint or allowance assertion refused by the onboarding confirm route.

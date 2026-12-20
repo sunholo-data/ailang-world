@@ -1,0 +1,598 @@
+# Row 269 Phase 2a · S2e and S2e′ · Confirm route and HTTP crossings
+
+[Design r2](w-ui-profile-propose-and-presets.md) §§2.2–2.2.2, 2.5, 4–7 · [S2](w-ui-profile-propose-and-presets-s2-sprint-plan.md) · [S2d through E10](w-ui-profile-propose-and-presets-s2d-sprint-plan.md) · [Machine plan](sprint_w-ui-profile-propose-and-presets-s2e.json)
+
+Iteration **579** · planner **OpenAI Codex** · unattended · detached `7eaadcf25aef069de44982ad912a26def3193cdf` (= origin/dev, iteration 578 record).
+Previous **S2d′ · S2d6b**, PR #1133, 170 lines, closed at 386/1,000, judge r1 PASS 95 → E10.
+
+**Exit condition.** Both kinds confirm only on the enabled test fixture. Off by default and guarded end to end. At S2e4 a guarded confirm returns the committed projection without dispatch. At S2e8 the complete S2e′ gate proves exact replay, rejection of a changed artifact, O04 double and lost replies, and O03 separation of onboarding from V4 start, V4 finish, mint and allowance grant in both directions. No runner, claim, browser script or production enablement.
+
+## Allocation
+
+Count own additions plus deletions including tests and repeated edits. **Split at green S2e4.** S2e plans 606/950 (788 stressed), S2e′ 666/950 (913 stressed). Continuous total 1272, stressed 1701. Re-estimate before routing. Take the declared split above 225, including the expected 3a/b, 5a/b and 7a/b routes. Use the same stress calculation on each half (3a 195, 3b 37, 5a 135, 5b 103, 7a 136, 7b 106). Rounding is per parent in the allocation table. Each half gets its own fence. Stop at a green boundary by 225 if more work remains, absolute limit 250. Never omit a witness. Reset only the sprint counter. Re-split before exceeding 950 actual.
+
+| Run | Deliverable | Raw prod/test | Planned prod/test | Lines | Running | Within sprint | Stress |
+|---|---|---:|---:|---:|---:|---:|---:|
+| S2e1 | Passkey body and E10 card witnesses | 14/71 | 20/95 | 115 | 115 | 115 | 152 |
+| S2e2 | Frozen review and passkey fixture | 0/131 | 0/155 | 155 | 270 | 270 | 213 |
+| S2e3 | Confirm POST and inert round trip | 111/63 | 125/72 | 197 | 467 | 467 | 232 |
+| S2e4 | O02 confirmation guard order | 0/117 | 0/139 | 139 | 606 | 606 | 191 |
+| S2e5 | Proof refusals, binding and fresh clock | 0/146 | 0/173 | 173 | 779 | 173 | 237 |
+| S2e6 | O04 confirm transport and exact replay | 0/131 | 0/155 | 155 | 934 | 328 | 213 |
+| S2e7 | O03 V4 start and finish crossings | 0/149 | 0/176 | 176 | 1110 | 504 | 241 |
+| S2e8 | O03 mint and live allowance crossings | 0/137 | 0/162 | 162 | 1272 | 666 | 222 |
+
+Raw uses measured S2e1 lines and work item estimates for later checkpoints. Production covers the decoder (14), then dispatch, preflight and commit (9+64+38). Test estimates in order cover decoder/card 28+43, fixture/evidence 86+45, family/off/smoke/flow 5+25+10+23, path/headers/size/order 32+46+24+15, rejection/binding/clock/busy 45+37+40+24, replay/loss/double including tally 54+29+48, V4 shared/start/finish 55+29+65 and mint/grant 43+94. Planned columns include explicit integration reserve. Stress uses `ceil(p × 347/326 + t × 905/661)` per planned row, then sums rounded rows. Compare `git show --shortstat --format=%h 1aa6badc` (1,191 + 72 = 1,263 across 22 files). The sibling drops SSH, episode and ceremony work and adds the crossing matrix.
+
+**Size controls.** Run `rg -n '^(func |[[:space:]]*f[.]sub[(])' host/daemon/surface_operator_confirm{,_test}.go` and subtract each start from the next. The current V4 handler spans 108 lines up to operatorConfirmExpired. Its Transport child occupies 60, Proof through RevocationCounter 93, and ConcurrentReplay 56. This plan adds separate origin, body and off ordering, both onboarding kinds, a changed-file proof, event counts and lost-response checks. Verify `git diff --numstat fdf35317 HEAD -- host/daemon/daemon.go` gives 4 added and 1 deleted. `git diff --numstat 096b2d21^1 096b2d21 -- . ':!design_docs/'` is empty while `git diff --shortstat 096b2d21^1 096b2d21` reports three files.
+
+### Measured cost
+
+```sh
+git log --reverse --first-parent --merges --format=%h --grep='row269-s2d[1-6]' fdf35317..origin/dev
+# For each returned m
+git diff --numstat "$m^1" "$m" -- . ':!design_docs/'
+```
+
+Sum columns one and two by path, `*_test.go` as tests. Group a/b against the original S2d allocation once. The plan merge 096b2d21 contributes 0/0. Record merges are outside the implementation series. Verify selection with `git log --first-parent --merges --oneline fdf35317..origin/dev`.
+
+| Run | First parents' merge IDs and actual prod/test | Production plan → actual | Test plan → actual |
+|---|---|---:|---:|
+| S2d1 | `133215f3` 76/106 | 80 → 76 | 120 → 106 |
+| S2d2 | `1a8e09b4` 38/57 + `95affad7` 56/88 | 86 → 94 | 107 → 145 |
+| S2d3 | `52e96b9d` 55/84 + `d2fa7885` 33/80 | 95 → 88 | 94 → 164 |
+| S2d4 | `559adf25` 18/175 | 0 → 18 | 116 → 175 |
+| S2d5 | `849ce1ad` 0/113 | 0 → 0 | 115 → 113 |
+| S2d6 | `561bf27a` 22/81 + `a4df58c5` 49/121 | 65 → 71 | 109 → 202 |
+| **Combined** | **987 → 1,252** | **326 → 347 (1.0644×)** | **661 → 905 (1.3691×)** |
+
+## Plan decisions
+
+1. Only `POST /surface/onboarding-actions/<id>/confirm` is added, inside the existing wrapper. The approval wrapper obtains origins (including a possible read-only credentials open) and rejects foreign Host with 421 before body access. Then reject dirty/escaped paths and nonempty queries with 400, invalid `oa-` plus 32 lowercase hex IDs with 400, unknown or extra suffix with 404. Match the exact confirm suffix before the current unknown-suffix arm. Only POST enters. GET, HEAD, PUT, PATCH, DELETE and OPTIONS there receive 405 MethodNotAllowed. Pin HEAD by status and approval headers only, including absence of Allow. Never use a HEAD body.
+
+2. Reuse `readOperatorPOST` with `surfacepage.MaxApproveBodyBytes` (20 << 10 = 20,480). Refuse any Authorization or Cookie (403 Forbidden), then absent, empty, null, foreign or multiple Origin (403 CrossOrigin), multiple Sec-Fetch-Site or value outside empty/same-origin (403 CrossOrigin), missing, multiple or non-JSON Content-Type (415 UnsupportedMediaType). Allow omitted fetch and parsed JSON media parameters. Refuse oversize 413 TooLarge and other read errors 400 BadRequest. Strict `{v:1,digest:<64 lowercase hex>,webauthn:<object>}` only, no sshsig even null, no dismiss, no inner reserialization. This outer digest follows V4. The signed envelope retains its tagged file hash. Shape failures are 400 BadRequest. Pin literal limits independently of production constants.
+
+3. After guards and decoding, `len(d.onboardingDirs)==0` gives 503 OnboardingDisabled with the draft reason before humanMu, action lookup or writer. New leaves it nil. With a nonempty map, `d.humanMu.Lock()` and deferred unlock span a bounded `context.WithTimeout(r.Context(), d.commitBudget)`, read, judge and writer. Defer cancel and both closes. Open read-only, sample `now := d.approveNow()`, call `ro.ReadOnboardingAction(ctx,id,now)`. Bind the stored kind to an enabled directory (missing → 503 OnboardingDisabled, decimal Dev/Ino mismatch → 409 Conflict). No client-selected kind or destination. Reuse onboardingError for missing (404), older (503 Unavailable), busy (503 Busy with Retry-After 1), generic store failures (503 Disconnected).
+
+4. For first use require requested (409 Conflict on draft/cancel), reject projected expiry, now before creation and lifetime failure as 409 Expired. For both first use and retry check digest and challenge lengths before array conversion, canonical envelope decode, binding of ID, kind, target, canonical served store and directory identity, file tag against SHA-256 of exact stored LF bytes, SHA-256 of envelope against stored and submitted digest. Mismatch → 409 Conflict. For a first proof call `authority.JudgeOnboardingAction(ctx,ro,row,body.WebAuthn,now)`. Map JudgeStepStore via onboardingError, proof failures to generic 422 NotApproved without raw error data. No invocation of the mint, V4 or runner judge. A stored assertion bypasses fresh admission because the row is consumed. Pass retries through the store's exact comparison, including the late replay projection.
+
+5. Open `d.openConfirmationWriter()`, sample `now = d.approveNow()` immediately before `wr.ConfirmOnboarding(ctx,store.OperatorCAS{ID:id, Generation:row.Generation, Digest:digest},body.WebAuthn,now)`. The read proof is a preflight. The store independently verifies and consumes, then CASes and commits. Never call private helpers, advance a counter or implement a second CAS in HTTP. Map store.ErrOperatorExpired to 409 Expired via operatorConfirmExpired, conflict/input drift to 409 Conflict, isApproverRace, isCounterRefusal and typed proof refusals to 422, genuine store errors via onboardingError. Write `writeApprovalJSON(w,200,onboardingStatusFor(row,now))` from the returned row only after nil error, same contract on replay. No separate result field, proof echo, approval prompt, script or file effect.
+
+6. Evidence is observational. Before and after each refusal, read and exact retry, compare f.evidence() (SHA-256 of credentials and World plus operator counts), mode=ro counts of onboarding_actions, onboarding_effects, approvers, webauthn_credentials, standing_allowances and the relevant V4/mint rows, full action via obReadRow at pinned apT0, sign_count and nullable last_used_at via a bounded SELECT. Compare raw persisted state separately from projected expiry. Use read-only ordered row digests plus counts for unaffected tables across a successful write, where the database hash must change. For a live fixture require one onboarding action, no owner, no effects and no new approvals outside the intended domain. On unknown IDs or empty rigs check counts and absence instead. For S2e1 use the existing f.evidence() and countOnboardingRows pair around GET, before the richer helper lands. In S2e2 factor the test rig to return the directory paths as well as IDs without breaking existing callers. Retain the test directories' paths, compare sorted entries and file SHA-256 before/after, including absence of staging and output. No sentinel writes. Use only disposable fixtures, distinguish deliberate setup from the observation interval.
+
+7. Cross each direction on independent live rows with a single enrolled, unrevoked UV key, common origin/RP, valid time and unused count 2. Change only the inner assertion, retaining the recipient's correct ID, digest, body shape and pending challenge. Require 422 NotApproved at the judge (mint too), never a shape, lookup or stale-counter refusal. Where the receiver includes the reason, require the challenge error. For generic refusals prove the failure step with the W6 mutation. Verify the source assertion on its native path and the recipient positive on a separate fresh setup or with the next valid count. X1–X8 each disable only the W6 comparison (`if hErr != nil {`), separately, so a valid signature survives all other steps. Demand a real acceptance in the mutated crossing before any positive can consume the key. If row 303 lands, remeasure the live prepare wire, signer, judge and refusal class. Use that grant's own positive, adapt the challenge-check mutant if the judge changes, and never require a mint prefix or a particular successful grant counter delta. No change to #854.
+
+8. No operator entry point is enabled. Design §2.2.2 rollback text already ships. Coding standard S7 operator examples, passkey ceremony and innerHTML witnesses accompany activation of each kind in S3/S5. Rebase any S3 QUICKSTART text over row 273 S2h if it lands first. Keep readiness combination N4, runner rejudgement at effect time and the single actual effect in S3, extended to presets in S5. No schema, CLI, flag, listener, policy, Repos, V4 or allowance change. Credentials stay v14.
+
+## Checkpoints
+
+Each row adds the named children to `TestOnboardingRequest`. The mutant locations below are **assertion targets** in new test code, estimated until measured. They are not base citations. Use the specified comparison as the anchor if layout changes. Report the actual child and file line for every run. Only trial kills in the verification log are measurements. W6 means removing the challenge comparison in assertionSteps as in decision 7.
+
+### S2e1 · Passkey body and E10 card witnesses
+
+Files `host/daemon/surface_onboarding_actions_test.go` and `host/daemon/surface_onboarding_actions.go`. Raw 14/71, planned 20/95 production/test, stress 152. Commit fence **S2e1** = `named-s2e1` + Gc + U.
+
+Children `TestOnboardingRequest/confirmBody`, `TestOnboardingRequest/cardFields`, `TestOnboardingRequest/cardReason`.
+
+Append a private `decodeOnboardingConfirm(raw []byte) (surfacepage.ApproveBody, error)`. Close the key set with `approval.DecodeOperatorObject` before `surfacepage.ParseApproveBody`. Require an object of at most 16 KiB in `WebAuthn`. Return the zero body on any error. No dispatch change. Exercise exact inner bytes including whitespace, the inner boundary and its successor, invalid UTF-8, NUL, trailing JSON, duplicate keys (also nested), alias, unknown, missing, wrong type/version, short/uppercase digest, null, array, SSH and dismissal. An empty object is shape-valid only. The judge owns its rejection.
+
+`cardFields` uses both draft kinds on fresh rigs. Read their cards through Handler, compare `#onboarding-title` to the exact kind and target, `#onboarding-state` to the projected state, the status anchor’s `href` to the returned `statusHref` and the single embedded `<style>` to `surfacepage.OperatorStyle` exactly as `TestOperatorCardAssets` does. Require no external stylesheet. Compare evidence and count across GET. `cardReason` feeds the real template an `onboardingStatusFor` projection of an in-memory row with an invalid kind and valid draft state. Require `unavailable · invalid stored action identity` inside the state element. No valid persisted state has a reason, including projected expiry. This test reaches the template directly without corrupting SQLite.
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| B1 | Ignore DecodeOperatorObject error with && false (invalid UTF-8 inside the assertion). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:821` |
+| B2 | Disable the object discriminator with && false (null). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:821` |
+| B3 | Change the inner cap from > to >= (exact limit). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:804` |
+| B4 | Disable the inner limit with && false (one over). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:821` |
+| B5 | Add sshsig to the allowed keys (extra sshsig:null alongside webauthn). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:821` |
+| B6 | In lowerHex64 return ok && len(b)==32 (uppercase digest). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:821` |
+| B7 | Replace successful body.WebAuthn by the literal {} before return (byte preservation). | `TestOnboardingRequest/confirmBody host/daemon/surface_onboarding_actions_test.go:804` |
+| T5 | Remove {{if .Status.Reason}} · {{.Status.Reason}}{{end}}. | `TestOnboardingRequest/cardReason host/daemon/surface_onboarding_actions_test.go:865` |
+| T6 | Rewrite the status anchor href to /x. | `TestOnboardingRequest/cardFields host/daemon/surface_onboarding_actions_test.go:836` |
+| T7 | Remove `<style>{{.Style}}</style>`. | `TestOnboardingRequest/cardFields host/daemon/surface_onboarding_actions_test.go:843` |
+| T8 | Remove {{.Status.Target}} from the h1. | `TestOnboardingRequest/cardFields host/daemon/surface_onboarding_actions_test.go:833` |
+
+### S2e2 · Frozen review and passkey fixture
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/131, planned 0/155 production/test, stress 213. Commit fence **S2e2** = `named-s2e2` + Gc + U.
+
+Children `TestOnboardingRequest/confirmFixture`, `TestOnboardingRequest/confirmReview`.
+
+Build a reusable test helper over newOnboardingHTTP, apPasskey and enrolPasskey at opOrigin. Make each kind from its real draft body, check `draft` status via GET, match checkout, target and actual trusted directory ID. Use a disposable service identity and fake health facts. No live service or tool discovery. Freeze in test code only, using the request generation and input digest, canonical envelope, LF file, unique challenge and controlled clock. Adapt the card fixture and the authority preset intent to the actual input. Check the stored requested row’s digest against SHA-256 of the fixture envelope. GET status then card. Compare ID, state, links, exact escaped review, escaped file including LF and target to independent expectations. Neither GET supplies proof bytes. The virtual signer reads the digest, nonce and expiry from the frozen fixture row. Read evidence around GETs. Return path, row, digest, raw assertion and proof body for later children. Use the actual raw WebAuthn member after wrapping, since marshaling RawMessage can compact it.
+
+Prove the assertion on the requested row with `authority.JudgeOnboardingAction` using a bounded read-only handle. Check signer, credential ID and count 2 while the stored count remains 1 and last use NULL. Keep this positive separate from later crossing tests. Add a reusable read-only evidence helper per decision 6. No production caller yet.
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| F1 | Use OperatorActionMessageHash instead of OnboardingActionMessageHash for the assertion being checked (own judge must accept). | `TestOnboardingRequest/confirmFixture host/daemon/surface_onboarding_actions_test.go:945` |
+| F2 | Change the signed count 2 to 3 (PasskeyUse comparison). | `TestOnboardingRequest/confirmFixture host/daemon/surface_onboarding_actions_test.go:949` |
+| F3 | In handleOnboardingRead set card.Review to the empty string (requested GET). | `TestOnboardingRequest/confirmReview host/daemon/surface_onboarding_actions_test.go:967` |
+| F4 | Trim the final LF from the card artifact via strings.TrimSuffix (exact file text). | `TestOnboardingRequest/confirmReview host/daemon/surface_onboarding_actions_test.go:967` |
+| F5 | In onboardingStatusFor map requested to draft after the switch (status comparison). | `TestOnboardingRequest/confirmReview host/daemon/surface_onboarding_actions_test.go:959` |
+
+### S2e3 · Confirm POST and inert round trip
+
+Files `host/daemon/surface_onboarding_actions_test.go` and `host/daemon/surface_onboarding_actions.go`. Raw 111/63, planned 125/72 production/test, stress 232. Commit fence **S2e3** = `named-s2e3` + Gc + U.
+
+Children `TestOnboardingRequest/confirmOff`, `TestOnboardingRequest/confirmOK`, `TestOnboardingRequest/confirmFlow`.
+
+Implement decisions 1–5 in `handleOnboardingRoutes` and private `handleOnboardingConfirm`. Replace only the old `family` expectations that conflict with confirm. Keep /x, bad ID precedence (add bad ID plus /x), near-family and foreign Host checks. Use 405 MethodNotAllowed “use POST to confirm an onboarding action” for confirm and keep the generic 405 text for other routes. In family retain /x → 404 and add GET confirm → 405 and POST confirm with the old draft body → 400. Include the two-sided runner changes here.
+
+`confirmOff` uses newOperatorHTTP without an assignment. Assert nil and 503 OnboardingDisabled for a well-shaped body at a valid unknown ID, even with the writer held. On a second fixture freeze a real preset, then set the map nil in the test and require the same 503, repeat with only profile enabled, then enable the right kind with a different directory identity and require 409 Conflict. Change dev and inode independently. `confirmOK` checks a valid profile POST through commit (200, confirmed, sign_count 2) as the first positive. `confirmFlow` runs both kinds through draft → status → fixture freeze → requested status → card → POST confirm → status. Require 200 JSON, no-store, exact projection at the second clock, confirmed only, correct assertion bytes, approved_by, confirmed_at, generation and key update. Check no effects per decision 6.
+
+**Declared split** · a — full route with all runner edits, confirmOff and confirmOK (125/45, P1–P4 including P3d, P7, P9 and P10). b — confirmFlow on both kinds (0/27, P5, P6 and P8).
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| P1 | Disable the early len(d.onboardingDirs)==0 branch (unknown ID becomes 404). | `TestOnboardingRequest/confirmOff host/daemon/surface_onboarding_actions_test.go:1003` |
+| P2 | Change the per-kind check to if !enabled && false (disabled must win over directory mismatch). | `TestOnboardingRequest/confirmOff host/daemon/surface_onboarding_actions_test.go:1014` |
+| P3 | Ignore the Ino mismatch only (same Dev, changed Ino). | `TestOnboardingRequest/confirmOff host/daemon/surface_onboarding_actions_test.go:1018` |
+| P3d | Ignore the Dev mismatch only (same Ino, changed Dev). | `TestOnboardingRequest/confirmOff host/daemon/surface_onboarding_actions_test.go:1018` |
+| P4 | Increment cas.Generation before ConfirmOnboarding (409). | `TestOnboardingRequest/confirmOK host/daemon/surface_onboarding_actions_test.go:1030` |
+| P5 | Replace the returned state with requested before projection. | `TestOnboardingRequest/confirmFlow host/daemon/surface_onboarding_actions_test.go:1050` |
+| P6 | In consumeOnboarding replace the usePasskey call and its error arm with `_ = useKey`. | `TestOnboardingRequest/confirmFlow host/daemon/surface_onboarding_actions_test.go:1056` |
+| P7 | Force the confirm switch case false (404). | `TestOnboardingRequest/confirmOff host/daemon/surface_onboarding_actions_test.go:1003` |
+| P9 | Pass context.TODO() instead of ctx at ReadOnboardingAction (unbounded). | `TestOnboardingRequest/confirmOK host/daemon/surface_onboarding_actions_test.go:1030` |
+| P10 | Pass context.TODO() instead of ctx at ConfirmOnboarding (unbounded). | `TestOnboardingRequest/confirmOK host/daemon/surface_onboarding_actions_test.go:1030` |
+| P8 | Replace confirmed_at's now argument with now-1 in confirmOnboardingCAS. | `TestOnboardingRequest/confirmFlow host/daemon/surface_onboarding_actions_test.go:1056` |
+
+### S2e4 · O02 confirmation guard order
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/117, planned 0/139 production/test, stress 191. Commit fence **S2e4** = `named-s2e4` + Gc + U.
+
+Children `TestOnboardingRequest/confirmPath`, `TestOnboardingRequest/confirmHeaders`, `TestOnboardingRequest/confirmSize`, `TestOnboardingRequest/confirmOrder`.
+
+Drive `Handler()` with fresh bodies. Pin the path, method, header matrix and byte boundaries in decisions 1–2. Include foreign Host with body spy and malformed path, each method on an existing row, and an enabled valid proof at exactly 20 KiB including spaces. On a fresh requested row check 20 KiB + 1 and a failing reader. Send a second foreign Host request with a clean path and a valid proof so that the zero-read check cannot be satisfied by path rejection. Check no Location or Access-Control-* on refusals. While off, cross-origin plus malformed JSON must give 403, malformed proof 400, correctly framed proof 503. Reuse the S2d empty and repeated header cases. Run each failure against the same pre/post observations as the successful control permits.
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| G1 | Remove Host gate with && false (421 and zero spy reads). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1080` |
+| G2 | Disable ValidOperatorActionID rejection with && false (bad ID plus bad suffix). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1087` |
+| G3 | Admit GET as well as POST inside confirm (405). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G4 | Admit HEAD as well as POST (405 and headers). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G5 | Disable EscapedPath comparison only (encoded delimiter). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1097` |
+| G6 | Disable path.Clean comparison only (trailing slash). | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1097` |
+| G7 | Disable RawQuery comparison only. | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1097` |
+| G8 | Allow empty Origin in allowedApprovalOrigin (present empty). | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G9 | Guard len(origin)!=1 with && false (two values, good first). | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G10 | Guard len(fetch)>1 with && false. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G11 | Guard len(media)!=1 with && false. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G12 | Disable the Authorization term alone. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G13 | Disable the Cookie term alone. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G14 | Accept cross-site in sameOriginFetch. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G15 | Accept text/plain in jsonMediaType. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G16 | Pass 64<<10 instead of MaxApproveBodyBytes (one over). | `TestOnboardingRequest/confirmSize host/daemon/surface_onboarding_actions_test.go:1145` |
+| G17 | Pass MaxApproveBodyBytes-1 (exact control). | `TestOnboardingRequest/confirmSize host/daemon/surface_onboarding_actions_test.go:1149` |
+| G18 | Move the disabled check before readOperatorPOST. | `TestOnboardingRequest/confirmOrder host/daemon/surface_onboarding_actions_test.go:1162` |
+| G19 | Move the disabled check between readOperatorPOST and decoding. | `TestOnboardingRequest/confirmOrder host/daemon/surface_onboarding_actions_test.go:1166` |
+| G20 | Change the non-size read failure status to 413. | `TestOnboardingRequest/confirmSize host/daemon/surface_onboarding_actions_test.go:1140` |
+| G21a | Admit PUT inside confirm. | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G21b | Admit DELETE inside confirm. | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G21c | Admit PATCH inside confirm. | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G21d | Admit OPTIONS inside confirm. | `TestOnboardingRequest/confirmPath host/daemon/surface_onboarding_actions_test.go:1092` |
+| G22 | Accept an Origin with an evil suffix via prefix matching. | `TestOnboardingRequest/confirmHeaders host/daemon/surface_onboarding_actions_test.go:1120` |
+| G23 | Skip decode error handling with && false (SSH and malformed bodies). | `TestOnboardingRequest/confirmOrder host/daemon/surface_onboarding_actions_test.go:1166` |
+
+### S2e5 · Proof refusals, binding and fresh clock
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/146, planned 0/173 production/test, stress 237. Commit fence **S2e5** = `named-s2e5` + Gc + U.
+
+Children `TestOnboardingRequest/confirmReject`, `TestOnboardingRequest/confirmBinding`, `TestOnboardingRequest/confirmClock`, `TestOnboardingRequest/confirmBusy`.
+
+Use good digests and well-formed requests up to the property under test. Pin 422 for {}, forged signature, missing UV, wrong RP, client origin, unregistered key, revoked enrollment and counters 0 and 1. Include one invalid proof with a held writer to distinguish a read judge from a deferred store refusal. Check the same valid proof succeeds on a clean control. Assert status/class and the exact durable snapshot for each refusal. Pin missing, draft, cancelled, wrong digest, changed reviewed file, expiry equality, clock behind and Busy with Retry-After 1. For a changed-file refusal sign a second otherwise identical canonical review with a different LF file hash and submit its assertion under the original outer digest. Keep original stored bytes.
+
+Use the V4 TryLock clock probe and two distinct samples. Have the hook store a flag atomically if the lock is free, release that probe acquisition, then assert in the child after the HTTP return. Set the second to exact expiry to force transactional refusal. Check release on success and refusal. Use test-only cancellation through the store. Use the V4 MissingAndWriter fixture’s unreadable enrollment to reach JudgeStepStore and its Rollback trigger raising ABORT on approved_by to interrupt the CAS after passkey use. Set up each isolated fixture before baseline, require 503 Disconnected and identical action, credential hash, row counts, last use and counter after refusal. Use a valid proof and held writer for Busy.
+
+**Declared split** · a — confirmReject and confirmBinding (0/98). b — confirmClock and confirmBusy (0/75).
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| J1 | In assertionSteps disable the W12 UV condition. | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1201` |
+| J2 | Disable W10 RP comparison with && false. | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1201` |
+| J3 | Disable W7 Origin comparison with && false. | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1201` |
+| J4 | Disable W14 signature error return with err!=nil && false. | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1201` |
+| J5 | Convert the handler's NotApproved status to 200 (separate child cases for unknown, revoked, zero and stale counter). | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1201` |
+| J6 | Suppress judge error handling for a forged proof (writer Busy replaces 422). | `TestOnboardingRequest/confirmBusy host/daemon/surface_onboarding_actions_test.go:1296` |
+| J7 | Map writer-open failure to Disconnected instead of Busy. | `TestOnboardingRequest/confirmBusy host/daemon/surface_onboarding_actions_test.go:1302` |
+| J8 | Ignore body.Digest comparison while still deriving CAS digest from the stored bytes. | `TestOnboardingRequest/confirmBinding host/daemon/surface_onboarding_actions_test.go:1233` |
+| J9 | Disable W6 challenge comparison for the changed-file assertion. | `TestOnboardingRequest/confirmBinding host/daemon/surface_onboarding_actions_test.go:1240` |
+| J10 | Return 422 instead of 409 on the non-requested state. | `TestOnboardingRequest/confirmBinding host/daemon/surface_onboarding_actions_test.go:1245` |
+| J11 | Remove the confirm lock and deferred unlock together (TryLock). | `TestOnboardingRequest/confirmClock host/daemon/surface_onboarding_actions_test.go:1262` |
+| J12 | Reuse the read clock instead of sampling before ConfirmOnboarding. | `TestOnboardingRequest/confirmClock host/daemon/surface_onboarding_actions_test.go:1272` |
+| J13 | Disable now < row.CreatedAt check (clock behind). | `TestOnboardingRequest/confirmClock host/daemon/surface_onboarding_actions_test.go:1278` |
+| J14 | Map ErrOperatorExpired from the CAS to generic Conflict instead of Expired. | `TestOnboardingRequest/confirmClock host/daemon/surface_onboarding_actions_test.go:1283` |
+| J15 | Send read misses to the generic disconnected arm. | `TestOnboardingRequest/confirmBinding host/daemon/surface_onboarding_actions_test.go:1248` |
+| J16 | Disable JudgeStepStore mapping with && false (unreadable enrollment becomes 422). | `TestOnboardingRequest/confirmBusy host/daemon/surface_onboarding_actions_test.go:1306` |
+| J17 | In ConfirmOnboarding commit tx before returning the interrupted CAS error (counter snapshot changes). | `TestOnboardingRequest/confirmBusy host/daemon/surface_onboarding_actions_test.go:1310` |
+| J18 | In the unknown-key branch of passkeyApprover change the step to JudgeStepStore (must be 422). | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1205` |
+| J19 | In the handler map the error wrapping approval.ErrSignCountRegression to Disconnected (stale proof must be 422). | `TestOnboardingRequest/confirmReject host/daemon/surface_onboarding_actions_test.go:1209` |
+
+### S2e6 · O04 confirm transport and exact replay
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/131, planned 0/155 production/test, stress 213. Commit fence **S2e6** = `named-s2e6` + Gc + U.
+
+Children `TestOnboardingRequest/confirmReplay`, `TestOnboardingRequest/confirmLost`, `TestOnboardingRequest/confirmDouble`.
+
+Both kinds, fresh stores per scenario. Sequential exact retry with a later clock, then a different valid assertion (count 3) against the same digest, and a different outer digest with identical assertion. The exact retry gets the existing status, including projected expiry on late retry. Changes get 409 Conflict. Compare against the snapshot after success. Drop the first reply after the server completes (consume/discard without decoding, observe the commit from a fresh reader), then retry the identical bytes. Race a pair with a start barrier and bounded client, collect both responses and errors before asserting in the parent. Both replies must identify the same confirmed revision. No Fatal in a goroutine.
+
+Count actual committed updates using the S2c9 disposable AFTER UPDATE tally pattern (one package_reservations entry per observed event with a fixture-only namespace), scoped to this key and action before baseline. Observe key updates, transitions to confirmed, claims, actions, effects as (0,0,0,1,0) → (1,1,0,1,0) after each pair. The observer records only real events using the existing fixture ledger. No prefilled rows or new schema objects in production. Read count 1 → 2 and last_used_at once at the first commit. A repeat must preserve both, the file hash and every stored field. Run the race ten times. To distinguish an exact retry from an equal decoded value, also change only internal JSON whitespace in the assertion object by direct byte insertion after wrapping. Require Conflict without a second use.
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| R1 | Run JudgeOnboardingAction even on stored assertions (consumed). | `TestOnboardingRequest/confirmReplay host/daemon/surface_onboarding_actions_test.go:1331` |
+| R2 | Disable the store byte comparison with && false (different proof). | `TestOnboardingRequest/confirmReplay host/daemon/surface_onboarding_actions_test.go:1338` |
+| R2b | At the replay comparison compact the incoming assertion with json.Compact into a bytes.Buffer (add encoding/json) and compare compacted bytes to the originally compact stored assertion. | `TestOnboardingRequest/confirmReplay host/daemon/surface_onboarding_actions_test.go:1338` |
+| R3 | Skip outer digest equality only on stored assertions. | `TestOnboardingRequest/confirmReplay host/daemon/surface_onboarding_actions_test.go:1343` |
+| R4 | Suppress the store replay expiry projection. | `TestOnboardingRequest/confirmReplay host/daemon/surface_onboarding_actions_test.go:1350` |
+| R5 | In the store replay branch update last_used_at to now and explicitly commit before returning. | `TestOnboardingRequest/confirmLost host/daemon/surface_onboarding_actions_test.go:1380` |
+| R6 | Commit a self-assignment of sign_count in that replay branch (same value, tally sees two). | `TestOnboardingRequest/confirmLost host/daemon/surface_onboarding_actions_test.go:1384` |
+| R7 | Skip usePasskey as in P6 (expected tally). | `TestOnboardingRequest/confirmDouble host/daemon/surface_onboarding_actions_test.go:1430` |
+| R8 | Remove humanMu pair, run with -race -count=10 (Busy). If overlap is missed require the deterministic J11 probe on this child too. | `TestOnboardingRequest/confirmDouble host/daemon/surface_onboarding_actions_test.go:1425` |
+
+### S2e7 · O03 V4 start and finish crossings
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/149, planned 0/176 production/test, stress 241. Commit fence **S2e7** = `named-s2e7` + Gc + U.
+
+Children `TestOnboardingRequest/startIn`, `TestOnboardingRequest/startOut`, `TestOnboardingRequest/finishIn`, `TestOnboardingRequest/finishOut`.
+
+Each child gets a fresh requested onboarding action and a requested V4 action with the same enrolled passkey. Start uses `f.request(opRequest(1))`. For finish publish a valid OperatorFinishReview in the heartbeat catalogue, readiness both, get the actual verb review and use its argv and catalogueGeneration with a fresh operationId and no task. Check the requested kind and ConfirmOnSurface or supported start options. Use `OperatorActionMessageHash` over that row and its own nonce and expiry.
+
+For startIn and finishIn carry the V4 assertion in the correct onboarding body to onboarding confirm. For startOut and finishOut post the onboarding assertion under the V4 row's digest to `POST /surface/operator-actions/<id>/confirm`. Require 422 NotApproved, then own-domain success as in decision 7. Both use the same V4 endpoint. Keep V3 verb/PR confirmation separate.
+
+**Declared split** · a — shared V4 crossing helper and both start children (0/99). b — finish catalogue and both finish children (0/77).
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| X1 | W6 off for the V4 start assertion into onboarding. | `TestOnboardingRequest/startIn host/daemon/surface_onboarding_actions_test.go:1510` |
+| X2 | W6 off for the onboarding assertion into start. | `TestOnboardingRequest/startOut host/daemon/surface_onboarding_actions_test.go:1519` |
+| X3 | W6 off for the V4 finish assertion into onboarding. | `TestOnboardingRequest/finishIn host/daemon/surface_onboarding_actions_test.go:1530` |
+| X4 | W6 off for the onboarding assertion into finish. | `TestOnboardingRequest/finishOut host/daemon/surface_onboarding_actions_test.go:1541` |
+
+### S2e8 · O03 mint and live allowance crossings
+
+Files `host/daemon/surface_onboarding_actions_test.go`. Raw 0/137, planned 0/162 production/test, stress 222. Commit fence **S2e8** = `named-s2e8` + Gc + U.
+
+Children `TestOnboardingRequest/mintIn`, `TestOnboardingRequest/mintOut`, `TestOnboardingRequest/allowanceIn`, `TestOnboardingRequest/allowanceOut`.
+
+Use putRequest with a live mint and assertionFor, then the correct onboarding digest with that assertion. Also send a valid onboarding assertion to the live mint via `POST /surface/approve/<id>` with the mint digest. Use the actual mint refusal class (see decision 7). For allowance use the lifecycle test's disposable preset and service, real POST prepare with enrolled key, validated reply, and the current allowance signer. Send that assertion to onboarding. In reverse send grant with the live prepared challenge and onboarding WebAuthn bytes. Require proof refusal plus unchanged durable evidence and zero new grants. Take consumes the challenge even on refusal. Re-prepare for a good grant. Keep allowance lifecycle, mint, V4 and authority production files untouched. Run the full landing union.
+
+| Mutant | Applied edit in isolated copy | Required kill |
+|---|---|---|
+| X5 | W6 off for the live mint into onboarding. | `TestOnboardingRequest/mintIn host/daemon/surface_onboarding_actions_test.go:1590` |
+| X6 | W6 off for onboarding into live mint. | `TestOnboardingRequest/mintOut host/daemon/surface_onboarding_actions_test.go:1601` |
+| X7 | W6 off for a prepared allowance into onboarding. | `TestOnboardingRequest/allowanceIn host/daemon/surface_onboarding_actions_test.go:1650` |
+| X8 | W6 off for onboarding into grant (must reach grant acceptance at this base). | `TestOnboardingRequest/allowanceOut host/daemon/surface_onboarding_actions_test.go:1665` |
+
+## Oracle handoff
+
+S2e1 closes E10. S2e2 supplies both proof controls, S2e3 the default and route walk, S2e4 the O02 guard matrix. S2e5 and S2e7–8 carry O03 refusals. S2e6 joins the O04 request tests and TestOnboardingClaim/reconnect. Keep all S2a proof and O12 law gates. Simultaneous runner readiness (N4) remains an S3 question.
+
+## Censuses and CI fan-out
+
+- **Deadline-free reads** · Keep TestNoNewDeadlineFreeStoreReads and store deadline tests. No pin changes. Inject a scan-only .GetWorld(context.Background(), ref) probe inside a comment in the new handler (the residue scanner counts source matches). Expect the zero-pin error. Exercise the read and CAS deadline requirements in confirmOK.
+- **Context** · No pin edit. TestProductionContextRoots and TestProductionGoSurface. Inject _ = context.Background() then separately _ = context.WithoutCancel(r.Context()) in the new handler. Expect the direct-root error and/or exact map mismatch. The allowed timeout derives from the request.
+- **Writers** · No pin edit. Six writer sites remain. Substitute store.OpenCredentials(d.credentialsPath) in the handler. TestDaemonCredentialWriterSites must name it.
+- **Routes** · No mux or daemon.go edit. Frozen sixteen pairs, TestApprovalRoutesRegistered and TestConfirmRoutesRegistered. Add a literal GET /v1/zz-probe HandleFunc with an empty handler. Separately replace the wrapped handler of GET /surface/requests.json and POST /surface/confirm/{id} with `func(http.ResponseWriter,*http.Request){}` so both edits compile. Expect the corresponding inventory to fail. The new family itself is covered by confirmPath.
+- **Broker** · No driver or subprocess. Add an os/exec import and _ = exec.Command("probe") in a scratch copy. Both no-exec-site and TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential must reject the added file. Do not start the command.
+- **Laws** · No change to scope, bindings, exemptions or manifests. Check jq '.ratchet.scope' design_docs/semantic-laws.json for host/store/onboarding_*.go and no daemon glob together. Inject an exported pure unbound function in an in-scope onboarding store file. TestLawRatchetHoldsAtHEAD must name it. Keep semantic-share, drift and verifygate.
+- **Judge** · No mint, allowance, V4 or effect caller. Inject _ = authority.JudgeAssertion in the handler to red no-mint-judge. Use a real mint call as the positive control. See the runner edits for the only new authorized calls.
+
+**S2e3 census controls.** Run each edit above independently after the handler lands. Test names are roots for these inventories. The premises ledger quotes the pinned diagnostics. No census exception is budgeted.
+
+| Probe | Required red |
+|---|---|
+| Background, WithoutCancel (separate) | TestProductionContextRoots · `host/store/context_roots_test.go:207` and/or `host/store/context_roots_test.go:252` |
+| Deadline-free residue | TestNoNewDeadlineFreeStoreReads · `host/store/context_read_test.go:443` |
+| Direct credentials open | TestDaemonCredentialWriterSites · `host/daemon/surface_approve_post_guard_test.go:169` |
+| Extra /v1/ registration | TestFrozenV1RouteTableMatchesMux · `host/daemon/route_table_test.go:53` |
+| Unwrapped requests or confirmation registration | TestApprovalRoutesRegistered · `host/daemon/surface_approve_test.go:33` or TestConfirmRoutesRegistered · `host/daemon/surface_confirm_read_test.go:86` respectively |
+| New subprocess file | TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential · `host/broker/registry_publish_test.go:1245` plus no-exec-site |
+| Unbound in-scope function | TestLawRatchetHoldsAtHEAD · `host/lawratchet/lawratchet_test.go:50` |
+
+## Run contract and fences
+
+One 30-minute executor per checkpoint. Inherit S2d G and S2c onboarding_gate with `j=design_docs/planned/sprint_w-ui-profile-propose-and-presets-s2e.json`, TMPDIR under scratch, unchanged Go caches, AILANG_BIN and WORLD_PKG_AILANG_BIN both pinned to `/Users/voightkampff/.pinned-ailang/v1.0.0/ailang`. No .ail edits or git writes. Save green cumulative files under `.snap/<id>/<repo path>` and copy evidence outside the tree before whole legs. Measure each overlay against its predecessor via `git diff --no-index --numstat` (rc 1 for differences). Controller alone commits.
+
+**Executor fence** · run the JSON milestone executor_fence under G with errexit, pipefail and exact required_families verification. Bare names expand under TestOnboardingRequest, Test-prefixed names stay literal. Use go test -json -count=1 plus jq -se requiring a pass event for each and refusing skips. Keep the reconnect race and request race. Preserve TestNoNewDeadlineFreeStoreReads in the inherited store gate. Split legs inherit prior names plus just the half's new children. In socket-restricted lanes patch only a disposable copy to NewRecorder, label PATCHED-RIG and keep the edit out of the overlay. Any real bind refusal is UNINFORMATIVE UNDER SANDBOX. Controller and judge rerun unmodified on real sockets, including sampled kills.
+
+**G override** · use this name selector instead of S2c's length floor. Load the S2c onboarding_gate function with the selected names. Require the exact cumulative child set in the negative-control table as an independent check. With `i=S2e1`, the gate predicate using these names returned false (rc 1) on the patched base and true (rc 0) on both candidate runs. This local jq check is separate from the controller's rc 3 convention.
+
+```sh
+names=$(jq -ce --arg i "$i" '.milestones[] | select(.id==$i) | .required_families |
+  map(if startswith("Test") then . else "TestOnboardingRequest/"+. end) |
+  select(length>0 and length==(unique|length))' "$j")
+```
+
+**Mutation evidence** · green control, one edit anchored on the declaration, print the actual unified diff and check coordinates, then a separate compile result before the exact child. Require the expected failed assertion, never a build error, panic, timeout or setup failure. Log survivors with the same diff standard. Probe equivalence on a reaching input. Restore by SHA-256 and line count, rerun green. Record and reproduce each CI red per attempt with test and queue row (including `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential/…/exec_long.go/driver0` row 297, `TestMarketingSupervisorFakeDaemonCleanup/{shell-exit,shell-hup}` row 254 folded into 258 and `TestMissionConfigDefaultFlowIntegration` row 289 when applicable). Re-run the same failures on base and candidate in isolation before attributing them. No CI run claimed here.
+
+**Controller commit fence for every row** · `"$S/outside-s2.sh" "$TREE" named-s2eN` plus both lists below, S here meaning the controller's run scratch. Require all due .rc files present and zero. These controller commands are outside the planner's targeted-test remit.
+
+- Gc plus daemon checks · `named-s2a8 v4-parity v4-parity-store context-roots approval store lawratchet semantic-share fmt vet vet-linux compile pure-approval no-mint-judge no-exec-site no-onboarding-caller race build-pair v4-daemon daemon-hunk`
+- U · `verifygate ripple authority daemon cmdworldd older-reader verify_ail broker-guard boundary build all`
+
+### Runner edits and negative controls
+
+Reference `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh`, read only, `wc -l` 1,085 and `shasum -a 256` `3c0a30f78178d69649f85c171b45a09242680523b6581fd36fc0e2ae4081b369`.
+
+1. Work on a controller copy only. Re-pin BASE_SHA at each routed predecessor. Add named-s2e* to families() and extend the named-s2d6b case including all inherited proof, store, reconnect, preview, sketch and authority checks. Initialize dch to the full 26-child S2d6b list and append cumulative new children. Check exact root and child PASS, reject missing, skipped or failed tests. For a split use named-s2eNa and named-s2eNb, with only due children. Re-run v4-daemon-negctl separately (rc 3 only for its absent name).
+
+2. From S2e3, keep ALLOWRX file and receivers restricted. Require ro.ReadOnboardingAction exactly twice (read and confirm), wr.RequestOnboardingDraft once. Change nread 1→2, duplicate 2→3 and moved-read probe to copy only one call (one residual). Adjust the CRX/cuse and JRX/juse filters separately for one wr.ConfirmOnboarding and one authority.JudgeOnboardingAction in the confirm declaration only. Require zero other uses including Recheck, Claim, Cancel and Freeze. Count occurrences, reject duplicates in-place and moved uses in surface_operator.go separately, retain raw SQL, boundary, const-only and statement-shaped switch controls.
+
+3. build-pair from S2e3: overlay the actual daemon production file too after archive, keep exported ZzProbe for store, require renamed read=2, request=1, confirm=1. Replace zzProbe by ZzProbe in authority renames AND declaration checks. Rename JudgeOnboardingAction in the daemon file too, assert one renamed invocation, no recheck. Keep zero left/leftj, both builds and all original-name injected failures by name. Candidate-configured count legs separately red on predecessor counts 1/0/0 (read/confirm/judge). Verify each missing-call control independently so an early read-count exit cannot mask either of the other probes. If split, change all three counts at 3a.
+
+4. Keep fmt TOUCHED and no-exec-site unchanged. Keep no-mint-judge scan, move its positive grep to authority.JudgeAssertion in surface_approve.go now so 303 cannot vacate it. daemon-hunk keeps DH_BASE=fdf35317 and 4/1 with 5/1 negative. Keep v4-daemon unchanged. Add daemon race coverage to race using the executor race command and require each due child in all ten passes (use -json and count terminal events). Preserve store and authority race checks.
+
+Split the new children after the first two for 3a, 5a and 7a. Mark the a/b IDs and required families in a controller-local JSON copy before running G. For b include all a names in the baseline. Preserve the full Gc and U fence on each half.
+
+On the immediate pre-overlay base require predecessor green. Run the new named leg there unchanged. Exactly the following daemon names must be missing (rc 3), with every inherited gate green. On the candidate all names must pass. Test structural controls separately from the named leg.
+
+| Leg | Missing under TestOnboardingRequest |
+|---|---|
+| named-s2e1 | confirmBody, cardFields, cardReason |
+| named-s2e2 | confirmFixture, confirmReview |
+| named-s2e3 | confirmOff, confirmOK, confirmFlow |
+| named-s2e4 | confirmPath, confirmHeaders, confirmSize, confirmOrder |
+| named-s2e5 | confirmReject, confirmBinding, confirmClock, confirmBusy |
+| named-s2e6 | confirmReplay, confirmLost, confirmDouble |
+| named-s2e7 | startIn, startOut, finishIn, finishOut |
+| named-s2e8 | mintIn, mintOut, allowanceIn, allowanceOut |
+
+## Collision surface
+
+Only the two onboarding daemon files are in the implementation allocation. Recheck concurrent slots and open PRs against those files, daemon.go, guard helpers, confirmation seams, #854/row 303, V4 fixtures, credentials migrations and QUICKSTART before routing. Rebase and remeasure any moved line or runner anchor. Do not format daemon.go or edit the allowance backend. `git log origin/dev --oneline --grep S2h` and `git log origin/dev --grep S2h --name-only --format=%h` show only mission and plan files at this base. Carry the row 273 rebase rule to S3.
+
+## Design questions
+
+None. No new persistent shape, route outside §2.2, operator command or flag.
+
+## Premises found false
+
+- The umbrella's 820-line projection misses the combined guard, transport and crossing tests. The S2d E1(a) 1.74× test factor described S2c. S2d measures 905/661.
+- The cited allowance lines 444–453 now prepare a challenge. The live grant judge is later in that file. Start and finish share one V4 confirmation handler.
+- Disabled does not mean zero credentials opens. Origin construction can read active passkeys even before Host rejection. The off switch blocks action access and writes.
+- Normal draft, failed and expired statuses carry no reason. Only unavailable has one. The valid-ID /confirm path is currently explicitly tested as unknown.
+- The inherited S2c names filter requires over 67 names. S2e1 has only 35 required families including reconnect, so the G replacement below is necessary.
+- The authority rename probe is private even though store probes use an exported prefix. The runner's race leg currently covers store and authority only. The no-mint-judge control itself depends on the old allowance implementation.
+- ConfirmOnboarding takes raw bytes and derives its own proof. Rejudging an exact consumed retry as a fresh action would reject it.
+
+## Verification log
+
+### Base premises
+
+Read at `7eaadcf2` via `git show 7eaadcf2:<path>` with `nl -ba`. Quotes are literal line excerpts. Runner references below use the external file identified above and `nl -ba` instead. For the historical comparison run `git show 1aa6badc -- host/daemon/surface_operator_confirm.go host/daemon/surface_operator_confirm_test.go host/daemon/surface_operator_read.go`. Use the current shared handler for finish.
+
+- `host/daemon/surface_onboarding_actions.go:25` “const onboardingPath = "/surface/onboarding-actions"”
+- `host/daemon/surface_onboarding_actions.go:143` “out.State, out.Reason = "unavailable", "unknown stored action state"”
+- `host/daemon/surface_onboarding_actions.go:147` “out.State, out.Reason = "unavailable", "invalid stored action identity"”
+- `host/daemon/surface_onboarding_actions.go:181` “onboarding := d.approvalRoute(d.handleOnboardingRoutes)”
+- `host/daemon/surface_onboarding_actions.go:192` “if r.URL.Path != r.URL.EscapedPath() || path.Clean(r.URL.Path) != r.URL.Path || r.URL.RawQuery != "" {”
+- `host/daemon/surface_onboarding_actions.go:204` “case !verbs.ValidOperatorActionID(id):”
+- `host/daemon/surface_onboarding_actions.go:207` “case hasSuffix && suffix != "status.json":”
+- `host/daemon/surface_onboarding_actions.go:210` “case r.Method == http.MethodGet:”
+- `host/daemon/surface_onboarding_actions.go:215` “writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use GET for a card or status, or POST to request a draft")”
+- `host/daemon/surface_onboarding_actions.go:228` “dir, enabled := d.onboardingDirs[draft.Kind]”
+- `host/daemon/surface_onboarding_actions.go:230` “writeApprovalRefusal(w, http.StatusServiceUnavailable, "OnboardingDisabled", "onboarding actions are not enabled on this service")”
+- `host/daemon/surface_onboarding_actions.go:242` “wr, err := d.openConfirmationWriter()”
+- `host/daemon/surface_onboarding_actions.go:253` “row, err := wr.RequestOnboardingDraft(ctx, store.OnboardingRequest{ID: "oa-" + hex.EncodeToString(id[:]), OperationID: draft.OperationID,”
+- `host/daemon/surface_onboarding_actions.go:264` “<title>Onboarding action</title><style>{{.Style}}</style></head><body>”
+- `host/daemon/surface_onboarding_actions.go:265` “<h1 id="onboarding-title">{{.Status.Kind}} {{.Status.Target}}</h1>”
+- `host/daemon/surface_onboarding_actions.go:266` “<p id="onboarding-state" data-state="{{.Status.State}}">{{.Status.State}}{{if .Status.Reason}} · {{.Status.Reason}}{{end}}</p>”
+- `host/daemon/surface_onboarding_actions.go:270` “{{if .Status.StatusHref}}<p><a href="{{.Status.StatusHref}}">Action status (JSON)</a></p>{{end}}”
+- `host/daemon/surface_onboarding_actions.go:285` “row, err := ro.ReadOnboardingAction(ctx, id, now)”
+- `host/daemon/surface_onboarding_actions.go:299` “}{Status: status, Artifact: string(row.Artifact.V), Style: template.CSS(surfacepage.OperatorStyle)}”
+- `host/daemon/surface_onboarding_actions.go:313` “_ = onboardingCard.Execute(w, card)”
+- `host/daemon/surface_onboarding_actions_test.go:67` “func newOnboardingHTTP(t *testing.T, kinds ...string) (*operatorHTTP, onboardingDestinations) {”
+- `host/daemon/surface_onboarding_actions_test.go:78` “f.d.onboardingDirs = dirs”
+- `host/daemon/surface_onboarding_actions_test.go:95` “func TestOnboardingRequest(t *testing.T) {”
+- `host/daemon/surface_onboarding_actions_test.go:320` “if f.d.onboardingDirs != nil {”
+- `host/daemon/surface_onboarding_actions_test.go:382` “obHTTPRefusal(t, "bad id and suffix", f.do("GET", onboardingPath+"/oa-XYZ/confirm", nil, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")”
+- `host/daemon/surface_onboarding_actions_test.go:388` “for _, suffix := range []string{"/confirm", "/x"} {”
+- `host/daemon/surface_onboarding_actions_test.go:692` “t.Fatalf("HEAD %s: %d %v (%v), want 405 refusal headers without Allow", path, res.Code, res.Header(), err)”
+- `host/daemon/surface_onboarding_actions_test.go:743` “_, err = w.FreezeOnboardingDraft(boundedTestContext(t), row.ID, row.Generation, [32]byte(row.InputDigest), envelope, file, sha256.Sum256([]byte("challenge")), apT0)”
+- `host/daemon/surface_onboarding_actions_test.go:783` “if after := f.evidence().db; after != before || countOnboardingRows(t, f.d.credentialsPath) != rows {”
+- `host/daemon/surface_onboarding_actions_test.go:837` “row, err := ro.ReadOnboardingAction(boundedTestContext(t), id, apT0)”
+- `host/daemon/daemon.go:532` “// onboardingDirs is each onboarding kind's trusted destination dir (§2.1); New never sets it, so every kind is refused.”
+- `host/daemon/daemon.go:1353` “d.onboardingRoutes(d.operatorRoutes(mux))”
+- `host/daemon/surface_approve.go:64` “if ro, err := store.OpenCredentialsReadOnly(d.credentialsPath); err == nil {”
+- `host/daemon/surface_approve.go:79` “o := d.approvalOrigins(ctx, r)”
+- `host/daemon/surface_approve.go:81` “if !allowedApprovalHost(r.Host, o) {”
+- `host/daemon/surface_approve.go:305` “signed, err = authority.JudgeAssertion(ctx, ro, row, artifact, now)”
+- `host/daemon/surface_approve.go:313` “writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", what+" does not approve request "+id+": "+err.Error())”
+- `host/daemon/surface_approve_guard.go:53` “func allowedApprovalOrigin(origin string, o []string) bool { return slices.Contains(o, origin) }”
+- `host/daemon/surface_approve_guard.go:57` “func sameOriginFetch(site string) bool { return site == "" || site == "same-origin" }”
+- `host/daemon/surface_approve_guard.go:63` “return err == nil && mt == "application/json"”
+- `host/daemon/surface_operator.go:173` “case suffix == "confirm":”
+- `host/daemon/surface_operator.go:175` “d.handleOperatorConfirm(w, r, id, origins)”
+- `host/daemon/surface_operator.go:190` “case len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0:”
+- `host/daemon/surface_operator.go:192` “case len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins):”
+- `host/daemon/surface_operator.go:194` “case len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")):”
+- `host/daemon/surface_operator.go:196` “case len(media) != 1 || !jsonMediaType(r.Header.Get("Content-Type")):”
+- `host/daemon/surface_operator.go:199` “raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cap))”
+- `host/daemon/surface_operator.go:203` “writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "the operator action body exceeds its byte limit")”
+- `host/daemon/surface_operator_confirm.go:50` “func (d *Daemon) handleOperatorConfirm(w http.ResponseWriter, r *http.Request, id string, origins []string) {”
+- `host/daemon/surface_operator_confirm.go:51` “raw, ok := readOperatorPOST(w, r, origins, surfacepage.MaxApproveBodyBytes)”
+- `host/daemon/surface_operator_confirm.go:60` “body, err := surfacepage.ParseApproveBody(raw)”
+- `host/daemon/surface_operator_confirm.go:74` “d.humanMu.Lock()”
+- `host/daemon/surface_operator_confirm.go:76` “ctx, cancel := context.WithTimeout(r.Context(), d.commitBudget)”
+- `host/daemon/surface_operator_confirm.go:99` “})) || a.Kind == "finish" && a.Options.ConfirmOnSurface”
+- `host/daemon/surface_operator_confirm.go:121` “proof, err := authority.JudgeOperatorAction(ctx, ro, authority.OperatorJudgeInput{”
+- `host/daemon/surface_operator_confirm.go:138` “wr, err := d.openConfirmationWriter()”
+- `host/daemon/surface_operator_confirm.go:144` “now = d.approveNow()”
+- `host/daemon/surface_operator_confirm.go:145` “row, err = wr.ConfirmOperatorAction(ctx, store.OperatorCAS{ID: id, Digest: digest, Generation: row.Generation}, artifact, proof, now)”
+- `host/daemon/surface_operator_confirm.go:158` “func operatorConfirmExpired(w http.ResponseWriter) {”
+- `host/daemon/surface_operator_read.go:225` “card.Ceremony, err = operatorCeremony(ctx, ro, row, status.Href+"/confirm")”
+- `host/daemon/surface_confirm.go:72` “func (d *Daemon) openConfirmationWriter() (*store.Credentials, error) {”
+- `host/daemon/surface_confirm.go:73` “return store.OpenCredentials(d.credentialsPath)”
+- `host/daemon/surface_decide_key.go:23` “func isApproverRace(err error) bool {”
+- `host/daemon/surface_decide_key.go:30` “func isCounterRefusal(err error) bool {”
+- `host/daemon/surface_operator_test.go:62` “f.server = httptest.NewServer(f.handler)”
+- `host/daemon/surface_operator_test.go:117` “func (f *operatorHTTP) do(method, path string, body []byte, edit func(*http.Request)) *httptest.ResponseRecorder {”
+- `host/daemon/surface_operator_test.go:160` “out.db, out.world = fileHash(f.d.credentialsPath), fileHash(f.d.cfg.DBPath)”
+- `host/daemon/surface_operator_confirm_test.go:122` “if lockCheck.Load() && f.d.humanMu.TryLock() {”
+- `host/daemon/surface_operator_confirm_test.go:145` “passkey := approveBody(d, key.Assert(opOrigin, "localhost", challenge, 2))”
+- `host/daemon/surface_operator_confirm_test.go:169` “f.sub("Transport", func(t *testing.T) {”
+- `host/daemon/surface_operator_confirm_test.go:229` “f.sub("Proof", func(t *testing.T) {”
+- `host/daemon/surface_operator_confirm_test.go:322` “f.sub("UnsupportedKinds", func(t *testing.T) {”
+- `host/daemon/surface_operator_confirm_test.go:438` “f.confirmSQL("UPDATE approvers SET enrolled_at='unreadable' WHERE name='fixture-passkey'")”
+- `host/daemon/surface_operator_confirm_test.go:445` “f.confirmSQL(`CREATE TRIGGER interrupt_confirm BEFORE UPDATE OF approved_by ON operator_actions”
+- `host/daemon/surface_operator_confirm_test.go:494` “f.sub("ConcurrentReplay", func(t *testing.T) {”
+- `host/daemon/surface_operator_confirm_test.go:550` “f.sub("SSHSIG", func(t *testing.T) {”
+- `host/daemon/surface_operator_browser_test.go:23` “!bytes.Contains(html, []byte("<style>"+string(surfacepage.OperatorStyle)+"</style>")) {”
+- `host/daemon/surface_operator_finish_test.go:46` “catalogue[store.OperatorFinishCatalogueKey] = opJSON(map[string]store.OperatorFinishReview{"ep": manifest})”
+- `host/daemon/surface_operator_finish_test.go:62` “f.h.Readiness = "both"”
+- `host/daemon/surface_operator_finish_test.go:126` “f.enrolPasskey("finish-key", key, opOrigin)”
+- `host/daemon/surface_operator_finish_test.go:174` “key.Assert(opOrigin, "localhost", sha256.Sum256(opMessage(t, [32]byte(row.Digest), [32]byte(row.Challenge), row.ExpiresAt)), 2))”
+- `host/daemon/surface_approve_rig_test.go:71` “func (a approvalRig) putRequest(id, ep string, created int64) store.MintRequestRow {”
+- `host/daemon/surface_approve_rig_test.go:107` “store.PasskeyRow{Name: name, RPID: rp, Origin: origin, CredentialID: pk.CredentialID(), AAGUID: make([]byte, 16), Alg: k.Alg, SignCount: 1})”
+- `host/daemon/surface_approve_post_test.go:40` “h, err := approval.MessageHash([32]byte(d), [32]byte(c), row.ExpiresAt)”
+- `host/daemon/surface_approve_post_test.go:48` “func approveBody(digest string, assertion []byte) []byte {”
+- `host/daemon/surface_allowances.go:93` “delete(s.items, challengeHex)”
+- `host/daemon/surface_allowances.go:446` “digest, err := approval.AllowanceDigest(al)”
+- `host/daemon/surface_allowances.go:503` “prep, ok := d.allowanceChallenges.take(now, body.Challenge)”
+- `host/daemon/surface_allowances.go:517` “syntheticRow := store.MintRequestRow{”
+- `host/daemon/surface_allowances.go:526` “signed, err := authority.JudgeAssertion(ctx, ro, syntheticRow, []byte(body.WebAuthn), now)”
+- `host/daemon/surface_allowances.go:533` “writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "passkey assertion does not approve allowance: "+err.Error())”
+- `host/daemon/surface_allowances.go:549` “err = wr.GrantAllowance(ctx, store.StandingAllowanceRow{”
+- `host/daemon/surface_allowances_test.go:60` “prepRec := postAllowances([]byte(`{"v":1,"action":"prepare","preset":"demo-preset","max_per_day":5,"valid_days":7}`))”
+- `host/daemon/surface_allowances_test.go:86` “assertion := assertionFor(t, apPasskey, syntheticRow, 2)”
+- `host/daemon/surface_approve_post_guard_test.go:168` “if want := map[string]string{"ensureCredentialsStore": "UpgradeCredentials", "handleSurfaceApprove": "OpenCredentials", "keyArm": "OpenCredentials", "openAllowanceWriter": "OpenCredentials", "openConfirmationWriter": "OpenCredentials", "withCredentialsWriter": "OpenCredentials"}; !reflect.DeepEqual(sites, want) || readOnly < 5 {”
+- `host/daemon/surface_approve_post_guard_test.go:169` “t.Fatalf("writer sites %v (read-only opens %d), want exactly %v and at least 5 read-only opens", sites, readOnly, want)”
+- `host/daemon/route_table_test.go:53` “t.Fatalf("frozen routes: mux=%v sketch=%v; want identical sixteen pairs", mux, sketch)”
+- `host/daemon/surface_approve_test.go:33` “t.Errorf("%s is not behind approvalRoute", m[1])”
+- `host/daemon/surface_approve_test.go:39` “t.Fatalf("approval routes %v, want %v", got, want)”
+- `host/daemon/surface_confirm_read_test.go:86` “t.Errorf("%s is not behind approvalRoute", m[1])”
+- `host/daemon/surface_confirm_read_test.go:92` “t.Fatalf("confirmation routes %v, want %v", got, want)”
+- `host/store/credentials.go:63` “const credentialsSchemaVersion = 14”
+- `host/store/context_roots_test.go:207` “t.Errorf("%s|%s: Background must directly feed WithTimeout/WithDeadline", rel, owner)”
+- `host/store/context_roots_test.go:216` “case "Background", "TODO", "WithoutCancel":”
+- `host/store/context_roots_test.go:252` “t.Fatalf("production context roots changed: got %v; want %v", got, contextRootPins)”
+- `host/store/onboarding_actions.go:33` “if err := requireDeadline(ctx); err != nil {”
+- `host/store/onboarding_actions.go:54` “func (c *Credentials) ReadOnboardingAction(ctx context.Context, id string, now int64) (OnboardingActionRow, error) {”
+- `host/store/onboarding_actions.go:60` “row.State, row.TerminalAt = "expired", sql.NullInt64{Int64: row.ExpiresAt, Valid: true}”
+- `host/store/context_read_test.go:369` “`\.(GetObject|GetWorld|GetLogEntry|GetRegistryHead|SelectedHead|ReadObject|GetVerifyResult)\(\s*context\.(?:Background|TODO)\(\)`)”
+- `host/store/context_read_test.go:377` “func TestNoNewDeadlineFreeStoreReads(t *testing.T) {”
+- `host/store/context_read_test.go:443` “t.Errorf("%s has %d deadline-free store read(s) and is pinned at 0: a new "+”
+- `host/store/onboarding_queue.go:24` “return (state == "draft" || state == "requested" || state == "confirmed") && expires <= now”
+- `host/store/onboarding_freeze.go:33` “if a.Artifact != tag {”
+- `host/store/onboarding_freeze.go:62` “func (c *Credentials) FreezeOnboardingDraft(ctx context.Context, id string, generation int64, inputDigest [32]byte, raw, file []byte, challenge [32]byte, now int64) (OnboardingActionRow, error) {”
+- `host/store/onboarding_freeze.go:112` “SET state = 'requested', envelope = ?, digest = ?, challenge = ?, artifact = ?, generation = generation + 1”
+- `host/store/onboarding_confirm.go:9` “func confirmOnboardingCAS(ctx context.Context, tx *sql.Tx, cas OnboardingActionRow, raw []byte, by string, now int64) error {”
+- `host/store/onboarding_confirm.go:41` “func (c *Credentials) ConfirmOnboarding(ctx context.Context, cas OperatorCAS, assertion []byte, now int64) (OnboardingActionRow, error) {”
+- `host/store/onboarding_confirm.go:51` “if !bytes.Equal(row.Digest.V, cas.Digest[:]) {”
+- `host/store/onboarding_confirm.go:55` “if !bytes.Equal(row.Assertion.V, assertion) {”
+- `host/store/onboarding_confirm.go:61` “return row, nil”
+- `host/store/onboarding_confirm.go:72` “if row.Generation != cas.Generation {”
+- `host/store/onboarding_confirm.go:79` “proof, err := verifyOnboarding(ctx, tx, row, raw, now)”
+- `host/store/onboarding_confirm.go:83` “by, err := consumeOnboarding(ctx, tx, proof, row, raw, now)”
+- `host/store/onboarding_confirm.go:87` “if err := confirmOnboardingCAS(ctx, tx, row, raw, by, now); err != nil {”
+- `host/store/onboarding_confirm.go:94` “return row, tx.Commit()”
+- `host/store/onboarding_proof.go:16` “if len(raw) > approval.MaxPasskeyResponseBytes {”
+- `host/store/onboarding_proof.go:78` “a, err := decodeOnboardingFreeze(row.Envelope.V, row.Artifact.V)”
+- `host/store/onboarding_proof.go:82` “if err := matchOnboardingFreeze(a, row, false); err != nil {”
+- `host/store/onboarding_proof.go:107` “if err := usePasskey(ctx, tx, ap.Name, useKey); err != nil {”
+- `host/store/onboarding_claim.go:20` “func (c *Credentials) ClaimOnboarding(ctx context.Context, cas OperatorCAS, runner OperatorOwner, now int64) error {”
+- `host/store/onboarding_claim_test.go:291` “func (k confirmCase) tally(t *testing.T) {”
+- `host/store/onboarding_claim_test.go:302` “func (k confirmCase) events(t *testing.T) (n [5]int) {”
+- `host/store/onboarding_confirm_test.go:314` “func TestOnboardingConfirmation(t *testing.T) {”
+- `host/authority/judge_verb.go:45` “a, p, ok, err := ro.PasskeyByCredentialID(ctx, resp.RawID)”
+- `host/authority/judge_verb.go:47` “return approval.Approver{}, &JudgeError{Step: JudgeStepStore, Err: err}”
+- `host/authority/judge_verb.go:50` “return approval.Approver{}, &JudgeError{Step: JudgeStepUnknownKey, RawID: resp.RawID, Err: ErrNotEnrolled}”
+- `host/authority/judge_onboarding.go:21` “func JudgeOnboardingAction(ctx context.Context, ro *store.Credentials, row store.OnboardingActionRow, raw []byte, now int64) (*approval.SignedOnboardingAction, error) {”
+- `host/authority/judge_onboarding.go:37` “s, err := approval.ConfirmOnboardingAction(approval.OnboardingConfirmInput{Action: action,”
+- `host/authority/judge_onboarding.go:42` “Consumed:     row.State != "requested",”
+- `host/authority/judge_onboarding.go:59` “func RecheckOnboardingAction(ctx context.Context, ro *store.Credentials, a approval.OnboardingAction, challenge [32]byte,”
+- `host/authority/judge_onboarding_test.go:53` “a.Preset = &approval.OnboardingPresetIntent{Checkout: a.Checkout, Name: "demo", Base: "main", BaseOID: strings.Repeat("f", 40),”
+- `host/authority/judge_onboarding_test.go:95` “func obAssert(t *testing.T, row store.OnboardingActionRow, pk *approvaltest.Passkey, hash func(d, c [32]byte, e int64) ([32]byte, error), count uint32) []byte {”
+- `host/approval/onboarding_action.go:337` “if c, err := CanonicalOnboardingAction(a); err != nil || !bytes.Equal(c, b) {”
+- `host/approval/onboarding_action.go:340` “return a, a.Validate()”
+- `host/approval/onboarding_signed.go:103` “h, hErr := OnboardingActionMessageHash(d, in.Challenge, in.Expiry)”
+- `host/approval/onboarding_signed.go:104` “ad, err := assertionSteps(in.Artifact, in.Approver, h, hErr)”
+- `host/approval/onboarding_signed.go:109` “case confirm && (ad.SignCount != 0 || p.SignCount != 0) && ad.SignCount <= p.SignCount: // W15”
+- `host/approval/operator_signed.go:121` “ad, err := assertionSteps(artifact, ap, h, hErr) // W1-W14”
+- `host/approval/operator_action.go:239` “func DecodeOperatorObject(b []byte, dst any, keys ...string) error {”
+- `host/approval/operator_action.go:280` “if seen[k] { // D5”
+- `host/approval/passkey_assert.go:79` “if hErr != nil || cd.Challenge != b64Challenge(h[:]) { // W6”
+- `host/approval/passkey_assert.go:82` “if cd.Origin != p.Origin { // W7”
+- `host/approval/passkey_assert.go:92` “if ad.RPIDHash != sha256.Sum256([]byte(p.RPID)) { // W10”
+- `host/approval/passkey_assert.go:98` “if !ad.UV { // W12”
+- `host/approval/passkey_assert.go:105` “if err := p.Key.verify(append(bytes.Clone(resp.AuthenticatorData), cdh[:]...), resp.Signature); err != nil { // W14”
+- `host/approval/passkey_json.go:15` “const MaxPasskeyResponseBytes = 16 << 10”
+- `host/surfacepage/approve_model.go:27` “const MaxApproveBodyBytes = 20 << 10”
+- `host/surfacepage/approve_model.go:217` “func ParseApproveBody(b []byte) (ApproveBody, error) {”
+- `host/surfacepage/approve_model.go:242` “case !lowerHex64(body.Digest):”
+- `host/surfacepage/approve_model.go:251` “return ok && hex.EncodeToString(b[:]) == s”
+- `host/broker/registry_publish_test.go:1124` “if sel.Sel.Name != "Command" && sel.Sel.Name != "CommandContext" {”
+- `host/broker/registry_publish_test.go:1245` “t.Fatalf("AC10(a): %d files carry subprocess sites %v but %d have drivers; "+”
+- `host/lawratchet/lawratchet_test.go:50` “t.Error(p)”
+- `design_docs/semantic-laws.json:66` “"host/store/onboarding_*.go"”
+- `docs/QUICKSTART.md:58` “Before upgrading to a binary with credentials schema 14, stop all credentials writers”
+- `docs/QUICKSTART.md:63` “pre-upgrade backup before starting it. Writes made after the backup will be lost.”
+- `host/store/onboarding_schema.sql:5` “kind TEXT NOT NULL CHECK (kind IN ('profile-propose','preset-create')),”
+- `host/store/onboarding_schema.sql:17` “expires_at INTEGER NOT NULL CHECK (typeof(expires_at) = 'integer' AND expires_at = created_at + 600),”
+- `host/store/onboarding_schema.sql:19` “state TEXT NOT NULL CHECK (state IN ('draft','requested','confirmed','claimed','running',”
+- `host/store/onboarding_schema.sql:35` “CHECK (state <> 'draft' OR envelope IS NULL),”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2c-sprint-plan.md:301` “map(if startswith("Test") then . else "TestOnboardingProof/"+. end) | select(length>67)' "$j")”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:29` “| S2d1 | Profile draft decoder + E19(b) rider (**trialled**) | 76/100 | 80/120 | 200 | 200 | 200 | 214 |”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:30` “| S2d2 | Preset draft input, status projection, refusal map | 82/89 | 86/107 | 193 | 393 | 393 | 235 |”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:31` “| S2d3 | Family wrapper, POST write, production-off switch | 90/78 | 95/94 | 189 | 582 | 582 | 248 |”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:32` “| S2d4 | Family, path and body over HTTP; O04 request transport | 0/97 | 0/116 | 116 | 698 | 698 | 183 |”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:33` “| S2d′ · S2d5 | V4 header and body guards on the onboarding POST | 0/96 | 0/115 | 115 | 813 | 115 | 182 |”
+- `design_docs/planned/w-ui-profile-propose-and-presets-s2d-sprint-plan.md:34` “| S2d′ · S2d6 | Card and status GETs; O02 verbs still work | 62/91 | 65/109 | 174 | 987 | 289 | 240 |”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:67` “host/authority/judge_onboarding.go host/authority/judge_onboarding_test.go host/daemon/surface_onboarding_actions.go”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:68` “host/daemon/surface_onboarding_actions_test.go host/store/onboarding_schema.go host/store/onboarding_schema_test.go host/store/onboarding_transition_drift_”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:100` “named-s2a8|named-s2b*|named-s2c*|named-s2d*) fams="$fams intent decode confirm crosskind binding recheck silent" ;;”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:412` “named-s2d1|named-s2d2a|named-s2d2b|named-s2d3a|named-s2d3b|named-s2d4|named-s2d5|named-s2d6a|named-s2d6b)”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:440` “gate "$L-daemon" 900 ./host/daemon TestOnboardingRequest”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:447` “DH_BASE=fdf35317cf2fbfc4f60d197bd4f3f94eefe4f830  # iter 574: the S2d plan base, as the executor fence; BASE_SHA moved past S2d3a”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:455` “v4-daemon) gate "$leg" 900 ./host/daemon TestOperatorCardAssets TestOperatorFinishLinkedCard TestOperatorFinishCardRejectsForeignPRLink TestOperatorConfirm”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:711` “race) ( cd "$TREE" && python3 "$S/bounded.py" 1200 go test -race -count=1 -timeout 1150s -v -run '^TestOnboarding' ./host/store ) > "$RUN/$leg.log" 2>&1”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:725` “build-pair) ( # E1(d): each onboarding API declared exactly once; declarations renamed to private probe names must still build daemon+worldd; an injected u”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:729` “for api in ReadOnboardingAction RequestOnboardingDraft FreezeOnboardingDraft ConfirmOnboarding ClaimOnboarding CancelOnboarding; do”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:740` “echo "renamed allowed ro. read calls in surface_onboarding_actions.go=$nrenr (want exactly 1 from S2d6a)"; [ "$nrenr" -eq 1 ] || exit 3  # iter 577”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:761` “grep -rl "$japi" "$P/host/authority" --include='*.go' | grep -v _test.go | while read -r f; do perl -pi -e "s/\\b$japi\\b/zzProbe$japi/g" "$f"; done”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:769` “grep -q "^func zzProbe$japi(" "$P"/host/authority/judge_onboarding.go 2>/dev/null || continue”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:853` “ALLOWRX='^\./host/daemon/surface_onboarding_actions\.go:[0-9]+:.*(wr\.RequestOnboardingDraft|ro\.ReadOnboardingAction)\('  # iter 577: + the one ro.ReadOnb”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:874` “echo "allowed ro.ReadOnboardingAction( calls in host/daemon/surface_onboarding_actions.go=$nread (want exactly 1 from S2d6a)"”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:939` “juse=$(printf '%s\n' "$files" | xargs grep -nE "$JRX" 2>/dev/null | grep -vE "^\./host/authority/judge_onboarding\.go:[0-9]+:func $japi\(" | grep -vE '^[^:”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:974` “cuse=$(printf '%s\n' "$files" | xargs grep -nE "$CRX" 2>/dev/null | grep -vE '^\./host/store/onboarding_confirm\.go:[0-9]+:func \(c \*Credentials\) Confirm”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:1065` “no-exec-site) ( cd "$TREE" && files=$(ls host/approval/onboarding_*.go host/store/onboarding_*.go host/authority/judge_onboarding.go host/daemon/surface_on”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:1078` “n=$(cat $files | grep -cE 'JudgeAssertion|ApproveByAssertion|(^|[^A-Za-z])MessageHash\(|(^|[^A-Za-z])SignedMessage\(|allowanceChallenges|OperatorActionMess”
+- `/Users/voightkampff/.ailang/state/world-iter578/run-scratch/outside-s2.sh:1079` “c=$(grep -c 'authority.JudgeAssertion' host/daemon/surface_allowances.go)”
+
+### S2e1 reference trial
+
+**PATCHED-RIG** · S2e1 measured **85** own changed lines (+14 production, +71 test, no deletions). All 11 planned mutations compiled and died on their intended children. The S2e1 table gives the measured lines. Reference only, executor writes independently.
+
+Scratch `/Users/voightkampff/.ailang/state/world-iter579/plan-scratch`. Extract `git archive HEAD | tar -x -C "$S/T"` under pipefail. Only the scratch operator rig replaces NewServer and the client with an opOrigin URL, local port 7644 and a recorder calling Handler. See `rig.patch`. Exclude that file from `git diff --no-index --numstat "$WT/$f" "$S/T/$f"` for the two listed milestone files. `shasum -a 256 "$S/s2e1.patch"` gives `7a332edf2cdb92e2eddb59dd294f78d3a0384381f30150ec2b02d3c296fbc1f0`. No git writes.
+
+- `go test -count=1 -timeout 120s -json -run '^TestOnboardingRequest$' ./host/daemon` on the patched base, candidate and restored tree. `verify.py` compares terminal events to the milestone names. PATCHED-RIG base 27 pass events for tests, missing exactly confirmBody, cardFields and cardReason. Candidate and restored 30 each, no skips. See `base.jsonl`, `green.jsonl`, `restored.jsonl` and `names.log`. This is a local name comparison. The external runner was read only.
+- `go test -race -json -count=10 -timeout=120s -run '^TestOnboardingRequest$/^(confirmBody|cardReason|cardFields)$' ./host/daemon` · PATCHED-RIG ten passes per new child (`race.jsonl`).
+- `go test -json -count=1 -timeout=120s -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store` and the same flags for `'^Test(DaemonCredentialWriterSites|FrozenV1RouteTableMatchesMux|ApprovalRoutesRegistered|ConfirmRoutesRegistered)$' ./host/daemon` · PATCHED-RIG scratch controls 2 and 4 named passes. `roots.jsonl` records Background 70, TODO 0, WithoutCancel 7. See also `sites.jsonl`.
+- `cd "$S/T" && python3 "$S/mutate.py"` runs `go test -c -o "$S/m.test" ./host/daemon` for each isolated edit, then the anchored child from host/daemon with a 90-second limit. `mutants.log` prints each applied diff, compiler result, exact child failure and restored hash and line count. `kills.json` maps IDs to lines. No original socket, full CI, runner or later-checkpoint measurement claimed.
+
+- Additional PATCHED-RIG checks ran `go test -json -race -count=10 -timeout=120s -run '^TestOnboardingRequest$' ./host/daemon` and `go test -json -race -count=3 -timeout=120s -run '^TestOnboardingClaim$/^reconnect$' ./host/store`. Counting JSON pass events by nonempty Test gives 30 names with ten passes each and 10 names with three passes each, no fail or skip (`request-race.jsonl`, `reconnect-race.jsonl`).
+
+
+## OPEN
+
+No design decision blocks S2e1. Controller resolves lane, checks collisions, prepares the runner copy and verifies the unpatched socket gates and base controls before landing. Re-estimate before each route. N4 belongs to S3.
+
+
+## Judge r1 and amendment E1 (controller, iteration 579)
+
+The judge was Agent `sonnet` in its own slot (`judge-1`) at the plan commit `84720221`, outside any sandbox. It scored the plan **PASS 92**, 0 blocking (fidelity 23, premises 19, executability 22, budget 14, safety 14). Its report and logs are under `~/.ailang/state/world-iter579/judge-scratch/` (`REPORT-r1.md`, `mutants.log`).
+
+- **Premises:** 197 quoted `path:line` citations re-measured at `7eaadcf2`, all matched. It also re-measured the `1aa6badc` stats (1,191 + 72, 22 files), the `daemon.go` numstat (4/1), the empty `096b2d21` numstat outside `design_docs/`, and the nine S2d merge ids.
+- **Budget:** it re-ran the S2d-family cost command: 347 production and 905 test lines (1.0644×, 1.3691×). The eight stress values sum to 1,701; the halves are 606 (788 stressed) and 666 (913 stressed), both under 950; the largest per-checkpoint stress is 241.
+- **Mutants on the real `httptest` server:** the planner's `s2e1.patch` applies cleanly to the base and `TestOnboardingRequest` passes with 30 tests. All 11 S2e1 mutants were killed on their named children at the plan's lines (B1, B2, B4, B5, B6 at 821; B3, B7 at 804; T5 at 865; T6 at 836; T7 at 843; T8 at 833), each with its applied diff printed. S2e2–S2e8 were judged by reading.
+
+**Controller reproduction** (a fresh extract of `7eaadcf2` plus `s2e1.patch`, real server, `world-iter579/ctl-scratch/repro.sh`): the three new children are green; **T6** (the status anchor's `href` rewritten to `/x`, line 270) and **T8** (`{{.Status.Target}}` removed from `#onboarding-title`, line 265) each red `TestOnboardingRequest/cardFields` with the diff printed; the production file was restored by sha256 and the children were green again. The judge's note 4 was measured rather than accepted: World CI has no `unused`/lint gate (`grep -E 'go vet|golangci|staticcheck|unused'` over `.github/` and `scripts/verify_go.sh` = 0, control `go build` = 3), and `go vet ./host/daemon` is rc 0 on the trial tree.
+
+**Amendment E1** (binding on S2e and S2e′):
+- **(a) Arm-specific crossing mutants.** X1–X8 are one shared W6 edit, so each proves only its own child's arm. S2e7 and S2e8 add, per receiving route, one mutant that removes that route's own separation (its message-hash or judge selection), killed on the named crossing child; they count inside the existing budget or take the declared a/b split.
+- **(b) The 409 arms get handler mutants.** S2e5 adds two: drop the first-use projected-expiry check (an expired requested row must give 409 Expired, not 422 or 200), and admit draft or cancelled as requested (must give 409 Conflict). J10 (422 for 409) stays.
+- **(c) `cardReason` renders through the shipped path.** At S2e3, factor the card-building step the handler uses into one private helper (counted in S2e3's production lines) and rebind `cardReason` to it, so T5 tests the card the handler serves rather than a copy of its struct.
+- **(d) `decodeOnboardingConfirm` unused between S2e1 and S2e3 is accepted** (measured above: no lint gate, vet clean).
+- **(e) Runner edits are diffs, not prose.** Before S2e3 routes, the controller writes runner edits 2–4 into the S2e runner copy as diffs, each with a positive and a negative control, and re-runs the plan's G-override rc 1/0 claim there (the judge did not).
+- **(f) B6's edit to `host/surfacepage/approve_model.go` is a scratch-only mutant.** S2e1's file list is unchanged; the executor restores that file byte-identical and says so.
+- **(g) E10(c) and E10(d) carry:** credit a mutant only with its applied diff printed; name each re-measured CI red with its queue row.
