@@ -103,7 +103,47 @@
     return tokens;
   }
 
-  // Parse a Markdown string into safe block descriptors (headings, bullet lists, paragraphs).
+  // Split a GFM pipe table row into trimmed cell strings, honoring escaped pipes (\|).
+  function splitTableRow(rawLine) {
+    let s = String(rawLine || '').trim();
+    if (!s.includes('|')) return null;
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+    const cells = [];
+    let cur = '';
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '\\' && i + 1 < s.length && s[i + 1] === '|') {
+        cur += '|';
+        i++;
+      } else if (s[i] === '|') {
+        cells.push(cur.trim());
+        cur = '';
+      } else {
+        cur += s[i];
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  // Parse a GFM pipe table separator row (e.g. "| --- | ---: | :---: |") into alignments.
+  function parseTableAlignments(sepLine) {
+    const cells = splitTableRow(sepLine);
+    if (!cells || cells.length === 0) return null;
+    const aligns = [];
+    for (const c of cells) {
+      if (!/^:?-{3,}:?$/.test(c)) return null;
+      const left = c.startsWith(':');
+      const right = c.endsWith(':');
+      if (left && right) aligns.push('center');
+      else if (right) aligns.push('right');
+      else if (left) aligns.push('left');
+      else aligns.push('');
+    }
+    return aligns;
+  }
+
+  // Parse a Markdown string into safe block descriptors (headings, tables, bullet lists, paragraphs).
   function parseMarkdownBlocks(markdown) {
     const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
     const blocks = [];
@@ -116,12 +156,41 @@
       listItems = null;
     };
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
       if (!line) {
         flushList();
         continue;
       }
+
+      // GFM pipe table: header row + separator row + 1+ body rows
+      if (i + 2 < lines.length) {
+        const headerCells = splitTableRow(line);
+        const aligns = headerCells && headerCells.length > 0 ? parseTableAlignments(lines[i + 1]) : null;
+        if (headerCells && aligns && aligns.length === headerCells.length) {
+          const rows = [];
+          let j = i + 2;
+          while (j < lines.length) {
+            const bodyLine = lines[j].trim();
+            if (!bodyLine) break;
+            const rowCells = splitTableRow(bodyLine);
+            if (!rowCells) break;
+            const normalized = [];
+            for (let c = 0; c < headerCells.length; c++) {
+              normalized.push(c < rowCells.length ? rowCells[c] : '');
+            }
+            rows.push(normalized);
+            j++;
+          }
+          if (rows.length > 0) {
+            flushList();
+            blocks.push({ type: 'table', headers: headerCells, alignments: aligns, rows });
+            i = j - 1;
+            continue;
+          }
+        }
+      }
+
       const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
       if (hMatch) {
         flushList();
@@ -204,6 +273,7 @@
         open_ui_notes: 0,
       },
       turns: [],
+      queue: [],
     };
 
     const el = (tag, cls, text) => {
@@ -239,6 +309,35 @@
           const h = el(tag, 'asw-md-h');
           appendInlineMarkdown(h, blk.text);
           container.append(h);
+        } else if (blk.type === 'table') {
+          const wrap = el('div', 'asw-table-wrap');
+          const table = el('table', 'asw-table');
+          const thead = el('thead');
+          const headTr = el('tr');
+          const aligns = Array.isArray(blk.alignments) ? blk.alignments : [];
+          for (let c = 0; c < blk.headers.length; c++) {
+            const th = el('th');
+            if (aligns[c]) th.className = 'is-align-' + aligns[c];
+            appendInlineMarkdown(th, blk.headers[c]);
+            headTr.append(th);
+          }
+          thead.append(headTr);
+          table.append(thead);
+
+          const tbody = el('tbody');
+          for (const row of blk.rows) {
+            const tr = el('tr');
+            for (let c = 0; c < blk.headers.length; c++) {
+              const td = el('td');
+              if (aligns[c]) td.className = 'is-align-' + aligns[c];
+              appendInlineMarkdown(td, row[c] !== undefined ? row[c] : '');
+              tr.append(td);
+            }
+            tbody.append(tr);
+          }
+          table.append(tbody);
+          wrap.append(table);
+          container.append(wrap);
         } else if (blk.type === 'list') {
           const ul = el('ul', 'asw-md-list');
           for (const itemText of blk.items) {
@@ -304,7 +403,6 @@
       btn.type = 'button';
       btn.id = 'asw-chip-' + chip.id;
       btn.addEventListener('click', () => {
-        if (state.running) return;
         sendPrompt(chip.prompt);
       });
       chipsRow.append(btn);
@@ -320,6 +418,13 @@
     const errorBox = el('div', 'asw-error');
     errorBox.hidden = true;
     panel.append(errorBox);
+
+    // Queued Follow-ups Bar (shown right above composer while state.queue.length > 0)
+    const queueBar = el('div', 'asw-queue-bar');
+    queueBar.id = 'asw-queue-bar';
+    queueBar.hidden = true;
+    queueBar.setAttribute('aria-live', 'polite');
+    panel.append(queueBar);
 
     // Composer Bar
     const composer = el('div', 'asw-composer');
@@ -422,12 +527,41 @@
       }
     };
 
+    const renderQueue = () => {
+      queueBar.textContent = '';
+      if (!state.queue.length) {
+        queueBar.hidden = true;
+        return;
+      }
+      queueBar.hidden = false;
+      queueBar.append(el('span', 'asw-queue-label', 'Queued (' + state.queue.length + ')'));
+      const list = el('div', 'asw-queue-items');
+      state.queue.forEach((item, idx) => {
+        const chip = el('div', 'asw-queue-item');
+        const preview = item.length > 64 ? item.slice(0, 64) + '…' : item;
+        chip.append(el('span', 'asw-queue-text', preview));
+        const cancelBtn = el('button', 'asw-queue-cancel', '×');
+        cancelBtn.type = 'button';
+        cancelBtn.setAttribute('aria-label', 'Cancel queued message');
+        cancelBtn.title = 'Cancel queued message';
+        cancelBtn.addEventListener('click', () => {
+          state.queue.splice(idx, 1);
+          renderQueue();
+        });
+        chip.append(cancelBtn);
+        list.append(chip);
+      });
+      queueBar.append(list);
+    };
+
     const syncSendButton = () => {
-      sendBtn.disabled = state.running;
+      sendBtn.disabled = false;
       sendBtn.textContent = '';
       if (state.running) {
-        sendBtn.append(el('span', 'asw-spinner'), doc.createTextNode('Thinking…'));
+        sendBtn.className = 'asw-send-btn is-busy';
+        sendBtn.append(el('span', 'asw-spinner'), doc.createTextNode('Queue'));
       } else {
+        sendBtn.className = 'asw-send-btn';
         sendBtn.textContent = 'Ask';
       }
     };
@@ -470,7 +604,7 @@
           el('span', 'asw-health-label', p.label)
         );
         btn.addEventListener('click', () => {
-          if (!state.running) sendPrompt(p.prompt);
+          sendPrompt(p.prompt);
         });
         healthStrip.append(btn);
       }
@@ -666,8 +800,27 @@
     };
 
     const sendPrompt = async (promptText) => {
+      const cleanPrompt = String(promptText || '').trim();
+      if (!cleanPrompt) {
+        state.error = 'Ask a question or click a quick-prompt chip.';
+        renderError();
+        return;
+      }
+      if (cleanPrompt.length > MAX_PROMPT_LEN) {
+        state.error = 'Prompt exceeds ' + MAX_PROMPT_LEN + ' characters.';
+        renderError();
+        return;
+      }
+      if (state.running) {
+        state.error = '';
+        renderError();
+        state.queue.push(cleanPrompt);
+        renderQueue();
+        return;
+      }
+
       const historyPayload = state.turns.map(t => ({ role: t.role, content: t.content }));
-      const built = buildAssistantPayload(promptText, state.engine, historyPayload);
+      const built = buildAssistantPayload(cleanPrompt, state.engine, historyPayload);
       if (built.error) {
         state.error = built.error;
         renderError();
@@ -720,11 +873,15 @@
       } finally {
         state.running = false;
         syncSendButton();
+        if (state.queue.length > 0) {
+          const nextPrompt = state.queue.shift();
+          renderQueue();
+          void sendPrompt(nextPrompt);
+        }
       }
     };
 
     const handleSubmit = () => {
-      if (state.running) return;
       const text = input.value;
       if (!String(text || '').trim()) return;
       input.value = '';
@@ -841,6 +998,7 @@
       setDedicatedMode,
       loadHealth,
       sendPrompt,
+      renderMarkdownDOM,
     };
   }
 

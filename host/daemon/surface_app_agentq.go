@@ -456,6 +456,7 @@ func (d *Daemon) handleSurfaceAgentQRun(w http.ResponseWriter, r *http.Request, 
 		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
 		return
 	}
+	extendSurfaceAppWriteDeadline(w)
 
 	runsRoot := d.appRunsRoot()
 	if runsRoot == "" {

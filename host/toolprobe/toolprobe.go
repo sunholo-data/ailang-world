@@ -60,7 +60,16 @@ var ErrOutputTooLarge = errors.New("tool output exceeded its cap")
 // OutputEnvBounded cancels the command on stdout overflow and discards both
 // streams. A stderr overflow discards only the diagnostic.
 func OutputEnvBounded(ctx context.Context, bin, dir string, env []string, stdoutCap, stderrCap int, args ...string) ([]byte, []byte, error) {
-	runCtx, cancel := context.WithTimeout(ctx, Timeout)
+	return OutputEnvBoundedTimeout(ctx, Timeout, bin, dir, env, stdoutCap, stderrCap, args...)
+}
+
+// OutputEnvBoundedTimeout behaves like OutputEnvBounded with an explicit
+// timeout (falling back to Timeout if timeout <= 0).
+func OutputEnvBoundedTimeout(ctx context.Context, timeout time.Duration, bin, dir string, env []string, stdoutCap, stderrCap int, args ...string) ([]byte, []byte, error) {
+	if timeout <= 0 {
+		timeout = Timeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := probeCommand(runCtx, bin, dir, env, args)
 	stdout := cappedOutput{left: max(0, stdoutCap), overflow: cancel}
