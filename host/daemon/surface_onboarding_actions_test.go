@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"net"
 	"net/http"
@@ -791,6 +793,114 @@ func TestOnboardingRequest(t *testing.T) {
 		for _, path := range []string{draft.Href, draft.StatusHref} {
 			if res := f.do("GET", path, nil, nil); res.Code != 200 {
 				t.Fatalf("held-writer GET %s: %d %s, want 200", path, res.Code, res.Body)
+			}
+		}
+	})
+	t.Run("confirmBody", func(t *testing.T) {
+		digest := strings.Repeat("ab", 32)
+		prefix := `{"v":1,"digest":"` + digest + `"`
+		wrap := func(inner string) string { return prefix + `,"webauthn":` + inner + `}` }
+		padded := func(n int) string {
+			inner := `{"x":"` + strings.Repeat("a", n-len(`{"x":""}`)) + `"}`
+			if len(inner) != n {
+				t.Fatalf("inner length = %d, want %d", len(inner), n)
+			}
+			return inner
+		}
+		for _, c := range []struct{ name, raw, inner string }{
+			{"exact bytes", wrap("{ \n  \"x\" : \"abc\" \t}"), "{ \n  \"x\" : \"abc\" \t}"},
+			{"exact limit", wrap(padded(16384)), padded(16384)},
+			{"empty object", wrap(`{}`), `{}`},
+			{"one over limit", wrap(padded(16385)), ""},
+			{"invalid UTF-8", wrap("{\"x\":\"\xff\"}"), ""},
+			{"NUL", wrap("{\"x\":\"\x00\"}"), ""},
+			{"trailing JSON", wrap(`{}`) + `{}`, ""},
+			{"duplicate top-level", prefix + `,"v":1,"webauthn":{}}`, ""},
+			{"duplicate nested", wrap(`{"nested":{"x":1,"x":2}}`), ""},
+			{"alias", strings.Replace(wrap(`{}`), `"digest"`, `"Digest"`, 1), ""},
+			{"unknown key", prefix + `,"extra":null,"webauthn":{}}`, ""},
+			{"missing assertion", prefix + `}`, ""},
+			{"wrong type", strings.Replace(wrap(`{}`), `"v":1`, `"v":"1"`, 1), ""},
+			{"wrong version", strings.Replace(wrap(`{}`), `"v":1`, `"v":2`, 1), ""},
+			{"short digest", strings.Replace(wrap(`{}`), digest, digest[:63], 1), ""},
+			{"uppercase digest", strings.Replace(wrap(`{}`), digest, strings.ToUpper(digest), 1), ""},
+			{"null", wrap(`null`), ""},
+			{"array", wrap(`[]`), ""},
+			{"string", wrap(`"{}"`), ""},
+			{"number", wrap(`1`), ""},
+			{"SSH alone", prefix + `,"sshsig":"proof"}`, ""},
+			{"SSH null with assertion", prefix + `,"sshsig":null,"webauthn":{}}`, ""},
+			{"dismiss", prefix + `,"dismiss":true}`, ""},
+			{"dismiss false with assertion", prefix + `,"dismiss":false,"webauthn":{}}`, ""},
+		} {
+			body, err := decodeOnboardingConfirm([]byte(c.raw))
+			if c.inner == "" {
+				if err == nil || !reflect.DeepEqual(body, surfacepage.ApproveBody{}) {
+					t.Errorf("%s: refusal = v=%d digest=%q assertion length=%d, %v; want zero body and error", c.name, body.V, body.Digest, len(body.WebAuthn), err)
+				}
+			} else if err != nil || body.V != 1 || body.Digest != digest || string(body.WebAuthn) != c.inner {
+				t.Errorf("%s: accepted body v=%d digest=%q assertion length=%d, %v; want v=1, digest and exact %d assertion bytes", c.name, body.V, body.Digest, len(body.WebAuthn), err, len(c.inner))
+			}
+		}
+	})
+	t.Run("cardFields", func(t *testing.T) {
+		for _, c := range []struct{ kind, input, target string }{{pp, obProfile, "app.proposed.json"}, {pc, obPreset, "app-dev.json"}} {
+			f, _ := newOnboardingHTTP(t, c.kind)
+			draft := obHTTPStatus(t, f.do("POST", onboardingPath, obBody(c.kind, c.input), nil))
+			want := onboardingStatusFor(obReadRow(t, f, draft.ID), apT0)
+			before, rows := f.evidence(), countOnboardingRows(t, f.d.credentialsPath)
+			res := f.do("GET", draft.Href, nil, nil)
+			if res.Code != 200 {
+				t.Fatalf("%s card: status %d, want 200", c.kind, res.Code)
+			}
+			html := res.Body.String()
+			for _, field := range []struct{ id, close, text string }{
+				{`id="onboarding-title"`, "</h1>", c.kind + " " + c.target},
+				{`id="onboarding-state"`, "</p>", want.State},
+			} {
+				_, rest, found := strings.Cut(html, field.id)
+				_, rest, opened := strings.Cut(rest, ">")
+				got, _, closed := strings.Cut(rest, field.close)
+				if !found || !opened || !closed || got != field.text {
+					t.Errorf("%s card %s = %q, want %q", c.kind, field.id, got, field.text)
+				}
+			}
+			if !strings.Contains(html, `<a href="`+draft.StatusHref+`">Action status (JSON)</a>`) {
+				t.Errorf("%s card: missing status anchor with href %q", c.kind, draft.StatusHref)
+			}
+			if strings.Contains(html, `rel="stylesheet"`) || strings.Count(html, "<style>") != 1 ||
+				!strings.Contains(html, "<style>"+string(surfacepage.OperatorStyle)+"</style>") {
+				t.Errorf("%s card must inline the embedded stylesheet exactly once", c.kind)
+			}
+			if after := f.evidence(); after != before || rows != 1 || countOnboardingRows(t, f.d.credentialsPath) != rows {
+				t.Fatalf("%s card GET changed durable evidence or row count: %+v -> %+v", c.kind, before, after)
+			}
+		}
+	})
+	t.Run("cardReason", func(t *testing.T) {
+		row := store.OnboardingActionRow{ID: "oa-" + strings.Repeat("0", 32), Kind: "invalid", State: "draft", ExpiresAt: apT0 + 600}
+		card := struct {
+			Status                     onboardingStatus
+			Checkout, Review, Artifact string
+			Style                      template.CSS
+		}{Status: onboardingStatusFor(row, apT0), Style: template.CSS(surfacepage.OperatorStyle)}
+		var html bytes.Buffer
+		if err := onboardingCard.Execute(&html, card); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(html.String(), `<p id="onboarding-state" data-state="unavailable">unavailable · invalid stored action identity</p>`) {
+			t.Fatal("card state omitted unavailable · invalid stored action identity")
+		}
+		row.Kind = pp
+		for _, state := range strings.Fields("draft requested confirmed claimed running succeeded failed expired cancelled uncertain") {
+			row.State = state
+			now := apT0
+			if state == "expired" {
+				// ReadOnboardingAction projects expiry before the status helper receives the row.
+				now, row.TerminalAt = row.ExpiresAt, sql.NullInt64{Int64: row.ExpiresAt, Valid: true}
+			}
+			if got := onboardingStatusFor(row, now); got.State != state || got.Reason != "" {
+				t.Errorf("valid %s projection: %+v, want state %s and no reason", state, got, state)
 			}
 		}
 	})

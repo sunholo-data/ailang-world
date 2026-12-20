@@ -312,3 +312,19 @@ func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id
 	setSurfaceHeaders(w)
 	_ = onboardingCard.Execute(w, card)
 }
+
+// decodeOnboardingConfirm admits only the passkey body grammar, preserving the assertion bytes.
+func decodeOnboardingConfirm(raw []byte) (surfacepage.ApproveBody, error) {
+	var fields map[string]json.RawMessage
+	if err := approval.DecodeOperatorObject(raw, &fields, "v", "digest", "webauthn"); err != nil {
+		return surfacepage.ApproveBody{}, err
+	}
+	body, err := surfacepage.ParseApproveBody(raw)
+	if err != nil {
+		return surfacepage.ApproveBody{}, err
+	}
+	if len(body.WebAuthn) == 0 || body.WebAuthn[0] != '{' || len(body.WebAuthn) > approval.MaxPasskeyResponseBytes {
+		return surfacepage.ApproveBody{}, surfacepage.ErrApproveBody
+	}
+	return body, nil
+}
