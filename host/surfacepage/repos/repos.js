@@ -7,10 +7,44 @@
   const statusEl = document.getElementById('status');
   const refreshBtn = document.getElementById('refresh');
 
-  function el(tag, cls, text) {
+  function isDomNode(v) {
+    if (!v || typeof v !== 'object') return false;
+    if (typeof Node !== 'undefined' && v instanceof Node) return true;
+    return typeof v.nodeType === 'number';
+  }
+
+  function appendContent(n, content) {
+    if (content === undefined || content === null) return;
+    if (Array.isArray(content)) {
+      for (const item of content) {
+        appendContent(n, item);
+      }
+      return;
+    }
+    if (isDomNode(content)) {
+      n.appendChild(content);
+      return;
+    }
+    n.appendChild(document.createTextNode(String(content)));
+  }
+
+  function el(tag, cls, content) {
     const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
+    if (typeof cls === 'string') {
+      if (cls) n.className = cls;
+    } else if (cls && typeof cls === 'object') {
+      if (cls.className) n.className = cls.className;
+      if (cls.text !== undefined && cls.text !== null) {
+        n.textContent = String(cls.text);
+      }
+    }
+    if (content !== undefined && content !== null) {
+      if (Array.isArray(content) || isDomNode(content)) {
+        appendContent(n, content);
+      } else {
+        n.textContent = String(content);
+      }
+    }
     return n;
   }
 
@@ -246,70 +280,70 @@
     if (!resourcesEl) return;
     resourcesEl.textContent = '';
     if (!data || !Array.isArray(data.buckets)) {
-      resourcesEl.appendChild(el('div', { className: 'card' }, [
-        el('div', { className: 'meta', text: 'System resource telemetry unavailable.' })
+      resourcesEl.appendChild(el('div', 'card', [
+        el('div', 'meta', 'System resource telemetry unavailable.'),
       ]));
       return;
     }
     const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-    const summaryCard = el('div', { className: 'card' }, [
-      el('div', { className: 'row' }, [
-        el('div', { className: 'title', text: 'World Storage · ' + fmtBytes(data.total_bytes) + (data.truncated ? '+' : '') }),
-        el('span', { className: warnings.length ? 'pill warn' : 'pill ok', text: warnings.length ? warnings.length + ' warning' + (warnings.length === 1 ? '' : 's') : 'healthy' }),
+    const summaryCard = el('div', 'card', [
+      el('div', 'row', [
+        el('div', 'title', 'World Storage · ' + fmtBytes(data.total_bytes) + (data.truncated ? '+' : '')),
+        el('span', warnings.length ? 'pill warn' : 'pill ok', warnings.length ? warnings.length + ' warning' + (warnings.length === 1 ? '' : 's') : 'healthy'),
       ]),
     ]);
-    const bucketPills = el('div', { className: 'pills' });
+    const bucketPills = el('div', 'pills');
     for (const b of data.buckets) {
       const countText = b.entry_count ? ' (' + b.entry_count + ')' : '';
-      bucketPills.appendChild(el('span', { className: 'pill', text: b.label + ': ' + fmtBytes(b.bytes) + countText }));
+      bucketPills.appendChild(el('span', 'pill', b.label + ': ' + fmtBytes(b.bytes) + countText));
     }
     summaryCard.appendChild(bucketPills);
     for (const w of warnings) {
-      summaryCard.appendChild(el('div', { className: 'meta', text: '⚠ ' + w }));
+      summaryCard.appendChild(el('div', 'meta', '⚠ ' + w));
     }
     resourcesEl.appendChild(summaryCard);
 
     if (data.daemon) {
       const d = data.daemon;
-      const runtimeCard = el('div', { className: 'card' }, [
-        el('div', { className: 'row' }, [
-          el('div', { className: 'title', text: 'Daemon Runtime' }),
-          el('span', { className: 'pill ok', text: 'heap ' + fmtBytes(d.heap_alloc_bytes) }),
+      const runtimeCard = el('div', 'card', [
+        el('div', 'row', [
+          el('div', 'title', 'Daemon Runtime'),
+          el('span', 'pill ok', 'heap ' + fmtBytes(d.heap_alloc_bytes)),
         ]),
-        el('div', { className: 'pills' }, [
-          el('span', { className: 'pill', text: 'sys ' + fmtBytes(d.sys_bytes) }),
-          el('span', { className: 'pill', text: (d.goroutines || 0) + ' goroutines' }),
-          el('span', { className: 'pill', text: 'uptime ' + Math.floor((d.uptime_s || 0) / 60) + 'm' }),
+        el('div', 'pills', [
+          el('span', 'pill', 'sys ' + fmtBytes(d.sys_bytes)),
+          el('span', 'pill', (d.goroutines || 0) + ' goroutines'),
+          el('span', 'pill', 'uptime ' + Math.floor((d.uptime_s || 0) / 60) + 'm'),
         ]),
       ]);
       resourcesEl.appendChild(runtimeCard);
     }
 
     if (Array.isArray(data.top_worktrees) && data.top_worktrees.length > 0) {
-      const wtCard = el('div', { className: 'card' }, [
-        el('div', { className: 'title', text: 'Largest Episode Worktrees' }),
+      const wtCard = el('div', 'card', [
+        el('div', 'title', 'Largest Episode Worktrees'),
       ]);
-      const wtPills = el('div', { className: 'pills' });
+      const wtPills = el('div', 'pills');
       for (const wt of data.top_worktrees) {
-        wtPills.appendChild(el('span', { className: 'pill', text: wt.name + ' · ' + fmtBytes(wt.bytes) }));
+        wtPills.appendChild(el('span', 'pill', wt.name + ' · ' + fmtBytes(wt.bytes)));
       }
       wtCard.appendChild(wtPills);
       resourcesEl.appendChild(wtCard);
     }
 
     const uiErrors = Array.isArray(data.recent_ui_errors) ? data.recent_ui_errors : [];
-    const errCard = el('div', { className: 'card' }, [
-      el('div', { className: 'row' }, [
-        el('div', { className: 'title', text: 'Recent UI & Surface Errors' }),
-        el('span', { className: uiErrors.length ? 'pill warn' : 'pill ok', text: uiErrors.length ? uiErrors.length + ' recent' : '0 errors' }),
+    const errCard = el('div', 'card', [
+      el('div', 'row', [
+        el('div', 'title', 'Recent UI & Surface Errors'),
+        el('span', uiErrors.length ? 'pill warn' : 'pill ok', uiErrors.length ? uiErrors.length + ' recent' : '0 errors'),
       ]),
     ]);
     if (uiErrors.length === 0) {
-      errCard.appendChild(el('div', { className: 'meta', text: 'No recent 4xx/5xx Surface refusals or browser errors.' }));
+      errCard.appendChild(el('div', 'meta', 'No recent 4xx/5xx Surface refusals or browser errors.'));
     } else {
       for (const e of uiErrors.slice(0, 8)) {
         const prefix = '[' + (e.source || 'ui') + (e.status ? ' ' + e.status : '') + '] ' + (e.path || '');
-        errCard.appendChild(el('div', { className: 'meta', text: prefix.trim() + ': ' + (e.message || '') }));
+        errCard.appendChild(el('div', 'meta', prefix.trim() + ': ' + (e.message || '')));
       }
     }
     resourcesEl.appendChild(errCard);
@@ -337,7 +371,13 @@
     appsHead.appendChild(el('span', apps.length ? 'pill ok' : 'pill', apps.length + ' installed'));
     appsCard.appendChild(appsHead);
     if (!apps.length) {
-      appsCard.appendChild(el('div', 'meta', 'No World Apps installed.'));
+      const appsLink = el('a', 'inline-link', '/surface#apps');
+      appsLink.href = '/surface#apps';
+      appsCard.appendChild(el('div', 'meta', [
+        'No published World Apps installed. Built-in workbenches (Assistant, Docparse, and AgentQ) are available on ',
+        appsLink,
+        '.',
+      ]));
     } else {
       for (const app of apps) {
         const item = el('div', 'item');
@@ -616,6 +656,17 @@
     }
   }
 
-  refreshBtn.addEventListener('click', load);
-  load();
+  globalThis.WorldReposPage = {
+    el,
+    renderResources,
+    renderDirectory,
+    renderSchedules,
+    renderPresets,
+    renderProfiles,
+  };
+
+  if (refreshBtn) refreshBtn.addEventListener('click', load);
+  if (typeof window !== 'undefined' && typeof fetch === 'function' && presetsEl && profilesEl) {
+    load();
+  }
 })();
