@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
 	"github.com/sunholo-data/ailang-world/host/verbs"
@@ -68,9 +71,17 @@ func obRefused(t *testing.T, raw []byte, want error, field string) {
 // newOnboardingHTTP is the operator rig with each kind enabled on a fresh directory of its own.
 func newOnboardingHTTP(t *testing.T, kinds ...string) (*operatorHTTP, onboardingDestinations) {
 	t.Helper()
+	f, dirs, _ := newOnboardingHTTPDirs(t, kinds...)
+	return f, dirs
+}
+
+func newOnboardingHTTPDirs(t *testing.T, kinds ...string) (*operatorHTTP, onboardingDestinations, map[string]string) {
+	t.Helper()
 	f, dirs := newOperatorHTTP(t), onboardingDestinations{}
+	paths := make(map[string]string)
 	for _, kind := range kinds {
-		fi, err := os.Stat(t.TempDir())
+		paths[kind] = t.TempDir()
+		fi, err := os.Stat(paths[kind])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +89,7 @@ func newOnboardingHTTP(t *testing.T, kinds ...string) (*operatorHTTP, onboarding
 		dirs[kind] = approval.OnboardingFileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
 	}
 	f.d.onboardingDirs = dirs
-	return f, dirs
+	return f, dirs, paths
 }
 
 func countOnboardingRows(t *testing.T, credentialsPath string) (n int) {
@@ -904,6 +915,68 @@ func TestOnboardingRequest(t *testing.T) {
 			}
 		}
 	})
+	t.Run("confirmFixture", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r := newFrozenOnboarding(t, kind)
+			before := r.evidence(t)
+			ro, err := store.OpenCredentialsReadOnly(r.f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proof, err := authority.JudgeOnboardingAction(boundedTestContext(t), ro, r.row, r.assertion, apT0)
+			ro.Close()
+			if err != nil || proof == nil {
+				t.Fatalf("%s own assertion: %v, %v", kind, proof, err)
+			}
+			id, count, ok := proof.PasskeyUse()
+			if !ok || proof.ApprovedBy() != "webauthn:"+obApprover || !bytes.Equal(id, apPasskey.CredentialID()) || count != 2 {
+				t.Fatalf("%s proof signer/id/count: %q %x %d (%v)", kind, proof.ApprovedBy(), id, count, ok)
+			}
+			if after := r.evidence(t); !reflect.DeepEqual(before, after) || after.count != 1 || after.used.Valid {
+				t.Fatalf("%s judge changed evidence or consumed passkey: %+v -> %+v", kind, before, after)
+			}
+		}
+	})
+	t.Run("confirmReview", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r := newFrozenOnboarding(t, kind)
+			href := onboardingPath + "/" + r.row.ID
+			want := onboardingStatus{V: 1, ID: r.row.ID, Kind: kind, Target: r.action.Target, State: "requested",
+				Href: href, StatusHref: href + "/status.json", Now: apT0, CreatedAt: apT0, ExpiresAt: apT0 + 600}
+			before := r.evidence(t)
+			res := r.f.do("GET", want.StatusHref, nil, nil)
+			if got := obHTTPStatus(t, res); got != want || !bytes.Equal(bytes.TrimSpace(res.Body.Bytes()), opJSON(want)) {
+				t.Fatalf("%s requested status: %s, want %+v without extra fields", kind, res.Body, want)
+			}
+			if after := r.evidence(t); !reflect.DeepEqual(before, after) {
+				t.Fatalf("%s status GET changed evidence: %+v -> %+v", kind, before, after)
+			}
+			res = r.f.do("GET", href, nil, nil)
+			html := res.Body.String()
+			for _, fragment := range []string{
+				`<h1 id="onboarding-title">` + kind + " " + r.action.Target + "</h1>",
+				`<p id="onboarding-state" data-state="requested">requested</p>`,
+				`<code id="onboarding-checkout">` + template.HTMLEscapeString(r.action.Checkout) + "</code>",
+				`<pre id="onboarding-review">` + template.HTMLEscapeString(r.action.Review) + "</pre>",
+				`<pre id="onboarding-file">` + template.HTMLEscapeString(string(r.file)) + "</pre>",
+				`<a href="` + want.StatusHref + `">Action status (JSON)</a>`, `<a href="/surface/repos">Back to Repos</a>`,
+			} {
+				if res.Code != 200 || !strings.Contains(html, fragment) {
+					t.Fatalf("%s requested card (%d) missing %q", kind, res.Code, fragment)
+				}
+			}
+			for _, secret := range []string{fmt.Sprintf("%x", r.digest), fmt.Sprintf("%x", r.row.Challenge.V),
+				base64.RawURLEncoding.EncodeToString(r.digest[:]), base64.RawURLEncoding.EncodeToString(r.row.Challenge.V),
+				"clientDataJSON", "authenticatorData", "rawId", "webauthn", base64.RawURLEncoding.EncodeToString(apPasskey.CredentialID()), r.action.Review, string(r.file)} {
+				if strings.Contains(html, secret) {
+					t.Fatalf("%s card exposed raw review/file or proof material %q", kind, secret)
+				}
+			}
+			if after := r.evidence(t); !reflect.DeepEqual(before, after) {
+				t.Fatalf("%s card GET changed evidence: %+v -> %+v", kind, before, after)
+			}
+		}
+	})
 }
 
 func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
@@ -949,4 +1022,152 @@ func obReadRow(t *testing.T, f *operatorHTTP, id string) store.OnboardingActionR
 		t.Fatal(err)
 	}
 	return row
+}
+
+const obApprover = "fixture-passkey"
+
+type frozenOnboarding struct {
+	f                     *operatorHTTP
+	paths                 map[string]string
+	row                   store.OnboardingActionRow
+	action                approval.OnboardingAction
+	digest                [32]byte
+	file, assertion, body []byte
+}
+
+// newFrozenOnboarding requests a real draft, then freezes a disposable review in the test writer.
+func newFrozenOnboarding(t *testing.T, kind string) frozenOnboarding {
+	t.Helper()
+	pp, pc := approval.OnboardingProfilePropose, approval.OnboardingPresetCreate
+	f, dirs, paths := newOnboardingHTTPDirs(t, pp, pc)
+	f.enrolPasskey(obApprover, apPasskey, opOrigin)
+	input, target := obProfile, "app.proposed.json"
+	if kind == pc {
+		input, target = obPreset, "app-dev.json"
+	}
+	draft := obHTTPStatus(t, f.do("POST", onboardingPath, obBody(kind, input), nil))
+	href := onboardingPath + "/" + draft.ID
+	r := frozenOnboarding{f: f, paths: paths, row: obReadRow(t, f, draft.ID)}
+	before := r.evidence(t)
+	status := obHTTPStatus(t, f.do("GET", href+"/status.json", nil, nil))
+	row, dir := r.row, dirs[kind]
+	served, err := store.CanonicalPath(f.d.credentialsPath)
+	if err != nil || !reflect.DeepEqual(before, r.evidence(t)) || status != draft || status.State != "draft" || status.Kind != kind || status.Target != target ||
+		status.Href != href || status.StatusHref != href+"/status.json" || row.State != "draft" || row.Kind != kind || row.Store != served ||
+		row.Basename != target || string(row.Input) != "{"+input+"}" ||
+		row.DestDev != strconv.FormatUint(dir.Dev, 10) || row.DestIno != strconv.FormatUint(dir.Ino, 10) {
+		t.Fatalf("%s draft status or directory/input binding: %+v, %+v, %v", kind, status, row, err)
+	}
+	tag := func(s string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(s))) }
+	file := []byte("{\"target\":\"" + target + "\",\"x\":\"</pre><i>y</i>\"}\n")
+	a := approval.OnboardingAction{Schema: approval.OnboardingActionSchema, ID: row.ID, Kind: kind, Store: served,
+		Service: approval.OnboardingService{Domain: "gui/501", Label: "dev.ailang.world.fixture", Address: apLoopback,
+			Record: tag("record"), Plist: tag("plist"), Build: tag("build")},
+		Policy: tag("policy"), Checkout: "/rig/src/app", CheckoutChain: []approval.OnboardingFileID{{Dev: 1, Ino: 2}, {Dev: 1, Ino: 3}},
+		Destination: paths[kind], DestinationID: dir, Target: target, Artifact: tag(string(file)),
+		Review: "Save " + target + "\n<script>x</script>&"}
+	if kind == pp {
+		a.Profile = &approval.OnboardingProfileIntent{Project: "app", Root: ".", Toolchains: []string{tag("toolchain")}}
+	} else {
+		a.Preset = &approval.OnboardingPresetIntent{Checkout: a.Checkout, Name: "app-dev", Base: "main", BaseOID: strings.Repeat("f", 40),
+			Remote: "origin", RemoteURL: tag("remote"), Agent: "codex", Model: "", Mode: "headless", SeTools: true, Profile: "app",
+			ProfileSHA: tag("profile"), HealthStartedAt: apT0 - 20, HealthBuild: a.Service.Build}
+	}
+	raw, err := approval.CanonicalOnboardingAction(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge := sha256.Sum256([]byte(row.ID))
+	f.write(func(ctx context.Context, w *store.Credentials) error {
+		_, err := w.FreezeOnboardingDraft(ctx, row.ID, row.Generation, [32]byte(row.InputDigest), raw, file, challenge, apT0)
+		return err
+	})
+	row = obReadRow(t, f, row.ID)
+	digest := sha256.Sum256(raw)
+	if row.State != "requested" || !row.Digest.Valid || !bytes.Equal(row.Digest.V, digest[:]) || !row.Challenge.Valid ||
+		len(row.Challenge.V) != 32 || !bytes.Equal(row.Envelope.V, raw) || !bytes.Equal(row.Artifact.V, file) || row.Owner.Valid || row.Assertion.Valid {
+		t.Fatalf("%s frozen row differs from fixture: %+v", kind, row)
+	}
+	h, err := approval.OnboardingActionMessageHash([32]byte(row.Digest.V), [32]byte(row.Challenge.V), row.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := opJSON(map[string]any{"v": 1, "digest": fmt.Sprintf("%x", digest), "webauthn": json.RawMessage(apPasskey.Assert(opOrigin, "localhost", h, 2))})
+	var wrapped struct{ WebAuthn json.RawMessage }
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		t.Fatal(err)
+	}
+	if decoded, err := decodeOnboardingConfirm(body); err != nil || decoded.Digest != fmt.Sprintf("%x", digest) || !bytes.Equal(decoded.WebAuthn, wrapped.WebAuthn) {
+		t.Fatalf("%s confirm body lost digest or assertion bytes: %v", kind, err)
+	}
+	r.row, r.action, r.digest, r.file, r.assertion, r.body = row, a, digest, file, wrapped.WebAuthn, body
+	e := r.evidence(t)
+	for table, n := range e.rows {
+		want := 0
+		if table == "onboarding_actions" || table == "approvers" || table == "webauthn_credentials" {
+			want = 1
+		}
+		if n != want {
+			t.Fatalf("%s fixture %s count = %d, want %d", kind, table, n, want)
+		}
+	}
+	if e.count != 1 || e.used.Valid || e.op.actions != 0 || e.op.operations != 0 || len(e.files) != 0 {
+		t.Fatalf("%s fixture is not inert with an unused key: %+v", kind, e)
+	}
+	return r
+}
+
+type onboardingEvidence struct {
+	op    opEvidence
+	rows  map[string]int
+	row   store.OnboardingActionRow
+	count int64
+	used  sql.NullInt64
+	files []string
+}
+
+// evidence observes the persisted row at the pinned clock, even when the HTTP clock advances.
+func (r frozenOnboarding) evidence(t *testing.T) onboardingEvidence {
+	t.Helper()
+	e := onboardingEvidence{op: r.f.evidence(), rows: make(map[string]int)}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: r.f.d.credentialsPath, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := boundedTestContext(t)
+	for _, table := range strings.Fields("onboarding_actions onboarding_effects approvers webauthn_credentials standing_allowances allowance_draws mint_requests verb_requests") {
+		var n int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		e.rows[table] = n
+	}
+	if r.row.ID != "" {
+		e.row = obReadRow(t, r.f, r.row.ID)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT sign_count, last_used_at FROM webauthn_credentials JOIN approvers USING(name) WHERE name = ?", obApprover).Scan(&e.count, &e.used); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	for _, dir := range r.paths {
+		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || path == dir {
+				return err
+			}
+			entry := path
+			if !d.IsDir() {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				entry += fmt.Sprintf(" sha256:%x", sha256.Sum256(b))
+			}
+			e.files = append(e.files, entry)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sort.Strings(e.files)
+	return e
 }
