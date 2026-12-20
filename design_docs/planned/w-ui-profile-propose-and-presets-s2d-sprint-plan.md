@@ -894,3 +894,54 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(a) M21's witness is owed by S2d6**, which edits the same test file. One case in `origin`, a present-but-empty Origin (`r.Header["Origin"] = []string{""}`) → 403 `CrossOrigin` "use an exact approval origin", with zero rows. S2d6's directive names M21 as a mutant, in the compiling form above.
 - **(b) Compiling forms.** G2–G4 are `(len(x) … && false) ||` (a bare `false ||` leaves the local unused); G6 is an early `if len(d.onboardingDirs) == 0 { … 503 …; return }` before `readOperatorPOST` (E1(d)).
 - **(c) A judge's "equivalent" is a claim.** The controller probes each equivalent survivor with a request that reaches the mutated branch before accepting the label.
+
+## S2d6a result, judge r1 and amendment E9 (controller, iteration 577)
+
+**Re-estimate and split.** Per E1(a), S2d6 at 1.74× tests is ≈ 255 (65 + 109 × 1.74), above 225. The pre-declared split was taken: **S2d6a** is the status read (`status`, `missing`, `methods`) plus E7(b)'s and E8(a)'s witnesses. **S2d6b** is the card (template, `card`, `verbs`, D1–D3, D5). S2d6a's re-estimate was ≈ 140, and it landed at 103.
+
+**Base.** `1ea57dc7`: the S2d5 merge `849ce1ad`, the iteration-576 record and its addendum. All of those after the merge are `design_docs/` only.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe (resolver `recipe codex:gpt-6.2-sol declared:provider-pin`; the probe was rc 0). The run was rc 0 in 501 s and ended `STATUS: DONE`. Commit `7a59f598` changes **103** own lines.
+- **`surface_onboarding_actions.go` +22.**
+  - The sub-path switch gains `case r.Method == http.MethodGet && hasSuffix:`. Only `GET /<id>/status.json` reaches it, because the suffix case before it already refuses any other suffix with 404.
+  - `handleOnboardingRead` follows `readCtx`, then `OpenCredentialsReadOnly`, then `d.approveNow()` once, then the one `ro.ReadOnboardingAction(ctx, id, now)`, then `writeApprovalJSON(200, onboardingStatusFor(row, now))`. Errors go through the existing `onboardingError`.
+  - `GET /<id>` (the card) and every other method keep the base 405 and its reason.
+- **`surface_onboarding_actions_test.go` +78 −3.**
+  - **`status`:** a drafted row's `status.json` equals `onboardingStatusFor` at the rig clock. At `ExpiresAt + 600` it projects `expired` with `terminalAt = expiresAt`. The credentials sha256, the row count and the stored row are unchanged by both GETs. The store journals in rollback mode, so a committed write changes the hashed file.
+  - **`missing`:** an unknown valid id gives 404 `NotFound`. A v13 store gives 503 `Unavailable`. The fixture drops both v14 tables, `onboarding_effects` and `onboarding_actions`, and sets `user_version = 13`.
+  - **`methods`:** on an existing row, POST, PUT and DELETE on `/<id>` and `/<id>/status.json`, and GET `/<id>`, each give 405. The row is unchanged.
+  - **`family`:** the base pin "GET `/<id>/status.json` → 405" became 404 on the unknown id (the read exists now). It also carries E7(b)'s M-order witness (`GET …/oa-XYZ/confirm` → 400).
+  - **`origin`:** carries E8(a)'s M21 witness (a present, empty `Origin` → 403 `CrossOrigin`, zero rows).
+- **Executor sandbox (E7(d)).** It verified on a recorder-patched rig and labelled every result PATCHED-RIG. All ten of its mutants compiled and were killed: D4, D6, D6b (`hasSuffix || true`), M-order, M21, and its own O1–O5.
+
+**Runner** `world-iter577/run-scratch/outside-s2.sh` (1,084 lines; `BASE_SHA` re-pinned to `1ea57dc7`).
+- `named-s2d6a` = `named-s2d5` + `TestOnboardingRequest/{status,missing,methods}`.
+- Runner edit 5, second half: `no-onboarding-caller` requires exactly one `ro.ReadOnboardingAction(` in `surface_onboarding_actions.go`, and the allow filter admits it there only. It carries a duplicated-read control (count 2) and a moved-read control (1 use in a copy of `surface_operator.go`).
+- `build-pair` asserts the rename hit exactly one `ro.` call.
+- **Base negative control** on `base-1` at `1ea57dc7`:
+  - `named-s2d6a` rc 3, naming exactly `status`, `missing` and `methods`;
+  - `no-onboarding-caller` rc 3 (allowed read calls 0);
+  - `build-pair` rc 3 (renamed read calls 0);
+  - the predecessor `named-s2d5` green.
+
+**Controller fences at `7a59f598`, outside any sandbox:**
+- the executor fence was 14/14 rc 0, with `onboarding_gate TestOnboardingRequest` `true`;
+- the commit fence (`named-s2d6a` + `daemon-hunk` + `v4-daemon` + Gc + U) was **42/42** leg `.rc` files 0 on the first pass, including `all`, whole `daemon` and `cmdworldd`, `race`, `build-pair` and `no-onboarding-caller`. `older-reader`'s one `--- FAIL` is its designed negative arm.
+- PR #1131 CI on `7a59f598` was 4/4 green at attempt 1.
+
+**Judge r1.** Anthropic `sonnet` through the Agent tool (resolver `agent-tool sonnet declared:alias-pin`), in slot `judge-1` at `7a59f598`, on the real `httptest` server. It is cross-vendor with the OpenAI executor. Score: **PASS 94, 0 blocking** (fidelity 24, gates 20, mutation 21, scope 15, safety 14).
+- Its raw log `.judge/mut1.out` has 23 entries: 20 `build: OK` and 3 `COMPILE-ERROR`. None of the compile errors was credited; two were rewritten and re-measured.
+- **Killed:** D4 (:649), D6 (:676), M-order on `family` (:380), M21 (:548), X2 read-error mapping (:661), X3 status code, X4 projection clock (:638), X6 an extra write (:649), X7/X7b with no suffix condition (:679/:378), X8 suffix check (:388), X9 404→410 (:661), X14 stale clock (:638).
+- **Survived:** X1 (the open-error mapping), X5 (a writer open instead of read-only), X11/X12 (`defer cancel`/`defer ro.Close` dropped: resource leaks, with the same 200 body), and X13 (HEAD routed to the read: base 405, mutant 200).
+
+**Controller reproduction on the real `httptest` server.** A fresh extract of `7a59f598`; each file restored by sha256; final controls green.
+- D4 killed at `:649`, D6 at `:676`, M-order at `:380`, M21 at `:548`.
+- **X5 is a real gap.** A probe test holds a second credentials writer open (`d.openConfirmationWriter()`) and GETs `status.json`. Unmutated it gets 200. Under X5 it gets **503 `Busy`** "credentials writer busy; retry". No committed test sees it.
+- **The judge's X10 measured the wrong function.** Its pattern `(handleOnboardingRead\(.*?)ctx, cancel := d.readCtx(r)` anchored on the GET arm's call site, so it rewrote `handleOnboardingRequest`'s `readCtx` (line 233). Its "kill" at `:614` is the draft POST failing. Re-run on the read itself (line 262, anchored on `func (d *Daemon) handleOnboardingRead(`): killed by `status` at `:635`, because `onboardingAccess` requires a deadline. The read's deadline is witnessed.
+
+**Amendment E9** (binding on S2d6b and later):
+- **(a) S2d6b owes X5's witness.** The card and status GETs succeed (200) while another credentials writer is held open, i.e. the read takes no writer lock. The shape is the controller's probe `world-iter577/ctl-scratch/repro/zz_probe_x5_test.go`. Name X5 (`store.OpenCredentialsReadOnly(d.credentialsPath)` → `d.openConfirmationWriter()`) as a mutant.
+- **(b) S2d6b owes X1's witness.** A credentials path that does not exist gives the class and reason `onboardingError` writes for an open failure (measure it first; the judge read 503 `Disconnected`), and the path still does not exist afterwards (a writer open would create it).
+- **(c) HEAD.** The plan names no HEAD answer. S2d6b pins HEAD on `/<id>` and `/<id>/status.json` at the base's 405, unless its design reading says otherwise, and names X13 as a mutant.
+- **(d) X11 and X12 are not witnessed over HTTP.** They are leaks with an identical response. They are accepted unwitnessed, not labelled equivalent.
+- **(e) A judge's mutant pattern is an instrument.** Anchor a regex on the function's declaration (`func (d *Daemon) <name>(`), not on its name, which also matches call sites. Check the printed diff's line number against the function you meant before crediting any kill.

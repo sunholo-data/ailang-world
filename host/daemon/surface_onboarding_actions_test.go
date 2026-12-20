@@ -375,9 +375,9 @@ func TestOnboardingRequest(t *testing.T) {
 		const methodReason = "use POST to request an onboarding draft"
 		obHTTPRefusal(t, "GET collection", f.do("GET", onboardingPath, nil, nil), 405, "MethodNotAllowed", methodReason)
 		obHTTPRefusal(t, "POST id", f.do("POST", idPath, valid, nil), 405, "MethodNotAllowed", methodReason)
-		for _, path := range []string{idPath, idPath + "/status.json"} {
-			obHTTPRefusal(t, "GET "+path, f.do("GET", path, nil, nil), 405, "MethodNotAllowed", methodReason)
-		}
+		obHTTPRefusal(t, "GET "+idPath, f.do("GET", idPath, nil, nil), 405, "MethodNotAllowed", methodReason)
+		obHTTPRefusal(t, "GET "+idPath+"/status.json", f.do("GET", idPath+"/status.json", nil, nil), 404, "NotFound", "no onboarding action")
+		obHTTPRefusal(t, "bad id and suffix", f.do("GET", onboardingPath+"/oa-XYZ/confirm", nil, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
 		for _, method := range []string{"GET", "POST"} {
 			for _, bad := range []string{"/oa-XYZ", "/bad"} {
 				path := onboardingPath + bad
@@ -545,6 +545,9 @@ func TestOnboardingRequest(t *testing.T) {
 		for _, origin := range []string{"", opOrigin + ".evil", "null"} {
 			obGuardRefusal(t, f, before, fmt.Sprintf("Origin %q", origin), f.do("POST", onboardingPath, body, hdr("Origin", origin)), 403, "CrossOrigin", reason)
 		}
+		obGuardRefusal(t, f, before, "empty Origin", f.do("POST", onboardingPath, body, func(r *http.Request) {
+			r.Header["Origin"] = []string{""}
+		}), 403, "CrossOrigin", reason)
 		obGuardRefusal(t, f, before, "two Origins", f.do("POST", onboardingPath, body, func(r *http.Request) {
 			r.Header.Add("Origin", opOrigin+".evil")
 		}), 403, "CrossOrigin", reason)
@@ -605,6 +608,78 @@ func TestOnboardingRequest(t *testing.T) {
 		body := obBody(pp, obProfile)
 		obGuardRefusal(t, f, before, "bad Origin with switch off", f.do("POST", onboardingPath, body, hdr("Origin", opOrigin+".evil")), 403, "CrossOrigin", "use an exact approval origin")
 		obGuardRefusal(t, f, before, "valid POST with switch off", f.do("POST", onboardingPath, body, nil), 503, "OnboardingDisabled", "onboarding actions are not enabled on this service")
+	})
+	t.Run("status", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp)
+		draft := obHTTPStatus(t, f.do("POST", onboardingPath, obBody(pp, obProfile), nil))
+		row := obReadRow(t, f, draft.ID)
+		href := onboardingPath + "/" + draft.ID
+		if row.State != "draft" || draft.Href != href || draft.StatusHref != href+"/status.json" {
+			t.Fatalf("draft row or links: %+v, %+v", row, draft)
+		}
+		measure := func() [32]byte {
+			t.Helper()
+			b, err := os.ReadFile(f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sha256.Sum256(b)
+		}
+		before := measure()
+		rows := countOnboardingRows(t, f.d.credentialsPath)
+		if rows != 1 {
+			t.Fatalf("before GETs: %d onboarding rows, want 1", rows)
+		}
+
+		res := f.do("GET", draft.StatusHref, nil, nil)
+		got := obHTTPStatus(t, res)
+		want := onboardingStatusFor(row, apT0)
+		if got != want || got.State != "draft" || got.Href != href || got.StatusHref != draft.StatusHref || got.Now != apT0 {
+			t.Fatalf("draft status GET: %+v, want %+v", got, want)
+		}
+		if res.Header().Get("Cache-Control") != "no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("status GET headers: %v, want no-store and nosniff", res.Header())
+		}
+
+		now := row.ExpiresAt + 600
+		f.d.approveNow = func() int64 { return now }
+		expired := obHTTPStatus(t, f.do("GET", draft.StatusHref, nil, nil))
+		want.State, want.TerminalAt, want.Now = "expired", row.ExpiresAt, now
+		if expired != want {
+			t.Fatalf("expired status GET: %+v, want %+v", expired, want)
+		}
+		if after := measure(); after != before || countOnboardingRows(t, f.d.credentialsPath) != rows {
+			t.Fatalf("status GETs changed credentials sha256 or row count: %x -> %x", before, after)
+		}
+		if after := obReadRow(t, f, draft.ID); !reflect.DeepEqual(after, row) {
+			t.Fatalf("status GETs changed stored draft: %+v -> %+v", row, after)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp)
+		path := onboardingPath + "/oa-" + strings.Repeat("0", 32) + "/status.json"
+		obHTTPRefusal(t, "unknown status", f.do("GET", path, nil, nil), 404, "NotFound", "no onboarding action")
+
+		f, _ = newOnboardingHTTP(t, pp)
+		// Version 14 adds both onboarding tables; version 13 has neither.
+		setVersion(t, f.d.credentialsPath, "DROP TABLE onboarding_effects", "DROP TABLE onboarding_actions", "PRAGMA user_version = 13")
+		obHTTPRefusal(t, "older store status", f.do("GET", path, nil, nil), 503, "Unavailable", "the credentials store predates onboarding actions")
+	})
+	t.Run("methods", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp)
+		body := obBody(pp, obProfile)
+		draft := obHTTPStatus(t, f.do("POST", onboardingPath, body, nil))
+		before := obReadRow(t, f, draft.ID)
+		const reason = "use POST to request an onboarding draft"
+		for _, method := range []string{"POST", "PUT", "DELETE"} {
+			for _, path := range []string{draft.StatusHref, draft.Href} {
+				obHTTPRefusal(t, method+" "+path, f.do(method, path, body, nil), 405, "MethodNotAllowed", reason)
+			}
+		}
+		obHTTPRefusal(t, "GET card", f.do("GET", draft.Href, nil, nil), 405, "MethodNotAllowed", reason)
+		if after := obReadRow(t, f, draft.ID); !reflect.DeepEqual(after, before) || countOnboardingRows(t, f.d.credentialsPath) != 1 {
+			t.Fatalf("method refusals changed stored draft or row count: %+v -> %+v", before, after)
+		}
 	})
 }
 
