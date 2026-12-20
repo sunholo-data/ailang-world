@@ -799,3 +799,62 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(c) X8 is equivalent** (above); no witness is owed.
 - **(d) Runner instruments.** Re-pin `daemon-hunk`'s anchor only if a later checkpoint changes `daemon.go` again; `build-pair`'s probe prefix stays exported, and S2d6's `ReadOnboardingAction` allowance renames the same way.
 - **(e) A sandboxed judge's socket results stay patched-rig results.** Keep re-running a sample of its kills on the real server before relying on them.
+
+## S2d4 result, judge r1 and amendment E7 (controller, iteration 575)
+
+**Premise found false (7).** The S2d4 heading says "test-only", and the machine plan lists only the test file. That is false. The `family` child (a bad id → 400; `/<id>/confirm` and `/<id>/x` → 404) and mutants F4 (`case !verbs.ValidOperatorActionID(id):`) and F5 (`case hasSuffix && suffix != "status.json":`) name a sub-path dispatch that S2d3a did not ship. At `e84b6196` `handleOnboardingRoutes` sends every request other than the collection POST to 405. The planner's compiled sketch (`world-iter569/plan-scratch/T2`, lines 136–160) carries that dispatch, so the plan's S2d3 "POST branch only (~22)" meant the sketch. S2d3a landed the 8-line POST-only form.
+
+**Re-estimate.** Per E6(a), at 1.74× tests: tests ≈ 202 and E7 production ≈ 15, ≈ 217 in total. That is under 225, so it ran whole. A split was pre-declared (S2d4a = E7 + `family` + `path` + `body`) and was not needed.
+
+**Base.** `e84b6196`: the S2d3b merge `d2fa7885`, the iteration-574 record, and #1122, which touched `design_docs/` only. Both S2d4 files are byte-identical at `d2fa7885` and `e84b6196`.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe. The resolver answered `recipe codex:gpt-6.2-sol`, and codex was back in ration. The probe was rc 0. The run was rc 0 in 531 s, under its 1,800 s cap, and its final message ended `STATUS: DONE`. Commit `b0d960d3` changes **193** own lines (+190 −3). `daemon.go` is untouched. S2d stands at **866 of 1,000**, and S2d is complete.
+- **`surface_onboarding_actions.go` +15 −3 (E7):** the sketch's sub-path dispatch, without its `case r.Method == http.MethodGet:` arm (S2d6). An id that is not `oa-` plus 32 lowercase hex digits gets 400 `BadRequest` "an onboarding action id is oa- and 32 lowercase hex digits". A suffix other than `status.json` gets 404 `NotFound` "no onboarding action route". Everything else keeps the base's 405 and its reason.
+- **Tests +175, five new children through `Handler()`:**
+  - **`family`:**
+    - 405 on GET of the collection, on POST/GET `/<id>` and on GET `/<id>/status.json`;
+    - 400 on a bad id;
+    - 404 on `/confirm` and `/x`;
+    - `/surface/onboarding-actionsx` falls through to the mux as a text 404;
+    - V4's operator 405 is unchanged;
+    - a foreign Host gets 421 JSON on GET, POST, PUT and DELETE, on every sub-path;
+    - no row is written.
+  - **`path`:** `/./`, a trailing slash, `?x=1` and a `%2F`-escaped id path each get 400 "use the exact onboarding action path", with no `Location` and no row.
+  - **`body`:** malformed JSON, `profile-activate` and an unknown member each get 400, with no row and V4 evidence unchanged.
+  - **`retry`:**
+    - the same body twice gives one id and one row;
+    - a lost reply gives the same id;
+    - changed input on the same operationId gives 409 `Conflict`, with the row unchanged;
+    - two concurrent POSTs give one id and one row.
+  - **`queue`:** 16 drafts with distinct operationIds and targets fill the shared cap; the 17th gets 409 `QueueFull`, and the count stays 16.
+- **Executor sandbox.** codex's `workspace-write` sandbox denies loopback binds. The controller probed `socket.bind(("127.0.0.1",0))` under `codex sandbox` and got `PermissionError`, with and without `network_access=true`. So the executor verified on a recorder-patched copy of `newOperatorHTTP`/`do` and labelled every HTTP result PATCHED-RIG. Its 16 mutants were all killed on that rig: F1–F8 (F4 and F5 in compiling form), X2–X4, O1–O4 and E1g (`humanMu` removed).
+
+**Runner** `world-iter575/run-scratch/outside-s2.sh` (1,068 lines; `BASE_SHA` re-pinned to `e84b6196`). `named-s2d4` = `named-s2d3b` + `TestOnboardingRequest/{family,path,body,retry,queue}`. `daemon-hunk` keeps its `fdf35317` anchor (E6(d)). No new store API, so `no-onboarding-caller` and `build-pair` are unchanged.
+- **Base negative control** on `base-1` at `e84b6196`: `named-s2d4` gave rc 3, naming exactly the five new children; the predecessor `named-s2d3b` was green.
+- **Executor fence baseline** at the base, outside any sandbox: every line was green except `onboarding_gate TestOnboardingRequest` (`false`). The `retry` race line was rc 0 but vacuous (`[no tests to run]`).
+- **Controller fence** at `b0d960d3`, outside any sandbox: all 14 lines of S2d4's `executor_fence` were rc 0. `onboarding_gate TestOnboardingRequest` was `true`, and the `retry` race line ran `retry` (3.0 s).
+- **Commit fence** (`named-s2d4` + `daemon-hunk` + `v4-daemon` + Gc + U): all **43** leg `.rc` files were 0 on the first pass, including `named-s2d4-daemon` (`REQUEST-FAMILIES(14)`), whole `daemon` (403 s) and `cmdworldd`, `race`, `build-pair`, `no-onboarding-caller` and `all` (52 packages ok, 0 FAIL). `older-reader`'s one `--- FAIL` is its designed negative arm.
+
+**Judge r1.** Anthropic `sonnet` through the Agent tool (resolver `agent-tool sonnet declared:alias-pin`) ran in slot `judge-1` at `b0d960d3`, on the real `httptest` server. It is cross-vendor with the OpenAI executor. Score: **PASS 95, 0 blocking** (fidelity 24, gates 20, mutation 22, scope 15, safety 14).
+- **Mutants.** Its raw log `.judge/mut1.out` has 31 entries: 28 `build: OK` and 3 `COMPILE-ERROR`, none of them counted. The three are F4 and F5 as the plan writes them, which leave `id`/`suffix` unused, and a first `M-order` attempt.
+  - Killed: F1, F2, F3, F6, F7, F8, compiling F4c/F5c, the E5(d) 405 and unclean-path statuses, and its own mutants: bad-id/suffix statuses and reasons, the `status.json` literal, a weakened id check, the escaped-path term, the `Location` helper, `humanMu` (503 Busy at `:481`, 10 of 10 under `-race -count=10`), the store's queue cap, the `QueueFull` class, the body reason and status, the decode result ignored, and the enabled lookup ignored.
+  - Survived: X2 in `family` (killed by `path` at `:416`, 307), and **M-order**.
+- **M-order.** Swapping the id check and the suffix check survives, because no child sends a bad id with a bad suffix. A real gap, non-blocking (→ E7(b)).
+- **Note (non-blocking).** The inherited `f.do` calls `t.Fatal` from the `retry` goroutines. A nil reply is caught after `Wait`.
+
+**Controller reproduction on the real `httptest` server.** A fresh extract of `b0d960d3`; each file restored by sha256; final control 15 PASS.
+- F2 killed at `:416` (the reason pin: "an onboarding action id is …", want "use the exact onboarding action path").
+- F5c at `:386` (405 on `/confirm`).
+- F8 at `:399` (405 for a foreign Host).
+- F6 at `:440` (409).
+- E1g at `:481` (503 Busy).
+- O2 at `:502` (200 QueueFull).
+- X2 at `:416` (307).
+- M-order **survives** (`family` PASS), as the judge reported.
+
+**Amendment E7** (binding on S2d5 and later):
+- **(a) Premise 7 is corrected.** S2d4 is not test-only: it carries the sub-path dispatch above, +15 −3. Later checkpoints treat the dispatch as landed. S2d6 adds only the `case r.Method == http.MethodGet:` arm (and, if it wants, the sketch's 405 reason "use GET for a card or status, or POST to request a draft", with the `family` child's 405 reason pins updated in the same commit).
+- **(b) M-order's witness is owed by S2d6**, which edits the same switch. One case, `GET /surface/onboarding-actions/oa-XYZ/confirm` → 400 `BadRequest` (not 404), kills it. S2d6's directive names M-order as its mutant.
+- **(c) Mutant tables keep compiling forms.** F4 is `case !verbs.ValidOperatorActionID(id) && false:` and F5 is `case hasSuffix && suffix != "status.json" && false:`, applying E6(b) to the dispatch.
+- **(d) A codex executor cannot bind loopback.** For any checkpoint whose children go through `newOperatorHTTP`, the directive tells it to verify on a recorder-patched copy and label each result. The controller re-runs every socket gate, and a sample of kills, on the real server before landing. This is how S2d4 ran.
+- **(e) Runner.** `outside-s2.sh`'s `whole` legs `rm -rf "$TREE/.snap"`. Copy an executor's `.snap/` evidence out of the slot **before** a commit fence runs on that tree. In this iteration the on-disk report and mutant logs went that way. The full report survived in codex's final message (`codex_last_run1.txt`), and the snapshot copies' sha256 match the commit.
