@@ -656,22 +656,24 @@
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
       if (!space) return false;
-      const view = space.querySelector ? space.querySelector('.apps-view') : null;
-      const host = view || space;
       const docparseEl = doc.getElementById('docparse-workbench');
-      const wantAfterDocparse = docparseEl && docparseEl.parentNode === host;
-      const needsMove = panel.parentNode !== host || (wantAfterDocparse && docparseEl.nextSibling !== panel);
-      if (needsMove) {
-        if (wantAfterDocparse) {
-          host.insertBefore(panel, docparseEl.nextSibling);
-        } else {
-          const headerEl = view && view.querySelector ? view.querySelector('.apps-view-header') : null;
-          if (headerEl && headerEl.nextSibling) {
-            host.insertBefore(panel, headerEl.nextSibling);
-          } else {
-            host.appendChild(panel);
-          }
+      const assistantEl = doc.getElementById('assistant-workbench');
+      const catalogSlot = doc.getElementById('apps-catalog-slot');
+
+      if (docparseEl && docparseEl.parentNode === space) {
+        if (panel.parentNode !== space || docparseEl.nextSibling !== panel) {
+          space.insertBefore(panel, docparseEl.nextSibling);
         }
+      } else if (assistantEl && assistantEl.parentNode === space) {
+        if (panel.parentNode !== space || assistantEl.nextSibling !== panel) {
+          space.insertBefore(panel, assistantEl.nextSibling);
+        }
+      } else if (catalogSlot && catalogSlot.parentNode === space) {
+        if (panel.parentNode !== space || panel.nextSibling !== catalogSlot) {
+          space.insertBefore(panel, catalogSlot);
+        }
+      } else if (panel.parentNode !== space) {
+        space.appendChild(panel);
       }
       if (!space.hidden && !state.historyLoaded) {
         loadHistory();

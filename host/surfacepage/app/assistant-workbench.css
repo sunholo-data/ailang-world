@@ -1,5 +1,15 @@
 /* AILANG World Assistant Workbench — mounted at the top of #apps-space */
 
+/* Workbenches mounted as direct siblings of #apps-catalog-slot inside #apps-space */
+#apps-space > .asw-panel,
+#apps-space > .dpw-panel,
+#apps-space > .aqw-panel {
+  max-width: 1280px;
+  width: calc(100% - 2 * clamp(16px, 3vw, 36px));
+  margin: 18px auto 0;
+  box-sizing: border-box;
+}
+
 .asw-panel {
   border: 1px solid var(--cardLine, var(--line));
   border-top: 3px solid var(--app, #0f766e);
@@ -9,6 +19,8 @@
   box-shadow: var(--shadow-sm);
   overflow: hidden;
   margin-top: 16px;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .asw-header {
@@ -66,7 +78,36 @@
 .asw-header-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.asw-back-btn,
+.asw-fullscreen-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--appEdge, var(--line));
+  background: var(--appBand, var(--card));
+  color: var(--app, var(--text));
+  font: 600 12px/1 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 140ms ease, border-color 140ms ease;
+}
+
+.asw-back-btn:hover,
+.asw-fullscreen-btn:hover {
+  filter: brightness(0.96);
+  border-color: var(--app, #0f766e);
+}
+
+.asw-back-btn[hidden],
+.asw-fullscreen-btn[hidden] {
+  display: none;
 }
 
 .asw-refresh-btn {
@@ -173,6 +214,10 @@
   padding: 16px 20px;
   max-height: 460px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .asw-empty {
@@ -203,6 +248,9 @@
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .asw-turn.is-user {
@@ -246,12 +294,19 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .asw-md-h {
   margin: 10px 0 4px;
   font: 700 13.5px/1.3 var(--font);
   color: var(--text);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .asw-md-h:first-child {
@@ -260,6 +315,9 @@
 
 .asw-md-p {
   margin: 0 0 6px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .asw-md-p:last-child {
@@ -269,10 +327,14 @@
 .asw-md-list {
   margin: 4px 0 8px;
   padding-left: 18px;
+  max-width: 100%;
 }
 
 .asw-md-li {
   margin: 3px 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .asw-inline-code {
@@ -281,6 +343,8 @@
   background: var(--card);
   border: 1px solid var(--line);
   font: 500 12px/1.2 var(--mono);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .asw-fallback-note {
@@ -292,20 +356,25 @@
 /* Action Cards */
 .asw-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 8px;
   margin-top: 4px;
+  max-width: 100%;
 }
 
 .asw-action-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--cardLine, var(--line));
   background: var(--card);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .asw-action-info {
@@ -447,28 +516,22 @@
   gap: 8px;
 }
 
-.asw-engine-toggle {
-  display: inline-flex;
+.asw-engine-select {
+  height: 30px;
+  max-width: 100%;
+  padding: 0 26px 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  overflow: hidden;
   background: var(--card);
-}
-
-.asw-engine-btn {
-  appearance: none;
-  height: 30px;
-  padding: 0 11px;
-  border: 0;
-  background: transparent;
-  color: var(--sub);
+  color: var(--text);
   font: 600 12px/1 var(--font);
   cursor: pointer;
 }
 
-.asw-engine-btn[aria-pressed="true"] {
-  background: var(--appBand, var(--panel));
-  color: var(--app, var(--text));
+.asw-engine-select:hover,
+.asw-engine-select:focus {
+  outline: none;
+  border-color: var(--app, #0f766e);
 }
 
 .asw-mic-btn {
@@ -536,4 +599,53 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Dedicated Full-Screen Assistant Mode (#assistant) */
+#apps-space.is-assistant-dedicated {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px clamp(12px, 3vw, 24px);
+  box-sizing: border-box;
+}
+
+#apps-space.is-assistant-dedicated #apps-catalog-slot,
+#apps-space.is-assistant-dedicated #docparse-workbench,
+#apps-space.is-assistant-dedicated #agentq-workbench,
+#apps-space.is-assistant-dedicated .apps-head {
+  display: none !important;
+}
+
+#apps-space.is-assistant-dedicated > .asw-panel {
+  width: 100%;
+  max-width: 920px;
+  height: calc(100dvh - 64px);
+  max-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+#apps-space.is-assistant-dedicated .asw-header,
+#apps-space.is-assistant-dedicated .asw-health-strip,
+#apps-space.is-assistant-dedicated .asw-chips,
+#apps-space.is-assistant-dedicated .asw-error {
+  flex-shrink: 0;
+}
+
+#apps-space.is-assistant-dedicated .asw-thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#apps-space.is-assistant-dedicated .asw-composer {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
 }

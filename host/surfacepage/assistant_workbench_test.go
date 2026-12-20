@@ -18,7 +18,11 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-thread`,
 		`.asw-action-card`,
 		`.asw-composer`,
-		`.asw-engine-toggle`,
+		`.asw-engine-select`,
+		`.asw-back-btn`,
+		`.asw-fullscreen-btn`,
+		`.is-assistant-dedicated`,
+		`overflow-wrap: anywhere`,
 	} {
 		if !bytes.Contains(AppShell, []byte(token)) {
 			t.Fatalf("AppShell missing assistant workbench style %q", token)
@@ -30,11 +34,20 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`/surface/apps/assistant/run`,
 		`/surface/schedules`,
 		`/surface/episode-launch`,
+		`ENGINE_OPTIONS`,
 		`buildAssistantPayload`,
 		`parseMarkdownBlocks`,
 		`parseInlineMarkdown`,
 		`summarizeHealthFromEndpoints`,
 		`initAssistantWorkbench`,
+		`apps-catalog-slot`,
+		`is-assistant-dedicated`,
+		`AI (Auto — Codex → Claude)`,
+		`Codex (gpt-6.3-astra)`,
+		`Claude (read-only)`,
+		`Fast (No LLM, <20ms)`,
+		`Open full-screen chat`,
+		`← All Apps`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
 			t.Fatalf("AppScript missing assistant workbench symbol %q", token)
@@ -136,5 +149,288 @@ assert.deepEqual(health, {
 	out, err := exec.CommandContext(ctx, node, "-e", harness, scriptPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node assistant-workbench helper test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAppsSpacePreservesWorkbenchesAndDedicatedAssistantNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	appPath, err := filepath.Abs(filepath.Join("app", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const appSrc = fs.readFileSync(process.argv[1], 'utf8');
+
+// Verify renderAppsSpace never wipes #apps-space innerHTML and uses #apps-catalog-slot diffing.
+const renderMatch = appSrc.match(/function renderAppsSpace\(\)\s*\{[\s\S]*?\n  \}/);
+assert.ok(renderMatch, 'renderAppsSpace function must exist in app.js');
+const renderBody = renderMatch[0];
+assert.equal(/\bspace\.innerHTML\s*=/.test(renderBody), false, 'renderAppsSpace must never assign space.innerHTML');
+assert.ok(renderBody.includes('#apps-catalog-slot'), 'renderAppsSpace must use #apps-catalog-slot');
+assert.ok(renderBody.includes('slot._lastHTML !== nextHTML'), 'renderAppsSpace must skip unchanged catalog HTML');
+
+// Build a minimal DOM mock to test mounting, poll preservation, engine labels, and dedicated mode toggling.
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.inert = false;
+    this.scrollTop = 0;
+    this.value = '';
+    this.title = '';
+    this.attrs = {};
+    this.listeners = {};
+    this._innerHTML = '';
+    this.innerHTMLWrites = 0;
+    this._textContent = '';
+  }
+  get innerHTML() { return this._innerHTML; }
+  set innerHTML(v) {
+    this.innerHTMLWrites++;
+    this._innerHTML = String(v);
+  }
+  get textContent() { return this._textContent; }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const i = this.parentNode.children.indexOf(this);
+    return i >= 0 && i + 1 < this.parentNode.children.length ? this.parentNode.children[i + 1] : null;
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  triggerChange(newVal) {
+    this.value = newVal;
+    for (const fn of this.listeners.change || []) fn({ target: this });
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    if (!ref) {
+      this.children.push(child);
+      return child;
+    }
+    const idx = this.children.indexOf(ref);
+    if (idx < 0) this.children.push(child);
+    else this.children.splice(idx, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(n);
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) {
+      const id = sel.slice(1);
+      for (const c of this.children) {
+        if (c.id === id) return c;
+        const found = c.querySelector(sel);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+}
+
+const space = new FakeNode('section');
+space.id = 'apps-space';
+space.hidden = false;
+
+const doc = {
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+  getElementById: (id) => {
+    if (id === 'apps-space') return space;
+    return space.querySelector('#' + id);
+  },
+};
+
+const winListeners = {};
+const storageMap = new Map();
+const win = {
+  location: { hash: '#apps' },
+  localStorage: {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => { storageMap.set(k, String(v)); },
+  },
+  fetch: async () => ({ ok: true, json: async () => ({}) }),
+  addEventListener: (ev, fn) => {
+    if (!winListeners[ev]) winListeners[ev] = [];
+    winListeners[ev].push(fn);
+  },
+  dispatchHashChange: () => {
+    for (const fn of winListeners.hashchange || []) fn();
+  },
+};
+
+require(process.argv[2]);
+const inst = globalThis.WorldAssistantWorkbench.initAssistantWorkbench(doc, win);
+assert.ok(inst && inst.panel, 'assistant workbench initialized');
+assert.equal(inst.panel.parentNode, space, '#assistant-workbench mounted directly in #apps-space');
+
+// Verify all 4 engine picker options and localStorage persistence.
+const engineSelect = space.querySelector('#asw-engine-select');
+assert.ok(engineSelect, '#asw-engine-select must exist');
+assert.equal(engineSelect.getAttribute('aria-label'), 'Assistant engine');
+assert.deepEqual(
+  engineSelect.children.map(o => ({ value: o.value, label: o.textContent })),
+  [
+    { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
+    { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
+    { value: 'claude', label: 'Claude (read-only)' },
+    { value: 'instant', label: 'Fast (No LLM, <20ms)' },
+  ]
+);
+assert.equal(inst.state.engine, 'auto');
+assert.equal(engineSelect.value, 'auto');
+
+for (const val of ['codex', 'claude', 'instant', 'auto']) {
+  engineSelect.triggerChange(val);
+  assert.equal(inst.state.engine, val, 'selecting ' + val + ' updates state.engine');
+  assert.equal(storageMap.get('world.assistant.engine'), val, 'selecting ' + val + ' persists to localStorage');
+}
+
+// Verify reload restores persisted engine from localStorage.
+engineSelect.triggerChange('claude');
+const space2 = new FakeNode('section');
+space2.id = 'apps-space';
+const doc2 = {
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+  getElementById: (id) => (id === 'apps-space' ? space2 : space2.querySelector('#' + id)),
+};
+const inst2 = globalThis.WorldAssistantWorkbench.initAssistantWorkbench(doc2, win);
+assert.equal(inst2.state.engine, 'claude', 'reload restores persisted engine from localStorage');
+assert.equal(space2.querySelector('#asw-engine-select').value, 'claude');
+
+// Simulate renderAppsSpace() behavior across repeat 15s syncAppsUI() polls.
+function simulateRenderAppsSpace(nextHTML) {
+  let slot = space.querySelector('#apps-catalog-slot');
+  if (!slot) {
+    slot = doc.createElement('div');
+    slot.id = 'apps-catalog-slot';
+    slot.className = 'apps-catalog-slot';
+    space.appendChild(slot);
+  }
+  if (slot._lastHTML !== nextHTML) {
+    slot._lastHTML = nextHTML;
+    slot.innerHTML = nextHTML;
+  }
+  return slot;
+}
+
+const promptInput = space.querySelector('#asw-prompt-input');
+promptInput.value = 'in-progress draft prompt';
+space.scrollTop = 240;
+
+const slot = simulateRenderAppsSpace('<div class="apps-view">v1</div>');
+assert.equal(space.innerHTMLWrites, 0, '#apps-space.innerHTML must never be written');
+assert.equal(slot.innerHTMLWrites, 1, 'initial catalog render writes slot once');
+assert.equal(inst.panel.parentNode, space, '#assistant-workbench preserved after first render');
+
+// Repeat poll with identical catalog HTML -> ZERO DOM mutations.
+simulateRenderAppsSpace('<div class="apps-view">v1</div>');
+assert.equal(slot.innerHTMLWrites, 1, 'unchanged poll must do ZERO DOM mutations');
+assert.equal(space.querySelector('#assistant-workbench'), inst.panel, 'exact same workbench node preserved');
+assert.equal(promptInput.value, 'in-progress draft prompt', 'draft text preserved across poll');
+assert.equal(space.scrollTop, 240, 'scrollTop preserved across poll');
+
+// Poll with updated catalog HTML -> updates slot only, preserves workbench node and scrollTop.
+simulateRenderAppsSpace('<div class="apps-view">v2</div>');
+assert.equal(slot.innerHTMLWrites, 2, 'changed catalog updates slot');
+assert.equal(space.innerHTMLWrites, 0, '#apps-space.innerHTML still never written');
+assert.equal(space.querySelector('#assistant-workbench'), inst.panel, 'workbench node preserved across catalog update');
+assert.equal(promptInput.value, 'in-progress draft prompt', 'draft text preserved across catalog update');
+assert.equal(space.scrollTop, 240, 'scrollTop preserved across catalog update');
+
+// Verify dedicated #assistant full-screen mode toggling.
+const openFullBtn = space.querySelector('#asw-open-fullscreen');
+const backAppsBtn = space.querySelector('#asw-back-apps');
+assert.equal(openFullBtn.textContent, 'Open full-screen chat ↗');
+assert.equal(backAppsBtn.textContent, '← All Apps');
+assert.equal(space.classList.contains('is-assistant-dedicated'), false, 'initially not dedicated on #apps');
+assert.equal(openFullBtn.hidden, false, 'fullscreen button visible on #apps');
+assert.equal(backAppsBtn.hidden, true, 'back button hidden on #apps');
+
+openFullBtn.click();
+assert.equal(win.location.hash, '#assistant', 'clicking fullscreen switches hash to #assistant');
+assert.equal(space.classList.contains('is-assistant-dedicated'), true, 'adds is-assistant-dedicated class');
+assert.equal(openFullBtn.hidden, true, 'fullscreen button hidden in dedicated mode');
+assert.equal(backAppsBtn.hidden, false, 'back button visible in dedicated mode');
+
+backAppsBtn.click();
+assert.equal(win.location.hash, '#apps', 'clicking ← All Apps switches hash to #apps');
+assert.equal(space.classList.contains('is-assistant-dedicated'), false, 'removes is-assistant-dedicated class');
+assert.equal(openFullBtn.hidden, false, 'fullscreen button visible again on #apps');
+assert.equal(backAppsBtn.hidden, true, 'back button hidden again on #apps');
+
+// Direct hash navigation to #assistant when #apps-space was hidden opens space and enters dedicated mode.
+space.hidden = true;
+win.location.hash = '#assistant';
+win.dispatchHashChange();
+assert.equal(space.hidden, false, 'direct #assistant navigation opens #apps-space');
+assert.equal(space.classList.contains('is-assistant-dedicated'), true, 'direct #assistant enters dedicated mode');
+assert.equal(backAppsBtn.hidden, false, 'back button visible on direct #assistant navigation');
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, appPath, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node apps-space / dedicated-assistant regression test failed: %v\n%s", err, out)
 	}
 }
