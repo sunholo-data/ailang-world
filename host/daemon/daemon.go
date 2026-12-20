@@ -457,6 +457,7 @@ type Daemon struct {
 	docparseRunner          func(ctx context.Context, workdir string, args []string) ([]byte, error)
 	agentqBin               string
 	agentqRunner            func(ctx context.Context, workdir string, args []string) ([]byte, error)
+	assistantRunner         func(ctx context.Context, engine, prompt string) (string, error)
 	episodeLauncher         func(episodeLaunchExec) error
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
@@ -1337,6 +1338,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
 	mux.HandleFunc("POST /surface/apps/agentq/run", d.approvalRoute(d.handleSurfaceAgentQRun))
+	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps

@@ -1,0 +1,1100 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
+)
+
+const (
+	// SurfaceAssistantReplySchema is the response schema for POST /surface/apps/assistant/run.
+	SurfaceAssistantReplySchema = "world/surface-assistant-reply/v1"
+
+	maxAssistantRequestBytes = 64 * 1024 // 64 KiB
+	maxAssistantPromptRunes  = 4000
+	maxAssistantHistoryTurns = 10
+	maxAssistantTurnRunes    = 4000
+	assistantLLMTimeout      = 45 * time.Second
+)
+
+type assistantHistoryTurn struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type surfaceAssistantRunRequest struct {
+	Prompt  string                 `json:"prompt"`
+	Engine  string                 `json:"engine,omitempty"`
+	History []assistantHistoryTurn `json:"history,omitempty"`
+}
+
+type validatedAssistantRequest struct {
+	Prompt  string
+	Engine  string
+	History []assistantHistoryTurn
+}
+
+// AssistantAction describes one clickable, verified action card returned by the Assistant.
+type AssistantAction struct {
+	Kind        string `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash"
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	ScheduleID  string `json:"schedule_id,omitempty"`
+	Preset      string `json:"preset,omitempty"`
+	Task        string `json:"task,omitempty"`
+	URL         string `json:"url,omitempty"`
+	Hash        string `json:"hash,omitempty"`
+}
+
+// AssistantHealthSummary carries compact counts for the Surface Assistant health strip.
+type AssistantHealthSummary struct {
+	ActiveEpisodes   int `json:"active_episodes"`
+	PausedSchedules  int `json:"paused_schedules"`
+	StaleAllowances  int `json:"stale_allowances"`
+	RefusedRepos     int `json:"refused_repos"`
+	OpenUINotes      int `json:"open_ui_notes"`
+	RecentErrors     int `json:"recent_errors"`
+	TotalSchedules   int `json:"total_schedules"`
+	ActiveAllowances int `json:"active_allowances"`
+	InstalledPresets int `json:"installed_presets"`
+}
+
+type assistantDaemonSnapshot struct {
+	Status              string   `json:"status"`
+	ActiveSessions      int      `json:"active_sessions"`
+	ActiveEpisodes      []string `json:"active_episodes"`
+	ExecProfilesLoaded  int      `json:"exec_profiles_loaded"`
+	ExecProfileProjects []string `json:"exec_profile_projects"`
+}
+
+type assistantRepoIssue struct {
+	ID             string `json:"id"`
+	State          string `json:"state"`
+	FailureClass   string `json:"failure_class,omitempty"`
+	FailureMessage string `json:"failure_message,omitempty"`
+}
+
+type assistantReposSnapshot struct {
+	Total  int                  `json:"total"`
+	Issues []assistantRepoIssue `json:"issues"`
+}
+
+type assistantScheduleSnapshot struct {
+	ID                 string `json:"id"`
+	Preset             string `json:"preset"`
+	Paused             bool   `json:"paused"`
+	PauseReason        string `json:"pause_reason,omitempty"`
+	LastOutcome        string `json:"last_outcome,omitempty"`
+	LastDeliveryStatus string `json:"last_delivery_status,omitempty"`
+	LastPRNumber       int    `json:"last_pr_number,omitempty"`
+	ActiveEpisode      string `json:"active_episode,omitempty"`
+}
+
+type assistantStaleAllowance struct {
+	ID          string `json:"id"`
+	Preset      string `json:"preset"`
+	StaleReason string `json:"stale_reason"`
+}
+
+type assistantAllowancesSnapshot struct {
+	ActiveCount int                       `json:"active_count"`
+	Stale       []assistantStaleAllowance `json:"stale"`
+}
+
+type assistantPresetSnapshot struct {
+	Name            string `json:"name"`
+	Repo            string `json:"repo,omitempty"`
+	Agent           string `json:"agent,omitempty"`
+	Profile         string `json:"profile,omitempty"`
+	AllowanceActive bool   `json:"allowance_active"`
+}
+
+type assistantUIFeedbackNote struct {
+	ID        string `json:"id"`
+	Sentiment string `json:"sentiment"`
+	Comment   string `json:"comment"`
+	Selector  string `json:"selector,omitempty"`
+}
+
+type assistantUIFeedbackSnapshot struct {
+	OpenCount int                       `json:"open_count"`
+	OpenNotes []assistantUIFeedbackNote `json:"open_notes"`
+}
+
+type assistantUIErrorItem struct {
+	Kind    string `json:"kind"`
+	At      string `json:"at,omitempty"`
+	Route   string `json:"route,omitempty"`
+	Status  int    `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+type assistantUITelemetrySnapshot struct {
+	RecentErrorCount int                    `json:"recent_error_count"`
+	RecentErrors     []assistantUIErrorItem `json:"recent_errors"`
+}
+
+type assistantAppRunItem struct {
+	App       string `json:"app"`
+	ID        string `json:"id"`
+	Action    string `json:"action,omitempty"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	CreatedAt string `json:"created_at,omitempty"`
+}
+
+// AssistantSnapshot is the compact, secret-free live daemon state snapshot
+// gathered by collectAssistantSnapshot.
+type AssistantSnapshot struct {
+	GeneratedAt   string                       `json:"generated_at"`
+	Daemon        assistantDaemonSnapshot      `json:"daemon"`
+	Repos         assistantReposSnapshot       `json:"repos"`
+	Schedules     []assistantScheduleSnapshot  `json:"schedules"`
+	Allowances    assistantAllowancesSnapshot  `json:"allowances"`
+	Presets       []assistantPresetSnapshot    `json:"presets"`
+	UIFeedback    assistantUIFeedbackSnapshot  `json:"ui_feedback"`
+	UITelemetry   assistantUITelemetrySnapshot `json:"ui_telemetry"`
+	RecentAppRuns []assistantAppRunItem        `json:"recent_app_runs"`
+}
+
+type surfaceAssistantReply struct {
+	Schema        string                 `json:"schema"`
+	Run           AppRunRecord           `json:"run"`
+	ReplyMarkdown string                 `json:"reply_markdown"`
+	EngineUsed    string                 `json:"engine_used"`
+	FallbackNote  string                 `json:"fallback_note,omitempty"`
+	Actions       []AssistantAction      `json:"actions"`
+	Summary       AssistantHealthSummary `json:"summary"`
+}
+
+func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistantRequest, error) {
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		return validatedAssistantRequest{}, errors.New("prompt is required")
+	}
+	if !utf8.ValidString(prompt) || strings.ContainsRune(prompt, 0) {
+		return validatedAssistantRequest{}, errors.New("prompt must be valid UTF-8 without NUL bytes")
+	}
+	if utf8.RuneCountInString(prompt) > maxAssistantPromptRunes {
+		return validatedAssistantRequest{}, fmt.Errorf("prompt exceeds %d characters", maxAssistantPromptRunes)
+	}
+
+	engine := strings.ToLower(strings.TrimSpace(req.Engine))
+	if engine == "" {
+		engine = "auto"
+	}
+	switch engine {
+	case "auto", "instant", "codex", "claude":
+	default:
+		return validatedAssistantRequest{}, errors.New(`engine must be one of "auto", "instant", "codex", or "claude"`)
+	}
+
+	if len(req.History) > maxAssistantHistoryTurns {
+		return validatedAssistantRequest{}, fmt.Errorf("history exceeds %d turns", maxAssistantHistoryTurns)
+	}
+	history := make([]assistantHistoryTurn, 0, len(req.History))
+	for i, turn := range req.History {
+		role := strings.ToLower(strings.TrimSpace(turn.Role))
+		if role != "user" && role != "assistant" {
+			return validatedAssistantRequest{}, fmt.Errorf("history[%d].role must be user or assistant", i)
+		}
+		content := strings.TrimSpace(turn.Content)
+		if content == "" {
+			return validatedAssistantRequest{}, fmt.Errorf("history[%d].content must not be empty", i)
+		}
+		if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {
+			return validatedAssistantRequest{}, fmt.Errorf("history[%d].content must be valid UTF-8 without NUL bytes", i)
+		}
+		if utf8.RuneCountInString(content) > maxAssistantTurnRunes {
+			content = assistantTruncateRunes(content, maxAssistantTurnRunes)
+		}
+		history = append(history, assistantHistoryTurn{Role: role, Content: content})
+	}
+
+	return validatedAssistantRequest{
+		Prompt:  prompt,
+		Engine:  engine,
+		History: history,
+	}, nil
+}
+
+func assistantTruncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
+		if count >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
+}
+
+func (d *Daemon) collectAssistantSnapshot(ctx context.Context) AssistantSnapshot {
+	nowUnix := d.approveNow()
+	nowTime := time.Unix(nowUnix, 0).UTC()
+
+	snap := AssistantSnapshot{
+		GeneratedAt: nowTime.Format(time.RFC3339),
+		Daemon: assistantDaemonSnapshot{
+			Status:              "running",
+			ActiveEpisodes:      []string{},
+			ExecProfileProjects: []string{},
+		},
+		Repos: assistantReposSnapshot{
+			Issues: []assistantRepoIssue{},
+		},
+		Schedules: []assistantScheduleSnapshot{},
+		Allowances: assistantAllowancesSnapshot{
+			Stale: []assistantStaleAllowance{},
+		},
+		Presets: []assistantPresetSnapshot{},
+		UIFeedback: assistantUIFeedbackSnapshot{
+			OpenNotes: []assistantUIFeedbackNote{},
+		},
+		UITelemetry: assistantUITelemetrySnapshot{
+			RecentErrors: []assistantUIErrorItem{},
+		},
+		RecentAppRuns: []assistantAppRunItem{},
+	}
+
+	// 1. Exec profiles loaded
+	profiles := d.readSurfaceProfiles()
+	activeProfiles := make(map[string]surfaceProfileEntry, len(profiles))
+	for _, pr := range profiles {
+		if pr.State == "active" {
+			activeProfiles[pr.Project] = pr
+			snap.Daemon.ExecProfileProjects = append(snap.Daemon.ExecProfileProjects, pr.Project)
+		}
+	}
+	sort.Strings(snap.Daemon.ExecProfileProjects)
+	snap.Daemon.ExecProfilesLoaded = len(snap.Daemon.ExecProfileProjects)
+
+	// 2. Active sessions & standing allowances from credentials.db (read-only)
+	coveredPresets := map[string]bool{}
+	if d.credentialsPath != "" {
+		readCtx, cancel := context.WithTimeout(ctx, readDeadline)
+		ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+		if err == nil {
+			if rows, err := ro.ListSessions(readCtx, "", store.MaxListSessions); err == nil {
+				epSeen := map[string]struct{}{}
+				for _, row := range rows {
+					if row.ExpiresAt > nowUnix {
+						snap.Daemon.ActiveSessions++
+						if row.EpisodeID != "" {
+							epSeen[row.EpisodeID] = struct{}{}
+						}
+					}
+				}
+				for ep := range epSeen {
+					snap.Daemon.ActiveEpisodes = append(snap.Daemon.ActiveEpisodes, ep)
+				}
+				sort.Strings(snap.Daemon.ActiveEpisodes)
+			}
+
+			if alRows, err := ro.ListAllowances(readCtx, false); err == nil {
+				presetsDirOK := surfaceDirExists(d.presetsDir)
+				profilesDirOK := surfaceDirExists(d.execProfilesDir)
+				for _, row := range alRows {
+					if nowUnix >= row.ExpiresAt {
+						continue
+					}
+					snap.Allowances.ActiveCount++
+					stale, reason := d.checkSurfaceAllowanceStale(row, activeProfiles, presetsDirOK, profilesDirOK)
+					if stale {
+						snap.Allowances.Stale = append(snap.Allowances.Stale, assistantStaleAllowance{
+							ID:          row.AllowanceID,
+							Preset:      row.PresetName,
+							StaleReason: reason,
+						})
+					} else {
+						coveredPresets[row.PresetName] = true
+					}
+				}
+			}
+			_ = ro.Close()
+		}
+		cancel()
+	}
+
+	// 3. Installed presets (read-only)
+	if surfaceDirExists(d.presetsDir) {
+		if entries, err := os.ReadDir(d.presetsDir); err == nil {
+			for _, ent := range entries {
+				if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+					continue
+				}
+				name := strings.TrimSuffix(ent.Name(), ".json")
+				if !isValidLaunchPresetName(name) {
+					continue
+				}
+				raw, err := os.ReadFile(filepath.Join(d.presetsDir, ent.Name()))
+				if err != nil {
+					continue
+				}
+				var doc struct {
+					Name    string `json:"name"`
+					Repo    string `json:"repo"`
+					Agent   string `json:"agent"`
+					Profile string `json:"profile"`
+				}
+				if json.Unmarshal(raw, &doc) != nil {
+					continue
+				}
+				presetName := strings.TrimSpace(doc.Name)
+				if presetName == "" {
+					presetName = name
+				}
+				snap.Presets = append(snap.Presets, assistantPresetSnapshot{
+					Name:            presetName,
+					Repo:            strings.TrimSpace(doc.Repo),
+					Agent:           strings.TrimSpace(doc.Agent),
+					Profile:         strings.TrimSpace(doc.Profile),
+					AllowanceActive: coveredPresets[presetName] || coveredPresets[name],
+				})
+			}
+			sort.Slice(snap.Presets, func(i, j int) bool {
+				return snap.Presets[i].Name < snap.Presets[j].Name
+			})
+		}
+	}
+
+	// 4. Repos & follow status
+	if d.follow != nil {
+		fs := d.followSnapshot()
+		snap.Repos.Total = len(fs.Status.Repos)
+		for _, r := range fs.Status.Repos {
+			if r.State != "fresh" || r.LastFailure != nil {
+				issue := assistantRepoIssue{
+					ID:    r.ID,
+					State: r.State,
+				}
+				if r.LastFailure != nil {
+					issue.FailureClass = r.LastFailure.Class
+					issue.FailureMessage = r.LastFailure.Text
+				}
+				snap.Repos.Issues = append(snap.Repos.Issues, issue)
+			}
+		}
+	}
+
+	// 5. Schedules
+	if st, err := d.scheduleStore(); err == nil && st != nil {
+		for _, rec := range st.List() {
+			snap.Schedules = append(snap.Schedules, assistantScheduleSnapshot{
+				ID:                 rec.Spec.ID,
+				Preset:             rec.Spec.Preset,
+				Paused:             rec.Paused,
+				PauseReason:        rec.PauseReason,
+				LastOutcome:        rec.LastOutcome,
+				LastDeliveryStatus: rec.LastDeliveryStatus,
+				LastPRNumber:       rec.LastPRNumber,
+				ActiveEpisode:      rec.ActiveEpisode,
+			})
+		}
+	}
+
+	// 6. UI feedback (open notes)
+	if fbPath := d.uiFeedbackPath(); fbPath != "" {
+		d.uiFeedbackMu.Lock()
+		items, err := readUIFeedbackLocked(fbPath)
+		d.uiFeedbackMu.Unlock()
+		if err == nil {
+			for i := len(items) - 1; i >= 0; i-- {
+				it := items[i]
+				if it.Status != "open" {
+					continue
+				}
+				snap.UIFeedback.OpenCount++
+				if len(snap.UIFeedback.OpenNotes) < 5 {
+					snap.UIFeedback.OpenNotes = append(snap.UIFeedback.OpenNotes, assistantUIFeedbackNote{
+						ID:        it.ID,
+						Sentiment: it.Sentiment,
+						Comment:   assistantTruncateRunes(it.Comment, 180),
+						Selector:  it.Selector,
+					})
+				}
+			}
+		}
+	}
+
+	// 7. UI telemetry (recent js_error / http_error events)
+	if telPath := d.uiTelemetryPath(); telPath != "" {
+		d.uiTelemetryMu.Lock()
+		events, err := readUITelemetryLocked(telPath)
+		d.uiTelemetryMu.Unlock()
+		if err == nil {
+			for i := len(events) - 1; i >= 0; i-- {
+				ev := events[i]
+				if ev.Kind != "js_error" && ev.Kind != "http_error" {
+					continue
+				}
+				snap.UITelemetry.RecentErrorCount++
+				if len(snap.UITelemetry.RecentErrors) < 5 {
+					snap.UITelemetry.RecentErrors = append(snap.UITelemetry.RecentErrors, assistantUIErrorItem{
+						Kind:    ev.Kind,
+						At:      ev.At,
+						Route:   ev.Route,
+						Status:  ev.Status,
+						Message: assistantTruncateRunes(ev.Message, 180),
+					})
+				}
+			}
+		}
+	}
+
+	// 8. Recent app runs across docparse & agentq
+	if runsRoot := d.appRunsRoot(); runsRoot != "" {
+		d.appRunsMu.Lock()
+		runs, err := listAppRunsLocked(runsRoot, "", 25)
+		d.appRunsMu.Unlock()
+		if err == nil {
+			for _, run := range runs {
+				if run.App != "docparse" && run.App != "agentq" {
+					continue
+				}
+				snap.RecentAppRuns = append(snap.RecentAppRuns, assistantAppRunItem{
+					App:       run.App,
+					ID:        run.ID,
+					Action:    run.Action,
+					Status:    run.Status,
+					Error:     assistantTruncateRunes(run.Error, 180),
+					CreatedAt: run.CreatedAt,
+				})
+				if len(snap.RecentAppRuns) >= 5 {
+					break
+				}
+			}
+		}
+	}
+
+	return snap
+}
+
+func summarizeAssistantHealth(snap AssistantSnapshot) AssistantHealthSummary {
+	paused := 0
+	for _, s := range snap.Schedules {
+		if s.Paused {
+			paused++
+		}
+	}
+	return AssistantHealthSummary{
+		ActiveEpisodes:   len(snap.Daemon.ActiveEpisodes),
+		PausedSchedules:  paused,
+		StaleAllowances:  len(snap.Allowances.Stale),
+		RefusedRepos:     len(snap.Repos.Issues),
+		OpenUINotes:      snap.UIFeedback.OpenCount,
+		RecentErrors:     snap.UITelemetry.RecentErrorCount,
+		TotalSchedules:   len(snap.Schedules),
+		ActiveAllowances: snap.Allowances.ActiveCount,
+		InstalledPresets: len(snap.Presets),
+	}
+}
+
+func promptMatchesAny(lowerPrompt string, keywords ...string) bool {
+	for _, kw := range keywords {
+		if strings.Contains(lowerPrompt, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string, []AssistantAction, AssistantHealthSummary) {
+	summary := summarizeAssistantHealth(snap)
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+
+	actions := []AssistantAction{}
+	seenAction := map[string]struct{}{}
+	addAction := func(a AssistantAction) {
+		key := a.Kind + "|" + a.ScheduleID + "|" + a.Preset + "|" + a.URL + "|" + a.Hash + "|" + a.Label
+		if _, exists := seenAction[key]; exists {
+			return
+		}
+		seenAction[key] = struct{}{}
+		actions = append(actions, a)
+	}
+
+	// 1. Paused schedules -> Resume action cards
+	for _, s := range snap.Schedules {
+		if s.Paused {
+			desc := strings.TrimSpace(s.PauseReason)
+			if desc == "" {
+				desc = "Paused schedule for preset " + s.Preset
+			}
+			addAction(AssistantAction{
+				Kind:        "schedule_resume",
+				Label:       "Resume " + s.ID,
+				Description: desc,
+				ScheduleID:  s.ID,
+			})
+		}
+	}
+
+	// 2. Schedule run-now intent
+	wantsRunSchedule := promptMatchesAny(lower, "run ", "catch up", "catch-up", "trigger", "kick ")
+	if wantsRunSchedule {
+		matchedSpecific := false
+		for _, s := range snap.Schedules {
+			idLower := strings.ToLower(s.ID)
+			presetLower := strings.ToLower(s.Preset)
+			if (idLower != "" && strings.Contains(lower, idLower)) || (presetLower != "" && strings.Contains(lower, presetLower)) {
+				matchedSpecific = true
+				addAction(AssistantAction{
+					Kind:        "schedule_run_now",
+					Label:       "Run " + s.ID + " now",
+					Description: "Trigger an immediate scheduled episode for " + s.Preset,
+					ScheduleID:  s.ID,
+				})
+			}
+		}
+		if !matchedSpecific && promptMatchesAny(lower, "schedule", "catch up", "catch-up") {
+			added := 0
+			for _, s := range snap.Schedules {
+				if !s.Paused && added < 3 {
+					addAction(AssistantAction{
+						Kind:        "schedule_run_now",
+						Label:       "Run " + s.ID + " now",
+						Description: "Trigger an immediate scheduled episode for " + s.Preset,
+						ScheduleID:  s.ID,
+					})
+					added++
+				}
+			}
+		}
+	}
+
+	// 3. Stale allowances -> Passkey renewal on /surface/repos
+	for _, al := range snap.Allowances.Stale {
+		desc := strings.TrimSpace(al.StaleReason)
+		if desc == "" {
+			desc = "Standing allowance digest drift"
+		}
+		addAction(AssistantAction{
+			Kind:        "open_url",
+			Label:       "Renew stale " + al.Preset + " (Passkey)",
+			Description: desc,
+			URL:         "/surface/repos",
+		})
+	}
+
+	// 4. Refused / non-fresh repos -> Inspect on /surface
+	if len(snap.Repos.Issues) > 0 {
+		ids := make([]string, 0, len(snap.Repos.Issues))
+		for _, r := range snap.Repos.Issues {
+			ids = append(ids, r.ID)
+		}
+		addAction(AssistantAction{
+			Kind:        "open_url",
+			Label:       "Inspect refused repos",
+			Description: "Non-fresh repos: " + strings.Join(ids, ", "),
+			URL:         "/surface",
+		})
+	}
+
+	// 5. Episode launch intent for installed presets
+	wantsLaunch := promptMatchesAny(lower, "session", "episode", "launch", "start", "fix", "work on")
+	if wantsLaunch && len(snap.Presets) > 0 {
+		for _, p := range snap.Presets {
+			nameLower := strings.ToLower(p.Name)
+			repoLower := strings.ToLower(p.Repo)
+			matched := (nameLower != "" && strings.Contains(lower, nameLower)) ||
+				(repoLower != "" && strings.Contains(lower, repoLower))
+			if matched {
+				desc := fmt.Sprintf("Repo: %s · Agent: %s", orDash(p.Repo), orDash(p.Agent))
+				if p.AllowanceActive {
+					desc += " · Active standing allowance"
+				} else {
+					desc += " · Passkey / standing allowance required"
+				}
+				addAction(AssistantAction{
+					Kind:        "episode_launch",
+					Label:       "Launch " + p.Name + " episode",
+					Description: desc,
+					Preset:      p.Name,
+					Task:        strings.TrimSpace(prompt),
+				})
+			}
+		}
+	}
+
+	// 6. Workbench jump cards (Docparse & AgentQ)
+	if promptMatchesAny(lower, "docparse", "parse", "convert", "pdf", "docx", "pptx", "xlsx", "document") {
+		addAction(AssistantAction{
+			Kind:        "open_hash",
+			Label:       "Open Docparse Workbench",
+			Description: "Parse or convert documents offline into Markdown, JSON, or DOCX",
+			Hash:        "#docparse",
+		})
+	}
+	if promptMatchesAny(lower, "session", "token", "analytics", "agentq", "duckdb", "transcript", "grep") {
+		addAction(AssistantAction{
+			Kind:        "open_hash",
+			Label:       "Open Agent Session Search",
+			Description: "Query local redacted session analytics and transcripts",
+			Hash:        "#agentq",
+		})
+	}
+
+	// Build concise, factual Markdown answer strictly from live snapshot.
+	var md strings.Builder
+	md.WriteString("### AILANG World Live Status\n\n")
+
+	// Executive health line
+	if summary.PausedSchedules == 0 && summary.StaleAllowances == 0 && summary.RefusedRepos == 0 && summary.RecentErrors == 0 {
+		md.WriteString("- **Health:** All clear — no paused schedules, stale allowances, refused repos, or recent UI errors.\n")
+	} else {
+		var alerts []string
+		if summary.PausedSchedules > 0 {
+			alerts = append(alerts, fmt.Sprintf("%d paused schedule(s)", summary.PausedSchedules))
+		}
+		if summary.StaleAllowances > 0 {
+			alerts = append(alerts, fmt.Sprintf("%d stale allowance(s)", summary.StaleAllowances))
+		}
+		if summary.RefusedRepos > 0 {
+			alerts = append(alerts, fmt.Sprintf("%d repo issue(s)", summary.RefusedRepos))
+		}
+		if summary.RecentErrors > 0 {
+			alerts = append(alerts, fmt.Sprintf("%d recent UI error(s)", summary.RecentErrors))
+		}
+		md.WriteString("- **Attention needed:** " + strings.Join(alerts, ", ") + ".\n")
+	}
+
+	// Active episodes & profiles
+	if len(snap.Daemon.ActiveEpisodes) > 0 {
+		md.WriteString(fmt.Sprintf("- **Active episodes (%d):** `%s` (%d active session(s)).\n",
+			len(snap.Daemon.ActiveEpisodes), strings.Join(snap.Daemon.ActiveEpisodes, "`, `"), snap.Daemon.ActiveSessions))
+	} else {
+		md.WriteString(fmt.Sprintf("- **Active episodes:** None running right now (%d exec profile(s) loaded).\n", snap.Daemon.ExecProfilesLoaded))
+	}
+
+	// Schedules
+	if len(snap.Schedules) > 0 {
+		md.WriteString(fmt.Sprintf("\n#### Schedules (%d total, %d paused)\n", len(snap.Schedules), summary.PausedSchedules))
+		for _, s := range snap.Schedules {
+			state := "active"
+			if s.Paused {
+				state = "paused"
+				if s.PauseReason != "" {
+					state += " — " + s.PauseReason
+				}
+			} else if s.ActiveEpisode != "" {
+				state = "running `" + s.ActiveEpisode + "`"
+			}
+			extra := ""
+			if s.LastOutcome != "" {
+				extra += " · last: " + s.LastOutcome
+			}
+			if s.LastDeliveryStatus != "" {
+				extra += " · delivery: " + s.LastDeliveryStatus
+			}
+			if s.LastPRNumber > 0 {
+				extra += fmt.Sprintf(" (PR #%d)", s.LastPRNumber)
+			}
+			md.WriteString(fmt.Sprintf("- **`%s`** (`%s`): %s%s\n", s.ID, s.Preset, state, extra))
+		}
+	}
+
+	// Stale allowances
+	if len(snap.Allowances.Stale) > 0 {
+		md.WriteString(fmt.Sprintf("\n#### Stale Standing Allowances (%d of %d active)\n", len(snap.Allowances.Stale), snap.Allowances.ActiveCount))
+		for _, al := range snap.Allowances.Stale {
+			md.WriteString(fmt.Sprintf("- **`%s`** (`%s`): %s — renew via Passkey on `/surface/repos`.\n", al.Preset, al.ID, al.StaleReason))
+		}
+	} else {
+		md.WriteString(fmt.Sprintf("- **Standing allowances:** %d active, 0 stale.\n", snap.Allowances.ActiveCount))
+	}
+
+	// Installed presets
+	if len(snap.Presets) > 0 && (promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix") || len(snap.Presets) <= 6) {
+		md.WriteString(fmt.Sprintf("\n#### Installed Presets (%d)\n", len(snap.Presets)))
+		for _, p := range snap.Presets {
+			cov := "needs Passkey/allowance"
+			if p.AllowanceActive {
+				cov = "standing allowance active"
+			}
+			md.WriteString(fmt.Sprintf("- **`%s`** (repo: `%s`, agent: `%s`, %s)\n", p.Name, orDash(p.Repo), orDash(p.Agent), cov))
+		}
+	}
+
+	// Refused repos
+	if len(snap.Repos.Issues) > 0 {
+		md.WriteString(fmt.Sprintf("\n#### Repo Follow Issues (%d of %d)\n", len(snap.Repos.Issues), snap.Repos.Total))
+		for _, r := range snap.Repos.Issues {
+			detail := r.State
+			if r.FailureClass != "" {
+				detail += " (" + r.FailureClass + ")"
+			}
+			if r.FailureMessage != "" {
+				detail += ": " + r.FailureMessage
+			}
+			md.WriteString(fmt.Sprintf("- **`%s`**: %s\n", r.ID, detail))
+		}
+	}
+
+	// Open UI notes & recent errors
+	if snap.UIFeedback.OpenCount > 0 {
+		md.WriteString(fmt.Sprintf("\n#### Open UI Notes (%d)\n", snap.UIFeedback.OpenCount))
+		for _, n := range snap.UIFeedback.OpenNotes {
+			sel := ""
+			if n.Selector != "" {
+				sel = " on `" + n.Selector + "`"
+			}
+			md.WriteString(fmt.Sprintf("- `[%s]` %s%s\n", n.Sentiment, n.Comment, sel))
+		}
+	}
+	if snap.UITelemetry.RecentErrorCount > 0 {
+		md.WriteString(fmt.Sprintf("\n#### Recent UI Errors (%d)\n", snap.UITelemetry.RecentErrorCount))
+		for _, ev := range snap.UITelemetry.RecentErrors {
+			route := ""
+			if ev.Route != "" {
+				route = " (" + ev.Route + ")"
+			}
+			md.WriteString(fmt.Sprintf("- `%s`%s: %s\n", ev.Kind, route, orDash(ev.Message)))
+		}
+	}
+
+	// Recent Docparse & AgentQ runs
+	if len(snap.RecentAppRuns) > 0 && (promptMatchesAny(lower, "docparse", "agentq", "run", "recent", "fail", "error", "app") || summary.PausedSchedules+summary.StaleAllowances == 0) {
+		md.WriteString(fmt.Sprintf("\n#### Recent Workbench Runs (%d)\n", len(snap.RecentAppRuns)))
+		for _, r := range snap.RecentAppRuns {
+			errPart := ""
+			if r.Error != "" {
+				errPart = " — " + r.Error
+			}
+			md.WriteString(fmt.Sprintf("- **`%s`** `%s` (%s): `%s`%s\n", r.App, r.ID, orDash(r.Action), r.Status, errPart))
+		}
+	}
+
+	if len(actions) > 0 {
+		md.WriteString("\nUse the **Action Cards** below to act directly from the Surface.\n")
+	}
+
+	return md.String(), actions, summary
+}
+
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "—"
+	}
+	return s
+}
+
+func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction) string {
+	snapJSON, _ := json.Marshal(snap)
+	var b strings.Builder
+	b.WriteString("You are the AILANG World OS Assistant embedded in /surface#assistant.\n")
+	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON below.\n")
+	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
+	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n\n")
+	b.WriteString("Operator Primer (AILANG World):\n")
+	b.WriteString("- Authority model: Standing allowances are bound to preset SHA-256 + exec profile digest. Stale allowances are renewed via a WebAuthn Passkey ceremony on /surface/repos. Binary `ailang-worldd service upgrade --pause` stays terminal-attended.\n")
+	b.WriteString("- Schedules: Support `auto_merge_on_green_ci`, direct-merge fallback on green CI, circuit breaker pause on repeated failures, and safe `resume` / `run-now` actions via POST /surface/schedules.\n")
+	b.WriteString("- Workbenches (world/app-run/v1): `#docparse` (offline document parsing/conversion), `#agentq` (local redacted DuckDB/Parquet session analytics), and `#assistant` (this workbench).\n")
+	b.WriteString("- Episode launch: Installed presets with an active non-stale standing allowance can be launched from the UI via POST /surface/episode-launch; otherwise the operator grants/renews an allowance on /surface/repos.\n")
+	b.WriteString("- Always cite exact IDs, PR numbers, preset names, and live counts from the snapshot.\n\n")
+	b.WriteString("Live World Snapshot JSON:\n")
+	b.Write(snapJSON)
+	b.WriteString("\n")
+
+	if len(actions) > 0 {
+		actionLabels := make([]string, 0, len(actions))
+		for _, a := range actions {
+			actionLabels = append(actionLabels, a.Label)
+		}
+		b.WriteString("\nAction Cards that will be shown below your reply: " + strings.Join(actionLabels, "; ") + "\n")
+	}
+
+	if len(req.History) > 0 {
+		b.WriteString("\nRecent conversation:\n")
+		for _, h := range req.History {
+			b.WriteString(h.Role + ": " + h.Content + "\n")
+		}
+	}
+
+	b.WriteString("\nOperator question:\n")
+	b.WriteString(req.Prompt)
+	b.WriteString("\n")
+	return b.String()
+}
+
+func assistantFallbackDirs() []string {
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dirs = append([]string{filepath.Join(home, ".local", "bin")}, dirs...)
+	}
+	return dirs
+}
+
+func resolveAssistantBinary(name, pathEnv string, fallbackDirs []string) (string, error) {
+	candidates := make([]string, 0, len(fallbackDirs)+6)
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir != "" {
+			candidates = append(candidates, dir)
+		}
+	}
+	candidates = append(candidates, fallbackDirs...)
+	for _, dir := range candidates {
+		full := filepath.Join(dir, name)
+		if info, err := os.Stat(full); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return full, nil
+		}
+	}
+	return "", fmt.Errorf("%s binary not found on PATH or standard install directories", name)
+}
+
+func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt string) (string, error) {
+	if d.assistantRunner != nil {
+		return d.assistantRunner(ctx, engine, fullPrompt)
+	}
+	fallback := assistantFallbackDirs()
+	env := enrichedGHEnv(os.Environ(), fallback)
+
+	var binName string
+	var args []string
+	switch engine {
+	case "codex":
+		binName = "codex"
+		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", fullPrompt}
+	case "claude":
+		binName = "claude"
+		args = []string{"-p", "--no-session-persistence", "--tools", "", fullPrompt}
+	default:
+		return "", fmt.Errorf("unsupported assistant LLM engine %q", engine)
+	}
+
+	bin, err := resolveAssistantBinary(binName, os.Getenv("PATH"), fallback)
+	if err != nil {
+		return "", err
+	}
+	stdout, stderr, err := toolprobe.OutputEnvBounded(ctx, bin, "", env, 2<<20, 64<<10, args...)
+	if err != nil {
+		detail := strings.TrimSpace(string(stderr))
+		if detail == "" {
+			detail = strings.TrimSpace(string(stdout))
+		}
+		if detail != "" {
+			return "", fmt.Errorf("%s: %s", err.Error(), assistantTruncateRunes(detail, 240))
+		}
+		return "", err
+	}
+	reply := strings.TrimSpace(string(stdout))
+	if reply == "" {
+		return "", fmt.Errorf("%s returned empty output", engine)
+	}
+	return reply, nil
+}
+
+func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, deterministicMD string) (replyMD, engineUsed, fallbackNote string) {
+	if req.Engine == "instant" {
+		return deterministicMD, "instant", ""
+	}
+	fullPrompt := buildAssistantLLMPrompt(req, snap, actions)
+
+	engines := []string{req.Engine}
+	if req.Engine == "auto" {
+		engines = []string{"codex", "claude"}
+	}
+
+	var errs []string
+	for _, eng := range engines {
+		llmCtx, cancel := context.WithTimeout(ctx, assistantLLMTimeout)
+		out, err := d.invokeAssistantLLM(llmCtx, eng, fullPrompt)
+		cancel()
+		if err == nil && strings.TrimSpace(out) != "" {
+			return strings.TrimSpace(out), eng, ""
+		}
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %s", eng, assistantTruncateRunes(err.Error(), 140)))
+		} else {
+			errs = append(errs, eng+": empty response")
+		}
+	}
+
+	return deterministicMD, "instant", "Fell back to instant live-state synthesis (" + strings.Join(errs, "; ") + ")"
+}
+
+func writeAssistantArtifact(outputsDir, runID, name string, data []byte) (AppRunArtifact, error) {
+	dst := filepath.Join(outputsDir, name)
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		return AppRunArtifact{}, err
+	}
+	sum := sha256.Sum256(data)
+	return AppRunArtifact{
+		Name:        name,
+		Bytes:       int64(len(data)),
+		SHA256:      hex.EncodeToString(sum[:]),
+		MimeType:    detectArtifactMimeType(name),
+		DownloadURL: appRunBlobURL("assistant", runID, name, true),
+	}, nil
+}
+
+// handleSurfaceAssistantRun serves POST /surface/apps/assistant/run behind approvalRoute.
+func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Request, origins []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	origin, fetch, media := r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Content-Type")
+	switch {
+	case len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0:
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "assistant run does not accept cookies or authorization headers")
+		return
+	case len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", crossOriginReason(r.Header.Get("Origin")))
+		return
+	case len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", "Sec-Fetch-Site must be same-origin when sent")
+		return
+	}
+	if len(media) != 1 {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(media[0])
+	if err != nil || mediaType != "application/json" {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+
+	runsRoot := d.appRunsRoot()
+	if runsRoot == "" {
+		d.approvalInternal(w, r, errors.New("app-runs store path is not configured"))
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxAssistantRequestBytes)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "request body exceeds 64 KiB limit")
+			return
+		}
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "failed to read request body")
+		return
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
+	var req surfaceAssistantRunRequest
+	if err := dec.Decode(&req); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON request: "+err.Error())
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "unexpected trailing JSON data")
+		return
+	}
+
+	validated, err := validateAssistantRequest(req)
+	if err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
+		return
+	}
+
+	var randBuf [3]byte
+	if _, err := rand.Read(randBuf[:]); err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	nowUnix := d.approveNow()
+	started := time.Now()
+	runID := fmt.Sprintf("run-%d-%s", nowUnix, hex.EncodeToString(randBuf[:]))
+	createdAt := time.Unix(nowUnix, 0).UTC().Format(time.RFC3339)
+
+	snap := d.collectAssistantSnapshot(r.Context())
+	deterministicMD, actions, summary := synthesizeAssistantResponse(validated.Prompt, snap)
+	replyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, deterministicMD)
+	durationMS := time.Since(started).Milliseconds()
+
+	runDir := filepath.Join(runsRoot, "assistant", runID)
+	outputsDir := filepath.Join(runDir, "outputs")
+	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	replyBytes := []byte(replyMD)
+	if len(replyBytes) == 0 || replyBytes[len(replyBytes)-1] != '\n' {
+		replyBytes = append(replyBytes, '\n')
+	}
+	snapBytes, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	snapBytes = append(snapBytes, '\n')
+
+	replyArt, err := writeAssistantArtifact(outputsDir, runID, "reply.md", replyBytes)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	snapArt, err := writeAssistantArtifact(outputsDir, runID, "snapshot.json", snapBytes)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	inputName := assistantTruncateRunes(strings.ReplaceAll(validated.Prompt, "\n", " "), 72)
+	reqSum := sha256.Sum256(bodyBytes)
+	rec := AppRunRecord{
+		Schema:     AppRunSchema,
+		ID:         runID,
+		App:        "assistant",
+		Action:     engineUsed,
+		Status:     "ok",
+		CreatedAt:  createdAt,
+		DurationMS: durationMS,
+		Inputs: []AppRunArtifact{{
+			Name:     inputName,
+			Bytes:    int64(len(bodyBytes)),
+			SHA256:   hex.EncodeToString(reqSum[:]),
+			MimeType: "application/json; charset=utf-8",
+		}},
+		Outputs:         []AppRunArtifact{replyArt, snapArt},
+		PreviewMarkdown: boundedUTF8Preview(replyBytes, maxAppRunPreviewBytes),
+		PreviewJSON:     boundedUTF8Preview(snapBytes, maxAppRunPreviewBytes),
+	}
+
+	d.appRunsMu.Lock()
+	writeErr := writeAppRunRecordAtomic(runDir, rec)
+	d.appRunsMu.Unlock()
+	if writeErr != nil {
+		d.approvalInternal(w, r, writeErr)
+		return
+	}
+
+	writeApprovalJSON(w, http.StatusOK, surfaceAssistantReply{
+		Schema:        SurfaceAssistantReplySchema,
+		Run:           rec,
+		ReplyMarkdown: replyMD,
+		EngineUsed:    engineUsed,
+		FallbackNote:  fallbackNote,
+		Actions:       actions,
+		Summary:       summary,
+	})
+}
