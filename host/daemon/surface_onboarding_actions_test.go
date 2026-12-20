@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -363,4 +365,177 @@ func TestOnboardingRequest(t *testing.T) {
 			t.Fatal("operator evidence changed while onboarding was off")
 		}
 	})
+	t.Run("family", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		idPath := onboardingPath + "/oa-" + strings.Repeat("0", 32)
+		valid := obBody(pp, obProfile)
+		const methodReason = "use POST to request an onboarding draft"
+		obHTTPRefusal(t, "GET collection", f.do("GET", onboardingPath, nil, nil), 405, "MethodNotAllowed", methodReason)
+		obHTTPRefusal(t, "POST id", f.do("POST", idPath, valid, nil), 405, "MethodNotAllowed", methodReason)
+		for _, path := range []string{idPath, idPath + "/status.json"} {
+			obHTTPRefusal(t, "GET "+path, f.do("GET", path, nil, nil), 405, "MethodNotAllowed", methodReason)
+		}
+		for _, method := range []string{"GET", "POST"} {
+			for _, bad := range []string{"/oa-XYZ", "/bad"} {
+				path := onboardingPath + bad
+				obHTTPRefusal(t, method+" "+path, f.do(method, path, valid, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
+			}
+			for _, suffix := range []string{"/confirm", "/x"} {
+				path := idPath + suffix
+				obHTTPRefusal(t, method+" "+path, f.do(method, path, valid, nil), 404, "NotFound", "no onboarding action route")
+			}
+			res := f.do(method, onboardingPath+"x", valid, nil)
+			if res.Code != 404 || res.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+				json.Valid(res.Body.Bytes()) || res.Body.String() != "404 page not found\n" {
+				t.Fatalf("%s near-family route: %d %v %q, want mux text 404", method, res.Code, res.Header(), res.Body)
+			}
+		}
+		obHTTPRefusal(t, "GET V4 collection", f.do("GET", operatorPath, nil, nil), 405, "MethodNotAllowed", "use GET for a card/status or POST to request an action")
+		const foreign = "localhost:7644.evil"
+		for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
+			for _, path := range []string{onboardingPath, idPath, idPath + "/status.json", idPath + "/confirm", onboardingPath + "/bad"} {
+				res := f.do(method, path, valid, func(r *http.Request) { r.Host = foreign })
+				obHTTPRefusal(t, method+" foreign Host "+path, res, 421, "MisdirectedRequest", `this daemon does not serve the approval surface at host "localhost:7644.evil"`)
+			}
+		}
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 0 || f.evidence() != before {
+			t.Fatalf("family refusals: %d rows or changed evidence", n)
+		}
+	})
+	t.Run("path", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		valid := obBody(pp, obProfile)
+		escaped := onboardingPath + "%2Foa-" + strings.Repeat("0", 32)
+		for _, path := range []string{"/surface/./onboarding-actions", onboardingPath + "/", onboardingPath + "?x=1", escaped} {
+			res := f.do("POST", path, valid, func(r *http.Request) {
+				if path == escaped && r.URL.Path == r.URL.EscapedPath() {
+					t.Fatalf("escaped path did not reach request: %s", r.URL)
+				}
+			})
+			obHTTPRefusal(t, path, res, 400, "BadRequest", "use the exact onboarding action path")
+			if res.Header().Get("Location") != "" {
+				t.Fatalf("%s redirected: %v", path, res.Header())
+			}
+		}
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 0 {
+			t.Fatalf("path refusals wrote %d rows", n)
+		}
+	})
+	t.Run("body", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		for _, body := range [][]byte{[]byte(`{"kind":`), obBody("profile-activate", obProfile),
+			[]byte(`{"extra":true,` + string(obBody(pp, obProfile))[1:])} {
+			obHTTPRefusal(t, string(body), f.do("POST", onboardingPath, body, nil), 400, "BadRequest", "send kind, operationId and the kind's closed input")
+		}
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 0 || f.evidence() != before {
+			t.Fatalf("body refusals: %d rows or changed evidence", n)
+		}
+	})
+	t.Run("retry", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		body := obBody(pp, obProfile)
+		first := obHTTPStatus(t, f.do("POST", onboardingPath, body, nil))
+		second := obHTTPStatus(t, f.do("POST", onboardingPath, body, nil))
+		if n := countOnboardingRows(t, f.d.credentialsPath); second != first || n != 1 {
+			t.Fatalf("double POST: %+v then %+v, %d rows; want same status and one row", first, second, n)
+		}
+		before := obReadRow(t, f, first.ID)
+		changed := obBody(pp, strings.Replace(obProfile, `"project":"app"`, `"project":"app2"`, 1))
+		obHTTPRefusal(t, "changed input", f.do("POST", onboardingPath, changed, nil), 409, "Conflict", "onboarding action changed or conflicts with existing work")
+		if after := obReadRow(t, f, first.ID); !reflect.DeepEqual(after, before) || countOnboardingRows(t, f.d.credentialsPath) != 1 {
+			t.Fatalf("conflict changed stored row: %+v -> %+v", before, after)
+		}
+
+		f, _ = newOnboardingHTTP(t, pp, pc)
+		f.do("POST", onboardingPath, body, nil) // The client loses the entire reply.
+		db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: f.d.credentialsPath, RawQuery: "mode=ro"}).String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var id string
+		if err := db.QueryRowContext(boundedTestContext(t), "SELECT id FROM onboarding_actions").Scan(&id); err != nil {
+			t.Fatalf("lost reply row: %v", err)
+		}
+		lost := obReadRow(t, f, id)
+		if got := obHTTPStatus(t, f.do("POST", onboardingPath, body, nil)); got != onboardingStatusFor(lost, apT0) || countOnboardingRows(t, f.d.credentialsPath) != 1 {
+			t.Fatalf("lost reply retry: %+v, want the sole stored row %s", got, id)
+		}
+
+		f, _ = newOnboardingHTTP(t, pp, pc)
+		var replies [2]*httptest.ResponseRecorder
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := range replies {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				replies[i] = f.do("POST", onboardingPath, body, nil)
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		a, b := obHTTPStatus(t, replies[0]), obHTTPStatus(t, replies[1])
+		if n := countOnboardingRows(t, f.d.credentialsPath); a != b || n != 1 {
+			t.Fatalf("concurrent POST: %+v and %+v, %d rows; want same status and one row", a, b, n)
+		}
+	})
+	t.Run("queue", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		body := func(n int) []byte {
+			return []byte(fmt.Sprintf(`{"kind":"%s","operationId":"%032x","input":{"checkout":"/rig/src/app","project":"app-%d"}}`, pp, n, n))
+		}
+		ids := map[string]bool{}
+		for n := 1; n <= 16; n++ {
+			got := obHTTPStatus(t, f.do("POST", onboardingPath, body(n), nil))
+			if ids[got.ID] || got.State != "draft" || got.Target != fmt.Sprintf("app-%d.proposed.json", n) {
+				t.Fatalf("queue admission %d: %+v, want distinct draft", n, got)
+			}
+			ids[got.ID] = true
+		}
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 16 {
+			t.Fatalf("queue before refusal: %d rows, want 16", n)
+		}
+		obHTTPRefusal(t, "17th draft", f.do("POST", onboardingPath, body(17), nil), 409, "QueueFull", "sixteen actions are already pending")
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 16 {
+			t.Fatalf("queue after refusal: %d rows, want 16", n)
+		}
+	})
+}
+
+func obHTTPRefusal(t *testing.T, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
+	t.Helper()
+	if got := requireRefusal(t, what, res, status, class); got.Reason != reason {
+		t.Fatalf("%s reason = %q, want %q", what, got.Reason, reason)
+	}
+}
+
+func obHTTPStatus(t *testing.T, res *httptest.ResponseRecorder) onboardingStatus {
+	t.Helper()
+	if res == nil {
+		t.Fatal("POST did not return a response")
+	}
+	var got onboardingStatus
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != 200 ||
+		res.Header().Get("Content-Type") != "application/json" || !verbs.ValidOperatorActionID(got.ID) {
+		t.Fatalf("draft POST: %d %v %s (%v), want 200 JSON with valid id", res.Code, res.Header(), res.Body, err)
+	}
+	return got
+}
+
+func obReadRow(t *testing.T, f *operatorHTTP, id string) store.OnboardingActionRow {
+	t.Helper()
+	ro, err := store.OpenCredentialsReadOnly(f.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	row, err := ro.ReadOnboardingAction(boundedTestContext(t), id, apT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
 }

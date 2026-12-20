@@ -191,9 +191,21 @@ func (d *Daemon) handleOnboardingRoutes(w http.ResponseWriter, r *http.Request, 
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "use the exact onboarding action path")
 		return
 	}
-	if r.URL.Path == onboardingPath && r.Method == http.MethodPost {
-		d.handleOnboardingRequest(w, r, origins)
-		return
+	if r.URL.Path == onboardingPath {
+		if r.Method == http.MethodPost {
+			d.handleOnboardingRequest(w, r, origins)
+			return
+		}
+	} else {
+		id, suffix, hasSuffix := strings.Cut(strings.TrimPrefix(r.URL.Path, onboardingPath+"/"), "/")
+		switch {
+		case !verbs.ValidOperatorActionID(id):
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
+			return
+		case hasSuffix && suffix != "status.json":
+			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "no onboarding action route")
+			return
+		}
 	}
 	writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use POST to request an onboarding draft")
 }
