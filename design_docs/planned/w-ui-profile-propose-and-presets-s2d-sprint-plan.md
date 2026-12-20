@@ -703,3 +703,56 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(a)** S2d3 does not add `onboardingPath`; it reuses the const. The runner's route check (runner edit 5) counts exactly one production line, the const.
 - **(b)** The BadRequest reason becomes "invalid onboarding draft" (the sketch's wording: a draft has not been reviewed), and the `errors` child pins each class's exact reason text.
 - **(c)** Re-estimate S2d3 at 1.74× tests before routing. E1(a)'s stress figure (≈ 262) already exceeds the 250 cap, so the pre-declared S2d3a/S2d3b split is the expected route.
+
+## S2d3a result, judge r1 and amendment E5 (controller, iteration 573)
+
+**Re-estimate.** Per E4(c), S2d3 was re-estimated at 1.74× tests before routing. The whole of it is over the 250 cap, so the pre-declared split routed. S2d3a (wrapper, dispatch, decode, `off`, E4(a)–(b)) was ≈ 160 and ran whole.
+
+**Base.** `96656126`: the S2d2b merge `95affad7`, the iteration-572 record and #1118, which touched `host/surfacepage/app/app.css` only. All three S2d3a files are byte-identical at `cc160f08` and `96656126`, and `host/daemon/daemon.go` is byte-identical at `fdf35317` and `96656126`, so the executor fence's numstat line against `fdf35317` is exact.
+
+**Delivered in one run.** Anthropic `claude-sonnet-5-5` ran through the claude CLI lane recipe; codex was over its daily ration, so the resolver gave `recipe claude:claude-sonnet-5-5`. The probe was rc 0; the run took 200 s, under its 2,700 s cap. Commit `452128b5` changes **139** own lines (+125 −14). S2d stands at **560 of 1,000**.
+- **`daemon.go` +4/−1:**
+  - the field `onboardingDirs onboardingDestinations`, after `approveNow`, with a one-line comment; `New` never sets it;
+  - the chain `d.surfaceFontPaths(d.onboardingRoutes(d.operatorRoutes(mux)))`.
+- **`surface_onboarding_actions.go` +49 −1:**
+  - `onboardingDestinations`;
+  - `onboardingRoutes`, a line-for-line sibling of `operatorRoutes`;
+  - `handleOnboardingRoutes`, POST branch only: an unclean path gets 400 "use the exact onboarding action path", an exact-path POST is dispatched, and anything else gets 405 "use POST to request an onboarding draft";
+  - `handleOnboardingRequest`: `readOperatorPOST`, then the decode (400 "send kind, operationId and the kind's closed input"), then the off switch (503 `OnboardingDisabled` "onboarding actions are not enabled on this service"), then E5(a)'s interim arm;
+  - E4(b): the `ErrOperatorInput` reason is "invalid onboarding draft".
+- **Tests +72 −12:**
+  - E4(b): the `errors` child pins every class's exact reason;
+  - new child `off`, on `newOperatorHTTP` (the rig `New` builds, served by `Handler()` through `httptest.NewServer`). It checks that `onboardingDirs` is nil, that both kinds get 503 `OnboardingDisabled` with the exact reason, that with only `profile-propose` enabled `preset-create` is still 503 and `profile-propose` reaches the 501 arm, and that two decode failures while off are 400. The credentials file's sha256 and size, the `onboarding_actions` row count (0, read through a `mode=ro` connection) and `f.evidence()` are unchanged.
+
+**Runner** `world-iter573/run-scratch/outside-s2.sh` (1,040 lines; `BASE_SHA` re-pinned to `96656126`):
+- `named-s2d3a` is `named-s2d2b` plus `TestOnboardingRequest/off`;
+- new leg `daemon-hunk` (runner edit 2): `daemon.go` is exactly +4/−1 against the base. Its negative control, the candidate plus one blank line, reads `5	1`;
+- `no-onboarding-caller` gains runner edit 5's two new checks, each with an injected scan-only control:
+  - the route literal appears in production Go only as the const line;
+  - nothing in production assigns `onboardingDirs` (`onboardingDirs\s*=[^=]` or `onboardingDirs:`), while test files hold ≥ 1 assignment (the positive control).
+- Runner edit 6 (`build-pair`) and the `RequestOnboardingDraft` allowance in edit 5 are due with S2d3b, the first checkpoint that calls the API.
+- **Base negative control** on `base-1` at `96656126`:
+  - `named-s2d3a-daemon` gave rc 3, naming exactly `TestOnboardingRequest/off`;
+  - `daemon-hunk` gave rc 1 (`[]`);
+  - `no-onboarding-caller` gave rc 3, on the test-assignment positive control alone: 0 test assignments, and the literal and production-assignment checks passed;
+  - the predecessor `named-s2d2b` stayed green.
+- **Controller fence** at `452128b5`, outside any sandbox: all 15 lines of S2d3's `executor_fence` rc 0, with the 14 S2d3a families (S2d3's required families without `draft`). On the base only `onboarding_gate TestOnboardingRequest` and the numstat line were red.
+- **Commit fence** (`named-s2d3a` + `daemon-hunk` + `v4-daemon` + Gc + U): all **43** leg `.rc` files are 0. They include `named-s2d3a-daemon` (9 PASS), `v4-daemon` (68), `race` (478), whole `daemon` and `cmdworldd`, `verifygate`, and `all` (52 packages ok, 0 FAIL). `older-reader`'s one `--- FAIL` line is its designed negative arm ("all arms as expected").
+
+**Executor mutants** (its claims; checked below): P1, P2, P3, P7, R1, R2 and O1–O4 were built and killed on their named child. X1–X4 (family prefix, unclean-path arm, 405 status, `path.Clean` family check) survived, all owned by S2d4.
+
+**Judge r1.** `pi:openrouter/minimax/minimax-m3` ran in slot `judge-1` at `452128b5`, chosen by the resolver as `reroute … generator-equals-judge`. The lane verdict was `ok` after 379 s with 148 tool executions. It scored **PASS 97, 0 blocking**: fidelity 25, gates 19, mutation 23, scope 15, safety 15.
+- pi's sandbox denies `bind()`, so the judge ran `off` and `TestOperatorAdmissionHTTP` in its `.judge/m1` copy through a patched local transport: 8/8 and 9/9 PASS, and race ×10 PASS.
+- It ran 21 mutants (raw log `.judge/m1/mut1.out`: 21 `build: OK`, 16 killed, 5 survived, 0 compile errors, matching its summary):
+  - P1, P3, P7, the seven E4(b) reason pins and its own O1–O5 and O8 were killed;
+  - O6 (chain order) survived and is equivalent;
+  - O7 (`path.Clean` family check), O10 (405 status) and O11 (unclean-path status) survived and are owned by S2d4;
+  - O9 (body cap) survived and is owned by S2d5.
+- **Controller reproduction on the real `httptest` server**, in a fresh extract of `452128b5`, with each file restored by sha256 and a green final control: P2 was killed at `:237` ("New set onboardingDirs = map[profile-propose:{0 0}]"); P3 at `:273` ("404 404 page not found"); O5 (the off arm returns without writing) at `:273` ("200 , want 503").
+
+**Amendment E5** (binding on S2d3b and later):
+- **(a) Interim arm.** In S2d3a an enabled kind gets `501 NotWired` "onboarding drafts are not written yet". This was a controller decision for the split; it is unreachable in production because `New` leaves the map nil. S2d3b deletes the arm and moves the `off` child's enabled-`profile-propose` assertion (`:278`) into `draft`. P1 then dies there on the store write.
+- **(b) S2d3b scope.** Decision 7 steps 4–10, `newOnboardingHTTP`, the `draft` child, and P4–P6. Runner edit 5's first half applies: exactly one `wr.RequestOnboardingDraft(`, in this file. So does runner edit 6: `build-pair` renames the due API in this file too. Re-estimate at 1.74× before routing.
+- **(c) Runner positive control.** The test-assignment positive control also matches the `off` child's diagnostic string at `:237` ("New set onboardingDirs = %v"). S2d3b tightens it to statement-shaped assignments, so a string can never satisfy it.
+- **(d) Survivors are carried by name.** S2d4's directive names the family prefix, the `path.Clean` family check, the unclean-path arm and the 405 status as its mutants. S2d5's directive names the body cap. O6 (chain order) is equivalent, because the two wrappers own disjoint families.
+- **(e) Judge note corrected.** The judge's NB4 said P2 could not be measured as a one-line mutant, because `daemon.go` does not import `approval`. The string-keyed literal `onboardingDestinations{"profile-propose": {}}` needs no import: the executor ran it, and the controller reproduced the kill at `:237`.
