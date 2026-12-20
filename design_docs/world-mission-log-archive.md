@@ -44275,3 +44275,87 @@ No production file changed. Next is S2c, which needs a planner run.
 - **Byte-identity reuse saved a full U base run.** `git diff --quiet <tip> <base> -- . ':!design_docs'` is a cheap, exact test for whether a previous fence still describes the base.
 
 **Next:** row 269 **S2c2** executor (`TestOnboardingConsumption`: verify and consume on tx, `onboarding_proof.go` +61 and `onboarding_proof_test.go` +144, 205 planned; codex `gpt-6.2-sol`). Before it routes, add the `named-s2c2` leg to `world-iter554/run-scratch/outside-s2.sh` (clone `named-s2c1`, add `TestOnboardingConsumption` and its children from the JSON `required_families`). Extend `no-onboarding-caller` to allow exactly one call each to `decodeOnboardingFreeze` and `matchOnboardingFreeze` in `onboarding_proof.go`, per the plan's runner-edit bullet. Run a base negative control, and apply E2(a) in the directive. Keep-markers: `world-iter552` (old runner), `world-iter553` (plan trials, judge reports) and `world-iter554` (current runner, S2c1 evidence).
+
+## 555 — 2026-12-18 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2c · S2c2 LANDED (PR #1078): verify and consume on tx, 250 of 250 (S2c 452 of 1,150); executor codex `gpt-6.2-sol`; judge Agent `sonnet` r1 PASS 90, 0 blocking, its one survivor refuted; `named-s2c2` runner leg; amendment E3 moves S2c6 to S2c′ [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a S2c has its second checkpoint. `verifyOnboarding` runs the bound confirmation law against the enrollment read on the caller's transaction. `consumeOnboarding` rechecks the frozen file and the exact assertion, then marks the approver used and advances the counter once on that same transaction.
+
+**Pick.** Row 269 S2c2 executor. It was 554's **Next**, P1 in Mark's holiday reorder (#1040), and first in the 2026-12-15 directive order.
+
+- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --check`: valid, 134 rows).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`). 0 are new.
+  - Step 6a: rc 0, 0 crash notices and 0 transcript notices since the watermark (single-watermark DEGRADED read, as at 543–554).
+  - Inbox: `--inbox mission-world` unread printed "No messages found".
+  - Skill: the resolved symlink equals origin on SKILL.md and all 13 resource files (per-file `cmp`).
+  - Not a rotation week (#1002, week of 2026-12-14).
+- **Gate 1:** local dev `84990836` was 5 behind origin/dev `45860e76` (554's record merge #1077), so state was read from origin. Open PRs from the account: #1028 and #1027 (attended website branches), neither touching `host/` or the plan.
+  - Dev CI on `45860e76` was pending at Gate 1. It finished with the race job red: `host/daemon` `TestDaemonBindsExecLongAndShutsItDown/shutdown` (`workspace_exec_long_test.go:68`, "Status:abandoned"). That is row 145's recorded flake, the same one 554's dev attempt 2 hit. `45860e76` changes only `design_docs/`, and its code equals `3a739164`, so it cannot be the cause. Re-running the failed job made attempt 2 4/4 green (run 50248158388).
+- **Orphan traces:** none. No `world-iter555` state existed before this fire, and no branch or PR named S2c2 for row 269 (`git log origin/dev --grep S2c2` shows only row 273's unrelated S2c2).
+- **Re-measure before routing:**
+  - Every non-`design_docs/` path at `45860e76` equals S2c1's fenced commit `3a739164` (`git diff --quiet … -- . ':!design_docs'` rc 0; full-tree control rc 1). So 554's commit fence there (30 legs rc 0) is the base reading for Gc.
+  - The plan's S2c2 HEAD cites (passkey_assert.go:79/82/92/98/101/105, signed.go:85/88, onboarding_signed.go:109, onboarding_freeze.go:20/33/39, approvers.go:245, passkeys.go:216/225, operator_cas.go:85–103) all hold at `45860e76`.
+
+**Routing evidence:**
+- **Bases.**
+  - Gate 1 base `45860e765786d9487219500f35b7c233f9b6b217`@2026-12-18T07:29:39Z. Gate 3 snap equal (`45860e76`@2026-12-18T07:31:56Z). Exec slot `exec-1` on branch `sprint/world-iter555-row269-s2c2` and base slot `base-1` both at it.
+  - Gate 3b targets: PR head `2501980d09593de8cd50c15088d0c39f56a48b1f`, then merge `88998bd36e2a2a53c66bd6baf02f11b966244df0`.
+  - Gate 4 base=88998bd36e2a2a53c66bd6baf02f11b966244df0@2026-12-18T08:20:18Z.
+- **Resolver (driver env):**
+  - executor: `resolve-role-spawn.sh executor` → `recipe codex:gpt-6.2-sol declared:provider-pin`;
+  - evaluator: `agent-tool sonnet declared:alias-pin`.
+  - `MISSION_OVER_RATION` is empty. No designer or planner was due (the S2c plan landed at 553).
+- **Executor:** codex `gpt-6.2-sol` through `mission_scoped_run.sh codex-role`, `--sandbox workspace-write`, `--add-dir` GOCACHE, GOMODCACHE and the exec-scratch, stdin closed, directive asserted ≥200 B (`exec-scratch/directive-run1.md`, 18,260 B), cap 1,800 s. Probe rc 0 (`ok`). Run: rc 0, 788 s, `STATUS: DONE`.
+- **Evaluator:** the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground), prompt starting `MISSION-ROLE: evaluator`, directive in `judge-scratch/directive-r1.md`. Slot `judge-1` detached at `3d84fa06`. 395 s, 15 tool uses.
+- **Token use:** controller `claude-opus-5-5` (tok: not reported) · executor `codex:gpt-6.2-sol` (141,103 tok) · evaluator Agent `sonnet` (67,816 tok).
+- **Metered:** $0 of the $5 budget.
+- **Operator's standing request met.** The executor resolved to a codex pin and ran through the codex recipe, as the routing table says. The Agent tool is not a valid path for that role. The evaluator resolved to `agent-tool sonnet` and was spawned with the Agent tool. OpenAI generated and Anthropic `claude-sonnet-5-5` judged, in a fresh context and its own worktree. No role failed to spawn.
+
+**What landed (PR #1078; commits `3d84fa06` code, `2501980d` plan note; merge `88998bd36e2a2a53c66bd6baf02f11b966244df0`):**
+- **`host/store/onboarding_proof.go` (+69):**
+  - A private bundle `onboardingVerification`: signed proof, enrollment, the assertion's SHA-256 and the verifying `*sql.Tx`.
+  - `verifyOnboarding(ctx, tx, row, raw, now)`: strict-decodes the stored envelope, reads the enrollment with `onboardingApprover` on the tx, and runs `approval.ConfirmOnboardingAction` with `BytesDigest` from the stored bytes, the row's digest, challenge and `now`.
+  - `consumeOnboarding(ctx, tx, proof, row, raw, now)`: refuses a bundle from another tx, rechecks the file (`decodeOnboardingFreeze`, then `matchOnboardingFreeze(…, false)`, one call each), compares the assertion hash, requires `PasskeyUse` ok and a positive count before `Binds`, checks credential equality, then `useApprover` and `usePasskey`. It returns only `ApprovedBy()`.
+  - No export, no production caller, no DML of its own.
+- **`host/store/onboarding_proof_test.go` (+181):** `TestOnboardingConsumption` with the plan's 24 children (decode through advance). Every no-write claim is witnessed by `total_changes()` on the same connection (E2(a)). The `advance` control reads count 2 and `last_used_at` 1010 on tx, and the rollback restores 1 and NULL.
+- **Plan:** "S2c2 result, judge r1 and amendment E3" and JSON `.controller_amendments[]` E3.
+- **Size:** **250 of 250** (plan 205: production 8 over, tests 37 over). S2c now stands at 452 of 1,150.
+- **Executor evidence (claims, then checked):** it reported 33 of 33 mutants killed on their named children: the 26 table edits, four context-root probes (Background and WithoutCancel at each stage's entry), `executions++` (`:144`, 0 of 200) and two of its own (a DML write injected into each stage). All 31 executor-fence roots passed, and count=20 plus race count=3 were stable.
+
+**Runner:**
+- `world-iter555/run-scratch/outside-s2.sh` (sha256 `633fc472…`) is 554's runner re-pinned to `45860e76`, with `S` set to the iter555 scratch.
+- It adds a `named-s2c2` leg: the `named-s2c1` set plus `TestOnboardingConsumption` and its 24 children. `race` names `TestOnboardingConsumption`.
+- `no-onboarding-caller` now allows at most one call each to `decodeOnboardingFreeze` and `matchOnboardingFreeze`, and at most one `approval.ConfirmOnboardingAction` call, all in `onboarding_proof.go`. Two injected scan-only copies (a duplicated call, and the calls moved into `surface_operator.go`) each register.
+- **Base negative control** (`base-1` at `45860e76`): `named-s2c2-store` rc 3, with exactly the 25 S2c2 names missing. `named-s2c1` (352 store passes) and `no-onboarding-caller` (counts 0) passed on the same tree.
+- **Commit fence** at `3d84fa06` (`legs1`): Gc plus `verify_ail`, `broker-guard` and `build`. All 26 leg lines were rc 0. `named-s2c2-store` had 377 passes, race 354 and broker-guard 41. `no-onboarding-caller` read 1, 1 and 1. The sketch count was 186 of 186.
+
+**Judge r1 (Agent `sonnet`): PASS 90, 0 blocking, 4 non-blocking** (fidelity 22, gates 20, mutation 22, size 12, safety 14).
+- It re-ran 25 plan-named kills, taking the edit text from the plan, each on its own child.
+- Of its own 11 production mutants, 10 were killed. These included the counter advanced with the enrolled count, the signed count + 1, `useApprover(now+1)`, returning `ap.Name`, swapping `useApprover` and `usePasskey`, extra DML at four points, and a wrong hash.
+- **N1 (refuted):** it reported that `matchOnboardingFreeze(a, row, false)` → `true` survives.
+- **N2:** the order of the `!ok`/count checks against `Binds` is unobservable, because `Binds` on an unsigned proof also returns `ErrNotVerified`. Both checks have their own kills.
+- **N3:** a substituted bundle with a nil `ap.Passkey` would panic. Production cannot reach it.
+- **N4:** in `counter`, one approver write precedes the counter refusal. That matches the plan's order, and the child witnesses it (delta 1 plus an in-tx reread).
+- **Controller reproduction** (fresh copy of `3d84fa06`, `ctl-scratch/repro_n1`): control rc 0. The `stale` `true` mutant gave rc 1 with 9 FAIL lines: 8 children were refused "(conflict)", including `advance` (`onboarding_proof_test.go:321`) and `binds` (`:318`). N1 does not reproduce. The judge's harness most likely did not apply the edit, because it reports needing a unique match and refused other duplicated texts.
+- **Disposition — amendment E3:**
+  - (a) S2c has 698 left against 706 planned for S2c3–S2c6, after +8 and +45 overruns. The plan's rule is to re-split whole rows before exceeding a cap, so S2c6 (claim and confirmed expiry, 211) moves whole to the head of S2c′.
+  - S2c now exits at S2c5 with Gc + U: 947 of 1,150. S2c′ is 779 of 1,000.
+  - (b) S2c3 routes against 698. N2–N4 need no change; S2c4's public path must take the bundle only from `verifyOnboarding` on the same tx, as Plan decision 2 already requires.
+
+**Gate 3b:** PR #1078 CI was 4/4 green at attempt 1 (run 50252426606, head `2501980d`). MERGEABLE/CLEAN; closing-keyword scan 0 (control 1). Merged with `--match-head-commit` → `88998bd36e2a2a53c66bd6baf02f11b966244df0`; the merge tree equals the PR head tree. Dev CI on the merge (run 50255802411) was 3/4 at attempt 1: the race job failed `host/surfacefollow` `TestBackoff` (`scheduler_test.go:128`, "timed out waiting for test synchronization"), while `host/store` passed. That is the recorded flake from iterations 386, 392 and 473, in a package this sprint does not touch. Re-running the failed job made attempt 2 4/4 green. Ruled out: `TestBackoff` as sprint-caused, because the diff touches only `host/store/onboarding_proof*.go` and planning docs, and the two new functions (`verifyOnboarding`, `consumeOnboarding`) have no non-test callers. `host/surfacefollow` does depend on `host/store` transitively (checked with `go list -deps`), but no production path can reach the new code. (An earlier draft of this line said it did not import the store; the dependency check corrected it.)
+
+**Ruled out:**
+- That the judge's N1 survivor was real. The controller's fresh copy killed it on 8 children. A judge's survivor is a claim until reproduced, in both directions.
+- That the dev race red on `45860e76` came from S2c1 or this iteration. The merge changes only `design_docs/`, its code equals `3a739164` (whose PR and dev runs both passed `host/daemon` at least once), and the failing test is row 145's recorded `shutdown` flake.
+- That U had to be re-run on the base. The base's code is byte-identical to S2c1's fenced commit, and CI runs `go test ./...` on both the PR and the merge.
+- That S2c2 had to be split at 225. All 24 children were in place, and the run landed at the 250 cap with no witness trimmed, so the stop point did not apply (it binds only while witnesses remain).
+
+**Retro:**
+- **A judge's survivor can be an instrument failure.** The judge's mutation helper needs a unique text match, and the `stale` mutant reported "survived" without being applied. Reproducing it took one copy and one test run. Reproduce survivors before writing them into a plan, exactly as for kills.
+- **The test-line factor is still above 1.** S2c1 tests ran 160 against 147 and S2c2 181 against 144, and both production sides ended within ±8. The S2c sub-sprint lost its 45-line variance in two runs, which is what E3 corrects. The S2c3+ budgets keep the 1.5× test factor, but the exit is now re-split before the cap is at risk.
+- **The runner's private-helper allowance is now count-based.** Allowing "at most one" call per name in one file, with a duplicated-call control, kept the rule exact without a second file list.
+- **Dev race on a docs-only record merge.** Row 145's `shutdown` flake hit 554's record merge, a commit with no code change. With 554's three-attempt dev run (rows 266 and 145 plus a new `v4-store` deadline), that is two consecutive merges whose dev race job needed a re-run for flakes in `host/daemon` or `cmd/ailang-worldd`. This is the evidence for Mark's ranking ask on rows 145, 259 and 266.
+
+**Next:** row 269 **S2c3** executor (private confirmation writer: `TestOnboardingConfirmationCAS` and `/sites` 4, 130 planned; codex `gpt-6.2-sol`), against S2c's 698 per E3(b). Before it routes, add the `named-s2c3` leg to `world-iter555/run-scratch/outside-s2.sh` (clone `named-s2c2`, add `TestOnboardingConfirmationCAS` and its children from the JSON `required_families`), and expect `checkOnboardingWriters` to go from three to four. Run a base negative control, and apply E2(a) in the directive. Keep-markers: `world-iter554` (S2c1 evidence) and `world-iter555` (current runner, S2c2 evidence).
