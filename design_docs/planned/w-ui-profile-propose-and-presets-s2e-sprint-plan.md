@@ -649,3 +649,70 @@ The judge was Agent `sonnet` in its own slot (`judge-1`) at the plan commit `847
 - **(b) The directory walk is load-bearing.** It is the only detector of a destination-directory write (O15). Later checkpoints keep it in every evidence comparison around a refusal or retry.
 - **(c) Raw review and file in the card secret list are inert** (they are escaped on the page). They may stay; they are not counted as a witness.
 - **(d) Kill coordinates.** The plan's lines were estimates. Measured on the real server: `confirmFixture` `:920` (its `newFrozenOnboarding` call; the helper's own checks report there through `t.Helper`), `:929` (judge accepts), `:933` (signer, id, count); `confirmReview` `:942` (its fixture call), `:949` (status JSON), `:952` (evidence after the status GET), `:965` (card fragments), `:972` (proof material), `:976` (evidence after the card GET).
+
+## S2e3a result, judge r1 and amendment E4 (controller, iteration 582)
+
+**Re-estimate and declared split.** S2e3 was planned at 197 raw lines. At the measured S2e ratios that came to about 232, over the 225 per-run ceiling. So the controller ran the milestone's `pre_declared_split` half a, **S2e3a**: the confirm route with `confirmOff` and `confirmOK`. `confirmFlow` and mutants P5, P6 and P8 move to **S2e3b**. S2e3a landed at **225** (production +137/−9, test +72/−7). That is the per-run ceiling exactly, under the 250 hard cap, and S2e now stands at **576 of 950**.
+
+**Base.** `6db17ff0`: S2e2's record plus two attended non-mission merges. `debe57a3` (#1142, Row 297 W3-4 assistant workbench) adds two lines to `host/daemon/daemon.go`: the `assistantRunner` field and the `POST /surface/apps/assistant/run` route. `6db17ff0` (#1145) is the ui-polish episode.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe (resolver `recipe codex:gpt-6.2-sol declared:provider-pin`, probe rc 0). The run ended rc 0 after 788 s and 143,509 tokens with `STATUS: DONE`, verified on a copy carrying `rig.patch` (PATCHED-RIG). The controller committed `7e0e6b98`, which changes exactly the two planned files.
+- **Route.** The exact `confirm` suffix arm sits after the bad-ID arm and before the unknown-suffix arm. POST enters `handleOnboardingConfirm`; any other method gets 405 "use POST to confirm an onboarding action". The generic 405 text is kept elsewhere.
+- **Handler (decisions 1–5, V4 pattern).** The handler runs these steps in order:
+  1. Reads the body with `readOperatorPOST` at `MaxApproveBodyBytes` and decodes it with `decodeOnboardingConfirm`. Outer whitespace is accepted (E2(a)).
+  2. Answers 503 OnboardingDisabled when `len(d.onboardingDirs)==0`, before `humanMu`, any lookup and any writer.
+  3. Takes `humanMu` and `context.WithTimeout(r.Context(), d.commitBudget)`, then `ReadOnboardingAction`.
+  4. Binds the stored kind to an enabled directory: a missing directory is 503, a `Dev`/`Ino` mismatch is 409.
+  5. Runs the first-use state, expiry, envelope, digest, artifact and store binding checks, then `JudgeOnboardingAction` on first use (`JudgeStepStore` via `onboardingError`, any other failure a 422).
+  6. Opens the writer with `openConfirmationWriter`, re-samples `now`, and calls `ConfirmOnboarding` with the CAS from the read row.
+  7. Maps errors per decision 5. On success it answers 200 with `onboardingStatusFor` of the RETURNED row.
+
+  Nothing assigns `onboardingDirs` in production.
+- **E1(c):** `onboardingCardFor` is the one card builder, used by both the GET and `cardReason`. **E3(a)** is applied: the fixture compares the stored challenge with `bytes.Equal`.
+- **Tests.**
+  - `family`: adds bad ID + `/confirm` and bad ID + `/x` (400), GET confirm 405 with its text, and POST confirm with the old draft body (400). The `/x` 404 is kept.
+  - `confirmOff`: the nil map answers 503 on a valid unknown ID while a `store.OpenCredentials` writer is held. A frozen preset with the map nil, or with only profile enabled, answers 503. `Ino`+1 and `Dev`+1 each answer 409. Evidence, including the directory walk, is unchanged.
+  - `confirmOK`: a whitespace-wrapped proof body gets 200 with an exact literal projection and the confirmed state. `sign_count` goes 1 → 2, the clock reads exactly `apT0+2`, the store hash changes and other evidence is unchanged.
+- **Executor mutants (PATCHED-RIG):** P1, P2, P3, P3d, P4, P7, P9 and P10, four of its own (O1–O4) and four census controls (C1–C4). All 16 were killed, with no compile errors.
+
+**Runner.** `world-iter582/run-scratch/outside-s2.sh` was copied from `world-iter581` and edited by `edit582.py` (diff `runner-582.diff`).
+- **Base and names.** `BASE_SHA` → `6db17ff0`. `named-s2e3a` = `named-s2e2` + `confirmOff confirmOK`, and `named-s2e3b` adds `confirmFlow`.
+- **race.** Now also runs the daemon leg (`-race -count=10`, root plus each child in `RACE_DAEMON_CHILDREN`, 10 passes each, no DATA RACE).
+- **build-pair.** Overlays the daemon file. It wants two reads, one confirm and one judge call, all exported `ZzProbe` renames, and zero `RecheckOnboardingAction` references in the daemon.
+- **no-onboarding-caller.** Allows exactly one `wr.ConfirmOnboarding` and one `authority.JudgeOnboardingAction`, both inside `handleOnboardingConfirm`, plus two reads. Its in-place duplicate controls must red.
+- **Other legs.** The `no-mint-judge` control moved to `surface_approve.go`. `daemon-hunk` was re-anchored over `debe57a3`'s two lines: the reference is the 2/0 delta and the candidate 4/1.
+
+**Base negative controls** at `6db17ff0`:
+- `named-s2e3a` rc 3 names exactly `confirmOff` and `confirmOK` (REQUEST-FAMILIES 33).
+- `no-onboarding-caller` rc 3 (read 1/2, confirm 0/1, judge 0/1) and `build-pair` rc 3.
+- `race` rc 3 (confirmOff/confirmOK have 0 passes).
+- `no-mint-judge` and `daemon-hunk` are green.
+
+**Synthetic positive control.** A full synthetic handler greens `no-onboarding-caller` and `build-pair`. Single-call variants each red only their own count. That control caught two instrument bugs in the edited runner before any candidate ran, and both were fixed:
+- The duplicated-read probe appended both read lines; it now uses `grep -m1`.
+- An in-place duplicate on the closing-brace line fell outside the range count; it is now counted explicitly.
+
+**Controller fences (outside any sandbox, at `7e0e6b98`).** Executor fence: 14 of 14 lines rc 0. Commit fence (`named-s2e3a` + Gc + U): 41 of 42 leg `.rc` files 0 on the first pass, including `named-s2e3a-daemon` (REQUEST-FAMILIES 33), whole `daemon` (423 s) and `cmdworldd` (417 s), `race` (478 passes), `build-pair`, `no-onboarding-caller` and `daemon-hunk`. The `all` leg (543 s) failed on three tests in packages the diff does not touch, each a load-timing signature: `TestCLIRealSubprocessEpisode` (cmd/ailang-worldd, daemon announcement timed out; the standalone `cmdworldd` leg was green), `TestExecProbeNet6ForeignDialIsRetriedNotRefused/raw-twice-proxy` (host/broker, foreign accepts in every window, inconclusive after 3) and `TestAilangRunCapsOnTheToolBinary` (host/broker, the 8 s worker timeout). Re-run alone on the candidate tree, all three pass (1.1 s, 6.4 s, 2.5 s; logs `world-iter582/ctl-scratch/rerun/`). CI's full host build+test job on `7e0e6b98` was also green..
+
+**Judge r1 (Agent `sonnet`, slot `judge-1` at `7e0e6b98`, real `httptest` server): PASS 95, 0 blocking** (fidelity 23, gates 20, mutation 24, scope 15, safety 13).
+- **Gates and kills.** Every gate was re-run, and `TestOnboardingRequest` showed 34 passes (root + 33 children). P1–P10 were killed at the executor's lines:
+  - `confirmOff` `:997`/`:1015`, with P3/P3d's mutants proven to confirm the row.
+  - `confirmOK` `:1032`; P9/P10 via the store's `requireDeadline`.
+  - The E2(a) whitespace pin is real: refusing outer whitespace reds `confirmOK` at `:1032`.
+  - Moving the guard after the writer gives 503 Busy, so the held writer is real (`:997`).
+  - Other own kills: projection from the pre-read row, `now` not re-sampled or −1 (`:1034`), the card helper bypassed or dropping the review (`card` `:742`/`:765`, `confirmReview` `:968`), and E3(a) reverted under a store freezing a flipped challenge (`confirmFixture` `:923`).
+  - Route ordering and 405 text: `family` `:396`/`:398`.
+  - Census controls: `/v1/zz-probe` → `route_table_test.go:53`, unwrapped requests.json → `surface_approve_test.go:33`, unwrapped confirm → `surface_confirm_read_test.go:86`, `os/exec` → `registry_publish_test.go:1245`, exported unbound store function → `lawratchet_test.go:50`, `Background`/`WithoutCancel` → `TestProductionContextRoots`, direct `OpenCredentials` → `TestDaemonCredentialWriterSites :169`.
+- **Survivors**, each with a probe:
+  - **O1a**: the disabled check moved after `humanMu.Lock`. An off confirm answers 503 normally but blocks while `humanMu` is held.
+  - **S4**: `humanMu` removed. Owned by R8/`confirmDouble` (S2e6).
+  - **S6**: `commitBudget` → `time.Hour`. The magnitude can't be observed without a hook; deadline presence is pinned by P9, P10 and S7.
+  - **S1, S2, S2b, S3 and S5**: digest, 422 mapping, judge error, first-use expiry and artifact tag. Owned by S2e5 (J8, J10, J6/J16, J14).
+
+**Controller reproduction** (fresh extract of `7e0e6b98`, real server, `world-iter582/ctl-scratch/o1a`). O1a applied leaves `family`, `off`, `confirmOff` and `confirmOK` all green (rc 0). G18 and G19 in S2e4 move the check EARLIER, before `readOperatorPOST`. No planned mutant moves it LATER, past `humanMu`, so O1a has no owner.
+
+**Amendment E4** (binding on S2e3b–S2e8):
+- **(a) Pin "off before `humanMu`".** S2e4's `confirmOrder` adds mutant **G24**: move the `len(d.onboardingDirs)==0` check after `d.humanMu.Lock()`. The kill is an off confirm sent while the test holds `d.humanMu`, which must answer 503 OnboardingDisabled without blocking. Bound the request (for example a 2 s client timeout) and release the lock afterwards. This is the probe the judge ran.
+- **(b) The commit budget's magnitude is not a witness target.** Deadline presence is pinned (P9, P10, S7). Swapping in a different finite budget survives by design unless a later checkpoint adds a budget hook; no checkpoint is required to.
+- **(c) S2e3b** owns `confirmFlow` with P5, P6 and P8 and builds on S2e3a's handler unchanged. Runner `named-s2e3b` = `named-s2e3a` + `confirmFlow`, and `RACE_DAEMON_CHILDREN` adds `confirmFlow`.
+- **(d) Kill coordinates** (real server, `7e0e6b98`): `family` `:396` (bad ID before confirm) and `:398` (GET confirm 405 text); `confirmOff` `:997` (nil map, writer held) and `:1015` (preset rows); `confirmOK` `:1032` (status and body) and `:1034` (projection); `confirmFixture` `:923` (challenge bytes).
