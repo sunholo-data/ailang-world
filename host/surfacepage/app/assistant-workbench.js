@@ -13,6 +13,14 @@
 
   const MAX_HISTORY_TURNS = 10;
   const MAX_PROMPT_LEN = 4000;
+  const ENGINE_STORAGE_KEY = 'world.assistant.engine';
+  const ENGINE_OPTIONS = [
+    { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
+    { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
+    { value: 'claude', label: 'Claude (read-only)' },
+    { value: 'instant', label: 'Fast (No LLM, <20ms)' },
+  ];
+  const VALID_ENGINES = new Set(ENGINE_OPTIONS.map(o => o.value));
 
   const QUICK_PROMPTS = [
     { id: 'status', label: 'Status & warnings', prompt: 'Give me a live status summary and any warnings across World.' },
@@ -163,8 +171,28 @@
   function initAssistantWorkbench(doc, win) {
     if (!doc || !win) return null;
 
+    const readStoredEngine = () => {
+      try {
+        const stored = win.localStorage && typeof win.localStorage.getItem === 'function'
+          ? String(win.localStorage.getItem(ENGINE_STORAGE_KEY) || '').trim().toLowerCase()
+          : '';
+        return VALID_ENGINES.has(stored) ? stored : 'auto';
+      } catch (_) {
+        return 'auto';
+      }
+    };
+
+    const writeStoredEngine = (engine) => {
+      try {
+        if (win.localStorage && typeof win.localStorage.setItem === 'function') {
+          win.localStorage.setItem(ENGINE_STORAGE_KEY, engine);
+        }
+      } catch (_) {}
+    };
+
     const state = {
-      engine: 'auto',
+      engine: readStoredEngine(),
+      dedicated: false,
       running: false,
       listening: false,
       error: '',
@@ -245,10 +273,19 @@
     );
 
     const headerActions = el('div', 'asw-header-actions');
+    const backAppsBtn = el('button', 'asw-back-btn', '← All Apps');
+    backAppsBtn.type = 'button';
+    backAppsBtn.id = 'asw-back-apps';
+    backAppsBtn.hidden = true;
+
+    const fullscreenBtn = el('button', 'asw-fullscreen-btn', 'Open full-screen chat ↗');
+    fullscreenBtn.type = 'button';
+    fullscreenBtn.id = 'asw-open-fullscreen';
+
     const refreshBtn = el('button', 'asw-refresh-btn', 'Refresh state');
     refreshBtn.type = 'button';
     refreshBtn.id = 'asw-refresh-health';
-    headerActions.append(refreshBtn);
+    headerActions.append(backAppsBtn, fullscreenBtn, refreshBtn);
     header.append(titleWrap, headerActions);
     panel.append(header);
 
@@ -295,25 +332,24 @@
     const composerBar = el('div', 'asw-composer-bar');
     const leftTools = el('div', 'asw-composer-tools');
 
-    // Engine toggle (Auto / Instant)
-    const engineGroup = el('div', 'asw-engine-toggle');
-    engineGroup.setAttribute('role', 'group');
-    engineGroup.setAttribute('aria-label', 'Assistant engine');
-    const engineAutoBtn = el('button', 'asw-engine-btn', 'Auto');
-    engineAutoBtn.type = 'button';
-    engineAutoBtn.id = 'asw-engine-auto';
-    const engineInstantBtn = el('button', 'asw-engine-btn', 'Instant');
-    engineInstantBtn.type = 'button';
-    engineInstantBtn.id = 'asw-engine-instant';
-
-    const syncEngineButtons = () => {
-      engineAutoBtn.setAttribute('aria-pressed', state.engine === 'auto' ? 'true' : 'false');
-      engineInstantBtn.setAttribute('aria-pressed', state.engine === 'instant' ? 'true' : 'false');
-    };
-    engineAutoBtn.addEventListener('click', () => { state.engine = 'auto'; syncEngineButtons(); });
-    engineInstantBtn.addEventListener('click', () => { state.engine = 'instant'; syncEngineButtons(); });
-    engineGroup.append(engineAutoBtn, engineInstantBtn);
-    leftTools.append(engineGroup);
+    // Engine / model picker (auto | codex | claude | instant), persisted in localStorage.
+    const engineSelect = el('select', 'asw-engine-select');
+    engineSelect.id = 'asw-engine-select';
+    engineSelect.setAttribute('aria-label', 'Assistant engine');
+    engineSelect.title = 'Choose which engine answers your question';
+    for (const opt of ENGINE_OPTIONS) {
+      const optionEl = el('option', '', opt.label);
+      optionEl.value = opt.value;
+      engineSelect.append(optionEl);
+    }
+    engineSelect.value = state.engine;
+    engineSelect.addEventListener('change', () => {
+      const next = String(engineSelect.value || 'auto').trim().toLowerCase();
+      state.engine = VALID_ENGINES.has(next) ? next : 'auto';
+      engineSelect.value = state.engine;
+      writeStoredEngine(state.engine);
+    });
+    leftTools.append(engineSelect);
 
     // Voice Mic button (gracefully hidden if SpeechRecognition unsupported)
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition || null;
@@ -704,36 +740,58 @@
       }
     });
 
-    syncEngineButtons();
     syncSendButton();
     renderHealthStrip();
     renderThread();
 
+    const syncDedicatedButtons = () => {
+      const space = doc.getElementById('apps-space');
+      const isDedicated = Boolean(
+        space && space.classList && typeof space.classList.contains === 'function'
+          ? space.classList.contains('is-assistant-dedicated')
+          : state.dedicated
+      );
+      state.dedicated = isDedicated;
+      backAppsBtn.hidden = !isDedicated;
+      fullscreenBtn.hidden = isDedicated;
+    };
+
+    const setDedicatedMode = (on) => {
+      const dedicated = Boolean(on);
+      state.dedicated = dedicated;
+      const space = doc.getElementById('apps-space');
+      if (space && space.classList && typeof space.classList.toggle === 'function') {
+        space.classList.toggle('is-assistant-dedicated', dedicated);
+      }
+      if (dedicated && space) {
+        space.hidden = false;
+        space.inert = false;
+        if (typeof space.scrollTop === 'number') space.scrollTop = 0;
+      }
+      syncDedicatedButtons();
+    };
+
+    backAppsBtn.addEventListener('click', () => {
+      setDedicatedMode(false);
+      if (win.location) win.location.hash = '#apps';
+    });
+
+    fullscreenBtn.addEventListener('click', () => {
+      setDedicatedMode(true);
+      if (win.location) win.location.hash = '#assistant';
+    });
+
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
       if (!space) return false;
-      const view = space.querySelector ? space.querySelector('.apps-view') : null;
-      const host = view || space;
-      const docparseEl = doc.getElementById('docparse-workbench');
-      const headerEl = view && view.querySelector ? view.querySelector('.apps-view-header') : null;
-
-      let targetBefore = null;
-      if (docparseEl && docparseEl.parentNode === host) {
-        targetBefore = docparseEl;
-      } else if (headerEl && headerEl.parentNode === host) {
-        targetBefore = headerEl.nextSibling;
-      } else {
-        targetBefore = host.firstChild;
-      }
-
-      const alreadyPlaced = panel.parentNode === host && panel.nextSibling === targetBefore;
-      if (!alreadyPlaced) {
-        if (targetBefore) {
-          host.insertBefore(panel, targetBefore);
+      if (panel.parentNode !== space || space.firstChild !== panel) {
+        if (space.firstChild) {
+          space.insertBefore(panel, space.firstChild);
         } else {
-          host.appendChild(panel);
+          space.appendChild(panel);
         }
       }
+      syncDedicatedButtons();
       if (!space.hidden && !state.healthLoaded) {
         loadHealth();
       }
@@ -743,14 +801,20 @@
     const handleHash = () => {
       const hash = (win.location && win.location.hash) || '';
       if (hash === '#assistant') {
-        const appsLink = doc.getElementById('apps-angle');
-        if (appsLink && typeof appsLink.click === 'function') {
-          appsLink.click();
+        const space = doc.getElementById('apps-space');
+        if (space && space.hidden) {
+          const assistantLink = doc.getElementById('assistant-angle');
+          if (assistantLink && typeof assistantLink.click === 'function') {
+            assistantLink.click();
+          } else {
+            space.hidden = false;
+            space.inert = false;
+          }
         }
         mountIntoAppsSpace();
-        if (typeof panel.scrollIntoView === 'function') {
-          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        setDedicatedMode(true);
+      } else {
+        setDedicatedMode(false);
       }
     };
 
@@ -758,8 +822,11 @@
     if (typeof win.MutationObserver === 'function') {
       const space = doc.getElementById('apps-space');
       if (space) {
-        const obs = new win.MutationObserver(() => mountIntoAppsSpace());
-        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+        const obs = new win.MutationObserver(() => {
+          mountIntoAppsSpace();
+          syncDedicatedButtons();
+        });
+        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
       }
     }
     if (typeof win.addEventListener === 'function') {
@@ -771,6 +838,7 @@
       panel,
       state,
       mountIntoAppsSpace,
+      setDedicatedMode,
       loadHealth,
       sendPrompt,
     };
@@ -778,6 +846,7 @@
 
   globalThis.WorldAssistantWorkbench = {
     QUICK_PROMPTS,
+    ENGINE_OPTIONS,
     buildAssistantPayload,
     formatEngineLabel,
     safeActionHref,

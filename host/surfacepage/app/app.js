@@ -4427,7 +4427,7 @@
     $('head-space').hidden = true;
     $('head-space').inert = true;
     const appsEl = $('apps-space');
-    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
     $('L1').inert = true;
     $('tip').hidden = true;
 
@@ -4511,7 +4511,21 @@
   function renderAppsSpace() {
     const space = $('apps-space');
     if (!space) return;
-    space.innerHTML = appsViewHTML(currentAppsCatalog(), appsFilter);
+    let slot = space.querySelector('#apps-catalog-slot');
+    if (!slot) {
+      for (const child of Array.from(space.children || [])) {
+        if (child.classList && child.classList.contains('apps-view')) child.remove();
+      }
+      slot = document.createElement('div');
+      slot.id = 'apps-catalog-slot';
+      slot.className = 'apps-catalog-slot';
+      space.appendChild(slot);
+    }
+    const nextHTML = appsViewHTML(currentAppsCatalog(), appsFilter);
+    if (slot._lastHTML !== nextHTML) {
+      slot._lastHTML = nextHTML;
+      slot.innerHTML = nextHTML;
+    }
   }
   function renderHeadAppsDock() {
     const dock = $('head-apps-dock');
@@ -4870,7 +4884,7 @@
   });
 
   function markAngle(which) {
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps']]) {
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['assistant-angle','assistant']]) {
       const el = $(id);
       if (!el) continue;
       if (name === which) el.setAttribute('aria-current', 'page');
@@ -4901,7 +4915,7 @@
     stackFlight = $('front').animate(back ? [full,small] : [small,full], {duration:640, easing:'cubic-bezier(.34,.04,.21,1)'});
     return stackFlight;
   }
-  function openAppsView({navigate=true, keyboard=false} = {}) {
+  function openAppsView({navigate=true, keyboard=false, dedicatedAssistant=null} = {}) {
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     if (reviewViewActive()) closeReviewView({ navigate: false });
@@ -4923,19 +4937,22 @@
     $('head-space').inert = true;
     $('L1').inert = true;
     $('tip').hidden = true;
+    const isAssistant = dedicatedAssistant === null ? (location.hash === '#assistant' && !navigate) : Boolean(dedicatedAssistant);
     const space = $('apps-space');
     if (space) {
+      const wasHidden = space.hidden;
       renderAppsSpace();
+      space.classList.toggle('is-assistant-dedicated', isAssistant);
       space.hidden = false;
       space.inert = false;
-      space.scrollTop = 0;
+      if (wasHidden) space.scrollTop = 0;
     }
     setView('apps');
-    markAngle('apps');
-    if (navigate) cameraURL('/surface#apps', true);
+    markAngle(isAssistant ? 'assistant' : 'apps');
+    if (navigate) cameraURL(isAssistant ? '/surface#assistant' : '/surface#apps', true);
     fromHeads = false;
     fromApps = false;
-    if (keyboard) $('apps-angle')?.focus({preventScroll:true});
+    if (keyboard) $(isAssistant ? 'assistant-angle' : 'apps-angle')?.focus({preventScroll:true});
   }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) return;
@@ -4944,7 +4961,7 @@
     if (reviewViewActive()) closeReviewView({ navigate: false });
     hideAppPops();
     const appsEl = $('apps-space');
-    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
     const wasStack = st.d === 1;
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -7618,8 +7635,8 @@
       renderTimeline(); renderCrumbs(); setView('timeline');
       const appHash = parseAppHash(location.hash);
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
-      else if (location.hash === '#apps' || appHash) {
-        openAppsView({navigate:false});
+      else if (location.hash === '#apps' || location.hash === '#assistant' || appHash) {
+        openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
         if (appHash && !appModeHost) openAppPreview(appHash, null, {navigate:false});
       }
       if (!liveStarted) startLive();
@@ -7853,7 +7870,7 @@
       fromApps = !fromHeads && appsViewActive();
     }
     const appsEl = $('apps-space');
-    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; }
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
     if (reviewViewActive()) closeReviewView({ navigate: false });
     if (tab != null || !was) selectedNodeTab = tab || 'overview';
     setStack(b);
@@ -8368,7 +8385,13 @@
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     if (appModeHost) closeAppPreview({ navigate: false });
-    openAppsView({keyboard:event.detail === 0});
+    openAppsView({keyboard:event.detail === 0, dedicatedAssistant:false});
+  });
+  $('assistant-angle')?.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (appModeHost) closeAppPreview({ navigate: false });
+    openAppsView({keyboard:event.detail === 0, dedicatedAssistant:true});
   });
   $('apps-space')?.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -8644,10 +8667,16 @@
       if (!appModeHost || appModeAppName !== appName) {
         openAppPreview(appName, null, { navigate: false });
       }
-    } else if (location.hash === '#apps') {
+    } else if (location.hash === '#apps' || location.hash === '#assistant') {
+      const isAssistant = location.hash === '#assistant';
       if (appModeHost) closeAppPreview({ navigate: false });
       if (reviewViewActive()) closeReviewView({ navigate: false });
-      if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
+      if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false, dedicatedAssistant: isAssistant });
+      else {
+        const space = $('apps-space');
+        if (space) space.classList.toggle('is-assistant-dedicated', isAssistant);
+        markAngle(isAssistant ? 'assistant' : 'apps');
+      }
     } else {
       if (appModeHost) closeAppPreview({ navigate: false });
       if (reviewViewActive()) closeReviewView({ navigate: false });
@@ -8745,7 +8774,7 @@
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
     const appHashName = parseAppHash(location.hash);
     const reviewHashEp = parseReviewHash(location.hash);
-    const appsHash = location.hash === '#apps' || Boolean(appHashName);
+    const appsHash = location.hash === '#apps' || location.hash === '#assistant' || Boolean(appHashName);
     const activity = location.hash === '#activity' || location.hash === '#heads/activity';
     if (heads || location.hash.startsWith('#draft=')) $('stage').classList.add('camera-loading');
     try { await document.fonts.ready; } catch (_) {}
@@ -8758,7 +8787,7 @@
     if (!q?.brane && reviewHashEp) {
       await openReviewView(reviewHashEp, { navigate: false });
     } else if (!q?.brane && appsHash) {
-      openAppsView({navigate:false});
+      openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
       if (appHashName) openAppPreview(appHashName, null, {navigate:false});
     } else if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
       chooseAngle(true, {navigate:false, instant:true});
