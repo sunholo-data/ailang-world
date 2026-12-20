@@ -1,11 +1,14 @@
 package daemon
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -197,17 +200,18 @@ func TestOnboardingRequest(t *testing.T) {
 	})
 	t.Run("errors", func(t *testing.T) {
 		for _, c := range []struct {
-			err   error
-			code  int
-			class string
+			err    error
+			code   int
+			class  string
+			reason string
 		}{
-			{&store.OlderCredentialsStoreError{Version: 13, Need: 14, Feature: "onboarding actions"}, 503, "Unavailable"},
-			{&store.WriterAlreadyActive{DBPath: "/rig/credentials.db"}, 503, "Busy"},
-			{store.ErrOperatorMissing, 404, "NotFound"},
-			{store.ErrOperatorCapacity, 409, "QueueFull"},
-			{store.ErrOperatorConflict, 409, "Conflict"},
-			{store.ErrOperatorInput, 400, "BadRequest"},
-			{errors.New("unclassified"), 503, "Disconnected"},
+			{&store.OlderCredentialsStoreError{Version: 13, Need: 14, Feature: "onboarding actions"}, 503, "Unavailable", "the credentials store predates onboarding actions"},
+			{&store.WriterAlreadyActive{DBPath: "/rig/credentials.db"}, 503, "Busy", "credentials writer busy; retry"},
+			{store.ErrOperatorMissing, 404, "NotFound", "no onboarding action"},
+			{store.ErrOperatorCapacity, 409, "QueueFull", "sixteen actions are already pending"},
+			{store.ErrOperatorConflict, 409, "Conflict", "onboarding action changed or conflicts with existing work"},
+			{store.ErrOperatorInput, 400, "BadRequest", "invalid onboarding draft"},
+			{errors.New("unclassified"), 503, "Disconnected", "onboarding actions could not be read or written; retry"},
 		} {
 			w := httptest.NewRecorder()
 			(*Daemon)(nil).onboardingError(w, fmt.Errorf("x: %w", c.err))
@@ -216,8 +220,8 @@ func TestOnboardingRequest(t *testing.T) {
 				t.Errorf("%s status = %d, want %d", c.class, res.StatusCode, c.code)
 			}
 			var body surfacepage.ApproveRefusal
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.V != 1 || body.Error != c.class || body.Reason == "" {
-				t.Errorf("%s refusal = %s, %v; want v=1, class %s and a reason", c.class, w.Body, err, c.class)
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.V != 1 || body.Error != c.class || body.Reason != c.reason {
+				t.Errorf("%s refusal = %s, %v; want v=1, class %s and reason %q", c.class, w.Body, err, c.class, c.reason)
 			}
 			if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 				t.Errorf("%s refusal headers = %v, want no-store and nosniff", c.class, res.Header)
@@ -225,6 +229,62 @@ func TestOnboardingRequest(t *testing.T) {
 			if retry, present := res.Header["Retry-After"]; c.class == "Busy" && !reflect.DeepEqual(retry, []string{"1"}) || c.class != "Busy" && present {
 				t.Errorf("%s Retry-After = %v (present %t), want 1 only for Busy", c.class, retry, present)
 			}
+		}
+	})
+	t.Run("off", func(t *testing.T) {
+		f := newOperatorHTTP(t)
+		if f.d.onboardingDirs != nil {
+			t.Fatalf("New set onboardingDirs = %v, want nil (every kind refused)", f.d.onboardingDirs)
+		}
+		const disabled = "onboarding actions are not enabled on this service"
+		refused := func(what string, body []byte, status int, class, reason string) {
+			t.Helper()
+			if r := requireRefusal(t, what, f.do("POST", onboardingPath, body, nil), status, class); r.Reason != reason {
+				t.Fatalf("%s reason = %q, want %q", what, r.Reason, reason)
+			}
+		}
+		type creds struct {
+			sum  [32]byte
+			size int64
+			rows int
+		}
+		measure := func() (c creds) {
+			t.Helper()
+			b, err := os.ReadFile(f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Stat(f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := url.URL{Scheme: "file", Path: f.d.credentialsPath, RawQuery: "mode=ro"}
+			db, err := sql.Open("sqlite", u.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if err := db.QueryRowContext(boundedTestContext(t), `SELECT count(*) FROM onboarding_actions`).Scan(&c.rows); err != nil {
+				t.Fatal(err)
+			}
+			return creds{sha256.Sum256(b), st.Size(), c.rows}
+		}
+		before, evBefore := measure(), f.evidence()
+		refused("off profile-propose", obBody(pp, obProfile), 503, "OnboardingDisabled", disabled)
+		refused("off preset-create", obBody(pc, obPreset), 503, "OnboardingDisabled", disabled)
+		f.d.onboardingDirs = onboardingDestinations{pp: {}}
+		refused("only preset-create still off", obBody(pc, obPreset), 503, "OnboardingDisabled", disabled)
+		// S2d3b moves this assertion to the draft child.
+		refused("enabled profile-propose interim arm", obBody(pp, obProfile), 501, "NotWired", "onboarding drafts are not written yet")
+		f.d.onboardingDirs = nil
+		const decode = "send kind, operationId and the kind's closed input"
+		refused("unknown top-level key while off", []byte(`{"kind":"`+pp+`",`+obOp+`,"task":"x","input":{`+obProfile+`}}`), 400, "BadRequest", decode)
+		refused("no kind while off", []byte(`{`+obOp+`,"input":{`+obProfile+`}}`), 400, "BadRequest", decode)
+		if after := measure(); after != before || before.rows != 0 {
+			t.Fatalf("credentials changed while off: %+v -> %+v, want identical and 0 onboarding rows", before, after)
+		}
+		if f.evidence() != evBefore {
+			t.Fatal("operator evidence changed while onboarding was off")
 		}
 	})
 }

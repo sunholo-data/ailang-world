@@ -776,6 +776,12 @@
       "iteration": 572,
       "plan_section": "## S2d2b result, judge r1 and amendment E4 (controller, iteration 572)",
       "summary": "S2d2b landed whole at 144 (commit 5b8b709f; codex gpt-6.2-sol; onboardingPath const moved forward from S2d3, onboardingStatus/onboardingStatusFor, onboardingError; projection and errors children; E3(b) preset NUL in model and 64/65-character preset profile; judge Agent sonnet r1 PASS 96, 0 blocking, 49/49 compiled mutants killed, 1 COMPILE-ERROR not counted). S2d at 421 of 1,000. Runner families() now covers named-s2d*. Binding on S2d3: (a) reuse onboardingPath, route check counts exactly the const; (b) BadRequest reason becomes 'invalid onboarding draft' and the errors child pins exact reason texts; (c) re-estimate at 1.74x, the S2d3a/S2d3b split is the expected route."
+    },
+    {
+      "id": "E5",
+      "iteration": 573,
+      "plan_section": "## S2d3a result, judge r1 and amendment E5 (controller, iteration 573)",
+      "summary": "S2d3 split at re-estimate: S2d3a landed whole at 139 (commit 452128b5; claude-sonnet-5-5 via the claude CLI, codex over ration; daemon.go +4/-1 field and chain; onboardingRoutes, POST-only dispatch, guards then decode (400) then 503 OnboardingDisabled before any lock/store/clock; E4(b) exact reasons; off child through Handler(); judge pi minimax-m3 r1 PASS 97, 0 blocking; controller reproduced P2/P3/O5 on the real httptest server). S2d at 560 of 1,000. Binding: (a) the interim 501 NotWired arm is S2d3a-only; S2d3b deletes it and moves the off child's enabled profile-propose assertion into draft; (b) S2d3b = decision 7 steps 4-10, newOnboardingHTTP, draft, P4-P6, runner edits 5 (one wr.RequestOnboardingDraft) and 6 (build-pair), re-estimate at 1.74x; (c) tighten the runner's onboardingDirs test-assignment positive control to statement-shaped assignments; (d) survivors carried by name: S2d4 family prefix, path.Clean family check, unclean-path arm, 405 status; S2d5 body cap; chain order equivalent; (e) judge NB4 corrected: P2 is one line via the string-keyed literal."
     }
   ],
   "judge_r1": {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -161,8 +162,55 @@ func (d *Daemon) onboardingError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrOperatorConflict):
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "onboarding action changed or conflicts with existing work")
 	case errors.Is(err, store.ErrOperatorInput):
-		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid reviewed action")
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid onboarding draft")
 	default:
 		writeApprovalRefusal(w, http.StatusServiceUnavailable, "Disconnected", "onboarding actions could not be read or written; retry")
 	}
+}
+
+// onboardingDestinations maps an enabled onboarding kind to its trusted destination directory's identity.
+type onboardingDestinations map[string]approval.OnboardingFileID
+
+// Handle the whole onboarding route family before ServeMux path cleaning, as operatorRoutes does.
+func (d *Daemon) onboardingRoutes(next http.Handler) http.Handler {
+	family := func(p string) bool { return p == onboardingPath || strings.HasPrefix(p, onboardingPath+"/") }
+	onboarding := d.approvalRoute(d.handleOnboardingRoutes)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if family(r.URL.Path) || family(path.Clean(r.URL.Path)) {
+			onboarding(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (d *Daemon) handleOnboardingRoutes(w http.ResponseWriter, r *http.Request, origins []string) {
+	if r.URL.Path != r.URL.EscapedPath() || path.Clean(r.URL.Path) != r.URL.Path || r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "use the exact onboarding action path")
+		return
+	}
+	if r.URL.Path == onboardingPath && r.Method == http.MethodPost {
+		d.handleOnboardingRequest(w, r, origins)
+		return
+	}
+	writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use POST to request an onboarding draft")
+}
+
+func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request, origins []string) {
+	raw, ok := readOperatorPOST(w, r, origins, 64<<10)
+	if !ok {
+		return
+	}
+	draft, err := decodeOnboardingDraft(raw)
+	if err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "send kind, operationId and the kind's closed input")
+		return
+	}
+	_, enabled := d.onboardingDirs[draft.Kind]
+	if !enabled {
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "OnboardingDisabled", "onboarding actions are not enabled on this service")
+		return
+	}
+	// S2d3b replaces this arm with the store write (plan decision 7 steps 4–10).
+	writeApprovalRefusal(w, http.StatusNotImplemented, "NotWired", "onboarding drafts are not written yet")
 }

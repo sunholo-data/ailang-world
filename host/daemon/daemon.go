@@ -529,6 +529,9 @@ type Daemon struct {
 	// wall clock, and a test may pin it between synchronous handler calls.
 	approveNow func() int64
 
+	// onboardingDirs is each onboarding kind's trusted destination dir (§2.1); New never sets it, so every kind is refused.
+	onboardingDirs onboardingDestinations
+
 	// readDeadline bounds every store read a GET handler performs. New always
 	// sets it from the readDeadline constant; it is a field rather than a
 	// direct constant reference for the same two reasons drainTimeout is —
@@ -1347,7 +1350,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /a2a/", d.projection.A2A)
 	mux.HandleFunc("POST /mcp/", d.projection.MCP)
 	mux.HandleFunc("POST /agui/", d.handleAGUI)
-	return trackActivityRequests(NewSessionMiddleware(d.resolver, d.credentialBudget, d.writeInternalError).Wrap(d.isProtected, d.surfaceFontPaths(d.operatorRoutes(mux))))
+	return trackActivityRequests(NewSessionMiddleware(d.resolver, d.credentialBudget, d.writeInternalError).Wrap(d.isProtected, d.surfaceFontPaths(d.onboardingRoutes(d.operatorRoutes(mux)))))
 }
 
 // isProtected reports whether a request must carry a valid session credential
