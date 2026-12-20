@@ -839,6 +839,12 @@ a.brand:hover { background: var(--hBtnHover); }
   border-radius: 999px; border: 1px solid #2c7a7b; background: var(--card); color: var(--text);
   font: 600 11.5px/1 var(--mono); cursor: pointer;
 }
+/* Match the episode label at both toolbar breakpoints. The parent supplies the gap. */
+.tlbar .tl-live-pill .agent-pill {
+  font-size: inherit;
+  letter-spacing: normal;
+  margin-right: 0;
+}
 .tl-live-pill::before, .tl-legend-live {
   content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
   background: #2c7a7b; box-shadow: 0 0 0 2px rgba(44, 122, 123, 0.28);
