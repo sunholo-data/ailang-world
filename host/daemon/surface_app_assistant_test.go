@@ -416,3 +416,41 @@ func TestSurfaceAssistantLLMRunnerSuccessAndFallback(t *testing.T) {
 		t.Fatalf("fallback reply missing live schedule info: %q", resp2.ReplyMarkdown)
 	}
 }
+
+type writeDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlineSet bool
+	deadline    time.Time
+}
+
+func (r *writeDeadlineRecorder) SetWriteDeadline(t time.Time) error {
+	r.deadlineSet = true
+	r.deadline = t
+	return nil
+}
+
+func TestSurfaceAssistantExtendsWriteDeadlineAndUses60sLLMTimeout(t *testing.T) {
+	if assistantLLMTimeout != 60*time.Second {
+		t.Fatalf("assistantLLMTimeout = %v, want 60s", assistantLLMTimeout)
+	}
+	if surfaceAppWriteDeadline != 95*time.Second {
+		t.Fatalf("surfaceAppWriteDeadline = %v, want 95s", surfaceAppWriteDeadline)
+	}
+
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	h := d.Handler()
+
+	rec := &writeDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, `{"prompt":"status?","engine":"instant"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !rec.deadlineSet {
+		t.Fatal("expected handleSurfaceAssistantRun to extend per-request write deadline")
+	}
+	if remaining := rec.deadline.Sub(before); remaining < 90*time.Second || remaining > 100*time.Second {
+		t.Fatalf("extended write deadline offset = %v, want ~95s", remaining)
+	}
+}

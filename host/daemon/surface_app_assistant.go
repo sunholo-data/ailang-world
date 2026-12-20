@@ -31,7 +31,7 @@ const (
 	maxAssistantPromptRunes  = 4000
 	maxAssistantHistoryTurns = 10
 	maxAssistantTurnRunes    = 4000
-	assistantLLMTimeout      = 45 * time.Second
+	assistantLLMTimeout      = 60 * time.Second
 )
 
 type assistantHistoryTurn struct {
@@ -888,7 +888,7 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt stri
 	if err != nil {
 		return "", err
 	}
-	stdout, stderr, err := toolprobe.OutputEnvBounded(ctx, bin, "", env, 2<<20, 64<<10, args...)
+	stdout, stderr, err := toolprobe.OutputEnvBoundedTimeout(ctx, assistantLLMTimeout, bin, "", env, 2<<20, 64<<10, args...)
 	if err != nil {
 		detail := strings.TrimSpace(string(stderr))
 		if detail == "" {
@@ -978,6 +978,7 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
 		return
 	}
+	extendSurfaceAppWriteDeadline(w)
 
 	runsRoot := d.appRunsRoot()
 	if runsRoot == "" {

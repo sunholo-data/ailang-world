@@ -36,9 +36,18 @@ const (
 	maxAppRunPreviewBytes  = 32 * 1024
 	maxAppRunErrorBytes    = 4096
 	defaultAppRunsLimit    = 20
-	maxAppRunsLimit        = 100
-	docparseRunTimeout     = 25 * time.Second
+	maxAppRunsLimit         = 100
+	docparseRunTimeout      = 25 * time.Second
+	surfaceAppWriteDeadline = 95 * time.Second
 )
+
+// extendSurfaceAppWriteDeadline raises the per-request HTTP write deadline
+// above the global 30s server WriteTimeout for long-running workbench handlers.
+func extendSurfaceAppWriteDeadline(w http.ResponseWriter) {
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(surfaceAppWriteDeadline)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		_ = err
+	}
+}
 
 var (
 	appRunIDRe   = regexp.MustCompile(`^run-[0-9]+-[a-f0-9]{6}$`)
@@ -406,6 +415,7 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use multipart/form-data")
 		return
 	}
+	extendSurfaceAppWriteDeadline(w)
 
 	runsRoot := d.appRunsRoot()
 	if runsRoot == "" {

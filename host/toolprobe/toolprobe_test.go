@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestBoundedOutputWriter(t *testing.T) {
@@ -49,4 +50,25 @@ func TestOutputEnvBoundedOmitsOverflow(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOutputEnvBoundedTimeout(t *testing.T) {
+	t.Run("explicit_timeout_cancels_slow_command", func(t *testing.T) {
+		start := time.Now()
+		_, _, err := OutputEnvBoundedTimeout(context.Background(), 150*time.Millisecond, "/bin/sh", t.TempDir(), nil, 1024, 1024, "-c", "sleep 5")
+		elapsed := time.Since(start)
+		if err == nil {
+			t.Fatal("expected timeout error from slow command, got nil")
+		}
+		if elapsed > 3*time.Second {
+			t.Fatalf("slow command took %v, expected cancellation near 150ms", elapsed)
+		}
+	})
+
+	t.Run("non_positive_timeout_falls_back_to_default", func(t *testing.T) {
+		out, stderr, err := OutputEnvBoundedTimeout(context.Background(), 0, "/bin/sh", t.TempDir(), nil, 1024, 1024, "-c", "printf ok")
+		if err != nil || string(out) != "ok" || len(stderr) != 0 {
+			t.Fatalf("stdout=%q stderr=%q err=%v, want stdout=%q stderr=\"\" err=nil", out, stderr, err, "ok")
+		}
+	})
 }

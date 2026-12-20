@@ -18,6 +18,9 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-thread`,
 		`.asw-action-card`,
 		`.asw-composer`,
+		`.asw-table-wrap`,
+		`.asw-table`,
+		`.asw-queue-bar`,
 		`.asw-engine-select`,
 		`.asw-back-btn`,
 		`.asw-fullscreen-btn`,
@@ -432,5 +435,265 @@ assert.equal(backAppsBtn.hidden, false, 'back button visible on direct #assistan
 	out, err := exec.CommandContext(ctx, node, "-e", harness, appPath, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node apps-space / dedicated-assistant regression test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantMarkdownTablesAndQueueingNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const src = fs.readFileSync(process.argv[1], 'utf8');
+assert.equal(/\binnerHTML\b/.test(src), false, 'assistant-workbench.js must never use innerHTML');
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.attrs = {};
+    this.listeners = {};
+    this._textContent = '';
+    this.innerHTMLWrites = 0;
+  }
+  get innerHTML() { return ''; }
+  set innerHTML(v) { this.innerHTMLWrites++; throw new Error('innerHTML must never be written'); }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this.children.map(c => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  pressEnter() {
+    for (const fn of this.listeners.keydown || []) fn({ key: 'Enter', shiftKey: false, preventDefault() {} });
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx < 0) this.children.push(child);
+    else this.children.splice(idx, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(n);
+  }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) {
+      const id = sel.slice(1);
+      return this.findAll(c => c.id === id)[0] || null;
+    }
+    if (sel.startsWith('.')) {
+      const cls = sel.slice(1);
+      return this.findAll(c => String(c.className).split(/\s+/).includes(cls))[0] || null;
+    }
+    return null;
+  }
+}
+
+const space = new FakeNode('section');
+space.id = 'apps-space';
+space.hidden = true; // skip initial loadHealth fetches so we control win.fetch cleanly
+
+const doc = {
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+  getElementById: (id) => (id === 'apps-space' ? space : space.querySelector('#' + id)),
+};
+
+const pendingFetches = [];
+const sentPrompts = [];
+const win = {
+  location: { hash: '#apps' },
+  localStorage: { getItem: () => null, setItem: () => {} },
+  fetch: (url, opts) => {
+    const body = opts && opts.body ? JSON.parse(opts.body) : {};
+    sentPrompts.push(body.prompt);
+    return new Promise((resolve) => {
+      pendingFetches.push({ url, body, resolve });
+    });
+  },
+  addEventListener: () => {},
+};
+
+require(process.argv[1]);
+const api = globalThis.WorldAssistantWorkbench;
+
+// 1. GFM Markdown table parsing & DOM rendering (ZERO innerHTML)
+const md = [
+  '### Summary',
+  '',
+  '| Schedule | Status | Runs |',
+  '| --- | :---: | ---: |',
+  '| **world-ui-polish** | \x60paused\x60 | 12 |',
+  '| docs-nightly | active | 42 |',
+].join('\n');
+
+const blocks = api.parseMarkdownBlocks(md);
+assert.equal(blocks.length, 2, 'expected heading + table blocks');
+assert.equal(blocks[1].type, 'table');
+assert.deepEqual(blocks[1].headers, ['Schedule', 'Status', 'Runs']);
+assert.deepEqual(blocks[1].alignments, ['', 'center', 'right']);
+assert.equal(blocks[1].rows.length, 2);
+
+const inst = api.initAssistantWorkbench(doc, win);
+const tableHost = doc.createElement('div');
+inst.renderMarkdownDOM(tableHost, md);
+assert.equal(tableHost.innerHTMLWrites, 0, 'table rendering must never use innerHTML');
+
+const wrap = tableHost.querySelector('.asw-table-wrap');
+assert.ok(wrap, 'expected .asw-table-wrap wrapper');
+const table = wrap.findAll(n => n.tagName === 'TABLE')[0];
+assert.ok(table && table.className === 'asw-table', 'expected <table class="asw-table">');
+const thead = table.findAll(n => n.tagName === 'THEAD')[0];
+const tbody = table.findAll(n => n.tagName === 'TBODY')[0];
+assert.ok(thead && tbody, 'expected <thead> and <tbody>');
+
+const ths = thead.findAll(n => n.tagName === 'TH');
+assert.equal(ths.length, 3);
+assert.equal(ths[0].textContent, 'Schedule');
+assert.equal(ths[1].className, 'is-align-center');
+assert.equal(ths[2].className, 'is-align-right');
+
+const bodyRows = tbody.findAll(n => n.tagName === 'TR');
+assert.equal(bodyRows.length, 2);
+const firstRowTds = bodyRows[0].findAll(n => n.tagName === 'TD');
+assert.equal(firstRowTds.length, 3);
+assert.ok(firstRowTds[0].findAll(n => n.tagName === 'STRONG' && n.textContent === 'world-ui-polish').length === 1, 'bold preserved in td');
+assert.ok(firstRowTds[1].findAll(n => n.tagName === 'CODE' && n.textContent === 'paused').length === 1, 'inline code preserved in td');
+assert.equal(firstRowTds[2].textContent, '12');
+assert.equal(firstRowTds[2].className, 'is-align-right');
+
+// 2. Message queueing while busy
+(async () => {
+  const input = space.querySelector('#asw-prompt-input');
+  const sendBtn = space.querySelector('#asw-send-btn');
+  const queueBar = space.querySelector('#asw-queue-bar');
+
+  assert.equal(queueBar.hidden, true, 'queue bar initially hidden');
+
+  // Send first prompt -> in-flight
+  input.value = 'First question';
+  input.pressEnter();
+  assert.equal(inst.state.running, true, 'first prompt is in flight');
+  assert.equal(input.disabled, false, 'textarea stays enabled while running');
+  assert.equal(sendBtn.disabled, false, 'send button stays enabled for queueing while running');
+  assert.deepEqual(sentPrompts, ['First question']);
+  assert.equal(queueBar.hidden, true, 'queue bar still hidden with 0 queued');
+
+  // Enqueue two follow-ups while first is in flight
+  input.value = 'Second follow-up';
+  input.pressEnter();
+  input.value = 'Third follow-up';
+  sendBtn.click();
+
+  assert.deepEqual(inst.state.queue, ['Second follow-up', 'Third follow-up']);
+  assert.equal(queueBar.hidden, false, 'queue bar visible when items queued');
+  assert.equal(queueBar.querySelector('.asw-queue-label').textContent, 'Queued (2)');
+  assert.deepEqual(sentPrompts, ['First question'], 'queued items wait for in-flight request');
+
+  // Cancel the first queued item ('Second follow-up') using its × button
+  const cancelBtns = queueBar.findAll(n => String(n.className).includes('asw-queue-cancel'));
+  assert.equal(cancelBtns.length, 2);
+  cancelBtns[0].click();
+  assert.deepEqual(inst.state.queue, ['Third follow-up']);
+  assert.equal(queueBar.querySelector('.asw-queue-label').textContent, 'Queued (1)');
+
+  // Complete first request -> should automatically shift and send 'Third follow-up'
+  const firstFetch = pendingFetches.shift();
+  firstFetch.resolve({
+    ok: true,
+    json: async () => ({ reply_markdown: 'Reply 1', engine_used: 'instant', actions: [] }),
+  });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.deepEqual(sentPrompts, ['First question', 'Third follow-up'], 'next queued prompt auto-dispatched');
+  assert.equal(inst.state.queue.length, 0);
+  assert.equal(queueBar.hidden, true, 'queue bar hidden once queue drained');
+  assert.equal(inst.state.running, true, 'second dispatched prompt is now in flight');
+
+  // Complete second request -> idle again
+  const secondFetch = pendingFetches.shift();
+  secondFetch.resolve({
+    ok: true,
+    json: async () => ({ reply_markdown: 'Reply 3', engine_used: 'instant', actions: [] }),
+  });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(inst.state.running, false, 'idle after all queued prompts finish');
+  assert.equal(inst.state.turns.length, 4, '2 user + 2 assistant turns recorded');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node assistant markdown tables & queueing test failed: %v\n%s", err, out)
 	}
 }

@@ -141,6 +141,10 @@ func (w *statusCaptureWriter) Flush() {
 	}
 }
 
+func (w *statusCaptureWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func extractSurfaceErrorReason(body []byte, status int) string {
 	var obj struct {
 		Reason  string `json:"reason"`
