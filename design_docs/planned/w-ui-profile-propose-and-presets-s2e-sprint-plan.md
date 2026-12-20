@@ -577,3 +577,22 @@ Scratch `/Users/voightkampff/.ailang/state/world-iter579/plan-scratch`. Extract 
 
 No design decision blocks S2e1. Controller resolves lane, checks collisions, prepares the runner copy and verifies the unpatched socket gates and base controls before landing. Re-estimate before each route. N4 belongs to S3.
 
+
+## Judge r1 and amendment E1 (controller, iteration 579)
+
+The judge was Agent `sonnet` in its own slot (`judge-1`) at the plan commit `84720221`, outside any sandbox. It scored the plan **PASS 92**, 0 blocking (fidelity 23, premises 19, executability 22, budget 14, safety 14). Its report and logs are under `~/.ailang/state/world-iter579/judge-scratch/` (`REPORT-r1.md`, `mutants.log`).
+
+- **Premises:** 197 quoted `path:line` citations re-measured at `7eaadcf2`, all matched. It also re-measured the `1aa6badc` stats (1,191 + 72, 22 files), the `daemon.go` numstat (4/1), the empty `096b2d21` numstat outside `design_docs/`, and the nine S2d merge ids.
+- **Budget:** it re-ran the S2d-family cost command: 347 production and 905 test lines (1.0644×, 1.3691×). The eight stress values sum to 1,701; the halves are 606 (788 stressed) and 666 (913 stressed), both under 950; the largest per-checkpoint stress is 241.
+- **Mutants on the real `httptest` server:** the planner's `s2e1.patch` applies cleanly to the base and `TestOnboardingRequest` passes with 30 tests. All 11 S2e1 mutants were killed on their named children at the plan's lines (B1, B2, B4, B5, B6 at 821; B3, B7 at 804; T5 at 865; T6 at 836; T7 at 843; T8 at 833), each with its applied diff printed. S2e2–S2e8 were judged by reading.
+
+**Controller reproduction** (a fresh extract of `7eaadcf2` plus `s2e1.patch`, real server, `world-iter579/ctl-scratch/repro.sh`): the three new children are green; **T6** (the status anchor's `href` rewritten to `/x`, line 270) and **T8** (`{{.Status.Target}}` removed from `#onboarding-title`, line 265) each red `TestOnboardingRequest/cardFields` with the diff printed; the production file was restored by sha256 and the children were green again. The judge's note 4 was measured rather than accepted: World CI has no `unused`/lint gate (`grep -E 'go vet|golangci|staticcheck|unused'` over `.github/` and `scripts/verify_go.sh` = 0, control `go build` = 3), and `go vet ./host/daemon` is rc 0 on the trial tree.
+
+**Amendment E1** (binding on S2e and S2e′):
+- **(a) Arm-specific crossing mutants.** X1–X8 are one shared W6 edit, so each proves only its own child's arm. S2e7 and S2e8 add, per receiving route, one mutant that removes that route's own separation (its message-hash or judge selection), killed on the named crossing child; they count inside the existing budget or take the declared a/b split.
+- **(b) The 409 arms get handler mutants.** S2e5 adds two: drop the first-use projected-expiry check (an expired requested row must give 409 Expired, not 422 or 200), and admit draft or cancelled as requested (must give 409 Conflict). J10 (422 for 409) stays.
+- **(c) `cardReason` renders through the shipped path.** At S2e3, factor the card-building step the handler uses into one private helper (counted in S2e3's production lines) and rebind `cardReason` to it, so T5 tests the card the handler serves rather than a copy of its struct.
+- **(d) `decodeOnboardingConfirm` unused between S2e1 and S2e3 is accepted** (measured above: no lint gate, vet clean).
+- **(e) Runner edits are diffs, not prose.** Before S2e3 routes, the controller writes runner edits 2–4 into the S2e runner copy as diffs, each with a positive and a negative control, and re-runs the plan's G-override rc 1/0 claim there (the judge did not).
+- **(f) B6's edit to `host/surfacepage/approve_model.go` is a scratch-only mutant.** S2e1's file list is unchanged; the executor restores that file byte-identical and says so.
+- **(g) E10(c) and E10(d) carry:** credit a mutant only with its applied diff printed; name each re-measured CI red with its queue row.

@@ -1189,5 +1189,13 @@
   "design_questions": [],
   "outcome": "planned",
   "outcome_reason": "S2e/S2e′ split. S2e1 trial 85 lines (14 production and 71 test)",
-  "shared_seam": "ReadOnboardingAction, JudgeOnboardingAction, ConfirmOnboarding via host/daemon/surface_onboarding_actions.go"
+  "shared_seam": "ReadOnboardingAction, JudgeOnboardingAction, ConfirmOnboarding via host/daemon/surface_onboarding_actions.go",
+  "controller_amendments": [
+    {
+      "id": "E1",
+      "iteration": 579,
+      "plan_section": "Judge r1 and amendment E1 (controller, iteration 579)",
+      "summary": "Judge sonnet r1 PASS 92, 0 blocking; 197/197 premises; 11/11 S2e1 mutants killed on the real httptest server; controller reproduced T6 and T8 on cardFields. (a) S2e7/S2e8 add one arm-specific mutant per receiving route beyond the shared W6 edit. (b) S2e5 adds handler mutants for the first-use projected-expiry 409 Expired and for draft/cancelled admitted as requested (409 Conflict). (c) S2e3 factors the card builder into one private helper and rebinds cardReason to it. (d) decodeOnboardingConfirm unused between S2e1 and S2e3 accepted: no lint gate in CI, vet clean. (e) controller writes runner edits 2-4 as diffs with positive/negative controls and re-runs the G-override claim before S2e3. (f) B6 edits host/surfacepage/approve_model.go in scratch only; executor restores it byte-identical. (g) E10(c) and E10(d) carry."
+    }
+  ]
 }
