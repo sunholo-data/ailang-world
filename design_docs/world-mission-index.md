@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 579 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e sprint plan LANDED (PR #1136): the onboarding confirm route and the HTTP cross-kind arms in... |
 | 578 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d′ · S2d6b LANDED (PR #1133): the onboarding card (`GET /surface/onboarding-actions/<id>`, an... |
 | 577 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d′ · S2d6a LANDED (PR #1131): the onboarding status read (`GET /<id>/status.json`, read-only ... |
 | 576 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d′ · S2d5 LANDED (PR #1127): V4 header and body guards on the onboarding POST, test-only (sev... |
