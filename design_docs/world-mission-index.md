@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 581 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e · S2e2 LANDED (PR #1140): test-only — the reusable frozen-action fixture `newFrozenOnboardi... |
 | 580 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e · S2e1 LANDED (PR #1138): the private confirm-body decoder `decodeOnboardingConfirm` (key s... |
 | 579 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e sprint plan LANDED (PR #1136): the onboarding confirm route and the HTTP cross-kind arms in... |
 | 578 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d′ · S2d6b LANDED (PR #1133): the onboarding card (`GET /surface/onboarding-actions/<id>`, an... |
