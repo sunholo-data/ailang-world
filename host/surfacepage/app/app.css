@@ -2523,6 +2523,8 @@ a.brand:hover { background: var(--hBtnHover); }
   color: #c2410c;
   font-weight: 700;
 }
+#now-today-summary { cursor: pointer; padding: 4px 0; }
+#now-today-summary:focus-visible { outline: 2px solid var(--hCtl); outline-offset: 2px; }
 .sources-details { width: 100%; }
 .sources-summary {
   display: flex;
