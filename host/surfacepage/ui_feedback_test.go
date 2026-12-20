@@ -153,6 +153,7 @@ assert.equal(
 );
 
 // End-to-end mini DOM test: FAB reparenting into modal <dialog>, Shift+F, and typing 'n' in popover textarea
+let focusedElement;
 function makeEl(tag) {
   const listeners = new Map();
   const attrs = new Map();
@@ -212,7 +213,7 @@ function makeEl(tag) {
       const key = type + ':' + (capture ? 'cap' : 'bub');
       for (const fn of (listeners.get(key) || [])) fn(ev);
     },
-    focus() {},
+    focus() { focusedElement = el; },
     requestSubmit() { el._submitted = true; },
     getBoundingClientRect() { return { left: 100, right: 200, top: 10, bottom: 40, width: 100, height: 30 }; },
   };
@@ -282,6 +283,21 @@ assert.equal(fabEl.getAttribute('aria-pressed'), 'true', 'FAB aria-pressed synce
 // Typing 'n' inside popover textarea stops propagation (cannot be hijacked by global 'n' hotkey) and is not prevented
 const textareaEl = popoverEl.children.find(c => c.id === 'ui-feedback-comment');
 assert.ok(textareaEl, 'textarea exists inside popover');
+const pick = { target: dialogEl, preventDefault() {}, stopPropagation() {} };
+for (const fn of (docListeners.get('click:cap') || [])) fn(pick);
+assert.equal(popoverEl.hidden, false);
+assert.equal(focusedElement, textareaEl);
+const sentiments = popoverEl.children.find(c => c.className === 'ui-feedback-sentiment');
+textareaEl.value = 'run';
+for (const button of sentiments.children) {
+  button.focus();
+  button.dispatch('click', { detail: 0 }, false);
+  assert.equal(focusedElement, button, 'keyboard activation retains button focus');
+  button.dispatch('click', { detail: 1 }, false);
+  assert.equal(focusedElement, textareaEl, 'pointer selection resumes typing in the note');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(textareaEl.value, 'run');
+}
 const keyN = {
   key: 'n',
   shiftKey: false,
