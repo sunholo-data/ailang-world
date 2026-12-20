@@ -208,6 +208,14 @@ for (const o of [{status: 'unavailable', note: 'running status unavailable: the 
   const h = app.openRunningHTML(o);
   assert(!h.includes('No live sessions'), o.status + ' claimed zero'); assert(h.includes(o.note));
 }
+assert.equal(app.todayHTML(null), '');
+const daily = {landed: 1, byAgent: {'<bot>': 1}, firstRound: 1, fixRounds: 2, agentMinutes: 3.8};
+const today = app.todayHTML(daily);
+assert.match(today, /<details id="now-today">\s*<summary[^>]*><b>Today · 1 step landed<\/b><\/summary>/);
+assert(today.indexOf('&lt;bot&gt; 1') > today.indexOf('</summary>'));
+assert(today.includes('1 first-round pass · 2 fix rounds · 4 agent-minutes'));
+assert.match(app.todayHTML({...daily, landed: 2}, true), /<details id="now-today" open>.*2 steps landed/s);
+
 const src = app.sourcesHTML(model.repos);
 hollow(src);
 assert(src.includes('data-repo="world" data-state="fresh">world · dev · local branch checked 08:59<'));
