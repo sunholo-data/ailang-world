@@ -1733,6 +1733,7 @@ Executor lane per the resolver. Keep-markers: `world-iter574` (runner) and `worl
 
 **Carried:**
 - Mid-run re-check before the record: #1002 still holds only the one processed allowlisted directive (`IC_kwDOThhN288AAAABzJjpCg`), 0 new; origin/dev was our merge `559adf25` when the record slot was cut.
+- **Addendum (iteration 575, after its record merged).** Carried from 574 and missed by the record: dev CI on 574's record merge `e84b6196` (run 50583228600) was red at attempt 1 and 4/4 green at attempt 2 via `rerun --failed`. Race leg (job 156080779289): row 299 instance, `TestDaemonBindsExecLongAndShutsItDown/shutdown` teardown `abandoned`, now in row 299's list. Host leg (job 156080779470): `cmd/ailang-worldd` `TestOperatorFilePublicationAdmission/wrong_approved_address`, `operator_files_test.go:445`, `git rev-parse --path-format=absolute --git-common-dir` timed out after 30 s on the runner; instance 1 of a load-class red with no row yet (a row is due at a second instance).
 
 **Next:** row 269 **S2d′ · S2d5**: V4 header and body guards on the onboarding POST (test-only; planned 115). Before it routes:
 - Re-estimate at 1.74×.
