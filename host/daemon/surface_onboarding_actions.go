@@ -205,6 +205,9 @@ func (d *Daemon) handleOnboardingRoutes(w http.ResponseWriter, r *http.Request, 
 		case hasSuffix && suffix != "status.json":
 			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "no onboarding action route")
 			return
+		case r.Method == http.MethodGet && hasSuffix:
+			d.handleOnboardingRead(w, r, id)
+			return
 		}
 	}
 	writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use POST to request an onboarding draft")
@@ -252,4 +255,23 @@ func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, d.approveNow()))
+}
+
+// handleOnboardingRead projects the durable action's status without changing the store.
+func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id string) {
+	ctx, cancel := d.readCtx(r)
+	defer cancel()
+	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	defer ro.Close()
+	now := d.approveNow()
+	row, err := ro.ReadOnboardingAction(ctx, id, now)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, now))
 }
