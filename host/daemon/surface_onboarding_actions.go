@@ -6,6 +6,8 @@ package daemon
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,11 +208,36 @@ func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request,
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "send kind, operationId and the kind's closed input")
 		return
 	}
-	_, enabled := d.onboardingDirs[draft.Kind]
+	dir, enabled := d.onboardingDirs[draft.Kind]
 	if !enabled {
 		writeApprovalRefusal(w, http.StatusServiceUnavailable, "OnboardingDisabled", "onboarding actions are not enabled on this service")
 		return
 	}
-	// S2d3b replaces this arm with the store write (plan decision 7 steps 4–10).
-	writeApprovalRefusal(w, http.StatusNotImplemented, "NotWired", "onboarding drafts are not written yet")
+	d.humanMu.Lock()
+	defer d.humanMu.Unlock()
+	ctx, cancel := d.readCtx(r)
+	defer cancel()
+	served, err := store.CanonicalPath(d.credentialsPath)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	wr, err := d.openConfirmationWriter()
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	defer wr.Close()
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	row, err := wr.RequestOnboardingDraft(ctx, store.OnboardingRequest{ID: "oa-" + hex.EncodeToString(id[:]), OperationID: draft.OperationID,
+		Kind: draft.Kind, Store: served, DestinationID: dir, Target: draft.Target, Input: draft.Input}, d.approveNow())
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, d.approveNow()))
 }

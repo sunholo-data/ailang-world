@@ -10,7 +10,10 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
@@ -52,6 +55,35 @@ func obRefused(t *testing.T, raw []byte, want error, field string) {
 	if !reflect.DeepEqual(d, onboardingDraft{}) {
 		t.Fatalf("refused body %s returned nonzero draft %+v", raw, d)
 	}
+}
+
+// newOnboardingHTTP is the operator rig with each kind enabled on a fresh directory of its own.
+func newOnboardingHTTP(t *testing.T, kinds ...string) (*operatorHTTP, onboardingDestinations) {
+	t.Helper()
+	f, dirs := newOperatorHTTP(t), onboardingDestinations{}
+	for _, kind := range kinds {
+		fi, err := os.Stat(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := fi.Sys().(*syscall.Stat_t)
+		dirs[kind] = approval.OnboardingFileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
+	}
+	f.d.onboardingDirs = dirs
+	return f, dirs
+}
+
+func countOnboardingRows(t *testing.T, credentialsPath string) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: credentialsPath, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRowContext(boundedTestContext(t), `SELECT count(*) FROM onboarding_actions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func TestOnboardingRequest(t *testing.T) {
@@ -231,6 +263,52 @@ func TestOnboardingRequest(t *testing.T) {
 			}
 		}
 	})
+	t.Run("draft", func(t *testing.T) {
+		f, dirs := newOnboardingHTTP(t, pp, pc)
+		served, err := store.CanonicalPath(f.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evBefore := f.evidence()
+		for _, c := range []struct{ kind, op, body, target, input string }{
+			{pp, "0123456789abcdef0123456789abcdef", string(obBody(pp, obProfile)), "app.proposed.json", `{"checkout":"/rig/src/app","project":"app"}`},
+			{pc, "fedcba9876543210fedcba9876543210", strings.Replace(string(obBody(pc, obPreset)), "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210", 1), "app-dev.json", `{"checkout":"/rig/src/app","name":"app-dev","base":"main","remote":"origin","agent":"codex","model":"","mode":"headless","se_tools":true,"profile":"app"}`},
+		} {
+			res := f.do("POST", onboardingPath, []byte(c.body), nil)
+			if res.Code != 200 || res.Header().Get("Content-Type") != "application/json" || res.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s enabled draft = %d %v %s, want 200 JSON no-store (never 501)", c.kind, res.Code, res.Header(), res.Body)
+			}
+			var got onboardingStatus
+			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+				t.Fatalf("%s status body %s: %v", c.kind, res.Body, err)
+			}
+			href := onboardingPath + "/" + got.ID
+			want := onboardingStatus{V: 1, ID: got.ID, Kind: c.kind, Target: c.target, State: "draft", Href: href, StatusHref: href + "/status.json",
+				Now: apT0, CreatedAt: apT0, ExpiresAt: apT0 + 600}
+			if got != want || !regexp.MustCompile(`^oa-[0-9a-f]{32}$`).MatchString(got.ID) {
+				t.Fatalf("%s status = %+v, want %+v with a random oa- id", c.kind, got, want)
+			}
+			ro, err := store.OpenCredentialsReadOnly(f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := ro.ReadOnboardingAction(boundedTestContext(t), got.ID, apT0)
+			ro.Close()
+			if err != nil {
+				t.Fatalf("%s stored row: %v", c.kind, err)
+			}
+			if row.Store != served || row.DestDev != strconv.FormatUint(dirs[c.kind].Dev, 10) || row.DestIno != strconv.FormatUint(dirs[c.kind].Ino, 10) ||
+				row.Basename != c.target || row.State != "draft" || row.Kind != c.kind || row.OperationID != c.op || string(row.Input) != c.input {
+				t.Fatalf("%s stored row = %+v %q, want store %s dir %+v target %s input %s", c.kind, row, row.Input, served, dirs[c.kind], c.target, c.input)
+			}
+		}
+		if rows := countOnboardingRows(t, f.d.credentialsPath); rows != 2 {
+			t.Fatalf("onboarding rows = %d, want 2", rows)
+		}
+		if ev := f.evidence(); ev.actions != evBefore.actions || ev.operations != evBefore.operations {
+			t.Fatalf("operator tables changed by onboarding drafts: %+v -> %+v", evBefore, ev)
+		}
+	})
 	t.Run("off", func(t *testing.T) {
 		f := newOperatorHTTP(t)
 		if f.d.onboardingDirs != nil {
@@ -274,8 +352,6 @@ func TestOnboardingRequest(t *testing.T) {
 		refused("off preset-create", obBody(pc, obPreset), 503, "OnboardingDisabled", disabled)
 		f.d.onboardingDirs = onboardingDestinations{pp: {}}
 		refused("only preset-create still off", obBody(pc, obPreset), 503, "OnboardingDisabled", disabled)
-		// S2d3b moves this assertion to the draft child.
-		refused("enabled profile-propose interim arm", obBody(pp, obProfile), 501, "NotWired", "onboarding drafts are not written yet")
 		f.d.onboardingDirs = nil
 		const decode = "send kind, operationId and the kind's closed input"
 		refused("unknown top-level key while off", []byte(`{"kind":"`+pp+`",`+obOp+`,"task":"x","input":{`+obProfile+`}}`), 400, "BadRequest", decode)
