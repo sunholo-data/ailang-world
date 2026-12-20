@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+func TestTimelineStatusUsesEpisodeTextSize(t *testing.T) {
+	_, rule, found := bytes.Cut(timelineStyle, []byte(".tlbar .tl-live-pill .agent-pill {"))
+	rule, _, _ = bytes.Cut(rule, []byte("}"))
+	if !found || !bytes.Contains(rule, []byte("font-size: inherit")) {
+		t.Error("timeline status should follow the episode label size at both toolbar breakpoints")
+	}
+}
+
 func TestAuditSurfaceUXStaticMarkupAndStyles(t *testing.T) {
 	for _, cls := range []string{
 		".lifecycle-pill",
