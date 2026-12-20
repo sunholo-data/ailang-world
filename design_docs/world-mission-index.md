@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 575 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d4 LANDED (PR #1124): family, path and body over HTTP and O04 request transport (five `... |
 | 574 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d3b LANDED (PR #1121): the onboarding draft store write (plan decision 7 steps 4–10 aft... |
 | 573 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d3a LANDED (PR #1119): the onboarding family wrapper, POST-only dispatch and production... |
 | 572 | 2026-12-19 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d · S2d2b LANDED (PR #1116): the onboarding status projection (`onboardingStatus`, `onboardin... |
