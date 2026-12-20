@@ -843,8 +843,13 @@
       renderDrawer();
     });
 
-    goodBtn.addEventListener('click', () => setSentiment('good'));
-    badBtn.addEventListener('click', () => setSentiment('bad'));
+    for (const button of [goodBtn, badBtn]) {
+      button.addEventListener('click', (e) => {
+        setSentiment(button.dataset.sentiment);
+        // Resume typing after a pointer click. Keyboard activation keeps its tab position.
+        if (e.detail > 0) commentInput.focus();
+      });
+    }
     cancelBtn.addEventListener('click', () => closePopover());
 
     commentInput.addEventListener('keydown', (e) => {
