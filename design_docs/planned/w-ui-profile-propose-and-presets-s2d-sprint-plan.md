@@ -858,3 +858,39 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(c) Mutant tables keep compiling forms.** F4 is `case !verbs.ValidOperatorActionID(id) && false:` and F5 is `case hasSuffix && suffix != "status.json" && false:`, applying E6(b) to the dispatch.
 - **(d) A codex executor cannot bind loopback.** For any checkpoint whose children go through `newOperatorHTTP`, the directive tells it to verify on a recorder-patched copy and label each result. The controller re-runs every socket gate, and a sample of kills, on the real server before landing. This is how S2d4 ran.
 - **(e) Runner.** `outside-s2.sh`'s `whole` legs `rm -rf "$TREE/.snap"`. Copy an executor's `.snap/` evidence out of the slot **before** a commit fence runs on that tree. In this iteration the on-disk report and mutant logs went that way. The full report survived in codex's final message (`codex_last_run1.txt`), and the snapshot copies' sha256 match the commit.
+
+## S2d5 result, judge r1 and amendment E8 (controller, iteration 576)
+
+**Re-estimate.** Per E6(a), at 1.74× tests: 115 → ≈ 200, under 225, so it ran whole. A split was pre-declared (S2d5a = `host`, `origin`, `fetch`, `media`, `session`; S2d5b = `size`, `order`) and was not needed.
+
+**Base.** `08c9a22b`: the S2d4 merge `559adf25`, the iteration-575 record and its addendum, all `design_docs/` only after the merge.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe (resolver `recipe codex:gpt-6.2-sol declared:provider-pin`; codex in ration). The probe was rc 0. The run was rc 0 in 500 s, under its 1,800 s cap, and its final message ended `STATUS: DONE`. Commit `afccd718` changes **113** own lines (+113 −0), all in `host/daemon/surface_onboarding_actions_test.go`: **0 production lines**, so S2d5 is test-only as planned. S2d′ stands at **113 of 1,000**.
+- **Seven children through `Handler()`**, and a helper `obGuardRefusal` that pins status, class and exact reason, zero onboarding rows and unchanged durable evidence for every refusal:
+  - **`host`:** a foreign Host gets 421 `MisdirectedRequest` through `f.do`, and through `f.handler.ServeHTTP` with an `operatorBodySpy` body, whose `reads` stays 0.
+  - **`origin`:** absent, `http://localhost:7644.evil`, `null`, and two values with the valid one first each get 403 `CrossOrigin` "use an exact approval origin".
+  - **`fetch`:** `cross-site`, and two values with `same-origin` first, each get 403 `CrossOrigin` "Sec-Fetch-Site must be same-origin when sent".
+  - **`media`:** `text/plain`, absent, and two values with `application/json` first each get 415 `UnsupportedMediaType` "use application/json".
+  - **`session`:** `Authorization` alone and `Cookie` alone each get 403 `Forbidden` "use the operator card without a session or cookie".
+  - **`size`:** exactly 65,536 bytes of space-padded valid JSON is accepted as one draft; 65,537 bytes on a fresh store gets 413 `TooLarge` "the operator action body exceeds its byte limit".
+  - **`order`:** on the off rig (`newOperatorHTTP`, `onboardingDirs` nil) a foreign Origin gets 403 `CrossOrigin`, not 503, and a valid POST gets 503 `OnboardingDisabled`.
+- **Executor sandbox (E7(d)).** It verified on a recorder-patched copy of `newOperatorHTTP`/`do` and labelled every HTTP result PATCHED-RIG. All six plan mutants (G1–G6) and seven of its own (O1–O7: the Cookie half, the three predicates, the `64<<10-1` cap, the 413 status, the Host check) were killed there; G1–G4, O1–O4, O6 and O7 also redden V4's `TestOperatorAdmissionHTTP`.
+
+**Runner** `world-iter576/run-scratch/outside-s2.sh` (1,069 lines; `BASE_SHA` re-pinned to `08c9a22b`). `named-s2d5` = `named-s2d4` + `TestOnboardingRequest/{host,origin,fetch,media,session,size,order}`. `daemon.go` and the store are untouched, so `daemon-hunk`, `no-onboarding-caller` and `build-pair` are unchanged.
+- **Base negative control** on `base-1` at `08c9a22b`: `named-s2d5` gave rc 3, naming exactly the seven new children (`REQUEST-FAMILIES(21)`); the predecessor `named-s2d4` was green.
+- **Executor fence baseline** at the base, outside any sandbox: every line was green except `onboarding_gate TestOnboardingRequest` (`false`).
+- **Controller fence** at `afccd718`, outside any sandbox: all 14 lines of S2d5's `executor_fence` were rc 0; `onboarding_gate TestOnboardingRequest` was `true`.
+- **Commit fence** (`named-s2d5` + `daemon-hunk` + `v4-daemon` + Gc + U): 41 of 42 legs rc 0, including `named-s2d5-daemon` (22 PASS), whole `daemon` (405 s) and `cmdworldd` (388 s), `race`, `verifygate` and `broker-guard`. `older-reader`'s one `--- FAIL` is its designed negative arm. `all` was rc 1 on one test, `host/broker` `TestExecLongReleaseAfterChildExitCommitsAndCollects` ("sandbox node did not exit before gate release", `exec_long_gate_test.go:106`, a 5 s bound, load average ≈ 7). `host/broker` has 0 lines in this diff. Re-run alone with `-count=5`: 5/5 PASS on `afccd718` and 5/5 PASS on `08c9a22b`. PR CI on `afccd718` was 4/4 green, including the host gate that runs `host/broker`. A load-class red, not this change.
+
+**Judge r1.** Anthropic `sonnet` through the Agent tool (resolver `agent-tool sonnet declared:alias-pin`), in slot `judge-1` at `afccd718`, on the real `httptest` server; cross-vendor with the OpenAI executor. Score: **PASS 97, 0 blocking** (fidelity 24, gates 20, mutation 24, scope 15, safety 14).
+- **Mutants.** Its raw log `.judge/mut1.out` has 24 entries, all `build: OK`, 0 `COMPILE-ERROR`: 23 RED on the named child and 1 GREEN, matching its summary. Killed: G1–G6 (G2–G4 as `(len(x) … && false) ||`, G6 as an early `len(d.onboardingDirs) == 0` 503 before `readOperatorPOST`) and its own M7–M20 and M22–M24, including the helper's row check (M22), its evidence check (M23) and the body spy (M24). Survived: **M21**, `allowedApprovalOrigin` accepting `""`.
+- **The judge called M21 equivalent** ("the preceding `len(origin) != 1` clause already refuses an absent Origin"). That conflates an absent Origin with a present, empty one.
+
+**Controller reproduction on the real `httptest` server.** A fresh extract of `afccd718`; each file restored by sha256; the whole `TestOnboardingRequest` green before and after.
+- G2 killed at `:548` (two Origins: 200); G5 at `:600` (64 KiB + 1: 200); G6 at `:606` (bad Origin with the switch off: 503); G1 at `:579` (Authorization alone: 200).
+- **M21 is not equivalent.** A probe test sending `r.Header["Origin"] = []string{""}` (one present, empty value) gets 403 `CrossOrigin` unmutated and **200 with a draft row** under M21 (`return origin == "" || slices.Contains(o, origin)`), while the `origin` child stays green. Production is correct; the gap is a missing witness in both the onboarding and the V4 tests (V4's `""` case deletes the header).
+
+**Amendment E8** (binding on S2d6 and later):
+- **(a) M21's witness is owed by S2d6**, which edits the same test file. One case in `origin`, a present-but-empty Origin (`r.Header["Origin"] = []string{""}`) → 403 `CrossOrigin` "use an exact approval origin", with zero rows. S2d6's directive names M21 as a mutant, in the compiling form above.
+- **(b) Compiling forms.** G2–G4 are `(len(x) … && false) ||` (a bare `false ||` leaves the local unused); G6 is an early `if len(d.onboardingDirs) == 0 { … 503 …; return }` before `readOperatorPOST` (E1(d)).
+- **(c) A judge's "equivalent" is a claim.** The controller probes each equivalent survivor with a request that reaches the mutated branch before accepting the label.

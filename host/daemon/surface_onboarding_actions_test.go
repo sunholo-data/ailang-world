@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -504,6 +506,117 @@ func TestOnboardingRequest(t *testing.T) {
 			t.Fatalf("queue after refusal: %d rows, want 16", n)
 		}
 	})
+	hdr := func(k, v string) func(*http.Request) {
+		return func(r *http.Request) {
+			if v == "" {
+				r.Header.Del(k)
+			} else {
+				r.Header.Set(k, v)
+			}
+		}
+	}
+	t.Run("host", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		const foreign = "localhost:7644.evil"
+		const reason = `this daemon does not serve the approval surface at host "localhost:7644.evil"`
+		obGuardRefusal(t, f, before, "foreign Host", f.do("POST", onboardingPath, obBody(pp, obProfile), func(r *http.Request) {
+			r.Host = foreign
+		}), 421, "MisdirectedRequest", reason)
+		spy := &operatorBodySpy{}
+		r := httptest.NewRequest("POST", onboardingPath, spy)
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: 7644}))
+		r.Host = foreign
+		r.Header.Set("Origin", opOrigin)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, r)
+		obGuardRefusal(t, f, before, "foreign Host with body spy", w, 421, "MisdirectedRequest", reason)
+		if spy.reads != 0 {
+			t.Fatalf("foreign Host reached body read %d times", spy.reads)
+		}
+	})
+	t.Run("origin", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		const reason = "use an exact approval origin"
+		body := obBody(pp, obProfile)
+		for _, origin := range []string{"", opOrigin + ".evil", "null"} {
+			obGuardRefusal(t, f, before, fmt.Sprintf("Origin %q", origin), f.do("POST", onboardingPath, body, hdr("Origin", origin)), 403, "CrossOrigin", reason)
+		}
+		obGuardRefusal(t, f, before, "two Origins", f.do("POST", onboardingPath, body, func(r *http.Request) {
+			r.Header.Add("Origin", opOrigin+".evil")
+		}), 403, "CrossOrigin", reason)
+	})
+	t.Run("fetch", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		const reason = "Sec-Fetch-Site must be same-origin when sent"
+		body := obBody(pp, obProfile)
+		obGuardRefusal(t, f, before, "cross-site fetch", f.do("POST", onboardingPath, body, hdr("Sec-Fetch-Site", "cross-site")), 403, "CrossOrigin", reason)
+		obGuardRefusal(t, f, before, "two fetch values", f.do("POST", onboardingPath, body, func(r *http.Request) {
+			r.Header.Add("Sec-Fetch-Site", "cross-site")
+		}), 403, "CrossOrigin", reason)
+	})
+	t.Run("media", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		const reason = "use application/json"
+		body := obBody(pp, obProfile)
+		for _, media := range []string{"text/plain", ""} {
+			obGuardRefusal(t, f, before, fmt.Sprintf("Content-Type %q", media), f.do("POST", onboardingPath, body, hdr("Content-Type", media)), 415, "UnsupportedMediaType", reason)
+		}
+		obGuardRefusal(t, f, before, "two media values", f.do("POST", onboardingPath, body, func(r *http.Request) {
+			r.Header.Add("Content-Type", "text/plain")
+		}), 415, "UnsupportedMediaType", reason)
+	})
+	t.Run("session", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		const reason = "use the operator card without a session or cookie"
+		body := obBody(pp, obProfile)
+		obGuardRefusal(t, f, before, "Authorization alone", f.do("POST", onboardingPath, body, hdr("Authorization", "Bearer x")), 403, "Forbidden", reason)
+		obGuardRefusal(t, f, before, "Cookie alone", f.do("POST", onboardingPath, body, hdr("Cookie", "s=x")), 403, "Forbidden", reason)
+	})
+	t.Run("size", func(t *testing.T) {
+		f, _ := newOnboardingHTTP(t, pp, pc)
+		body := obBody(pp, obProfile)
+		body = append(body, strings.Repeat(" ", (64<<10)-len(body))...)
+		if len(body) != 64<<10 {
+			t.Fatalf("boundary body length = %d, want 65536", len(body))
+		}
+		obHTTPStatus(t, f.do("POST", onboardingPath, body, nil))
+		if n := countOnboardingRows(t, f.d.credentialsPath); n != 1 {
+			t.Fatalf("64 KiB draft: %d rows, want 1", n)
+		}
+		// Use a fresh store so the oversized request cannot be an idempotent retry.
+		f, _ = newOnboardingHTTP(t, pp, pc)
+		before := f.evidence()
+		body = append(body, ' ')
+		if len(body) != (64<<10)+1 {
+			t.Fatalf("oversized body length = %d, want 65537", len(body))
+		}
+		obGuardRefusal(t, f, before, "64 KiB + 1", f.do("POST", onboardingPath, body, nil), 413, "TooLarge", "the operator action body exceeds its byte limit")
+	})
+	t.Run("order", func(t *testing.T) {
+		f := newOperatorHTTP(t)
+		before := f.evidence()
+		body := obBody(pp, obProfile)
+		obGuardRefusal(t, f, before, "bad Origin with switch off", f.do("POST", onboardingPath, body, hdr("Origin", opOrigin+".evil")), 403, "CrossOrigin", "use an exact approval origin")
+		obGuardRefusal(t, f, before, "valid POST with switch off", f.do("POST", onboardingPath, body, nil), 503, "OnboardingDisabled", "onboarding actions are not enabled on this service")
+	})
+}
+
+func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
+	t.Helper()
+	obHTTPRefusal(t, what, res, status, class, reason)
+	if n := countOnboardingRows(t, f.d.credentialsPath); n != 0 {
+		t.Fatalf("%s: %d onboarding rows after refusal, want 0", what, n)
+	}
+	if after := f.evidence(); after != before {
+		t.Fatalf("%s changed durable evidence: %+v -> %+v", what, before, after)
+	}
 }
 
 func obHTTPRefusal(t *testing.T, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
