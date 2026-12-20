@@ -1768,6 +1768,10 @@ Then S2d6, which owes E7(b)'s M-order witness. Executor lane per the resolver. K
 
 **Carried:**
 - Mid-run re-check before the record: #1002 still holds only the one processed allowlisted directive (`IC_kwDOThhN288AAAABzJjpCg`), 0 new; origin/dev was our merge `849ce1ad` when the record slot was cut.
+- **Addendum (iteration 576, after its record merged).** Carried from 575 and missed by the record (the third iteration running to miss a carried CI item: 569, 575, 576). Dev CI on 575's record merge `4bc6cbda` (run 50595473675, a docs-only merge) was red at both attempts, each time on the race job only, and differently:
+  - attempt 1, race job 156118422463: `cmd/ailang-worldd` hit the 900 s per-package bound (`panic: test timed out after 15m0s`, `FAIL … 900.236s`); the same package took 632 s under race on `559adf25`. A row 154 headroom / row 267 AC8 instance, not a new row;
+  - attempt 2 (`rerun --failed`), race job 156126013746: `scripts/marketingcheck` `TestMarketingCaptureFakeChromeSixShots/scheme` timed out at 120 s (`--- FAIL … (120.02s)`, `FAIL … 276.555s`). Instance 1 of a load-class red with no row yet; a row is due at a second instance;
+  - not re-run a third time: the dev tip `08c9a22b` (the 575 addendum merge, tree ⊇ `4bc6cbda`, run 50596972064) went 4/4 green at attempt 1, and so did 576's merge `849ce1ad` (run 50605771097).
 
 **Next:** row 269 **S2d′ · S2d6**: card and status GETs; O02 verbs still work (planned 174; pre-declared S2d6a/S2d6b split, the expected route at 1.74×). Before it routes:
 - Re-estimate at 1.74× and check its mutant table against the base; D1 uses E1(e)'s compiling replacement.
