@@ -945,3 +945,57 @@ The judge was Agent `sonnet` (`claude-sonnet-5-5`) in its own slot `judge-1` at 
 - **(c) HEAD.** The plan names no HEAD answer. S2d6b pins HEAD on `/<id>` and `/<id>/status.json` at the base's 405, unless its design reading says otherwise, and names X13 as a mutant.
 - **(d) X11 and X12 are not witnessed over HTTP.** They are leaks with an identical response. They are accepted unwitnessed, not labelled equivalent.
 - **(e) A judge's mutant pattern is an instrument.** Anchor a regex on the function's declaration (`func (d *Daemon) <name>(`), not on its name, which also matches call sites. Check the printed diff's line number against the function you meant before crediting any kill.
+
+## S2d6b result, judge r1 and amendment E10 (controller, iteration 578)
+
+**Re-estimate.** Per E1(a), S2d6b at 1.74× tests, with E9's three witnesses, was ≈ 155, under 225, so it ran whole. A split point was declared (card and the E9 witnesses first; `verbs` after) and was not needed. It landed at 170.
+
+**Base.** `8142ab4b`: the S2d6a merge `561bf27a` and the iteration-577 record, which is `design_docs/` only.
+
+**Delivered in one run.** OpenAI `codex gpt-6.2-sol` ran through the codex lane recipe (resolver `recipe codex:gpt-6.2-sol declared:provider-pin`; the probe was rc 0). The run was rc 0 in 666 s and ended `STATUS: DONE`. Commit `dda7e5ed` changes **170** own lines. S2d′ closes at **386 of 1,000**.
+- **`surface_onboarding_actions.go` +43 −6.**
+  - The sub-path switch's GET arm becomes `case r.Method == http.MethodGet:` and passes `hasSuffix` as `statusJSON`. The suffix case before it still refuses any suffix other than `status.json` with 404.
+  - The 405 reason is now "use GET for a card or status, or POST to request a draft". HEAD keeps the 405.
+  - `onboardingCard` is the sketch's `html/template`, with no script.
+  - `handleOnboardingRead` keeps the one read-only open and the one `ro.ReadOnboardingAction`. After the projection, `statusJSON` writes the JSON. Otherwise it builds the card: the checkout comes from the stored input; a present envelope is decoded with `approval.DecodeOnboardingAction`, and a decode error or `a.ID != row.ID` answers 409 `Conflict`; then `setSurfaceHeaders` and `Execute`.
+- **`surface_onboarding_actions_test.go` +117 −4.**
+  - **`card`:** a draft whose checkout is `/rig/<b>x</b>` renders 200 HTML with `surfaceCSP` and `nosniff`. The checkout is escaped, the raw form is absent, and there is no `<script`. The test then freezes the row through `FreezeOnboardingDraft` with the review `<script>x</script>&` and a file holding `</pre>`. The frozen card escapes all three. A stored envelope rewritten to another id gives 409, and so does a canonical envelope with an empty review. The fixture drops the `onboarding_immutable_review` trigger in the temporary store first.
+  - **`verbs`:** `/surface/repos`, `/surface/profiles.json`, `/surface/presets.json` and `/surface/verb.json?q=profile+list` each give 200. A bare `verb.json` is 400 `q is required` at the base, so a Read verb is named. A card GET and a status GET leave the credentials sha256 and the row count unchanged. Both answer 200 while another credentials writer is held (**E9(a)**).
+  - **`missing`:** an absent credentials path gives 503 `Disconnected` "onboarding actions could not be read or written; retry" on both the status and the card, and the path still does not exist after each (**E9(b)**).
+  - **`methods`:** HEAD on `/<id>` and `/<id>/status.json` gives 405 with the approval headers and no `Allow` (**E9(c)**). The old "GET card → 405" pin is gone. The class and reason check runs only when a body is present. The real `httptest` client suppresses HEAD bodies, so on the real server the pin is the status and headers.
+  - **`family`:** `GET /<id>` on the unknown all-zero id is now 404 `NotFound`; the reason constant is the new text.
+- **Executor sandbox (E7(d)).** It verified on a recorder-patched rig and labelled every result PATCHED-RIG. All twelve of its mutants compiled and were killed: D1 (a three-line `text/template` form), D2, D3, D5, D6, X5, X1, X13, and its own O1–O4 (review, artifact, checkout, decode error).
+
+**Runner** `world-iter578/run-scratch/outside-s2.sh` (1,085 lines; `BASE_SHA` re-pinned to `8142ab4b`).
+- `named-s2d6b` = `named-s2d6a` + `TestOnboardingRequest/{card,verbs}`. The card shares the one read, so `no-onboarding-caller` and `build-pair` are unchanged.
+- **Base negative control** on `base-1` at `8142ab4b`: `named-s2d6b` rc 3, naming exactly `card` and `verbs`. `named-s2d6a`, `no-onboarding-caller` and `build-pair` were green.
+- **Executor fence baseline** at the base, outside any sandbox: all 13 lines green except `onboarding_gate TestOnboardingRequest` (`false`).
+
+**Controller fences at `dda7e5ed`, outside any sandbox:**
+- The executor fence was 13/13 rc 0, with `onboarding_gate TestOnboardingRequest` `true`. (The iteration-577 result says "14/14". Its fence file holds 13 `rc=` lines, so that was a miscount.)
+- The commit fence (`named-s2d6b` + `daemon-hunk` + `v4-daemon` + Gc + U) was **43/43** leg `.rc` files 0 on the first pass. That includes `all` (517 s), whole `daemon` and `cmdworldd`, `race`, `build-pair` and `no-onboarding-caller`. `older-reader`'s one `--- FAIL` is its designed negative arm.
+- **PR CI on `dda7e5ed`.** The host gate was red twice, on two different known flakes, each in a package with no dependency on `host/daemon` (`go list -test -deps` → 0):
+  - attempt 1: `host/broker` `TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential/…/exec_long.go/driver0`, "sandbox-start: cannot identify gated sandbox process" (row 297's flake). Re-run alone with `-count=3`, interleaved base/candidate/base/candidate: 6/6 PASS on each.
+  - attempt 2: `scripts/marketingcheck` `TestMarketingSupervisorFakeDaemonCleanup/{shell-exit,shell-hup}`, "shell trap cleanup exceeded bound: 29.9s" (row 254's flake, folded into row 258).
+  - The other three gates were green on every attempt.
+
+**Judge r1.** Anthropic `sonnet` through the Agent tool (resolver `agent-tool sonnet declared:alias-pin`), in slot `judge-1` at `dda7e5ed`, on the real `httptest` server. It is cross-vendor with the OpenAI executor. Score: **PASS 95, 0 blocking** (fidelity 24, gates 20, mutation 22, scope 15, safety 14).
+- Its raw log `.judge/mut1.out` has 36 entries: 35 `build: OK` and 1 `COMPILE-ERROR`. M3 was not credited; it was rewritten as M3b and M3c, and both were killed. A first X2 entry printed no diff and read "SURVIVED". The re-run applied the edit and was killed. The summary credits only the re-run.
+- **Killed:** D1 (as `template.HTML`, separately on checkout, review and artifact), D2, D3, D5, D6, X5 (`verbs` :793 and `missing`), X1, X13 (and a status-only HEAD variant, :692), a card GET that writes (the rollback journal makes the hashed file see it), headers set after `Execute`, the read clock, the read-error mapping, the checkout decode, both envelope-guard conditions, the review, the artifact, the 405 reason, the GET arm, and four template fields.
+- **Survived:** T5 (the state's reason text removed), T6 (the status link removed), T7 (the `<style>` element removed) and T8 (the target removed from the title). All four are server-built fields, not user input. The judge filed them as real gaps, not equivalents.
+
+**Controller reproduction on the real `httptest` server.** A fresh extract of `dda7e5ed`. Each mutant was anchored inside its declaration and the file was restored by sha256; the whole `TestOnboardingRequest` was green before and after.
+- D2 killed at `:760`, X5 at `:793`, X13 at `:692`, D3 at `:725`.
+- **T8 survives** (`{{.Status.Target}}` removed from `#onboarding-title`). **T6 survives** in a sharper form: the status link's href rewritten to `/x`, not removed. No test reads the card's title, link, reason or style.
+
+**Amendment E10** (binding on S2e and later):
+- **(a) The card's server-built fields are owed witnesses.** S2e (the confirm route) is the next planned checkpoint on these two files, and V4's analogue added its confirm ceremony to its card. S2e pins:
+  - `#onboarding-title` = the kind and the target;
+  - the status link's `href` = the row's `statusHref`;
+  - `#onboarding-state` carrying the projection's reason when one is set (a state with a reason must be reachable in the fixture; say which);
+  - the `<style>` element carrying `surfacepage.OperatorStyle`, as V4's `TestOperatorCardAssets` does.
+
+  It names T5–T8 as mutants.
+- **(b) HEAD is pinned by status and headers.** The body branch in `methods` runs only on the recorder. That is accepted: X13 is killed by the status. A later HEAD witness must not rely on a HEAD body.
+- **(c) A mutant log entry without a printed diff is not a measurement.** Credit or report a survivor only when the entry shows the applied edit (the judge's first X2).
+- **(d) Re-measured CI reds go in the result, not around it.** Each attempt's failing test is named with its queue row.
