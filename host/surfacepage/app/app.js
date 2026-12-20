@@ -3154,12 +3154,13 @@
 
   // ---------- Follow mode (row 220 M4): sources, running, polling ----------
   // sourcesHTML is each repo's freshness, collapsed into an expandable summary unless opened.
-  function sourcesHTML(repos, checked = '') {
-    if (!Array.isArray(repos) || !repos.length) return '';
+  function sourcesHTML(repos, service) {
+    const status = serviceLineHTML(service);
+    if (!Array.isArray(repos) || !repos.length) return status;
     const okCount = repos.filter(r => r && !r.warn && r.state !== 'refused' && r.state !== 'stale' && r.state !== 'error').length;
-    const summary = `${okCount}/${repos.length} repos ok${checked ? ' · checked ' + checked : ''}`;
+    const summary = `${okCount}/${repos.length} repos ok`;
     const rows = repos.map(r => `<div class="nl sub" data-repo="${esc(r.id)}" data-state="${esc(r.state)}"${r.warn ? ' style="color:var(--you)"' : ''}>${esc(r.line)}</div>`).join('');
-    return `<div class="nsec" data-sources><details class="sources-details"><summary class="nh sources-summary"><span>Sources</span><span class="sources-counts">${esc(summary)}</span></summary><div class="sources-list">${rows}</div></details></div>`;
+    return `${service?.warn ? status : ''}<div class="nsec" data-sources><details class="sources-details"><summary class="nh sources-summary"><span>Sources</span><span class="sources-counts">${esc(summary)}</span></summary><div class="sources-list">${service?.warn ? '' : status}${rows}</div></details></div>`;
   }
   function todayHTML(td, expanded = false) {
     if (!td) return '';
@@ -6043,11 +6044,10 @@
       <div class="now-overview"><div class="now-clock"><div class="nh">Now</div><div style="font-size:15px;font-weight:700">${T.nowKnown ? DOW[now.getUTCDay()] + ' ' + dayOf(now) + ' · ' + hm(now) : 'Time unavailable'}</div></div>
       <div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:var(--ok)">${healthy ? 'Healthy' : esc(ne.health)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(ne.checked)}</span></div>
       ${refusedReposHTML(D.repos, ne.health)}
-      ${serviceLineHTML(ne.service)}
       <div class="nl sub" data-live>${esc(liveStatus(live))}</div>
       ${poll.note ? `<div class="nl sub" data-poll style="color:var(--you)">${esc(poll.note)}</div>` : ''}
       </div>
-      ${sourcesHTML(D.repos, ne.checked)}
+      ${sourcesHTML(D.repos, ne.service)}
       ${today}
       ${activity}
       ${decidedHTML(REQS, decidedAll)}

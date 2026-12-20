@@ -2535,8 +2535,11 @@ a.brand:hover { background: var(--hBtnHover); }
   list-style: none;
 }
 .sources-summary::-webkit-details-marker { display: none; }
+.sources-summary::before { content: "▸"; }
+.sources-details[open] > .sources-summary::before { content: "▾"; }
 .sources-counts {
-  font: 500 11px/1.2 var(--mono);
+  margin-left: auto;
+  font: 500 13px/1.3 var(--mono);
   color: var(--sub);
 }
 .sources-list { margin-top: 4px; }

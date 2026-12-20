@@ -148,9 +148,14 @@ const composer = require('./composer.js');
   const src = app.sourcesHTML([
     { id: 'world', state: 'fresh', line: 'world · dev · ok', warn: false },
     { id: 'daneel', state: 'refused', line: 'daneel · refused', warn: true },
-  ], '09:15');
+  ], { line: 'build <42>' });
   assert.match(src, /<details class="sources-details">/);
-  assert.match(src, /1\/2 repos ok · checked 09:15/);
+  assert.match(src, /1\/2 repos ok<\/span>/);
+  assert.match(src, /<\/summary>.*data-service>build &lt;42&gt;.*<\/details>/);
+  const warning = app.sourcesHTML([{ id: 'world', state: 'fresh', line: 'ok' }], { line: 'restart', warn: true });
+  assert.match(warning, /data-service.*restart.*<details/);
+  assert.equal(warning.match(/data-service/g).length, 1);
+  assert.match(app.sourcesHTML([], { line: 'build 42' }), /data-service>build 42/);
 
   const dedup = app.openRunningHTML({
     status: 'complete',
