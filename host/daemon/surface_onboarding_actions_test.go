@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -1447,6 +1448,180 @@ func TestOnboardingRequest(t *testing.T) {
 		cut.f.confirmSQL("DROP TRIGGER interrupt_confirm")
 		if res := cut.f.do("POST", confirmPathOf(cut), cut.body, nil); obHTTPStatus(t, res).State != "confirmed" {
 			t.Fatalf("same proof after interruption: %d %s", res.Code, res.Body)
+		}
+	})
+	// tallied freezes a fresh action and installs the S2c9 disposable AFTER UPDATE triggers in its store only: key uses of
+	// obApprover, transitions to confirmed and to claimed each append one s2e6 row to package_reservations. events reads
+	// (key uses, confirmations, claims, actions, effects) from a fresh read-only handle.
+	tallied := func(t *testing.T, kind string) (frozenOnboarding, func() [5]int) {
+		t.Helper()
+		r := newFrozenOnboarding(t, kind)
+		log := func(what string) string {
+			return `BEGIN INSERT INTO package_reservations VALUES ('s2e6', '` + what + `:' || (SELECT count(*) FROM package_reservations), '', '', '', ''); END`
+		}
+		r.f.confirmSQL(`CREATE TRIGGER s2e6_key AFTER UPDATE OF sign_count ON webauthn_credentials WHEN NEW.name = '` + obApprover + `' ` + log("key"))
+		r.f.confirmSQL(`CREATE TRIGGER s2e6_confirmed AFTER UPDATE OF state ON onboarding_actions WHEN NEW.state = 'confirmed' AND OLD.state <> 'confirmed' ` + log("confirmed"))
+		r.f.confirmSQL(`CREATE TRIGGER s2e6_claimed AFTER UPDATE OF state ON onboarding_actions WHEN NEW.state = 'claimed' AND OLD.state <> 'claimed' ` + log("claimed"))
+		return r, func() (n [5]int) {
+			t.Helper()
+			db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: r.f.d.credentialsPath, RawQuery: "mode=ro"}).String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			q := `SELECT count(*) FROM package_reservations WHERE episode_id = 's2e6' AND scope LIKE '`
+			for i, s := range []string{q + `key:%'`, q + `confirmed:%'`, q + `claimed:%'`, `SELECT count(*) FROM onboarding_actions`, `SELECT count(*) FROM onboarding_effects`} {
+				if err := db.QueryRowContext(boundedTestContext(t), s).Scan(&n[i]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return n
+		}
+	}
+	var noEvents, onceOnly = [5]int{0, 0, 0, 1, 0}, [5]int{1, 1, 0, 1, 0}
+	signed := func(t *testing.T, r frozenOnboarding, digest string, count uint32) []byte {
+		t.Helper()
+		h, err := approval.OnboardingActionMessageHash([32]byte(r.row.Digest.V), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opJSON(map[string]any{"v": 1, "digest": digest, "webauthn": json.RawMessage(apPasskey.Assert(opOrigin, "localhost", h, count))})
+	}
+	// settled sets a clock, confirms once at apT0+1 (count 1 to 2, one key use and one confirmation) and snapshots the evidence.
+	settled := func(t *testing.T, kind string) (r frozenOnboarding, events func() [5]int, clk *atomic.Int64, snap onboardingEvidence) {
+		t.Helper()
+		r, events = tallied(t, kind)
+		clk = new(atomic.Int64)
+		clk.Store(apT0 + 1)
+		r.f.d.approveNow = clk.Load
+		if got := events(); got != noEvents {
+			t.Fatalf("%s baseline events %v, want %v", kind, got, noEvents)
+		}
+		if res := r.f.do("POST", confirmPathOf(r), r.body, nil); obHTTPStatus(t, res).State != "confirmed" {
+			t.Fatalf("%s first confirm: %d %s", kind, res.Code, res.Body)
+		}
+		snap = r.evidence(t)
+		if snap.count != 2 || !snap.used.Valid || events() != onceOnly || snap.row.State != "confirmed" {
+			t.Fatalf("%s after first confirm: count %d used %v events %v row %+v", kind, snap.count, snap.used, events(), snap.row)
+		}
+		return r, events, clk, snap
+	}
+	// replayed asserts an exact retry's 200 projection at now and that nothing was written since snap.
+	replayed := func(t *testing.T, what string, r frozenOnboarding, events func() [5]int, snap onboardingEvidence, res *httptest.ResponseRecorder, want onboardingStatus) {
+		t.Helper()
+		if got := obHTTPStatus(t, res); got != want || !reflect.DeepEqual(snap, r.evidence(t)) || events() != onceOnly {
+			t.Fatalf("%s: %+v, want %+v with evidence and events %v unchanged (now %v)", what, got, want, onceOnly, events())
+		}
+		released(t, r, what)
+	}
+	t.Run("confirmReplay", func(t *testing.T) {
+		const conflict = "onboarding action changed or conflicts with existing work"
+		for _, kind := range []string{pp, pc} {
+			r, events, clk, snap := settled(t, kind)
+			clk.Store(apT0 + 30)
+			replayed(t, kind+" exact retry", r, events, snap, r.f.do("POST", confirmPathOf(r), r.body, nil), onboardingStatusFor(snap.row, apT0+30))
+			refuse := func(what string, body []byte) {
+				t.Helper()
+				confirmRefusal(t, r, snap, kind+" "+what, r.f.do("POST", confirmPathOf(r), body, nil), 409, "Conflict", conflict)
+				if events() != onceOnly {
+					t.Fatalf("%s %s: events %v, want %v", kind, what, events(), onceOnly)
+				}
+				released(t, r, what)
+			}
+			other := newFrozenOnboarding(t, kind)
+			if res := other.f.do("POST", confirmPathOf(other), signed(t, other, fmt.Sprintf("%x", other.digest), 3), nil); obHTTPStatus(t, res).State != "confirmed" {
+				t.Fatalf("%s count 3 is not a valid first proof: %d %s", kind, res.Code, res.Body)
+			}
+			refuse("different valid assertion", signed(t, r, fmt.Sprintf("%x", r.digest), 3))
+			refuse("different digest", bytes.Replace(r.body, []byte(fmt.Sprintf("%x", r.digest)), []byte(strings.Repeat("0", 64)), 1))
+			spaced := bytes.Replace(r.body, []byte(`"webauthn":{`), []byte(`"webauthn":{ `), 1)
+			var wrapped struct{ WebAuthn json.RawMessage }
+			var compact bytes.Buffer
+			if err := json.Unmarshal(spaced, &wrapped); err != nil || json.Compact(&compact, wrapped.WebAuthn) != nil || !bytes.Equal(compact.Bytes(), r.assertion) || bytes.Equal(spaced, r.body) {
+				t.Fatalf("%s whitespace body is not an equal value with different bytes: %v", kind, err)
+			}
+			refuse("whitespace-only change", spaced)
+			late, lateEvents, lateClk, lateSnap := settled(t, kind)
+			lateClk.Store(lateSnap.row.ExpiresAt + 1)
+			projected := lateSnap.row
+			projected.State, projected.TerminalAt = "expired", sql.NullInt64{Int64: projected.ExpiresAt, Valid: true}
+			want := onboardingStatusFor(projected, projected.ExpiresAt+1)
+			if want.State != "expired" || want.TerminalAt != projected.ExpiresAt {
+				t.Fatalf("%s late projection: %+v", kind, want)
+			}
+			replayed(t, kind+" late exact retry", late, lateEvents, lateSnap, late.f.do("POST", confirmPathOf(late), late.body, nil), want)
+		}
+	})
+	t.Run("confirmLost", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r, events := tallied(t, kind)
+			_ = r.f.do("POST", confirmPathOf(r), r.body, nil) // the reply is dropped: neither decoded nor inspected
+			snap := r.evidence(t)
+			if snap.row.State != "confirmed" || snap.count != 2 || !snap.used.Valid || events() != onceOnly || snap.op.effects != 0 {
+				t.Fatalf("%s commit seen from a fresh reader: %+v count %d used %v events %v", kind, snap.row, snap.count, snap.used, events())
+			}
+			var clk atomic.Int64
+			clk.Store(apT0 + 30)
+			r.f.d.approveNow = clk.Load
+			replayed(t, kind+" retry of the lost reply", r, events, snap, r.f.do("POST", confirmPathOf(r), r.body, nil), onboardingStatusFor(snap.row, apT0+30))
+		}
+	})
+	t.Run("confirmDouble", func(t *testing.T) {
+		type reply struct {
+			code int
+			body []byte
+			err  error
+		}
+		for _, kind := range []string{pp, pc} {
+			for round := range 10 {
+				r, events := tallied(t, kind)
+				r.f.d.approveNow = func() int64 { return apT0 + 1 }
+				if got := events(); got != noEvents {
+					t.Fatalf("%s round %d baseline events %v", kind, round, got)
+				}
+				var out [2]reply
+				start, ready, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+				for i := range out {
+					go func() {
+						defer func() { done <- struct{}{} }()
+						ready <- struct{}{}
+						<-start
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						defer cancel()
+						req, err := http.NewRequestWithContext(ctx, "POST", r.f.server.URL+confirmPathOf(r), bytes.NewReader(r.body))
+						if err != nil {
+							out[i].err = err
+							return
+						}
+						req.Header.Set("Origin", opOrigin)
+						req.Header.Set("Content-Type", "application/json")
+						res, err := r.f.server.Client().Do(req)
+						if err != nil {
+							out[i].err = err
+							return
+						}
+						defer res.Body.Close()
+						out[i].code = res.StatusCode
+						out[i].body, out[i].err = io.ReadAll(res.Body)
+					}()
+				}
+				<-ready
+				<-ready
+				close(start)
+				<-done
+				<-done
+				snap := r.evidence(t)
+				want := opJSON(onboardingStatusFor(snap.row, apT0+1))
+				for i, o := range out {
+					if o.err != nil || o.code != 200 || !bytes.Equal(bytes.TrimSpace(o.body), want) {
+						t.Fatalf("%s round %d reply %d: %d %s (%v), want 200 %s", kind, round, i, o.code, o.body, o.err, want)
+					}
+				}
+				if snap.row.State != "confirmed" || snap.count != 2 || events() != onceOnly {
+					t.Fatalf("%s round %d after the pair: state %s count %d events %v, want %v", kind, round, snap.row.State, snap.count, events(), onceOnly)
+				}
+				released(t, r, kind+" pair")
+			}
 		}
 	})
 }
