@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
@@ -1266,6 +1267,74 @@ func TestOnboardingRequest(t *testing.T) {
 			t.Fatal("off confirm blocked on humanMu")
 		}
 		confirmRefusal(t, empty, before, "off confirm with humanMu held", res, 503, "OnboardingDisabled", disabled)
+	})
+	t.Run("confirmReject", func(t *testing.T) {
+		const notApproved = "the enrolled key did not confirm this exact action"
+		r := newFrozenOnboarding(t, pp)
+		h, err := approval.OnboardingActionMessageHash([32]byte(r.row.Digest.V), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		withProof := func(r frozenOnboarding, assertion []byte) []byte {
+			return opJSON(map[string]any{"v": 1, "digest": fmt.Sprintf("%x", r.digest), "webauthn": json.RawMessage(assertion)})
+		}
+		refuse := func(r frozenOnboarding, what string, assertion []byte) {
+			t.Run(what, func(t *testing.T) {
+				before := r.evidence(t)
+				confirmRefusal(t, r, before, what, r.f.do("POST", confirmPathOf(r), withProof(r, assertion), nil), 422, "NotApproved", notApproved)
+				if before.row.State != "requested" || before.row.Assertion.Valid || before.row.ApprovedBy.Valid {
+					t.Fatalf("%s: row is %+v, want requested and unused", what, before.row)
+				}
+			})
+		}
+		refuse(r, "empty webauthn", []byte("{}"))
+		refuse(r, "forged signature", apPasskey.Assert(opOrigin, "localhost", h, 2, approvaltest.Edit{BadSignature: true}))
+		refuse(r, "missing UV", apPasskey.Assert(opOrigin, "localhost", h, 2, approvaltest.Edit{Clear: 0x04}))
+		refuse(r, "wrong RP ID", apPasskey.Assert(opOrigin, "elsewhere.invalid", h, 2))
+		refuse(r, "wrong client origin", apPasskey.Assert("http://localhost:7645", "localhost", h, 2))
+		refuse(r, "unknown key", approvaltest.NewPasskey(approval.AlgEdDSA, 44).Assert(opOrigin, "localhost", h, 2))
+		refuse(r, "counter 0", apPasskey.Assert(opOrigin, "localhost", h, 0))
+		refuse(r, "stale counter 1", apPasskey.Assert(opOrigin, "localhost", h, 1))
+		revoked := newFrozenOnboarding(t, pp)
+		revoked.f.write(func(ctx context.Context, c *store.Credentials) error { return c.RevokeApprover(ctx, obApprover, apT0) })
+		refuse(revoked, "revoked enrollment", revoked.assertion)
+		// Clean control: refusals consumed neither key nor counter, so the same valid proof confirms.
+		if res := r.f.do("POST", confirmPathOf(r), r.body, nil); obHTTPStatus(t, res).State != "confirmed" || r.evidence(t).count != 2 {
+			t.Fatalf("valid control: %d %s", res.Code, res.Body)
+		}
+	})
+	t.Run("confirmBinding", func(t *testing.T) {
+		const conflict = "onboarding action changed or conflicts with existing work"
+		r := newFrozenOnboarding(t, pp)
+		refuse := func(what, id string, body []byte, status int, class, reason, state string) {
+			t.Run(what, func(t *testing.T) {
+				before := r.evidence(t)
+				confirmRefusal(t, r, before, what, r.f.do("POST", onboardingPath+"/"+id+"/confirm", body, nil), status, class, reason)
+				if id == r.row.ID && before.row.State != state || id != r.row.ID && state != "" && obReadRow(t, r.f, id).State != state {
+					t.Fatalf("%s: row state %q, want %q", what, before.row.State, state)
+				}
+			})
+		}
+		refuse("missing", "oa-"+strings.Repeat("0", 32), r.body, 404, "NotFound", "no onboarding action", "")
+		refuse("wrong digest", r.row.ID, bytes.Replace(r.body, []byte(fmt.Sprintf("%x", r.digest)), []byte(strings.Repeat("0", 64)), 1), 409, "Conflict", conflict, "requested")
+		a := r.action
+		a.Artifact = fmt.Sprintf("sha256:%x", sha256.Sum256(append(bytes.Clone(r.file), ' ')))
+		raw, err := approval.CanonicalOnboardingAction(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := approval.OnboardingActionMessageHash(sha256.Sum256(raw), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
+		if err != nil || sha256.Sum256(raw) == r.digest {
+			t.Fatalf("changed review is not a distinct canonical action: %v", err)
+		}
+		other := opJSON(map[string]any{"v": 1, "digest": fmt.Sprintf("%x", r.digest), "webauthn": json.RawMessage(apPasskey.Assert(opOrigin, "localhost", h, 2))})
+		refuse("changed reviewed file", r.row.ID, other, 422, "NotApproved", "the enrolled key did not confirm this exact action", "requested")
+		draft := obHTTPStatus(t, r.f.do("POST", onboardingPath, []byte(strings.Replace(string(obBody(pc, obPreset)), "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210", 1)), nil))
+		refuse("draft", draft.ID, r.body, 409, "Conflict", conflict, "draft")
+		r.f.write(func(ctx context.Context, c *store.Credentials) error {
+			return c.CancelOnboarding(ctx, r.row.ID, r.row.Generation, apT0)
+		})
+		refuse("cancelled", r.row.ID, r.body, 409, "Conflict", conflict, "cancelled")
 	})
 }
 

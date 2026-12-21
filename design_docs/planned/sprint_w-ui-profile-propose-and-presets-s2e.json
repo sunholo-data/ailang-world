@@ -1226,6 +1226,12 @@
       "iteration": 586,
       "plan_section": "## S2e4 result, judge r1 and amendment E6 (controller, iteration 586)",
       "summary": "3d55a85e adds 149 test lines; S2e closes at 862/950 and S2e′ restarts its counter at S2e5. confirmPath, confirmHeaders, confirmSize and confirmOrder pin the guard order, including E4(a) G24 (off confirm answers 503 while humanMu is held). The executor (Claude Sonnet 5.5, Agent tool, codex over ration) killed all 27 planned mutants. The controller re-derived G1, G2, G9, G16, G17, G20 and G24 plus two of its own on real sockets. The same-site survivor belongs to TestApprovalGuards :61. Commit fence 43/43 on the first pass; race root + 38 × 10. MiniMax M3 PASS 90, zero blocking (runtime unmeasured under sandbox). Next S2e5 with the 5a/5b split; copy the world-iter586 runner with sketch_count.py; A2 file-split option carried."
+    },
+    {
+      "id": "E7",
+      "iteration": 587,
+      "plan_section": "## S2e5a result, judge r1 and amendment E7 (controller, iteration 587)",
+      "summary": "c7dd926c adds 69 test lines; S2e′ at 69/950. confirmReject pins 422 NotApproved for {}, forged signature, missing UV, wrong RP, wrong origin, unknown key, counters 0 and 1 and a revoked enrollment, then the same valid proof confirms; confirmBinding pins missing 404, wrong digest 409, a changed reviewed file 422, draft and cancelled 409. The executor (Claude Sonnet 5.5, Agent tool, codex over ration) killed J1–J5, J8, J9, J10, J10b (E1(b), cancelled only), J15, J18 and J19. The controller re-derived J8, J9, J10b, J18 plus C1, the judge's JO1 and JS2 on real sockets. Survivors C2 (judge forgets revocation) and JS1 (W15 off) are owned by TestOnboardingJudge/revoked and the approval W15 law tests; layer discrimination is S2e5b's held-writer case (J6). Commit fence 42/43; all red only on TestCLIRealSubprocessEpisode under load (row 323b). MiniMax M3 PASS 84, zero blocking (runtime unmeasured under sandbox). Next S2e5b (confirmClock, confirmBusy)."
     }
   ]
 }
