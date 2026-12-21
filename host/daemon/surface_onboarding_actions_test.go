@@ -1722,6 +1722,170 @@ func TestOnboardingRequest(t *testing.T) {
 			}
 		})
 	}
+	// S2e8 (decision 7): one live mint request or really prepared allowance beside the onboarding row, on one fixture and key.
+	// Each crossing goes first, while the key is unused (E11(b)), so only the challenge (W6) can refuse it.
+	tableRows := func(t *testing.T, r frozenOnboarding, table string) (n int) {
+		t.Helper()
+		db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: r.f.d.credentialsPath, RawQuery: "mode=ro"}).String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.QueryRowContext(boundedTestContext(t), "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	uncrossed := func(t *testing.T, what string, r frozenOnboarding, events func() [5]int, path string, body []byte) string {
+		t.Helper()
+		before := r.evidence(t)
+		if before.count != 1 || before.used.Valid || events() != noEvents {
+			t.Fatalf("%s: the key is not unused before the crossing: sign_count %d last_used_at %+v events %v", what, before.count, before.used, events())
+		}
+		res := r.f.do("POST", path, body, nil)
+		got := requireRefusal(t, what, res, 422, "NotApproved")
+		if after := r.evidence(t); res.Header().Get("Location") != "" || !reflect.DeepEqual(before, after) || events() != noEvents ||
+			after.rows["standing_allowances"] != 0 || tableRows(t, r, "surface_approvals") != 0 {
+			t.Fatalf("%s changed evidence (count %d, last used %v, rows %v) or events %v", what, after.count, after.used, after.rows, events())
+		}
+		released(t, r, what)
+		return got.Reason
+	}
+	confirmed := func(t *testing.T, what string, r frozenOnboarding, body []byte) {
+		t.Helper()
+		if got := obHTTPStatus(t, r.f.do("POST", confirmPathOf(r), body, nil)); got.ID != r.row.ID || got.State != "confirmed" {
+			t.Fatalf("%s: %+v, want %s confirmed", what, got, r.row.ID)
+		}
+		released(t, r, what)
+	}
+	// ended requires one confirmation and no claim or effect, whatever counter the mint or grant route stored.
+	ended := func(t *testing.T, what string, r frozenOnboarding, events func() [5]int, table string) {
+		t.Helper()
+		if n := events(); n[1] != 1 || n[2] != 0 || n[3] != 1 || n[4] != 0 || r.evidence(t).row.State != "confirmed" || tableRows(t, r, table) != 1 {
+			t.Fatalf("%s after both proofs: events %v row %+v %s %d", what, n, r.evidence(t).row, table, tableRows(t, r, table))
+		}
+	}
+	pendingMint := func(t *testing.T, r frozenOnboarding) store.MintRequestRow {
+		t.Helper()
+		ro, err := store.OpenCredentialsReadOnly(r.f.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ro.Close()
+		row, ok, err := ro.MintRequest(boundedTestContext(t), "mr-00000000000000e8")
+		if err != nil || !ok || row.Consumed || row.ExpiresAt <= apT0 {
+			t.Fatalf("mint request is not live and pending: %+v %v %v", row, ok, err)
+		}
+		return row
+	}
+	approved := func(t *testing.T, what string, r frozenOnboarding, row store.MintRequestRow, assertion []byte) {
+		t.Helper()
+		res := r.f.do("POST", "/surface/approve/"+row.RequestID, approveBody(row.Digest, assertion), nil)
+		var got surfacepage.ApproveRecorded
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != 200 || !got.Recorded || got.Request != row.RequestID || got.ApprovedBy != "webauthn:"+obApprover {
+			t.Fatalf("%s: %d %s (%v), want 200 recorded", what, res.Code, res.Body, err)
+		}
+		released(t, r, what)
+	}
+	// prepared runs the real prepare POST over a disposable preset and returns the challenge as the row the signer reads.
+	prepared := func(t *testing.T, r frozenOnboarding) store.MintRequestRow {
+		t.Helper()
+		if r.f.d.presetsDir == "" {
+			r.f.d.presetsDir = t.TempDir()
+			preset := `{"schema":"world/preset/v1","name":"demo-preset","repo":"/tmp/demo-repo","remote":"origin","base":"main","agent":"claude","ttl_s":7200,"grants":[{"effect":"Workspace.Read","scope":"worktree","budget":100}],"daemon":"service"}`
+			if err := os.WriteFile(filepath.Join(r.f.d.presetsDir, "demo-preset.json"), []byte(preset), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res := r.f.do("POST", "/surface/allowances", []byte(`{"v":1,"action":"prepare","preset":"demo-preset","max_per_day":5,"valid_days":7}`), nil)
+		var p struct {
+			Preset    string `json:"preset"`
+			Digest    string `json:"digest"`
+			Challenge string `json:"challenge"`
+			ExpiresAt int64  `json:"expires_at"`
+			MaxPerDay int    `json:"max_per_day"`
+			ValidDays int    `json:"valid_days"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &p); err != nil || res.Code != 200 || p.Preset != "demo-preset" || len(p.Digest) != 64 ||
+			len(p.Challenge) != 64 || p.ExpiresAt <= apT0 || p.MaxPerDay != 5 || p.ValidDays != 7 {
+			t.Fatalf("prepare: %d %s (%v)", res.Code, res.Body, err)
+		}
+		return store.MintRequestRow{Digest: p.Digest, Challenge: p.Challenge, ExpiresAt: p.ExpiresAt}
+	}
+	grantBody := func(p store.MintRequestRow, assertion []byte) []byte {
+		return opJSON(map[string]any{"v": 1, "action": "grant", "challenge": p.Challenge, "webauthn": json.RawMessage(assertion)})
+	}
+	granted := func(t *testing.T, what string, r frozenOnboarding, body []byte) {
+		t.Helper()
+		res := r.f.do("POST", "/surface/allowances", body, nil)
+		var got struct {
+			ID         string `json:"allowance_id"`
+			Preset     string `json:"preset_name"`
+			ApprovedBy string `json:"approved_by"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != 200 || !strings.HasPrefix(got.ID, "sa-") || got.Preset != "demo-preset" || got.ApprovedBy != "webauthn:"+obApprover {
+			t.Fatalf("%s: %d %s (%v), want 200 granted", what, res.Code, res.Body, err)
+		}
+		released(t, r, what)
+	}
+	const unconfirmed = "the enrolled key did not confirm this exact action"
+	t.Run("mintIn", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r, events := tallied(t, kind)
+			r.f.putRequest("mr-00000000000000e8", "w269", apT0-30)
+			row := pendingMint(t, r)
+			assertion := assertionFor(t, apPasskey, row, 2)
+			if reason := uncrossed(t, kind+" mint into onboarding", r, events, confirmPathOf(r), approveBody(fmt.Sprintf("%x", r.digest), assertion)); reason != unconfirmed {
+				t.Fatalf("%s mintIn reason = %q, want %q", kind, reason, unconfirmed)
+			}
+			pendingMint(t, r) // still pending after the refusal
+			approved(t, kind+" source on the mint route", r, row, assertion)
+			confirmed(t, kind+" recipient's own proof", r, signed(t, r, fmt.Sprintf("%x", r.digest), 3))
+			ended(t, kind+" mintIn", r, events, "surface_approvals")
+		}
+	})
+	t.Run("mintOut", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r, events := tallied(t, kind)
+			r.f.putRequest("mr-00000000000000e8", "w269", apT0-30)
+			row := pendingMint(t, r)
+			reason := uncrossed(t, kind+" onboarding into mint", r, events, "/surface/approve/"+row.RequestID, approveBody(row.Digest, r.assertion))
+			if !strings.Contains(reason, approval.ErrChallenge.Error()) {
+				t.Fatalf("%s mintOut reason = %q, want the challenge error", kind, reason)
+			}
+			pendingMint(t, r) // still pending after the refusal
+			confirmed(t, kind+" source on the onboarding route", r, r.body)
+			approved(t, kind+" recipient's own proof", r, row, assertionFor(t, apPasskey, row, 3))
+			ended(t, kind+" mintOut", r, events, "surface_approvals")
+		}
+	})
+	t.Run("allowanceIn", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r, events := tallied(t, kind)
+			p := prepared(t, r)
+			assertion := assertionFor(t, apPasskey, p, 2)
+			if reason := uncrossed(t, kind+" allowance into onboarding", r, events, confirmPathOf(r), approveBody(fmt.Sprintf("%x", r.digest), assertion)); reason != unconfirmed {
+				t.Fatalf("%s allowanceIn reason = %q, want %q", kind, reason, unconfirmed)
+			}
+			granted(t, kind+" source on the grant route", r, grantBody(p, assertion))
+			confirmed(t, kind+" recipient's own proof", r, signed(t, r, fmt.Sprintf("%x", r.digest), 3))
+			ended(t, kind+" allowanceIn", r, events, "standing_allowances")
+		}
+	})
+	t.Run("allowanceOut", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r, events := tallied(t, kind)
+			p := prepared(t, r)
+			reason := uncrossed(t, kind+" onboarding into grant", r, events, "/surface/allowances", grantBody(p, r.assertion))
+			if !strings.Contains(reason, approval.ErrChallenge.Error()) {
+				t.Fatalf("%s allowanceOut reason = %q, want the challenge error", kind, reason)
+			}
+			confirmed(t, kind+" source on the onboarding route", r, r.body)
+			p = prepared(t, r) // the refused grant consumed the challenge
+			granted(t, kind+" recipient's own proof", r, grantBody(p, assertionFor(t, apPasskey, p, 3)))
+			ended(t, kind+" allowanceOut", r, events, "standing_allowances")
+		}
+	})
 }
 
 func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
