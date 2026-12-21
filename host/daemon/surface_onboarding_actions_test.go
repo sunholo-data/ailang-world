@@ -1627,13 +1627,17 @@ func TestOnboardingRequest(t *testing.T) {
 	// crossed (S2e7 decision 7) puts one V4 row beside the onboarding row on one fixture and key (count 2, unused). into: the V4
 	// assertion rides the onboarding body to the onboarding route; else the onboarding assertion rides the V4 body to V4's route.
 	// The crossing goes first, so only the challenge (W6) can refuse it; then the source proof on its own route (count 2) and the
-	// recipient's own proof (count 3) both succeed. v4 requests the V4 row, so finish (S2e7b) reuses this.
-	crossed := func(t *testing.T, kind string, v4 func(*operatorHTTP) operatorStatus, into bool) {
+	// recipient's own proof (count 3) both succeed. v4 requests the V4 row, whose kind and options must be those of want.
+	crossed := func(t *testing.T, kind string, v4 func(*operatorHTTP) operatorStatus, want string, into bool) {
 		t.Helper()
 		const notApproved = "the enrolled key did not confirm this exact action"
 		r, events := tallied(t, kind)
 		s := v4(r.f)
 		row := r.f.row(s.ID)
+		a, err := approval.DecodeOperatorAction(row.Action)
+		if err != nil || row.Kind != want || a.Kind != want || a.Options.ConfirmOnSurface != (want == "finish") || want == "start" && (!a.Options.Headless || a.Options.Ready) {
+			t.Fatalf("%s: V4 row kind %q, action kind %q options %+v (%v), want a confirmable %s", kind, row.Kind, a.Kind, a.Options, err, want)
+		}
 		hv, err := approval.OperatorActionMessageHash([32]byte(row.Digest), [32]byte(row.Challenge), row.ExpiresAt)
 		ho, err2 := approval.OnboardingActionMessageHash([32]byte(r.row.Digest.V), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
 		if err != nil || err2 != nil {
@@ -1645,6 +1649,16 @@ func TestOnboardingRequest(t *testing.T) {
 		cross, crossBody, src, srcBody, recv, recvBody := v4Path, approveBody(hx, proof(ho, 2)), obPath, r.body, v4Path, approveBody(hx, proof(hv, 3))
 		if into {
 			cross, crossBody, src, srcBody, recv, recvBody = obPath, approveBody(ox, proof(hv, 2)), v4Path, approveBody(hx, proof(hv, 2)), obPath, signed(t, r, ox, 3)
+		}
+		assertion := func(body []byte) string {
+			var b struct{ WebAuthn json.RawMessage }
+			if err := json.Unmarshal(body, &b); err != nil || len(b.WebAuthn) == 0 {
+				t.Fatal("no assertion in body", err)
+			}
+			return string(b.WebAuthn)
+		}
+		if assertion(crossBody) != assertion(srcBody) {
+			t.Fatalf("%s: the crossed assertion is not the source route's assertion", kind)
 		}
 		if row.State != "requested" || events() != noEvents {
 			t.Fatalf("%s: V4 row %+v or events %v are not a fresh pair", kind, row, events())
@@ -1672,13 +1686,39 @@ func TestOnboardingRequest(t *testing.T) {
 		}
 	}
 	start := func(f *operatorHTTP) operatorStatus { return f.request(opRequest(1)) }
+	// finish publishes a valid review of episode "ep" under readiness both, then posts the actual verb review's argv, no task.
+	finish := func(f *operatorHTTP) operatorStatus {
+		path, err := store.CanonicalPath(f.d.credentialsPath)
+		catalogue := map[string]json.RawMessage{}
+		if err2 := json.Unmarshal(f.h.Catalogue, &catalogue); err != nil || err2 != nil {
+			f.t.Fatal(err, err2)
+		}
+		catalogue[store.OperatorFinishCatalogueKey] = opJSON(map[string]store.OperatorFinishReview{"ep": {Store: path, Episode: "ep",
+			Preset: "p", Report: "finish crossing", Commit: store.OperatorLocalCommit{Message: "signed local finish"}}})
+		f.h.Catalogue, f.h.Readiness = opJSON(catalogue), "both"
+		f.publish()
+		doc, err := os.ReadFile("../../docs/QUICKSTART.md")
+		_, usage, _ := strings.Cut(string(doc), "### Prepare a local finish in the World app")
+		_, usage, _ = strings.Cut(usage, "```text\n")
+		command, _, ok := strings.Cut(usage, "\n```")
+		if err != nil || !ok {
+			f.t.Fatal("QUICKSTART finish fixture is absent", err)
+		}
+		res := f.do("GET", "/surface/verb.json?q="+url.QueryEscape(command), nil, nil)
+		var review verbAnswer
+		if err := json.Unmarshal(res.Body.Bytes(), &review); err != nil || res.Code != 200 || review.Outcome != "review" {
+			f.t.Fatalf("finish review: %d %s (%v)", res.Code, res.Body, err)
+		}
+		return f.request(operatorRequestBody{Argv: review.Argv, OperationID: opRequest(35).OperationID, CatalogueGeneration: review.CatalogueGeneration})
+	}
 	for _, c := range []struct {
-		name string
-		into bool
-	}{{"startIn", true}, {"startOut", false}} {
+		name, want string
+		v4         func(*operatorHTTP) operatorStatus
+		into       bool
+	}{{"startIn", "start", start, true}, {"startOut", "start", start, false}, {"finishIn", "finish", finish, true}, {"finishOut", "finish", finish, false}} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, kind := range []string{pp, pc} {
-				crossed(t, kind, start, c.into)
+				crossed(t, kind, c.v4, c.want, c.into)
 			}
 		})
 	}
