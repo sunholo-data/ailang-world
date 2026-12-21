@@ -747,3 +747,45 @@ Each isolated child failed and passed again on restoration. With `-skip '^TestOn
 - **A3.** Label future exclusion runs with the selector, SHA and test-file digest so that an intentional green with one child omitted can be distinguished from a stale run.
 - **Next.** S2e is at **713/950** (126 + 225 + 225 + 137). Before S2e4, recheck all four guard children including E4 G24. Using the planner's revised 100-line S2e3b allocation, the test ratio is 551/395. At 150 raw lines this estimates 210 for S2e4, or 923 total. The original S2e3b allocation was 27 lines for the entire flow. With that denominator, 551/322 projects 257, above both limits. Re-estimate against actual helper reuse and split before exceeding 225 per run or 950 cumulative. Keep every witness.
 - **Runner.** Copy `~/.ailang/state/world-iter585/run-scratch/head-s2.sh` (1,143 lines, SHA-256 `2b85bb2edb2da094a76b3e30bdb43bea11a5c158c00fe5ccb8f02ec58a031efe`) and its dependencies. Re-pin the base and scratch path, then extend `named-s2e3b` and the 34 race children by the due guard names. The sibling `ref/rig.patch` matches the planner's disposable patch.
+
+## S2e4 result, judge r1 and amendment E6 (controller, iteration 586)
+
+**What changed.** Commit `3d55a85e` adds 149 test lines (149/0) over `896f2e3c` in `host/daemon/surface_onboarding_actions_test.go`, with no production change. Four `TestOnboardingRequest` children follow `confirmFlow`. Two local helpers (`confirmRefusal`, which adds a Location check and a full evidence comparison to `obHTTPRefusal`, and `confirmPathOf`) and two imports (`testing/iotest`, `time`) support them.
+- `confirmPath`: foreign Host gives 421 on two malformed paths and on a clean confirm path. A second clean-path request through `operatorBodySpy` proves zero body reads. Trailing slash, an encoded `%2F` before `confirm` and `?x=1` give 400. A bad ID gives 400 before any suffix check, and a valid ID with suffix `x` gives 404. GET, PUT, PATCH, DELETE and OPTIONS give 405 with the confirm text. HEAD is pinned by status and approval headers only. No method sends `Allow`.
+- `confirmHeaders`: 13 refusals on a frozen requested row. They cover Authorization, Cookie, six Origin forms (absent, present-empty, `null`, foreign, evil suffix, a second value after the good one), Sec-Fetch-Site cross-site or repeated, and Content-Type text/plain, missing or repeated. The row stays `requested`.
+- `confirmSize`: the valid proof padded to the literal 20480 bytes confirms. On a fresh row, 20481 bytes gives 413 and an `iotest.ErrReader` body gives 400 "could not be read".
+- `confirmOrder`: with the switch off, cross-origin plus malformed JSON gives 403, a malformed proof 400, an `sshsig` member or a raw SSH signature 400, and a framed proof 503. E4(a) G24: while the test holds `humanMu`, an off confirm must answer 503 within 2 s, and the lock is always released.
+
+Every refusal compares the full `onboardingEvidence` before and after. CORS headers are refused through `requireRefusal` → `approvalHeaders`.
+
+**Size.** S2e closes at **862/950** (126 + 225 + 225 + 137 + 149), so the split at green S2e4 holds. S2e′ starts its own counter at S2e5. The test file is now 1,524 lines (A2 below).
+
+**Executor.** Claude Sonnet 5.5, spawned through the Agent tool. The Codex executor lane was over its daily ration (probe rc 75). It ran outside any sandbox on real sockets and reported all 27 planned mutants killed (G1–G20, G21a–d, G22–G24), each by an assertion in its owning child, with SHA-256 restores. The first G24 attempt was a compile error in the executor's own script and was re-run. Its fence `S2e4` passed, including `-race -count=10` of the request family.
+
+**Controller evidence (real sockets).**
+- Base negative control `named-s2e4` at `896f2e3c`: daemon rc 3, missing exactly `confirmPath`, `confirmHeaders`, `confirmSize` and `confirmOrder`. Every inherited leg was green. The first attempt had no sketch helper, because the controller had not copied `sketch_count.py`. The re-run was complete (sketch 186).
+- Commit fence on `3d55a85e`: 43/43 `.rc` files were 0 on the first pass. They included the 38-family named leg, the store, authority and preview legs, `race`, `build-pair`, `no-onboarding-caller`, `daemon-hunk`, whole `daemon` (400 s), `cmdworldd` (385 s), `verifygate` (193 s) and `all` (492 s). `older-reader` reads pass 5, fail 1, rc 0 by design. The race JSON has root plus 38 children with 10 passes each, no skip, no fail and no DATA RACE.
+- Re-derived kills (`ctlmut.py`, a single edit each, compiled, owning child only, SHA-256 restore, then green again):
+
+| Mutant | Child | Line | Observed |
+|---|---|---|---|
+| G1 Host gate off | confirmPath | 1139 | 400 instead of 421 |
+| G2 ID check off | confirmPath | 1159 | 404 instead of 400 |
+| G9 `len(origin)!=1` off | confirmHeaders | 1203 | 200 for two Origins |
+| G16 cap 64 KiB | confirmSize | 1222 | 200 at 20481 bytes |
+| G17 cap −1 | confirmSize | 1217 | 413 at exactly 20480 bytes |
+| G20 read failure 413 | confirmSize | 1230 | 413 instead of 400 |
+| G24 off check after `humanMu` | confirmOrder | 1266 | blocked on `humanMu` |
+| own: 405 text changed | confirmPath | 1175 | reason mismatch |
+| own: accept `same-site` | confirmHeaders | — | **survives**; killed by `TestApprovalGuards` at `surface_approve_guard_test.go:61` |
+| judge's own: off check removed | confirmOrder | 1252 | 404 (the judge predicted 500, but the kill holds) |
+
+**Independent review.** MiniMax M3 (pi lane, `mission_pi_run.sh` verdict ok, 224 s, $0.393) r1: **PASS 90/100, zero blocking**. Loopback bind was denied in its sandbox, so every runtime run was UNMEASURED there. Its seven mutants and its own were compile-checked only, and the controller re-ran the load-bearing ones above. Non-blocking: N1, HEAD has no dedicated child; N2, `confirmOrder` reuses one off rig; N3, the 2 s bound; N4, the child count, measured here as 38 + root.
+
+**Amendment E6** (applies after S2e4)
+- **(a) Kill coordinates** at `3d55a85e`, real server: `confirmPath` :1139 (Host), :1155 (dirty path), :1159 (bad ID), :1171 (HEAD), :1175 (methods and text); `confirmHeaders` :1203; `confirmSize` :1217 (exact 20 KiB), :1222 (20 KiB + 1), :1230 (failing reader); `confirmOrder` :1252 (off order), :1266 (G24).
+- **(b)** G16 is killed by the 20481-byte refusal, not by the exact-size positive. The judge's remark that G17 is "stronger" applies to the positive only.
+- **(c)** Sec-Fetch-Site values other than cross-site (`same-site`, `none`, case variants) belong to the shared `sameOriginFetch` table in `TestApprovalGuards`. No S2e′ child needs to repeat them.
+- **(d) Next: S2e′ · S2e5** (proof refusals, binding and fresh clock, planned 173, declared 5a/5b split: 5a = `confirmReject` + `confirmBinding`, 5b = `confirmClock` + `confirmBusy`). Re-estimate against 225 per run. The sibling counter starts at 0/950.
+- **(e) Runner.** Copy `~/.ailang/state/world-iter586/run-scratch/outside-s2.sh` (1,144 lines, SHA-256 `2830daed47a0af736e55c15f782407794fdceadff513961be826e3ac2f7e22ed`) **with** `bounded.py`, `sketch_count.py` and `probe/`. Re-pin `BASE_SHA` and `S`. Add `named-s2e5a`/`named-s2e5b`/`named-s2e5` to the case list and to `dch`, and append the due children to `RACE_DAEMON_CHILDREN`. The executor fence helper is `world-iter586/exec/{g.sh,fence.sh}`, which takes the milestone ID as an argument, with a controller-local JSON copy for split IDs.
+- **(f) A2 carried.** The file is at 1,524 lines. If S2e′ adds roughly 660 more, consider moving the confirm children to `surface_onboarding_confirm_test.go` as a planned zero-behaviour checkpoint, and charge the move separately rather than inside a witness run.

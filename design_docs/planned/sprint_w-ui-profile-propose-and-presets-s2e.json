@@ -1220,6 +1220,12 @@
       "iteration": 585,
       "plan_section": "## S2e3b result, judge r1 and amendment E5 (controller, iteration 585)",
       "summary": "75574e74 adds 137 test lines, 713/950 cumulative. Both kinds through confirmFlow with Decision 6 evidence. P5/P6 shared with confirmOK, P8 only confirmFlow among the request children. Real HTTP and 35 names times ten under race. MiniMax M3 PASS 89, zero blocking. A1 needs a separate direct confirmed-row CAS conflict test under row 269, because exact HTTP replay bypasses CAS. A2 consider test layout at a planned boundary. A3 label exclusion controls. Re-estimate S2e4 including G24 against 225 per run and 237 remaining. Copy world-iter585/run-scratch/head-s2.sh with its dependencies and extend the cumulative controls."
+    },
+    {
+      "id": "E6",
+      "iteration": 586,
+      "plan_section": "## S2e4 result, judge r1 and amendment E6 (controller, iteration 586)",
+      "summary": "3d55a85e adds 149 test lines; S2e closes at 862/950 and S2e′ restarts its counter at S2e5. confirmPath, confirmHeaders, confirmSize and confirmOrder pin the guard order, including E4(a) G24 (off confirm answers 503 while humanMu is held). The executor (Claude Sonnet 5.5, Agent tool, codex over ration) killed all 27 planned mutants. The controller re-derived G1, G2, G9, G16, G17, G20 and G24 plus two of its own on real sockets. The same-site survivor belongs to TestApprovalGuards :61. Commit fence 43/43 on the first pass; race root + 38 × 10. MiniMax M3 PASS 90, zero blocking (runtime unmeasured under sandbox). Next S2e5 with the 5a/5b split; copy the world-iter586 runner with sketch_count.py; A2 file-split option carried."
     }
   ]
 }

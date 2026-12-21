@@ -26,6 +26,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/authority"
@@ -1117,6 +1119,153 @@ func TestOnboardingRequest(t *testing.T) {
 			checkStatus(r.f.do("GET", want.StatusHref, nil, nil))
 			unchanged(after)
 		}
+	})
+	confirmRefusal := func(t *testing.T, r frozenOnboarding, before onboardingEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
+		t.Helper()
+		obHTTPRefusal(t, what, res, status, class, reason)
+		if res.Header().Get("Location") != "" || !reflect.DeepEqual(before, r.evidence(t)) {
+			t.Fatalf("%s: Location %q or changed evidence", what, res.Header().Get("Location"))
+		}
+	}
+	confirmPathOf := func(r frozenOnboarding) string { return onboardingPath + "/" + r.row.ID + "/confirm" }
+	t.Run("confirmPath", func(t *testing.T) {
+		r := newFrozenOnboarding(t, pp)
+		before, cp := r.evidence(t), confirmPathOf(r)
+		const foreign, exact = "localhost:7644.evil", "use the exact onboarding action path"
+		const misdirected = `this daemon does not serve the approval surface at host "localhost:7644.evil"`
+		badID := "an onboarding action id is oa- and 32 lowercase hex digits"
+		host := func(q *http.Request) { q.Host = foreign }
+		for _, p := range []string{cp + "/", onboardingPath + "/oa-XYZ/confirm", cp} {
+			confirmRefusal(t, r, before, "foreign Host "+p, r.f.do("POST", p, r.body, host), 421, "MisdirectedRequest", misdirected)
+		}
+		spy := &operatorBodySpy{}
+		q := httptest.NewRequest("POST", cp, spy)
+		q = q.WithContext(context.WithValue(q.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: 7644}))
+		q.Host = foreign
+		q.Header.Set("Origin", opOrigin)
+		q.Header.Set("Sec-Fetch-Site", "same-origin")
+		q.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.f.handler.ServeHTTP(w, q)
+		confirmRefusal(t, r, before, "foreign Host with clean path and body spy", w, 421, "MisdirectedRequest", misdirected)
+		if spy.reads != 0 {
+			t.Fatalf("foreign Host reached body read %d times", spy.reads)
+		}
+		for _, p := range []string{cp + "/", strings.Replace(cp, "/confirm", "%2Fconfirm", 1), cp + "?x=1"} {
+			confirmRefusal(t, r, before, "dirty path "+p, r.f.do("POST", p, r.body, nil), 400, "BadRequest", exact)
+		}
+		for _, p := range []string{onboardingPath + "/oa-XYZ/confirm", cp[:len(cp)-len("confirm")] + "x", onboardingPath + "/oa-XYZ/x"} {
+			if strings.HasPrefix(p, onboardingPath+"/oa-XYZ") {
+				confirmRefusal(t, r, before, "bad id "+p, r.f.do("POST", p, r.body, nil), 400, "BadRequest", badID)
+			} else {
+				confirmRefusal(t, r, before, "bad suffix "+p, r.f.do("POST", p, r.body, nil), 404, "NotFound", "no onboarding action route")
+			}
+		}
+		for _, m := range []string{"GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+			res := r.f.do(m, cp, r.body, nil)
+			if res.Header().Get("Allow") != "" {
+				t.Fatalf("%s confirm sent Allow %v", m, res.Header())
+			}
+			if m == "HEAD" {
+				if err := approvalHeaders(res); res.Code != 405 || err != nil || !reflect.DeepEqual(before, r.evidence(t)) {
+					t.Fatalf("HEAD confirm: %d %v (%v), want 405 refusal headers and unchanged evidence", res.Code, res.Header(), err)
+				}
+				continue
+			}
+			confirmRefusal(t, r, before, m+" confirm", res, 405, "MethodNotAllowed", "use POST to confirm an onboarding action")
+		}
+	})
+	t.Run("confirmHeaders", func(t *testing.T) {
+		r := newFrozenOnboarding(t, pp)
+		before, cp := r.evidence(t), confirmPathOf(r)
+		add := func(k, v string) func(*http.Request) { return func(q *http.Request) { q.Header.Add(k, v) } }
+		const forbidden, cross, fetch = "use the operator card without a session or cookie", "use an exact approval origin", "Sec-Fetch-Site must be same-origin when sent"
+		for _, c := range []struct {
+			what          string
+			edit          func(*http.Request)
+			status        int
+			class, reason string
+		}{
+			{"Authorization alone", hdr("Authorization", "Bearer x"), 403, "Forbidden", forbidden},
+			{"Cookie alone", hdr("Cookie", "s=x"), 403, "Forbidden", forbidden},
+			{"Origin absent", hdr("Origin", ""), 403, "CrossOrigin", cross},
+			{"Origin present empty", func(q *http.Request) { q.Header["Origin"] = []string{""} }, 403, "CrossOrigin", cross},
+			{"Origin null", hdr("Origin", "null"), 403, "CrossOrigin", cross},
+			{"Origin foreign", hdr("Origin", "http://evil.example"), 403, "CrossOrigin", cross},
+			{"Origin evil suffix", hdr("Origin", opOrigin+".evil"), 403, "CrossOrigin", cross},
+			{"two Origins, good first", add("Origin", "http://evil.example"), 403, "CrossOrigin", cross},
+			{"Sec-Fetch-Site cross-site", hdr("Sec-Fetch-Site", "cross-site"), 403, "CrossOrigin", fetch},
+			{"two Sec-Fetch-Site", add("Sec-Fetch-Site", "cross-site"), 403, "CrossOrigin", fetch},
+			{"Content-Type text/plain", hdr("Content-Type", "text/plain"), 415, "UnsupportedMediaType", "use application/json"},
+			{"Content-Type missing", hdr("Content-Type", ""), 415, "UnsupportedMediaType", "use application/json"},
+			{"two Content-Types", add("Content-Type", "text/plain"), 415, "UnsupportedMediaType", "use application/json"},
+		} {
+			confirmRefusal(t, r, before, c.what, r.f.do("POST", cp, r.body, c.edit), c.status, c.class, c.reason)
+		}
+		if after := obReadRow(t, r.f, r.row.ID); after.State != "requested" {
+			t.Fatalf("header refusals left state %q, want requested", after.State)
+		}
+	})
+	t.Run("confirmSize", func(t *testing.T) {
+		r := newFrozenOnboarding(t, pp)
+		pad := func(n int) []byte {
+			if len(r.body) > n {
+				t.Fatalf("proof body is %d bytes, over %d", len(r.body), n)
+			}
+			return append(append([]byte(nil), r.body...), strings.Repeat(" ", n-len(r.body))...)
+		}
+		if got := obHTTPStatus(t, r.f.do("POST", confirmPathOf(r), pad(20480), nil)); got.State != "confirmed" {
+			t.Fatalf("exact 20 KiB proof: state %q, want confirmed", got.State)
+		}
+		r = newFrozenOnboarding(t, pp)
+		before, cp := r.evidence(t), confirmPathOf(r)
+		confirmRefusal(t, r, before, "20 KiB + 1", r.f.do("POST", cp, pad(20481), nil), 413, "TooLarge", "the operator action body exceeds its byte limit")
+		q := httptest.NewRequest("POST", cp, iotest.ErrReader(errors.New("reader failed")))
+		q = q.WithContext(context.WithValue(q.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: 7644}))
+		q.Host = "localhost:7644"
+		q.Header.Set("Origin", opOrigin)
+		q.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.f.handler.ServeHTTP(w, q)
+		confirmRefusal(t, r, before, "failing reader", w, 400, "BadRequest", "the operator action body could not be read")
+	})
+	t.Run("confirmOrder", func(t *testing.T) {
+		f := newOperatorHTTP(t)
+		empty, cp := frozenOnboarding{f: f}, onboardingPath+"/oa-"+strings.Repeat("0", 32)+"/confirm"
+		before := empty.evidence(t)
+		framed := opJSON(map[string]any{"v": 1, "digest": strings.Repeat("0", 64), "webauthn": map[string]any{}})
+		const disabled, bad = "onboarding actions are not enabled on this service", "send a v1 digest and passkey assertion"
+		sshsig := []byte("-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n")
+		for _, c := range []struct {
+			what          string
+			body          []byte
+			edit          func(*http.Request)
+			status        int
+			class, reason string
+		}{
+			{"cross-origin and malformed JSON", []byte(`{"v":`), hdr("Origin", opOrigin+".evil"), 403, "CrossOrigin", "use an exact approval origin"},
+			{"malformed proof", []byte(`{"v":1,"digest":`), nil, 400, "BadRequest", bad},
+			{"SSH-shaped JSON", opJSON(map[string]any{"v": 1, "digest": strings.Repeat("0", 64), "sshsig": string(sshsig)}), nil, 400, "BadRequest", bad},
+			{"raw sshsig", sshsig, nil, 400, "BadRequest", bad},
+			{"framed proof", framed, nil, 503, "OnboardingDisabled", disabled},
+		} {
+			confirmRefusal(t, empty, before, c.what, f.do("POST", cp, c.body, c.edit), c.status, c.class, c.reason)
+		}
+		// The disabled answer comes before humanMu: hold it and the off confirm must still answer.
+		done := make(chan *httptest.ResponseRecorder, 1)
+		f.d.humanMu.Lock()
+		go func() { done <- f.do("POST", cp, framed, nil) }()
+		var res *httptest.ResponseRecorder
+		select {
+		case res = <-done:
+		case <-time.After(2 * time.Second):
+		}
+		f.d.humanMu.Unlock()
+		if res == nil {
+			<-done
+			t.Fatal("off confirm blocked on humanMu")
+		}
+		confirmRefusal(t, empty, before, "off confirm with humanMu held", res, 503, "OnboardingDisabled", disabled)
 	})
 }
 
