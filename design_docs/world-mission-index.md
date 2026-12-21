@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 586 | 2026-12-21 | Row 269 S2e4 LANDED in PR #1153, guard order for the onboarding confirm route; S2e closes at 862 of 950 [PRODUCT] |
 | 585 | 2026-12-21 | Row 269 S2e3b LANDED in PR #1151, confirmation coverage for both onboarding kinds [PRODUCT] |
 | 584 | 2026-12-21 | row 269 S2e3a LANDED in PR #1146, recovered after iterations 582 and 583 stopped before recording [ADMIN] |
 | 581 | 2026-12-20 | row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e · S2e2 LANDED (PR #1140): test-only — the reusable frozen-action fixture `newFrozenOnboardi... |
