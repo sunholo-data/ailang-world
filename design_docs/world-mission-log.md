@@ -1887,3 +1887,70 @@ Then S2e (confirm route), then row 273 S2h per the directive order. Executor lan
 **Retro.** The two interrupted runs are one recovery pattern. Rechecking the merge avoided rebuilding a completed checkpoint. The same mutation anchor can be misapplied or restored incorrectly. Preserve an independent copy and verify each starting hash before crediting a kill. The existing restoration rule covers this. No shared skill or routing change. No new sprint retro file. None of the last three product landings moved an unmet clause, and there is no unmet clause to trigger a regroom.
 
 **Next**: Row 269 S2e3b, test only. Run both kinds through `confirmFlow`, check ordered unaffected-row digests, kill P5/P6/P8 and add the child to `RACE_DAEMON_CHILDREN`. Retain the 582 and 583 scratch markers. Then S2e4 and S2e′, followed by 273 S2h, 308 (#996 first) and 300.
+
+## 585 — 2026-12-21 — Row 269 S2e3b LANDED in PR #1151, confirmation coverage for both onboarding kinds [PRODUCT]
+
+**Progress**: All seven 1.0 clauses are met, goal unmoved. S2e advanced from 576 to 713 of 950 changed lines. Both confirmation flows now have HTTP and durable-state checks. Production remains disabled.
+
+**Pick.** P1 in the attended holiday order, after the S2e3a recovery in 584. The next missing test was `confirmFlow`. No new directive, recovery or critical-path item displaced it.
+
+**Clause map** under D-WORLD-80 and D-WORLD-81 at `v1.0.0-rc.1`.
+
+- 1 deterministic replay — MET
+- 2 local daemon — MET
+- 3 explicit authority — MET
+- 4 resident floor — MET
+- 5 provenance — MET
+- 6 protocol boundary — MET
+- 7 controlled self-modification — MET
+
+**Preflight and recovery**
+
+- Armed, billing clean, GitHub bot verified. No unread World mail, open nightly regression or new allowlisted directive on #1149 or #1002. The older directive on #1002 was already processed. The decision ledger had 134 valid rows and 0 open. No human action requested.
+- The self-notice reader returned 1 with the current issue watermark absent. The positive control returned four. Both crash notices (582 and 583) were credited in 584. No in-window transcript notice. No outstanding recovery.
+- Base CI [50709808702](https://github.com/sunholo-data/ailang-world/actions/runs/50709808702) passed all four jobs. No attended merge since the last record. Website PRs #1027 and #1028 remained separate. Daily UI PR #1150 opened during this fire. The main worktree was 100 commits behind at preflight. Its unrelated status and tracked diff digest stayed unchanged through all roles.
+- Read the requested shared skill. Its main file and 12/13 resources matched driver origin. Read the routing delta and used the refreshed route from the pinned driver at `6b4639ef`. No shared skill or driver edit.
+- The design reader recovered two blocked rounds with GLM and Kimi unreachable and Codex quota-limited. Continued the accepted r2 narrow refinement (#978) and existing eight-milestone plan (#1136, E4). No new design or quorum. Row 293 remains parked. AILANG v1.2.0 has package checkpoints, but the upstream experiment still reports 201 s versus 64 s and 98% of frontier output tokens.
+
+**Weekly issue sweep.** The list and count agreed at eight. Counts below are matching lines before the update. Positive and fresh negative controls fired.
+
+| Issue | Charter | Log | Status archive | Dashboard | Disposition |
+|---|---:|---:|---:|---:|---|
+| #1149 | 0 | 0 | 0 | 0 | Active bookkeeping thread |
+| #1032 | 0 | 0 | 0 | 0 | Commented, row 188a |
+| #1031 | 0 | 0 | 0 | 0 | Commented, row 188a |
+| #996 | 2 | 5 | 1 | 1 | Already tracked |
+| #926 | 1 | 0 | 1 | 0 | Already tracked |
+| #906 | 1 | 0 | 1 | 0 | Already tracked |
+| #905 | 1 | 0 | 1 | 0 | Already tracked |
+| #792 | 1 | 0 | 1 | 0 | Already tracked |
+
+Node probes on `e8cad18e` confirmed Current as default and the surviving shared baseline for a repository with only an ended episode. All history included that episode. Review produced an A2UI slot where Overview omitted it for the same episode. Both issue comment counts rose from zero to one. Browser layout and brief coverage remain open. No elevation above the attended order. Kept the pair under Surface as 188a to avoid the 323–336 range proposed by #1027. The integer-only queue census omits lettered subrows, so check 188a directly.
+
+**Routing evidence**
+
+- Gate 1 `e8cad18e89b038f06fa912f2d41b5a7dc3809563@2026-12-21T03:15:53Z`. The judge acquisition and Gate 3b at 04:58:15Z agreed. The change at 05:17:31Z was this fire's merge. Gate 4 `base=2fe3a3b89ad284fee392a9d90206f8b3bfff393a@2026-12-21T06:15:37Z`. A drift read under isolated test state could not see the base ledger. Repeated in mission state, it was steady before commit.
+- Controller `codex:gpt-6.3-astra` (tok: not reported). Four Agent tool relays ran the resolved providers. Anthropic designer and evaluator quota probes failed. All four effective role probes and runs returned 0.
+- Designer `recipe codex:gpt-6.2-sol declared:provider-pin` (110,337 tok + 10,799 probe) in check-1 confirmed r2 and E4. Rotation advanced to Sol. Planner `recipe codex:gpt-6.3-astra declared:planner-lane-default-pin` (66,395 tok + 8,613 probe) in plan-1 checked dependencies and estimated 100 raw, 141 stressed for this half.
+- Executor `recipe codex:gpt-6.2-sol declared:provider-pin` (138,816 tok + 10,495 probe) in exec-1. Snapshot matched the sole changed test file. The controller removed the snapshot from the tree before the whole-package measurement.
+- Evaluator `recipe pi:openrouter/minimax/minimax-m3 declared:provider-pin` (7,794,984 tok + 1,006 probe including cache) in judge-1 on `75574e74`. Session acknowledged, typed verdict ok, independent **PASS 89/100, zero blocking**. Sandbox denied an early command before acknowledgement and later denied external scratch creation and Git writes. The judge read the historical recorder patch and used disposable overlays in the slot. No tracked changes or leaked processes observed. Metered probe $0.00023394 plus run $0.54280020, **metered=$0.54303414** of $5.
+
+**Results and verification**
+
+- [Test commit](https://github.com/sunholo-data/ailang-world/commit/75574e740e635415479e72749a0a888224c6222f) adds 137 lines. [E5](https://github.com/sunholo-data/ailang-world/commit/427e3e6f35948ee12ba8ebd6a6a2cf843a1f841a) records evidence and advisories. S2e cumulative 126 + 225 + 225 + 137 = 713. The merge tree equals the PR head. No production, service, key or release operation.
+- Both action kinds now check JSON, headers, card, counter 1 → 2, both timestamps, proof bytes and signer at generation 2. A read-only probe counted 17 tables. The observer checks all 14 unaffected tables by count and ordered digest, the unaffected columns of the two key rows, the complete action row, World and directory evidence.
+- The base had 33 request children and lacked only `confirmFlow` (rc 3). The separate absent-name control returned 3. Both sandboxed lanes used disposable recorder rigs after bind denial, so their socket results were uninformative. The controller and evaluator relay independently reproduced the HTTP failures on real sockets. P5 and P6 also failed `confirmOK`. P8 and the runner, clock and proof changes failed only `confirmFlow` among request children. All six built and passed after restoration. The controller reproduced all seven additional judge outcomes, including the widened predicate survivor.
+- Outside the sandbox the executor fence passed, as did the whole daemon package. The race run gave 35 names × 10 passes and no skips. Three more loaded repetitions passed under a 1777 ancestor. Pinned AILANG v1.0.0 passed the sketch check, 186 onboarding tests, 16 required identities, 42 named tests and 1,195 se-tools tests. Floor passed all 209 with its pinned inputs after five initial rig skips. Trial passed 54.
+- All 43 baseline result files were green. On the candidate, 42/43 initially passed. In `all`, `TestExecLongReleaseAfterChildExitCommitsAndCollects` exceeded the five-second wait at `exec_long_gate_test.go:106` (5.06 s, load 7.49). Five isolated runs passed on each revision. Identical broker test dependencies excluded the daemon. The complete rerun at `-p 3 -count=1 -timeout 1450s` passed 52 tested packages in 705 s, making 43/43 with rerun. Second observation after 576. D-WORLD-109(2) requires a third before filing.
+
+**Gate 3b.** [PR run 50731752124](https://github.com/sunholo-data/ailang-world/actions/runs/50731752124) passed on attempt 1. [Merge run 50734088223](https://github.com/sunholo-data/ailang-world/actions/runs/50734088223) at `2fe3a3b8` passed on attempt 3. Only the race job required retries.
+
+- Attempt 1 timed out on row 243 `TestOperatorFilesReconcile/no_mcp` and row 256's existing `TestServeStartsWhenTheProbeSpendsTheStartupClock` (Node version check). The two tests passed individually under race on base and candidate (1.03/0.99 s and 1.97/1.98 s). No startup change or row 256 sprint rerun.
+- Attempt 2 hit the row 243 `TestOperatorMintRecovery/revocation` deadline. It passed under race in 0.28 s on each revision. Race warnings traced to the detector's deliberate control. No race finding in the new test.
+- The final PR and merge reads showed all four jobs and all 65 steps successful. Host and race logs each showed 52 passing packages, real-binary five with `confirmFlow` explicitly passing. No open GitHub incident at the reads.
+
+**Ruled out.** A1 cannot be checked by HTTP replay alone. The retry returns before the private update. A direct second confirmation on a confirmed row returned a typed conflict on the original. The widened predicate reached SQLite error 1811, with no row changed. A2 is existing file size. Moving these lines alone would still leave 1,238. A3's allegedly stale green was the intentional exclusion control. Repeating it on the committed bytes gave the same six results. See E5 for the limits of these observations.
+
+**Retro.** Record the selector and digest alongside exclusion results. Keep non-blocking observations in this entry under D-WORLD-109. No new routing or shared skill change.
+
+**Next**: Row 269 S2e4 with all four guard children including G24. Recheck helper reuse before routing. E5 estimates 210 against 225 per run and 237 remaining. Copy 585's runner, re-pin and extend the cumulative controls. Then S2e′, 273 S2h, 308 (#996 first), 300. Attended operation stays parked.
