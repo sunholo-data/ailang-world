@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 588 | 2026-12-21 | Row 269 S2e5b LANDED in PR #1157, clock samples and busy writer for the onboarding confirm route; S2e5 closes and S2e′ is at 182 of 950 [PRODUCT] |
 | 587 | 2026-12-21 | Row 269 S2e5a LANDED in PR #1155, proof refusals and binding for the onboarding confirm route; S2e′ at 69 of 950 [PRODUCT] |
 | 586 | 2026-12-21 | Row 269 S2e4 LANDED in PR #1153, guard order for the onboarding confirm route; S2e closes at 862 of 950 [PRODUCT] |
 | 585 | 2026-12-21 | Row 269 S2e3b LANDED in PR #1151, confirmation coverage for both onboarding kinds [PRODUCT] |
