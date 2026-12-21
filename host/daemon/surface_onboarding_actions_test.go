@@ -1042,6 +1042,82 @@ func TestOnboardingRequest(t *testing.T) {
 			t.Fatal("confirm changed World or operator evidence")
 		}
 	})
+	t.Run("confirmFlow", func(t *testing.T) {
+		for _, kind := range []string{pp, pc} {
+			r := newFrozenOnboarding(t, kind)
+			before := r.evidence(t)
+			tables := obConfirmationTables(t, r.f.d.credentialsPath)
+			href := onboardingPath + "/" + r.row.ID
+			want := onboardingStatus{V: 1, ID: r.row.ID, Kind: kind, Target: r.action.Target, State: "requested",
+				Href: href, StatusHref: href + "/status.json", Now: apT0, CreatedAt: apT0, ExpiresAt: apT0 + 600}
+			checkStatus := func(res *httptest.ResponseRecorder) {
+				t.Helper()
+				if got := obHTTPStatus(t, res); got != want || approvalHeaders(res) != nil ||
+					!bytes.Equal(bytes.TrimSpace(res.Body.Bytes()), opJSON(want)) {
+					t.Fatalf("%s status = %s %v, want exact %+v and approval headers", kind, res.Body, res.Header(), want)
+				}
+			}
+			unchanged := func(e onboardingEvidence) {
+				t.Helper()
+				if !reflect.DeepEqual(e, r.evidence(t)) {
+					t.Fatalf("%s read changed durable evidence", kind)
+				}
+			}
+			checkStatus(r.f.do("GET", want.StatusHref, nil, nil))
+			unchanged(before)
+			card := r.f.do("GET", href, nil, nil)
+			for _, fragment := range []string{
+				`<h1 id="onboarding-title">` + kind + " " + r.action.Target + "</h1>",
+				`<p id="onboarding-state" data-state="requested">requested</p>`,
+				`<pre id="onboarding-review">` + template.HTMLEscapeString(r.action.Review) + "</pre>",
+				`<pre id="onboarding-file">` + template.HTMLEscapeString(string(r.file)) + "</pre>",
+				`<a href="` + want.StatusHref + `">Action status (JSON)</a>`,
+			} {
+				if card.Code != 200 || !strings.Contains(card.Body.String(), fragment) {
+					t.Fatalf("%s requested card (%d) missing %q", kind, card.Code, fragment)
+				}
+			}
+			unchanged(before)
+			if before.row.State != "requested" || before.row.Generation != 2 || before.row.Assertion.Valid ||
+				before.row.ApprovedBy.Valid || before.row.ConfirmedAt.Valid || before.row.Owner.Valid || before.row.OwnerGeneration.Valid ||
+				before.row.TerminalAt.Valid || before.count != 1 || before.used.Valid || before.rows["onboarding_actions"] != 1 || before.rows["onboarding_effects"] != 0 {
+				t.Fatalf("%s unexpected requested evidence: %+v", kind, before)
+			}
+			var clock atomic.Int64
+			clock.Store(apT0)
+			r.f.d.approveNow = func() int64 { return clock.Add(1) }
+			want.State, want.Now = "confirmed", apT0+2
+			checkStatus(r.f.do("POST", href+"/confirm", r.body, nil))
+			if clock.Load() != apT0+2 {
+				t.Fatalf("%s confirm sampled clock %d, want %d", kind, clock.Load(), apT0+2)
+			}
+			after := r.evidence(t)
+			if after.count != 2 || after.used != (sql.NullInt64{Int64: apT0 + 2, Valid: true}) {
+				t.Fatalf("%s passkey count/approver last use = %d/%+v, want 2/%d", kind, after.count, after.used, apT0+2)
+			}
+			wantRow := before.row
+			wantRow.State = "confirmed"
+			wantRow.Assertion = sql.Null[[]byte]{V: r.assertion, Valid: true}
+			wantRow.ApprovedBy = sql.NullString{String: "webauthn:" + obApprover, Valid: true}
+			wantRow.ConfirmedAt = sql.NullInt64{Int64: apT0 + 2, Valid: true}
+			if !reflect.DeepEqual(after.row, wantRow) {
+				t.Fatalf("%s persisted confirmation row differs (confirmed_at = %+v, want %+v)", kind, after.row.ConfirmedAt, wantRow.ConfirmedAt)
+			}
+			if before.op.db == after.op.db {
+				t.Fatal("confirmation did not change credentials")
+			}
+			before.op.db = after.op.db
+			if before.op != after.op || !reflect.DeepEqual(before.files, after.files) || !reflect.DeepEqual(before.rows, after.rows) {
+				t.Fatalf("%s confirmation changed World, directories or row counts", kind)
+			}
+			if got := obConfirmationTables(t, r.f.d.credentialsPath); !reflect.DeepEqual(tables, got) {
+				t.Fatalf("%s confirmation changed unrelated rows or untouched key fields: %x -> %x", kind, tables, got)
+			}
+			r.f.d.approveNow = clock.Load
+			checkStatus(r.f.do("GET", want.StatusHref, nil, nil))
+			unchanged(after)
+		}
+	})
 }
 
 func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
@@ -1235,4 +1311,65 @@ func (r frozenOnboarding) evidence(t *testing.T) onboardingEvidence {
 	}
 	sort.Strings(e.files)
 	return e
+}
+
+// obConfirmationTables observes every other credentials table, excluding only the
+// two key-use columns. The onboarding action's complete row is checked separately.
+func obConfirmationTables(t *testing.T, path string) map[string][32]byte {
+	t.Helper()
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := boundedTestContext(t)
+	digests := make(map[string][32]byte)
+	for _, spec := range []struct {
+		table, columns, order string
+		count                 int
+	}{
+		{"allowance_draws", "*", "draw_id", 0},
+		{"approvers", "name, format, public_key, enrolled_at, revoked_at", "name", 1},
+		{"episode_starts", "*", "episode", 0},
+		{"key_decisions", "*", "request_ref", 0},
+		{"mint_requests", "*", "request_id", 0},
+		{"narrow_children", "*", "child_credential_id", 0},
+		{"onboarding_effects", "*", "identity", 0},
+		{"operator_action_steps", "*", "kind, identity", 0},
+		{"operator_actions", "*", "id", 0},
+		{"operator_runner_state", "*", "singleton", 1},
+		{"package_reservations", "*", "episode_id, scope", 0},
+		{"session_credentials", "*", "credential_id", 0},
+		{"standing_allowances", "*", "allowance_id", 0},
+		{"surface_approvals", "*", "request_id", 0},
+		{"verb_requests", "*", "request_id", 0},
+		{"webauthn_credentials", "name, credential_id, rp_id, origin, alg, aaguid, backup_eligible", "name", 1},
+	} {
+		rows, err := db.QueryContext(ctx, "SELECT "+spec.columns+" FROM "+spec.table+" ORDER BY "+spec.order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		columns, err := rows.Columns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, dest := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			dest[i] = &values[i]
+		}
+		h, count := sha256.New(), 0
+		for rows.Next() {
+			if err := rows.Scan(dest...); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(h, "%#v\n", values)
+			count++
+		}
+		if err := rows.Err(); err != nil || count != spec.count {
+			t.Fatalf("%s: %d rows, want %d (%v)", spec.table, count, spec.count, err)
+		}
+		digests[spec.table] = [32]byte(h.Sum(nil))
+	}
+	return digests
 }
