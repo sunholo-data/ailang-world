@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -393,12 +394,15 @@ func TestOnboardingRequest(t *testing.T) {
 		obHTTPRefusal(t, "GET "+idPath, f.do("GET", idPath, nil, nil), 404, "NotFound", "no onboarding action")
 		obHTTPRefusal(t, "GET "+idPath+"/status.json", f.do("GET", idPath+"/status.json", nil, nil), 404, "NotFound", "no onboarding action")
 		obHTTPRefusal(t, "bad id and suffix", f.do("GET", onboardingPath+"/oa-XYZ/confirm", nil, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
+		obHTTPRefusal(t, "bad id and unknown suffix", f.do("GET", onboardingPath+"/oa-XYZ/x", nil, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
+		obHTTPRefusal(t, "GET confirm", f.do("GET", idPath+"/confirm", nil, nil), 405, "MethodNotAllowed", "use POST to confirm an onboarding action")
+		obHTTPRefusal(t, "POST draft to confirm", f.do("POST", idPath+"/confirm", valid, nil), 400, "BadRequest", "send a v1 digest and passkey assertion")
 		for _, method := range []string{"GET", "POST"} {
 			for _, bad := range []string{"/oa-XYZ", "/bad"} {
 				path := onboardingPath + bad
 				obHTTPRefusal(t, method+" "+path, f.do(method, path, valid, nil), 400, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
 			}
-			for _, suffix := range []string{"/confirm", "/x"} {
+			for _, suffix := range []string{"/x"} {
 				path := idPath + suffix
 				obHTTPRefusal(t, method+" "+path, f.do(method, path, valid, nil), 404, "NotFound", "no onboarding action route")
 			}
@@ -890,11 +894,10 @@ func TestOnboardingRequest(t *testing.T) {
 	})
 	t.Run("cardReason", func(t *testing.T) {
 		row := store.OnboardingActionRow{ID: "oa-" + strings.Repeat("0", 32), Kind: "invalid", State: "draft", ExpiresAt: apT0 + 600}
-		card := struct {
-			Status                     onboardingStatus
-			Checkout, Review, Artifact string
-			Style                      template.CSS
-		}{Status: onboardingStatusFor(row, apT0), Style: template.CSS(surfacepage.OperatorStyle)}
+		card, err := onboardingCardFor(row, onboardingStatusFor(row, apT0))
+		if err != nil {
+			t.Fatal(err)
+		}
 		var html bytes.Buffer
 		if err := onboardingCard.Execute(&html, card); err != nil {
 			t.Fatal(err)
@@ -975,6 +978,68 @@ func TestOnboardingRequest(t *testing.T) {
 			if after := r.evidence(t); !reflect.DeepEqual(before, after) {
 				t.Fatalf("%s card GET changed evidence: %+v -> %+v", kind, before, after)
 			}
+		}
+	})
+	t.Run("confirmOff", func(t *testing.T) {
+		f := newOperatorHTTP(t)
+		if f.d.onboardingDirs != nil {
+			t.Fatal("onboarding enabled by default")
+		}
+		held, err := store.OpenCredentials(f.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		empty := frozenOnboarding{f: f}
+		before := empty.evidence(t)
+		body := opJSON(map[string]any{"v": 1, "digest": strings.Repeat("0", 64), "webauthn": map[string]any{}})
+		const disabled = "onboarding actions are not enabled on this service"
+		obHTTPRefusal(t, "unknown while off", f.do("POST", onboardingPath+"/oa-"+strings.Repeat("0", 32)+"/confirm", body, nil), 503, "OnboardingDisabled", disabled)
+		if before.rows["onboarding_actions"] != 0 || !reflect.DeepEqual(before, empty.evidence(t)) {
+			t.Fatal("off unknown ID changed evidence")
+		}
+		r := newFrozenOnboarding(t, pc)
+		dir := r.f.d.onboardingDirs[pc]
+		for _, c := range []struct {
+			dirs          onboardingDestinations
+			status        int
+			class, reason string
+		}{
+			{nil, 503, "OnboardingDisabled", disabled},
+			{onboardingDestinations{pp: {}}, 503, "OnboardingDisabled", disabled},
+			{onboardingDestinations{pc: {Dev: dir.Dev, Ino: dir.Ino + 1}}, 409, "Conflict", "onboarding action changed or conflicts with existing work"},
+			{onboardingDestinations{pc: {Dev: dir.Dev + 1, Ino: dir.Ino}}, 409, "Conflict", "onboarding action changed or conflicts with existing work"},
+		} {
+			r.f.d.onboardingDirs = c.dirs
+			before := r.evidence(t)
+			obHTTPRefusal(t, fmt.Sprintf("destinations %v", c.dirs), r.f.do("POST", onboardingPath+"/"+r.row.ID+"/confirm", r.body, nil), c.status, c.class, c.reason)
+			if !reflect.DeepEqual(before, r.evidence(t)) {
+				t.Fatalf("refusal with destinations %v changed evidence", c.dirs)
+			}
+		}
+	})
+	t.Run("confirmOK", func(t *testing.T) {
+		r := newFrozenOnboarding(t, pp)
+		before := r.evidence(t)
+		var clock atomic.Int64
+		clock.Store(apT0)
+		r.f.d.approveNow = func() int64 { return clock.Add(1) }
+		href := onboardingPath + "/" + r.row.ID
+		res := r.f.do("POST", href+"/confirm", append(append([]byte(" \n"), r.body...), ' '), nil)
+		after := r.evidence(t)
+		want := onboardingStatus{V: 1, ID: r.row.ID, Kind: pp, Target: r.row.Basename, State: "confirmed",
+			Href: href, StatusHref: href + "/status.json", Now: apT0 + 2, CreatedAt: r.row.CreatedAt, ExpiresAt: r.row.ExpiresAt}
+		if got := obHTTPStatus(t, res); got != want || got != onboardingStatusFor(after.row, apT0+2) || clock.Load() != apT0+2 ||
+			!bytes.Equal(bytes.TrimSpace(res.Body.Bytes()), opJSON(want)) {
+			t.Fatalf("confirm projection = %+v, want %+v from committed row", got, want)
+		}
+		if before.count != 1 || after.count != 2 || after.row.State != "confirmed" || after.row.Owner.Valid ||
+			after.op.db == before.op.db || !reflect.DeepEqual(before.rows, after.rows) || !reflect.DeepEqual(before.files, after.files) {
+			t.Fatalf("confirm evidence: %+v -> %+v", before, after)
+		}
+		before.op.db = after.op.db
+		if before.op != after.op {
+			t.Fatal("confirm changed World or operator evidence")
 		}
 	})
 }
@@ -1085,7 +1150,7 @@ func newFrozenOnboarding(t *testing.T, kind string) frozenOnboarding {
 	row = obReadRow(t, f, row.ID)
 	digest := sha256.Sum256(raw)
 	if row.State != "requested" || !row.Digest.Valid || !bytes.Equal(row.Digest.V, digest[:]) || !row.Challenge.Valid ||
-		len(row.Challenge.V) != 32 || !bytes.Equal(row.Envelope.V, raw) || !bytes.Equal(row.Artifact.V, file) || row.Owner.Valid || row.Assertion.Valid {
+		!bytes.Equal(row.Challenge.V, challenge[:]) || !bytes.Equal(row.Envelope.V, raw) || !bytes.Equal(row.Artifact.V, file) || row.Owner.Valid || row.Assertion.Valid {
 		t.Fatalf("%s frozen row differs from fixture: %+v", kind, row)
 	}
 	h, err := approval.OnboardingActionMessageHash([32]byte(row.Digest.V), [32]byte(row.Challenge.V), row.ExpiresAt)

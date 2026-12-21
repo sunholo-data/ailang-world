@@ -6,7 +6,9 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,9 +16,12 @@ import (
 	"html/template"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
 	"github.com/sunholo-data/ailang-world/host/verbs"
@@ -204,6 +209,13 @@ func (d *Daemon) handleOnboardingRoutes(w http.ResponseWriter, r *http.Request, 
 		case !verbs.ValidOperatorActionID(id):
 			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "an onboarding action id is oa- and 32 lowercase hex digits")
 			return
+		case hasSuffix && suffix == "confirm":
+			if r.Method == http.MethodPost {
+				d.handleOnboardingConfirm(w, r, id, origins)
+			} else {
+				writeApprovalRefusal(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "use POST to confirm an onboarding action")
+			}
+			return
 		case hasSuffix && suffix != "status.json":
 			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "no onboarding action route")
 			return
@@ -259,6 +271,112 @@ func (d *Daemon) handleOnboardingRequest(w http.ResponseWriter, r *http.Request,
 	writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, d.approveNow()))
 }
 
+func (d *Daemon) handleOnboardingConfirm(w http.ResponseWriter, r *http.Request, id string, origins []string) {
+	raw, ok := readOperatorPOST(w, r, origins, surfacepage.MaxApproveBodyBytes)
+	if !ok {
+		return
+	}
+	body, err := decodeOnboardingConfirm(raw)
+	if err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "send a v1 digest and passkey assertion")
+		return
+	}
+	const disabled = "onboarding actions are not enabled on this service"
+	if len(d.onboardingDirs) == 0 {
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "OnboardingDisabled", disabled)
+		return
+	}
+	d.humanMu.Lock()
+	defer d.humanMu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), d.commitBudget)
+	defer cancel()
+	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	defer ro.Close()
+	now := d.approveNow()
+	row, err := ro.ReadOnboardingAction(ctx, id, now)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	dir, enabled := d.onboardingDirs[row.Kind]
+	if !enabled {
+		writeApprovalRefusal(w, http.StatusServiceUnavailable, "OnboardingDisabled", disabled)
+		return
+	}
+	if strconv.FormatUint(dir.Dev, 10) != row.DestDev || strconv.FormatUint(dir.Ino, 10) != row.DestIno {
+		d.onboardingError(w, store.ErrOperatorConflict)
+		return
+	}
+	if !row.Assertion.Valid {
+		switch {
+		case row.State == "expired":
+			operatorConfirmExpired(w)
+			return
+		case row.State != "requested":
+			d.onboardingError(w, store.ErrOperatorConflict)
+			return
+		case now < row.CreatedAt || now >= row.ExpiresAt ||
+			row.ExpiresAt-row.CreatedAt > int64(approval.OnboardingActionLifetime/time.Second):
+			operatorConfirmExpired(w)
+			return
+		}
+	}
+	a, err := approval.DecodeOnboardingAction(row.Envelope.V)
+	digest := sha256.Sum256(row.Envelope.V)
+	served, pathErr := store.CanonicalPath(d.credentialsPath)
+	if pathErr != nil {
+		d.onboardingError(w, pathErr)
+		return
+	}
+	if err != nil || len(row.Digest.V) != 32 || len(row.Challenge.V) != 32 ||
+		a.ID != id || a.Kind != row.Kind || a.Target != row.Basename || a.Store != served || row.Store != served ||
+		strconv.FormatUint(a.DestinationID.Dev, 10) != row.DestDev || strconv.FormatUint(a.DestinationID.Ino, 10) != row.DestIno ||
+		a.Artifact != fmt.Sprintf("sha256:%x", sha256.Sum256(row.Artifact.V)) ||
+		!bytes.Equal(row.Digest.V, digest[:]) || body.Digest != hex.EncodeToString(digest[:]) {
+		d.onboardingError(w, store.ErrOperatorConflict)
+		return
+	}
+	if !row.Assertion.Valid {
+		_, err := authority.JudgeOnboardingAction(ctx, ro, row, body.WebAuthn, now)
+		var judge *authority.JudgeError
+		switch {
+		case errors.As(err, &judge) && judge.Step == authority.JudgeStepStore:
+			d.onboardingError(w, err)
+			return
+		case err != nil:
+			writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "the enrolled key did not confirm this exact action")
+			return
+		}
+	}
+	wr, err := d.openConfirmationWriter()
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	defer wr.Close()
+	now = d.approveNow()
+	row, err = wr.ConfirmOnboarding(ctx, store.OperatorCAS{ID: id, Generation: row.Generation, Digest: digest}, body.WebAuthn, now)
+	var refusal *approval.OnboardingRefusalError
+	var admission *approval.NotAdmittedError
+	var binding *approval.BindingError
+	switch {
+	case errors.Is(err, store.ErrOperatorExpired), errors.Is(err, approval.ErrOperatorLifetime), errors.As(err, &admission) && (admission.Verdict == approval.RefuseExpired || admission.Verdict == approval.RefuseClockBehind):
+		operatorConfirmExpired(w)
+	case errors.Is(err, store.ErrOperatorConflict), errors.Is(err, store.ErrOperatorInput), errors.As(err, &binding):
+		d.onboardingError(w, store.ErrOperatorConflict)
+	case isApproverRace(err), isCounterRefusal(err), errors.As(err, &refusal), errors.Is(err, approval.ErrNotVerified):
+		writeApprovalRefusal(w, http.StatusUnprocessableEntity, "NotApproved", "the enrolled key did not confirm this exact action")
+	case err != nil:
+		d.onboardingError(w, err)
+	default:
+		writeApprovalJSON(w, http.StatusOK, onboardingStatusFor(row, now))
+	}
+}
+
 var onboardingCard = template.Must(template.New("onboarding action").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Onboarding action</title><style>{{.Style}}</style></head><body>
@@ -292,11 +410,23 @@ func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id
 		writeApprovalJSON(w, http.StatusOK, status)
 		return
 	}
-	card := struct {
-		Status                     onboardingStatus
-		Checkout, Review, Artifact string
-		Style                      template.CSS
-	}{Status: status, Artifact: string(row.Artifact.V), Style: template.CSS(surfacepage.OperatorStyle)}
+	card, err := onboardingCardFor(row, status)
+	if err != nil {
+		d.onboardingError(w, err)
+		return
+	}
+	setSurfaceHeaders(w)
+	_ = onboardingCard.Execute(w, card)
+}
+
+type onboardingCardData struct {
+	Status                     onboardingStatus
+	Checkout, Review, Artifact string
+	Style                      template.CSS
+}
+
+func onboardingCardFor(row store.OnboardingActionRow, status onboardingStatus) (onboardingCardData, error) {
+	card := onboardingCardData{Status: status, Artifact: string(row.Artifact.V), Style: template.CSS(surfacepage.OperatorStyle)}
 	var in struct{ Checkout string }
 	if json.Unmarshal(row.Input, &in) == nil {
 		card.Checkout = in.Checkout
@@ -304,13 +434,11 @@ func (d *Daemon) handleOnboardingRead(w http.ResponseWriter, r *http.Request, id
 	if row.Envelope.Valid {
 		a, err := approval.DecodeOnboardingAction(row.Envelope.V)
 		if err != nil || a.ID != row.ID {
-			d.onboardingError(w, store.ErrOperatorConflict)
-			return
+			return onboardingCardData{}, store.ErrOperatorConflict
 		}
 		card.Review = a.Review
 	}
-	setSurfaceHeaders(w)
-	_ = onboardingCard.Execute(w, card)
+	return card, nil
 }
 
 // decodeOnboardingConfirm admits only the passkey body grammar, preserving the assertion bytes.
