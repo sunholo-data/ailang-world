@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 592 | 2026-12-22 | Row 269 S2e8 LANDED in PR #1165, mint and allowance crossings in both directions for the onboarding confirm route; S2e′ and all of S2 are complete ... |
 | 591 | 2026-12-21 | Row 269 S2e7b LANDED in PR #1163, V4 finish crossings in both directions for the onboarding confirm route; S2e7 closes and S2e′ is at 467 of 950 [P... |
 | 590 | 2026-12-21 | Row 269 S2e7a LANDED in PR #1161, V4 start crossings in both directions for the onboarding confirm route; S2e′ is at 415 of 950 [PRODUCT] |
 | 589 | 2026-12-21 | Row 269 S2e6 LANDED in PR #1159, exact replay, lost reply and double confirm for the onboarding confirm route; S2e′ is at 357 of 950 [PRODUCT] |
