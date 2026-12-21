@@ -3,7 +3,7 @@
 **An AI-native semantic operating environment.**
 
 [![CI](https://github.com/sunholo-data/ailang-world/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/sunholo-data/ailang-world/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Proprietary-red.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 > Unix made everything a file.
 > **AILANG World makes everything a typed state transition.**
@@ -102,7 +102,7 @@ that bet, operationalized:
 This repository practices what it preaches: it is advanced by an **autonomous mission
 loop** — a scheduled outer loop in which AI agents design, plan, execute, and evaluate one
 work item per iteration, with machine verification gating every landing and a human
-ratifying the direction. Every iteration reports to a
+ratifying the direction. Every iteration reports publicly to a
 [bookkeeping issue](https://github.com/sunholo-data/ailang-world/issues?q=is%3Aissue+%22mission+bookkeeping%22)
 (one thread per week). Alongside the loop, **attended sessions** — the owner working live with
 an agent — build the larger rows, make the rulings the loop must not make for itself, and record
@@ -113,8 +113,8 @@ itself into existence using the process it formalizes.
 
 Roles today: AI agents author designs, write code, and review each other's work
 (generator ≠ judge, enforced); a human ([@MarkEdmondson1234](https://github.com/MarkEdmondson1234))
-holds the constitution — the bar, the budgets, and the approvals. In this repository,
-**only directives from that account steer the loop**; all other input is never
+holds the constitution — the bar, the budgets, and the approvals. On this public repo,
+**only directives from that account steer the loop**; all other input is welcome but never
 executed. Mission-loop machinery is shared infrastructure from the
 [AILANG repo](https://github.com/sunholo-data/ailang) and is not modified here.
 
@@ -349,4 +349,4 @@ map of whose shoulders we're standing on.
 
 ## License
 
-Proprietary — Holosun ApS (All Rights Reserved). See [LICENSE](LICENSE). Historical commits prior to 2026-12-21 remain under Apache-2.0.
+[Apache 2.0](LICENSE)

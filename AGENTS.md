@@ -2,10 +2,6 @@
 
 Read [CLAUDE.md](CLAUDE.md) for the project charter, coding standards, and verification commands.
 
-## Repository Boundary (ADR-003)
-
-`sunholo-data/ailang-world` is a **private, proprietary** Holosun ApS repository (as of 2026-12-21, per `ADR-003` in `sunholo-data/ailang`). Do not copy proprietary World code, designs, or internal operational notes into public `sunholo-data/ailang`. World depends on open-source `sunholo-data/ailang` (Apache-2.0) one-way.
-
 ## Attended World commands in Herdr
 
 When a World command needs a person to answer `Proceed? [y/N]` and Herdr is available, open a visible tab in the operator’s World workspace. The agent prepares and runs the command. The operator reviews the change and types the answer in that tab.
