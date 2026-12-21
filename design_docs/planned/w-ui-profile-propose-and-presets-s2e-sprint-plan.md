@@ -716,3 +716,34 @@ The judge was Agent `sonnet` in its own slot (`judge-1`) at the plan commit `847
 - **(b) The commit budget's magnitude is not a witness target.** Deadline presence is pinned (P9, P10, S7). Swapping in a different finite budget survives by design unless a later checkpoint adds a budget hook; no checkpoint is required to.
 - **(c) S2e3b** owns `confirmFlow` with P5, P6 and P8 and builds on S2e3a's handler unchanged. Runner `named-s2e3b` = `named-s2e3a` + `confirmFlow`, and `RACE_DAEMON_CHILDREN` adds `confirmFlow`.
 - **(d) Kill coordinates** (real server, `7e0e6b98`): `family` `:396` (bad ID before confirm) and `:398` (GET confirm 405 text); `confirmOff` `:997` (nil map, writer held) and `:1015` (preset rows); `confirmOK` `:1032` (status and body) and `:1034` (projection); `confirmFixture` `:923` (challenge bytes).
+
+## S2e3b result, judge r1 and amendment E5 (controller, iteration 585)
+
+**What changed.** Commit `75574e74` adds 137 test lines over `e8cad18e` in `host/daemon/surface_onboarding_actions_test.go`. For both profile proposals and preset creation, `confirmFlow` follows a fresh draft through freeze, requested status and card, confirmation and final status. It checks JSON and headers, the exact assertion and signer, both persisted times at the second clock sample, counter 1 → 2 and generation 2. World and directory evidence stays unchanged. Production remains disabled.
+
+**Decision 6.** A read-only probe counted 17 credentials tables. The test compares the full action row, checks the two changed key-use columns and hashes the remaining columns of those key rows. It also checks ordered full-row digests and explicit counts on all 14 unaffected tables. Only `operator_runner_state` is populated among those 14 in this fixture.
+
+**Evidence.** The base lacked only `confirmFlow` in the new name set. The previous 33 children passed. The executor (Codex GPT-6.2 Sol) and judge used disposable recorder overlays after loopback denial. Both the controller and the evaluator relay reran the HTTP probes on real sockets. The controller ran the split fence, the whole daemon package and the wider runner. The race log contains 350 passes across the request root and 34 children, ten per name, zero skips. Three more runs passed with CPU contention, one Go scheduler thread and a private temp directory under a 1777 parent.
+
+| Compiled change | Failure in `confirmFlow` | Other failing request children |
+|---|---|---|
+| P5 return requested | line 1090, projection | `confirmOK` |
+| P6 omit passkey use | line 1096, counter | `confirmOK` |
+| P8 store confirmation time one second early | line 1104, action row | None |
+| Record early approver use | line 1096, approver timestamp | None |
+| Append a space to stored assertion bytes | line 1104, action row | None |
+| Change runner time without changing count | line 1114, row digest | None |
+
+Each isolated child failed and passed again on restoration. With `-skip '^TestOnboardingRequest$/^confirmFlow$'`, P5 and P6 still failed on `confirmOK` and the other four passed all 33 remaining children. This reproduces the earlier skip log on the committed tree and resolves A3 below.
+
+**Whole suite.** First pass 42/43 runner result files green. In the full Go run, `host/broker`'s `TestExecLongReleaseAfterChildExitCommitsAndCollects` exceeded the five-second wait at `exec_long_gate_test.go:106`. This is the second observed instance after iteration 576. It passed five times alone on each revision. The broker test dependency lists were identical and excluded the daemon. Repeating the full suite with `-p 3 -count=1 -timeout 1450s` passed all 52 tested packages in 705 seconds. All 43 results are green with that rerun. The 209 floor and 54 trial tests passed with the pinned inputs.
+
+**Independent review.** MiniMax M3 r1 **PASS 89/100, zero blocking** on `75574e74`. The judge tried seven further changes. Real HTTP reproduced six failures and one survivor. The wrong-table change returned 503. It does not establish a zero-row update.
+
+**Amendment E5** (applies after S2e3b)
+
+- **A1.** Widening the private confirmation update to accept draft or confirmed rows also survived the existing store confirmation tests. HTTP retries return before this update. Do not rely on S2e6 replay coverage to catch it. Keep the direct check below as evidence for a future store test. A disposable test in `TestOnboardingConfirmationCAS`'s package confirmed a row, then called `f.conflict` with that confirmed row at the next second. The real guard returned the typed conflict. The widened guard reached the transition trigger and returned SQLite 1811 instead. No production change is needed for this observation.
+- **A2.** The existing test file grew from 1,238 to 1,375 lines. Consider splitting confirmation tests at a planned boundary. Moving just these 137 lines would leave the original file above 800 lines and consume more than one checkpoint's limit if charged as deletion plus insertion.
+- **A3.** Label future exclusion runs with the selector, SHA and test-file digest so that an intentional green with one child omitted can be distinguished from a stale run.
+- **Next.** S2e is at **713/950** (126 + 225 + 225 + 137). Before S2e4, recheck all four guard children including E4 G24. Using the planner's revised 100-line S2e3b allocation, the test ratio is 551/395. At 150 raw lines this estimates 210 for S2e4, or 923 total. The original S2e3b allocation was 27 lines for the entire flow. With that denominator, 551/322 projects 257, above both limits. Re-estimate against actual helper reuse and split before exceeding 225 per run or 950 cumulative. Keep every witness.
+- **Runner.** Copy `~/.ailang/state/world-iter585/run-scratch/head-s2.sh` (1,143 lines, SHA-256 `2b85bb2edb2da094a76b3e30bdb43bea11a5c158c00fe5ccb8f02ec58a031efe`) and its dependencies. Re-pin the base and scratch path, then extend `named-s2e3b` and the 34 race children by the due guard names. The sibling `ref/rig.patch` matches the planner's disposable patch.
