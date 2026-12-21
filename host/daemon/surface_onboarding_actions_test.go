@@ -1336,6 +1336,119 @@ func TestOnboardingRequest(t *testing.T) {
 		})
 		refuse("cancelled", r.row.ID, r.body, 409, "Conflict", conflict, "cancelled")
 	})
+	// clocked replaces the handler clock with successive samples (the last repeats) and records any sample taken outside humanMu.
+	clocked := func(r frozenOnboarding, free *atomic.Bool, samples ...int64) {
+		var n atomic.Int64
+		r.f.d.approveNow = func() int64 {
+			if r.f.d.humanMu.TryLock() {
+				r.f.d.humanMu.Unlock()
+				free.Store(true)
+			}
+			return samples[min(int(n.Add(1))-1, len(samples)-1)]
+		}
+	}
+	released := func(t *testing.T, r frozenOnboarding, what string) {
+		t.Helper()
+		if !r.f.d.humanMu.TryLock() {
+			t.Fatalf("%s: humanMu still held after the response", what)
+		}
+		r.f.d.humanMu.Unlock()
+	}
+	const expired, busy, disconnected = "the action is outside its signed lifetime; review again", "credentials writer busy; retry", "onboarding actions could not be read or written; retry"
+	t.Run("confirmClock", func(t *testing.T) {
+		var free atomic.Bool
+		ok := newFrozenOnboarding(t, pp)
+		clocked(ok, &free, apT0+1, apT0+2)
+		if res := ok.f.do("POST", confirmPathOf(ok), ok.body, nil); obHTTPStatus(t, res).State != "confirmed" || free.Load() || ok.evidence(t).count != 2 {
+			t.Fatalf("locked confirm: %d %s, sample outside lock %v", res.Code, res.Body, free.Load())
+		}
+		released(t, ok, "success")
+		refuse := func(what string, samples func(store.OnboardingActionRow) []int64) {
+			t.Run(what, func(t *testing.T) {
+				var free atomic.Bool
+				r := newFrozenOnboarding(t, pp)
+				clocked(r, &free, samples(r.row)...)
+				before := r.evidence(t)
+				confirmRefusal(t, r, before, what, r.f.do("POST", confirmPathOf(r), r.body, nil), 409, "Expired", expired)
+				if before.row.State != "requested" || before.row.Assertion.Valid || before.row.ApprovedBy.Valid || free.Load() {
+					t.Fatalf("%s: row %+v or sample outside lock %v", what, before.row, free.Load())
+				}
+				released(t, r, what)
+			})
+		}
+		refuse("expires between samples", func(row store.OnboardingActionRow) []int64 { return []int64{apT0 + 1, row.ExpiresAt} })
+		refuse("equality at first use", func(row store.OnboardingActionRow) []int64 { return []int64{row.ExpiresAt} })
+		refuse("clock behind", func(row store.OnboardingActionRow) []int64 { return []int64{row.CreatedAt - 1} })
+		refuse("projected expired", func(row store.OnboardingActionRow) []int64 { return []int64{row.ExpiresAt + 1} })
+		var fresh atomic.Bool
+		control := newFrozenOnboarding(t, pp)
+		clocked(control, &fresh, apT0+1)
+		if res := control.f.do("POST", confirmPathOf(control), control.body, nil); obHTTPStatus(t, res).State != "confirmed" || fresh.Load() {
+			t.Fatalf("clean control: %d %s", res.Code, res.Body)
+		}
+	})
+	t.Run("confirmBusy", func(t *testing.T) {
+		held := func(r frozenOnboarding) func() {
+			w, err := store.OpenCredentials(r.f.d.credentialsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() {
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		unused := func(what string, e onboardingEvidence) {
+			t.Helper()
+			if e.row.State != "requested" || e.row.Assertion.Valid || e.row.ApprovedBy.Valid || e.used.Valid || e.count != 1 {
+				t.Fatalf("%s: row %+v used %v count %d, want requested and unused", what, e.row, e.used, e.count)
+			}
+		}
+		r := newFrozenOnboarding(t, pp)
+		release := held(r)
+		before := r.evidence(t)
+		res := r.f.do("POST", confirmPathOf(r), r.body, nil)
+		confirmRefusal(t, r, before, "held writer", res, 503, "Busy", busy)
+		if res.Header().Get("Retry-After") != "1" {
+			t.Fatalf("held writer Retry-After = %q, want 1", res.Header().Get("Retry-After"))
+		}
+		unused("held writer", before)
+		release()
+		released(t, r, "held writer")
+		if res := r.f.do("POST", confirmPathOf(r), r.body, nil); obHTTPStatus(t, res).State != "confirmed" || r.evidence(t).count != 2 {
+			t.Fatalf("same proof after release: %d %s", res.Code, res.Body)
+		}
+		forged := newFrozenOnboarding(t, pp)
+		h, err := approval.OnboardingActionMessageHash(forged.digest, [32]byte(forged.row.Challenge.V), forged.row.ExpiresAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := opJSON(map[string]any{"v": 1, "digest": fmt.Sprintf("%x", forged.digest), "webauthn": json.RawMessage(apPasskey.Assert(opOrigin, "localhost", h, 2, approvaltest.Edit{BadSignature: true}))})
+		release, before = held(forged), forged.evidence(t)
+		res = forged.f.do("POST", confirmPathOf(forged), body, nil)
+		confirmRefusal(t, forged, before, "held writer, forged proof", res, 422, "NotApproved", "the enrolled key did not confirm this exact action")
+		if res.Header().Get("Retry-After") != "" {
+			t.Fatalf("judge refusal carried Retry-After %q", res.Header().Get("Retry-After"))
+		}
+		unused("forged proof", before)
+		release()
+		unreadable := newFrozenOnboarding(t, pp)
+		unreadable.f.confirmSQL("UPDATE approvers SET enrolled_at='unreadable' WHERE name=?", obApprover)
+		before = unreadable.evidence(t)
+		confirmRefusal(t, unreadable, before, "unreadable enrolment", unreadable.f.do("POST", confirmPathOf(unreadable), unreadable.body, nil), 503, "Disconnected", disconnected)
+		unused("unreadable enrolment", before)
+		cut := newFrozenOnboarding(t, pp)
+		cut.f.confirmSQL(`CREATE TRIGGER interrupt_confirm BEFORE UPDATE OF approved_by ON onboarding_actions
+			BEGIN SELECT RAISE(ABORT, 'fixture: interrupted after passkey use'); END`)
+		before = cut.evidence(t)
+		confirmRefusal(t, cut, before, "interrupted CAS", cut.f.do("POST", confirmPathOf(cut), cut.body, nil), 503, "Disconnected", disconnected)
+		unused("interrupted CAS", before)
+		cut.f.confirmSQL("DROP TRIGGER interrupt_confirm")
+		if res := cut.f.do("POST", confirmPathOf(cut), cut.body, nil); obHTTPStatus(t, res).State != "confirmed" {
+			t.Fatalf("same proof after interruption: %d %s", res.Code, res.Body)
+		}
+	})
 }
 
 func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
