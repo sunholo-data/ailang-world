@@ -4523,8 +4523,12 @@
     }
     const nextHTML = appsViewHTML(currentAppsCatalog(), appsFilter);
     if (slot._lastHTML !== nextHTML) {
-      slot._lastHTML = nextHTML;
+      // Live run updates replace the catalog while operators read workbench results.
+      // Keep the current offset without interrupting scrolling on unchanged polls.
+      const readingPosition = space.scrollTop;
       slot.innerHTML = nextHTML;
+      slot._lastHTML = nextHTML;
+      if (space.scrollTop !== readingPosition) space.scrollTop = readingPosition;
     }
   }
   function renderHeadAppsDock() {

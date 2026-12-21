@@ -363,20 +363,12 @@ const inst2 = globalThis.WorldAssistantWorkbench.initAssistantWorkbench(doc2, wi
 assert.equal(inst2.state.engine, 'claude', 'reload restores persisted engine from localStorage');
 assert.equal(space2.querySelector('#asw-engine-select').value, 'claude');
 
-// Simulate renderAppsSpace() behavior across repeat 15s syncAppsUI() polls.
+// Exercise the actual renderer across polls, with catalog markup as the fixture.
+const renderCatalog = new Function('$', 'document', 'currentAppsCatalog', 'appsViewHTML', 'appsFilter',
+  renderBody + '\nrenderAppsSpace();');
 function simulateRenderAppsSpace(nextHTML) {
-  let slot = space.querySelector('#apps-catalog-slot');
-  if (!slot) {
-    slot = doc.createElement('div');
-    slot.id = 'apps-catalog-slot';
-    slot.className = 'apps-catalog-slot';
-    space.appendChild(slot);
-  }
-  if (slot._lastHTML !== nextHTML) {
-    slot._lastHTML = nextHTML;
-    slot.innerHTML = nextHTML;
-  }
-  return slot;
+  renderCatalog(doc.getElementById, doc, () => nextHTML, html => html, 'all');
+  return space.querySelector('#apps-catalog-slot');
 }
 
 const promptInput = space.querySelector('#asw-prompt-input');
@@ -395,13 +387,22 @@ assert.equal(space.querySelector('#assistant-workbench'), inst.panel, 'exact sam
 assert.equal(promptInput.value, 'in-progress draft prompt', 'draft text preserved across poll');
 assert.equal(space.scrollTop, 240, 'scrollTop preserved across poll');
 
-// Poll with updated catalog HTML -> updates slot only, preserves workbench node and scrollTop.
+// Model a layout reset when replacing the catalog below the result panels.
+Object.defineProperty(slot, 'innerHTML', {
+  set(html) {
+    this.innerHTMLWrites++;
+    this._innerHTML = html;
+    space.scrollTop = 0;
+  }
+});
+// Use the latest reading position, even after the operator scrolls between polls.
+space.scrollTop = 1180;
 simulateRenderAppsSpace('<div class="apps-view">v2</div>');
 assert.equal(slot.innerHTMLWrites, 2, 'changed catalog updates slot');
 assert.equal(space.innerHTMLWrites, 0, '#apps-space.innerHTML still never written');
 assert.equal(space.querySelector('#assistant-workbench'), inst.panel, 'workbench node preserved across catalog update');
 assert.equal(promptInput.value, 'in-progress draft prompt', 'draft text preserved across catalog update');
-assert.equal(space.scrollTop, 240, 'scrollTop preserved across catalog update');
+assert.equal(space.scrollTop, 1180, 'scrollTop preserved across catalog update');
 
 // Verify dedicated #assistant full-screen mode toggling.
 const openFullBtn = space.querySelector('#asw-open-fullscreen');
