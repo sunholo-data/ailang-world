@@ -1624,6 +1624,64 @@ func TestOnboardingRequest(t *testing.T) {
 			}
 		}
 	})
+	// crossed (S2e7 decision 7) puts one V4 row beside the onboarding row on one fixture and key (count 2, unused). into: the V4
+	// assertion rides the onboarding body to the onboarding route; else the onboarding assertion rides the V4 body to V4's route.
+	// The crossing goes first, so only the challenge (W6) can refuse it; then the source proof on its own route (count 2) and the
+	// recipient's own proof (count 3) both succeed. v4 requests the V4 row, so finish (S2e7b) reuses this.
+	crossed := func(t *testing.T, kind string, v4 func(*operatorHTTP) operatorStatus, into bool) {
+		t.Helper()
+		const notApproved = "the enrolled key did not confirm this exact action"
+		r, events := tallied(t, kind)
+		s := v4(r.f)
+		row := r.f.row(s.ID)
+		hv, err := approval.OperatorActionMessageHash([32]byte(row.Digest), [32]byte(row.Challenge), row.ExpiresAt)
+		ho, err2 := approval.OnboardingActionMessageHash([32]byte(r.row.Digest.V), [32]byte(r.row.Challenge.V), r.row.ExpiresAt)
+		if err != nil || err2 != nil {
+			t.Fatal(err, err2)
+		}
+		hx, ox := fmt.Sprintf("%x", row.Digest), fmt.Sprintf("%x", r.digest)
+		proof := func(h [32]byte, n uint32) []byte { return apPasskey.Assert(opOrigin, "localhost", h, n) }
+		v4Path, obPath := s.Href+"/confirm", confirmPathOf(r)
+		cross, crossBody, src, srcBody, recv, recvBody := v4Path, approveBody(hx, proof(ho, 2)), obPath, r.body, v4Path, approveBody(hx, proof(hv, 3))
+		if into {
+			cross, crossBody, src, srcBody, recv, recvBody = obPath, approveBody(ox, proof(hv, 2)), v4Path, approveBody(hx, proof(hv, 2)), obPath, signed(t, r, ox, 3)
+		}
+		if row.State != "requested" || events() != noEvents {
+			t.Fatalf("%s: V4 row %+v or events %v are not a fresh pair", kind, row, events())
+		}
+		before := r.evidence(t)
+		res := r.f.do("POST", cross, crossBody, nil)
+		obHTTPRefusal(t, kind+" crossing", res, 422, "NotApproved", notApproved)
+		if res.Header().Get("Location") != "" || !reflect.DeepEqual(before, r.evidence(t)) || !reflect.DeepEqual(row, r.f.row(s.ID)) || events() != noEvents {
+			t.Fatalf("%s crossing changed evidence (count %d, last used %v), a row or events %v", kind, r.evidence(t).count, r.evidence(t).used, events())
+		}
+		released(t, r, kind+" crossing")
+		own := func(what string, to string, body []byte, id string) {
+			res := r.f.do("POST", to, body, nil)
+			var got struct{ ID, State string }
+			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != 200 || got.ID != id || got.State != "confirmed" {
+				t.Fatalf("%s %s: %d %s (%v), want 200 confirmed", kind, what, res.Code, res.Body, err)
+			}
+			released(t, r, kind+" "+what)
+		}
+		ids := map[string]string{obPath: r.row.ID, v4Path: s.ID}
+		own("source on its own route", src, srcBody, ids[src])
+		own("recipient's own proof", recv, recvBody, ids[recv])
+		if after := r.evidence(t); after.count != 3 || !after.used.Valid || after.row.State != "confirmed" || events() != [5]int{2, 1, 0, 1, 0} || r.f.row(s.ID).State != "confirmed" {
+			t.Fatalf("%s after both proofs: count %d row %s events %v", kind, after.count, after.row.State, events())
+		}
+	}
+	start := func(f *operatorHTTP) operatorStatus { return f.request(opRequest(1)) }
+	for _, c := range []struct {
+		name string
+		into bool
+	}{{"startIn", true}, {"startOut", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, kind := range []string{pp, pc} {
+				crossed(t, kind, start, c.into)
+			}
+		})
+	}
 }
 
 func obGuardRefusal(t *testing.T, f *operatorHTTP, before opEvidence, what string, res *httptest.ResponseRecorder, status int, class, reason string) {
