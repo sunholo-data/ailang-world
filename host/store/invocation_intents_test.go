@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/hashref"
 )
 
 // Row 198: InvocationIntents reads exactly one invocation-id key range, in
@@ -96,9 +98,10 @@ func TestEffectJournalPlansDriveFromTheJournal(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		"exists":   {effectIntentExistsSQL, []any{"effect:ep:0", EffectIntentV1}},
-		"spend":    {effectSpendSQL, []any{"effect:ep:", "effect:ep;", EffectIntentV1}},
-		"receipts": {episodeEffectReceiptsSQL, []any{EffectOutcomeV1, "effect:ep:", "effect:ep;", EffectIntentV1, "effect:ep:", 10}},
+		"exists":        {effectIntentExistsSQL, []any{"effect:ep:0", EffectIntentV1}},
+		"spend":         {effectSpendSQL, []any{"effect:ep:", "effect:ep;", EffectIntentV1}},
+		"receipts":      {episodeEffectReceiptsSQL, []any{EffectOutcomeV1, "effect:ep:", "effect:ep;", EffectIntentV1, "effect:ep:", 10}},
+		"receiptsAfter": {episodeEffectReceiptsAfterSQL, []any{EffectOutcomeV1, "effect:ep:", "effect:ep;", int64(0), EffectIntentV1, "effect:ep:", 10}},
 	} {
 		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q.sql, q.args...)
 		if err != nil {
@@ -125,5 +128,41 @@ func TestEffectJournalPlansDriveFromTheJournal(t *testing.T) {
 			// semantic_id-only search walks every object of that kind in the store.
 			t.Errorf("%s: query plan = %q, want the journal invocation_id key first and no semantic_id-only scan", name, joined)
 		}
+	}
+}
+
+func TestEpisodeEffectReceiptsAfterPaginatesAndIsolatesEpisodes(t *testing.T) {
+	s := openMem(t)
+	ctx := boundedTestContext(t)
+	id0, _, err := s.AppendNextEffectIntent(ctx, "ep", effectIntentFixture("ep", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AppendEffectOutcome(ctx, id0, EffectOutcome{
+		InvocationID: id0, Status: "succeeded", RecordRef: hashref.SumSHA256([]byte("rec0")), LogicalTime: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AppendNextEffectIntent(ctx, "ep:sub", effectIntentFixture("ep:sub", 11)); err != nil {
+		t.Fatal(err)
+	}
+	id1, _, err := s.AppendNextEffectIntent(ctx, "ep", effectIntentFixture("ep", 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page1, err := s.EpisodeEffectReceiptsAfter(ctx, "ep", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page1) != 1 || page1[0].Intent.InvocationID != id0 || page1[0].Outcome == nil {
+		t.Fatalf("page1 = %+v, want %s with outcome", page1, id0)
+	}
+	page2, err := s.EpisodeEffectReceiptsAfter(ctx, "ep", page1[0].Seq, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2) != 1 || page2[0].Intent.InvocationID != id1 || page2[0].Outcome != nil {
+		t.Fatalf("page2 = %+v, want %s without outcome", page2, id1)
 	}
 }

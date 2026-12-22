@@ -6,14 +6,21 @@ package daemon
 // same transaction) so the report reads exactly what a served episode leaves.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
@@ -429,5 +436,258 @@ func TestEpisodeReportNoReadsMarshalsAnEmptyFileList(t *testing.T) {
 	body := string(mustMarshal(t, rep))
 	if !strings.Contains(body, `"reads":{"count":0,"files":[],"truncated":0,"unlisted":0}`) {
 		t.Errorf(`want "files":[] in %s`, body)
+	}
+}
+
+func TestEpisodeReportIncludesDaemonProjectedMCPTools(t *testing.T) {
+	env := newCheckpointTestEnv(t, nil, nil)
+	epRoot := env.addWorktree("ep-daemon")
+	env.addWorktree("ep-daemon2")
+
+	// Write a tiny valid PNG inside the episode worktree for workspace-read-image.
+	img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	img.Set(0, 0, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	imgPath := filepath.Join(epRoot, "drawings", "plan.png")
+	if err := os.MkdirAll(filepath.Dir(imgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	far := time.Now().Unix() + 3600
+	tok := env.mint("ep-daemon",
+		broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: broker.WorkspaceScope, Budget: 50, ExpiresAt: far},
+		broker.Capability{Effect: broker.EffectWorkspaceWrite, Scope: broker.WorkspaceScope, Budget: 50, ExpiresAt: far},
+	)
+	tokOther := env.mint("ep-daemon2",
+		broker.Capability{Effect: broker.EffectWorkspaceWrite, Scope: broker.WorkspaceScope, Budget: 10, ExpiresAt: far},
+	)
+
+	// 1. workspace-checkpoint (x2)
+	scCP1, _, isErr := env.callTool(tok, "workspace-checkpoint", map[string]any{"label": "cp1"})
+	if isErr || scCP1["ok"] != true {
+		t.Fatalf("workspace-checkpoint #1 failed: isErr=%v sc=%+v", isErr, scCP1)
+	}
+	cp1ID := scCP1["checkpoint_id"].(string)
+
+	if err := os.WriteFile(filepath.Join(epRoot, "tracked.txt"), []byte("modified\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scCP2, _, isErr := env.callTool(tok, "workspace-checkpoint", map[string]any{"label": "cp2"})
+	if isErr || scCP2["ok"] != true {
+		t.Fatalf("workspace-checkpoint #2 failed: isErr=%v sc=%+v", isErr, scCP2)
+	}
+
+	// 2. workspace-checkpoint-diff (x1)
+	scDiff, _, isErr := env.callTool(tok, "workspace-checkpoint-diff", map[string]any{"since_checkpoint_id": cp1ID})
+	if isErr || scDiff["ok"] != true {
+		t.Fatalf("workspace-checkpoint-diff failed: isErr=%v sc=%+v", isErr, scDiff)
+	}
+
+	// 3. workspace-restore (x1)
+	scRest, _, isErr := env.callTool(tok, "workspace-restore", map[string]any{"checkpoint_id": cp1ID})
+	if isErr || scRest["ok"] != true {
+		t.Fatalf("workspace-restore failed: isErr=%v sc=%+v", isErr, scRest)
+	}
+
+	// 4. episode-summary (x2)
+	for i := 0; i < 2; i++ {
+		scSum, _, isErr := env.callTool(tok, "episode-summary", map[string]any{})
+		if isErr || scSum["ok"] != true {
+			t.Fatalf("episode-summary #%d failed: isErr=%v sc=%+v", i+1, isErr, scSum)
+		}
+	}
+
+	// 5. workspace-read-image (x1)
+	scImg, _, isErr := env.callTool(tok, "workspace-read-image", map[string]any{"path": "drawings/plan.png"})
+	if isErr || scImg["ok"] != true {
+		t.Fatalf("workspace-read-image failed: isErr=%v sc=%+v", isErr, scImg)
+	}
+
+	// Non-MCP HTTP workspace-blob fetch should NOT appear as an MCP tool in calls_by_tool.
+	blobReq := httptest.NewRequest(http.MethodGet, "/v1/workspace/blob?path=tracked.txt", nil)
+	blobReq.Header.Set("Authorization", "Bearer "+tok)
+	blobRec := httptest.NewRecorder()
+	env.d.Handler().ServeHTTP(blobRec, blobReq)
+	if blobRec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/workspace/blob status = %d: %s", blobRec.Code, blobRec.Body.String())
+	}
+
+	// Sibling episode whose prefix overlaps ep-daemon must stay isolated.
+	scOther, _, isErr := env.callTool(tokOther, "workspace-checkpoint", map[string]any{"label": "other"})
+	if isErr || scOther["ok"] != true {
+		t.Fatalf("other episode workspace-checkpoint failed: isErr=%v sc=%+v", isErr, scOther)
+	}
+
+	rec := requestRecorder(t, env.d, http.MethodGet, "/v1/episodes/ep-daemon/report", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/episodes/ep-daemon/report status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var rep EpisodeReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+
+	wantTools := map[string]int{
+		"workspace-checkpoint":      2,
+		"workspace-restore":         1,
+		"workspace-checkpoint-diff": 1,
+		"episode-summary":           2,
+		"workspace-read-image":      1,
+	}
+	if rep.TotalCalls != 7 || !reflect.DeepEqual(rep.CallsByTool, wantTools) {
+		t.Fatalf("total=%d calls_by_tool=%v, want 7 %v", rep.TotalCalls, rep.CallsByTool, wantTools)
+	}
+	if !reflect.DeepEqual(rep.BySurface, map[string]int{"mcp": 7}) {
+		t.Errorf("calls_by_surface = %v, want {mcp:7}", rep.BySurface)
+	}
+	wantEffects := []ReportEffect{
+		{Effect: broker.EffectWorkspaceRead, Decision: "allowed", Count: 4},
+		{Effect: broker.EffectWorkspaceWrite, Decision: "allowed", Count: 3},
+	}
+	if !reflect.DeepEqual(rep.Effects, wantEffects) {
+		t.Errorf("effects = %+v, want %+v", rep.Effects, wantEffects)
+	}
+
+	// Check Write budget matches the 3 debits (2 checkpoints + 1 restore) out of 50.
+	var writeBudget *ReportBudget
+	for i := range rep.Budgets {
+		if rep.Budgets[i].Effect == broker.EffectWorkspaceWrite && rep.Budgets[i].Scope == broker.WorkspaceScope {
+			writeBudget = &rep.Budgets[i]
+		}
+	}
+	if writeBudget == nil || writeBudget.Used != 3 || writeBudget.Left != 47 || writeBudget.Minted != 50 {
+		t.Errorf("Workspace.Write budget = %+v, want minted=50 used=3 left=47", writeBudget)
+	}
+
+	// Text table must list all 5 daemon-projected MCP tools.
+	var text bytes.Buffer
+	WriteEpisodeReportText(&text, rep)
+	rendered := text.String()
+	for tool := range wantTools {
+		if !strings.Contains(rendered, tool) {
+			t.Errorf("rendered report missing tool %q:\n%s", tool, rendered)
+		}
+	}
+}
+
+func TestEpisodeReportDaemonMCPToolsMixedWithCoordinatorAndHandlerRefusal(t *testing.T) {
+	s := newReportSeed(t)
+	ctx := boundedTestContext(t)
+
+	// Coordinator calls at entries 1..2:
+	//   Workspace.Write: 50 -> 49
+	//   Workspace.Read:  50 -> 49
+	s.call("mcp", "ep-mix", "1", "ailang-write", []seededEffect{{
+		effect: broker.EffectWorkspaceWrite, scope: broker.WorkspaceScope, cost: 1, before: 50, allowed: true,
+		result: map[string]any{"ok": true},
+	}}, nil)
+	s.call("mcp", "ep-mix", "2", "ailang-read", []seededEffect{{
+		effect: broker.EffectWorkspaceRead, scope: broker.WorkspaceScope, cost: 1, before: 50, allowed: true,
+		result: map[string]any{"ok": true},
+	}}, nil)
+
+	// Daemon-projected MCP tool: workspace-checkpoint (Workspace.Write: 49 -> 48, ok:true).
+	if err := s.d.recordCheckpointEffect(
+		ctx, "ep-mix", broker.EffectWorkspaceWrite, "workspace-checkpoint",
+		map[string]any{"op": "workspace-checkpoint", "label": "before-edit"},
+		map[string]any{"ok": true, "checkpoint_id": "cp-001-deadbeef"},
+		49, 48, 1_800_000_010,
+	); err != nil {
+		t.Fatalf("recordCheckpointEffect ok: %v", err)
+	}
+
+	// Daemon-projected MCP tool with handler refusal (ok:false) on workspace-restore (48 -> 47).
+	if err := s.d.recordCheckpointEffect(
+		ctx, "ep-mix", broker.EffectWorkspaceWrite, "workspace-restore",
+		map[string]any{"op": "workspace-restore", "checkpoint_id": "cp-999-00000000"},
+		map[string]any{"ok": false, "refused": "checkpoint not found"},
+		48, 47, 1_800_000_011,
+	); err != nil {
+		t.Fatalf("recordCheckpointEffect refusal: %v", err)
+	}
+
+	// Daemon-projected MCP tool: episode-summary (Workspace.Read: 49 -> 48, ok:true).
+	if err := s.d.recordCheckpointEffect(
+		ctx, "ep-mix", broker.EffectWorkspaceRead, "episode-summary",
+		map[string]any{"op": "episode-summary"},
+		map[string]any{"ok": true, "total_modified": 1},
+		49, 48, 1_800_000_012,
+	); err != nil {
+		t.Fatalf("recordCheckpointEffect summary: %v", err)
+	}
+
+	// Prefix-overlapping episode ep-mix:sub must stay isolated from ep-mix.
+	if err := s.d.recordCheckpointEffect(
+		ctx, "ep-mix:sub", broker.EffectWorkspaceWrite, "workspace-checkpoint",
+		map[string]any{"op": "workspace-checkpoint", "label": "sub"},
+		map[string]any{"ok": true, "checkpoint_id": "cp-001-11111111"},
+		50, 49, 1_800_000_012,
+	); err != nil {
+		t.Fatalf("recordCheckpointEffect ep-mix:sub: %v", err)
+	}
+
+	// Uncommitted daemon effect intent (no outcome yet) counts as uncommitted_intents.
+	reqPayload := mustMarshal(t, map[string]any{"op": "workspace-checkpoint-diff"})
+	reqObj := reportObject(workspaceCheckpointRequestV1, reqPayload)
+	if err := s.d.store.PutObject(ctx, reqObj); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.d.store.AppendNextEffectIntent(ctx, "ep-mix", store.EffectIntent{
+		EpisodeID:   "ep-mix",
+		Effect:      broker.EffectWorkspaceRead,
+		Scope:       broker.WorkspaceScope,
+		Cost:        1,
+		RequestRef:  reqObj.Hash,
+		LogicalTime: 1_800_000_013,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := reportFor(t, s.d, "ep-mix")
+
+	// Entries must remain the coordinator log entries [1, 2], not [0, 2].
+	if rep.Entries != [2]int64{1, 2} {
+		t.Errorf("entries = %v, want [1 2]", rep.Entries)
+	}
+	wantTools := map[string]int{
+		"ailang-write":         1,
+		"ailang-read":          1,
+		"workspace-checkpoint": 1,
+		"workspace-restore":    1,
+		"episode-summary":      1,
+	}
+	if rep.TotalCalls != 5 || !reflect.DeepEqual(rep.CallsByTool, wantTools) {
+		t.Fatalf("total=%d calls_by_tool=%v, want 5 %v", rep.TotalCalls, rep.CallsByTool, wantTools)
+	}
+	if rep.Uncommitted != 1 {
+		t.Errorf("uncommitted_intents = %d, want 1", rep.Uncommitted)
+	}
+	wantEffects := []ReportEffect{
+		{Effect: broker.EffectWorkspaceRead, Decision: "allowed", Count: 2},
+		{Effect: broker.EffectWorkspaceWrite, Decision: "allowed", Count: 3},
+	}
+	if !reflect.DeepEqual(rep.Effects, wantEffects) {
+		t.Errorf("effects = %+v, want %+v", rep.Effects, wantEffects)
+	}
+	wantBudgets := []ReportBudget{
+		{Effect: broker.EffectWorkspaceRead, Scope: broker.WorkspaceScope, Minted: 50, Used: 2, Left: 48},
+		{Effect: broker.EffectWorkspaceWrite, Scope: broker.WorkspaceScope, Minted: 50, Used: 3, Left: 47},
+	}
+	if !reflect.DeepEqual(rep.Budgets, wantBudgets) {
+		t.Errorf("budgets = %+v, want %+v", rep.Budgets, wantBudgets)
+	}
+	wantRefusals := ReportRefusals{
+		Count:  1,
+		ByTool: map[string]int{"workspace-restore": 1},
+		First:  []ReportRefusal{{Entry: 0, Tool: "workspace-restore", Reason: "checkpoint not found"}},
+	}
+	if !reflect.DeepEqual(rep.HandlerRefusals, wantRefusals) {
+		t.Errorf("handler_refusals = %+v, want %+v", rep.HandlerRefusals, wantRefusals)
 	}
 }

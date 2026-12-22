@@ -214,6 +214,7 @@ var reportNotes = map[string]string{
 // intentReader is the report's journal seam; *store.Store satisfies it.
 type intentReader interface {
 	InvocationIntents(ctx context.Context, prefix string, afterSeq int64, limit int) ([]store.InvocationIntent, error)
+	EpisodeEffectReceiptsAfter(ctx context.Context, episodeID string, afterSeq int64, limit int) ([]store.EpisodeEffectReceipt, error)
 }
 
 // objectWorldReader is the subset of readStore the report reads through.
@@ -244,6 +245,7 @@ type budgetState struct {
 type reportBuilder struct {
 	filesOnly       bool
 	filesIncomplete bool
+	hasEntry        bool
 	rep             EpisodeReport
 	effects         map[[2]string]int
 	budgets         map[budgetKey]*budgetState
@@ -291,6 +293,22 @@ func buildEpisodeReport(ctx context.Context, intents intentReader, reads objectW
 			if len(page) < reportIntentPage {
 				break
 			}
+		}
+	}
+	afterEffect := int64(0)
+	for {
+		page, err := intents.EpisodeEffectReceiptsAfter(ctx, episode, afterEffect, reportIntentPage)
+		if err != nil {
+			return EpisodeReport{}, false, err
+		}
+		for _, rec := range page {
+			afterEffect = rec.Seq
+			if err := b.addDaemonEffect(ctx, reads, rec); err != nil {
+				return EpisodeReport{}, false, err
+			}
+		}
+		if len(page) < reportIntentPage {
+			break
 		}
 	}
 	if b.rep.TotalCalls == 0 {
@@ -509,14 +527,84 @@ func (b *reportBuilder) delta(ctx context.Context, reads objectWorldReader, entr
 	return nil
 }
 
+func isDaemonMCPTool(op string) bool {
+	switch op {
+	case "workspace-checkpoint", "workspace-restore", "workspace-checkpoint-diff", "episode-summary", "workspace-read-image":
+		return true
+	default:
+		return false
+	}
+}
+
+// addDaemonEffect folds one daemon-projected MCP tool's effect receipt
+// (workspace-checkpoint, workspace-restore, workspace-checkpoint-diff,
+// episode-summary, workspace-read-image) into the report. Coordinator-mediated
+// effects (broker.EffectRequestV1) and non-MCP daemon effects (e.g. HTTP
+// workspace-blob) are ignored here.
+func (b *reportBuilder) addDaemonEffect(ctx context.Context, reads objectWorldReader, rec store.EpisodeEffectReceipt) error {
+	reqObj, ok, err := reads.GetObject(ctx, rec.Intent.RequestRef)
+	if err != nil {
+		return err
+	}
+	if !ok || (reqObj.SemanticID != workspaceCheckpointRequestV1 && reqObj.SemanticID != workspaceBlobRequestV1) {
+		return nil
+	}
+	var req struct {
+		Op string `json:"op"`
+	}
+	if err := json.Unmarshal(reqObj.Payload, &req); err != nil || !isDaemonMCPTool(req.Op) {
+		return nil
+	}
+	if rec.Outcome == nil {
+		b.rep.Uncommitted++
+		return nil
+	}
+	recObj, ok, err := reads.GetObject(ctx, rec.Outcome.RecordRef)
+	if err != nil {
+		return err
+	}
+	if !ok || recObj.SemanticID != broker.EffectRecordV1 {
+		return fmt.Errorf("effect %s: effect record %s does not resolve", rec.Intent.InvocationID, rec.Outcome.RecordRef)
+	}
+	d, err := broker.DecodeRecord(recObj.Payload)
+	if err != nil {
+		return fmt.Errorf("effect %s: %w", rec.Intent.InvocationID, err)
+	}
+	b.daemonCall(req.Op, string(coordinator.SurfaceMCP), rec.Intent.LogicalTime)
+	if b.filesOnly {
+		return nil
+	}
+	b.daemonEffect(d)
+	if d.Allowed && !d.Failed {
+		reason, err := handlerRefusal(ctx, reads, d.ResultRef)
+		if err != nil {
+			return fmt.Errorf("effect %s: %w", rec.Intent.InvocationID, err)
+		}
+		if reason != "" {
+			addRefusal(&b.rep.HandlerRefusals, 0, req.Op, reason)
+		}
+	}
+	return nil
+}
+
 func (b *reportBuilder) call(entry int64, tool, surface string, at int64) {
 	r := &b.rep
-	if r.TotalCalls == 0 || entry < r.Entries[0] {
+	if !b.hasEntry || entry < r.Entries[0] {
 		r.Entries[0] = entry
 	}
-	if r.TotalCalls == 0 || entry > r.Entries[1] {
+	if !b.hasEntry || entry > r.Entries[1] {
 		r.Entries[1] = entry
 	}
+	b.hasEntry = true
+	b.recordCallMeta(tool, surface, at)
+}
+
+func (b *reportBuilder) daemonCall(tool, surface string, at int64) {
+	b.recordCallMeta(tool, surface, at)
+}
+
+func (b *reportBuilder) recordCallMeta(tool, surface string, at int64) {
+	r := &b.rep
 	if r.TotalCalls == 0 || at < b.firstAt {
 		b.firstAt = at
 	}
@@ -526,6 +614,33 @@ func (b *reportBuilder) call(entry int64, tool, surface string, at int64) {
 	r.TotalCalls++
 	r.CallsByTool[tool]++
 	r.BySurface[surface]++
+}
+
+// daemonEffect folds one daemon-projected MCP tool's effect record into the
+// effect and budget tallies. Unlike coordinator calls, daemon-projected calls
+// have no world log entry index; since allowed debits decrease remaining budget
+// monotonically within an episode, left tracks the lowest observed BudgetAfter.
+func (b *reportBuilder) daemonEffect(d broker.EffectRecord) {
+	verdict := "allowed"
+	switch {
+	case !d.Allowed:
+		verdict = "denied:" + d.Denial
+	case d.Failed:
+		verdict = "failed"
+	}
+	b.effects[[2]string{d.Effect, verdict}]++
+	k := budgetKey{d.Effect, d.Scope}
+	s := b.budgets[k]
+	if s == nil {
+		s = &budgetState{}
+		b.budgets[k] = s
+	}
+	if d.Allowed {
+		s.used += d.Cost
+	}
+	if !s.seen || (d.Allowed && d.BudgetAfter < s.left) {
+		s.left, s.seen = d.BudgetAfter, true
+	}
 }
 
 // effect folds one effect record into the effect and budget tallies.
