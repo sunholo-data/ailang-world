@@ -976,3 +976,14 @@ Agent `sonnet` (`claude-sonnet-5-6`), on `b2392763`: **FAIL 83**, one blocking (
 Routed: the `inboxes` defect is reported upstream as sunholo-data/ailang#2885, reproduced on the released binary in an isolated home. The generic `host callback failed` (V6) is row 159's subject and gets no new row.
 
 **Judge round 2** (Agent `sonnet`, `6e75dc2a`): **PASS 90, zero blocking.** It ran step 3 on throwaway stores and all three grants minted. Its five non-blocking notes (NB-A to NB-E) are applied above in its words.
+
+## E44 — S2h1 and S2h2 results; four witnesses carried into S2h3 (iteration 593)
+
+S2h1 `c1ca7f56` 220 of 240 and S2h2 `701e79d0` 172 of 195, built by Claude Sonnet 5.6; running total 2,956 of 3,220. All E43 mutants for both were killed, including F-SECRET, C-NULL and the G-REFUND rerun. Agent `opus` judged the code: **PASS 93, zero blocking**, 33 mutants run and 29 killed. Its four survivors are missing witnesses, not wrong code. S2h3 adds them (test and law rows only, about 12 lines) and its allocation moves 210 → 225; the 250 checkpoint limit and the 3,220 cap are unchanged.
+
+1. **J1, lock:** in `TestMessagesStoreUnsetRefuses`, call `gw.ProjectedTools()` after the refused `list_inboxes` call. Dropping `g.mu.Unlock()` from that refusal must then fail the test, by a bounded wait and not by hanging the package.
+2. **J2, order:** an unset-store row whose arguments carry a forbidden key, on a granted named scope, expects `MessagesArgumentsRefused`.
+3. **J10, unknown tool:** `storeSettingOk` and its drift table gain `("ack_message", false)`. The expected value is what the law's text already gives; if it gives true, state why in a comment beside the row. Update every row count that a gate checks.
+4. **J14, credentials name:** `GOOGLE_APPLICATION_CREDENTIALS` joins the ambient names that `TestMessagesChildStoreEnvironment` sets and requires to be absent.
+
+Judge NB5: do not deploy S2h2 without S2h3's operator text. NB6: S2h3's README shows the literal value `{"backend": "local"}`.

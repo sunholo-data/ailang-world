@@ -1553,6 +1553,32 @@
         "score": 90,
         "blocking": []
       }
+    },
+    "E44": {
+      "iteration": 593,
+      "s2h1": {
+        "commit": "c1ca7f56",
+        "lines": 220
+      },
+      "s2h2": {
+        "commit": "701e79d0",
+        "lines": 172
+      },
+      "running_total": 2956,
+      "judge": {
+        "lane": "agent opus (claude-opus-5-6)",
+        "verdict": "PASS",
+        "score": 93,
+        "blocking": []
+      },
+      "carried_to_s2h3": [
+        "J1 lock release",
+        "J2 arguments before store",
+        "J10 ack_message row",
+        "J14 GOOGLE_APPLICATION_CREDENTIALS absent"
+      ],
+      "s2h3_allocation": 225,
+      "cap_unchanged": 3220
     }
   },
   "e33_resize": {
