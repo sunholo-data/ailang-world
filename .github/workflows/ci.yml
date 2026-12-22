@@ -599,6 +599,8 @@ jobs:
               TestToolBinaryIsTheMeasuredRelease \
               TestAilangToolConfinementMatrix \
               TestAilangRunCapsOnTheToolBinary \
+              TestAilangRunEnvConfinementMatrix \
+              TestAilangRunBytecodeOnToolBinary \
               TestSeToolsE2EBinaryVersions \
               TestSeToolsDescriptorLiveExactEight \
               TestSkillToolsEndToEnd \

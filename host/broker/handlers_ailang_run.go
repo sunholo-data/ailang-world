@@ -512,9 +512,10 @@ type runRequest struct {
 	stdin    *string
 	argv     []string
 	caps     []string // canonical; runBaseCaps when absent
+	bytecode bool
 }
 
-var runPayloadKeys = []string{"path", "args_json", "stdin", "argv", "caps"}
+var runPayloadKeys = []string{"path", "args_json", "stdin", "argv", "caps", "bytecode"}
 
 // parseRunPayload is the handler's defence-in-depth twin of run.ail's plan
 // checks (§4.5): exact keys (a case-aliased key is named), every bound, the
@@ -576,6 +577,12 @@ func parseRunPayload(effect string, payload []byte) (runRequest, error) {
 				return refuse(err.Error())
 			}
 			req.caps, capsGiven = sorted, true
+		case "bytecode":
+			var b *bool
+			if json.Unmarshal(value, &b) != nil || b == nil {
+				return refuse("bytecode must be a boolean")
+			}
+			req.bytecode = *b
 		default:
 			for _, name := range runPayloadKeys {
 				if strings.EqualFold(key, name) {
@@ -614,12 +621,15 @@ func (h *AilangToolHandler) operatorRefusal(caps []string) string {
 	return ""
 }
 
-// runArgv is the exact command line: `run --policy P [--args-json J] --
+// runArgv is the exact command line: `run --policy P [--bytecode] [--args-json J] --
 // <path> [-- <argv…>]`. The first `--` makes a hyphen-leading path a file
 // (V58); the inner `--` keeps every argv item away from the flag parser
 // (V13, V39). No widening flag is ever passed (V41).
 func runArgv(policyPath string, req runRequest) []string {
 	args := []string{"run", "--policy", policyPath}
+	if req.bytecode {
+		args = append(args, "--bytecode")
+	}
 	if req.argsJSON != "" {
 		args = append(args, "--args-json", req.argsJSON)
 	}

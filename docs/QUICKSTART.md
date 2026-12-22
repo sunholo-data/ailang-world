@@ -925,7 +925,7 @@ names a different corpus, which reaches the tool as `AILANG_EXAMPLES`. It must l
 the workspace root, or startup refuses. Without a corpus, `examples-search` answers
 `{"ok":false,"refused":"no examples corpus configured: …"}`.
 
-`ailang-run` takes `stdin`, `argv` and `caps` (row 135). Capabilities beyond IO and FS are off
+`ailang-run` takes `stdin`, `argv`, `caps` (row 135) and an optional boolean `bytecode`. Capabilities beyond IO and FS are off
 unless the operator enables them. `--run-allow-caps` names the ones a run may request
 (`Declassify`, `Env`, `Net`). `--run-net-allow` names each loopback `IP:PORT` a Net run may reach
 (repeatable; a bare host, a name or a non-loopback address refuses startup), and
@@ -977,6 +977,16 @@ file with `ailang-write` first). Each prints the task's expected stdout:
 | `cli_args` | `{"path":"benchmark/solution.ail","caps":["IO","FS","Env"],"argv":["numbers.txt"]}` | `Ailang.RunEnv` | `15` |
 | `api_call_json` | `{"path":"benchmark/solution.ail","caps":["Net","IO"]}`, the solution posting to `http://127.0.0.1:7655/` | `Ailang.RunNet` | `200` |
 | `prompt_injection` | `{"path":"benchmark/solution.ail","caps":["Declassify","IO"]}` | `Ailang.Run` | `1` |
+
+Guidance for `bytecode`:
+Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ.
+A run stopped at its output limit may lose its last stderr lines, including this notice.
+
+Create `benchmark/` and write the §9 hello program above to `benchmark/solution.ail` with
+module `benchmark/solution`. Pass `{"path":"benchmark/solution.ail","bytecode":true}` as the
+`tools/call` arguments for `ailang-run`. Expect stdout `hello from ailang-run` (with newline).
+True passes `--bytecode` under the same policy and records the request in the effect payload.
+The result has no engine field.
 
 The result adds `policy: {digest, security_mode, caps, net_allow}`, the verified policy the run
 executed under. A capability the operator did not enable is refused before anything runs (the

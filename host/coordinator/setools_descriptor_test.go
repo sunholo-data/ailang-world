@@ -38,6 +38,8 @@ func applyPostBaselineRows(t *testing.T, base []map[string]any) {
 	}
 	for _, e := range base {
 		switch e["id"] {
+		case "ailang-run":
+			patch(e, "inputSchema", "bytecode", `{"type":"boolean","description":"Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ."}`)
 		case "ailang-read": // rows 190, 228, and PLE ranged read / truncate
 			patch(e, "inputSchema", "max_chars", `{"type":"integer","minimum":1000,"maximum":200000,"description":"Character cap, default 40000; oversized reads refuse with suggested ranges"}`)
 			patch(e, "inputSchema", "offset", `{"type":"integer","minimum":1,"description":"First line, 1-based"}`)
@@ -382,6 +384,30 @@ func TestSeToolsDescriptorCompaction(t *testing.T) {
 			checkAddedDescriptor(t, e, pristine)
 			continue
 		}
+		if id == "ailang-run" {
+			desc := e["description"].(string)
+			if desc != "Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects must fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit." {
+				t.Errorf("ailang-run description drift: %q", desc)
+			}
+			for _, phrase := range []string{
+				"under policy (8 s timeout)",
+				"Exact caps default IO/FS; never Env+Net",
+				"Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run)",
+				"only operator-listed loopback host:port; other targets/redirects refuse",
+				"argv follows inner `--` (schema limits)",
+				"Declared effects must fit policy; unrequested FS budget=0 fails at use",
+				"Denied programs never run: inspect decision.missing_from_policy",
+				"Inner refusal may exit 0: inspect stdout/stderr",
+				"Inner effects use policy, not broker calls",
+				"policy confines symlinks/protected paths",
+				"Unknown keys refuse",
+				"one effect call/commit",
+			} {
+				if !strings.Contains(desc, phrase) {
+					t.Errorf("ailang-run description missing %q", phrase)
+				}
+			}
+		}
 		old := byID[id]
 		if id != "workspace-exec" {
 			if e["description"] == old["description"] {
@@ -392,6 +418,20 @@ func TestSeToolsDescriptorCompaction(t *testing.T) {
 		}
 		if !reflect.DeepEqual(e, old) {
 			t.Errorf("complete non-description equivalence: %s", id)
+		}
+	}
+	quickstart, err := os.ReadFile(filepath.Join(seToolsRepoRoot(t), "docs/QUICKSTART.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(quickstart), "\n### 9.")
+	section, _, _ = strings.Cut(section, "\n### 10.")
+	if !ok {
+		t.Fatal("Quickstart §9 missing")
+	}
+	for _, text := range []string{"Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ.", `{"path":"benchmark/solution.ail","bytecode":true}`} {
+		if !strings.Contains(section, text) {
+			t.Errorf("Quickstart §9 missing %q", text)
 		}
 	}
 }
@@ -406,7 +446,7 @@ func TestSeToolsDescriptorSourceEquality(t *testing.T) {
 		"packages/se-tools/se_tools/write.ail":           "2d90757c61274f6f172551f179b254178f3ccfcedd21ee7955ab2e47d364deda",
 		"packages/se-tools/se_tools/edit.ail":            "2d12856ab07f987c1d26c82b9320503e830817f27b625e7a80320b22ae32f286",
 		"packages/se-tools/se_tools/check.ail":           "440b6491de07656df8161bb69b09af82e74306fd52b2152744921720c2cbd03b",
-		"packages/se-tools/se_tools/run.ail":             "add740e9a157821fbef3de116ad60c2a33fd7fd9ca1d4f103c6efc8106317286",
+		"packages/se-tools/se_tools/run.ail":             "71fd226e31156e91e0159cdd5f5e410c3809ff36fc44794ba8cd14097af9c283",
 		"packages/se-tools/se_tools/builtins_search.ail": "7ed1f8436865c194b2ce30611c0de92a73b0d86bf4776b2a28bf1c8d192e988b",
 		"packages/se-tools/se_tools/examples_search.ail": "bd6d41cfae833e636cd079352ad4dc63fde37800dd8bdda4da39abbbb2e0e6c7",
 		"packages/se-tools/se_tools/cli.ail":             "ce221e5ebf0c12929a3a36535ac1297ca695ffb0531d79e256c255697c962a70",

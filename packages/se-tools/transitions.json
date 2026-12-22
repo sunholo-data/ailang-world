@@ -424,7 +424,7 @@
   {
     "id": "ailang-run",
     "title": "AILANG Run (policy-gated)",
-    "description": "Run an episode-worktree AILANG program under policy (8 s timeout). caps is exact, default IO/FS; never Env with Net. Extra caps require operator enablement; Env/Net also require Ailang.RunEnv/Ailang.RunNet grants, otherwise Ailang.Run. Net reaches only operator-allowed loopback host:port pairs; other targets/redirects refuse. args_json supplies entrypoint JSON; stdin is text (absent=empty); argv follows inner `--` (schema limits). Declared effects must fit policy; unrequested FS has budget 0 and fails at use. Denied programs never execute: inspect decision.missing_from_policy, narrow effects or request authorized caps. An inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not individual broker calls. Use a non-empty relative path without `..` segments or leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission, exit/limit, stdout/stderr, policy and World plan/effect refs; costs one call of its effect and commits one entry.",
+    "description": "Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects must fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit.",
     "transitionFnFile": "packages/se-tools/se_tools/run.ail",
     "inputSchema": {
       "type": "object",
@@ -464,6 +464,10 @@
           "uniqueItems": true,
           "minItems": 1,
           "description": "The run's exact capability set (default IO, FS); never Env with Net"
+        },
+        "bytecode": {
+          "type": "boolean",
+          "description": "Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ."
         }
       },
       "required": [
