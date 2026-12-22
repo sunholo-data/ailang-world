@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 595 | 2026-12-22 | Row 308(a) M2 to M4 LANDED in PR #1172 (issue #996): an exec profile left out at startup comes back without a restart [PRODUCT] |
 | 594 | 2026-12-22 | Row 308(a) M1 LANDED in PR #1170 (issue #996): a due schedule that does not launch says why [PRODUCT] |
 | 593 | 2026-12-22 | Row 273 S2h LANDED in PR #1168, the messages connector names its store; race gate limits raised in PR #1167 after a red dev [PRODUCT] |
 | 592 | 2026-12-22 | Row 269 S2e8 LANDED in PR #1165, mint and allowance crossings in both directions for the onboarding confirm route; S2e′ and all of S2 are complete ... |
