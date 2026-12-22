@@ -1,4 +1,5 @@
-// AILANG World OS Assistant Workbench — mounts at the top of /surface#apps (and #assistant).
+// AILANG World OS Assistant Workbench — mounts at the top of /surface#apps (and #assistant)
+// AND as a persistent right-hand floating drawer (⌘J / λ Assistant) across /surface and /surface/repos.
 // Talks to POST /surface/apps/assistant/run, POST /surface/schedules, POST /surface/episode-launch,
 // and read-only health endpoints (/surface/schedules.json, /surface/allowances.json, /surface/ui-feedback.json).
 (() => {
@@ -15,8 +16,16 @@
   const MAX_HISTORY_TURNS = 10;
   const MAX_PERSISTED_TURNS = 30;
   const MAX_PROMPT_LEN = 4000;
+  const MAX_SCREENSHOT_WIDTH = 1280;
+  const MAX_SCREENSHOT_B64_LEN = 2 * 1024 * 1024;
   const ENGINE_STORAGE_KEY = 'world.assistant.engine';
   const MESSAGES_STORAGE_KEY = 'world.assistant.messages.v1';
+  const SPOTLIGHT_STORAGE_KEY = 'world.spotlight.v1';
+  const SPOTLIGHT_MAX_AGE_MS = 15000;
+  const SPOTLIGHT_DURATION_MS = 3500;
+  const SPOTLIGHT_RETRY_MS = 150;
+  const SPOTLIGHT_RETRY_MAX_MS = 2000;
+
   const ENGINE_OPTIONS = [
     { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
     { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
@@ -32,7 +41,7 @@
     { id: 'app-runs', label: 'Recent Docparse & AgentQ runs', prompt: 'Summarize recent Docparse and AgentQ workbench runs and any failures.' },
   ];
 
-  function buildAssistantPayload(prompt, engine, history) {
+  function buildAssistantPayload(prompt, engine, history, attachment) {
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) {
       return { error: 'Ask a question or click a quick-prompt chip.' };
@@ -58,6 +67,22 @@
         }));
       if (trimmed.length > 0) {
         payload.history = trimmed;
+      }
+    }
+    if (attachment && typeof attachment === 'object') {
+      if (attachment.viewContext && typeof attachment.viewContext === 'object') {
+        payload.view_context = attachment.viewContext;
+      }
+      if (typeof attachment.screenshotB64 === 'string' && attachment.screenshotB64.trim() !== '') {
+        let raw = attachment.screenshotB64.trim();
+        const prefix = 'data:image/png;base64,';
+        if (raw.toLowerCase().startsWith(prefix)) {
+          raw = raw.slice(prefix.length);
+        }
+        if (raw.length > MAX_SCREENSHOT_B64_LEN) {
+          return { error: 'Attached screenshot exceeds 2 MiB limit.' };
+        }
+        payload.screenshot_png_b64 = raw;
       }
     }
     return { payload };
@@ -240,6 +265,433 @@
     };
   }
 
+  function isElementHiddenOrInAssistant(node) {
+    let cur = node;
+    while (cur) {
+      if (cur.hidden) return true;
+      if (typeof cur.getAttribute === 'function' && cur.getAttribute('aria-hidden') === 'true') return true;
+      if (cur.id === 'asw-drawer' || cur.id === 'assistant-workbench') return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  function captureViewContext(doc, win) {
+    const loc = (win && win.location) || {};
+    const pathname = String(loc.pathname || '/surface');
+    const hash = String(loc.hash || '');
+    const search = String(loc.search || '');
+    const url = String(loc.href || (pathname + search + hash));
+    const title = String((doc && doc.title) || '');
+
+    let activeAngle = '';
+    if (pathname.startsWith('/surface/repos')) {
+      activeAngle = 'repos';
+    } else if (hash === '#assistant') {
+      activeAngle = 'assistant';
+    } else if (hash === '#apps' || hash === '#docparse' || hash === '#agentq') {
+      activeAngle = 'apps';
+    } else if (hash === '#heads') {
+      activeAngle = 'heads';
+    } else if (doc && typeof doc.querySelector === 'function') {
+      const stage = doc.getElementById ? doc.getElementById('stage') : null;
+      const stageView = stage && typeof stage.getAttribute === 'function' ? stage.getAttribute('data-view') : '';
+      if (stageView) {
+        activeAngle = String(stageView);
+      } else {
+        const curNav = doc.querySelector('.camera-angles a[aria-current="page"]');
+        if (curNav && curNav.textContent) activeAngle = String(curNav.textContent).trim().toLowerCase();
+      }
+    }
+    if (!activeAngle) activeAngle = 'timeline';
+
+    let activeEpisode = '';
+    try {
+      const params = new URLSearchParams(search);
+      activeEpisode = String(params.get('episode') || params.get('ep') || '').trim();
+    } catch (_) {}
+    if (!activeEpisode && doc && typeof doc.querySelector === 'function') {
+      const epNode = doc.querySelector('[data-episode].is-selected, [data-episode][aria-current="true"], [data-active-episode]');
+      if (epNode && typeof epNode.getAttribute === 'function') {
+        activeEpisode = String(epNode.getAttribute('data-episode') || epNode.getAttribute('data-active-episode') || '').trim();
+      }
+    }
+
+    let selectedPreset = '';
+    try {
+      const params = new URLSearchParams(search);
+      selectedPreset = String(params.get('preset') || '').trim();
+    } catch (_) {}
+    if (!selectedPreset && doc && typeof doc.getElementById === 'function') {
+      const filterEl = doc.getElementById('preset-filter');
+      if (filterEl && typeof filterEl.value === 'string' && filterEl.value.trim()) {
+        selectedPreset = filterEl.value.trim();
+      }
+    }
+
+    const visibleHeadings = [];
+    const seenHeadings = new Set();
+    if (doc && typeof doc.querySelectorAll === 'function') {
+      try {
+        const headingNodes = doc.querySelectorAll('h1, h2, h3');
+        for (const h of headingNodes) {
+          if (isElementHiddenOrInAssistant(h)) continue;
+          const txt = String(h.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt || seenHeadings.has(txt)) continue;
+          seenHeadings.add(txt);
+          visibleHeadings.push(txt.slice(0, 120));
+          if (visibleHeadings.length >= 12) break;
+        }
+      } catch (_) {}
+    }
+
+    const visibleAlerts = [];
+    const seenAlerts = new Set();
+    if (doc && typeof doc.querySelectorAll === 'function') {
+      try {
+        const alertNodes = doc.querySelectorAll('[role="alert"], .stale-warn, .pill.err, .pill.warn, .asw-error');
+        for (const a of alertNodes) {
+          if (isElementHiddenOrInAssistant(a)) continue;
+          const txt = String(a.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt || seenAlerts.has(txt)) continue;
+          seenAlerts.add(txt);
+          visibleAlerts.push(txt.slice(0, 140));
+          if (visibleAlerts.length >= 8) break;
+        }
+      } catch (_) {}
+    }
+
+    return {
+      url,
+      pathname,
+      hash,
+      title,
+      active_angle: activeAngle,
+      active_episode: activeEpisode,
+      visible_headings: visibleHeadings,
+      visible_alerts: visibleAlerts,
+      selected_preset: selectedPreset,
+      viewport: {
+        w: Number((win && win.innerWidth) || 0),
+        h: Number((win && win.innerHeight) || 0),
+      },
+    };
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  async function captureViewportScreenshot(doc, win) {
+    const mediaDevices = win && win.navigator && win.navigator.mediaDevices;
+    if (!mediaDevices || typeof mediaDevices.getDisplayMedia !== 'function') {
+      return { error: 'Screen capture is unavailable in this browser. Paste or drop a PNG image into the composer instead.' };
+    }
+    let stream = null;
+    try {
+      stream = await mediaDevices.getDisplayMedia({
+        video: { preferCurrentTab: true },
+        audio: false,
+      });
+      const video = doc.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await new Promise((resolve, reject) => {
+        const onReady = () => resolve();
+        video.onloadedmetadata = onReady;
+        video.onerror = () => reject(new Error('Failed to load captured video stream'));
+        if (video.readyState >= 1) onReady();
+      });
+      if (typeof video.play === 'function') {
+        await video.play().catch(() => {});
+      }
+      const srcW = Number(video.videoWidth || 1280);
+      const srcH = Number(video.videoHeight || 720);
+      const scale = srcW > MAX_SCREENSHOT_WIDTH ? (MAX_SCREENSHOT_WIDTH / srcW) : 1;
+      const dstW = Math.max(1, Math.round(srcW * scale));
+      const dstH = Math.max(1, Math.round(srcH * scale));
+      const canvas = doc.createElement('canvas');
+      canvas.width = dstW;
+      canvas.height = dstH;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, dstW, dstH);
+      const dataUrl = String(canvas.toDataURL('image/png') || '');
+      const prefix = 'data:image/png;base64,';
+      const pngB64 = dataUrl.toLowerCase().startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl;
+      if (!pngB64) {
+        return { error: 'Could not encode viewport screenshot as PNG.' };
+      }
+      if (pngB64.length > MAX_SCREENSHOT_B64_LEN) {
+        return { error: 'Captured screenshot exceeds 2 MiB limit.' };
+      }
+      return { pngB64, width: dstW, height: dstH, canvas };
+    } catch (err) {
+      const name = err && err.name ? String(err.name) : '';
+      if (name === 'NotAllowedError' || name === 'AbortError') {
+        return { error: 'Screen capture cancelled. You can also paste or drop a PNG image.' };
+      }
+      return { error: 'Screen capture unavailable: ' + ((err && err.message) || 'unsupported') };
+    } finally {
+      if (stream && typeof stream.getTracks === 'function') {
+        for (const t of stream.getTracks()) {
+          try { t.stop(); } catch (_) {}
+        }
+      }
+    }
+  }
+
+  async function encodeImageFileToPNG(file, doc, win) {
+    if (!file) return { error: 'No image file provided.' };
+    if (win && typeof win.createImageBitmap === 'function' && doc && typeof doc.createElement === 'function') {
+      try {
+        const bmp = await win.createImageBitmap(file);
+        const srcW = Number(bmp.width || 1);
+        const srcH = Number(bmp.height || 1);
+        const scale = srcW > MAX_SCREENSHOT_WIDTH ? (MAX_SCREENSHOT_WIDTH / srcW) : 1;
+        const dstW = Math.max(1, Math.round(srcW * scale));
+        const dstH = Math.max(1, Math.round(srcH * scale));
+        const canvas = doc.createElement('canvas');
+        canvas.width = dstW;
+        canvas.height = dstH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bmp, 0, 0, dstW, dstH);
+        if (typeof bmp.close === 'function') bmp.close();
+        const dataUrl = String(canvas.toDataURL('image/png') || '');
+        const prefix = 'data:image/png;base64,';
+        const pngB64 = dataUrl.toLowerCase().startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl;
+        if (pngB64.length > MAX_SCREENSHOT_B64_LEN) {
+          return { error: 'Attached image exceeds 2 MiB limit.' };
+        }
+        return { pngB64, width: dstW, height: dstH, canvas };
+      } catch (_) {
+        // Fall through to raw PNG buffer encoding.
+      }
+    }
+    if (String(file.type || '').toLowerCase() === 'image/png' && typeof file.arrayBuffer === 'function') {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const pngB64 = bytesToBase64(buf);
+      if (pngB64.length > MAX_SCREENSHOT_B64_LEN) {
+        return { error: 'Attached PNG exceeds 2 MiB limit.' };
+      }
+      return { pngB64, width: 0, height: 0, canvas: null };
+    }
+    return { error: 'Please attach a PNG image.' };
+  }
+
+  function parseRouteParts(routeStr) {
+    const clean = safeActionHref(routeStr);
+    if (!clean) return { pathname: '', search: '', hash: '' };
+    let pathAndQuery = clean;
+    let hash = '';
+    const hashIdx = clean.indexOf('#');
+    if (hashIdx >= 0) {
+      pathAndQuery = clean.slice(0, hashIdx);
+      hash = clean.slice(hashIdx);
+    }
+    let pathname = pathAndQuery;
+    let search = '';
+    const qIdx = pathAndQuery.indexOf('?');
+    if (qIdx >= 0) {
+      pathname = pathAndQuery.slice(0, qIdx);
+      search = pathAndQuery.slice(qIdx);
+    }
+    return { pathname, search, hash };
+  }
+
+  let activeSpotlightCleanup = null;
+
+  function runSpotlight(spec, doc, win) {
+    if (!spec || !spec.selector || !doc || !win) return false;
+    const selector = String(spec.selector).trim();
+    const label = String(spec.label || '').trim();
+    if (!selector) return false;
+
+    const findTarget = () => {
+      if (typeof doc.querySelector === 'function') {
+        try {
+          const found = doc.querySelector(selector);
+          if (found) return found;
+        } catch (_) {}
+      }
+      if (selector.startsWith('#') && typeof doc.getElementById === 'function') {
+        return doc.getElementById(selector.slice(1));
+      }
+      return null;
+    };
+
+    const applySpotlight = (target) => {
+      if (typeof activeSpotlightCleanup === 'function') {
+        activeSpotlightCleanup();
+      }
+      if (typeof target.scrollIntoView === 'function') {
+        try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+      }
+      if (target.classList && typeof target.classList.add === 'function') {
+        target.classList.add('asw-spotlight-target');
+      }
+
+      let tip = null;
+      if (doc.body && typeof doc.body.appendChild === 'function') {
+        tip = doc.createElement('div');
+        tip.className = 'asw-spotlight-tip';
+        tip.setAttribute('role', 'status');
+        const badge = doc.createElement('span');
+        badge.className = 'asw-spotlight-tip-badge';
+        badge.textContent = 'Show me';
+        const lbl = doc.createElement('span');
+        lbl.className = 'asw-spotlight-tip-label';
+        lbl.textContent = label || selector;
+        tip.append(badge, lbl);
+
+        if (tip.style && typeof target.getBoundingClientRect === 'function') {
+          try {
+            const rect = target.getBoundingClientRect();
+            const top = Math.max(12, Math.min(Number(win.innerHeight || 720) - 64, (rect.top > 72 ? rect.top - 48 : rect.bottom + 12)));
+            const left = Math.max(12, Math.min(Number(win.innerWidth || 1280) - 320, rect.left));
+            tip.style.top = Math.round(top) + 'px';
+            tip.style.left = Math.round(left) + 'px';
+          } catch (_) {
+            tip.style.top = '16px';
+            tip.style.right = '16px';
+          }
+        } else if (tip.style) {
+          tip.style.top = '16px';
+          tip.style.right = '16px';
+        }
+        doc.body.appendChild(tip);
+      }
+
+      let timer = null;
+      const cleanup = () => {
+        if (timer && typeof win.clearTimeout === 'function') win.clearTimeout(timer);
+        timer = null;
+        if (target.classList && typeof target.classList.remove === 'function') {
+          target.classList.remove('asw-spotlight-target');
+        }
+        if (tip && typeof tip.remove === 'function') {
+          tip.remove();
+        } else if (tip && tip.parentNode && typeof tip.parentNode.removeChild === 'function') {
+          tip.parentNode.removeChild(tip);
+        }
+        if (typeof doc.removeEventListener === 'function') {
+          doc.removeEventListener('click', onDocClick, true);
+        }
+        if (activeSpotlightCleanup === cleanup) activeSpotlightCleanup = null;
+      };
+      const onDocClick = () => cleanup();
+      activeSpotlightCleanup = cleanup;
+
+      if (tip && typeof tip.addEventListener === 'function') {
+        tip.addEventListener('click', cleanup);
+      }
+      if (typeof doc.addEventListener === 'function') {
+        if (typeof win.setTimeout === 'function') {
+          win.setTimeout(() => {
+            if (activeSpotlightCleanup === cleanup) {
+              doc.addEventListener('click', onDocClick, true);
+            }
+          }, 50);
+        }
+      }
+      if (typeof win.setTimeout === 'function') {
+        timer = win.setTimeout(cleanup, SPOTLIGHT_DURATION_MS);
+      }
+    };
+
+    const immediate = findTarget();
+    if (immediate) {
+      applySpotlight(immediate);
+      return true;
+    }
+
+    if (typeof win.setTimeout !== 'function') return false;
+    const started = Date.now();
+    const retry = () => {
+      const found = findTarget();
+      if (found) {
+        applySpotlight(found);
+        return;
+      }
+      if (Date.now() - started < SPOTLIGHT_RETRY_MAX_MS) {
+        win.setTimeout(retry, SPOTLIGHT_RETRY_MS);
+      }
+    };
+    win.setTimeout(retry, SPOTLIGHT_RETRY_MS);
+    return true;
+  }
+
+  function consumePendingSpotlight(doc, win) {
+    if (!win || !win.sessionStorage || typeof win.sessionStorage.getItem !== 'function') return false;
+    let raw = '';
+    try {
+      raw = win.sessionStorage.getItem(SPOTLIGHT_STORAGE_KEY) || '';
+      if (typeof win.sessionStorage.removeItem === 'function') {
+        win.sessionStorage.removeItem(SPOTLIGHT_STORAGE_KEY);
+      }
+    } catch (_) {
+      return false;
+    }
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.selector !== 'string' || !parsed.selector.trim()) return false;
+      const ts = Number(parsed.ts || 0);
+      if (!ts || (Date.now() - ts) > SPOTLIGHT_MAX_AGE_MS) return false;
+      return runSpotlight({ selector: parsed.selector, label: parsed.label || '' }, doc, win);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function triggerShowMe(uiTarget, howTo, doc, win, onLocalNavigate) {
+    if (!uiTarget || typeof uiTarget !== 'object' || !win) return false;
+    const route = safeActionHref(uiTarget.route);
+    const hash = safeHashTarget(uiTarget.hash);
+    const selector = String(uiTarget.selector || '').trim();
+    const label = String(uiTarget.label || howTo || '').trim();
+
+    const loc = win.location || {};
+    const curPath = String(loc.pathname || '/surface');
+    const curSearch = String(loc.search || '');
+    const targetParts = parseRouteParts(route);
+    const targetPath = targetParts.pathname || curPath;
+    const targetSearch = targetParts.search || '';
+    const targetHash = hash || targetParts.hash || '';
+
+    const needsRouteNav = Boolean(route) && (targetPath !== curPath || (targetSearch && targetSearch !== curSearch));
+    if (needsRouteNav) {
+      if (selector && win.sessionStorage && typeof win.sessionStorage.setItem === 'function') {
+        try {
+          win.sessionStorage.setItem(SPOTLIGHT_STORAGE_KEY, JSON.stringify({
+            selector,
+            label,
+            ts: Date.now(),
+          }));
+        } catch (_) {}
+      }
+      const dest = targetPath + targetSearch + targetHash;
+      if (win.location) win.location.href = dest;
+      return true;
+    }
+
+    if (typeof onLocalNavigate === 'function') {
+      onLocalNavigate();
+    }
+    if (targetHash && win.location && win.location.hash !== targetHash) {
+      win.location.hash = targetHash;
+    }
+    if (selector) {
+      return runSpotlight({ selector, label }, doc, win);
+    }
+    return true;
+  }
+
   function initAssistantWorkbench(doc, win) {
     if (!doc || !win) return null;
 
@@ -276,6 +728,8 @@
       if (Array.isArray(item.actions) && item.actions.length > 0) turn.actions = item.actions;
       if (item.runId) turn.runId = String(item.runId);
       if (item.at) turn.at = String(item.at);
+      if (item.hasViewContext) turn.hasViewContext = true;
+      if (item.hasScreenshot) turn.hasScreenshot = true;
       return turn;
     };
 
@@ -309,6 +763,8 @@
           fallbackNote: t.fallbackNote || '',
           runId: t.runId || '',
           at: t.at || '',
+          hasViewContext: Boolean(t.hasViewContext),
+          hasScreenshot: Boolean(t.hasScreenshot),
         }));
         win.localStorage.setItem(MESSAGES_STORAGE_KEY, JSON.stringify(capped));
       } catch (_) {}
@@ -329,8 +785,10 @@
     const state = {
       engine: readStoredEngine(),
       dedicated: false,
+      drawerOpen: false,
       running: false,
       listening: false,
+      capturing: false,
       error: '',
       healthLoaded: false,
       historyHydrated: initialTurns.length > 0,
@@ -344,6 +802,13 @@
       get messages() { return this.turns; },
       set messages(v) { this.turns = Array.isArray(v) ? v : []; },
       queue: [],
+      attachment: {
+        viewContext: null,
+        screenshotB64: '',
+        screenshotWidth: 0,
+        screenshotHeight: 0,
+        screenshotCanvas: null,
+      },
     };
 
     const el = (tag, cls, text) => {
@@ -424,224 +889,248 @@
       }
     };
 
-    const panel = el('section', 'asw-panel');
-    panel.id = 'assistant-workbench';
-    panel.setAttribute('aria-label', 'AILANG World Assistant');
+    const views = [];
+    let drawerView = null;
+    let fabBtn = null;
 
-    // Header
-    const header = el('div', 'asw-header');
-    const titleWrap = el('div', 'asw-title-wrap');
-    const titleRow = el('div', 'asw-title-row');
-    titleRow.append(
-      el('h2', 'asw-title', 'AILANG World Assistant'),
-      el('span', 'asw-badge', 'live state · read-only')
-    );
-    titleWrap.append(
-      titleRow,
-      el('p', 'asw-subtitle', 'Ask about running episodes, paused schedules, stale allowances, presets, UI notes, or launch work directly via verified Action Cards.')
-    );
+    const syncFabVisibility = () => {
+      if (!fabBtn) return;
+      fabBtn.hidden = Boolean(state.dedicated || state.drawerOpen);
+    };
 
-    const headerActions = el('div', 'asw-header-actions');
-    const backAppsBtn = el('button', 'asw-back-btn', '← All Apps');
-    backAppsBtn.type = 'button';
-    backAppsBtn.id = 'asw-back-apps';
-    backAppsBtn.hidden = true;
-
-    const fullscreenBtn = el('button', 'asw-fullscreen-btn', 'Open full-screen chat ↗');
-    fullscreenBtn.type = 'button';
-    fullscreenBtn.id = 'asw-open-fullscreen';
-
-    const newChatBtn = el('button', 'asw-new-chat-btn', 'New chat');
-    newChatBtn.type = 'button';
-    newChatBtn.id = 'asw-new-chat';
-
-    const refreshBtn = el('button', 'asw-refresh-btn', 'Refresh state');
-    refreshBtn.type = 'button';
-    refreshBtn.id = 'asw-refresh-health';
-    headerActions.append(backAppsBtn, fullscreenBtn, newChatBtn, refreshBtn);
-    header.append(titleWrap, headerActions);
-    panel.append(header);
-
-    // Live Health Strip
-    const healthStrip = el('div', 'asw-health-strip');
-    healthStrip.setAttribute('role', 'region');
-    healthStrip.setAttribute('aria-label', 'World live health');
-    panel.append(healthStrip);
-
-    // Quick-Prompt Chips
-    const chipsRow = el('div', 'asw-chips');
-    chipsRow.setAttribute('role', 'group');
-    chipsRow.setAttribute('aria-label', 'Quick prompts');
-    for (const chip of QUICK_PROMPTS) {
-      const btn = el('button', 'asw-chip', chip.label);
-      btn.type = 'button';
-      btn.id = 'asw-chip-' + chip.id;
-      btn.addEventListener('click', () => {
-        sendPrompt(chip.prompt);
-      });
-      chipsRow.append(btn);
-    }
-    panel.append(chipsRow);
-
-    // Chat Thread
-    const thread = el('div', 'asw-thread');
-    thread.setAttribute('aria-live', 'polite');
-    panel.append(thread);
-
-    // Error Banner
-    const errorBox = el('div', 'asw-error');
-    errorBox.hidden = true;
-    panel.append(errorBox);
-
-    // Queued Follow-ups Bar (shown right above composer while state.queue.length > 0)
-    const queueBar = el('div', 'asw-queue-bar');
-    queueBar.id = 'asw-queue-bar';
-    queueBar.hidden = true;
-    queueBar.setAttribute('aria-live', 'polite');
-    panel.append(queueBar);
-
-    // Composer Bar
-    const composer = el('div', 'asw-composer');
-    const input = el('textarea', 'asw-input');
-    input.id = 'asw-prompt-input';
-    input.rows = 2;
-    input.placeholder = 'Ask World anything (e.g. "any stale allowances or paused schedules?", "launch world-ui-polish episode", "parse a pdf")…';
-    input.setAttribute('aria-label', 'Ask AILANG World Assistant');
-
-    const composerBar = el('div', 'asw-composer-bar');
-    const leftTools = el('div', 'asw-composer-tools');
-
-    // Engine / model picker (auto | codex | claude | instant), persisted in localStorage.
-    const engineSelect = el('select', 'asw-engine-select');
-    engineSelect.id = 'asw-engine-select';
-    engineSelect.setAttribute('aria-label', 'Assistant engine');
-    engineSelect.title = 'Choose which engine answers your question';
-    for (const opt of ENGINE_OPTIONS) {
-      const optionEl = el('option', '', opt.label);
-      optionEl.value = opt.value;
-      engineSelect.append(optionEl);
-    }
-    engineSelect.value = state.engine;
-    engineSelect.addEventListener('change', () => {
-      const next = String(engineSelect.value || 'auto').trim().toLowerCase();
-      state.engine = VALID_ENGINES.has(next) ? next : 'auto';
-      engineSelect.value = state.engine;
-      writeStoredEngine(state.engine);
-    });
-    leftTools.append(engineSelect);
-
-    // Voice Mic button (gracefully hidden if SpeechRecognition unsupported)
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition || null;
-    const micBtn = el('button', 'asw-mic-btn', 'Mic');
-    micBtn.type = 'button';
-    micBtn.id = 'asw-mic-btn';
-    micBtn.setAttribute('aria-label', 'Voice input');
-    micBtn.hidden = !SpeechRec;
-    let activeRecognition = null;
-
-    if (SpeechRec) {
-      micBtn.addEventListener('click', () => {
-        if (state.listening && activeRecognition) {
-          try { activeRecognition.stop(); } catch (_) {}
-          return;
+    const closeDrawer = () => {
+      state.drawerOpen = false;
+      if (drawerView && drawerView.root) {
+        if (drawerView.root.classList && typeof drawerView.root.classList.remove === 'function') {
+          drawerView.root.classList.remove('is-open');
         }
-        try {
-          const rec = new SpeechRec();
-          rec.lang = 'en-US';
-          rec.interimResults = false;
-          rec.maxAlternatives = 1;
-          activeRecognition = rec;
-          state.listening = true;
-          micBtn.textContent = 'Listening…';
-          micBtn.setAttribute('aria-pressed', 'true');
-          rec.onresult = (ev) => {
-            const transcript = ev && ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
-            if (transcript) {
-              input.value = input.value ? (input.value.trimEnd() + ' ' + transcript) : transcript;
-              input.focus();
-            }
-          };
-          rec.onerror = () => {
-            state.listening = false;
-            micBtn.textContent = 'Mic';
-            micBtn.setAttribute('aria-pressed', 'false');
-            activeRecognition = null;
-          };
-          rec.onend = () => {
-            state.listening = false;
-            micBtn.textContent = 'Mic';
-            micBtn.setAttribute('aria-pressed', 'false');
-            activeRecognition = null;
-          };
-          rec.start();
-        } catch (_) {
-          state.listening = false;
-          micBtn.textContent = 'Mic';
-          micBtn.setAttribute('aria-pressed', 'false');
-        }
-      });
-    }
-    leftTools.append(micBtn);
+        drawerView.root.hidden = true;
+        drawerView.root.setAttribute('aria-hidden', 'true');
+      }
+      syncFabVisibility();
+    };
 
-    const sendBtn = el('button', 'asw-send-btn', 'Ask');
-    sendBtn.type = 'button';
-    sendBtn.id = 'asw-send-btn';
+    const openDrawer = () => {
+      if (state.dedicated || !drawerView || !drawerView.root) return;
+      state.drawerOpen = true;
+      drawerView.root.hidden = false;
+      drawerView.root.setAttribute('aria-hidden', 'false');
+      if (drawerView.root.classList && typeof drawerView.root.classList.add === 'function') {
+        drawerView.root.classList.add('is-open');
+      }
+      syncFabVisibility();
+      if (!state.healthLoaded) {
+        loadHealth();
+      }
+      if (!state.historyHydrated && state.turns.length === 0) {
+        hydrateHistoryFromRuns();
+      }
+      if (drawerView.input && typeof drawerView.input.focus === 'function') {
+        drawerView.input.focus();
+      }
+    };
 
-    composerBar.append(leftTools, sendBtn);
-    composer.append(input, composerBar);
-    panel.append(composer);
+    const toggleDrawer = () => {
+      if (state.dedicated) return;
+      if (state.drawerOpen) closeDrawer();
+      else openDrawer();
+    };
 
     const renderError = () => {
-      if (state.error) {
-        errorBox.textContent = state.error;
-        errorBox.hidden = false;
-      } else {
-        errorBox.textContent = '';
-        errorBox.hidden = true;
+      for (const v of views) {
+        if (state.error) {
+          v.errorBox.textContent = state.error;
+          v.errorBox.hidden = false;
+        } else {
+          v.errorBox.textContent = '';
+          v.errorBox.hidden = true;
+        }
       }
     };
 
     const renderQueue = () => {
-      queueBar.textContent = '';
-      if (!state.queue.length) {
-        queueBar.hidden = true;
+      for (const v of views) {
+        v.queueBar.textContent = '';
+        if (!state.queue.length) {
+          v.queueBar.hidden = true;
+          continue;
+        }
+        v.queueBar.hidden = false;
+        v.queueBar.append(el('span', 'asw-queue-label', 'Queued (' + state.queue.length + ')'));
+        const list = el('div', 'asw-queue-items');
+        state.queue.forEach((item, idx) => {
+          const chip = el('div', 'asw-queue-item');
+          const preview = item.length > 64 ? item.slice(0, 64) + '…' : item;
+          chip.append(el('span', 'asw-queue-text', preview));
+          const cancelBtn = el('button', 'asw-queue-cancel', '×');
+          cancelBtn.type = 'button';
+          cancelBtn.setAttribute('aria-label', 'Cancel queued message');
+          cancelBtn.title = 'Cancel queued message';
+          cancelBtn.addEventListener('click', () => {
+            state.queue.splice(idx, 1);
+            renderQueue();
+          });
+          chip.append(cancelBtn);
+          list.append(chip);
+        });
+        v.queueBar.append(list);
+      }
+    };
+
+    const renderAttachments = () => {
+      const hasVC = Boolean(state.attachment.viewContext);
+      const hasShot = Boolean(state.attachment.screenshotB64);
+      for (const v of views) {
+        v.attachBar.textContent = '';
+        if (!hasVC && !hasShot) {
+          v.attachBar.hidden = true;
+        } else {
+          v.attachBar.hidden = false;
+          if (hasVC) {
+            const vc = state.attachment.viewContext;
+            const route = (vc.pathname || '') + (vc.hash || '');
+            const chip = el('div', 'asw-attach-chip');
+            chip.append(el('span', 'asw-attach-label', 'View captured' + (route ? ' · ' + route : '')));
+            const rmBtn = el('button', 'asw-attach-remove', '×');
+            rmBtn.type = 'button';
+            rmBtn.setAttribute('aria-label', 'Remove captured view');
+            rmBtn.addEventListener('click', () => {
+              state.attachment.viewContext = null;
+              renderAttachments();
+            });
+            chip.append(rmBtn);
+            v.attachBar.append(chip);
+          }
+          if (hasShot) {
+            const chip = el('div', 'asw-attach-chip');
+            if (state.attachment.screenshotCanvas && typeof doc.createElement === 'function') {
+              try {
+                const thumb = doc.createElement('canvas');
+                thumb.className = 'asw-attach-thumb';
+                thumb.width = 44;
+                thumb.height = 28;
+                const tctx = typeof thumb.getContext === 'function' ? thumb.getContext('2d') : null;
+                if (tctx && typeof tctx.drawImage === 'function') {
+                  tctx.drawImage(state.attachment.screenshotCanvas, 0, 0, 44, 28);
+                  chip.append(thumb);
+                }
+              } catch (_) {}
+            }
+            const dims = state.attachment.screenshotWidth > 0 && state.attachment.screenshotHeight > 0
+              ? ' (' + state.attachment.screenshotWidth + '×' + state.attachment.screenshotHeight + ')'
+              : '';
+            chip.append(el('span', 'asw-attach-label', 'Screenshot PNG' + dims));
+            const rmBtn = el('button', 'asw-attach-remove', '×');
+            rmBtn.type = 'button';
+            rmBtn.setAttribute('aria-label', 'Remove screenshot');
+            rmBtn.addEventListener('click', () => {
+              state.attachment.screenshotB64 = '';
+              state.attachment.screenshotWidth = 0;
+              state.attachment.screenshotHeight = 0;
+              state.attachment.screenshotCanvas = null;
+              renderAttachments();
+            });
+            chip.append(rmBtn);
+            v.attachBar.append(chip);
+          }
+        }
+        if (v.captureBtn) {
+          v.captureBtn.className = hasVC ? 'asw-tool-btn asw-capture-btn is-active' : 'asw-tool-btn asw-capture-btn';
+        }
+        if (v.screenshotBtn) {
+          v.screenshotBtn.disabled = state.capturing;
+          v.screenshotBtn.className = hasShot ? 'asw-tool-btn asw-screenshot-btn is-active' : 'asw-tool-btn asw-screenshot-btn';
+        }
+      }
+    };
+
+    const clearAttachment = () => {
+      state.attachment = {
+        viewContext: null,
+        screenshotB64: '',
+        screenshotWidth: 0,
+        screenshotHeight: 0,
+        screenshotCanvas: null,
+      };
+      renderAttachments();
+    };
+
+    const captureCurrentView = () => {
+      state.error = '';
+      renderError();
+      state.attachment.viewContext = captureViewContext(doc, win);
+      renderAttachments();
+      return state.attachment.viewContext;
+    };
+
+    const captureScreenshot = async () => {
+      if (state.capturing) return null;
+      state.capturing = true;
+      state.error = '';
+      renderError();
+      renderAttachments();
+      try {
+        const res = await captureViewportScreenshot(doc, win);
+        if (res.error) {
+          state.error = res.error;
+          renderError();
+          return null;
+        }
+        if (!state.attachment.viewContext) {
+          state.attachment.viewContext = captureViewContext(doc, win);
+        }
+        state.attachment.screenshotB64 = res.pngB64;
+        state.attachment.screenshotWidth = res.width || 0;
+        state.attachment.screenshotHeight = res.height || 0;
+        state.attachment.screenshotCanvas = res.canvas || null;
+        renderAttachments();
+        return res;
+      } finally {
+        state.capturing = false;
+        renderAttachments();
+      }
+    };
+
+    const attachImageFile = async (file) => {
+      state.error = '';
+      renderError();
+      const res = await encodeImageFileToPNG(file, doc, win);
+      if (res.error) {
+        state.error = res.error;
+        renderError();
         return;
       }
-      queueBar.hidden = false;
-      queueBar.append(el('span', 'asw-queue-label', 'Queued (' + state.queue.length + ')'));
-      const list = el('div', 'asw-queue-items');
-      state.queue.forEach((item, idx) => {
-        const chip = el('div', 'asw-queue-item');
-        const preview = item.length > 64 ? item.slice(0, 64) + '…' : item;
-        chip.append(el('span', 'asw-queue-text', preview));
-        const cancelBtn = el('button', 'asw-queue-cancel', '×');
-        cancelBtn.type = 'button';
-        cancelBtn.setAttribute('aria-label', 'Cancel queued message');
-        cancelBtn.title = 'Cancel queued message';
-        cancelBtn.addEventListener('click', () => {
-          state.queue.splice(idx, 1);
-          renderQueue();
-        });
-        chip.append(cancelBtn);
-        list.append(chip);
-      });
-      queueBar.append(list);
+      if (!state.attachment.viewContext) {
+        state.attachment.viewContext = captureViewContext(doc, win);
+      }
+      state.attachment.screenshotB64 = res.pngB64;
+      state.attachment.screenshotWidth = res.width || 0;
+      state.attachment.screenshotHeight = res.height || 0;
+      state.attachment.screenshotCanvas = res.canvas || null;
+      renderAttachments();
     };
 
     const syncSendButton = () => {
-      sendBtn.disabled = false;
-      sendBtn.textContent = '';
-      if (state.running) {
-        sendBtn.className = 'asw-send-btn is-busy';
-        sendBtn.append(el('span', 'asw-spinner'), doc.createTextNode('Queue'));
-      } else {
-        sendBtn.className = 'asw-send-btn';
-        sendBtn.textContent = 'Ask';
+      for (const v of views) {
+        v.sendBtn.disabled = false;
+        v.sendBtn.textContent = '';
+        if (state.running) {
+          v.sendBtn.className = 'asw-send-btn is-busy';
+          v.sendBtn.append(el('span', 'asw-spinner'), doc.createTextNode('Queue'));
+        } else {
+          v.sendBtn.className = 'asw-send-btn';
+          v.sendBtn.textContent = 'Ask';
+        }
+      }
+    };
+
+    const syncEngineSelects = () => {
+      for (const v of views) {
+        v.engineSelect.value = state.engine;
       }
     };
 
     const renderHealthStrip = () => {
-      healthStrip.textContent = '';
       const h = state.health || {};
       const pills = [
         {
@@ -670,17 +1159,20 @@
         },
       ];
 
-      for (const p of pills) {
-        const btn = el('button', 'asw-health-pill is-' + p.tone);
-        btn.type = 'button';
-        btn.append(
-          el('span', 'asw-health-count', String(p.count)),
-          el('span', 'asw-health-label', p.label)
-        );
-        btn.addEventListener('click', () => {
-          sendPrompt(p.prompt);
-        });
-        healthStrip.append(btn);
+      for (const v of views) {
+        v.healthStrip.textContent = '';
+        for (const p of pills) {
+          const btn = el('button', 'asw-health-pill is-' + p.tone);
+          btn.type = 'button';
+          btn.append(
+            el('span', 'asw-health-count', String(p.count)),
+            el('span', 'asw-health-label', p.label)
+          );
+          btn.addEventListener('click', () => {
+            sendPrompt(p.prompt);
+          });
+          v.healthStrip.append(btn);
+        }
       }
     };
 
@@ -779,6 +1271,9 @@
       if (action.description) {
         info.append(el('div', 'asw-action-desc', action.description));
       }
+      if (action.how_to) {
+        info.append(el('div', 'asw-action-howto', 'How to do this yourself: ' + action.how_to));
+      }
       const controls = el('div', 'asw-action-controls');
       const statusEl = el('span', 'asw-action-status');
       const extraHost = el('span', 'asw-action-extra');
@@ -817,52 +1312,69 @@
         }
       }
 
+      if (action.ui_target && typeof action.ui_target === 'object') {
+        const showMeBtn = el('button', 'asw-show-me-btn', 'Show me');
+        showMeBtn.type = 'button';
+        showMeBtn.setAttribute('aria-label', 'Show me: ' + (action.ui_target.label || action.label || 'target'));
+        showMeBtn.addEventListener('click', () => {
+          triggerShowMe(action.ui_target, action.how_to || '', doc, win, () => {
+            if (state.drawerOpen) closeDrawer();
+          });
+        });
+        controls.append(showMeBtn);
+      }
+
       card.append(info, controls);
       return card;
     };
 
     const renderThread = () => {
-      thread.textContent = '';
-      if (state.turns.length === 0) {
-        const empty = el('div', 'asw-empty');
-        empty.append(
-          el('p', 'asw-empty-title', 'Ask about live World state or pick a quick prompt above.'),
-          el('p', 'asw-empty-sub', 'Answers are grounded in live daemon state and paired with safe one-click Action Cards.')
-        );
-        thread.append(empty);
-        return;
-      }
-
-      for (const turn of state.turns) {
-        const msg = el('article', 'asw-turn is-' + turn.role);
-        const meta = el('div', 'asw-turn-meta');
-        meta.append(el('span', 'asw-turn-role', turn.role === 'user' ? 'You' : 'World Assistant'));
-        if (turn.role === 'assistant' && turn.engine) {
-          meta.append(el('span', 'asw-engine-pill is-' + formatEngineLabel(turn.engine), formatEngineLabel(turn.engine)));
-        }
-        msg.append(meta);
-
-        const bodyEl = el('div', 'asw-turn-body');
-        if (turn.role === 'user') {
-          bodyEl.append(el('p', 'asw-md-p', turn.content));
-        } else {
-          renderMarkdownDOM(bodyEl, turn.content);
-        }
-        msg.append(bodyEl);
-
-        if (turn.fallbackNote) {
-          msg.append(el('div', 'asw-fallback-note', turn.fallbackNote));
+      for (const v of views) {
+        v.thread.textContent = '';
+        if (state.turns.length === 0) {
+          const empty = el('div', 'asw-empty');
+          empty.append(
+            el('p', 'asw-empty-title', 'Ask about live World state or pick a quick prompt above.'),
+            el('p', 'asw-empty-sub', 'Answers are grounded in live daemon state and paired with safe one-click Action Cards.')
+          );
+          v.thread.append(empty);
+          continue;
         }
 
-        if (Array.isArray(turn.actions) && turn.actions.length > 0) {
-          const actionsWrap = el('div', 'asw-actions');
-          for (const action of turn.actions) {
-            actionsWrap.append(renderActionCard(action));
+        for (const turn of state.turns) {
+          const msg = el('article', 'asw-turn is-' + turn.role);
+          const meta = el('div', 'asw-turn-meta');
+          meta.append(el('span', 'asw-turn-role', turn.role === 'user' ? 'You' : 'World Assistant'));
+          if (turn.role === 'user' && turn.hasViewContext) {
+            meta.append(el('span', 'asw-turn-attach-pill', turn.hasScreenshot ? 'view + screenshot' : 'view captured'));
           }
-          msg.append(actionsWrap);
-        }
+          if (turn.role === 'assistant' && turn.engine) {
+            meta.append(el('span', 'asw-engine-pill is-' + formatEngineLabel(turn.engine), formatEngineLabel(turn.engine)));
+          }
+          msg.append(meta);
 
-        thread.append(msg);
+          const bodyEl = el('div', 'asw-turn-body');
+          if (turn.role === 'user') {
+            bodyEl.append(el('p', 'asw-md-p', turn.content));
+          } else {
+            renderMarkdownDOM(bodyEl, turn.content);
+          }
+          msg.append(bodyEl);
+
+          if (turn.fallbackNote) {
+            msg.append(el('div', 'asw-fallback-note', turn.fallbackNote));
+          }
+
+          if (Array.isArray(turn.actions) && turn.actions.length > 0) {
+            const actionsWrap = el('div', 'asw-actions');
+            for (const action of turn.actions) {
+              actionsWrap.append(renderActionCard(action));
+            }
+            msg.append(actionsWrap);
+          }
+
+          v.thread.append(msg);
+        }
       }
     };
 
@@ -938,6 +1450,7 @@
       state.queue = [];
       state.error = '';
       state.historyHydrated = true;
+      clearAttachment();
       clearStoredMessages();
       renderError();
       renderQueue();
@@ -964,14 +1477,22 @@
         return;
       }
 
+      const pendingAttach = (state.attachment.viewContext || state.attachment.screenshotB64)
+        ? {
+            viewContext: state.attachment.viewContext,
+            screenshotB64: state.attachment.screenshotB64,
+          }
+        : null;
+
       const historyPayload = state.turns.map(t => ({ role: t.role, content: t.content }));
-      const built = buildAssistantPayload(cleanPrompt, state.engine, historyPayload);
+      const built = buildAssistantPayload(cleanPrompt, state.engine, historyPayload, pendingAttach);
       if (built.error) {
         state.error = built.error;
         renderError();
         return;
       }
 
+      clearAttachment();
       state.error = '';
       renderError();
       state.running = true;
@@ -981,6 +1502,8 @@
         role: 'user',
         content: built.payload.prompt,
         text: built.payload.prompt,
+        hasViewContext: Boolean(pendingAttach && pendingAttach.viewContext),
+        hasScreenshot: Boolean(pendingAttach && pendingAttach.screenshotB64),
         at: new Date().toISOString(),
       });
       if (state.turns.length > MAX_PERSISTED_TURNS) {
@@ -1044,25 +1567,353 @@
       }
     };
 
-    const handleSubmit = () => {
-      const text = input.value;
-      if (!String(text || '').trim()) return;
-      input.value = '';
-      sendPrompt(text);
+    const buildViewSurface = (mode) => {
+      const isDrawer = mode === 'drawer';
+      const root = isDrawer ? el('aside', 'asw-drawer') : el('section', 'asw-panel');
+      root.id = isDrawer ? 'asw-drawer' : 'assistant-workbench';
+      root.setAttribute('aria-label', 'AILANG World Assistant');
+      if (isDrawer) {
+        root.hidden = true;
+        root.setAttribute('aria-hidden', 'true');
+      }
+
+      let backAppsBtn = null;
+      let fullscreenBtn = null;
+
+      if (isDrawer) {
+        const header = el('div', 'asw-drawer-header');
+        header.append(el('h2', 'asw-drawer-title', 'λ World Assistant'));
+        const actions = el('div', 'asw-drawer-actions');
+
+        const openFull = el('button', 'asw-drawer-btn', 'Open full screen ↗');
+        openFull.type = 'button';
+        openFull.id = 'asw-drawer-fullscreen';
+        openFull.addEventListener('click', () => {
+          closeDrawer();
+          const loc = win.location || {};
+          const curPath = String(loc.pathname || '/surface');
+          if (curPath === '/surface') {
+            setDedicatedMode(true);
+            loc.hash = '#assistant';
+          } else if (win.location) {
+            win.location.href = '/surface#assistant';
+          }
+        });
+
+        const newBtn = el('button', 'asw-drawer-btn', 'New chat');
+        newBtn.type = 'button';
+        newBtn.id = 'asw-drawer-new-chat';
+        newBtn.addEventListener('click', clearChat);
+
+        const closeBtn = el('button', 'asw-drawer-btn asw-drawer-close', '×');
+        closeBtn.type = 'button';
+        closeBtn.id = 'asw-drawer-close';
+        closeBtn.setAttribute('aria-label', 'Close Assistant drawer');
+        closeBtn.addEventListener('click', closeDrawer);
+
+        actions.append(openFull, newBtn, closeBtn);
+        header.append(actions);
+        root.append(header);
+      } else {
+        const header = el('div', 'asw-header');
+        const titleWrap = el('div', 'asw-title-wrap');
+        const titleRow = el('div', 'asw-title-row');
+        titleRow.append(
+          el('h2', 'asw-title', 'AILANG World Assistant'),
+          el('span', 'asw-badge', 'live state · read-only')
+        );
+        titleWrap.append(
+          titleRow,
+          el('p', 'asw-subtitle', 'Ask about running episodes, paused schedules, stale allowances, presets, UI notes, or launch work directly via verified Action Cards.')
+        );
+
+        const headerActions = el('div', 'asw-header-actions');
+        backAppsBtn = el('button', 'asw-back-btn', '← All Apps');
+        backAppsBtn.type = 'button';
+        backAppsBtn.id = 'asw-back-apps';
+        backAppsBtn.hidden = true;
+
+        fullscreenBtn = el('button', 'asw-fullscreen-btn', 'Open full-screen chat ↗');
+        fullscreenBtn.type = 'button';
+        fullscreenBtn.id = 'asw-open-fullscreen';
+
+        const newChatBtn = el('button', 'asw-new-chat-btn', 'New chat');
+        newChatBtn.type = 'button';
+        newChatBtn.id = 'asw-new-chat';
+        newChatBtn.addEventListener('click', clearChat);
+
+        const refreshBtn = el('button', 'asw-refresh-btn', 'Refresh state');
+        refreshBtn.type = 'button';
+        refreshBtn.id = 'asw-refresh-health';
+        refreshBtn.addEventListener('click', () => loadHealth());
+
+        headerActions.append(backAppsBtn, fullscreenBtn, newChatBtn, refreshBtn);
+        header.append(titleWrap, headerActions);
+        root.append(header);
+      }
+
+      // Live Health Strip
+      const healthStrip = el('div', 'asw-health-strip');
+      healthStrip.setAttribute('role', 'region');
+      healthStrip.setAttribute('aria-label', 'World live health');
+      root.append(healthStrip);
+
+      // Quick-Prompt Chips
+      const chipsRow = el('div', 'asw-chips');
+      chipsRow.setAttribute('role', 'group');
+      chipsRow.setAttribute('aria-label', 'Quick prompts');
+      for (const chip of QUICK_PROMPTS) {
+        const btn = el('button', 'asw-chip', chip.label);
+        btn.type = 'button';
+        btn.id = (isDrawer ? 'asw-drawer-chip-' : 'asw-chip-') + chip.id;
+        btn.addEventListener('click', () => {
+          sendPrompt(chip.prompt);
+        });
+        chipsRow.append(btn);
+      }
+      root.append(chipsRow);
+
+      // Chat Thread
+      const thread = el('div', 'asw-thread');
+      thread.setAttribute('aria-live', 'polite');
+      root.append(thread);
+
+      // Error Banner
+      const errorBox = el('div', 'asw-error');
+      errorBox.hidden = true;
+      root.append(errorBox);
+
+      // Queued Follow-ups Bar
+      const queueBar = el('div', 'asw-queue-bar');
+      queueBar.id = isDrawer ? 'asw-drawer-queue-bar' : 'asw-queue-bar';
+      queueBar.hidden = true;
+      queueBar.setAttribute('aria-live', 'polite');
+      root.append(queueBar);
+
+      // Composer
+      const composer = el('div', 'asw-composer');
+
+      // Attachment Bar (captured view / screenshot chip)
+      const attachBar = el('div', 'asw-attach-bar');
+      attachBar.id = isDrawer ? 'asw-drawer-attach-bar' : 'asw-attach-bar';
+      attachBar.hidden = true;
+      composer.append(attachBar);
+
+      const input = el('textarea', 'asw-input');
+      input.id = isDrawer ? 'asw-drawer-input' : 'asw-prompt-input';
+      input.rows = 2;
+      input.placeholder = isDrawer
+        ? 'Ask World anything or capture this view…'
+        : 'Ask World anything (e.g. "any stale allowances or paused schedules?", "launch world-ui-polish episode", "parse a pdf")…';
+      input.setAttribute('aria-label', 'Ask AILANG World Assistant');
+
+      const composerBar = el('div', 'asw-composer-bar');
+      const leftTools = el('div', 'asw-composer-tools');
+
+      // Engine picker
+      const engineSelect = el('select', 'asw-engine-select');
+      engineSelect.id = isDrawer ? 'asw-drawer-engine' : 'asw-engine-select';
+      engineSelect.setAttribute('aria-label', 'Assistant engine');
+      engineSelect.title = 'Choose which engine answers your question';
+      for (const opt of ENGINE_OPTIONS) {
+        const optionEl = el('option', '', opt.label);
+        optionEl.value = opt.value;
+        engineSelect.append(optionEl);
+      }
+      engineSelect.value = state.engine;
+      engineSelect.addEventListener('change', () => {
+        const next = String(engineSelect.value || 'auto').trim().toLowerCase();
+        state.engine = VALID_ENGINES.has(next) ? next : 'auto';
+        syncEngineSelects();
+        writeStoredEngine(state.engine);
+      });
+      leftTools.append(engineSelect);
+
+      // Capture view button (instant, zero browser permission prompt)
+      const captureBtn = el('button', 'asw-tool-btn asw-capture-btn', 'Capture view');
+      captureBtn.type = 'button';
+      captureBtn.id = isDrawer ? 'asw-drawer-capture' : 'asw-capture-view-btn';
+      captureBtn.title = 'Attach current route, headings, alerts, and viewport context (no permission prompt)';
+      captureBtn.addEventListener('click', () => {
+        captureCurrentView();
+      });
+      leftTools.append(captureBtn);
+
+      // Optional Screenshot PNG capture button
+      const screenshotBtn = el('button', 'asw-tool-btn asw-screenshot-btn', 'Screenshot');
+      screenshotBtn.type = 'button';
+      screenshotBtn.id = isDrawer ? 'asw-drawer-screenshot' : 'asw-screenshot-btn';
+      screenshotBtn.title = 'Capture a PNG viewport screenshot (or paste/drop an image into the composer)';
+      screenshotBtn.addEventListener('click', () => {
+        void captureScreenshot();
+      });
+      leftTools.append(screenshotBtn);
+
+      // Voice Mic button
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition || null;
+      const micBtn = el('button', 'asw-mic-btn', 'Mic');
+      micBtn.type = 'button';
+      micBtn.id = isDrawer ? 'asw-drawer-mic' : 'asw-mic-btn';
+      micBtn.setAttribute('aria-label', 'Voice input');
+      micBtn.hidden = !SpeechRec;
+      let activeRecognition = null;
+
+      if (SpeechRec) {
+        micBtn.addEventListener('click', () => {
+          if (state.listening && activeRecognition) {
+            try { activeRecognition.stop(); } catch (_) {}
+            return;
+          }
+          try {
+            const rec = new SpeechRec();
+            rec.lang = 'en-US';
+            rec.interimResults = false;
+            rec.maxAlternatives = 1;
+            activeRecognition = rec;
+            state.listening = true;
+            micBtn.textContent = 'Listening…';
+            micBtn.setAttribute('aria-pressed', 'true');
+            rec.onresult = (ev) => {
+              const transcript = ev && ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+              if (transcript) {
+                input.value = input.value ? (input.value.trimEnd() + ' ' + transcript) : transcript;
+                input.focus();
+              }
+            };
+            rec.onerror = () => {
+              state.listening = false;
+              micBtn.textContent = 'Mic';
+              micBtn.setAttribute('aria-pressed', 'false');
+              activeRecognition = null;
+            };
+            rec.onend = () => {
+              state.listening = false;
+              micBtn.textContent = 'Mic';
+              micBtn.setAttribute('aria-pressed', 'false');
+              activeRecognition = null;
+            };
+            rec.start();
+          } catch (_) {
+            state.listening = false;
+            micBtn.textContent = 'Mic';
+            micBtn.setAttribute('aria-pressed', 'false');
+          }
+        });
+      }
+      leftTools.append(micBtn);
+
+      const sendBtn = el('button', 'asw-send-btn', 'Ask');
+      sendBtn.type = 'button';
+      sendBtn.id = isDrawer ? 'asw-drawer-send' : 'asw-send-btn';
+
+      const handleSubmit = () => {
+        const text = input.value;
+        if (!String(text || '').trim()) return;
+        input.value = '';
+        sendPrompt(text);
+      };
+      sendBtn.addEventListener('click', handleSubmit);
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          handleSubmit();
+        }
+      });
+
+      // Paste PNG image directly into composer
+      input.addEventListener('paste', (ev) => {
+        const items = ev && ev.clipboardData && ev.clipboardData.items;
+        if (!items) return;
+        for (const item of items) {
+          if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+            const file = item.getAsFile && item.getAsFile();
+            if (file) {
+              if (typeof ev.preventDefault === 'function') ev.preventDefault();
+              void attachImageFile(file);
+              return;
+            }
+          }
+        }
+      });
+
+      // Drag-and-drop PNG image onto composer
+      composer.addEventListener('dragover', (ev) => {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (composer.classList && typeof composer.classList.add === 'function') {
+          composer.classList.add('is-dragover');
+        }
+      });
+      composer.addEventListener('dragleave', () => {
+        if (composer.classList && typeof composer.classList.remove === 'function') {
+          composer.classList.remove('is-dragover');
+        }
+      });
+      composer.addEventListener('drop', (ev) => {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (composer.classList && typeof composer.classList.remove === 'function') {
+          composer.classList.remove('is-dragover');
+        }
+        const files = ev && ev.dataTransfer && ev.dataTransfer.files;
+        if (!files || !files.length) return;
+        for (const f of files) {
+          if (f && String(f.type || '').startsWith('image/')) {
+            void attachImageFile(f);
+            return;
+          }
+        }
+      });
+
+      composerBar.append(leftTools, sendBtn);
+      composer.append(input, composerBar);
+      root.append(composer);
+
+      const view = {
+        mode,
+        root,
+        backAppsBtn,
+        fullscreenBtn,
+        healthStrip,
+        thread,
+        errorBox,
+        queueBar,
+        attachBar,
+        input,
+        engineSelect,
+        captureBtn,
+        screenshotBtn,
+        micBtn,
+        sendBtn,
+      };
+      views.push(view);
+      return view;
     };
 
-    sendBtn.addEventListener('click', handleSubmit);
-    newChatBtn.addEventListener('click', clearChat);
-    refreshBtn.addEventListener('click', () => loadHealth());
-    input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && !ev.shiftKey) {
-        ev.preventDefault();
-        handleSubmit();
-      }
-    });
+    const inlineView = buildViewSurface('inline');
+    const panel = inlineView.root;
+    const backAppsBtn = inlineView.backAppsBtn;
+    const fullscreenBtn = inlineView.fullscreenBtn;
+
+    // Mount persistent floating Assistant FAB + right-hand drawer when document.body exists.
+    if (doc.body && typeof doc.body.appendChild === 'function') {
+      fabBtn = el('button', 'asw-drawer-fab');
+      fabBtn.type = 'button';
+      fabBtn.id = 'asw-drawer-fab';
+      fabBtn.setAttribute('aria-label', 'Open World Assistant drawer (⌘J)');
+      fabBtn.setAttribute('aria-keyshortcuts', 'Meta+J Control+J');
+      fabBtn.append(
+        doc.createTextNode('λ Assistant'),
+        el('kbd', 'asw-fab-kbd', '⌘J')
+      );
+      fabBtn.addEventListener('click', toggleDrawer);
+      doc.body.appendChild(fabBtn);
+
+      drawerView = buildViewSurface('drawer');
+      doc.body.appendChild(drawerView.root);
+    }
 
     syncSendButton();
     renderHealthStrip();
+    renderAttachments();
     renderThread();
 
     const syncDedicatedButtons = () => {
@@ -1073,8 +1924,12 @@
           : state.dedicated
       );
       state.dedicated = isDedicated;
-      backAppsBtn.hidden = !isDedicated;
-      fullscreenBtn.hidden = isDedicated;
+      if (backAppsBtn) backAppsBtn.hidden = !isDedicated;
+      if (fullscreenBtn) fullscreenBtn.hidden = isDedicated;
+      if (isDedicated && state.drawerOpen) {
+        closeDrawer();
+      }
+      syncFabVisibility();
     };
 
     const setDedicatedMode = (on) => {
@@ -1089,18 +1944,25 @@
         space.inert = false;
         if (typeof space.scrollTop === 'number') space.scrollTop = 0;
       }
+      if (dedicated && state.drawerOpen) {
+        closeDrawer();
+      }
       syncDedicatedButtons();
     };
 
-    backAppsBtn.addEventListener('click', () => {
-      setDedicatedMode(false);
-      if (win.location) win.location.hash = '#apps';
-    });
+    if (backAppsBtn) {
+      backAppsBtn.addEventListener('click', () => {
+        setDedicatedMode(false);
+        if (win.location) win.location.hash = '#apps';
+      });
+    }
 
-    fullscreenBtn.addEventListener('click', () => {
-      setDedicatedMode(true);
-      if (win.location) win.location.hash = '#assistant';
-    });
+    if (fullscreenBtn) {
+      fullscreenBtn.addEventListener('click', () => {
+        setDedicatedMode(true);
+        if (win.location) win.location.hash = '#assistant';
+      });
+    }
 
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
@@ -1155,14 +2017,51 @@
     }
     if (typeof win.addEventListener === 'function') {
       win.addEventListener('hashchange', handleHash);
+      win.addEventListener('storage', (ev) => {
+        if (!ev) return;
+        if (ev.key === MESSAGES_STORAGE_KEY) {
+          state.turns = readStoredMessages();
+          renderThread();
+        } else if (ev.key === ENGINE_STORAGE_KEY) {
+          state.engine = readStoredEngine();
+          syncEngineSelects();
+        }
+      });
+      win.addEventListener('keydown', (ev) => {
+        if (!ev) return;
+        const keyLower = String(ev.key || '').toLowerCase();
+        if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && keyLower === 'j') {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          if (state.dedicated) {
+            if (inlineView.input && typeof inlineView.input.focus === 'function') {
+              inlineView.input.focus();
+            }
+          } else {
+            toggleDrawer();
+          }
+        } else if (ev.key === 'Escape' && state.drawerOpen) {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          closeDrawer();
+        }
+      });
     }
     handleHash();
+    syncFabVisibility();
+    consumePendingSpotlight(doc, win);
 
     return {
       panel,
+      drawer: drawerView ? drawerView.root : null,
+      fab: fabBtn,
       state,
       mountIntoAppsSpace,
       setDedicatedMode,
+      openDrawer,
+      closeDrawer,
+      toggleDrawer,
+      captureCurrentView,
+      captureScreenshot,
+      clearAttachment,
       loadHealth,
       hydrateHistoryFromRuns,
       clearChat,
@@ -1174,6 +2073,7 @@
   globalThis.WorldAssistantWorkbench = {
     QUICK_PROMPTS,
     ENGINE_OPTIONS,
+    SPOTLIGHT_STORAGE_KEY,
     buildAssistantPayload,
     formatEngineLabel,
     safeActionHref,
@@ -1181,6 +2081,11 @@
     parseInlineMarkdown,
     parseMarkdownBlocks,
     summarizeHealthFromEndpoints,
+    captureViewContext,
+    captureViewportScreenshot,
+    triggerShowMe,
+    consumePendingSpotlight,
+    runSpotlight,
     initAssistantWorkbench,
   };
 

@@ -26,6 +26,13 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-fullscreen-btn`,
 		`.asw-new-chat-btn`,
 		`.is-assistant-dedicated`,
+		`.asw-drawer-fab`,
+		`.asw-drawer`,
+		`.asw-attach-bar`,
+		`.asw-action-howto`,
+		`.asw-show-me-btn`,
+		`.asw-spotlight-target`,
+		`.asw-spotlight-tip`,
 		`overflow-wrap: anywhere`,
 		`<a href="/surface/repos" id="repos-angle">Repos</a>`,
 	} {
@@ -56,6 +63,14 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`Fast (No LLM, <20ms)`,
 		`Open full-screen chat`,
 		`← All Apps`,
+		`world.spotlight.v1`,
+		`captureViewContext`,
+		`captureViewportScreenshot`,
+		`triggerShowMe`,
+		`consumePendingSpotlight`,
+		`runSpotlight`,
+		`Capture view`,
+		`Show me`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
 			t.Fatalf("AppScript missing assistant workbench symbol %q", token)
@@ -947,5 +962,289 @@ function makeEnv(hidden, fetchImpl) {
 	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node assistant 403 link & persistence test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantV2DrawerCaptureAndSpotlightNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const src = fs.readFileSync(process.argv[1], 'utf8');
+assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src), false, 'must never use innerHTML/outerHTML/insertAdjacentHTML');
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.href = '';
+    this.style = {};
+    this.attrs = {};
+    this.listeners = {};
+    this._textContent = '';
+    this.focused = false;
+    this.scrolledIntoView = false;
+  }
+  get innerHTML() { return ''; }
+  set innerHTML(_v) { throw new Error('innerHTML must never be written'); }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this.children.map(c => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  focus() { this.focused = true; }
+  scrollIntoView() { this.scrolledIntoView = true; }
+  getBoundingClientRect() { return { top: 120, left: 80, bottom: 160, right: 240 }; }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx < 0) this.children.push(child);
+    else this.children.splice(idx, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(n);
+  }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) {
+      const id = sel.slice(1);
+      return this.findAll(c => c.id === id)[0] || null;
+    }
+    if (sel.startsWith('.')) {
+      const cls = sel.slice(1);
+      return this.findAll(c => String(c.className).split(/\s+/).includes(cls))[0] || null;
+    }
+    const attrMatch = sel.match(/^\[([a-z0-9_-]+)="([^"]+)"\]$/i);
+    if (attrMatch) {
+      return this.findAll(c => c.getAttribute(attrMatch[1]) === attrMatch[2])[0] || null;
+    }
+    return null;
+  }
+}
+
+require(process.argv[1]);
+const api = globalThis.WorldAssistantWorkbench;
+
+(async () => {
+  // 1. Floating drawer on /surface/repos (no #apps-space), ⌘J toggle, Escape close, Capture view + POST
+  const body = new FakeNode('body');
+  const h1 = new FakeNode('h1'); h1.textContent = 'Repos, Presets & Exec Profiles';
+  const alertPill = new FakeNode('span'); alertPill.className = 'pill warn'; alertPill.textContent = 'STALE';
+  const presetCard = new FakeNode('div'); presetCard.className = 'card'; presetCard.setAttribute('data-preset', 'world-ui-polish');
+  body.append(h1, alertPill, presetCard);
+
+  const localStore = new Map();
+  const sessionStore = new Map();
+  const winListeners = {};
+  const fetches = [];
+  const doc = {
+    title: 'AILANG World — Repos',
+    body,
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+    getElementById: (id) => body.querySelector('#' + id),
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => {
+      if (sel.includes('h1')) return [h1];
+      if (sel.includes('.pill.warn')) return [alertPill];
+      return [];
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const win = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    location: { href: 'http://localhost:7644/surface/repos?preset=world-ui-polish', pathname: '/surface/repos', search: '?preset=world-ui-polish', hash: '' },
+    localStorage: {
+      getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+      setItem: (k, v) => { localStore.set(k, String(v)); },
+      removeItem: (k) => { localStore.delete(k); },
+    },
+    sessionStorage: {
+      getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
+      setItem: (k, v) => { sessionStore.set(k, String(v)); },
+      removeItem: (k) => { sessionStore.delete(k); },
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    addEventListener: (ev, fn) => {
+      if (!winListeners[ev]) winListeners[ev] = [];
+      winListeners[ev].push(fn);
+    },
+    dispatch: (ev, payload) => {
+      for (const fn of winListeners[ev] || []) fn(payload);
+    },
+    fetch: async (url, opts) => {
+      fetches.push({ url, opts });
+      if (url === '/surface/apps/assistant/run') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply_markdown: 'Viewing /surface/repos.',
+            engine_used: 'instant',
+            actions: [{
+              kind: 'open_url',
+              label: 'Renew stale world-ui-polish (Passkey)',
+              description: 'Digest drift',
+              how_to: 'Top Bar → Repos → Filter "world-ui-polish" → Revoke & Re-grant',
+              ui_target: { route: '/surface/repos?preset=world-ui-polish', selector: '[data-preset="world-ui-polish"]', label: 'Renew world-ui-polish' },
+              url: '/surface/repos',
+            }],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  };
+
+  const inst = api.initAssistantWorkbench(doc, win);
+  assert.ok(inst.fab && inst.drawer, 'FAB and floating drawer must mount into document.body');
+  assert.equal(inst.fab.hidden, false, 'FAB visible initially on /surface/repos');
+  assert.equal(inst.drawer.hidden, true, 'drawer closed initially');
+
+  // Toggle open with ⌘J
+  win.dispatch('keydown', { metaKey: true, key: 'j', preventDefault() {} });
+  assert.equal(inst.state.drawerOpen, true, '⌘J opens drawer');
+  assert.equal(inst.drawer.hidden, false, 'drawer visible when open');
+  assert.equal(inst.fab.hidden, true, 'FAB hidden while drawer is open');
+
+  // Capture view button attaches structured view_context
+  const captureBtn = inst.drawer.querySelector('#asw-drawer-capture');
+  assert.ok(captureBtn, 'Capture view button exists in drawer');
+  captureBtn.click();
+  assert.ok(inst.state.attachment.viewContext, 'viewContext captured');
+  assert.equal(inst.state.attachment.viewContext.pathname, '/surface/repos');
+  assert.equal(inst.state.attachment.viewContext.active_angle, 'repos');
+  assert.equal(inst.state.attachment.viewContext.selected_preset, 'world-ui-polish');
+  assert.deepEqual(inst.state.attachment.viewContext.visible_headings, ['Repos, Presets & Exec Profiles']);
+  assert.deepEqual(inst.state.attachment.viewContext.visible_alerts, ['STALE']);
+  assert.deepEqual(inst.state.attachment.viewContext.viewport, { w: 1440, h: 900 });
+  assert.equal(inst.drawer.querySelector('#asw-drawer-attach-bar').hidden, false, 'attachment chip visible');
+
+  // Screenshot button gracefully reports fallback when getDisplayMedia unavailable
+  const shotBtn = inst.drawer.querySelector('#asw-drawer-screenshot');
+  shotBtn.click();
+  await new Promise(r => setImmediate(r));
+  assert.ok(inst.state.error.includes('Screen capture is unavailable'), 'calm fallback error when getDisplayMedia unsupported');
+
+  // Send prompt -> includes view_context in POST body and renders Action Card with How-To + Show me
+  await inst.sendPrompt('What am I looking at?');
+  const runCall = fetches.find(f => f.url === '/surface/apps/assistant/run');
+  assert.ok(runCall, 'POST /surface/apps/assistant/run called');
+  assert.equal(runCall.opts.credentials, 'omit');
+  assert.equal(runCall.opts.cache, 'no-store');
+  const sentBody = JSON.parse(runCall.opts.body);
+  assert.equal(sentBody.view_context.pathname, '/surface/repos');
+  assert.equal(inst.state.attachment.viewContext, null, 'attachment cleared after send');
+
+  const howToEl = inst.drawer.querySelector('.asw-action-howto');
+  assert.ok(howToEl && howToEl.textContent.includes('How to do this yourself:'), 'Action Card renders How-To line');
+  const showMeBtn = inst.drawer.querySelector('.asw-show-me-btn');
+  assert.ok(showMeBtn && showMeBtn.textContent === 'Show me', 'Action Card renders Show me button');
+
+  // Clicking Show me on same route closes drawer and spotlights target element + mounts tooltip
+  showMeBtn.click();
+  assert.equal(inst.state.drawerOpen, false, 'Show me closes drawer on local spotlight');
+  assert.equal(presetCard.classList.contains('asw-spotlight-target'), true, 'target element receives spotlight class');
+  assert.equal(presetCard.scrolledIntoView, true, 'target element scrolled into view');
+  const tip = body.querySelector('.asw-spotlight-tip');
+  assert.ok(tip && tip.textContent.includes('Renew world-ui-polish'), 'spotlight tooltip rendered');
+
+  // Cross-route Show me saves world.spotlight.v1 into sessionStorage and navigates
+  api.triggerShowMe(
+    { route: '/surface', hash: '#heads', selector: '#head-status-toggle', label: 'Head status' },
+    'Top Bar → Heads',
+    doc,
+    win
+  );
+  const storedSpot = JSON.parse(sessionStore.get('world.spotlight.v1'));
+  assert.equal(storedSpot.selector, '#head-status-toggle');
+  assert.equal(storedSpot.label, 'Head status');
+  assert.equal(win.location.href, '/surface#heads');
+
+  // Escape closes drawer
+  inst.openDrawer();
+  assert.equal(inst.state.drawerOpen, true);
+  win.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(inst.state.drawerOpen, false, 'Escape closes drawer');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node assistant v2 drawer/capture/spotlight test failed: %v\n%s", err, out)
 	}
 }

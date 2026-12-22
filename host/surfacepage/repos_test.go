@@ -380,3 +380,34 @@ assert.equal(banner.hidden, true);
 assert.equal(byId.get('presets').childNodes.filter((c) => c.className.includes('is-highlighted')).length, 0);
 `)
 }
+
+func TestReposPageEmbedsAssistantDrawerAssets(t *testing.T) {
+	page := string(ReposPage)
+	for _, want := range []string{
+		".asw-drawer-fab",
+		".asw-drawer",
+		".asw-spotlight-target",
+		".asw-spotlight-tip",
+		"--card: var(--panel)",
+		"--app: var(--accent)",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("ReposPage missing embedded Assistant drawer style %q", want)
+		}
+	}
+	if strings.Contains(page, "/* ASSISTANT_WORKBENCH_CSS */") {
+		t.Errorf("ReposPage still contains unexpanded ASSISTANT_WORKBENCH_CSS placeholder")
+	}
+
+	script := string(ReposScript)
+	for _, want := range []string{
+		"WorldReposPage",
+		"WorldAssistantWorkbench",
+		"world.assistant.messages.v1",
+		"world.spotlight.v1",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("ReposScript missing %q", want)
+		}
+	}
+}
