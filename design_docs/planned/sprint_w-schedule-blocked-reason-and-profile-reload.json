@@ -3052,5 +3052,10 @@
   "baseline": [
     "At 5a051c27 before edits, `git status --short` empty before and after. C gave seven ok [no tests to run]. S schedule 0.428s and lawratchet 0.893s, V 28.768s, G 0.399s, D 0.626s, B 0.246s, L 0.373s, R 2.298s, T 2.012s and F 1.602s all ok. H silent exit 0. A printed “44 modules” and “verify gate PASSED: 16 required identities verified, 42 named tests pass, 1195 se-tools named tests pass”.",
     "New tests, future sketch and mutants are unmeasured. D/R use handler recorders (host/daemon/surface_approve_rig_test.go:39–47,112–120). Socket legs including real probes are **UNINFORMATIVE UNDER SANDBOX** (host/broker/exec_probe.go:303–314,756–766). Controller verifies those outside. Avoid the Git-writing CI fixture (host/daemon/scheduler_delivery_test.go:40–66,1064)."
-  ]
+  ],
+  "controller_rulings": {
+    "CA1": "M1a and M1b ship first as one PR; M2, M3 and M4 are a second sprint.",
+    "CA2": "Cap 250 changed lines per increment; split at a test boundary, never trim a test.",
+    "JR1_JR7": "The plan's Judge rulings section wins over older text here and there: no lock file or snapshot argument, unnamed refusals are logged once, six kinds in M1b's help, a CI leg for the sketch."
+  }
 }
