@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -584,5 +589,179 @@ func TestLaunchProfileCommandsAndRedaction(t *testing.T) {
 	want := []string{"<redacted>", "<redacted>", "<prompt " + serviceHash([]byte("P")) + ">", "context"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
+	}
+}
+
+type launchStderr func([]byte) (int, error)
+
+func (w launchStderr) Write(p []byte) (int, error) { return w(p) }
+
+func blockLaunchBegin(t *testing.T, f *launchFixture) *store.Credentials {
+	t.Helper()
+	old := cliCredentialsLockWait
+	cliCredentialsLockWait = 0
+	t.Cleanup(func() { cliCredentialsLockWait = old })
+	holder, err := store.OpenCredentials(f.creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Close() })
+	return holder
+}
+
+func (f *launchFixture) rawStart() map[string]any {
+	f.t.Helper()
+	db, err := sql.Open("sqlite", runnerDB(f.creds))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer db.Close()
+	var raw string
+	if err := db.QueryRowContext(presetTestContext(f.t), "SELECT start_json FROM episode_starts WHERE episode = 'ep'").Scan(&raw); err != nil {
+		f.t.Fatal(err)
+	}
+	var row map[string]any
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		f.t.Fatal(err)
+	}
+	return row
+}
+
+func TestFirstLaunchStartsWhenBeginFails(t *testing.T) {
+	f := newLaunchFixture(t, "codex")
+	holder := blockLaunchBegin(t, f)
+	var stderr bytes.Buffer
+	w := launchStderr(func(p []byte) (int, error) {
+		if string(p) == "warning: cannot record launch start, continuing without early finish\n" {
+			if err := holder.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return stderr.Write(p)
+	})
+	code := launchEpisode("ep", "p", f.presets, true, false, io.Discard, w, nil, "")
+	got := f.read()
+	if code != exitOK || stderr.String() != "warning: cannot record launch start, continuing without early finish\n" || got.LaunchesStarted != 0 || len(got.Launches) != 1 || got.Launches[0].EndedAt == "" || f.contents(filepath.Join(f.facts, "started")) != "started\n" {
+		t.Fatalf("first launch: code=%d stderr=%s history=%+v", code, stderr.String(), got.Launches)
+	}
+	if v, ok := f.rawStart()["launches_started"]; ok {
+		t.Fatalf("an uncounted launch must leave the count absent, got %v", v)
+	}
+}
+
+func TestRelaunchRefusesWhenBeginFails(t *testing.T) {
+	for _, count := range []int{0, 1} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			f := newLaunchFixture(t, "codex")
+			f.rewrite(func(s *store.EpisodeStart) {
+				s.LaunchesStarted = count
+				if count == 0 {
+					s.Launches = []store.EpisodeLaunch{{Exit: 0}}
+				}
+			})
+			before := f.read()
+			blockLaunchBegin(t, f)
+			code, _, stderr := f.run()
+			_, err := os.Stat(filepath.Join(f.facts, "started"))
+			if code != exitUsage || stderr != "cannot record launch start\n  why: a relaunch needs a durable start count\n  next: retry episode launch when the credentials writer is free\n" || !errors.Is(err, os.ErrNotExist) || !reflect.DeepEqual(before, f.read()) {
+				t.Fatalf("relaunch: code=%d stderr=%s marker=%v", code, stderr, err)
+			}
+		})
+	}
+}
+
+func TestLaunchCountAtEntry(t *testing.T) {
+	if path := os.Getenv("WORLD_TEST_COUNT_DB"); path != "" {
+		c, err := store.OpenCredentialsReadOnly(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		start, err := c.EpisodeStart(presetTestContext(t), "ep")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), "observed"), []byte(fmt.Sprintf("%d/%d", start.LaunchesStarted, len(start.Launches))), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	for _, args := range [][]string{{"--headless"}, {"--acp-cmd", "codex"}} {
+		t.Run(args[0], func(t *testing.T) {
+			f := newLaunchFixture(t, "codex")
+			f.rewrite(func(s *store.EpisodeStart) { s.LaunchesStarted = 1; s.Launches = []store.EpisodeLaunch{{Exit: 0}} })
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.fake("codex", "WORLD_TEST_COUNT_DB="+shellQuote(f.creds)+" "+shellQuote(exe)+" -test.run=^TestLaunchCountAtEntry$\n")
+			code, _, _ := f.run(args...)
+			if want := map[bool]int{true: 1, false: 0}[len(args) > 1]; code != want {
+				t.Fatalf("exit %d want %d", code, want)
+			}
+			if got := f.contents(filepath.Join(f.root, "observed")); got != "2/1" {
+				t.Fatalf("at entry: %s want 2/1", got)
+			}
+		})
+	}
+}
+
+func TestLaunchLockCoversAppend(t *testing.T) {
+	gc := debug.SetGCPercent(-1)
+	old := appendLaunch
+	t.Cleanup(func() { debug.SetGCPercent(gc); appendLaunch = old })
+	f := newLaunchFixture(t, "codex")
+	calls := 0
+	appendLaunch = func(c *store.Credentials, ctx context.Context, ep string, entry store.EpisodeLaunch) error {
+		calls++
+		if lock, err := store.OpenOperatorEpisodeLock(f.creds, ep); lock != nil || !errors.Is(err, syscall.EWOULDBLOCK) {
+			t.Fatalf("append lock: %v", err)
+		}
+		return old(c, ctx, ep, entry)
+	}
+	if code, _, stderr := f.run(); code != 0 || calls != 1 {
+		t.Fatalf("exit=%d calls=%d stderr=%s", code, calls, stderr)
+	}
+	lock, err := store.OpenOperatorEpisodeLock(f.creds, "ep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduledLaunchKilled(t *testing.T) {
+	f := newLaunchFixture(t, "codex")
+	f.fake("codex", "kill -KILL $$\n")
+	code, _, stderr := f.run()
+	start := f.read()
+	if code != 1 || start.LaunchesStarted != 1 || len(start.Launches) != 1 {
+		t.Fatalf("exit=%d count=%d entries=%d stderr=%s", code, start.LaunchesStarted, len(start.Launches), stderr)
+	}
+	entry := start.Launches[0]
+	for _, stamp := range []string{entry.StartedAt, entry.EndedAt} {
+		if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entry.Exit != -1 || entry.FinishReason != "signal" || !filepath.IsAbs(entry.Transcript) || entry.Host == "" || len(entry.ArgvRedacted) == 0 {
+		t.Fatalf("invalid killed entry: %+v", entry)
+	}
+	row := f.rawStart()
+	got := row["launches"].([]any)[0].(map[string]any)
+	dir, err := filepath.EvalSymlinks(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got["started_at"], got["ended_at"], got["host"], got["argv_redacted"] = "START", "END", "HOST", []any{"ARGV"}
+	got["transcript"] = strings.ReplaceAll(strings.ReplaceAll(entry.Transcript, dir, "DIR"), f.root, "DIR")
+	observed := map[string]any{"launches_started": row["launches_started"], "launches": row["launches"]}
+	var want map[string]any
+	if err := json.Unmarshal([]byte(f.contents("../../host/schedule/testdata/killed_launch.json")), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(observed, want) {
+		t.Fatalf("fixture drift: %v", observed)
 	}
 }

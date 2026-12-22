@@ -1,0 +1,1 @@
+{"launches_started":1,"launches":[{"mode":"headless","started_at":"START","ended_at":"END","exit":-1,"finish_reason":"signal","transcript":"DIR/sessions/ep.transcript.jsonl","transcript_sha256":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","transcript_state":"kept","host":"HOST","argv_redacted":["ARGV"]}]}

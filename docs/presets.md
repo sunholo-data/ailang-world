@@ -135,6 +135,8 @@ Claude's private MCP config is deleted after exit; Codex receives the token only
 in its child environment. The report's start.launches records the exit, reason,
 transcript digest and redacted argv. The lock is removed, and the session stays
 live so another launch or episode finish can use it. Finish is the next step.
+The report may include start.launches_started. A failed count write warns on
+first launch and requires a retry on relaunch.
 
 ## Interactive launch and resume (M3)
 
