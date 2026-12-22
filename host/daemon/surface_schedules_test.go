@@ -2246,10 +2246,13 @@ func launchedEpisode(t *testing.T, d *Daemon, counted bool, now time.Time) {
 	t.Helper()
 	raw, err := os.ReadFile("../schedule/testdata/killed_launch.json")
 	scheduleTestOK(t, err)
+	root := t.TempDir()
+	scheduleTestOK(t, os.Mkdir(filepath.Join(root, "sessions"), 0700))
 	raw = []byte(strings.NewReplacer(
 		"START", now.Add(-300*time.Second).Format(time.RFC3339),
 		"END", now.Add(-61*time.Second).Format(time.RFC3339),
-		"DIR/sessions/ep.transcript.jsonl", filepath.Join(t.TempDir(), reviewEpisode+".transcript.jsonl"),
+		"DIR", root,
+		"ep.transcript.jsonl", reviewEpisode+".transcript.jsonl",
 		"HOST", "/fixture/codex", "ARGV", "codex",
 	).Replace(string(raw)))
 	var row map[string]json.RawMessage
@@ -2677,4 +2680,139 @@ func TestTickWaitsForRecentActivity(t *testing.T) {
 	for _, arm := range []string{"recent_call", "in_flight", "boundary", "future_end"} {
 		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
 	}
+}
+
+func scheduleWaitJSON(t *testing.T, a approvalRig) (json.RawMessage, bool) {
+	t.Helper()
+	w := getSurfaceSchedules(a)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET schedules: %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Schedules []map[string]json.RawMessage `json:"schedules"`
+	}
+	scheduleTestOK(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	if len(resp.Schedules) != 1 {
+		t.Fatalf("schedules=%d want 1", len(resp.Schedules))
+	}
+	raw, found := resp.Schedules[0]["early_end_wait"]
+	return raw, found
+}
+
+func TestTickReportsDoubtReason(t *testing.T) {
+	for _, arm := range []string{
+		"lock_held", "lock_error", "count_ahead", "count_absent", "uncounted", "resumed",
+		"launch_lock_left", "finish_record_present", "corrupt_start", "nil_store", "closed_store",
+		"count_below", "malformed_end", "relative_transcript", "wrong_basename",
+		"recent_call", "in_flight", "boundary", "future_end", "transition",
+	} {
+		t.Run(arm, func(t *testing.T) {
+			var previous string
+			var since int64
+			earlyDoubtCase(t, arm, func(r *earlyTickRig, reason string, at time.Time) {
+				raw, found := scheduleWaitJSON(t, r.a)
+				if reason == "" {
+					if found {
+						t.Fatalf("finished episode still reports wait: %s", raw)
+					}
+					return
+				}
+				if !found {
+					t.Fatalf("GET omitted early_end_wait for %s", reason)
+				}
+				if reason != previous {
+					previous, since = reason, at.Unix()
+				}
+				var fields map[string]json.RawMessage
+				scheduleTestOK(t, json.Unmarshal(raw, &fields))
+				var wait earlyEndWait
+				scheduleTestOK(t, json.Unmarshal(raw, &wait))
+				if len(fields) != 2 || fields["reason"] == nil || fields["since_unix"] == nil || wait.Reason != reason || wait.SinceUnix != since {
+					t.Fatalf("GET wait %s, want %s since %d", raw, reason, since)
+				}
+				line := fmt.Sprintf("ailang-worldd: scheduler s episode %s waiting: %s\n", reviewEpisode, reason)
+				if n := strings.Count(r.log.String(), line); n != 1 {
+					t.Fatalf("wait log repeated %d times, want exactly one %q", n, line)
+				}
+			})
+		})
+	}
+	t.Run("concurrent item builds and removal", func(t *testing.T) {
+		r := earlyTickCase(t, "count_ahead")
+		r.tick(r.now)
+		d, st := r.a.d, r.a.d.schedules
+		rec, _ := st.Get("s")
+		ready, done := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			close(ready)
+			for i := 0; i < 64; i++ {
+				item := d.buildSurfaceScheduleItem(st, rec, r.now)
+				if item.EarlyEndWait == nil || item.EarlyEndWait.Episode != reviewEpisode || (item.EarlyEndWait.Reason != "count_ahead" && item.EarlyEndWait.Reason != "lock_held") {
+					t.Errorf("concurrent wait: %+v", item.EarlyEndWait)
+				}
+			}
+		}()
+		ctx := boundedTestContext(t)
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		for i := 0; i < 64; i++ {
+			why := "count_ahead"
+			if i%2 == 0 {
+				why = "lock_held"
+			}
+			d.noteEarlyEnd("s", reviewEpisode, why, r.now.Unix()+int64(i))
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		scheduleTestOK(t, st.Remove("s"))
+		r.tick(r.now)
+		d.schedulerMu.Lock()
+		n := len(d.earlyEnd.waits)
+		d.schedulerMu.Unlock()
+		if n != 0 || d.schedulerLogReasons["early end s"] != "" {
+			t.Fatal("removed schedule retained wait or log dedupe")
+		}
+	})
+	t.Run("unread, empty and next active", func(t *testing.T) {
+		r := earlyTickCase(t, "count_ahead")
+		d, st := r.a.d, r.a.d.schedules
+		r.tick(r.now)
+		requireOmitted := func() {
+			t.Helper()
+			if raw, found := scheduleWaitJSON(t, r.a); found {
+				t.Fatalf("stale wait: %s", raw)
+			}
+		}
+		path := d.credentialsPath
+		d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+		r.tick(r.now.Add(time.Second))
+		d.credentialsPath = path
+		requireOmitted()
+		r.tick(r.now.Add(2 * time.Second))
+		if _, found := scheduleWaitJSON(t, r.a); !found {
+			t.Fatal("wait did not return after readable state")
+		}
+		scheduleTestOK(t, st.RecordFinish("s", reviewEpisode, true, 0, "test finish", r.now))
+		requireOmitted()
+		r.tick(r.now)
+		d.schedulerMu.Lock()
+		n := len(d.earlyEnd.waits)
+		d.schedulerMu.Unlock()
+		if n != 0 {
+			t.Fatal("empty active episode retained wait")
+		}
+		// An item can observe a new active episode before the next tick.
+		d.noteEarlyEnd("s", reviewEpisode, "count_ahead", r.now.Unix())
+		scheduleTestOK(t, st.RecordStart("s", "next-episode", r.now))
+		requireOmitted()
+		r.tick(r.now)
+		requireOmitted()
+	})
 }

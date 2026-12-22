@@ -57,7 +57,6 @@ func TestClosedEpisodeRefusesNewCalls(t *testing.T) {
 	closeAt(now.Add(59*time.Second), "not_quiet")
 	release := closeAt(now.Add(time.Minute), "")
 	defer release()
-	closeAt(now.Add(time.Minute), "in_flight")
 
 	state := &activityRequest{}
 	fresh := context.WithValue(ctx, activityRequestKey{}, state)
@@ -70,6 +69,7 @@ func TestClosedEpisodeRefusesNewCalls(t *testing.T) {
 			t.Fatalf("closed resolution: %+v, %v", out, err)
 		}
 	}
+	closeAt(now.Add(time.Minute), "in_flight")
 	if state.done != nil || !reflect.DeepEqual(before, a.snapshot(now.Unix())) {
 		t.Fatal("refusal changed activity")
 	}
@@ -110,7 +110,10 @@ func TestClosedEpisodeRefusesNewCalls(t *testing.T) {
 		t.Fatal("flight did not drain")
 	}
 	// The expired child is the most recent call at the decision time.
-	a.begin(ep, now.Unix()+70, now.Unix()+90)()
+	a.begin(ep, now.Unix()+100, now.Unix()+90)()
+	// An out-of-order lookup for the same key must not move its clock back.
+	a.begin(ep, now.Unix()+100, now.Unix()+80)()
 	a.begin("other", now.Unix()+3600, now.Unix()+120)()
 	closeAt(now.Add(120*time.Second), "not_quiet")
+	closeAt(now.Add(145*time.Second), "not_quiet")
 }

@@ -37,7 +37,14 @@ const (
 	schedulerTickInterval = 30 * time.Second
 )
 
+type earlyEndWait struct {
+	Episode   string `json:"-"`
+	Reason    string `json:"reason"`
+	SinceUnix int64  `json:"since_unix"`
+}
+
 type surfaceScheduleItem struct {
+	EarlyEndWait          *earlyEndWait                `json:"early_end_wait,omitempty"`
 	Blocked               schedule.BlockState          `json:"blocked,omitzero"`
 	Spec                  approval.ScheduleSpec        `json:"spec"`
 	Paused                bool                         `json:"paused"`
@@ -251,6 +258,7 @@ func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowU
 
 type earlyEndState struct {
 	openLock func(string, string) (*store.OperatorEpisodeLock, error)
+	waits    map[string]earlyEndWait // protected by schedulerMu
 }
 
 // probeEpisodeEnd returns a proof and its release function only while both
@@ -632,7 +640,28 @@ func scheduleBlockErrorKey(err error) string {
 	}
 }
 
+// noteEarlyEnd is called by the scheduler tick. It keeps only the current
+// episode's reason in memory, and reports changes through the tick's deduper.
+func (d *Daemon) noteEarlyEnd(id, ep, why string, now int64) {
+	d.schedulerMu.Lock()
+	if why == "" {
+		delete(d.earlyEnd.waits, id)
+	} else if prev := d.earlyEnd.waits[id]; prev.Episode != ep || prev.Reason != why {
+		if d.earlyEnd.waits == nil {
+			d.earlyEnd.waits = make(map[string]earlyEndWait)
+		}
+		d.earlyEnd.waits[id] = earlyEndWait{Episode: ep, Reason: why, SinceUnix: now}
+	}
+	d.schedulerMu.Unlock()
+	if why == "" {
+		d.logScheduleRefusal(id, "early end", "", "")
+	} else {
+		d.logScheduleRefusal(id, "early end", fmt.Sprintf("ailang-worldd: scheduler %s episode %s waiting: %s", id, ep, why), ep+"/"+why)
+	}
+}
+
 func (d *Daemon) forgetScheduleRefusals(id string) {
+	d.noteEarlyEnd(id, "", "", 0)
 	d.logScheduleRefusal(id, "not evaluated", "", "")
 	d.logScheduleRefusal(id, "record block failed", "", "")
 	d.logScheduleRefusal(id, "episode unread", "", "")
@@ -797,10 +826,13 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
-		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
+		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "early end "), "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
 			return rec.Spec.ID == id
 		}) {
 			delete(d.schedulerLogReasons, key)
+			if strings.HasPrefix(key, "early end ") {
+				d.noteEarlyEnd(id, "", "", nowUnix)
+			}
 		}
 	}
 	for _, rec := range records {
@@ -809,9 +841,13 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		}
 		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
+		if rec.ActiveEpisode == "" {
+			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
+		}
 		if rec.ActiveEpisode != "" && !func() bool {
 			live, everMinted, last, operator, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
 			if err != nil && rec.LastOutcome == schedule.OutcomeRunning {
+				d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
 				if ctx.Err() != nil {
 					return false
 				}
@@ -822,11 +858,14 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 			d.logScheduleRefusal(rec.Spec.ID, "episode unread", "", "")
 			if err == nil && live && rec.LastOutcome == schedule.OutcomeRunning {
-				entry, release, _ := d.probeEpisodeEnd(ctx, rec.ActiveEpisode, nowUTC)
+				entry, release, why := d.probeEpisodeEnd(ctx, rec.ActiveEpisode, nowUTC)
 				if release != nil {
 					defer release()
 					live, everMinted, last, operator = false, true, entry, false
 				}
+				d.noteEarlyEnd(rec.Spec.ID, rec.ActiveEpisode, why, nowUnix)
+			} else {
+				d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
 			}
 			if err == nil && live {
 				activeLive = true
@@ -1033,8 +1072,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 	}
 }
 
-func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem {
-	return surfaceScheduleItem{
+func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem {
+	d.schedulerMu.Lock()
+	wait, found := d.earlyEnd.waits[rec.Spec.ID]
+	d.schedulerMu.Unlock()
+	item := surfaceScheduleItem{
 		Blocked:               rec.Blocked,
 		Spec:                  rec.Spec,
 		Paused:                rec.Paused,
@@ -1052,6 +1094,10 @@ func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, n
 		LastDeliveryNote:      rec.LastDeliveryNote,
 		Usage:                 st.Usage(rec.Spec.ID, now),
 	}
+	if found && rec.LastOutcome == schedule.OutcomeRunning && rec.ActiveEpisode != "" && wait.Episode == rec.ActiveEpisode {
+		item.EarlyEndWait = &wait
+	}
+	return item
 }
 
 // handleSurfaceSchedules serves GET /surface/schedules.json behind approvalRoute.
@@ -1078,7 +1124,7 @@ func (d *Daemon) handleSurfaceSchedules(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	for _, rec := range st.List() {
-		resp.Schedules = append(resp.Schedules, buildSurfaceScheduleItem(st, rec, now))
+		resp.Schedules = append(resp.Schedules, d.buildSurfaceScheduleItem(st, rec, now))
 	}
 	writeApprovalJSON(w, http.StatusOK, resp)
 }
@@ -1166,7 +1212,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		}
 		writeApprovalJSON(w, http.StatusOK, map[string]any{
 			"v":        1,
-			"schedule": buildSurfaceScheduleItem(st, rec, now),
+			"schedule": d.buildSurfaceScheduleItem(st, rec, now),
 		})
 
 	case "pause", "resume":
@@ -1190,7 +1236,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		}
 		writeApprovalJSON(w, http.StatusOK, map[string]any{
 			"v":        1,
-			"schedule": buildSurfaceScheduleItem(st, rec, now),
+			"schedule": d.buildSurfaceScheduleItem(st, rec, now),
 		})
 
 	case "remove":
@@ -1307,7 +1353,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			"episode_id":  episodeID,
 			"preset_used": selectedPreset,
 			"task_file":   taskFile,
-			"schedule":    buildSurfaceScheduleItem(st, updated, now),
+			"schedule":    d.buildSurfaceScheduleItem(st, updated, now),
 		})
 
 	default:
