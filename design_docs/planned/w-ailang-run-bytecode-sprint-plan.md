@@ -1,6 +1,15 @@
 # Sprint 596 · Opt-in bytecode for ailang-run
 Row 308(b) · #926 · planned · [approved r2](w-ailang-run-bytecode.md) · [commands and allocations](sprint_w-ailang-run-bytecode.json) · base `5ab8f75a1a75daa2d1aa1088122febd657b2f7d8`. Design references use its line numbers.
 
+## Controller amendments (after the plan judge, PASS 91)
+These win over the text below.
+- **CA1.** `MUT-VM-NO-BUDGETS` goes red because the pinned binary answers `--no-budgets is not allowed with --policy`. Record that as the observed failure; it is not evidence of budget enforcement.
+- **CA2.** M1 and M2 ship in one pull request, so no published descriptor precedes the real-binary tests. Nothing is published to a live store by this sprint.
+- **CA3.** On v1.0.0 `++` does not join strings. Write the flood and late probes with interpolation: `"${s}${repeat("x", 8192)}"`.
+- **CA4.** In `checkRunBytecode` add one row for a source `@limit` budget: a function declaring `! {IO @limit=1}` that prints twice is refused with the same exit code and refusal on both engines. Take the exact refusal text from a run of the pinned binary.
+- **CA5.** The manual §9 exercise in M1 is the controller's, and command 9 automates it in M2. The executor skips it.
+- **CA6.** An increment over 250 changed lines splits at a test boundary, AC8 first (M2b). Never trim or weaken an assertion to fit.
+
 ## Planner corrections
 - Use two independently capped increments despite design:5,49. M1 ships the complete opt-in and must pass with the existing real-binary tests and CI census. AC8 belongs to M2 because D:44–47,118–129,171–187 and host/daemon/setools_e2e_test.go:65–72,142–158 require both pins and HTTP.
 - Command Q corrects V23’s 11149/3635 (design:169) to **11164/3635**. Only 36 canonical bytes remain. Measure again with command 1. E:311–331 counts top-level prose only. E:386–395 deletes descriptions before equivalence, so explicitly test prose first.
