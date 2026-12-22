@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -464,6 +465,7 @@ func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
 }
 
 func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, _, presetSHA := setupEpisodeLaunchRig(t)
 	base := time.Unix(a.d.approveNow(), 0).UTC()
 
@@ -499,20 +501,27 @@ func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
 	}
 	_ = wrNil.Close()
 
-	// Simulate unavailable store: tick must still reconcile cleanly without panicking.
+	// The unavailable finish store holds the active episode until reads recover.
 	origStore := a.d.store
 	a.d.store = nil
 	defer func() { a.d.store = origStore }()
 	ctx := boundedTestContext(t)
-	a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
-	a.d.runSchedulerTick(ctx, base.Add(4*time.Minute))
+	for _, offset := range []time.Duration{2 * time.Minute, 4 * time.Minute} {
+		a.d.runSchedulerTick(ctx, base.Add(offset))
+		rec, _ := a.d.schedules.Get("nil-store-sched")
+		if rec.ActiveEpisode != "sched-20261208t120500z-deadbeef" || rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 {
+			t.Fatalf("nil store changed running episode: %+v", rec)
+		}
+	}
+	a.d.store = origStore
+	a.d.runSchedulerTick(ctx, base.Add(5*time.Minute))
 
 	rec, ok := a.d.schedules.Get("nil-store-sched")
 	if !ok {
 		t.Fatal("schedule nil-store-sched not found")
 	}
 	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK {
-		t.Fatalf("expected schedule reconciled even with nil store, got %+v", rec)
+		t.Fatalf("expected schedule reconciled after store recovery, got %+v", rec)
 	}
 }
 
@@ -1658,6 +1667,112 @@ func TestTickWaitsForSlowMint(t *testing.T) {
 	}
 }
 
+func TestTickHoldsOnUnreadStateUntilBound(t *testing.T) {
+	const wantLog = "ailang-worldd: scheduler s episode " + reviewEpisode + " unread; retrying\n"
+	for _, fault := range []string{"missing credentials", "list", "corrupt start", "closed world store"} {
+		t.Run(fault, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, log := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeFresh, approval.DeliveryModeAutoDraftPR
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			mintScheduleSession(a, due, due.Add(30*time.Second), successfulScheduleStart(reviewEpisode), false)
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{}, nil
+			}
+			oldPath, oldStore := d.credentialsPath, d.store
+			defer func() { d.credentialsPath, d.store = oldPath, oldStore }()
+			switch fault {
+			case "missing credentials":
+				d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+			case "list":
+				setVersion(t, oldPath, "ALTER TABLE session_credentials RENAME COLUMN expires_at TO missing_expiry")
+				ro, err := store.OpenCredentialsReadOnlyContext(ctx, oldPath)
+				scheduleTestOK(t, err)
+				_, err = ro.ListEpisodeSessions(ctx, reviewEpisode)
+				scheduleTestOK(t, ro.Close())
+				if err == nil {
+					t.Fatal("damaged schema still lists episode sessions")
+				}
+			case "corrupt start":
+				db, err := sql.Open("sqlite", oldPath)
+				scheduleTestOK(t, err)
+				result, err := db.Exec("UPDATE episode_starts SET start_json='{' WHERE episode=?", reviewEpisode)
+				scheduleTestOK(t, err)
+				n, err := result.RowsAffected()
+				scheduleTestOK(t, err)
+				scheduleTestOK(t, db.Close())
+				if n != 1 {
+					t.Fatalf("corrupted %d start rows, want 1", n)
+				}
+			case "closed world store":
+				closed, err := store.Open(filepath.Join(t.TempDir(), "closed.db"))
+				scheduleTestOK(t, err)
+				scheduleTestOK(t, closed.Close())
+				d.store = closed
+			}
+			before, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			for _, offset := range []int{600, 44999} {
+				d.runSchedulerTick(ctx, due.Add(time.Duration(offset)*time.Second))
+				after, err := os.ReadFile(st.Path())
+				scheduleTestOK(t, err)
+				if !bytes.Equal(before, after) || *launched != 0 || deliveries != 0 || log.String() != wantLog {
+					t.Fatalf("at %ds: ledger changed=%v launches=%d deliveries=%d log=%q", offset, !bytes.Equal(before, after), *launched, deliveries, log.String())
+				}
+			}
+			d.runSchedulerTick(ctx, due.Add(45000*time.Second))
+			rec, _ = st.Get("s")
+			runs := st.Runs("s")
+			if len(runs) != 1 || runs[0].Outcome != "failed" || runs[0].Reason != "the episode's state could not be read" || runs[0].FinishedAtUnix != due.Unix()+45000 || rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.AwaitingReviewEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || *launched != 0 || deliveries != 0 {
+				t.Fatalf("bound: record=%+v runs=%+v launches=%d deliveries=%d", rec, runs, *launched, deliveries)
+			}
+			d.credentialsPath, d.store = oldPath, oldStore
+			switch fault {
+			case "list":
+				setVersion(t, oldPath, "ALTER TABLE session_credentials RENAME COLUMN missing_expiry TO expires_at")
+			case "corrupt start":
+				setVersion(t, oldPath, "UPDATE episode_starts SET start_json='{}'")
+			}
+			views, err := d.readEpisodeViews(ctx, reviewEpisode)
+			scheduleTestOK(t, err)
+			if len(views) != 0 {
+				t.Fatalf("unread episode presented %d views", len(views))
+			}
+			d.runSchedulerTick(ctx, due.Add(45001*time.Second))
+			if *launched != 1 || deliveries != 0 {
+				t.Fatalf("next tick: launches=%d deliveries=%d", *launched, deliveries)
+			}
+		})
+	}
+	t.Run("recovery", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		a, due, launched, log := blockedTickRig(t)
+		scheduleTestOK(t, a.d.schedules.RecordStart("s", reviewEpisode, due))
+		orig := a.d.credentialsPath
+		defer func() { a.d.credentialsPath = orig }()
+		missing := filepath.Join(t.TempDir(), "missing.db")
+		ctx := boundedTestContext(t)
+		a.d.credentialsPath = missing
+		a.d.runSchedulerTick(ctx, due.Add(time.Second))
+		a.d.credentialsPath = orig
+		a.d.runSchedulerTick(ctx, due.Add(2*time.Second))
+		a.d.credentialsPath = missing
+		a.d.runSchedulerTick(ctx, due.Add(3*time.Second))
+		rec, _ := a.d.schedules.Get("s")
+		if log.String() != wantLog+wantLog || *launched != 0 || rec.ActiveEpisode != reviewEpisode || rec.LastOutcome != "running" {
+			t.Fatalf("recovery: log=%q launches=%d record=%+v", log.String(), *launched, rec)
+		}
+	})
+}
+
 func TestRunNowWaitsForTheTickToFinish(t *testing.T) {
 	for _, tc := range []struct {
 		name, class, reason string
@@ -1744,6 +1859,75 @@ func TestRunNowWaitsForTheTickToFinish(t *testing.T) {
 }
 
 func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
+	// Both fixtures run the same tick/HTTP assertions with traced tools. The real
+	// repository arm also exercises retention of an actual undelivered commit.
+	for _, fixture := range []string{"trace-only", "git-repo"} {
+		t.Run(fixture, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			wt := d.episodeWorktreeDir(reviewEpisode)
+			refPath := filepath.Join(wt, ".git", "refs", "heads", "main")
+			if fixture == "git-repo" {
+				scheduleTestOK(t, os.Rename(initTestGitRepoForDelivery(t), wt))
+			} else {
+				scheduleTestOK(t, os.MkdirAll(filepath.Dir(refPath), 0700))
+				scheduleTestOK(t, os.WriteFile(refPath, []byte(tracedHEAD+"\n"), 0600))
+			}
+			refBefore, err := os.ReadFile(refPath)
+			scheduleTestOK(t, err)
+			repo := t.TempDir()
+			raw := strings.Replace(testLaunchPresetJSON, "/tmp/demo-repo", repo, 1)
+			scheduleTestOK(t, os.WriteFile(filepath.Join(d.presetsDir, "demo-preset.json"), []byte(raw), 0600))
+			rec, _ := st.Get("s")
+			rec.Spec.PresetSHA256 = d.presetSHA256(rec.Spec.Preset)
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeAutoMergeOnGreen
+			rec.Spec.AllowAutonomous, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, 0
+			_, err = st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, st.RecordDelivery("s", tracedHEAD, "awaiting_ci", 42, "https://example.test/pull/42", "", due))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			mintScheduleSession(a, due, due.Add(30*time.Second), successfulScheduleStart(reviewEpisode), false)
+			toolsLog := traceScheduleTools(t, tracedOpenPR, false)
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{}, nil
+			}
+			orig := d.store
+			defer func() { d.store = orig }()
+			d.store = nil
+			now := due.Add(45000 * time.Second)
+			d.approveNow = func() int64 { return now.Unix() }
+			d.runSchedulerTick(ctx, now)
+			rec, _ = st.Get("s")
+			runs := st.Runs("s")
+			if len(runs) != 1 || runs[0].Outcome != "failed" || runs[0].Reason != "the episode's state could not be read" || rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.AwaitingReviewEpisode != reviewEpisode || rec.Breaker.ConsecutiveFailures != 1 || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber != 42 || deliveries != 0 || *launched != 0 {
+				t.Fatalf("bound: record=%+v runs=%+v launches=%d deliveries=%d", rec, runs, *launched, deliveries)
+			}
+			d.store = orig
+			now = now.Add(time.Second)
+			d.runSchedulerTick(ctx, now)
+			if trace := readFakeGHLog(t, toolsLog); len(trace) != 0 || *launched != 0 || deliveries != 0 {
+				t.Fatalf("tick acted on held review: tools=%v launches=%d deliveries=%d", trace, *launched, deliveries)
+			}
+			body := []byte(`{"v":1,"action":"run-now","id":"s"}`)
+			ref := requireRefusal(t, "unread review", postSurfaceSchedules(a, body), 409, "AwaitingReview")
+			after, err := os.ReadFile(refPath)
+			scheduleTestOK(t, err)
+			if ref.Reason != "awaiting review of episode "+reviewEpisode || *launched != 0 || deliveries != 0 || len(readFakeGHLog(t, toolsLog)) != 0 || !bytes.Equal(refBefore, after) {
+				t.Fatalf("review bypassed: refusal=%+v launches=%d deliveries=%d tools=%v", ref, *launched, deliveries, readFakeGHLog(t, toolsLog))
+			}
+			putFinish(t, d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+			d.runSchedulerTick(ctx, now.Add(time.Second))
+			rec, _ = st.Get("s")
+			if *launched != 1 || rec.AwaitingReviewEpisode != "" || rec.ActiveEpisode == "" || rec.LastOutcome != "running" || deliveries != 0 {
+				t.Fatalf("review resolution: %+v launches=%d deliveries=%d", rec, *launched, deliveries)
+			}
+		})
+	}
 	t.Run("priority", func(t *testing.T) {
 		t.Setenv("HOME", t.TempDir())
 		a, due, launched, _ := blockedTickRig(t)

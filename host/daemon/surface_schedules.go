@@ -199,6 +199,8 @@ func (d *Daemon) execProfileLeftOut(project string) bool {
 // launch crashed before minting and must be reconciled as failed.
 const schedulerLaunchGraceSeconds int64 = 120
 
+const schedulerUnreadLimitSeconds int64 = approval.AllowanceMaxTTLSeconds + 30*60
+
 func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live, everMinted bool, last *store.EpisodeLaunch, operator bool, err error) {
 	if episodeID == "" || d.credentialsPath == "" {
 		return false, false, nil, false, errors.New("episode state unavailable")
@@ -542,6 +544,7 @@ func scheduleBlockErrorKey(err error) string {
 func (d *Daemon) forgetScheduleRefusals(id string) {
 	d.logScheduleRefusal(id, "not evaluated", "", "")
 	d.logScheduleRefusal(id, "record block failed", "", "")
+	d.logScheduleRefusal(id, "episode unread", "", "")
 }
 
 func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
@@ -584,7 +587,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
-		if id := strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
+		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
 			return rec.Spec.ID == id
 		}) {
 			delete(d.schedulerLogReasons, key)
@@ -598,17 +601,28 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		activeLive := false
 		if rec.ActiveEpisode != "" {
 			live, everMinted, last, operator, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
-			_ = err // M2a preserves the legacy read-error fallback until the unread hold lands.
-			if live {
+			if err != nil && rec.LastOutcome == schedule.OutcomeRunning {
+				if ctx.Err() != nil {
+					return
+				}
+				if nowUnix < rec.LastRunAtUnix+schedulerUnreadLimitSeconds {
+					d.logScheduleRefusal(rec.Spec.ID, "episode unread", fmt.Sprintf("ailang-worldd: scheduler %s episode %s unread; retrying", rec.Spec.ID, rec.ActiveEpisode), rec.ActiveEpisode)
+					continue
+				}
+			}
+			d.logScheduleRefusal(rec.Spec.ID, "episode unread", "", "")
+			if err == nil && live {
 				activeLive = true
-			} else if !operator && !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
+			} else if err == nil && !operator && !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
 				// Freshly launched subprocess may still be minting its session.
 				activeLive = true
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
 				finishedEpisode := rec.ActiveEpisode
 				id := rec.Spec.ID
 				outcome, reason := schedule.OutcomeFailed, "episode launch failed before session mint (check launch log)"
-				if everMinted || operator {
+				if err != nil {
+					reason = "the episode's state could not be read"
+				} else if everMinted || operator {
 					entry := store.EpisodeLaunch{}
 					if last != nil {
 						entry = *last
@@ -630,7 +644,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 						}
 					}
 				}
-				if everMinted && !operator && outcome == schedule.OutcomeFailed && effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen {
+				readableFailedAuto := err == nil && everMinted && !operator && outcome == schedule.OutcomeFailed && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen
+				if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && (err != nil || readableFailedAuto) {
 					if _, err := d.schedules.SetAwaitingReview(id, finishedEpisode, nowUTC); err != nil {
 						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler review %s failed: %v\n", id, err)
 						continue
@@ -647,6 +662,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					continue
 				}
 				if rec.LastOutcome != outcome || rec.ActiveEpisode != "" {
+					continue
+				}
+				if err != nil {
 					continue
 				}
 				if !operator {

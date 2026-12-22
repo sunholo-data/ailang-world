@@ -159,7 +159,7 @@ func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleR
 // deletes any stale local mission branch for `branch_mode: "continue"`, clears
 // awaiting_review_episode, and returns the updated record with cleared=true.
 func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
-	if rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
+	if rec.LastOutcome == schedule.OutcomeFailed || rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
 		return rec, false
 	}
 	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)

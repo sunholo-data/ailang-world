@@ -2861,4 +2861,5 @@ A host path that did not resolve is retried every minute for up to 24 hours afte
 If that probe fails, or the profile file was edited, restart serve to load it.
 Scheduled launches have a 120-second startup grace. At session expiry, success requires the last agent launch to have ended with exit code 0 and reason `exit`; an operator finish without a launch entry is also successful. Failed auto-merge deliveries require review and downgrade the PR to draft before pushing to an existing PR.
 
+If episode state is unreadable, scheduled reconciliation retries until 12 hours 30 minutes from the run start, then records failure and retains the worktree. Continue-mode schedules await operator review.
 For the same-origin surface, POST to `/surface/schedules` with `Content-Type: application/json` and `{"v":1,"action":"run-now","id":"<id>"}`. A 409 `OverlapActive` means a previous episode is live, `PreviousFinishing` means retry after the scheduler tick reconciles it, and `AwaitingReview` means resolve the review or explicitly resume as operator. The synchronous CLI `schedule run-now` accounts for its own launched wrapper.
