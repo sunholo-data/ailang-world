@@ -56,7 +56,9 @@ profile's `root`, the toolchain `path`, `env` and `read_roots` resolved on this 
 `go-vet` and `gofmt-l` from `go.mod`; `pytest-file` and `ruff-file` from `pyproject.toml` or
 `uv.lock`; `vitest-file` or `jest-file` from `package.json`. It prints why each command is there,
 then writes `<project>.proposed.json` in `~/.ailang-world-exec/profiles/` and prints its digest
-and an `mv`.
+and an `mv`. Go test and vet can run long with `Workspace.ExecLong`. Node links installed
+`node_modules` from the main checkout. Review the read roots and install in each worktree
+when dependencies are absent or the lock file changes.
 
 **You** review the file and run that `mv`. It renames the proposal to `<project>.json`, which
 activates it. `serve` loads it and probes it at startup. A profile that fails the probe is left

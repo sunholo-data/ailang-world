@@ -401,8 +401,11 @@ the repo's own files. It needs no daemon and no terminal, and it never activates
   command is proposed from them.
 - **Where it looks.** It reads the repo root first. A repo with no such file at its root is read
   one directory down, and that directory becomes the profile's `root` (for example `backend`).
-- **What each command looks like.** Each command has the argv, flags, positional and `max_args`
-  of the measured profile's command of the same name.
+- **What each command looks like.** Commands reuse the measured profiles' grammar.
+  Go test has a 20-minute long limit and Go vet a 10-minute limit with `Workspace.ExecLong`.
+  Installed `node_modules` is linked from the main checkout. Review the proposal's read roots
+  and ignore `node_modules` without a trailing slash. If dependencies are absent or linked,
+  run `npm ci` in each worktree. Install in each worktree when the lock file changes.
 - **Where the paths come from.** Every path comes from this machine: `go env` run in the root,
   the venv interpreter's link chain (or `uv python find`), and `node` on `PATH`.
 - **What it prints and writes.** It prints one line per command saying which file triggered it

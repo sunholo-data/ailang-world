@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -42,6 +43,7 @@ func writeFile(t *testing.T, path, body string) {
 func goFixture(t *testing.T, gofmt bool) (string, string) {
 	t.Helper()
 	base := t.TempDir()
+	t.Setenv("HOME", base)
 	repo, mod := filepath.Join(base, "repo"), filepath.Join(base, "gomod")
 	goroot := filepath.Join(mod, "golang.org", "toolchain@v0.0.1-go1.26.6.fixture")
 	writeFile(t, filepath.Join(repo, "go.mod"), "module example.com/fixture\n\ngo 1.26\n")
@@ -70,6 +72,7 @@ type pyFix struct {
 func pyFixture(t *testing.T) pyFix {
 	t.Helper()
 	base := t.TempDir()
+	t.Setenv("HOME", base)
 	uv := filepath.Join(base, "uv-python")
 	realDir := filepath.Join(uv, "cpython-3.12.13-test")
 	writeExe(t, filepath.Join(realDir, "bin", "python3.12"), "echo Python 3.12.13\n")
@@ -88,6 +91,7 @@ func pyFixture(t *testing.T) pyFix {
 	if err := os.Symlink(filepath.Join(alias, "bin", "python3.12"), venvPython); err != nil {
 		t.Fatal(err)
 	}
+	writeExe(t, filepath.Join(filepath.Dir(venvPython), "ruff"), "exit 0\n")
 	realPython, err := filepath.EvalSymlinks(venvPython)
 	if err != nil {
 		t.Fatal(err)
@@ -241,6 +245,7 @@ func TestProfileInitPackageJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
+			t.Setenv("HOME", base)
 			writeExe(t, filepath.Join(base, "bin", "node"), "echo v22.0.0\n")
 			t.Setenv("PATH", filepath.Join(base, "bin"))
 			repo := filepath.Join(base, "repo")
@@ -253,6 +258,9 @@ func TestProfileInitPackageJSON(t *testing.T) {
 			_, p := readParsed(t, filepath.Join(dir, "node-fixture.proposed.json"))
 			if got := commandNames(p); !reflect.DeepEqual(got, []string{tc.want}) {
 				t.Errorf("commands %v, want [%s]", got, tc.want)
+			}
+			if !reflect.DeepEqual(p.Commands[tc.want].Argv, initShapes[tc.want].cmd.Argv) || !strings.Contains(out, "node: run npm ci in each worktree before the episode.") {
+				t.Errorf("absent node_modules: %v, %s", p.Commands[tc.want].Argv, out)
 			}
 			if !strings.Contains(out, tc.want+"  ") || !strings.Contains(out, "package.json; the shape of") {
 				t.Errorf("stdout does not explain %s:\n%s", tc.want, out)
@@ -499,7 +507,7 @@ func TestProfileInitQuickstartLineMatchesTheCLI(t *testing.T) {
 func TestProfileInitHelp(t *testing.T) {
 	for _, argv := range [][]string{{"profile", "init", "--help"}, {"help", "profile", "init"}, {"profile", "--help"}} {
 		var out, errw bytes.Buffer
-		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") {
+		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", argv, code, out.String(), errw.String())
 		}
 	}
@@ -577,5 +585,85 @@ func TestProfileInitAilangAndLifecycle(t *testing.T) {
 	_, subParsed := readParsed(t, filepath.Join(profilesDir, "daneel.proposed.json"))
 	if subParsed.Root != "tools" {
 		t.Fatalf("subrepo root = %q, want tools", subParsed.Root)
+	}
+}
+
+func TestProfileInitNodeLink(t *testing.T) {
+	home := realpathOrSelf(t.TempDir())
+	t.Setenv("HOME", home)
+	bin := filepath.Join(home, "install", "bin")
+	t.Setenv("PATH", bin)
+	writeExe(t, filepath.Join(bin, "node"), "echo v22.0.0\n")
+	repo := filepath.Join(home, "O'Brien lab")
+	deps := filepath.Join(repo, "node_modules")
+	writeFile(t, filepath.Join(repo, "package.json"), `{"devDependencies":{"jest":"^29","vitest":"^3"}}`)
+	writeFile(t, filepath.Join(deps, "vitest", "vitest.mjs"), "fixture")
+	init := func(t *testing.T, root string) (initProposal, string) {
+		t.Helper()
+		p, notes, err := proposeProfile(context.Background(), root, "node-fixture")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := proposalBytes(p); err != nil {
+			t.Fatal(err)
+		}
+		return p, strings.Join(notes, "\n")
+	}
+	p, notes := init(t, repo)
+	prefix := "[ -e node_modules ] || ln -s '" + home + `/O'\''Brien lab/node_modules' node_modules; exec node `
+	for name, tail := range map[string]string{"vitest": "node_modules/vitest/vitest.mjs run", "jest": "node_modules/jest/bin/jest.js"} {
+		want := []string{"sh", "-c", prefix + tail + ` "$@"`, name}
+		if got := p.Commands[name+"-file"].Argv; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s argv %q, want %q", name, got, want)
+		}
+	}
+	if !reflect.DeepEqual(p.ReadRoots, []string{deps, filepath.Dir(bin)}) || !reflect.DeepEqual(p.Probe, []string{"node", "--version"}) || !strings.Contains(notes, "node: using main checkout dependencies.") {
+		t.Errorf("module roots/probe/notes: %v %v %s", p.ReadRoots, p.Probe, notes)
+	}
+	if info, err := os.Lstat(deps); err != nil || !info.IsDir() {
+		t.Fatalf("init changed dependency directory: %v", err)
+	}
+	plain := filepath.Join(home, "plain")
+	writeFile(t, filepath.Join(plain, "package.json"), `{"devDependencies":{"vitest":"^3","jest":"^29"}}`)
+	absent, _ := init(t, plain)
+	for _, name := range []string{"vitest-file", "jest-file"} {
+		if !reflect.DeepEqual(absent.Commands[name].Argv, initShapes[name].cmd.Argv) || absent.Commands[name].Argv[0] != "node" {
+			t.Errorf("mutated direct shape: %v", absent.Commands[name])
+		}
+	}
+	if err := os.Symlink(deps, filepath.Join(plain, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	linked, notes := init(t, plain)
+	if linked.Commands["vitest-file"].Argv[0] != "node" || !reflect.DeepEqual(linked.ReadRoots, []string{filepath.Dir(bin)}) || !strings.Contains(notes, "node: node_modules is a link. Run npm ci in each worktree before the episode.") {
+		t.Errorf("linked dependencies: %v %v %s", linked.Commands, linked.ReadRoots, notes)
+	}
+	if err := argv0InToolchain(initDetected{kind: initKindNode, commands: []string{"vitest-file"}}, initResolved{}); err == nil {
+		t.Error("empty Node toolchain accepted")
+	}
+	t.Run("ignore", func(t *testing.T) {
+		safe := filepath.Join(home, "safe")
+		writeFile(t, filepath.Join(safe, "package.json"), `{"devDependencies":{"vitest":"^3"}}`)
+		writeFile(t, filepath.Join(safe, "node_modules", "fixture"), "")
+		for _, pattern := range []string{"node_modules/", "node_modules", "!node_modules/", ""} {
+			writeExe(t, filepath.Join(bin, "git"), "test \"$*\" = '--no-lazy-fetch -c core.fsmonitor=false -C "+safe+" check-ignore -v -- node_modules' || exit 99\n"+
+				"printf 'ignore:1:"+pattern+"\\tnode_modules\\n'\n"+map[bool]string{true: "exit 1", false: "exit 0"}[pattern == ""])
+			written, notes := init(t, safe)
+			if strings.Contains(notes, "ignore node_modules without the trailing slash") != (pattern == "node_modules/") {
+				t.Errorf("pattern %q notes %s", pattern, notes)
+			}
+			cmd := written.Commands["vitest-file"]
+			if len(cmd.Argv) != 4 || !strings.HasSuffix(cmd.Argv[2], `exec node node_modules/vitest/vitest.mjs run "$@"`) {
+				t.Fatalf("safe argv %v", cmd.Argv)
+			}
+			cmd.Argv[2] = strings.Replace(cmd.Argv[2], safe, "/abs", 1)
+			if diff := shapeDiff(cmd, loadMeasured(t, "twilightgame.commands.json").Commands["test-file"]); diff != "" {
+				t.Error(diff)
+			}
+		}
+	})
+	t.Setenv("PATH", t.TempDir())
+	if _, _, err := proposeProfile(context.Background(), repo, "node-fixture"); err == nil || !strings.Contains(err.Error(), "no node on PATH") {
+		t.Errorf("missing node: %v", err)
 	}
 }

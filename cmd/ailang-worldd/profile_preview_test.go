@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -168,6 +169,12 @@ func TestProfilePreview(t *testing.T) {
 	want, err := os.ReadFile(filepath.Join(initDir, "go-fixture.proposed.json"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	var preview initProposal
+	if err := json.Unmarshal(want, &preview); err != nil || preview.Commands["go-test"].LongTimeoutMS != 1200000 ||
+		preview.Commands["go-vet"].LongTimeoutMS != 600000 || preview.Commands["gofmt-l"].LongTimeoutMS != 0 ||
+		strings.Count(string(want), `"long_timeout_ms"`) != 2 {
+		t.Fatalf("init long limits: %v, %s", err, want)
 	}
 	if n := f.invocations(t); n != 1 {
 		t.Fatalf("control: init ran the fake go %d times, want 1 (the counter is the non-execution instrument)", n)

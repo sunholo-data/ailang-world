@@ -1,0 +1,7 @@
+{
+ "source": "Reconstructed V2 link with init grammar.",
+ "commands": {"test-file": {
+  "argv": ["sh", "-c", "[ -e node_modules ] || ln -s /abs/node_modules node_modules; exec node node_modules/vitest/vitest.mjs run \"$@\"", "vitest"],
+  "positional": "testfile", "suffixes": [".test.ts", ".test.tsx"], "max_args": 4
+ }}
+}

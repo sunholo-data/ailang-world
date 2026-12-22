@@ -41,6 +41,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 const profileHelp = `usage: ailang-worldd profile <init|preview|list|activate> [flags]
@@ -65,8 +66,9 @@ and that directory becomes the profile's root):
                              devDependencies name (neither: skipped)
   ailang.toml                ailang-check, ailang-test
   Makefile                   its targets are listed; no command is proposed
-Each command has the shape (argv, flags, positional, max_args) of the measured
-profile's command of the same name. Every path comes from this machine, never a
+Commands reuse the measured profiles' flags, positional grammar and max_args.
+Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.
+Every path comes from this machine, never a
 guess: go env GOROOT GOMODCACHE GOVERSION run in the root, the venv's python
 (<root>/.venv/bin/python, else uv python find) and its link chain, node on PATH,
 and ailang on PATH. A toolchain that does not resolve is skipped, and the reason
@@ -126,11 +128,12 @@ func (f *initFlag) UnmarshalJSON(b []byte) error {
 
 // initCommand is one commands entry of a proposal.
 type initCommand struct {
-	Argv       []string            `json:"argv"`
-	Flags      map[string]initFlag `json:"flags,omitempty"`
-	Positional string              `json:"positional,omitempty"`
-	Suffixes   []string            `json:"suffixes,omitempty"`
-	MaxArgs    int                 `json:"max_args,omitempty"`
+	Argv          []string            `json:"argv"`
+	Flags         map[string]initFlag `json:"flags,omitempty"`
+	Positional    string              `json:"positional,omitempty"`
+	Suffixes      []string            `json:"suffixes,omitempty"`
+	MaxArgs       int                 `json:"max_args,omitempty"`
+	LongTimeoutMS int                 `json:"long_timeout_ms,omitempty"`
 }
 
 type initShape struct {
@@ -144,8 +147,8 @@ type initShape struct {
 var initShapes = map[string]initShape{
 	"go-test": {initCommand{Argv: []string{"go", "test", "-count=1"},
 		Flags:      map[string]initFlag{"-run": {Class: broker.ExecClassRegex}, "-v": {Class: broker.ExecClassBool}, "-short": {Class: broker.ExecClassBool}},
-		Positional: broker.ExecPositionalPkgPattern, MaxArgs: 8}, "ailang-world.json's go-test"},
-	"go-vet": {initCommand{Argv: []string{"go", "vet"}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 4},
+		Positional: broker.ExecPositionalPkgPattern, MaxArgs: 8, LongTimeoutMS: 1200000}, "ailang-world.json's go-test"},
+	"go-vet": {initCommand{Argv: []string{"go", "vet"}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 4, LongTimeoutMS: 600000},
 		"ailang-world.json's go-vet"},
 	"gofmt-l": {initCommand{Argv: []string{"gofmt", "-l"}, Positional: broker.ExecPositionalRelpath, MaxArgs: 8},
 		"ailang-world.json's gofmt-l"},
@@ -213,6 +216,8 @@ type initResolved struct {
 	caches    map[string]initCache
 	probe     []string
 	note      string // where the paths came from
+	deps      string
+	notes     []string
 }
 
 // profileInitBudget bounds profile init's toolchain probes as a whole: at
@@ -419,7 +424,7 @@ func proposeProfile(ctx context.Context, repoAbs, project string) (initProposal,
 		case initKindPython:
 			return resolveInitPython(ctx, repoAbs, rootAbs)
 		case initKindNode:
-			return resolveInitNode(home)
+			return resolveInitNode(ctx, home, rootAbs)
 		}
 		return resolveInitAilang(home)
 	})
@@ -443,6 +448,9 @@ func assembleProposal(project, root string, found []initDetected, notes []string
 		}
 		for _, name := range d.commands {
 			s := initShapes[name]
+			if d.kind == initKindNode && r.deps != "" {
+				s.cmd.Argv = []string{"sh", "-c", "[ -e node_modules ] || ln -s " + shellQuote(r.deps) + ` node_modules; exec ` + strings.Join(s.cmd.Argv, " ") + ` "$@"`, strings.TrimSuffix(name, "-file")}
+			}
 			p.Commands[name] = s.cmd
 			lines = append(lines, fmt.Sprintf("%-12s %s; the shape of %s", name, strings.Join(d.markers, " + "), s.mirrors))
 		}
@@ -459,6 +467,7 @@ func assembleProposal(project, root string, found []initDetected, notes []string
 			notes = append(notes, fmt.Sprintf("probe %s: the %s toolchain's", strings.Join(r.probe, " "), d.kind))
 		}
 		notes = append(notes, r.note)
+		notes = append(notes, r.notes...)
 	}
 	notes = append(notes, skipped...)
 	if len(p.Commands) == 0 {
@@ -723,7 +732,7 @@ func interpreterRoots(start, repoAbs string) ([]string, string, error) {
 
 // resolveInitNode puts node's directory on the path; a node under the
 // operator's HOME (nvm) also needs its install directory as a read root.
-func resolveInitNode(home string) (initResolved, error) {
+func resolveInitNode(ctx context.Context, home, rootAbs string) (initResolved, error) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		return initResolved{}, fmt.Errorf("no node on PATH: %v", err)
@@ -738,6 +747,25 @@ func resolveInitNode(home string) (initResolved, error) {
 		dir := filepath.Dir(filepath.Dir(real))
 		r.readRoots = []string{dir}
 		r.note += fmt.Sprintf(" resolves under HOME to %s, so %s is a read root", real, dir)
+	}
+	deps := filepath.Join(rootAbs, "node_modules")
+	if info, err := os.Stat(deps); err != nil || !info.IsDir() {
+		r.notes = append(r.notes, "node: run npm ci in each worktree before the episode.")
+	} else if realpathOrSelf(deps) != filepath.Join(realpathOrSelf(rootAbs), "node_modules") {
+		r.notes = append(r.notes, "node: node_modules is a link. Run npm ci in each worktree before the episode.")
+	} else {
+		r.deps = deps
+		r.readRoots = append(r.readRoots, deps)
+		r.notes = append(r.notes, "node: using main checkout dependencies. Install in each worktree when the lock file changes.")
+		out, err := worktree.Output(ctx, "git", []string{"--no-lazy-fetch", "-c", "core.fsmonitor=false", "-C", rootAbs, "check-ignore", "-v", "--", "node_modules"})
+		if err == nil {
+			_, line, _ := strings.Cut(out, ":")
+			_, pattern, _ := strings.Cut(line, ":")
+			pattern, _, _ = strings.Cut(pattern, "\t")
+			if !strings.HasPrefix(pattern, "!") && strings.HasSuffix(pattern, "/") {
+				r.notes = append(r.notes, "node: ignore node_modules without the trailing slash to keep the link out of commits.")
+			}
+		}
 	}
 	return r, nil
 }
