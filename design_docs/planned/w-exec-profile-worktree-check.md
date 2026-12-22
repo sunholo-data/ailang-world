@@ -59,11 +59,13 @@ The scanner is a small quote-aware splitter, not a shell. It never runs anything
 - `ln -s TARGET NAME` marks NAME, and everything below it, as linked by the command. TARGET is itself judged as an absolute path. This is the hand-edited live shape.
 - A script with an unclosed quote is not judged, and the report says so.
 
-Facts for a relative word come from git and the disk, not from a list of directory names. The first is `git --no-lazy-fetch -C <repo> ls-tree -z --name-only refs/heads/<base> -- <paths>` through `worktree.Output`, one call for each (repo, base). An absent path prints nothing with exit 0. A missing base exits 128 and makes the facts unknown, so there is no finding (V12). The second is `os.Lstat` in the preset's checkout.
+Facts for a relative word come from git and the disk, not from a list of directory names. The first is `git --no-lazy-fetch -C <repo> ls-tree -t -z --name-only refs/heads/<base> -- <paths>` through `worktree.Output`, one call for each (repo, base). An absent path prints nothing with exit 0. A missing base exits 128 and makes the facts unknown, so there is no finding (V12). The second is `os.Lstat` in the preset's checkout.
 
 **What a repo's own git config could run.** Measured with a hostile config: fsmonitor, hooks, an alias named `ls-tree`, pager, external diff, textconv, filter and credential helper. `ls-tree` ran none of them. `git status` ran the fsmonitor program in the same repo (V12). There is one exception: in a partial clone with a missing tree, plain `ls-tree` starts the configured remote helper to fetch it. `--no-lazy-fetch` stops that. Git then exits 1 and the facts are unknown. A git too old for the flag also gives unknown facts.
 
 **False positives.** A setup that creates the path in each worktree itself while the main checkout also has it. An argument that is an output path left over in the checkout. Both are why the mark is a warning.
+
+Two more from the plan judge: a path that passes through a tracked symlinked directory, and a path whose letter case differs from the tracked name on macOS. A script with a comment or a here-document is not judged at all.
 
 **False negatives, all deliberate.** (1) A path absent from the tree and from the checkout. This keeps `ple` silent, but it also misses `.venv-adk212` and `.venv-adk1391` in platform-source. That profile is still flagged for `.venv` (V13). (2) A path built from a variable, or used inside a script the command runs. (3) A profile that no preset names: there is no repo to compare with. The report lists it as "not checked". Today those are `sunholo-cli` and `ailang-compiler` (V13). (4) The local base branch can lag the remote. An episode may start from the fetched remote base (V14). (5) An absolute path that exists nowhere but is covered by `read_roots`. This has happened: cphu-aipla-app's `ruff-file` ended in exit 126 five times, because `backend/.venv/bin/ruff` is absent from the main checkout (V27). This sprint does not judge it.
 
@@ -220,6 +222,8 @@ Round 2, on r2: astra, glm-5.4 and kimi-k3.1 BLOCKED. gemini was unreachable. No
 - **gpt-6.3-astra**: the profile-root exception for editable installs is unsafe. Fix: exception removed, install note printed, AC11 fixture. Reading: with the root in a `.pth`, a package only in main was imported from main (V17).
 - **glm-5.4**: init could propose a venv whose interpreter hops its own rule flags. Fix: every hop covered, or the relative shape with a reason. AC10. Reading: `interpreterRoots` already covers hops outside the repo, but gives no root for a hop inside it (V27). It also asked what checks `node` behind `sh`. §3.4 now answers from the code.
 - **kimi-k3.1**: `argv[0]` was never judged as a path. Fix: first scanner bullet replaced, AC19 and AC20. Reading: the loader accepts an absolute one and refuses a relative one (V28).
+
+Plan judge round 1 (sonnet, FAIL 68): the batched `ls-tree` without `-t` drops a tracked directory when a path below it is in the same call, which is a false finding. Measured again by the controller on git 2.54.0; `-t` fixes it. The other rulings are CA1 to CA9 in the sprint plan. The page also shows the path of a finding, with HOME as `~`.
 
 ## 10. Verification Log
 

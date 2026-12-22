@@ -1282,7 +1282,7 @@
       "instructions": [
         "Prepare AC5–7,13,19. Land AC15,18. E/facts.go `type Inputs struct { PresetsDir, Home, StateDir, WorkspaceRoot string }` and `type fact struct { command,preset,path string; known,absolute,underHome,covered,inBaseTree,inCheckout,linked bool }`. Use `absoluteFact(path string, roots []string, in Inputs) fact`, `within(path,root string) bool` and `fillTree(ctx context.Context, repo,base string, rows []*fact) error`. Only local facts. No profile commands, probe, clone, fetch, status, shell evaluation, registry or writes.",
         "Compare equal or separator-bounded descendants, fold case on Darwin, ignore empty roots (B/exec_startup.go:813–830). Expand nonempty roots, HOME and both World dirs to literal plus successful realpath. Reuse PathHops for absolute paths including intermediate symlink components and final resolution, follow relative targets from parent with remaining suffix, cap at 40. Compare whole candidate after each substitution, never require / or ancestor directories to be covered. State/workspace at any hop wins → unknown, including via links. Cycles, I/O errors except missing, unresolved HOME → unknown. For ENOENT still judge lexical candidate. Record first uncovered HOME hop as path if any. underHome = any HOME hop, covered = all HOME hops covered, never combine HOME at one hop with an uncovered non-HOME hop. Ignore deny_read (B/exec_settings.go:118–130, handlers_exec.go:218–228). Do not require covered tools to exist.",
-        "fillTree gets all relative rows for one repo/base, initially unknown. Deduplicate and sort literal paths. Empty → no git. Keep a pre-cancelled call unknown even if paths were seen earlier. Run once via `worktree.Output(ctx,\"git\",append([]string{\"--no-lazy-fetch\",\"--literal-pathspecs\",\"-C\",repo,\"ls-tree\",\"-z\",\"--name-only\",\"refs/heads/\"+base,\"--\"},paths...))`. No flagless fallback. Split exact NUL records, no trimming. For each relative row require successful Git plus Lstat(filepath.Join(repo,path)) success or IsNotExist, set known, exact tree membership and checkout presence. Return wrapped cancellation/deadline errors including the shorter git timeout, otherwise nil including ordinary Git failures with unknown facts. Linked rows may skip both reads with known=true,linked=true. Keep entries stable until filled.",
+        "fillTree gets all relative rows for one repo/base, initially unknown. Deduplicate and sort literal paths. Empty → no git. Keep a pre-cancelled call unknown even if paths were seen earlier. Run once via `worktree.Output(ctx,\"git\",append([]string{\"--no-lazy-fetch\",\"--literal-pathspecs\",\"-C\",repo,\"ls-tree\",\"-t\",\"-z\",\"--name-only\",\"refs/heads/\"+base,\"--\"},paths...))`. No flagless fallback. Split exact NUL records, no trimming. For each relative row require successful Git plus Lstat(filepath.Join(repo,path)) success or IsNotExist, set known, exact tree membership and checkout presence. Return wrapped cancellation/deadline errors including the shorter git timeout, otherwise nil including ordinary Git failures with unknown facts. Linked rows may skip both reads with known=true,linked=true. Keep entries stable until filled.",
         "Use synchronous calls only. Check ctx.Err before/after Git, on each loop and before publishing. Reserve drain time by passing worktree.WithCommandTimeout(ctx,remaining*9/10) when deadline present, abandon if ≤10 ms left. Propagate sub-deadline expiry as budget spent. Shorter parent always wins, keep cancellation and drain joined through Run. E/facts_test.go add `gitRepo(t *testing.T) string` plus `gitOut(t *testing.T,repo string,args ...string) string` using worktree.Output(t.Context(),...) with local identity, disabled signing/hooks and disposable HOME. Initialize main with tracked scripts/run and .gitignore ignoring .venv, write ignored .venv/bin/python. Run with Git accepting --no-lazy-fetch, fail clearly on unsupported test host. TestFactsTree asserts tracked, ignored, absent and invalid ref. TestFactsCancelled runs fake PATH git writing $$ then exec /bin/sleep 10, with short deadline. Use a 1 s parent, measure wall time without racing a return. Assert pid file present, return under 3 s, signal 0 ESRCH immediately, no known fact, pre-cancelled control creates no marker.",
         "TestFactsNoLazyFetch in that disposable loose-object repo sets extensions.partialClone=origin, remote.origin.promisor=true and remote.origin.url=probe::local. Install git-remote-probe on temporary PATH, write sentinel then exit 1. Remove only loose subtree object for scripts (rev-parse HEAD:scripts, split hash 2/rest). Control identical flagless ls-tree scripts/run must fail AND touch sentinel. Clear it, require fillTree unknown and no invocation. Use local helper only, enable probe transport locally. AC15 run existing TestRenderExecSettingsGolden for both OS byte goldens (B/exec_settings_test.go:170–192), never update them."
       ]
@@ -2298,5 +2298,19 @@
   ],
   "planned_changed_lines": 1733,
   "cap_changed_lines": 2250,
-  "controller_rulings": {}
+  "controller_rulings": {
+    "after": "plan judge round 1, FAIL 68",
+    "text": "Controller amendments CA1 to CA9 in the sprint plan win over this file.",
+    "amendments": [
+      "CA1",
+      "CA2",
+      "CA3",
+      "CA4",
+      "CA5",
+      "CA6",
+      "CA7",
+      "CA8",
+      "CA9"
+    ]
+  }
 }
