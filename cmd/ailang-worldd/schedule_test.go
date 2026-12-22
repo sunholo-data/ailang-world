@@ -183,7 +183,17 @@ func TestScheduleCLIBlocked(t *testing.T) {
 			t.Fatalf("list text rc=%d: %s", rc, out.String())
 		}
 	}
-	if !strings.Contains(scheduleHelp, "blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance)") {
+	if !strings.Contains(scheduleHelp, "blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile)") {
 		t.Fatal("missing blocked help")
 	}
+	for _, sentence := range []string{
+		"exec_profile means the preset names an exec profile left out at startup that is still being retried.",
+		"A host path that did not resolve is retried every minute for up to 24 hours after startup; once it resolves the profile is probed once.",
+		"If that probe fails, or the profile file was edited, restart serve to load it.",
+	} {
+		if !strings.Contains(scheduleHelp, sentence) {
+			t.Fatalf("missing help: %s", sentence)
+		}
+	}
+
 }

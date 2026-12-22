@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -104,8 +105,9 @@ type ExecProfileCommand struct {
 
 // ExecProfileError is a profile load refusal naming the field.
 type ExecProfileError struct {
-	Field string
-	Why   string
+	Field        string
+	Why          string
+	EnvDependent bool
 }
 
 func (e *ExecProfileError) Error() string { return fmt.Sprintf("exec profile: %s: %s", e.Field, e.Why) }
@@ -312,12 +314,23 @@ func parseExecProfile(data []byte, maxLongMS int) (*ExecProfile, error) {
 	if len(commands) == 0 {
 		return nil, profileErr("commands", "is empty")
 	}
-	for id, raw := range commands {
-		c, err := parseExecCommand(id, raw, p.Path, maxLongMS)
+	var firstRepairable error
+	for _, id := range sortedKeys(commands) {
+		c, err := parseExecCommand(id, commands[id], p.Path, maxLongMS)
 		if err != nil {
-			return nil, err
+			var pe *ExecProfileError
+			if !errors.As(err, &pe) || !pe.EnvDependent {
+				return nil, err
+			}
+			if firstRepairable == nil {
+				firstRepairable = err
+			}
+			continue
 		}
 		p.Commands[id] = c
+	}
+	if firstRepairable != nil {
+		return nil, firstRepairable
 	}
 	if err := parseExecProbe(top["probe"], p); err != nil {
 		return nil, err
@@ -347,7 +360,7 @@ func parseExecProbe(raw json.RawMessage, p *ExecProfile) error {
 	}
 	argv0, sum, err := resolveArgv0(argv[0], p.Path)
 	if err != nil {
-		return profileErr("probe", "%v", err)
+		return profilePathErr("probe", err)
 	}
 	p.Probe = ExecProfileCommand{ExecCommand: ExecCommand{Argv: argv}, Argv0: argv0, Argv0SHA256: sum}
 	return nil
@@ -456,7 +469,7 @@ func parseExecCommand(id string, raw json.RawMessage, path []string, maxLongMS i
 	}
 	c.Argv0, c.Argv0SHA256, err = resolveArgv0(c.Argv[0], path)
 	if err != nil {
-		return c, profileErr(field+".argv", "%v", err)
+		return c, profilePathErr(field+".argv", err)
 	}
 	return c, nil
 }
@@ -544,6 +557,15 @@ func EmitExecArgs(c ExecCommand, normalized []string) []string {
 	return out
 }
 
+type argvPathError struct{ error }
+
+func (e *argvPathError) Unwrap() error { return e.error }
+
+func profilePathErr(field string, err error) error {
+	var pathErr *argvPathError
+	return &ExecProfileError{Field: field, Why: err.Error(), EnvDependent: errors.As(err, &pathErr)}
+}
+
 // resolveArgv0 resolves argv[0] once: an absolute path as given, a bare name
 // on the profile path, to a regular executable file, plus its sha256. The
 // trampoline's `env -i K=V…` would read a path holding '=' as an assignment.
@@ -559,9 +581,11 @@ func resolveArgv0(name string, path []string) (string, string, error) {
 			candidates = append(candidates, filepath.Join(d, name))
 		}
 	}
+	repairable := false
 	for _, c := range candidates {
 		info, err := os.Stat(c)
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			repairable = repairable || (!strings.Contains(c, "=") && repairablePathCause(err))
 			continue
 		}
 		if strings.Contains(c, "=") {
@@ -569,11 +593,18 @@ func resolveArgv0(name string, path []string) (string, string, error) {
 		}
 		sum, err := sha256File(c)
 		if err != nil {
+			if repairablePathCause(err) {
+				err = &argvPathError{err}
+			}
 			return "", "", err
 		}
 		return c, sum, nil
 	}
-	return "", "", fmt.Errorf("argv[0] %q does not resolve on path %v to an executable", name, path)
+	err := fmt.Errorf("argv[0] %q does not resolve on path %v to an executable", name, path)
+	if repairable {
+		return "", "", &argvPathError{err}
+	}
+	return "", "", err
 }
 
 func sha256File(path string) (string, error) {

@@ -429,11 +429,71 @@ func TestExecToolRegisterProfileResolves(t *testing.T) {
 	delete(m.state.profiles, "proj")
 	delete(m.state.cfg.Profiles, "proj")
 	m.state.mu.Unlock()
-	if err := m.state.RegisterProfile(orig); err != nil {
-		t.Fatalf("RegisterProfile: %v", err)
+	finish, err := m.state.PrepareProfile(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	premature := m.state.profiles["proj"] != nil
+	finish(false)
+	if premature {
+		t.Fatal("profile published before finish")
+	}
+	finish, err = m.state.PrepareProfile(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	premature = m.state.profiles["proj"] != nil
+	finish(true)
+	if premature {
+		t.Fatal("profile published before commit")
 	}
 	sb, prof, why, err := m.state.resolve(boundedTestContext(t), "proj", t.TempDir())
 	if err != nil || why != "" || sb == nil || prof == nil || prof.Project != "proj" {
+		t.Fatal("prepared profile did not resolve")
+	}
+	m.state.mu.Lock()
+	delete(m.state.profiles, "proj")
+	delete(m.state.cfg.Profiles, "proj")
+	m.state.mu.Unlock()
+
+	if err := m.state.RegisterProfile(orig); err != nil {
+		t.Fatalf("RegisterProfile: %v", err)
+	}
+	sb, prof, why, err = m.state.resolve(boundedTestContext(t), "proj", t.TempDir())
+	if err != nil || why != "" || sb == nil || prof == nil || prof.Project != "proj" {
 		t.Fatalf("resolve after RegisterProfile: sb=%v prof=%v why=%q err=%v", sb, prof, why, err)
+	}
+}
+
+func TestExecToolRegisterProfileDuringRecheck(t *testing.T) {
+	m := newMovingExec(t, execFixtureOpts{})
+	t.Cleanup(m.state.Close)
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	m.state.cfg.Probe = func(context.Context, ExecProbeConfig, []*ExecProfile) ([]error, error) {
+		close(entered)
+		<-release
+		return []error{nil}, nil
+	}
+	repointTool(t, m.link, m.b)
+	ctx := boundedTestContext(t)
+	var why string
+	var err error
+	go func() { defer close(done); _, _, why, err = m.state.resolve(ctx, "proj", m.f.worktree) }()
+	defer func() { unblock(); waitExecSignal(t, done) }()
+	waitExecSignal(t, entered)
+	other := *m.f.profile
+	other.Project = "other"
+	if err := m.state.RegisterProfile(&other); err != nil {
+		t.Fatal(err)
+	}
+	unblock()
+	waitExecSignal(t, done)
+	m.state.mu.RLock()
+	original, added := m.state.profiles["proj"], m.state.profiles["other"]
+	m.state.mu.RUnlock()
+	if err != nil || !strings.Contains(why, "interrupted; retry") || original == nil || added == nil {
+		t.Fatalf("stale re-check: why=%q err=%v original=%v added=%v", why, err, original != nil, added != nil)
 	}
 }
