@@ -1,6 +1,6 @@
 module sketches/messagesauthority
 
-import std/string (length as strLength, startsWith, contains)
+import std/string (length as strLength, startsWith, endsWith, contains, chars, charCode)
 
 -- Row 273 Phase 3 under D-WORLD-142 = A: read named inboxes, draft outbound,
 -- no confined write to the shared ailang messages store.
@@ -94,6 +94,39 @@ export func listLimit(n: int) -> int ! {}
 ensures { result >= 1 && result <= 50 && (n < 1 || n > 50 || result == n) && (n >= 1 || result == 20) }
 tests [(0, 20), (1, 1), (50, 50), (51, 50), (-3, 20)]
 { if n < 1 then 20 else if n > 50 then 50 else n }
+
+func projectTail(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest => {
+      let n = charCode(c);
+      ((n >= 97 && n <= 122) || (n >= 48 && n <= 57) || n == 45) && projectTail(rest)
+    }
+  }
+}
+
+-- The messages store a connector names (D-WORLD-148 = A): local with no project, or gcp with a
+-- Google Cloud project id (6..30 of a-z, 0-9 and inner hyphens, first a letter).
+-- The recursion is proved to depth 3, so the contract claims only what that reaches: the local arm and
+-- the length floor. The rows carry the backend names, the ceiling and the alphabet.
+export func messagesStoreOk(backend: string, project: string) -> bool ! {}
+ensures { (backend != "local" || result == (project == "")) && (backend == "local" || not result || strLength(project) >= 6) }
+tests [(("local", ""), true), (("local", "world-messages"), false), (("gcp", ""), false), (("gcp", "world-messages"), true),
+  (("", ""), false), (("hybrid", "world-messages"), false), (("GCP", "world-messages"), false), (("local ", ""), false),
+  (("gcp", "abcde"), false), (("gcp", "abcdef"), true), (("gcp", "abcdefghijklmnopqrstuvwxyz0123"), true),
+  (("gcp", "abcdefghijklmnopqrstuvwxyz01234"), false), (("gcp", "1world-messages"), false), (("gcp", "-world-messages"), false),
+  (("gcp", "world-messages-"), false), (("gcp", "World-messages"), false), (("gcp", "world-Messages"), false),
+  (("gcp", "world_messages"), false), (("gcp", "world.messages"), false), (("gcp", "world messages"), false),
+  (("gcp", "world:messages"), false), (("gcp", "world/messages"), false), (("gcp", "wörld-messages"), false),
+  (("gcp", "world{messages"), false), (("gcp", "world`messages"), false)]
+{
+  if backend == "local" then project == ""
+  else backend == "gcp" && strLength(project) >= 6 && strLength(project) <= 30 && not endsWith(project, "-")
+    && match chars(project) {
+      [] => false,
+      c :: rest => charCode(c) >= 97 && charCode(c) <= 122 && projectTail(rest)
+    }
+}
 
 export func messagesRefusal(classOk: bool, argsOk: bool, inboxOk: bool, granted: bool, budgetLeft: int, sizeOk: bool) -> int ! {}
 ensures { result >= 0 && result <= 6 && (result == 0) == (classOk && argsOk && inboxOk && granted && budgetLeft > 0 && sizeOk) }

@@ -68,6 +68,16 @@ func ListLimit(n int) int {
 	return min(n, 50)
 }
 
+func MessagesStoreOk(backend, project string) bool {
+	if backend == "local" {
+		return project == ""
+	}
+	if backend != "gcp" || len(project) < 6 || len(project) > 30 || project[0] < 'a' || project[0] > 'z' {
+		return false
+	}
+	return strings.Trim(project, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" && !strings.HasSuffix(project, "-")
+}
+
 // MessagesRefusal returns the code of the first failing fact, or zero to allow.
 func MessagesRefusal(classOK, argsOK, inboxOK, granted bool, budgetLeft int, sizeOK bool) int {
 	switch {

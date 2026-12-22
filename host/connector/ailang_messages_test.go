@@ -28,6 +28,7 @@ func messagesTestConfig(t *testing.T) *Config {
 		"name": "ailang-messages",
 		"transport": "ailang-messages",
 		"timeout_ms": 10000,
+		"messages_store": {"backend": "local"},
 		"tools": {
 			"list_messages": {"mode": "read"},
 			"read_message": {"mode": "read"},
@@ -766,7 +767,7 @@ func TestMessagesRunnerBindsProbeLimits(t *testing.T) {
 			calls++
 			deadline, ok := ctx.Deadline()
 			left := time.Until(deadline)
-			if got != bin || !filepath.IsAbs(got) || dir != "" || !reflect.DeepEqual(env, buildConnectorEnv(nil)) ||
+			if got != bin || !filepath.IsAbs(got) || dir != "" || !reflect.DeepEqual(env, append(buildConnectorEnv(nil), "AILANG_STORAGE_MESSAGING=local")) ||
 				outCap != 4<<20 || errCap != 4<<10 || !ok || left <= 0 || left > time.Duration(cfg.TimeoutMS)*time.Millisecond ||
 				!reflect.DeepEqual(argv, []string{"messages", "inboxes", "--json"}) {
 				t.Fatalf("probe binary=%q dir=%q argv=%v caps=%d/%d deadline=%v", got, dir, argv, outCap, errCap, deadline)
@@ -774,7 +775,7 @@ func TestMessagesRunnerBindsProbeLimits(t *testing.T) {
 			return []byte("[]"), []byte("private probe diagnostic"), context.DeadlineExceeded
 		}
 		gw.SetMessagesRunner(func(ctx context.Context, got string, args []string) (string, error) {
-			out, err := runMessagesProbe(ctx, got, args, probe)
+			out, err := runMessagesProbe(ctx, got, cfg.MessagesStore, args, probe)
 			if out != "" || err == nil || err.Error() != "ailang-messages store unavailable" {
 				t.Errorf("runner output=%q error=%v, want sanitized refusal", out, err)
 			}
@@ -799,7 +800,7 @@ func TestMessagesRunnerOutputCapRefuses(t *testing.T) {
 			calls := 0
 			gw.SetMessagesRunner(func(ctx context.Context, bin string, args []string) (string, error) {
 				calls++
-				return runMessagesProbe(ctx, bin, args, func(context.Context, string, string, []string, int, int, ...string) ([]byte, []byte, error) {
+				return runMessagesProbe(ctx, bin, cfg.MessagesStore, args, func(context.Context, string, string, []string, int, int, ...string) ([]byte, []byte, error) {
 					return []byte("[]" + strings.Repeat(" ", size-2)), []byte("private cap diagnostic"), probeErr
 				})
 			})

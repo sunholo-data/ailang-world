@@ -13,7 +13,7 @@ import (
 
 func TestMessagesLawDrift(t *testing.T) {
 	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "messagesauthority.ail"), "sketches/messagesauthority")
-	const wantRows = 88
+	const wantRows = 113
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"toolClass": func(t testing.TB, a []any) any { return int64(ToolClass(sketchtest.Str(t, a, 0))) },
 		"modeAdmitted": func(t testing.TB, a []any) any {
@@ -34,6 +34,9 @@ func TestMessagesLawDrift(t *testing.T) {
 		},
 		"readArgAllowed": func(t testing.TB, a []any) any { return ReadArgAllowed(sketchtest.Str(t, a, 0)) },
 		"listLimit":      func(t testing.TB, a []any) any { return int64(ListLimit(int(sketchtest.Int(t, a, 0)))) },
+		"messagesStoreOk": func(t testing.TB, a []any) any {
+			return MessagesStoreOk(sketchtest.Str(t, a, 0), sketchtest.Str(t, a, 1))
+		},
 		"messagesRefusal": func(t testing.TB, a []any) any {
 			return int64(MessagesRefusal(sketchtest.Bool(t, a, 0), sketchtest.Bool(t, a, 1),
 				sketchtest.Bool(t, a, 2), sketchtest.Bool(t, a, 3), int(sketchtest.Int(t, a, 4)), sketchtest.Bool(t, a, 5)))
@@ -57,7 +60,7 @@ func TestMessagesLawExportsMatchBinding(t *testing.T) {
 	for _, match := range declaration.FindAllStringSubmatch(string(sketch), -1) {
 		exports = append(exports, match[1])
 	}
-	const wantExports = 12
+	const wantExports = 13
 	if len(exports) != wantExports {
 		t.Errorf("%s declares %d exported functions, want %d: %v", source, len(exports), wantExports, exports)
 	}

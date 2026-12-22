@@ -117,12 +117,29 @@ func (e *messagesCLIError) Error() string { return MessagesStoreUnavailable.Erro
 
 type messagesProbe func(context.Context, string, string, []string, int, int, ...string) ([]byte, []byte, error)
 
-func defaultMessagesRunner(ctx context.Context, bin string, args []string) (string, error) {
-	return runMessagesProbe(ctx, bin, args, toolprobe.OutputEnvBounded)
+func (s *MessagesStore) named() bool { return s != nil && MessagesStoreOk(s.Backend, s.Project) }
+
+// env is the whole store selection the child receives. The daemon's own AILANG_* variables never
+// reach it. AILANG_STORAGE stays unset because it would move the other stores too.
+func (s *MessagesStore) env() []string {
+	if s == nil {
+		return nil
+	}
+	env := []string{"AILANG_STORAGE_MESSAGING=" + s.Backend}
+	if s.Project != "" {
+		env = append(env, "AILANG_MESSAGES_PROJECT="+s.Project)
+	}
+	return env
 }
 
-func runMessagesProbe(ctx context.Context, bin string, args []string, probe messagesProbe) (string, error) {
-	out, stderr, err := probe(ctx, bin, "", buildConnectorEnv(nil), maxMessagesStdout, 4<<10, args...)
+func defaultMessagesRunner(store *MessagesStore) MessagesRunner {
+	return func(ctx context.Context, bin string, args []string) (string, error) {
+		return runMessagesProbe(ctx, bin, store, args, toolprobe.OutputEnvBounded)
+	}
+}
+
+func runMessagesProbe(ctx context.Context, bin string, store *MessagesStore, args []string, probe messagesProbe) (string, error) {
+	out, stderr, err := probe(ctx, bin, "", append(buildConnectorEnv(nil), store.env()...), maxMessagesStdout, 4<<10, args...)
 	if errors.Is(err, toolprobe.ErrOutputTooLarge) {
 		return "", MessagesOutputTooLarge
 	}
@@ -135,7 +152,7 @@ func runMessagesProbe(ctx context.Context, bin string, args []string, probe mess
 // The direct list/read arms are internal seams. ParseConfig and Gateway.Call enforce authority.
 func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner, bin, toolName string, args map[string]any, secrets []ResolvedSecret) (string, error) {
 	if runner == nil {
-		runner = defaultMessagesRunner
+		runner = defaultMessagesRunner(cfg.MessagesStore)
 	}
 
 	timeout := defaultCallTimeout
