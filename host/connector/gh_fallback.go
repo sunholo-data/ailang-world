@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -15,10 +16,31 @@ import (
 // without touching GitHub or the network.
 type GHRunner func(ctx context.Context, args []string) (string, error)
 
-func defaultGHRunner(ctx context.Context, args []string) (string, error) {
-	ghPath, err := exec.LookPath("gh")
-	if err != nil {
+// ghFallbackPaths are standard Homebrew/local install paths checked when
+// launchd's minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin) omits `gh`.
+var ghFallbackPaths = []string{
+	"/opt/homebrew/bin/gh",
+	"/usr/local/bin/gh",
+}
+
+func resolveGHBinary(lookPath func(string) (string, error), stat func(string) (os.FileInfo, error)) (string, error) {
+	if ghPath, err := lookPath("gh"); err == nil {
+		return ghPath, nil
+	} else {
+		for _, candidate := range ghFallbackPaths {
+			info, statErr := stat(candidate)
+			if statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+				return candidate, nil
+			}
+		}
 		return "", fmt.Errorf("gh binary not found on PATH: %w", err)
+	}
+}
+
+func defaultGHRunner(ctx context.Context, args []string) (string, error) {
+	ghPath, err := resolveGHBinary(exec.LookPath, os.Stat)
+	if err != nil {
+		return "", err
 	}
 	out, err := toolprobe.OutputEnv(ctx, ghPath, "", buildConnectorEnv(nil), args...)
 	if err != nil {
