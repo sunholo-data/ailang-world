@@ -1,0 +1,20 @@
+module sketches/scheduleoutcome
+
+export func episodeOutcome(recorded: bool, exitCode: int, finishReason: string) -> string ! {}
+ensures { result == (if !recorded then "failed" else if exitCode == 0 && finishReason == "exit" then "ok" else "failed") }
+tests [
+  ((true, 0, "exit"), "ok"), ((false, 0, "exit"), "failed"),
+  ((true, 1, "exit"), "failed"), ((true, -1, "signal"), "failed"),
+  ((true, 0, "timeout"), "failed"), ((true, 0, ""), "failed")
+]
+{ if !recorded then "failed" else if exitCode == 0 && finishReason == "exit" then "ok" else "failed" }
+
+export func deliveryAutoMergeAllowed(outcome: string, deliveryMode: string) -> bool ! {}
+ensures { result == (outcome == "ok" && deliveryMode == "auto_merge_on_green_ci") }
+tests [
+  (("ok", "auto_merge_on_green_ci"), true),
+  (("failed", "auto_merge_on_green_ci"), false),
+  (("running", "auto_merge_on_green_ci"), false),
+  (("ok", "auto_draft_pr"), false), (("ok", "worktree_only"), false)
+]
+{ outcome == "ok" && deliveryMode == "auto_merge_on_green_ci" }

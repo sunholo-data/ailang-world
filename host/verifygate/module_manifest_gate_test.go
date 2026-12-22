@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 47 || ailFiles != 45 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 47 / 45", files, ailFiles)
+	if files != 48 || ailFiles != 46 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 48 / 46", files, ailFiles)
 	}
 	return nil
 }
@@ -218,7 +218,7 @@ func requirePristineControl(t *testing.T, root string) string {
 	return out
 }
 
-const pristineMarker = "✓ 16/16 required world/ identities verified across 45 module(s)"
+const pristineMarker = "✓ 16/16 required world/ identities verified across 46 module(s)"
 
 // pristineControlCovers is requirePristineControl's contract as a predicate: it returns the shared
 // control's output only when that run carries the marker AND root is digest-identical to the root
@@ -228,8 +228,8 @@ func pristineControlCovers(root string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("shared pristine control could not run: %v", err)
 	}
-	if files != 47 {
-		return "", "", fmt.Errorf("shared pristine control digested %d files, want 47", files)
+	if files != 48 {
+		return "", "", fmt.Errorf("shared pristine control digested %d files, want 48", files)
 	}
 	mine, mineFiles, err := isolatedTreeDigest(root)
 	if err != nil {
@@ -332,8 +332,8 @@ func TestModuleManifestRejectsStrayModule(t *testing.T) {
 	t.Parallel()
 	root := newIsolatedGateRoot(t)
 	control := requirePristineControl(t, root)
-	if got := strings.Count(control, "\n   ai-check "); got != 45 {
-		t.Fatalf("pristine control emitted %d ai-check lines, want 45", got)
+	if got := strings.Count(control, "\n   ai-check "); got != 46 {
+		t.Fatalf("pristine control emitted %d ai-check lines, want 46", got)
 	}
 	probe := filepath.Join(root, "world", "_stray_manifest_probe.ail")
 	const source = "module world/_stray_manifest_probe\n\nexport func strayId(x: int) -> int = x\n"
@@ -603,6 +603,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
   design_docs/sketches/operatoraction.ail
   design_docs/sketches/policylaw.ail
   design_docs/sketches/scheduleblock.ail
+  design_docs/sketches/scheduleoutcome.ail
   design_docs/sketches/storejournal.ail
   design_docs/sketches/transitions.ail
   design_docs/sketches/worlddapi.ail
