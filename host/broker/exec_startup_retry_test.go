@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func retryOK(t *testing.T, err error) {
@@ -136,6 +138,66 @@ func assertRetryClassDigest(t *testing.T, dir string, h ExecHostPaths, forbidden
 	retryOK(t, err)
 	if len(st.Excluded) != 1 || st.Profiles["good"] == nil || (st.Excluded[0].StartupSHA256 != "") != env {
 		t.Fatalf("want digest=%v, exclusions=%+v loaded=%v", env, st.Excluded, st.Profiles)
+	}
+}
+
+func TestRetryExcludedRefusesFIFO(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	file := filepath.Join(dir, "proj.json")
+	data := retryJSON(t, bin, func(m map[string]any) {
+		m["read_roots"] = []string{filepath.Join(dir, "missing")}
+	})
+	retryOK(t, os.WriteFile(file, data, 0600))
+	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, Sources: map[string]string{}}
+	_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+	retryOK(t, err)
+	if len(st.Excluded) != 1 || st.Excluded[0].StartupSHA256 == "" {
+		t.Fatal("startup did not retain the excluded profile")
+	}
+	x := st.Excluded[0]
+	retryOK(t, os.Remove(file))
+	retryOK(t, syscall.Mkfifo(file, 0600))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p, source, err := RetryExcluded(x, ExecLoadInputs{Paths: h, forbidden: forbidden}, st.Profiles)
+		if p != nil || source != "" || err == nil || err.Error() != "changed since startup; restart serve to load it" {
+			t.Errorf("FIFO retry = %v %q %v", p, source, err)
+		}
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		// Release a reader stuck opening the FIFO, including under mutation.
+		writerDone := make(chan struct{})
+		go func() {
+			defer close(writerDone)
+			writer, err := os.OpenFile(file, os.O_WRONLY, 0)
+			if err == nil {
+				err = writer.Close()
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+		select {
+		case <-writerDone:
+		case <-time.After(30 * time.Second):
+			t.Fatal("FIFO cleanup writer did not finish")
+		}
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("FIFO cleanup did not release retry")
+		}
+	})
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("retry blocked on replacement FIFO")
 	}
 }
 

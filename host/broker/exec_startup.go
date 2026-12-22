@@ -424,7 +424,7 @@ func loadExecProfilesDir(dir string, paths ExecHostPaths, forbidden []namedRoot,
 			continue
 		}
 		stem := strings.TrimSuffix(name, ExecProfileSuffix)
-		data, err := readExecProfile(file, forbidden)
+		data, err := readExecProfile(file, forbidden, false)
 		var p *ExecProfile
 		if err == nil {
 			p, err = loadExecProfileBytes(file, data, in)
@@ -465,7 +465,7 @@ func RetryExcluded(x ExecProfileExclusion, in ExecLoadInputs, loaded map[string]
 	if x.StartupSHA256 == "" {
 		return nil, "", changed
 	}
-	data, err := readExecProfile(x.File, in.forbidden)
+	data, err := readExecProfile(x.File, in.forbidden, true)
 	if err != nil {
 		var readErr *profileReadError
 		if errors.As(err, &readErr) {
@@ -682,7 +682,7 @@ func loadExecProfileFile(file string, h ExecHostPaths, forbidden []namedRoot) (*
 }
 
 func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []namedRoot, longMaxMS int) (*ExecProfile, error) {
-	data, err := readExecProfile(file, forbidden)
+	data, err := readExecProfile(file, forbidden, false)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +694,7 @@ type profileReadError struct{ error }
 
 func (e *profileReadError) Unwrap() error { return e.error }
 
-func readExecProfile(file string, forbidden []namedRoot) ([]byte, error) {
+func readExecProfile(file string, forbidden []namedRoot, regularOnly bool) ([]byte, error) {
 	abs, err := filepath.Abs(file)
 	if err == nil {
 		abs, err = filepath.EvalSymlinks(abs)
@@ -707,6 +707,16 @@ func readExecProfile(file string, forbidden []namedRoot) ([]byte, error) {
 	}
 	if err := checkPlacement("--exec-profile", file, abs, forbidden); err != nil {
 		return nil, err
+	}
+	// A retry must not block the entire pass on a replacement FIFO or device.
+	if regularOnly {
+		info, err := os.Stat(abs)
+		if err != nil {
+			return nil, &profileReadError{startupErr("--exec-profile", file, "%v", err)}
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &profileReadError{startupErr("--exec-profile", file, "is not a regular file")}
+		}
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {

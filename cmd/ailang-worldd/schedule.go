@@ -34,9 +34,9 @@ Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
   ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D]
 
 blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile)
-exec_profile means the preset names a left-out exec profile with a pending retry.
-A repaired path is retried every minute for up to 24 hours after startup.
-An edited profile file needs a restart.
+exec_profile means the preset names an exec profile left out at startup that is still being retried.
+A host path that did not resolve is retried every minute for up to 24 hours after startup; once it resolves the profile is probed once.
+If that probe fails, or the profile file was edited, restart serve to load it.
 `
 
 func defaultSchedulesFile() string {

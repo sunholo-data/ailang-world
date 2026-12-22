@@ -2821,6 +2821,6 @@ ailang-worldd schedule list --schedules-file "$dir/schedules.json" --json
 ```
 An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance or exec_profile. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
 
-exec_profile means the preset names a left-out exec profile with a pending retry.
-A repaired path is retried every minute for up to 24 hours after startup.
-An edited profile file needs a restart.
+exec_profile means the preset names an exec profile left out at startup that is still being retried.
+A host path that did not resolve is retried every minute for up to 24 hours after startup; once it resolves the profile is probed once.
+If that probe fails, or the profile file was edited, restart serve to load it.

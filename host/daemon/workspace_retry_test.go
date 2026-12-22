@@ -311,6 +311,57 @@ func awaitRetry(t *testing.T, done <-chan struct{}) {
 	}
 }
 
+func TestReprobeStartupPendingDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &workspaceExec{outOfTimeProfiles: []*broker.ExecProfile{{Project: "proj"}}}
+		d := &Daemon{workspace: &workspaceTools{exec: e}, approveNow: func() int64 { return 1000 }, aguiStop: make(chan struct{})}
+		done := d.startOutOfTimeReprobe()
+		if done == nil {
+			t.Fatal("startup reprobe not started")
+		}
+		defer func() { close(d.aguiStop); awaitRetry(t, done) }()
+		if e.outOfTimeDeadlineUnix != 1300 || !d.execProfileRetryPending("proj", 1299) || d.execProfileRetryPending("proj", 1300) {
+			t.Fatalf("startup pending deadline = %d, want 1300 with exclusive cutoff", e.outOfTimeDeadlineUnix)
+		}
+	})
+}
+
+func TestRetryPassConcurrentPendingLookup(t *testing.T) {
+	d, _, _ := retryFixture(t)
+	e := d.workspace.exec
+	entered, release, passDone, lookupDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	e.retryOne = func(broker.ExecProfileExclusion, broker.ExecLoadInputs, map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+		close(entered)
+		<-release
+		return nil, "", errors.New("terminal")
+	}
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	go func() {
+		defer close(passDone)
+		if d.retryExcludedLoads() {
+			t.Error("terminal retry remained queued")
+		}
+	}()
+	defer func() { unblock(); awaitRetry(t, passDone) }()
+	awaitRetry(t, entered)
+	if !d.execProfileRetryPending("proj", 1000) {
+		t.Fatal("retry was not pending in the pass")
+	}
+	// The lookup and deletion must share the mutex. Do not order them via
+	// channels, so the race detector can catch an unlocked lookup.
+	go func() {
+		defer close(lookupDone)
+		d.execProfileRetryPending("proj", 1000)
+	}()
+	unblock()
+	awaitRetry(t, lookupDone)
+	awaitRetry(t, passDone)
+	if d.execProfileRetryPending("proj", 1000) {
+		t.Fatal("retry remained pending after the pass")
+	}
+}
+
 func TestReprobeShutdown(t *testing.T) {
 	t.Run("stuck-read", func(t *testing.T) {
 		d, root, _ := retryFixture(t)
@@ -544,6 +595,12 @@ func TestExcludedLoadLoop(t *testing.T) {
 				}
 				if stopEarly {
 					d.aguiStopOnce.Do(func() { close(d.aguiStop) })
+					synctest.Wait()
+					select {
+					case <-done:
+					default:
+						t.Error("stopped retry loop waited for the next tick")
+					}
 				}
 				time.Sleep(time.Second)
 				synctest.Wait()
