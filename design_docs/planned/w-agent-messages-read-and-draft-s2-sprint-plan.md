@@ -987,3 +987,13 @@ S2h1 `c1ca7f56` 220 of 240 and S2h2 `701e79d0` 172 of 195, built by Claude Sonne
 4. **J14, credentials name:** `GOOGLE_APPLICATION_CREDENTIALS` joins the ambient names that `TestMessagesChildStoreEnvironment` sets and requires to be absent.
 
 Judge NB5: do not deploy S2h2 without S2h3's operator text. NB6: S2h3's README shows the literal value `{"backend": "local"}`.
+
+## E45 — S2h3 result; S2 complete (iteration 593)
+
+S2h3 `b0dc783a`, built by Claude Sonnet 5.6: 232 lines against an allocation of 225, under the 250 checkpoint limit; the excess is text tests the reference patch lacked. Sprint total **3,188 of 3,220**. The executor fence was green (121 law rows). Every S2h3 mutant and E44's J1, J2, J10 and J14 were killed. `storeSettingOk("ack_message", false)` is true, because an unknown tool opens no store and `messagesRefusal` already refuses it on class.
+
+Judge MiniMax M3 (`mission_pi_run.sh`, the resolver's routed judge) on tree-identical `134858bd`: **PASS 91, zero blocking.** It checked the QUICKSTART flags against `cmd/ailang-worldd`, ran the step 2 check against a scratch local store in a scratch home (55 bytes of stderr, the expected message), and killed J1, J2, J10, J14 and eight text mutants. It noted that the step 2 output begins with `Error:`, so "must say" means "must contain". S2h1 and S2h2 also passed the same judge at 97, beside Opus at 93 (E44).
+
+Not verified, and left to the attended run: QUICKSTART §8 steps 2 and 4 on a live store. The executor did not reproduce the step 3 mint, because `session new` asks for a typed `y` and it did not fake a terminal; the round-2 plan judge had done so on throwaway stores.
+
+With S2h, S2 is complete. S3 needs its own sprint plan and does not inherit this cap.

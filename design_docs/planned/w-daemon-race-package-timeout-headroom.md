@@ -540,7 +540,7 @@ Planner: `claude-opus-5-6`, unattended. Base `d21a17ae`. This section is self-co
 
 **Why.** The dev tip `d21a17ae` (docs-only merge) is red: run 50937223854 attempt 2 ended with `panic: test timed out after 15m0s`,
 `FAIL host/daemon 900.113s`. The running test was `TestWorkbenchReferenceGrammar (0s)`, so nothing hung. The package simply needs more than 900 s
-on a slow runner. Two healthy legs were also killed by L = 2000 on 2026-12-21. r2's inputs are stale and its start model does not cover a 2-slot runner.
+on a slow runner. Attempt 1 of the same run failed for another reason, which this amendment does not fix: `scripts/marketingcheck` `TestMarketingCaptureFakeChromeSixShots/serve-argv` hit its own 120 s deadline (`capture_test.go:25`; rows 247 and 258), as in 48922324192 a1, 50432659609 a1 and 50595473675 a2. Attempt 3 passed. Two healthy legs were also killed by L = 2000 on 2026-12-21. r2's inputs are stale and its start model does not cover a 2-slot runner.
 
 ### 12.1 The measured population
 
@@ -617,12 +617,12 @@ between 11:24Z and 13:06Z on 2026-12-21 [E3, E7]. `go test` runs GOMAXPROCS pack
 GitHub's runner reference gives a standard `ubuntu-24.04` runner 4 CPUs in a public repository and 2 in a private one. Commit `db20c267`
 (2026-12-21 12:59Z) says "this repository is private" as of 2026-12-21; `09a9c50d` (13:05:45Z) restored Apache-2.0. The first job after that window is
 4-slot again, and the repository reads `public` now [E7]. So the cause is almost certainly that **the repository was private for about 100 minutes**.
-The visibility change itself was not observed: the public events feed holds no record of it and the logs do not print a CPU count.
+The build job's benchmark names print the CPU count: `-4` at 10:44Z, `-2` in all five runs started 11:24Z–13:05Z, `-4` again at 14:26Z. The visibility change itself was not observed (the events feed has no record), and `db20c267` postdates the first 2-CPU job by 95 minutes.
 
 Two consequences. r2's A = 995 is refuted for a 2-slot runner, where `host/verifygate` starts at up to ~1599 s: a hang there would have been cut off by L before
 its own panic named the test. And if the repository goes private again, every race leg on a slow runner reds at L = 2000. The new bounds cover 2 slots.
 
-Per-package time barely depends on the slot count: on AWS `host/daemon` took 494–495 s on 2 slots against 496–504 s on 4 the same day,
+`cmd/ailang-worldd` and `host/daemon` barely depend on the slot count, but `host/verifygate` was about 15 % slower on 2 slots (AWS 426–432 s against 363–379 s): on AWS `host/daemon` took 494–495 s on 2 slots against 496–504 s on 4 the same day,
 and `cmd/ailang-worldd` 480–481 against 501–504 [E3].
 
 ### 12.3 The new bounds
@@ -633,7 +633,7 @@ on 4-slot attempts it is always below sum/4 (368 attempts) [E3].
 
 | bound | value | derivation | margin and growth |
 |---|---|---|---|
-| **P** per package | **1500 s** (25 m) | ≥ 1.25 × 1044 = 1305 | 1.44 × the need. `host/daemon` may grow from 563 to 815 s on the AWS reference (1500 / 1.841), +45 %; `cmd/ailang-worldd` from 509 to 786 s (/ 1.908), +54 % |
+| **P** per package | **1500 s** (25 m) | ≥ 1.25 × 1044 = 1305 | 1.44 × the need. `host/daemon` may grow from 563 to 815 s on the AWS reference (1500 / 1.841), +45 %; `cmd/ailang-worldd` from 509 to 732 s (/ 2.050), +44 % |
 | Go's backup kill | P + 60 = 1560 | §3 [D9], unchanged | |
 | **A** start allowance | **1900 s** | (1044 + 1037 + 1509) / 2 + 103 = 1795 + 103 = 1898. 1509 is the largest sum of light packages before `host/verifygate` (50639312978) | 2 s over a worst case that stacks the slowest ratios on 2 slots. Measured starts: 663 on 4 slots, ~1599 on 2 |
 | **L** leg | **3500 s** | ≥ P + 60 + A = 1500 + 60 + 1900 = 3460 | 40 s over the order. 1.40 × the worst healthy 2-slot leg, 1898 + 601 = 2499 s |
@@ -641,9 +641,11 @@ on 4-slot attempts it is always below sum/4 (368 attempts) [E3].
 
 Order: 1500 < 1560 < 3460 ≤ 3500 < 4100 ≤ 4200.
 
+A carries no growth allowance. On a 2-slot runner, L stops guaranteeing the named panic once the three start terms grow by more than 4 s in total; healthy legs still fit. Re-derive A together with P.
+
 **How long this lasts.** At the 25-day average (563 − 358 over 25 days, 8.2 s/day) `host/daemon` reaches 815 s in about 31 days. At 2026-12-21's rate
 (~67 s/day) it takes under 4 days. This buys time for the row in §12.5 and does not replace it. Re-derive when an AWS attempt reads
-`host/daemon` ≥ **650 s** or `cmd/ailang-worldd` ≥ **625 s**: there P falls to 1.25 × the need (1500 / 1.25 / ratio = 652 and 629).
+`host/daemon` ≥ **650 s** or `cmd/ailang-worldd` ≥ **585 s**: there P falls to 1.25 × the need (1500 / 1.25 / ratio = 652 and 585).
 
 **Cost of a real hang** (a passing run pays nothing):
 
@@ -651,6 +653,7 @@ Order: 1500 < 1560 < 3460 ≤ 3500 < 4100 ≤ 4200.
 |---|---|---|
 | in `host/daemon` on 4 slots (start ≤ 204 s) | ≤ 18.4 min into the leg | ≤ 28.4 min |
 | in `host/daemon` on 2 slots (start ≤ 895 s) | ≤ 29.9 min | ≤ 39.9 min |
+| in `host/verifygate` (start ≤ 663 s on 4 slots, ≤ 1599 s on 2) | ≤ 26.1 min; 2 slots: cut by L at 33.3 | ≤ 36.1 min; 2 slots: ≤ 51.7 min |
 | outside a test binary (stuck build, link or `go`) | 33.3 min | 58.3 min |
 | around the leg (step limit) | 40 min | 70 min |
 
@@ -664,7 +667,7 @@ As in r2, a light package listed after `host/verifygate` that hangs on a slow 2-
   It saves 3 minutes on a hang.
 - **4-slot bounds only (A ≈ 1000, L ≈ 2600).** It saves 15 minutes on a hang outside a test binary, but leaves about 100 s above the worst healthy 2-slot leg (2499 s)
   and lets L fire before the named panic, which was the failure of 2026-12-21.
-- **Splitting the leg into jobs by package.** Halving concurrency changed the heavy packages' times by 1–5 % (§12.2), so `host/daemon` alone on a runner still needs about 1037 s.
+- **Splitting the leg into jobs by package.** Halving concurrency did not slow `host/daemon` or `cmd/ailang-worldd` (§12.2), so `host/daemon` alone on a runner still needs about 1037 s.
   Only splitting *inside* a package helps, and that needs a guard proving that no test is dropped. That is §12.5, not a red-dev fix.
 - **`t.Parallel()`.** `host/daemon` and `cmd/ailang-worldd` have none today [E6]. Several of the slowest daemon tests measure real deadlines (`TestMCPPostBudget…`,
   `TestMCPLateBody…`, `TestAGUISlowReader…`), and parallel load would make them flaky. It needs a per-test audit.
@@ -680,8 +683,8 @@ As in r2, a light package listed after `host/verifygate` that hangs on a slow 2-
 > schema version, while the migration and schema tests keep creating theirs from scratch. If that does not bring the slow-runner need under 750 s, split the two packages' race
 > tests into shards by test name, with a gate that lists every test and requires each to run in exactly one shard. Also trim repeated rounds, starting with `confirmDouble`.
 > Add a CI line that prints `nproc` and each heavy package's share of P, and warns above 70 %. Done when: `host/daemon` and `cmd/ailang-worldd` read at most 400 s on an AWS runner, or no
-> race binary needs more than half of P on the slowest measured runner, with the set of `-race` tests unchanged.
-> Trigger if not yet picked: an AWS attempt with `host/daemon` ≥ 650 s or `cmd/ailang-worldd` ≥ 625 s.
+> race binary needs more than 750 s on the slowest measured runner with P not raised, with the set of `-race` tests unchanged.
+> Trigger if not yet picked: an AWS attempt with `host/daemon` ≥ 650 s or `cmd/ailang-worldd` ≥ 585 s.
 
 ### 12.6 The exact edits (4 files, +28/−26 = 54 changed lines)
 
@@ -721,6 +724,8 @@ These were applied in a scratch clone of `d21a17ae`, where the gates in §12.8 m
    	}
    ```
    The CI-equals-default, leg-order and step checks below it stay as they are.
+
+5. **`design_docs/world-mission.md`**, the race-budget process rule, clause (d) (+1/−1, in iteration 593's record PR): the limit is named by its variable, `VERIFY_GO_RACE_PKG_TIMEOUT_S` in `scripts/verify_go.sh`, not by its old value.
 
 `host/verifygate/mission_config_gate_test.go` needs no edit: it pins the variable names, and its `-timeout 8m` lines are the historical fixture.
 No other file outside `design_docs/` and `verification/` states these values [E8].
@@ -779,6 +784,10 @@ Scripts and logs: `~/.ailang/state/world-iter593/race-scratch/` (`legs.py` sha25
 | E7 | 2-slot legs and visibility | `legs.py`; `grep 'still running at the leg bound'` on the two a1 logs; `git show db20c267 09a9c50d`; `gh api repos/sunholo-data/ailang-world --jq .visibility`; docs.github.com GitHub-hosted runners reference | sum/leg 1.69, 1.42, 1.78, 1.69, 1.72, 1.47; `elapsed 07:23 … verifygate.test`, `elapsed 06:41 … verifygate.test`; "this repository is private"; `public`; "Public: 4 CPUs and 16 GB … Private: 2 CPUs and 8 GB" |
 | E8 | the edits and mutants | `git clone --shared` of `d21a17ae`, `apply.py`, `mut.sh`; `git grep -nE '2000s\|1955\|995s\|timeout-minutes: 40\|900s' -- ':!design_docs'` | `4 files changed, 28 insertions(+), 26 deletions(-)`; 6 PASS; `PASS 7/7 arms`; N1–N11 as in §12.7; hits only in the files of §12.6 and in old `verification/` records |
 
-**Not verified.** That the repository's visibility changed (inferred from the commit text, the slot count and the timing). That store creation explains #1045's step (not profiled).
+**Not verified.** That the repository's visibility changed (the 2-CPU count is measured; privacy as its cause is inferred). That store creation explains #1045's step (not profiled).
 Per-test times on a CI runner. How the new limits behave on a real CI run, until the PR's race job finishes. The full `host/verifygate` package on the edited tree.
 The plain leg keeps Go's default 600 s limit; `host/daemon` read at most 367 s there in four recent runs (50930322957), so it is not at risk now.
+
+### 12.10 Judge (iteration 593)
+
+Agent `sonnet` on `c02e6510`: **PASS 81, zero blocking** (evidence 23, soundness 23, edit list 17, mutants 18). It fetched eight runs afresh, reproduced the ratios, growth and starts, and killed N1–N11. Its findings F1–F8 are applied above in its words. F9, not applied to the tables: the Azure row of §12.1 leaves out attempt 1 of the red run (`host/verifygate` 596.6 s, leg 1246 s), which the bounds still cover. No new row is filed for the capture deadline in F1, because row 258 already holds it.
