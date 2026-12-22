@@ -110,6 +110,7 @@
   display: none;
 }
 
+.asw-new-chat-btn,
 .asw-refresh-btn {
   appearance: none;
   height: 30px;
@@ -123,6 +124,7 @@
   transition: color 140ms ease, border-color 140ms ease;
 }
 
+.asw-new-chat-btn:hover,
 .asw-refresh-btn:hover {
   color: var(--text);
   border-color: var(--app, #0f766e);
@@ -511,6 +513,34 @@
   color: var(--app, var(--text));
   font: 600 11.5px/1 var(--font);
   text-decoration: none;
+}
+
+.asw-action-extra:empty {
+  display: none;
+}
+
+.asw-action-extra {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.asw-action-extra .asw-action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--appEdge, var(--line));
+  background: var(--panel);
+  color: var(--app, var(--text));
+  font: 600 11.5px/1.3 var(--font);
+  text-decoration: none;
+}
+
+.asw-action-extra .asw-action-link:hover {
+  border-color: var(--app, #0f766e);
+  text-decoration: underline;
 }
 
 .asw-error {

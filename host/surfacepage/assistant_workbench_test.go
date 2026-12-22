@@ -24,8 +24,10 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-engine-select`,
 		`.asw-back-btn`,
 		`.asw-fullscreen-btn`,
+		`.asw-new-chat-btn`,
 		`.is-assistant-dedicated`,
 		`overflow-wrap: anywhere`,
+		`<a href="/surface/repos" id="repos-angle">Repos</a>`,
 	} {
 		if !bytes.Contains(AppShell, []byte(token)) {
 			t.Fatalf("AppShell missing assistant workbench style %q", token)
@@ -35,8 +37,11 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 	for _, token := range []string{
 		`WorldAssistantWorkbench`,
 		`/surface/apps/assistant/run`,
+		`/surface/app-runs.json?app=assistant&limit=5`,
 		`/surface/schedules`,
 		`/surface/episode-launch`,
+		`world.assistant.messages.v1`,
+		`New chat`,
 		`ENGINE_OPTIONS`,
 		`buildAssistantPayload`,
 		`parseMarkdownBlocks`,
@@ -695,5 +700,252 @@ assert.equal(firstRowTds[2].className, 'is-align-right');
 	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node assistant markdown tables & queueing test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantEpisodeLaunch403LinkAndChatPersistenceNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const src = fs.readFileSync(process.argv[1], 'utf8');
+assert.equal(/\binnerHTML\b/.test(src), false, 'assistant-workbench.js must never use innerHTML');
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.href = '';
+    this.attrs = {};
+    this.listeners = {};
+    this._textContent = '';
+  }
+  get innerHTML() { return ''; }
+  set innerHTML(_v) { throw new Error('innerHTML must never be written'); }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this.children.map(c => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx < 0) this.children.push(child);
+    else this.children.splice(idx, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(n);
+  }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) return this.findAll(c => c.id === sel.slice(1))[0] || null;
+    if (sel.startsWith('.')) return this.findAll(c => String(c.className).split(/\s+/).includes(sel.slice(1)))[0] || null;
+    return null;
+  }
+}
+
+require(process.argv[1]);
+const api = globalThis.WorldAssistantWorkbench;
+
+const storageMap = new Map();
+const localStorageMock = {
+  getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+  setItem: (k, v) => { storageMap.set(k, String(v)); },
+  removeItem: (k) => { storageMap.delete(k); },
+};
+
+function makeEnv(hidden, fetchImpl) {
+  const space = new FakeNode('section');
+  space.id = 'apps-space';
+  space.hidden = hidden;
+  const doc = {
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+    getElementById: (id) => (id === 'apps-space' ? space : space.querySelector('#' + id)),
+  };
+  const win = {
+    location: { hash: '#assistant' },
+    localStorage: localStorageMock,
+    fetch: fetchImpl,
+    addEventListener: () => {},
+  };
+  return { space, doc, win };
+}
+
+(async () => {
+  // 1. Send a prompt that returns an episode_launch Action Card, click Launch -> 403 -> verify clickable /surface/repos?preset= link.
+  const env1 = makeEnv(true, async (url) => {
+    if (url === '/surface/apps/assistant/run') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply_markdown: 'Ready to launch **world-ui-polish**.',
+          engine_used: 'codex',
+          run: { id: 'run-1', created_at: '2026-12-22T15:00:00Z' },
+          actions: [
+            { kind: 'episode_launch', label: 'Launch world-ui-polish', preset: 'world-ui-polish', task: 'Fix spacing' },
+          ],
+        }),
+      };
+    }
+    if (url === '/surface/episode-launch') {
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ reason: 'no active standing allowance for preset world-ui-polish; grant one on /surface/repos' }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  });
+
+  const inst1 = api.initAssistantWorkbench(env1.doc, env1.win);
+  await inst1.sendPrompt('Launch world-ui-polish');
+
+  // Verify localStorage persistence includes Action Cards.
+  const rawSaved = storageMap.get('world.assistant.messages.v1');
+  assert.ok(rawSaved, 'messages persisted to localStorage');
+  const saved = JSON.parse(rawSaved);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].role, 'user');
+  assert.equal(saved[0].text, 'Launch world-ui-polish');
+  assert.equal(saved[1].role, 'assistant');
+  assert.equal(saved[1].engine, 'codex');
+  assert.equal(saved[1].runId, 'run-1');
+  assert.equal(saved[1].actions.length, 1);
+
+  // Click Launch -> 403 -> verify clickable grant link with encoded preset query param.
+  const launchBtn = env1.space.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch')[0];
+  assert.ok(launchBtn, 'Launch button rendered');
+  launchBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  const grantLink = env1.space.findAll(n => n.tagName === 'A' && String(n.className).includes('asw-action-link'))[0];
+  assert.ok(grantLink, 'clickable .asw-action-link rendered on 403');
+  assert.equal(grantLink.href, '/surface/repos?preset=world-ui-polish');
+  assert.equal(grantLink.textContent, 'Grant "world-ui-polish" allowance on /surface/repos →');
+
+  // 2. Simulate navigating away to /surface/repos and coming back: fresh mount restores exact conversation + Action Cards!
+  let fetchedRunsOnRestore = false;
+  const env2 = makeEnv(false, async (url) => {
+    if (url.startsWith('/surface/app-runs.json')) fetchedRunsOnRestore = true;
+    return { ok: true, status: 200, json: async () => ({}) };
+  });
+  const inst2 = api.initAssistantWorkbench(env2.doc, env2.win);
+  assert.equal(inst2.state.messages.length, 2, 'restored 2 messages from localStorage');
+  assert.equal(inst2.state.messages[1].actions[0].preset, 'world-ui-polish', 'restored Action Card intact');
+  assert.equal(env2.space.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch').length, 1, 'restored Launch button rendered');
+  assert.equal(fetchedRunsOnRestore, false, 'does not fetch app-runs when localStorage already has messages');
+
+  // 3. Click "New chat" -> clears state.messages, state.queue, and localStorage.
+  inst2.state.queue.push('pending follow-up');
+  const newChatBtn = env2.space.querySelector('#asw-new-chat');
+  assert.ok(newChatBtn && newChatBtn.textContent === 'New chat', 'New chat button exists');
+  newChatBtn.click();
+  assert.equal(inst2.state.messages.length, 0, 'New chat cleared state.messages');
+  assert.equal(inst2.state.turns.length, 0, 'New chat cleared state.turns');
+  assert.equal(inst2.state.queue.length, 0, 'New chat cleared state.queue');
+  assert.equal(storageMap.has('world.assistant.messages.v1'), false, 'New chat removed localStorage key');
+
+  // 4. Empty localStorage on first load hydrates last 5 runs from /surface/app-runs.json?app=assistant&limit=5 oldest-first.
+  let runsUrlCalled = '';
+  const env3 = makeEnv(false, async (url) => {
+    if (url.startsWith('/surface/app-runs.json')) {
+      runsUrlCalled = url;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          runs: [
+            { id: 'r-newer', action: 'codex', created_at: '2026-12-22T15:05:00Z', inputs: [{ name: 'Second Q' }], preview_markdown: 'Second A' },
+            { id: 'r-older', action: 'instant', created_at: '2026-12-22T15:01:00Z', inputs: [{ name: 'First Q' }], preview_markdown: 'First A' },
+          ],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  });
+  const inst3 = api.initAssistantWorkbench(env3.doc, env3.win);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(runsUrlCalled, '/surface/app-runs.json?app=assistant&limit=5');
+  assert.equal(inst3.state.messages.length, 4, 'hydrated 2 runs into 4 turns');
+  assert.deepEqual(inst3.state.messages.map(m => m.text), ['First Q', 'First A', 'Second Q', 'Second A']);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node assistant 403 link & persistence test failed: %v\n%s", err, out)
 	}
 }
