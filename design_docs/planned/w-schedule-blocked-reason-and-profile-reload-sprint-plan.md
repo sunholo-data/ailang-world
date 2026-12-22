@@ -35,6 +35,17 @@ M1a and M1b landed in PR #1170, merge `7e79f33f`, as four increments of 229, 249
 - **JR12, first increment of the second delivery.** From the code judge: (1) the "record block failed" line repeats on every tick when the directory cannot be written, because the error names a random temp file: build the once-only key from the unwrapped cause and still print the full error; (2) `ErrNotFound` from `SetBlocked` returns without a line, and entries of both line types are dropped for a removed schedule; (3) a cancelled context records no block (a shutdown during a tick can store `allowance Internal`); (4) pin the removed-during-tick check, which no test kills today. One test arm and one mutant each.
 - **Correction to JR1.** A CLI pause that lands between a block write's reload and its rename is lost, and the next tick does not bring it back. The window is short and opens only when a reason changes. Every other write from the daemon has the same window today.
 
+## Result of the second delivery (iteration 595)
+
+JR12, M2, M3 and M4 landed in PR #1172, merge `0cc78d00`, as fourteen increments under the 250-line cap (CA2): M2-0, M2a to M2c, M3a to M3d, M4a to M4c, M2-J, M4-J and M4-K. Row 308(a) is complete.
+
+- **JR13 (M2-J), from the M2 judge (PASS 91).** A retry that applies no forbidden roots to `argv[0]` or a cache seed now fails a test. A profile with several bad commands is classified in sorted command order, and a permanent error wins, so its startup digest no longer depends on map order.
+- **JR14 (M4-J), from the controller's reading of M3.** The probe budget running out vetoed promotion, as if it were a shutdown, so one slow profile blocked a sibling whose probe had passed. Only the stop signal vetoes now.
+- **JR15 (M4-K), from the M3/M4 judge.** A retry refuses a file that is no longer a regular file, because a pipe would block the read and stop every other retry. Startup is unchanged there: `--exec-profile` may be a pipe. The help text now covers the startup re-probe and a failed probe. Three surviving mutants gained tests: the 5 minute deadline wiring, the lock in the pending lookup, and the loop's stop case.
+- **Judge, M3 and M4:** FAIL 78 on `a6a13880` with one blocking defect (the probe budget veto, JR14); after M4-J and M4-K, PASS 92 with none blocking on `d4c0244f`. Restoring the veto at either site now fails a test.
+- **Live check:** on a private daemon with the real sandbox, a profile left out for a missing read root was loaded and probed 62 s after the directory was created, with no restart.
+- **Left as it is.** The retry probes with the sandbox and node found at startup. If node is upgraded within the 24 hours and the old binary is gone, a repaired profile fails its one probe and needs a restart. Neither background worker is joined on `Close`, so that a stuck read cannot hold up shutdown. A file swapped for a pipe between the retry's type check and its read, or a hung mount, can still hold one pass; the 24 hour deadline still releases waiting schedules. Under an outer container a load failure has no digest, so it is not retried, although the help text does not say so. The veto at commit and the return at the top of the promotion loop cover for each other in the tests: only removing both fails one.
+
 ## Commands and untouched baseline
 
 From root in zsh or bash, fresh isolation per leg. Run C on every increment and the letters beside its heading. Require clean gofmt on touched Go files.

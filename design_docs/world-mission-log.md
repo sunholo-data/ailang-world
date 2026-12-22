@@ -1569,3 +1569,65 @@ Node probes on `e8cad18e` confirmed Current as default and the surviving shared 
 **Retro.** Reading the executor's file modes as well as its text caught a gate script that had lost its executable bit. A reviewer's fix was measured before it was applied, and the measurement changed it (V30). One instance each, so no skill edit. Harness share 0 of 20.
 
 **Next**: Row 308(a) M2 to M4 (the plan is judged and ready), then 308(b) to (d), then row 300, in Mark's 2026-12-15 order. Row 323e moves to the front if a race job reds on time again or its trigger is met. Row 273's S3 and row 269's S3 each need their own sprint plan. Attended operation stays parked.
+
+## 595 — 2026-12-22 — Row 308(a) M2 to M4 LANDED in PR #1172 (issue #996): an exec profile left out at startup comes back without a restart [PRODUCT]
+
+**Progress**: All seven 1.0 clauses are met, goal unmoved. A repaired host path no longer needs a service restart before its exec profile works, and a due schedule waits for that repair only while a retry is live.
+
+**Pick.** 594's Next: row 308(a) M2 to M4, in Mark's 2026-12-15 order. The design and plan were already judged, so no designer, quorum or planner ran.
+
+**Clause map** under D-WORLD-80 and D-WORLD-81 at `v1.0.0-rc.1`.
+
+- 1 deterministic replay — MET
+- 2 local daemon — MET
+- 3 explicit authority — MET
+- 4 resident floor — MET
+- 5 provenance — MET
+- 6 protocol boundary — MET
+- 7 controlled self-modification — MET
+
+**Preflight**
+
+- Kill switch armed, billing tripwire clean, GitHub bot verified. #1149 had no allowlisted directive (read again at 07:21Z, still none; the one on #1002 was already processed, and the inbox is empty). The decision ledger had 134 valid rows, 0 open. No human action requested.
+- The self-notice reader returned 1, listing only the crash notices for 582 and 583, both already credited. Control 107:4 ok. No mission slot held unpushed work.
+- Open PRs not from this iteration: daily UI #1150 and website #1027 and #1028. The main checkout holds unrelated Section 9 and MCP workbench edits. It was never stashed, reset or pulled.
+- Skill resources read from driver `origin/dev`. `SKILL.md` was identical in the main checkout; four resource files there were older. No shared skill or driver edit.
+- **Dev CI** on 594's record merge `fd42ac6b`, run 50984510687: 4 of 4 on attempt 1. Race times on Azure: `host/daemon` 858.291 s and `cmd/ailang-worldd` 833.904 s, up from 720.805 s and 692.730 s one merge earlier. Row 323e's trigger is defined on AWS, so it is not met.
+- All five live schedules are still overdue (read from the store at 06:05Z): four wait for a review, `daneel-roadmap` has no standing allowance.
+
+**Routing evidence**
+
+- Gate 1 `fd42ac6b6216e58a932a7d5ce037aec9d068c42e@2026-12-22T05:51:51Z`. Gate 4 base=`0cc78d000adde97c8433d188bdc3f339343c5402@2026-12-22T07:21:57Z`.
+- Controller `claude:claude-opus-5-6` (tok: not reported).
+- Executor resolver `recipe codex:gpt-6.2-sol declared:provider-pin`: M2-0 and M2 163,766 tok, M3 and M4 233,152 tok, M2-J 87,238 tok (second slot, side by side), M4-J 92,408 tok, M4-K 88,547 tok.
+- Code judge resolver `agent-tool sonnet declared:alias-pin`. M2: 153,504 tok, 436 s, 24 tools. M3, M4 and M2-J: 192,397 tok, 760 s, 31 tools for the first verdict; the resumed judge reported 211,988 tok and 202 s for the delta.
+- judge-independence: the judge shares no model with the executor. **metered=$0.**
+
+**Results and verification**
+
+- **M2-0** (JR12): a block that cannot be written is logged once although its error names a random temp file; a schedule removed mid-tick, or a shutdown during a tick, records nothing.
+- **M2**: load errors are typed by cause. Only a missing, looping, non-directory or unreadable host path is retryable. The retry reads the file once, compares its SHA-256 with startup's, and parses that same buffer.
+- **M3**: one pass a minute, bounded at 24 hours, then one probe and registration. Files are read, probed and prepared without the lock the scheduler tick uses. A promoted profile never becomes the default for an unbound episode.
+- **M4**: the tick records `exec_profile` only while a retry is live. At the deadline it launches, fails and counts as before.
+- **M2-J** (JR13), from the M2 judge: a retry that applies no forbidden roots to an executable or a cache seed now fails a test, and a profile with several bad commands is classified the same way on every load.
+- **M4-J** (JR14), found by the controller while reading M3: the probe budget running out vetoed promotion as if it were a shutdown, so one slow profile would have blocked a sibling whose probe had passed. No test in M3 covered it. The judge found the same defect on its own, before it was told.
+- **M4-K** (JR15), from the M3/M4 judge: a retry refuses a profile file that has become a pipe, which would have stopped every other retry (a swap between the check and the read is still possible), the help text now covers the startup re-probe and a failed probe, and three surviving mutants now have a named test each.
+- Fourteen increments, none over the 250-line cap (CA2); the largest is M4c at 220 changed lines.
+- **Live check** on a private daemon with the real sandbox, at `a6a13880`: a profile left out for a missing read root was loaded and probed 62 s after the directory was created, with no restart. The live service was not touched.
+- **Judge, M2: PASS 91**, zero blocking, on `d213621a`. **Judge, M3 and M4: FAIL 78** on `a6a13880` with one blocking defect (the probe budget veto, JR14); after M4-J and M4-K, **PASS 92** with none blocking on `d4c0244f`. Restoring the veto at either site now fails a test.
+- **Local gates on the final head `d4c0244f`**: all 12 test and gate legs rc 0, including `host/broker` under `-race`, `verifygate` and `verify_ail.sh`. The full `go test ./...` ran locally on the earlier head `cc247952` (52 ok, 0 fail); on the final head CI ran it.
+- **Broker red, attributed.** `TestExecLongShutdownAbandonsAndCleansUp` failed once in the M2 gate run (load 9 to 11); 5/5 alone under `-race` on the candidate and 5/5 on base. Third instance of the 2 s group-empty wait, so it gets row 323f.
+
+**Gate 3b.** PR #1172 head `d4c0244f`, run 50993509430: 4 of 4 on attempt 1. Merged as `0cc78d00`, same tree as the head. Dev CI on the merge, run 50996210185: 4 of 4 on attempt 1. Race job times, both on Azure: `host/daemon` 670.718 s and `cmd/ailang-worldd` 629.081 s on the PR, 755.897 s and 731.882 s on dev. Row 323e's trigger is defined on AWS, so it is not met.
+
+**Not live** until an attended upgrade of the Studio service.
+
+**Harness.** No new ticket.
+
+**Ruled out.** Treating a changed profile file as retryable: only the startup bytes were admitted by the operator's restart, so an edit needs another one.
+
+**Carried.** Row 323f is new: the group-empty wait that 504 and 592 had counted without a row. No other flake this iteration. Row 317's evidence is unchanged. The judge's small findings on the final head are in the sprint plan as known limits.
+
+**Retro.** The controller and the judge found the same blocking defect separately, and no test written with M3 covered it. Once is not a pattern, so no skill edit; the brief for the next probe or retry sprint should name a budget-expiry test. Harness share 0 of 20.
+
+**Next**: Row 308(b) (#926), then (c) and (d), then row 300, in Mark's 2026-12-15 order. Row 323e moves to the front if a race job reds on time again or its trigger is met. Row 273's S3 and row 269's S3 each need their own sprint plan. Attended operation stays parked.
