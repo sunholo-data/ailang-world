@@ -532,16 +532,15 @@ func TestRunACPEpisodeFailureIsNotACleanExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		arg, reason string
-		wantErr     bool
+		arg, reason, wantErr string
 	}{
-		{"stop=end_turn", "exit", false},
-		{"fail=" + acp.MethodInitialize, "error", true},
-		{"fail=" + acp.MethodSessionNew, "error", true},
-		{"fail=" + acp.MethodSessionPrompt, "error", true},
-		{"stop=refusal", "incomplete", false},
-		{"stop=max_tokens", "incomplete", false},
-		{"stop=", "incomplete", false},
+		{"stop=end_turn", "exit", ""},
+		{"fail=" + acp.MethodInitialize, "error", "auth required"},
+		{"fail=" + acp.MethodSessionNew, "error", "auth required"},
+		{"fail=" + acp.MethodSessionPrompt, "error", "auth required"},
+		{"stop=refusal", "incomplete", `stop reason "refusal"`},
+		{"stop=max_tokens", "incomplete", `stop reason "max_tokens"`},
+		{"stop=", "incomplete", `stop reason ""`},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -550,8 +549,8 @@ func TestRunACPEpisodeFailureIsNotACleanExit(t *testing.T) {
 			_, res, err := runACPEpisode(ctx, selfExe,
 				[]string{"-test.run=^TestHelperACPSubprocess$", "--", "acp-helper", tc.arg},
 				acpRunConfig{Cwd: t.TempDir(), Prompt: "check", TranscriptWriter: &transcript}, &stderr)
-			if (err != nil) != tc.wantErr || (tc.wantErr && !strings.Contains(err.Error(), "auth required")) {
-				t.Fatalf("err=%v wantErr=%v stderr=%s", err, tc.wantErr, stderr.String())
+			if (err != nil) != (tc.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("err=%v wantErr=%q stderr=%s", err, tc.wantErr, stderr.String())
 			}
 			if res.ExitCode != 0 || res.Reason != tc.reason {
 				t.Fatalf("exit=%d reason=%q, want 0 %q", res.ExitCode, res.Reason, tc.reason)

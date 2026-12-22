@@ -236,6 +236,7 @@ func runACPEpisode(ctx context.Context, bin string, args []string, cfg acpRunCon
 	}
 	if acpRes.StopReason != "end_turn" {
 		res.Reason = "incomplete"
+		return acpRes, res, errors.Join(fmt.Errorf("acp turn did not complete: stop reason %q", acpRes.StopReason), closeErr)
 	}
 	var exitErr *exec.ExitError
 	if waitErr != nil && !errors.As(waitErr, &exitErr) {
