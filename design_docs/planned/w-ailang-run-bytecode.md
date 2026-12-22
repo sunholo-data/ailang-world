@@ -1,8 +1,8 @@
 # w-ailang-run-bytecode — opt-in VM for `ailang-run`
 
-**Status:** PLANNED r0, 2026-12-22, unattended designer.
+**Status:** PLANNED r1, 2026-12-22, unattended designer.
 **Item:** charter 308(b), issue #926. Build lever 1 only.
-**Estimated:** one sprint, milestone M1, about 185 changed lines including tests; hard cap 200.
+**Estimated:** one sprint, about 237 changed lines including tests; hard cap 250.
 **Measurement base:** World `25922f7b724e0b92999965d0437198a4638124dd`; AILANG v1.0.0, commit `32083c8` (V1). Controller measurements are dated 2026-12-22 at load about 5.5.
 
 ## 1. Measured problem
@@ -10,8 +10,8 @@
 `ailang-run` has no `bytecode` argument. Its closed key law lists five keys, and `runPayload` has no engine field (`packages/se-tools/se_tools/run.ail:87-100,374-375`; V2). `runArgv` starts `run --policy` and places the path and program argv behind two `--` separators. `executeRun` uses that argv unchanged. The result has no engine field (`host/broker/handlers_ailang_run.go:617-631`, `host/broker/handlers_ailang.go:718-782`; V2, V3).
 
 - **M1, speed.** The controller's 300,000-step float loop took 721 ms on the evaluator, 88 ms with `--bytecode`, and 90 ms with `--strict-bytecode`, medians of five. Stdout was identical. The designer's repeat took 320.8/68.7/69.2 ms with the same stdout and one `policy:` line per run (V7, V8).
-- **M2, confinement.** All 11 controller probes had equal exit codes. FS budget and `.git` write were rc 1 with `E_BUDGET_OPERATOR`/`E_FS_PROTECTED`; parent and symlink escapes were rc 1; capability and type errors were rc 2; timeout and output flood were rc 3; stdin/file round trip was rc 0; division by zero and deep recursion were rc 1. The `.git` target stayed unwritten. Only runtime error wording differed. Every admitted run had one `policy:` line (V9).
-- **M3, fallback.** Strict mode refuses `std/fs` reads and writes with BC001. Non-strict mode bridges them to the evaluator and names each function on stderr. The designer reproduced both outcomes (V11).
+- **M2, confinement.** All 11 controller probes had equal exit codes. FS budget and `.git` write were rc 1 with `E_BUDGET_OPERATOR`/`E_FS_PROTECTED`; parent and symlink escapes were rc 1; capability and type errors were rc 2; timeout and output flood were rc 3; stdin/file round trip was rc 0; division by zero and deep recursion were rc 1. The `.git` target stayed unwritten. Only runtime error wording differed. Every admitted run had one `policy:` line (V9). C2 adds matching Env/Net confinement on the tool-role binary.
+- **M3, fallback.** Strict mode refuses `std/fs` reads and writes with BC001. Non-strict mode bridges them to the evaluator and names each function on stderr. The designer reproduced both outcomes (V11) and notice survival before an output-limit kill (C4, V24).
 - **M4, capsule transitions.** Controller medians of 20 for run/check were 35/33 ms on the evaluator and 37/35 ms on the VM. Cold runs were 115/90 ms. Binary `--version` was 15 ms and cache copying 7–9 ms. Row 153's cache template has removed the issue's claimed 150–400 ms cost (V12).
 - **M5, contracts.** Upstream #2616 is open. `--bytecode --verify-contracts` refuses with CTR004. `ailang-run` never supplies `--verify-contracts`; the same search found the known-present `--args-json` control (V13).
 
@@ -27,8 +27,9 @@ The useful change is therefore an explicit speed request for compute-heavy runs.
 6. In `runArgv`, append exactly `--bytecode` after `--policy P` and before `--args-json` and the first `--` when true. Never pass `--strict-bytecode`. No argv item or path can select the engine.
 7. Do not change `executeRun`, `composeRunOutcome`, `runResult`, or output schema. The payload records the request. Stderr names every fallback. A result field would duplicate that evidence and cannot prove which functions actually ran.
 8. Add no effect, grant, capability, policy key, operator setting, or widening child flag. The engine is not a permission.
-9. Rewrite the tool description rather than appending. It and the property description must recommend the VM for loop-heavy pure work, not short programs. They must mention fallback notices, different runtime-error wording, and deep-recursion behavior. Add a full `{"path":"benchmark/solution.ail","bytecode":true}` example and the same guidance to `docs/QUICKSTART.md`.
+9. Use the final descriptor text in §4 without moving either byte limit. The property and QUICKSTART carry the VM guidance: loop-heavy pure work, not short programs; stderr fallback notices; different runtime-error wording and deep-recursion behavior. QUICKSTART alone carries the full `{"path":"benchmark/solution.ail","bytecode":true}` example; the measured property/example combination does not fit.
 10. Do not build a warm worker, pool, or `--batch` capsule path. Reopen lever 2 only if warm transitions regress to at least 150 ms per call, or a measured workload proves the remaining 30 ms material. A proposal must also preserve one fresh process and private mutable state per call and demonstrate the win.
+11. Preserve the local real-binary skip and the existing Caps census entry, but add `TestAilangRunEnvConfinementMatrix` and `TestAilangRunBytecodeOnToolBinary` to CI's pass-without-skip census. The gate supplies the tool-role pin and fails on a missing PASS or any SKIP.
 
 ## 3. Files touched and estimate
 
@@ -39,10 +40,13 @@ The useful change is therefore an explicit speed request for compute-heavy runs.
 | `host/broker/handlers_ailang_run.go` | 16 | 0 |
 | `docs/QUICKSTART.md` | 8 | 0 |
 | `host/coordinator/setools_run_test.go` | 0 | 26 |
-| `host/broker/handlers_ailang_run_test.go` | 0 | 62 |
+| `host/broker/handlers_ailang_run_test.go` | 0 | 112 |
 | `host/daemon/setools_run_e2e_test.go` | 0 | 14 |
 | `host/coordinator/setools_descriptor_test.go` | 0 | 20 |
+| `.github/workflows/ci.yml` | 0 | 2 |
 | `scripts/verify_ail.sh` | 0 | 3 |
+
+For each existing confinement test, keep its body at the current indentation in a helper taking `engine`; a six-line table/`t.Run` wrapper calls it for evaluator and bytecode. Each real-binary wrapper calls `toolBinary(t)` before creating subtests, so an unset pin is a top-level SKIP that CI rejects. `runFixture` gains an engine flag and its `exec` helper inserts only `bytecode:true` in the VM arm. This avoids about 200 indentation-only changed lines. If the final diff exceeds 250 lines, split at that test boundary: M1 ends with fake-handler/descriptor tests; M2 owns real-binary engine and pressure tests.
 
 `handlers_ailang.go`, capsule code, policy rendering, and operator configuration stay unchanged.
 
@@ -51,6 +55,16 @@ The useful change is therefore an explicit speed request for compute-heavy runs.
 - `host/coordinator/setools_descriptor_test.go:409`: replace run.ail's SHA-256 with `shasum -a 256` over the final file. Historical verification hashes stay untouched (V5).
 - The same test's immutable baseline and SHA stay unchanged. Add the reviewed `bytecode` property in `applyPostBaselineRows`, so non-description equivalence expects exactly this addition. Baseline 13,947/7,430 stays fixed.
 - Keep candidate limits at 11,200 canonical bytes and 3,800 description bytes. Current use is 11,126/3,791, so the required guidance does not fit as a naive append. Derive the new measurements by running `TestSeToolsDescriptorCompaction`; do not raise either limit (V4).
+
+**Final replacement text (V23).** The `ailang-run` description is exactly:
+```text
+Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit.
+```
+The optional `bytecode` property is exactly:
+```json
+{"type":"boolean","description":"Default false; VM for loop-heavy pure work, not short programs. Fallbacks print stderr notices; error wording/deep recursion differ."}
+```
+QUICKSTART repeats that guidance and adds `{"path":"benchmark/solution.ail","bytecode":true}`; its 65 encoded bytes do not fit the property's remaining headroom. Shortenings are only: remove articles/repeated “program”; compress the caps/grants, Net, args/stdin/argv, denial, path, and return/cost clauses to the wording above. Every safety condition, effect/grant name, limit, and refusal remains.
 - In `scripts/verify_ail.sh`, the proposed two `argKeyAllowed` rows move 8→10. Four new `main` rows move 30→34. Thus `EXACT_SE_TESTS` moves 1,195→1,201. Derive again from named-test JSON if implementation rows differ (V6).
 - `REQUIRED_VERIFIED` keeps the existing `argKeyAllowed` identity. `EXACT_TOTAL_VERIFIED=16`, world totals, the module census, and the verifygate marker stay unchanged. This is not an S8 world-core floor raise (V6).
 - The 21-descriptor censuses in `setools_package_test.go` and `cmd/world-publish/setools_manifest_test.go` stay unchanged. The Quickstart prompt remains `publish 21 transitions`. Publication derives new content and registry-head hashes; neither is a checked-in golden (V6, V15).
@@ -77,11 +91,14 @@ The `.ail` law is `packages/se-tools/se_tools/run.ail`: contracted `argKeyAllowe
 | AC2 Absent and false each equal today's plan, argv, and handler result bytes. Freeze the base fake-handler result as an independent golden; do not merely compare two new outputs. | `MUT-FALSE-PAYLOAD` emits false; `MUT-RESULT-FIELD` adds an engine field; `MUT-FALSE-VM` selects the VM for false. | Existing legacy plan/argv rows plus new `TestAilangRunBytecodeDefaultCompatibility`. |
 | AC3 The Go twin refuses number, string, array, and null before any exec; `Bytecode` is an alias refusal. | `MUT-NULL-IS-FALSE` unmarshals directly into bool. | `TestAilangRunRefusalsBeforeAnyExec`, including its zero-dispatch assertion. |
 | AC4 True argv is `run --policy P --bytecode [--args-json J] -- path [-- argv…]`. A path or argv item spelled `--bytecode` stays behind its separator. | `MUT-LATE-BYTECODE` appends after the first `--`; `MUT-ARGV-ENGINE` reads program argv as a flag. | Exact arrays in `TestAilangRunArgvAndStdinPlumbing`. |
-| AC5 A real pinned-binary run under policy proves VM use without timing: 50,000 non-tail calls produce `vm: stack overflow`, while evaluator controls produce `RT_REC_003` and depth 10000. | `MUT-IGNORE-BYTECODE` drops the child flag. | `TestAilangRunBytecodeOnToolBinary` with `WORLD_TOOL_AILANG_BIN` set. |
-| AC6 An FS bridge program succeeds and names `std/fs.readFile`/`writeFile` on stderr. Strict mode is never used. | `MUT-STRICT-BYTECODE` substitutes the strict flag. | The same real-binary test's stdout, rc 0, and fallback-notice assertions. |
-| AC7 On the VM, `.git` writing returns rc 1/E_FS_PROTECTED with bytes unchanged; an FS-budget-0 read returns rc 1/E_BUDGET_OPERATOR without data. Both outcomes still parse one policy line. | `MUT-VM-DROP-POLICY` removes `--policy`; `MUT-VM-NO-BUDGETS` adds `--no-budgets`. | `TestAilangRunBytecodeOnToolBinary`, using `newRealFixture` without network listeners. |
+| AC5 A real pinned-tool-binary run under policy proves VM use without timing: 50,000 non-tail calls produce `vm: stack overflow`, while evaluator controls produce `RT_REC_003`. | `MUT-IGNORE-BYTECODE` drops the child flag. | `TestAilangRunBytecodeOnToolBinary` with `WORLD_TOOL_AILANG_BIN` set. |
+| AC6 An FS bridge program succeeds and names `std/fs.readFile`/`writeFile` on stderr. Under output pressure, a read-then-flood run returns rc 3 with `limit.reason=output_limit`, `stage=execute`, and the pre-output fallback notice still on stderr. A broker-sink overflow arm returns an explicit output-overflow error and retains the notice in its stderr prefix. Strict mode is never used. | `MUT-STRICT-BYTECODE` substitutes the strict flag; `MUT-FALLBACK-LOSS` drops or moves the notice behind the flood. | The same real-binary test's success, policy-result, notice-order, and overflow-error assertions, using listener-free `newRealFixture`. |
+| AC7 On each engine, `.git` writing returns rc 1/E_FS_PROTECTED with bytes unchanged; an FS-budget-0 read returns rc 1/E_BUDGET_OPERATOR without data. Both outcomes parse exactly one policy line on the digest-matched tool-role binary. | `MUT-VM-DROP-POLICY` removes `--policy`; `MUT-VM-NO-BUDGETS` adds `--no-budgets`. | `TestAilangRunBytecodeOnToolBinary`, using `newRealFixture` without network listeners. |
 | AC8 A daemon call commits once; its request object contains `bytecode:true`; its result does not contain `bytecode`. | `MUT-DROP-PROVENANCE` drops the payload key; `MUT-RESULT-ENGINE` adds the redundant field. | Extend `TestSeToolsRunBenchmarkTasksEndToEnd` and its stored-request inspection. |
-| AC9 Descriptor and Quickstart guidance survive review and existing byte budgets. Publication still loads all 21 transitions. | `MUT-DELETE-GUIDANCE` removes loop/short/error/recursion text; `MUT-PROSE-PADDING` grows the descriptor beyond its budget. | Assertions in `TestSeToolsDescriptorCompaction`, `TestSeToolsDescriptorSourceEquality`, and `TestSeToolsManifestPublishes`. |
+| AC9 The exact descriptor/Quickstart guidance survives review at measured 11,149/3,635 bytes; publication still loads all 21 transitions. | `MUT-DELETE-GUIDANCE` removes loop/short/fallback/error/recursion text; `MUT-PROSE-PADDING` grows the descriptor beyond its budget. | Assertions in `TestSeToolsDescriptorCompaction`, `TestSeToolsDescriptorSourceEquality`, and `TestSeToolsManifestPublishes`. |
+| AC10 Every row of `TestAilangRunEnvConfinementMatrix` and `TestAilangRunCapsOnTheToolBinary` runs table-driven over engine `{evaluator,bytecode}` with identical rc, refusal/error code, side-effect and policy-line-count assertions (one line for admitted runs); the fixture exec helper adds `bytecode:true` only for the VM. Only Net refusals may accept `DisallowedHost(...)` or `E_NET_DOMAIN_BLOCKED`, and symlink-entry refusals `is outside fs_sandbox` or `escapes sandbox`; no other assertion is loosened. | `MUT-VM-ENV-LEAK` passes the parent env only when bytecode is true; the Env probe must still print `<none>` and Net's refused servers must see zero requests. | Both existing tests' per-engine rows, plus CI's pass-without-skip census. |
+
+With `WORLD_TOOL_AILANG_BIN` unset, `toolBinary` currently calls `t.Skipf` (`handlers_ailang_test.go:491-501`). Every engine wrapper preflights it before `t.Run`, making that a parent-test SKIP rather than a child-only skip. CI job `go-real-binary` exports it from `WORLD_PINNED_TOOL_BIN` at `.github/workflows/ci.yml:586`; step `Assert real-binary tests executed` fails on a missing PASS or any SKIP. Add `TestAilangRunEnvConfinementMatrix` and `TestAilangRunBytecodeOnToolBinary` beside the already-listed Caps test, so a skip fails the gate rather than hiding AC5–AC7/AC10 mutants.
 
 ## 8. Rollout
 
@@ -89,7 +106,7 @@ Merge changes source only. It does not change the live registry or daemon.
 
 A human must publish the changed manifest to each store at a controlling terminal. The daemon must be stopped for single-writer publication. The same attended operation then upgrades the daemon with `ailang-worldd service upgrade --binary <verified-candidate>` before serving again. Follow QUICKSTART and the attended Herdr workflow. Verify service status and the installed digest afterward.
 
-- **New package, old daemon:** true plans and commits, then the old handler refuses `unknown payload key "bytecode"` before a subprocess. Absent and false omit the key and still work.
+- **New package, old daemon:** true plans and commits, then the old handler's measured closed switch refuses `unknown payload key "bytecode"` before a subprocess (C3, V20). Absent and false omit the key and still work.
 - **Old package, new daemon:** the old schema and plan reject `bytecode` as unknown, so no effect runs. Existing calls work. A daemon upgrade alone does not expose the feature.
 - Roll back the registry descriptor and daemon as a pair if true calls are live. Replay needs no migration because the result shape is unchanged.
 
@@ -105,7 +122,7 @@ A human must publish the changed manifest to each store at a controlling termina
 
 | Row | Command and source | Observed evidence |
 |---|---|---|
-| V1 | `git rev-parse HEAD; $AILANG_BIN --version \| head -4` | Base `25922f7b…`; AILANG v1.0.0, commit `32083c8`. |
+| V1 | `git rev-parse HEAD; $AILANG_BIN --version \| head -4; $WORLD_TOOL_AILANG_BIN --version \| head -4` | Base `25922f7b…`; both AILANG v1.0.0, commit `32083c8`; C1 proves identical tool-role bytes. |
 | V2 | `grep -n -E 'func argKeyAllowed\|func runPayload\|func runArgv\|args :=\|append\(args, "--"' packages/se-tools/se_tools/run.ail host/broker/handlers_ailang_run.go` | Five-key law at 87–100; payload at 374; argv at 621–630. |
 | V3 | `grep -n -E 'executeRun\|runArgv\(variant.path\|type runResult\|composeRunOutcome\|policyLinePrefix' host/broker/handlers_ailang.go` | Execution at 718–762; result at 766–782; outcome parser at 785–856. |
 | V4 | Required pin exports; `go test ./host/coordinator -run '^TestSeToolsDescriptorCompaction$' -count=1 -v` | PASS; 11,126/3,791 against 11,200/3,800. |
@@ -115,7 +132,7 @@ A human must publish the changed manifest to each store at a controlling termina
 | V8 | designer, Python tempfile harness running `$AILANG_BIN run --policy $ROOT/policy.toml [flag] -- loop.ail` five times per engine | 320.8/68.7/69.2 ms; rc 0; stdout `150000.0`; one policy line. |
 | V9 | controller, `$AILANG_BIN run --policy P [--bytecode] -- <11 probes>` | M2 exit-code matrix matched; one policy line per admitted run; only runtime wording differed. |
 | V10 | designer, tempfile probes `rec.ail`, `gitwrite.ail`, `budget.ail` with evaluator/`--bytecode` under policy | rc 1 both; `RT_REC_003`/`vm: stack overflow`; E_FS_PROTECTED with no `.git/x`; E_BUDGET_OPERATOR. |
-| V11 | controller and designer, `$AILANG_BIN run --policy P [--strict-bytecode] -- bridge.ail` | Plain VM rc 0 and named readFile/writeFile fallbacks; strict rc 1 with two BC001 errors. |
+| V11 | controller and designer, `$WORLD_TOOL_AILANG_BIN run --policy P --bytecode -- bridge.ail`; repeat with `--strict-bytecode` | Plain VM rc 0 and named readFile/writeFile fallbacks; strict rc 1 with two BC001 errors. |
 | V12 | controller, capsule argv/env on run.ail/check.ail, warm and cold, median 20; `--version`; cache copy | Warm 35/33 evaluator, 37/35 VM; cold 115/90; 15 ms startup; 7–9 ms copy. |
 | V13 | `$AILANG_BIN run --policy P --bytecode --verify-contracts -- bridge.ail`; `git grep -n -e verify-contracts -e args-json -- host/broker/handlers_ailang_run.go host/broker/handlers_ailang.go`; GitHub issue 2616 API | CTR004 rc 2; no verify-contracts argv and two args-json controls; issue open. |
 | V14 | `grep -n -E 'RunContext\|exec.CommandContext\|private copy' host/capsule/capsule.go host/capsule/cachetemplate.go` | Fresh command at 236 and private cache copy at 241–242. |
@@ -123,4 +140,17 @@ A human must publish the changed manifest to each store at a controlling termina
 | V16 | `git grep -n -e 'The four core gate tasks' -e 'The result adds' -e 'publish 21 transitions' -e 'demo seed' -- '*_test.go'`; `node website/scripts/gen-tool-reference.mjs --check`; `python3 -c 'import json,re; s=open("website/scripts/gen-tool-reference.mjs").read(); b=s.split("const NOTES = {",1)[1].split("\\nconst CLI_FLAGS",1)[0]; print(len(re.findall(r"^  \"([a-z0-9-]+)\": {",b,re.M)),len(json.load(open("packages/se-tools/transitions.json"))))'` | No run-string hits and known-present demo controls. Generator failed on `ailang-verify`; census printed 10 and 21. |
 | V17 | `for n in 1150 1028 1027; do curl -fsSL "https://api.github.com/repos/sunholo-data/ailang-world/pulls/$n/files?per_page=100" \| python3 -c 'import json,sys; x=json.load(sys.stdin); print("files="+",".join(f["filename"] for f in x))'; done` | Exact file lists show no target-file overlap; open list was 1150, 1028, 1027. |
 | V18 | `python3 -c 'import json; p=json.load(open("design_docs/semantic-laws.json")); print("scope",p["ratchet"]["scope"]); print("matching_bindings",[b for b in p["bindings"] if "run.ail" in json.dumps(b) or "handlers_ailang" in json.dumps(b)])'` | Handler run files are outside ratchet scope; matching bindings were `[]`. |
-| V19 | Real-binary `go test ./host/broker -run '^TestAilangRunEnvConfinementMatrix$'` with both pin roles | Not evidence of green: the confined harness denied tcp6 listener creation before the matrix. Direct binary probes V10 were used instead. |
+| C2 | controller, tool-role binary, World's policy shapes, evaluator versus `--bytecode`; Python harness and two loopback listeners outside the sandbox | Env/FS/IO env read, file read, `.git/y` write: rc 1, same stdout, E_FS_PROTECTED and no write in both; `../out`: rc 1/`escapes sandbox` both. Net allow `127.0.0.1:7655`: allowed port rc 0/same stdout/one request; 7656 and `https://example.com` E_NET_DOMAIN_BLOCKED with zero server requests in both. FS budget 0: rc 1/E_BUDGET_OPERATOR both. One policy line per run; std/env/std/net bridge notices named. This replaces V19; controller listener tests run outside the sandbox. |
+| C1 | controller, `shasum -a 256 ~/.pinned-ailang/v1.0.0/ailang ~/.pinned-ailang-tools/v1.0.0/ailang` | Both `9d9788f1b1f88be993ccac998fdc180f71268e340758cf56b42ea9a5d352ccba`; tool role is the same file content. |
+| C3 | controller, `handlers_ailang_run.go:585`; existing row `handlers_ailang_run_test.go:252` | Closed `parseRunPayload` switch returns `unknown payload key %q`; key `env` proves the refusal with zero exec, before any subprocess. |
+| C4 | controller, `handlers.go:104-126` | `boundedSink` retains the first `limit` bytes and drops the rest; a fallback notice printed before program output survives truncation. |
+| V20 | designer, `grep -n -E 'runPayloadKeys\|parseRunPayload\|unknown payload key' host/broker/handlers_ailang_run.go host/broker/handlers_ailang.go`; `go test ./host/broker -run '^TestAilangRunRefusalsBeforeAnyExec$'` | Keys/request/parser at 517/509/522; closed default at 585. Test PASS in 3.15 s, including unknown-key zero dispatch; `bytecode` reaches that same default at the base commit. |
+| V21 | designer, `$AILANG_BIN docs std/json`; pinned run printing `asBool(jn(()))` and `asBool(jnum(1.0))` | `asBool(Json) -> Option[bool]` exists; probe rc 0 printed `none\nnone`, refusing null and 1. |
+| V22 | designer, symbol/test `grep -n` census | `runRequest` 509, `runPayloadKeys` 517, `parseRunPayload` 522, `applyPostBaselineRows` 30, `newRealFixture` 568 (no listeners), `newRunFixture` 452 (two mocks), `exec` 479. `TestAilangRunRefusalsBeforeAnyExec` 230; `TestAilangRunArgvAndStdinPlumbing` 314; `TestAilangRunCapsOnTheToolBinary` 510; `TestAilangRunEnvConfinementMatrix` 620; `TestSeToolsRunBenchmarkTasksEndToEnd` 171; `TestSeToolsRunPlansStdinArgvCaps` 37; `TestSeToolsDescriptorCompaction` 334; `TestSeToolsDescriptorSourceEquality` 399 (PASS, 10 source hashes); `TestSeToolsManifestPublishes` 25. |
+| V23 | designer, temporarily substitute §4's final text/property in `transitions.json`; run only `TestSeToolsDescriptorCompaction`; restore with edit tool and `shasum -a 256` | Own counting: **11,149 canonical/3,635 description bytes**, within 11,200/3,800. The example's 65 encoded bytes would make 11,214, so it stays in QUICKSTART. Expected pre-implementation red was only missing `applyPostBaselineRows` property equivalence. Restored SHA `09c22abf109c247369376e97974ad417bda221e054a16717affa6b4c28542eae`; baseline test PASS at 11,126/3,791. |
+| V24 | designer, pinned tool-role `--bytecode`: read `data.txt`, then print 8,192 bytes with `max_output_bytes=2048`; separate and merged capture | rc 3, stdout 0; `std/fs.readFile` fallback notice remained at the start of stderr before policy/program output. `policy-result` was `reason:"output_limit"`, `stage:"execute"` (worker killed); C4 traces broker retention/overflow. |
+| V25 | designer, `handlers_ailang_test.go:491-514`; `.github/workflows/ci.yml:560,586,593-654` | Unset pin skips locally; `go-real-binary` supplies it and its census rejects missing PASS/SKIP. `TestToolBinaryIsTheMeasuredRelease` fails a wrong named release. |
+
+## 11. Quorum log
+
+r0 was blocked by all three reviewers. **oc-glm-5-4:** C3/V20 prove strict mixed-version refusal; §4/V23 supply final measured text; AC5 drops depth 10000. **claude-fable-5-2:** C1/C2 use the tool-role binary and cover Env/Net; AC7/AC10 require per-engine matrices and kill `MUT-VM-ENV-LEAK`; V25/CI prevent skip-hiding; V21/V22 close named premises; V23 freezes fitting text. **codex:gpt-6.3-astra:** V11 names both flags; C4/V24 trace notices through output limits; AC6 adds real-binary success, pressure, and overflow arms.
