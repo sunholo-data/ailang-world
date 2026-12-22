@@ -548,12 +548,12 @@ jobs:
 
 
       - name: go -race gate (replay tests run against pinned AILANG_BIN)
-        # Package (900s) < leg (2000s) < step (40m). See row 267 in
-        # design_docs/planned/w-daemon-race-package-timeout-headroom.md §0.
-        timeout-minutes: 40
+        # Package (1500s) < leg (3500s) < step (70m). See row 267 r3 in
+        # design_docs/planned/w-daemon-race-package-timeout-headroom.md §12.
+        timeout-minutes: 70
         env:
           VERIFY_GO_LEGS: race
-          VERIFY_GO_RACE_TIMEOUT_S: "2000"
+          VERIFY_GO_RACE_TIMEOUT_S: "3500"
         run: ./scripts/verify_go.sh
 
   # Row 287 runs the five real-binary packages independently of go-verify.

@@ -156,12 +156,13 @@ check_mission_config() {
   echo "   World decision-ledger validated; centralized runtime currency is NOT certified here."
 }
 
-# Row 267: design_docs/planned/w-daemon-race-package-timeout-headroom.md §0.
-# P covers the 828s inflated daemon estimate. A stacks the 554s latest heavy
-# start and 93s + 347s uncapped extensions. Allow Go's 60s backup kill before L.
-VERIFY_GO_RACE_PKG_TIMEOUT_S=900
-VERIFY_GO_RACE_START_ALLOWANCE_S=995
-VERIFY_GO_RACE_TIMEOUT_S="${VERIFY_GO_RACE_TIMEOUT_S:-2000}"
+# Row 267 r3: design_docs/planned/w-daemon-race-package-timeout-headroom.md §12.
+# P is at least 1.25 x the 1044s worst package need. A is the latest heavy start
+# on a 2-slot runner: (1044s + 1037s + 1509s of earlier packages) / 2 + 103s.
+# Allow Go's 60s backup kill before L.
+VERIFY_GO_RACE_PKG_TIMEOUT_S=1500
+VERIFY_GO_RACE_START_ALLOWANCE_S=1900
+VERIFY_GO_RACE_TIMEOUT_S="${VERIFY_GO_RACE_TIMEOUT_S:-3500}"
 
 check_race_bounds() {
   local min
@@ -397,8 +398,8 @@ go version
 go test ./... -count=1
 fi
 
-# Row 267: 51 complete race attempts set the three bounds in
-# design_docs/planned/w-daemon-race-package-timeout-headroom.md §0.
+# Row 267 r3: measured race attempts set the three bounds in
+# design_docs/planned/w-daemon-race-package-timeout-headroom.md §12.
 if [ "$VERIFY_GO_LEGS" != plain ]; then
 bash scripts/test_race_leg_bounds.sh
 echo "── go test ./... -count=1 -race -timeout ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s (leg bound ${VERIFY_GO_RACE_TIMEOUT_S}s)"

@@ -17,9 +17,9 @@ cleanup() {
 trap cleanup EXIT
 
 gate=(bash scripts/verify_go.sh)
-expected='race bounds: per-package 900s, start allowance 995s, leg 2000s'
+expected='race bounds: per-package 1500s, start allowance 1900s, leg 3500s'
 printf '%s\n' "$expected" >"$tmp/expected"
-order='must be at least per-package 900s + 60s backup kill + start allowance 995s (1955s)'
+order='must be at least per-package 1500s + 60s backup kill + start allowance 1900s (3460s)'
 fail() { echo "FAIL $arm: $* (rc=$rc, elapsed=${SECONDS}s)" >&2; cat "$tmp/out" "$tmp/err" >&2; exit 1; }
 run() {
   rc=0
@@ -33,11 +33,11 @@ run env -u VERIFY_GO_RACE_TIMEOUT_S "${gate[@]}" --race-bounds-check
 [ "$rc" -eq 0 ] && cmp -s "$tmp/out" "$tmp/expected" || fail "$expected"
 ok
 arm='R2 boundary accept'
-run env VERIFY_GO_RACE_TIMEOUT_S=1955 "${gate[@]}" --race-bounds-check
-[ "$rc" -eq 0 ] || fail 'expected rc 0 at 1955s'
+run env VERIFY_GO_RACE_TIMEOUT_S=3460 "${gate[@]}" --race-bounds-check
+[ "$rc" -eq 0 ] || fail 'expected rc 0 at 3460s'
 ok
 arm='R3 boundary refuse'
-run env VERIFY_GO_RACE_TIMEOUT_S=1954 "${gate[@]}" --race-bounds-check
+run env VERIFY_GO_RACE_TIMEOUT_S=3459 "${gate[@]}" --race-bounds-check
 [ "$rc" -eq 2 ] && grep -qF "$order" "$tmp/err" || fail 'expected rc 2 and the bound calculation'
 ok
 arm='R4 malformed'

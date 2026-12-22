@@ -111,15 +111,16 @@ func TestRaceBoundsAreOrdered(t *testing.T) {
 		t.Errorf("race call must include -race and use the package bound with no -short, -run, -skip or -failfast=false: %s", call)
 	}
 
-	// Row 267 design §2 and §0. The class-invariant daemon extension was 166s.
-	const slowNeedS, daemonInflatedNeedS = 646, 828
-	const latestHeavyStartS, worlddExtensionS, daemonExtensionInflatedS = 554, 93, 347
-	const backupKillS, preLegMaxS, stepMarginS = 60, 55, 300
-	if p < (slowNeedS*5+3)/4 || p <= daemonInflatedNeedS {
-		t.Errorf("package bound %ds must be at least 1.25 × %ds and above inflated need %ds", p, slowNeedS, daemonInflatedNeedS)
+	// Row 267 design §12 (r3). Needs are the worst runner ratio times the head's reference time.
+	const worlddNeedS, daemonNeedS = 1044, 1037
+	// host/verifygate starts once the earlier packages have drained through the runner's slots.
+	const lightPriorS, minSlots, startOverheadS = 1509, 2, 103
+	const backupKillS, preLegMaxS, stepMarginS = 60, 110, 600
+	if need := max(worlddNeedS, daemonNeedS); p*4 < need*5 {
+		t.Errorf("package bound %ds must be at least 1.25 × the worst package need %ds", p, need)
 	}
-	if a < latestHeavyStartS+worlddExtensionS+daemonExtensionInflatedS {
-		t.Errorf("start allowance %ds must be at least %ds + %ds + %ds", a, latestHeavyStartS, worlddExtensionS, daemonExtensionInflatedS)
+	if start := (worlddNeedS+daemonNeedS+lightPriorS)/minSlots + startOverheadS; a < start {
+		t.Errorf("start allowance %ds must cover the latest heavy start %ds on %d slots", a, start, minSlots)
 	}
 	if ciLeg != l {
 		t.Errorf("CI leg bound %ds must equal script default %ds", ciLeg, l)
