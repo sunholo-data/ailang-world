@@ -1529,7 +1529,7 @@ func mintScheduleSession(a approvalRig, created, expires time.Time, start *store
 	})
 }
 
-func finishTickCase(t *testing.T, operator bool, start *store.EpisodeStart) (schedule.ScheduleRecord, schedule.RunRecord, int, int) {
+func finishTickCase(t *testing.T, operator, revoke bool, start *store.EpisodeStart) (schedule.ScheduleRecord, schedule.RunRecord, int, int) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	a, due, launched, _ := blockedTickRig(t)
@@ -1540,7 +1540,7 @@ func finishTickCase(t *testing.T, operator bool, start *store.EpisodeStart) (sch
 	scheduleTestOK(t, err)
 	scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
 	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
-	mintScheduleSession(a, due, due.Add(30*time.Second), start, operator)
+	mintScheduleSession(a, due, due.Add(30*time.Second), start, revoke)
 	if operator {
 		putFinish(t, a.d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
 	}
@@ -1604,7 +1604,7 @@ func TestTickRecordsAgentOutcome(t *testing.T) {
 				start = successfulScheduleStart(reviewEpisode)
 				start.Launches = tc.entries
 			}
-			rec, run, deliveries, views := finishTickCase(t, false, start)
+			rec, run, deliveries, views := finishTickCase(t, false, false, start)
 			if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 1 || views != 1 {
 				t.Fatalf("run=%+v breaker=%+v deliveries=%d views=%d", run, rec.Breaker, deliveries, views)
 			}
@@ -1629,9 +1629,12 @@ func TestTickReconcilesOperatorFinished(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			start := successfulScheduleStart(reviewEpisode)
 			start.Launches = tc.entries
-			rec, run, deliveries, views := finishTickCase(t, true, start)
-			if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 0 || views != 0 {
-				t.Fatalf("run=%+v breaker=%+v deliveries=%d views=%d", run, rec.Breaker, deliveries, views)
+			// With and without the session row an operator finish may leave behind.
+			for _, revoke := range []bool{true, false} {
+				rec, run, deliveries, views := finishTickCase(t, true, revoke, start)
+				if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 0 || views != 0 {
+					t.Fatalf("revoke=%v run=%+v breaker=%+v deliveries=%d views=%d", revoke, run, rec.Breaker, deliveries, views)
+				}
 			}
 		})
 	}
@@ -1644,6 +1647,11 @@ func TestTickWaitsForSlowMint(t *testing.T) {
 			a, due, launched, _ := blockedTickRig(t)
 			st := a.d.schedules
 			ctx := boundedTestContext(t)
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode, rec.Spec.AllowAutonomous = approval.BranchModeContinue, approval.DeliveryModeAutoMergeOnGreen, true
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
 			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
 			for _, offset := range []int{30, 119, 121} {
 				if mint && offset == 119 {
@@ -1656,7 +1664,7 @@ func TestTickWaitsForSlowMint(t *testing.T) {
 					t.Fatalf("runs=%+v launches=%d", runs, *launched)
 				}
 				if !mint && offset == 121 {
-					if rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || runs[0].Reason != "episode launch failed before session mint (check launch log)" {
+					if rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || rec.AwaitingReviewEpisode != "" || runs[0].Reason != "episode launch failed before session mint (check launch log)" {
 						t.Fatalf("missing mint after grace: %+v run=%+v", rec, runs[0])
 					}
 				} else if rec.LastOutcome != "running" || rec.ActiveEpisode != reviewEpisode || rec.Breaker.ConsecutiveFailures != 0 || runs[0].Outcome != "running" {

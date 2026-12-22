@@ -6,15 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/acp"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 )
 
 type mockACPRPCMessage struct {
@@ -407,15 +410,17 @@ func TestRunACPClientCancellationSendsCancel(t *testing.T) {
 // TestHelperACPSubprocess acts as a minimal stdio ACP agent subprocess when
 // invoked with sentinel args ["--", "acp-helper"] by TestRunACPEpisodeSubprocess.
 func TestHelperACPSubprocess(t *testing.T) {
-	isHelper := false
-	for i := 0; i < len(os.Args); i++ {
-		if os.Args[i] == "acp-helper" {
-			isHelper = true
-			break
-		}
-	}
-	if !isHelper {
+	at := slices.Index(os.Args, "acp-helper")
+	if at < 0 {
 		return
+	}
+	failMethod, stop := "", "end_turn"
+	for _, arg := range os.Args[at+1:] {
+		if v, ok := strings.CutPrefix(arg, "fail="); ok {
+			failMethod = v
+		} else if v, ok := strings.CutPrefix(arg, "stop="); ok {
+			stop = v
+		}
 	}
 	br := bufio.NewReader(os.Stdin)
 	writeMsg := func(m mockACPRPCMessage) {
@@ -427,6 +432,10 @@ func TestHelperACPSubprocess(t *testing.T) {
 		if len(bytes.TrimSpace(line)) > 0 {
 			var m mockACPRPCMessage
 			if json.Unmarshal(bytes.TrimSpace(line), &m) == nil {
+				if m.Method == failMethod {
+					writeMsg(mockACPRPCMessage{JSONRPC: "2.0", ID: m.ID, Error: &acp.RPCError{Code: -32000, Message: "auth required"}})
+					continue
+				}
 				switch m.Method {
 				case acp.MethodInitialize:
 					writeMsg(mockACPRPCMessage{JSONRPC: "2.0", ID: m.ID, Result: json.RawMessage(`{"protocolVersion":1}`)})
@@ -446,7 +455,7 @@ func TestHelperACPSubprocess(t *testing.T) {
 					writeMsg(mockACPRPCMessage{
 						JSONRPC: "2.0",
 						ID:      m.ID,
-						Result:  json.RawMessage(`{"stopReason":"end_turn"}`),
+						Result:  json.RawMessage(fmt.Sprintf(`{"stopReason":%q}`, stop)),
 					})
 				}
 			}
@@ -513,6 +522,44 @@ func TestRunACPEpisodeSubprocess(t *testing.T) {
 		!strings.Contains(string(raw), `"Hello from subprocess ACP agent."`) ||
 		!strings.Contains(string(raw), `"mcp__world__ailang-read"`) {
 		t.Fatalf("unexpected transcript contents:\n%s", string(raw))
+	}
+}
+
+// A harness that exits 0 after a failed or unfinished turn is not a clean run.
+func TestRunACPEpisodeFailureIsNotACleanExit(t *testing.T) {
+	selfExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		arg, reason string
+		wantErr     bool
+	}{
+		{"stop=end_turn", "exit", false},
+		{"fail=" + acp.MethodInitialize, "error", true},
+		{"fail=" + acp.MethodSessionNew, "error", true},
+		{"fail=" + acp.MethodSessionPrompt, "error", true},
+		{"stop=refusal", "incomplete", false},
+		{"stop=max_tokens", "incomplete", false},
+		{"stop=", "incomplete", false},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			var transcript, stderr bytes.Buffer
+			_, res, err := runACPEpisode(ctx, selfExe,
+				[]string{"-test.run=^TestHelperACPSubprocess$", "--", "acp-helper", tc.arg},
+				acpRunConfig{Cwd: t.TempDir(), Prompt: "check", TranscriptWriter: &transcript}, &stderr)
+			if (err != nil) != tc.wantErr || (tc.wantErr && !strings.Contains(err.Error(), "auth required")) {
+				t.Fatalf("err=%v wantErr=%v stderr=%s", err, tc.wantErr, stderr.String())
+			}
+			if res.ExitCode != 0 || res.Reason != tc.reason {
+				t.Fatalf("exit=%d reason=%q, want 0 %q", res.ExitCode, res.Reason, tc.reason)
+			}
+			if got := schedule.EpisodeOutcome(true, res.ExitCode, res.Reason) == schedule.OutcomeOK; got != (tc.reason == "exit") {
+				t.Fatalf("scheduler would record ok=%v for %q", got, tc.arg)
+			}
+		})
 	}
 }
 
