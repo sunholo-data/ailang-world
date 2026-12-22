@@ -11,11 +11,18 @@ These win over the text below.
 - **CA6.** An increment over 250 changed lines splits at a test boundary, AC8 first (M2b). Never trim or weaken an assertion to fit.
 
 ## Judge rulings
-- **JR1 (controller, from the unmutated control run).** V24 and V28 are wrong in one point: on the pinned binary the stderr notice does **not** reliably survive an output-limit kill. Measured on the tool pin: lost in 92 of 180 `--bytecode` runs of the flood program, and in 38 of 60 evaluator runs of a program that prints one stderr line first. The supervisor counts stdout and stderr against one limit, and once stdout crosses it, stderr that was not read yet is dropped (`cmd/ailang/run_policy_supervise.go` `copyCapped` at v1.0.0). It affects both engines and never changes exit code 3 or the `policy-result` line. World reads the child's stderr to the end: 60 of 60 overflow errors carried the notice. So:
+- **JR1 (controller, from the unmutated control run).** V24 and V28 are wrong in one point: on the pinned binary the stderr notice does **not** reliably survive an output-limit kill. How often depends on load. Quiet host (load 13): lost in 1 of 120 `--bytecode` runs of the flood program one at a time, 49 of 120 at six in parallel, and 13 of 60 evaluator runs of a program that prints one stderr line first. Busy host (load 25 to 45): 27 of 60 one at a time, 38 of 60 on the evaluator. The code judge measured 2 of 240 and 28 of 240 on its own. The supervisor counts stdout and stderr against one limit, and once stdout crosses it, stderr that was not read yet is dropped (`cmd/ailang/run_policy_supervise.go` `copyCapped` at v1.0.0). It affects both engines and never changes exit code 3 or the `policy-result` line. World reads the child's stderr to the end: 60 of 60 overflow errors carried the notice. So:
   1. The flood row asserts admission, rc 3, reason, stage, one policy-result line and the digest, and nothing about the notice.
   2. The real-binary late-overflow row asserts nil output, `ErrHandlerOverflow` and the limit text only.
   3. World's side is pinned without a race by a new `TestAilangRunKeepsStderrVerbatim` on the fake tool, two modes: `limited` (notice, `policy:` and `policy-result:` lines on stderr, rc 3) must come back byte-identical in `stderr`; `noisy` (notice on stderr, then more stdout than a lowered `bounds.maxOutputBytes`) must return `ErrHandlerOverflow` with the notice in the error. `MUT-FALLBACK-LOSS` and `MUT-OVERFLOW-NOTICE` are killed there.
   4. QUICKSTART §9 gains one sentence after the guidance: a run stopped at its output limit may lose its last stderr lines, this notice included.
+
+- **JR2 (from the code judge: FAIL 76 on `3b946a32`, its one blocking finding being JR1's defect).** Three of its mutants survived, and one phrase lost its force:
+  1. J3: a run with `bytecode:true` that needs a capability the operator did not enable is refused with the same reason and no dispatch as without it.
+  2. J4: a run with `bytecode:true` on a path hidden by `deny_read` is refused the same way, with no dispatch.
+  3. J8: `TestAilangRunWorktreeDeltaOnTheFakeTool` also runs with `bytecode:true`; the written file appears in `worktree_delta`.
+  4. The description says `Declared effects must fit policy` again (5 more bytes, 11,169 of 11,200); the pinned text and phrase follow.
+  5. QUICKSTART reads "Guidance for `bytecode`:".
 
 ## Planner corrections
 - Use two independently capped increments despite design:5,49. M1 ships the complete opt-in and must pass with the existing real-binary tests and CI census. AC8 belongs to M2 because D:44–47,118–129,171–187 and host/daemon/setools_e2e_test.go:65–72,142–158 require both pins and HTTP.
@@ -55,7 +62,7 @@ Use the letters below for file references. Count +added/−deleted, including te
 - **AC2.** Add B `TestAilangRunBytecodeDefaultCompatibility(t *testing.T)` using a fresh newFakeRunHandler(t,testRunOp) per absent, false, true with m.ail. Execute Ailang.Run/worktree/1, no error, one dispatch. Compare bytes directly to a frozen copy of host/broker/worktree_delta_test.go:293–295 (literal want, no re-marshalling) for all three. Check slices.Equal argv `["run","--policy",P,"--","m.ail"]` for absent/false, inserting just `--bytecode` before `--` for true.
 - **AC9.** Replace only the run description in P:425–428 and add optional inputSchema.properties.bytecode after caps (P:429–474). Leave path alone required and additionalProperties false. Use these exact values in order.
 ````text
-Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit.
+Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects must fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit.
 {"type":"boolean","description":"Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ."}
 ````
 In E:30–54 add case ailang-run with patch(e,"inputSchema","bytecode",raw) using that independent literal. In `TestSeToolsDescriptorCompaction` before E:386–393 deletes description, require exact run description (double-quoted Go string), plus a separate strings.Contains loop with one nonfatal error per missing phrase below. Use t.Errorf for full-text drift so the phrase loop always runs. Keep DeepEqual including nested guidance, baseline SHA and 13947/7430, candidate limits 11200/3800 (E:311–396).
@@ -64,7 +71,7 @@ In E:30–54 add case ailang-run with patch(e,"inputSchema","bytecode",raw) usin
 - ``Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run)``
 - ``only operator-listed loopback host:port; other targets/redirects refuse``
 - ``argv follows inner `--` (schema limits)``
-- ``Declared effects fit policy; unrequested FS budget=0 fails at use``
+- ``Declared effects must fit policy; unrequested FS budget=0 fails at use``
 - ``Denied programs never run: inspect decision.missing_from_policy``
 - ``Inner refusal may exit 0: inspect stdout/stderr``
 - ``Inner effects use policy, not broker calls``
