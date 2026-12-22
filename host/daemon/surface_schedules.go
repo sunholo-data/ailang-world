@@ -31,6 +31,7 @@ const (
 )
 
 type surfaceScheduleItem struct {
+	Blocked               schedule.BlockState          `json:"blocked,omitzero"`
 	Spec                  approval.ScheduleSpec        `json:"spec"`
 	Paused                bool                         `json:"paused"`
 	PauseReason           string                       `json:"pause_reason,omitempty"`
@@ -464,6 +465,44 @@ func (d *Daemon) episodeHasPendingReview(ctx context.Context, episodeID string) 
 	return hasWrites
 }
 
+// logScheduleRefusal tracks distinct diagnostics independently of durable blocks.
+func (d *Daemon) logScheduleRefusal(id, lineType, message string) {
+	key := lineType + " " + id
+	if message == "" {
+		delete(d.schedulerLogReasons, key)
+		return
+	}
+	if d.schedulerLogReasons[key] != message {
+		if d.schedulerLogReasons == nil {
+			d.schedulerLogReasons = make(map[string]string)
+		}
+		d.schedulerLogReasons[key] = message
+		fmt.Fprintln(d.errLog, message)
+	}
+}
+
+func (d *Daemon) recordScheduleBlock(rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
+	if rec.Paused || rec.Spec.TriggerKind == approval.TriggerEvent || !schedule.ScheduleOverdue(rec.NextRunAtUnix, now.Unix()) || kind == "paused" || kind == "event" || kind == "not_due" {
+		kind, detail = "", ""
+	}
+	changed, err := d.schedules.SetBlocked(rec.Spec.ID, kind, detail, now)
+	if err != nil {
+		d.logScheduleRefusal(rec.Spec.ID, "record block failed", fmt.Sprintf("ailang-worldd: scheduler record block %s failed: %v", rec.Spec.ID, err))
+		return
+	}
+	d.logScheduleRefusal(rec.Spec.ID, "record block failed", "")
+	if changed && kind != "" {
+		suffix := ""
+		if kind == "awaiting_review" && rec.LastPRURL != "" {
+			switch rec.LastDeliveryStatus {
+			case "draft_pr", "downgraded_to_draft", "awaiting_ci", "auto_merge_armed", "merged":
+				suffix = " " + rec.LastPRURL
+			}
+		}
+		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s not launched: %s %s (since %s)%s\n", rec.Spec.ID, kind, detail, now.UTC().Format(time.RFC3339), suffix)
+	}
+}
+
 // runSchedulerTick reconciles finished scheduled episodes and launches any due
 // schedules whose standing allowance, quotas, and circuit breaker permit execution.
 func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
@@ -532,6 +571,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, false, 0, "episode launch failed before session mint (check launch log)", nowUTC)
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeFailed)
 				}
+				var exists bool
+				rec, exists = d.schedules.Get(rec.Spec.ID)
+				if !exists {
+					continue
+				}
 			}
 		}
 
@@ -543,15 +587,28 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			} else if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
 				rec = updated
 			} else {
+				d.recordScheduleBlock(rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
 				continue
 			}
 		}
 
-		due, _ := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
+		due, ref := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
+		if due || ref.Kind != "" {
+			d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "")
+		}
 		if !due {
+			if ref.Kind == "" {
+				if _, exists := d.schedules.Get(rec.Spec.ID); !exists {
+					d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "")
+					continue
+				}
+				d.logScheduleRefusal(rec.Spec.ID, "not evaluated", fmt.Sprintf("ailang-worldd: scheduler %s not evaluated: %s", rec.Spec.ID, ref.Text))
+			}
+			d.recordScheduleBlock(rec, ref.Kind, ref.Detail, nowUTC)
 			continue
 		}
-		if _, _, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
+		if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
+			d.recordScheduleBlock(rec, "allowance", class, nowUTC)
 			continue
 		}
 		episodeID, _, err := d.spawnScheduledEpisode(ctx, rec, nowUTC)
@@ -568,6 +625,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 func buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem {
 	return surfaceScheduleItem{
+		Blocked:               rec.Blocked,
 		Spec:                  rec.Spec,
 		Paused:                rec.Paused,
 		PauseReason:           rec.PauseReason,

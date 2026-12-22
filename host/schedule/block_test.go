@@ -46,4 +46,18 @@ func TestSetBlockedCooldownDetailIsStable(t *testing.T) {
 			t.Fatalf("step %d: changed=%v block=%+v updated=%d", i, changed, rec.Blocked, rec.UpdatedAtUnix)
 		}
 	}
+	requireStoreOK(t, st.RecordFinish("s", "", false, 0, "failure", now))
+	for i := 0; i < 2; i++ {
+		at := now.Add(time.Duration(i) * time.Second)
+		due, ref := st.EvaluateDue("s", "", false, at)
+		if due || ref.Kind != "cooldown" || ref.Detail != "1900" {
+			t.Fatalf("cooldown refusal: due=%v ref=%+v", due, ref)
+		}
+		changed, err := st.SetBlocked("s", ref.Kind, ref.Detail, at)
+		requireStoreOK(t, err)
+		if changed != (i == 0) {
+			t.Fatalf("cooldown tick %d: changed=%v", i, changed)
+		}
+	}
+
 }
