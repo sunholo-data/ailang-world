@@ -56,7 +56,10 @@ base, agent, ttl_s and grants. Optional fields are profile, model, daemon,
 launch and checks. Unknown fields refuse. launch selects the mode and wall cap.
 Grants use {"effect":"Workspace.Read","scope":"worktree","budget":5000}, or
 {"set":"se-tools","budget":50}. Workspace.Exec requires profile.
-Workspace.ExecLong requires a profile and an explicit worktree grant.
+Workspace.ExecLong requires a profile and an explicit worktree grant, for example
+`{"effect":"Workspace.ExecLong","scope":"worktree","budget":50}`. After editing the
+preset, run `ailang-worldd preset check <name>` and renew its stale standing allowance.
+Changed profiles also require allowance renewal and a restart of serve.
 
 Checks have name, argv, cwd (default "."), timeout_s (default 900), and optional
 unsandboxed. For example, add a profile name and:

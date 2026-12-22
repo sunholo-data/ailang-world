@@ -248,6 +248,12 @@
       const pills = el('div', 'pills');
       pills.appendChild(el('span', badgeClass(pr.state), pr.state));
       pills.appendChild(el('span', badgeClass(pr.probe_status), pr.probe_status));
+      if (pr.check) {
+        const judged = pr.check === 'ok' || pr.check === 'review';
+        const cls = pr.check === 'ok' ? 'pill ok' : pr.check === 'review' ? 'pill err' : 'pill';
+        const notice = judged && !pr.check_loaded ? ' · checked file on disk is not the loaded profile' : '';
+        pills.appendChild(el('span', cls, pr.check + notice));
+      }
       top.appendChild(pills);
       card.appendChild(top);
 
@@ -263,6 +269,11 @@
       }
       if (pr.exclude_reason) {
         card.appendChild(el('div', 'meta', 'Excluded: ' + pr.exclude_reason));
+      }
+      for (const finding of pr.findings || []) {
+        const path = finding.path ? ' · ' + finding.path : '';
+        card.appendChild(el('div', 'meta', finding.code + ' · commands: ' + finding.commands.join(', ') +
+          ' · presets: ' + finding.presets.join(', ') + path));
       }
       profilesEl.appendChild(card);
     }

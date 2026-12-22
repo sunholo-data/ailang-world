@@ -264,3 +264,32 @@ tests [(("draft", 1600, 1600), true), (("requested", 1600, 1600), true),
   if state == "draft" || state == "requested" || state == "confirmed" then expires <= now
   else false
 }
+
+-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.
+export func longGrantMissing(holdsExec: bool, holdsLong: bool, longCommands: int) -> bool ! {}
+requires { longCommands >= 0 }
+ensures { result == (holdsExec && not holdsLong && longCommands > 0) }
+tests [((true, false, 2), true), ((true, true, 2), false),
+  ((false, false, 1), false), ((true, false, 0), false)]
+{ holdsExec && not holdsLong && longCommands > 0 }
+
+export func toolPathFinding(known: bool, absolute: bool, underHome: bool, covered: bool,
+  inBaseTree: bool, inCheckout: bool, linked: bool) -> int ! {}
+ensures { result >= 0 && result <= 2
+  && ((result == 1) == (known && not absolute && not inBaseTree && inCheckout && not linked))
+  && ((result == 2) == (known && absolute && underHome && not covered)) }
+tests [((true, false, false, false, false, true, false), 1),
+  ((true, false, false, false, true, true, false), 0),
+  ((true, false, false, false, false, false, false), 0),
+  ((true, false, false, false, false, true, true), 0),
+  ((false, false, false, false, false, true, false), 0),
+  ((true, true, true, false, false, false, false), 2),
+  ((true, true, true, true, false, false, false), 0),
+  ((true, true, false, false, false, false, false), 0),
+  ((false, true, true, false, false, true, false), 0)]
+{
+  if not known then 0
+  else if absolute then (if underHome && not covered then 2 else 0)
+  else if not inBaseTree && inCheckout && not linked then 1
+  else 0
+}

@@ -198,6 +198,20 @@ failed dependency, with a named cause and a command or exact action to fix it.
 The quick pass reads daemon health, session expiry and launch digests. Its only
 subprocess is the host's `--version`, with only PATH and HOME and a 5 s timeout.
 
+After activating a profile and creating its preset, run `ailang-worldd doctor --json`.
+The full pass checks files on disk against local preset bases and grants. Warnings
+do not change the exit code. For long Go test and vet commands, review adding
+`{"effect":"Workspace.ExecLong","scope":"worktree","budget":50}` to the preset
+grants, then run `ailang-worldd preset check my-project`. Renew stale allowances
+after editing a preset or profile, and restart World to load changed profiles.
+Path checks are advisory, against the local base tree only. Paths missing from
+both the checkout and base, and dynamic shell paths, may escape detection.
+Open `/surface/repos` for the active profiles' check badges. `review` names
+commands and presets needing attention, `ok` means the checked file has no
+findings, and `not-checked` means the check is incomplete or unavailable.
+A disk/loaded mismatch means the review is for the file on disk. Run
+`ailang-worldd doctor` for local path details and fixes.
+
 Settings live under `~/.ailang-world/hosts` (override with `hosts init --out-dir`
 and `doctor --hosts-dir`). Changed files refuse until `hosts init --replace`;
 unchanged files are left alone. Directories and launchers are 0700, configs 0600.
@@ -401,8 +415,14 @@ the repo's own files. It needs no daemon and no terminal, and it never activates
   command is proposed from them.
 - **Where it looks.** It reads the repo root first. A repo with no such file at its root is read
   one directory down, and that directory becomes the profile's `root` (for example `backend`).
-- **What each command looks like.** Each command has the argv, flags, positional and `max_args`
-  of the measured profile's command of the same name.
+- **What each command looks like.** Commands reuse the measured profiles' grammar.
+  Go test has a 20-minute long limit and Go vet a 10-minute limit with `Workspace.ExecLong`.
+  Installed `node_modules` is linked from the main checkout. Review the proposal's read roots
+  and ignore `node_modules` without a trailing slash. If dependencies are absent or linked,
+  run `npm ci` in each worktree. Python uses a covered non-editable venv.
+  Local `ruff-file` needs executable ruff. For editable, linked, uncovered or absent venvs,
+  run `uv sync` in each worktree before the episode. Install in each worktree when the lock
+  file changes.
 - **Where the paths come from.** Every path comes from this machine: `go env` run in the root,
   the venv interpreter's link chain (or `uv python find`), and `node` on `PATH`.
 - **What it prints and writes.** It prints one line per command saying which file triggered it

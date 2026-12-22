@@ -154,20 +154,7 @@ An episode whose <workspace-root>/<episode> exists but is not a git worktree
 true with --json). --workspace-root defaults to ~/.ailang/world-ws.
 `
 
-// sePresetGrants covers the worktree (effect, scope) pairs from the se-tools
-// manifest. Operator knowledge skills require an explicit skills-scope grant.
-var sePresetGrants = []broker.Capability{
-	{Effect: broker.EffectWorkspaceRead, Scope: "worktree"},
-	{Effect: broker.EffectWorkspaceWrite, Scope: "worktree"},
-	{Effect: broker.EffectAilangCheck, Scope: "worktree"},
-	{Effect: broker.EffectAilangRun, Scope: "worktree"},
-	{Effect: broker.EffectAilangRunEnv, Scope: "worktree"},
-	{Effect: broker.EffectAilangRunNet, Scope: "worktree"},
-	{Effect: broker.EffectAilangDiscover, Scope: "worktree"},
-	{Effect: broker.EffectAilangCLI, Scope: "worktree"},
-	{Effect: broker.EffectWorkspaceExec, Scope: "worktree"},
-	{Effect: broker.EffectWorkspaceDelete, Scope: "worktree"},
-}
+var sePresetGrants = broker.SEToolsGrants()
 
 // sessionNewBudget bounds the whole command after the confirmation: the
 // worktree add (≤ worktree.Timeout), the 3 s mint, and a rollback remove.

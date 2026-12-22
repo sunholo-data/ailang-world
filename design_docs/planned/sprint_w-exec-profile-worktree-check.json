@@ -1,0 +1,2316 @@
+{
+  "id": "w-exec-profile-worktree-check",
+  "sprint_id": "w-exec-profile-worktree-check",
+  "design_doc": "design_docs/planned/w-exec-profile-worktree-check.md",
+  "design_revision": "r3",
+  "queue_row": 308,
+  "queue_item": "308(c)",
+  "issue": 906,
+  "iteration": 597,
+  "phase": "sprint-plan",
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_plan": "design_docs/planned/w-exec-profile-worktree-check-sprint-plan.md",
+  "base_commit": "9c3d879935869019f09804aa4bfc03b031d7aa14",
+  "status": "planned",
+  "design_milestones": {
+    "M1": [
+      "M1a",
+      "M1b"
+    ],
+    "M2": [
+      "M2"
+    ],
+    "M3": [
+      "M3"
+    ],
+    "M4": [
+      "M4a",
+      "M4b"
+    ],
+    "M5": [
+      "M5a",
+      "M5b",
+      "M5c"
+    ]
+  },
+  "cap_changed_lines_per_milestone": 250,
+  "environment": [
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\"",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" WORLD_TOOL_AILANG_BIN=\"$AILANG_BIN\"",
+    "iso=$(mktemp -d \"$TMPDIR/plan597.XXXXXXXX\") || exit 1",
+    "export AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\"",
+    "set -o pipefail"
+  ],
+  "gates_binding_on_every_milestone": [
+    "Run from repo root in zsh with the environment below, fresh isolation per leg. Run independent legs side by side, bounded polling if backgrounded. Check each rc, all expected top-level and selected child PASS lines, no SKIP, empty matches or missing tools. Require go vet, empty gofmt output, and a green gate at every boundary. Use the paired JSON commands by ID. Every new Test name has signature func TestName(t *testing.T), slash suffixes are t.Run children. Later stages rerun earlier tests.",
+    "Apply one mutant at a time, require its stated assertion in its single named test, undo just that edit and rerun green. Build errors, timeouts and text searches cannot kill mutants. Count added plus deleted lines including new files and formatting, record increment and cumulative sum, leave commits to controller. Disposable HOME, canonical fixture roots, no secrets. Do not execute profile commands in the checker. No grant changes, activation changes, banner, Assistant action, full-suite additions or live operations.",
+    "Controller runs H, FL, TR and assigned outside commands on actual staged checkouts. Run the existing full verifygate and touched-package gates outside this planner, then CI plain/race and full final comparison under charter procedures (design_docs/world-mission.md:65–87,120–126). Use default macOS TMPDIR and a case-sensitive runner. Repeat documented init, preview and full doctor examples on isolated fixtures before landing. No unrestricted daemon or worldd test invocation here."
+  ],
+  "commands": {
+    "V": "go vet ./...",
+    "A": "./scripts/verify_ail.sh",
+    "S": "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+    "L": "go test -count=1 -timeout 65s ./host/lawratchet",
+    "G": "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+    "C": "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+    "B": "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+    "P": "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+    "D": "go test -count=1 -timeout 60s -v -run '^TestSurfaceOnboardingProfilesAndPresets$' ./host/daemon",
+    "R": "go test -count=1 -timeout 60s -v -run '^TestReposPage.*$' ./host/surfacepage",
+    "J": "cd design_docs && \"$AILANG_BIN\" ai-check sketches/onboarding.ail | python3 -c 'import json,sys; j=json.load(sys.stdin);print(j[\"check\"][\"passed\"],j[\"verify\"][\"verified\"],j[\"verify\"].get(\"errors\"))' && \"$AILANG_BIN\" verify sketches/onboarding.ail && \"$AILANG_BIN\" test --format json sketches/onboarding.ail | python3 -c 'import json,sys,collections; s=sys.stdin.read(); j=json.loads(s[s.index(\"{\"):]);print(len(j[\"tests\"]),j[\"failed_tests\"],collections.Counter(t[\"name\"].split(\"_test_\")[0] for t in j[\"tests\"] if t[\"status\"]==\"pass\"))'",
+    "X": "mkdir -p \"$iso/design_docs/sketches\"\ncp design_docs/sketches/onboarding.ail \"$iso/design_docs/sketches/\"\ncat >> \"$iso/design_docs/sketches/onboarding.ail\" <<'AIL'\n\n-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.\nexport func longGrantMissing(holdsExec: bool, holdsLong: bool, longCommands: int) -> bool ! {}\nrequires { longCommands >= 0 }\nensures { result == (holdsExec && not holdsLong && longCommands > 0) }\ntests [((true, false, 2), true), ((true, true, 2), false),\n  ((false, false, 1), false), ((true, false, 0), false)]\n{ holdsExec && not holdsLong && longCommands > 0 }\n\nexport func toolPathFinding(known: bool, absolute: bool, underHome: bool, covered: bool,\n  inBaseTree: bool, inCheckout: bool, linked: bool) -> int ! {}\nensures { result >= 0 && result <= 2\n  && ((result == 1) == (known && not absolute && not inBaseTree && inCheckout && not linked))\n  && ((result == 2) == (known && absolute && underHome && not covered)) }\ntests [((true, false, false, false, false, true, false), 1),\n  ((true, false, false, false, true, true, false), 0),\n  ((true, false, false, false, false, false, false), 0),\n  ((true, false, false, false, false, true, true), 0),\n  ((false, false, false, false, false, true, false), 0),\n  ((true, true, true, false, false, false, false), 2),\n  ((true, true, true, true, false, false, false), 0),\n  ((true, true, false, false, false, false, false), 0),\n  ((false, true, true, false, false, true, false), 0)]\n{\n  if not known then 0\n  else if absolute then (if underHome && not covered then 2 else 0)\n  else if not inBaseTree && inCheckout && not linked then 1\n  else 0\n}\nAIL\ncd \"$iso\"\ncd design_docs && \"$AILANG_BIN\" ai-check sketches/onboarding.ail | python3 -c 'import json,sys; j=json.load(sys.stdin);print(j[\"check\"][\"passed\"],j[\"verify\"][\"verified\"],j[\"verify\"].get(\"errors\"))' && \"$AILANG_BIN\" verify sketches/onboarding.ail && \"$AILANG_BIN\" test --format json sketches/onboarding.ail | python3 -c 'import json,sys,collections; s=sys.stdin.read(); j=json.loads(s[s.index(\"{\"):]);print(len(j[\"tests\"]),j[\"failed_tests\"],collections.Counter(t[\"name\"].split(\"_test_\")[0] for t in j[\"tests\"] if t[\"status\"]==\"pass\"))'",
+    "H": "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$' ./host/broker",
+    "T": "go test -count=1 -timeout 60s -v -run '^TestOnboarding(Queue|DerivationLaws|TransitionLaw|QueueLaws)$' ./host/store",
+    "Q": "bash scripts/test_semantic_share.sh",
+    "F": "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go",
+    "W": "git --version && git --no-lazy-fetch -C . ls-tree -z --name-only HEAD -- CLAUDE.md no-such-path597 | tr '\\0' '\\n'",
+    "U": "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+    "O": "go test -count=1 -timeout 60s -v -run '^TestDoctorLateRefusalObservationAndReasonCap$' ./cmd/ailang-worldd",
+    "I": "go test -count=1 -timeout 60s -v -run '^Test(UsageListsProfileInit|PluginCommandsMatchTheCLIHelp|PresetCheckMatcherUsesProfileGrammarAndTimeout)$' ./cmd/ailang-worldd",
+    "Y": "go test -count=1 -timeout 60s -v -run '^Test(WithCommandTimeoutClampsGitCap|OutputReturnsStdoutWithoutStderr|OutputRefusesStdoutPastItsCap)$' ./host/worktree",
+    "Z": "set -e\nmkdir -p \"$iso\"/{scripts/testdata,design_docs/sketches,packages/se-tools/se_tools,world}\ncp scripts/{verify_ail.sh,verify_world_package.sh,world_package_ready_packet.golden.json,check_world_contract_quality.py} \"$iso/scripts\"\ncp scripts/testdata/ailang_release_observed.txt \"$iso/scripts/testdata/\"\ncp world/*.ail \"$iso/world/\"\ncp design_docs/sketches/*.ail \"$iso/design_docs/sketches/\"\ncp packages/se-tools/se_tools/*.ail \"$iso/packages/se-tools/se_tools/\"\ncp -R packages/world-core \"$iso/packages/\"\ncp go.mod go.sum \"$iso\"\nln -s \"$PWD/host\" \"$iso/host\"\ncd \"$iso\"\ncat >> design_docs/sketches/onboarding.ail <<'AIL'\n\n-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.\nexport func longGrantMissing(holdsExec: bool, holdsLong: bool, longCommands: int) -> bool ! {}\nrequires { longCommands >= 0 }\nensures { result == (holdsExec && not holdsLong && longCommands > 0) }\ntests [((true, false, 2), true), ((true, true, 2), false),\n  ((false, false, 1), false), ((true, false, 0), false)]\n{ holdsExec && not holdsLong && longCommands > 0 }\n\nexport func toolPathFinding(known: bool, absolute: bool, underHome: bool, covered: bool,\n  inBaseTree: bool, inCheckout: bool, linked: bool) -> int ! {}\nensures { result >= 0 && result <= 2\n  && ((result == 1) == (known && not absolute && not inBaseTree && inCheckout && not linked))\n  && ((result == 2) == (known && absolute && underHome && not covered)) }\ntests [((true, false, false, false, false, true, false), 1),\n  ((true, false, false, false, true, true, false), 0),\n  ((true, false, false, false, false, false, false), 0),\n  ((true, false, false, false, false, true, true), 0),\n  ((false, false, false, false, false, true, false), 0),\n  ((true, true, true, false, false, false, false), 2),\n  ((true, true, true, true, false, false, false), 0),\n  ((true, true, false, false, false, false, false), 0),\n  ((false, true, true, false, false, true, false), 0)]\n{\n  if not known then 0\n  else if absolute then (if underHome && not covered then 2 else 0)\n  else if not inBaseTree && inCheckout && not linked then 1\n  else 0\n}\nAIL\npython3 - <<'PY'\np=\"scripts/verify_ail.sh\"\ns=open(p).read().replace('\"onboardingExpired\"}','\"onboardingExpired\", \"longGrantMissing\", \"toolPathFinding\"}').replace('\"onboardingExpired\": 12}', '\"onboardingExpired\": 12, \"longGrantMissing\": 4, \"toolPathFinding\": 9}')\nopen(p,\"w\").write(s)\nPY\n./scripts/verify_ail.sh",
+    "K": "python3 - <<'PY'\nimport subprocess\np=\"/abs/O'Brien lab\"\nfor tool,rest,zero in [(\".venv/bin/python\",\" -m pytest -q -p no:cacheprovider\",\"pytest\"),(\".venv/bin/ruff\",\" check\",\"ruff\"),(\"node_modules\",\"\",\"vitest\")]:\n q=\"'\"+(p+\"/\"+tool).replace(\"'\",\"'\\\\''\")+\"'\"\n script='exec '+q+rest+' \"$@\"' if rest else '[ -e node_modules ] || ln -s '+q+' node_modules; exec node node_modules/vitest/vitest.mjs run \"$@\"'\n print(script,subprocess.check_output([\"/bin/sh\",\"-c\",'printf \"<%s>\" '+q+' \"$0\" \"$@\"',zero,\"x y\",\"z\"],text=True))\nPY",
+    "N": "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+    "M": "go test -count=1 -timeout 60s -v -run '^TestPackageMintCallerCensus$' ./host/authority",
+    "E": "\"$AILANG_BIN\" version && \"$AILANG_BIN\" prompt | wc -l && \"$AILANG_BIN\" builtins list | wc -l",
+    "AM": "python3 - \"$iso\" <<'PY'\nimport os,subprocess,sys,json,pathlib\nd=pathlib.Path(sys.argv[1]);(d/\"sketches\").mkdir()\ns=open(\"design_docs/sketches/onboarding.ail\").read()+\"\\n-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.\\nexport func longGrantMissing(holdsExec: bool, holdsLong: bool, longCommands: int) -> bool ! {}\\nrequires { longCommands >= 0 }\\nensures { result == (holdsExec && not holdsLong && longCommands > 0) }\\ntests [((true, false, 2), true), ((true, true, 2), false),\\n  ((false, false, 1), false), ((true, false, 0), false)]\\n{ holdsExec && not holdsLong && longCommands > 0 }\\n\\nexport func toolPathFinding(known: bool, absolute: bool, underHome: bool, covered: bool,\\n  inBaseTree: bool, inCheckout: bool, linked: bool) -> int ! {}\\nensures { result >= 0 && result <= 2\\n  && ((result == 1) == (known && not absolute && not inBaseTree && inCheckout && not linked))\\n  && ((result == 2) == (known && absolute && underHome && not covered)) }\\ntests [((true, false, false, false, false, true, false), 1),\\n  ((true, false, false, false, true, true, false), 0),\\n  ((true, false, false, false, false, false, false), 0),\\n  ((true, false, false, false, false, true, true), 0),\\n  ((false, false, false, false, false, true, false), 0),\\n  ((true, true, true, false, false, false, false), 2),\\n  ((true, true, true, true, false, false, false), 0),\\n  ((true, true, false, false, false, false, false), 0),\\n  ((false, true, true, false, false, true, false), 0)]\\n{\\n  if not known then 0\\n  else if absolute then (if underHome && not covered then 2 else 0)\\n  else if not inBaseTree && inCheckout && not linked then 1\\n  else 0\\n}\\n\"\nfor edit,repl in [(\"inCheckout && not linked then\",\"inCheckout then\"),(\"if not known then\",\"if not known && not absolute then\")]:\n p=\"sketches/onboarding.ail\"; (d/p).write_text(s.replace(edit,repl))\n for args in [[\"ai-check\"],[\"test\",\"--format\",\"json\"]]:\n  r=subprocess.run([os.environ[\"AILANG_BIN\"],*args,p],cwd=d,capture_output=True,text=True,timeout=45)\n  j=json.loads(r.stdout[r.stdout.index(\"{\"):])\n  if \"verify\" in j:print(edit,j[\"verify\"][\"verified\"],j[\"verify\"][\"counterexample\"])\n  else:print(j[\"failed_tests\"],[x[\"name\"] for x in j[\"tests\"] if x[\"status\"]!=\"pass\"])\nPY",
+    "O2": "go test -count=1 -timeout 60s -v -run '^Test(SessionRootBudgets|Doctor(CodexApprovalDrift|CodexStateSuffix|HostsCodexStateLaunchPreflight|ExecToolMoved|ExecToolsWithAnM3Daemon|EpisodeGrammarMatchesTheDaemon|HostScrubsEnvironmentAndDetectsDrift|QuickServiceFix|ServiceCheck)|PiAdapterManifestAndDoctor|SkillDoctorChecksConfiguredCorpus)$' ./cmd/ailang-worldd",
+    "D2": "go test -count=1 -timeout 60s -v -run '^TestSurface(AllowancesLifecycleWithPasskey|AllowancesStaleDetection|AssistantInstantSynthesisAndActionCards)$' ./host/daemon",
+    "LS": "go test -run '^$' -list '^Test.*(SessionNew|ProfileInit|ProfilePreview|Doctor|SEToolsGrants|SurfaceOnboarding|ReposPage)' ./cmd/ailang-worldd ./host/{daemon,surfacepage,broker}",
+    "O3": "go test -count=1 -timeout 60s -v -run '^TestDoctorSessionValidExpiredRevoked$' ./cmd/ailang-worldd",
+    "B2": "go test -count=1 -timeout 60s -v -run '^TestDoctorVersionUsesDrivenScrubbedSite$' ./host/broker",
+    "HD": "go test -count=1 -timeout 60s -v -run '^Test(DoctorNamesLeftOutExecProfiles|DoctorDaemonDownSaysNothingListening|DoctorQuickIsFast|DoctorJSONClassesAndExitCodes|DoctorStaysReadOnly|DoctorLockProbeCreatesNothing|DoctorTTYReasons|DoctorFlippedPinByte|DoctorNotesStaleFilesBesideAPin|DoctorDaemonVsForeignListener|DoctorWorkspaceAndExamples)$' ./cmd/ailang-worldd",
+    "GR": "go test -count=1 -timeout 60s -v -run '^Test(SessionNew.*|SessionListBesideALiveWriter|PresetInitSeToolsModeAndModel|PresetRefusesExecLongWithoutProfile)$' ./cmd/ailang-worldd",
+    "AG": "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckReadsGrantsLikeTheLoader)$' ./cmd/ailang-worldd",
+    "X2": "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words)$' ./host/execcheck",
+    "X4": "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled)$' ./host/execcheck",
+    "X5": "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled|CheckAbsolute|CheckArgv0|ScanReadRoots)$' ./host/execcheck",
+    "GF": "go test -count=1 -timeout 60s -v -run '^Test(FactsTree|FactsNoLazyFetch)$' ./host/execcheck",
+    "GU": "go test -count=1 -timeout 60s -v -run '^Test(ScanUnknownBase)$' ./host/execcheck",
+    "GA": "go test -count=1 -timeout 60s -v -run '^Test(ScanLiveShapes)$' ./host/execcheck",
+    "DR": "go test -count=1 -timeout 60s -v -run '^Test(DoctorExecCheck)$' ./cmd/ailang-worldd",
+    "SF": "go test -count=1 -timeout 60s -v -run '^Test(SurfaceProfilesFindings)$' ./host/daemon",
+    "HV": "go test -count=1 -timeout 60s -v -run '^TestOnboardingRequest$/^verbs$' ./host/daemon",
+    "FL": "FLOOR_TOOL_BIN=\"$AILANG_BIN\" WORLD_PINNED_TOOL_BIN=\"$AILANG_BIN\" FLOOR_REQUIRE_TOOL=1 python3 -B -m unittest discover -s scripts/floor -p 'test_*.py' -v",
+    "TR": "python3 -B -m unittest discover -s scripts/trial -p 'test_*.py' -v",
+    "P2": "go test -count=1 -timeout 60s -skip '^TestProfileInitWorktreeSafe$/^scan$' -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+    "GP": "go test -count=1 -timeout 60s -v -run '^TestProfileInitWorktreeSafe$/^scan$' ./cmd/ailang-worldd",
+    "FA": "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+    "W2": "git --no-lazy-fetch --literal-pathspecs -C . ls-tree -z --name-only HEAD -- scripts/verify_ail.sh 'docs/QUICKSTART.md' 'absent/a b' | tr '\\0' '\\n'"
+  },
+  "file_key": {
+    "C": "cmd/ailang-worldd/",
+    "E": "host/execcheck/",
+    "D": "host/daemon/",
+    "R": "host/surfacepage/",
+    "B": "host/broker/",
+    "I": "cmd/ailang-worldd/profile_init.go",
+    "IT": "cmd/ailang-worldd/profile_init_test.go",
+    "Q": "docs/QUICKSTART.md",
+    "U": "docs/USE_WORLD_ON_YOUR_REPO.md"
+  },
+  "stem_inventory": {
+    "command": "LS",
+    "tests": [
+      "TestDoctorCodexStateSuffix",
+      "TestDoctorHostsCodexStateLaunchPreflight",
+      "TestDoctorCodexApprovalDrift",
+      "TestDoctorNamesLeftOutExecProfiles",
+      "TestDoctorLateRefusalObservationAndReasonCap",
+      "TestDoctorExecToolsWithAnM3Daemon",
+      "TestDoctorDaemonDownSaysNothingListening",
+      "TestDoctorSessionValidExpiredRevoked",
+      "TestDoctorExecToolMoved",
+      "TestDoctorQuickIsFast",
+      "TestDoctorJSONClassesAndExitCodes",
+      "TestDoctorStaysReadOnly",
+      "TestDoctorHostScrubsEnvironmentAndDetectsDrift",
+      "TestDoctorLockProbeCreatesNothing",
+      "TestDoctorTTYReasons",
+      "TestDoctorFlippedPinByte",
+      "TestDoctorNotesStaleFilesBesideAPin",
+      "TestDoctorDaemonVsForeignListener",
+      "TestDoctorWorkspaceAndExamples",
+      "TestDoctorEpisodeGrammarMatchesTheDaemon",
+      "TestDoctorHelpAndAPIKeyGuard",
+      "TestSessionNewProfileBindsAndNamesTheDigest",
+      "TestSessionNewProfileRefusals",
+      "TestSessionNewExecLongWithoutProfileNotes",
+      "TestPiAdapterManifestAndDoctor",
+      "TestUsageListsProfileInit",
+      "TestProfileInitGoRepo",
+      "TestProfileInitPythonUvRepo",
+      "TestProfileInitPackageJSON",
+      "TestProfileInitShapesMatchTheMeasuredProfiles",
+      "TestProfileInitRefusals",
+      "TestProfileInitWritesOnceExclusively",
+      "TestProfileInitWritesNothingWhenACommandIsNotInItsToolchain",
+      "TestProfileInitQuickstartLineMatchesTheCLI",
+      "TestProfileInitHelp",
+      "TestProfileInitAilangAndLifecycle",
+      "TestProfilePreviewLaws",
+      "TestProfilePreview",
+      "TestProfilePreviewQuickstartLineRunsVerbatim",
+      "TestDoctorQuickServiceFix",
+      "TestDoctorServiceCheck",
+      "TestSessionNewProvisionsTheWorktreeAndTheSession",
+      "TestSessionNewWithoutATerminalProvisionsNothing",
+      "TestSessionNewDeclinedProvisionsNothing",
+      "TestSessionNewMintFailureRollsBackTheWorktree",
+      "TestSessionNewWithTheDaemonRunningProvisions",
+      "TestSessionNewWithACredentialsWriterRunningProvisionsNothing",
+      "TestSessionNewValidatesBeforeTheFence",
+      "TestSessionNewRefusesAWorkspaceRootHoldingTheStore",
+      "TestSessionNewPresetEqualsDeclaredEffects",
+      "TestSessionNewRefusesANonGitEpisodeNamingTheFlag",
+      "TestSessionNewAllowNonGitMintsADegradedEpisode",
+      "TestSessionNewAllowNonGitLeavesGitEpisodesUnchanged",
+      "TestSessionNewWithoutAControllingTerminalRefusesEndToEnd",
+      "TestSessionNewReadsTheAnswerFromThePtyWhenStdinIsDevNull",
+      "TestSkillDoctorChecksConfiguredCorpus",
+      "TestSurfaceOnboardingProfilesAndPresets",
+      "TestReposPageStaleAllowanceRendering",
+      "TestReposPageWarmLightTheme",
+      "TestReposPageDOMBuilderAndRenderNode",
+      "TestDoctorVersionUsesDrivenScrubbedSite"
+    ],
+    "controller_only": [
+      "TestDoctorNamesLeftOutExecProfiles",
+      "TestDoctorDaemonDownSaysNothingListening",
+      "TestDoctorQuickIsFast",
+      "TestDoctorJSONClassesAndExitCodes",
+      "TestDoctorStaysReadOnly",
+      "TestDoctorLockProbeCreatesNothing",
+      "TestDoctorTTYReasons",
+      "TestDoctorFlippedPinByte",
+      "TestDoctorNotesStaleFilesBesideAPin",
+      "TestDoctorDaemonVsForeignListener",
+      "TestDoctorWorkspaceAndExamples",
+      "TestSessionNewProfileBindsAndNamesTheDigest",
+      "TestSessionNewProfileRefusals",
+      "TestSessionNewExecLongWithoutProfileNotes",
+      "TestSessionNewProvisionsTheWorktreeAndTheSession",
+      "TestSessionNewWithoutATerminalProvisionsNothing",
+      "TestSessionNewDeclinedProvisionsNothing",
+      "TestSessionNewMintFailureRollsBackTheWorktree",
+      "TestSessionNewWithTheDaemonRunningProvisions",
+      "TestSessionNewWithACredentialsWriterRunningProvisionsNothing",
+      "TestSessionNewValidatesBeforeTheFence",
+      "TestSessionNewRefusesAWorkspaceRootHoldingTheStore",
+      "TestSessionNewRefusesANonGitEpisodeNamingTheFlag",
+      "TestSessionNewAllowNonGitMintsADegradedEpisode",
+      "TestSessionNewAllowNonGitLeavesGitEpisodesUnchanged",
+      "TestSessionNewWithoutAControllingTerminalRefusesEndToEnd",
+      "TestSessionNewReadsTheAnswerFromThePtyWhenStdinIsDevNull"
+    ]
+  },
+  "planner_corrections": [
+    "Base 9c3d879935869019f09804aa4bfc03b031d7aa14. `git diff --stat b318af87..HEAD -- cmd host scripts .github` → empty. R3:112–118 underbudgets the combined work. Split init around Python, separate facts from Check, integrate Scan with Check for a usable package, then split fixtures, CLI and browser. The 250 cap includes gofmt, deletions, tests, docs and fixtures. Retain all assertions and split again before overflow. Paired totals for M1, M4 and M5a+b are 403, 435 and 307. The extra lines cover the shared link walk, non-vacuous Git controls, exact diagnostics and browser privacy tests.",
+    "I:128–169 lacks the long field. B/exec_profile.go:38,147–176,467–470 caps it at 1800000 by default. I:310,352–362,415–446 and C/profile_preview.go:202–207 share assembleProposal/proposalBytes. Their direct test is C/profile_preview_test.go:162–225. IT:295–349 compares raw and emitted shapes, so normalize only the emitted paths. I:420,422,662 are the only resolver/chain calls. IT:195–262,451–470 exercise resolution via init. I:583–600 skips sh, hence wrap after toolchain validation. C/episode.go:751–759 uses single quotes with an escaped apostrophe between fragments. Q:1317–1319 has a direct Node sample. Label the new golden reconstructed without claiming a live copy.",
+    "B/exec_profile.go:247–277 accepts clean absolute read_roots even inside the checkout or profile root. Startup separately checks literal and real paths (B/exec_startup.go:739–761,833–881). They must resolve and cannot be /, HOME or its ancestor, overlap state/workspace or contain probe decoys. I:352–362,450–475,679–721 silently drops interpreter install dirs in the repo, with no general refusal or warning on in-repo read roots. B/exec_profile.go:421–430,470,572–608 preserves Argv and resolves Argv0 separately. Judge the former.",
+    "C/session_new.go:157–170,713–720,742–750 and C/episode.go:483–489 use ten shared grants and effect-only lookup. Direct tests C/session_new_test.go:264–325,378–414 and C/episode_test.go:377–385. R3:48 shorthand set without budget is invalid (C/preset.go:44–49,94–116,424–443). Strict loading resolves service paths and git (:304–321,464–518), daemon health is separate (:521–531). Do not alter preset init (:574–589) or follow remote refresh (C/episode_preset.go:221).",
+    "C/doctor.go:81–85,303–307,421,533 budgets specific operations, no whole-doctor clock. Allocate a separate 3 s scan through C/cli.go:90–92. C/doctor_hosts.go:200–221 reads partial JSON for one file, so add the disk parse warning. D/surface_onboarding.go:64–141,208–217,267 includes proposed and synthetic loaded-only rows. Keep wrappers for the address-bar verb, D/surface_allowances.go:225,408 and D/surface_app_assistant.go:283. CLI list is independent (I:812–858). D/workspace.go:92–108,162–191,237–252 supplies nil-safe health and paths. Keep D/surface_onboarding_test.go:66–145 and R/repos_test.go:12–87,145–147,223–228. Use textContent through el (R/repos/repos.js:31–48,238–268,665), no innerHTML or manual HTML encoding.",
+    "Surface's 3 s budget starts before parsing. No racing goroutine, no new process site. Use synchronous cancellation checks and wait for git. Ordinary file reads and hashing have no hard interrupt (D/surface_onboarding.go:105–112, B/exec_profile.go:595–623). Do not promise hard HTTP latency on stalled filesystems. host/worktree/worktree.go:35–68,93–95,169–206 scrubs GIT_*, caps at 30 s, scales WaitDelay and waits. B/worktree_delta.go:8–19 also runs Git via runBounded. Use Output for these probes and the flag for lazy fetch. Check local base only. Srt read rules here do not predict outer-container argument refusals (B/handlers_exec.go:338–342,632–663).",
+    "S3 requires parsed drift for both decisions even with private Go names (design_docs/coding-standards.md:38–46). Keep exported Check as assembly over those mirrors and PathHops as filesystem decoding. No new kernel, package transition, generic parser or independent Go classification. Add only the binding, no exemption or scope expansion (design_docs/semantic-laws.json:33–36,56,68, host/lawratchet/lawratchet.go:90–108,125–140,190–211). scripts/semantic_share.sh:42–48,83–110,159–183 checks literal source and quoted names. Expect bound_laws 207→209, unbound_laws and go_only_groups 0.",
+    "Only REQUIRED_VERIFIED[onboarding] 6→8 and Leg 2j rows 186→199 move. Retain LEG1_MODULES 45, EXACT_TOTAL_VERIFIED 16 (world only), EXACT_TOTAL_TESTS 42 and EXACT_SE_TESTS 1201 (scripts/verify_ail.sh:182–229,495–512,899,1034–1044). Keep isolated 47 files/45 modules, pristineMarker “✓ 16/16 required world/ identities verified across 45 module(s)” and allowlist copy (host/verifygate/module_manifest_gate_test.go:55–98,221,585–642). No S8 kernel pin moves.",
+    "Keep contextRootPins for cli.go|budgetContext, doctor.go|doctorStore and profile_init.go|runProfileInit at Background=1 each (host/store/context_roots_test.go:46,50,59,154–165,259–311). No new Background, TODO, WithoutCancel, production exec.Command/CommandContext, Start or t.Parallel. B/registry_publish_test.go:1091–1128,1172–1176,1227,1244–1264 scans launches, excludes tests, requires all drivers. U → 17 sites/15 files. host/verifygate/{subprocess_sink_gate_test.go:367–379,forklocked_write_test.go:717–728} retains floors 50 files/3 Start functions and parallel fork guard. B/invoke_boundary_test.go:163–180,209–281 retains 30-file floors and 3 inside bindings. With the listed eight new non-test files expect 517 host/cmd files (C), still 67 named roots and 70/0/7 references. File counts are observations, never fixed floors.",
+    "No new host package allowlist slot. host/boundary/allowlist_world_test.go:43–67,1121–1133 selects protected groups and command dirs, B/allowlist_test.go:16–36 allows this module. scripts/verify_go.sh:381–407 selects ./... plain and race, 64 evidence parents only. .github/workflows/ci.yml:273–279,312,325–330,402–410,454–462,557,590–656 runs these, semantic checks, harnesses and specialized lists. Keep fixed selectors unchanged, no new real AILANG binary, SRT or kernel test. Preserve the existing help and single-example checks (IT:472–506, C/profile_preview_test.go:458–500, C/doctor_test.go:300–315)."
+  ],
+  "milestones": [
+    {
+      "id": "M1a",
+      "title": "Go limits and Node dependencies",
+      "status": "planned",
+      "design_milestone": "M1",
+      "files": 8,
+      "added": 143,
+      "deleted": 12,
+      "increment": 155,
+      "changed_lines_cumulative": 155,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_init.go",
+        "cmd/ailang-worldd/profile_init_test.go",
+        "cmd/ailang-worldd/profile_preview_test.go",
+        "cmd/ailang-worldd/testdata/profile-init/ailang-world.commands.json",
+        "cmd/ailang-worldd/testdata/profile-init/twilightgame.commands.json",
+        "docs/QUICKSTART.md",
+        "docs/USE_WORLD_ON_YOUR_REPO.md",
+        "docs/presets.md"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/profile_init.go": {
+          "added": 48,
+          "deleted": 8,
+          "increment": 56
+        },
+        "cmd/ailang-worldd/profile_init_test.go": {
+          "added": 64,
+          "deleted": 0,
+          "increment": 64
+        },
+        "cmd/ailang-worldd/profile_preview_test.go": {
+          "added": 6,
+          "deleted": 0,
+          "increment": 6
+        },
+        "cmd/ailang-worldd/testdata/profile-init/ailang-world.commands.json": {
+          "added": 3,
+          "deleted": 1,
+          "increment": 4
+        },
+        "cmd/ailang-worldd/testdata/profile-init/twilightgame.commands.json": {
+          "added": 7,
+          "deleted": 0,
+          "increment": 7
+        },
+        "docs/QUICKSTART.md": {
+          "added": 7,
+          "deleted": 2,
+          "increment": 9
+        },
+        "docs/USE_WORLD_ON_YOUR_REPO.md": {
+          "added": 3,
+          "deleted": 1,
+          "increment": 4
+        },
+        "docs/presets.md": {
+          "added": 5,
+          "deleted": 0,
+          "increment": 5
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC12",
+          "tests": [
+            "TestProfileInitShapesMatchTheMeasuredProfiles",
+            "TestProfilePreview"
+          ],
+          "assertions": [
+            "AC12. Add `LongTimeoutMS int` tagged `long_timeout_ms,omitempty` at the end of initCommand (I:128–134). Set only initShapes go-test 1200000 and go-vet 600000 (I:144–151). Copy both into the Go golden, replace source with `Reconstructed commands with long limits from #906 V2.` Preserve gofmt-l omission and short timeout. Extend TestProfilePreview (C/profile_preview_test.go:162–225,440–453) to decode and assert both limits and omission alongside init, builder and CLI byte equality, zero preview invocations and unchanged files. Keep TestProfileInitGoRepo and TestProfileInitShapesMatchTheMeasuredProfiles including shapeDiff controls (IT:149–193,295–349).",
+            "TestProfileInitShapesMatchTheMeasuredProfiles must reject LIMIT (go-vet differs from golden).",
+            "TestProfilePreview must reject PREVIEW (preview differs from init)."
+          ]
+        },
+        {
+          "id": "AC10",
+          "tests": [
+            "TestProfileInitNodeLink",
+            "TestProfileInitNodeLink/ignore"
+          ],
+          "assertions": [
+            "In IT:70–102 prepare pyFixture with an executable sibling ruff (no new expectation yet). In IT extend TestProfileInitPackageJSON (IT:235–262) to check absent directory on both tools. Add TestProfileInitNodeLink with both devDependencies and executable fake node under private HOME. Test quoted root with exact arrays, node probe, roots, no created link, repeat absent case to catch map mutation, missing-node refusal and direct argv0InToolchain with empty path. Put normalized Vitest array under commands.test-file (positional testfile, suffixes .test.ts and .test.tsx, max_args 4) with source `Reconstructed V2 link with init grammar.` in twilightgame golden, /abs/node_modules unquoted, compare whole written vitest-file via loadMeasured/shapeDiff after replacing safe fixture root with /abs. Test /ignore via fake git validating flags and emitting slash, plain, failure, assert note iff slash. Run also with a real safe unquoted path, expect `exec node node_modules/vitest/vitest.mjs run \"$@\"` as the script tail.",
+            "TestProfileInitNodeLink must reject NODE (Vitest array lacks link).",
+            "TestProfileInitNodeLink must reject LOOKUP (empty toolchain accepted).",
+            "TestProfileInitNodeLink/ignore must reject IGNORE (missing slash warning).",
+            "TestProfileInitNodeLink must reject JEST (wrong Jest $0).",
+            "TestProfileInitNodeLink must reject NODE-ROOT (missing module root)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestProfileInitShapesMatchTheMeasuredProfiles",
+        "TestProfilePreview",
+        "TestProfileInitNodeLink",
+        "TestProfileInitNodeLink/ignore",
+        "TestProfileInitGoRepo",
+        "TestProfileInitPackageJSON",
+        "TestProfileInitHelp"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-LIMIT",
+          "criterion": "AC12",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Set only go-vet LongTimeoutMS to 0",
+          "branch_group": "AC12",
+          "kill_test": "TestProfileInitShapesMatchTheMeasuredProfiles",
+          "assertion": "go-vet differs from golden",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitShapesMatchTheMeasuredProfiles$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-PREVIEW",
+          "criterion": "AC12",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Clear both map limits and set them only on p.Commands in runProfileInit before proposalBytes",
+          "branch_group": "AC12",
+          "kill_test": "TestProfilePreview",
+          "assertion": "preview differs from init",
+          "test_file": "cmd/ailang-worldd/profile_preview_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfilePreview$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-NODE",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Remove the Node wrapper assignment",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitNodeLink",
+          "assertion": "Vitest array lacks link",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitNodeLink$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-LOOKUP",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Change argv0InToolchain skip to include node",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitNodeLink",
+          "assertion": "empty toolchain accepted",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitNodeLink$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-IGNORE",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Invert the trailing slash predicate",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitNodeLink/ignore",
+          "assertion": "missing slash warning",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitNodeLink$/^ignore$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-JEST",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Set Jest argv[3] to vitest",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitNodeLink",
+          "assertion": "wrong Jest $0",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitNodeLink$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-NODE-ROOT",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Omit append of node_modules to r.readRoots",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitNodeLink",
+          "assertion": "missing module root",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitNodeLink$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P",
+        "B",
+        "I",
+        "K"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(UsageListsProfileInit|PluginCommandsMatchTheCLIHelp|PresetCheckMatcherUsesProfileGrammarAndTimeout)$' ./cmd/ailang-worldd",
+        "python3 - <<'PY'\nimport subprocess\np=\"/abs/O'Brien lab\"\nfor tool,rest,zero in [(\".venv/bin/python\",\" -m pytest -q -p no:cacheprovider\",\"pytest\"),(\".venv/bin/ruff\",\" check\",\"ruff\"),(\"node_modules\",\"\",\"vitest\")]:\n q=\"'\"+(p+\"/\"+tool).replace(\"'\",\"'\\\\''\")+\"'\"\n script='exec '+q+rest+' \"$@\"' if rest else '[ -e node_modules ] || ln -s '+q+' node_modules; exec node node_modules/vitest/vitest.mjs run \"$@\"'\n print(script,subprocess.check_output([\"/bin/sh\",\"-c\",'printf \"<%s>\" '+q+' \"$0\" \"$@\"',zero,\"x y\",\"z\"],text=True))\nPY"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR"
+      ],
+      "instructions": [
+        "AC12. Add `LongTimeoutMS int` tagged `long_timeout_ms,omitempty` at the end of initCommand (I:128–134). Set only initShapes go-test 1200000 and go-vet 600000 (I:144–151). Copy both into the Go golden, replace source with `Reconstructed commands with long limits from #906 V2.` Preserve gofmt-l omission and short timeout. Extend TestProfilePreview (C/profile_preview_test.go:162–225,440–453) to decode and assert both limits and omission alongside init, builder and CLI byte equality, zero preview invocations and unchanged files. Keep TestProfileInitGoRepo and TestProfileInitShapesMatchTheMeasuredProfiles including shapeDiff controls (IT:149–193,295–349).",
+        "AC10 Node. Add `deps string` to initResolved (I:209), default empty. Change only I:422,726 to pass/accept `resolveInitNode(ctx context.Context, home, rootAbs string) (initResolved,error)`. Preserve node lookup, probe and HOME install root first. If rootAbs/node_modules is a directory, put that absolute path in deps and readRoots, else leave the direct form and append the install note below. With deps call `worktree.Output(ctx,\"git\",[]string{\"--no-lazy-fetch\",\"-c\",\"core.fsmonitor=false\",\"-C\",rootAbs,\"check-ignore\",\"-v\",\"--\",\"node_modules\"})` under existing init budget (I:304). For success take pattern after source and line number before tab, append slash note only for positive trailing slash. No edits or refusal on git errors.",
+        "Keep both map entries starting node (I:157–162,550–569). After argv0InToolchain and before I:446, change only local s.cmd.Argv, fresh slice. Use `shellQuote(r.deps)`, join the fixed original argv with spaces after exec, preserve quoted \"$@\" and supply dummy $0. Keep grammar, suffixes, max_args, ordering and per-command lines. Append separate notes through lines (I:318–321,447–475), each prefixed by two spaces, once per applicable toolchain.",
+        "`node: run npm ci in each worktree before the episode.` / `node: ignore node_modules without the trailing slash to keep the link out of commits.` / for either absolute dependency `%s: using main checkout dependencies. Install in each worktree when the lock file changes.` (%s = node or python).",
+        "Use these literal JSON arrays for root `/abs/O'Brien lab` (K verified the quoted paths and argument boundaries with /bin/sh printf). ",
+        "```json",
+        "[\"sh\",\"-c\",\"exec '/abs/O'\\\\''Brien lab/.venv/bin/python' -m pytest -q -p no:cacheprovider \\\"$@\\\"\",\"pytest\"]",
+        "[\"sh\",\"-c\",\"exec '/abs/O'\\\\''Brien lab/.venv/bin/ruff' check \\\"$@\\\"\",\"ruff\"]",
+        "[\"sh\",\"-c\",\"[ -e node_modules ] || ln -s '/abs/O'\\\\''Brien lab/node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run \\\"$@\\\"\",\"vitest\"]",
+        "[\"sh\",\"-c\",\"[ -e node_modules ] || ln -s '/abs/O'\\\\''Brien lab/node_modules' node_modules; exec node node_modules/jest/bin/jest.js \\\"$@\\\"\",\"jest\"]",
+        "```",
+        "In IT:70–102 prepare pyFixture with an executable sibling ruff (no new expectation yet). In IT extend TestProfileInitPackageJSON (IT:235–262) to check absent directory on both tools. Add TestProfileInitNodeLink with both devDependencies and executable fake node under private HOME. Test quoted root with exact arrays, node probe, roots, no created link, repeat absent case to catch map mutation, missing-node refusal and direct argv0InToolchain with empty path. Put normalized Vitest array under commands.test-file (positional testfile, suffixes .test.ts and .test.tsx, max_args 4) with source `Reconstructed V2 link with init grammar.` in twilightgame golden, /abs/node_modules unquoted, compare whole written vitest-file via loadMeasured/shapeDiff after replacing safe fixture root with /abs. Test /ignore via fake git validating flags and emitting slash, plain, failure, assert note iff slash. Run also with a real safe unquoted path, expect `exec node node_modules/vitest/vitest.mjs run \"$@\"` as the script tail.",
+        "Replace blanket shape claims (I:60–73, Q:398–410, U:53–59). Add help line `Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.` TestProfileInitHelp must require it. Explain review and lock changes. In docs/presets.md:57–59 give `{\"effect\":\"Workspace.ExecLong\",\"scope\":\"worktree\",\"budget\":50}`, manual preset check, allowance renewal and restart for changed profiles. Preserve single init and preview examples (IT:472–497)."
+      ]
+    },
+    {
+      "id": "M1b",
+      "title": "Python interpreter and editable installs",
+      "status": "planned",
+      "design_milestone": "M1",
+      "files": 5,
+      "added": 206,
+      "deleted": 42,
+      "increment": 248,
+      "changed_lines_cumulative": 403,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_init.go",
+        "host/execcheck/hops.go",
+        "cmd/ailang-worldd/profile_init_test.go",
+        "docs/QUICKSTART.md",
+        "docs/USE_WORLD_ON_YOUR_REPO.md"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/profile_init.go": {
+          "added": 60,
+          "deleted": 34,
+          "increment": 94
+        },
+        "host/execcheck/hops.go": {
+          "added": 42,
+          "deleted": 0,
+          "increment": 42
+        },
+        "cmd/ailang-worldd/profile_init_test.go": {
+          "added": 94,
+          "deleted": 4,
+          "increment": 98
+        },
+        "docs/QUICKSTART.md": {
+          "added": 6,
+          "deleted": 2,
+          "increment": 8
+        },
+        "docs/USE_WORLD_ON_YOUR_REPO.md": {
+          "added": 4,
+          "deleted": 2,
+          "increment": 6
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC10",
+          "tests": [
+            "TestProfileInitWorktreeSafe",
+            "TestProfileInitWorktreeSafe/interpreter-hop",
+            "TestProfileInitWorktreeSafe/uncovered-hop",
+            "TestProfileInitPythonUvRepo"
+          ],
+          "assertions": [
+            "IT:70–102 add sorted literal backend/.venv to fx.roots. TestProfileInitPythonUvRepo must still check alias, real, probe, both commands and no-uv refusal, add missing-ruff case expecting pytest alone and reason. Keep platform-source golden unmodified. At IT:331 strip exactly the safe absolute backend prefix plus slash from written Python scripts after asserting presence, retain raw initShapes check. Use exact quoted arrays separately.",
+            "Add TestProfileInitWorktreeSafe with co-located Python and Node markers at a root containing space and apostrophe in canonical temp HOME. Assert arrays, notes, all dependency roots, parser success and broker.CheckExecReadRoots against sibling state/workspace. /interpreter-hop links python via fake HOME alias to external version and checks each install root. /uncovered-hop links via repo/tools/python back to covered external binary, assert relative and reason, no venv or tools root. Include uv-only fallback. Add TestProfileInitEditableVenv/{root-target,other-target,finder} starts from safe fixture, puts onlymain/__init__.py only in main (read it as the test user, require absent from separate worktree), adds one absolute .pth line to root or root/src or just finder. Assert relative scripts and install note in each, control harmless .pth stays absolute.",
+            "TestProfileInitWorktreeSafe must reject PYTHON (wrong quoted pytest array).",
+            "TestProfileInitWorktreeSafe/interpreter-hop must reject ROOTS (missing alias and version).",
+            "TestProfileInitWorktreeSafe/uncovered-hop must reject HOP (expected relative and reason).",
+            "TestProfileInitPythonUvRepo must reject RUFF (unexpected ruff-file)."
+          ]
+        },
+        {
+          "id": "AC11",
+          "tests": [
+            "TestProfileInitEditableVenv/root-target",
+            "TestProfileInitEditableVenv/other-target",
+            "TestProfileInitEditableVenv/finder"
+          ],
+          "assertions": [
+            "Add TestProfileInitWorktreeSafe with co-located Python and Node markers at a root containing space and apostrophe in canonical temp HOME. Assert arrays, notes, all dependency roots, parser success and broker.CheckExecReadRoots against sibling state/workspace. /interpreter-hop links python via fake HOME alias to external version and checks each install root. /uncovered-hop links via repo/tools/python back to covered external binary, assert relative and reason, no venv or tools root. Include uv-only fallback. Add TestProfileInitEditableVenv/{root-target,other-target,finder} starts from safe fixture, puts onlymain/__init__.py only in main (read it as the test user, require absent from separate worktree), adds one absolute .pth line to root or root/src or just finder. Assert relative scripts and install note in each, control harmless .pth stays absolute.",
+            "TestProfileInitEditableVenv/root-target must reject ROOT (main-only package exposed).",
+            "TestProfileInitEditableVenv/other-target must reject PTH (absolute script proposed).",
+            "TestProfileInitEditableVenv/finder must reject FINDER (missing install note)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestProfileInitWorktreeSafe",
+        "TestProfileInitWorktreeSafe/interpreter-hop",
+        "TestProfileInitWorktreeSafe/uncovered-hop",
+        "TestProfileInitPythonUvRepo",
+        "TestProfileInitEditableVenv/root-target",
+        "TestProfileInitEditableVenv/other-target",
+        "TestProfileInitEditableVenv/finder",
+        "TestProfileInitHelp",
+        "TestProfileInitEditableVenv"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-PYTHON",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Skip the Python script substitution",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitWorktreeSafe",
+          "assertion": "wrong quoted pytest array",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitWorktreeSafe$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-ROOTS",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Replace Python safe roots with just []string{venv}",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitWorktreeSafe/interpreter-hop",
+          "assertion": "missing alias and version",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitWorktreeSafe$/^interpreter-hop$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-HOP",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Ignore uncovered when choosing absolute",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitWorktreeSafe/uncovered-hop",
+          "assertion": "expected relative and reason",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitWorktreeSafe$/^uncovered-hop$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-RUFF",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Always set skipRuff false",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitPythonUvRepo",
+          "assertion": "unexpected ruff-file",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitPythonUvRepo$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-ROOT",
+          "criterion": "AC11",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Exclude .pth lines equal to filepath.Dir(venv)",
+          "branch_group": "AC11",
+          "kill_test": "TestProfileInitEditableVenv/root-target",
+          "assertion": "main-only package exposed",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitEditableVenv$/^root-target$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-PTH",
+          "criterion": "AC11",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Ignore absolute .pth lines ending /src",
+          "branch_group": "AC11",
+          "kill_test": "TestProfileInitEditableVenv/other-target",
+          "assertion": "absolute script proposed",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitEditableVenv$/^other-target$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-FINDER",
+          "criterion": "AC11",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "production",
+          "mutation": "Remove finder filename branch",
+          "branch_group": "AC11",
+          "kill_test": "TestProfileInitEditableVenv/finder",
+          "assertion": "missing install note",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitEditableVenv$/^finder$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P",
+        "I",
+        "B",
+        "K"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(UsageListsProfileInit|PluginCommandsMatchTheCLIHelp|PresetCheckMatcherUsesProfileGrammarAndTimeout)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+        "python3 - <<'PY'\nimport subprocess\np=\"/abs/O'Brien lab\"\nfor tool,rest,zero in [(\".venv/bin/python\",\" -m pytest -q -p no:cacheprovider\",\"pytest\"),(\".venv/bin/ruff\",\" check\",\"ruff\"),(\"node_modules\",\"\",\"vitest\")]:\n q=\"'\"+(p+\"/\"+tool).replace(\"'\",\"'\\\\''\")+\"'\"\n script='exec '+q+rest+' \"$@\"' if rest else '[ -e node_modules ] || ln -s '+q+' node_modules; exec node node_modules/vitest/vitest.mjs run \"$@\"'\n print(script,subprocess.check_output([\"/bin/sh\",\"-c\",'printf \"<%s>\" '+q+' \"$0\" \"$@\"',zero,\"x y\",\"z\"],text=True))\nPY"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR"
+      ],
+      "instructions": [
+        "AC10–11. Keep `resolveInitPython(ctx context.Context, repoAbs, rootAbs string) (initResolved,error)` and resolution failures (I:646–673). Set local venv-present on successful initial Lstat. Keep uv fallback and real interpreter probe. Change only caller I:662 and definition :679 to `interpreterRoots(start,repoAbs,venv string) ([]string,string,bool,error)`, empty venv for uv. Replace I:692–718 with `execcheck.PathHops(start)`, fail on error, add each hop through existing external install-dir filter, last hop = real. Keep prior resolved probe and sort. Third result = uncovered if any hop outside all literal and real returned roots plus venv (use I:988). A hop inside repo outside venv must force fallback, never widen to / or checkout.",
+        "Share one filesystem decoder E/hops.go `PathHops(path string) ([]string,error)`. Return absolute literal then full paths at each symlink substitution including final real location. Walk components like B/exec_startup.go:510–560 with pending suffix, restart on absolute targets, handle relative targets and .. in order, cap 40 and preserve observations on error. Keep root aliases via realpathOrSelf. Before dropping old traversal ensure identical external-root sets under default macOS /var and /private/var. Keep logical alias spelling as well as resolved paths on macOS. No decision law here.",
+        "Add `editableVenv(venv string) bool`. Inspect site-packages under .venv/lib/python* and lib64/python* via directory reads (avoid treating root bytes as glob). Any __editable__*.py or trimmed absolute line in any *.pth, even equal to root, means relative. Ignore comments, blank, import and relative lines, never execute them. Treat unreadable evidence conservatively. Order no local python, editable, uncovered, safe. On safe only, set r.deps to absolute .venv and append to readRoots, retain alias and real roots. For local python check .venv/bin/ruff for regular executable, set new `initResolved.skipRuff bool` if absent/unusable, omit before I:446 and before the command explanation. With uv only preserve both relative commands.",
+        "In Python branch of I:444–448 clone Argv before replacing the one relative token in script with shellQuote of the full binary, exactly M1a arrays. Keep probe, flags, form, \"$@\", $0. Add separate two-space lines in this order as applicable, preserving resolution text and replacing I:670–672. `python: %s. Run uv sync in each worktree before the episode.` (%s = `no local interpreter`, `editable or unreadable site-packages` or `uncovered interpreter hop`), otherwise M1a lock line. `skipped ruff-file: .venv/bin/ruff is missing or not executable.` Update profileHelp, TestProfileInitHelp, Q and U with `Python uses a covered non-editable venv. Local ruff-file needs executable ruff.` and per-worktree instructions.",
+        "IT:70–102 add sorted literal backend/.venv to fx.roots. TestProfileInitPythonUvRepo must still check alias, real, probe, both commands and no-uv refusal, add missing-ruff case expecting pytest alone and reason. Keep platform-source golden unmodified. At IT:331 strip exactly the safe absolute backend prefix plus slash from written Python scripts after asserting presence, retain raw initShapes check. Use exact quoted arrays separately.",
+        "Add TestProfileInitWorktreeSafe with co-located Python and Node markers at a root containing space and apostrophe in canonical temp HOME. Assert arrays, notes, all dependency roots, parser success and broker.CheckExecReadRoots against sibling state/workspace. /interpreter-hop links python via fake HOME alias to external version and checks each install root. /uncovered-hop links via repo/tools/python back to covered external binary, assert relative and reason, no venv or tools root. Include uv-only fallback. Add TestProfileInitEditableVenv/{root-target,other-target,finder} starts from safe fixture, puts onlymain/__init__.py only in main (read it as the test user, require absent from separate worktree), adds one absolute .pth line to root or root/src or just finder. Assert relative scripts and install note in each, control harmless .pth stays absolute."
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Two proven decisions and command decoding",
+      "status": "planned",
+      "design_milestone": "M2",
+      "files": 7,
+      "added": 245,
+      "deleted": 2,
+      "increment": 247,
+      "changed_lines_cumulative": 650,
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "scripts/verify_ail.sh",
+        "design_docs/semantic-laws.json",
+        "host/execcheck/law.go",
+        "host/execcheck/law_test.go",
+        "host/execcheck/words.go",
+        "host/execcheck/words_test.go"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/onboarding.ail": {
+          "added": 29,
+          "deleted": 0,
+          "increment": 29
+        },
+        "scripts/verify_ail.sh": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "host/execcheck/law.go": {
+          "added": 17,
+          "deleted": 0,
+          "increment": 17
+        },
+        "host/execcheck/law_test.go": {
+          "added": 24,
+          "deleted": 0,
+          "increment": 24
+        },
+        "host/execcheck/words.go": {
+          "added": 112,
+          "deleted": 0,
+          "increment": 112
+        },
+        "host/execcheck/words_test.go": {
+          "added": 60,
+          "deleted": 0,
+          "increment": 60
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestExecCheckLaws"
+          ],
+          "assertions": [
+            "-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.",
+            "`{\"source\":\"design_docs/sketches/onboarding.ail\",\"laws\":[\"longGrantMissing\",\"toolPathFinding\"],\"test\":\"host/execcheck/law_test.go\",\"func\":\"TestExecCheckLaws\",\"go\":\"host/execcheck/law.go\"}`.",
+            "In E/law.go name and comment both mirrors, `longGrantMissing(holdsExec,holdsLong bool,longCommands int) bool` and `toolPathFinding(known,absolute,underHome,covered,inBaseTree,inCheckout,linked bool) int`. Use the same guards in the same order. TestExecCheckLaws must Load ../../design_docs/sketches/onboarding.ail as sketches/onboarding, Pick both quoted names, assert 4/9, Replay with floor and return 13, Bool/Int by position, convert count to int and path result to int64 (host/sketchtest/sketchtest.go:39–48,89–143,165–190). No restated vectors.",
+            "TestExecCheckLaws must reject LINK (path row 4 gives 1).",
+            "TestExecCheckLaws must reject UNKNOWN (path row 9 gives 2).",
+            "TestExecCheckLaws must reject LONG (grant row 2 true)."
+          ]
+        },
+        {
+          "id": "AC2",
+          "tests": [
+            "TestWords/subshell",
+            "TestWords/quoted"
+          ],
+          "assertions": [
+            "TestWords/subshell expects (cd sub && exec a/b) followed by c/d under root backend → backend/sub/a/b, backend/c/d. /dynamic-cd expects false, no relative and retained /bin/x. /quoted checks all M1a scripts, linked descendant versus node_modules2, bracket/test suppression, bash, pipes, literal non-shell args, options, variables, escapes and ignored post-script args. /unclosed expects false and no guessed paths.",
+            "TestWords/subshell must reject POP (second path includes sub).",
+            "TestWords/quoted must reject QUOTE (absolute token differs).",
+            "TestWords/quoted must reject PREFIX (node_modules2 linked)."
+          ]
+        },
+        {
+          "id": "AC3",
+          "tests": [
+            "TestWords/dynamic-cd",
+            "TestWords/unclosed"
+          ],
+          "assertions": [
+            "TestWords/subshell expects (cd sub && exec a/b) followed by c/d under root backend → backend/sub/a/b, backend/c/d. /dynamic-cd expects false, no relative and retained /bin/x. /quoted checks all M1a scripts, linked descendant versus node_modules2, bracket/test suppression, bash, pipes, literal non-shell args, options, variables, escapes and ignored post-script args. /unclosed expects false and no guessed paths.",
+            "TestWords/dynamic-cd must reject CD (relative survives).",
+            "TestWords/unclosed must reject OPEN (complete true)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestExecCheckLaws",
+        "TestWords/subshell",
+        "TestWords/quoted",
+        "TestWords/dynamic-cd",
+        "TestWords/unclosed"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-LINK",
+          "criterion": "AC1",
+          "file": "host/execcheck/law.go",
+          "kind": "production",
+          "mutation": "Delete && !linked in relative branch",
+          "branch_group": "AC1",
+          "kill_test": "TestExecCheckLaws",
+          "assertion": "path row 4 gives 1",
+          "test_file": "host/execcheck/law_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckLaws$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-UNKNOWN",
+          "criterion": "AC1",
+          "file": "host/execcheck/law.go",
+          "kind": "production",
+          "mutation": "Change !known to !known && !absolute",
+          "branch_group": "AC1",
+          "kill_test": "TestExecCheckLaws",
+          "assertion": "path row 9 gives 2",
+          "test_file": "host/execcheck/law_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckLaws$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-LONG",
+          "criterion": "AC1",
+          "file": "host/execcheck/law.go",
+          "kind": "production",
+          "mutation": "Delete !holdsLong conjunct",
+          "branch_group": "AC1",
+          "kill_test": "TestExecCheckLaws",
+          "assertion": "grant row 2 true",
+          "test_file": "host/execcheck/law_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckLaws$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-POP",
+          "criterion": "AC2",
+          "file": "host/execcheck/words.go",
+          "kind": "production",
+          "mutation": "Remove cwd restoration at closing parenthesis",
+          "branch_group": "AC2",
+          "kill_test": "TestWords/subshell",
+          "assertion": "second path includes sub",
+          "test_file": "host/execcheck/words_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestWords$/^subshell$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-QUOTE",
+          "criterion": "AC2",
+          "file": "host/execcheck/words.go",
+          "kind": "production",
+          "mutation": "Discard escaped apostrophe between single quotes",
+          "branch_group": "AC2",
+          "kill_test": "TestWords/quoted",
+          "assertion": "absolute token differs",
+          "test_file": "host/execcheck/words_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestWords$/^quoted$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-PREFIX",
+          "criterion": "AC2",
+          "file": "host/execcheck/words.go",
+          "kind": "production",
+          "mutation": "Use raw prefix for linked descendants",
+          "branch_group": "AC2",
+          "kill_test": "TestWords/quoted",
+          "assertion": "node_modules2 linked",
+          "test_file": "host/execcheck/words_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestWords$/^quoted$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-CD",
+          "criterion": "AC3",
+          "file": "host/execcheck/words.go",
+          "kind": "production",
+          "mutation": "Reset dynamic cd to root with known cwd",
+          "branch_group": "AC3",
+          "kill_test": "TestWords/dynamic-cd",
+          "assertion": "relative survives",
+          "test_file": "host/execcheck/words_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestWords$/^dynamic-cd$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-OPEN",
+          "criterion": "AC3",
+          "file": "host/execcheck/words.go",
+          "kind": "production",
+          "mutation": "Treat unmatched final quote as closed",
+          "branch_group": "AC3",
+          "kill_test": "TestWords/unclosed",
+          "assertion": "complete true",
+          "test_file": "host/execcheck/words_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestWords$/^unclosed$' ./host/execcheck"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "E",
+        "J",
+        "P",
+        "T",
+        "Q",
+        "X2"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "\"$AILANG_BIN\" version && \"$AILANG_BIN\" prompt | wc -l && \"$AILANG_BIN\" builtins list | wc -l",
+        "cd design_docs && \"$AILANG_BIN\" ai-check sketches/onboarding.ail | python3 -c 'import json,sys; j=json.load(sys.stdin);print(j[\"check\"][\"passed\"],j[\"verify\"][\"verified\"],j[\"verify\"].get(\"errors\"))' && \"$AILANG_BIN\" verify sketches/onboarding.ail && \"$AILANG_BIN\" test --format json sketches/onboarding.ail | python3 -c 'import json,sys,collections; s=sys.stdin.read(); j=json.loads(s[s.index(\"{\"):]);print(len(j[\"tests\"]),j[\"failed_tests\"],collections.Counter(t[\"name\"].split(\"_test_\")[0] for t in j[\"tests\"] if t[\"status\"]==\"pass\"))'",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^TestOnboarding(Queue|DerivationLaws|TransitionLaw|QueueLaws)$' ./host/store",
+        "bash scripts/test_semantic_share.sh",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words)$' ./host/execcheck"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR"
+      ],
+      "instructions": [
+        "AC1. Append this exact block including leading blank to design_docs/sketches/onboarding.ail after :266.",
+        "```ailang",
+        "",
+        "-- Mirrors in host/execcheck/law.go, replayed by TestExecCheckLaws.",
+        "export func longGrantMissing(holdsExec: bool, holdsLong: bool, longCommands: int) -> bool ! {}",
+        "requires { longCommands >= 0 }",
+        "ensures { result == (holdsExec && not holdsLong && longCommands > 0) }",
+        "tests [((true, false, 2), true), ((true, true, 2), false),",
+        "  ((false, false, 1), false), ((true, false, 0), false)]",
+        "{ holdsExec && not holdsLong && longCommands > 0 }",
+        "",
+        "export func toolPathFinding(known: bool, absolute: bool, underHome: bool, covered: bool,",
+        "  inBaseTree: bool, inCheckout: bool, linked: bool) -> int ! {}",
+        "ensures { result >= 0 && result <= 2",
+        "  && ((result == 1) == (known && not absolute && not inBaseTree && inCheckout && not linked))",
+        "  && ((result == 2) == (known && absolute && underHome && not covered)) }",
+        "tests [((true, false, false, false, false, true, false), 1),",
+        "  ((true, false, false, false, true, true, false), 0),",
+        "  ((true, false, false, false, false, false, false), 0),",
+        "  ((true, false, false, false, false, true, true), 0),",
+        "  ((false, false, false, false, false, true, false), 0),",
+        "  ((true, true, true, false, false, false, false), 2),",
+        "  ((true, true, true, true, false, false, false), 0),",
+        "  ((true, true, false, false, false, false, false), 0),",
+        "  ((false, true, true, false, false, true, false), 0)]",
+        "{",
+        "  if not known then 0",
+        "  else if absolute then (if underHome && not covered then 2 else 0)",
+        "  else if not inBaseTree && inCheckout && not linked then 1",
+        "  else 0",
+        "}",
+        "```",
+        "In scripts/verify_ail.sh:353 append both names to the onboarding set and :835 append `\"longGrantMissing\": 4, \"toolPathFinding\": 9`. At design_docs/semantic-laws.json:33 add one sibling binding",
+        "`{\"source\":\"design_docs/sketches/onboarding.ail\",\"laws\":[\"longGrantMissing\",\"toolPathFinding\"],\"test\":\"host/execcheck/law_test.go\",\"func\":\"TestExecCheckLaws\",\"go\":\"host/execcheck/law.go\"}`.",
+        "In E/law.go name and comment both mirrors, `longGrantMissing(holdsExec,holdsLong bool,longCommands int) bool` and `toolPathFinding(known,absolute,underHome,covered,inBaseTree,inCheckout,linked bool) int`. Use the same guards in the same order. TestExecCheckLaws must Load ../../design_docs/sketches/onboarding.ail as sketches/onboarding, Pick both quoted names, assert 4/9, Replay with floor and return 13, Bool/Int by position, convert count to int and path result to int64 (host/sketchtest/sketchtest.go:39–48,89–143,165–190). No restated vectors.",
+        "AC2–3. E/words.go `type word struct { path string; linked bool }`, `words(root string, argv []string) ([]word,bool)` (bool = complete), `splitScript(s string) ([]string,bool)`. Keep slash-containing raw argv[0] first. For basename sh/bash with -c, parse only argv[2], else take remaining slash items literally. Tokenize with plain/single/double states. Preserve empty quoted tokens, concatenate adjacent pieces, backslash quotes next plain byte, literal in single, in double only escapes double quote, dollar, backtick, backslash or newline. Split unquoted whitespace, emit control tokens for ; & | ( ) and newline, encode controls with a leading NUL to distinguish quoted punctuation (B/exec_profile.go:427–430). Unclosed quote → no script paths and false.",
+        "Walk simple commands in sequence. Start cwd at profile root, push/pop on parentheses. Skip [ and test to next delimiter. cd consumes one operand even without slash, join/clean it, dynamic or escaping sets unknown, suppress subsequent relatives, keep absolutes, return false. Ignore options, nonpaths, words with dollar, star, question mark, tilde, equals, colon or backtick, and repo escapes after clean. Absolute argv[0] bypasses token exclusions. For ln -s TARGET NAME emit absolute target and register cleaned cwd/NAME. Mark only later exact/descendant uses, keep marked paths for law replay. For M1a the plain backslash between closing and reopening quotes yields one apostrophe. Expect single Python or ruff path under `/abs/O'Brien lab/.venv/bin` and for Node exactly `/abs/O'Brien lab/node_modules` then linked `node_modules/vitest/vitest.mjs` (Jest substitutes `node_modules/jest/bin/jest.js`). Ignore \"$@\" and dummy names.",
+        "TestWords/subshell expects (cd sub && exec a/b) followed by c/d under root backend → backend/sub/a/b, backend/c/d. /dynamic-cd expects false, no relative and retained /bin/x. /quoted checks all M1a scripts, linked descendant versus node_modules2, bracket/test suppression, bash, pipes, literal non-shell args, options, variables, escapes and ignored post-script args. /unclosed expects false and no guessed paths."
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "One se-tools list and preset agreement",
+      "status": "planned",
+      "design_milestone": "M3",
+      "files": 4,
+      "added": 132,
+      "deleted": 14,
+      "increment": 146,
+      "changed_lines_cumulative": 796,
+      "changed_files": [
+        "host/broker/se_tools_grants.go",
+        "cmd/ailang-worldd/session_new.go",
+        "host/execcheck/preset.go",
+        "cmd/ailang-worldd/execcheck_agreement_test.go"
+      ],
+      "file_budgets": {
+        "host/broker/se_tools_grants.go": {
+          "added": 19,
+          "deleted": 0,
+          "increment": 19
+        },
+        "cmd/ailang-worldd/session_new.go": {
+          "added": 1,
+          "deleted": 14,
+          "increment": 15
+        },
+        "host/execcheck/preset.go": {
+          "added": 56,
+          "deleted": 0,
+          "increment": 56
+        },
+        "cmd/ailang-worldd/execcheck_agreement_test.go": {
+          "added": 56,
+          "deleted": 0,
+          "increment": 56
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC14",
+          "tests": [
+            "TestExecCheckReadsGrantsLikeTheLoader"
+          ],
+          "assertions": [
+            "C/execcheck_agreement_test.go TestExecCheckReadsGrantsLikeTheLoader uses newPresetFixture and presetTestContext (C/preset_test.go:23–82). Replace only grants in f.data, write f.file 0600, call loadLaunchPreset(ctx,\"p\",f.dir,f.r.profiles,f.r.f.ws) and ParsePreset on identical bytes. Require strict success and exact pair from hasGrant on resolved.Grants for explicit Exec, explicit both, set, set plus Long, Read only and zero budget. Check paths/name, fresh list isolation, explicit true,false for set alone and true,true for set plus Long. Test effect-only non-worktree lookup separately from load (C/session.go:565). Separate malformed rows missing/null/negative budget, mixed, unknown set, missing scope and extra field must error, never yield findings. No user output.",
+            "TestExecCheckReadsGrantsLikeTheLoader must reject SET (set lacks Exec).",
+            "TestExecCheckReadsGrantsLikeTheLoader must reject EFFECT (both loses Long).",
+            "TestExecCheckReadsGrantsLikeTheLoader must reject CLOSED (extra field accepted).",
+            "TestExecCheckReadsGrantsLikeTheLoader must reject DEFAULT (set must equal true,false)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestExecCheckReadsGrantsLikeTheLoader",
+        "TestSessionNewPresetEqualsDeclaredEffects",
+        "TestEpisodeStartDefaultGrantsAndAllowedTools",
+        "TestEpisodeToolEffectsMatchTheManifest",
+        "TestSessionListBesideALiveWriter"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-SET",
+          "criterion": "AC14",
+          "file": "host/execcheck/preset.go",
+          "kind": "production",
+          "mutation": "Skip all set expansion with continue",
+          "branch_group": "AC14",
+          "kill_test": "TestExecCheckReadsGrantsLikeTheLoader",
+          "assertion": "set lacks Exec",
+          "test_file": "cmd/ailang-worldd/execcheck_agreement_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckReadsGrantsLikeTheLoader$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-EFFECT",
+          "criterion": "AC14",
+          "file": "host/execcheck/preset.go",
+          "kind": "production",
+          "mutation": "Compare explicit long effect to empty string",
+          "branch_group": "AC14",
+          "kill_test": "TestExecCheckReadsGrantsLikeTheLoader",
+          "assertion": "both loses Long",
+          "test_file": "cmd/ailang-worldd/execcheck_agreement_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckReadsGrantsLikeTheLoader$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-CLOSED",
+          "criterion": "AC14",
+          "file": "host/execcheck/preset.go",
+          "kind": "production",
+          "mutation": "Allow four keys on effect grants",
+          "branch_group": "AC14",
+          "kill_test": "TestExecCheckReadsGrantsLikeTheLoader",
+          "assertion": "extra field accepted",
+          "test_file": "cmd/ailang-worldd/execcheck_agreement_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckReadsGrantsLikeTheLoader$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-DEFAULT",
+          "criterion": "AC14",
+          "file": "host/broker/se_tools_grants.go",
+          "kind": "production",
+          "mutation": "Append EffectWorkspaceExecLong worktree entry",
+          "branch_group": "AC14",
+          "kill_test": "TestExecCheckReadsGrantsLikeTheLoader",
+          "assertion": "set must equal true,false",
+          "test_file": "cmd/ailang-worldd/execcheck_agreement_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestExecCheckReadsGrantsLikeTheLoader$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P",
+        "I",
+        "B",
+        "M",
+        "X2"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(UsageListsProfileInit|PluginCommandsMatchTheCLIHelp|PresetCheckMatcherUsesProfileGrammarAndTimeout)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^TestPackageMintCallerCensus$' ./host/authority",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words)$' ./host/execcheck"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "GR",
+        "AG"
+      ],
+      "instructions": [
+        "AC14. Move C/session_new.go:157–170 into B/se_tools_grants.go as `func SEToolsGrants() []Capability` returning a fresh literal, same ten effects in order, scope worktree, zero budgets. Keep `var sePresetGrants = broker.SEToolsGrants()`. Preserve strict loader, grant defaults and authority. Require existing TestSessionNewPresetEqualsDeclaredEffects (manifest parity), TestEpisodeStartDefaultGrantsAndAllowedTools (Exec toggle), TestEpisodeToolEffectsMatchTheManifest and TestSessionListBesideALiveWriter (grant count).",
+        "E/preset.go `type Preset struct { Name, Repo, Base, Profile string; Exec, Long bool }`. `ParsePreset(data []byte) (Preset,error)` decodes name,repo,base,profile and grants []json.RawMessage only. Allow extra top-level fields. Retain decoded profile for grant errors. No profile means unrelated, skip. For linked presets require nonempty name, repo, base and grants. Per grant decode exact key map, require int64 budget present non-null ≥0, then exactly set=se-tools plus budget or nonempty string effect and scope plus budget. Decode one grant at a time using a fresh struct, reject unexpected keys even with empty values. Otherwise return error `invalid preset grant`, return zero flags with the profile identity even if a previous grant succeeded. Expand set via broker.SEToolsGrants and OR broker.EffectWorkspaceExec and broker.EffectWorkspaceExecLong by effect only. Do no path resolution, checks, validation of daemon or git here.",
+        "C/execcheck_agreement_test.go TestExecCheckReadsGrantsLikeTheLoader uses newPresetFixture and presetTestContext (C/preset_test.go:23–82). Replace only grants in f.data, write f.file 0600, call loadLaunchPreset(ctx,\"p\",f.dir,f.r.profiles,f.r.f.ws) and ParsePreset on identical bytes. Require strict success and exact pair from hasGrant on resolved.Grants for explicit Exec, explicit both, set, set plus Long, Read only and zero budget. Check paths/name, fresh list isolation, explicit true,false for set alone and true,true for set plus Long. Test effect-only non-worktree lookup separately from load (C/session.go:565). Separate malformed rows missing/null/negative budget, mixed, unknown set, missing scope and extra field must error, never yield findings. No user output."
+      ]
+    },
+    {
+      "id": "M4a",
+      "title": "Bounded Git and filesystem facts",
+      "status": "planned",
+      "design_milestone": "M4",
+      "files": 2,
+      "added": 189,
+      "deleted": 0,
+      "increment": 189,
+      "changed_lines_cumulative": 985,
+      "changed_files": [
+        "host/execcheck/facts.go",
+        "host/execcheck/facts_test.go"
+      ],
+      "file_budgets": {
+        "host/execcheck/facts.go": {
+          "added": 85,
+          "deleted": 0,
+          "increment": 85
+        },
+        "host/execcheck/facts_test.go": {
+          "added": 104,
+          "deleted": 0,
+          "increment": 104
+        }
+      },
+      "mutation_only_files": [
+        "host/broker/exec_settings.go"
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC18",
+          "tests": [
+            "TestFactsNoLazyFetch"
+          ],
+          "assertions": [
+            "TestFactsNoLazyFetch in that disposable loose-object repo sets extensions.partialClone=origin, remote.origin.promisor=true and remote.origin.url=probe::local. Install git-remote-probe on temporary PATH, write sentinel then exit 1. Remove only loose subtree object for scripts (rev-parse HEAD:scripts, split hash 2/rest). Control identical flagless ls-tree scripts/run must fail AND touch sentinel. Clear it, require fillTree unknown and no invocation. Use local helper only, enable probe transport locally. AC15 run existing TestRenderExecSettingsGolden for both OS byte goldens (B/exec_settings_test.go:170–192), never update them.",
+            "TestFactsNoLazyFetch must reject FETCH (helper marker appears)."
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "TestFactsCancelled"
+          ],
+          "assertions": [
+            "Use synchronous calls only. Check ctx.Err before/after Git, on each loop and before publishing. Reserve drain time by passing worktree.WithCommandTimeout(ctx,remaining*9/10) when deadline present, abandon if ≤10 ms left. Propagate sub-deadline expiry as budget spent. Shorter parent always wins, keep cancellation and drain joined through Run. E/facts_test.go add `gitRepo(t *testing.T) string` plus `gitOut(t *testing.T,repo string,args ...string) string` using worktree.Output(t.Context(),...) with local identity, disabled signing/hooks and disposable HOME. Initialize main with tracked scripts/run and .gitignore ignoring .venv, write ignored .venv/bin/python. Run with Git accepting --no-lazy-fetch, fail clearly on unsupported test host. TestFactsTree asserts tracked, ignored, absent and invalid ref. TestFactsCancelled runs fake PATH git writing $$ then exec /bin/sleep 10, with short deadline. Use a 1 s parent, measure wall time without racing a return. Assert pid file present, return under 3 s, signal 0 ESRCH immediately, no known fact, pre-cancelled control creates no marker.",
+            "TestFactsCancelled must reject CHILD (elapsed exceeds 3s)."
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "TestFactsTree"
+          ],
+          "assertions": [
+            "Use synchronous calls only. Check ctx.Err before/after Git, on each loop and before publishing. Reserve drain time by passing worktree.WithCommandTimeout(ctx,remaining*9/10) when deadline present, abandon if ≤10 ms left. Propagate sub-deadline expiry as budget spent. Shorter parent always wins, keep cancellation and drain joined through Run. E/facts_test.go add `gitRepo(t *testing.T) string` plus `gitOut(t *testing.T,repo string,args ...string) string` using worktree.Output(t.Context(),...) with local identity, disabled signing/hooks and disposable HOME. Initialize main with tracked scripts/run and .gitignore ignoring .venv, write ignored .venv/bin/python. Run with Git accepting --no-lazy-fetch, fail clearly on unsupported test host. TestFactsTree asserts tracked, ignored, absent and invalid ref. TestFactsCancelled runs fake PATH git writing $$ then exec /bin/sleep 10, with short deadline. Use a 1 s parent, measure wall time without racing a return. Assert pid file present, return under 3 s, signal 0 ESRCH immediately, no known fact, pre-cancelled control creates no marker.",
+            "TestFactsTree must reject TREE (scripts/run loses membership)."
+          ]
+        },
+        {
+          "id": "AC15",
+          "tests": [
+            "TestRenderExecSettingsGolden"
+          ],
+          "assertions": [
+            "TestFactsNoLazyFetch in that disposable loose-object repo sets extensions.partialClone=origin, remote.origin.promisor=true and remote.origin.url=probe::local. Install git-remote-probe on temporary PATH, write sentinel then exit 1. Remove only loose subtree object for scripts (rev-parse HEAD:scripts, split hash 2/rest). Control identical flagless ls-tree scripts/run must fail AND touch sentinel. Clear it, require fillTree unknown and no invocation. Use local helper only, enable probe transport locally. AC15 run existing TestRenderExecSettingsGolden for both OS byte goldens (B/exec_settings_test.go:170–192), never update them.",
+            "TestRenderExecSettingsGolden must reject ALLOW (Darwin bytes differ)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestFactsNoLazyFetch",
+        "TestFactsCancelled",
+        "TestFactsTree",
+        "TestRenderExecSettingsGolden"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-FETCH",
+          "criterion": "AC18",
+          "file": "host/execcheck/facts.go",
+          "kind": "production",
+          "mutation": "Remove only --no-lazy-fetch",
+          "branch_group": "AC18",
+          "kill_test": "TestFactsNoLazyFetch",
+          "assertion": "helper marker appears",
+          "test_file": "host/execcheck/facts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFactsNoLazyFetch$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-CHILD",
+          "criterion": "AC6",
+          "file": "host/execcheck/facts.go",
+          "kind": "production",
+          "mutation": "Pass context.WithoutCancel(ctx) directly to Output instead of the bounded context",
+          "branch_group": "AC6",
+          "kill_test": "TestFactsCancelled",
+          "assertion": "elapsed exceeds 3s",
+          "test_file": "host/execcheck/facts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFactsCancelled$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-TREE",
+          "criterion": "AC5",
+          "file": "host/execcheck/facts.go",
+          "kind": "production",
+          "mutation": "Set inBaseTree=false for all returned rows",
+          "branch_group": "AC5",
+          "kill_test": "TestFactsTree",
+          "assertion": "scripts/run loses membership",
+          "test_file": "host/execcheck/facts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFactsTree$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-ALLOW",
+          "criterion": "AC15",
+          "file": "host/broker/exec_settings.go",
+          "kind": "mutation-only",
+          "mutation": "Append spec.WorkspaceRoot to allowRead at exec_settings.go:118",
+          "branch_group": "AC15",
+          "kill_test": "TestRenderExecSettingsGolden",
+          "assertion": "Darwin bytes differ",
+          "test_file": "host/broker/exec_settings_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRenderExecSettingsGolden$' ./host/broker"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "Y",
+        "W",
+        "B",
+        "X4",
+        "W2"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(WithCommandTimeoutClampsGitCap|OutputReturnsStdoutWithoutStderr|OutputRefusesStdoutPastItsCap)$' ./host/worktree",
+        "git --version && git --no-lazy-fetch -C . ls-tree -z --name-only HEAD -- CLAUDE.md no-such-path597 | tr '\\0' '\\n'",
+        "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled)$' ./host/execcheck",
+        "git --no-lazy-fetch --literal-pathspecs -C . ls-tree -z --name-only HEAD -- scripts/verify_ail.sh 'docs/QUICKSTART.md' 'absent/a b' | tr '\\0' '\\n'"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "GF"
+      ],
+      "instructions": [
+        "Prepare AC5–7,13,19. Land AC15,18. E/facts.go `type Inputs struct { PresetsDir, Home, StateDir, WorkspaceRoot string }` and `type fact struct { command,preset,path string; known,absolute,underHome,covered,inBaseTree,inCheckout,linked bool }`. Use `absoluteFact(path string, roots []string, in Inputs) fact`, `within(path,root string) bool` and `fillTree(ctx context.Context, repo,base string, rows []*fact) error`. Only local facts. No profile commands, probe, clone, fetch, status, shell evaluation, registry or writes.",
+        "Compare equal or separator-bounded descendants, fold case on Darwin, ignore empty roots (B/exec_startup.go:813–830). Expand nonempty roots, HOME and both World dirs to literal plus successful realpath. Reuse PathHops for absolute paths including intermediate symlink components and final resolution, follow relative targets from parent with remaining suffix, cap at 40. Compare whole candidate after each substitution, never require / or ancestor directories to be covered. State/workspace at any hop wins → unknown, including via links. Cycles, I/O errors except missing, unresolved HOME → unknown. For ENOENT still judge lexical candidate. Record first uncovered HOME hop as path if any. underHome = any HOME hop, covered = all HOME hops covered, never combine HOME at one hop with an uncovered non-HOME hop. Ignore deny_read (B/exec_settings.go:118–130, handlers_exec.go:218–228). Do not require covered tools to exist.",
+        "fillTree gets all relative rows for one repo/base, initially unknown. Deduplicate and sort literal paths. Empty → no git. Keep a pre-cancelled call unknown even if paths were seen earlier. Run once via `worktree.Output(ctx,\"git\",append([]string{\"--no-lazy-fetch\",\"--literal-pathspecs\",\"-C\",repo,\"ls-tree\",\"-t\",\"-z\",\"--name-only\",\"refs/heads/\"+base,\"--\"},paths...))`. No flagless fallback. Split exact NUL records, no trimming. For each relative row require successful Git plus Lstat(filepath.Join(repo,path)) success or IsNotExist, set known, exact tree membership and checkout presence. Return wrapped cancellation/deadline errors including the shorter git timeout, otherwise nil including ordinary Git failures with unknown facts. Linked rows may skip both reads with known=true,linked=true. Keep entries stable until filled.",
+        "Use synchronous calls only. Check ctx.Err before/after Git, on each loop and before publishing. Reserve drain time by passing worktree.WithCommandTimeout(ctx,remaining*9/10) when deadline present, abandon if ≤10 ms left. Propagate sub-deadline expiry as budget spent. Shorter parent always wins, keep cancellation and drain joined through Run. E/facts_test.go add `gitRepo(t *testing.T) string` plus `gitOut(t *testing.T,repo string,args ...string) string` using worktree.Output(t.Context(),...) with local identity, disabled signing/hooks and disposable HOME. Initialize main with tracked scripts/run and .gitignore ignoring .venv, write ignored .venv/bin/python. Run with Git accepting --no-lazy-fetch, fail clearly on unsupported test host. TestFactsTree asserts tracked, ignored, absent and invalid ref. TestFactsCancelled runs fake PATH git writing $$ then exec /bin/sleep 10, with short deadline. Use a 1 s parent, measure wall time without racing a return. Assert pid file present, return under 3 s, signal 0 ESRCH immediately, no known fact, pre-cancelled control creates no marker.",
+        "TestFactsNoLazyFetch in that disposable loose-object repo sets extensions.partialClone=origin, remote.origin.promisor=true and remote.origin.url=probe::local. Install git-remote-probe on temporary PATH, write sentinel then exit 1. Remove only loose subtree object for scripts (rev-parse HEAD:scripts, split hash 2/rest). Control identical flagless ls-tree scripts/run must fail AND touch sentinel. Clear it, require fillTree unknown and no invocation. Use local helper only, enable probe transport locally. AC15 run existing TestRenderExecSettingsGolden for both OS byte goldens (B/exec_settings_test.go:170–192), never update them."
+      ]
+    },
+    {
+      "id": "M4b",
+      "title": "Deterministic findings and one scan",
+      "status": "planned",
+      "design_milestone": "M4",
+      "files": 4,
+      "added": 246,
+      "deleted": 0,
+      "increment": 246,
+      "changed_lines_cumulative": 1231,
+      "changed_files": [
+        "host/execcheck/check.go",
+        "host/execcheck/scan.go",
+        "host/execcheck/check_test.go",
+        "host/execcheck/scan_test.go"
+      ],
+      "file_budgets": {
+        "host/execcheck/check.go": {
+          "added": 55,
+          "deleted": 0,
+          "increment": 55
+        },
+        "host/execcheck/scan.go": {
+          "added": 88,
+          "deleted": 0,
+          "increment": 88
+        },
+        "host/execcheck/check_test.go": {
+          "added": 65,
+          "deleted": 0,
+          "increment": 65
+        },
+        "host/execcheck/scan_test.go": {
+          "added": 38,
+          "deleted": 0,
+          "increment": 38
+        }
+      },
+      "mutation_only_files": [
+        "host/execcheck/facts.go",
+        "host/execcheck/words.go",
+        "host/broker/exec_profile.go"
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC6",
+          "tests": [
+            "TestScanUnknownBase",
+            "TestScanUnknownBase/cancelled",
+            "TestScanUnknownBase/no-preset"
+          ],
+          "assertions": [
+            "E/scan_test.go add TestScanUnknownBase with present ignored file and absent ref, zero findings, explicit unchecked reason. Include TestScanUnknownBase/no-preset, TestScanUnknownBase/invalid-grant and /cancelled with exact reasons, no invented green. Real Git tests use only disposable repositories. Save live fixtures and the init integration assertion for M5a.",
+            "TestScanUnknownBase must reject UNKNOWN-BASE (ignored file incorrectly flagged).",
+            "TestScanUnknownBase/cancelled must reject CANCEL (budget spent absent).",
+            "TestScanUnknownBase/no-preset must reject NO-PRESET (missing unchecked project)."
+          ]
+        },
+        {
+          "id": "AC7",
+          "tests": [
+            "TestScanReadRoots/alias-hop"
+          ],
+          "assertions": [
+            "E/check_test.go use temp fake HOME and actual links. TestScanReadRoots/alias-hop has covered endpoints but an uncovered intermediate, expect exactly code 2 and that hop, add root to silence, include directory alias realpath case. TestCheckAbsolute/world-dirs requires no finding plus `absolute path not judged` through Scan under either World dir directly and via a link even after an earlier uncovered hop. /deny-read compares identical nonempty findings with and without matching deny_read. Covered missing, non-HOME and prefix siblings are controls. TestCheckArgv0/absolute parses executable absolute fake and hop-only escape plus bare PATH control through Scan and valid preset. /relative-refused requires nil parsed profile and `argv[0] \".venv/bin/python\" is neither a bare name nor an absolute path`.",
+            "TestScanReadRoots/alias-hop must reject ALIAS (no intermediate path)."
+          ]
+        },
+        {
+          "id": "AC13",
+          "tests": [
+            "TestCheckAbsolute/world-dirs",
+            "TestCheckAbsolute/deny-read"
+          ],
+          "assertions": [
+            "E/check_test.go use temp fake HOME and actual links. TestScanReadRoots/alias-hop has covered endpoints but an uncovered intermediate, expect exactly code 2 and that hop, add root to silence, include directory alias realpath case. TestCheckAbsolute/world-dirs requires no finding plus `absolute path not judged` through Scan under either World dir directly and via a link even after an earlier uncovered hop. /deny-read compares identical nonempty findings with and without matching deny_read. Covered missing, non-HOME and prefix siblings are controls. TestCheckArgv0/absolute parses executable absolute fake and hop-only escape plus bare PATH control through Scan and valid preset. /relative-refused requires nil parsed profile and `argv[0] \".venv/bin/python\" is neither a bare name nor an absolute path`.",
+            "TestCheckAbsolute/world-dirs must reject WORLD (state path known).",
+            "TestCheckAbsolute/deny-read must reject DENY (nonempty result disappears)."
+          ]
+        },
+        {
+          "id": "AC19",
+          "tests": [
+            "TestCheckArgv0/absolute"
+          ],
+          "assertions": [
+            "E/check_test.go use temp fake HOME and actual links. TestScanReadRoots/alias-hop has covered endpoints but an uncovered intermediate, expect exactly code 2 and that hop, add root to silence, include directory alias realpath case. TestCheckAbsolute/world-dirs requires no finding plus `absolute path not judged` through Scan under either World dir directly and via a link even after an earlier uncovered hop. /deny-read compares identical nonempty findings with and without matching deny_read. Covered missing, non-HOME and prefix siblings are controls. TestCheckArgv0/absolute parses executable absolute fake and hop-only escape plus bare PATH control through Scan and valid preset. /relative-refused requires nil parsed profile and `argv[0] \".venv/bin/python\" is neither a bare name nor an absolute path`.",
+            "TestCheckArgv0/absolute must reject ZERO (absolute command missing).",
+            "TestCheckArgv0/absolute must reject BARE (bare control flagged)."
+          ]
+        },
+        {
+          "id": "AC20",
+          "tests": [
+            "TestCheckArgv0/relative-refused"
+          ],
+          "assertions": [
+            "E/check_test.go use temp fake HOME and actual links. TestScanReadRoots/alias-hop has covered endpoints but an uncovered intermediate, expect exactly code 2 and that hop, add root to silence, include directory alias realpath case. TestCheckAbsolute/world-dirs requires no finding plus `absolute path not judged` through Scan under either World dir directly and via a link even after an earlier uncovered hop. /deny-read compares identical nonempty findings with and without matching deny_read. Covered missing, non-HOME and prefix siblings are controls. TestCheckArgv0/absolute parses executable absolute fake and hop-only escape plus bare PATH control through Scan and valid preset. /relative-refused requires nil parsed profile and `argv[0] \".venv/bin/python\" is neither a bare name nor an absolute path`.",
+            "TestCheckArgv0/relative-refused must reject RELATIVE (wrong parser diagnostic)."
+          ]
+        },
+        {
+          "id": "AC14",
+          "tests": [
+            "TestScanUnknownBase/invalid-grant"
+          ],
+          "assertions": [
+            "E/scan_test.go add TestScanUnknownBase with present ignored file and absent ref, zero findings, explicit unchecked reason. Include TestScanUnknownBase/no-preset, TestScanUnknownBase/invalid-grant and /cancelled with exact reasons, no invented green. Real Git tests use only disposable repositories. Save live fixtures and the init integration assertion for M5a.",
+            "TestScanUnknownBase/invalid-grant must reject MALFORMED (wrong unchecked reason)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestScanUnknownBase",
+        "TestScanReadRoots/alias-hop",
+        "TestCheckAbsolute/world-dirs",
+        "TestCheckAbsolute/deny-read",
+        "TestCheckArgv0/absolute",
+        "TestScanUnknownBase/cancelled",
+        "TestCheckArgv0/relative-refused",
+        "TestScanUnknownBase/no-preset",
+        "TestScanUnknownBase/invalid-grant"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-UNKNOWN-BASE",
+          "criterion": "AC6",
+          "file": "host/execcheck/facts.go",
+          "kind": "mutation-only",
+          "mutation": "Treat non-timeout Git error as exit 0 with empty stdout",
+          "branch_group": "AC6",
+          "kill_test": "TestScanUnknownBase",
+          "assertion": "ignored file incorrectly flagged",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanUnknownBase$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-ALIAS",
+          "criterion": "AC7",
+          "file": "host/execcheck/facts.go",
+          "kind": "mutation-only",
+          "mutation": "Evaluate coverage only at literal and final paths",
+          "branch_group": "AC7",
+          "kill_test": "TestScanReadRoots/alias-hop",
+          "assertion": "no intermediate path",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanReadRoots$/^alias-hop$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-WORLD",
+          "criterion": "AC13",
+          "file": "host/execcheck/facts.go",
+          "kind": "mutation-only",
+          "mutation": "Omit both World directory checks",
+          "branch_group": "AC13",
+          "kill_test": "TestCheckAbsolute/world-dirs",
+          "assertion": "state path known",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestCheckAbsolute$/^world-dirs$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-DENY",
+          "criterion": "AC13",
+          "file": "host/execcheck/check.go",
+          "kind": "production",
+          "mutation": "Skip absolute facts when len(profile.DenyRead)>0",
+          "branch_group": "AC13",
+          "kill_test": "TestCheckAbsolute/deny-read",
+          "assertion": "nonempty result disappears",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestCheckAbsolute$/^deny-read$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-ZERO",
+          "criterion": "AC19",
+          "file": "host/execcheck/words.go",
+          "kind": "mutation-only",
+          "mutation": "Remove raw argv[0] emission",
+          "branch_group": "AC19",
+          "kill_test": "TestCheckArgv0/absolute",
+          "assertion": "absolute command missing",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestCheckArgv0$/^absolute$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-BARE",
+          "criterion": "AC19",
+          "file": "host/execcheck/scan.go",
+          "kind": "production",
+          "mutation": "Scan cmd.Argv0 instead of cmd.Argv[0] on a copy",
+          "branch_group": "AC19",
+          "kill_test": "TestCheckArgv0/absolute",
+          "assertion": "bare control flagged",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestCheckArgv0$/^absolute$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-CANCEL",
+          "criterion": "AC6",
+          "file": "host/execcheck/scan.go",
+          "kind": "production",
+          "mutation": "Set Unchecked to nil just before returning cancelled report",
+          "branch_group": "AC6",
+          "kill_test": "TestScanUnknownBase/cancelled",
+          "assertion": "budget spent absent",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanUnknownBase$/^cancelled$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-RELATIVE",
+          "criterion": "AC20",
+          "file": "host/broker/exec_profile.go",
+          "kind": "mutation-only",
+          "mutation": "Change relative-slash refusal text to bad relative tool at exec_profile.go:578",
+          "branch_group": "AC20",
+          "kill_test": "TestCheckArgv0/relative-refused",
+          "assertion": "wrong parser diagnostic",
+          "test_file": "host/execcheck/check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestCheckArgv0$/^relative-refused$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-NO-PRESET",
+          "criterion": "AC6",
+          "file": "host/execcheck/scan.go",
+          "kind": "production",
+          "mutation": "Clear the no preset reason for empty matches",
+          "branch_group": "AC6",
+          "kill_test": "TestScanUnknownBase/no-preset",
+          "assertion": "missing unchecked project",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanUnknownBase$/^no-preset$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-MALFORMED",
+          "criterion": "AC14",
+          "file": "host/execcheck/scan.go",
+          "kind": "production",
+          "mutation": "Discard ParsePreset errors as if there were no matching file",
+          "branch_group": "AC14",
+          "kill_test": "TestScanUnknownBase/invalid-grant",
+          "assertion": "wrong unchecked reason",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanUnknownBase$/^invalid-grant$' ./host/execcheck"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P",
+        "B",
+        "X5"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(RenderExecSettingsGolden|ParseExecProfileDesignExample|ParseExecProfileRefusals|ExecProfileLongTimeout|CheckExecReadRoots|BrokerDependencyAllowlist)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled|CheckAbsolute|CheckArgv0|ScanReadRoots)$' ./host/execcheck"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "GF",
+        "GU"
+      ],
+      "instructions": [
+        "Prepare AC4–5,10. Land AC6–7,13,19 and parser half of AC20. In E/check.go `type Finding struct { Code,Project string; Commands,Presets []string; Path,Detail,Fix string }`. `Check(profile *broker.ExecProfile,presets []Preset,facts []fact) []Finding` consumes one project's decoded inputs only. Sort long command names by LongTimeoutMS>0 selection, apply longGrantMissing to each preset with count, combine exactly affected names into one long-grant-missing, empty Path. Then call toolPathFinding per fact. Omit 0. For 1 use toolchain-not-in-worktree, 2 toolchain-outside-read-roots. Group by code and offending path within a project, unique sorted commands and affected presets, no duplicates. Sort long first then code/path. No I/O. Use exact Detail → Fix pairs",
+        "`long commands need Workspace.ExecLong` → `Review Workspace.ExecLong in the named presets.`",
+        "`missing from the local base tree` → `Install dependencies in each worktree or review profile init.`",
+        "`HOME path outside read_roots` → `Review the tool and its symlink targets in read_roots.`",
+        "E/scan.go `type Report struct { Findings []Finding; Unchecked map[string]string }` keyed by project, absent means complete. `Scan(ctx context.Context, profiles map[string]*broker.ExecProfile, in Inputs) Report`. Start pessimistic for every input. Read sorted regular *.json in PresetsDir, call ParsePreset once each. Ignore unrelated, reject stem mismatches, expand ~ and ~/ against in.Home then filepath.Abs (C/preset.go:141–154). Link valid presets by exact profile, mark malformed linked entries `invalid preset`. Directory/read/decode failures with no attributable name leave coverage incomplete (`presets unavailable`), never infer missing grants. Preserve valid evidence from other presets. No matching preset → `no preset`.",
+        "For each matched profile and command take words(profile.Root,cmd.Argv), never resolved Argv0. Record `script not judged` for incomplete. For each matching preset store stable fact pointers by (repo,base) across profiles for fillTree, attach command and preset. Use absoluteFact for absolutes. Identify per-project facts by retaining separate pointer lists, dereference only after fillTree. Unknown relative → `base or checkout not judged`, absolute → `absolute path not judged`. Preserve first reason in this order, process sorted keys, run Check on per-project values including unknowns and flatten in project order. Keep definite findings even when incomplete. Do not call Check for projects without any valid preset. A timed-out Git call (errors.Is DeadlineExceeded, host/worktree/worktree.go:199–206) also ends this scan. For any cancellation or deadline discard all findings, return every input unchecked `budget spent`. Check cancellation between reads, loops, groups and before return. No background workers or package caches.",
+        "E/check_test.go use temp fake HOME and actual links. TestScanReadRoots/alias-hop has covered endpoints but an uncovered intermediate, expect exactly code 2 and that hop, add root to silence, include directory alias realpath case. TestCheckAbsolute/world-dirs requires no finding plus `absolute path not judged` through Scan under either World dir directly and via a link even after an earlier uncovered hop. /deny-read compares identical nonempty findings with and without matching deny_read. Covered missing, non-HOME and prefix siblings are controls. TestCheckArgv0/absolute parses executable absolute fake and hop-only escape plus bare PATH control through Scan and valid preset. /relative-refused requires nil parsed profile and `argv[0] \".venv/bin/python\" is neither a bare name nor an absolute path`.",
+        "E/scan_test.go add TestScanUnknownBase with present ignored file and absent ref, zero findings, explicit unchecked reason. Include TestScanUnknownBase/no-preset, TestScanUnknownBase/invalid-grant and /cancelled with exact reasons, no invented green. Real Git tests use only disposable repositories. Save live fixtures and the init integration assertion for M5a."
+      ]
+    },
+    {
+      "id": "M5a",
+      "title": "Acceptance on reconstructed profiles",
+      "status": "planned",
+      "design_milestone": "M5",
+      "files": 3,
+      "added": 130,
+      "deleted": 0,
+      "increment": 130,
+      "changed_lines_cumulative": 1361,
+      "changed_files": [
+        "host/execcheck/scan_test.go",
+        "host/execcheck/testdata/live-shapes.json",
+        "cmd/ailang-worldd/profile_init_test.go"
+      ],
+      "file_budgets": {
+        "host/execcheck/scan_test.go": {
+          "added": 89,
+          "deleted": 0,
+          "increment": 89
+        },
+        "host/execcheck/testdata/live-shapes.json": {
+          "added": 17,
+          "deleted": 0,
+          "increment": 17
+        },
+        "cmd/ailang-worldd/profile_init_test.go": {
+          "added": 24,
+          "deleted": 0,
+          "increment": 24
+        }
+      },
+      "mutation_only_files": [
+        "host/execcheck/check.go",
+        "host/execcheck/scan.go",
+        "host/execcheck/words.go",
+        "host/execcheck/facts.go",
+        "cmd/ailang-worldd/profile_init.go"
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC4",
+          "tests": [
+            "TestScanLiveShapes/long-grant"
+          ],
+          "assertions": [
+            "AC4,5,10. E/testdata/live-shapes.json is a JSON array with fields case,project,root,commands (map of argv and optional long_timeout_ms),read_roots,checkout (paths to materialize),presets (names). Use unique synthetic project ids for old/new variants where needed. Reconstruct from the rows below, no live reads. Replace /abs with a safe canonical fixture prefix inside temp HOME. TestScanLiveShapes unmarshals, asserts exact case set and nonempty command and preset counts, builds disposable gitRepo fixtures, removes default ignored python if absent in checkout vector. Make read roots exist, inject profile world/exec-profile/v1, path [/bin,/usr/bin] and timeout_ms 9000. Use sh -c or /bin/sh and a temporary executable node/go stand-in on profile path where necessary. Parse through broker.ParseExecProfile. Write matching name.json presets (repo,base main,profile,grants with explicit worktree/50 Exec, plus explicit Long on controls with long limits). Require exact sorted results including commands, paths and named presets, empty Unchecked for each success case.",
+            "TestScanLiveShapes/long-grant uses M1a Go golden (C/testdata/profile-init/ailang-world.commands.json:3–20 plus M1a edits) and world, worldd, world-agy, world-agy-interactive, world-ui-polish-codex plus world-long (only this one has Long). Expect one grant finding for first five, go-test and go-vet. /tracked-script uses platform-source golden pytest-file and ruff-file plus sh -c 'exec scripts/run' in same repo. Require exactly two missing paths .venv/bin/python and .venv/bin/ruff. Count one ls-tree per repo/base with a forwarding PATH git script logging argv then exec real git for two presets and two profiles sharing the checkout, second profile referencing only tracked scripts/run. Assert exact -z names, refs/heads/main and union, run twice with same deterministic results.",
+            "TestScanLiveShapes/before-after uses cphu-aipla-app old `cd backend && exec .venv/bin/python -m pytest \"$@\"` and `cd frontend && exec node node_modules/vitest/vitest.mjs run \"$@\"`, twilightgame old direct node at root. Materialize those three paths, require three precise warnings. New variants use M1a absolute backend interpreter and frontend/root link forms at respective cwd with matching roots. Include covered missing ruff. Ensure each new checkout also contains its relative Node entry so ignoring linked is observable. Require zero findings for new forms and TestScanLiveShapes/ple (relative pytest with no checkout venv). Silence says nothing about runtime success.",
+            "TestScanLiveShapes/long-grant must reject BOTH (sixth preset present)."
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "TestScanLiveShapes/tracked-script",
+            "TestScanLiveShapes/before-after",
+            "TestScanLiveShapes/ple"
+          ],
+          "assertions": [
+            "AC4,5,10. E/testdata/live-shapes.json is a JSON array with fields case,project,root,commands (map of argv and optional long_timeout_ms),read_roots,checkout (paths to materialize),presets (names). Use unique synthetic project ids for old/new variants where needed. Reconstruct from the rows below, no live reads. Replace /abs with a safe canonical fixture prefix inside temp HOME. TestScanLiveShapes unmarshals, asserts exact case set and nonempty command and preset counts, builds disposable gitRepo fixtures, removes default ignored python if absent in checkout vector. Make read roots exist, inject profile world/exec-profile/v1, path [/bin,/usr/bin] and timeout_ms 9000. Use sh -c or /bin/sh and a temporary executable node/go stand-in on profile path where necessary. Parse through broker.ParseExecProfile. Write matching name.json presets (repo,base main,profile,grants with explicit worktree/50 Exec, plus explicit Long on controls with long limits). Require exact sorted results including commands, paths and named presets, empty Unchecked for each success case.",
+            "TestScanLiveShapes/long-grant uses M1a Go golden (C/testdata/profile-init/ailang-world.commands.json:3–20 plus M1a edits) and world, worldd, world-agy, world-agy-interactive, world-ui-polish-codex plus world-long (only this one has Long). Expect one grant finding for first five, go-test and go-vet. /tracked-script uses platform-source golden pytest-file and ruff-file plus sh -c 'exec scripts/run' in same repo. Require exactly two missing paths .venv/bin/python and .venv/bin/ruff. Count one ls-tree per repo/base with a forwarding PATH git script logging argv then exec real git for two presets and two profiles sharing the checkout, second profile referencing only tracked scripts/run. Assert exact -z names, refs/heads/main and union, run twice with same deterministic results.",
+            "TestScanLiveShapes/before-after uses cphu-aipla-app old `cd backend && exec .venv/bin/python -m pytest \"$@\"` and `cd frontend && exec node node_modules/vitest/vitest.mjs run \"$@\"`, twilightgame old direct node at root. Materialize those three paths, require three precise warnings. New variants use M1a absolute backend interpreter and frontend/root link forms at respective cwd with matching roots. Include covered missing ruff. Ensure each new checkout also contains its relative Node entry so ignoring linked is observable. Require zero findings for new forms and TestScanLiveShapes/ple (relative pytest with no checkout venv). Silence says nothing about runtime success.",
+            "TestScanLiveShapes/tracked-script must reject TRACKED (tracked script appears).",
+            "TestScanLiveShapes/tracked-script must reject GROUP (two git calls).",
+            "TestScanLiveShapes/before-after must reject LINKED (new Node warned).",
+            "TestScanLiveShapes/ple must reject CHECKOUT (spurious ple warning)."
+          ]
+        },
+        {
+          "id": "AC10",
+          "tests": [
+            "TestProfileInitWorktreeSafe/scan"
+          ],
+          "assertions": [
+            "Extend C TestProfileInitWorktreeSafe with /scan. Build the same safe fixture inside the subtest itself so a focused run reaches Scan, restore real git PATH after generation, point a valid Exec preset at a disposable main branch in the fixture, run Scan on parsed proposal. Require exact Python and Node commands, interpreter alias and real roots, no findings, no Unchecked and positive missing-root control. Run setup only via test Git fixtures. Keep parent assertions outside /scan from aborting the targeted mutation (use t.Errorf for missing venv). No product output.",
+            "TestProfileInitWorktreeSafe/scan must reject VENV (outside-read-roots on generated profile)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestScanLiveShapes/long-grant",
+        "TestScanLiveShapes/tracked-script",
+        "TestScanLiveShapes/before-after",
+        "TestScanLiveShapes/ple",
+        "TestProfileInitWorktreeSafe/scan",
+        "TestScanLiveShapes",
+        "TestProfileInitWorktreeSafe"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-BOTH",
+          "criterion": "AC4",
+          "file": "host/execcheck/check.go",
+          "kind": "mutation-only",
+          "mutation": "Pass false for holdsLong in Check",
+          "branch_group": "AC4",
+          "kill_test": "TestScanLiveShapes/long-grant",
+          "assertion": "sixth preset present",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanLiveShapes$/^long-grant$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-TRACKED",
+          "criterion": "AC5",
+          "file": "host/execcheck/scan.go",
+          "kind": "mutation-only",
+          "mutation": "Clear inBaseTree on every row immediately after successful fillTree",
+          "branch_group": "AC5",
+          "kill_test": "TestScanLiveShapes/tracked-script",
+          "assertion": "tracked script appears",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanLiveShapes$/^tracked-script$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-GROUP",
+          "criterion": "AC5",
+          "file": "host/execcheck/scan.go",
+          "kind": "mutation-only",
+          "mutation": "Call fillTree twice consecutively on each successful batch",
+          "branch_group": "AC5",
+          "kill_test": "TestScanLiveShapes/tracked-script",
+          "assertion": "two git calls",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanLiveShapes$/^tracked-script$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-LINKED",
+          "criterion": "AC5",
+          "file": "host/execcheck/words.go",
+          "kind": "mutation-only",
+          "mutation": "Always emit linked=false",
+          "branch_group": "AC5",
+          "kill_test": "TestScanLiveShapes/before-after",
+          "assertion": "new Node warned",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanLiveShapes$/^before-after$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-CHECKOUT",
+          "criterion": "AC5",
+          "file": "host/execcheck/facts.go",
+          "kind": "mutation-only",
+          "mutation": "Set inCheckout=true on ENOENT",
+          "branch_group": "AC5",
+          "kill_test": "TestScanLiveShapes/ple",
+          "assertion": "spurious ple warning",
+          "test_file": "host/execcheck/scan_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScanLiveShapes$/^ple$' ./host/execcheck"
+        },
+        {
+          "id": "MUT-VENV",
+          "criterion": "AC10",
+          "file": "cmd/ailang-worldd/profile_init.go",
+          "kind": "mutation-only",
+          "mutation": "Omit venv from Python readRoots only",
+          "branch_group": "AC10",
+          "kill_test": "TestProfileInitWorktreeSafe/scan",
+          "assertion": "outside-read-roots on generated profile",
+          "test_file": "cmd/ailang-worldd/profile_init_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestProfileInitWorktreeSafe$/^scan$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P2",
+        "X5"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -skip '^TestProfileInitWorktreeSafe$/^scan$' -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled|CheckAbsolute|CheckArgv0|ScanReadRoots)$' ./host/execcheck"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "GF",
+        "GU",
+        "GA",
+        "GP"
+      ],
+      "instructions": [
+        "AC4,5,10. E/testdata/live-shapes.json is a JSON array with fields case,project,root,commands (map of argv and optional long_timeout_ms),read_roots,checkout (paths to materialize),presets (names). Use unique synthetic project ids for old/new variants where needed. Reconstruct from the rows below, no live reads. Replace /abs with a safe canonical fixture prefix inside temp HOME. TestScanLiveShapes unmarshals, asserts exact case set and nonempty command and preset counts, builds disposable gitRepo fixtures, removes default ignored python if absent in checkout vector. Make read roots exist, inject profile world/exec-profile/v1, path [/bin,/usr/bin] and timeout_ms 9000. Use sh -c or /bin/sh and a temporary executable node/go stand-in on profile path where necessary. Parse through broker.ParseExecProfile. Write matching name.json presets (repo,base main,profile,grants with explicit worktree/50 Exec, plus explicit Long on controls with long limits). Require exact sorted results including commands, paths and named presets, empty Unchecked for each success case.",
+        "TestScanLiveShapes/long-grant uses M1a Go golden (C/testdata/profile-init/ailang-world.commands.json:3–20 plus M1a edits) and world, worldd, world-agy, world-agy-interactive, world-ui-polish-codex plus world-long (only this one has Long). Expect one grant finding for first five, go-test and go-vet. /tracked-script uses platform-source golden pytest-file and ruff-file plus sh -c 'exec scripts/run' in same repo. Require exactly two missing paths .venv/bin/python and .venv/bin/ruff. Count one ls-tree per repo/base with a forwarding PATH git script logging argv then exec real git for two presets and two profiles sharing the checkout, second profile referencing only tracked scripts/run. Assert exact -z names, refs/heads/main and union, run twice with same deterministic results.",
+        "TestScanLiveShapes/before-after uses cphu-aipla-app old `cd backend && exec .venv/bin/python -m pytest \"$@\"` and `cd frontend && exec node node_modules/vitest/vitest.mjs run \"$@\"`, twilightgame old direct node at root. Materialize those three paths, require three precise warnings. New variants use M1a absolute backend interpreter and frontend/root link forms at respective cwd with matching roots. Include covered missing ruff. Ensure each new checkout also contains its relative Node entry so ignoring linked is observable. Require zero findings for new forms and TestScanLiveShapes/ple (relative pytest with no checkout venv). Silence says nothing about runtime success.",
+        "Extend C TestProfileInitWorktreeSafe with /scan. Build the same safe fixture inside the subtest itself so a focused run reaches Scan, restore real git PATH after generation, point a valid Exec preset at a disposable main branch in the fixture, run Scan on parsed proposal. Require exact Python and Node commands, interpreter alias and real roots, no findings, no Unchecked and positive missing-root control. Run setup only via test Git fixtures. Keep parent assertions outside /scan from aborting the targeted mutation (use t.Errorf for missing venv). No product output."
+      ]
+    },
+    {
+      "id": "M5b",
+      "title": "Read-only full doctor",
+      "status": "planned",
+      "design_milestone": "M5",
+      "files": 4,
+      "added": 173,
+      "deleted": 4,
+      "increment": 177,
+      "changed_lines_cumulative": 1538,
+      "changed_files": [
+        "cmd/ailang-worldd/doctor.go",
+        "cmd/ailang-worldd/doctor_hosts.go",
+        "cmd/ailang-worldd/doctor_exec_check_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "cmd/ailang-worldd/doctor.go": {
+          "added": 70,
+          "deleted": 2,
+          "increment": 72
+        },
+        "cmd/ailang-worldd/doctor_hosts.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "cmd/ailang-worldd/doctor_exec_check_test.go": {
+          "added": 92,
+          "deleted": 0,
+          "increment": 92
+        },
+        "docs/QUICKSTART.md": {
+          "added": 10,
+          "deleted": 1,
+          "increment": 11
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC8",
+          "tests": [
+            "TestDoctorExecCheck",
+            "TestDoctorExecCheck/budget"
+          ],
+          "assertions": [
+            "TestDoctorExecCheck uses doctorFixture, pointerHTTP fake matching /v1/health and runDoctorCLI (C/doctor_test.go:19–36, service_pointers_test.go:60–70). Temp HOME, valid Go disk profile and Exec preset, no relative paths, absent DB allowed (:387–397). Assert exact text including fix, JSON keys, exit 0, clean summary after grant, then cover both path codes with synthetic paths and fake git, no profile execution (fake tool writes sentinel, directly verify and clear it first) and equal inventory(t,home) before/after, --quick lacks check. /left-out sends matching excluded valid file with would-be warning, preserves ✗ exit 13 without finding. /relative-refused tests parser text, no finding or checked count for bad file. /budget uses fake git emitting pid then exec sleep, requires unchecked and ESRCH within 4s. No parallel tests. Test the help sentence in TestDoctorExecCheck. For /budget use a real slash token, a PATH shim recording $$ then exec /bin/sleep 10, require signal 0 gives ESRCH and never fall back to an unbounded wait.",
+            "TestDoctorExecCheck must reject MARK (exit 13 instead of 0).",
+            "TestDoctorExecCheck must reject CLASS (class other).",
+            "TestDoctorExecCheck must reject QUICK (quick printed exec check).",
+            "TestDoctorExecCheck must reject WRITE (inventory changed).",
+            "TestDoctorExecCheck/budget must reject BUDGET (exceeds four seconds)."
+          ]
+        },
+        {
+          "id": "AC17",
+          "tests": [
+            "TestDoctorExecCheck/left-out"
+          ],
+          "assertions": [
+            "TestDoctorExecCheck uses doctorFixture, pointerHTTP fake matching /v1/health and runDoctorCLI (C/doctor_test.go:19–36, service_pointers_test.go:60–70). Temp HOME, valid Go disk profile and Exec preset, no relative paths, absent DB allowed (:387–397). Assert exact text including fix, JSON keys, exit 0, clean summary after grant, then cover both path codes with synthetic paths and fake git, no profile execution (fake tool writes sentinel, directly verify and clear it first) and equal inventory(t,home) before/after, --quick lacks check. /left-out sends matching excluded valid file with would-be warning, preserves ✗ exit 13 without finding. /relative-refused tests parser text, no finding or checked count for bad file. /budget uses fake git emitting pid then exec sleep, requires unchecked and ESRCH within 4s. No parallel tests. Test the help sentence in TestDoctorExecCheck. For /budget use a real slash token, a PATH shim recording $$ then exec /bin/sleep 10, require signal 0 gives ESRCH and never fall back to an unbounded wait.",
+            "TestDoctorExecCheck/left-out must reject LEFT (excluded grant finding)."
+          ]
+        },
+        {
+          "id": "AC20",
+          "tests": [
+            "TestDoctorExecCheck/relative-refused"
+          ],
+          "assertions": [
+            "TestDoctorExecCheck uses doctorFixture, pointerHTTP fake matching /v1/health and runDoctorCLI (C/doctor_test.go:19–36, service_pointers_test.go:60–70). Temp HOME, valid Go disk profile and Exec preset, no relative paths, absent DB allowed (:387–397). Assert exact text including fix, JSON keys, exit 0, clean summary after grant, then cover both path codes with synthetic paths and fake git, no profile execution (fake tool writes sentinel, directly verify and clear it first) and equal inventory(t,home) before/after, --quick lacks check. /left-out sends matching excluded valid file with would-be warning, preserves ✗ exit 13 without finding. /relative-refused tests parser text, no finding or checked count for bad file. /budget uses fake git emitting pid then exec sleep, requires unchecked and ESRCH within 4s. No parallel tests. Test the help sentence in TestDoctorExecCheck. For /budget use a real slash token, a PATH shim recording $$ then exec /bin/sleep 10, require signal 0 gives ESRCH and never fall back to an unbounded wait.",
+            "TestDoctorExecCheck/relative-refused must reject PARSE (refusal text absent)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestDoctorExecCheck",
+        "TestDoctorExecCheck/budget",
+        "TestDoctorExecCheck/left-out",
+        "TestDoctorExecCheck/relative-refused"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-MARK",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Use markFail for findings",
+          "branch_group": "AC8",
+          "kill_test": "TestDoctorExecCheck",
+          "assertion": "exit 13 instead of 0",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-CLASS",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/doctor_hosts.go",
+          "kind": "production",
+          "mutation": "Remove exec check from exec case",
+          "branch_group": "AC8",
+          "kill_test": "TestDoctorExecCheck",
+          "assertion": "class other",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-QUICK",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Call doctorExecCheck also in quick branch",
+          "branch_group": "AC8",
+          "kill_test": "TestDoctorExecCheck",
+          "assertion": "quick printed exec check",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-WRITE",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Create empty .scan under defaultExecProfilesDir in helper",
+          "branch_group": "AC8",
+          "kill_test": "TestDoctorExecCheck",
+          "assertion": "inventory changed",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-BUDGET",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Replace helper 3s budget with 8s",
+          "branch_group": "AC8",
+          "kill_test": "TestDoctorExecCheck/budget",
+          "assertion": "exceeds four seconds",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$/^budget$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-LEFT",
+          "criterion": "AC17",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Remove excluded stem skip",
+          "branch_group": "AC17",
+          "kill_test": "TestDoctorExecCheck/left-out",
+          "assertion": "excluded grant finding",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$/^left-out$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "MUT-PARSE",
+          "criterion": "AC20",
+          "file": "cmd/ailang-worldd/doctor.go",
+          "kind": "production",
+          "mutation": "Omit parser error warning",
+          "branch_group": "AC20",
+          "kill_test": "TestDoctorExecCheck/relative-refused",
+          "assertion": "refusal text absent",
+          "test_file": "cmd/ailang-worldd/doctor_exec_check_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDoctorExecCheck$/^relative-refused$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "P2",
+        "O",
+        "O2",
+        "O3",
+        "B2",
+        "X5",
+        "DR"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -skip '^TestProfileInitWorktreeSafe$/^scan$' -v -run '^Test(ProfileInit.*|ProfilePreview.*|DoctorHelpAndAPIKeyGuard|SessionNewPresetEqualsDeclaredEffects|EpisodeStartDefaultGrantsAndAllowedTools|EpisodeToolEffectsMatchTheManifest)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^TestDoctorLateRefusalObservationAndReasonCap$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(SessionRootBudgets|Doctor(CodexApprovalDrift|CodexStateSuffix|HostsCodexStateLaunchPreflight|ExecToolMoved|ExecToolsWithAnM3Daemon|EpisodeGrammarMatchesTheDaemon|HostScrubsEnvironmentAndDetectsDrift|QuickServiceFix|ServiceCheck)|PiAdapterManifestAndDoctor|SkillDoctorChecksConfiguredCorpus)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^TestDoctorSessionValidExpiredRevoked$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^TestDoctorVersionUsesDrivenScrubbedSite$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled|CheckAbsolute|CheckArgv0|ScanReadRoots)$' ./host/execcheck",
+        "go test -count=1 -timeout 60s -v -run '^Test(DoctorExecCheck)$' ./cmd/ailang-worldd"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "HD",
+        "GF",
+        "GU",
+        "GA",
+        "GP"
+      ],
+      "instructions": [
+        "AC8,17,20. C/doctor.go:9–16,57–75 add header `The full pass also reads local trees with git --no-lazy-fetch ls-tree through the scrubbed, bounded host/worktree site.`, help `exec check     full pass only, files on disk against local preset bases and grants. Warnings do not change the exit code.` C/doctor_hosts.go:28 add \"exec check\" to exec class 13. Add `excluded map[string]bool` to doctorReport, fill from matching health h.ExecExcluded before doctorExecProfiles at :346, keep that failure and existing --profile tool check unchanged.",
+        "After doctorExecTools inside :196–209 call `doctorExecCheck(r *doctorReport,db,workspaceRoot string)` with *db,*wsRoot. Budget this helper with `ctx,cancel := budgetContext(3*time.Second)`, defer cancel. No new flag. Read defaultExecProfilesDir, skip proposed, directories and excluded stems, allow regular active JSON only. Check context between files and before Scan. Read and broker.ParseExecProfile once per eligible file, require project equals stem. Use defaultPresetsDir(), os.UserHomeDir(), absolute db parent and absolute workspaceRoot as Inputs. Keep missing directory as empty inventory, other read errors visible. No new store or client. --quick never enters.",
+        "Use r.add, sanitize untrusted names, paths and errors to one line, sorted names joined with comma and no space, \"-\" for empty. For each finding emit `! exec check files on disk: %s %s commands=%s presets=%s path=%s (%s)` (Project,Code,Commands,Presets,Path,Detail) then `             fix: %s` (13 spaces, Fix). For disk errors emit `! exec check files on disk: %s not checked (%s)` (stem and parser/read error or `project differs from filename`), empty fix. Exclusions retain their original ✗, no duplicate warning. Never include a bad file among successes.",
+        "With no findings add exactly one `✓ exec check files on disk: %d checked, not checked: %s`, count fully checked only. List all omitted active names as `name (reason)` sorted and comma separated, \"-\" for none, reasons from Scan, `invalid profile` or `excluded`. With findings and omissions append `! exec check files on disk: not checked: %s`. Budget expiry uses `budget spent`, no partial success, include remaining stems. JSON lines via :127–147,220–230 exactly `{\"check\":\"exec check\",\"mark\":\"warn\",\"class\":\"exec\",\"detail\":\"files on disk: …\",\"fix\":\"…\"}` (use ok and empty fix for ✓), final `{\"failed\":0}` on warning-only. No new JSON keys.",
+        "TestDoctorExecCheck uses doctorFixture, pointerHTTP fake matching /v1/health and runDoctorCLI (C/doctor_test.go:19–36, service_pointers_test.go:60–70). Temp HOME, valid Go disk profile and Exec preset, no relative paths, absent DB allowed (:387–397). Assert exact text including fix, JSON keys, exit 0, clean summary after grant, then cover both path codes with synthetic paths and fake git, no profile execution (fake tool writes sentinel, directly verify and clear it first) and equal inventory(t,home) before/after, --quick lacks check. /left-out sends matching excluded valid file with would-be warning, preserves ✗ exit 13 without finding. /relative-refused tests parser text, no finding or checked count for bad file. /budget uses fake git emitting pid then exec sleep, requires unchecked and ESRCH within 4s. No parallel tests. Test the help sentence in TestDoctorExecCheck. For /budget use a real slash token, a PATH shim recording $$ then exec /bin/sleep 10, require signal 0 gives ESRCH and never fall back to an unbounded wait.",
+        "Q:193–200 add `ailang-worldd doctor --json` after existing proposal, activation and preset instructions. Include the M1a ExecLong edit, `ailang-worldd preset check my-project`, review stale allowances and restart, advisory local base limits, missing-both and dynamic blind spots. Drive documented doctor argv in the fixture, keep one init line."
+      ]
+    },
+    {
+      "id": "M5c",
+      "title": "Request-scoped report on the repos page",
+      "status": "planned",
+      "design_milestone": "M5",
+      "files": 5,
+      "added": 191,
+      "deleted": 4,
+      "increment": 195,
+      "changed_lines_cumulative": 1733,
+      "changed_files": [
+        "host/daemon/surface_onboarding.go",
+        "host/daemon/surface_onboarding_test.go",
+        "host/surfacepage/repos/repos.js",
+        "host/surfacepage/repos_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_onboarding.go": {
+          "added": 62,
+          "deleted": 3,
+          "increment": 65
+        },
+        "host/daemon/surface_onboarding_test.go": {
+          "added": 88,
+          "deleted": 0,
+          "increment": 88
+        },
+        "host/surfacepage/repos/repos.js": {
+          "added": 13,
+          "deleted": 0,
+          "increment": 13
+        },
+        "host/surfacepage/repos_test.go": {
+          "added": 23,
+          "deleted": 1,
+          "increment": 24
+        },
+        "docs/QUICKSTART.md": {
+          "added": 5,
+          "deleted": 0,
+          "increment": 5
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC9",
+          "tests": [
+            "TestSurfaceProfilesFindings",
+            "TestSurfaceProfilesFindings/timeout",
+            "TestSurfaceProfilesFindings/deadline",
+            "TestReposPageProfileFindings"
+          ],
+          "assertions": [
+            "TestSurfaceProfilesFindings with httptest recorder and temp dirs (D/surface_onboarding_test.go:13–145). Use `d.workspace = &workspaceTools{exec: &workspaceExec{byProject:…,excluded:…}}`, active valid long command + short grant. Decode raw JSON, assert v1 and exact key sets, nonempty expected triple, no private paths, check_loaded true. /edited-on-disk change disk command after loading and require new command, false, plus unloaded control. /timeout use spent context and valid control, 200 all rows defaults. /states checks granted ok, unmatched, proposed, loaded-only, excluded, relative argv[0] refusal with error/no ok, wrapper --json unchanged. In the parent include absolute fake HOME outside root with sentinel path and assert absent from response. /deadline block fake git as in M5b and require default rows, child gone within 4s.",
+            "R/repos_test.go:70–147,223–228 extract harness into `runReposDOM(t *testing.T, extra string)` appending extra JS before node invocation, leave old test calling it with empty string. TestReposPageProfileFindings drives api.renderProfiles with review, ok, edited, proposed, error, excluded and timeout rows, two findings, literal `<img src=x onerror=alert(1)> & \"` in a preset. Assert exact text, number of lines and pills, no IMG child, notice iff mismatch. Require Node present for acceptance. Keep inherited no-innerHTML check. Keep stale, warm theme and DOM controls.",
+            "TestSurfaceProfilesFindings must reject ROWS (empty findings instead of triple).",
+            "TestSurfaceProfilesFindings/timeout must reject TIME (want 200 and rows).",
+            "TestSurfaceProfilesFindings/deadline must reject DEADLINE (four-second bound).",
+            "TestSurfaceProfilesFindings must reject LEAK (sentinel present).",
+            "TestReposPageProfileFindings must reject RENDER (literal preset text missing).",
+            "TestReposPageProfileFindings must reject ESCAPE (literal text double escaped)."
+          ]
+        },
+        {
+          "id": "AC16",
+          "tests": [
+            "TestSurfaceProfilesFindings/edited-on-disk",
+            "TestReposPageProfileFindings"
+          ],
+          "assertions": [
+            "TestSurfaceProfilesFindings with httptest recorder and temp dirs (D/surface_onboarding_test.go:13–145). Use `d.workspace = &workspaceTools{exec: &workspaceExec{byProject:…,excluded:…}}`, active valid long command + short grant. Decode raw JSON, assert v1 and exact key sets, nonempty expected triple, no private paths, check_loaded true. /edited-on-disk change disk command after loading and require new command, false, plus unloaded control. /timeout use spent context and valid control, 200 all rows defaults. /states checks granted ok, unmatched, proposed, loaded-only, excluded, relative argv[0] refusal with error/no ok, wrapper --json unchanged. In the parent include absolute fake HOME outside root with sentinel path and assert absent from response. /deadline block fake git as in M5b and require default rows, child gone within 4s.",
+            "R/repos_test.go:70–147,223–228 extract harness into `runReposDOM(t *testing.T, extra string)` appending extra JS before node invocation, leave old test calling it with empty string. TestReposPageProfileFindings drives api.renderProfiles with review, ok, edited, proposed, error, excluded and timeout rows, two findings, literal `<img src=x onerror=alert(1)> & \"` in a preset. Assert exact text, number of lines and pills, no IMG child, notice iff mismatch. Require Node present for acceptance. Keep inherited no-innerHTML check. Keep stale, warm theme and DOM controls.",
+            "TestSurfaceProfilesFindings/edited-on-disk must reject DIGEST (check_loaded true).",
+            "TestReposPageProfileFindings must reject NOTICE (edited notice absent)."
+          ]
+        },
+        {
+          "id": "AC17",
+          "tests": [
+            "TestSurfaceProfilesFindings/states"
+          ],
+          "assertions": [
+            "TestSurfaceProfilesFindings with httptest recorder and temp dirs (D/surface_onboarding_test.go:13–145). Use `d.workspace = &workspaceTools{exec: &workspaceExec{byProject:…,excluded:…}}`, active valid long command + short grant. Decode raw JSON, assert v1 and exact key sets, nonempty expected triple, no private paths, check_loaded true. /edited-on-disk change disk command after loading and require new command, false, plus unloaded control. /timeout use spent context and valid control, 200 all rows defaults. /states checks granted ok, unmatched, proposed, loaded-only, excluded, relative argv[0] refusal with error/no ok, wrapper --json unchanged. In the parent include absolute fake HOME outside root with sentinel path and assert absent from response. /deadline block fake git as in M5b and require default rows, child gone within 4s.",
+            "TestSurfaceProfilesFindings/states must reject EXCLUDED (excluded row review)."
+          ]
+        },
+        {
+          "id": "AC20",
+          "tests": [
+            "TestSurfaceProfilesFindings/states"
+          ],
+          "assertions": [
+            "TestSurfaceProfilesFindings with httptest recorder and temp dirs (D/surface_onboarding_test.go:13–145). Use `d.workspace = &workspaceTools{exec: &workspaceExec{byProject:…,excluded:…}}`, active valid long command + short grant. Decode raw JSON, assert v1 and exact key sets, nonempty expected triple, no private paths, check_loaded true. /edited-on-disk change disk command after loading and require new command, false, plus unloaded control. /timeout use spent context and valid control, 200 all rows defaults. /states checks granted ok, unmatched, proposed, loaded-only, excluded, relative argv[0] refusal with error/no ok, wrapper --json unchanged. In the parent include absolute fake HOME outside root with sentinel path and assert absent from response. /deadline block fake git as in M5b and require default rows, child gone within 4s.",
+            "TestSurfaceProfilesFindings/states must reject FALSE-OK (invalid row reports ok)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestSurfaceProfilesFindings",
+        "TestSurfaceProfilesFindings/timeout",
+        "TestSurfaceProfilesFindings/deadline",
+        "TestReposPageProfileFindings",
+        "TestSurfaceProfilesFindings/edited-on-disk",
+        "TestSurfaceProfilesFindings/states"
+      ],
+      "mutants": [
+        {
+          "id": "MUT-ROWS",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Clear Findings to []surfaceFinding{} after populating each row",
+          "branch_group": "AC9",
+          "kill_test": "TestSurfaceProfilesFindings",
+          "assertion": "empty findings instead of triple",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$' ./host/daemon"
+        },
+        {
+          "id": "MUT-TIME",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Return HTTP 504 when ctx.Err()!=nil",
+          "branch_group": "AC9",
+          "kill_test": "TestSurfaceProfilesFindings/timeout",
+          "assertion": "want 200 and rows",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$/^timeout$' ./host/daemon"
+        },
+        {
+          "id": "MUT-DEADLINE",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Change request cap from 3s to 9s",
+          "branch_group": "AC9",
+          "kill_test": "TestSurfaceProfilesFindings/deadline",
+          "assertion": "four-second bound",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$/^deadline$' ./host/daemon"
+        },
+        {
+          "id": "MUT-LEAK",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Append finding.Path to projected Presets",
+          "branch_group": "AC9",
+          "kill_test": "TestSurfaceProfilesFindings",
+          "assertion": "sentinel present",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$' ./host/daemon"
+        },
+        {
+          "id": "MUT-RENDER",
+          "criterion": "AC9",
+          "file": "host/surfacepage/repos/repos.js",
+          "kind": "production",
+          "mutation": "Skip the finding div append",
+          "branch_group": "AC9",
+          "kill_test": "TestReposPageProfileFindings",
+          "assertion": "literal preset text missing",
+          "test_file": "host/surfacepage/repos_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestReposPageProfileFindings$' ./host/surfacepage"
+        },
+        {
+          "id": "MUT-DIGEST",
+          "criterion": "AC16",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Compare row.Digest with itself for loaded row",
+          "branch_group": "AC16",
+          "kill_test": "TestSurfaceProfilesFindings/edited-on-disk",
+          "assertion": "check_loaded true",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$/^edited-on-disk$' ./host/daemon"
+        },
+        {
+          "id": "MUT-NOTICE",
+          "criterion": "AC16",
+          "file": "host/surfacepage/repos/repos.js",
+          "kind": "production",
+          "mutation": "Remove disk mismatch suffix",
+          "branch_group": "AC16",
+          "kill_test": "TestReposPageProfileFindings",
+          "assertion": "edited notice absent",
+          "test_file": "host/surfacepage/repos_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestReposPageProfileFindings$' ./host/surfacepage"
+        },
+        {
+          "id": "MUT-EXCLUDED",
+          "criterion": "AC17",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Allow excluded parsed profiles into Scan",
+          "branch_group": "AC17",
+          "kill_test": "TestSurfaceProfilesFindings/states",
+          "assertion": "excluded row review",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$/^states$' ./host/daemon"
+        },
+        {
+          "id": "MUT-FALSE-OK",
+          "criterion": "AC20",
+          "file": "host/daemon/surface_onboarding.go",
+          "kind": "production",
+          "mutation": "Set active parse-error check to ok",
+          "branch_group": "AC20",
+          "kill_test": "TestSurfaceProfilesFindings/states",
+          "assertion": "invalid row reports ok",
+          "test_file": "host/daemon/surface_onboarding_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSurfaceProfilesFindings$/^states$' ./host/daemon"
+        },
+        {
+          "id": "MUT-ESCAPE",
+          "criterion": "AC9",
+          "file": "host/surfacepage/repos/repos.js",
+          "kind": "production",
+          "mutation": "Replace < with &lt; in rendered preset names before el",
+          "branch_group": "AC9",
+          "kill_test": "TestReposPageProfileFindings",
+          "assertion": "literal text double escaped",
+          "test_file": "host/surfacepage/repos_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestReposPageProfileFindings$' ./host/surfacepage"
+        }
+      ],
+      "verify_command_ids": [
+        "A",
+        "V",
+        "FA",
+        "C",
+        "S",
+        "L",
+        "G",
+        "U",
+        "N",
+        "D",
+        "D2",
+        "R",
+        "SF",
+        "X5",
+        "DR"
+      ],
+      "verify_commands": [
+        "./scripts/verify_ail.sh",
+        "go vet ./...",
+        "gofmt -l cmd/ailang-worldd/{profile_init,profile_init_test,profile_preview_test,session_new,doctor,doctor_hosts}.go host/daemon/surface_onboarding{,_test}.go host/surfacepage/repos_test.go\nfor file in host/execcheck host/broker/se_tools_grants.go cmd/ailang-worldd/execcheck_agreement_test.go cmd/ailang-worldd/doctor_exec_check_test.go; do if test -e \"$file\"; then gofmt -l \"$file\" || exit 1; fi; done",
+        "go test -count=1 -timeout 60s -v -run '^TestProduction(ContextRoots|GoSurface)$' ./host/store",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh | head -15",
+        "go test -count=1 -timeout 65s ./host/lawratchet",
+        "go test -count=1 -timeout 75s -v -run '^Test(ModuleManifestEmptyAllowlistFailsLoudly|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|FloorRaiseInventoryNamesEveryCoupledFile)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$/^host$/^worktree$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^Test(RegistryDispatchBindingBoundary|QuickstartSection10ProfilesLoad)$' ./host/broker",
+        "go test -count=1 -timeout 60s -v -run '^TestSurfaceOnboardingProfilesAndPresets$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestSurface(AllowancesLifecycleWithPasskey|AllowancesStaleDetection|AssistantInstantSynthesisAndActionCards)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestReposPage.*$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^Test(SurfaceProfilesFindings)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(ExecCheckLaws|Words|FactsCancelled|CheckAbsolute|CheckArgv0|ScanReadRoots)$' ./host/execcheck",
+        "go test -count=1 -timeout 60s -v -run '^Test(DoctorExecCheck)$' ./cmd/ailang-worldd"
+      ],
+      "controller_command_ids": [
+        "H",
+        "FL",
+        "TR",
+        "HV",
+        "HD",
+        "GF",
+        "GU",
+        "GA",
+        "GP"
+      ],
+      "instructions": [
+        "AC9,16,17,20. In D/surface_onboarding.go:27–41 add embedded `*SurfaceProfileCheck` to surfaceProfileEntry. Export the embedded type so the existing round trip can allocate it (D/surface_onboarding_test.go:72–77, Go src/encoding/json/decode.go:718). Define `type SurfaceProfileCheck struct { Check string; CheckLoaded bool; Findings []surfaceFinding }` tagged check,check_loaded,findings (no omitempty). `type surfaceFinding struct { Code string; Commands,Presets []string }` tagged code,commands,presets. Construct explicitly, only these three fields cross. For example `{\"check\":\"review\",\"check_loaded\":false,\"findings\":[{\"code\":\"long-grant-missing\",\"commands\":[\"go-test\"],\"presets\":[\"world\"]}]}` supplies the new fields. No raw path, hop, detail, fix, project duplication, parser inputs, stderr or argv in findings. Keep v1, existing fields and response wrapper.",
+        "Rename :64 body to `(d *Daemon) surfaceProfiles(ctx context.Context) ([]surfaceProfileEntry,map[string]*broker.ExecProfile)`. Preserve `(d *Daemon) readSurfaceProfiles() []surfaceProfileEntry` calling it with nil meaning original listing only, no scan or check fields. Handler :208–217 refuses query first, then `context.WithTimeout(r.Context(),3*time.Second)` and defer cancel. Enumerate profiles once with the same loaded/excluded snapshot. For non-nil ctx initialize every active row including loaded-only fallback `not-checked,false,[]` and retain all base rows on expiry. Keep proposed unchanged. Stop starting reads on cancellation, check regular files before reading. Attach parsed matching active disk profiles only, omit errors and excluded (including conflicting loaded/excluded names). Keep parse and exclusion text. Keep loaded digest for final projection via an unexported row field `loadedDigest string`. Compare nonempty disk Digest with loadedByProj[project].Digest from that snapshot only.",
+        "Call Scan once after parsing with d.presetsDir, OS HOME, d.workspace.stateDir/root and nonempty d.workspace.exec.operatorHome override. Guard nil workspace/exec, fall back to DB parent from nonempty d.cfg.DBPath and d.cfg.WorkspaceRoot (D/daemon.go:222–246,439). Project by project, findings → review, incomplete alone → not-checked, complete empty → ok. Only set check_loaded true on judged matching disk bytes. Expired context anywhere overrides every active check with defaults before HTTP 200 write. Never call Scan from the wrapper or readSurfacePresets.",
+        "R/repos/repos.js renderProfiles:238–268 add a single el span pill for rows with check (ok class pill ok, review pill err, otherwise pill). Text is check plus ` · checked file on disk is not the loaded profile` iff judged and !check_loaded. Append one el div meta per finding, `<code> · commands: <comma-space names> · presets: <comma-space names>`. Keep existing error/exclusion text. Q add open `/surface/repos`, meanings and `ailang-worldd doctor` for local path details.",
+        "TestSurfaceProfilesFindings with httptest recorder and temp dirs (D/surface_onboarding_test.go:13–145). Use `d.workspace = &workspaceTools{exec: &workspaceExec{byProject:…,excluded:…}}`, active valid long command + short grant. Decode raw JSON, assert v1 and exact key sets, nonempty expected triple, no private paths, check_loaded true. /edited-on-disk change disk command after loading and require new command, false, plus unloaded control. /timeout use spent context and valid control, 200 all rows defaults. /states checks granted ok, unmatched, proposed, loaded-only, excluded, relative argv[0] refusal with error/no ok, wrapper --json unchanged. In the parent include absolute fake HOME outside root with sentinel path and assert absent from response. /deadline block fake git as in M5b and require default rows, child gone within 4s.",
+        "R/repos_test.go:70–147,223–228 extract harness into `runReposDOM(t *testing.T, extra string)` appending extra JS before node invocation, leave old test calling it with empty string. TestReposPageProfileFindings drives api.renderProfiles with review, ok, edited, proposed, error, excluded and timeout rows, two findings, literal `<img src=x onerror=alert(1)> & \"` in a preset. Assert exact text, number of lines and pills, no IMG child, notice iff mismatch. Require Node present for acceptance. Keep inherited no-innerHTML check. Keep stale, warm theme and DOM controls."
+      ]
+    }
+  ],
+  "baseline": [
+    "Untouched before either deliverable (`git --no-optional-locks status --short` → empty). E → AILANG v1.0.0 32083c8, prompt 3022 lines, builtins 412. A → 45 modules, 16/16, 186 onboarding, 42 named, 1201 se-tools, 9/9 package. V, F, FA and semantic --check silent rc 0. S → 207/0/0. Q → 14 passed. L → ok 1.269s. W → Git 2.54.0, CLAUDE.md alone. W2 → docs/QUICKSTART.md and scripts/verify_ail.sh. K → single literal paths with apostrophe and space, then pytest/ruff/vitest, x y and z.",
+    "J base → True 6 0, verify 6/6, 186 passing. X scratch copy with exact block → True 8 0, verify 8/8, 199 passing, failed_tests=0. In order previewSizeOk 5, goPreviewRefusal 20, onboardingActionRefusal 41, onboardingTransitionAllowed 100, onboardingQueueDecision 8, onboardingExpired 12 unchanged, new 4 and 9. Z scratch full gate with only those script edits → “all 199 onboarding sketch named tests pass”, 45 modules and 16/42/1201, 9/9. AM separate body mutants → each 7 verified and 1 counterexample, failed_tests=2 but only one distinct failed name each (toolPathFinding_test_4 or _9). Do not require two distinct failures.",
+    "Verbose base PASS parents, no skips, by command and seconds. P 17/3.369s, P2 17/1.895s, I 3/0.340s, B 6/0.682s, B2 1/0.904s, C 2/0.498s, D 1/0.539s, D2 3/0.455s, G 4/31.604s, M 1/1.082s, N 2/1.933s, O 1/0.927s, O2 12/1.976s, O3 1/0.639s, R 3/0.528s, T 4/1.420s, U 1/1.842s, Y 3/0.630s. C → Background=70 TODO=0 WithoutCancel=7, 67 roots, 509 files. G → 1416 files, 60 Start sites, 0 violations. U → drivers 0–2 PASS. LS listed 61 stem matches, 34 passed here, 11 HD and 16 SessionNew in GR deferred.",
+    "UNINFORMATIVE UNDER SANDBOX for socket or sandbox-exec legs. Full H in combined broker run reached 17 sites then “bind: operation not permitted” (B/registry_publish_test.go:118,1275). HD (C/doctor_test.go:39–41,235, C/doctor_hosts_test.go:19–22, C/doctor_exec_profiles_test.go:32–41), HV (D/surface_onboarding_actions_test.go:790–797, D/surface_operator_test.go:59–64), FL and TR (scripts/floor/test_grade.py:208–213, scripts/trial/test_trial.py:153–155,268,306) left to controller. GR and AG use Git-writing fixtures (C/session_new_test.go:32–50, C/preset_test.go:49–60, C/session_pty_test.go:69–88). No Git writes, live profiles, daemon, upgrade, future Go tests or Go mutants verified by planner."
+  ],
+  "planned_changed_lines": 1733,
+  "cap_changed_lines": 2250,
+  "controller_rulings": {
+    "after": "plan judge round 1, FAIL 68",
+    "text": "Controller amendments CA1 to CA9 in the sprint plan win over this file.",
+    "amendments": [
+      "CA1",
+      "CA2",
+      "CA3",
+      "CA4",
+      "CA5",
+      "CA6",
+      "CA7",
+      "CA8",
+      "CA9"
+    ]
+  }
+}

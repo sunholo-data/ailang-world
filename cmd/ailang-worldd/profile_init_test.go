@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/execcheck"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 // Row 189 M4: `profile init` (w-world-onboarding.md §3.2, AC5).
@@ -42,6 +45,7 @@ func writeFile(t *testing.T, path, body string) {
 func goFixture(t *testing.T, gofmt bool) (string, string) {
 	t.Helper()
 	base := t.TempDir()
+	t.Setenv("HOME", base)
 	repo, mod := filepath.Join(base, "repo"), filepath.Join(base, "gomod")
 	goroot := filepath.Join(mod, "golang.org", "toolchain@v0.0.1-go1.26.6.fixture")
 	writeFile(t, filepath.Join(repo, "go.mod"), "module example.com/fixture\n\ngo 1.26\n")
@@ -70,6 +74,7 @@ type pyFix struct {
 func pyFixture(t *testing.T) pyFix {
 	t.Helper()
 	base := t.TempDir()
+	t.Setenv("HOME", base)
 	uv := filepath.Join(base, "uv-python")
 	realDir := filepath.Join(uv, "cpython-3.12.13-test")
 	writeExe(t, filepath.Join(realDir, "bin", "python3.12"), "echo Python 3.12.13\n")
@@ -88,6 +93,7 @@ func pyFixture(t *testing.T) pyFix {
 	if err := os.Symlink(filepath.Join(alias, "bin", "python3.12"), venvPython); err != nil {
 		t.Fatal(err)
 	}
+	writeExe(t, filepath.Join(filepath.Dir(venvPython), "ruff"), "exit 0\n")
 	realPython, err := filepath.EvalSymlinks(venvPython)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +103,7 @@ func pyFixture(t *testing.T) pyFix {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", empty)
-	roots := []string{alias, filepath.Dir(filepath.Dir(realPython))}
+	roots := []string{alias, filepath.Dir(filepath.Dir(realPython)), filepath.Join(repo, "backend", ".venv")}
 	sort.Strings(roots)
 	return pyFix{repo: repo, venvPython: venvPython, realPython: realPython, roots: roots}
 }
@@ -217,6 +223,18 @@ func TestProfileInitPythonUvRepo(t *testing.T) {
 			t.Errorf("stdout has no line explaining %s:\n%s", name, out)
 		}
 	}
+	if err := os.Remove(filepath.Join(filepath.Dir(fx.venvPython), "ruff")); err != nil {
+		t.Fatal(err)
+	}
+	missingDir := t.TempDir()
+	code, out, errs = runProfileInitCLI("--repo", fx.repo, "--project", "py-fixture", "--profiles-dir", missingDir)
+	if code != exitOK {
+		t.Fatalf("missing ruff: %d %s", code, errs)
+	}
+	_, missing := readParsed(t, filepath.Join(missingDir, "py-fixture.proposed.json"))
+	if !reflect.DeepEqual(commandNames(missing), []string{"pytest-file"}) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
+		t.Errorf("missing ruff: %v %s", commandNames(missing), out)
+	}
 	// Control: the interpreter is resolved, never guessed. With no venv and
 	// no uv on PATH, init refuses and writes nothing.
 	if err := os.RemoveAll(filepath.Join(fx.repo, "backend", ".venv")); err != nil {
@@ -241,6 +259,7 @@ func TestProfileInitPackageJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
+			t.Setenv("HOME", base)
 			writeExe(t, filepath.Join(base, "bin", "node"), "echo v22.0.0\n")
 			t.Setenv("PATH", filepath.Join(base, "bin"))
 			repo := filepath.Join(base, "repo")
@@ -253,6 +272,9 @@ func TestProfileInitPackageJSON(t *testing.T) {
 			_, p := readParsed(t, filepath.Join(dir, "node-fixture.proposed.json"))
 			if got := commandNames(p); !reflect.DeepEqual(got, []string{tc.want}) {
 				t.Errorf("commands %v, want [%s]", got, tc.want)
+			}
+			if !reflect.DeepEqual(p.Commands[tc.want].Argv, initShapes[tc.want].cmd.Argv) || !strings.Contains(out, "node: run npm ci in each worktree before the episode.") {
+				t.Errorf("absent node_modules: %v, %s", p.Commands[tc.want].Argv, out)
 			}
 			if !strings.Contains(out, tc.want+"  ") || !strings.Contains(out, "package.json; the shape of") {
 				t.Errorf("stdout does not explain %s:\n%s", tc.want, out)
@@ -328,7 +350,15 @@ func TestProfileInitShapesMatchTheMeasuredProfiles(t *testing.T) {
 			if d := shapeDiff(initShapes[name].cmd, want); d != "" {
 				t.Errorf("%s: initShapes[%s]: %s", tc.file, name, d)
 			}
-			if d := shapeDiff(written.Commands[name], want); d != "" {
+			got := written.Commands[name]
+			if tc.file == "platform-source.commands.json" {
+				prefix := filepath.Join(fx.repo, "backend") + "/"
+				if !strings.Contains(got.Argv[2], prefix) {
+					t.Errorf("missing absolute prefix: %v", got.Argv)
+				}
+				got.Argv[2] = strings.Replace(got.Argv[2], prefix, "", 1)
+			}
+			if d := shapeDiff(got, want); d != "" {
 				t.Errorf("%s: the written %s: %s", tc.file, name, d)
 			}
 		}
@@ -499,7 +529,7 @@ func TestProfileInitQuickstartLineMatchesTheCLI(t *testing.T) {
 func TestProfileInitHelp(t *testing.T) {
 	for _, argv := range [][]string{{"profile", "init", "--help"}, {"help", "profile", "init"}, {"profile", "--help"}} {
 		var out, errw bytes.Buffer
-		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") {
+		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.") || !strings.Contains(out.String(), "Python uses a covered non-editable venv. Local ruff-file needs executable ruff.") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", argv, code, out.String(), errw.String())
 		}
 	}
@@ -577,5 +607,323 @@ func TestProfileInitAilangAndLifecycle(t *testing.T) {
 	_, subParsed := readParsed(t, filepath.Join(profilesDir, "daneel.proposed.json"))
 	if subParsed.Root != "tools" {
 		t.Fatalf("subrepo root = %q, want tools", subParsed.Root)
+	}
+}
+
+func TestProfileInitNodeLink(t *testing.T) {
+	home := realpathOrSelf(t.TempDir())
+	t.Setenv("HOME", home)
+	bin := filepath.Join(home, "install", "bin")
+	t.Setenv("PATH", bin)
+	writeExe(t, filepath.Join(bin, "node"), "echo v22.0.0\n")
+	repo := filepath.Join(home, "O'Brien lab")
+	deps := filepath.Join(repo, "node_modules")
+	writeFile(t, filepath.Join(repo, "package.json"), `{"devDependencies":{"jest":"^29","vitest":"^3"}}`)
+	writeFile(t, filepath.Join(deps, "vitest", "vitest.mjs"), "fixture")
+	init := func(t *testing.T, root string) (initProposal, string) {
+		t.Helper()
+		dir := t.TempDir()
+		code, out, errs := runProfileInitCLI("--repo", root, "--project", "node-fixture", "--profiles-dir", dir)
+		if code != exitOK {
+			t.Fatalf("init exit %d: %s", code, errs)
+		}
+		raw, _ := readParsed(t, filepath.Join(dir, "node-fixture.proposed.json"))
+		var p initProposal
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p, out
+	}
+	p, notes := init(t, repo)
+	prefix := "[ -e node_modules ] || ln -s '" + home + `/O'\''Brien lab/node_modules' node_modules; exec node `
+	for name, tail := range map[string]string{"vitest": "node_modules/vitest/vitest.mjs run", "jest": "node_modules/jest/bin/jest.js"} {
+		want := []string{"sh", "-c", prefix + tail + ` "$@"`, name}
+		if got := p.Commands[name+"-file"].Argv; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s argv %q, want %q", name, got, want)
+		}
+	}
+	if !reflect.DeepEqual(p.ReadRoots, []string{deps, filepath.Dir(bin)}) || !reflect.DeepEqual(p.Probe, []string{"node", "--version"}) || !strings.Contains(notes, "node: using main checkout dependencies.") {
+		t.Errorf("module roots/probe/notes: %v %v %s", p.ReadRoots, p.Probe, notes)
+	}
+	if info, err := os.Lstat(deps); err != nil || !info.IsDir() {
+		t.Fatalf("init changed dependency directory: %v", err)
+	}
+	plain := filepath.Join(home, "plain")
+	writeFile(t, filepath.Join(plain, "package.json"), `{"devDependencies":{"vitest":"^3","jest":"^29"}}`)
+	absent, _ := init(t, plain)
+	for _, name := range []string{"vitest-file", "jest-file"} {
+		if !reflect.DeepEqual(absent.Commands[name].Argv, initShapes[name].cmd.Argv) || absent.Commands[name].Argv[0] != "node" {
+			t.Errorf("mutated direct shape: %v", absent.Commands[name])
+		}
+	}
+	if err := os.Symlink(deps, filepath.Join(plain, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	linked, notes := init(t, plain)
+	if linked.Commands["vitest-file"].Argv[0] != "node" || !reflect.DeepEqual(linked.ReadRoots, []string{filepath.Dir(bin)}) || !strings.Contains(notes, "node: node_modules is a link. Run npm ci in each worktree before the episode.") {
+		t.Errorf("linked dependencies: %v %v %s", linked.Commands, linked.ReadRoots, notes)
+	}
+	if err := argv0InToolchain(initDetected{kind: initKindNode, commands: []string{"vitest-file"}}, initResolved{}); err == nil {
+		t.Error("empty Node toolchain accepted")
+	}
+	t.Run("ignore", func(t *testing.T) {
+		safe := filepath.Join(home, "safe")
+		writeFile(t, filepath.Join(safe, "package.json"), `{"devDependencies":{"vitest":"^3"}}`)
+		writeFile(t, filepath.Join(safe, "node_modules", "fixture"), "")
+		for _, pattern := range []string{"node_modules/", "node_modules", "!node_modules/", ""} {
+			writeExe(t, filepath.Join(bin, "git"), "test \"$*\" = '--no-lazy-fetch -c core.fsmonitor=false -C "+safe+" check-ignore -v -- node_modules' || exit 99\n"+
+				"printf 'ignore:1:"+pattern+"\\tnode_modules\\n'\n"+map[bool]string{true: "exit 1", false: "exit 0"}[pattern == ""])
+			written, notes := init(t, safe)
+			if strings.Contains(notes, "ignore node_modules without the trailing slash") != (pattern == "node_modules/") {
+				t.Errorf("pattern %q notes %s", pattern, notes)
+			}
+			cmd := written.Commands["vitest-file"]
+			if len(cmd.Argv) != 4 || !strings.HasSuffix(cmd.Argv[2], `exec node node_modules/vitest/vitest.mjs run "$@"`) {
+				t.Fatalf("safe argv %v", cmd.Argv)
+			}
+			cmd.Argv[2] = strings.Replace(cmd.Argv[2], safe, "/abs", 1)
+			if diff := shapeDiff(cmd, loadMeasured(t, "twilightgame.commands.json").Commands["test-file"]); diff != "" {
+				t.Error(diff)
+			}
+		}
+	})
+	t.Setenv("PATH", t.TempDir())
+	if _, _, err := proposeProfile(context.Background(), repo, "node-fixture"); err == nil || !strings.Contains(err.Error(), "no node on PATH") {
+		t.Errorf("missing node: %v", err)
+	}
+}
+
+type safeInitFix struct {
+	home, root, alias, real string
+}
+
+func safeInitFixture(t *testing.T) safeInitFix {
+	t.Helper()
+	home := realpathOrSelf(t.TempDir())
+	root := filepath.Join(home, "O'Brien lab")
+	t.Setenv("HOME", home)
+	alias := filepath.Join(home, "uv", "cpython-3.12")
+	real := alias + ".13"
+	writeExe(t, filepath.Join(real, "bin", "python"), "echo Python 3.12.13\n")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "pyproject.toml"), "[project]\nname = 'fixture'\n")
+	writeFile(t, filepath.Join(root, "package.json"), `{"devDependencies":{"vitest":"^3","jest":"^29"}}`)
+	writeExe(t, filepath.Join(root, ".venv", "bin", "ruff"), "exit 0\n")
+	if err := os.Symlink(filepath.Join(alias, "bin", "python"), filepath.Join(root, ".venv", "bin", "python")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "node_modules", "fixture"), "")
+	bin := filepath.Join(home, "node-install", "bin")
+	writeExe(t, filepath.Join(bin, "node"), "echo v22.0.0\n")
+	t.Setenv("PATH", bin)
+	return safeInitFix{home, root, alias, real}
+}
+
+func safeInitProposal(t *testing.T, fx safeInitFix) (*broker.ExecProfile, string) {
+	t.Helper()
+	dir := t.TempDir()
+	code, out, errs := runProfileInitCLI("--repo", fx.root, "--project", "safe-fixture", "--profiles-dir", dir)
+	if code != exitOK {
+		t.Fatalf("init exit %d: %s", code, errs)
+	}
+	_, p := readParsed(t, filepath.Join(dir, "safe-fixture.proposed.json"))
+	return p, out
+}
+
+func TestProfileInitWorktreeSafe(t *testing.T) {
+	fx := safeInitFixture(t)
+	p, out := safeInitProposal(t, fx)
+	prefix := "'" + fx.home + `/O'\''Brien lab/`
+	for name, want := range map[string][]string{
+		"pytest-file": {"sh", "-c", "exec " + prefix + `.venv/bin/python' -m pytest -q -p no:cacheprovider "$@"`, "pytest"},
+		"ruff-file":   {"sh", "-c", "exec " + prefix + `.venv/bin/ruff' check "$@"`, "ruff"},
+		"vitest-file": {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run "$@"`, "vitest"},
+		"jest-file":   {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/jest/bin/jest.js "$@"`, "jest"},
+	} {
+		if got := p.Commands[name].Argv; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s argv %q, want %q", name, got, want)
+		}
+	}
+	wantRoots := []string{filepath.Join(fx.root, ".venv"), filepath.Join(fx.root, "node_modules"), filepath.Join(fx.home, "node-install"), fx.alias, fx.real}
+	if !reflect.DeepEqual(p.ReadRoots, wantRoots) {
+		t.Errorf("roots %v, want %v", p.ReadRoots, wantRoots)
+	}
+	for _, kind := range []string{"python", "node"} {
+		if !strings.Contains(out, kind+": using main checkout dependencies. Install in each worktree when the lock file changes.") {
+			t.Errorf("missing %s note: %s", kind, out)
+		}
+	}
+	if err := broker.CheckExecReadRoots(p.ReadRoots, broker.ExecHostPaths{OperatorHome: fx.home, StateDir: filepath.Join(fx.home, "state"), WorkspaceRoot: filepath.Join(fx.home, "workspace")}); err != nil {
+		t.Error(err)
+	}
+	t.Run("scan", func(t *testing.T) {
+		path := os.Getenv("PATH")
+		// The parent fixture restricts PATH. Use system git only for this disposable repository.
+		fx := safeInitFixture(t)
+		p, _ := safeInitProposal(t, fx)
+		t.Setenv("PATH", path+":/usr/bin:/bin")
+		for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + t.TempDir(), "commit", "--allow-empty", "-qm", "fixture"}} {
+			if _, err := worktree.Output(t.Context(), "git", append([]string{"-C", fx.root}, args...)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		presets := t.TempDir()
+		data, err := json.Marshal(map[string]any{"name": "safe", "repo": fx.root, "base": "main", "profile": p.Project, "grants": []map[string]any{{"effect": "Workspace.Exec", "scope": "worktree", "budget": 50}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(presets, "safe.json"), string(data))
+		for _, root := range []string{fx.alias, fx.real, filepath.Join(fx.root, ".venv"), filepath.Join(fx.root, "node_modules")} {
+			if !containsInitRoot(p.ReadRoots, root) {
+				t.Errorf("missing root %s", root)
+			}
+		}
+		for name, snippet := range map[string]string{"pytest-file": shellQuote(filepath.Join(fx.root, ".venv/bin/python")), "vitest-file": "ln -s " + shellQuote(filepath.Join(fx.root, "node_modules")) + " node_modules"} {
+			if cmd := p.Commands[name]; len(cmd.Argv) < 3 || !strings.Contains(cmd.Argv[2], snippet) {
+				t.Errorf("%s argv %v", name, cmd.Argv)
+			}
+		}
+		in := execcheck.Inputs{Home: fx.home, PresetsDir: presets, StateDir: filepath.Join(fx.home, "state"), WorkspaceRoot: filepath.Join(fx.home, "workspace")}
+		profiles := map[string]*broker.ExecProfile{p.Project: p}
+		if r := execcheck.Scan(t.Context(), profiles, in); len(r.Findings) != 0 || len(r.Unchecked) != 0 {
+			t.Fatalf("safe proposal %+v", r)
+		}
+		p.ReadRoots = nil
+		if r := execcheck.Scan(t.Context(), profiles, in); len(r.Findings) == 0 || r.Findings[0].Code != "toolchain-outside-read-roots" {
+			t.Fatalf("missing roots control %+v", r)
+		}
+	})
+	t.Run("interpreter-hop", func(t *testing.T) {
+		fx := safeInitFixture(t)
+		p, _ := safeInitProposal(t, fx)
+		for _, root := range []string{fx.alias, fx.real, filepath.Join(fx.root, ".venv")} {
+			if !containsInitRoot(p.ReadRoots, root) {
+				t.Errorf("missing interpreter root %s from %v", root, p.ReadRoots)
+			}
+		}
+		if !reflect.DeepEqual(p.Probe.Argv, []string{filepath.Join(fx.real, "bin", "python"), "--version"}) {
+			t.Errorf("probe %v", p.Probe.Argv)
+		}
+	})
+	for _, mode := range []string{"uncovered-hop", "venv-link", "uv-only"} {
+		t.Run(mode, func(t *testing.T) {
+			fx := safeInitFixture(t)
+			venv := filepath.Join(fx.root, ".venv")
+			reason := "uncovered interpreter hop"
+			switch mode {
+			case "uncovered-hop":
+				python := filepath.Join(venv, "bin", "python")
+				if err := os.Remove(python); err != nil {
+					t.Fatal(err)
+				}
+				hop := filepath.Join(fx.root, "tools", "python")
+				if err := os.MkdirAll(filepath.Dir(hop), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(fx.alias, "bin", "python"), hop); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(hop, python); err != nil {
+					t.Fatal(err)
+				}
+			case "venv-link":
+				reason = ".venv is a link"
+				external := filepath.Join(fx.home, "linked-venv")
+				if err := os.Rename(venv, external); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(external, venv); err != nil {
+					t.Fatal(err)
+				}
+			case "uv-only":
+				reason = "no local interpreter"
+				if err := os.RemoveAll(venv); err != nil {
+					t.Fatal(err)
+				}
+				writeExe(t, filepath.Join(os.Getenv("PATH"), "uv"), "printf '%s\\n' "+shellQuote(filepath.Join(fx.alias, "bin", "python"))+"\n")
+			}
+			p, out := safeInitProposal(t, fx)
+			for _, name := range []string{"pytest-file", "ruff-file"} {
+				if !reflect.DeepEqual(p.Commands[name].Argv, initShapes[name].cmd.Argv) {
+					t.Errorf("%s expected relative argv: %v", name, p.Commands[name].Argv)
+				}
+			}
+			if !strings.Contains(out, "python: "+reason+". Run uv sync in each worktree before the episode.") {
+				t.Errorf("missing install reason: %s", out)
+			}
+			for _, root := range []string{venv, filepath.Join(fx.root, "tools"), filepath.Join(fx.home, "linked-venv")} {
+				if containsInitRoot(p.ReadRoots, root) {
+					t.Errorf("unexpected root %s", root)
+				}
+			}
+		})
+	}
+}
+
+func containsInitRoot(roots []string, root string) bool {
+	for _, r := range roots {
+		if r == root {
+			return true
+		}
+	}
+	return false
+}
+
+func TestProfileInitEditableVenv(t *testing.T) {
+	for _, kind := range []string{"root-target", "other-target", "finder", "relative-target", "direct-url", "non-directory", "harmless"} {
+		t.Run(kind, func(t *testing.T) {
+			fx := safeInitFixture(t)
+			site := filepath.Join(fx.root, ".venv", "lib", "python3.12", "site-packages")
+			writeFile(t, filepath.Join(fx.root, "onlymain", "__init__.py"), "only main")
+			if raw, err := os.ReadFile(filepath.Join(fx.root, "onlymain", "__init__.py")); err != nil || string(raw) != "only main" {
+				t.Fatalf("main-only package: %q %v", raw, err)
+			}
+			worktree := filepath.Join(fx.home, "worktree")
+			if err := os.Mkdir(worktree, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(worktree, "onlymain")); !os.IsNotExist(err) {
+				t.Fatalf("worktree holds onlymain: %v", err)
+			}
+			switch kind {
+			case "root-target":
+				writeFile(t, filepath.Join(site, "x.pth"), fx.root+"\n")
+			case "other-target":
+				writeFile(t, filepath.Join(site, "x.pth"), filepath.Join(fx.root, "src")+"\n")
+			case "finder":
+				writeFile(t, filepath.Join(site, "__editable__fixture.py"), "raise Exception()")
+			case "relative-target":
+				writeFile(t, filepath.Join(site, "x.pth"), "../../../../onlymain\n")
+			case "direct-url":
+				writeFile(t, filepath.Join(site, "fixture.dist-info", "direct_url.json"), `{"dir_info":{"editable":true}}`)
+			case "non-directory":
+				writeFile(t, site, "not a directory")
+			case "harmless":
+				writeFile(t, filepath.Join(site, "x.pth"), "# /ignored\n\nimport sys\nlocal\n")
+			}
+			p, out := safeInitProposal(t, fx)
+			rel := kind != "harmless"
+			for _, name := range []string{"pytest-file", "ruff-file"} {
+				if reflect.DeepEqual(p.Commands[name].Argv, initShapes[name].cmd.Argv) != rel {
+					t.Errorf("%s argv: %v, expected relative=%v", name, p.Commands[name].Argv, rel)
+				}
+			}
+			if strings.Contains(out, "python: editable or unreadable site-packages. Run uv sync in each worktree before the episode.") != rel || containsInitRoot(p.ReadRoots, filepath.Join(fx.root, ".venv")) == rel {
+				t.Errorf("editable note or root: %v %s", p.ReadRoots, out)
+			}
+		})
+	}
+}
+
+func TestProfileInitNonExecutableRuff(t *testing.T) {
+	fx := safeInitFixture(t)
+	if err := os.Chmod(filepath.Join(fx.root, ".venv", "bin", "ruff"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, out := safeInitProposal(t, fx)
+	if got, want := commandNames(p), []string{"jest-file", "pytest-file", "vitest-file"}; !reflect.DeepEqual(got, want) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
+		t.Fatalf("non-executable ruff: %v %s", got, out)
 	}
 }

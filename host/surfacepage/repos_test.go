@@ -68,8 +68,17 @@ func TestReposPageWarmLightTheme(t *testing.T) {
 }
 
 func TestReposPageDOMBuilderAndRenderNode(t *testing.T) {
+	runReposDOM(t, "")
+}
+
+func runReposDOM(t *testing.T, extra string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	node, err := exec.LookPath("node")
 	if err != nil {
+		if extra != "" {
+			t.Fatal("node required for profile findings")
+		}
 		t.Skip("node unavailable locally")
 	}
 	jsPath, err := filepath.Abs(filepath.Join("repos", "repos.js"))
@@ -221,8 +230,41 @@ assert.ok(dirText.includes('Docparse'), 'expected built-in Docparse note');
 assert.ok(dirText.includes('AgentQ'), 'expected built-in AgentQ note');
 assert.ok(dirText.includes('/surface#apps'), 'expected /surface#apps link text');
 `
-	cmd := exec.CommandContext(ctx, node, "-e", harness, jsPath)
+	cmd := exec.CommandContext(ctx, node, "-e", harness+extra, jsPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("node DOM harness failed: %v\n%s", err, out)
 	}
+}
+
+func TestReposPageProfileFindings(t *testing.T) {
+	runReposDOM(t, `
+const literal = '<img src=x onerror=alert(1)> & "';
+const finding = {code:'long-grant-missing',commands:['go-test','go-vet'],presets:[literal,'world'],path:''};
+const pathFinding = {code:'toolchain-outside-read-roots',commands:['go-test'],presets:['world'],path:'~/private-tool'};
+api.renderProfiles([
+  {project:'review',state:'active',probe_status:'loaded',check:'review',check_loaded:true,findings:[finding,pathFinding]},
+  {project:'ok',state:'active',probe_status:'loaded',check:'ok',check_loaded:true,findings:[]},
+  {project:'edited',state:'active',probe_status:'loaded',check:'review',check_loaded:false,findings:[]},
+  {project:'proposed',state:'proposed',probe_status:'unloaded'},
+  {project:'error',state:'active',probe_status:'unloaded',error:'invalid argv',check:'not-checked',check_loaded:false,findings:[]},
+  {project:'excluded',state:'active',probe_status:'excluded',exclude_reason:'fixture refusal',check:'not-checked',check_loaded:false,findings:[]},
+  {project:'timeout',state:'active',probe_status:'loaded',check:'not-checked',check_loaded:false,findings:[]}
+]);
+const cards = byId.get('profiles').childNodes;
+assert.equal(cards.length,7);
+const pills = cards.map(c=>c.childNodes[0].childNodes[1].childNodes);
+assert.deepEqual(pills.map(p=>p.length),[3,3,3,2,3,3,3]);
+assert.equal(pills[0][2].className,'pill err');
+assert.equal(pills[1][2].className,'pill ok');
+const notice = ' · checked file on disk is not the loaded profile';
+assert.deepEqual(pills.map(p=>p[2]?.textContent),['review','ok','review'+notice,undefined,'not-checked','not-checked','not-checked']);
+const lines=cards[0].childNodes.filter(c=>c.className==='meta');
+assert.equal(lines.length,3);
+assert.equal(lines[1].textContent,'long-grant-missing · commands: go-test, go-vet · presets: '+literal+', world');
+assert.equal(lines[2].textContent,'toolchain-outside-read-roots · commands: go-test · presets: world · ~/private-tool');
+function tags(n) { return [n.tagName,...(n.childNodes||[]).flatMap(tags)]; }
+assert.equal(tags(cards[0]).includes('IMG'),false);
+assert.ok(cards[4].textContent.includes('invalid argv'));
+assert.ok(cards[5].textContent.includes('Excluded: fixture refusal'));
+`)
 }

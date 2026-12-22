@@ -12,7 +12,8 @@ package main
 // free) and the store is read through store.OpenReadOnly, which takes no lock
 // and applies no schema. MUT-DOCTOR-OPENS-STORE (store.Open in place of
 // either) is killed by TestDoctorLockProbeCreatesNothing. Pins are hashed,
-// never executed. An optional host --version uses the driven, scrubbed
+// never executed. The full pass also reads local trees with git --no-lazy-fetch ls-tree
+// through the scrubbed, bounded host/worktree site. An optional host --version uses the driven, scrubbed
 // toolprobe site; the full service check also queries the supervisor through its seam.
 
 import (
@@ -33,6 +34,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/execcheck"
 	"github.com/sunholo-data/ailang-world/host/pinfetch"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -57,6 +59,8 @@ line per check: ✓ fine, ! worth knowing (with a fix), ✗ broken (with a fix).
   exec profiles  each exec profile the daemon left out at startup, with its
                reason: ✗, because that project's exec calls refuse; a probe
                recorded after its deadline gets observation-only advice
+  exec check   full pass only, files on disk against local preset bases and grants.
+               Warnings do not change the exit code.
   service      installed service, supervisor and build identity (full pass only)
   store        exists (never created), writer lock held or free, world head
                and transition registry present
@@ -122,6 +126,7 @@ type doctorReport struct {
 	execTools      map[string]string
 	credentialsDB  string
 	serviceBuild   daemon.BuildIdentity
+	excluded       map[string]bool
 }
 
 func (r *doctorReport) add(mark doctorMark, name, detail, fix string) {
@@ -206,6 +211,7 @@ func runDoctor(addr string, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		doctorExecTools(r, profileFile, r.execTools)
+		doctorExecCheck(r, *db, *wsRoot)
 		r.add(markOK, "api key", "AILANG_REGISTRY_API_KEY is unset", "")
 		doctorTTY(r, observeTTY())
 		roles := doctorPins(r, *interpDir, *toolsDir)
@@ -343,6 +349,10 @@ func doctorDaemon(r *doctorReport, addr, db string) string {
 		return h.DBPath
 	}
 	r.add(markOK, "daemon", detail, "")
+	r.excluded = map[string]bool{}
+	for _, x := range h.ExecExcluded {
+		r.excluded[x.Project] = true
+	}
 	doctorExecProfiles(r, h.ExecExcluded)
 	return h.DBPath
 }
@@ -360,6 +370,93 @@ func doctorExecProfiles(r *doctorReport, excluded []daemon.HealthExecExclusion) 
 			fix = "Review the failure reasons and restart World if appropriate (ailang-worldd service stop, then service start; or restart serve)"
 		}
 		r.add(markFail, "exec profiles", detail, fix)
+	}
+}
+
+// doctorExecCheck compares active disk profiles with local presets and trees.
+func doctorExecCheck(r *doctorReport, db, workspaceRoot string) {
+	ctx, cancel := budgetContext(3 * time.Second)
+	defer cancel()
+	dir := defaultExecProfilesDir()
+	profiles := map[string]*broker.ExecProfile{}
+	omitted := map[string]string{}
+	line := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	warn := func(stem string, err error) {
+		omitted[stem] = "invalid profile"
+		r.add(markWarn, "exec check", line(fmt.Sprintf("files on disk: %s not checked (%s)", stem, err)), "")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		r.add(markWarn, "exec check", line("files on disk: "+err.Error()), "")
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, broker.ExecProfileSuffix) || strings.HasSuffix(name, broker.ExecProposedSuffix) {
+			continue
+		}
+		stem := strings.TrimSuffix(name, broker.ExecProfileSuffix)
+		if r.excluded[stem] {
+			omitted[stem] = "excluded"
+			continue
+		}
+		if ctx.Err() != nil {
+			omitted[stem] = "budget spent"
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			warn(stem, err)
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			warn(stem, errors.New("not a regular profile file"))
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			warn(stem, err)
+			continue
+		}
+		p, err := broker.ParseExecProfile(raw)
+		if err != nil {
+			warn(stem, err)
+			continue
+		}
+		if p.Project != stem {
+			warn(stem, errors.New("project differs from filename"))
+			continue
+		}
+		profiles[stem] = p
+	}
+	home, _ := os.UserHomeDir()
+	state, _ := filepath.Abs(filepath.Dir(db))
+	root, _ := filepath.Abs(workspaceRoot)
+	report := execcheck.Scan(ctx, profiles, execcheck.Inputs{Home: home, PresetsDir: defaultPresetsDir(), StateDir: state, WorkspaceRoot: root})
+	for project, reason := range report.Unchecked {
+		omitted[project] = reason
+	}
+	names := func(values []string) string {
+		if len(values) == 0 {
+			return "-"
+		}
+		sort.Strings(values)
+		return line(strings.Join(values, ","))
+	}
+	for _, f := range report.Findings {
+		path := f.Path
+		if path == "" {
+			path = "-"
+		}
+		r.add(markWarn, "exec check", line(fmt.Sprintf("files on disk: %s %s commands=%s presets=%s path=%s (%s)", f.Project, f.Code, names(f.Commands), names(f.Presets), path, f.Detail)), line(f.Fix))
+	}
+	var skipped []string
+	for project, reason := range omitted {
+		skipped = append(skipped, project+" ("+reason+")")
+	}
+	if len(report.Findings) == 0 {
+		r.add(markOK, "exec check", fmt.Sprintf("files on disk: %d checked, not checked: %s", len(profiles)-len(report.Unchecked), names(skipped)), "")
+	} else if len(skipped) > 0 {
+		r.add(markWarn, "exec check", "files on disk: not checked: "+names(skipped), "")
 	}
 }
 
