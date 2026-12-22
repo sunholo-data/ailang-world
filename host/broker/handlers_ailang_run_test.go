@@ -259,17 +259,27 @@ func TestAilangRunRefusalsBeforeAnyExec(t *testing.T) {
 		{"argv of numbers", testRunOp, EffectAilangRun, `{"path":"s.ail","argv":[1]}`, "argv must be an array of strings"},
 		{"oversize stdin", testRunOp, EffectAilangRun, `{"path":"s.ail","stdin":"` + big + `"}`, "65537 bytes"},
 		{"stdin not a string", testRunOp, EffectAilangRun, `{"path":"s.ail","stdin":["x"]}`, "stdin must be a string"},
+		{"bytecode number", testRunOp, EffectAilangRun, `{"path":"s.ail","bytecode":1}`, `bytecode must be a boolean`},
+		{"bytecode string", testRunOp, EffectAilangRun, `{"path":"s.ail","bytecode":"true"}`, `bytecode must be a boolean`},
+		{"bytecode array", testRunOp, EffectAilangRun, `{"path":"s.ail","bytecode":[]}`, `bytecode must be a boolean`},
+		{"bytecode object", testRunOp, EffectAilangRun, `{"path":"s.ail","bytecode":{}}`, `bytecode must be a boolean`},
+		{"bytecode null", testRunOp, EffectAilangRun, `{"path":"s.ail","bytecode":null}`, `bytecode must be a boolean`},
+		{"bytecode alias", testRunOp, EffectAilangRun, `{"path":"s.ail","Bytecode":true}`, `key "Bytecode" aliases "bytecode"`},
 		{"args_json -", testRunOp, EffectAilangRun, `{"path":"s.ail","args_json":"-"}`, "args_json must be a string holding JSON"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, tool := newFakeRunHandler(t, tc.op)
 			_, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: tc.effect, Scope: WorkspaceScope, Cost: 1}, []byte(tc.payload))
+			if n := tool.dispatches(t); n != 0 {
+				t.Errorf("refused run dispatched %d times, want 0", n)
+			}
 			var refusal *AilangToolRefusalError
 			if !errors.As(err, &refusal) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want a refusal containing %q", err, tc.want)
 			}
-			if n := tool.dispatches(t); n != 0 {
-				t.Fatalf("refused run dispatched %d times, want 0", n)
+			if strings.HasPrefix(tc.name, "bytecode ") && (refusal.Why != tc.want ||
+				!strings.HasPrefix(err.Error(), "broker: Ailang.Run refused: ")) {
+				t.Fatalf("bytecode refusal = %v, want exact reason %q", err, tc.want)
 			}
 		})
 	}
@@ -340,6 +350,52 @@ func TestAilangRunArgvAndStdinPlumbing(t *testing.T) {
 	if got := string(mustRead(t, filepath.Join(tool.dir, "runstdin"))); got != "" {
 		t.Fatalf("absent stdin reached the child as %q", got)
 	}
+	for _, tc := range []struct {
+		payload string
+		want    []string
+	}{
+		{`{"path":"m.ail","bytecode":true,"args_json":"1","argv":["--bytecode"]}`, []string{"run", "--policy", h.policyPath, "--bytecode", "--args-json", "1", "--", "m.ail", "--", "--bytecode"}},
+		{`{"path":"m.ail","bytecode":true}`, []string{"run", "--policy", h.policyPath, "--bytecode", "--", "m.ail"}},
+		{`{"path":"--bytecode","argv":["--bytecode"]}`, []string{"run", "--policy", h.policyPath, "--", "--bytecode", "--", "--bytecode"}},
+	} {
+		if _, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1}, []byte(tc.payload)); err != nil {
+			t.Fatal(err)
+		}
+		if got := tool.argv(t); !slices.Equal(got, tc.want) {
+			t.Fatalf("argv for %s = %q, want %q", tc.payload, got, tc.want)
+		}
+	}
+}
+
+func TestAilangRunBytecodeDefaultCompatibility(t *testing.T) {
+	const want = `{"admitted":true,"exit_code":0,"decision":{"ok":true,"function":"main"},"limit":null,"stdout":"out\n",` +
+		`"stderr":"policy: {\"ok\":true,\"decision\":{\"ok\":true,\"function\":\"main\"}}\n",` +
+		`"policy":{"digest":"fakedigest","security_mode":"restricted","caps":["FS","IO"],"net_allow":[]}}`
+	for _, tc := range []struct {
+		name, payload string
+		bytecode      bool
+	}{
+		{"absent", `{"path":"m.ail"}`, false},
+		{"false", `{"path":"m.ail","bytecode":false}`, false},
+		{"true", `{"path":"m.ail","bytecode":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, tool := newFakeRunHandler(t, testRunOp)
+			out, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1}, []byte(tc.payload))
+			if err != nil || tool.dispatches(t) != 1 || string(out) != want {
+				t.Fatalf("run = %s, err=%v, dispatches=%d, want %s and one dispatch", out, err, tool.dispatches(t), want)
+			}
+			args := []string{"run", "--policy", h.policyPath}
+			if tc.bytecode {
+				args = append(args, "--bytecode")
+			}
+			args = append(args, "--", "m.ail")
+			if got := tool.argv(t); !slices.Equal(got, args) {
+				t.Fatalf("argv = %q, want %q", got, args)
+			}
+		})
+	}
+
 }
 
 // ---------------------------------------------------------------------------

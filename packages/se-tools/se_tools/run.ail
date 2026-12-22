@@ -3,16 +3,17 @@ module se_tools/run
 -- ailang-run (queue row 134, design_docs/planned/w-software-engineering-domain.md
 -- §4.2-§4.3; widened by row 135, design_docs/planned/w-ailang-run-stdin-argv-caps.md
 -- §4.1): run one AILANG program of the episode worktree under a rendered
--- operator policy (`ailang run --policy P [--args-json J] -- <path> [-- <argv…>]`,
+-- operator policy (`ailang run --policy P [--bytecode] [--args-json J] -- <path> [-- <argv…>]`,
 -- cwd = the worktree root, stdin piped). Args {path, args_json?, stdin?, argv?,
--- caps?}; args_json is a string holding JSON, stdin a string (≤ 65 536 UTF-8
+-- caps?, bytecode?}; args_json is a string holding JSON, stdin a string (≤ 65 536 UTF-8
 -- bytes), argv an array of ≤ 32 strings (each ≤ 1 024 bytes, no NUL), caps the
 -- run's EXACT capability set: distinct names from {Declassify, Env, FS, IO,
 -- Net}, never Env with Net (R-135-4). The one effect is runEffect's choice —
 -- Ailang.RunEnv when Env is asked, Ailang.RunNet when Net is, otherwise
 -- Ailang.Run (a Declassify-only run included, D-135-5 = A) — with payload
--- {path, args_json?, stdin?, argv?, caps?} (caps sorted). With none of the new
--- arguments the plan is byte-identical to row 134's. No finish phase: the
+-- {path, args_json?, stdin?, argv?, caps?, bytecode?} (caps sorted, bytecode
+-- omitted unless true). With none of the new arguments the plan is byte-identical
+-- to row 134's. No finish phase: the
 -- handler's {admitted, exit_code, decision, limit, stdout, stderr, policy} is
 -- the result.
 --
@@ -31,7 +32,7 @@ module se_tools/run
 -- every se_tools module; host/coordinator's se-tools test holds the copies
 -- byte-identical. argKeyAllowed is each tool's own schema.
 
-import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asArray, Json)
+import std/json (decode, encode, jo, ja, kv, js, jint, jb, jn, get, asObject, asString, asArray, asBool, Json)
 import std/string (length as strLength, startsWith, endsWith, contains, compare)
 import std/bytes (fromString, toInts, length as bytesLength)
 import std/list (any, length as listLength, map)
@@ -85,7 +86,7 @@ tests [
 -- unknown request keys (V56), so strictness lives here: any other key is a
 -- typed refusal plan, never silently dropped. Row 135 adds stdin, argv, caps.
 export func argKeyAllowed(k: string) -> bool ! {}
-ensures { result == (k == "path" || k == "args_json" || k == "stdin" || k == "argv" || k == "caps") }
+ensures { result == (k == "path" || k == "args_json" || k == "stdin" || k == "argv" || k == "caps" || k == "bytecode") }
 tests [
   ("path", true),
   ("args_json", true),
@@ -94,10 +95,12 @@ tests [
   ("caps", true),
   ("args", false),
   ("Caps", false),
-  ("env", false)
+  ("env", false),
+  ("bytecode", true),
+  ("Bytecode", false)
 ]
 {
-  k == "path" || k == "args_json" || k == "stdin" || k == "argv" || k == "caps"
+  k == "path" || k == "args_json" || k == "stdin" || k == "argv" || k == "caps" || k == "bytecode"
 }
 
 -- Calling convention v2 (§4.1): the input object's keys. `results` exists only
@@ -371,9 +374,19 @@ func optString(x: Option[string]) -> Option[Json] =
     Some(s) => Some(js(s))
   }
 
-func runPayload(path: string, argsJSON: Option[string], stdin: Option[string], argv: Option[[string]], caps: Option[[string]]) -> Json =
+func parseBytecode(args: Json) -> Result[bool, string] =
+  match get(args, "bytecode") {
+    None => Ok(false),
+    Some(j) => match asBool(j) {
+      Some(b) => Ok(b),
+      None => Err("argument \"bytecode\" must be a boolean")
+    }
+  }
+
+func runPayload(path: string, argsJSON: Option[string], stdin: Option[string], argv: Option[[string]], caps: Option[[string]], bytecode: bool) -> Json =
   jo([kv("path", js(path))] ++ optKv("args_json", optString(argsJSON)) ++ optKv("stdin", optString(stdin))
-    ++ optKv("argv", optStrings(argv)) ++ optKv("caps", optStrings(caps)))
+    ++ optKv("argv", optStrings(argv)) ++ optKv("caps", optStrings(caps))
+    ++ (if bytecode then [kv("bytecode", jb(true))] else []))
 
 func planRun(args: Json, path: string, argsJSON: Option[string]) -> string =
   match optionalString(args, "stdin") {
@@ -384,8 +397,11 @@ func planRun(args: Json, path: string, argsJSON: Option[string]) -> string =
         Err(why) => refusal(why),
         Ok(argv) => match parseCaps(args) {
           Err(why) => refusal(why),
-          Ok(caps) => effectPlan(runEffect(hasCap(caps, "Env"), hasCap(caps, "Net")),
-            runPayload(path, argsJSON, stdin, argv, caps), false)
+          Ok(caps) => match parseBytecode(args) {
+            Err(why) => refusal(why),
+            Ok(bytecode) => effectPlan(runEffect(hasCap(caps, "Env"), hasCap(caps, "Net")),
+              runPayload(path, argsJSON, stdin, argv, caps, bytecode), false)
+          }
         }
       }
     }
@@ -413,7 +429,7 @@ func planPhase(doc: Json) -> string =
     Some(args) => match asObject(args) {
       None => refusal("arguments must be a JSON object"),
       Some(es) => match firstUnknownArg(es) {
-        Some(k) => refusal("unknown argument \"${k}\"; ailang-run admits only: path, args_json, stdin, argv, caps"),
+        Some(k) => refusal("unknown argument \"${k}\"; ailang-run admits only: path, args_json, stdin, argv, caps, bytecode"),
         None => planTool(args)
       }
     }
@@ -443,7 +459,7 @@ tests [
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\"}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Ailang.Run\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"path\":\"args.ail\"}}],\"finish\":false,\"result\":null}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\",\"limit\":5}}",
-   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"limit\\\"; ailang-run admits only: path, args_json, stdin, argv, caps\"}}"),
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"unknown argument \\\"limit\\\"; ailang-run admits only: path, args_json, stdin, argv, caps, bytecode\"}}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\"},\"world\":{}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"input key \\\"world\\\" is not part of calling convention v2\"}}"),
   ("{\"phase\":\"plan\",\"args\":[]}",
@@ -499,7 +515,15 @@ tests [
   ("{\"phase\":\"plan\",\"args\":{\"caps\":[\"FS\",\"IO\"],\"argv\":[],\"stdin\":\"\",\"args_json\":\"1\",\"path\":\"all.ail\"}}",
    "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Ailang.Run\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"path\":\"all.ail\",\"args_json\":\"1\",\"stdin\":\"\",\"argv\":[],\"caps\":[\"FS\",\"IO\"]}}],\"finish\":false,\"result\":null}"),
   ("{\"phase\":\"plan\",\"args\":{\"path\":\"../x.ail\",\"caps\":[\"Env\"]}}",
-   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"path \\\"../x.ail\\\" refused: it must be relative and non-empty, with no \\\"..\\\" segment and no leading \\\"-\\\"\"}}")
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"path \\\"../x.ail\\\" refused: it must be relative and non-empty, with no \\\"..\\\" segment and no leading \\\"-\\\"\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\",\"bytecode\":true}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Ailang.Run\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"path\":\"args.ail\",\"bytecode\":true}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\",\"bytecode\":false}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[{\"id\":\"e1\",\"effect\":\"Ailang.Run\",\"scope\":\"worktree\",\"cost\":1,\"payload\":{\"path\":\"args.ail\"}}],\"finish\":false,\"result\":null}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\",\"bytecode\":1}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"bytecode\\\" must be a boolean\"}}"),
+  ("{\"phase\":\"plan\",\"args\":{\"path\":\"args.ail\",\"bytecode\":null}}",
+   "{\"plan\":\"world/effect-plan/v1\",\"effects\":[],\"finish\":false,\"result\":{\"ok\":false,\"refused\":\"argument \\\"bytecode\\\" must be a boolean\"}}")
 ]
 {
   match decode(input) {
