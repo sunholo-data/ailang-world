@@ -188,3 +188,18 @@ func TestDoctorExecCheckFiles(t *testing.T) {
 		t.Fatalf("check: %s", got)
 	}
 }
+
+func TestDoctorExecCheckProposed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	raw := `{"profile":"world/exec-profile/v1","project":"proj","root":".","path":["/bin","/usr/bin"],"timeout_ms":9000,"commands":{"test":{"argv":["sh","-c","true"]}}}`
+	for _, name := range []string{"proj.json", "proj.proposed.json"} {
+		writeFile(t, filepath.Join(defaultExecProfilesDir(), name), raw)
+	}
+	writeFile(t, filepath.Join(defaultPresetsDir(), "p.json"), fmt.Sprintf(`{"name":"p","profile":"proj","repo":%q,"base":"main","grants":[{"effect":"Workspace.Exec","scope":"worktree","budget":50}]}`, home))
+	var out bytes.Buffer
+	doctorExecCheck(&doctorReport{w: &out}, filepath.Join(home, "state", "db"), filepath.Join(home, "workspace"))
+	if got := out.String(); got != "✓ exec check files on disk: 1 checked, not checked: -\n" {
+		t.Fatalf("proposed profile scanned: %s", got)
+	}
+}

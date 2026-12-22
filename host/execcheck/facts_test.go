@@ -146,3 +146,26 @@ func TestFactsNoLazyFetch(t *testing.T) {
 		t.Fatal("remote helper invoked", err)
 	}
 }
+
+func TestPathHopsCap(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	putFile(t, filepath.Join(home, "0"), "end", 0600)
+	for i := 1; i <= 41; i++ {
+		makeLink(t, strconv.Itoa(i-1), filepath.Join(home, strconv.Itoa(i)))
+	}
+	if hops, err := PathHops(filepath.Join(home, "40")); err != nil || len(hops) != 41 || hops[len(hops)-1] != filepath.Join(home, "0") {
+		t.Fatalf("40 links: %v %v", hops, err)
+	}
+	// Check the over-cap finite chain first so a removed cap fails before the loop.
+	if _, err := PathHops(filepath.Join(home, "41")); err == nil || !strings.Contains(err.Error(), "too many symlinks") {
+		t.Fatalf("41 links: %v", err)
+	}
+	makeLink(t, "loop", filepath.Join(home, "loop"))
+	if _, err := PathHops(filepath.Join(home, "loop")); err == nil || !strings.Contains(err.Error(), "too many symlinks") {
+		t.Fatalf("loop: %v", err)
+	}
+}

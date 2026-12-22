@@ -208,3 +208,39 @@ func TestScanPresetFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestScanPresetIdentity(t *testing.T) {
+	for _, kind := range []string{"tilde", "name", "unparseable"} {
+		t.Run(kind, func(t *testing.T) {
+			in := scanInputs(t)
+			p := &broker.ExecProfile{Project: "proj", Root: ".", Commands: map[string]broker.ExecProfileCommand{"test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, LongTimeoutMS: 600000}}}}
+			profiles := map[string]*broker.ExecProfile{"proj": p}
+			if kind == "tilde" {
+				repo := gitRepo(t)
+				t.Setenv("HOME", in.Home)
+				makeLink(t, repo, filepath.Join(in.Home, "repo"))
+				writePreset(t, in, "~/repo", "main", execGrant)
+				p.Commands["test"] = broker.ExecProfileCommand{ExecCommand: broker.ExecCommand{Argv: []string{"sh", "-c", "exec .venv/bin/python"}}}
+				requireReport(t, Scan(t.Context(), profiles, in), Finding{Code: "toolchain-not-in-worktree", Project: "proj", Path: ".venv/bin/python", Commands: []string{"test"}, Presets: []string{"p"}, Detail: "missing from the local base tree", Fix: "Install dependencies in each worktree or review profile init."})
+				return
+			}
+			writePreset(t, in, in.Home, "main", execGrant)
+			if kind == "name" {
+				if err := os.Rename(filepath.Join(in.PresetsDir, "p.json"), filepath.Join(in.PresetsDir, "wrong.json")); err != nil {
+					t.Fatal(err)
+				}
+				got := Scan(t.Context(), profiles, in)
+				if len(got.Findings) != 0 || got.Unchecked["proj"] != "invalid preset" {
+					t.Fatalf("mismatched name: %+v", got)
+				}
+				return
+			}
+			putFile(t, filepath.Join(in.PresetsDir, "z.json"), "{", 0600)
+			got := Scan(t.Context(), profiles, in)
+			want := []Finding{{Code: "long-grant-missing", Project: "proj", Commands: []string{"test"}, Presets: []string{"p"}, Detail: "long commands need Workspace.ExecLong", Fix: "Review Workspace.ExecLong in the named presets."}}
+			if !reflect.DeepEqual(got.Findings, want) || got.Unchecked["proj"] != "presets unavailable" {
+				t.Fatalf("unparseable preset: %+v", got)
+			}
+		})
+	}
+}

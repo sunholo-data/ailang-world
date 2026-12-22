@@ -872,7 +872,7 @@ func containsInitRoot(roots []string, root string) bool {
 }
 
 func TestProfileInitEditableVenv(t *testing.T) {
-	for _, kind := range []string{"root-target", "other-target", "finder", "relative-target", "direct-url", "harmless"} {
+	for _, kind := range []string{"root-target", "other-target", "finder", "relative-target", "direct-url", "non-directory", "harmless"} {
 		t.Run(kind, func(t *testing.T) {
 			fx := safeInitFixture(t)
 			site := filepath.Join(fx.root, ".venv", "lib", "python3.12", "site-packages")
@@ -898,6 +898,8 @@ func TestProfileInitEditableVenv(t *testing.T) {
 				writeFile(t, filepath.Join(site, "x.pth"), "../../../../onlymain\n")
 			case "direct-url":
 				writeFile(t, filepath.Join(site, "fixture.dist-info", "direct_url.json"), `{"dir_info":{"editable":true}}`)
+			case "non-directory":
+				writeFile(t, site, "not a directory")
 			case "harmless":
 				writeFile(t, filepath.Join(site, "x.pth"), "# /ignored\n\nimport sys\nlocal\n")
 			}
@@ -912,5 +914,16 @@ func TestProfileInitEditableVenv(t *testing.T) {
 				t.Errorf("editable note or root: %v %s", p.ReadRoots, out)
 			}
 		})
+	}
+}
+
+func TestProfileInitNonExecutableRuff(t *testing.T) {
+	fx := safeInitFixture(t)
+	if err := os.Chmod(filepath.Join(fx.root, ".venv", "bin", "ruff"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, out := safeInitProposal(t, fx)
+	if got, want := commandNames(p), []string{"jest-file", "pytest-file", "vitest-file"}; !reflect.DeepEqual(got, want) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
+		t.Fatalf("non-executable ruff: %v %s", got, out)
 	}
 }
