@@ -728,21 +728,23 @@ func loadExecProfileBytes(file string, data []byte, in ExecLoadInputs) (*ExecPro
 
 func checkExecProfilePaths(file string, p *ExecProfile, in ExecLoadInputs) error {
 	commands := []ExecProfileCommand{p.Probe}
-	for _, c := range p.Commands {
-		commands = append(commands, c)
+	for _, id := range sortedKeys(p.Commands) {
+		commands = append(commands, p.Commands[id])
 	}
+	var firstRepairable error
 	for _, c := range commands {
-		real, err := filepath.EvalSymlinks(c.Argv0)
-		if err != nil {
-			return hostPathStartupErr(file, c.Argv0, "argv[0] %s: %v", c.Argv0, err)
+		if err := checkExecCommandPath(file, c, in.forbidden); err != nil {
+			var startup *ExecStartupError
+			if !errors.As(err, &startup) || !startup.EnvDependent {
+				return err
+			}
+			if firstRepairable == nil {
+				firstRepairable = err
+			}
 		}
-		if _, _, err := resolveArgv0(real, nil); err != nil {
-			var pathErr *argvPathError
-			return &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf("argv[0] %s: %v", c.Argv0, err), EnvDependent: errors.As(err, &pathErr) && repairableHostPath(c.Argv0)}
-		}
-		if err := checkExecChainPlacement("--exec-profile", file+" argv[0] "+c.Argv0, c.Argv0, in.forbidden); err != nil {
-			return err
-		}
+	}
+	if firstRepairable != nil {
+		return firstRepairable
 	}
 	if err := CheckExecReadRoots(p.ReadRoots, in.Paths); err != nil {
 		return profileStartupErr(file, err)
@@ -764,6 +766,18 @@ func checkExecProfilePaths(file string, p *ExecProfile, in ExecLoadInputs) error
 		}
 	}
 	return nil
+}
+
+func checkExecCommandPath(file string, c ExecProfileCommand, forbidden []namedRoot) error {
+	real, err := filepath.EvalSymlinks(c.Argv0)
+	if err != nil {
+		return hostPathStartupErr(file, c.Argv0, "argv[0] %s: %v", c.Argv0, err)
+	}
+	if _, _, err := resolveArgv0(real, nil); err != nil {
+		var pathErr *argvPathError
+		return &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf("argv[0] %s: %v", c.Argv0, err), EnvDependent: errors.As(err, &pathErr) && repairableHostPath(c.Argv0)}
+	}
+	return checkExecChainPlacement("--exec-profile", file+" argv[0] "+c.Argv0, c.Argv0, forbidden)
 }
 
 // ExecHostPaths are the canonical host paths the exec fence is drawn

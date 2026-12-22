@@ -195,6 +195,127 @@ func TestRetryExcludedAdmitsOnlyStartupBytes(t *testing.T) {
 	retryOK(t, os.WriteFile(forbiddenFile, data, 0600))
 	retryOK(t, os.Symlink(forbiddenFile, file))
 	reject(x, in, st.Profiles, "inside the workspace root", false)
+
+	for _, kind := range []string{"command", "seed"} {
+		t.Run(kind, func(t *testing.T) {
+			dir, bin, h, forbidden := dirFixture(t)
+			file := filepath.Join(dir, "proj.json")
+			missing := filepath.Join(dir, "missing")
+			target, allowed, want := h.StateDir, bin, "inside the state dir"
+			if kind == "command" {
+				target = filepath.Join(h.WorkspaceRoot, "tool")
+				retryOK(t, os.WriteFile(target, []byte("tool"), 0700))
+				allowed, want = filepath.Join(bin, "go"), "inside the workspace root"
+			}
+			data := retryJSON(t, bin, func(m map[string]any) {
+				if kind == "command" {
+					m["commands"].(map[string]any)["test"].(map[string]any)["argv"] = []string{missing}
+					m["probe"] = []string{filepath.Join(bin, "go"), "--version"}
+				} else {
+					m["caches"] = map[string]any{"SEED": map[string]any{"seed": missing}}
+				}
+			})
+			retryOK(t, os.WriteFile(file, data, 0600))
+			writeDirProfile(t, dir, "good.json", "good", bin)
+			st := &ExecStartup{Profiles: map[string]*ExecProfile{}, Sources: map[string]string{}}
+			_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+			retryOK(t, err)
+			if len(st.Excluded) != 1 || st.Profiles["good"] == nil || st.Excluded[0].Project != "proj" || st.Excluded[0].StartupSHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+				t.Fatalf("startup: %+v", st)
+			}
+			in := ExecLoadInputs{Paths: h, forbidden: forbidden, sources: st.Sources}
+			retryOK(t, os.Symlink(target, missing))
+			p, source, err := RetryExcluded(st.Excluded[0], in, st.Profiles)
+			var startup *ExecStartupError
+			if p != nil || source != "" || !errors.As(err, &startup) || startup.EnvDependent || !strings.Contains(err.Error(), want) {
+				t.Fatalf("forbidden retry: %v %q %v, want %q", p, source, err, want)
+			}
+			retryOK(t, os.Remove(missing))
+			retryOK(t, os.Symlink(allowed, missing))
+			p, source, err = RetryExcluded(st.Excluded[0], in, st.Profiles)
+			if err != nil || p == nil || p.Project != "proj" || source != file || p.Digest != "sha256:"+st.Excluded[0].StartupSHA256 {
+				t.Fatalf("allowed retry: %v %q %v", p, source, err)
+			}
+		})
+	}
+}
+
+func TestLoadErrorClassCommandOrder(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	file := filepath.Join(dir, "proj.json")
+	writeDirProfile(t, dir, "good.json", "good", bin)
+	missing := filepath.Join(dir, "missing")
+	for _, tc := range []struct {
+		name, second, wantID string
+		env                  bool
+	}{
+		{"mixed", "relative/bad", "z", false},
+		{"repairable", missing + "-other", "a", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			commands := map[string]any{
+				"a": map[string]any{"argv": []string{missing}},
+				"z": map[string]any{"argv": []string{tc.second}},
+			}
+			// Use the original single-command diagnostic as the expected reason.
+			single := retryJSON(t, bin, func(m map[string]any) {
+				m["commands"] = map[string]any{tc.wantID: commands[tc.wantID]}
+			})
+			_, err := loadExecProfileBytes(file, single, ExecLoadInputs{Paths: h, forbidden: forbidden})
+			var startup *ExecStartupError
+			if !errors.As(err, &startup) || startup.EnvDependent != tc.env || !strings.Contains(err.Error(), "commands."+tc.wantID+".argv") {
+				t.Fatalf("single command: %v", err)
+			}
+			want := err.Error()
+			data := retryJSON(t, bin, func(m map[string]any) { m["commands"] = commands })
+			retryOK(t, os.WriteFile(file, data, 0600))
+			for i := 0; i < 50; i++ {
+				st := &ExecStartup{Profiles: map[string]*ExecProfile{}, Sources: map[string]string{}}
+				_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+				retryOK(t, err)
+				if len(st.Excluded) != 1 || st.Profiles["good"] == nil || st.Profiles["proj"] != nil || st.Excluded[0].Reason != want || (st.Excluded[0].StartupSHA256 != "") != tc.env {
+					t.Fatalf("load %d: exclusions=%+v loaded=%v, want %q digest=%v", i, st.Excluded, st.Profiles, want, tc.env)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadErrorClassPostParseCommandOrder(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	file := filepath.Join(dir, "proj.json")
+	in := ExecLoadInputs{Paths: h, forbidden: forbidden}
+	missing := filepath.Join(dir, "missing")
+	placed := filepath.Join(h.WorkspaceRoot, "tool")
+	retryOK(t, os.WriteFile(placed, []byte("tool"), 0700))
+	for _, tc := range []struct {
+		name, second, wantPath, reason string
+		env                            bool
+	}{
+		{"mixed", placed, placed, "inside the workspace root", false},
+		{"repairable", missing + "-other", missing, "no such file or directory", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := ParseExecProfile(retryJSON(t, bin, nil))
+			retryOK(t, err)
+			retryOK(t, checkExecProfilePaths(file, p, in))
+			p.Commands = map[string]ExecProfileCommand{"single": {Argv0: tc.wantPath}}
+			err = checkExecProfilePaths(file, p, in)
+			var startup *ExecStartupError
+			if !errors.As(err, &startup) || startup.EnvDependent != tc.env || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("single command path: %v", err)
+			}
+			want := err.Error()
+			p.Commands = map[string]ExecProfileCommand{"a": {Argv0: missing}, "z": {Argv0: tc.second}}
+			for i := 0; i < 50; i++ {
+				err := checkExecProfilePaths(file, p, in)
+				var startup *ExecStartupError
+				if !errors.As(err, &startup) || startup.EnvDependent != tc.env || err.Error() != want {
+					t.Fatalf("path check %d: %v, want %q env=%v", i, err, want, tc.env)
+				}
+			}
+		})
+	}
 }
 
 func TestRetryExcludedSkipsWrongStemAndUnreadable(t *testing.T) {

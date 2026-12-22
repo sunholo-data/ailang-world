@@ -314,12 +314,23 @@ func parseExecProfile(data []byte, maxLongMS int) (*ExecProfile, error) {
 	if len(commands) == 0 {
 		return nil, profileErr("commands", "is empty")
 	}
-	for id, raw := range commands {
-		c, err := parseExecCommand(id, raw, p.Path, maxLongMS)
+	var firstRepairable error
+	for _, id := range sortedKeys(commands) {
+		c, err := parseExecCommand(id, commands[id], p.Path, maxLongMS)
 		if err != nil {
-			return nil, err
+			var pe *ExecProfileError
+			if !errors.As(err, &pe) || !pe.EnvDependent {
+				return nil, err
+			}
+			if firstRepairable == nil {
+				firstRepairable = err
+			}
+			continue
 		}
 		p.Commands[id] = c
+	}
+	if firstRepairable != nil {
+		return nil, firstRepairable
 	}
 	if err := parseExecProbe(top["probe"], p); err != nil {
 		return nil, err
