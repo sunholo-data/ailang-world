@@ -1579,6 +1579,25 @@
       ],
       "s2h3_allocation": 225,
       "cap_unchanged": 3220
+    },
+    "E45": {
+      "iteration": 593,
+      "s2h3": {
+        "commit": "b0dc783a",
+        "lines": 232
+      },
+      "sprint_total": 3188,
+      "cap": 3220,
+      "judge": {
+        "lane": "pi openrouter/minimax/minimax-m3",
+        "verdict": "PASS",
+        "score": 91,
+        "blocking": []
+      },
+      "s2_complete": true,
+      "pr": 1168,
+      "merge": "9a254006",
+      "not_verified": "QUICKSTART section 8 steps 2 and 4 on a live store (attended)"
     }
   },
   "e33_resize": {
