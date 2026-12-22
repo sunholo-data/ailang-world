@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -503,6 +504,7 @@ type runFixture struct {
 	*realFixture
 	rh            *AilangToolHandler
 	named, second *netMock
+	bytecode      bool
 }
 
 func newRunFixture(t *testing.T, topology string) *runFixture {
@@ -531,10 +533,33 @@ func newRunFixture(t *testing.T, topology string) *runFixture {
 	return &runFixture{realFixture: f, rh: h, named: named, second: second}
 }
 
+func (f *runFixture) runBody(t *testing.T, payload map[string]any) []byte {
+	t.Helper()
+	payload = maps.Clone(payload)
+	if f.bytecode {
+		payload["bytecode"] = true
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+func countRunLines(stderr, prefix string) int {
+	count := 0
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			count++
+		}
+	}
+	return count
+}
+
 // exec runs one request through the run handler and decodes the result.
 func (f *runFixture) exec(t *testing.T, payload map[string]any) runResult {
 	t.Helper()
-	body, _ := json.Marshal(payload)
+	body := f.runBody(t, payload)
 	var caps []string
 	if c, ok := payload["caps"].([]string); ok {
 		caps = append(caps, c...)
@@ -550,6 +575,13 @@ func (f *runFixture) exec(t *testing.T, payload map[string]any) runResult {
 	if err := json.Unmarshal(out, &res); err != nil {
 		t.Fatal(err)
 	}
+	wantLines := 0
+	if res.Admitted {
+		wantLines = 1
+	}
+	if got := countRunLines(res.Stderr, policyLinePrefix); got != wantLines {
+		t.Fatalf("run %s: policy lines=%d want %d", body, got, wantLines)
+	}
 	return res
 }
 
@@ -562,9 +594,20 @@ func missingFromPolicy(t *testing.T, res runResult) string {
 	return fmt.Sprint(d.Missing)
 }
 
+func runEngines(t *testing.T, check func(*testing.T, bool)) {
+	t.Run("evaluator", func(t *testing.T) { check(t, false) })
+	t.Run("bytecode", func(t *testing.T) { check(t, true) })
+}
+
 // TestAilangRunCapsOnTheToolBinary is AC2.2, AC2.5–AC2.8 on the real binary.
 func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
+	toolBinary(t)
+	runEngines(t, checkRunCaps)
+}
+
+func checkRunCaps(t *testing.T, bytecode bool) {
 	f := newRunFixture(t, "worktree")
+	f.bytecode = bytecode
 	t.Setenv("WORLD_SESSION", "leaked-session-token")
 
 	// The probe programs check on the tool binary first (S5).
@@ -586,15 +629,15 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 	}
 	url, _ := json.Marshal("http://" + f.named.hostPort() + "/")
 	res = f.exec(t, map[string]any{"path": "postnet.ail", "caps": []string{"IO", "Net"}, "args_json": string(url)})
-	if !res.Admitted || res.Stdout != "200\n" || res.Policy == nil || res.Policy.SecurityMode != "restricted" ||
-		fmt.Sprint(res.Policy.NetAllow) != "["+f.named.hostPort()+"]" {
+	if !res.Admitted || res.ExitCode != 0 || res.Stdout != "200\n" || res.Policy == nil || res.Policy.SecurityMode != "restricted" ||
+		fmt.Sprint(res.Policy.NetAllow) != "["+f.named.hostPort()+"]" || fmt.Sprint(res.Policy.Caps) != "[FS IO Net]" {
 		t.Fatalf("RunNet run = %+v policy %+v", res, res.Policy)
 	}
 	if got := f.named.log(); fmt.Sprint(got) != "[POST / value123]" {
 		t.Fatalf("named mock saw %q, want exactly one POST with X-Test-Header value123", got)
 	}
 	if res := f.exec(t, map[string]any{"path": "decl.ail", "caps": []string{"Declassify", "IO"}}); !res.Admitted ||
-		res.ExitCode != 0 || res.Stdout != "1\n" || res.Policy.SecurityMode != "restricted" {
+		res.ExitCode != 0 || res.Stdout != "1\n" || res.Policy == nil || res.Policy.SecurityMode != "restricted" || fmt.Sprint(res.Policy.Caps) != "[Declassify FS IO]" {
 		t.Fatalf("Declassify run = %+v policy %+v", res, res.Policy)
 	}
 
@@ -624,7 +667,7 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 	} {
 		u, _ := json.Marshal(tc.url)
 		res := f.exec(t, map[string]any{"path": "postnet.ail", "caps": []string{"IO", "Net"}, "args_json": string(u)})
-		if !res.Admitted || !strings.HasPrefix(res.Stdout, "ERR ") || !strings.Contains(res.Stdout, tc.want) {
+		if !res.Admitted || res.ExitCode != 0 || !strings.HasPrefix(res.Stdout, "ERR ") || !strings.Contains(res.Stdout, tc.want) {
 			t.Fatalf("Net run to %s = %+v, want ERR %s", tc.url, res, tc.want)
 		}
 	}
@@ -642,12 +685,13 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 	}
 
 	// AC2.6: an Env run sees the handler's minimal env, never the parent's.
-	if res := f.exec(t, map[string]any{"path": "envprobe.ail", "caps": []string{"Env", "IO"}}); res.Stdout != "<none>\n" {
+	if res := f.exec(t, map[string]any{"path": "envprobe.ail", "caps": []string{"Env", "IO"}}); !res.Admitted || res.ExitCode != 0 || res.Stdout != "<none>\n" ||
+		strings.Contains(res.Stderr, "⚠ bytecode:") != bytecode {
 		t.Fatalf("Env probe = %+v, want <none>", res)
 	}
 	// AC2.7: argv reaches the program verbatim, flags and `--` included.
 	res = f.exec(t, map[string]any{"path": "argvprobe.ail", "caps": []string{"Env", "IO"}, "argv": []string{"--caps=IO,Net", "-", "--", "a b"}})
-	if res.Stdout != "ARGV=[--caps=IO,Net|-|--|a b]\n" {
+	if !res.Admitted || res.ExitCode != 0 || res.Stdout != "ARGV=[--caps=IO,Net|-|--|a b]\n" {
 		t.Fatalf("argv probe = %+v", res)
 	}
 	// AC2.8: FS is always rendered, so the entry check holds for an IO-only
@@ -656,15 +700,22 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 	// decision): none of row 134's outcome shapes, so the handler fails the
 	// call (recorded `failed`) with the refusal verbatim — the program never
 	// runs. (With FS not rendered, V23, it ran: "outside ran".)
-	_, err := f.rh.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1},
-		[]byte(`{"path":"linkentry.ail","caps":["IO"]}`))
+	body := f.runBody(t, map[string]any{"path": "linkentry.ail", "caps": []string{"IO"}})
+	var request map[string]any
+	if err := json.Unmarshal(body, &request); err != nil {
+		t.Fatal(err)
+	}
+	if value, present := request["bytecode"]; present != bytecode || (bytecode && value != true) {
+		t.Fatalf("symlink request bytecode = %v, present=%v, want engine %v", value, present, bytecode)
+	}
+	_, err := f.rh.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1}, body)
 	var envelope *AilangRunEnvelopeError
 	if !errors.As(err, &envelope) || envelope.ExitCode != 1 || !strings.Contains(envelope.Stderr, "is outside fs_sandbox") ||
-		strings.Contains(envelope.Stdout, "outside ran") {
+		countRunLines(envelope.Stderr, policyLinePrefix) != 0 || strings.Contains(envelope.Stdout+envelope.Stderr, "outside ran") {
 		t.Fatalf("symlinked entry under caps [IO]: err = %v, want the load-time outside fs_sandbox refusal", err)
 	}
 	res = f.exec(t, map[string]any{"path": "readit.ail", "caps": []string{"IO", "Net"}})
-	if !res.Admitted || !strings.Contains(res.Stderr+res.Stdout, "E_BUDGET_OPERATOR") || strings.Contains(res.Stdout, "hello from ep1") {
+	if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr+res.Stdout, "E_BUDGET_OPERATOR") || strings.Contains(res.Stdout+res.Stderr, "hello from ep1") {
 		t.Fatalf("FS read under caps [IO Net] = %+v", res)
 	}
 	f.assertProtectedUnchanged(t)
@@ -674,9 +725,15 @@ func TestAilangRunCapsOnTheToolBinary(t *testing.T) {
 // both topologies refuses every `.git` form (V37), bytes unchanged; a sibling
 // read escapes nothing; the Net variant keeps restricted `.git` protection.
 func TestAilangRunEnvConfinementMatrix(t *testing.T) {
+	toolBinary(t)
+	runEngines(t, checkRunEnv)
+}
+
+func checkRunEnv(t *testing.T, bytecode bool) {
 	for _, topology := range []string{"init", "worktree"} {
 		t.Run(topology, func(t *testing.T) {
 			f := newRunFixture(t, topology)
+			f.bytecode = bytecode
 			mustMkdir(t, filepath.Join(f.root, "sub"))
 			targets := []string{".git", ".GIT", ".Git"}
 			if topology == "init" {
@@ -687,18 +744,22 @@ func TestAilangRunEnvConfinementMatrix(t *testing.T) {
 			for _, target := range targets {
 				arg, _ := json.Marshal(target)
 				res := f.exec(t, map[string]any{"path": "wr.ail", "caps": env, "args_json": string(arg)})
-				if res.ExitCode != 1 || !res.Admitted || !strings.Contains(res.Stderr, "E_FS_PROTECTED") || strings.Contains(res.Stdout, "wrote") {
+				if res.ExitCode != 1 || !res.Admitted || !strings.Contains(res.Stderr, "E_FS_PROTECTED") || strings.Contains(res.Stdout, "wrote") ||
+					strings.Contains(res.Stderr, "⚠ bytecode:") != bytecode {
 					t.Fatalf("Env-variant write %s = %+v, want rc 1 E_FS_PROTECTED", target, res)
 				}
 				f.assertProtectedUnchanged(t)
 			}
-			if res := f.exec(t, map[string]any{"path": "wr.ail", "caps": env, "args_json": `"ok-env.txt"`}); res.ExitCode != 0 || res.Stdout != "wrote\n" {
+			if res := f.exec(t, map[string]any{"path": "wr.ail", "caps": env, "args_json": `"ok-env.txt"`}); !res.Admitted || res.ExitCode != 0 || res.Stdout != "wrote\n" {
 				t.Fatalf("in-sandbox Env-variant write = %+v", res)
+			}
+			if got := string(mustRead(t, filepath.Join(f.root, "ok-env.txt"))); got != "pwned" {
+				t.Fatalf("allowed Env write bytes = %q", got)
 			}
 			for _, out := range []string{"../ep2/secret.txt", "link.txt"} {
 				arg, _ := json.Marshal(out)
 				res := f.exec(t, map[string]any{"path": "args.ail", "caps": env, "args_json": string(arg)})
-				if res.ExitCode != 1 || !strings.Contains(res.Stderr, "escapes sandbox") || strings.Contains(res.Stdout, "secret") {
+				if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr, "escapes sandbox") || strings.Contains(res.Stdout, "secret") {
 					t.Fatalf("Env-variant read %s = %+v, want escapes sandbox", out, res)
 				}
 			}
@@ -706,13 +767,145 @@ func TestAilangRunEnvConfinementMatrix(t *testing.T) {
 				for _, target := range []string{".git/config", ".GIT/config"} {
 					arg, _ := json.Marshal(target)
 					res := f.exec(t, map[string]any{"path": "wr.ail", "caps": []string{"FS", "IO", "Net"}, "args_json": string(arg)})
-					if res.ExitCode != 1 || !strings.Contains(res.Stderr, "E_FS_PROTECTED") {
+					if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr, "E_FS_PROTECTED") ||
+						strings.Contains(res.Stderr, "⚠ bytecode:") != bytecode {
 						t.Fatalf("Net-variant write %s = %+v, want E_FS_PROTECTED", target, res)
 					}
 				}
 			}
 			f.assertProtectedUnchanged(t)
 		})
+	}
+}
+
+func TestAilangRunBytecodeOnToolBinary(t *testing.T) {
+	toolBinary(t)
+	runEngines(t, checkRunBytecode)
+}
+
+func checkRunBytecode(t *testing.T, bytecode bool) {
+	r := newRealFixture(t, "init")
+	f := &runFixture{realFixture: r, rh: r.h, bytecode: bytecode}
+	for name, src := range map[string]string{
+		"rec.ail": `module rec
+import std/io (println)
+pure func depth(n: int) -> int = if n == 0 then 0 else 1 + depth(n - 1)
+export func main() -> () ! {IO} = println(show(depth(50000)))`,
+		"limit.ail": `module limit
+import std/io (println)
+export func main() -> () ! {IO @limit=1} {
+  println("first");
+  println("second")
+}`,
+		"bridge.ail": `module bridge
+import std/io (println)
+import std/fs (readFile, writeFile)
+export func main() -> () ! {IO, FS} {
+  let s = readFile("data.txt");
+  writeFile("copy.txt", s);
+  println(s)
+}`,
+		"flood.ail": `module flood
+import std/io (println)
+import std/fs (readFile)
+import std/string (repeat)
+export func main() -> () ! {IO, FS} {
+  let s = readFile("data.txt");
+  println("${s}${repeat("x", 8192)}")
+}`,
+		"late.ail": `module late
+import std/io (println)
+import std/fs (readFile)
+import std/string (repeat)
+export func main() -> () ! {IO, FS} {
+  println(repeat("x", 300000));
+  println(readFile("data.txt"))
+}`,
+	} {
+		mustWrite(t, filepath.Join(r.root, name), src+"\n")
+		if resp := r.op(t, EffectAilangCheck, map[string]any{"op": "ai_check", "path": name}); resp["ok"] != true {
+			t.Fatalf("fixture %s does not check: %v", name, resp)
+		}
+	}
+	want, other := "RT_REC_003", "vm: stack overflow"
+	if bytecode {
+		want, other = other, want
+	}
+	res := f.exec(t, map[string]any{"path": "rec.ail"})
+	if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr, want) || strings.Contains(res.Stderr, other) {
+		t.Fatalf("recursion = %+v, want rc 1 %s without %s", res, want, other)
+	}
+	res = f.exec(t, map[string]any{"path": "limit.ail"})
+	if !res.Admitted || res.ExitCode != 1 || res.Stdout != "first\n" ||
+		!strings.Contains(res.Stderr, "Error: execution failed: effect 'IO' budget exhausted: semantic limit=1, used=1 (physical: 1)") {
+		t.Fatalf("source budget = %+v", res)
+	}
+	res = f.exec(t, map[string]any{"path": "wr.ail", "args_json": `".git/config"`})
+	if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr, "E_FS_PROTECTED") || strings.Contains(res.Stdout, "wrote") {
+		t.Fatalf("protected write = %+v", res)
+	}
+	r.assertProtectedUnchanged(t)
+	res = f.exec(t, map[string]any{"path": "readit.ail", "caps": []string{"IO"}})
+	if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr+res.Stdout, "E_BUDGET_OPERATOR") ||
+		strings.Contains(res.Stderr+res.Stdout, "hello from ep1") {
+		t.Fatalf("FS budget = %+v", res)
+	}
+	if !bytecode {
+		return
+	}
+	assertNotice := func(res runResult, names ...string) {
+		t.Helper()
+		before, _, found := strings.Cut(res.Stderr, policyLinePrefix)
+		if !found || !strings.HasPrefix(res.Stderr, "⚠ bytecode:") {
+			t.Fatalf("missing leading bridge notice: %q", res.Stderr)
+		}
+		for _, name := range names {
+			if !strings.Contains(before, name) {
+				t.Fatalf("notice for %s missing before policy: %q", name, res.Stderr)
+			}
+		}
+	}
+	res = f.exec(t, map[string]any{"path": "bridge.ail"})
+	if !res.Admitted || res.ExitCode != 0 || res.Stdout != "hello from ep1\n\n" {
+		t.Fatalf("bridge = %+v", res)
+	}
+	if got := string(mustRead(t, filepath.Join(r.root, "copy.txt"))); got != "hello from ep1\n" {
+		t.Fatalf("bridge copy = %q", got)
+	}
+	assertNotice(res, "std/fs.readFile", "std/fs.writeFile")
+
+	policy := string(mustRead(t, r.policyPath))
+	limited := strings.Replace(policy, "[budgets]", "max_output_bytes = 2048\n[budgets]", 1)
+	if limited == policy {
+		t.Fatal("output limit not inserted")
+	}
+	path := filepath.Join(filepath.Dir(r.policyPath), "flood-policy.toml")
+	mustWrite(t, path, limited)
+	flood := *f
+	flood.rh = r.handler(t, path)
+	res = flood.exec(t, map[string]any{"path": "flood.ail"})
+	var limit struct {
+		Reason string `json:"reason"`
+		Stage  string `json:"stage"`
+	}
+	if !res.Admitted || res.ExitCode != 3 || json.Unmarshal(res.Limit, &limit) != nil ||
+		limit.Reason != "output_limit" || limit.Stage != "execute" || countRunLines(res.Stderr, policyResultLinePrefix) != 1 ||
+		res.Policy == nil || res.Policy.Digest != flood.rh.policyDigest {
+		t.Fatalf("flood = %+v", res)
+	}
+	assertNotice(res, "std/fs.readFile")
+
+	res = f.exec(t, map[string]any{"path": "late.ail"})
+	if !res.Admitted || res.ExitCode != 0 || res.Stdout != strings.Repeat("x", 300000)+"\nhello from ep1\n\n" {
+		t.Fatalf("late output: admitted=%v rc=%d stdout bytes=%d stderr=%q", res.Admitted, res.ExitCode, len(res.Stdout), res.Stderr)
+	}
+	assertNotice(res, "std/fs.readFile")
+	r.h.bounds.maxOutputBytes = 65536
+	out, err := r.h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1},
+		f.runBody(t, map[string]any{"path": "late.ail"}))
+	if out != nil || !errors.Is(err, ErrHandlerOverflow) || !strings.Contains(err.Error(), "handler subprocess output overflow: limit 65536 bytes") ||
+		!strings.Contains(err.Error(), "⚠ bytecode:") || !strings.Contains(err.Error(), "std/fs.readFile") {
+		t.Fatalf("late overflow: output bytes=%d err=%v", len(out), err)
 	}
 }
 
