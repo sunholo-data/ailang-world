@@ -1280,7 +1280,8 @@ func assertProfileCounted(t *testing.T, d *Daemon, due time.Time, launches *int)
 	}
 	d.runSchedulerTick(ctx, due.Add(15*time.Second))
 	rec, _ = d.schedules.Get("s")
-	if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || rec.Blocked != (schedule.BlockState{}) || *launches != 1 {
+	runs := d.schedules.Runs("s")
+	if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeFailed || rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || rec.Blocked != (schedule.BlockState{}) || *launches != 1 {
 		t.Fatal("pre-mint failure did not count")
 	}
 }
@@ -1469,6 +1470,29 @@ func TestSchedulerTickLaunchesPastDeadlineWithStalledRetry(t *testing.T) {
 					t.Fatal("late load admitted or probed")
 				}
 			}
+		})
+	}
+}
+
+func TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError(t *testing.T) {
+	for _, mode := range []string{"malformed", "overlong"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg, root, _ := retryConfig(t)
+			file := filepath.Join(cfg.ExecProfilesDir, "proj.json")
+			if mode == "malformed" {
+				writeFile(t, file, "{")
+			} else {
+				raw, err := os.ReadFile(file)
+				scheduleTestOK(t, err)
+				writeFile(t, file, strings.Replace(string(raw), root, filepath.Join(filepath.Dir(root), strings.Repeat("x", 300)), 1))
+			}
+			d := manualRetryDaemon(t, cfg)
+			e := d.workspace.exec
+			if len(e.excluded) != 1 || e.excluded[0].Project != "proj" || len(e.retryLoads) != 0 || d.execProfileRetryPending("proj", d.approveNow()) {
+				t.Fatal("byte-determined load failure queued")
+			}
+			due, launches := profileTickRig(t, d)
+			assertProfileCounted(t, d, due, launches)
 		})
 	}
 }

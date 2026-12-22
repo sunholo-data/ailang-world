@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
@@ -160,7 +161,7 @@ func TestRetryExcludedLoadsPromotesWithoutRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, filepath.Join(filepath.Dir(file), "sibling.json"), string(data))
+			writeFile(t, filepath.Join(filepath.Dir(file), "sibling.json"), strings.Replace(string(data), `"project":"proj"`, `"project":"sibling"`, 1))
 			calls := 0
 			e.probeEach = func(_ context.Context, _ broker.ExecProbeConfig, p []*broker.ExecProfile) ([]error, error) {
 				calls++
@@ -382,7 +383,9 @@ func TestExcludedLoadRetryGivesUpAfterMaxPending(t *testing.T) {
 	for _, limit := range []time.Duration{24 * time.Hour, 17 * time.Second} {
 		t.Run(limit.String(), func(t *testing.T) {
 			old := excludedLoadRetryMaxPending
-			excludedLoadRetryMaxPending = limit
+			if limit != 24*time.Hour {
+				excludedLoadRetryMaxPending = limit
+			}
 			defer func() { excludedLoadRetryMaxPending = old }()
 			cfg, _, log := retryConfig(t)
 			var clock atomic.Int64
@@ -413,4 +416,131 @@ func TestExcludedLoadRetryGivesUpAfterMaxPending(t *testing.T) {
 			assertProfileCounted(t, d, due, launches)
 		})
 	}
+}
+
+func TestRetryPassReasons(t *testing.T) {
+	for _, mode := range []string{"changed", "gone", "loaded", "permanent", "transient"} {
+		t.Run(mode, func(t *testing.T) {
+			d, root, log := retryFixture(t)
+			e := d.workspace.exec
+			load := e.retryLoads["proj"]
+			switch mode {
+			case "changed":
+				raw, err := os.ReadFile(load.x.File)
+				scheduleTestOK(t, err)
+				writeFile(t, load.x.File, string(raw)+" ")
+			case "gone":
+				scheduleTestOK(t, os.Remove(load.x.File))
+			case "loaded":
+				e.byProject["proj"] = execProfile(t)
+			case "permanent":
+				scheduleTestOK(t, os.Symlink(d.workspace.root, root))
+			case "transient":
+				scheduleTestOK(t, os.Symlink(root, root))
+			}
+			calls := 0
+			orig := e.retryOne
+			e.retryOne = func(x broker.ExecProfileExclusion, in broker.ExecLoadInputs, loaded map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+				calls++
+				return orig(x, in, loaded)
+			}
+			e.probeEach = func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error) {
+				t.Error("terminal or transient failure was probed")
+				return []error{nil}, nil
+			}
+			more1, more2 := d.retryExcludedLoads(), d.retryExcludedLoads()
+			if len(e.excluded) != 1 || e.excludedWhy["proj"] != e.excluded[0].Reason {
+				t.Fatal("exclusion reason views disagree")
+			}
+			if mode == "transient" {
+				if !more1 || !more2 || calls != 2 || e.retryLoads["proj"].deadlineUnix != load.deadlineUnix || e.excluded[0].Reason == load.x.Reason || strings.Count(log.String(), "load retry failed:") != 1 {
+					t.Fatal("transient retry or deduplication wrong")
+				}
+			} else {
+				if more1 || more2 || calls != 1 || len(e.retryLoads) != 0 || d.execProfileRetryPending("proj", 1000) || strings.Count(log.String(), "load retry stopped:") != 1 {
+					t.Fatal("terminal retry or deduplication wrong")
+				}
+				if mode != "loaded" && e.excluded[0].Reason == load.x.Reason {
+					t.Fatal("terminal reason unchanged")
+				}
+				if (mode == "changed" || mode == "gone") && e.excluded[0].Reason != "changed since startup; restart serve to load it" {
+					t.Fatal("wrong edited/gone reason")
+				}
+			}
+		})
+	}
+}
+
+func TestExcludedLoadLoop(t *testing.T) {
+	for _, stopEarly := range []bool{false, true} {
+		t.Run(fmt.Sprint(stopEarly), func(t *testing.T) {
+			rig, _, _ := retryFixture(t)
+			synctest.Test(t, func(t *testing.T) {
+				d := &Daemon{workspace: rig.workspace, errLog: &lockedLog{}, approveNow: rig.approveNow, aguiStop: make(chan struct{})}
+				e := d.workspace.exec
+				var calls atomic.Int32
+				entered := make(chan struct{})
+				e.retryOne = func(broker.ExecProfileExclusion, broker.ExecLoadInputs, map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+					if calls.Add(1) == 1 {
+						close(entered)
+					}
+					return nil, "", errors.New("terminal")
+				}
+				done := d.startExcludedLoadRetry()
+				if done == nil {
+					t.Fatal("loop not started")
+				}
+				defer func() { d.aguiStopOnce.Do(func() { close(d.aguiStop) }); <-done }()
+				synctest.Wait()
+				time.Sleep(excludedLoadRetryInterval - time.Second)
+				synctest.Wait()
+				if calls.Load() != 0 {
+					t.Fatal("read before first interval")
+				}
+				if stopEarly {
+					d.aguiStopOnce.Do(func() { close(d.aguiStop) })
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if !stopEarly {
+					select {
+					case <-entered:
+					default:
+						t.Error("first interval did not enter retry")
+					}
+				}
+				select {
+				case <-done:
+				default:
+					t.Error("loop did not exit")
+				}
+				time.Sleep(2 * excludedLoadRetryInterval)
+				synctest.Wait()
+				want := int32(1)
+				if stopEarly {
+					want = 0
+				}
+				if calls.Load() != want {
+					t.Fatalf("calls=%d want=%d", calls.Load(), want)
+				}
+			})
+		})
+	}
+	t.Run("startup-wiring", func(t *testing.T) {
+		cfg, _, log := retryConfig(t)
+		synctest.Test(t, func(t *testing.T) {
+			d := mustWSDaemon(t, cfg)
+			if !d.execProfileRetryPending("proj", cfg.ApprovalClock()) {
+				t.Fatal("startup did not seed retry")
+			}
+			file := filepath.Join(cfg.ExecProfilesDir, "proj.json")
+			writeFile(t, file, "{}")
+			time.Sleep(excludedLoadRetryInterval)
+			synctest.Wait()
+			if d.execProfileRetryPending("proj", cfg.ApprovalClock()) || strings.Count(log.String(), "load retry stopped:") != 1 {
+				t.Fatal("startup retry loop did not run")
+			}
+			scheduleTestOK(t, d.Close())
+		})
+	})
 }

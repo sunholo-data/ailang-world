@@ -109,6 +109,13 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 		t.Fatalf("malformed JSON: %v", err)
 	}
 	assertRetryClassDigest(t, dir, h, forbidden, false)
+	// Malformed bytes naming the very same repairable root still have no digest.
+	malformed := retryJSON(t, bin, root(loop))
+	retryOK(t, os.WriteFile(file, malformed[:len(malformed)-1], 0600))
+	if _, err := loadExecProfileFile(file, h, forbidden); !errors.As(err, &startup) || startup.EnvDependent || !errors.As(err, &profile) || profile.EnvDependent {
+		t.Fatalf("malformed loop profile: %v", err)
+	}
+	assertRetryClassDigest(t, dir, h, forbidden, false)
 	retryOK(t, os.WriteFile(file, retryJSON(t, bin, nil), 0000))
 	retryOK(t, os.Chmod(file, 0000))
 	if p, err := loadExecProfileFile(file, h, forbidden); p != nil || !errors.As(err, &startup) || startup.EnvDependent {
