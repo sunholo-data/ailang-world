@@ -81,6 +81,13 @@ func (f *commitSeam) AppendIntent(ctx context.Context, id string, intent store.J
 		case <-time.After(seamEscape):
 		}
 	}
+	if f.mode != "block" {
+		// Setup too: under the arm's 100 ms budget a loaded host can end ctx inside
+		// this append, and the handler then answers CommitUncertain before A's commit.
+		sctx, cancel := context.WithTimeout(context.Background(), setupCommitBound)
+		defer cancel()
+		ctx = sctx
+	}
 	return f.real.AppendIntent(ctx, id, intent)
 }
 
