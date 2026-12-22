@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,12 +29,34 @@ const (
 	// SurfaceAssistantReplySchema is the response schema for POST /surface/apps/assistant/run.
 	SurfaceAssistantReplySchema = "world/surface-assistant-reply/v1"
 
-	maxAssistantRequestBytes = 64 * 1024 // 64 KiB
-	maxAssistantPromptRunes  = 4000
-	maxAssistantHistoryTurns = 10
-	maxAssistantTurnRunes    = 4000
-	assistantLLMTimeout      = 60 * time.Second
+	maxAssistantRequestBytes       = 3 * 1024 * 1024 // 3 MiB (prompt + view_context + optional 2 MiB base64 PNG)
+	maxAssistantViewContextBytes   = 16 * 1024       // 16 KiB
+	maxAssistantScreenshotB64Bytes = 2 * 1024 * 1024 // 2 MiB base64 PNG
+	maxAssistantPromptRunes        = 4000
+	maxAssistantHistoryTurns       = 10
+	maxAssistantTurnRunes          = 4000
+	assistantLLMTimeout            = 60 * time.Second
 )
+
+var assistantPNGMagic = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+
+type assistantViewport struct {
+	W int `json:"w,omitempty"`
+	H int `json:"h,omitempty"`
+}
+
+type assistantViewContext struct {
+	URL             string             `json:"url,omitempty"`
+	Pathname        string             `json:"pathname,omitempty"`
+	Hash            string             `json:"hash,omitempty"`
+	Title           string             `json:"title,omitempty"`
+	ActiveAngle     string             `json:"active_angle,omitempty"`
+	ActiveEpisode   string             `json:"active_episode,omitempty"`
+	VisibleHeadings []string           `json:"visible_headings,omitempty"`
+	VisibleAlerts   []string           `json:"visible_alerts,omitempty"`
+	SelectedPreset  string             `json:"selected_preset,omitempty"`
+	Viewport        *assistantViewport `json:"viewport,omitempty"`
+}
 
 type assistantHistoryTurn struct {
 	Role    string `json:"role"`
@@ -40,27 +64,42 @@ type assistantHistoryTurn struct {
 }
 
 type surfaceAssistantRunRequest struct {
-	Prompt  string                 `json:"prompt"`
-	Engine  string                 `json:"engine,omitempty"`
-	History []assistantHistoryTurn `json:"history,omitempty"`
+	Prompt           string                 `json:"prompt"`
+	Engine           string                 `json:"engine,omitempty"`
+	History          []assistantHistoryTurn `json:"history,omitempty"`
+	ViewContext      json.RawMessage        `json:"view_context,omitempty"`
+	ScreenshotPNGB64 string                 `json:"screenshot_png_b64,omitempty"`
 }
 
 type validatedAssistantRequest struct {
-	Prompt  string
-	Engine  string
-	History []assistantHistoryTurn
+	Prompt         string
+	Engine         string
+	History        []assistantHistoryTurn
+	ViewContextRaw []byte
+	ViewContext    *assistantViewContext
+	ScreenshotPNG  []byte
+}
+
+// AssistantUITarget describes a UI location to navigate to and spotlight for "Watch & Learn".
+type AssistantUITarget struct {
+	Route    string `json:"route,omitempty"`
+	Hash     string `json:"hash,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	Label    string `json:"label,omitempty"`
 }
 
 // AssistantAction describes one clickable, verified action card returned by the Assistant.
 type AssistantAction struct {
-	Kind        string `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash"
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	ScheduleID  string `json:"schedule_id,omitempty"`
-	Preset      string `json:"preset,omitempty"`
-	Task        string `json:"task,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Hash        string `json:"hash,omitempty"`
+	Kind        string             `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash"
+	Label       string             `json:"label"`
+	Description string             `json:"description,omitempty"`
+	HowTo       string             `json:"how_to,omitempty"`
+	UITarget    *AssistantUITarget `json:"ui_target,omitempty"`
+	ScheduleID  string             `json:"schedule_id,omitempty"`
+	Preset      string             `json:"preset,omitempty"`
+	Task        string             `json:"task,omitempty"`
+	URL         string             `json:"url,omitempty"`
+	Hash        string             `json:"hash,omitempty"`
 }
 
 // AssistantHealthSummary carries compact counts for the Surface Assistant health strip.
@@ -228,11 +267,107 @@ func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistan
 		history = append(history, assistantHistoryTurn{Role: role, Content: content})
 	}
 
+	var viewCtxRaw []byte
+	var viewCtx *assistantViewContext
+	trimmedVC := bytes.TrimSpace(req.ViewContext)
+	if len(trimmedVC) > 0 && !bytes.Equal(trimmedVC, []byte("null")) {
+		if len(trimmedVC) > maxAssistantViewContextBytes {
+			return validatedAssistantRequest{}, fmt.Errorf("view_context exceeds %d bytes", maxAssistantViewContextBytes)
+		}
+		if !utf8.Valid(trimmedVC) || bytes.IndexByte(trimmedVC, 0) >= 0 {
+			return validatedAssistantRequest{}, errors.New("view_context must be valid UTF-8 without NUL bytes")
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(trimmedVC, &obj); err != nil || obj == nil {
+			return validatedAssistantRequest{}, errors.New("view_context must be a JSON object")
+		}
+		var parsed assistantViewContext
+		if err := json.Unmarshal(trimmedVC, &parsed); err != nil {
+			return validatedAssistantRequest{}, fmt.Errorf("invalid view_context: %w", err)
+		}
+		prettyVC, err := json.MarshalIndent(obj, "", "  ")
+		if err != nil {
+			return validatedAssistantRequest{}, fmt.Errorf("marshal view_context: %w", err)
+		}
+		viewCtxRaw = append(prettyVC, '\n')
+		viewCtx = &parsed
+	}
+
+	var screenshotPNG []byte
+	rawShot := strings.TrimSpace(req.ScreenshotPNGB64)
+	if rawShot != "" {
+		const pngDataPrefix = "data:image/png;base64,"
+		if strings.HasPrefix(strings.ToLower(rawShot), pngDataPrefix) {
+			rawShot = rawShot[len(pngDataPrefix):]
+		}
+		if len(rawShot) > maxAssistantScreenshotB64Bytes {
+			return validatedAssistantRequest{}, fmt.Errorf("screenshot_png_b64 exceeds %d bytes", maxAssistantScreenshotB64Bytes)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(rawShot)
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(rawShot)
+			if err != nil {
+				return validatedAssistantRequest{}, errors.New("screenshot_png_b64 must be valid base64")
+			}
+		}
+		if len(decoded) < len(assistantPNGMagic) || !bytes.Equal(decoded[:len(assistantPNGMagic)], assistantPNGMagic) {
+			return validatedAssistantRequest{}, errors.New("screenshot_png_b64 must be a valid PNG image")
+		}
+		screenshotPNG = decoded
+	}
+
 	return validatedAssistantRequest{
-		Prompt:  prompt,
-		Engine:  engine,
-		History: history,
+		Prompt:         prompt,
+		Engine:         engine,
+		History:        history,
+		ViewContextRaw: viewCtxRaw,
+		ViewContext:    viewCtx,
+		ScreenshotPNG:  screenshotPNG,
 	}, nil
+}
+
+func formatAssistantViewContextSummary(vc *assistantViewContext) string {
+	if vc == nil {
+		return ""
+	}
+	var parts []string
+	route := strings.TrimSpace(vc.Pathname) + strings.TrimSpace(vc.Hash)
+	if route == "" {
+		route = strings.TrimSpace(vc.URL)
+	}
+	if route != "" {
+		parts = append(parts, "route="+route)
+	}
+	if a := strings.TrimSpace(vc.ActiveAngle); a != "" {
+		parts = append(parts, "angle="+a)
+	}
+	if t := strings.TrimSpace(vc.Title); t != "" {
+		parts = append(parts, "title="+assistantTruncateRunes(t, 80))
+	}
+	if ep := strings.TrimSpace(vc.ActiveEpisode); ep != "" {
+		parts = append(parts, "episode="+ep)
+	}
+	if pr := strings.TrimSpace(vc.SelectedPreset); pr != "" {
+		parts = append(parts, "selected_preset="+pr)
+	}
+	if vc.Viewport != nil && vc.Viewport.W > 0 && vc.Viewport.H > 0 {
+		parts = append(parts, fmt.Sprintf("viewport=%dx%d", vc.Viewport.W, vc.Viewport.H))
+	}
+	if len(vc.VisibleHeadings) > 0 {
+		h := vc.VisibleHeadings
+		if len(h) > 6 {
+			h = h[:6]
+		}
+		parts = append(parts, "headings=["+assistantTruncateRunes(strings.Join(h, " | "), 240)+"]")
+	}
+	if len(vc.VisibleAlerts) > 0 {
+		al := vc.VisibleAlerts
+		if len(al) > 4 {
+			al = al[:4]
+		}
+		parts = append(parts, "alerts=["+assistantTruncateRunes(strings.Join(al, " | "), 240)+"]")
+	}
+	return strings.Join(parts, "; ")
 }
 
 func assistantTruncateRunes(s string, maxRunes int) string {
@@ -521,7 +656,7 @@ func promptMatchesAny(lowerPrompt string, keywords ...string) bool {
 	return false
 }
 
-func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string, []AssistantAction, AssistantHealthSummary) {
+func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx *assistantViewContext) (string, []AssistantAction, AssistantHealthSummary) {
 	summary := summarizeAssistantHealth(snap)
 	lower := strings.ToLower(strings.TrimSpace(prompt))
 
@@ -547,7 +682,13 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 				Kind:        "schedule_resume",
 				Label:       "Resume " + s.ID,
 				Description: desc,
-				ScheduleID:  s.ID,
+				HowTo:       fmt.Sprintf("Top Bar → Repos → Scheduled Tasks → Resume %s", s.ID),
+				UITarget: &AssistantUITarget{
+					Route:    "/surface/repos",
+					Selector: "#schedules",
+					Label:    "Scheduled Tasks — Resume " + s.ID,
+				},
+				ScheduleID: s.ID,
 			})
 		}
 	}
@@ -565,7 +706,13 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 					Kind:        "schedule_run_now",
 					Label:       "Run " + s.ID + " now",
 					Description: "Trigger an immediate scheduled episode for " + s.Preset,
-					ScheduleID:  s.ID,
+					HowTo:       fmt.Sprintf("Top Bar → Repos → Scheduled Tasks → Run %s now", s.ID),
+					UITarget: &AssistantUITarget{
+						Route:    "/surface/repos",
+						Selector: "#schedules",
+						Label:    "Scheduled Tasks — Run " + s.ID + " now",
+					},
+					ScheduleID: s.ID,
 				})
 			}
 		}
@@ -577,7 +724,13 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 						Kind:        "schedule_run_now",
 						Label:       "Run " + s.ID + " now",
 						Description: "Trigger an immediate scheduled episode for " + s.Preset,
-						ScheduleID:  s.ID,
+						HowTo:       fmt.Sprintf("Top Bar → Repos → Scheduled Tasks → Run %s now", s.ID),
+						UITarget: &AssistantUITarget{
+							Route:    "/surface/repos",
+							Selector: "#schedules",
+							Label:    "Scheduled Tasks — Run " + s.ID + " now",
+						},
+						ScheduleID: s.ID,
 					})
 					added++
 				}
@@ -595,7 +748,13 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 			Kind:        "open_url",
 			Label:       "Renew stale " + al.Preset + " (Passkey)",
 			Description: desc,
-			URL:         "/surface/repos",
+			HowTo:       fmt.Sprintf("Top Bar → Repos → Filter %q → Revoke & Re-grant (Passkey)", al.Preset),
+			UITarget: &AssistantUITarget{
+				Route:    "/surface/repos?preset=" + url.QueryEscape(al.Preset),
+				Selector: fmt.Sprintf(`[data-preset=%q]`, al.Preset),
+				Label:    "Renew stale allowance for " + al.Preset,
+			},
+			URL: "/surface/repos",
 		})
 	}
 
@@ -609,7 +768,14 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 			Kind:        "open_url",
 			Label:       "Inspect refused repos",
 			Description: "Non-fresh repos: " + strings.Join(ids, ", "),
-			URL:         "/surface",
+			HowTo:       "Top Bar → Heads → Now status bar to inspect non-fresh repos",
+			UITarget: &AssistantUITarget{
+				Route:    "/surface",
+				Hash:     "#heads",
+				Selector: "#head-status-toggle",
+				Label:    "Inspect repo & head status",
+			},
+			URL: "/surface",
 		})
 	}
 
@@ -623,15 +789,31 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 				(repoLower != "" && strings.Contains(lower, repoLower))
 			if matched {
 				desc := fmt.Sprintf("Repo: %s · Agent: %s", orDash(p.Repo), orDash(p.Agent))
+				var howTo string
+				var uiTarget *AssistantUITarget
 				if p.AllowanceActive {
 					desc += " · Active standing allowance"
+					howTo = fmt.Sprintf("Top Bar → New episode → Select preset %q → Launch", p.Name)
+					uiTarget = &AssistantUITarget{
+						Route:    "/surface",
+						Selector: "#compose-btn",
+						Label:    "New episode composer (" + p.Name + ")",
+					}
 				} else {
 					desc += " · Passkey / standing allowance required"
+					howTo = fmt.Sprintf("Top Bar → Repos → Filter %q → Grant standing allowance", p.Name)
+					uiTarget = &AssistantUITarget{
+						Route:    "/surface/repos?preset=" + url.QueryEscape(p.Name),
+						Selector: fmt.Sprintf(`[data-preset=%q]`, p.Name),
+						Label:    "Grant standing allowance for " + p.Name,
+					}
 				}
 				addAction(AssistantAction{
 					Kind:        "episode_launch",
 					Label:       "Launch " + p.Name + " episode",
 					Description: desc,
+					HowTo:       howTo,
+					UITarget:    uiTarget,
 					Preset:      p.Name,
 					Task:        strings.TrimSpace(prompt),
 				})
@@ -645,7 +827,14 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 			Kind:        "open_hash",
 			Label:       "Open Docparse Workbench",
 			Description: "Parse or convert documents offline into Markdown, JSON, or DOCX",
-			Hash:        "#docparse",
+			HowTo:       "Top Bar → Apps → Docparse Workbench",
+			UITarget: &AssistantUITarget{
+				Route:    "/surface",
+				Hash:     "#apps",
+				Selector: "#docparse-workbench",
+				Label:    "Docparse Workbench",
+			},
+			Hash: "#docparse",
 		})
 	}
 	if promptMatchesAny(lower, "session", "token", "analytics", "agentq", "duckdb", "transcript", "grep") {
@@ -653,13 +842,58 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot) (string,
 			Kind:        "open_hash",
 			Label:       "Open Agent Session Search",
 			Description: "Query local redacted session analytics and transcripts",
-			Hash:        "#agentq",
+			HowTo:       "Top Bar → Apps → Agent Session Search (AgentQ)",
+			UITarget: &AssistantUITarget{
+				Route:    "/surface",
+				Hash:     "#apps",
+				Selector: "#agentq-workbench",
+				Label:    "Agent Session Search",
+			},
+			Hash: "#agentq",
 		})
 	}
 
 	// Build concise, factual Markdown answer strictly from live snapshot.
 	var md strings.Builder
 	md.WriteString("### AILANG World Live Status\n\n")
+
+	if viewCtx != nil {
+		if vcSummary := formatAssistantViewContextSummary(viewCtx); vcSummary != "" {
+			if promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen") {
+				md.WriteString("#### Current View\n")
+				route := strings.TrimSpace(viewCtx.Pathname) + strings.TrimSpace(viewCtx.Hash)
+				if route == "" {
+					route = orDash(viewCtx.URL)
+				}
+				md.WriteString(fmt.Sprintf("- **Route:** `%s`", route))
+				if a := strings.TrimSpace(viewCtx.ActiveAngle); a != "" {
+					md.WriteString(fmt.Sprintf(" · **Angle:** `%s`", a))
+				}
+				if t := strings.TrimSpace(viewCtx.Title); t != "" {
+					md.WriteString(fmt.Sprintf(" · **Title:** %s", assistantTruncateRunes(t, 80)))
+				}
+				md.WriteString("\n")
+				if ep := strings.TrimSpace(viewCtx.ActiveEpisode); ep != "" {
+					md.WriteString(fmt.Sprintf("- **Active episode in view:** `%s`\n", ep))
+				}
+				if pr := strings.TrimSpace(viewCtx.SelectedPreset); pr != "" {
+					md.WriteString(fmt.Sprintf("- **Selected preset:** `%s`\n", pr))
+				}
+				if len(viewCtx.VisibleHeadings) > 0 {
+					md.WriteString(fmt.Sprintf("- **Visible sections:** %s\n", strings.Join(viewCtx.VisibleHeadings, ", ")))
+				}
+				if len(viewCtx.VisibleAlerts) > 0 {
+					md.WriteString(fmt.Sprintf("- **Visible alerts:** %s\n", strings.Join(viewCtx.VisibleAlerts, "; ")))
+				}
+				if viewCtx.Viewport != nil && viewCtx.Viewport.W > 0 && viewCtx.Viewport.H > 0 {
+					md.WriteString(fmt.Sprintf("- **Viewport:** %dx%d\n", viewCtx.Viewport.W, viewCtx.Viewport.H))
+				}
+				md.WriteString("\n")
+			} else {
+				md.WriteString(fmt.Sprintf("- **Current view:** %s\n", vcSummary))
+			}
+		}
+	}
 
 	// Executive health line
 	if summary.PausedSchedules == 0 && summary.StaleAllowances == 0 && summary.RefusedRepos == 0 && summary.RecentErrors == 0 {
@@ -801,13 +1035,14 @@ func orDash(s string) string {
 	return s
 }
 
-func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction) string {
+func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, hasScreenshot bool) string {
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
-	b.WriteString("You are the AILANG World OS Assistant embedded in /surface#assistant.\n")
-	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON below.\n")
+	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
+	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON and any attached view context below.\n")
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
-	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n\n")
+	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
+	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n\n")
 	b.WriteString("Operator Primer (AILANG World):\n")
 	b.WriteString("- Authority model: Standing allowances are bound to preset SHA-256 + exec profile digest. Stale allowances are renewed via a WebAuthn Passkey ceremony on /surface/repos. Binary `ailang-worldd service upgrade --pause` stays terminal-attended.\n")
 	b.WriteString("- Schedules: Support `auto_merge_on_green_ci`, direct-merge fallback on green CI, circuit breaker pause on repeated failures, and safe `resume` / `run-now` actions via POST /surface/schedules.\n")
@@ -818,12 +1053,25 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	b.Write(snapJSON)
 	b.WriteString("\n")
 
+	if vcSummary := formatAssistantViewContextSummary(req.ViewContext); vcSummary != "" {
+		b.WriteString("\nCurrent Operator View Context:\n")
+		b.WriteString(vcSummary)
+		b.WriteString("\n")
+	}
+	if hasScreenshot {
+		b.WriteString("\nAttached Viewport Screenshot: A PNG screenshot of the operator's current screen is attached. Inspect it directly for layout, alert, or visual questions.\n")
+	}
+
 	if len(actions) > 0 {
 		actionLabels := make([]string, 0, len(actions))
 		for _, a := range actions {
-			actionLabels = append(actionLabels, a.Label)
+			item := a.Label
+			if a.HowTo != "" {
+				item += " (how_to: " + a.HowTo + ")"
+			}
+			actionLabels = append(actionLabels, item)
 		}
-		b.WriteString("\nAction Cards that will be shown below your reply: " + strings.Join(actionLabels, "; ") + "\n")
+		b.WriteString("\nAction Cards that will be shown below your reply (each includes Watch & Learn `how_to` + `ui_target` spotlight): " + strings.Join(actionLabels, "; ") + "\n")
 	}
 
 	if len(req.History) > 0 {
@@ -864,24 +1112,32 @@ func resolveAssistantBinary(name, pathEnv string, fallbackDirs []string) (string
 	return "", fmt.Errorf("%s binary not found on PATH or standard install directories", name)
 }
 
-func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt string) (string, error) {
+func buildAssistantLLMArgs(engine, fullPrompt, screenshotPath string) (binName string, args []string, err error) {
+	switch engine {
+	case "codex":
+		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"}
+		if strings.TrimSpace(screenshotPath) != "" {
+			args = append(args, "-i", screenshotPath)
+		}
+		args = append(args, fullPrompt)
+		return "codex", args, nil
+	case "claude":
+		return "claude", []string{"-p", "--no-session-persistence", "--tools", "", fullPrompt}, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported assistant LLM engine %q", engine)
+	}
+}
+
+func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, screenshotPath string) (string, error) {
 	if d.assistantRunner != nil {
 		return d.assistantRunner(ctx, engine, fullPrompt)
 	}
 	fallback := assistantFallbackDirs()
 	env := enrichedGHEnv(os.Environ(), fallback)
 
-	var binName string
-	var args []string
-	switch engine {
-	case "codex":
-		binName = "codex"
-		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", fullPrompt}
-	case "claude":
-		binName = "claude"
-		args = []string{"-p", "--no-session-persistence", "--tools", "", fullPrompt}
-	default:
-		return "", fmt.Errorf("unsupported assistant LLM engine %q", engine)
+	binName, args, err := buildAssistantLLMArgs(engine, fullPrompt, screenshotPath)
+	if err != nil {
+		return "", err
 	}
 
 	bin, err := resolveAssistantBinary(binName, os.Getenv("PATH"), fallback)
@@ -906,11 +1162,11 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt stri
 	return reply, nil
 }
 
-func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, deterministicMD string) (replyMD, engineUsed, fallbackNote string) {
+func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
 	if req.Engine == "instant" {
 		return deterministicMD, "instant", ""
 	}
-	fullPrompt := buildAssistantLLMPrompt(req, snap, actions)
+	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, screenshotPath != "")
 
 	engines := []string{req.Engine}
 	if req.Engine == "auto" {
@@ -920,7 +1176,7 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 	var errs []string
 	for _, eng := range engines {
 		llmCtx, cancel := context.WithTimeout(ctx, assistantLLMTimeout)
-		out, err := d.invokeAssistantLLM(llmCtx, eng, fullPrompt)
+		out, err := d.invokeAssistantLLM(llmCtx, eng, fullPrompt, screenshotPath)
 		cancel()
 		if err == nil && strings.TrimSpace(out) != "" {
 			return strings.TrimSpace(out), eng, ""
@@ -933,6 +1189,20 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 	}
 
 	return deterministicMD, "instant", "Fell back to instant live-state synthesis (" + strings.Join(errs, "; ") + ")"
+}
+
+func writeAssistantInputFile(inputsDir, name, mimeType string, data []byte) (AppRunArtifact, string, error) {
+	dst := filepath.Join(inputsDir, name)
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		return AppRunArtifact{}, "", err
+	}
+	sum := sha256.Sum256(data)
+	return AppRunArtifact{
+		Name:     "inputs/" + name,
+		Bytes:    int64(len(data)),
+		SHA256:   hex.EncodeToString(sum[:]),
+		MimeType: mimeType,
+	}, dst, nil
 }
 
 func writeAssistantArtifact(outputsDir, runID, name string, data []byte) (AppRunArtifact, error) {
@@ -991,7 +1261,7 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "request body exceeds 64 KiB limit")
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "request body exceeds 3 MiB limit")
 			return
 		}
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "failed to read request body")
@@ -1026,17 +1296,62 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	runID := fmt.Sprintf("run-%d-%s", nowUnix, hex.EncodeToString(randBuf[:]))
 	createdAt := time.Unix(nowUnix, 0).UTC().Format(time.RFC3339)
 
-	snap := d.collectAssistantSnapshot(r.Context())
-	deterministicMD, actions, summary := synthesizeAssistantResponse(validated.Prompt, snap)
-	replyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, deterministicMD)
-	durationMS := time.Since(started).Milliseconds()
-
 	runDir := filepath.Join(runsRoot, "assistant", runID)
+	inputsDir := filepath.Join(runDir, "inputs")
 	outputsDir := filepath.Join(runDir, "outputs")
+	if err := os.MkdirAll(inputsDir, 0o700); err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
 	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
 		d.approvalInternal(w, r, err)
 		return
 	}
+
+	inputName := assistantTruncateRunes(strings.ReplaceAll(validated.Prompt, "\n", " "), 72)
+	reqSum := sha256.Sum256(bodyBytes)
+	runInputs := []AppRunArtifact{{
+		Name:     inputName,
+		Bytes:    int64(len(bodyBytes)),
+		SHA256:   hex.EncodeToString(reqSum[:]),
+		MimeType: "application/json; charset=utf-8",
+	}}
+
+	promptBytes := []byte(validated.Prompt)
+	if len(promptBytes) == 0 || promptBytes[len(promptBytes)-1] != '\n' {
+		promptBytes = append(promptBytes, '\n')
+	}
+	promptArt, _, err := writeAssistantInputFile(inputsDir, "prompt.txt", "text/plain; charset=utf-8", promptBytes)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	runInputs = append(runInputs, promptArt)
+
+	if len(validated.ViewContextRaw) > 0 {
+		vcArt, _, err := writeAssistantInputFile(inputsDir, "view_context.json", "application/json; charset=utf-8", validated.ViewContextRaw)
+		if err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		runInputs = append(runInputs, vcArt)
+	}
+
+	var screenshotPath string
+	if len(validated.ScreenshotPNG) > 0 {
+		shotArt, shotPath, err := writeAssistantInputFile(inputsDir, "screenshot.png", "image/png", validated.ScreenshotPNG)
+		if err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		screenshotPath = shotPath
+		runInputs = append(runInputs, shotArt)
+	}
+
+	snap := d.collectAssistantSnapshot(r.Context())
+	deterministicMD, actions, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext)
+	replyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, deterministicMD, screenshotPath)
+	durationMS := time.Since(started).Milliseconds()
 
 	replyBytes := []byte(replyMD)
 	if len(replyBytes) == 0 || replyBytes[len(replyBytes)-1] != '\n' {
@@ -1060,22 +1375,15 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	inputName := assistantTruncateRunes(strings.ReplaceAll(validated.Prompt, "\n", " "), 72)
-	reqSum := sha256.Sum256(bodyBytes)
 	rec := AppRunRecord{
-		Schema:     AppRunSchema,
-		ID:         runID,
-		App:        "assistant",
-		Action:     engineUsed,
-		Status:     "ok",
-		CreatedAt:  createdAt,
-		DurationMS: durationMS,
-		Inputs: []AppRunArtifact{{
-			Name:     inputName,
-			Bytes:    int64(len(bodyBytes)),
-			SHA256:   hex.EncodeToString(reqSum[:]),
-			MimeType: "application/json; charset=utf-8",
-		}},
+		Schema:          AppRunSchema,
+		ID:              runID,
+		App:             "assistant",
+		Action:          engineUsed,
+		Status:          "ok",
+		CreatedAt:       createdAt,
+		DurationMS:      durationMS,
+		Inputs:          runInputs,
 		Outputs:         []AppRunArtifact{replyArt, snapArt},
 		PreviewMarkdown: boundedUTF8Preview(replyBytes, maxAppRunPreviewBytes),
 		PreviewJSON:     boundedUTF8Preview(snapBytes, maxAppRunPreviewBytes),

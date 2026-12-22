@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -452,5 +454,180 @@ func TestSurfaceAssistantExtendsWriteDeadlineAndUses60sLLMTimeout(t *testing.T) 
 	}
 	if remaining := rec.deadline.Sub(before); remaining < 90*time.Second || remaining > 100*time.Second {
 		t.Fatalf("extended write deadline offset = %v, want ~95s", remaining)
+	}
+}
+
+func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	h := d.Handler()
+
+	// Minimal valid 1x1 PNG bytes (magic header + IHDR stub is enough for header check, use real 1x1 PNG).
+	pngBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+		0xde, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+		0x44, 0xae, 0x42, 0x60, 0x82,
+	}
+	pngB64 := base64.StdEncoding.EncodeToString(pngBytes)
+
+	// 1. Instant mode with view_context + screenshot_png_b64 (with data URI prefix)
+	reqPayload := map[string]any{
+		"prompt": "What am I looking at on this page?",
+		"engine": "instant",
+		"view_context": map[string]any{
+			"url":              "http://localhost:7644/surface/repos?preset=world-ui-polish",
+			"pathname":         "/surface/repos",
+			"hash":             "",
+			"title":            "AILANG World — Repos, Presets & Exec Profiles",
+			"active_angle":     "repos",
+			"selected_preset":  "world-ui-polish",
+			"visible_headings": []string{"Launch Presets & Standing Allowances", "Scheduled Tasks"},
+			"visible_alerts":   []string{"STALE allowance"},
+			"viewport":         map[string]int{"w": 1440, "h": 900},
+		},
+		"screenshot_png_b64": "data:image/png;base64," + pngB64,
+	}
+	reqBytes, err := json.Marshal(reqPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, string(reqBytes)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	for _, want := range []string{"Current View", "/surface/repos", "world-ui-polish", "1440x900", "STALE allowance"} {
+		if !strings.Contains(resp.ReplyMarkdown, want) {
+			t.Fatalf("instant reply missing view_context detail %q:\n%s", want, resp.ReplyMarkdown)
+		}
+	}
+
+	// Verify inputs/prompt.txt, inputs/view_context.json, inputs/screenshot.png persisted in runDir.
+	runDir := filepath.Join(d.appRunsRoot(), "assistant", resp.Run.ID)
+	gotPrompt, err := os.ReadFile(filepath.Join(runDir, "inputs", "prompt.txt"))
+	if err != nil {
+		t.Fatalf("read inputs/prompt.txt: %v", err)
+	}
+	if strings.TrimSpace(string(gotPrompt)) != "What am I looking at on this page?" {
+		t.Fatalf("inputs/prompt.txt = %q", string(gotPrompt))
+	}
+	gotVC, err := os.ReadFile(filepath.Join(runDir, "inputs", "view_context.json"))
+	if err != nil {
+		t.Fatalf("read inputs/view_context.json: %v", err)
+	}
+	if !strings.Contains(string(gotVC), `"world-ui-polish"`) {
+		t.Fatalf("inputs/view_context.json missing preset: %s", string(gotVC))
+	}
+	gotPNG, err := os.ReadFile(filepath.Join(runDir, "inputs", "screenshot.png"))
+	if err != nil {
+		t.Fatalf("read inputs/screenshot.png: %v", err)
+	}
+	if !bytes.Equal(gotPNG, pngBytes) {
+		t.Fatalf("inputs/screenshot.png bytes mismatch: got %d bytes, want %d", len(gotPNG), len(pngBytes))
+	}
+
+	// 2. LLM prompt includes view_context + screenshot notice; codex args include -i <screenshotPath>.
+	var capturedPrompt string
+	d.assistantRunner = func(_ context.Context, _ string, prompt string) (string, error) {
+		capturedPrompt = prompt
+		return "You are viewing `/surface/repos` filtered to `world-ui-polish`.", nil
+	}
+	reqPayload["engine"] = "codex"
+	reqBytes2, _ := json.Marshal(reqPayload)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, newSameOriginAssistantRequest(t, string(reqBytes2)))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("codex status = %d, want 200: %s", rec2.Code, rec2.Body.String())
+	}
+	for _, want := range []string{"Current Operator View Context:", "selected_preset=world-ui-polish", "Attached Viewport Screenshot:"} {
+		if !strings.Contains(capturedPrompt, want) {
+			t.Fatalf("LLM prompt missing %q", want)
+		}
+	}
+
+	// Verify buildAssistantLLMArgs passes -i <path> for codex when screenshotPath is set, and omits for claude.
+	bin, codexArgs, err := buildAssistantLLMArgs("codex", "hello", "/tmp/shot.png")
+	if err != nil || bin != "codex" {
+		t.Fatalf("buildAssistantLLMArgs(codex) = %q, %v", bin, err)
+	}
+	foundImageFlag := false
+	for i := 0; i+1 < len(codexArgs); i++ {
+		if codexArgs[i] == "-i" && codexArgs[i+1] == "/tmp/shot.png" {
+			foundImageFlag = true
+			break
+		}
+	}
+	if !foundImageFlag {
+		t.Fatalf("codex args missing -i /tmp/shot.png: %v", codexArgs)
+	}
+	_, claudeArgs, err := buildAssistantLLMArgs("claude", "hello", "/tmp/shot.png")
+	if err != nil {
+		t.Fatalf("buildAssistantLLMArgs(claude) err = %v", err)
+	}
+	for _, a := range claudeArgs {
+		if a == "-i" {
+			t.Fatalf("claude args should not include -i: %v", claudeArgs)
+		}
+	}
+
+	// 3. Validation refusals for bad view_context / screenshot_png_b64
+	t.Run("view_context_non_object_rejected", func(t *testing.T) {
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, newSameOriginAssistantRequest(t, `{"prompt":"hi","engine":"instant","view_context":["not-an-object"]}`))
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", r.Code, r.Body.String())
+		}
+	})
+	t.Run("view_context_too_large_rejected", func(t *testing.T) {
+		big := strings.Repeat("a", maxAssistantViewContextBytes+64)
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, newSameOriginAssistantRequest(t, `{"prompt":"hi","engine":"instant","view_context":{"blob":"`+big+`"}}`))
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", r.Code, r.Body.String())
+		}
+	})
+	t.Run("screenshot_invalid_png_header_rejected", func(t *testing.T) {
+		notPNG := base64.StdEncoding.EncodeToString([]byte("not a png file at all"))
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, newSameOriginAssistantRequest(t, `{"prompt":"hi","engine":"instant","screenshot_png_b64":"`+notPNG+`"}`))
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", r.Code, r.Body.String())
+		}
+	})
+}
+
+func TestSurfaceAssistantWatchAndLearnActionCards(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	h := d.Handler()
+
+	body := `{"prompt":"Status? Launch world-docs-sync episode, run docs-nightly, parse a pdf, search agentq","engine":"instant"}`
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if len(resp.Actions) < 6 {
+		t.Fatalf("expected at least 6 deterministic action cards, got %d", len(resp.Actions))
+	}
+	for _, a := range resp.Actions {
+		if strings.TrimSpace(a.HowTo) == "" {
+			t.Fatalf("action %q (%s) missing how_to", a.Label, a.Kind)
+		}
+		if a.UITarget == nil || strings.TrimSpace(a.UITarget.Selector) == "" || strings.TrimSpace(a.UITarget.Route) == "" {
+			t.Fatalf("action %q (%s) missing ui_target route/selector: %+v", a.Label, a.Kind, a.UITarget)
+		}
 	}
 }
