@@ -153,3 +153,37 @@ func TestScheduleCLIAddListPauseResumeRemove(t *testing.T) {
 		t.Fatalf("expected only daily-digest remaining, got %+v", items)
 	}
 }
+
+func TestScheduleCLIBlocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	const block = `"blocked":{"kind":"quota","detail":"daily","since_unix":100}`
+	const line = "  blocked since 1970-01-01T00:01:40Z: quota daily\n"
+	for _, field := range []string{block + ",", ""} {
+		if err := os.WriteFile(path, []byte(`{"schema":"world/schedules-store/v1","schedules":{"s":{`+field+`"spec":{"id":"s"}}}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		if rc := runSchedule([]string{"list", "--schedules-file", path, "--json"}, &out, &errOut, testScheduleEnv(100)); rc != exitOK {
+			t.Fatalf("list json rc=%d: %s", rc, errOut.String())
+		}
+		var items []map[string]json.RawMessage
+		if err := json.Unmarshal(out.Bytes(), &items); err != nil || len(items) != 1 {
+			t.Fatalf("list json: %s (%v)", out.String(), err)
+		}
+		var compact bytes.Buffer
+		if field != "" {
+			if err := json.Compact(&compact, items[0]["blocked"]); err != nil || compact.String() != strings.TrimPrefix(block, `"blocked":`) {
+				t.Fatalf("blocked JSON: %s (%v)", out.String(), err)
+			}
+		} else if _, ok := items[0]["blocked"]; ok {
+			t.Fatal("zero blocked key emitted")
+		}
+		out.Reset()
+		if rc := runSchedule([]string{"list", "--schedules-file", path}, &out, &errOut, testScheduleEnv(100)); rc != exitOK || strings.Contains(out.String(), line) != (field != "") || (field == "" && strings.Contains(out.String(), "blocked since")) {
+			t.Fatalf("list text rc=%d: %s", rc, out.String())
+		}
+	}
+	if !strings.Contains(scheduleHelp, "blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance)") {
+		t.Fatal("missing blocked help")
+	}
+}

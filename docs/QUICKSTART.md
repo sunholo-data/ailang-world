@@ -2810,3 +2810,13 @@ curl -fsS "$WORLD_ADDR/mcp/" -H "Authorization: Bearer $(cat "$WORKER_SESSION")"
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ailang-delete","arguments":{"path":"packages/san/src/example.ail"}}}'
 ```
+
+## Standing schedules
+
+```sh
+dir=$(mktemp -d "$TMPDIR/schedule.XXXXXXXX")
+ailang-worldd schedule add --file apps/world-assistant/heartbeat.schedule.json --presets-dir "$dir" --schedules-file "$dir/schedules.json"
+ailang-worldd schedule list --schedules-file "$dir/schedules.json"
+ailang-worldd schedule list --schedules-file "$dir/schedules.json" --json
+```
+An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit or allowance. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.

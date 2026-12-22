@@ -193,6 +193,7 @@ LEG1_MODULES=(
   design_docs/sketches/onboarding.ail
   design_docs/sketches/operatoraction.ail
   design_docs/sketches/policylaw.ail
+  design_docs/sketches/scheduleblock.ail
   design_docs/sketches/storejournal.ail
   design_docs/sketches/transitions.ail
   design_docs/sketches/worlddapi.ail
@@ -413,6 +414,7 @@ REQUIRED_VERIFIED = {
     # (journal.go), bound by cmd/ailang-worldd/policylaw_drift_test.go and
     # host/store/policylaw_drift_test.go. graderName, sessionGrantsText, outcomeRule and
     # effectInvocationShape carry no contract (string and list builders) and are gated by Leg 2h.
+    "design_docs/sketches/scheduleblock.ail": {"scheduleOverdue", "blockChanged"},
     "design_docs/sketches/policylaw.ail": {
         "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
         "finishCheckRefusal", "launchModeOf", "launchWallSeconds", "outcomeClass",
@@ -845,6 +847,34 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} onboarding sketch named tests pass")
+PY
+
+# ── Leg 2k — the schedule block sketch's named inline tests ─
+echo "── Leg 2k: scheduleblock sketch named inline tests"
+( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/scheduleblock.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sketches/scheduleblock.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"scheduleOverdue": 5, "blockChanged": 5}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ scheduleblock sketch test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ scheduleblock sketch test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} scheduleblock sketch named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

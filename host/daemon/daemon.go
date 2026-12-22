@@ -461,6 +461,7 @@ type Daemon struct {
 	episodeLauncher         func(episodeLaunchExec) error
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
+	schedulerLogReasons     map[string]string
 	schedulerMu             sync.Mutex
 	schedulerCancel         context.CancelFunc
 	schedulerDone           chan struct{}
@@ -1333,9 +1334,9 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/ui-feedback", d.approvalRoute(d.handleSurfaceUIFeedbackPost))
 	mux.HandleFunc("GET /surface/ui-telemetry.json", d.approvalRoute(d.handleSurfaceUITelemetry))
 	mux.HandleFunc("POST /surface/ui-telemetry", d.approvalRoute(d.handleSurfaceUITelemetryPost))
-	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))            // row 274 M1: read-only app catalog
-	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory))  // W3-3: unified component & app directory
-	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))     // staged local input upload for World Apps
+	mux.HandleFunc("GET /surface/apps.json", d.approvalRoute(d.handleSurfaceApps))           // row 274 M1: read-only app catalog
+	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory)) // W3-3: unified component & app directory
+	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))    // staged local input upload for World Apps
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
 	mux.HandleFunc("POST /surface/apps/agentq/run", d.approvalRoute(d.handleSurfaceAgentQRun))
 	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
