@@ -40,6 +40,7 @@ var (
 
 // ScheduleRecord combines a validated ScheduleSpec with its runtime state.
 type ScheduleRecord struct {
+	Blocked               BlockState                   `json:"blocked,omitzero"`
 	Spec                  approval.ScheduleSpec        `json:"spec"`
 	Paused                bool                         `json:"paused,omitempty"`
 	PauseReason           string                       `json:"pause_reason,omitempty"`
@@ -154,20 +155,54 @@ func (s *Store) loadLocked() error {
 
 // reloadIfChangedLocked hot-reloads schedules.json whenever an external writer
 // (e.g. `ailang-worldd schedule add`) creates, updates, or removes the file.
-func (s *Store) reloadIfChangedLocked() {
+func (s *Store) reloadIfChangedLocked() error {
 	if s.path == "" {
-		return
+		return nil
 	}
 	info, err := os.Stat(s.path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && s.fileLoaded {
-			_ = s.loadLocked()
+		if errors.Is(err, os.ErrNotExist) {
+			if s.fileLoaded {
+				return s.loadLocked()
+			}
+			return nil
 		}
-		return
+		return err
 	}
 	if !s.fileLoaded || !info.ModTime().Equal(s.fileModTime) || info.Size() != s.fileSize {
-		_ = s.loadLocked()
+		return s.loadLocked()
 	}
+	return nil
+}
+
+// SetBlocked persists a change in the schedule's block reason.
+func (s *Store) SetBlocked(id, kind, detail string, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return false, err
+	}
+	old, ok := s.data.Schedules[id]
+	if !ok {
+		return false, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if kind == "" {
+		detail = ""
+	}
+	if !BlockChanged(old.Blocked.Kind, old.Blocked.Detail, kind, detail) {
+		return false, nil
+	}
+	rec := old
+	rec.Blocked = BlockState{}
+	if kind != "" {
+		rec.Blocked = BlockState{Kind: kind, Detail: detail, SinceUnix: now.Unix()}
+	}
+	s.data.Schedules[id] = rec
+	if err := s.saveLocked(); err != nil {
+		s.data.Schedules[id] = old
+		return false, err
+	}
+	return true, nil
 }
 
 // Path returns the backing file path of the store.
@@ -238,6 +273,7 @@ func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecor
 			CreatedAtUnix: nowUnix,
 		}
 	}
+	rec.Blocked = BlockState{}
 	rec.Spec = spec
 	rec.UpdatedAtUnix = nowUnix
 	rec.NextRunAtUnix = computeNextRun(spec, rec.LastRunAtUnix, nowUTC)
@@ -274,6 +310,7 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 	if !ok {
 		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
+	rec.Blocked = BlockState{}
 	rec.Paused = paused
 	if paused {
 		rec.PauseReason = reason
@@ -307,6 +344,9 @@ func (s *Store) SetAwaitingReview(id, episodeID string, now time.Time) (Schedule
 	rec, ok := s.data.Schedules[id]
 	if !ok {
 		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if rec.AwaitingReviewEpisode != episodeID {
+		rec.Blocked = BlockState{}
 	}
 	rec.AwaitingReviewEpisode = episodeID
 	rec.UpdatedAtUnix = nowUnix
@@ -413,6 +453,7 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 	presetDrifted := rec.Spec.PresetSHA256 != "" && currentPresetSHA != "" && rec.Spec.PresetSHA256 != currentPresetSHA
 	if okBreaker, reason := approval.EvaluateCircuitBreaker(rec.Spec.CircuitBreaker, rec.Breaker, presetDrifted, nowUnix); !okBreaker {
 		if presetDrifted && rec.Spec.CircuitBreaker.PauseOnDrift {
+			rec.Blocked = BlockState{}
 			rec.Paused = true
 			rec.PauseReason = reason
 			rec.Breaker.Paused = true
@@ -457,6 +498,7 @@ func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
 	}
+	rec.Blocked = BlockState{}
 	rec.ActiveEpisode = episodeID
 	rec.AwaitingReviewEpisode = ""
 	rec.LastRunAtUnix = nowUnix
@@ -496,6 +538,7 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 	if rec.ActiveEpisode == episodeID || episodeID == "" {
 		rec.ActiveEpisode = ""
 	}
+	rec.Blocked = BlockState{}
 	rec.LastOutcome = outcome
 	rec.Breaker = approval.RecordOutcome(rec.Spec.CircuitBreaker, rec.Breaker, succeeded, reason, nowUnix)
 	if rec.Breaker.Paused {

@@ -408,3 +408,45 @@ func TestStoreRecordDelivery(t *testing.T) {
 		t.Fatalf("reloaded delivery fields mismatch: %+v", got)
 	}
 }
+
+func requireStoreOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreOpensFileWithoutBlockedField(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	requireStoreOK(t, os.WriteFile(path, []byte(`{"schema":"world/schedules-store/v1","schedules":{"s":{"spec":{"id":"s"},"last_outcome":"ok","unknown":true}},"runs":[{"schedule_id":"s","outcome":"ok"}]}`), 0600))
+	st, err := Open(path)
+	requireStoreOK(t, err)
+	requireStoreOK(t, st.saveLocked())
+	raw, err := os.ReadFile(path)
+	requireStoreOK(t, err)
+	if strings.Contains(string(raw), `"blocked"`) {
+		t.Fatal("zero blocked field emitted")
+	}
+	_, err = st.SetBlocked("s", "quota", "daily", time.Unix(10, 0))
+	requireStoreOK(t, err)
+	raw, err = os.ReadFile(path)
+	requireStoreOK(t, err)
+	var legacy struct {
+		Schema    string
+		Schedules map[string]struct {
+			Spec        approval.ScheduleSpec `json:"spec"`
+			LastOutcome string                `json:"last_outcome"`
+		}
+		Runs []RunRecord
+	}
+	requireStoreOK(t, json.Unmarshal(raw, &legacy))
+	raw, err = json.Marshal(legacy)
+	requireStoreOK(t, err)
+	requireStoreOK(t, os.WriteFile(path, raw, 0600))
+	st, err = Open(path)
+	requireStoreOK(t, err)
+	rec, ok := st.Get("s")
+	if !ok || rec.Spec.ID != "s" || rec.LastOutcome != "ok" || rec.Blocked != (BlockState{}) || len(st.Runs("s")) != 1 || st.Runs("s")[0].Outcome != "ok" {
+		t.Fatalf("legacy round trip: %+v", rec)
+	}
+}
