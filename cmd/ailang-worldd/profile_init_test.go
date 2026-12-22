@@ -527,7 +527,7 @@ func TestProfileInitQuickstartLineMatchesTheCLI(t *testing.T) {
 func TestProfileInitHelp(t *testing.T) {
 	for _, argv := range [][]string{{"profile", "init", "--help"}, {"help", "profile", "init"}, {"profile", "--help"}} {
 		var out, errw bytes.Buffer
-		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.") {
+		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.") || !strings.Contains(out.String(), "Python uses a covered non-editable venv. Local ruff-file needs executable ruff.") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", argv, code, out.String(), errw.String())
 		}
 	}
@@ -685,5 +685,190 @@ func TestProfileInitNodeLink(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, _, err := proposeProfile(context.Background(), repo, "node-fixture"); err == nil || !strings.Contains(err.Error(), "no node on PATH") {
 		t.Errorf("missing node: %v", err)
+	}
+}
+
+type safeInitFix struct {
+	home, root, alias, real string
+}
+
+func safeInitFixture(t *testing.T) safeInitFix {
+	t.Helper()
+	home := realpathOrSelf(t.TempDir())
+	root := filepath.Join(home, "O'Brien lab")
+	t.Setenv("HOME", home)
+	alias := filepath.Join(home, "uv", "cpython-3.12")
+	real := alias + ".13"
+	writeExe(t, filepath.Join(real, "bin", "python"), "echo Python 3.12.13\n")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "pyproject.toml"), "[project]\nname = 'fixture'\n")
+	writeFile(t, filepath.Join(root, "package.json"), `{"devDependencies":{"vitest":"^3","jest":"^29"}}`)
+	writeExe(t, filepath.Join(root, ".venv", "bin", "ruff"), "exit 0\n")
+	if err := os.Symlink(filepath.Join(alias, "bin", "python"), filepath.Join(root, ".venv", "bin", "python")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "node_modules", "fixture"), "")
+	bin := filepath.Join(home, "node-install", "bin")
+	writeExe(t, filepath.Join(bin, "node"), "echo v22.0.0\n")
+	t.Setenv("PATH", bin)
+	return safeInitFix{home, root, alias, real}
+}
+
+func safeInitProposal(t *testing.T, fx safeInitFix) (*broker.ExecProfile, string) {
+	t.Helper()
+	dir := t.TempDir()
+	code, out, errs := runProfileInitCLI("--repo", fx.root, "--project", "safe-fixture", "--profiles-dir", dir)
+	if code != exitOK {
+		t.Fatalf("init exit %d: %s", code, errs)
+	}
+	_, p := readParsed(t, filepath.Join(dir, "safe-fixture.proposed.json"))
+	return p, out
+}
+
+func TestProfileInitWorktreeSafe(t *testing.T) {
+	fx := safeInitFixture(t)
+	p, out := safeInitProposal(t, fx)
+	prefix := "'" + fx.home + `/O'\''Brien lab/`
+	for name, want := range map[string][]string{
+		"pytest-file": {"sh", "-c", "exec " + prefix + `.venv/bin/python' -m pytest -q -p no:cacheprovider "$@"`, "pytest"},
+		"ruff-file":   {"sh", "-c", "exec " + prefix + `.venv/bin/ruff' check "$@"`, "ruff"},
+		"vitest-file": {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run "$@"`, "vitest"},
+		"jest-file":   {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/jest/bin/jest.js "$@"`, "jest"},
+	} {
+		if got := p.Commands[name].Argv; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s argv %q, want %q", name, got, want)
+		}
+	}
+	wantRoots := []string{filepath.Join(fx.root, ".venv"), filepath.Join(fx.root, "node_modules"), filepath.Join(fx.home, "node-install"), fx.alias, fx.real}
+	if !reflect.DeepEqual(p.ReadRoots, wantRoots) {
+		t.Errorf("roots %v, want %v", p.ReadRoots, wantRoots)
+	}
+	for _, kind := range []string{"python", "node"} {
+		if !strings.Contains(out, kind+": using main checkout dependencies. Install in each worktree when the lock file changes.") {
+			t.Errorf("missing %s note: %s", kind, out)
+		}
+	}
+	if err := broker.CheckExecReadRoots(p.ReadRoots, broker.ExecHostPaths{OperatorHome: fx.home, StateDir: filepath.Join(fx.home, "state"), WorkspaceRoot: filepath.Join(fx.home, "workspace")}); err != nil {
+		t.Error(err)
+	}
+	t.Run("interpreter-hop", func(t *testing.T) {
+		fx := safeInitFixture(t)
+		p, _ := safeInitProposal(t, fx)
+		for _, root := range []string{fx.alias, fx.real, filepath.Join(fx.root, ".venv")} {
+			if !containsInitRoot(p.ReadRoots, root) {
+				t.Errorf("missing interpreter root %s from %v", root, p.ReadRoots)
+			}
+		}
+		if !reflect.DeepEqual(p.Probe.Argv, []string{filepath.Join(fx.real, "bin", "python"), "--version"}) {
+			t.Errorf("probe %v", p.Probe.Argv)
+		}
+	})
+	for _, mode := range []string{"uncovered-hop", "venv-link", "uv-only"} {
+		t.Run(mode, func(t *testing.T) {
+			fx := safeInitFixture(t)
+			venv := filepath.Join(fx.root, ".venv")
+			reason := "uncovered interpreter hop"
+			switch mode {
+			case "uncovered-hop":
+				python := filepath.Join(venv, "bin", "python")
+				if err := os.Remove(python); err != nil {
+					t.Fatal(err)
+				}
+				hop := filepath.Join(fx.root, "tools", "python")
+				if err := os.MkdirAll(filepath.Dir(hop), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(fx.alias, "bin", "python"), hop); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(hop, python); err != nil {
+					t.Fatal(err)
+				}
+			case "venv-link":
+				reason = ".venv is a link"
+				external := filepath.Join(fx.home, "linked-venv")
+				if err := os.Rename(venv, external); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(external, venv); err != nil {
+					t.Fatal(err)
+				}
+			case "uv-only":
+				reason = "no local interpreter"
+				if err := os.RemoveAll(venv); err != nil {
+					t.Fatal(err)
+				}
+				writeExe(t, filepath.Join(os.Getenv("PATH"), "uv"), "printf '%s\\n' "+shellQuote(filepath.Join(fx.alias, "bin", "python"))+"\n")
+			}
+			p, out := safeInitProposal(t, fx)
+			for _, name := range []string{"pytest-file", "ruff-file"} {
+				if !reflect.DeepEqual(p.Commands[name].Argv, initShapes[name].cmd.Argv) {
+					t.Errorf("%s expected relative argv: %v", name, p.Commands[name].Argv)
+				}
+			}
+			if !strings.Contains(out, "python: "+reason+". Run uv sync in each worktree before the episode.") {
+				t.Errorf("missing install reason: %s", out)
+			}
+			for _, root := range []string{venv, filepath.Join(fx.root, "tools"), filepath.Join(fx.home, "linked-venv")} {
+				if containsInitRoot(p.ReadRoots, root) {
+					t.Errorf("unexpected root %s", root)
+				}
+			}
+		})
+	}
+}
+
+func containsInitRoot(roots []string, root string) bool {
+	for _, r := range roots {
+		if r == root {
+			return true
+		}
+	}
+	return false
+}
+
+func TestProfileInitEditableVenv(t *testing.T) {
+	for _, kind := range []string{"root-target", "other-target", "finder", "relative-target", "direct-url", "harmless"} {
+		t.Run(kind, func(t *testing.T) {
+			fx := safeInitFixture(t)
+			site := filepath.Join(fx.root, ".venv", "lib", "python3.12", "site-packages")
+			writeFile(t, filepath.Join(fx.root, "onlymain", "__init__.py"), "only main")
+			if raw, err := os.ReadFile(filepath.Join(fx.root, "onlymain", "__init__.py")); err != nil || string(raw) != "only main" {
+				t.Fatalf("main-only package: %q %v", raw, err)
+			}
+			worktree := filepath.Join(fx.home, "worktree")
+			if err := os.Mkdir(worktree, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(worktree, "onlymain")); !os.IsNotExist(err) {
+				t.Fatalf("worktree holds onlymain: %v", err)
+			}
+			switch kind {
+			case "root-target":
+				writeFile(t, filepath.Join(site, "x.pth"), fx.root+"\n")
+			case "other-target":
+				writeFile(t, filepath.Join(site, "x.pth"), filepath.Join(fx.root, "src")+"\n")
+			case "finder":
+				writeFile(t, filepath.Join(site, "__editable__fixture.py"), "raise Exception()")
+			case "relative-target":
+				writeFile(t, filepath.Join(site, "x.pth"), "../../../../onlymain\n")
+			case "direct-url":
+				writeFile(t, filepath.Join(site, "fixture.dist-info", "direct_url.json"), `{"dir_info":{"editable":true}}`)
+			case "harmless":
+				writeFile(t, filepath.Join(site, "x.pth"), "# /ignored\n\nimport sys\nlocal\n")
+			}
+			p, out := safeInitProposal(t, fx)
+			rel := kind != "harmless"
+			for _, name := range []string{"pytest-file", "ruff-file"} {
+				if reflect.DeepEqual(p.Commands[name].Argv, initShapes[name].cmd.Argv) != rel {
+					t.Errorf("%s argv: %v, expected relative=%v", name, p.Commands[name].Argv, rel)
+				}
+			}
+			if strings.Contains(out, "python: editable or unreadable site-packages. Run uv sync in each worktree before the episode.") != rel || containsInitRoot(p.ReadRoots, filepath.Join(fx.root, ".venv")) == rel {
+				t.Errorf("editable note or root: %v %s", p.ReadRoots, out)
+			}
+		})
 	}
 }

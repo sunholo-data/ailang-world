@@ -818,10 +818,14 @@ func editableVenv(venv string) bool {
 				}
 				if strings.HasSuffix(name, ".dist-info") {
 					p := filepath.Join(site, name, "direct_url.json")
-					raw, err := os.ReadFile(p)
+					info, err := os.Stat(p)
 					if os.IsNotExist(err) {
 						continue
 					}
+					if err != nil || !info.Mode().IsRegular() {
+						return true
+					}
+					raw, err := os.ReadFile(p)
 					var url struct {
 						DirInfo struct {
 							Editable bool `json:"editable"`
