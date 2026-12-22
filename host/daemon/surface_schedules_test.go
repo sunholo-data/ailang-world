@@ -1114,3 +1114,73 @@ func TestSchedulerTickRunTransitions(t *testing.T) {
 		t.Fatalf("after grace: %+v", rec)
 	}
 }
+
+// onTickContext runs a synchronous action after the tick snapshots its records.
+type onTickContext struct {
+	context.Context
+	action func()
+}
+
+func (c *onTickContext) Err() error {
+	if c.action != nil {
+		action := c.action
+		c.action = nil
+		action()
+		return nil
+	}
+	return c.Context.Err()
+}
+
+func TestSchedulerTickLogsBlockWriteFailure(t *testing.T) {
+	a, due, _, log := blockedTickRig(t)
+	dir := filepath.Dir(a.d.schedules.Path())
+	scheduleTestOK(t, os.Chmod(dir, 0500))
+	t.Cleanup(func() { scheduleTestOK(t, os.Chmod(dir, 0700)) })
+	ctx := boundedTestContext(t)
+	for i := 0; i < 3; i++ {
+		a.d.runSchedulerTick(ctx, due)
+	}
+	if strings.Count(log.String(), "scheduler record block s failed:") != 1 || !strings.Contains(log.String(), ".schedules-") {
+		t.Fatalf("expected one full temp file diagnostic: %q", log.String())
+	}
+}
+
+func TestSchedulerTickLogsRemovedBlock(t *testing.T) {
+	a, due, _, log := blockedTickRig(t)
+	rec, _ := a.d.schedules.Get("s")
+	seed := func() {
+		a.d.schedulerLogReasons = map[string]string{"not evaluated s": "old", "record block failed s": "old"}
+	}
+	seed()
+	scheduleTestOK(t, a.d.schedules.Remove("s"))
+	a.d.recordScheduleBlock(boundedTestContext(t), rec, "allowance", "Internal", due)
+	if log.String() != "" || len(a.d.schedulerLogReasons) != 0 {
+		t.Fatalf("removed block logged or retained reasons: %q %v", log.String(), a.d.schedulerLogReasons)
+	}
+	seed()
+	a.d.runSchedulerTick(boundedTestContext(t), due)
+	if len(a.d.schedulerLogReasons) != 0 {
+		t.Fatal("removed schedule retained reasons")
+	}
+}
+
+func TestSchedulerTickRefusalsCancelledDuringTick(t *testing.T) {
+	a, due, launched, log := blockedTickRig(t)
+	ctx, cancel := context.WithCancel(boundedTestContext(t))
+	defer cancel()
+	a.d.runSchedulerTick(&onTickContext{Context: ctx, action: cancel}, due)
+	rec, _ := a.d.schedules.Get("s")
+	if rec.Blocked != (schedule.BlockState{}) || *launched != 0 || log.String() != "" {
+		t.Fatalf("cancelled tick changed block or logged: %+v %q", rec.Blocked, log.String())
+	}
+}
+
+func TestSchedulerTickLogsRemovedDuringTick(t *testing.T) {
+	a, due, launched, log := blockedTickRig(t)
+	a.d.schedulerLogReasons = map[string]string{"not evaluated s": "old", "record block failed s": "old"}
+	ctx := &onTickContext{Context: boundedTestContext(t), action: func() { scheduleTestOK(t, a.d.schedules.Remove("s")) }}
+	a.d.runSchedulerTick(ctx, due)
+	if *launched != 0 || log.String() != "" || len(a.d.schedulerLogReasons) != 0 {
+		t.Fatalf("removed during tick logged or retained reasons: %q %v", log.String(), a.d.schedulerLogReasons)
+	}
+}

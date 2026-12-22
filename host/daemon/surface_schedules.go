@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -467,31 +468,63 @@ func (d *Daemon) episodeHasPendingReview(ctx context.Context, episodeID string) 
 }
 
 // logScheduleRefusal tracks distinct diagnostics independently of durable blocks.
-func (d *Daemon) logScheduleRefusal(id, lineType, message string) {
+func (d *Daemon) logScheduleRefusal(id, lineType, message, reason string) {
 	key := lineType + " " + id
 	if message == "" {
 		delete(d.schedulerLogReasons, key)
 		return
 	}
-	if d.schedulerLogReasons[key] != message {
+	if d.schedulerLogReasons[key] != reason {
 		if d.schedulerLogReasons == nil {
 			d.schedulerLogReasons = make(map[string]string)
 		}
-		d.schedulerLogReasons[key] = message
+		d.schedulerLogReasons[key] = reason
 		fmt.Fprintln(d.errLog, message)
 	}
 }
 
-func (d *Daemon) recordScheduleBlock(rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
+// scheduleBlockErrorKey excludes volatile paths from filesystem diagnostics.
+func scheduleBlockErrorKey(err error) string {
+	var path *os.PathError
+	var link *os.LinkError
+	var call *os.SyscallError
+	var errno syscall.Errno
+	switch {
+	case errors.As(err, &errno):
+		return errno.Error()
+	case errors.As(err, &path):
+		return scheduleBlockErrorKey(errors.Unwrap(path))
+	case errors.As(err, &link):
+		return scheduleBlockErrorKey(errors.Unwrap(link))
+	case errors.As(err, &call):
+		return scheduleBlockErrorKey(errors.Unwrap(call))
+	default:
+		return err.Error()
+	}
+}
+
+func (d *Daemon) forgetScheduleRefusals(id string) {
+	d.logScheduleRefusal(id, "not evaluated", "", "")
+	d.logScheduleRefusal(id, "record block failed", "", "")
+}
+
+func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
+	if ctx.Err() != nil {
+		return
+	}
 	if rec.Paused || rec.Spec.TriggerKind == approval.TriggerEvent || !schedule.ScheduleOverdue(rec.NextRunAtUnix, now.Unix()) || kind == "paused" || kind == "event" || kind == "not_due" {
 		kind, detail = "", ""
 	}
 	changed, err := d.schedules.SetBlocked(rec.Spec.ID, kind, detail, now)
-	if err != nil {
-		d.logScheduleRefusal(rec.Spec.ID, "record block failed", fmt.Sprintf("ailang-worldd: scheduler record block %s failed: %v", rec.Spec.ID, err))
+	if errors.Is(err, schedule.ErrNotFound) {
+		d.forgetScheduleRefusals(rec.Spec.ID)
 		return
 	}
-	d.logScheduleRefusal(rec.Spec.ID, "record block failed", "")
+	if err != nil {
+		d.logScheduleRefusal(rec.Spec.ID, "record block failed", fmt.Sprintf("ailang-worldd: scheduler record block %s failed: %v", rec.Spec.ID, err), scheduleBlockErrorKey(err))
+		return
+	}
+	d.logScheduleRefusal(rec.Spec.ID, "record block failed", "", "")
 	if changed && kind != "" {
 		suffix := ""
 		if kind == "awaiting_review" && rec.LastPRURL != "" {
@@ -515,7 +548,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
-		if id, ok := strings.CutPrefix(key, "not evaluated "); ok && !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
+		if id := strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
 			return rec.Spec.ID == id
 		}) {
 			delete(d.schedulerLogReasons, key)
@@ -581,8 +614,10 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeFailed)
 				}
 				var exists bool
-				rec, exists = d.schedules.Get(rec.Spec.ID)
+				id := rec.Spec.ID
+				rec, exists = d.schedules.Get(id)
 				if !exists {
+					d.forgetScheduleRefusals(id)
 					continue
 				}
 			}
@@ -596,28 +631,28 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			} else if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
 				rec = updated
 			} else {
-				d.recordScheduleBlock(rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
+				d.recordScheduleBlock(ctx, rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
 				continue
 			}
 		}
 
 		due, ref := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
 		if due || ref.Kind != "" {
-			d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "")
+			d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "", "")
 		}
 		if !due {
 			if ref.Kind == "" {
 				if _, exists := d.schedules.Get(rec.Spec.ID); !exists {
-					d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "")
+					d.forgetScheduleRefusals(rec.Spec.ID)
 					continue
 				}
-				d.logScheduleRefusal(rec.Spec.ID, "not evaluated", fmt.Sprintf("ailang-worldd: scheduler %s not evaluated: %s", rec.Spec.ID, ref.Text))
+				d.logScheduleRefusal(rec.Spec.ID, "not evaluated", fmt.Sprintf("ailang-worldd: scheduler %s not evaluated: %s", rec.Spec.ID, ref.Text), ref.Text)
 			}
-			d.recordScheduleBlock(rec, ref.Kind, ref.Detail, nowUTC)
+			d.recordScheduleBlock(ctx, rec, ref.Kind, ref.Detail, nowUTC)
 			continue
 		}
 		if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
-			d.recordScheduleBlock(rec, "allowance", class, nowUTC)
+			d.recordScheduleBlock(ctx, rec, "allowance", class, nowUTC)
 			continue
 		}
 		episodeID, _, err := d.spawnScheduledEpisode(ctx, rec, nowUTC)
