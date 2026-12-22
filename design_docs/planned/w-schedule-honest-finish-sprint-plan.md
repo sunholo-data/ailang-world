@@ -198,6 +198,14 @@ Untouched before plan writes at 4a1a865b. `git --no-optional-locks status --shor
 
 R and U are controller-only because of temporary Git writes (R:40–62,70,564–598,699,956,1064). All socket-binding checks are UNINFORMATIVE UNDER SANDBOX. POST rigs use recorders (D/surface_approve_rig_test.go:111–124). No local baseline for new X/J/M/Z/U, mutants, full CI, live history, browser, remote PR behavior or rollout. No changes to the sibling.
 
+## Result (iteration 599)
+
+Landed in PR #1189, merge `0568dff1`, in eight code commits of 107, 230, 73, 266, 137, 225, 96 and 55 changed lines (the last two include plan text).
+
+- **Code judge:** FAIL 80 on `b77808b8`, PASS 91 on `29656df9`, PASS 93 on the merged head `bd8547ce`. The blocking finding: the ACP launcher stored exit 0 with reason `exit` after a failed run, so such a run would still have counted as ok and could have merged itself. The design had checked only the other launcher. No live preset uses ACP. A failed or unfinished ACP turn is now stored as `error` or `incomplete`, returns 1 and shows as a failed run.
+- **Wrong expectation in this plan.** The mutant `seed` survives: a start with an empty `Schema` still mints.
+- **Known limits.** The unread hold shows only as one log line, so the surface says "running" until it ends. A canceled or timed-out ACP turn whose harness exits 0 still makes the CLI `schedule run-now` record ok; the scheduler records it failed. The GitHub draft step was tested against a fake `gh` only.
+
 ## Controller amendments (win over the text above)
 Plan judge (`sonnet`): PASS 83, no blocking finding. Its findings 1, 2 and 4 are applied here.
 

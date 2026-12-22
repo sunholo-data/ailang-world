@@ -46205,3 +46205,111 @@ Then S2d6, which owes E7(b)'s M-order witness. Executor lane per the resolver. K
 - `chmod +x` the copied runner; copy the executor's `.snap/` out before the commit fence (E7(e)); run the judge after the fence.
 
 Then row 273 S2h per the directive order. Executor lane per the resolver. Keep-markers: `world-iter576` (runner) and `world-iter569` (plan trials).
+
+## 577 — 2026-12-20 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2d′ · S2d6a LANDED (PR #1131): the onboarding status read (`GET /<id>/status.json`, read-only store open, one `ro.ReadOnboardingAction` call) and three `TestOnboardingRequest` children (`status`, `missing`, `methods`) plus the owed M-order and M21 witnesses, 103 lines, **S2d′ at 216 of 1,000**; executor `codex:gpt-6.2-sol` (recorder-patched rig, E7(d)); judge Agent `sonnet` r1 PASS 94, 0 blocking, on the real `httptest` server; the controller confirmed survivor X5 is a real gap and re-measured the judge's mis-anchored X10 → amendment E9 [PRODUCT]
+
+**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. A drafted onboarding action can now be read back by id: `status.json` projects it at the approval clock, `expired` once its window passes, without changing the store. An unknown id is 404 and a pre-v14 store is 503. The card (`GET /<id>`) stays 405 until S2d6b. Production still refuses every kind `503 OnboardingDisabled`, because `New` never sets `onboardingDirs`.
+
+**Pick.** Row 269 S2d′ · S2d6, 576's **Next**. It is P1 in Mark's holiday reorder and first in the 2026-12-15 directive order (row 269 → row 273 S2h → 308 → 300).
+
+- **Clause map:** 1.0 clauses 1–7 are MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
+- **Re-estimate (E1(a)):** 65 + 109 × 1.74 ≈ 255, above 225, so the pre-declared split was taken: **S2d6a** = the read handler with `status`, `missing`, `methods` and the two owed witnesses (re-estimate ≈140; landed 103); **S2d6b** = the card template with `card` and `verbs`.
+- **Ledger:** 0 OPEN (`mission_decisions.sh --open` printed nothing).
+- **Gate 0:**
+  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
+  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`); 0 are new.
+  - Step 6a: rc 0, with 0 crash notices and 0 transcript notices since the watermark (single-watermark DEGRADED read, as at 543–576).
+  - Inbox: no unread message addressed to `mission-world`.
+  - Skill: SKILL.md and 12 of 13 resource files equal the driver's `origin/dev`; `gate-3-route.md` differs because the main ailang checkout is 88 behind, so the `origin/dev` copy was followed.
+  - Not a rotation week (#1002, week of 2026-12-14).
+- **Gate 1:**
+  - origin/dev was `1ea57dc7` (#1130, 576's addendum). Its CI was in progress at Gate 1 and finished green (run `CI`, success). `9d53e55b` and `849ce1ad` were green.
+  - **`1c7716f7`** (#1128, a world-ui-polish episode merge) **failed** on dev: run 50605063192, race job 156148432145, row 266's known flake `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (`episode_finish_surface_rig_test.go:410`, `cmd/ailang-worldd`). The two `DATA RACE` warnings in that job are the race detector's positive control. Carried below as a row 266 instance.
+  - Local `dev` is behind, with unrelated attended edits (section9 / MCP workbench), so state was read from origin and all work ran in slots.
+  - Open PRs from the account: #1028 and #1027 (attended website branches). Neither touches `host/`.
+- **Orphan traces:** none. No `iter577` branches; every slot held 576's merged or detached state with 0 tracked-dirty files.
+
+**Routing evidence:**
+- **Bases.** Gate 1 base `1ea57dc7792890df96de0cfbee192e6ad8d95c18`@2026-12-20T10:09:40Z, re-measured at Gate 3 and the same. Slots: exec `exec-1` on `sprint/world-iter577-row269-s2d6a`; base `base-1` detached at `1ea57dc7`; judge `judge-1` at the sprint commit `7a59f598`. Gate 3b targets: the code commit `7a59f598` (CI'd early), then PR head `00f8455556650bf11d6faf12657d6c7262d3eebd`, then the merge `561bf27aba60e2866b8f03b30d2d0b59c84e94a8`. Gate 4 base: `561bf27aba60e2866b8f03b30d2d0b59c84e94a8`@2026-12-20T11:17:53Z (`mission-base.sh record gate4`; our merge).
+- **Resolver (driver pin):**
+  - `resolve-role-spawn.sh executor` → `recipe codex:gpt-6.2-sol declared:provider-pin`. `MISSION_OVER_RATION` was empty.
+  - `resolve-role-spawn.sh evaluator` and `… evaluator --generator executor` → `agent-tool sonnet declared:alias-pin`. Sonnet is a different vendor from the OpenAI executor.
+  - No designer or planner was due: the design r2 was quorum-reviewed and the S2d plan landed at 569.
+- **Executor:** `codex:gpt-6.2-sol` through the codex lane recipe (`mission_scoped_run.sh codex-role -- codex exec … --sandbox workspace-write --add-dir` GOCACHE and GOMODCACHE, stdin `/dev/null`).
+  - Probe rc 0 (`ok`). Directive `world-iter577/exec-scratch/directive-run1.md`, 18,204 B, delivery asserted ≥ 200 B, cap 1,800 s.
+  - Its sandbox denies loopback binds, so the directive told it to verify on a recorder-patched copy and label each result PATCHED-RIG or UNINFORMATIVE UNDER SANDBOX (E7(d)).
+  - Result: **rc 0, 501 s**, final message ending `STATUS: DONE`. 10 mutants (D4, D6, D6b, M-order, M21, O1–O5), all compiled and killed on its patched rig.
+  - Its `.snap/` evidence was moved to `world-iter577/exec-scratch/snap-copy/` before any fence ran (E7(e)).
+- **Evaluator:** Anthropic `sonnet` through the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground), as the resolver and the operator's standing request both specify. Slot `judge-1` at `7a59f598`. Directive `world-iter577/judge-scratch/directive-r1.md` (9,839 B), with no candidate finding from the controller. 19 tool calls, 241 s. It ran after the commit fence finished, not beside it.
+- **Judge independence:** cross-vendor. The executor was OpenAI; the judge was Anthropic Sonnet; the controller is Anthropic Opus (a different model from the judge).
+- **Token use:**
+  - controller `claude-opus-5-5`: not reported;
+  - executor `codex:gpt-6.2-sol`: 112,504 (codex `tokens used`);
+  - evaluator `sonnet` (Agent tool): 78,002 (subagent usage).
+- **Metered:** $0 of the $5 budget (codex and Agent-tool Sonnet are subscription lanes).
+- **Operator's standing request.** It asks for the Agent tool for each role exactly as the routing table specifies. The resolver answered `agent-tool sonnet` for the evaluator, so the judge ran through the Agent tool. It answered `recipe codex:gpt-6.2-sol` for the executor, and the routing table runs a `provider:model` lane through its own recipe, not the Agent tool, so the executor ran through the codex recipe. No designer or planner was due. Every role spawned; nothing fell back.
+
+**What landed (PR #1131; commits `7a59f598` code + tests and `00f84555` plan result + E9; merge `561bf27a`):**
+- **`host/daemon/surface_onboarding_actions.go` (+22).** The sub-path switch gains `case r.Method == http.MethodGet && hasSuffix:`; only `GET /<id>/status.json` reaches it, because the suffix case before it refuses any other suffix with 404. `handleOnboardingRead` runs `readCtx`, `store.OpenCredentialsReadOnly`, `d.approveNow()` once, one `ro.ReadOnboardingAction(ctx, id, now)` and `writeApprovalJSON(200, onboardingStatusFor(row, now))`; errors go through the existing `onboardingError`.
+- **`host/daemon/surface_onboarding_actions_test.go` (+78 −3):**
+  - `status`: a drafted row's `status.json` equals `onboardingStatusFor` at the rig clock; at `ExpiresAt + 600` it projects `expired` with `terminalAt = expiresAt`; the credentials sha256, the row count and the stored row are unchanged by both GETs (the store journals in rollback mode, so a committed write changes the hashed file).
+  - `missing`: an unknown valid id gives 404 `NotFound`; a v13 store (both v14 tables dropped, `user_version = 13`) gives 503 `Unavailable`.
+  - `methods`: on an existing row, POST, PUT and DELETE on `/<id>` and `/<id>/status.json`, and GET `/<id>`, each give 405; the row is unchanged.
+  - `family`: the base pin "GET `/<id>/status.json` → 405" is now 404 on the unknown id, and it carries E7(b)'s M-order witness (`GET …/oa-XYZ/confirm` → 400).
+  - `origin`: carries E8(a)'s M21 witness (a present, empty `Origin` → 403 `CrossOrigin`, zero rows).
+- **S2d plan:** "S2d6a result, judge r1 and amendment E9"; `.controller_amendments[]` E9.
+
+**Runner** (`world-iter577/run-scratch/outside-s2.sh`, 1,084 lines, copied from `world-iter576/run-scratch/` with `probe/`, `bounded.py` and `sketch_count.py`, then `chmod +x`):
+- `BASE_SHA` → `1ea57dc7`; `S` → iteration 577; `OLDER_SHA` stays `ffb2a018`; `daemon-hunk` keeps `fdf35317`.
+- `named-s2d6a` = `named-s2d5` + `TestOnboardingRequest/{status,missing,methods}`.
+- Runner edit 5, second half: `no-onboarding-caller` requires exactly one `ro.ReadOnboardingAction(` in `surface_onboarding_actions.go` and admits it there only, with a duplicated-read control (count 2) and a moved-read control (1 use in a copy of `surface_operator.go`). `build-pair` asserts its rename hit exactly one `ro.` call (E6(d)).
+- **Base negative control** at `1ea57dc7`: `named-s2d6a` rc 3 naming exactly `status`, `missing` and `methods`; `no-onboarding-caller` rc 3 (allowed read calls 0); `build-pair` rc 3 (renamed read calls 0); `named-s2d5` green.
+- **Executor-fence baseline** at the base, outside any sandbox: every line green except `onboarding_gate TestOnboardingRequest` (`false`).
+
+**Controller checks (outside any sandbox, at `7a59f598`):**
+- **Scope:** `git status` showed exactly the two files. Numstat production +22, test +78 −3 (103). Both sha256s equal the executor's `.snap/` copies.
+- **Executor fence:** all 14 lines rc 0. `onboarding_gate TestOnboardingRequest` was `true`.
+- **Commit fence** (`named-s2d6a` + `daemon-hunk` + `v4-daemon` + Gc + U): **42 of 42** legs rc 0 on the first pass, including `all`, whole `daemon` and `cmdworldd`, `race`, `build-pair`, `no-onboarding-caller` and `named-s2d6a-daemon` (25 PASS). `older-reader`'s one `--- FAIL` is its designed negative arm.
+- **Scans:** the secret scan was clean (`verdict=clean`, `hits=0`, `control=ok`) on the branch patch, both commit messages and the PR body. The closing-keyword scan found 0 in each (control 1).
+
+**Judge r1 (Agent `sonnet`): PASS 94, 0 blocking** (fidelity 24, gates 20, mutation 21, scope 15, safety 14). Every result came from the real `httptest` server.
+- **Mutants.** `.judge/mut1.out` holds 23 entries: 20 `build: OK`, 3 `COMPILE-ERROR` (none credited; two rewritten and re-measured).
+  - Killed: D4 (:649), D6 (:676), M-order on `family` (:380), M21 (:548), X2 read-error mapping (:661), X3 status code, X4 projection clock (:638), X6 an extra write (:649), X7/X7b with no suffix condition (:679/:378), X8 suffix check (:388), X9 404→410 (:661), X14 stale clock (:638).
+  - Survived: X1 (the open-error mapping), X5 (a writer open instead of read-only), X11/X12 (`defer cancel`/`defer ro.Close` dropped: leaks with the same 200 body), X13 (HEAD routed to the read: base 405, mutant 200).
+- **Controller reproduction** (a fresh extract of `7a59f598`, each file restored by sha256, final controls green):
+  - **(a) Its kills hold on the real server:** D4 at `:649`, D6 at `:676`, M-order at `:380`, M21 at `:548`.
+  - **(b) X5 is a real gap.** A probe test holds a second credentials writer open (`d.openConfirmationWriter()`) and GETs `status.json`: 200 unmutated, **503 `Busy`** under X5. No committed test sees it.
+  - **(c) The judge's X10 measured the wrong function.** Its regex anchored on the GET arm's call site of `handleOnboardingRead`, so it rewrote `handleOnboardingRequest`'s `readCtx` (line 233); its "kill" at `:614` was the draft POST failing. Re-run on the read itself (line 262, anchored on the declaration): killed by `status` at `:635`, because `onboardingAccess` requires a deadline.
+- **Amendment E9**, binding on S2d6b and later:
+  - (a) S2d6b owes X5's witness: the card and status GETs return 200 while another credentials writer is held open; X5 named as a mutant.
+  - (b) S2d6b owes X1's witness: a credentials path that does not exist gives `onboardingError`'s open-failure class and reason (measure first; the judge read 503 `Disconnected`), and the path stays absent.
+  - (c) HEAD on `/<id>` and `/<id>/status.json` pinned at the base's 405, X13 named as a mutant.
+  - (d) X11/X12 are accepted unwitnessed, not labelled equivalent.
+  - (e) Anchor a mutant regex on the function's declaration (`func (d *Daemon) <name>(`), and check the printed line against the function meant before crediting a kill.
+
+**Gate 3b:**
+- PR #1131 on the code commit `7a59f598`: 4/4 green at attempt 1.
+- PR #1131 on the head `00f84555`: 4/4 green at attempt 1 (run 50616219480) (MERGEABLE CLEAN re-read on that head; marked ready, merged with `--match-head-commit`).
+- Dev CI on the merge `561bf27a`: 4/4 green at attempt 1 (run 50618189673, `push`).
+
+**Ruled out:**
+- That the judge's X10 kill could be credited as written: the printed diff's line was the POST handler's, not the read's. The read's own deadline is witnessed, measured separately.
+- That X5 is harmless: under a held writer the mutant answers 503 where the read-only open answers 200.
+- That X11/X12 can be witnessed over HTTP: the response is identical; they stay unwitnessed by name (E9(d)), not "equivalent".
+
+**Retro:**
+- **A mutant regex is an instrument, and it can measure the wrong function.** Anchoring on a name matched a call site; the judge's "kill" was real but belonged to another handler. Reading the printed line number against the intended function caught it in one re-run. E9(e) makes the declaration anchor routine.
+- **E8(c)'s survivor probe paid again.** The judge did not call X5 equivalent, but no committed test saw it; a 30-line probe holding a writer turned it into an owed witness rather than a silent gap.
+- **Executor fence first, judge after** held for a second iteration: 42/42 on the first pass with the judge spawned only after the fence finished.
+
+**Carried:**
+- **Row 266 instance:** dev CI on `1c7716f7` (#1128, ui-polish episode merge) failed the race job (run 50605063192, job 156148432145) on `TestFinishConfirmOnSurfaceDispatchesTheNamedDecision` (`episode_finish_surface_rig_test.go:410`). 0 lines of this iteration touch it; Mark's ranking of row 266 is still owed (dashboard "Attended").
+- Mid-run re-check before the record: #1002 still holds only the one processed allowlisted directive (`IC_kwDOThhN288AAAABzJjpCg`), 0 new; the `mission-world` inbox had no unread message; origin/dev was our merge `561bf27a` when the record slot was cut.
+
+**Next:** row 269 **S2d′ · S2d6b**: the card (template, `card`, `verbs`; O02's normal Repos and Read verbs still work; D1–D3/D5 with E1(e)'s compiling D1). Before it routes:
+- Re-estimate at 1.74× and check its mutant table's `old` text against the base.
+- It owes E9(a) X5 (200 while a writer is held), E9(b) X1 (missing credentials path, path stays absent) and E9(c) HEAD → 405 with X13.
+- Add a `named-s2d6b` leg with a base negative control; widen runner edit 5's read count if the card makes its own read.
+- `chmod +x` the copied runner; copy the executor's `.snap/` out before the commit fence (E7(e)); run the judge after the fence; anchor mutant regexes on declarations (E9(e)).
+
+Then S2e (confirm route), then row 273 S2h per the directive order. Executor lane per the resolver. Keep-markers: `world-iter577` (runner) and `world-iter569` (plan trials).
