@@ -1,7 +1,9 @@
 package broker
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +32,7 @@ func retryJSON(t *testing.T, bin string, edit func(map[string]any)) []byte {
 func TestLoadErrorClassDecidesRetry(t *testing.T) {
 	dir, bin, h, forbidden := dirFixture(t)
 	file := filepath.Join(dir, "proj.json")
+	writeDirProfile(t, dir, "good.json", "good", bin)
 	missing := filepath.Join(dir, "missing")
 	loop := filepath.Join(dir, "loop")
 	retryOK(t, os.Symlink(loop, loop))
@@ -86,6 +89,7 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 			if p != nil || !errors.As(err, &startup) || startup.EnvDependent != tc.env || errors.As(err, &profile) != tc.profileErr || (profile != nil && profile.EnvDependent != tc.env) {
 				t.Fatalf("profile=%v error=%v startup=%+v field=%+v want env=%v", p, err, startup, profile, tc.env)
 			}
+			assertRetryClassDigest(t, dir, h, forbidden, tc.env)
 		})
 	}
 	retryOK(t, os.WriteFile(file, []byte("{"), 0600))
@@ -94,8 +98,70 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 	if _, err := loadExecProfileFile(file, h, forbidden); !errors.As(err, &startup) || startup.EnvDependent || !errors.As(err, &profile) || profile.EnvDependent {
 		t.Fatalf("malformed JSON: %v", err)
 	}
+	assertRetryClassDigest(t, dir, h, forbidden, false)
 	retryOK(t, os.WriteFile(file, retryJSON(t, bin, nil), 0600))
 	if p, err := loadExecProfileFile(file, h, forbidden); err != nil || p == nil {
 		t.Fatalf("valid control: %v", err)
 	}
+}
+
+func assertRetryClassDigest(t *testing.T, dir string, h ExecHostPaths, forbidden []namedRoot, env bool) {
+	t.Helper()
+	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, Sources: map[string]string{}}
+	_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+	retryOK(t, err)
+	if len(st.Excluded) != 1 || st.Profiles["good"] == nil || (st.Excluded[0].StartupSHA256 != "") != env {
+		t.Fatalf("want digest=%v, exclusions=%+v loaded=%v", env, st.Excluded, st.Profiles)
+	}
+}
+
+func TestRetryExcludedAdmitsOnlyStartupBytes(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	file := filepath.Join(dir, "proj.json")
+	missing := filepath.Join(dir, "missing")
+	data := retryJSON(t, bin, func(m map[string]any) {
+		m["read_roots"] = []string{missing}
+		m["commands"].(map[string]any)["test"].(map[string]any)["long_timeout_ms"] = 12000
+	})
+	retryOK(t, os.WriteFile(file, data, 0600))
+	writeDirProfile(t, dir, "good.json", "good", bin)
+	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, Sources: map[string]string{}, LongMaxTimeoutMS: 20000}
+	_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+	retryOK(t, err)
+	if len(st.Excluded) != 1 || st.Profiles["good"] == nil {
+		t.Fatalf("startup: %+v", st)
+	}
+	x := st.Excluded[0]
+	if x.StartupSHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) || x.File != file || x.Project != "proj" {
+		t.Fatalf("startup exclusion: %+v", x)
+	}
+	in := ExecLoadInputs{Paths: h, forbidden: forbidden, LongMaxTimeoutMS: st.LongMaxTimeoutMS, sources: st.Sources}
+	reject := func(x ExecProfileExclusion, in ExecLoadInputs, loaded map[string]*ExecProfile, want string, exact bool) {
+		t.Helper()
+		p, source, err := RetryExcluded(x, in, loaded)
+		if p != nil || source != "" || err == nil || !strings.Contains(err.Error(), want) || (exact && err.Error() != want) {
+			t.Fatalf("retry = %v %q %v, want %q", p, source, err, want)
+		}
+	}
+	mustMkdir(t, missing)
+	p, source, err := RetryExcluded(x, in, st.Profiles)
+	if err != nil || p == nil || p.Project != "proj" || source != file || p.Digest != "sha256:"+x.StartupSHA256 {
+		t.Fatalf("repaired: %v %q %v", p, source, err)
+	}
+	const changed = "changed since startup; restart serve to load it"
+	empty := x
+	empty.StartupSHA256 = ""
+	reject(empty, in, st.Profiles, changed, true)
+	lower := in
+	lower.LongMaxTimeoutMS = 10000
+	reject(x, lower, st.Profiles, "long_timeout_ms", false)
+	reject(x, in, map[string]*ExecProfile{"proj": p}, "already configured", false)
+	retryOK(t, os.WriteFile(file, append(append([]byte(nil), data...), ' '), 0600))
+	reject(x, in, st.Profiles, changed, true)
+	retryOK(t, os.Remove(file))
+	reject(x, in, st.Profiles, changed, true)
+	forbiddenFile := filepath.Join(h.WorkspaceRoot, "proj.json")
+	retryOK(t, os.WriteFile(forbiddenFile, data, 0600))
+	retryOK(t, os.Symlink(forbiddenFile, file))
+	reject(x, in, st.Profiles, "inside the workspace root", false)
 }

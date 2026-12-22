@@ -12,9 +12,12 @@ package broker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,6 +85,15 @@ type ExecStartup struct {
 	LongMaxConcurrent int
 	OperatorHome      string
 	OuterContainer    bool
+	LoadInputs        ExecLoadInputs
+}
+
+// ExecLoadInputs captures the host admission inputs used at startup.
+type ExecLoadInputs struct {
+	Paths            ExecHostPaths
+	forbidden        []namedRoot
+	LongMaxTimeoutMS int
+	sources          map[string]string
 }
 
 // ExecProfileExclusion is one profile of --exec-profiles-dir that `serve` left
@@ -96,7 +108,8 @@ type ExecProfileExclusion struct {
 	// OutOfTime (row 256): every failed arm was recorded at or after the
 	// startup deadline (ExecProbeError.OutOfTime). This establishes no cause;
 	// the profile is left out exactly as for any other failure.
-	OutOfTime bool
+	OutOfTime     bool
+	StartupSHA256 string `json:"-"`
 }
 
 // ExecProfileSuffix and ExecProposedSuffix name the profiles directory's
@@ -239,7 +252,7 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 	}
 	st := &ExecStartup{Profiles: map[string]*ExecProfile{}, EpisodeProjects: map[string]string{}, Sources: map[string]string{},
 		MaxOutputBytes: maxOut, LongMaxTimeoutMS: longMaxMS, LongMaxConcurrent: longMaxConc, OperatorHome: paths.OperatorHome,
-		OuterContainer: outerContainer}
+		OuterContainer: outerContainer, LoadInputs: ExecLoadInputs{Paths: paths, forbidden: forbidden, LongMaxTimeoutMS: longMaxMS}}
 	var order []*ExecProfile
 	flaggedFiles := map[string]string{} // realpath -> the flag value
 	for _, file := range cfg.ProfileFiles {
@@ -291,6 +304,7 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 		st.EpisodeProjects[ep] = project
 	}
 	if outerContainer {
+		st.LoadInputs.sources = maps.Clone(st.Sources)
 		if len(st.Profiles) == 1 && len(st.Excluded) == 0 {
 			for _, p := range st.Profiles {
 				st.Only = p
@@ -315,6 +329,7 @@ func StartExec(ctx context.Context, cfg ExecStartupConfig) (*ExecStartup, error)
 	if err := st.applyProbe(order, flagged, errs); err != nil {
 		return nil, err
 	}
+	st.LoadInputs.sources = maps.Clone(st.Sources)
 	st.Tools, err = NewExecToolState(ExecToolStateConfig{Node: configuredNode, Sandbox: st.Sandbox, Profiles: st.Profiles,
 		ProbeConfig: ExecProbeConfig{Paths: paths, MaxOutputBytes: maxOut, Client: cfg.ProbeClient}})
 	if err != nil {
@@ -397,6 +412,7 @@ func loadExecProfilesDir(dir string, paths ExecHostPaths, forbidden []namedRoot,
 	if err != nil {
 		return nil, startupErr("--exec-profiles-dir", dir, "%v", err)
 	}
+	in := ExecLoadInputs{Paths: paths, forbidden: forbidden, LongMaxTimeoutMS: st.LongMaxTimeoutMS}
 	var loaded []*ExecProfile
 	for _, e := range ents {
 		name := e.Name()
@@ -408,24 +424,67 @@ func loadExecProfilesDir(dir string, paths ExecHostPaths, forbidden []namedRoot,
 			continue
 		}
 		stem := strings.TrimSuffix(name, ExecProfileSuffix)
-		exclude := func(why string) {
-			st.Excluded = append(st.Excluded, ExecProfileExclusion{File: file, Project: stem, Reason: why})
+		data, err := readExecProfile(file, forbidden)
+		var p *ExecProfile
+		if err == nil {
+			p, err = loadExecProfileBytes(file, data, in)
 		}
-		p, err := loadExecProfileFileWithLongMax(file, paths, forbidden, st.LongMaxTimeoutMS)
-		switch {
-		case err != nil:
-			exclude(err.Error())
-		case p.Project != stem:
-			exclude(fmt.Sprintf("its project is %q, not its file name %q: a directory profile is <project>.json", p.Project, stem))
-		case st.Profiles[p.Project] != nil:
-			exclude(fmt.Sprintf("project %q is already configured by %s", p.Project, st.Sources[p.Project]))
-		default:
-			st.Profiles[p.Project] = p
-			st.Sources[p.Project] = file
-			loaded = append(loaded, p)
+		if why := admitDirProfile(stem, p, err, st.Profiles, st.Sources); why != "" {
+			x := ExecProfileExclusion{File: file, Project: stem, Reason: why}
+			var loadErr *ExecStartupError
+			if data != nil && !st.OuterContainer && st.Profiles[stem] == nil && errors.As(err, &loadErr) && loadErr.EnvDependent {
+				sum := sha256.Sum256(data)
+				x.StartupSHA256 = hex.EncodeToString(sum[:])
+			}
+			st.Excluded = append(st.Excluded, x)
+			continue
 		}
+		st.Profiles[p.Project] = p
+		st.Sources[p.Project] = file
+		loaded = append(loaded, p)
 	}
 	return loaded, nil
+}
+
+func admitDirProfile(stem string, p *ExecProfile, err error, loaded map[string]*ExecProfile, sources map[string]string) string {
+	switch {
+	case err != nil:
+		return err.Error()
+	case p.Project != stem:
+		return fmt.Sprintf("its project is %q, not its file name %q: a directory profile is <project>.json", p.Project, stem)
+	case loaded[p.Project] != nil:
+		return fmt.Sprintf("project %q is already configured by %s", p.Project, sources[p.Project])
+	default:
+		return ""
+	}
+}
+
+// RetryExcluded admits only the exact profile bytes retained at startup.
+func RetryExcluded(x ExecProfileExclusion, in ExecLoadInputs, loaded map[string]*ExecProfile) (*ExecProfile, string, error) {
+	changed := errors.New("changed since startup; restart serve to load it")
+	if x.StartupSHA256 == "" {
+		return nil, "", changed
+	}
+	data, err := readExecProfile(x.File, in.forbidden)
+	if err != nil {
+		var readErr *profileReadError
+		if errors.As(err, &readErr) {
+			return nil, "", changed
+		}
+		return nil, "", err
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != x.StartupSHA256 {
+		return nil, "", changed
+	}
+	p, err := loadExecProfileBytes(x.File, data, in)
+	if err != nil {
+		return nil, "", err
+	}
+	if why := admitDirProfile(x.Project, p, nil, loaded, in.sources); why != "" {
+		return nil, "", errors.New(why)
+	}
+	return p, x.File, nil
 }
 
 // execEpisodePattern is the daemon's episode grammar (§4.3).
@@ -623,27 +682,51 @@ func loadExecProfileFile(file string, h ExecHostPaths, forbidden []namedRoot) (*
 }
 
 func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []namedRoot, longMaxMS int) (*ExecProfile, error) {
+	data, err := readExecProfile(file, forbidden)
+	if err != nil {
+		return nil, err
+	}
+	return loadExecProfileBytes(file, data, ExecLoadInputs{Paths: h, forbidden: forbidden, LongMaxTimeoutMS: longMaxMS})
+}
+
+// profileReadError identifies an unavailable file, separately from placement.
+type profileReadError struct{ error }
+
+func (e *profileReadError) Unwrap() error { return e.error }
+
+func readExecProfile(file string, forbidden []namedRoot) ([]byte, error) {
 	abs, err := filepath.Abs(file)
 	if err == nil {
 		abs, err = filepath.EvalSymlinks(abs)
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, startupErr("--exec-profile", file, "does not exist")
+			return nil, &profileReadError{startupErr("--exec-profile", file, "does not exist")}
 		}
-		return nil, startupErr("--exec-profile", file, "does not resolve: %v", err)
+		return nil, &profileReadError{startupErr("--exec-profile", file, "does not resolve: %v", err)}
 	}
 	if err := checkPlacement("--exec-profile", file, abs, forbidden); err != nil {
 		return nil, err
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		return nil, startupErr("--exec-profile", file, "%v", err)
+		return nil, &profileReadError{startupErr("--exec-profile", file, "%v", err)}
 	}
-	p, err := ParseExecProfileWithLongMax(data, longMaxMS)
+	return data, nil
+}
+
+func loadExecProfileBytes(file string, data []byte, in ExecLoadInputs) (*ExecProfile, error) {
+	p, err := ParseExecProfileWithLongMax(data, in.LongMaxTimeoutMS)
 	if err != nil {
 		return nil, profileStartupErr(file, err)
 	}
+	if err := checkExecProfilePaths(file, p, in); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func checkExecProfilePaths(file string, p *ExecProfile, in ExecLoadInputs) error {
 	commands := []ExecProfileCommand{p.Probe}
 	for _, c := range p.Commands {
 		commands = append(commands, c)
@@ -651,18 +734,18 @@ func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []na
 	for _, c := range commands {
 		real, err := filepath.EvalSymlinks(c.Argv0)
 		if err != nil {
-			return nil, hostPathStartupErr(file, c.Argv0, "argv[0] %s: %v", c.Argv0, err)
+			return hostPathStartupErr(file, c.Argv0, "argv[0] %s: %v", c.Argv0, err)
 		}
 		if _, _, err := resolveArgv0(real, nil); err != nil {
 			var pathErr *argvPathError
-			return nil, &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf("argv[0] %s: %v", c.Argv0, err), EnvDependent: errors.As(err, &pathErr) && repairableHostPath(c.Argv0)}
+			return &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf("argv[0] %s: %v", c.Argv0, err), EnvDependent: errors.As(err, &pathErr) && repairableHostPath(c.Argv0)}
 		}
-		if err := checkExecChainPlacement("--exec-profile", file+" argv[0] "+c.Argv0, c.Argv0, forbidden); err != nil {
-			return nil, err
+		if err := checkExecChainPlacement("--exec-profile", file+" argv[0] "+c.Argv0, c.Argv0, in.forbidden); err != nil {
+			return err
 		}
 	}
-	if err := CheckExecReadRoots(p.ReadRoots, h); err != nil {
-		return nil, profileStartupErr(file, err)
+	if err := CheckExecReadRoots(p.ReadRoots, in.Paths); err != nil {
+		return profileStartupErr(file, err)
 	}
 	for _, name := range sortedKeys(p.Caches) {
 		seed := p.Caches[name].Seed
@@ -671,16 +754,16 @@ func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []na
 		}
 		real, err := filepath.EvalSymlinks(seed)
 		if err != nil {
-			return nil, hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q does not resolve: %v", name, seed, err)
+			return hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q does not resolve: %v", name, seed, err)
 		}
 		if info, err := os.Stat(real); err != nil || !info.IsDir() {
-			return nil, hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q is not a directory", name, seed)
+			return hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q is not a directory", name, seed)
 		}
-		if err := checkPlacement("--exec-profile", file+" caches."+name+".seed", real, forbidden); err != nil {
-			return nil, err
+		if err := checkPlacement("--exec-profile", file+" caches."+name+".seed", real, in.forbidden); err != nil {
+			return err
 		}
 	}
-	return p, nil
+	return nil
 }
 
 // ExecHostPaths are the canonical host paths the exec fence is drawn
