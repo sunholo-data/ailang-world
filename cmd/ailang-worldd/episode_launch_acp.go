@@ -228,11 +228,19 @@ func runACPEpisode(ctx context.Context, bin string, args []string, cfg acpRunCon
 		}
 		return acpRes, res, closeErr
 	}
+	// An ACP harness can exit 0 after a failed or unfinished turn. Such a run must
+	// not be stored as a clean exit: the scheduler would deliver it as ok work.
 	if runErr != nil {
+		res.Reason = "error"
 		return acpRes, res, errors.Join(runErr, closeErr)
+	}
+	if acpRes.StopReason != "end_turn" {
+		res.Reason = "incomplete"
+		return acpRes, res, errors.Join(fmt.Errorf("acp turn did not complete: stop reason %q", acpRes.StopReason), closeErr)
 	}
 	var exitErr *exec.ExitError
 	if waitErr != nil && !errors.As(waitErr, &exitErr) {
+		res.Reason = "error"
 		return acpRes, res, errors.Join(closeErr, waitErr)
 	}
 	return acpRes, res, closeErr

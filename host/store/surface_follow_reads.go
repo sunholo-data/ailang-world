@@ -106,6 +106,8 @@ func (c *Credentials) ListEpisodeStartSummaries(ctx context.Context, after strin
       WHEN 'canceled' THEN 1
       WHEN 'timeout' THEN 1
       WHEN 'signal' THEN 1
+      WHEN 'error' THEN 1
+      WHEN 'incomplete' THEN 1
     END
   END
 FROM episode_starts WHERE episode > ? ORDER BY episode LIMIT ?;`, after, limit)

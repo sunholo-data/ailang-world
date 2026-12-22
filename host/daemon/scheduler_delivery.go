@@ -159,7 +159,7 @@ func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleR
 // deletes any stale local mission branch for `branch_mode: "continue"`, clears
 // awaiting_review_episode, and returns the updated record with cleared=true.
 func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
-	if rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
+	if rec.LastOutcome == schedule.OutcomeFailed || rec.AwaitingReviewEpisode == "" || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber <= 0 {
 		return rec, false
 	}
 	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)
@@ -307,6 +307,21 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}
 	}
 
+	forceDraft := deliveryMode == approval.DeliveryModeAutoMergeOnGreen && !schedule.DeliveryAutoMergeAllowed(rec.LastOutcome, deliveryMode)
+	var prNum int
+	var prURL string
+	if forceDraft {
+		prNum, prURL, err = lookupScheduledPR(ctx, wtDir, pushBranch, true)
+		if err != nil {
+			return schedulerDeliveryResult{CommitSHA: headSHA}, err
+		}
+		if prNum > 0 {
+			if _, err := runGH(ctx, wtDir, "pr", "ready", "--undo", strconv.Itoa(prNum)); err != nil {
+				return schedulerDeliveryResult{CommitSHA: headSHA}, fmt.Errorf("gh pr ready --undo: %w", err)
+			}
+		}
+	}
+
 	// Push commit to origin via the scrubbed worktree.Output site.
 	if _, err := worktree.Output(ctx, "git", []string{
 		"-C", wtDir,
@@ -317,9 +332,18 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 	}
 
 	// Open or reuse an open PR for pushBranch via the scrubbed toolprobe site.
-	prNum, prURL, err := ensureScheduledPR(ctx, wtDir, rec.Spec, episodeID, pushBranch, baseBranch, deliveryMode == approval.DeliveryModeAutoDraftPR)
-	if err != nil {
-		return schedulerDeliveryResult{CommitSHA: headSHA}, err
+	if !forceDraft {
+		prNum, prURL, _ = lookupScheduledPR(ctx, wtDir, pushBranch, false)
+	}
+	if prNum == 0 {
+		prNum, prURL, err = createScheduledPR(ctx, wtDir, rec.Spec, episodeID, pushBranch, baseBranch, forceDraft || deliveryMode == approval.DeliveryModeAutoDraftPR)
+		if err != nil {
+			return schedulerDeliveryResult{CommitSHA: headSHA}, err
+		}
+	}
+	if forceDraft {
+		return schedulerDeliveryResult{CommitSHA: headSHA, PRNumber: prNum, PRURL: prURL,
+			Status: "downgraded_to_draft", Note: "episode failed, review required", NeedsReview: true}, nil
 	}
 
 	if deliveryMode == approval.DeliveryModeAutoDraftPR {
@@ -432,18 +456,30 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 	}
 }
 
-func ensureScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
+func lookupScheduledPR(ctx context.Context, wtDir, pushBranch string, strict bool) (int, string, error) {
 	listOut, err := runGH(ctx, wtDir, "pr", "list", "--head", pushBranch, "--state", "open", "--json", "number,url")
-	if err == nil {
-		var existing []struct {
-			Number int    `json:"number"`
-			URL    string `json:"url"`
+	if err != nil {
+		if strict {
+			return 0, "", fmt.Errorf("gh pr list: %w", err)
 		}
-		if json.Unmarshal(listOut, &existing) == nil && len(existing) > 0 && existing[0].Number > 0 {
-			return existing[0].Number, existing[0].URL, nil
-		}
+		return 0, "", nil
 	}
+	var existing []struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+	}
+	if err := json.Unmarshal(listOut, &existing); err != nil || existing == nil ||
+		(strict && len(existing) > 1) || (len(existing) > 0 && existing[0].Number <= 0) {
+		if strict {
+			return 0, "", fmt.Errorf("gh pr list: invalid open PR result")
+		}
+	} else if len(existing) > 0 {
+		return existing[0].Number, existing[0].URL, nil
+	}
+	return 0, "", nil
+}
 
+func createScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
 	title := fmt.Sprintf("mission(%s): %s", spec.ID, spec.Name)
 	body := fmt.Sprintf("Automated scheduled delivery for `%s` (episode `%s`, preset `%s`).\n\nWorld-Provenance: schedule=%s episode=%s\n",
 		spec.ID, episodeID, spec.Preset, spec.ID, episodeID)

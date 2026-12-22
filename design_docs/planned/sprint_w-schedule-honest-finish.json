@@ -1,0 +1,836 @@
+{
+  "id": "w-schedule-honest-finish",
+  "sprint_id": "w-schedule-honest-finish",
+  "design_doc": "design_docs/planned/w-schedule-honest-finish.md",
+  "design_revision": "r1",
+  "queue_row": 320,
+  "queue_item": "320a",
+  "iteration": 599,
+  "phase": "sprint-plan",
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_plan": "design_docs/planned/w-schedule-honest-finish-sprint-plan.md",
+  "base_commit": "4a1a865ba3ccdb42df3222aa7e4ded37febdd9ef",
+  "status": "planned",
+  "design_milestones": {
+    "M1": [
+      "M1"
+    ],
+    "M2": [
+      "M2"
+    ]
+  },
+  "cap_changed_lines_per_milestone": 300,
+  "environment": [
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\"",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" GOPATH=\"$HOME/go\" WORLD_EXEC_NODE=\"$(command -v node)\"",
+    "iso=$(mktemp -d \"$TMPDIR/plan599.XXXXXXXX\") || exit 1",
+    "export AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\" HOME=\"$iso\""
+  ],
+  "gates_binding_on_every_milestone": [
+    "Use a fresh subshell per leg from the worktree root. Run independent legs side by side. Read E before writing AILANG. Require named passes without skips, no output from formatting checks, green vet including test compilation, and the gate counts above. Keep logs free of sensitive values. Controller owns Git writes and full CI. No daemon or operator actions.",
+    "All new tests have signature func Name(t *testing.T). For each mutant start green, apply exactly that edit alone, run the single named test with the command below, require its stated assertion red, undo just the edit, rerun green. Compilation errors, skips, timeouts and static counts never count. Count additions plus deletions including new files, tests, fixtures, docs and formatting. Rebalance within each 300-line ceiling."
+  ],
+  "commands": {
+    "V": "go vet ./...",
+    "A": "./scripts/verify_ail.sh",
+    "G": "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+    "S": "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+    "D": "go test -count=1 -timeout 60s -v -run '^Test(SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+    "C": "go test -count=1 -timeout 60s -v -run '^TestScheduleCLI.*$' ./cmd/ailang-worldd",
+    "L": "bash scripts/semantic_share.sh --check",
+    "N": "go test -count=1 -timeout 60s -v -run '^Test(ReposPageDOMBuilderAndRenderNode|AssistantWorkbenchHelpersAndFetchSecurityNode|ProjectFilterBehaviorAndDOM)$' ./host/surfacepage",
+    "P": "go test -count=1 -timeout 60s -v -run '^Test(CircuitBreakerLifecycle|ScheduleSpecValidate|EvaluateDeliveryGuardrails|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/approval ./host/store",
+    "Q": "set -eo pipefail; go build -o \"$iso/ailang-worldd\" ./cmd/ailang-worldd; export PATH=\"$iso:$PATH\"; sed -n '/^## Standing schedules$/,$p' docs/QUICKSTART.md | sed -n '/^```sh$/,/^```$/p' | sed '1d;$d' | bash -e | wc -l",
+    "F": "gofmt -l host/daemon/{surface_schedules,surface_schedules_test,scheduler_delivery,scheduler_delivery_test}.go host/verifygate/module_manifest_gate_test.go",
+    "H": "bash scripts/semantic_share.sh",
+    "E": "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+    "X": "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+    "J": "gofmt -l host/schedule/outcome{,_test}.go",
+    "M": "go test -count=1 -timeout 60s -v -run '^TestFailedDelivery(DraftsThePRBeforePush|DoesNotPushWhenDraftFails|CreatesDraftPR|OtherModes)$' ./host/daemon",
+    "Z": "go test -count=1 -timeout 60s -v -run '^Test(TickRecordsAgentOutcome|TickReconcilesOperatorFinished|TickHoldsOnUnreadStateUntilBound|TickWaitsForSlowMint|RunNowWaitsForTheTickToFinish|TickFailedDeliveryReview)$' ./host/daemon",
+    "R": "go test -count=1 -timeout 60s -v -run '^Test(ChainedMissionBranchContinuesOvernightAndPassesBranchFlag|DefaultSchedulerDeliveryAutoMergeOnGreenCI|MissionBranchExistsResetsMergedAndClosedPR|SchedulerTickAutoClearsAwaitingCIPROnMerge)$' ./host/daemon",
+    "U": "go test -count=1 -timeout 60s -v -run '^TestUnreadEpisodeBlocksContinueBranchUntilReview$' ./host/daemon",
+    "B": "go test -count=1 -timeout 60s -v -run '^TestDaemonCredentialWriterSites$' ./host/daemon"
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "design_milestone": "M1",
+      "title": "Guard failed delivery and bind both laws",
+      "status": "planned",
+      "files": 10,
+      "changed_files": [
+        "design_docs/sketches/scheduleoutcome.ail",
+        "host/schedule/outcome.go",
+        "host/schedule/outcome_test.go",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/verifygate/module_manifest_gate_test.go",
+        "host/daemon/scheduler_delivery.go",
+        "host/daemon/surface_schedules.go",
+        "host/daemon/scheduler_delivery_test.go",
+        "host/daemon/surface_schedules_test.go"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/scheduleoutcome.ail": {
+          "added": 20,
+          "deleted": 0,
+          "increment": 20
+        },
+        "host/schedule/outcome.go": {
+          "added": 15,
+          "deleted": 0,
+          "increment": 15
+        },
+        "host/schedule/outcome_test.go": {
+          "added": 21,
+          "deleted": 0,
+          "increment": 21
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 2,
+          "deleted": 0,
+          "increment": 2
+        },
+        "scripts/verify_ail.sh": {
+          "added": 30,
+          "deleted": 0,
+          "increment": 30
+        },
+        "host/verifygate/module_manifest_gate_test.go": {
+          "added": 8,
+          "deleted": 7,
+          "increment": 15
+        },
+        "host/daemon/scheduler_delivery.go": {
+          "added": 45,
+          "deleted": 11,
+          "increment": 56
+        },
+        "host/daemon/surface_schedules.go": {
+          "added": 9,
+          "deleted": 3,
+          "increment": 12
+        },
+        "host/daemon/scheduler_delivery_test.go": {
+          "added": 84,
+          "deleted": 2,
+          "increment": 86
+        },
+        "host/daemon/surface_schedules_test.go": {
+          "added": 14,
+          "deleted": 6,
+          "increment": 20
+        }
+      },
+      "mutation_only_files": [],
+      "added": 248,
+      "deleted": 29,
+      "increment": 277,
+      "changed_lines_cumulative": 277,
+      "acceptance_criteria": [
+        {
+          "id": "L1",
+          "tests": [
+            "TestScheduleOutcomeSketchDrift",
+            "TestModuleManifestRejectsStrayModule",
+            "TestModuleManifestEmptyAllowlistFailsLoudly",
+            "TestLawRatchetHoldsAtHEAD"
+          ],
+          "assertions": [
+            "Run E first and read the reference. In new K use module `sketches/scheduleoutcome`. For each pure export below write `ensures { result == (EXPR) }`, then column-one `tests [` with literal tuple pairs as design_docs/sketches/scheduleblock.ail:1–18, then body `{ EXPR }`. r1:78 reports two proofs and 11 passing tests. Run X on the actual rows.\n- `export func episodeOutcome(recorded: bool, exitCode: int, finishReason: string) -> string ! {}`. EXPR = `if !recorded then \"failed\" else if exitCode == 0 && finishReason == \"exit\" then \"ok\" else \"failed\"`. Six rows in order. Only (true,0,\"exit\") gives \"ok\". Expect \"failed\" for (false,0,\"exit\"), (true,1,\"exit\"), (true,-1,\"signal\"), (true,0,\"timeout\"), (true,0,\"\").\n- `export func deliveryAutoMergeAllowed(outcome: string, deliveryMode: string) -> bool ! {}`. EXPR = `outcome == \"ok\" && deliveryMode == \"auto_merge_on_green_ci\"`. Five rows. In auto_merge_on_green_ci use ok/failed/running → true/false/false, then ok in auto_draft_pr and worktree_only → false each.\n- New O package schedule. Mirror exactly as `func EpisodeOutcome(recorded bool, exitCode int, finishReason string) string` and `func DeliveryAutoMergeAllowed(outcome, deliveryMode string) bool`, using S:31–34 and A/quota.go:36–38. New Y TestScheduleOutcomeSketchDrift copies host/schedule/block_test.go:12–24 with Load on ../../design_docs/sketches/scheduleoutcome.ail, exact module and quoted mirror keys. Replay Bool/int(Int)/Str and Str/Str in parameter order, minimum and exact 11, require lengths 6/5 (host/sketchtest/sketchtest.go:52–85,107–145,165–190).\n- I:5,43 copy both scheduleblock rows, substituting K, both lower-case names, Y, test name, O and role mirrored. Keep scope/exempt unchanged. I:69 excludes host/schedule (host/lawratchet/lawratchet.go:190–214,253–269). L checks bindings, H should show 211/0/0 bound/unbound/Go-only. Tracked census changes after commit (scripts/semantic_share.sh:42–47,87–113,158–180).\n- Follow `git show --stat 1b04bf71` (8 files, W +30, G 15 changed). Insert K immediately after scheduleblock at W:196 and G:605 literal, pin both names at W:417, clone W:852–878 as 2l changing all labels, path and rows to 6/5. Require all eleven indexed names, exact length, zero failed, no unexpected. Keep world 16, world tests 42, se-tools 1201 (W:493–512,899,1034). G:96–97 checks/messages 48 files / 46 .ail, :221 `✓ 16/16 required world/ identities verified across 46 module(s)`, :231–232 48 files, :335–336 46 ai-check lines. Require G's pristine digest, stray rejection and empty-list arm. No package or golden edits."
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "TestFailedDeliveryDraftsThePRBeforePush",
+            "TestDeliveryAutoDraftPRRecordsPRAndContinues"
+          ],
+          "assertions": [
+            "At T:605 check RecordFinish error, log `ailang-worldd: scheduler record finish %s failed: %v\\n` (ID,error) and continue on failure. Immediately Get by ID into rec, forget refusals and continue if gone. Reject a mismatching LastOutcome or another active episode before side effects. Expect schedule.OutcomeOK here in M1, computed outcome in M2. Save finishedEpisode before the write.\n\nCapture `failedAuto := rec.LastOutcome == schedule.OutcomeFailed && deliveryMode == approval.DeliveryModeAutoMergeOnGreen` after computing the modes, before T:613. Use refreshed rec.LastOutcome for presentation and pass that rec to runSchedulerDelivery even when paused. Retain Get after RecordDelivery, returned review update, final Get before gates (T:620–622,639–654).\n\nIn R:214 assert injected runner sees ok and empty active.\n\nIn B:224–308 preserve missing-worktree returns, dirty status → add → commit → HEAD → continue symbolic-ref/detach if held → update-ref, then worktree_only returns chained (fresh tick skips runner at T:612). Resolve fresh pushBranch as at B:302–308. Before B:310 set `forceDraft := deliveryMode == approval.DeliveryModeAutoMergeOnGreen && !schedule.DeliveryAutoMergeAllowed(rec.LastOutcome, deliveryMode)`. No new runner parameters.\n\nSplit B:435–464 into `func lookupScheduledPR(ctx context.Context, wtDir, pushBranch string, strict bool) (int, string, error)` and `func createScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error)` (unchanged create tail). Replace ensureScheduledPR's sole call at B:320. Use one prNum/prURL pair across the push. In createScheduledPR declare createOut, err locally.\n\nOnly forceDraft does strict lookup before push. Run `gh pr list --head <pushBranch> --state open --json number,url`. Exactly one valid open result → `gh pr ready --undo <number>` via runGH and require success before unchanged push. Reuse that number/URL without another lookup or create. For zero see AC7. Return CommitSHA, PRNumber, PRURL, Status `downgraded_to_draft`, Note `episode failed, review required`, NeedsReview true before B:335. Never check CI, arm or merge.\n\nIn R add `func traceScheduleTools(t *testing.T, list string, failUndo bool) string` returning a shared log path. R:446–562 fakes only gh with empty list and successful undo. Instead install two executable /bin/sh scripts with t.Setenv PATH prepended, embedded strconvQuoteSH paths, first create empty log. No parallel tests. Git resolves by exec.CommandContext (host/worktree/worktree.go:93–95,166–182), gh via B:581–607 and host/toolprobe/toolprobe.go:42–54.\n\nAppend normalized verbs and relevant arguments synchronously, including unexpected calls, never task, identity or commit body. Read via readFakeGHLog. Stub dirty status, fixed HEAD, matching symbolic ref, successful local writes/push, valid numstat, configured list JSON or sentinel \"error\" exiting 1, undo exit 0/1, create URL ending /42, state OPEN and checks SUCCESS, merge success. Reject unexpected args.\n\nUse `func tracedDelivery(t *testing.T, outcome, mode, list string, failUndo bool) (schedulerDeliveryResult, error, string)` in R with blockedTickRig (U:829–843), mkdir episodeWorktreeDir(reviewEpisode), continue, autonomous, explicit mission branch, injected LastOutcome. Call defaultSchedulerDeliveryRunner, return joined trace.\n\nTestFailedDeliveryDraftsThePRBeforePush checks failed open #42 exact commit → update-ref → list for push target → undo 42 → push once, no create/view/merge, full result above. ok control requires push → list → green view → squash merge, merged and no undo."
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "TestFailedDeliveryDoesNotPushWhenDraftFails"
+          ],
+          "assertions": [
+            "B:436–445 currently falls through to create on lookup error or invalid data. Preserve that post-push fallback and positive-number first-row behavior for ordinary ok and auto_draft_pr. Strict mode must reject command failure (`gh pr list: %w`), malformed JSON, null, multiple matches or nonpositive number (`gh pr list: invalid open PR result`). Only a decoded non-nil empty array means absent. On undo error return `gh pr ready --undo: %w`. Carry HEAD on errors. No push or create after either failure. Keep push/create errors B:316,459.\n\nT:614–616 retain `ailang-worldd: scheduler delivery %s (%s) failed: %v\\n` and RecordDelivery status `delivery_failed`, note error text. At T:629 require review on deliveryErr when `rec.Spec.PauseUntilFinished || failedAuto` (parenthesize both after &&). T:625–637 currently requires PauseUntilFinished for an error without NeedsReview. Keep NeedsReview first and remaining T:631–638 order.\n\nR TestFailedDeliveryDoesNotPushWhenDraftFails checks each bad list and undo failure, exact prefix, SHA, last attempted operation and zero push/create/merge. Check persisted review in M2 when failed tick input exists."
+          ]
+        },
+        {
+          "id": "AC7",
+          "tests": [
+            "TestFailedDeliveryCreatesDraftPR",
+            "TestFailedDeliveryOtherModes"
+          ],
+          "assertions": [
+            "Strict [] → push → create once with --draft, same downgrade result. Outside forceDraft push first, look up once, create only if needed with draft iff auto_draft_pr. Preserve B:325–432. R TestFailedDeliveryCreatesDraftPR checks that order, --head, --draft, #42, URL, SHA, review and no undo/view/merge.\n\nTestFailedDeliveryOtherModes checks failed continue worktree_only chained with no remote, failed auto_draft_pr reuses open untouched or creates draft after lookup error, status draft_pr, no forced review/undo/merge, and ok auto-merge still creates ready after lookup error."
+          ]
+        },
+        {
+          "id": "F1",
+          "tests": [
+            "TestSchedulerTickBehavior",
+            "TestSchedulerTickAutoPresentsReviewBrief",
+            "TestSchedulerTickPauseUntilFinished",
+            "TestSchedulerTickAutoPresentFailSoftWhenStoreNil",
+            "TestSurfaceSchedulesPostGuardsAndCRUD",
+            "TestChainedMissionBranchContinuesOvernightAndPassesBranchFlag",
+            "TestDeliveryAutoDraftPRRecordsPRAndContinues",
+            "TestDeliveryAutoMergeOnGreenCISucceedsAndDowngrades",
+            "TestDefaultSchedulerDeliveryAutoMergeOnGreenCI"
+          ],
+          "assertions": [
+            "Prepare expired controls now. Add U `func successfulScheduleStart(ep string) *store.EpisodeStart` with Schema world/episode-start/v1, Episode ep, one Launches element with fixed RFC3339 EndedAt, Exit 0, FinishReason exit. Replace MintSession by MintSessionWithStart plus this argument (host/store/credentials.go:553–559,608–632) at U:326–332 TestSchedulerTickBehavior, :386–392 TestSchedulerTickAutoPresentsReviewBrief, :489–495 TestSchedulerTickAutoPresentFailSoftWhenStoreNil, :680–686 TestSchedulerTickPauseUntilFinished (both :715,756). Keep all ok assertions in M1.\n\nIn TestSurfaceSchedulesPostGuardsAndCRUD before U:199 explicitly RecordFinish the first stored active as successful at time.Unix(now,0) to keep the second POST testing 403 QuotaExceeded after M2 (U:184–200).\n\nApply the same mint change in R:22–38 seedFinishedEpisodeSession. Covers TestChainedMissionBranchContinuesOvernightAndPassesBranchFlag (:137), TestDeliveryAutoDraftPRRecordsPRAndContinues (:246), both TestDeliveryAutoMergeOnGreenCISucceedsAndDowngrades arms (:329,399) and all five TestDefaultSchedulerDeliveryAutoMergeOnGreenCI cases (:765–914). Preserve every delivery assertion. No session change for TestSchedulerTickAutoClearsAwaitingCIPROnMerge (manual finish R:1126–1138)."
+          ]
+        }
+      ],
+      "tests": [
+        "TestScheduleOutcomeSketchDrift",
+        "TestModuleManifestRejectsStrayModule",
+        "TestModuleManifestEmptyAllowlistFailsLoudly",
+        "TestLawRatchetHoldsAtHEAD",
+        "TestFailedDeliveryDraftsThePRBeforePush",
+        "TestDeliveryAutoDraftPRRecordsPRAndContinues",
+        "TestFailedDeliveryDoesNotPushWhenDraftFails",
+        "TestFailedDeliveryCreatesDraftPR",
+        "TestFailedDeliveryOtherModes",
+        "TestSchedulerTickBehavior",
+        "TestSchedulerTickAutoPresentsReviewBrief",
+        "TestSchedulerTickPauseUntilFinished",
+        "TestSchedulerTickAutoPresentFailSoftWhenStoreNil",
+        "TestSurfaceSchedulesPostGuardsAndCRUD",
+        "TestChainedMissionBranchContinuesOvernightAndPassesBranchFlag",
+        "TestDeliveryAutoMergeOnGreenCISucceedsAndDowngrades",
+        "TestDefaultSchedulerDeliveryAutoMergeOnGreenCI"
+      ],
+      "mutants": [
+        {
+          "id": "recorded",
+          "criterion": "L1",
+          "file": "host/schedule/outcome.go",
+          "kind": "production",
+          "mutation": "Drop recorded from the ok conjunction",
+          "branch_group": "L1",
+          "kill_test": "TestScheduleOutcomeSketchDrift",
+          "assertion": "false,0,exit must fail",
+          "test_file": "host/schedule/outcome_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduleOutcomeSketchDrift$' ./host/schedule"
+        },
+        {
+          "id": "merge-law",
+          "criterion": "L1",
+          "file": "host/schedule/outcome.go",
+          "kind": "production",
+          "mutation": "Return deliveryMode == approval.DeliveryModeAutoMergeOnGreen alone",
+          "branch_group": "L1",
+          "kill_test": "TestScheduleOutcomeSketchDrift",
+          "assertion": "failed auto must be false",
+          "test_file": "host/schedule/outcome_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduleOutcomeSketchDrift$' ./host/schedule"
+        },
+        {
+          "id": "proof",
+          "criterion": "L1",
+          "file": "design_docs/sketches/scheduleoutcome.ail",
+          "kind": "production",
+          "mutation": "Remove the episodeOutcome ensures clause alone",
+          "branch_group": "L1",
+          "kill_test": "TestModuleManifestRejectsStrayModule",
+          "assertion": "pristine control fails on missing episodeOutcome identity",
+          "test_file": "host/verifygate/module_manifest_gate_test.go",
+          "command": "go test -count=1 -timeout 65s -v -run '^TestModuleManifestRejectsStrayModule$' ./host/verifygate"
+        },
+        {
+          "id": "fresh",
+          "criterion": "AC5",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Pass schedule.ScheduleRecord{Spec: rec.Spec, LastOutcome: schedule.OutcomeRunning, ActiveEpisode: finishedEpisode} in place of rec only at T:613",
+          "branch_group": "AC5",
+          "kill_test": "TestDeliveryAutoDraftPRRecordsPRAndContinues",
+          "assertion": "runner sees ok, active empty",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestDeliveryAutoDraftPRRecordsPRAndContinues$' ./host/daemon"
+        },
+        {
+          "id": "late",
+          "criterion": "AC5",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Move the existing-PR undo block immediately after push",
+          "branch_group": "AC5",
+          "kill_test": "TestFailedDeliveryDraftsThePRBeforePush",
+          "assertion": "undo precedes push",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDraftsThePRBeforePush$' ./host/daemon"
+        },
+        {
+          "id": "armed",
+          "criterion": "AC5",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Set forceDraft := false",
+          "branch_group": "AC5",
+          "kill_test": "TestFailedDeliveryDraftsThePRBeforePush",
+          "assertion": "no merge on failed open PR",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDraftsThePRBeforePush$' ./host/daemon"
+        },
+        {
+          "id": "ok",
+          "criterion": "AC5",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Replace !schedule.DeliveryAutoMergeAllowed(rec.LastOutcome, deliveryMode) by true",
+          "branch_group": "AC5",
+          "kill_test": "TestFailedDeliveryDraftsThePRBeforePush",
+          "assertion": "ok must push first and merge",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDraftsThePRBeforePush$' ./host/daemon"
+        },
+        {
+          "id": "lookup",
+          "criterion": "AC6",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Return 0, \"\", nil for strict list command failure",
+          "branch_group": "AC6",
+          "kill_test": "TestFailedDeliveryDoesNotPushWhenDraftFails",
+          "assertion": "list error ends trace before push",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDoesNotPushWhenDraftFails$' ./host/daemon"
+        },
+        {
+          "id": "bad-json",
+          "criterion": "AC6",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Return 0, \"\", nil for strict invalid list data",
+          "branch_group": "AC6",
+          "kill_test": "TestFailedDeliveryDoesNotPushWhenDraftFails",
+          "assertion": "null cannot lead to push",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDoesNotPushWhenDraftFails$' ./host/daemon"
+        },
+        {
+          "id": "undo",
+          "criterion": "AC6",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Change undo error condition to err != nil && false",
+          "branch_group": "AC6",
+          "kill_test": "TestFailedDeliveryDoesNotPushWhenDraftFails",
+          "assertion": "failed undo ends trace",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryDoesNotPushWhenDraftFails$' ./host/daemon"
+        },
+        {
+          "id": "draft",
+          "criterion": "AC7",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Pass only deliveryMode == approval.DeliveryModeAutoDraftPR as create draft flag",
+          "branch_group": "AC7",
+          "kill_test": "TestFailedDeliveryCreatesDraftPR",
+          "assertion": "create contains --draft",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryCreatesDraftPR$' ./host/daemon"
+        },
+        {
+          "id": "other",
+          "criterion": "AC7",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Remove the deliveryMode equality conjunct from forceDraft",
+          "branch_group": "AC7",
+          "kill_test": "TestFailedDeliveryOtherModes",
+          "assertion": "draft mode pushes before list",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFailedDeliveryOtherModes$' ./host/daemon"
+        },
+        {
+          "id": "seed",
+          "criterion": "F1",
+          "file": "host/daemon/surface_schedules_test.go",
+          "kind": "test",
+          "mutation": "Change successfulScheduleStart Schema to \"\"",
+          "branch_group": "F1",
+          "kill_test": "TestSchedulerTickAutoPresentsReviewBrief",
+          "assertion": "MintSessionWithStart must succeed",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSchedulerTickAutoPresentsReviewBrief$' ./host/daemon"
+        }
+      ],
+      "verify_commands": [
+        "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+        "go vet ./...",
+        "./scripts/verify_ail.sh",
+        "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+        "go test -count=1 -timeout 60s -v -run '^Test(SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestDaemonCredentialWriterSites$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestScheduleCLI.*$' ./cmd/ailang-worldd",
+        "bash scripts/semantic_share.sh --check",
+        "bash scripts/semantic_share.sh",
+        "go test -count=1 -timeout 60s -v -run '^Test(ReposPageDOMBuilderAndRenderNode|AssistantWorkbenchHelpersAndFetchSecurityNode|ProjectFilterBehaviorAndDOM)$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^Test(CircuitBreakerLifecycle|ScheduleSpecValidate|EvaluateDeliveryGuardrails|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/approval ./host/store",
+        "set -eo pipefail; go build -o \"$iso/ailang-worldd\" ./cmd/ailang-worldd; export PATH=\"$iso:$PATH\"; sed -n '/^## Standing schedules$/,$p' docs/QUICKSTART.md | sed -n '/^```sh$/,/^```$/p' | sed '1d;$d' | bash -e | wc -l",
+        "gofmt -l host/daemon/{surface_schedules,surface_schedules_test,scheduler_delivery,scheduler_delivery_test}.go host/verifygate/module_manifest_gate_test.go",
+        "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+        "gofmt -l host/schedule/outcome{,_test}.go",
+        "go test -count=1 -timeout 60s -v -run '^TestFailedDelivery(DraftsThePRBeforePush|DoesNotPushWhenDraftFails|CreatesDraftPR|OtherModes)$' ./host/daemon"
+      ],
+      "controller_command_ids": [
+        "R"
+      ],
+      "instructions": [
+        "Land the delivery guard before enabling classification. Keep minted outcomes ok in this milestone.",
+        "Use the paired plan for file aliases, corrections, commands and baseline. Run each mutation separately."
+      ]
+    },
+    {
+      "id": "M2",
+      "design_milestone": "M2",
+      "title": "Reconcile the tick and guard HTTP run-now",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "host/daemon/surface_schedules.go",
+        "host/daemon/scheduler_delivery.go",
+        "host/daemon/surface_schedules_test.go",
+        "host/daemon/scheduler_delivery_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "host/daemon/surface_schedules.go": {
+          "added": 80,
+          "deleted": 30,
+          "increment": 110
+        },
+        "host/daemon/scheduler_delivery.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "host/daemon/surface_schedules_test.go": {
+          "added": 135,
+          "deleted": 17,
+          "increment": 152
+        },
+        "host/daemon/scheduler_delivery_test.go": {
+          "added": 26,
+          "deleted": 0,
+          "increment": 26
+        },
+        "docs/QUICKSTART.md": {
+          "added": 3,
+          "deleted": 0,
+          "increment": 3
+        }
+      },
+      "mutation_only_files": [],
+      "added": 245,
+      "deleted": 48,
+      "increment": 293,
+      "changed_lines_cumulative": 570,
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestTickRecordsAgentOutcome",
+            "TestTickFailedDeliveryReview"
+          ],
+          "assertions": [
+            "In T remove isEpisodeLive. Replace T:207 with `func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live, everMinted bool, last *store.EpisodeLaunch, operator bool, err error)`. Preserve T:211–220 deadline. Empty ID/path → error `episode state unavailable`. OpenCredentialsReadOnlyContext(readCtx, d.credentialsPath), defer Close, list exact episode sessions via ListEpisodeSessions (host/store/credentials.go:321–347,732–741 avoids truncation). Propagate open/list errors. Set everMinted from rows. Any ExpiresAt > nowUnix → live, no finish decision. Otherwise read EpisodeStart on that handle even at zero rows, propagate error, retain pointer to final Launches element if present.\n\nThen read the finish record as in AC2. No fallback to earlier good entries.\n\nT:595–606 keep live overlap first for readable live, process read errors as AC3 before using any partial results, then operator before grace, then grace, then minted expiry or pre-mint failure. Reconcile only nonempty active with LastOutcome running. Use locals outcome, reason, initialized to failed and `episode launch failed before session mint (check launch log)`. For minted or operator take zero store.EpisodeLaunch if last nil, else *last. Pass EndedAt != \"\" as recorded, Exit, FinishReason to schedule.EpisodeOutcome (fields host/store/episode_starts.go:102–118, C/episode_launch.go:650–657, host/agentrun/agentrun.go:170,242–251).\n\nSuccess → `episode completed`, missing/unended → `a launch has no recorded end`, ended failure → `agent exit %d (%s)` with signed exit and reason. Apply AC2 override. AC3 overrides all evidence on error.\n\nUse one RecordFinish(id, finishedEpisode, outcome == schedule.OutcomeOK, 0, reason, nowUTC) and M1 refresh. Delete T:644–647 duplicate. Present with rec.LastOutcome iff readable and !operator (including pre-mint failure), enter existing T:608–643 only if also minted.\n\nUse refreshed branch/delivery modes. Keep the delivery block at its original indentation to avoid wholesale diff churn. For continue failed auto work set review before RecordFinish as in AC9 so requests arriving during delivery see the gate. This does not serialize already-running requests. Avoid double-setting identical review at T:639. Keep final Get, review, EvaluateDue, allowance, profile and launch sequence T:648–702.\n\nU tests share blockedTickRig, boundedTestContext, reviewEpisode, scheduleTestOK and a.write (D/surface_approve_rig_test.go:51–66). Add `func finishTickCase(t *testing.T, operator bool, start *store.EpisodeStart) (schedule.ScheduleRecord, schedule.RunRecord, int, int)` for AC1/2. Use continue worktree_only with a real directory, RecordStart at rig due, mint expired with optional start, count stub deliveries returning chained, verify runner rec equals fresh Get on outcome/active/breaker. Tick at +60 s before next due. Require one finished run, matching outcome, empty active, zero launches, read views and return record, run, deliveries, view count. Require badge-outcome and good/warn tone on the one expected view.\n\nTestTickRecordsAgentOutcome table compares literals for 0 exit, 1 exit, -1 signal, 0 timeout, no start, empty launches, good then unended and good then failed. Require exact reasons, failures 0/1, one brief and one delivery each.\n\nR TestTickFailedDeliveryReview uses M1 trace and real tick with directory, auto mode, autonomous, PauseUntilFinished false and expired exit 1. In the continue open case use schedulerDeliveryRunner to assert active empty, paused, LastOutcome failed and review already set before delegating to defaultSchedulerDeliveryRunner. Continue open #42 with limit 1 must downgrade, keep both pauses, await this episode and undo before push. Fresh lookup error and continue undo error must record delivery_failed with exact prefix, await this episode, no push. Also cover [] draft. Require zero launches/merges and check persisted status by reopening S. Set next fire in future."
+          ]
+        },
+        {
+          "id": "AC2",
+          "tests": [
+            "TestTickReconcilesOperatorFinished"
+          ],
+          "assertions": [
+            "Within episodeSessionState guard d.store == nil as error `episode finish store unavailable`. Call readEpisodeFinish(readCtx, episodeID), propagate errors and set operator iff non-nil, regardless of record outcome. On operator with last entry append ` (finished by operator)` to AC1 reason, even unended. Without entry use ok and exactly `finished by operator`. Skip presentation and delivery.\n\nU TestTickReconcilesOperatorFinished via finishTickCase revokes minted credential with RevokeSession and seeds putFinish(t,d,EpisodeFinish{Episode: reviewEpisode, Outcome: \"done\"},\"operator:episode-finish\") (D/surface_follow_episodes_test.go:33–47). Cover exit 0/1, unended, no launch. Assert exact reason, ok/failed/failed/ok, 0/1/1/0 failures, zero views and deliveries during grace."
+          ]
+        },
+        {
+          "id": "AC3",
+          "tests": [
+            "TestTickHoldsOnUnreadStateUntilBound",
+            "TestSchedulerTickAutoPresentFailSoftWhenStoreNil"
+          ],
+          "assertions": [
+            "T:595–604 on read error check parent ctx.Err() and return on cancellation. Hold while nowUnix < rec.LastRunAtUnix + schedulerUnreadLimitSeconds. Define `const schedulerUnreadLimitSeconds int64 = approval.AllowanceMaxTTLSeconds + 30*60` (A/allowance.go:41,420, C/run_cmd.go:256–270). Call `d.logScheduleRefusal(id, \"episode unread\", fmt.Sprintf(\"ailang-worldd: scheduler %s episode %s unread; retrying\", id, rec.ActiveEpisode), rec.ActiveEpisode)` then continue before block or launch. Exactly one LF via T:503–516. Add key to T:538–541 and TrimPrefix chain T:582–588 or pruning defeats dedup. Clear with empty message/reason on recovery or terminal decision.\n\nAt >=45000 s record failed `the episode's state could not be read`, skip presentation/delivery/cleanup, apply AC9, continue to next schedule. No immediate relaunch. Fresh can fire next tick if eligible.\n\nU TestTickHoldsOnUnreadStateUntilBound seeds valid allowance, fresh auto_draft_pr, due, expired mint and counting delivery stub. Separate missing credentials path (U:1043–1045), list error (`ALTER TABLE session_credentials RENAME COLUMN expires_at TO missing_expiry`, require open succeeds and list fails at host/store/credentials.go:752–763), corrupt start (`setVersion` D/surface_approve_rig_test.go:171–186, `UPDATE episode_starts SET start_json='{'` in isolated DB), and readable credentials with a closed substitute world store (store.Open on a temp file then Close, D/daemon.go:440, host/store/store.go:296,550–560,840–855). Restore pointers before cleanup.\n\nMeasure offsets from RecordStart. At +600 and +44999 compare unchanged store bytes and one exact log, no launches. At +45000 check one failed ledger row, exact reason, breaker 1, no review, no delivery or view. Restore the original handles and rename the column back or reset the damaged start JSON to `{}` before checking views. Tick +45001 for one launch. For recovery use no session and ticks +1 unread, +2 readable grace, +3 unread, require two logs.\n\nIn TestSchedulerTickAutoPresentFailSoftWhenStoreNil U:501–515 intentionally replace nil-store ok/empty with same active/running through both ticks, no breaker increase. Restore store and tick +5 min, retain original successful reconciliation assertion then."
+          ]
+        },
+        {
+          "id": "AC4",
+          "tests": [
+            "TestTickWaitsForSlowMint",
+            "TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker",
+            "TestSchedulerTickRunTransitions",
+            "TestSchedulerTickDoesNotBlockOnNonRetryableExclusion",
+            "TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError",
+            "TestSchedulerTickLaunchesPastDeadlineWithStalledRetry"
+          ],
+          "assertions": [
+            "T:196–200 schedulerLaunchGraceSeconds int64 = 120. Keep positive LastRunAtUnix and strict < at T:599 for readable unminted non-operator. U TestTickWaitsForSlowMint uses separate timelines. Zero rows +30/+119 running, +121 failed with pre-mint text and breaker 1. Other rig mint at +100 expiring +300, live at +121, still running with zero failures.\n\nPreserve existing assertions. In TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker U:610,619,644,648 update comment, both +30 to +121 and second start to +180 for chronology. In TestSchedulerTickRunTransitions U:1109–1114 change 14/15 to 119/120 including SinceUnix. U:1276–1281 assertProfileCounted same change for TestSchedulerTickDoesNotBlockOnNonRetryableExclusion :1328 and TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError :1495. U:1331–1335 keep +600, change +615 to +720. In TestSchedulerTickLaunchesPastDeadlineWithStalledRetry U:1431–1439 use deadline+119/+120 for all stalled retries. Keep exact overlap, allowance, counted failures, pause and retry promotion checks."
+          ]
+        },
+        {
+          "id": "AC8",
+          "tests": [
+            "TestRunNowWaitsForTheTickToFinish",
+            "TestSurfaceSchedulesPostGuardsAndCRUD"
+          ],
+          "assertions": [
+            "T:886–947 retain route guards, 400 BadRequest missing ID, 404 NotFound and readCtx/defer cancel. First AC9 review. Then if active call episodeSessionState. Error → approvalInternal, sanitized 500 Internal `internal store failure` (D/handlers.go:151,295–297, D/surface_approve.go:44–47).\n\nReadable live and policy != \"allow\" → 409 OverlapActive `previous scheduled episode is still live`. Live allow falls through. Nonlive still running, including zero rows within grace and operator finish, any policy → 409 PreviousFinishing `the previous episode has ended and is being finished; try again in a minute`. Delete T:907–910. Keep quota 403 QuotaExceeded, standing allowance refusals (T:242–287), spawn, RecordStart and 202. No delivery, reconciliation or new pause check in POST.\n\nU TestRunNowWaitsForTheTickToFinish with allowance and postSurfaceSchedules (U:25–32), requireRefusal plus exact Reason (D/surface_approve_rig_test.go:141–151). Zero rows, live, unread, expired, expired allow. For allow edit isolated JSON skip → allow then reopen (S:139–154,254–262, A/quota.go:729–730 rejects allow on Upsert). Check status/class/text and unchanged ledger/active, no launch/view/delivery. In expired skip case tick once before due with successful start and counting continue worktree_only delivery, require one ok finish and delivery then POST 202 and one launch.\n\nAppend three prose lines to Q after :2861. Explain 120 s startup grace, success only when the last launch ended with zero exit and reason exit (include the operator exception), draft/review on failed auto delivery, 12 h 30 min unread failure and retained worktree, and same-origin surface POST /surface/schedules with application/json `{\"v\":1,\"action\":\"run-now\",\"id\":\"<id>\"}` with the three 409 classes, tick retry and operator resume after review. Distinguish CLI."
+          ]
+        },
+        {
+          "id": "AC9",
+          "tests": [
+            "TestUnreadEpisodeBlocksContinueBranchUntilReview"
+          ],
+          "assertions": [
+            "For continue only, before writing the bounded failure or a readable non-operator minted auto-merge failure call SetAwaitingReview(id,finishedEpisode,nowUTC). On error log `ailang-worldd: scheduler review %s failed: %v\\n` and skip schedule. Retain active until RecordFinish. In B:162 reject rec.LastOutcome == schedule.OutcomeFailed before gh so stale CI cannot act. On later ticks leave T:658–668 finish/cleanup and normal CI handling intact.\n\nIn HTTP continue with nonempty AwaitingReviewEpisode return 409 AwaitingReview with `awaiting review of episode ` + that ID before active reads, even paused. Leave release to tick or explicit resume on this surface (T:658–668,842–859).\n\nU TestUnreadEpisodeBlocksContinueBranchUntilReview (controller fixture) places initTestGitRepoForDelivery(t) via os.Rename at absent worktree path before installing trace fakes. Capture .git/refs/heads/main bytes before installing fakes and compare after the hold. Point preset repo at an existing temp directory, recompute SHA and seed allowance. Use continue auto, old awaiting_ci and positive PR, expired session and nil world store, limit disabled.\n\nAt bound verify failure, review, no delivery, directory retained. Restore store, tick due again and POST. Require exact review 409, zero launches, empty tools log including no state query/push/merge. Also POST during the pre-existing review with both a running episode and unread credentials in a separate row to prove priority. Resolve via putFinish then tick for one launch and cleared review. Check trace before resolution since B:134–151 may probe during launch."
+          ]
+        }
+      ],
+      "tests": [
+        "TestTickRecordsAgentOutcome",
+        "TestTickFailedDeliveryReview",
+        "TestTickReconcilesOperatorFinished",
+        "TestTickHoldsOnUnreadStateUntilBound",
+        "TestSchedulerTickAutoPresentFailSoftWhenStoreNil",
+        "TestTickWaitsForSlowMint",
+        "TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker",
+        "TestSchedulerTickRunTransitions",
+        "TestSchedulerTickDoesNotBlockOnNonRetryableExclusion",
+        "TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError",
+        "TestSchedulerTickLaunchesPastDeadlineWithStalledRetry",
+        "TestRunNowWaitsForTheTickToFinish",
+        "TestSurfaceSchedulesPostGuardsAndCRUD",
+        "TestUnreadEpisodeBlocksContinueBranchUntilReview"
+      ],
+      "mutants": [
+        {
+          "id": "green",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Replace the schedule.EpisodeOutcome call with schedule.OutcomeOK",
+          "branch_group": "AC1",
+          "kill_test": "TestTickRecordsAgentOutcome",
+          "assertion": "exit 1 must fail",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickRecordsAgentOutcome$' ./host/daemon"
+        },
+        {
+          "id": "first",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Index Launches[0] instead of its last element",
+          "branch_group": "AC1",
+          "kill_test": "TestTickRecordsAgentOutcome",
+          "assertion": "good then unended fails",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickRecordsAgentOutcome$' ./host/daemon"
+        },
+        {
+          "id": "stale-badge",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Pass schedule.OutcomeOK to minted presentation",
+          "branch_group": "AC1",
+          "kill_test": "TestTickRecordsAgentOutcome",
+          "assertion": "failed badge warn",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickRecordsAgentOutcome$' ./host/daemon"
+        },
+        {
+          "id": "pause",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Add !rec.Paused to minted delivery condition",
+          "branch_group": "AC1",
+          "kill_test": "TestTickFailedDeliveryReview",
+          "assertion": "paused failure still downgraded",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickFailedDeliveryReview$' ./host/daemon"
+        },
+        {
+          "id": "optional",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Replace failedAuto in the deliveryErr review arm by (failedAuto && false)",
+          "branch_group": "AC1",
+          "kill_test": "TestTickFailedDeliveryReview",
+          "assertion": "fresh lookup failure still awaits review",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickFailedDeliveryReview$' ./host/daemon"
+        },
+        {
+          "id": "ignore-finish",
+          "criterion": "AC2",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Set operator = false immediately after tick read",
+          "branch_group": "AC2",
+          "kill_test": "TestTickReconcilesOperatorFinished",
+          "assertion": "deleted session finishes within grace",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReconcilesOperatorFinished$' ./host/daemon"
+        },
+        {
+          "id": "operator-ok",
+          "criterion": "AC2",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Set outcome = schedule.OutcomeOK after appending operator suffix",
+          "branch_group": "AC2",
+          "kill_test": "TestTickReconcilesOperatorFinished",
+          "assertion": "operator exit 1 breaker one",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReconcilesOperatorFinished$' ./host/daemon"
+        },
+        {
+          "id": "suffix",
+          "criterion": "AC2",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Append \"\" instead of the operator suffix",
+          "branch_group": "AC2",
+          "kill_test": "TestTickReconcilesOperatorFinished",
+          "assertion": "exact reason on exit 0",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReconcilesOperatorFinished$' ./host/daemon"
+        },
+        {
+          "id": "read",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Clear err immediately after tick episodeSessionState call",
+          "branch_group": "AC3",
+          "kill_test": "TestTickHoldsOnUnreadStateUntilBound",
+          "assertion": "store bytes unchanged before limit",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsOnUnreadStateUntilBound$' ./host/daemon"
+        },
+        {
+          "id": "limit",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Change unread hold comparison < to <=",
+          "branch_group": "AC3",
+          "kill_test": "TestTickHoldsOnUnreadStateUntilBound",
+          "assertion": "failed at 45000",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsOnUnreadStateUntilBound$' ./host/daemon"
+        },
+        {
+          "id": "log",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Remove episode unread prefix trimming from T:583",
+          "branch_group": "AC3",
+          "kill_test": "TestTickHoldsOnUnreadStateUntilBound",
+          "assertion": "one line across two ticks",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsOnUnreadStateUntilBound$' ./host/daemon"
+        },
+        {
+          "id": "grace",
+          "criterion": "AC4",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Set schedulerLaunchGraceSeconds to 15",
+          "branch_group": "AC4",
+          "kill_test": "TestTickWaitsForSlowMint",
+          "assertion": "still running at 30",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickWaitsForSlowMint$' ./host/daemon"
+        },
+        {
+          "id": "edge",
+          "criterion": "AC4",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Change < schedulerLaunchGraceSeconds to <= schedulerLaunchGraceSeconds",
+          "branch_group": "AC4",
+          "kill_test": "TestSchedulerTickRunTransitions",
+          "assertion": "one failure at 120",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestSchedulerTickRunTransitions$' ./host/daemon"
+        },
+        {
+          "id": "manual",
+          "criterion": "AC8",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Replace PreviousFinishing refusal and return with the old T:907–910 finish block",
+          "branch_group": "AC8",
+          "kill_test": "TestRunNowWaitsForTheTickToFinish",
+          "assertion": "409 and unchanged running row",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRunNowWaitsForTheTickToFinish$' ./host/daemon"
+        },
+        {
+          "id": "allow",
+          "criterion": "AC8",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Require overlap policy != \"allow\" also for PreviousFinishing",
+          "branch_group": "AC8",
+          "kill_test": "TestRunNowWaitsForTheTickToFinish",
+          "assertion": "expired allow still 409",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRunNowWaitsForTheTickToFinish$' ./host/daemon"
+        },
+        {
+          "id": "internal",
+          "criterion": "AC8",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Replace active read error response by 409 OverlapActive",
+          "branch_group": "AC8",
+          "kill_test": "TestRunNowWaitsForTheTickToFinish",
+          "assertion": "500 Internal",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRunNowWaitsForTheTickToFinish$' ./host/daemon"
+        },
+        {
+          "id": "review",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Exclude unread failures from the pre-finish SetAwaitingReview condition",
+          "branch_group": "AC9",
+          "kill_test": "TestUnreadEpisodeBlocksContinueBranchUntilReview",
+          "assertion": "review ID at bound",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestUnreadEpisodeBlocksContinueBranchUntilReview$' ./host/daemon"
+        },
+        {
+          "id": "bypass",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Delete HTTP AwaitingReview branch",
+          "branch_group": "AC9",
+          "kill_test": "TestUnreadEpisodeBlocksContinueBranchUntilReview",
+          "assertion": "review 409 before launch",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestUnreadEpisodeBlocksContinueBranchUntilReview$' ./host/daemon"
+        },
+        {
+          "id": "old-ci",
+          "criterion": "AC9",
+          "file": "host/daemon/scheduler_delivery.go",
+          "kind": "production",
+          "mutation": "Delete failed outcome rejection in reconcileAwaitingCIPR",
+          "branch_group": "AC9",
+          "kill_test": "TestUnreadEpisodeBlocksContinueBranchUntilReview",
+          "assertion": "no old PR view",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestUnreadEpisodeBlocksContinueBranchUntilReview$' ./host/daemon"
+        },
+        {
+          "id": "stuck",
+          "criterion": "AC9",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Change T:659 to false",
+          "branch_group": "AC9",
+          "kill_test": "TestUnreadEpisodeBlocksContinueBranchUntilReview",
+          "assertion": "one launch after finish",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestUnreadEpisodeBlocksContinueBranchUntilReview$' ./host/daemon"
+        },
+        {
+          "id": "list",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Set err = nil immediately after ListEpisodeSessions",
+          "branch_group": "AC3",
+          "kill_test": "TestTickHoldsOnUnreadStateUntilBound",
+          "assertion": "list error must leave ledger unchanged",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsOnUnreadStateUntilBound$' ./host/daemon"
+        },
+        {
+          "id": "finish-read",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Ignore readEpisodeFinish error in episodeSessionState by setting err = nil",
+          "branch_group": "AC3",
+          "kill_test": "TestTickHoldsOnUnreadStateUntilBound",
+          "assertion": "closed world store holds before bound",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsOnUnreadStateUntilBound$' ./host/daemon"
+        },
+        {
+          "id": "during",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "Exclude readable auto failures from the pre-finish review condition",
+          "branch_group": "AC1",
+          "kill_test": "TestTickFailedDeliveryReview",
+          "assertion": "review visible at runner entry",
+          "test_file": "host/daemon/scheduler_delivery_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickFailedDeliveryReview$' ./host/daemon"
+        }
+      ],
+      "verify_commands": [
+        "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+        "go vet ./...",
+        "./scripts/verify_ail.sh",
+        "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+        "go test -count=1 -timeout 60s -v -run '^Test(SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestDaemonCredentialWriterSites$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^TestScheduleCLI.*$' ./cmd/ailang-worldd",
+        "bash scripts/semantic_share.sh --check",
+        "bash scripts/semantic_share.sh",
+        "go test -count=1 -timeout 60s -v -run '^Test(ReposPageDOMBuilderAndRenderNode|AssistantWorkbenchHelpersAndFetchSecurityNode|ProjectFilterBehaviorAndDOM)$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^Test(CircuitBreakerLifecycle|ScheduleSpecValidate|EvaluateDeliveryGuardrails|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/approval ./host/store",
+        "set -eo pipefail; go build -o \"$iso/ailang-worldd\" ./cmd/ailang-worldd; export PATH=\"$iso:$PATH\"; sed -n '/^## Standing schedules$/,$p' docs/QUICKSTART.md | sed -n '/^```sh$/,/^```$/p' | sed '1d;$d' | bash -e | wc -l",
+        "gofmt -l host/daemon/{surface_schedules,surface_schedules_test,scheduler_delivery,scheduler_delivery_test}.go host/verifygate/module_manifest_gate_test.go",
+        "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+        "gofmt -l host/schedule/outcome{,_test}.go",
+        "go test -count=1 -timeout 60s -v -run '^TestFailedDelivery(DraftsThePRBeforePush|DoesNotPushWhenDraftFails|CreatesDraftPR|OtherModes)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(TickRecordsAgentOutcome|TickReconcilesOperatorFinished|TickHoldsOnUnreadStateUntilBound|TickWaitsForSlowMint|RunNowWaitsForTheTickToFinish|TickFailedDeliveryReview)$' ./host/daemon"
+      ],
+      "controller_command_ids": [
+        "R",
+        "U"
+      ],
+      "instructions": [
+        "Start from green M1. Apply parts 1, 2, 3, 3b and 5, then prove delivery with real tick outcomes.",
+        "Use the paired plan for file aliases, corrections, commands and baseline. Run each mutation separately."
+      ]
+    }
+  ],
+  "baseline": [
+    "Untouched before plan writes at 4a1a865b. `git --no-optional-locks status --short` showed only the two pre-existing untracked designs (320a and 320b). E 3022/412 lines. A reported 16/16 across 45 modules and “verify gate PASSED: 16 required identities verified, 42 named tests pass, 1201 se-tools named tests pass”. G ok 42.157s. S ok 0.575s/1.238s, 76 policy files, 101 exemptions, 0 problems. D 26 top-level PASS, ok 6.611s. B ok 0.458s, C ok 0.450s, N ok 0.781s, P ok 0.249s/0.444s. H 209/0/0. V, L and F silent exit 0. Q 51 output lines exit 0. No skips observed.",
+    "R and U are controller-only because of temporary Git writes (R:40–62,70,564–598,699,956,1064). All socket-binding checks are UNINFORMATIVE UNDER SANDBOX. POST rigs use recorders (D/surface_approve_rig_test.go:111–124). No local baseline for new X/J/M/Z/U, mutants, full CI, live history, browser, remote PR behavior or rollout. No changes to the sibling."
+  ],
+  "planned_changed_lines": 570,
+  "cap_changed_lines": 600,
+  "controller_amendments": "Three milestones M1, M2a, M2b, each at most 300 changed lines; see 'Controller amendments' CA1 to CA5 in the sprint plan, which win over the M2 entry below."
+}

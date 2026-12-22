@@ -181,3 +181,32 @@ func TestSurfaceFollowReadsAppPin(t *testing.T) {
 		t.Fatal("summary leaked preset bytes")
 	}
 }
+
+func TestEpisodeStartSummaryLastRunReasons(t *testing.T) {
+	path := filepath.Join(t.TempDir(), CredentialsFileName)
+	w, err := OpenCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	ctx := boundedTestContext(t)
+	wantFailed := map[string]bool{"exit": false, "canceled": true, "timeout": true, "signal": true, "error": true, "incomplete": true}
+	for reason := range wantFailed {
+		row := SessionRow{CredentialID: reason, EpisodeID: reason, GrantsJSON: "[]", ExpiresAt: 200, CreatedAt: 1}
+		start := &EpisodeStart{Schema: "world/episode-start/v1", Episode: reason, Launches: []EpisodeLaunch{
+			{EndedAt: "2026-12-22T10:00:00Z", Exit: 0, FinishReason: reason},
+		}}
+		if err := w.MintSessionWithStart(ctx, row, start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := w.ListEpisodeStartSummaries(ctx, "", 0)
+	if err != nil || len(got) != len(wantFailed) {
+		t.Fatalf("%d summaries, err %v", len(got), err)
+	}
+	for _, s := range got {
+		if s.RunEndedAt.IsZero() || s.RunFailed != wantFailed[s.Episode] {
+			t.Errorf("reason %q: ended=%v failed=%v, want an end and failed=%v", s.Episode, s.RunEndedAt, s.RunFailed, wantFailed[s.Episode])
+		}
+	}
+}

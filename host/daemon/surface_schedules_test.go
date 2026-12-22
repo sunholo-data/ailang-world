@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -196,6 +197,7 @@ func TestSurfaceSchedulesPostGuardsAndCRUD(t *testing.T) {
 	}
 
 	// 6. Second run-now hits daily quota (max_runs=1) -> 403 QuotaExceeded.
+	scheduleTestOK(t, a.d.schedules.RecordFinish("hourly-check", stored.ActiveEpisode, true, 0, "episode completed", time.Unix(now, 0)))
 	recQuota := postSurfaceSchedules(a, []byte(`{"v":1,"action":"run-now","id":"hourly-check"}`))
 	requireRefusal(t, "run-now quota exceeded", recQuota, http.StatusForbidden, "QuotaExceeded")
 
@@ -323,13 +325,13 @@ func TestSchedulerTickBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wrDone.MintSession(boundedTestContext(t), store.SessionRow{
+	if err := wrDone.MintSessionWithStart(boundedTestContext(t), store.SessionRow{
 		CredentialID: strings.Repeat("3", 64),
 		EpisodeID:    recDue.ActiveEpisode,
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    dueAt.Unix(),
 		ExpiresAt:    dueAt.Add(5 * time.Minute).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart(recDue.ActiveEpisode)); err != nil {
 		_ = wrDone.Close()
 		t.Fatal(err)
 	}
@@ -383,13 +385,13 @@ func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wr.MintSession(ctx, store.SessionRow{
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
 		CredentialID: strings.Repeat("4", 64),
 		EpisodeID:    epID,
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    base.Unix(),
 		ExpiresAt:    base.Add(30 * time.Second).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart(epID)); err != nil {
 		_ = wr.Close()
 		t.Fatal(err)
 	}
@@ -463,6 +465,7 @@ func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
 }
 
 func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, _, presetSHA := setupEpisodeLaunchRig(t)
 	base := time.Unix(a.d.approveNow(), 0).UTC()
 
@@ -486,32 +489,39 @@ func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wrNil.MintSession(boundedTestContext(t), store.SessionRow{
+	if err := wrNil.MintSessionWithStart(boundedTestContext(t), store.SessionRow{
 		CredentialID: strings.Repeat("5", 64),
 		EpisodeID:    "sched-20261208t120500z-deadbeef",
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    base.Unix(),
 		ExpiresAt:    base.Add(30 * time.Second).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart("sched-20261208t120500z-deadbeef")); err != nil {
 		_ = wrNil.Close()
 		t.Fatal(err)
 	}
 	_ = wrNil.Close()
 
-	// Simulate unavailable store: tick must still reconcile cleanly without panicking.
+	// The unavailable finish store holds the active episode until reads recover.
 	origStore := a.d.store
 	a.d.store = nil
 	defer func() { a.d.store = origStore }()
 	ctx := boundedTestContext(t)
-	a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
-	a.d.runSchedulerTick(ctx, base.Add(4*time.Minute))
+	for _, offset := range []time.Duration{2 * time.Minute, 4 * time.Minute} {
+		a.d.runSchedulerTick(ctx, base.Add(offset))
+		rec, _ := a.d.schedules.Get("nil-store-sched")
+		if rec.ActiveEpisode != "sched-20261208t120500z-deadbeef" || rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 {
+			t.Fatalf("nil store changed running episode: %+v", rec)
+		}
+	}
+	a.d.store = origStore
+	a.d.runSchedulerTick(ctx, base.Add(5*time.Minute))
 
 	rec, ok := a.d.schedules.Get("nil-store-sched")
 	if !ok {
 		t.Fatal("schedule nil-store-sched not found")
 	}
 	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK {
-		t.Fatalf("expected schedule reconciled even with nil store, got %+v", rec)
+		t.Fatalf("expected schedule reconciled after store recovery, got %+v", rec)
 	}
 }
 
@@ -607,7 +617,7 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 		t.Fatal(err)
 	}
 
-	// Within the 15s startup grace window, 0 minted sessions must not prematurely fail.
+	// Within the 120s startup grace window, 0 minted sessions must not prematurely fail.
 	a.d.runSchedulerTick(ctx, base.Add(5*time.Second))
 	rec, _ := a.d.schedules.Get("broken-launch")
 	if rec.ActiveEpisode != ep1 || rec.LastOutcome != schedule.OutcomeRunning {
@@ -616,7 +626,7 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 
 	// After the grace window with still 0 minted sessions, reconcile as failed
 	// (never false-green ok), increment breaker failures, and present a warn Review Brief.
-	a.d.runSchedulerTick(ctx, base.Add(30*time.Second))
+	a.d.runSchedulerTick(ctx, base.Add(121*time.Second))
 	rec, _ = a.d.schedules.Get("broken-launch")
 	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeFailed {
 		t.Fatalf("expected failed outcome for zero-session launch, got %+v", rec)
@@ -641,11 +651,11 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 
 	// Second zero-session crash trips the circuit breaker (MaxConsecutiveFailures=2).
 	const ep2 = "sched-20261208t150100z-22222222"
-	t2 := base.Add(time.Minute)
+	t2 := base.Add(180 * time.Second)
 	if err := a.d.schedules.RecordStart("broken-launch", ep2, t2); err != nil {
 		t.Fatal(err)
 	}
-	a.d.runSchedulerTick(ctx, t2.Add(30*time.Second))
+	a.d.runSchedulerTick(ctx, t2.Add(121*time.Second))
 	rec, _ = a.d.schedules.Get("broken-launch")
 	if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 2 {
 		t.Fatalf("expected 2 consecutive failures, got %+v", rec)
@@ -677,13 +687,13 @@ func TestSchedulerTickPauseUntilFinished(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := wr.MintSession(ctx, store.SessionRow{
+		if err := wr.MintSessionWithStart(ctx, store.SessionRow{
 			CredentialID: strings.Repeat(credHexChar, 64),
 			EpisodeID:    epID,
 			GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 			CreatedAt:    createdAt.Unix(),
 			ExpiresAt:    expiresAt.Unix(),
-		}); err != nil {
+		}, successfulScheduleStart(epID)); err != nil {
 			_ = wr.Close()
 			t.Fatal(err)
 		}
@@ -1106,12 +1116,12 @@ func TestSchedulerTickRunTransitions(t *testing.T) {
 	_, err = st.Upsert(rec.Spec, due)
 	scheduleTestOK(t, err)
 	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
-	a.d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	a.d.runSchedulerTick(ctx, due.Add(119*time.Second))
 	rec, _ = st.Get("s")
-	if rec.Blocked != (schedule.BlockState{Kind: "overlap", Detail: reviewEpisode, SinceUnix: due.Unix() + 14}) || rec.Breaker.ConsecutiveFailures != 0 {
+	if rec.Blocked != (schedule.BlockState{Kind: "overlap", Detail: reviewEpisode, SinceUnix: due.Unix() + 119}) || rec.Breaker.ConsecutiveFailures != 0 {
 		t.Fatalf("launch grace: %+v", rec)
 	}
-	a.d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	a.d.runSchedulerTick(ctx, due.Add(120*time.Second))
 	rec, _ = st.Get("s")
 	if rec.Blocked.Kind != "allowance" || rec.Blocked.Detail != "AllowanceRequired" || rec.Breaker.ConsecutiveFailures != 1 || *launched != 0 {
 		t.Fatalf("after grace: %+v", rec)
@@ -1273,12 +1283,12 @@ func assertProfileCounted(t *testing.T, d *Daemon, due time.Time, launches *int)
 	if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
 		t.Fatalf("wanted counted launch, got %d block=%+v", *launches, rec.Blocked)
 	}
-	d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	d.runSchedulerTick(ctx, due.Add(119*time.Second))
 	rec, _ = d.schedules.Get("s")
 	if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 || *launches != 1 {
 		t.Fatal("failed during mint grace")
 	}
-	d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	d.runSchedulerTick(ctx, due.Add(120*time.Second))
 	rec, _ = d.schedules.Get("s")
 	runs := d.schedules.Runs("s")
 	if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeFailed || rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || rec.Blocked != (schedule.BlockState{}) || *launches != 1 {
@@ -1329,7 +1339,7 @@ func TestSchedulerTickDoesNotBlockOnNonRetryableExclusion(t *testing.T) {
 			if mode == "terminal" {
 				ctx := boundedTestContext(t)
 				d.runSchedulerTick(ctx, due.Add(600*time.Second))
-				d.runSchedulerTick(ctx, due.Add(615*time.Second))
+				d.runSchedulerTick(ctx, due.Add(720*time.Second))
 				rec, _ := d.schedules.Get("s")
 				if *launches != 2 || rec.Breaker.ConsecutiveFailures != 2 || !rec.Paused || !rec.Breaker.Paused {
 					t.Fatal("second pre-mint failure did not trip breaker")
@@ -1428,12 +1438,12 @@ func TestSchedulerTickLaunchesPastDeadlineWithStalledRetry(t *testing.T) {
 			if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
 				t.Fatal("did not launch at inclusive cutoff")
 			}
-			tick(deadline + 14)
+			tick(deadline + 119)
 			rec, _ = d.schedules.Get("s")
 			if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 {
 				t.Fatal("failed in launch grace")
 			}
-			tick(deadline + 15)
+			tick(deadline + 120)
 			rec, _ = d.schedules.Get("s")
 			if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || *launches != 1 {
 				t.Fatal("late retry avoided counted failure")
@@ -1495,4 +1505,460 @@ func TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError(t *testing.T) {
 			assertProfileCounted(t, d, due, launches)
 		})
 	}
+}
+
+func successfulScheduleStart(ep string) *store.EpisodeStart {
+	return &store.EpisodeStart{Schema: "world/episode-start/v1", Episode: ep, Launches: []store.EpisodeLaunch{
+		{EndedAt: "2026-12-22T00:00:00Z", Exit: 0, FinishReason: "exit"},
+	}}
+}
+
+func mintScheduleSession(a approvalRig, created, expires time.Time, start *store.EpisodeStart, revoke bool) {
+	a.write(func(ctx context.Context, c *store.Credentials) error {
+		id := strings.Repeat("a", 64)
+		if err := c.MintSessionWithStart(ctx, store.SessionRow{
+			CredentialID: id, EpisodeID: reviewEpisode, GrantsJSON: "[]",
+			CreatedAt: created.Unix(), ExpiresAt: expires.Unix(),
+		}, start); err != nil {
+			return err
+		}
+		if revoke {
+			return c.RevokeSession(ctx, id)
+		}
+		return nil
+	})
+}
+
+func finishTickCase(t *testing.T, operator, revoke bool, start *store.EpisodeStart) (schedule.ScheduleRecord, schedule.RunRecord, int, int) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	a, due, launched, _ := blockedTickRig(t)
+	st := a.d.schedules
+	rec, _ := st.Get("s")
+	rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeWorktreeOnly
+	_, err := st.Upsert(rec.Spec, due)
+	scheduleTestOK(t, err)
+	scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+	mintScheduleSession(a, due, due.Add(30*time.Second), start, revoke)
+	if operator {
+		putFinish(t, a.d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+	}
+	deliveries := 0
+	a.d.schedulerDeliveryRunner = func(_ context.Context, got schedule.ScheduleRecord, ep string, _ time.Time) (schedulerDeliveryResult, error) {
+		deliveries++
+		fresh, _ := st.Get("s")
+		if ep != reviewEpisode || got.LastOutcome != fresh.LastOutcome || got.ActiveEpisode != "" || got.ActiveEpisode != fresh.ActiveEpisode || got.Breaker != fresh.Breaker {
+			t.Fatalf("delivery input: %+v, fresh: %+v", got, fresh)
+		}
+		return schedulerDeliveryResult{Status: "chained"}, nil
+	}
+	ctx := boundedTestContext(t)
+	a.d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	rec, _ = st.Get("s")
+	runs := st.Runs("s")
+	if len(runs) != 1 || runs[0].Outcome != rec.LastOutcome || runs[0].FinishedAtUnix != due.Unix()+60 || rec.ActiveEpisode != "" || *launched != 0 {
+		t.Fatalf("finish ledger=%+v record=%+v launches=%d", runs, rec, *launched)
+	}
+	views, err := a.d.readEpisodeViews(ctx, reviewEpisode)
+	scheduleTestOK(t, err)
+	if len(views) == 1 {
+		tone := "warn"
+		if rec.LastOutcome == "ok" {
+			tone = "good"
+		}
+		found := false
+		for _, c := range views[0].View.Components {
+			if c.ID == "badge-outcome" {
+				found = c.Props["tone"] == tone
+			}
+		}
+		if !found {
+			t.Fatalf("badge-outcome missing or wrong tone, want %s", tone)
+		}
+	}
+	return rec, runs[0], deliveries, len(views)
+}
+
+func TestTickRecordsAgentOutcome(t *testing.T) {
+	good := successfulScheduleStart(reviewEpisode).Launches[0]
+	failed, signal, timeout := good, good, good
+	failed.Exit, signal.Exit, signal.FinishReason, timeout.FinishReason = 1, -1, "signal", "timeout"
+	for _, tc := range []struct {
+		name, outcome, reason string
+		entries               []store.EpisodeLaunch
+		failures              int
+	}{
+		{"exit0", "ok", "episode completed", []store.EpisodeLaunch{good}, 0},
+		{"exit1", "failed", "agent exit 1 (exit)", []store.EpisodeLaunch{failed}, 1},
+		{"signal", "failed", "agent exit -1 (signal)", []store.EpisodeLaunch{signal}, 1},
+		{"timeout", "failed", "agent exit 0 (timeout)", []store.EpisodeLaunch{timeout}, 1},
+		{"no start", "failed", "a launch has no recorded end", nil, 1},
+		{"empty launches", "failed", "a launch has no recorded end", []store.EpisodeLaunch{}, 1},
+		{"good then unended", "failed", "a launch has no recorded end", []store.EpisodeLaunch{good, {}}, 1},
+		{"good then failed", "failed", "agent exit 1 (exit)", []store.EpisodeLaunch{good, failed}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var start *store.EpisodeStart
+			if tc.entries != nil {
+				start = successfulScheduleStart(reviewEpisode)
+				start.Launches = tc.entries
+			}
+			rec, run, deliveries, views := finishTickCase(t, false, false, start)
+			if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 1 || views != 1 {
+				t.Fatalf("run=%+v breaker=%+v deliveries=%d views=%d", run, rec.Breaker, deliveries, views)
+			}
+		})
+	}
+}
+
+func TestTickReconcilesOperatorFinished(t *testing.T) {
+	good := successfulScheduleStart(reviewEpisode).Launches[0]
+	failed := good
+	failed.Exit = 1
+	for _, tc := range []struct {
+		name, outcome, reason string
+		entries               []store.EpisodeLaunch
+		failures              int
+	}{
+		{"exit0", "ok", "episode completed (finished by operator)", []store.EpisodeLaunch{good}, 0},
+		{"exit1", "failed", "agent exit 1 (exit) (finished by operator)", []store.EpisodeLaunch{failed}, 1},
+		{"unended", "failed", "a launch has no recorded end (finished by operator)", []store.EpisodeLaunch{{}}, 1},
+		{"no launch", "ok", "finished by operator", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := successfulScheduleStart(reviewEpisode)
+			start.Launches = tc.entries
+			// With and without the session row an operator finish may leave behind.
+			for _, revoke := range []bool{true, false} {
+				rec, run, deliveries, views := finishTickCase(t, true, revoke, start)
+				if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 0 || views != 0 {
+					t.Fatalf("revoke=%v run=%+v breaker=%+v deliveries=%d views=%d", revoke, run, rec.Breaker, deliveries, views)
+				}
+			}
+		})
+	}
+}
+
+func TestTickWaitsForSlowMint(t *testing.T) {
+	for _, mint := range []bool{false, true} {
+		t.Run(fmt.Sprint(mint), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			st := a.d.schedules
+			ctx := boundedTestContext(t)
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode, rec.Spec.AllowAutonomous = approval.BranchModeContinue, approval.DeliveryModeAutoMergeOnGreen, true
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			for _, offset := range []int{30, 119, 121} {
+				if mint && offset == 119 {
+					mintScheduleSession(a, due.Add(100*time.Second), due.Add(300*time.Second), nil, false)
+				}
+				a.d.runSchedulerTick(ctx, due.Add(time.Duration(offset)*time.Second))
+				rec, _ := st.Get("s")
+				runs := st.Runs("s")
+				if len(runs) != 1 || *launched != 0 {
+					t.Fatalf("runs=%+v launches=%d", runs, *launched)
+				}
+				if !mint && offset == 121 {
+					if rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || rec.AwaitingReviewEpisode != "" || runs[0].Reason != "episode launch failed before session mint (check launch log)" {
+						t.Fatalf("missing mint after grace: %+v run=%+v", rec, runs[0])
+					}
+				} else if rec.LastOutcome != "running" || rec.ActiveEpisode != reviewEpisode || rec.Breaker.ConsecutiveFailures != 0 || runs[0].Outcome != "running" {
+					t.Fatalf("at %ds: %+v", offset, rec)
+				}
+			}
+		})
+	}
+}
+
+func TestTickHoldsOnUnreadStateUntilBound(t *testing.T) {
+	const wantLog = "ailang-worldd: scheduler s episode " + reviewEpisode + " unread; retrying\n"
+	for _, fault := range []string{"missing credentials", "list", "corrupt start", "closed world store"} {
+		t.Run(fault, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, log := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeFresh, approval.DeliveryModeAutoDraftPR
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			mintScheduleSession(a, due, due.Add(30*time.Second), successfulScheduleStart(reviewEpisode), false)
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{}, nil
+			}
+			oldPath, oldStore := d.credentialsPath, d.store
+			defer func() { d.credentialsPath, d.store = oldPath, oldStore }()
+			switch fault {
+			case "missing credentials":
+				d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+			case "list":
+				setVersion(t, oldPath, "ALTER TABLE session_credentials RENAME COLUMN expires_at TO missing_expiry")
+				ro, err := store.OpenCredentialsReadOnlyContext(ctx, oldPath)
+				scheduleTestOK(t, err)
+				_, err = ro.ListEpisodeSessions(ctx, reviewEpisode)
+				scheduleTestOK(t, ro.Close())
+				if err == nil {
+					t.Fatal("damaged schema still lists episode sessions")
+				}
+			case "corrupt start":
+				db, err := sql.Open("sqlite", oldPath)
+				scheduleTestOK(t, err)
+				result, err := db.Exec("UPDATE episode_starts SET start_json='{' WHERE episode=?", reviewEpisode)
+				scheduleTestOK(t, err)
+				n, err := result.RowsAffected()
+				scheduleTestOK(t, err)
+				scheduleTestOK(t, db.Close())
+				if n != 1 {
+					t.Fatalf("corrupted %d start rows, want 1", n)
+				}
+			case "closed world store":
+				closed, err := store.Open(filepath.Join(t.TempDir(), "closed.db"))
+				scheduleTestOK(t, err)
+				scheduleTestOK(t, closed.Close())
+				d.store = closed
+			}
+			before, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			for _, offset := range []int{600, 44999} {
+				d.runSchedulerTick(ctx, due.Add(time.Duration(offset)*time.Second))
+				after, err := os.ReadFile(st.Path())
+				scheduleTestOK(t, err)
+				if !bytes.Equal(before, after) || *launched != 0 || deliveries != 0 || log.String() != wantLog {
+					t.Fatalf("at %ds: ledger changed=%v launches=%d deliveries=%d log=%q", offset, !bytes.Equal(before, after), *launched, deliveries, log.String())
+				}
+			}
+			d.runSchedulerTick(ctx, due.Add(45000*time.Second))
+			rec, _ = st.Get("s")
+			runs := st.Runs("s")
+			if len(runs) != 1 || runs[0].Outcome != "failed" || runs[0].Reason != "the episode's state could not be read" || runs[0].FinishedAtUnix != due.Unix()+45000 || rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.AwaitingReviewEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || *launched != 0 || deliveries != 0 {
+				t.Fatalf("bound: record=%+v runs=%+v launches=%d deliveries=%d", rec, runs, *launched, deliveries)
+			}
+			d.credentialsPath, d.store = oldPath, oldStore
+			switch fault {
+			case "list":
+				setVersion(t, oldPath, "ALTER TABLE session_credentials RENAME COLUMN missing_expiry TO expires_at")
+			case "corrupt start":
+				setVersion(t, oldPath, "UPDATE episode_starts SET start_json='{}'")
+			}
+			views, err := d.readEpisodeViews(ctx, reviewEpisode)
+			scheduleTestOK(t, err)
+			if len(views) != 0 {
+				t.Fatalf("unread episode presented %d views", len(views))
+			}
+			d.runSchedulerTick(ctx, due.Add(45001*time.Second))
+			if *launched != 1 || deliveries != 0 {
+				t.Fatalf("next tick: launches=%d deliveries=%d", *launched, deliveries)
+			}
+		})
+	}
+	t.Run("recovery", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		a, due, launched, log := blockedTickRig(t)
+		scheduleTestOK(t, a.d.schedules.RecordStart("s", reviewEpisode, due))
+		orig := a.d.credentialsPath
+		defer func() { a.d.credentialsPath = orig }()
+		missing := filepath.Join(t.TempDir(), "missing.db")
+		ctx := boundedTestContext(t)
+		a.d.credentialsPath = missing
+		a.d.runSchedulerTick(ctx, due.Add(time.Second))
+		a.d.credentialsPath = orig
+		a.d.runSchedulerTick(ctx, due.Add(2*time.Second))
+		a.d.credentialsPath = missing
+		a.d.runSchedulerTick(ctx, due.Add(3*time.Second))
+		rec, _ := a.d.schedules.Get("s")
+		if log.String() != wantLog+wantLog || *launched != 0 || rec.ActiveEpisode != reviewEpisode || rec.LastOutcome != "running" {
+			t.Fatalf("recovery: log=%q launches=%d record=%+v", log.String(), *launched, rec)
+		}
+	})
+}
+
+func TestRunNowWaitsForTheTickToFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name, class, reason string
+		status              int
+	}{
+		{"zero rows", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"live", "OverlapActive", "previous scheduled episode is still live", 409},
+		{"unread", "Internal", "internal store failure", 500},
+		{"expired", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"expired allow", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"operator", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeWorktreeOnly
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, os.MkdirAll(d.episodeWorktreeDir(reviewEpisode), 0700))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			now := due.Add(60 * time.Second)
+			d.approveNow = func() int64 { return now.Unix() }
+			if tc.name != "zero rows" {
+				expiry := due.Add(30 * time.Second)
+				if tc.name == "live" {
+					expiry = due.Add(300 * time.Second)
+				}
+				mintScheduleSession(a, due, expiry, successfulScheduleStart(reviewEpisode), tc.name == "operator")
+			}
+			if tc.name == "operator" {
+				putFinish(t, d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+			}
+			if tc.name == "unread" {
+				orig := d.credentialsPath
+				defer func() { d.credentialsPath = orig }()
+				d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+			}
+			if tc.name == "expired allow" {
+				raw, err := os.ReadFile(st.Path())
+				scheduleTestOK(t, err)
+				patched := bytes.Replace(raw, []byte(`"overlap_policy": "skip"`), []byte(`"overlap_policy": "allow"`), 1)
+				scheduleTestOK(t, os.WriteFile(st.Path(), patched, 0600))
+				st, err = schedule.Open(st.Path())
+				scheduleTestOK(t, err)
+				d.schedules = st
+				rec, _ = st.Get("s")
+				if rec.Spec.OverlapPolicy != "allow" {
+					t.Fatal("allow fixture did not load")
+				}
+			}
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{Status: "chained"}, nil
+			}
+			before, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			body := []byte(`{"v":1,"action":"run-now","id":"s"}`)
+			ref := requireRefusal(t, tc.name, postSurfaceSchedules(a, body), tc.status, tc.class)
+			after, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			views, err := d.readEpisodeViews(ctx, reviewEpisode)
+			scheduleTestOK(t, err)
+			if ref.Reason != tc.reason || !bytes.Equal(before, after) || *launched != 0 || deliveries != 0 || len(views) != 0 {
+				t.Fatalf("refusal=%+v changed=%v launches=%d deliveries=%d views=%d", ref, !bytes.Equal(before, after), *launched, deliveries, len(views))
+			}
+			if tc.name == "expired" {
+				d.runSchedulerTick(ctx, now)
+				runs := st.Runs("s")
+				if len(runs) != 1 || runs[0].Outcome != "ok" || deliveries != 1 || *launched != 0 {
+					t.Fatalf("reconcile: runs=%+v deliveries=%d launches=%d", runs, deliveries, *launched)
+				}
+				resp := postSurfaceSchedules(a, body)
+				if resp.Code != 202 || *launched != 1 || deliveries != 1 {
+					t.Fatalf("after tick: %d %s launches=%d deliveries=%d", resp.Code, resp.Body.String(), *launched, deliveries)
+				}
+			}
+		})
+	}
+}
+
+func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
+	// Both fixtures run the same tick/HTTP assertions with traced tools. The real
+	// repository arm also exercises retention of an actual undelivered commit.
+	for _, fixture := range []string{"trace-only", "git-repo"} {
+		t.Run(fixture, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			wt := d.episodeWorktreeDir(reviewEpisode)
+			refPath := filepath.Join(wt, ".git", "refs", "heads", "main")
+			if fixture == "git-repo" {
+				scheduleTestOK(t, os.Rename(initTestGitRepoForDelivery(t), wt))
+			} else {
+				scheduleTestOK(t, os.MkdirAll(filepath.Dir(refPath), 0700))
+				scheduleTestOK(t, os.WriteFile(refPath, []byte(tracedHEAD+"\n"), 0600))
+			}
+			refBefore, err := os.ReadFile(refPath)
+			scheduleTestOK(t, err)
+			repo := t.TempDir()
+			raw := strings.Replace(testLaunchPresetJSON, "/tmp/demo-repo", repo, 1)
+			scheduleTestOK(t, os.WriteFile(filepath.Join(d.presetsDir, "demo-preset.json"), []byte(raw), 0600))
+			rec, _ := st.Get("s")
+			rec.Spec.PresetSHA256 = d.presetSHA256(rec.Spec.Preset)
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeAutoMergeOnGreen
+			rec.Spec.AllowAutonomous, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, 0
+			_, err = st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, st.RecordDelivery("s", tracedHEAD, "awaiting_ci", 42, "https://example.test/pull/42", "", due))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			mintScheduleSession(a, due, due.Add(30*time.Second), successfulScheduleStart(reviewEpisode), false)
+			toolsLog := traceScheduleTools(t, tracedOpenPR, false)
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{}, nil
+			}
+			orig := d.store
+			defer func() { d.store = orig }()
+			d.store = nil
+			now := due.Add(45000 * time.Second)
+			d.approveNow = func() int64 { return now.Unix() }
+			d.runSchedulerTick(ctx, now)
+			rec, _ = st.Get("s")
+			runs := st.Runs("s")
+			if len(runs) != 1 || runs[0].Outcome != "failed" || runs[0].Reason != "the episode's state could not be read" || rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.AwaitingReviewEpisode != reviewEpisode || rec.Breaker.ConsecutiveFailures != 1 || rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber != 42 || deliveries != 0 || *launched != 0 {
+				t.Fatalf("bound: record=%+v runs=%+v launches=%d deliveries=%d", rec, runs, *launched, deliveries)
+			}
+			d.store = orig
+			now = now.Add(time.Second)
+			d.runSchedulerTick(ctx, now)
+			if trace := readFakeGHLog(t, toolsLog); len(trace) != 0 || *launched != 0 || deliveries != 0 {
+				t.Fatalf("tick acted on held review: tools=%v launches=%d deliveries=%d", trace, *launched, deliveries)
+			}
+			body := []byte(`{"v":1,"action":"run-now","id":"s"}`)
+			ref := requireRefusal(t, "unread review", postSurfaceSchedules(a, body), 409, "AwaitingReview")
+			after, err := os.ReadFile(refPath)
+			scheduleTestOK(t, err)
+			if ref.Reason != "awaiting review of episode "+reviewEpisode || *launched != 0 || deliveries != 0 || len(readFakeGHLog(t, toolsLog)) != 0 || !bytes.Equal(refBefore, after) {
+				t.Fatalf("review bypassed: refusal=%+v launches=%d deliveries=%d tools=%v", ref, *launched, deliveries, readFakeGHLog(t, toolsLog))
+			}
+			putFinish(t, d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+			d.runSchedulerTick(ctx, now.Add(time.Second))
+			rec, _ = st.Get("s")
+			if *launched != 1 || rec.AwaitingReviewEpisode != "" || rec.ActiveEpisode == "" || rec.LastOutcome != "running" || deliveries != 0 {
+				t.Fatalf("review resolution: %+v launches=%d deliveries=%d", rec, *launched, deliveries)
+			}
+		})
+	}
+	t.Run("priority", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		a, due, launched, _ := blockedTickRig(t)
+		st := a.d.schedules
+		rec, _ := st.Get("s")
+		rec.Spec.BranchMode = approval.BranchModeContinue
+		_, err := st.Upsert(rec.Spec, due)
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+		_, err = st.SetAwaitingReview("s", reviewEpisode, due)
+		scheduleTestOK(t, err)
+		_, err = st.SetPaused("s", true, "review", due)
+		scheduleTestOK(t, err)
+		before, err := os.ReadFile(st.Path())
+		scheduleTestOK(t, err)
+		orig := a.d.credentialsPath
+		defer func() { a.d.credentialsPath = orig }()
+		a.d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+		ref := requireRefusal(t, "review before unread active", postSurfaceSchedules(a, []byte(`{"v":1,"action":"run-now","id":"s"}`)), 409, "AwaitingReview")
+		after, err := os.ReadFile(st.Path())
+		scheduleTestOK(t, err)
+		if ref.Reason != "awaiting review of episode "+reviewEpisode || *launched != 0 || !bytes.Equal(before, after) {
+			t.Fatalf("review priority: refusal=%+v launches=%d changed=%v", ref, *launched, !bytes.Equal(before, after))
+		}
+	})
 }

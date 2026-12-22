@@ -26,13 +26,13 @@ func seedFinishedEpisodeSession(t *testing.T, a approvalRig, credHex, episodeID 
 		t.Fatalf("OpenCredentials: %v", err)
 	}
 	defer func() { _ = wr.Close() }()
-	if err := wr.MintSession(boundedTestContext(t), store.SessionRow{
+	if err := wr.MintSessionWithStart(boundedTestContext(t), store.SessionRow{
 		CredentialID: credHex,
 		EpisodeID:    episodeID,
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    createdAt,
 		ExpiresAt:    expiresAt,
-	}); err != nil {
+	}, successfulScheduleStart(episodeID)); err != nil {
 		t.Fatalf("MintSession(%s): %v", episodeID, err)
 	}
 }
@@ -212,6 +212,9 @@ func TestDeliveryAutoDraftPRRecordsPRAndContinues(t *testing.T) {
 
 	commitSHA := strings.Repeat("b", 40)
 	a.d.schedulerDeliveryRunner = func(_ context.Context, rec schedule.ScheduleRecord, episodeID string, _ time.Time) (schedulerDeliveryResult, error) {
+		if rec.LastOutcome != schedule.OutcomeOK || rec.ActiveEpisode != "" {
+			t.Fatalf("delivery received stale schedule: %+v", rec)
+		}
 		return schedulerDeliveryResult{
 			CommitSHA: commitSHA,
 			Status:    "draft_pr",
@@ -1257,4 +1260,185 @@ func TestSchedulerTickAutoClearsAwaitingCIPROnMerge(t *testing.T) {
 			t.Fatalf("expected fresh launch without --branch after direct merge, got args %v", (*launched)[0].Args)
 		}
 	})
+}
+
+func traceScheduleTools(t *testing.T, list string, failUndo bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	scheduleTestOK(t, os.WriteFile(log, nil, 0o600))
+	git := `#!/bin/sh
+shift 2
+while [ "$1" = -c ]; do shift 2; done
+printf 'git %s\n' "$1" >> ` + strconvQuoteSH(log) + `
+case "$1" in
+ status) echo ' M file';;
+ rev-parse) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;;
+ symbolic-ref) echo mission;;
+ diff) printf '1\t1\tfile\n';;
+ add|commit|checkout|update-ref|push|fetch|merge) ;;
+ *) exit 2;;
+esac
+`
+	gh := `#!/bin/sh
+case "$2" in
+ create) draft=; for arg in "$@"; do [ "$arg" != --draft ] || draft=" --draft"; done
+ printf 'pr create --head %s%s\n' "$4" "$draft" >> ` + strconvQuoteSH(log) + `
+ echo https://example.test/pull/42; exit 0;;
+esac
+printf '%s\n' "$*" >> ` + strconvQuoteSH(log) + `
+case "$*" in
+ 'pr list --head '*)
+  [ ` + strconvQuoteSH(list) + ` != error ] || exit 1
+  echo ` + strconvQuoteSH(list) + `;;
+ 'pr ready --undo 42') ` + map[bool]string{true: "exit 1", false: "exit 0"}[failUndo] + `;;
+ 'pr view 42 --json state') echo '{"state":"OPEN"}';;
+ 'pr view 42 --json statusCheckRollup') echo '{"statusCheckRollup":[{"state":"SUCCESS"}]}';;
+ 'pr merge 42 --squash --delete-branch') ;;
+ *) exit 2;;
+esac
+`
+	scheduleTestOK(t, os.WriteFile(filepath.Join(dir, "git"), []byte(git), 0o755))
+	scheduleTestOK(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+const tracedOpenPR = `[{"number":42,"url":"https://example.test/pull/42"}]`
+const tracedHEAD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const tracedLocal = "git status\ngit add\ngit commit\ngit rev-parse\ngit symbolic-ref\ngit checkout\ngit update-ref"
+const tracedList = "pr list --head mission --state open --json number,url"
+
+func tracedDelivery(t *testing.T, outcome, mode, list string, failUndo bool) (schedulerDeliveryResult, error, string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	a, due, _, _ := blockedTickRig(t)
+	scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0o700))
+	rec, _ := a.d.schedules.Get("s")
+	rec.Spec.BranchMode, rec.Spec.MissionBranch, rec.Spec.DeliveryMode = approval.BranchModeContinue, "mission", mode
+	rec.Spec.AllowAutonomous, rec.LastOutcome = true, outcome
+	log := traceScheduleTools(t, list, failUndo)
+	res, err := a.d.defaultSchedulerDeliveryRunner(boundedTestContext(t), rec, reviewEpisode, due)
+	return res, err, strings.Join(readFakeGHLog(t, log), "\n")
+}
+
+func TestFailedDeliveryDraftsThePRBeforePush(t *testing.T) {
+	for _, outcome := range []string{"failed", "ok"} {
+		t.Run(outcome, func(t *testing.T) {
+			res, err, trace := tracedDelivery(t, outcome, approval.DeliveryModeAutoMergeOnGreen, tracedOpenPR, false)
+			scheduleTestOK(t, err)
+			want := tracedLocal + "\n" + tracedList + "\npr ready --undo 42\ngit push"
+			if outcome == "ok" {
+				want = tracedLocal + "\ngit push\n" + tracedList + "\ngit rev-parse\ngit diff\npr view 42 --json statusCheckRollup\npr merge 42 --squash --delete-branch\ngit fetch\ngit merge"
+			}
+			if trace != want {
+				t.Fatalf("trace:\n%s\nwant:\n%s", trace, want)
+			}
+			if res.CommitSHA != tracedHEAD || res.PRNumber != 42 || res.PRURL != "https://example.test/pull/42" ||
+				(outcome == "failed" && (res.Status != "downgraded_to_draft" || !res.NeedsReview || res.Note != "episode failed, review required")) ||
+				(outcome == "ok" && (res.Status != "merged" || res.NeedsReview)) {
+				t.Fatalf("delivery: %+v", res)
+			}
+		})
+	}
+}
+
+func TestFailedDeliveryDoesNotPushWhenDraftFails(t *testing.T) {
+	for _, list := range []string{"error", "null", "{", "[{}]", "[" + tracedOpenPR[1:len(tracedOpenPR)-1] + "," + tracedOpenPR[1:len(tracedOpenPR)-1] + "]", tracedOpenPR} {
+		t.Run(list, func(t *testing.T) {
+			res, err, trace := tracedDelivery(t, "failed", approval.DeliveryModeAutoMergeOnGreen, list, true)
+			want, prefix := tracedLocal+"\n"+tracedList, "gh pr list: invalid open PR result"
+			if list == "error" {
+				prefix = "gh pr list:"
+			} else if list == tracedOpenPR {
+				want, prefix = want+"\npr ready --undo 42", "gh pr ready --undo:"
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), prefix) || res.CommitSHA != tracedHEAD || trace != want {
+				t.Fatalf("delivery=%+v err=%v trace=%s", res, err, trace)
+			}
+		})
+	}
+}
+
+func TestFailedDeliveryCreatesDraftPR(t *testing.T) {
+	res, err, trace := tracedDelivery(t, "failed", approval.DeliveryModeAutoMergeOnGreen, "[]", false)
+	scheduleTestOK(t, err)
+	if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" ||
+		res.CommitSHA != tracedHEAD || res.PRNumber != 42 || res.PRURL != "https://example.test/pull/42" || res.Status != "downgraded_to_draft" || !res.NeedsReview || res.Note != "episode failed, review required" {
+		t.Fatalf("delivery=%+v trace=%s", res, trace)
+	}
+}
+
+func TestFailedDeliveryOtherModes(t *testing.T) {
+	for _, tc := range []struct{ outcome, mode, list, status, suffix string }{
+		{"failed", approval.DeliveryModeWorktreeOnly, "error", "chained", ""},
+		{"failed", approval.DeliveryModeAutoDraftPR, tracedOpenPR, "draft_pr", "\ngit push\n" + tracedList},
+		{"failed", approval.DeliveryModeAutoDraftPR, "error", "draft_pr", "\ngit push\n" + tracedList + "\npr create --head mission --draft"},
+		{"ok", approval.DeliveryModeAutoMergeOnGreen, "error", "merged", "\ngit push\n" + tracedList + "\npr create --head mission\ngit rev-parse\ngit diff\npr view 42 --json statusCheckRollup\npr merge 42 --squash --delete-branch\ngit fetch\ngit merge"},
+	} {
+		t.Run(tc.mode+tc.list, func(t *testing.T) {
+			res, err, trace := tracedDelivery(t, tc.outcome, tc.mode, tc.list, false)
+			scheduleTestOK(t, err)
+			if res.Status != tc.status || res.NeedsReview || res.CommitSHA != tracedHEAD || trace != tracedLocal+tc.suffix {
+				t.Fatalf("delivery=%+v trace=%s", res, trace)
+			}
+		})
+	}
+}
+
+func TestTickFailedDeliveryReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, branch, list, status, prefix string
+		failUndo                           bool
+	}{
+		{"open", approval.BranchModeContinue, tracedOpenPR, "downgraded_to_draft", "episode failed, review required", false},
+		{"lookup", approval.BranchModeFresh, "error", "delivery_failed", "gh pr list:", false},
+		{"undo", approval.BranchModeContinue, tracedOpenPR, "delivery_failed", "gh pr ready --undo:", true},
+		{"create", approval.BranchModeContinue, "[]", "downgraded_to_draft", "episode failed, review required", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			st := a.d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.MissionBranch, rec.Spec.DeliveryMode = tc.branch, "mission", approval.DeliveryModeAutoMergeOnGreen
+			rec.Spec.AllowAutonomous, rec.Spec.PauseUntilFinished, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, false, 1
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			start := successfulScheduleStart(reviewEpisode)
+			start.Launches[0].Exit = 1
+			mintScheduleSession(a, due, due.Add(30*time.Second), start, false)
+			log := traceScheduleTools(t, tc.list, tc.failUndo)
+			a.d.schedulerDeliveryRunner = func(ctx context.Context, got schedule.ScheduleRecord, ep string, now time.Time) (schedulerDeliveryResult, error) {
+				if got.ActiveEpisode != "" || !got.Paused || !got.Breaker.Paused || got.LastOutcome != "failed" || (tc.branch == approval.BranchModeContinue && got.AwaitingReviewEpisode != ep) {
+					t.Fatalf("runner before delivery: %+v", got)
+				}
+				return a.d.defaultSchedulerDeliveryRunner(ctx, got, ep, now)
+			}
+			a.d.runSchedulerTick(boundedTestContext(t), due.Add(time.Minute))
+			reopened, err := schedule.Open(st.Path())
+			scheduleTestOK(t, err)
+			rec, _ = reopened.Get("s")
+			trace := strings.Join(readFakeGHLog(t, log), "\n")
+			if *launched != 0 || rec.LastOutcome != "failed" || !rec.Paused || !rec.Breaker.Paused || rec.AwaitingReviewEpisode != reviewEpisode || rec.LastDeliveryStatus != tc.status || rec.LastMissionCommit != tracedHEAD || !strings.HasPrefix(rec.LastDeliveryNote, tc.prefix) || strings.Contains(trace, "pr merge") {
+				t.Fatalf("record=%+v launches=%d trace=%s", rec, *launched, trace)
+			}
+			switch tc.name {
+			case "open":
+				if trace != tracedLocal+"\n"+tracedList+"\npr ready --undo 42\ngit push" || rec.LastPRNumber != 42 || rec.LastPRURL != "https://example.test/pull/42" {
+					t.Fatalf("open downgrade trace: %s", trace)
+				}
+			case "lookup", "undo":
+				if strings.Contains(trace, "git push") || strings.Contains(trace, "pr create") || !strings.Contains(trace, tracedList) {
+					t.Fatalf("unsafe or missing lookup: %s", trace)
+				}
+			case "create":
+				if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" || rec.LastPRNumber != 42 {
+					t.Fatalf("draft trace: %s", trace)
+				}
+			}
+		})
+	}
 }

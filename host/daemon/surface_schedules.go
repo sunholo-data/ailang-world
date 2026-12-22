@@ -197,16 +197,13 @@ func (d *Daemon) execProfileLeftOut(project string) bool {
 // which a freshly spawned `ailang-worldd run` may not yet have minted its
 // session row in credentials.db. After this window, 0 minted sessions means the
 // launch crashed before minting and must be reconciled as failed.
-const schedulerLaunchGraceSeconds int64 = 15
+const schedulerLaunchGraceSeconds int64 = 120
 
-func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix int64) bool {
-	live, _ := d.episodeSessionState(ctx, episodeID, nowUnix)
-	return live
-}
+const schedulerUnreadLimitSeconds int64 = approval.AllowanceMaxTTLSeconds + 30*60
 
-func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live bool, everMinted bool) {
+func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live, everMinted bool, last *store.EpisodeLaunch, operator bool, err error) {
 	if episodeID == "" || d.credentialsPath == "" {
-		return false, false
+		return false, false, nil, false, errors.New("episode state unavailable")
 	}
 	readCtx := ctx
 	var cancel context.CancelFunc
@@ -218,25 +215,34 @@ func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowU
 		readCtx, cancel = context.WithTimeout(readCtx, deadline)
 		defer cancel()
 	}
-	ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+	ro, err := store.OpenCredentialsReadOnlyContext(readCtx, d.credentialsPath)
 	if err != nil {
-		return false, false
+		return false, false, nil, false, err
 	}
 	defer func() { _ = ro.Close() }()
 
-	rows, err := ro.ListSessions(readCtx, episodeID, 100)
+	rows, err := ro.ListEpisodeSessions(readCtx, episodeID)
 	if err != nil {
-		return false, false
+		return false, false, nil, false, err
 	}
-	if len(rows) == 0 {
-		return false, false
-	}
+	everMinted = len(rows) > 0
 	for _, r := range rows {
 		if r.ExpiresAt > nowUnix {
-			return true, true
+			return true, true, nil, false, nil
 		}
 	}
-	return false, true
+	start, err := ro.EpisodeStart(readCtx, episodeID)
+	if err != nil {
+		return false, false, nil, false, err
+	}
+	if start != nil && len(start.Launches) > 0 {
+		last = &start.Launches[len(start.Launches)-1]
+	}
+	if d.store == nil {
+		return false, everMinted, last, false, errors.New("episode finish store unavailable")
+	}
+	fin, err := d.readEpisodeFinish(readCtx, episodeID)
+	return false, everMinted, last, fin != nil, err
 }
 
 func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, presetSHA string, nowUnix int64) (status int, class, reason string, ok bool) {
@@ -538,6 +544,7 @@ func scheduleBlockErrorKey(err error) string {
 func (d *Daemon) forgetScheduleRefusals(id string) {
 	d.logScheduleRefusal(id, "not evaluated", "", "")
 	d.logScheduleRefusal(id, "record block failed", "", "")
+	d.logScheduleRefusal(id, "episode unread", "", "")
 }
 
 func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
@@ -580,7 +587,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
-		if id := strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
+		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
 			return rec.Spec.ID == id
 		}) {
 			delete(d.schedulerLogReasons, key)
@@ -593,20 +600,80 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
 		if rec.ActiveEpisode != "" {
-			live, everMinted := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
-			if live {
+			live, everMinted, last, operator, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
+			if err != nil && rec.LastOutcome == schedule.OutcomeRunning {
+				if ctx.Err() != nil {
+					return
+				}
+				if nowUnix < rec.LastRunAtUnix+schedulerUnreadLimitSeconds {
+					d.logScheduleRefusal(rec.Spec.ID, "episode unread", fmt.Sprintf("ailang-worldd: scheduler %s episode %s unread; retrying", rec.Spec.ID, rec.ActiveEpisode), rec.ActiveEpisode)
+					continue
+				}
+			}
+			d.logScheduleRefusal(rec.Spec.ID, "episode unread", "", "")
+			if err == nil && live {
 				activeLive = true
-			} else if !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
+			} else if err == nil && !operator && !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
 				// Freshly launched subprocess may still be minting its session.
 				activeLive = true
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
 				finishedEpisode := rec.ActiveEpisode
-				if everMinted {
-					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
-					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
-
+				id := rec.Spec.ID
+				outcome, reason := schedule.OutcomeFailed, "episode launch failed before session mint (check launch log)"
+				if err != nil {
+					reason = "the episode's state could not be read"
+				} else if everMinted || operator {
+					entry := store.EpisodeLaunch{}
+					if last != nil {
+						entry = *last
+					}
+					outcome = schedule.EpisodeOutcome(entry.EndedAt != "", entry.Exit, entry.FinishReason)
+					switch {
+					case outcome == schedule.OutcomeOK:
+						reason = "episode completed"
+					case entry.EndedAt == "":
+						reason = "a launch has no recorded end"
+					default:
+						reason = fmt.Sprintf("agent exit %d (%s)", entry.Exit, entry.FinishReason)
+					}
+					if operator {
+						if last == nil {
+							outcome, reason = schedule.OutcomeOK, "finished by operator"
+						} else {
+							reason += " (finished by operator)"
+						}
+					}
+				}
+				readableFailedAuto := err == nil && everMinted && !operator && outcome == schedule.OutcomeFailed && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen
+				if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && (err != nil || readableFailedAuto) {
+					if _, err := d.schedules.SetAwaitingReview(id, finishedEpisode, nowUTC); err != nil {
+						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler review %s failed: %v\n", id, err)
+						continue
+					}
+				}
+				if err := d.schedules.RecordFinish(id, finishedEpisode, outcome == schedule.OutcomeOK, 0, reason, nowUTC); err != nil {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record finish %s failed: %v\n", id, err)
+					continue
+				}
+				var exists bool
+				rec, exists = d.schedules.Get(id)
+				if !exists {
+					d.forgetScheduleRefusals(id)
+					continue
+				}
+				if rec.LastOutcome != outcome || rec.ActiveEpisode != "" {
+					continue
+				}
+				if err != nil {
+					continue
+				}
+				if !operator {
+					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, rec.LastOutcome)
+				}
+				if everMinted && !operator {
 					branchMode := effectiveBranchMode(rec.Spec)
 					deliveryMode := effectiveDeliveryMode(rec.Spec)
+					failedAuto := rec.LastOutcome == schedule.OutcomeFailed && deliveryMode == approval.DeliveryModeAutoMergeOnGreen
 					var deliveryRes schedulerDeliveryResult
 					var deliveryErr error
 					if branchMode == approval.BranchModeContinue || deliveryMode != approval.DeliveryModeWorktreeOnly {
@@ -626,7 +693,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					switch {
 					case deliveryRes.NeedsReview:
 						needsReview = true
-					case deliveryErr != nil && rec.Spec.PauseUntilFinished:
+					case deliveryErr != nil && (rec.Spec.PauseUntilFinished || failedAuto):
 						needsReview = true
 					case branchMode == approval.BranchModeContinue && deliveryErr == nil:
 						// Chained mission branch succeeded without downgrade: keep advancing overnight.
@@ -636,17 +703,12 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					case rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode):
 						needsReview = true
 					}
-					if needsReview {
+					if needsReview && rec.AwaitingReviewEpisode != finishedEpisode {
 						if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, finishedEpisode, nowUTC); err == nil {
 							rec = updated
 						}
 					}
-				} else {
-					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, false, 0, "episode launch failed before session mint (check launch log)", nowUTC)
-					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeFailed)
 				}
-				var exists bool
-				id := rec.Spec.ID
 				rec, exists = d.schedules.Get(id)
 				if !exists {
 					d.forgetScheduleRefusals(id)
@@ -897,17 +959,24 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		ctx, cancel := d.readCtx(r)
 		defer cancel()
 
+		if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.AwaitingReviewEpisode != "" {
+			writeApprovalRefusal(w, http.StatusConflict, "AwaitingReview", "awaiting review of episode "+rec.AwaitingReviewEpisode)
+			return
+		}
 		if rec.ActiveEpisode != "" {
-			if d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix) {
+			live, _, _, _, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
+			if err != nil {
+				d.approvalInternal(w, r, err)
+				return
+			}
+			if live {
 				if rec.Spec.OverlapPolicy != "allow" {
 					writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous scheduled episode is still live")
 					return
 				}
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
-				finishedEpisode := rec.ActiveEpisode
-				_ = st.RecordFinish(id, finishedEpisode, true, 0, "episode completed", now)
-				d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
-				rec, _ = st.Get(id)
+				writeApprovalRefusal(w, http.StatusConflict, "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute")
+				return
 			}
 		}
 
