@@ -1483,6 +1483,9 @@ func (d *Daemon) Shutdown() error {
 // Close releases writer authority by closing the store (which releases the
 // cross-process writer lock).
 func (d *Daemon) Close() error {
+	if d.aguiStop != nil {
+		d.aguiStopOnce.Do(func() { close(d.aguiStop) })
+	}
 	d.closeWorkspaceExec()
 	d.stopScheduler()
 	d.stopSurfaceFollow()

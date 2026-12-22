@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -171,18 +172,21 @@ type workspaceExec struct {
 	episodeProject map[string]string
 	// sources is each loaded profile's file; excluded the profiles directory's
 	// left-out profiles (row 189 M2), with excludedWhy their reasons by project.
-	mu                sync.RWMutex
-	sources           map[string]string
-	excluded          []broker.ExecProfileExclusion
-	excludedWhy       map[string]string
-	outOfTimeProfiles []*broker.ExecProfile
-	outOfTimeSources  map[string]string
-	probeEach         func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error)
-	probeConfig       broker.ExecProbeConfig
-	sandbox           *broker.ExecSandbox
-	outerContainer    bool
-	maxOutputBytes    int64  // 0 = broker.DefaultExecMaxOutputBytes
-	operatorHome      string // "" = os.UserHomeDir, as the probe resolved it
+	mu                    sync.RWMutex
+	reprobeMu             sync.Mutex
+	retryLoads            map[string]retryLoad
+	outOfTimeDeadlineUnix int64
+	sources               map[string]string
+	excluded              []broker.ExecProfileExclusion
+	excludedWhy           map[string]string
+	outOfTimeProfiles     []*broker.ExecProfile
+	outOfTimeSources      map[string]string
+	probeEach             func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error)
+	probeConfig           broker.ExecProbeConfig
+	sandbox               *broker.ExecSandbox
+	outerContainer        bool
+	maxOutputBytes        int64  // 0 = broker.DefaultExecMaxOutputBytes
+	operatorHome          string // "" = os.UserHomeDir, as the probe resolved it
 }
 
 // profileFor selects an episode's profile at request time (row 189 M2), in
@@ -320,6 +324,34 @@ func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 }
 
 var outOfTimeReprobeDelay = 3 * time.Second
+var outOfTimePendingMax = 5 * time.Minute
+
+type retryLoad struct {
+	x            broker.ExecProfileExclusion
+	deadlineUnix int64
+}
+
+func (d *Daemon) execProfileRetryPending(project string, nowUnix int64) bool {
+	if d.workspace == nil || d.workspace.exec == nil {
+		return false
+	}
+	e := d.workspace.exec
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if load, ok := e.retryLoads[project]; ok {
+		return nowUnix < load.deadlineUnix
+	}
+	return nowUnix < e.outOfTimeDeadlineUnix && slices.ContainsFunc(e.outOfTimeProfiles, func(p *broker.ExecProfile) bool { return p.Project == project })
+}
+
+func (d *Daemon) execRetryStopped() bool {
+	select {
+	case <-d.aguiStop:
+		return true
+	default:
+		return false
+	}
+}
 
 // startOutOfTimeReprobe schedules a one-shot background re-probe for any
 // directory exec profiles that ran out of the 9 s startup budget under load.
@@ -328,13 +360,18 @@ func (d *Daemon) startOutOfTimeReprobe() {
 	if d.workspace == nil || d.workspace.exec == nil || len(d.workspace.exec.outOfTimeProfiles) == 0 {
 		return
 	}
+	d.workspace.exec.outOfTimeDeadlineUnix = d.approveNow() + int64(outOfTimePendingMax/time.Second)
+	delay := outOfTimeReprobeDelay
 	go func() {
-		timer := time.NewTimer(outOfTimeReprobeDelay)
+		timer := time.NewTimer(delay)
 		defer timer.Stop()
 		select {
 		case <-d.aguiStop:
 			return
 		case <-timer.C:
+			e := d.workspace.exec
+			e.reprobeMu.Lock()
+			defer e.reprobeMu.Unlock()
 			d.reprobeOutOfTimeProfiles()
 		}
 	}()
@@ -344,13 +381,21 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 	e := d.workspace.exec
 	e.mu.RLock()
 	pending := append([]*broker.ExecProfile(nil), e.outOfTimeProfiles...)
-	sources := map[string]string{}
-	for k, v := range e.outOfTimeSources {
-		sources[k] = v
-	}
+	sources := maps.Clone(e.outOfTimeSources)
 	cfg := e.probeConfig
 	e.mu.RUnlock()
 	if len(pending) == 0 {
+		return
+	}
+	defer func() {
+		e.mu.Lock()
+		for _, p := range e.outOfTimeProfiles {
+			delete(e.retryLoads, p.Project)
+		}
+		e.outOfTimeProfiles, e.outOfTimeSources = nil, nil
+		e.mu.Unlock()
+	}()
+	if d.execRetryStopped() {
 		return
 	}
 	budget := time.Duration(len(pending)) * 20 * time.Second
@@ -361,8 +406,10 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 		budget = 3 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
+	watchDone := make(chan struct{})
+	defer func() { cancel(); <-watchDone }()
 	go func() {
+		defer close(watchDone)
 		select {
 		case <-d.aguiStop:
 			cancel()
@@ -371,62 +418,68 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 	}()
 	errs, err := e.probeEach(ctx, cfg, pending)
 	if err != nil {
-		e.mu.Lock()
-		e.outOfTimeProfiles = nil
-		e.outOfTimeSources = nil
-		e.mu.Unlock()
 		if d.errLog != nil {
 			fmt.Fprintf(d.errLog, "ailang-worldd: background exec re-probe aborted: %v\n", err)
 		}
 		return
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	promoted := map[string]bool{}
-	updatedReasons := map[string]broker.ExecProfileExclusion{}
 	for i, p := range pending {
-		if errs[i] == nil {
-			if regErr := e.toolState.RegisterProfile(p); regErr != nil {
-				updatedReasons[p.Project] = broker.ExecProfileExclusion{File: sources[p.Project], Project: p.Project, Reason: regErr.Error()}
-				continue
-			}
+		if d.execRetryStopped() || ctx.Err() != nil {
+			return
+		}
+		var finish func(bool)
+		failure := errs[i]
+		if failure == nil {
+			finish, failure = e.toolState.PrepareProfile(p)
+		}
+		e.mu.Lock()
+		load, retry := e.retryLoads[p.Project]
+		expired := retry && d.approveNow() >= load.deadlineUnix
+		stopped := d.execRetryStopped() || ctx.Err() != nil
+		commit := !stopped && !expired && failure == nil
+		if finish != nil {
+			finish(commit)
+		}
+		if commit {
 			if e.byProject == nil {
 				e.byProject = map[string]*broker.ExecProfile{}
 			}
 			if e.sources == nil {
 				e.sources = map[string]string{}
 			}
-			e.byProject[p.Project] = p
-			e.sources[p.Project] = sources[p.Project]
+			e.byProject[p.Project], e.sources[p.Project] = p, sources[p.Project]
 			delete(e.excludedWhy, p.Project)
-			promoted[p.Project] = true
-			if d.errLog != nil {
+			e.excluded = slices.DeleteFunc(e.excluded, func(x broker.ExecProfileExclusion) bool { return x.Project == p.Project })
+		} else if !stopped && !expired {
+			var probeErr *broker.ExecProbeError
+			spent := errors.As(failure, &probeErr) && probeErr.OutOfTime()
+			e.updateExclusion(broker.ExecProfileExclusion{Project: p.Project, File: sources[p.Project], Reason: failure.Error(), OutOfTime: spent})
+		}
+		delete(e.retryLoads, p.Project)
+		e.outOfTimeProfiles = slices.DeleteFunc(e.outOfTimeProfiles, func(staged *broker.ExecProfile) bool { return staged.Project == p.Project })
+		delete(e.outOfTimeSources, p.Project)
+		e.mu.Unlock()
+		if d.errLog != nil {
+			if commit {
 				fmt.Fprintf(d.errLog, "ailang-worldd: exec profile %q re-probed ok after startup\n", p.Project)
 			}
-		} else {
-			var probeErr *broker.ExecProbeError
-			spent := errors.As(errs[i], &probeErr) && probeErr.OutOfTime()
-			ex := broker.ExecProfileExclusion{File: sources[p.Project], Project: p.Project, Reason: errs[i].Error(), OutOfTime: spent}
-			e.excludedWhy[p.Project] = ex.Reason
-			updatedReasons[p.Project] = ex
-		}
-	}
-	if len(promoted) > 0 || len(updatedReasons) > 0 {
-		kept := make([]broker.ExecProfileExclusion, 0, len(e.excluded))
-		for _, ex := range e.excluded {
-			if promoted[ex.Project] {
-				continue
-			}
-			if upd, ok := updatedReasons[ex.Project]; ok {
-				kept = append(kept, upd)
-			} else {
-				kept = append(kept, ex)
+			if expired {
+				fmt.Fprintf(d.errLog, "ailang-worldd: exec profile %q load retry given up\n", p.Project)
 			}
 		}
-		e.excluded = kept
-		e.outOfTimeProfiles = nil
-		e.outOfTimeSources = nil
 	}
+}
+
+// updateExclusion updates both exclusion views with e.mu held.
+func (e *workspaceExec) updateExclusion(x broker.ExecProfileExclusion) {
+	e.excludedWhy[x.Project] = x.Reason
+	for i := range e.excluded {
+		if e.excluded[i].Project == x.Project {
+			e.excluded[i] = x
+			return
+		}
+	}
+	e.excluded = append(e.excluded, x)
 }
 
 // logExecProfileExclusion keeps late-recording advice observational.
