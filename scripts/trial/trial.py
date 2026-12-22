@@ -220,6 +220,13 @@ def world_context(addr: str, token: str, timeout: float = 5.0) -> str:
     if isinstance(me, dict) and me.get('grants'):
         out += 'Grants left: ' + ', '.join(f"{g.get('effect')} {g.get('left')}/{g.get('budget')}" for g in me['grants']) + '\n'
     out += f"Every call is recorded. See it: {base.rstrip('/')}/surface  ·  explain an entry: ailang-worldd why <entry>\n"
+    if isinstance(me, dict) and me.get('episode'):
+        u = me.get('review') or ""
+        if u:
+            out += 'Review: ' + u + (' (opens on the World machine only; no public --surface-origin is configured)' if me.get('review_local') is True else '') + '\n'
+            out += 'When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.' + '\n'
+        else:
+            out += 'Review: unavailable (this daemon does not supply a review link)' + '\n'
     out += WORLD_HOST_SANDBOX + '\n' + WORLD_BOUNDARY
     if token and token in out:
         raise TrialError('world_context: the context would carry the session token')

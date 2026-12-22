@@ -257,6 +257,7 @@ class Argv(unittest.TestCase):
         path = os.path.join(os.path.dirname(__file__), 'testdata', 'launch_vectors.json')
         with open(path) as f:
             vectors = json.load(f)
+        self.assertEqual(len(vectors['contexts']), 6)
         for case in vectors['contexts']:
             body = case['session_self']
             class H(http.server.BaseHTTPRequestHandler):
@@ -279,6 +280,7 @@ class Argv(unittest.TestCase):
         for case in vectors['prompts']:
             self.assertEqual(trial.build_prompt(case['task'], case['commands']), case['expected'])
         dev = vectors['developer_instructions']
+        self.assertEqual(dev['context'], vectors['contexts'][0]['expected'])
         self.assertEqual(json.dumps(dev['context'], ensure_ascii=True), dev['value'])
 
     def test_world_context_text_matches_hosts_init(self):

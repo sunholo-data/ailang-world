@@ -160,11 +160,15 @@ Your only file and shell access is World's MCP tools:
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
 Grants left: Workspace.Read 48/50, Workspace.Write 50/50, …
 Every call is recorded. See it: http://127.0.0.1:47330/surface  ·  explain an entry: ailang-worldd why <entry>
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
+When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.
 Out of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.
 ```
 
 When World can't answer, the block is one line instead, such as
 `World context unavailable: session invalid or expired; ask the operator to mint a new session.`
+
+The review link uses the first configured public Surface origin or opens locally on the World machine. When it is unavailable, the context supplies no link or final-message instruction. Refresh earlier generated scripts with `ailang-worldd hosts init --replace` and restart the session. A link can open an episode with missing evidence; the review view then offers report and return actions.
 
 How each host gets it:
 
@@ -188,6 +192,7 @@ worktree: <workspace-root>/ep1
 session: 1h42m left
 daemon: http://127.0.0.1:47330
 surface: http://127.0.0.1:47330/surface
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
   Workspace.Read worktree: 48/50 left
 ```
 

@@ -15,7 +15,11 @@ import (
 
 var whoamiTransport http.RoundTripper = http.DefaultTransport
 
-const whoamiHelp = "usage: ailang-worldd [--addr <url>] whoami [--json] [--session <file>]\nSession comes from WORLD_SESSION or a private file, never an argv token.\n"
+const whoamiHelp = "usage: ailang-worldd [--addr <url>] whoami [--json] [--session <file>]\nSession comes from WORLD_SESSION or a private file, never an argv token.\nReview links open the episode. JSON adds review and review_local when available.\n"
+
+const reviewMarker = " (opens on the World machine only; no public --surface-origin is configured)"
+const reviewUnavailable = "Review: unavailable (this daemon does not supply a review link)"
+const reviewInstruction = "When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there."
 
 func runWhoami(addr string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("whoami", flag.ContinueOnError)
@@ -86,6 +90,15 @@ func runWhoami(addr string, args []string, stdout, stderr io.Writer) int {
 		_ = json.NewEncoder(stdout).Encode(self)
 	} else {
 		fmt.Fprintf(stdout, "World · %s\nworktree: %s\nsession: %dh%dm left\ndaemon: %s\nsurface: %s\n", self.Episode, self.Worktree, self.SecondsLeft/3600, self.SecondsLeft/60%60, self.Addr, self.Surface)
+		if self.Review == "" {
+			fmt.Fprintln(stdout, reviewUnavailable)
+		} else {
+			line := "Review: " + self.Review
+			if self.ReviewLocal {
+				line += reviewMarker
+			}
+			fmt.Fprintln(stdout, line)
+		}
 		if line := self.Git.BaseLine(); line != "" {
 			fmt.Fprintln(stdout, line)
 		}

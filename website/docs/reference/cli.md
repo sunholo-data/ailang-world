@@ -652,6 +652,7 @@ use them: [Run your agents through World](../guides/agents-through-world.md).
 ```text
 usage: ailang-worldd [--addr <url>] whoami [--json] [--session <file>]
 Session comes from WORLD_SESSION or a private file, never an argv token.
+Review links open the episode. JSON adds review and review_local when available.
 ```
 
 Row 223d. Calls [`GET /v1/session/self`](http-api.md) and prints the session's episode,
@@ -663,10 +664,11 @@ worktree: <workspace-root>/ep1
 session: 1h42m left
 daemon: http://127.0.0.1:47330
 surface: http://127.0.0.1:47330/surface
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
   Workspace.Read worktree: 48/50 left
 ```
 
-`--json` prints the route's body. A failure prints `what:`, `why:` and `next:` lines on stderr.
+`--json` includes the supplied review link and local flag when available. Older or portless daemons can omit the link; text then prints the unavailable line. A failure prints `what:`, `why:` and `next:` lines on stderr.
 Exit codes: 0 ok; 1 usage; 10 the daemon didn't answer or answered badly; 11 the session is
 missing, malformed, invalid or expired.
 
