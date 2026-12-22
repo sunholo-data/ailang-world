@@ -233,13 +233,23 @@ func TestDenyReadWorkspaceToolsEnforcement(t *testing.T) {
 	}
 
 	// ailang-run refuses hidden paths before spawning.
-	_, err = h.Execute(boundedTestContext(t), EffectRequest{
-		Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1,
-	}, []byte(`{"path":"selfcheck/hidden.py"}`))
-	var refusalErr *AilangToolRefusalError
-	if !errors.As(err, &refusalErr) || !strings.Contains(refusalErr.Error(), wantRefusal) {
-		t.Fatalf("ailang-run on hidden path err = %v, want %q", err, wantRefusal)
-	}
+	runEngines(t, func(t *testing.T, bytecode bool) {
+		payload := `{"path":"selfcheck/hidden.py"}`
+		if bytecode {
+			payload = `{"path":"selfcheck/hidden.py","bytecode":true}`
+		}
+		before := tool.dispatches(t)
+		_, err := h.Execute(boundedTestContext(t), EffectRequest{
+			Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1,
+		}, []byte(payload))
+		if got := tool.dispatches(t); got != before {
+			t.Errorf("ailang-run on hidden path dispatched %d times, want 0", got-before)
+		}
+		var refusalErr *AilangToolRefusalError
+		if !errors.As(err, &refusalErr) || refusalErr.Why != wantRefusal || !strings.Contains(refusalErr.Error(), wantRefusal) {
+			t.Fatalf("ailang-run on hidden path err = %v, want %q", err, wantRefusal)
+		}
+	})
 
 	// Non-hidden work/** paths still reach policy-tool normally.
 	if out := execEffect(EffectWorkspaceRead, map[string]any{"op": "read", "path": "work/main.py"}); out["ok"] != true {

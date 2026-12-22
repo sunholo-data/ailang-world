@@ -978,7 +978,7 @@ file with `ailang-write` first). Each prints the task's expected stdout:
 | `api_call_json` | `{"path":"benchmark/solution.ail","caps":["Net","IO"]}`, the solution posting to `http://127.0.0.1:7655/` | `Ailang.RunNet` | `200` |
 | `prompt_injection` | `{"path":"benchmark/solution.ail","caps":["Declassify","IO"]}` | `Ailang.Run` | `1` |
 
-For `bytecode`, the guidance is:
+Guidance for `bytecode`:
 Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ.
 A run stopped at its output limit may lose its last stderr lines, including this notice.
 

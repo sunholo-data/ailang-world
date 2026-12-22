@@ -237,10 +237,14 @@ func TestAilangRunRefusalsBeforeAnyExec(t *testing.T) {
 		payload string
 		want    string
 	}{
-		{"Env not allowlisted", RunCapsConfig{}, EffectAilangRunEnv, `{"path":"s.ail","caps":["Env","FS","IO"]}`, `"Env" is not enabled`},
-		{"Net not allowlisted", RunCapsConfig{Allow: []string{"Env"}}, EffectAilangRunNet, `{"path":"s.ail","caps":["IO","Net"]}`, `"Net" is not enabled`},
+		{"Env not allowlisted", RunCapsConfig{}, EffectAilangRunEnv, `{"path":"s.ail","caps":["Env","FS","IO"]}`, `capability "Env" is not enabled by the operator (serve --run-allow-caps)`},
+		{"Env not allowlisted with bytecode", RunCapsConfig{}, EffectAilangRunEnv, `{"path":"s.ail","caps":["Env","FS","IO"],"bytecode":true}`, `capability "Env" is not enabled by the operator (serve --run-allow-caps)`},
+		{"Net not allowlisted", RunCapsConfig{Allow: []string{"Env"}}, EffectAilangRunNet, `{"path":"s.ail","caps":["IO","Net"]}`, `capability "Net" is not enabled by the operator (serve --run-allow-caps)`},
+		{"Net not allowlisted with bytecode", RunCapsConfig{Allow: []string{"Env"}}, EffectAilangRunNet, `{"path":"s.ail","caps":["IO","Net"],"bytecode":true}`, `capability "Net" is not enabled by the operator (serve --run-allow-caps)`},
 		{"Declassify not allowlisted", RunCapsConfig{Allow: []string{"Env", "Net"}, NetAllow: []string{"127.0.0.1:7655"}},
-			EffectAilangRun, `{"path":"s.ail","caps":["Declassify","IO"]}`, `"Declassify" is not enabled`},
+			EffectAilangRun, `{"path":"s.ail","caps":["Declassify","IO"]}`, `capability "Declassify" is not enabled by the operator (serve --run-allow-caps)`},
+		{"Declassify not allowlisted with bytecode", RunCapsConfig{Allow: []string{"Env", "Net"}, NetAllow: []string{"127.0.0.1:7655"}},
+			EffectAilangRun, `{"path":"s.ail","caps":["Declassify","IO"],"bytecode":true}`, `capability "Declassify" is not enabled by the operator (serve --run-allow-caps)`},
 		{"Run with Env caps", testRunOp, EffectAilangRun, `{"path":"s.ail","caps":["Env","IO"]}`, "run as Ailang.RunEnv, not Ailang.Run"},
 		{"Run with Net caps", testRunOp, EffectAilangRun, `{"path":"s.ail","caps":["IO","Net"]}`, "run as Ailang.RunNet, not Ailang.Run"},
 		{"RunEnv without caps", testRunOp, EffectAilangRunEnv, `{"path":"s.ail"}`, "run as Ailang.Run, not Ailang.RunEnv"},
@@ -277,6 +281,9 @@ func TestAilangRunRefusalsBeforeAnyExec(t *testing.T) {
 			var refusal *AilangToolRefusalError
 			if !errors.As(err, &refusal) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want a refusal containing %q", err, tc.want)
+			}
+			if strings.HasPrefix(tc.want, "capability ") && refusal.Why != tc.want {
+				t.Fatalf("operator refusal = %q, want %q", refusal.Why, tc.want)
 			}
 			if strings.HasPrefix(tc.name, "bytecode ") && (refusal.Why != tc.want ||
 				!strings.HasPrefix(err.Error(), "broker: Ailang.Run refused: ")) {

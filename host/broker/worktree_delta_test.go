@@ -281,10 +281,18 @@ func decodeDelta(t *testing.T, out []byte) *WorktreeDelta {
 // nothing has no worktree_delta and is byte-identical to the pre-row-184
 // result (pinned as a literal).
 func TestAilangRunWorktreeDeltaOnTheFakeTool(t *testing.T) {
+	runEngines(t, checkRunWorktreeDeltaOnTheFakeTool)
+}
+
+func checkRunWorktreeDeltaOnTheFakeTool(t *testing.T, bytecode bool) {
 	h, tool, l := newFakeToolHandler(t, "admitted")
+	payload := `{"path":"m.ail"}`
+	if bytecode {
+		payload = `{"path":"m.ail","bytecode":true}`
+	}
 	run := func() []byte {
 		out, err := h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1},
-			[]byte(`{"path":"m.ail"}`))
+			[]byte(payload))
 		if err != nil {
 			t.Fatal(err)
 		}

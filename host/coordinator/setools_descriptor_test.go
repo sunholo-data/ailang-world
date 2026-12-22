@@ -386,7 +386,7 @@ func TestSeToolsDescriptorCompaction(t *testing.T) {
 		}
 		if id == "ailang-run" {
 			desc := e["description"].(string)
-			if desc != "Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit." {
+			if desc != "Run episode-worktree AILANG under policy (8 s timeout). Exact caps default IO/FS; never Env+Net. Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run). Net: only operator-listed loopback host:port; other targets/redirects refuse. args_json=entry JSON; stdin=text (absent=empty); argv follows inner `--` (schema limits). Declared effects must fit policy; unrequested FS budget=0 fails at use. Denied programs never run: inspect decision.missing_from_policy; narrow effects/request authorized caps. Inner refusal may exit 0: inspect stdout/stderr. Inner effects use policy, not broker calls. path: non-empty relative, no `..`/leading `-`; policy confines symlinks/protected paths. Unknown keys refuse. Returns admission/exit/limit/stdout/stderr/policy/World plan/effect refs; one effect call/commit." {
 				t.Errorf("ailang-run description drift: %q", desc)
 			}
 			for _, phrase := range []string{
@@ -395,7 +395,7 @@ func TestSeToolsDescriptorCompaction(t *testing.T) {
 				"Extra caps need operator enablement; Env/Net need Ailang.RunEnv/Ailang.RunNet grants (else Ailang.Run)",
 				"only operator-listed loopback host:port; other targets/redirects refuse",
 				"argv follows inner `--` (schema limits)",
-				"Declared effects fit policy; unrequested FS budget=0 fails at use",
+				"Declared effects must fit policy; unrequested FS budget=0 fails at use",
 				"Denied programs never run: inspect decision.missing_from_policy",
 				"Inner refusal may exit 0: inspect stdout/stderr",
 				"Inner effects use policy, not broker calls",
