@@ -52,7 +52,7 @@ func TestWords(t *testing.T) {
 		check(t, ".", []string{"sh", "-c", "cd . && ls a/b"}, []word{{"a/b", false}}, true)
 	})
 	t.Run("dynamic-link", func(t *testing.T) {
-		for _, script := range []string{`a/b; ln -s /abs/deps "$NAME"; node node_modules/x`, `ln -s /abs/deps "$NAME/../"; a/b`, `ln -s "$TARGET"; a/b`} {
+		for _, script := range []string{`a/b; ln -s /abs/deps "$NAME"; node node_modules/x`, `ln -s /abs/deps "$NAME/../"; a/b`, `ln -s "$TARGET"; a/b`, "ln -s /abs/a /abs/b sub; sub/a/f", "ln -s -t sub /abs/a; sub/a/x", "ln -s --target-directory=sub /abs/a; sub/a/x"} {
 			check(t, ".", []string{"sh", "-c", script}, nil, false)
 		}
 	})
@@ -69,6 +69,28 @@ func TestWords(t *testing.T) {
 			check(t, ".", argv, want, false)
 		}
 		check(t, ".", []string{"sh", "scripts/run"}, []word{{"scripts/run", false}}, true)
+	})
+	t.Run("redirects", func(t *testing.T) {
+		linked := []word{{"/abs/deps", false}, {"node_modules/x", true}}
+		for _, script := range []string{
+			"ln -sfn /abs/deps node_modules 2>/dev/null || true; node node_modules/x",
+			"[ -e node_modules ] || ln -s /abs/deps node_modules >/dev/null 2>&1; exec node node_modules/x",
+			"ln -s /abs/deps node_modules>/dev/null; node node_modules/x > 'out/log' 2>> out/err < in/data",
+			"ln -s /abs/deps node_modules &>/dev/null; node node_modules/x >| out/log",
+		} {
+			check(t, ".", []string{"sh", "-c", script}, linked, true)
+		}
+		check(t, ".", []string{"sh", "-c", "cd sub >/dev/null && a/b '>c/d' e2>out/log f/g"}, []word{{"sub/a/b", false}, {"sub/>c/d", false}, {"sub/f/g", false}}, true)
+		check(t, ".", []string{"sh", "-c", "diff <(a/b) c/d"}, nil, false)
+	})
+	t.Run("paths-that-need-not-exist", func(t *testing.T) {
+		for _, script := range []string{"find . -path ./node_modules -prune", "rm -rf node_modules/.cache", "mkdir -p out/x", "touch out/x", "echo 'see docs/x'", "printf '%s/n' a", "trap 'rm -rf a/b' EXIT"} {
+			check(t, ".", []string{"sh", "-c", script + "; c/d"}, []word{{"c/d", false}}, true)
+		}
+	})
+	t.Run("project-script-names", func(t *testing.T) {
+		check(t, ".", []string{"sh", "-c", "script/test .venv/bin/python; tools/cd x; tools/ln -s a/b c; d/e"},
+			[]word{{"script/test", false}, {".venv/bin/python", false}, {"tools/cd", false}, {"tools/ln", false}, {"a/b", false}, {"d/e", false}}, true)
 	})
 	t.Run("linked-names", func(t *testing.T) {
 		check(t, ".", []string{"sh", "-c", `ln -s "$MAIN/node_modules" node_modules; node node_modules/x`}, []word{{"node_modules/x", true}}, true)

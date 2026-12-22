@@ -6,14 +6,19 @@ import (
 )
 
 // splitScript decodes words and marks unquoted control tokens with NUL.
+// A redirect and its target are dropped: they are not operands, and an output
+// file need not exist.
 func splitScript(s string) ([]string, bool) {
 	var tokens []string
 	var word strings.Builder
 	var quote byte
-	active := false
+	active, redirect := false, false
 	flush := func() {
 		if active {
-			tokens = append(tokens, word.String())
+			if !redirect {
+				tokens = append(tokens, word.String())
+			}
+			redirect = false
 			word.Reset()
 			active = false
 		}
@@ -50,6 +55,19 @@ func splitScript(s string) ([]string, bool) {
 			return nil, false
 		case c == '(' && i+1 < len(s) && s[i+1] == '(':
 			return nil, false
+		case c == '<' || c == '>':
+			if i+1 < len(s) && s[i+1] == '(' {
+				return nil, false
+			}
+			if strings.Trim(word.String(), "0123456789") == "" {
+				word.Reset()
+				active = false
+			}
+			flush()
+			redirect = true
+			for i+1 < len(s) && strings.ContainsRune("<>&|", rune(s[i+1])) {
+				i++
+			}
 		case strings.ContainsRune(" \t\r", rune(c)):
 			flush()
 		case strings.ContainsRune("; &|()\n", rune(c)):
@@ -146,7 +164,10 @@ func words(root string, argv []string) ([]word, bool) {
 		if len(args) == 0 {
 			return
 		}
-		command := filepath.Base(args[0])
+		command := args[0]
+		if filepath.IsAbs(command) {
+			command = filepath.Base(command)
+		}
 		switch command {
 		case "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "case", "esac", "function", "select", "{", "}", "!", "[[", "((", "command", "builtin", "env", "eval", "source", ".", "pushd", "popd":
 			unsupported = true
@@ -158,7 +179,8 @@ func words(root string, argv []string) ([]word, bool) {
 		}
 		emit(args[0])
 		switch command {
-		case "[", "test":
+		case "[", "test", "echo", "printf", "trap", "find", "mkdir", "touch", "rm":
+			// Their path arguments need not exist.
 			return
 		case "cd":
 			if len(args) != 2 {
@@ -218,7 +240,7 @@ func words(root string, argv []string) ([]word, bool) {
 }
 
 func symbolicLink(args []string) (string, string, bool) {
-	symbolic := false
+	symbolic, intoDir := false, false
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		option := args[0]
 		if option == "--" {
@@ -228,10 +250,16 @@ func symbolicLink(args []string) (string, string, bool) {
 		if option == "--symbolic" || (!strings.HasPrefix(option, "--") && strings.Contains(option, "s")) {
 			symbolic = true
 		}
+		if strings.HasPrefix(option, "--target-directory") || (!strings.HasPrefix(option, "--") && strings.Contains(option, "t")) {
+			intoDir = true
+		}
 		args = args[1:]
 	}
-	if !symbolic || len(args) < 1 || len(args) > 2 {
+	if !symbolic || len(args) == 0 {
 		return "", "", false
+	}
+	if intoDir || len(args) > 2 {
+		return "", "", true // several names, or a directory option: not decoded
 	}
 	target, name := args[0], "."
 	if len(args) == 2 {

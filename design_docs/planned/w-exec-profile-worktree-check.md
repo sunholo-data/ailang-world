@@ -55,9 +55,9 @@ The scanner is a small quote-aware splitter, not a shell. It never runs anything
 - Other argv forms also emit every later item that holds a `/`, except shell invocations with bundled `-c` or options preceding `-c`, which retain only argv[0] and are marked not judged.
 - `sh -c SCRIPT`: split on whitespace and on `; & | ( )` and newline, honouring quotes. Later argv items are only `$0` and arguments.
 - `cd WORD` moves the current directory for what follows, and `( … )` restores it. If WORD holds `$`, the directory becomes unknown and later relative words are not judged.
-- Skipped words: options (`-x`), words holding `$ * ? ~ = :` or a backtick, words whose clean form leaves the repo, and the operands of `[` and `test`.
+- Skipped words: options (`-x`), words holding `$ * ? ~ = :` or a backtick, words whose clean form leaves the repo, redirects with their targets, and the operands of commands whose paths need not exist: `[`, `test`, `echo`, `printf`, `trap`, `find`, `mkdir`, `touch`, `rm`.
 - `ln -s TARGET NAME` marks NAME, and everything below it, as linked by the command. TARGET is itself judged as an absolute path. This is the hand-edited live shape.
-- A script with an unclosed quote is not judged, and the report says so.
+- Not judged, and the report says so: a script with an unclosed quote, a comment, a here-document, a process substitution or compound syntax (`if`, `{`, `[[`, `env`, an assignment, `pushd`), and an `ln -s` with several targets, `-t`, or a name built from a variable.
 
 Facts for a relative word come from git and the disk, not from a list of directory names. The first is `git --no-lazy-fetch -C <repo> ls-tree -t -z --name-only refs/heads/<base> -- <paths>` through `worktree.Output`, one call for each (repo, base). An absent path prints nothing with exit 0. A missing base exits 128 and makes the facts unknown, so there is no finding (V12). The second is `os.Lstat` in the preset's checkout.
 
