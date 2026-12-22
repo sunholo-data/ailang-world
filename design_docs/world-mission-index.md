@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 599 | 2026-12-22 | Row 320a LANDED in PR #1189: scheduled episodes finish honestly and failed work never merges itself [PRODUCT] |
 | 598 | 2026-12-22 | Row 308(d) LANDED in PR #1182 (issue #905): each agent gets its own review link [PRODUCT] |
 | 597 | 2026-12-22 | Row 308(c) LANDED in PR #1177 (issue #906): World says which profile commands cannot work in a fresh worktree [PRODUCT] |
 | 596 | 2026-12-22 | Row 308(b) LANDED in PR #1175 (issue #926): `ailang-run` can run a program on the bytecode VM [PRODUCT] |
