@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/execcheck"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 // Row 189 M4: `profile init` (w-world-onboarding.md §3.2, AC5).
@@ -756,6 +758,43 @@ func TestProfileInitWorktreeSafe(t *testing.T) {
 	if err := broker.CheckExecReadRoots(p.ReadRoots, broker.ExecHostPaths{OperatorHome: fx.home, StateDir: filepath.Join(fx.home, "state"), WorkspaceRoot: filepath.Join(fx.home, "workspace")}); err != nil {
 		t.Error(err)
 	}
+	t.Run("scan", func(t *testing.T) {
+		path := os.Getenv("PATH")
+		// The parent fixture restricts PATH. Use system git only for this disposable repository.
+		fx := safeInitFixture(t)
+		p, _ := safeInitProposal(t, fx)
+		t.Setenv("PATH", path+":/usr/bin:/bin")
+		for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + t.TempDir(), "commit", "--allow-empty", "-qm", "fixture"}} {
+			if _, err := worktree.Output(t.Context(), "git", append([]string{"-C", fx.root}, args...)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		presets := t.TempDir()
+		data, err := json.Marshal(map[string]any{"name": "safe", "repo": fx.root, "base": "main", "profile": p.Project, "grants": []map[string]any{{"effect": "Workspace.Exec", "scope": "worktree", "budget": 50}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(presets, "safe.json"), string(data))
+		for _, root := range []string{fx.alias, fx.real, filepath.Join(fx.root, ".venv"), filepath.Join(fx.root, "node_modules")} {
+			if !containsInitRoot(p.ReadRoots, root) {
+				t.Errorf("missing root %s", root)
+			}
+		}
+		for name, snippet := range map[string]string{"pytest-file": shellQuote(filepath.Join(fx.root, ".venv/bin/python")), "vitest-file": "ln -s " + shellQuote(filepath.Join(fx.root, "node_modules")) + " node_modules"} {
+			if cmd := p.Commands[name]; len(cmd.Argv) < 3 || !strings.Contains(cmd.Argv[2], snippet) {
+				t.Errorf("%s argv %v", name, cmd.Argv)
+			}
+		}
+		in := execcheck.Inputs{Home: fx.home, PresetsDir: presets, StateDir: filepath.Join(fx.home, "state"), WorkspaceRoot: filepath.Join(fx.home, "workspace")}
+		profiles := map[string]*broker.ExecProfile{p.Project: p}
+		if r := execcheck.Scan(t.Context(), profiles, in); len(r.Findings) != 0 || len(r.Unchecked) != 0 {
+			t.Fatalf("safe proposal %+v", r)
+		}
+		p.ReadRoots = nil
+		if r := execcheck.Scan(t.Context(), profiles, in); len(r.Findings) == 0 || r.Findings[0].Code != "toolchain-outside-read-roots" {
+			t.Fatalf("missing roots control %+v", r)
+		}
+	})
 	t.Run("interpreter-hop", func(t *testing.T) {
 		fx := safeInitFixture(t)
 		p, _ := safeInitProposal(t, fx)
