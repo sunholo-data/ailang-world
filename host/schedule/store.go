@@ -64,6 +64,7 @@ type ScheduleRecord struct {
 type RunRecord struct {
 	ScheduleID     string  `json:"schedule_id"`
 	EpisodeID      string  `json:"episode_id,omitempty"`
+	PresetUsed     string  `json:"preset_used,omitempty"`
 	StartedAtUnix  int64   `json:"started_at_unix"`
 	FinishedAtUnix int64   `json:"finished_at_unix,omitempty"`
 	Outcome        string  `json:"outcome"`
@@ -508,6 +509,13 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 // RecordStart records the start of an episode for scheduleID, advances
 // LastRunAtUnix and NextRunAtUnix, and persists atomically.
 func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
+	return s.RecordStartWithPreset(scheduleID, episodeID, "", now)
+}
+
+// RecordStartWithPreset records the start of an episode for scheduleID along with
+// the preset (primary or fallback) that actually launched, advances LastRunAtUnix
+// and NextRunAtUnix, and persists atomically.
+func (s *Store) RecordStartWithPreset(scheduleID, episodeID, presetUsed string, now time.Time) error {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
@@ -530,8 +538,39 @@ func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
 	s.data.Runs = append(s.data.Runs, RunRecord{
 		ScheduleID:    scheduleID,
 		EpisodeID:     episodeID,
+		PresetUsed:    presetUsed,
 		StartedAtUnix: nowUnix,
 		Outcome:       OutcomeRunning,
+	})
+	s.pruneRunsLocked()
+	return s.saveLocked()
+}
+
+// RecordSkip records a skipped scheduled trigger (for example due to memory
+// admission gate or all fallback presets lacking an active standing allowance).
+// Skipped runs are ignored by quota usage accounting and NEVER increment
+// circuit-breaker consecutive failures or alter NextRunAtUnix / Blocked.
+func (s *Store) RecordSkip(scheduleID, reason string, now time.Time) error {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
+	rec, ok := s.data.Schedules[scheduleID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	rec.LastOutcome = OutcomeSkipped
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[scheduleID] = rec
+
+	s.data.Runs = append(s.data.Runs, RunRecord{
+		ScheduleID:     scheduleID,
+		StartedAtUnix:  nowUnix,
+		FinishedAtUnix: nowUnix,
+		Outcome:        OutcomeSkipped,
+		Reason:         reason,
 	})
 	s.pruneRunsLocked()
 	return s.saveLocked()

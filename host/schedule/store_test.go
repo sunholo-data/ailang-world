@@ -591,3 +591,62 @@ func TestStoreDueRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestStoreRecordStartWithPresetAndRecordSkip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	requireStoreOK(t, err)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+	spec := testSpec("mission-fb")
+	spec.Preset = "world-codex"
+	spec.FallbackPresets = []string{"world-agy", "world"}
+	spec.MinFreeMemoryMB = 2048
+	spec.CircuitBreaker = approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2}
+	_, err = st.Upsert(spec, now)
+	requireStoreOK(t, err)
+
+	// RecordSkip must not trip circuit breaker, must not count toward quota usage,
+	// and must not clear Blocked or alter NextRunAtUnix.
+	due := now.Add(2 * time.Hour)
+	_, err = st.SetBlocked("mission-fb", "admission", "admission: free memory 1024MB < 2048MB", due)
+	requireStoreOK(t, err)
+	before, _ := st.Get("mission-fb")
+	requireStoreOK(t, st.RecordSkip("mission-fb", "admission: free memory 1024MB < 2048MB", due))
+
+	afterSkip, ok := st.Get("mission-fb")
+	if !ok {
+		t.Fatal("schedule missing after RecordSkip")
+	}
+	if afterSkip.LastOutcome != OutcomeSkipped {
+		t.Fatalf("LastOutcome = %q, want %q", afterSkip.LastOutcome, OutcomeSkipped)
+	}
+	if afterSkip.Breaker.ConsecutiveFailures != 0 || afterSkip.Paused {
+		t.Fatalf("RecordSkip tripped circuit breaker: %+v", afterSkip)
+	}
+	if afterSkip.Blocked.Kind != "admission" || afterSkip.NextRunAtUnix != before.NextRunAtUnix {
+		t.Fatalf("RecordSkip unexpectedly altered block/nextRun: %+v", afterSkip)
+	}
+	if usage := st.Usage("mission-fb", due); usage.DailyRuns != 0 {
+		t.Fatalf("skipped run counted toward daily usage: %+v", usage)
+	}
+
+	// RecordStartWithPreset records PresetUsed and clears Blocked.
+	requireStoreOK(t, st.RecordStartWithPreset("mission-fb", "ep-fb-1", "world-agy", due.Add(time.Minute)))
+	reopened, err := Open(path)
+	requireStoreOK(t, err)
+	runs := reopened.Runs("mission-fb")
+	if len(runs) != 2 {
+		t.Fatalf("runs len = %d, want 2", len(runs))
+	}
+	if runs[0].Outcome != OutcomeSkipped || runs[0].Reason != "admission: free memory 1024MB < 2048MB" {
+		t.Fatalf("unexpected skip run: %+v", runs[0])
+	}
+	if runs[1].Outcome != OutcomeRunning || runs[1].PresetUsed != "world-agy" {
+		t.Fatalf("unexpected start run: %+v", runs[1])
+	}
+	got, _ := reopened.Get("mission-fb")
+	if got.Blocked != (BlockState{}) {
+		t.Fatalf("RecordStartWithPreset retained block: %+v", got.Blocked)
+	}
+}

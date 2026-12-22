@@ -197,3 +197,51 @@ func TestScheduleCLIBlocked(t *testing.T) {
 	}
 
 }
+
+func TestScheduleCLIFallbackPresetsAndMinFreeMemory(t *testing.T) {
+	dir := t.TempDir()
+	schedFile := filepath.Join(dir, "schedules.json")
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC).Unix()
+	env := testScheduleEnv(now)
+
+	var out, errBuf bytes.Buffer
+	code := runSchedule([]string{
+		"add",
+		"--schedules-file", schedFile,
+		"--id", "world-mission",
+		"--name", "World Mission",
+		"--preset", "world-codex",
+		"--fallback-preset", "world-agy",
+		"--fallback-preset", "world",
+		"--min-free-memory-mb", "2048",
+		"--task", "Run mission step",
+		"--every", "7200",
+		"--allow-autonomous",
+		"--json",
+	}, &out, &errBuf, env)
+	if code != exitOK {
+		t.Fatalf("add exit=%d stderr=%s", code, errBuf.String())
+	}
+	var added scheduleCLIItem
+	if err := json.Unmarshal(out.Bytes(), &added); err != nil {
+		t.Fatalf("unmarshal add: %v", err)
+	}
+	if len(added.Spec.FallbackPresets) != 2 || added.Spec.FallbackPresets[0] != "world-agy" || added.Spec.FallbackPresets[1] != "world" {
+		t.Fatalf("unexpected fallback_presets: %+v", added.Spec.FallbackPresets)
+	}
+	if added.Spec.MinFreeMemoryMB != 2048 {
+		t.Fatalf("min_free_memory_mb = %d, want 2048", added.Spec.MinFreeMemoryMB)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runSchedule([]string{"list", "--schedules-file", schedFile}, &out, &errBuf, env); code != exitOK {
+		t.Fatalf("list exit=%d stderr=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "  fallbacks: world-agy, world\n") {
+		t.Fatalf("expected fallbacks line in list output, got:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "  admission: min_free_memory_mb=2048\n") {
+		t.Fatalf("expected admission line in list output, got:\n%s", out.String())
+	}
+}

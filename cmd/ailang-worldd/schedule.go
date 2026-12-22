@@ -25,6 +25,7 @@ Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
   ailang-worldd schedule add --file <schedule.json> [--schedules-file P] [--json]
   ailang-worldd schedule add --id <id> --name <name> --preset <preset> --task <text>
       (--cron "<expr>" | --every <seconds>)
+      [--fallback-preset P]... [--min-free-memory-mb MB]
       [--max-day N] [--max-week N] [--max-month N]
       [--max-cost-day USD] [--max-cost-week USD] [--max-cost-month USD]
       [--allow-autonomous] [--schedules-file P] [--json]
@@ -154,11 +155,31 @@ func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) in
 			it.Usage.DailyRuns, it.Spec.Quotas.Daily.MaxRuns,
 			it.Usage.WeeklyRuns, it.Spec.Quotas.Weekly.MaxRuns,
 			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns)
+		if len(it.Spec.FallbackPresets) > 0 {
+			fmt.Fprintf(stdout, "  fallbacks: %s\n", strings.Join(it.Spec.FallbackPresets, ", "))
+		}
+		if it.Spec.MinFreeMemoryMB > 0 {
+			fmt.Fprintf(stdout, "  admission: min_free_memory_mb=%d\n", it.Spec.MinFreeMemoryMB)
+		}
 		if it.Blocked.Kind != "" {
 			fmt.Fprintf(stdout, "  blocked since %s: %s %s\n", formatUnixOrNone(it.Blocked.SinceUnix), it.Blocked.Kind, it.Blocked.Detail)
 		}
 	}
 	return exitOK
+}
+
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+
+func (s *stringSliceFlag) Set(val string) error {
+	for _, part := range strings.Split(val, ",") {
+		p := strings.TrimSpace(part)
+		if p != "" {
+			*s = append(*s, p)
+		}
+	}
+	return nil
 }
 
 func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int {
@@ -170,6 +191,9 @@ func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int
 	id := fs.String("id", "", "schedule ID")
 	name := fs.String("name", "", "human-readable schedule name")
 	preset := fs.String("preset", "", "launch preset name")
+	var fallbackPresets stringSliceFlag
+	fs.Var(&fallbackPresets, "fallback-preset", "ordered backup preset name (repeatable or comma-separated)")
+	minFreeMemoryMB := fs.Int64("min-free-memory-mb", 0, "minimum free host memory in MiB required before launch (0 = disabled)")
 	task := fs.String("task", "", "task prompt text")
 	cronExpr := fs.String("cron", "", "5-field UTC cron expression")
 	every := fs.Int64("every", 0, "interval in seconds")
@@ -213,6 +237,8 @@ func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int
 			ID:              strings.TrimSpace(*id),
 			Name:            strings.TrimSpace(*name),
 			Preset:          strings.TrimSpace(*preset),
+			FallbackPresets: []string(fallbackPresets),
+			MinFreeMemoryMB: *minFreeMemoryMB,
 			Task:            strings.TrimSpace(*task),
 			Agent:           strings.TrimSpace(*agent),
 			Model:           strings.TrimSpace(*model),

@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
 const (
@@ -306,8 +309,15 @@ func scheduleTargetsSurfaceUI(spec approval.ScheduleSpec) bool {
 }
 
 func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, now time.Time) (episodeID, taskPath string, err error) {
+	return d.spawnScheduledEpisodeWithPreset(ctx, rec, rec.Spec.Preset, now)
+}
+
+func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time) (episodeID, taskPath string, err error) {
 	spec := rec.Spec
-	preset := strings.TrimSpace(spec.Preset)
+	preset := strings.TrimSpace(presetOverride)
+	if preset == "" {
+		preset = strings.TrimSpace(spec.Preset)
+	}
 	if !isValidLaunchPresetName(preset) {
 		return "", "", fmt.Errorf("invalid preset name %q", preset)
 	}
@@ -547,9 +557,9 @@ func (d *Daemon) forgetScheduleRefusals(id string) {
 	d.logScheduleRefusal(id, "episode unread", "", "")
 }
 
-func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleRecord, kind, detail string, now time.Time) {
+func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleRecord, kind, detail string, now time.Time) bool {
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	if rec.Paused || rec.Spec.TriggerKind == approval.TriggerEvent || !schedule.ScheduleOverdue(rec.NextRunAtUnix, now.Unix()) || kind == "paused" || kind == "event" || kind == "not_due" {
 		kind, detail = "", ""
@@ -557,11 +567,11 @@ func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleR
 	changed, err := d.schedules.SetBlocked(rec.Spec.ID, kind, detail, now)
 	if errors.Is(err, schedule.ErrNotFound) {
 		d.forgetScheduleRefusals(rec.Spec.ID)
-		return
+		return false
 	}
 	if err != nil {
 		d.logScheduleRefusal(rec.Spec.ID, "record block failed", fmt.Sprintf("ailang-worldd: scheduler record block %s failed: %v", rec.Spec.ID, err), scheduleBlockErrorKey(err))
-		return
+		return false
 	}
 	d.logScheduleRefusal(rec.Spec.ID, "record block failed", "", "")
 	if changed && kind != "" {
@@ -574,6 +584,125 @@ func (d *Daemon) recordScheduleBlock(ctx context.Context, rec schedule.ScheduleR
 		}
 		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s not launched: %s %s (since %s)%s\n", rec.Spec.ID, kind, detail, now.UTC().Format(time.RFC3339), suffix)
 	}
+	return changed
+}
+
+// defaultFreeMemoryMB returns available host memory in MiB without using raw os/exec.
+func defaultFreeMemoryMB(ctx context.Context) (int64, error) {
+	switch runtime.GOOS {
+	case "linux":
+		raw, err := os.ReadFile("/proc/meminfo")
+		if err != nil {
+			return 0, err
+		}
+		return parseProcMemInfoAvailableMB(raw)
+	case "darwin":
+		bin := "/usr/bin/vm_stat"
+		if _, err := os.Stat(bin); err != nil {
+			bin = "vm_stat"
+		}
+		raw, err := toolprobe.OutputEnv(ctx, bin, "", os.Environ())
+		if err != nil {
+			return 0, err
+		}
+		return parseVMStatFreeMB(raw)
+	default:
+		return 0, fmt.Errorf("free memory check unsupported on %s", runtime.GOOS)
+	}
+}
+
+func parseProcMemInfoAvailableMB(raw []byte) (int64, error) {
+	var memFreeKB, buffersKB, cachedKB int64
+	var hasMemFree bool
+	for _, line := range strings.Split(string(raw), "\n") {
+		key, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			continue
+		}
+		val, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil || val < 0 {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "MemAvailable":
+			return val / 1024, nil
+		case "MemFree":
+			memFreeKB = val
+			hasMemFree = true
+		case "Buffers":
+			buffersKB = val
+		case "Cached":
+			cachedKB = val
+		}
+	}
+	if hasMemFree {
+		return (memFreeKB + buffersKB + cachedKB) / 1024, nil
+	}
+	return 0, errors.New("could not parse /proc/meminfo")
+}
+
+func parseVMStatFreeMB(raw []byte) (int64, error) {
+	var pageSize int64 = 4096
+	var availPages int64
+	var found bool
+	for _, line := range strings.Split(string(raw), "\n") {
+		if idx := strings.Index(line, "page size of "); idx >= 0 {
+			rest := line[idx+len("page size of "):]
+			if end := strings.Index(rest, " bytes"); end > 0 {
+				if parsed, err := strconv.ParseInt(strings.TrimSpace(rest[:end]), 10, 64); err == nil && parsed > 0 {
+					pageSize = parsed
+				}
+			}
+			continue
+		}
+		key, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "Pages free", "Pages inactive", "Pages speculative":
+			valStr := strings.TrimSuffix(strings.TrimSpace(rest), ".")
+			val, err := strconv.ParseInt(valStr, 10, 64)
+			if err != nil || val < 0 {
+				continue
+			}
+			availPages += val
+			found = true
+		}
+	}
+	if !found {
+		return 0, errors.New("could not parse vm_stat output")
+	}
+	return (availPages * pageSize) / (1024 * 1024), nil
+}
+
+func (d *Daemon) checkMemoryAdmission(ctx context.Context, minFreeMB int64) (allowed bool, reason string) {
+	if minFreeMB <= 0 {
+		return true, ""
+	}
+	freeFn := d.freeMemoryMB
+	if freeFn == nil {
+		freeFn = defaultFreeMemoryMB
+	}
+	freeMB, err := freeFn(ctx)
+	if err != nil {
+		return false, fmt.Sprintf("admission: free memory check failed: %v", err)
+	}
+	if freeMB < minFreeMB {
+		return false, fmt.Sprintf("admission: free memory %dMB < %dMB", freeMB, minFreeMB)
+	}
+	return true, ""
+}
+
+func schedulePresetCandidates(spec approval.ScheduleSpec) []string {
+	cands := make([]string, 0, 1+len(spec.FallbackPresets))
+	cands = append(cands, spec.Preset)
+	cands = append(cands, spec.FallbackPresets...)
+	return cands
 }
 
 // runSchedulerTick reconciles finished scheduled episodes and launches any due
@@ -745,22 +874,67 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			d.recordScheduleBlock(ctx, rec, ref.Kind, ref.Detail, nowUTC)
 			continue
 		}
-		if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
-			d.recordScheduleBlock(ctx, rec, "allowance", class, nowUTC)
+		if okMem, memReason := d.checkMemoryAdmission(ctx, rec.Spec.MinFreeMemoryMB); !okMem {
+			if d.recordScheduleBlock(ctx, rec, "admission", memReason, nowUTC) {
+				_ = d.schedules.RecordSkip(rec.Spec.ID, memReason, nowUTC)
+			}
 			continue
 		}
-		if project := d.presetProfile(rec.Spec.Preset); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
-			d.recordScheduleBlock(ctx, rec, "exec_profile", project, nowUTC)
-			continue
+
+		candidates := schedulePresetCandidates(rec.Spec)
+		var (
+			launched          bool
+			singleBlockKind   string
+			singleBlockDetail string
+			skipReasons       []string
+			lastLaunchErr     error
+		)
+		for i, cand := range candidates {
+			candSHA := currentSHA
+			if i > 0 {
+				candSHA = d.presetSHA256(cand)
+			}
+			if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix); !ok {
+				if singleBlockKind == "" {
+					singleBlockKind, singleBlockDetail = "allowance", class
+				}
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
+				continue
+			}
+			if project := d.presetProfile(cand); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
+				if singleBlockKind == "" {
+					singleBlockKind, singleBlockDetail = "exec_profile", project
+				}
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: exec_profile(%s)", cand, project))
+				continue
+			}
+			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC)
+			if err != nil {
+				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, err)
+				lastLaunchErr = err
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: launch_failed", cand))
+				continue
+			}
+			if i > 0 {
+				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s falling back from %s to preset %s\n", rec.Spec.ID, rec.Spec.Preset, cand)
+			}
+			if err := d.schedules.RecordStartWithPreset(rec.Spec.ID, episodeID, cand, nowUTC); err != nil {
+				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record start %s failed: %v\n", rec.Spec.ID, err)
+			}
+			launched = true
+			break
 		}
-		episodeID, _, err := d.spawnScheduledEpisode(ctx, rec, nowUTC)
-		if err != nil {
-			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s failed: %v\n", rec.Spec.ID, err)
-			_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, err.Error(), nowUTC)
-			continue
-		}
-		if err := d.schedules.RecordStart(rec.Spec.ID, episodeID, nowUTC); err != nil {
-			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record start %s failed: %v\n", rec.Spec.ID, err)
+		if !launched {
+			if lastLaunchErr != nil {
+				_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, lastLaunchErr.Error(), nowUTC)
+			} else if len(rec.Spec.FallbackPresets) == 0 {
+				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
+			} else {
+				combined := strings.Join(skipReasons, "; ")
+				if d.recordScheduleBlock(ctx, rec, "allowance", combined, nowUTC) {
+					_ = d.schedules.RecordSkip(rec.Spec.ID, "all presets unavailable: "+combined, nowUTC)
+				}
+			}
 		}
 	}
 }
@@ -986,33 +1160,60 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		currentSHA := d.presetSHA256(rec.Spec.Preset)
-		if status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !allowed {
-			if status == http.StatusInternalServerError {
-				d.approvalInternal(w, r, errors.New(reason))
-				return
-			}
-			writeApprovalRefusal(w, status, class, reason)
+		if okMem, memReason := d.checkMemoryAdmission(ctx, rec.Spec.MinFreeMemoryMB); !okMem {
+			writeApprovalRefusal(w, http.StatusServiceUnavailable, "AdmissionRefused", memReason)
 			return
 		}
 
-		episodeID, taskFile, err := d.spawnScheduledEpisode(ctx, rec, now)
+		candidates := schedulePresetCandidates(rec.Spec)
+		var (
+			selectedPreset string
+			lastStatus     int
+			lastClass      string
+			lastReason     string
+			skipReasons    []string
+		)
+		for _, cand := range candidates {
+			candSHA := d.presetSHA256(cand)
+			status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix)
+			if allowed {
+				selectedPreset = cand
+				break
+			}
+			lastStatus, lastClass, lastReason = status, class, reason
+			skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
+		}
+		if selectedPreset == "" {
+			if len(rec.Spec.FallbackPresets) == 0 {
+				if lastStatus == http.StatusInternalServerError {
+					d.approvalInternal(w, r, errors.New(lastReason))
+					return
+				}
+				writeApprovalRefusal(w, lastStatus, lastClass, lastReason)
+				return
+			}
+			writeApprovalRefusal(w, http.StatusForbidden, "AllowanceRequired", "all presets unavailable: "+strings.Join(skipReasons, "; "))
+			return
+		}
+
+		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now)
 		if err != nil {
 			d.approvalInternal(w, r, err)
 			return
 		}
-		if err := st.RecordStart(id, episodeID, now); err != nil {
+		if err := st.RecordStartWithPreset(id, episodeID, selectedPreset, now); err != nil {
 			d.approvalInternal(w, r, err)
 			return
 		}
 		updated, _ := st.Get(id)
 		writeApprovalJSON(w, http.StatusAccepted, map[string]any{
-			"v":          1,
-			"status":     "launched",
-			"id":         id,
-			"episode_id": episodeID,
-			"task_file":  taskFile,
-			"schedule":   buildSurfaceScheduleItem(st, updated, now),
+			"v":           1,
+			"status":      "launched",
+			"id":          id,
+			"episode_id":  episodeID,
+			"preset_used": selectedPreset,
+			"task_file":   taskFile,
+			"schedule":    buildSurfaceScheduleItem(st, updated, now),
 		})
 
 	default:
