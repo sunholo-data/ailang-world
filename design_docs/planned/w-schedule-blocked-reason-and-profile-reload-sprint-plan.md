@@ -28,6 +28,13 @@ Round 2: PASS 84, no blocking finding. Its small points, applied:
 - **JR10 (M1b): the map is a field on `Daemon`** in `host/daemon/daemon.go`, which joins M1b's files. The D and R patterns gain `Logs`. Expect M1b to split in two (CA2): the store's refusals first, then the tick and views.
 - **JR11: fixtures.** The corrupt bytes differ in size from the loaded file and the block kind passed is a changed one. The invalid policy is written into the file by hand, since `Upsert` validates.
 
+## Result of the first delivery (iteration 594)
+
+M1a and M1b landed in PR #1170, merge `7e79f33f`, as four increments of 229, 249, 243 and 213 changed lines (CA2). The store lifecycle tests moved from M1a to M1b, and the tick and views became M1c and M1d. Code judge PASS 89, zero blocking.
+
+- **JR12, first increment of the second delivery.** From the code judge: (1) the "record block failed" line repeats on every tick when the directory cannot be written, because the error names a random temp file: build the once-only key from the unwrapped cause and still print the full error; (2) `ErrNotFound` from `SetBlocked` returns without a line, and entries of both line types are dropped for a removed schedule; (3) a cancelled context records no block (a shutdown during a tick can store `allowance Internal`); (4) pin the removed-during-tick check, which no test kills today. One test arm and one mutant each.
+- **Correction to JR1.** A CLI pause that lands between a block write's reload and its rename is lost, and the next tick does not bring it back. The window is short and opens only when a reason changes. Every other write from the daemon has the same window today.
+
 ## Commands and untouched baseline
 
 From root in zsh or bash, fresh isolation per leg. Run C on every increment and the letters beside its heading. Require clean gofmt on touched Go files.
