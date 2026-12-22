@@ -31,6 +31,23 @@ func TestWords(t *testing.T) {
 			t.Errorf("%q: words %+v complete=%v, want %+v complete=%v", argv, got, ok, want, complete)
 		}
 	}
+	t.Run("compound", func(t *testing.T) {
+		for _, script := range []string{
+			"if [ -x .venv/bin/python ]; then .venv/bin/python; fi",
+			"[[ -x a/b ]]", "then cd sub", "{ cd sub; a/b; }",
+			"FOO=1 cd sub; a/b", "a/b; (( 1 + 1 ))", "env X=1 a/b",
+			"command a/b", "source a/b", "! a/b",
+		} {
+			check(t, ".", []string{"sh", "-c", script}, nil, false)
+		}
+	})
+	t.Run("linked-names", func(t *testing.T) {
+		check(t, ".", []string{"sh", "-c", `ln -s "$MAIN/node_modules" node_modules; node node_modules/x`}, []word{{"node_modules/x", true}}, true)
+		check(t, ".", []string{"sh", "-c", "ln -s ../deps node_modules; node node_modules/x"}, []word{{"node_modules/x", true}}, true)
+		check(t, ".", []string{"sh", "-c", "ln -s /abs/.venv .; .venv/bin/python"}, []word{{"/abs/.venv", false}, {".venv/bin/python", true}}, true)
+		check(t, ".", []string{"sh", "-c", "ln -s /abs/.venv; .venv/bin/python"}, []word{{"/abs/.venv", false}, {".venv/bin/python", true}}, true)
+		check(t, ".", []string{"sh", "-c", "ln -s /abs/.venv sub/; sub/.venv/bin/python"}, []word{{"/abs/.venv", false}, {"sub/.venv/bin/python", true}}, true)
+	})
 	t.Run("subshell", func(t *testing.T) {
 		check(t, "backend", []string{"sh", "-c", "(cd sub && exec a/b); c/d"}, []word{{"backend/sub/a/b", false}, {"backend/c/d", false}}, true)
 	})

@@ -48,6 +48,8 @@ func splitScript(s string) ([]string, bool) {
 			active = true
 		case c == '#' && !active, c == '<' && i+1 < len(s) && s[i+1] == '<':
 			return nil, false
+		case c == '(' && i+1 < len(s) && s[i+1] == '(':
+			return nil, false
 		case strings.ContainsRune(" \t\r", rune(c)):
 			flush()
 		case strings.ContainsRune("; &|()\n", rune(c)):
@@ -128,8 +130,19 @@ func words(root string, argv []string) ([]word, bool) {
 	if !ok {
 		return out, false
 	}
+	scriptPrefix := out
+	unsupported := false
 	simple := func(args []string) {
 		if len(args) == 0 {
+			return
+		}
+		switch args[0] {
+		case "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "case", "esac", "function", "select", "{", "}", "!", "[[", "((", "command", "builtin", "env", "eval", "source", ".":
+			unsupported = true
+			return
+		}
+		if strings.Contains(args[0], "=") {
+			unsupported = true
 			return
 		}
 		switch args[0] {
@@ -147,7 +160,9 @@ func words(root string, argv []string) ([]word, bool) {
 			return
 		case "ln":
 			if target, name, ok := symbolicLink(args[1:]); ok {
-				emit(target)
+				if filepath.IsAbs(target) {
+					emit(target)
+				}
 				if p := relativeWord(cwd, name); p != "" {
 					links = append(links, p)
 				}
@@ -164,6 +179,9 @@ func words(root string, argv []string) ([]word, bool) {
 			continue
 		}
 		simple(tokens[start:i])
+		if unsupported {
+			return scriptPrefix, false
+		}
 		start = i + 1
 		switch token {
 		case "\x00(":
@@ -177,6 +195,9 @@ func words(root string, argv []string) ([]word, bool) {
 		}
 	}
 	simple(tokens[start:])
+	if unsupported {
+		return scriptPrefix, false
+	}
 	return out, complete && len(stack) == 0
 }
 
@@ -193,8 +214,19 @@ func symbolicLink(args []string) (string, string, bool) {
 		}
 		args = args[1:]
 	}
-	if !symbolic || len(args) != 2 || !filepath.IsAbs(args[0]) || !staticWord(args[0]) || !staticWord(args[1]) {
+	if !symbolic || len(args) < 1 || len(args) > 2 {
 		return "", "", false
 	}
-	return args[0], args[1], true
+	target, name := args[0], "."
+	if len(args) == 2 {
+		name = args[1]
+	}
+	if name == "." || strings.HasSuffix(name, "/") {
+		base := filepath.Base(target)
+		if !staticWord(base) || base == "." || base == ".." {
+			return target, "", true
+		}
+		name = filepath.Join(name, base)
+	}
+	return target, name, true
 }

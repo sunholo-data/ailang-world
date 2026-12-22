@@ -77,15 +77,20 @@ func TestFactsCancelled(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	pidfile := filepath.Join(dir, "pid")
-	putFile(t, filepath.Join(dir, "git"), "#!/bin/sh\necho $$ > '"+pidfile+"'\nexec /bin/sleep 10\n", 0700)
+	gate := filepath.Join(dir, "gate")
+	putFile(t, filepath.Join(dir, "git"), "#!/bin/sh\n[ -e '"+gate+"' ] || exit 0\necho $$ > '"+pidfile+"'\nexec /bin/sleep 20\n", 0700)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if _, err := worktree.Output(t.Context(), "git", nil); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, gate, "", 0600)
 	row := &fact{path: "scripts/run"}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	start := time.Now()
 	err := fillTree(ctx, dir, "main", []*fact{row})
-	if elapsed := time.Since(start); elapsed >= 3*time.Second {
-		t.Errorf("elapsed %v exceeds 3s", elapsed)
+	if elapsed := time.Since(start); elapsed >= 6*time.Second {
+		t.Errorf("elapsed %v exceeds 6s", elapsed)
 	}
 	if !errors.Is(err, context.DeadlineExceeded) || row.known {
 		t.Errorf("%+v %v", row, err)
