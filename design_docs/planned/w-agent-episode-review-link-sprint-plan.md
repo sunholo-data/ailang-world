@@ -7,6 +7,11 @@ Keep formatting at the transport boundary (coding-standards.md:21–46, design:7
 
 - **CA1.** M1 ships as two commits, each at most 250 changed lines and green alone. M1a = AC1 and AC2 (`session_self.go`, `surface_approve.go`, `session_self_test.go`, the vector file, `app_test.go`, and the `http-api.md` lines for session self). M1b = AC3 to AC6 with the other docs. Mutants go with the file they edit. Snapshots are `.snap/M1a`, `.snap/M1b`, `.snap/M2`. Never trim a test to fit: split further and say so.
 
+- **CA2 (judge 1).** Each verify command, test and mutant in the JSON follows the file it edits into M1a or M1b. "Split further, never trim" holds for M2 as well (M2a report, M2b panel).
+- **CA3 (judge 2).** Replace the assertions at `integrations/herdr/ailang-world/test/run.sh:807` and `:846`: both expect the bare Surface with a confined row selected and must now expect that row's review link.
+- **CA4 (judge 3).** The new QUICKSTART command uses the `/tmp/ailang-worldd` path that §9 uses, and `TestWhoami` pins that spelling. The controller runs it in a scratch rig.
+- **CA5 (judge 4).** No CI job runs `integrations/herdr/ailang-world/test/run.sh`. Command H is a required gate for the executor and the controller.
+
 ## Planner corrections
 
 - A second production Value read in a free function leaves `TestWhyHandlersReadNoMiddlewareState` green. It scans receiver bodies for Value/activityRequestKey, requires a direct hit in approvalOrigins and forbids hits only in the seven why methods (D/surface_verb_why_test.go:118–160, D/surface_verb_why.go:35–45). Moving the entire read breaks its control. Share the address extraction below and leave the instrument intact. The separate `TestSurfaceVerbIsReadOnly` counts even field selectors on d. Add exactly cfg in M2 (D/surface_verb_test.go:163–180).
