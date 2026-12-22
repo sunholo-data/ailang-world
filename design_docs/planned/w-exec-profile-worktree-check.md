@@ -52,7 +52,7 @@ cphu-aipla-app and twilightgame have since been edited by hand (V2). No recorded
 The scanner is a small quote-aware splitter, not a shell. It never runs anything.
 
 - Every argv form: keep `argv[0]` as the profile wrote it, before resolution. When it holds a `/`, it is judged by the path rules, with its symlink chain. Bare names stay with `doctorExecTools`. In practice only an absolute `argv[0]` gets here. The loader refuses a relative one that holds a `/`, so that profile already has its own error line, no finding, and never `ok` (V28).
-- `argv` other than `sh -c` or `bash -c`: also every later item that holds a `/`.
+- Other argv forms also emit every later item that holds a `/`, except shell invocations with bundled `-c` or options preceding `-c`, which retain only argv[0] and are marked not judged.
 - `sh -c SCRIPT`: split on whitespace and on `; & | ( )` and newline, honouring quotes. Later argv items are only `$0` and arguments.
 - `cd WORD` moves the current directory for what follows, and `( … )` restores it. If WORD holds `$`, the directory becomes unknown and later relative words are not judged.
 - Skipped words: options (`-x`), words holding `$ * ? ~ = :` or a backtick, words whose clean form leaves the repo, and the operands of `[` and `test`.

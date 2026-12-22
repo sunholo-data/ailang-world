@@ -245,6 +245,36 @@ func TestSurfaceProfilesFindings(t *testing.T) {
 	if strings.Contains(string(fields["findings"]), home) || strings.Contains(string(fields["findings"]), realHome) {
 		t.Fatalf("HOME leaked in %s", fields["findings"])
 	}
+	t.Run("symlink", func(t *testing.T) {
+		path := filepath.Join(d.execProfilesDir, "proj.json")
+		target := filepath.Join(t.TempDir(), "profile")
+		if err := os.Rename(path, target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(target, path); err != nil {
+				t.Fatal(err)
+			}
+		})
+		fifo := filepath.Join(d.execProfilesDir, "fifo.json")
+		if err := syscall.Mkfifo(fifo, 0600); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(fifo)
+		rows, _ := load(t, t.Context())
+		if row := rows["proj"]; row.Check != "review" || !row.CheckLoaded || !reflect.DeepEqual(row.Findings, want) {
+			t.Fatalf("linked profile: %+v", row)
+		}
+		if row := rows["fifo"]; row.Error != "not a regular profile file" || !reflect.DeepEqual(row.SurfaceProfileCheck, uncheckedSurfaceProfile()) {
+			t.Fatalf("fifo: %+v", row)
+		}
+	})
 	t.Run("edited-on-disk", func(t *testing.T) {
 		profile(t, "proj", "proj", "go-vet", `["sh","-c","true"]`)
 		profile(t, "unloaded", "unloaded", "go-test", `["sh","-c","true"]`)

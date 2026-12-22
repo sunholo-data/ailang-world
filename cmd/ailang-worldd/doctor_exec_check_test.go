@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -163,4 +164,27 @@ func TestDoctorExecCheck(t *testing.T) {
 			t.Errorf("git still exists: %v", err)
 		}
 	})
+}
+
+func TestDoctorExecCheckFiles(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := defaultExecProfilesDir()
+	target := filepath.Join(home, "profile")
+	writeFile(t, target, `{"profile":"world/exec-profile/v1","project":"proj","root":".","path":["/bin","/usr/bin"],"timeout_ms":9000,"commands":{"test":{"argv":["sh","-c","true"],"long_timeout_ms":600000}}}`)
+	writeFile(t, filepath.Join(defaultPresetsDir(), "p.json"), fmt.Sprintf(`{"name":"p","profile":"proj","repo":%q,"base":"main","grants":[{"effect":"Workspace.Exec","scope":"worktree","budget":50}]}`, home))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "proj.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "fifo.json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	doctorExecCheck(&doctorReport{w: &out}, filepath.Join(home, "state", "db"), filepath.Join(home, "workspace"))
+	if got := out.String(); !strings.Contains(got, "proj long-grant-missing commands=test presets=p") || !strings.Contains(got, "fifo (invalid profile)") {
+		t.Fatalf("check: %s", got)
+	}
 }

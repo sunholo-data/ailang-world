@@ -104,7 +104,7 @@ func (d *Daemon) surfaceProfiles(ctx context.Context) ([]surfaceProfileEntry, ma
 	if d.execProfilesDir != "" {
 		if ents, err := os.ReadDir(d.execProfilesDir); err == nil {
 			for _, e := range ents {
-				if e.IsDir() {
+				if e.IsDir() && ctx == nil {
 					continue
 				}
 				name := e.Name()
@@ -141,7 +141,7 @@ func (d *Daemon) surfaceProfiles(ctx context.Context) ([]surfaceProfileEntry, ma
 					continue
 				}
 				if ctx != nil {
-					info, err := e.Info()
+					info, err := os.Stat(filepath.Join(d.execProfilesDir, name))
 					if err != nil || !info.Mode().IsRegular() {
 						row.Error = "not a regular profile file"
 						rows = append(rows, row)

@@ -108,7 +108,7 @@ func words(root string, argv []string) ([]word, bool) {
 			out = append(out, word{path: s})
 			return
 		}
-		if p := relativeWord(cwd, s); p != "" {
+		if p := relativeWord(cwd, s); p != "" && p != "." {
 			linked := false
 			for _, link := range links {
 				if p == link || strings.HasPrefix(p, link+"/") {
@@ -120,6 +120,16 @@ func words(root string, argv []string) ([]word, bool) {
 		}
 	}
 	shell := filepath.Base(argv[0])
+	if (shell == "sh" || shell == "bash") && len(argv) > 1 && argv[1] != "-c" && strings.HasPrefix(argv[1], "-") {
+		for _, option := range argv[1:] {
+			if option == "--" {
+				break
+			}
+			if strings.HasPrefix(option, "-") && !strings.HasPrefix(option, "--") && strings.Contains(option, "c") {
+				return out, false
+			}
+		}
+	}
 	if len(argv) < 3 || (shell != "sh" && shell != "bash") || argv[1] != "-c" {
 		for _, s := range argv[1:] {
 			emit(s)
@@ -136,8 +146,9 @@ func words(root string, argv []string) ([]word, bool) {
 		if len(args) == 0 {
 			return
 		}
-		switch args[0] {
-		case "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "case", "esac", "function", "select", "{", "}", "!", "[[", "((", "command", "builtin", "env", "eval", "source", ".":
+		command := filepath.Base(args[0])
+		switch command {
+		case "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "case", "esac", "function", "select", "{", "}", "!", "[[", "((", "command", "builtin", "env", "eval", "source", ".", "pushd", "popd":
 			unsupported = true
 			return
 		}
@@ -145,7 +156,8 @@ func words(root string, argv []string) ([]word, bool) {
 			unsupported = true
 			return
 		}
-		switch args[0] {
+		emit(args[0])
+		switch command {
 		case "[", "test":
 			return
 		case "cd":
@@ -160,6 +172,10 @@ func words(root string, argv []string) ([]word, bool) {
 			return
 		case "ln":
 			if target, name, ok := symbolicLink(args[1:]); ok {
+				if !staticWord(name) {
+					unsupported = true
+					return
+				}
 				if filepath.IsAbs(target) {
 					emit(target)
 				}
@@ -169,7 +185,7 @@ func words(root string, argv []string) ([]word, bool) {
 				return
 			}
 		}
-		for _, s := range args {
+		for _, s := range args[1:] {
 			emit(s)
 		}
 	}
@@ -220,6 +236,9 @@ func symbolicLink(args []string) (string, string, bool) {
 	target, name := args[0], "."
 	if len(args) == 2 {
 		name = args[1]
+	}
+	if !staticWord(name) {
+		return target, name, true
 	}
 	if name == "." || strings.HasSuffix(name, "/") {
 		base := filepath.Base(target)

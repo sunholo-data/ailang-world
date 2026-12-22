@@ -37,9 +37,38 @@ func TestWords(t *testing.T) {
 			"[[ -x a/b ]]", "then cd sub", "{ cd sub; a/b; }",
 			"FOO=1 cd sub; a/b", "a/b; (( 1 + 1 ))", "env X=1 a/b",
 			"command a/b", "source a/b", "! a/b",
+			"pushd sub; a/b", "cd sub; popd; a/b",
 		} {
 			check(t, ".", []string{"sh", "-c", script}, nil, false)
 		}
+	})
+	t.Run("dot", func(t *testing.T) {
+		for _, argv := range [][]string{{"go", "vet", "./"}, {"ruff", "check", "./"}, {"gofmt", "-l", ".//"}} {
+			check(t, ".", argv, nil, true)
+			check(t, ".", []string{"sh", "-c", strings.Join(argv, " ")}, nil, true)
+		}
+		check(t, "backend", []string{"ls", "../"}, nil, true)
+		check(t, ".", []string{"sh", "-c", "cd backend && ls ../"}, nil, true)
+		check(t, ".", []string{"sh", "-c", "cd . && ls a/b"}, []word{{"a/b", false}}, true)
+	})
+	t.Run("dynamic-link", func(t *testing.T) {
+		for _, script := range []string{`a/b; ln -s /abs/deps "$NAME"; node node_modules/x`, `ln -s /abs/deps "$NAME/../"; a/b`, `ln -s "$TARGET"; a/b`} {
+			check(t, ".", []string{"sh", "-c", script}, nil, false)
+		}
+	})
+	t.Run("absolute-command", func(t *testing.T) {
+		check(t, ".", []string{"sh", "-c", "/bin/test -e ignored/path; /bin/ln -s /abs/deps node_modules; node node_modules/x"},
+			[]word{{"/bin/test", false}, {"/bin/ln", false}, {"/abs/deps", false}, {"node_modules/x", true}}, true)
+	})
+	t.Run("shell-options", func(t *testing.T) {
+		for _, argv := range [][]string{{"sh", "-lc", "exec a/b"}, {"/bin/bash", "-ec", "exec a/b"}, {"/bin/sh", "-e", "-c", "exec a/b"}, {"bash", "-o", "pipefail", "-c", "exec a/b"}} {
+			var want []word
+			if strings.HasPrefix(argv[0], "/") {
+				want = []word{{argv[0], false}}
+			}
+			check(t, ".", argv, want, false)
+		}
+		check(t, ".", []string{"sh", "scripts/run"}, []word{{"scripts/run", false}}, true)
 	})
 	t.Run("linked-names", func(t *testing.T) {
 		check(t, ".", []string{"sh", "-c", `ln -s "$MAIN/node_modules" node_modules; node node_modules/x`}, []word{{"node_modules/x", true}}, true)

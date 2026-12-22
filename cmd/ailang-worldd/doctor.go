@@ -391,7 +391,7 @@ func doctorExecCheck(r *doctorReport, db, workspaceRoot string) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasSuffix(name, broker.ExecProfileSuffix) || strings.HasSuffix(name, broker.ExecProposedSuffix) || !entry.Type().IsRegular() {
+		if !strings.HasSuffix(name, broker.ExecProfileSuffix) || strings.HasSuffix(name, broker.ExecProposedSuffix) {
 			continue
 		}
 		stem := strings.TrimSuffix(name, broker.ExecProfileSuffix)
@@ -403,12 +403,13 @@ func doctorExecCheck(r *doctorReport, db, workspaceRoot string) {
 			omitted[stem] = "budget spent"
 			continue
 		}
-		info, err := entry.Info()
+		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			warn(stem, err)
 			continue
 		}
 		if !info.Mode().IsRegular() {
+			warn(stem, errors.New("not a regular profile file"))
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, name))

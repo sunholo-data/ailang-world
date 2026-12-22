@@ -3,6 +3,7 @@ package execcheck
 import (
 	"cmp"
 	"context"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -53,17 +54,24 @@ func Scan(ctx context.Context, profiles map[string]*broker.ExecProfile, in Input
 		if ctx.Err() != nil {
 			return budgetSpent(profiles)
 		}
-		if !strings.HasSuffix(entry.Name(), ".json") || !entry.Type().IsRegular() {
+		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		if info, err := entry.Info(); err != nil {
+		if info, err := os.Lstat(filepath.Join(in.PresetsDir, entry.Name())); err != nil {
 			unavailable()
 			continue
 		} else if !info.Mode().IsRegular() {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(in.PresetsDir, entry.Name()))
+		file, err := os.Open(filepath.Join(in.PresetsDir, entry.Name()))
 		if err != nil {
+			unavailable()
+			continue
+		}
+		const maxPresetBytes = 1 << 20
+		data, err := io.ReadAll(io.LimitReader(file, maxPresetBytes+1))
+		_ = file.Close()
+		if err != nil || len(data) > maxPresetBytes {
 			unavailable()
 			continue
 		}

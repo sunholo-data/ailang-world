@@ -163,3 +163,48 @@ func TestScanLiveShapes(t *testing.T) {
 		})
 	}
 }
+
+func TestScanPresetFiles(t *testing.T) {
+	for _, kind := range []string{"symlink", "at-cap", "over-cap"} {
+		t.Run(kind, func(t *testing.T) {
+			in := scanInputs(t)
+			p := &broker.ExecProfile{Project: "proj", Root: ".", Commands: map[string]broker.ExecProfileCommand{"test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, LongTimeoutMS: 600000}}}}
+			writePreset(t, in, in.Home, "main", execGrant)
+			path := filepath.Join(in.PresetsDir, "p.json")
+			if kind == "symlink" {
+				target := filepath.Join(in.Home, "preset")
+				if err := os.Rename(path, target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				size := 1 << 20
+				if kind == "over-cap" {
+					size++
+				}
+				putFile(t, path, string(raw)+strings.Repeat(" ", size-len(raw)), 0600)
+			}
+			got := Scan(t.Context(), map[string]*broker.ExecProfile{"proj": p}, in)
+			switch kind {
+			case "at-cap":
+				if len(got.Findings) != 1 || got.Findings[0].Code != "long-grant-missing" || len(got.Unchecked) != 0 {
+					t.Fatalf("at cap: %+v", got)
+				}
+			default:
+				reason := "no preset"
+				if kind == "over-cap" {
+					reason = "presets unavailable"
+				}
+				if len(got.Findings) != 0 || got.Unchecked["proj"] != reason {
+					t.Fatalf("%s: %+v", kind, got)
+				}
+			}
+		})
+	}
+}
