@@ -118,8 +118,8 @@ type EpisodeLaunch struct {
 	HostTranscript   string   `json:"host_transcript,omitempty"`
 	TranscriptReason string   `json:"transcript_reason,omitempty"`
 	MCPConfigDeleted *bool    `json:"mcp_config_deleted,omitempty"`
-	// ExitUnproven means the run returned an error, so part of the agent's
-	// process group may still be alive.
+	// ExitUnproven means the launcher did not confirm that the agent's process
+	// group is gone, so part of it may still be alive.
 	ExitUnproven bool `json:"exit_unproven,omitempty"`
 }
 

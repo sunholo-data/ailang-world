@@ -661,8 +661,11 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		state, digest, keepErr = keepLaunchStream(outStage, transcript, token, n)
 		_, _, stderrErr = keepLaunchStream(errStage, errPath, token, n)
 	}
+	// Only a direct headless run kills its process group and reports a failure
+	// to do so. Every other mode leaves the agent's end unproven.
+	unproven := runErr != nil || useACP || mode == "interactive"
 	entry := store.EpisodeLaunch{Mode: mode, StartedAt: started, EndedAt: ended, Exit: result.ExitCode, FinishReason: result.Reason,
-		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason, ExitUnproven: runErr != nil}
+		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason, ExitUnproven: unproven}
 	storeCtx, storeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer storeCancel()
 	creds, recordErr := store.OpenCredentialsWithWait(storeCtx, credsPath, credentialsLockWait(storeCtx))

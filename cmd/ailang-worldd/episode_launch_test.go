@@ -706,11 +706,39 @@ func TestLaunchCountAtEntry(t *testing.T) {
 			if got := f.contents(filepath.Join(f.root, "observed")); got != "2/1" {
 				t.Fatalf("at entry: %s want 2/1", got)
 			}
-			// The fake ACP server exits early, so its run returns an error.
-			if got := f.read().Launches[1].ExitUnproven; got != acp {
-				t.Fatalf("exit_unproven %v want %v", got, acp)
+			if got, want := f.read().Launches[1].ExitUnproven, args[0] != "--headless"; got != want {
+				t.Fatalf("exit_unproven %v want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestLaunchErrorLeavesExitUnproven(t *testing.T) {
+	f := newLaunchFixture(t, "codex")
+	if err := os.WriteFile(filepath.Join(f.bin, "codex"), []byte("#!/missing-interpreter\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := f.run(); code != 1 {
+		t.Fatalf("exit %d want 1", code)
+	}
+	if got := f.read().Launches; len(got) != 1 || !got[0].ExitUnproven {
+		t.Fatalf("launch error must leave the exit unproven: %+v", got)
+	}
+}
+
+// A clean ACP turn still does not confirm that the process group was killed.
+func TestCleanACPLaunchLeavesExitUnproven(t *testing.T) {
+	f := newLaunchFixture(t, "codex")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fake("codex", "exec "+shellQuote(exe)+" -test.run=^TestHelperACPSubprocess$ -- acp-helper\n")
+	if code, _, stderr := f.run("--acp-cmd", "codex"); code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got := f.read().Launches; len(got) != 1 || got[0].Exit != 0 || got[0].FinishReason != "exit" || !got[0].ExitUnproven {
+		t.Fatalf("clean ACP launch: %+v", got)
 	}
 }
 
