@@ -1532,7 +1532,7 @@ Node probes on `e8cad18e` confirmed Current as default and the surviving shared 
 - The run at 12-11 05:25 CET did fail because its exec profile had been left out, loudly, and it counted to the breaker.
 - The run at 08:26 loaded that profile and finished `ok` at 20:26 CET. Its pull request (cphu-aipla-app #13) was merged on 12-13. So the 2.5 days of silence were most likely the wait for that review, which the scheduler never reported. The 12-11 record no longer exists, so this is an inference.
 - The tick had three silent exits: awaiting review, a refusal from the due check, a refused allowance.
-- **Four of five live schedules are in that state now**, waiting for review: `docs-mission` since 12-15, `aipla-ux` since 12-16, `symbiosis-mission` since 12-18, `world-ui-polish` since 12-21.
+- **All five live schedules are overdue and launching nothing** (re-read 2026-12-22T05:17Z). Four wait for a review: `docs-mission` since 12-15, `aipla-ux` since 12-16, `symbiosis-mission` since 12-18, `world-ui-polish` since 12-21. The fifth, `daneel-roadmap`, has been due since 12-18 06:17Z and has no standing allowance for its preset `daneel-roadmap-codex` (none among the 34 allowance rows), so the third silent exit refuses it. That cause is read from the store and the code; the running daemon records nothing.
 - The issue's second ask is real: a profile that fails to load at startup is never retried. It is planned as M2 to M4.
 
 **Routing evidence**
