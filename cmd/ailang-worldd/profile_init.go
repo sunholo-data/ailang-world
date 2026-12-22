@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/execcheck"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
@@ -68,6 +69,7 @@ and that directory becomes the profile's root):
   Makefile                   its targets are listed; no command is proposed
 Commands reuse the measured profiles' flags, positional grammar and max_args.
 Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.
+Python uses a covered non-editable venv. Local ruff-file needs executable ruff.
 Every path comes from this machine, never a
 guess: go env GOROOT GOMODCACHE GOVERSION run in the root, the venv's python
 (<root>/.venv/bin/python, else uv python find) and its link chain, node on PATH,
@@ -217,6 +219,7 @@ type initResolved struct {
 	probe     []string
 	note      string // where the paths came from
 	deps      string
+	skipRuff  bool
 	notes     []string
 }
 
@@ -447,7 +450,18 @@ func assembleProposal(project, root string, found []initDetected, notes []string
 			return initProposal{}, nil, err
 		}
 		for _, name := range d.commands {
+			if name == "ruff-file" && r.skipRuff {
+				continue
+			}
 			s := initShapes[name]
+			if d.kind == initKindPython && r.deps != "" {
+				s.cmd.Argv = append([]string(nil), s.cmd.Argv...)
+				tool := "python"
+				if name == "ruff-file" {
+					tool = "ruff"
+				}
+				s.cmd.Argv[2] = strings.Replace(s.cmd.Argv[2], ".venv/bin/"+tool, shellQuote(filepath.Join(r.deps, "bin", tool)), 1)
+			}
 			if d.kind == initKindNode && r.deps != "" {
 				s.cmd.Argv = []string{"sh", "-c", "[ -e node_modules ] || ln -s " + shellQuote(r.deps) + ` node_modules; exec ` + strings.Join(s.cmd.Argv, " ") + ` "$@"`, strings.TrimSuffix(name, "-file")}
 			}
@@ -653,8 +667,11 @@ func goResolved(goroot, modcache, version, source string) initResolved {
 // links to uv's version-alias directory, which links to the real one, and
 // both must be readable (row 140 M4 finding F1).
 func resolveInitPython(ctx context.Context, repoAbs, rootAbs string) (initResolved, error) {
-	start, source := filepath.Join(rootAbs, ".venv", "bin", "python"), ""
+	venv := filepath.Join(rootAbs, ".venv")
+	start, source := filepath.Join(venv, "bin", "python"), ""
+	local := false
 	if _, err := os.Lstat(start); err == nil {
+		local = true
 		source = filepath.Join(initRel(repoAbs, rootAbs), ".venv", "bin", "python")
 	} else if uv, err := exec.LookPath("uv"); err == nil {
 		out, err := toolprobe.Output(ctx, uv, rootAbs, "python", "find")
@@ -668,7 +685,10 @@ func resolveInitPython(ctx context.Context, repoAbs, rootAbs string) (initResolv
 	} else {
 		return initResolved{}, fmt.Errorf("no %s and no uv on PATH (run uv sync in %s)", start, rootAbs)
 	}
-	roots, real, err := interpreterRoots(start, repoAbs)
+	if !local {
+		venv = ""
+	}
+	roots, real, uncovered, err := interpreterRoots(start, repoAbs, venv)
 	if err != nil {
 		return initResolved{}, err
 	}
@@ -676,16 +696,43 @@ func resolveInitPython(ctx context.Context, repoAbs, rootAbs string) (initResolv
 	if len(roots) > 0 {
 		note += "; read_roots are the install directories on its link chain: " + strings.Join(roots, ", ")
 	}
-	if _, err := os.Lstat(filepath.Join(rootAbs, ".venv", "bin", "python")); err != nil {
-		note += fmt.Sprintf("; the commands run .venv/bin/python, so run uv sync in %s before an episode", initRel(repoAbs, rootAbs))
+	r := initResolved{readRoots: roots, probe: []string{real, "--version"}, note: note}
+	reason := ""
+	switch {
+	case !local:
+		reason = "no local interpreter"
+	case realpathOrSelf(venv) != filepath.Join(realpathOrSelf(rootAbs), ".venv"):
+		reason = ".venv is a link"
+	case editableVenv(venv):
+		reason = "editable or unreadable site-packages"
+	case uncovered:
+		reason = "uncovered interpreter hop"
+	default:
+		r.deps = venv
+		r.readRoots = append(r.readRoots, venv)
+		r.notes = append(r.notes, "python: using main checkout dependencies. Install in each worktree when the lock file changes.")
 	}
-	return initResolved{readRoots: roots, probe: []string{real, "--version"}, note: note}, nil
+	if reason != "" {
+		r.notes = append(r.notes, "python: "+reason+". Run uv sync in each worktree before the episode.")
+	}
+	if local {
+		info, err := os.Stat(filepath.Join(venv, "bin", "ruff"))
+		r.skipRuff = err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0
+		if r.skipRuff {
+			r.notes = append(r.notes, "skipped ruff-file: .venv/bin/ruff is missing or not executable.")
+		}
+	}
+	return r, nil
 }
 
 // interpreterRoots walks start's symlink chain. Each hop's install
 // directory (the parent of its bin/) outside the repo is a read root, and so
 // is the realpath's. It returns the roots, sorted, and the realpath.
-func interpreterRoots(start, repoAbs string) ([]string, string, error) {
+func interpreterRoots(start, repoAbs, venv string) ([]string, string, bool, error) {
+	hops, err := execcheck.PathHops(start)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("the interpreter %s does not resolve: %v", start, err)
+	}
 	repoReal := realpathOrSelf(repoAbs)
 	var roots []string
 	add := func(p string) {
@@ -693,41 +740,120 @@ func interpreterRoots(start, repoAbs string) ([]string, string, error) {
 		if filepath.Base(dir) == "bin" {
 			dir = filepath.Dir(dir)
 		}
-		if dir == "/" || pathInsideOrEqual(dir, repoAbs) || pathInsideOrEqual(dir, repoReal) {
+		if dir == "/" || pathInsideOrEqual(dir, repoAbs) || pathInsideOrEqual(dir, repoReal) || (venv != "" && pathInsideOrEqual(dir, realpathOrSelf(venv))) {
 			return
 		}
 		roots = append(roots, dir)
 	}
 	p := filepath.Clean(start)
-	for hops := 0; ; hops++ {
-		if hops > 40 {
-			return nil, "", fmt.Errorf("%s: too many symlinks", start)
+	// Preserve the existing written install roots. Full component hops are
+	// also judged below, without adding broader read roots (CA8).
+	for links := 0; ; links++ {
+		if links > 40 {
+			return nil, "", false, fmt.Errorf("%s: too many symlinks", start)
 		}
 		add(p)
 		info, err := os.Lstat(p)
 		if err != nil {
-			return nil, "", fmt.Errorf("the interpreter %s does not resolve: %v", start, err)
+			return nil, "", false, fmt.Errorf("the interpreter %s does not resolve: %v", start, err)
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			break
 		}
 		target, err := os.Readlink(p)
 		if err != nil {
-			return nil, "", err
+			return nil, "", false, err
 		}
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(p), target)
 		}
 		p = filepath.Clean(target)
 	}
-	real, err := filepath.EvalSymlinks(start)
-	if err != nil {
-		return nil, "", fmt.Errorf("the interpreter %s does not resolve: %v", start, err)
-	}
+	real := hops[len(hops)-1]
 	add(real)
 	roots = uniqueStrings(roots)
 	sort.Strings(roots)
-	return roots, real, nil
+	for _, hop := range hops {
+		covered := false
+		for _, dir := range append(append([]string(nil), roots...), venv) {
+			if dir != "" && (pathInsideOrEqual(filepath.Clean(hop), dir) || pathInsideOrEqual(filepath.Clean(hop), realpathOrSelf(dir)) ||
+				pathInsideOrEqual(filepath.Clean(hop), filepath.Join(realpathOrSelf(filepath.Dir(dir)), filepath.Base(dir)))) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return roots, real, true, nil
+		}
+	}
+	return roots, real, false, nil
+}
+
+// editableVenv reads install metadata without executing it.
+func editableVenv(venv string) bool {
+	for _, lib := range []string{"lib", "lib64"} {
+		versions, err := os.ReadDir(filepath.Join(venv, lib))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		for _, version := range versions {
+			if !strings.HasPrefix(version.Name(), "python") {
+				continue
+			}
+			site := filepath.Join(venv, lib, version.Name(), "site-packages")
+			entries, err := os.ReadDir(site)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return true
+			}
+			for _, e := range entries {
+				name := e.Name()
+				if strings.HasPrefix(name, "__editable__") && strings.HasSuffix(name, ".py") {
+					return true
+				}
+				if strings.HasSuffix(name, ".dist-info") {
+					p := filepath.Join(site, name, "direct_url.json")
+					raw, err := os.ReadFile(p)
+					if os.IsNotExist(err) {
+						continue
+					}
+					var url struct {
+						DirInfo struct {
+							Editable bool `json:"editable"`
+						} `json:"dir_info"`
+					}
+					if err != nil || json.Unmarshal(raw, &url) != nil || url.DirInfo.Editable {
+						return true
+					}
+				}
+				if !strings.HasSuffix(name, ".pth") {
+					continue
+				}
+				if info, err := os.Stat(filepath.Join(site, name)); err != nil || !info.Mode().IsRegular() {
+					return true
+				}
+				raw, err := os.ReadFile(filepath.Join(site, name))
+				if err != nil {
+					return true
+				}
+				for _, line := range strings.Split(string(raw), "\n") {
+					line = strings.TrimSpace(line)
+					if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "import ") || strings.HasPrefix(line, "import\t") {
+						continue
+					}
+					if filepath.IsAbs(line) || !pathInsideOrEqual(realpathOrSelf(filepath.Join(site, line)), realpathOrSelf(venv)) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // resolveInitNode puts node's directory on the path; a node under the

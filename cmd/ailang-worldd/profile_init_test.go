@@ -101,7 +101,7 @@ func pyFixture(t *testing.T) pyFix {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", empty)
-	roots := []string{alias, filepath.Dir(filepath.Dir(realPython))}
+	roots := []string{alias, filepath.Dir(filepath.Dir(realPython)), filepath.Join(repo, "backend", ".venv")}
 	sort.Strings(roots)
 	return pyFix{repo: repo, venvPython: venvPython, realPython: realPython, roots: roots}
 }
@@ -221,6 +221,18 @@ func TestProfileInitPythonUvRepo(t *testing.T) {
 			t.Errorf("stdout has no line explaining %s:\n%s", name, out)
 		}
 	}
+	if err := os.Remove(filepath.Join(filepath.Dir(fx.venvPython), "ruff")); err != nil {
+		t.Fatal(err)
+	}
+	missingDir := t.TempDir()
+	code, out, errs = runProfileInitCLI("--repo", fx.repo, "--project", "py-fixture", "--profiles-dir", missingDir)
+	if code != exitOK {
+		t.Fatalf("missing ruff: %d %s", code, errs)
+	}
+	_, missing := readParsed(t, filepath.Join(missingDir, "py-fixture.proposed.json"))
+	if !reflect.DeepEqual(commandNames(missing), []string{"pytest-file"}) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
+		t.Errorf("missing ruff: %v %s", commandNames(missing), out)
+	}
 	// Control: the interpreter is resolved, never guessed. With no venv and
 	// no uv on PATH, init refuses and writes nothing.
 	if err := os.RemoveAll(filepath.Join(fx.repo, "backend", ".venv")); err != nil {
@@ -336,7 +348,15 @@ func TestProfileInitShapesMatchTheMeasuredProfiles(t *testing.T) {
 			if d := shapeDiff(initShapes[name].cmd, want); d != "" {
 				t.Errorf("%s: initShapes[%s]: %s", tc.file, name, d)
 			}
-			if d := shapeDiff(written.Commands[name], want); d != "" {
+			got := written.Commands[name]
+			if tc.file == "platform-source.commands.json" {
+				prefix := filepath.Join(fx.repo, "backend") + "/"
+				if !strings.Contains(got.Argv[2], prefix) {
+					t.Errorf("missing absolute prefix: %v", got.Argv)
+				}
+				got.Argv[2] = strings.Replace(got.Argv[2], prefix, "", 1)
+			}
+			if d := shapeDiff(got, want); d != "" {
 				t.Errorf("%s: the written %s: %s", tc.file, name, d)
 			}
 		}
