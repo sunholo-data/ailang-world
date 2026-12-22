@@ -2342,6 +2342,14 @@ func earlyTickCase(t *testing.T, arm string) *earlyTickRig {
 		r.start.Resumes = []store.EpisodeResume{{Failed: true}}
 	case "count_below":
 		r.start.Launches = append(r.start.Launches, r.start.Launches[0])
+	case "exit_unproven":
+		r.start.LaunchesStarted = 2
+		r.start.Launches = append(r.start.Launches, r.start.Launches[0])
+		r.start.Launches[0].ExitUnproven = true
+	case "marker_unreadable":
+		file := filepath.Join(t.TempDir(), "file")
+		scheduleTestOK(t, os.WriteFile(file, nil, 0600))
+		r.start.Launches[0].Transcript = filepath.Join(file, reviewEpisode+".transcript.jsonl")
 	case "malformed_end":
 		r.start.Launches[0].EndedAt = "bad timestamp"
 	case "relative_transcript":
@@ -2588,7 +2596,7 @@ func earlyDoubtCase(t *testing.T, arm string, observe func(*earlyTickRig, string
 		scheduleTestOK(t, closed.Close())
 		d.store = closed
 		why = "read_error"
-	case "count_below", "malformed_end", "relative_transcript", "wrong_basename":
+	case "count_below", "malformed_end", "relative_transcript", "wrong_basename", "marker_unreadable":
 		why = "read_error"
 	case "boundary", "future_end":
 		why = "not_quiet"
@@ -2662,7 +2670,25 @@ func TestTickTreatsHeldLockAsLive(t *testing.T) {
 }
 func TestTickWaitsWhenCountExceedsEntries(t *testing.T) { earlyDoubtCase(t, "count_ahead", nil) }
 func TestResumedRecordWaitsForTTL(t *testing.T)         { earlyDoubtCase(t, "resumed", nil) }
-func TestLeftoverLaunchLockWaits(t *testing.T)          { earlyDoubtCase(t, "launch_lock_left", nil) }
+
+// A process group that may have survived its launcher can still write.
+func TestUnprovenExitWaitsForTTL(t *testing.T) { earlyDoubtCase(t, "exit_unproven", nil) }
+
+// A skipped trigger replaces LastOutcome while the episode is still live.
+func TestSkippedTriggerKeepsLiveEpisode(t *testing.T) {
+	r := earlyTickCase(t, "")
+	st := r.a.d.schedules
+	scheduleTestOK(t, st.RecordSkip("s", "fixture skip", r.now))
+	rec, _ := st.Get("s")
+	due := time.Unix(rec.NextRunAtUnix, 0).UTC()
+	r.tick(due)
+	rec, _ = st.Get("s")
+	if rec.ActiveEpisode != reviewEpisode || *r.launched != 0 || r.deliveries != 0 {
+		t.Fatalf("active=%s launched=%d deliveries=%d", rec.ActiveEpisode, *r.launched, r.deliveries)
+	}
+}
+
+func TestLeftoverLaunchLockWaits(t *testing.T) { earlyDoubtCase(t, "launch_lock_left", nil) }
 
 func TestOldRecordWaitsForTTL(t *testing.T) {
 	for _, arm := range []string{"count_absent", "uncounted"} {
@@ -2671,7 +2697,7 @@ func TestOldRecordWaitsForTTL(t *testing.T) {
 }
 
 func TestTickProbeReadErrorIsLive(t *testing.T) {
-	for _, arm := range []string{"corrupt_start", "nil_store", "closed_store", "count_below", "malformed_end", "relative_transcript", "wrong_basename"} {
+	for _, arm := range []string{"corrupt_start", "nil_store", "closed_store", "count_below", "malformed_end", "relative_transcript", "wrong_basename", "marker_unreadable"} {
 		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
 	}
 }
@@ -2703,7 +2729,7 @@ func TestTickReportsDoubtReason(t *testing.T) {
 	for _, arm := range []string{
 		"lock_held", "lock_error", "count_ahead", "count_absent", "uncounted", "resumed",
 		"launch_lock_left", "finish_record_present", "corrupt_start", "nil_store", "closed_store",
-		"count_below", "malformed_end", "relative_transcript", "wrong_basename",
+		"count_below", "malformed_end", "relative_transcript", "wrong_basename", "marker_unreadable", "exit_unproven",
 		"recent_call", "in_flight", "boundary", "future_end", "transition",
 	} {
 		t.Run(arm, func(t *testing.T) {

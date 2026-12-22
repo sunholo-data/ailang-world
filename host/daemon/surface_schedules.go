@@ -307,6 +307,9 @@ func (d *Daemon) probeEpisodeEnd(ctx context.Context, ep string, now time.Time) 
 	if len(start.Resumes) != 0 {
 		return nil, nil, "resumed"
 	}
+	if slices.ContainsFunc(start.Launches, func(l store.EpisodeLaunch) bool { return l.ExitUnproven }) {
+		return nil, nil, "exit_unproven"
+	}
 	last = &start.Launches[len(start.Launches)-1]
 	ended, err := time.Parse(time.RFC3339, last.EndedAt)
 	if err != nil || d.store == nil {

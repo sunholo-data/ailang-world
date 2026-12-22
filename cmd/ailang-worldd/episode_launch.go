@@ -662,7 +662,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		_, _, stderrErr = keepLaunchStream(errStage, errPath, token, n)
 	}
 	entry := store.EpisodeLaunch{Mode: mode, StartedAt: started, EndedAt: ended, Exit: result.ExitCode, FinishReason: result.Reason,
-		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason}
+		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason, ExitUnproven: runErr != nil}
 	storeCtx, storeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer storeCancel()
 	creds, recordErr := store.OpenCredentialsWithWait(storeCtx, credsPath, credentialsLockWait(storeCtx))

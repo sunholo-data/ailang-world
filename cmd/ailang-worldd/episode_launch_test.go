@@ -686,9 +686,12 @@ func TestLaunchCountAtEntry(t *testing.T) {
 		}
 		return
 	}
-	for _, args := range [][]string{{"--headless"}, {"--acp-cmd", "codex"}} {
+	for _, args := range [][]string{{"--headless"}, {"--acp-cmd", "codex"}, {"--hosts-dir", ""}} {
 		t.Run(args[0], func(t *testing.T) {
 			f := newLaunchFixture(t, "codex")
+			if args[0] == "--hosts-dir" {
+				f, args[1], _ = interactiveFixture(t, "codex", "")
+			}
 			f.rewrite(func(s *store.EpisodeStart) { s.LaunchesStarted = 1; s.Launches = []store.EpisodeLaunch{{Exit: 0}} })
 			exe, err := os.Executable()
 			if err != nil {
@@ -696,11 +699,16 @@ func TestLaunchCountAtEntry(t *testing.T) {
 			}
 			f.fake("codex", "WORLD_TEST_COUNT_DB="+shellQuote(f.creds)+" "+shellQuote(exe)+" -test.run=^TestLaunchCountAtEntry$\n")
 			code, _, _ := f.run(args...)
-			if want := map[bool]int{true: 1, false: 0}[len(args) > 1]; code != want {
+			acp := args[0] == "--acp-cmd"
+			if want := map[bool]int{true: 1, false: 0}[acp]; code != want {
 				t.Fatalf("exit %d want %d", code, want)
 			}
 			if got := f.contents(filepath.Join(f.root, "observed")); got != "2/1" {
 				t.Fatalf("at entry: %s want 2/1", got)
+			}
+			// The fake ACP server exits early, so its run returns an error.
+			if got := f.read().Launches[1].ExitUnproven; got != acp {
+				t.Fatalf("exit_unproven %v want %v", got, acp)
 			}
 		})
 	}
