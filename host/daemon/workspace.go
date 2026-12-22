@@ -467,25 +467,27 @@ func (d *Daemon) retryExcludedLoads() bool {
 // startOutOfTimeReprobe schedules a one-shot background re-probe for any
 // directory exec profiles that ran out of the 9 s startup budget under load.
 // Profiles that pass all probe arms are promoted live without a restart.
-func (d *Daemon) startOutOfTimeReprobe() {
+func (d *Daemon) startOutOfTimeReprobe() <-chan struct{} {
 	if d.workspace == nil || d.workspace.exec == nil || len(d.workspace.exec.outOfTimeProfiles) == 0 {
-		return
+		return nil
 	}
 	d.workspace.exec.outOfTimeDeadlineUnix = d.approveNow() + int64(outOfTimePendingMax/time.Second)
 	delay := outOfTimeReprobeDelay
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		timer := time.NewTimer(delay)
 		defer timer.Stop()
 		select {
 		case <-d.aguiStop:
-			return
 		case <-timer.C:
-			e := d.workspace.exec
-			e.reprobeMu.Lock()
-			defer e.reprobeMu.Unlock()
-			d.reprobeOutOfTimeProfiles()
 		}
+		e := d.workspace.exec
+		e.reprobeMu.Lock()
+		defer e.reprobeMu.Unlock()
+		d.reprobeOutOfTimeProfiles()
 	}()
+	return done
 }
 
 func (d *Daemon) reprobeOutOfTimeProfiles() {

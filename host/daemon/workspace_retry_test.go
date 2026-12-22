@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 )
@@ -214,5 +216,163 @@ func TestRetryPassRefusesRepairedWrongStem(t *testing.T) {
 	}
 	if d.retryExcludedLoads() || len(e.byProject) != 0 || len(e.retryLoads) != 0 || !strings.Contains(e.excludedWhy["foo"], "file name") {
 		t.Fatalf("wrong stem: %v %v", e.byProject, e.excludedWhy)
+	}
+}
+
+func TestHotAdmittedProfileIsNeverDefault(t *testing.T) {
+	for _, sibling := range []bool{false, true} {
+		t.Run(fmt.Sprint(sibling), func(t *testing.T) {
+			d, root, _ := retryFixture(t)
+			e := d.workspace.exec
+			if sibling {
+				other := execProfile(t)
+				other.Project = "other"
+				if err := e.toolState.RegisterProfile(other); err != nil {
+					t.Fatal(err)
+				}
+				e.byProject["other"] = other
+			}
+			if err := os.Mkdir(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			e.probeEach = func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error) {
+				return []error{nil}, nil
+			}
+			if d.retryExcludedLoads() {
+				t.Fatal("pending after promotion")
+			}
+			p := e.byProject["proj"]
+			if p == nil {
+				t.Fatal("not promoted")
+			}
+			if got, why := e.profileFor("unmapped", execBinding{}); got != nil || why == "" {
+				t.Fatal("hot admission became default")
+			}
+			if got, why := e.profileFor("unmapped", execBinding{Project: p.Project, Digest: p.Digest}); got != p || why != "" {
+				t.Fatal("explicit binding refused")
+			}
+		})
+	}
+}
+
+func awaitRetry(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("retry worker did not reach expected state")
+	}
+}
+
+func TestReprobeShutdown(t *testing.T) {
+	t.Run("stuck-read", func(t *testing.T) {
+		d, root, _ := retryFixture(t)
+		e := d.workspace.exec
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		entered, release, done, closed := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+		orig := e.retryOne
+		e.retryOne = func(x broker.ExecProfileExclusion, in broker.ExecLoadInputs, loaded map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+			if e.reprobeMu.TryLock() {
+				e.reprobeMu.Unlock()
+				t.Error("load pass mutex not held")
+			}
+			close(entered)
+			<-release
+			return orig(x, in, loaded)
+		}
+		e.probeEach = func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error) {
+			t.Error("probe after Close")
+			return []error{nil}, nil
+		}
+		go func() { defer close(done); d.retryExcludedLoads() }()
+		defer func() { close(release); awaitRetry(t, done) }()
+		awaitRetry(t, entered)
+		go func() {
+			defer close(closed)
+			if err := d.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		awaitRetry(t, closed)
+		if len(e.byProject) != 0 {
+			t.Fatal("stuck read promoted profile")
+		}
+	})
+
+	previous := outOfTimeReprobeDelay
+	outOfTimeReprobeDelay = 0
+	defer func() { outOfTimeReprobeDelay = previous }()
+	for _, cancelProbe := range []bool{false, true} {
+		t.Run(fmt.Sprint(cancelProbe), func(t *testing.T) {
+			d, root, _ := retryFixture(t)
+			e := d.workspace.exec
+			if err := os.Mkdir(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			startup := execProfile(t)
+			startup.Project = "startup"
+			e.outOfTimeProfiles = []*broker.ExecProfile{startup}
+			e.outOfTimeSources = map[string]string{"startup": "startup.json"}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			e.probeEach = func(ctx context.Context, _ broker.ExecProbeConfig, ps []*broker.ExecProfile) ([]error, error) {
+				if e.reprobeMu.TryLock() {
+					e.reprobeMu.Unlock()
+					t.Error("probe mutex not held")
+				}
+				if ps[0].Project == "startup" {
+					close(entered)
+					if cancelProbe {
+						<-ctx.Done()
+					} else {
+						<-release
+					}
+				} else {
+					// A second probe may return success after the daemon has stopped.
+					d.aguiStopOnce.Do(func() { close(d.aguiStop) })
+				}
+				return make([]error, len(ps)), nil
+			}
+			orig := e.retryOne
+			e.retryOne = func(x broker.ExecProfileExclusion, in broker.ExecLoadInputs, loaded map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+				if e.reprobeMu.TryLock() {
+					e.reprobeMu.Unlock()
+					t.Error("load pass mutex not held")
+				}
+				select {
+				case <-release:
+				default:
+					t.Error("load pass entered before one-shot released")
+				}
+				return orig(x, in, loaded)
+			}
+			done := d.startOutOfTimeReprobe()
+			defer func() { unblock(); d.aguiStopOnce.Do(func() { close(d.aguiStop) }); awaitRetry(t, done) }()
+			awaitRetry(t, entered)
+			if cancelProbe {
+				if err := d.Close(); err != nil {
+					t.Fatal(err)
+				}
+				awaitRetry(t, done)
+				if len(e.byProject) != 0 {
+					t.Fatal("promoted after Close")
+				}
+				return
+			}
+			pass := make(chan struct{})
+			go func() { defer close(pass); d.retryExcludedLoads() }()
+			defer func() { unblock(); awaitRetry(t, pass) }()
+			// The health read must complete while the first probe owns the pass lock.
+			d.workspace.healthProfiles()
+			unblock()
+			awaitRetry(t, done)
+			awaitRetry(t, pass)
+			if e.byProject["startup"] == nil || e.byProject["proj"] != nil || len(e.retryLoads) != 0 || len(e.outOfTimeProfiles) != 0 {
+				t.Fatal("shutdown published a late load or lost startup promotion")
+			}
+		})
 	}
 }
