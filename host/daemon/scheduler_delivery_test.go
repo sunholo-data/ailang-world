@@ -1385,3 +1385,60 @@ func TestFailedDeliveryOtherModes(t *testing.T) {
 		})
 	}
 }
+
+func TestTickFailedDeliveryReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, branch, list, status, prefix string
+		failUndo                           bool
+	}{
+		{"open", approval.BranchModeContinue, tracedOpenPR, "downgraded_to_draft", "episode failed, review required", false},
+		{"lookup", approval.BranchModeFresh, "error", "delivery_failed", "gh pr list:", false},
+		{"undo", approval.BranchModeContinue, tracedOpenPR, "delivery_failed", "gh pr ready --undo:", true},
+		{"create", approval.BranchModeContinue, "[]", "downgraded_to_draft", "episode failed, review required", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			st := a.d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.MissionBranch, rec.Spec.DeliveryMode = tc.branch, "mission", approval.DeliveryModeAutoMergeOnGreen
+			rec.Spec.AllowAutonomous, rec.Spec.PauseUntilFinished, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, false, 1
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			start := successfulScheduleStart(reviewEpisode)
+			start.Launches[0].Exit = 1
+			mintScheduleSession(a, due, due.Add(30*time.Second), start, false)
+			log := traceScheduleTools(t, tc.list, tc.failUndo)
+			a.d.schedulerDeliveryRunner = func(ctx context.Context, got schedule.ScheduleRecord, ep string, now time.Time) (schedulerDeliveryResult, error) {
+				if got.ActiveEpisode != "" || !got.Paused || !got.Breaker.Paused || got.LastOutcome != "failed" || (tc.branch == approval.BranchModeContinue && got.AwaitingReviewEpisode != ep) {
+					t.Fatalf("runner before delivery: %+v", got)
+				}
+				return a.d.defaultSchedulerDeliveryRunner(ctx, got, ep, now)
+			}
+			a.d.runSchedulerTick(boundedTestContext(t), due.Add(time.Minute))
+			reopened, err := schedule.Open(st.Path())
+			scheduleTestOK(t, err)
+			rec, _ = reopened.Get("s")
+			trace := strings.Join(readFakeGHLog(t, log), "\n")
+			if *launched != 0 || rec.LastOutcome != "failed" || !rec.Paused || !rec.Breaker.Paused || rec.AwaitingReviewEpisode != reviewEpisode || rec.LastDeliveryStatus != tc.status || rec.LastMissionCommit != tracedHEAD || !strings.HasPrefix(rec.LastDeliveryNote, tc.prefix) || strings.Contains(trace, "pr merge") {
+				t.Fatalf("record=%+v launches=%d trace=%s", rec, *launched, trace)
+			}
+			switch tc.name {
+			case "open":
+				if trace != tracedLocal+"\n"+tracedList+"\npr ready --undo 42\ngit push" || rec.LastPRNumber != 42 || rec.LastPRURL != "https://example.test/pull/42" {
+					t.Fatalf("open downgrade trace: %s", trace)
+				}
+			case "lookup", "undo":
+				if strings.Contains(trace, "git push") || strings.Contains(trace, "pr create") || !strings.Contains(trace, tracedList) {
+					t.Fatalf("unsafe or missing lookup: %s", trace)
+				}
+			case "create":
+				if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" || rec.LastPRNumber != 42 {
+					t.Fatalf("draft trace: %s", trace)
+				}
+			}
+		})
+	}
+}

@@ -1520,6 +1520,114 @@ func mintScheduleSession(a approvalRig, created, expires time.Time, start *store
 	})
 }
 
+func finishTickCase(t *testing.T, operator bool, start *store.EpisodeStart) (schedule.ScheduleRecord, schedule.RunRecord, int, int) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	a, due, launched, _ := blockedTickRig(t)
+	st := a.d.schedules
+	rec, _ := st.Get("s")
+	rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeWorktreeOnly
+	_, err := st.Upsert(rec.Spec, due)
+	scheduleTestOK(t, err)
+	scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+	mintScheduleSession(a, due, due.Add(30*time.Second), start, operator)
+	if operator {
+		putFinish(t, a.d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+	}
+	deliveries := 0
+	a.d.schedulerDeliveryRunner = func(_ context.Context, got schedule.ScheduleRecord, ep string, _ time.Time) (schedulerDeliveryResult, error) {
+		deliveries++
+		fresh, _ := st.Get("s")
+		if ep != reviewEpisode || got.LastOutcome != fresh.LastOutcome || got.ActiveEpisode != "" || got.ActiveEpisode != fresh.ActiveEpisode || got.Breaker != fresh.Breaker {
+			t.Fatalf("delivery input: %+v, fresh: %+v", got, fresh)
+		}
+		return schedulerDeliveryResult{Status: "chained"}, nil
+	}
+	ctx := boundedTestContext(t)
+	a.d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	rec, _ = st.Get("s")
+	runs := st.Runs("s")
+	if len(runs) != 1 || runs[0].Outcome != rec.LastOutcome || runs[0].FinishedAtUnix != due.Unix()+60 || rec.ActiveEpisode != "" || *launched != 0 {
+		t.Fatalf("finish ledger=%+v record=%+v launches=%d", runs, rec, *launched)
+	}
+	views, err := a.d.readEpisodeViews(ctx, reviewEpisode)
+	scheduleTestOK(t, err)
+	if len(views) == 1 {
+		tone := "warn"
+		if rec.LastOutcome == "ok" {
+			tone = "good"
+		}
+		found := false
+		for _, c := range views[0].View.Components {
+			if c.ID == "badge-outcome" {
+				found = c.Props["tone"] == tone
+			}
+		}
+		if !found {
+			t.Fatalf("badge-outcome missing or wrong tone, want %s", tone)
+		}
+	}
+	return rec, runs[0], deliveries, len(views)
+}
+
+func TestTickRecordsAgentOutcome(t *testing.T) {
+	good := successfulScheduleStart(reviewEpisode).Launches[0]
+	failed, signal, timeout := good, good, good
+	failed.Exit, signal.Exit, signal.FinishReason, timeout.FinishReason = 1, -1, "signal", "timeout"
+	for _, tc := range []struct {
+		name, outcome, reason string
+		entries               []store.EpisodeLaunch
+		failures              int
+	}{
+		{"exit0", "ok", "episode completed", []store.EpisodeLaunch{good}, 0},
+		{"exit1", "failed", "agent exit 1 (exit)", []store.EpisodeLaunch{failed}, 1},
+		{"signal", "failed", "agent exit -1 (signal)", []store.EpisodeLaunch{signal}, 1},
+		{"timeout", "failed", "agent exit 0 (timeout)", []store.EpisodeLaunch{timeout}, 1},
+		{"no start", "failed", "a launch has no recorded end", nil, 1},
+		{"empty launches", "failed", "a launch has no recorded end", []store.EpisodeLaunch{}, 1},
+		{"good then unended", "failed", "a launch has no recorded end", []store.EpisodeLaunch{good, {}}, 1},
+		{"good then failed", "failed", "agent exit 1 (exit)", []store.EpisodeLaunch{good, failed}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var start *store.EpisodeStart
+			if tc.entries != nil {
+				start = successfulScheduleStart(reviewEpisode)
+				start.Launches = tc.entries
+			}
+			rec, run, deliveries, views := finishTickCase(t, false, start)
+			if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 1 || views != 1 {
+				t.Fatalf("run=%+v breaker=%+v deliveries=%d views=%d", run, rec.Breaker, deliveries, views)
+			}
+		})
+	}
+}
+
+func TestTickReconcilesOperatorFinished(t *testing.T) {
+	good := successfulScheduleStart(reviewEpisode).Launches[0]
+	failed := good
+	failed.Exit = 1
+	for _, tc := range []struct {
+		name, outcome, reason string
+		entries               []store.EpisodeLaunch
+		failures              int
+	}{
+		{"exit0", "ok", "episode completed (finished by operator)", []store.EpisodeLaunch{good}, 0},
+		{"exit1", "failed", "agent exit 1 (exit) (finished by operator)", []store.EpisodeLaunch{failed}, 1},
+		{"unended", "failed", "a launch has no recorded end (finished by operator)", []store.EpisodeLaunch{{}}, 1},
+		{"no launch", "ok", "finished by operator", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := successfulScheduleStart(reviewEpisode)
+			start.Launches = tc.entries
+			rec, run, deliveries, views := finishTickCase(t, true, start)
+			if run.Outcome != tc.outcome || run.Reason != tc.reason || rec.Breaker.ConsecutiveFailures != tc.failures || deliveries != 0 || views != 0 {
+				t.Fatalf("run=%+v breaker=%+v deliveries=%d views=%d", run, rec.Breaker, deliveries, views)
+			}
+		})
+	}
+}
+
 func TestTickWaitsForSlowMint(t *testing.T) {
 	for _, mint := range []bool{false, true} {
 		t.Run(fmt.Sprint(mint), func(t *testing.T) {
