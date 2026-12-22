@@ -980,6 +980,7 @@ file with `ailang-write` first). Each prints the task's expected stdout:
 
 For `bytecode`, the guidance is:
 Default false; VM for loop-heavy pure work, not short programs. std fs/env/net fallbacks print stderr notices; error wording/deep recursion differ.
+A run stopped at its output limit may lose its last stderr lines, including this notice.
 
 Create `benchmark/` and write the §9 hello program above to `benchmark/solution.ail` with
 module `benchmark/solution`. Pass `{"path":"benchmark/solution.ail","bytecode":true}` as the

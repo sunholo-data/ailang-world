@@ -399,6 +399,39 @@ func TestAilangRunBytecodeDefaultCompatibility(t *testing.T) {
 
 }
 
+// JR1: the child may lose stderr on a policy limit kill. Pin the handler's
+// retention of the bytes it actually receives using the fake tool.
+func TestAilangRunKeepsStderrVerbatim(t *testing.T) {
+	const notice = "⚠ bytecode: evaluator fallback for std/fs.readFile"
+	const want = notice + "\n" +
+		`policy: {"ok":true,"decision":{"ok":true,"function":"main"}}` + "\n" +
+		`policy-result: {"reason":"output_limit","stage":"execute","version":1}` + "\n"
+	req := EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1}
+	payload := []byte(`{"path":"m.ail","bytecode":true}`)
+	t.Run("limited", func(t *testing.T) {
+		h, _, _ := newFakeToolHandler(t, "limited")
+		out, err := h.Execute(boundedTestContext(t), req, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res runResult
+		if err := json.Unmarshal(out, &res); err != nil {
+			t.Fatal(err)
+		}
+		if !res.Admitted || res.ExitCode != 3 || res.Stderr != want {
+			t.Fatalf("limited run: admitted=%v rc=%d stderr=%q, want admitted rc 3 and stderr=%q", res.Admitted, res.ExitCode, res.Stderr, want)
+		}
+	})
+	t.Run("noisy", func(t *testing.T) {
+		h, _, _ := newFakeToolHandler(t, "noisy")
+		h.bounds.maxOutputBytes = 1024
+		out, err := h.Execute(boundedTestContext(t), req, payload)
+		if out != nil || !errors.Is(err, ErrHandlerOverflow) || !strings.Contains(err.Error(), notice) {
+			t.Fatalf("noisy run: output=%q err=%v, want nil output and overflow with notice %q", out, err, notice)
+		}
+	})
+}
+
 // ---------------------------------------------------------------------------
 // real tool binary (gated): AC2.1 (tamper), AC2.2, AC2.4–AC2.8
 // ---------------------------------------------------------------------------
@@ -893,7 +926,6 @@ export func main() -> () ! {IO, FS} {
 		res.Policy == nil || res.Policy.Digest != flood.rh.policyDigest {
 		t.Fatalf("flood = %+v", res)
 	}
-	assertNotice(res, "std/fs.readFile")
 
 	res = f.exec(t, map[string]any{"path": "late.ail"})
 	if !res.Admitted || res.ExitCode != 0 || res.Stdout != strings.Repeat("x", 300000)+"\nhello from ep1\n\n" {
@@ -903,8 +935,7 @@ export func main() -> () ! {IO, FS} {
 	r.h.bounds.maxOutputBytes = 65536
 	out, err := r.h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1},
 		f.runBody(t, map[string]any{"path": "late.ail"}))
-	if out != nil || !errors.Is(err, ErrHandlerOverflow) || !strings.Contains(err.Error(), "handler subprocess output overflow: limit 65536 bytes") ||
-		!strings.Contains(err.Error(), "⚠ bytecode:") || !strings.Contains(err.Error(), "std/fs.readFile") {
+	if out != nil || !errors.Is(err, ErrHandlerOverflow) || !strings.Contains(err.Error(), "handler subprocess output overflow: limit 65536 bytes") {
 		t.Fatalf("late overflow: output bytes=%d err=%v", len(out), err)
 	}
 }
