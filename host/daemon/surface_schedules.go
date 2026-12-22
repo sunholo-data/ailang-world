@@ -199,11 +199,6 @@ func (d *Daemon) execProfileLeftOut(project string) bool {
 // launch crashed before minting and must be reconciled as failed.
 const schedulerLaunchGraceSeconds int64 = 120
 
-func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix int64) bool {
-	live, _, _, _, _ := d.episodeSessionState(ctx, episodeID, nowUnix)
-	return live
-}
-
 func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowUnix int64) (live, everMinted bool, last *store.EpisodeLaunch, operator bool, err error) {
 	if episodeID == "" || d.credentialsPath == "" {
 		return false, false, nil, false, errors.New("episode state unavailable")
@@ -946,17 +941,24 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		ctx, cancel := d.readCtx(r)
 		defer cancel()
 
+		if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.AwaitingReviewEpisode != "" {
+			writeApprovalRefusal(w, http.StatusConflict, "AwaitingReview", "awaiting review of episode "+rec.AwaitingReviewEpisode)
+			return
+		}
 		if rec.ActiveEpisode != "" {
-			if d.isEpisodeLive(ctx, rec.ActiveEpisode, nowUnix) {
+			live, _, _, _, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
+			if err != nil {
+				d.approvalInternal(w, r, err)
+				return
+			}
+			if live {
 				if rec.Spec.OverlapPolicy != "allow" {
 					writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous scheduled episode is still live")
 					return
 				}
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
-				finishedEpisode := rec.ActiveEpisode
-				_ = st.RecordFinish(id, finishedEpisode, true, 0, "episode completed", now)
-				d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
-				rec, _ = st.Get(id)
+				writeApprovalRefusal(w, http.StatusConflict, "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute")
+				return
 			}
 		}
 

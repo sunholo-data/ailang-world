@@ -1657,3 +1657,116 @@ func TestTickWaitsForSlowMint(t *testing.T) {
 		})
 	}
 }
+
+func TestRunNowWaitsForTheTickToFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name, class, reason string
+		status              int
+	}{
+		{"zero rows", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"live", "OverlapActive", "previous scheduled episode is still live", 409},
+		{"unread", "Internal", "internal store failure", 500},
+		{"expired", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"expired allow", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+		{"operator", "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute", 409},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			d, ctx := a.d, boundedTestContext(t)
+			st := d.schedules
+			rec, _ := st.Get("s")
+			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeWorktreeOnly
+			_, err := st.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+			scheduleTestOK(t, os.MkdirAll(d.episodeWorktreeDir(reviewEpisode), 0700))
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			now := due.Add(60 * time.Second)
+			d.approveNow = func() int64 { return now.Unix() }
+			if tc.name != "zero rows" {
+				expiry := due.Add(30 * time.Second)
+				if tc.name == "live" {
+					expiry = due.Add(300 * time.Second)
+				}
+				mintScheduleSession(a, due, expiry, successfulScheduleStart(reviewEpisode), tc.name == "operator")
+			}
+			if tc.name == "operator" {
+				putFinish(t, d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+			}
+			if tc.name == "unread" {
+				orig := d.credentialsPath
+				defer func() { d.credentialsPath = orig }()
+				d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+			}
+			if tc.name == "expired allow" {
+				raw, err := os.ReadFile(st.Path())
+				scheduleTestOK(t, err)
+				patched := bytes.Replace(raw, []byte(`"overlap_policy": "skip"`), []byte(`"overlap_policy": "allow"`), 1)
+				scheduleTestOK(t, os.WriteFile(st.Path(), patched, 0600))
+				st, err = schedule.Open(st.Path())
+				scheduleTestOK(t, err)
+				d.schedules = st
+				rec, _ = st.Get("s")
+				if rec.Spec.OverlapPolicy != "allow" {
+					t.Fatal("allow fixture did not load")
+				}
+			}
+			deliveries := 0
+			d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+				deliveries++
+				return schedulerDeliveryResult{Status: "chained"}, nil
+			}
+			before, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			body := []byte(`{"v":1,"action":"run-now","id":"s"}`)
+			ref := requireRefusal(t, tc.name, postSurfaceSchedules(a, body), tc.status, tc.class)
+			after, err := os.ReadFile(st.Path())
+			scheduleTestOK(t, err)
+			views, err := d.readEpisodeViews(ctx, reviewEpisode)
+			scheduleTestOK(t, err)
+			if ref.Reason != tc.reason || !bytes.Equal(before, after) || *launched != 0 || deliveries != 0 || len(views) != 0 {
+				t.Fatalf("refusal=%+v changed=%v launches=%d deliveries=%d views=%d", ref, !bytes.Equal(before, after), *launched, deliveries, len(views))
+			}
+			if tc.name == "expired" {
+				d.runSchedulerTick(ctx, now)
+				runs := st.Runs("s")
+				if len(runs) != 1 || runs[0].Outcome != "ok" || deliveries != 1 || *launched != 0 {
+					t.Fatalf("reconcile: runs=%+v deliveries=%d launches=%d", runs, deliveries, *launched)
+				}
+				resp := postSurfaceSchedules(a, body)
+				if resp.Code != 202 || *launched != 1 || deliveries != 1 {
+					t.Fatalf("after tick: %d %s launches=%d deliveries=%d", resp.Code, resp.Body.String(), *launched, deliveries)
+				}
+			}
+		})
+	}
+}
+
+func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
+	t.Run("priority", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		a, due, launched, _ := blockedTickRig(t)
+		st := a.d.schedules
+		rec, _ := st.Get("s")
+		rec.Spec.BranchMode = approval.BranchModeContinue
+		_, err := st.Upsert(rec.Spec, due)
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+		_, err = st.SetAwaitingReview("s", reviewEpisode, due)
+		scheduleTestOK(t, err)
+		_, err = st.SetPaused("s", true, "review", due)
+		scheduleTestOK(t, err)
+		before, err := os.ReadFile(st.Path())
+		scheduleTestOK(t, err)
+		orig := a.d.credentialsPath
+		defer func() { a.d.credentialsPath = orig }()
+		a.d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+		ref := requireRefusal(t, "review before unread active", postSurfaceSchedules(a, []byte(`{"v":1,"action":"run-now","id":"s"}`)), 409, "AwaitingReview")
+		after, err := os.ReadFile(st.Path())
+		scheduleTestOK(t, err)
+		if ref.Reason != "awaiting review of episode "+reviewEpisode || *launched != 0 || !bytes.Equal(before, after) {
+			t.Fatalf("review priority: refusal=%+v launches=%d changed=%v", ref, *launched, !bytes.Equal(before, after))
+		}
+	})
+}
