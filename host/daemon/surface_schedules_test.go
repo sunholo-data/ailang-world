@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -1961,4 +1962,276 @@ func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
 			t.Fatalf("review priority: refusal=%+v launches=%d changed=%v", ref, *launched, !bytes.Equal(before, after))
 		}
 	})
+}
+
+func TestParseMemoryReaders(t *testing.T) {
+	vmSample := `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                  131072.
+Pages active:                                500000.
+Pages inactive:                              65536.
+Pages speculative:                           65536.
+Pages wired down:                            200000.
+`
+	// (131072 + 65536 + 65536) * 16384 / (1024*1024) = 262144 * 16384 / 1048576 = 4096 MiB
+	gotVM, err := parseVMStatFreeMB([]byte(vmSample))
+	if err != nil || gotVM != 4096 {
+		t.Fatalf("parseVMStatFreeMB = (%d, %v), want (4096, nil)", gotVM, err)
+	}
+	if _, err := parseVMStatFreeMB([]byte("garbage")); err == nil {
+		t.Fatal("expected error on invalid vm_stat output")
+	}
+
+	memInfoSample := `MemTotal:       16384000 kB
+MemFree:         1048576 kB
+MemAvailable:    4194304 kB
+Buffers:          524288 kB
+Cached:          2097152 kB
+`
+	gotLinux, err := parseProcMemInfoAvailableMB([]byte(memInfoSample))
+	if err != nil || gotLinux != 4096 {
+		t.Fatalf("parseProcMemInfoAvailableMB = (%d, %v), want (4096, nil)", gotLinux, err)
+	}
+
+	memInfoFallback := `MemTotal:       16384000 kB
+MemFree:         1048576 kB
+Buffers:          524288 kB
+Cached:           524288 kB
+`
+	gotFallback, err := parseProcMemInfoAvailableMB([]byte(memInfoFallback))
+	if err != nil || gotFallback != 2048 {
+		t.Fatalf("parseProcMemInfoAvailableMB fallback = (%d, %v), want (2048, nil)", gotFallback, err)
+	}
+	if _, err := parseProcMemInfoAvailableMB([]byte("no memory lines")); err == nil {
+		t.Fatal("expected error on invalid /proc/meminfo")
+	}
+}
+
+func TestSchedulerMemoryAdmissionGate(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 5, base.Unix()+86400)
+
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launched = append(launched, req)
+		return nil
+	}
+	availMB := int64(1024)
+	a.d.freeMemoryMB = func(context.Context) (int64, error) {
+		return availMB, nil
+	}
+
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "mem-gated",
+		Name:            "Memory Gated",
+		Preset:          "demo-preset",
+		PresetSHA256:    presetSHA,
+		MinFreeMemoryMB: 2048,
+		Task:            "Bounded task",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    600,
+		CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2},
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+
+	due := base.Add(15 * time.Minute)
+	ctx := boundedTestContext(t)
+	a.d.runSchedulerTick(ctx, due)
+
+	if len(launched) != 0 {
+		t.Fatalf("launched = %d, want 0 when memory below gate", len(launched))
+	}
+	rec, _ := a.d.schedules.Get("mem-gated")
+	if rec.Breaker.ConsecutiveFailures != 0 || rec.Paused {
+		t.Fatalf("memory admission skip must not trip circuit breaker: %+v", rec)
+	}
+	if rec.Blocked.Kind != "admission" || rec.Blocked.Detail != "admission: free memory 1024MB < 2048MB" {
+		t.Fatalf("unexpected block state: %+v", rec.Blocked)
+	}
+	runs := a.d.schedules.Runs("mem-gated")
+	if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeSkipped || runs[0].Reason != "admission: free memory 1024MB < 2048MB" {
+		t.Fatalf("unexpected runs after admission skip: %+v", runs)
+	}
+
+	// Second tick with same low memory must not duplicate OutcomeSkipped or trip breaker.
+	a.d.runSchedulerTick(ctx, due.Add(30*time.Second))
+	if len(a.d.schedules.Runs("mem-gated")) != 1 {
+		t.Fatalf("duplicate skip recorded on unchanged low memory: %+v", a.d.schedules.Runs("mem-gated"))
+	}
+
+	// Once memory recovers, next tick launches cleanly and clears block.
+	availMB = 4096
+	a.d.runSchedulerTick(ctx, due.Add(time.Minute))
+	if len(launched) != 1 {
+		t.Fatalf("launched = %d, want 1 after memory recovery", len(launched))
+	}
+	rec, _ = a.d.schedules.Get("mem-gated")
+	if rec.Blocked != (schedule.BlockState{}) || rec.LastOutcome != schedule.OutcomeRunning {
+		t.Fatalf("expected running and unblocked after recovery: %+v", rec)
+	}
+}
+
+func seedStandingAllowanceWithID(t *testing.T, a approvalRig, allowanceID, presetName, presetSHA string, maxPerDay int, expiresAt int64) string {
+	t.Helper()
+	wr, err := store.OpenCredentials(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wr.Close() }()
+
+	al := approval.StandingAllowance{
+		Schema:             approval.AllowanceSchema,
+		PresetName:         presetName,
+		PresetSHA256:       presetSHA,
+		Repos:              []string{"/tmp/demo-repo"},
+		Grants:             []approval.Grant{{Effect: "Workspace.Read", Scope: "worktree", Budget: 100}},
+		TTLSeconds:         3600,
+		MaxPerDay:          maxPerDay,
+		ValidDays:          7,
+		WorldDB:            filepath.Clean(a.d.cfg.DBPath),
+		CredentialsDB:      filepath.Clean(a.d.credentialsPath),
+		WorkspaceRoot:      filepath.Dir(a.d.cfg.DBPath),
+		ExcludeMissionLoop: true,
+	}
+	payload, err := approval.CanonicalAllowance(al)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := approval.AllowanceDigest(al)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := a.d.approveNow()
+	if err := wr.GrantAllowance(boundedTestContext(t), store.StandingAllowanceRow{
+		AllowanceID:  allowanceID,
+		PresetName:   presetName,
+		PresetSHA256: presetSHA,
+		Payload:      payload,
+		Digest:       hex.EncodeToString(digest[:]),
+		Challenge:    hex.EncodeToString(digest[:]),
+		MaxPerDay:    maxPerDay,
+		TTLS:         3600,
+		ApprovedAt:   now - 60,
+		ExpiresAt:    expiresAt,
+		ApprovedBy:   "tty",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return allowanceID
+}
+
+func TestSchedulerFallbackPresetChain(t *testing.T) {
+	a, presetsDir, primarySHA := setupEpisodeLaunchRig(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+
+	// Create two backup presets on disk with distinct contents & SHA-256 digests.
+	fb1Bytes := []byte(strings.Replace(testLaunchPresetJSON, `"demo-preset"`, `"backup-one"`, 1) + "\n")
+	fb2Bytes := []byte(strings.Replace(testLaunchPresetJSON, `"demo-preset"`, `"backup-two"`, 1) + "\n\n")
+	if err := os.WriteFile(filepath.Join(presetsDir, "backup-one.json"), fb1Bytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(presetsDir, "backup-two.json"), fb2Bytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fb1SHA := a.d.presetSHA256("backup-one")
+	fb2SHA := a.d.presetSHA256("backup-two")
+	if fb1SHA == "" || fb2SHA == "" || fb1SHA == primarySHA {
+		t.Fatalf("unexpected preset SHAs: primary=%q fb1=%q fb2=%q", primarySHA, fb1SHA, fb2SHA)
+	}
+
+	var errLog bytes.Buffer
+	a.d.errLog = &errLog
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launched = append(launched, req)
+		return nil
+	}
+
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "fallback-mission",
+		Name:            "Fallback Mission",
+		Preset:          "demo-preset",
+		PresetSHA256:    primarySHA,
+		FallbackPresets: []string{"backup-one", "backup-two"},
+		Task:            "Mission step",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    600,
+		CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2},
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+
+	due := base.Add(15 * time.Minute)
+	ctx := boundedTestContext(t)
+
+	// Case 1: None of the presets have a standing allowance -> OutcomeSkipped, no circuit breaker trip.
+	a.d.runSchedulerTick(ctx, due)
+	if len(launched) != 0 {
+		t.Fatalf("launched = %d, want 0 when all presets lack allowance", len(launched))
+	}
+	rec, _ := a.d.schedules.Get("fallback-mission")
+	if rec.Breaker.ConsecutiveFailures != 0 || rec.Paused {
+		t.Fatalf("all-unavailable skip must not trip circuit breaker: %+v", rec)
+	}
+	if rec.Blocked.Kind != "allowance" || !strings.Contains(rec.Blocked.Detail, "demo-preset: AllowanceRequired") || !strings.Contains(rec.Blocked.Detail, "backup-two: AllowanceRequired") {
+		t.Fatalf("expected combined allowance block detail, got %+v", rec.Blocked)
+	}
+	runs := a.d.schedules.Runs("fallback-mission")
+	if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeSkipped || !strings.Contains(runs[0].Reason, "all presets unavailable") {
+		t.Fatalf("expected OutcomeSkipped run record, got %+v", runs)
+	}
+
+	// Case 2: backup-one has a DRIFTED allowance (wrong SHA-256), backup-two has a VALID allowance.
+	// Strict per-preset SHA-256 enforcement must skip backup-one and launch backup-two!
+	seedStandingAllowanceWithID(t, a, "sa-1111111111111111", "backup-one", strings.Repeat("f", 64), 5, due.Unix()+86400)
+	seedStandingAllowanceWithID(t, a, "sa-2222222222222222", "backup-two", fb2SHA, 5, due.Unix()+86400)
+
+	a.d.runSchedulerTick(ctx, due.Add(time.Minute))
+	if len(launched) != 1 || launched[0].Preset != "backup-two" {
+		t.Fatalf("expected fallback launch with backup-two, got %+v", launched)
+	}
+	runs = a.d.schedules.Runs("fallback-mission")
+	if len(runs) != 2 || runs[1].Outcome != schedule.OutcomeRunning || runs[1].PresetUsed != "backup-two" {
+		t.Fatalf("expected PresetUsed=backup-two in RunRecord, got %+v", runs)
+	}
+	if !strings.Contains(errLog.String(), "falling back from demo-preset to preset backup-two") {
+		t.Fatalf("expected fallback log entry, got %q", errLog.String())
+	}
+
+	// Case 3: Provider launch refusal on primary falls back to backup-one (once valid allowance granted).
+	a2, presetsDir2, primarySHA2 := setupEpisodeLaunchRig(t)
+	if err := os.WriteFile(filepath.Join(presetsDir2, "backup-one.json"), fb1Bytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seedStandingAllowanceWithID(t, a2, "sa-3333333333333333", "demo-preset", primarySHA2, 5, due.Unix()+86400)
+	seedStandingAllowanceWithID(t, a2, "sa-4444444444444444", "backup-one", a2.d.presetSHA256("backup-one"), 5, due.Unix()+86400)
+
+	var attempts []string
+	a2.d.episodeLauncher = func(req episodeLaunchExec) error {
+		attempts = append(attempts, req.Preset)
+		if req.Preset == "demo-preset" {
+			return fmt.Errorf("provider launch refused")
+		}
+		return nil
+	}
+	spec2 := spec
+	spec2.ID = "launch-fallback"
+	spec2.PresetSHA256 = primarySHA2
+	spec2.FallbackPresets = []string{"backup-one"}
+	if _, err := a2.d.schedules.Upsert(spec2, base); err != nil {
+		t.Fatal(err)
+	}
+	a2.d.runSchedulerTick(ctx, due)
+	if len(attempts) != 2 || attempts[0] != "demo-preset" || attempts[1] != "backup-one" {
+		t.Fatalf("expected launch attempts [demo-preset backup-one], got %v", attempts)
+	}
+	runs2 := a2.d.schedules.Runs("launch-fallback")
+	if len(runs2) != 1 || runs2[0].Outcome != schedule.OutcomeRunning || runs2[0].PresetUsed != "backup-one" {
+		t.Fatalf("expected backup-one recorded after primary launch refusal, got %+v", runs2)
+	}
 }

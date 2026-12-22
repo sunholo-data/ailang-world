@@ -88,3 +88,71 @@ A schedule binds a **trigger** to a **preset + task template** backed by an acti
 - **No ambient authority:** Scheduled tasks never bypass preset grants, worktree confinement, or Passkey gates for PRs / external writes (`mode: "write"`).
 - **Fail-closed on quota ambiguity:** If `credentials.db` is unreadable or the preset digest drifts, the scheduler skips and pauses rather than launching unchecked.
 - **Zero hidden background spend:** Every scheduled draw is visible in `/surface/repos` with live `today / this week / this month` usage bars and a 1-click **Pause** / **Revoke** button.
+
+---
+
+## 6. Phase S4: Provider Fallback Chains, Admission Gates & `mission-world` Cutover
+
+Phase S4 closes the last two operational gaps preventing long-running unattended mission loops (such as `dev.ailang.mission-world`) from migrating off external `launchd` shell scripts into confined World schedules: **provider failover** when a primary model/harness exhausts its quota or refuses a launch, and **pre-flight host resource admission** so background episodes never OOM-thrash the Studio.
+
+### 6.1 Ordered Provider Fallback Chains (`fallback_presets`)
+
+`world/schedule/v1` gains an optional `fallback_presets` field — an ordered list of up to 4 backup preset names (e.g. `["world-agy", "world"]`) tried when the primary `preset` is unavailable:
+
+```json
+{
+  "schema": "world/schedule/v1",
+  "id": "world-mission",
+  "name": "World Mission Loop",
+  "preset": "world-codex",
+  "fallback_presets": ["world-agy", "world"],
+  "trigger_kind": "interval",
+  "every_seconds": 7200,
+  "delivery_mode": "auto_merge_on_green_ci",
+  "min_free_memory_mb": 2048
+}
+```
+
+**Invariants & Authority Rules:**
+- **Strict per-preset authority (NEVER weakens standing allowances):** Every candidate preset in `[preset, fallback_presets...]` is independently checked against `credentials.db` for an active, non-revoked, non-expired standing allowance pinned to that preset's exact SHA-256 digest and within its daily draw limit. A fallback preset without its own valid standing allowance is skipped — primary authority never transfers to a backup preset.
+- **Validation:** At most 4 entries, each matching the preset name grammar (`<= 64` chars), no duplicates, and no entry equal to the primary `preset`.
+- **Fallback triggers:** The scheduler advances to the next candidate when a preset is unavailable due to missing, expired, drifted, or daily-exhausted standing allowance, pending exec-profile retry, or a provider launch refusal.
+- **Observability:** `RunRecord.preset_used` records which preset (primary or fallback) actually launched, and the daemon logs fallback transitions to stderr.
+- **All-unavailable handling:** When every preset in `[preset, fallback_presets...]` is unavailable due to standing-allowance or exec-profile refusal, the scheduler records `outcome: "skipped"` with the combined per-preset reasons, surfaces the block on `/surface/repos` and `ailang-worldd schedule list`, and **does NOT trip the failure circuit breaker**.
+
+### 6.2 Pre-Flight Memory Admission Gate (`admission_gate` / `min_free_memory_mb`)
+
+`world/schedule/v1` gains an optional `min_free_memory_mb` threshold (`0` = disabled, max `65536` MiB; e.g. `2048` MiB on Mac Studio):
+
+- **Pre-flight check:** After a schedule passes due/overlap/breaker/quota evaluation and before spawning an episode, the daemon reads available host memory (reclaimable free + inactive + speculative pages via scrubbed `vm_stat` on macOS; `MemAvailable` from `/proc/meminfo` on Linux).
+- **Non-punitive skip:** When available memory is below `min_free_memory_mb` (or the memory probe fails), the scheduler records `outcome: "skipped"` with `reason: "admission: free memory <X>MB < <Y>MB"`, records a visible `admission` block state, and **does NOT increment `consecutive_failures` or trip the circuit breaker**. The schedule automatically retries on the next tick once memory recovers.
+
+### 6.3 `mission-world` Cutover Checklist
+
+To retire the legacy `dev.ailang.mission-world` `launchd` job (`mission-control.sh`) in favor of a confined World schedule:
+
+1. **Grant standing allowances** for each preset in the chain (`world-codex`, `world-agy`, `world`) at `/surface/repos` (Passkey-signed, SHA-256 pinned, bounded `max_per_day`).
+2. **Verify presets & exec profiles** are loaded in `ailang-worldd serve` (`/surface/presets.json`, `/v1/health`).
+3. **Register the confined schedule:**
+   ```bash
+   ailang-worldd schedule add \
+     --id world-mission \
+     --name "World Mission Loop" \
+     --preset world-codex \
+     --fallback-preset world-agy \
+     --fallback-preset world \
+     --every 7200 \
+     --min-free-memory-mb 2048 \
+     --allow-autonomous \
+     --max-day 12 --max-week 60 --max-month 200 \
+     --task "<mission brief>"
+   ```
+   (Or load via `--file` with `"delivery_mode": "auto_merge_on_green_ci"` and `delivery_guardrails`.)
+4. **Dry-run and verify** one bounded episode with `ailang-worldd schedule run-now world-mission`, confirming `preset_used`, worktree confinement, and delivery guardrails in `/surface/repos`.
+5. **Unload legacy `launchd` plist** once the first confined run succeeds:
+   ```bash
+   launchctl bootout gui/$(id -u)/dev.ailang.mission-world
+   mv ~/Library/LaunchAgents/dev.ailang.mission-world.plist \
+      ~/Library/LaunchAgents/dev.ailang.mission-world.plist.retired
+   ```
+6. **Monitor** `ailang-worldd schedule list` and `/surface/repos` over 24 hours to confirm zero ambient runs, clean fallback behavior on quota exhaustion, and healthy memory admission.

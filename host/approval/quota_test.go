@@ -486,12 +486,58 @@ func TestScheduleSpecValidate(t *testing.T) {
 				RequireGreenCI:  true,
 			}
 		}},
+		{"fallback-presets-and-min-free-memory", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"world-agy", "world"}
+			s.MinFreeMemoryMB = 2048
+		}},
+		{"fallback-presets-max-four", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"fb-1", "fb-2", "fb-3", "fb-4"}
+			s.MinFreeMemoryMB = 65536
+		}},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
 			s := validCron
 			tc.mutate(&s)
 			if err := s.Validate(); err != nil {
 				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*ScheduleSpec)
+	}{
+		{"fallback-too-many", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"fb-1", "fb-2", "fb-3", "fb-4", "fb-5"}
+		}},
+		{"fallback-duplicate", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"world-agy", "world-agy"}
+		}},
+		{"fallback-same-as-primary", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"world-agy", s.Preset}
+		}},
+		{"fallback-empty-entry", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{""}
+		}},
+		{"fallback-bad-chars", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{"../evil"}
+		}},
+		{"fallback-too-long", func(s *ScheduleSpec) {
+			s.FallbackPresets = []string{strings.Repeat("a", maxAllowancePresetNameLen+1)}
+		}},
+		{"min-free-memory-negative", func(s *ScheduleSpec) {
+			s.MinFreeMemoryMB = -1
+		}},
+		{"min-free-memory-too-large", func(s *ScheduleSpec) {
+			s.MinFreeMemoryMB = 65537
+		}},
+	} {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			s := validCron
+			tc.mutate(&s)
+			if err := s.Validate(); !errors.Is(err, ErrScheduleInvalid) {
+				t.Fatalf("got %v, want ErrScheduleInvalid", err)
 			}
 		})
 	}

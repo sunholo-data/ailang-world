@@ -42,6 +42,12 @@ const (
 
 	// maxMissionBranchLen caps explicit mission branch names.
 	maxMissionBranchLen = 200
+
+	// maxFallbackPresets caps ScheduleSpec.FallbackPresets.
+	maxFallbackPresets = 4
+
+	// maxMinFreeMemoryMB caps ScheduleSpec.MinFreeMemoryMB (64 GiB).
+	maxMinFreeMemoryMB int64 = 65536
 )
 
 var (
@@ -641,6 +647,8 @@ type ScheduleSpec struct {
 	Name               string               `json:"name"`
 	Preset             string               `json:"preset"`
 	PresetSHA256       string               `json:"preset_sha256,omitempty"`
+	FallbackPresets    []string             `json:"fallback_presets,omitempty"`
+	MinFreeMemoryMB    int64                `json:"min_free_memory_mb,omitempty"`
 	Task               string               `json:"task"`
 	TriggerKind        string               `json:"trigger_kind"` // "cron" | "interval" | "event"
 	CronExpr           string               `json:"cron_expr,omitempty"`
@@ -683,6 +691,27 @@ func (s ScheduleSpec) Validate() error {
 	}
 	if s.PresetSHA256 != "" && !isLowerHex64(s.PresetSHA256) {
 		return fmt.Errorf("%w: preset_sha256 must be 64 lowercase hex", ErrScheduleInvalid)
+	}
+	if len(s.FallbackPresets) > maxFallbackPresets {
+		return fmt.Errorf("%w: fallback_presets has %d entries, max %d", ErrScheduleInvalid, len(s.FallbackPresets), maxFallbackPresets)
+	}
+	if len(s.FallbackPresets) > 0 {
+		seen := make(map[string]struct{}, len(s.FallbackPresets))
+		for i, fb := range s.FallbackPresets {
+			if len(fb) == 0 || len(fb) > maxAllowancePresetNameLen || !episodePattern.MatchString(fb) {
+				return fmt.Errorf("%w: fallback_presets[%d]: bad preset %q", ErrScheduleInvalid, i, fb)
+			}
+			if fb == s.Preset {
+				return fmt.Errorf("%w: fallback_presets[%d]: %q duplicates primary preset", ErrScheduleInvalid, i, fb)
+			}
+			if _, dup := seen[fb]; dup {
+				return fmt.Errorf("%w: fallback_presets[%d]: duplicate preset %q", ErrScheduleInvalid, i, fb)
+			}
+			seen[fb] = struct{}{}
+		}
+	}
+	if s.MinFreeMemoryMB < 0 || s.MinFreeMemoryMB > maxMinFreeMemoryMB {
+		return fmt.Errorf("%w: min_free_memory_mb is %d, must be in [0, %d]", ErrScheduleInvalid, s.MinFreeMemoryMB, maxMinFreeMemoryMB)
 	}
 	if strings.TrimSpace(s.Task) == "" {
 		return fmt.Errorf("%w: task is required", ErrScheduleInvalid)
