@@ -136,7 +136,9 @@ func (e serviceEnv) finishInputs(ctx context.Context, c runnerConfig, src operat
 	if start.Task != nil && start.Task.Title != "" {
 		title = start.Task.Title
 	}
-	rep.ExecCache = nil
+	// The digest an approval signs covers stored evidence only: a review link depends on the daemon's
+	// version and --surface-origin, so a change of either must not void an approval already given.
+	rep.ExecCache, rep.Review, rep.ReviewLocal = nil, "", false
 	source, _ := json.Marshal(rep)
 	sessionWire, _ := json.Marshal(sessions)
 	launchWire, _ := json.Marshal(launch.Receipt)

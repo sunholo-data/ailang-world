@@ -174,6 +174,11 @@ keeping your user status command; pi adds a footer. Refresh generated files with
 or `whoami --session <file>`; never put a token in argv. This calls the authenticated
 `GET /v1/session/self` endpoint. It reports only the caller's session, with no token
 or credential hash; exit 10 means daemon unavailable and 11 means session invalid.
+With the server and ep1 session minted in §9, inspect the episode's review link:
+```bash
+export WORLD_SESSION=$(cat /tmp/se-session)
+/tmp/ailang-worldd --addr http://127.0.0.1:7644 whoami
+```
 
 
 With World serving and an approved episode session (see the attended steps below),

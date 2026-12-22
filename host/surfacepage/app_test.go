@@ -144,6 +144,7 @@ func TestSurfaceAppPure(t *testing.T) {
 		"model.json":  filepath.Join("testdata", "model-rig.golden.json"),
 		"stacks.json": filepath.Join("testdata", "stack-rig.golden.json"),
 		"index.json":  filepath.Join("..", "surface", "testdata", "index-rig.json"),
+		"review.json": filepath.Join("testdata", "review-hash-vectors.json"),
 	} {
 		b, err := os.ReadFile(src)
 		if err != nil {
@@ -1247,6 +1248,12 @@ assert(kept.has('world.appearance'));
   }
 
   // Row 295 M1: Evidence-Backed Approvals (#review/<episode-id>) hash routing and reviewViewHTML.
+  const reviewVectors = JSON.parse(fs.readFileSync('review.json', 'utf8'));
+  assert.equal(reviewVectors.length, 2);
+  for (const {episode, fragment} of reviewVectors) {
+    assert.equal(app.parseReviewHash(fragment), episode);
+    assert.equal(app.parseReviewHash(app.reviewHashURL(episode).slice(8)), episode);
+  }
   assert.equal(app.parseReviewHash('#review/world-agy-123'), 'world-agy-123');
   assert.equal(app.parseReviewHash('#review/ep%2042'), 'ep 42');
   assert.equal(app.parseReviewHash('#review/'), '');

@@ -37,7 +37,7 @@ func TestLaunchSharedVectors(t *testing.T) {
 	if err := json.Unmarshal(data, &vectors); err != nil {
 		t.Fatal(err)
 	}
-	if len(vectors.Contexts) < 5 || len(vectors.Prompts) < 3 {
+	if len(vectors.Contexts) != 6 || len(vectors.Prompts) < 3 {
 		t.Fatal("empty vectors")
 	}
 	for _, c := range vectors.Contexts {
@@ -50,6 +50,9 @@ func TestLaunchSharedVectors(t *testing.T) {
 		if got := launchPrompt(p.Task, p.Commands); got != p.Expected {
 			t.Errorf("prompt: %q != %q", got, p.Expected)
 		}
+	}
+	if vectors.Developer.Context != vectors.Contexts[0].Expected {
+		t.Fatal("developer context differs from first vector")
 	}
 	if got := pythonJSONString(vectors.Developer.Context); got != vectors.Developer.Value {
 		t.Errorf("developer instructions: %s != %s", got, vectors.Developer.Value)

@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +28,7 @@ func (s selfCredentials) ResolveSession(_ context.Context, id string) (store.Ses
 }
 
 func TestSessionSelf(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	seed := newReportSeed(t)
 	d := seed.d
 	token := strings.Repeat("a", 64)
@@ -48,7 +52,7 @@ func TestSessionSelf(t *testing.T) {
 	w := httptest.NewRecorder()
 	d.Handler().ServeHTTP(w, req)
 	if w.Code != 200 {
-		t.Fatalf("%d: %s", w.Code, w.Body.String())
+		t.Fatalf("self status %d", w.Code)
 	}
 	var got SessionSelf
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
@@ -57,10 +61,42 @@ func TestSessionSelf(t *testing.T) {
 	if got.Episode != "mine" || got.Worktree != "/work/mine" || got.SecondsLeft < 3598 || got.SecondsLeft > 3600 ||
 		got.Entries == nil || got.Entries.First != entry || got.Grants[0].Budget != 10 ||
 		got.Grants[0].Used != 3 || got.Grants[0].Left != 7 || got.Surface != got.Addr+"/surface" {
-		t.Fatalf("%+v", got)
+		t.Fatal("old self fields differ")
 	}
 	if strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), id) {
 		t.Fatal("credential leaked")
+	}
+	if got.Addr != "http://127.0.0.1:47330" || got.Surface != "http://127.0.0.1:47330/surface" || got.Review != "http://localhost:47330/surface#review/mine" || !got.ReviewLocal {
+		t.Fatal("mine address or review differs")
+	}
+	fresh := row
+	fresh.EpisodeID = "zero"
+	d.resolver = authority.New(selfCredentials{row: fresh, id: id})
+	for _, public := range []bool{true, false} {
+		d.cfg.SurfaceOrigins = nil
+		req.Host = "example.com"
+		if public {
+			d.cfg.SurfaceOrigins = []string{"https://one.ts.net:8453"}
+		}
+		w = httptest.NewRecorder()
+		d.Handler().ServeHTTP(w, req)
+		var fields map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &fields) != nil || strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), id) {
+			t.Fatal("zero self status, JSON or credential")
+		}
+		if _, ok := fields["entries"]; ok {
+			t.Fatal("zero has entries")
+		}
+		if _, ok := fields["review_local"]; ok {
+			t.Fatal("zero has local flag")
+		}
+		if public {
+			if fields["review"] != "https://one.ts.net:8453/surface#review/zero" {
+				t.Fatal("zero public review differs")
+			}
+		} else if _, ok := fields["review"]; ok {
+			t.Fatal("portless review present")
+		}
 	}
 	for _, tc := range []struct {
 		name, header     string
@@ -85,9 +121,84 @@ func TestSessionSelf(t *testing.T) {
 			req.Header.Set("Authorization", tc.header)
 			w := httptest.NewRecorder()
 			d.Handler().ServeHTTP(w, req)
-			if w.Code != 401 || strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), id) {
-				t.Fatalf("%d: %s", w.Code, w.Body.String())
+			if w.Code != 401 || strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), id) || strings.Contains(w.Body.String(), `"review`) {
+				t.Fatalf("denied self status or leaked fields: %d", w.Code)
 			}
 		})
+	}
+}
+
+func TestEpisodeReviewURL(t *testing.T) {
+	public := "https://one.ts.net:8453"
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		host    string
+		port    int
+		want    string
+		local   bool
+	}{
+		{"ordered", []string{"https://localhost:9000", public, "https://two.ts.net"}, "bad.example:9999", 7644, public, false},
+		{"public alone", []string{public}, "example.com", -1, public, false},
+		{"localhost only", []string{"https://localhost:9000"}, "bad.example:9999", 7644, "http://localhost:7644", true},
+		{"listener", nil, "bad.example:9999", 7644, "http://localhost:7644", true},
+		{"host only", nil, "[::1]:7123", -1, "http://localhost:7123", true},
+		{"invalid listener", nil, "[::1]:7123", 0, "http://localhost:7123", true},
+		{"no port", nil, "example.com", -1, "", false},
+		{"nonnumeric", nil, "example.com:no", -1, "", false},
+		{"negative", nil, "example.com:-1", -1, "", false},
+		{"zero", nil, "example.com:0", -1, "", false},
+		{"overflow", nil, "example.com:65536", -1, "", false},
+		{"min", nil, "example.com:1", -1, "http://localhost:1", true},
+		{"max", nil, "example.com:65535", -1, "http://localhost:65535", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Host = tc.host
+			r.Header.Set("Forwarded", "host=evil.example")
+			r.Header.Set("X-Forwarded-Host", "evil.example")
+			if tc.port >= 0 {
+				r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: tc.port}))
+			}
+			want := tc.want
+			if want != "" {
+				want += "/surface#review/ep-1"
+			}
+			if got, local := episodeReviewURL(tc.origins, r, "ep-1"); got != want || local != tc.local {
+				t.Fatalf("got %q, %t; want %q, %t", got, local, want, tc.local)
+			}
+		})
+	}
+	b, err := os.ReadFile("../surfacepage/testdata/review-hash-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ Episode, Fragment string }
+	if err := json.Unmarshal(b, &rows); err != nil || len(rows) != 2 {
+		t.Fatal("expected two review vectors", err)
+	}
+	for _, row := range rows {
+		if got, local := episodeReviewURL([]string{public}, httptest.NewRequest("GET", "/", nil), row.Episode); got != public+"/surface"+row.Fragment || local {
+			t.Fatalf("escaped row %q: %q, %t", row.Episode, got, local)
+		}
+	}
+}
+
+func TestEpisodeReviewURLMatchesApprovalLocalPort(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := newApprovalRig(t)
+	r := httptest.NewRequest("GET", "http://bad.example:9999/", nil)
+	r.Header.Set("Forwarded", "host=evil.example")
+	r.Header.Set("X-Forwarded-Host", "evil.example")
+	if origins := a.d.approvalOrigins(t.Context(), r); len(origins) != 0 {
+		t.Fatal("approval took Host port")
+	}
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: 7644}))
+	origins := a.d.approvalOrigins(t.Context(), r)
+	if len(origins) == 0 || origins[0] != "http://localhost:7644" {
+		t.Fatal("approval local origin differs", origins)
+	}
+	if got, local := episodeReviewURL(nil, r, "ep-1"); got != origins[0]+"/surface#review/ep-1" || !local {
+		t.Fatal("review and approval port differ")
 	}
 }

@@ -107,6 +107,7 @@ func (d *Daemon) verbEpisodeReport(r *http.Request, args []string, a *verbAnswer
 	case !found:
 		a.Exit, a.Stderr = 1, "ailang-worldd episode report: episode "+episode+" has no committed calls\n"
 	case asJSON:
+		rep.Review, rep.ReviewLocal = episodeReviewURL(d.cfg.SurfaceOrigins, r, episode)
 		var b bytes.Buffer
 		_ = json.NewEncoder(&b).Encode(rep) // the /v1 route's bytes: compact JSON and one newline, as the CLI prints them
 		a.JSON = b.String()

@@ -59,7 +59,7 @@ Usage:
                     [--preset se-tools] [--grant EFFECT=SCOPE:BUDGET]... [--budget 50]
                     [--db <path>] [--credentials-db <path>] [--workspace-root <dir>]
                     [--sessions-dir <dir>] [--exec-profiles-dir <dir>] [--addr 127.0.0.1:47330]
-  ailang-worldd [--addr <url>] episode report <episode> [--json] [--follow] [--interval 2s] [--addr <url>]
+  ailang-worldd [--addr <url>] episode report <episode> [--json | --markdown] [--follow] [--interval 2s] [--addr <url>]
   ailang-worldd profile init --repo <dir> --project <name> [--out <file>] [--profiles-dir <dir>]
   ailang-worldd surface-index --repo <dir> --charter <file> --out <file> [--rev dev] [--limit 200]
                     [--rig <dir> --addr <url> [--project ailang-world]]
@@ -652,6 +652,7 @@ use them: [Run your agents through World](../guides/agents-through-world.md).
 ```text
 usage: ailang-worldd [--addr <url>] whoami [--json] [--session <file>]
 Session comes from WORLD_SESSION or a private file, never an argv token.
+Review links open the episode. JSON adds review and review_local when available.
 ```
 
 Row 223d. Calls [`GET /v1/session/self`](http-api.md) and prints the session's episode,
@@ -663,10 +664,11 @@ worktree: <workspace-root>/ep1
 session: 1h42m left
 daemon: http://127.0.0.1:47330
 surface: http://127.0.0.1:47330/surface
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
   Workspace.Read worktree: 48/50 left
 ```
 
-`--json` prints the route's body. A failure prints `what:`, `why:` and `next:` lines on stderr.
+`--json` includes the supplied review link and local flag when available. Older or portless daemons can omit the link; text then prints the unavailable line. A failure prints `what:`, `why:` and `next:` lines on stderr.
 Exit codes: 0 ok; 1 usage; 10 the daemon didn't answer or answered badly; 11 the session is
 missing, malformed, invalid or expired.
 
@@ -729,7 +731,7 @@ is no pi launch line, so for `pi-world` mint with `--agent codex`.
 ### `episode report`
 
 ```text
-usage: ailang-worldd [--addr <url>] episode report <episode> [--json] [--follow] [--interval 2s] [--addr <url>]
+usage: ailang-worldd [--addr <url>] episode report <episode> [--json | --markdown] [--follow] [--interval 2s] [--addr <url>]
 
 Summarises one episode from World's own store, in one request
 (GET /v1/episodes/<episode>/report): total calls, calls by tool, effect
@@ -739,8 +741,10 @@ refusals (the effect was allowed and ran, but the handler answered ok:false),
 the files read (successful ailang-read calls; --json lists them), the first
 and last entries and their times.
 
+  --markdown    render a scrubbed PR body (cannot combine with --json or --follow)
   --json        print the route's JSON (one object; with --follow one compact
                 line per change)
+                Includes review when available and review_local for local links.
   --follow      re-print when the episode changes, until Ctrl-C; the store
                 head is polled every --interval and the report is fetched
                 only when it moved. A daemon restart is retried with backoff
@@ -748,7 +752,7 @@ and last entries and their times.
   --addr <url>  the daemon (default: the global --addr, http://127.0.0.1:7644);
                 a bare host:port is accepted
 
-Exit 1 when the episode has no committed call (without --follow).
+Exit 1 for a missing report (without --follow).
 ```
 
 Row 198. The route is

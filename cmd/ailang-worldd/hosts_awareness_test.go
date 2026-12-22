@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +34,7 @@ func TestWorldContextAndStatusline(t *testing.T) {
 	if code, out := hostsInitTest(t, dir, "--replace"); code != 0 {
 		t.Fatalf("%d: %s", code, out)
 	}
-	fake := "#!/bin/sh\n[ \"$FAKE_CODE\" = 0 ] || exit \"$FAKE_CODE\"\nprintf '%s\\n' " + shellQuote(`{"episode":"w223d","worktree":"/work/w223d","secondsLeft":3661,"git":{"base":"abcdef0123456789","base_date":"2026-10-28T09:00:00Z","base_subject":"base fixture","behind":3,"ahead":0,"dirty":false},"addr":"http://127.0.0.1:47330","grants":[{"effect":"Workspace.Read","left":9,"budget":10}]}`) + "\n"
+	fake := "#!/bin/sh\n[ \"$FAKE_CODE\" = 0 ] || exit \"$FAKE_CODE\"\nprintf '%s\\n' " + shellQuote(`{"episode":"w223d","worktree":"/work/w223d","secondsLeft":3661,"git":{"base":"abcdef0123456789","base_date":"2026-10-28T09:00:00Z","base_subject":"base fixture","behind":3,"ahead":0,"dirty":false},"addr":"http://127.0.0.1:47330","review":"http://localhost:7123/surface#review/w223d","review_local":true,"grants":[{"effect":"Workspace.Read","left":9,"budget":10}]}`) + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "ailang-worldd"), []byte(fake), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +83,47 @@ func TestWorldContextAndStatusline(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	const prefix = `You are working inside AILANG World (confined).
+Episode w223d · worktree /work/w223d · session 1h1m left · daemon http://127.0.0.1:47330
+Your only file and shell access is World's MCP tools:
+  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)
+  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)
+  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search
+  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)
+  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)
+  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)
+  Merged history       -> world-history (requires Workspace.Read in scope history)
+Grants left:` + " \n" + `Every call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>
+`
+	const suffix = "Offline boundary: confined episodes are offline and hold no GitHub or external API credentials (`gh`, `git push`, `curl`, and external APIs are unavailable by design). Do not invoke `gh` or network commands; if you need GitHub issue/PR context, ask the operator to provide it. Leave your changes in the worktree — the operator finishes the episode on the host (`episode finish`) to push the branch and open the PR.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.\n"
+	const public = `,"review":"https://one.ts.net/surface#review/a%20b%2Bc"`
+	const publicInsert = `Review: https://one.ts.net/surface#review/a%20b%2Bc
+When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.
+`
+	const localInsert = `Review: http://localhost:7123/surface#review/w223d (opens on the World machine only; no public --surface-origin is configured)
+When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.
+`
+	const unavailable = "Review: unavailable (this daemon does not supply a review link)\n"
+	for _, tc := range []struct{ name, fields, insert string }{
+		{"public", public, publicInsert}, {"public false", public + `,"review_local":false`, publicInsert},
+		{"local", `,"review":"http://localhost:7123/surface#review/w223d","review_local":true`, localInsert},
+		{"missing", "", unavailable}, {"null", `,"review":null`, unavailable}, {"empty", `,"review":"","review_local":true`, unavailable},
+	} {
+		body := `{"episode":"w223d","worktree":"/work/w223d","secondsLeft":3661,"addr":"http://127.0.0.1:47330","grants":[],"git":null` + tc.fields + "}"
+		if err := os.WriteFile(filepath.Join(bin, "ailang-worldd"), []byte("#!/bin/sh\nprintf '%s\n' "+shellQuote(body)+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := invoke("world-context", "0"); got != prefix+tc.insert+suffix {
+			t.Errorf("%s context bytes differ: %q", tc.name, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "ailang-worldd"), []byte("#!/bin/sh\necho '{}'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := invoke("world-context", "0"); got != "World context unavailable: invalid response; run ailang-worldd doctor.\n" {
+		t.Fatal("invalid context differs")
+	}
+
 	if err := os.WriteFile(filepath.Join(bin, "ailang-worldd"), []byte(fake), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +131,18 @@ func TestWorldContextAndStatusline(t *testing.T) {
 	if strings.Count(failure, "\n") != 1 || !strings.Contains(failure, "operator") {
 		t.Fatal(failure)
 	}
+	for _, tc := range []struct{ code, want string }{
+		{"10", "World context unavailable: daemon down; run ailang-worldd doctor and start World.\n"},
+		{"11", "World context unavailable: session invalid or expired; ask the operator to mint a new session.\n"},
+		{"126", fmt.Sprintf("World context unavailable: no ailang-worldd at %s; run hosts init --replace with the ailang-worldd you use.\n", filepath.Join(bin, "ailang-worldd"))},
+		{"127", fmt.Sprintf("World context unavailable: no ailang-worldd at %s; run hosts init --replace with the ailang-worldd you use.\n", filepath.Join(bin, "ailang-worldd"))},
+	} {
+		if got := invoke("world-context", tc.code); got != tc.want {
+			t.Fatalf("failure %s differs", tc.code)
+		}
+	}
 	status := invoke("world-statusline", "0")
-	if !strings.Contains(status, "World · w223d · 1h1m · ok │ quota-input") {
+	if status != "World · w223d · 1h1m · ok │ quota-input\n" {
 		t.Fatal(status)
 	}
 	// A cached success is reused even when the daemon subsequently fails.
@@ -104,7 +157,16 @@ func TestWorldContextAndStatusline(t *testing.T) {
 		p := filepath.Join(dir, "state", entry.Name())
 		b, _ := os.ReadFile(p)
 		info, _ := os.Stat(p)
-		if bytes.Contains(b, []byte("never-cache-this-token")) || info.Mode().Perm() != 0600 {
+		var fields map[string]any
+		if json.Unmarshal(b, &fields) != nil || len(fields) != 4 {
+			t.Fatal("cache must have four keys")
+		}
+		for _, key := range []string{"episode", "secondsLeft", "cachedAt", "health"} {
+			if _, ok := fields[key]; !ok {
+				t.Fatal("cache missing display key", key)
+			}
+		}
+		if bytes.Contains(b, []byte("never-cache-this-token")) || bytes.Contains(b, []byte("#review/")) || info.Mode().Perm() != 0600 {
 			t.Fatal("unsafe cache")
 		}
 	}

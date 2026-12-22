@@ -52,14 +52,19 @@ func isOlderStore(err error) bool {
 	return errors.As(err, &older)
 }
 
+func localPort(value any) string {
+	if addr, ok := value.(net.Addr); ok {
+		_, port, _ := net.SplitHostPort(addr.String())
+		return port
+	}
+	return ""
+}
+
 // approvalOrigins is O for r (design §2.3): the loopback origins at the port r arrived on (its
 // connection's local address, so an ephemeral port too), every --surface-origin, and the origin of
 // every active passkey on a fresh read-only handle. A store it cannot read adds no passkey origin.
 func (d *Daemon) approvalOrigins(ctx context.Context, r *http.Request) []string {
-	var port string
-	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-		_, port, _ = net.SplitHostPort(addr.String())
-	}
+	port := localPort(r.Context().Value(http.LocalAddrContextKey))
 	var enrolled []string
 	if ro, err := store.OpenCredentialsReadOnly(d.credentialsPath); err == nil {
 		active, _ := ro.ActivePasskeys(ctx)

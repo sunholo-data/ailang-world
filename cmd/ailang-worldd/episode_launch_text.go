@@ -85,6 +85,18 @@ func launchContext(body []byte, addr, token string) (string, error) {
 		out += "Grants left: " + strings.Join(parts, ", ") + "\n"
 	}
 	out += "Every call is recorded. See it: " + strings.TrimRight(base, "/") + "/surface  ·  explain an entry: ailang-worldd why <entry>\n"
+	if ep, _ := me["episode"].(string); ep != "" {
+		u, _ := me["review"].(string)
+		if u == "" {
+			out += reviewUnavailable + "\n"
+		} else {
+			out += "Review: " + u
+			if me["review_local"] == true {
+				out += reviewMarker
+			}
+			out += "\n" + reviewInstruction + "\n"
+		}
+	}
 	out += launchHostSandbox + "\n" + worldBoundary
 	if token != "" && strings.Contains(out, token) {
 		return "", fmt.Errorf("world_context: the context would carry the session token")

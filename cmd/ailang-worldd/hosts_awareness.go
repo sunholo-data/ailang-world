@@ -110,6 +110,12 @@ cat <<'WORLD_TOOLS'
 ` + worldToolMap + `WORLD_TOOLS
 printf '%s' "$data" | jq -r '"Grants left: " + ([.grants[] | "\(.effect) \(.left)/\(.budget)"] | join(", "))'
 printf 'Every call is recorded. See it: %s/surface  ·  explain an entry: ailang-worldd why <entry>\n' "$addr"
+printf '%s' "$data" | jq -r '
+  (.review // "") as $u |
+  if $u == "" then "Review: unavailable (this daemon does not supply a review link)"
+  else ("Review: " + $u + (if .review_local == true then " (opens on the World machine only; no public --surface-origin is configured)" else "" end)),
+       "When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there."
+  end'
 printf '%s\n' ` + shellQuote(worldOfflineBoundary) + "\nprintf '%s\\n' " + shellQuote(worldBoundary) + "\n")
 	files["bin/world-statusline"] = []byte("#!/bin/sh\numask 077\naddr=" + shellQuote(addr) + "\nstate=" + shellQuote(filepath.Join(dir, "state")) + "\nuser_command=" + shellQuote(userCommand) + "\nworldd=" + shellQuote(worldd) + "\n" + `input=$(cat; printf '.')
 input=${input%.}

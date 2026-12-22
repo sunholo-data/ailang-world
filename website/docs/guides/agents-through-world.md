@@ -139,8 +139,8 @@ session under 60 minutes, or a failed check, sends one notification per change.
 
 **The World panel** opens in a split pane. It lists this workspace's World, plain and fallback
 panes with their state, time left, calls and lowest budget left, and the selected pane's recent
-entries. Keys: `n` New World agent, `l` New plain agent, `o` open the surface, `w` explain an
-entry (`ailang-worldd why`), `r` revoke the selected session (asks `y`), `q` quit.
+entries and supplied review link. Local links carry the World-machine-only marker. If there are no recorded calls yet, the report fails, or the daemon supplies no link (it may be too old), the panel explains the reason and uses bare Surface.
+Keys: `n` New World agent, `l` New plain agent, `o` open the selected review or bare Surface, `w` explain an entry (`ailang-worldd why`), `f` finish the selected episode (attended), `r` revoke the selected session (asks `y`), `q` quit.
 
 **The fallback.** When a check fails, the popup shows what failed and the fix, then offers
 `[f]` show the fix again, `[p]` open a plain pane instead, or `[q]` quit. A plain pane opened
@@ -160,11 +160,15 @@ Your only file and shell access is World's MCP tools:
   AILANG               -> ailang-check / ailang-run / ailang-cli; docs -> builtins-search / examples-search
 Grants left: Workspace.Read 48/50, Workspace.Write 50/50, …
 Every call is recorded. See it: http://127.0.0.1:47330/surface  ·  explain an entry: ailang-worldd why <entry>
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
+When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.
 Out of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.
 ```
 
 When World can't answer, the block is one line instead, such as
 `World context unavailable: session invalid or expired; ask the operator to mint a new session.`
+
+The review link uses the first configured public Surface origin or opens locally on the World machine. When it is unavailable, the context supplies no link or final-message instruction. Refresh earlier generated scripts with `ailang-worldd hosts init --replace` and restart the session. A link can open an episode with missing evidence; the review view then offers report and return actions.
 
 How each host gets it:
 
@@ -188,6 +192,7 @@ worktree: <workspace-root>/ep1
 session: 1h42m left
 daemon: http://127.0.0.1:47330
 surface: http://127.0.0.1:47330/surface
+Review: http://localhost:47330/surface#review/ep1 (opens on the World machine only; no public --surface-origin is configured)
   Workspace.Read worktree: 48/50 left
 ```
 

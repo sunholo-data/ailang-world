@@ -214,15 +214,15 @@ name (row 198); `ailang-worldd episode report <episode> --json` prints this body
                   "first":[{"entry":15,"tool":"ailang-read","reason":"missing required argument \"path\""}]},
  "handler_refusals":{"count":0,"by_tool":{},"first":[]},
  "first_at":"2026-10-19T09:00:00Z","last_at":"2026-10-19T09:31:12Z",
- "calls_by_surface":{"mcp":27},"uncommitted_intents":0,"notes":{"…":"…"}}
+ "calls_by_surface":{"mcp":27},"uncommitted_intents":0,"notes":{"…":"…"},
+ "review":"http://localhost:47330/surface#review/ep1","review_local":true}
 ```
 
 `decision` is `allowed`, `failed` or `denied:<denial>`. A plan refusal named no effect and
 answered `ok:false`; a handler refusal's effect was allowed and ran, but its result is
 `ok:false`. `budgets` has one row per (effect, scope) with an effect record: `left` is the latest
 `budgetAfter`, `used` the cost of the allowed records. Times are the coordinator's logical clock
-(UTC). An episode with no committed call is `404 NotFound`. Unauthenticated like the other GET
-routes (residual R1, row 199).
+(UTC). An episode with no report data returns `404 NotFound`; start, finish, cost or cache data can exist before a committed call. The review fields follow the session-self omission and local-scope rules below. Unauthenticated like the other GET routes (residual R1, row 199).
 
 ## `GET /v1/session/self`
 
@@ -238,7 +238,8 @@ curl -s -H "Authorization: Bearer $WORLD_SESSION" http://127.0.0.1:47330/v1/sess
 {"episode":"ep1","worktree":"<workspace-root>/ep1","expiresAt":1793000000,"secondsLeft":6120,
  "grants":[{"effect":"Workspace.Read","scope":"worktree","budget":50,"used":2,"left":48}],
  "entries":{"first":12,"last":40},
- "addr":"http://127.0.0.1:47330","surface":"http://127.0.0.1:47330/surface"}
+ "addr":"http://127.0.0.1:47330","surface":"http://127.0.0.1:47330/surface",
+ "review":"http://localhost:47330/surface#review/ep1","review_local":true}
 ```
 
 - `expiresAt` is Unix seconds; `secondsLeft` is never below 0.
@@ -248,6 +249,7 @@ curl -s -H "Authorization: Bearer $WORLD_SESSION" http://127.0.0.1:47330/v1/sess
   committed call yet.
 - `worktree` is `<workspace-root>/<episode>`, or empty when `serve` has no `--workspace-root`.
 - `addr` is `http://` plus the request's `Host`; `surface` is `addr` plus `/surface`.
+- `review` opens the episode, including before its first call, using the first configured public Surface origin or a local port. Both review fields are omitted if no link can be supplied; `review_local` is present and true only for links on the World machine.
 
 Every session denial is `401`, malformed headers included (other routes answer a malformed
 header with `400`). The body is the REST error envelope:
