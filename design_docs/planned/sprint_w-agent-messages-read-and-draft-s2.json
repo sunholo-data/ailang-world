@@ -15,7 +15,7 @@
   "base_commit": "7e15b46604106ce19a545fff1030ed3e8aad8aa4",
   "previous_sprint": "w-agent-messages-read-and-draft-s1",
   "executor_form": "One 30-minute workspace-write run per checkpoint, no Git writes. Copy cumulative artifacts to .snap/<checkpoint>/. Controller measures increments, removes .snap before sweeps, verifies, and commits.",
-  "cap_changed_lines": 1500,
+  "cap_changed_lines": 3220,
   "outcome": "A",
   "gate": "Controller runs clean-base outside legs before executor, then the named, compile/vet/fmt and per-package/census gates per checkpoint. Production fixture and read-only backend are outside premise gates. Activation is attended.",
   "outcome_reason": "D-WORLD-142 = A. Verify laws and stage scope and safe output while S1 content preflight stays in place. Activate only after all guards and restore documentation. 1377 estimated own changed lines, 123 sprint margin.",
@@ -557,6 +557,261 @@
       "modified_existing_tests": [
         "TestWorldAssistantScheduleTemplatesValidate"
       ],
+      "checkpoints_are_green": true,
+      "superseded_by": [
+        "S2h1",
+        "S2h2",
+        "S2h3"
+      ],
+      "superseded_reason": "E43: D-WORLD-148 = A; the store setting was never sized here."
+    },
+    {
+      "id": "S2h1",
+      "title": "Connector config names the messages store and the child receives it",
+      "amendment": "E43",
+      "files": 9,
+      "added": 206,
+      "deleted": 14,
+      "trial_own_lines": 220,
+      "allocation": 240,
+      "running_total_by_allocation": 2804,
+      "executor_fence": "bash fence.sh \"$TREE\" s2h1 executor (script in E43 Fences)",
+      "commit_fence": "bash fence.sh \"$TREE\" s2h1 commit (script in E43 Fences)",
+      "changed_files": [
+        "design_docs/semantic-laws.json",
+        "design_docs/sketches/messagesauthority.ail",
+        "host/connector/ailang_messages.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/config.go",
+        "host/connector/messages_law.go",
+        "host/connector/messages_law_drift_test.go",
+        "host/connector/messages_store_test.go",
+        "scripts/verify_ail.sh"
+      ],
+      "file_budgets": {
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "design_docs/sketches/messagesauthority.ail": {
+          "added": 34,
+          "deleted": 1,
+          "increment": 35
+        },
+        "host/connector/ailang_messages.go": {
+          "added": 22,
+          "deleted": 5,
+          "increment": 27
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 4,
+          "deleted": 3,
+          "increment": 7
+        },
+        "host/connector/config.go": {
+          "added": 16,
+          "deleted": 0,
+          "increment": 16
+        },
+        "host/connector/messages_law.go": {
+          "added": 10,
+          "deleted": 0,
+          "increment": 10
+        },
+        "host/connector/messages_law_drift_test.go": {
+          "added": 5,
+          "deleted": 2,
+          "increment": 7
+        },
+        "host/connector/messages_store_test.go": {
+          "added": 111,
+          "deleted": 0,
+          "increment": 111
+        },
+        "scripts/verify_ail.sh": {
+          "added": 3,
+          "deleted": 2,
+          "increment": 5
+        }
+      },
+      "new_tests": [
+        "TestMessagesStoreConfig",
+        "TestMessagesChildStoreEnvironment"
+      ],
+      "modified_existing_tests": [
+        "TestMessagesLawDrift",
+        "TestMessagesLawExportsMatchBinding",
+        "TestMessagesRunnerBindsProbeLimits",
+        "TestMessagesRunnerOutputCapRefuses"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2h2",
+      "title": "Tools that open the store refuse when it is not named",
+      "amendment": "E43",
+      "files": 12,
+      "added": 140,
+      "deleted": 32,
+      "trial_own_lines": 172,
+      "allocation": 195,
+      "running_total_by_allocation": 2999,
+      "executor_fence": "bash fence.sh \"$TREE\" s2h2 executor (script in E43 Fences)",
+      "commit_fence": "bash fence.sh \"$TREE\" s2h2 commit (script in E43 Fences)",
+      "changed_files": [
+        "design_docs/semantic-laws.json",
+        "design_docs/sketches/messagesauthority.ail",
+        "host/connector/ailang_messages.go",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/config.go",
+        "host/connector/gateway.go",
+        "host/connector/messages_law.go",
+        "host/connector/messages_law_drift_test.go",
+        "host/connector/messages_scope.go",
+        "host/connector/messages_store_test.go",
+        "host/daemon/connectors_test.go",
+        "scripts/verify_ail.sh"
+      ],
+      "file_budgets": {
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "design_docs/sketches/messagesauthority.ail": {
+          "added": 23,
+          "deleted": 11,
+          "increment": 34
+        },
+        "host/connector/ailang_messages.go": {
+          "added": 4,
+          "deleted": 3,
+          "increment": 7
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 5,
+          "deleted": 3,
+          "increment": 8
+        },
+        "host/connector/config.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "host/connector/gateway.go": {
+          "added": 10,
+          "deleted": 1,
+          "increment": 11
+        },
+        "host/connector/messages_law.go": {
+          "added": 9,
+          "deleted": 3,
+          "increment": 12
+        },
+        "host/connector/messages_law_drift_test.go": {
+          "added": 6,
+          "deleted": 3,
+          "increment": 9
+        },
+        "host/connector/messages_scope.go": {
+          "added": 8,
+          "deleted": 2,
+          "increment": 10
+        },
+        "host/connector/messages_store_test.go": {
+          "added": 69,
+          "deleted": 0,
+          "increment": 69
+        },
+        "host/daemon/connectors_test.go": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        },
+        "scripts/verify_ail.sh": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        }
+      },
+      "new_tests": [
+        "TestMessagesStoreUnsetRefuses"
+      ],
+      "modified_existing_tests": [
+        "TestMessagesLawDrift",
+        "TestMessagesLawExportsMatchBinding",
+        "TestAilangMessagesPinArgsBudgetAndModeGating",
+        "TestAilangMessagesSecretRedaction",
+        "TestDaemonMessagesUsesPinnedToolBinary"
+      ],
+      "checkpoints_are_green": true
+    },
+    {
+      "id": "S2h3",
+      "title": "Assistant, heartbeat and QUICKSTART under the store ruling",
+      "amendment": "E43",
+      "files": 7,
+      "added": 174,
+      "deleted": 11,
+      "trial_own_lines": 185,
+      "allocation": 210,
+      "running_total_by_allocation": 3209,
+      "executor_fence": "bash fence.sh \"$TREE\" s2h3 executor (script in E43 Fences)",
+      "commit_fence": "bash fence.sh \"$TREE\" s2h3 commit (script in E43 Fences)",
+      "changed_files": [
+        "apps/world-assistant/README.md",
+        "apps/world-assistant/ailang-messages.connector.json",
+        "apps/world-assistant/heartbeat.schedule.json",
+        "docs/QUICKSTART.md",
+        "host/connector/ailang_messages_test.go",
+        "host/connector/messages_store_test.go",
+        "host/schedule/store_test.go"
+      ],
+      "file_budgets": {
+        "apps/world-assistant/README.md": {
+          "added": 22,
+          "deleted": 8,
+          "increment": 30
+        },
+        "apps/world-assistant/ailang-messages.connector.json": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        },
+        "apps/world-assistant/heartbeat.schedule.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "docs/QUICKSTART.md": {
+          "added": 66,
+          "deleted": 0,
+          "increment": 66
+        },
+        "host/connector/ailang_messages_test.go": {
+          "added": 3,
+          "deleted": 0,
+          "increment": 3
+        },
+        "host/connector/messages_store_test.go": {
+          "added": 72,
+          "deleted": 0,
+          "increment": 72
+        },
+        "host/schedule/store_test.go": {
+          "added": 8,
+          "deleted": 0,
+          "increment": 8
+        }
+      },
+      "new_tests": [
+        "TestMessagesQuickstartExamples"
+      ],
+      "modified_existing_tests": [
+        "TestWorldAssistantMessagesConnectorConfigIsValid",
+        "TestWorldAssistantScheduleTemplatesValidate"
+      ],
       "checkpoints_are_green": true
     }
   ],
@@ -944,6 +1199,222 @@
         "docs/QUICKSTART.md"
       ],
       "disposition": "PLANNED · Sole expectation: Yes each; report observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "L-MIN / L-MAX / L-FIRST / L-HYPHEN / L-ALPHABET / L-UPPER / L-BACKEND",
+      "expect": "KILLED",
+      "reason": "Go mirror: floor 5, ceiling 31, no first-letter check, trailing `-` allowed, `_` allowed, one capital allowed, any backend name",
+      "marker": "`TestMessagesLawDrift`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "L-LOCAL-PROJECT",
+      "expect": "KILLED",
+      "reason": "`local` accepts a project",
+      "marker": "`TestMessagesLawDrift`, `TestMessagesStoreConfig`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "C-VALID / C-TRANSPORT",
+      "expect": "KILLED",
+      "reason": "drop either `ParseConfig` refusal",
+      "marker": "`TestMessagesStoreConfig`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "F-BACKEND-VAR / F-PLANE-VAR / F-DROP-STORE",
+      "expect": "KILLED",
+      "reason": "omit the backend variable; send it as `AILANG_STORAGE`; append nothing",
+      "marker": "`TestMessagesChildStoreEnvironment`, `TestMessagesRunnerBindsProbeLimits`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "F-PROJECT-VAR / F-PROJECT-NAME / F-CLOUD-PROJECT / F-RUNNER-STORE",
+      "expect": "KILLED",
+      "reason": "omit the project variable; send it as `AILANG_CLOUD_PROJECT`; send both; always run `local`",
+      "marker": "`TestMessagesChildStoreEnvironment`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "F-AMBIENT-LAST / F-AMBIENT-ALL",
+      "expect": "KILLED",
+      "reason": "append the daemon's own selector last; start from `os.Environ()`",
+      "marker": "`TestMessagesChildStoreEnvironment`, `TestMessagesRunnerBindsProbeLimits`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "F-BASEKEY",
+      "expect": "KILLED",
+      "reason": "add `AILANG_STATE_DIR` to the shared base list",
+      "marker": "`TestMessagesChildStoreEnvironment`, sole",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "ROWLESS",
+      "expect": "KILLED",
+      "reason": "a new exported law with no rows",
+      "marker": "`TestMessagesLawExportsMatchBinding`, sole",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "SK-BODY",
+      "expect": "KILLED",
+      "reason": "sketch: `local` ignores the project",
+      "marker": "`ailang verify` VIOLATION; row 2",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "SK-MIN / SK-MAX / SK-BACKEND / SK-HYPHEN / SK-ALPHABET",
+      "expect": "KILLED",
+      "reason": "the same faults in the sketch body",
+      "marker": "`ailang test` rows 9, 12, 6 and 7, 15, 18. No counterexample from `verify`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-NAMED / U-DISCOVERY",
+      "expect": "KILLED",
+      "reason": "drop the refusal for the content tools; for `list_inboxes`",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-DISCOVERY-BUDGET / U-DISCOVERY-SCOPE / U-DEBIT",
+      "expect": "KILLED",
+      "reason": "check after the budget; check before the grant; spend a unit on refusal",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-ORDER-GO / U-ORDER-GRANT-GO",
+      "expect": "KILLED",
+      "reason": "swap store with budget, or with grant, in the mirror",
+      "marker": "`TestMessagesLawDrift`, `TestMessagesStoreUnsetRefuses`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-DRAFT / U-DISCOVERY-EXEMPT",
+      "expect": "KILLED",
+      "reason": "drafts need a store; `list_inboxes` does not",
+      "marker": "`TestMessagesLawDrift`, `TestMessagesStoreUnsetRefuses`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-NIL-ONLY",
+      "expect": "KILLED",
+      "reason": "any non-nil store counts as named",
+      "marker": "`TestMessagesStoreConfig`, `TestMessagesStoreUnsetRefuses`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-RUNNER-GUARD",
+      "expect": "KILLED",
+      "reason": "default runner starts without a store",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole (nil dereference)",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-NAME",
+      "expect": "KILLED",
+      "reason": "the error no longer names the setting",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-PROJECTION-TEXT / U-PROJECTION-HIDE",
+      "expect": "KILLED",
+      "reason": "the description does not name the setting; the tools disappear",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "U-TRANSPORT",
+      "expect": "KILLED",
+      "reason": "the rule applies to every transport",
+      "marker": "`TestMessagesStoreUnsetRefuses`, sole. It survived the first trial; the gh-read row was added for it",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "SK-ORDER / SK-ORDER-GRANT",
+      "expect": "KILLED",
+      "reason": "the same swaps in the sketch",
+      "marker": "`ailang test` rows 14 and 13. The contract does not pin the order",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h2",
+      "id": "SK-SETTING / SK-SETTING-DROP",
+      "expect": "KILLED",
+      "reason": "wrong class test; no draft exemption",
+      "marker": "`ailang verify` VIOLATION and `ailang test`",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h3",
+      "id": "D-HEARTBEAT / D-HEARTBEAT-REFUSAL",
+      "expect": "KILLED",
+      "reason": "drop the same-inbox clause; drop the refusal clause",
+      "marker": "`TestWorldAssistantScheduleTemplatesValidate`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h3",
+      "id": "D-STARTER-STORE",
+      "expect": "KILLED",
+      "reason": "the starter ships `local`",
+      "marker": "`TestWorldAssistantMessagesConnectorConfigIsValid`, sole",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h3",
+      "id": "D-GRANT / D-PAYLOAD / D-PREAMBLE-ENV / D-LIMIT / D-PLACEHOLDER / D-README-STORE / D-CONNECTORS-DIR",
+      "expect": "KILLED",
+      "reason": "a mismatched grant, payload, activation variable, 3,072 limit, loadable placeholder, README example or `--connectors-dir` line",
+      "marker": "`TestMessagesQuickstartExamples`, sole for each",
+      "disposition": "MEASURED in the E43 trial; the executor reruns it and reports the observed failing set."
+    },
+    {
+      "stage": "S2h1",
+      "id": "F-SECRET",
+      "expect": "KILLED",
+      "reason": "pass the call's secrets to buildConnectorEnv",
+      "marker": "TestMessagesChildStoreEnvironment",
+      "disposition": "PLANNED: executor work, not run in the trial."
+    },
+    {
+      "stage": "S2h1",
+      "id": "C-NULL",
+      "expect": "KILLED",
+      "reason": "treat an explicit null as an error",
+      "marker": "TestMessagesStoreConfig",
+      "disposition": "PLANNED: executor work, not run in the trial."
+    },
+    {
+      "stage": "S2h2",
+      "id": "G-REFUND",
+      "expect": "KILLED",
+      "reason": "rerun on the S2h2 tree",
+      "marker": "the seven tests in the S2g2b result",
+      "disposition": "PLANNED: executor work, not run in the trial."
     }
   ],
   "explicit_git_identity_new_sites": [],
@@ -976,6 +1447,37 @@
       "base_findings": [
         "verifygate rc=1 167 PASS 1 SKIP, mission fixture timeout",
         "flake-mission rc=1 0 PASS 0 SKIP, both subtests timed out"
+      ]
+    },
+    "iteration_593": {
+      "status": "PLANNED",
+      "base": "d21a17ae",
+      "running_total_before": 2564,
+      "trial_own_lines": {
+        "S2h1": 220,
+        "S2h2": 172,
+        "S2h3": 185,
+        "total": 577
+      },
+      "cap_history": [
+        1500,
+        2470,
+        2760,
+        3220
+      ],
+      "mutants_measured": 56,
+      "mutants_killed": 56,
+      "existing_tests_refusing_without_the_setting": {
+        "host/connector": 22,
+        "host/daemon": 1
+      },
+      "trial_patches": "~/.ailang/state/world-iter593/plan-scratch/s2h1.patch, s2h2.patch, s2h3.patch (reference only)",
+      "not_verified": [
+        "any ailang messages command",
+        "Firestore access from the daemon user",
+        "stderr size on the selected backend",
+        "full host/daemon, cmd/ailang-worldd and whole-repository runs",
+        "installed presets holding a messages grant"
       ]
     }
   },
@@ -1013,6 +1515,28 @@
       "E28": "S2c starts as E20 halves S2c1 (draft migration) and S2c2 (named read-scope staging); estimate ~1,440 of 1,500; executor prints projected total each checkpoint; a second unplanned split is stop-and-report.",
       "E29": "A whole-leg red counts only if the same names fail when their package runs alone, serially, on the same tree.",
       "E30": "worldd leg -timeout 30m bound 1800 (applied to outside-s2.sh); E16 wording names AILANG_MESSAGES_PROJECT and AILANG_STATE_DIR and says results come from the child default local store."
+    },
+    "E43": {
+      "iteration": 593,
+      "binding": "pending its judge, which must run before the S2h1 executor",
+      "supersedes": "the S2h section, its milestone and its fences",
+      "decision": "D-WORLD-148 = A",
+      "field": "messages_store {backend: local | gcp, project}; project required for gcp (6-30 of a-z 0-9 -, first a letter, no trailing -), refused for local; refused on every other transport; unset or null loads",
+      "child_variables": {
+        "local": [
+          "AILANG_STORAGE_MESSAGING=local"
+        ],
+        "gcp": [
+          "AILANG_STORAGE_MESSAGING=gcp",
+          "AILANG_MESSAGES_PROJECT=<id>"
+        ]
+      },
+      "unset": "list_messages, read_message and list_inboxes return MessagesStoreUnset after the grant and before the budget; send_message drafts are admitted; tools stay projected and the read descriptions name the setting",
+      "law": "messagesStoreOk (25 rows), storeSettingOk (5 rows) and messagesRefusal with storeOk (15 rows) in messagesauthority.ail with Go mirrors; Leg 2i 88 -> 113 -> 120",
+      "starter": "ships without the setting, so reads refuse until the operator chooses",
+      "split": "S2h1 | S2h2 | S2h3; S2h1 and S2h2 land in one PR",
+      "cap": "2,760 -> 3,220 (2,564 + 240 + 195 + 210 = 3,209, slack 11); 250 per checkpoint unchanged",
+      "judge_should_confirm": "refusing list_inboxes goes beyond the ruling wording (content reads)"
     }
   },
   "e33_resize": {

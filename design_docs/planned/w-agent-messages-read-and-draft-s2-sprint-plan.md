@@ -741,3 +741,208 @@ S2g2b landed as one executor commit, `b6fe77d2`, on `e11c8e50` (`codex:gpt-6.2-s
 - **Judge round 2** (Agent `sonnet`, on `b6fe77d2`): **PASS 93**, 0 blocking (scope 20, correctness 24, completeness 25, mutation evidence 14, migration/size/gates 10). It reproduced the whole E42(e) kill list and the M15 and E6-M18 kills, and ran 8 of its own mutants against the new helper assertions (non-nil record with error, wrapped error, new error identity with the same text, double dispatch, double debit, `from` on reads, limit +1), all killed. A test-side control that dropped the helper's budget-map comparison let G-REFUND survive, so that comparison is the load-bearing killer. It ruled S2g2 (a+b) ready to land in one PR. Its NB1 (`callMessagesContent` asserts the inbox is a string without a guard) goes nowhere; NB2 is the `t.Errorf` migration above; NB3 is round 1's NB6, the stale `apps/world-assistant/README.md` text, which S2h owns.
 - **Controller reproduction** (outside the sandbox, whole `./host/connector`, restore SHA matched): G-REFUND now fails seven tests, `TestDefaultMessagesRunnerBoundsOverflow`, `TestReadMessageRefusesForeignInbox`, `TestMessagesRejectsOutputShape`, `TestMessagesOutputAllowlist`, `TestReadMessageRefusalIndistinguishable`, `TestMessagesReadStoreFailure` and `TestMessagesReadPayloadCap`.
 - **Next:** S2h (allocation 185, 196 lines left under 2,760). It still waits for D-WORLD-148 (E16) and carries the E42(f) operator check, the E23 heartbeat pin and the README fix.
+
+## Controller amendment E43 (iteration 593, S2h re-planned after D-WORLD-148 = A)
+
+D-WORLD-148 is RESOLVED = A: the connector JSON names the messages store, the host passes exactly those selector variables to the child, and a connector without the setting refuses content reads with a typed error naming it. The S2h section above predates the ruling and never sized the setting. **E43 replaces it.** S2h runs as three checkpoints, S2h1, S2h2 and S2h3. Where E43 and older text disagree, E43 wins.
+
+Base `d21a17ae`, running total 2,564 of 2,760. Every size and result below comes from a scratch trial on that base unless it says "executor work". The trial's three diffs are in `~/.ailang/state/world-iter593/plan-scratch/` (`s2h1.patch` sha256 `55b2eb70…`, `s2h2.patch` `3e1ceb31…`, `s2h3.patch` `1db94b68…`). They are a reference, not a dependency: this section is enough without them.
+
+### Decisions
+
+**1. The field.** `messages_store` is an optional top-level object: `{"backend":"local"}` or `{"backend":"gcp","project":"<id>"}`. In Go it is `Config.MessagesStore *MessagesStore` with string fields `Backend` and `Project`.
+- `ParseConfig` refuses any other backend, `gcp` without a project, and `local` with one. `hybrid` is refused because AILANG refuses it as a per-store value (V4).
+- A project is 6 to 30 characters of `a-z`, `0-9` and `-`, starting with a letter and not ending with `-`. That alphabet also excludes control characters, whitespace, `=` and domain-scoped ids (`example.com:x`).
+- The setting is refused on every other transport. Unknown keys inside the object are refused by the existing `DisallowUnknownFields`.
+- An absent field, or an explicit `null`, loads as "unset". It must load, because the ruling asks for a refusal at the call, not a connector that vanishes with a line in the daemon log.
+- Rejected: a flat string such as `"gcp:project"` (a second grammar to parse), and two top-level fields (they can disagree).
+
+**2. The variables.** `local` passes `AILANG_STORAGE_MESSAGING=local`. `gcp` passes `AILANG_STORAGE_MESSAGING=gcp` and `AILANG_MESSAGES_PROJECT=<id>`. Nothing else is added to the six variables of `buildConnectorEnv(nil)`.
+- They are appended in `runMessagesProbe` only. `buildConnectorEnv` is unchanged, so docparse, gh-read, world-inspect and stdio connectors keep their environment.
+- `AILANG_STORAGE_MESSAGING` outranks `AILANG_STORAGE`, and `AILANG_MESSAGES_PROJECT` outranks every other project source (V3), so requiring a project closes the fallback to `~/.ailang/config.yaml` and the metadata server.
+- `AILANG_STORAGE` is not passed, because it would also move the coordinator and observatory stores. `AILANG_CLOUD_PROJECT` is not passed, because it is not a messages selector.
+- No ambient daemon variable and no connector secret can override the selection: the child gets a built list, never `os.Environ()`, and the secrets stay `nil` as today.
+- **What still comes from the daemon's user:** `HOME`. It decides which SQLite file `local` means (`$HOME/.ailang/state/collaboration.db`, since `AILANG_STATE_DIR` is not passed) and which Google credentials `gcp` finds. The docs say so.
+
+**3. A missing setting.** The error is `MessagesStoreUnset`: `ailang-messages store not named: the operator must set "messages_store" in the connector config`.
+
+| Tool | Unset connector | Position |
+|---|---|---|
+| `list_messages`, `read_message` | refused | after arguments, inbox and grant; before budget |
+| `list_inboxes` | refused | after grant; before budget |
+| `send_message` (draft) | admitted, one unit debited | it never opens the store |
+
+- After the grant, so an ungranted session learns nothing about the config. Before the budget, so an operator's omission costs the agent nothing and an exhausted grant still reports the real cause. No call reaches the runner and no unit is spent.
+- **`list_inboxes` goes beyond the ruling's wording ("content reads").** It opens the same store, and at v1.0.0 it swallows an open failure and reports zero counts with exit 0 (V5). An unset connector would keep answering "nothing unread" from a store nobody named, which is the defect the ruling describes. The judge should confirm this reading. Reverting it means changing `storeSettingOk` and its rows.
+- **An unset connector still projects its tools.** Hiding them would look like a missing grant. Each read tool's projected description becomes the error text, because `/mcp/` replaces every connector error with `host callback failed` and only the daemon log has the reason (V6). Without this the agent could never see which setting is missing.
+- As a second fence, the default runner returns `MessagesStoreUnset` rather than start a child with no named store.
+
+**4. Where the rule lives.** In the sketch, with Go mirrors and drift rows. A validation rule, an admission rule and a refusal order are all laws under coding-standards S3.
+- `messagesStoreOk(backend, project)`: decision 1's grammar. 25 rows, including both length boundaries and the neighbours of the alphabet.
+- `storeSettingOk(tool, configured)`: `configured || toolClass(tool) != 0`. 5 rows.
+- `messagesRefusal` gains `storeOk` between `granted` and `budgetLeft`. Codes become 5 = store, 6 = budget, 7 = size. 13 rows become 15.
+- **Limit of the proof, stated plainly.** `messagesStoreOk` recurses over the project's characters, and Z3 checks it only to depth 3, while a valid project has at least 6 characters. The contract therefore claims only the local arm and the length floor. Of these, only the local arm was seen to give a VIOLATION under a mutant. Removing the floor moves the law from VERIFIED to SKIPPED. Backend names, ceiling, trailing hyphen and alphabet rest on the rows, each with a mutant below. `storeSettingOk` and `messagesRefusal` prove without recursion.
+- Files that move: `messagesauthority.ail`, `messages_law.go`, `messages_law_drift_test.go` (`wantRows` 88 → 113 → 120, `wantExports` 12 → 13 → 14), `design_docs/semantic-laws.json` (binding 12 → 13 → 14), `scripts/verify_ail.sh` (`REQUIRED_VERIFIED` for this sketch 11 → 12 → 13; Leg 2i rows the same 113 and 120). The `world/` floor (`EXACT_TOTAL_VERIFIED=16`), the package golden and the S8 six-file inventory do not move.
+- `host/sketchtest` refuses `\n` escapes in rows, so the control-character vector lives in the `ParseConfig` test.
+
+**5. The starter config ships without the setting.** Any default is wrong for someone, and a wrong store reads as "no messages". Unset refuses and names the fix. The README's example carries the project `YOUR-PROJECT-ID`, which `ParseConfig` refuses, so a pasted placeholder cannot load either. `TestWorldAssistantMessagesConnectorConfigIsValid` pins the unset starter.
+
+**6. Documentation.**
+- **README** (`apps/world-assistant/README.md`): why the starter refuses, `ailang storage status` to find your store, the `jq` install command, the upgrade order below, a link to the activation check, and the read and draft grants. The stale `MessagesContentReadRefused` text and the exact `send_message` grant go (E42(h) NB6).
+- **Heartbeat:** take inboxes from the `list_messages` tool description (E23, E42(g)), skip message content when the tools are not listed, and report a refusal as a refusal, never as "no messages".
+- **QUICKSTART:** a new `#### Opt-in agent messages` at the end of §8, marked *(attended — pending first verbatim run)* (E24). Four steps: name the store; run the activation check; restart with `--connectors-dir` and mint named grants; list, peek and draft.
+- **The activation check carries E16 and E42(f).** It runs the daemon's tool binary under `env -i` with exactly the child's selection, reads an id that does not exist, and measures stderr. Over 3,072 bytes: do not grant reads. The operator records backend, project, size and the config's sha256, which is the `connector_sha256` in every call record.
+- **E16's record as of today:** the installed service definition sets only `PATH`, and the installed `ailang-messages.json` has the three read tools and no store (V7). The child therefore opens local SQLite now, and will refuse once S2h2 is deployed.
+- **Upgrade order, for the operator:** upgrade and restart the daemon first, then add the setting. The current daemon rejects the unknown field and drops the whole connector (V8). Between the two steps reads refuse, which is safe.
+
+### Split and sizes
+
+| Checkpoint | Delivery | Trial lines | Allocation | Running total |
+|---|---|---:|---:|---:|
+| S2h1 | The field, `messagesStoreOk`, the variables passed to the child | 220 | 240 | 2,804 |
+| S2h2 | The refusal: `storeSettingOk`, `messagesRefusal` order, gateway, projection, default runner | 172 | 195 | 2,999 |
+| S2h3 | Starter descriptions, README, heartbeat, QUICKSTART and their tests | 185 | 210 | 3,209 |
+
+- The planned two-way split does not hold: the code half measured 392 lines against the 250 cap.
+- **Forwarding lands before refusing.** The other order would accept `gcp` in the config while the child still read local SQLite. After S2h1 alone, an unset connector behaves exactly as it does today.
+- **Landing:** S2h1 and S2h2 go in one PR, because ruling A is only met with both. If S2h2 cannot finish, S2h1 may land alone. S2h3 may be its own PR, after S2h2.
+
+| Checkpoint | File | Added | Deleted |
+|---|---|---:|---:|
+| S2h1 | `design_docs/semantic-laws.json` | 1 | 1 |
+| S2h1 | `design_docs/sketches/messagesauthority.ail` | 34 | 1 |
+| S2h1 | `host/connector/ailang_messages.go` | 22 | 5 |
+| S2h1 | `host/connector/ailang_messages_test.go` | 4 | 3 |
+| S2h1 | `host/connector/config.go` | 16 | 0 |
+| S2h1 | `host/connector/messages_law.go` | 10 | 0 |
+| S2h1 | `host/connector/messages_law_drift_test.go` | 5 | 2 |
+| S2h1 | `host/connector/messages_store_test.go` (new) | 111 | 0 |
+| S2h1 | `scripts/verify_ail.sh` | 3 | 2 |
+| S2h2 | `design_docs/semantic-laws.json` | 1 | 1 |
+| S2h2 | `design_docs/sketches/messagesauthority.ail` | 23 | 11 |
+| S2h2 | `host/connector/ailang_messages.go` | 4 | 3 |
+| S2h2 | `host/connector/ailang_messages_test.go` | 5 | 3 |
+| S2h2 | `host/connector/config.go` | 1 | 1 |
+| S2h2 | `host/connector/gateway.go` | 10 | 1 |
+| S2h2 | `host/connector/messages_law.go` | 9 | 3 |
+| S2h2 | `host/connector/messages_law_drift_test.go` | 6 | 3 |
+| S2h2 | `host/connector/messages_scope.go` | 8 | 2 |
+| S2h2 | `host/connector/messages_store_test.go` | 69 | 0 |
+| S2h2 | `host/daemon/connectors_test.go` | 2 | 2 |
+| S2h2 | `scripts/verify_ail.sh` | 2 | 2 |
+| S2h3 | `apps/world-assistant/README.md` | 22 | 8 |
+| S2h3 | `apps/world-assistant/ailang-messages.connector.json` | 2 | 2 |
+| S2h3 | `apps/world-assistant/heartbeat.schedule.json` | 1 | 1 |
+| S2h3 | `docs/QUICKSTART.md` | 66 | 0 |
+| S2h3 | `host/connector/ailang_messages_test.go` | 3 | 0 |
+| S2h3 | `host/connector/messages_store_test.go` | 72 | 0 |
+| S2h3 | `host/schedule/store_test.go` | 8 | 0 |
+
+**Sprint cap re-baseline (E34(b) form): 2,760 → 3,220.** 2,564 + 240 + 195 + 210 = 3,209, plus 11 lines of slack. The 250 cap per checkpoint is unchanged. The executor stops and reports before passing either. The crossing would come at S2h1 (2,564 + 220 = 2,784), so this amendment needs its judge **before** the S2h1 executor. Cause: the 185 allocated to S2h never included the store setting, which D-WORLD-148 was still deciding. S2h3 alone measures 185. Rejected alternatives:
+- (i) Trim witnesses to fit 2,760. Only 196 lines are left and the code half alone needs 392.
+- (ii) Move S2h3 to S3. The code half still crosses the cap, and S2h2 would make the installed connector refuse with no page saying how to fix it (S7).
+- (iii) Keep the rule in Go only. It saves about 60 lines of sketch and drift rows and breaks S3 on a refusal order that already has an `.ail` law.
+- (iv) Move the store setting to a new sprint. The lines are the same, with one more plan and judge round, while live named-read grants stay blocked.
+
+### Tests
+
+- **Census of existing tests, measured.** With the refusal in place and no setting in the test configs, 22 tests in `host/connector` fail, and one in `host/daemon` (`TestDaemonMessagesUsesPinnedToolBinary`). `host/projection` passes unmigrated.
+- **Migration: five one-line config edits.** `messagesTestConfig`, the inline configs of `TestAilangMessagesPinArgsBudgetAndModeGating` and `TestAilangMessagesSecretRedaction`, and the two literals in `TestDaemonMessagesUsesPinnedToolBinary` each name `local`. The first is made in S2h1, the rest in S2h2. No assertion is weakened. `TestMessagesRunnerBindsProbeLimits` now expects the base environment plus `AILANG_STORAGE_MESSAGING=local`, and the two direct `runMessagesProbe` callers pass the store. The `MessagesRunner` signature does not change, so no fake runner moves.
+- **`TestMessagesStoreConfig`** (S2h1): loads for unset, `null`, `local` and `gcp`; refusals for `{}`, `hybrid`, `gcp` without a project, `local` with one, a trailing newline, the placeholder, a string value and an unknown key; and all five other transports, each with a control that loads without the setting.
+- **`TestMessagesChildStoreEnvironment`** (S2h1): `Gateway.Call` with the production runner and an absolute shell stand-in that writes its environment. Eleven hostile daemon variables are set, and a connector secret is named `AILANG_MESSAGES_PROJECT`. Beyond the six base names and what `/bin/sh` sets itself, the child must hold exactly the expected selectors.
+- **`TestMessagesStoreUnsetRefuses`** (S2h2): for an unset store and for an invalid one built without `ParseConfig`, all three read tools (`list_inboxes` under broad and exact grants) at budget 2, at budget 0 and ungranted, comparing the whole budget map. Also the draft, the projection, the default runner, and a gh-read connector with the same tool names.
+- **`TestMessagesQuickstartExamples`** (S2h3): takes the store example, grants, activation variables and JSON-RPC payloads out of the document and runs them through the fake gateway. It also requires the README and QUICKSTART to share one store example.
+
+### Mutants
+
+**Measured in the trial: 56, all killed.** Each was applied alone and restored, on a tree whose `go test ./host/connector ./host/schedule` was green first. Sketch mutants also ran `ailang verify` and `ailang test`. "Sole" means it was the only failing test in that run. The executor reruns these against its own code and reports the observed failing set.
+
+| Stage · mutant | Change | Killed by |
+|---|---|---|
+| S2h1 · L-MIN, L-MAX, L-FIRST, L-HYPHEN, L-ALPHABET, L-UPPER, L-BACKEND | Go mirror: floor 5, ceiling 31, no first-letter check, trailing `-` allowed, `_` allowed, one capital allowed, any backend name | `TestMessagesLawDrift`, sole for each |
+| S2h1 · L-LOCAL-PROJECT | `local` accepts a project | `TestMessagesLawDrift`, `TestMessagesStoreConfig` |
+| S2h1 · C-VALID, C-TRANSPORT | drop either `ParseConfig` refusal | `TestMessagesStoreConfig`, sole for each |
+| S2h1 · F-BACKEND-VAR, F-PLANE-VAR, F-DROP-STORE | omit the backend variable; send it as `AILANG_STORAGE`; append nothing | `TestMessagesChildStoreEnvironment`, `TestMessagesRunnerBindsProbeLimits` |
+| S2h1 · F-PROJECT-VAR, F-PROJECT-NAME, F-CLOUD-PROJECT, F-RUNNER-STORE | omit the project variable; send it as `AILANG_CLOUD_PROJECT`; send both; always run `local` | `TestMessagesChildStoreEnvironment`, sole for each |
+| S2h1 · F-AMBIENT-LAST, F-AMBIENT-ALL | append the daemon's own selector last; start from `os.Environ()` | `TestMessagesChildStoreEnvironment`, `TestMessagesRunnerBindsProbeLimits` |
+| S2h1 · F-BASEKEY | add `AILANG_STATE_DIR` to the shared base list | `TestMessagesChildStoreEnvironment`, sole |
+| S2h1 · ROWLESS | a new exported law with no rows | `TestMessagesLawExportsMatchBinding`, sole |
+| S2h1 · SK-BODY | sketch: `local` ignores the project | `ailang verify` VIOLATION; row 2 |
+| S2h1 · SK-MIN, SK-MAX, SK-BACKEND, SK-HYPHEN, SK-ALPHABET | the same faults in the sketch body | `ailang test` rows 9, 12, 6 and 7, 15, 18. No counterexample from `verify` |
+| S2h2 · U-NAMED, U-DISCOVERY | drop the refusal for the content tools; for `list_inboxes` | `TestMessagesStoreUnsetRefuses`, sole for each |
+| S2h2 · U-DISCOVERY-BUDGET, U-DISCOVERY-SCOPE, U-DEBIT | check after the budget; check before the grant; spend a unit on refusal | `TestMessagesStoreUnsetRefuses`, sole for each |
+| S2h2 · U-ORDER-GO, U-ORDER-GRANT-GO | swap store with budget, or with grant, in the mirror | `TestMessagesLawDrift`, `TestMessagesStoreUnsetRefuses` |
+| S2h2 · U-DRAFT, U-DISCOVERY-EXEMPT | drafts need a store; `list_inboxes` does not | `TestMessagesLawDrift`, `TestMessagesStoreUnsetRefuses` |
+| S2h2 · U-NIL-ONLY | any non-nil store counts as named | `TestMessagesStoreConfig`, `TestMessagesStoreUnsetRefuses` |
+| S2h2 · U-RUNNER-GUARD | default runner starts without a store | `TestMessagesStoreUnsetRefuses`, sole (nil dereference) |
+| S2h2 · U-NAME | the error no longer names the setting | `TestMessagesStoreUnsetRefuses`, sole |
+| S2h2 · U-PROJECTION-TEXT, U-PROJECTION-HIDE | the description does not name the setting; the tools disappear | `TestMessagesStoreUnsetRefuses`, sole for each |
+| S2h2 · U-TRANSPORT | the rule applies to every transport | `TestMessagesStoreUnsetRefuses`, sole. It survived the first trial; the gh-read row was added for it |
+| S2h2 · SK-ORDER, SK-ORDER-GRANT | the same swaps in the sketch | `ailang test` rows 14 and 13. The contract does not pin the order |
+| S2h2 · SK-SETTING, SK-SETTING-DROP | wrong class test; no draft exemption | `ailang verify` VIOLATION and `ailang test` |
+| S2h3 · D-HEARTBEAT, D-HEARTBEAT-REFUSAL | drop the same-inbox clause; drop the refusal clause | `TestWorldAssistantScheduleTemplatesValidate`, sole for each |
+| S2h3 · D-STARTER-STORE | the starter ships `local` | `TestWorldAssistantMessagesConnectorConfigIsValid`, sole |
+| S2h3 · D-GRANT, D-PAYLOAD, D-PREAMBLE-ENV, D-LIMIT, D-PLACEHOLDER, D-README-STORE, D-CONNECTORS-DIR | a mismatched grant, payload, activation variable, 3,072 limit, loadable placeholder, README example or `--connectors-dir` line | `TestMessagesQuickstartExamples`, sole for each |
+
+**Executor work, not run here:** F-SECRET (pass the call's secrets to `buildConnectorEnv`; expected killer `TestMessagesChildStoreEnvironment`), C-NULL (treat an explicit `null` as an error; `TestMessagesStoreConfig`), and G-REFUND rerun on the S2h2 tree.
+
+### Fences
+
+The rc.5 runners named earlier are gone from `~/.ailang/state/world-iter508`. This block replaces them. Save it as a file and run it with `bash` (the login shell is zsh, and macOS has no `timeout`).
+
+```bash
+#!/bin/bash
+# usage: bash fence.sh <tree> <s2h1|s2h2|s2h3> <executor|commit>
+TREE=$1; STAGE=$2; KIND=$3; BAD=0
+export AILANG_BIN="$HOME/.pinned-ailang/v1.0.0/ailang" WORLD_PKG_AILANG_BIN="$HOME/.pinned-ailang/v1.0.0/ailang"
+export GOCACHE="$HOME/.cache/ailang-mission-go"; unset GOFLAGS; cd "$TREE" || exit 2
+leg() { local n=$1 b=$2 r s rc; shift 2; r=$(mktemp -d); mkdir "$r/state" "$r/cache"; s=$(date +%s)
+  AILANG_STATE_DIR="$r/state" AILANG_CACHE_DIR="$r/cache" perl -e 'alarm shift; exec @ARGV' "$b" "$@"; rc=$?
+  echo "LEG $n rc=$rc secs=$(( $(date +%s)-s )) bound=$b"; [ $rc = 0 ] || BAD=1; rm -rf "$r"; }
+leg build 300 go build ./...
+leg compile-tests 300 go test -run '^$' ./host/connector ./host/daemon ./host/schedule ./host/projection ./host/broker
+leg vet 300 go vet ./host/connector ./host/daemon ./host/schedule
+leg vet-linux 300 env GOOS=linux go vet ./host/connector ./host/daemon
+leg fmt 60 bash -c 'test -z "$(gofmt -l host/connector host/schedule/store_test.go host/daemon/connectors_test.go)"'
+leg connector 150 go test -count=1 ./host/connector ./host/schedule ./host/appmanifest ./host/projection
+if [ "$STAGE" != s2h3 ]; then
+  leg laws 120 go test -count=1 ./host/lawratchet
+  leg share 120 ./scripts/semantic_share.sh --check
+  leg verify-ail 600 ./scripts/verify_ail.sh
+fi
+if [ "$STAGE" = s2h3 ]; then
+  leg guide 300 go test -count=1 -run 'Quickstart|QuickStart|Guide|Docs|WorldHistoryMCP' ./host/daemon ./host/broker ./cmd/ailang-worldd
+fi
+if [ "$KIND" = commit ]; then
+  leg race 300 go test -race -count=1 ./host/connector
+  leg daemon-named 200 go test -count=1 -run 'TestDaemonMessages|TestDaemonConnectors' ./host/daemon
+  [ "$STAGE" = s2h1 ] || leg daemon 1500 go test -count=1 -timeout 24m ./host/daemon
+  [ "$STAGE" = s2h3 ] || leg verifygate 900 go test -count=1 -timeout 14m ./host/verifygate
+  [ "$STAGE" != s2h3 ] || leg whole 3300 go test -count=1 -timeout 30m -p 2 ./...
+fi
+exit $BAD
+```
+
+- `go build ./...` does not compile test files, which is why `compile-tests` and `vet` are separate legs.
+- E29 still applies to a red in `whole`: rerun that package alone before counting it.
+- Durations seen in the trial: connector 3 to 5 s, its race run 5 s, projection 14 s, `verify_ail.sh` 32 to 34 s, `verifygate` 197 s. The `daemon` and `whole` bounds come from E14.
+- No fence runs `ailang messages`. The attended QUICKSTART run stays pending (E24).
+
+### Evidence
+
+Commands ran in the plan worktree at `d21a17ae`, in the trial clone, or read-only with `git show v1.0.0:` in the AILANG repository.
+
+- **V1.** The child gets no selector today: `grep -rln AILANG_STORAGE --include='*.go' host cmd` and the same for `AILANG_MESSAGES_PROJECT` print nothing; the control `AILANG_BIN` finds 44 files. `grep -rn 'buildConnectorEnv(' host` shows four `buildConnectorEnv(nil)` callers (docparse, gh, messages, world-inspect) and stdio's `buildConnectorEnv(secrets)`.
+- **V2.** AILANG source is unchanged from `109f119` to v1.0.0 for `cmd/ailang/messages{,_crud,_inboxes,_deadline}.go`, `internal/messaging`, `internal/config/storage.go`, `internal/storage/firestore` and `internal/statedir`: `git diff --stat` is empty for each. Control: the whole tree shows `5 files changed`.
+- **V3.** Order: `cmd/ailang/messages.go:182` reads `config.MessagesProject()`, and `:186` calls `config.CloudProject` only when that is empty. `internal/config/storage.go:183` applies the per-store override over the plane.
+- **V4.** The pinned binary agrees. `env -i PATH=… HOME=<scratch> … ailang storage status` prints `messaging local (AILANG_STORAGE_MESSAGING) <scratch>/.ailang/state/collaboration.db` for `local`, and `messaging gcp (AILANG_STORAGE_MESSAGING) project world-messages (AILANG_MESSAGES_PROJECT)` for `gcp`, with coordinator and observatory still `local (default)` in both. `hybrid` exits 1 with `a per-store override takes local or gcp`. No variable gives `messaging local (default)`. This command is not `ailang messages` and opened no store: the scratch home stayed empty.
+- **V5.** `cmd/ailang/messages_inboxes.go:96` is `if msgStore, sErr := openStore(); sErr == nil {`, with no branch for a failure. Its JSON has a `store` field that nothing sets: `grep -nE '\.Store = |Store:'` finds nothing, and the control `Registry:` matches line 110. On `gcp` the routing registry is found through the general cloud project, so with only `AILANG_MESSAGES_PROJECT` it can fall back to this machine's registry. `internal/messaging/store.go:34,40` creates and migrates a local store on open.
+- **V6.** A refused connector call over `/mcp/` returned `{"error":{"code":-32603,"message":"host callback failed"}}`, seen by logging the body in `TestMCPConnectorToolsListAndCall`. `host/projection/mcp_connector.go:82` logs the reason. So E42(f)'s difference between an absent and a foreign id is visible in the daemon log but not to an MCP caller. The activation check stays binding.
+- **V7.** The `com.sunholo.ailang-world.worldd` service definition sets the single variable `PATH` and passes `--connectors-dir` and `--tool-ailang-bin …/v1.0.0/ailang`. The installed `ailang-messages.json` has the keys `name, schema, timeout_ms, tools, transport` and the tools `list_inboxes, list_messages, read_message`. Names only were read.
+- **V8.** At base, `ParseConfig` on a config with the field returns `parse config: json: unknown field "messages_store"`, and `host/daemon/connectors.go:67` logs `skipping connector` and carries on.
+- **V9.** Trial results: on each of the three trees, build, vet, linux vet, connector, lawratchet, schedule, projection, appmanifest and `semantic_share.sh --check` exit 0, and `verify_ail.sh` passes with Leg 2i at 113, 120 and 120 rows. On the final tree the connector race run and `host/verifygate` pass. The fence script above was run as printed for the s2h1 and s2h3 executor stages and exits 0.
+- **V10.** The QUICKSTART `mcp` helper was run in bash with a stub `curl` for a success body (SSE) and a refusal body (plain JSON). It printed the response and `host callback failed`.
+
+**Not verified here:** any `ailang messages` command; that the daemon user can reach a Firestore store; the stderr size on the chosen backend; the full `host/daemon`, `cmd/ailang-worldd` and whole-repository runs on the new code; whether an installed preset holds a messages grant today.
+
+**For the controller to route upstream** (not filed by the planner): `ailang messages inboxes --json` hides a store that cannot be opened behind zero counts and exit 0, and never fills its `store` field (V5). For World's queue: every connector's typed refusal reaches an MCP caller as `host callback failed` (V6). E43 works around that for this one setting only.
