@@ -16,6 +16,9 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-health-pill`,
 		`.asw-chips`,
 		`.asw-thread`,
+		`.asw-thread-wrap`,
+		`.asw-jump-latest`,
+		`.asw-thinking-body`,
 		`.asw-action-card`,
 		`.asw-composer`,
 		`.asw-table-wrap`,
@@ -57,10 +60,13 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`initAssistantWorkbench`,
 		`apps-catalog-slot`,
 		`is-assistant-dedicated`,
-		`AI (Auto — Codex → Claude)`,
+		`AI (Auto — Agy → Codex → Claude)`,
+		`Agy`,
 		`Codex (gpt-6.3-astra)`,
 		`Claude (read-only)`,
 		`Fast (No LLM, <20ms)`,
+		`isThreadNearBottom`,
+		`↓ Jump to latest`,
 		`Open full-screen chat`,
 		`← All Apps`,
 		`world.spotlight.v1`,
@@ -118,6 +124,8 @@ assert.equal(api.QUICK_PROMPTS.length, 4);
 // Payload builder validation
 assert.ok(api.buildAssistantPayload('', 'auto', []).error, 'empty prompt rejected');
 assert.ok(api.buildAssistantPayload('hi', 'invalid', []).error, 'invalid engine rejected');
+assert.equal(api.buildAssistantPayload('hi', 'agy', []).payload.engine, 'agy', 'agy engine accepted');
+assert.equal(api.formatEngineLabel('agy'), 'agy', 'agy engine label formatted');
 const built = api.buildAssistantPayload('  status?  ', 'instant', [
   { role: 'user', content: 'prev' },
   { role: 'assistant', content: 'reply' },
@@ -348,14 +356,15 @@ const inst = globalThis.WorldAssistantWorkbench.initAssistantWorkbench(doc, win)
 assert.ok(inst && inst.panel, 'assistant workbench initialized');
 assert.equal(inst.panel.parentNode, space, '#assistant-workbench mounted directly in #apps-space');
 
-// Verify all 4 engine picker options and localStorage persistence.
+// Verify all 5 engine picker options and localStorage persistence.
 const engineSelect = space.querySelector('#asw-engine-select');
 assert.ok(engineSelect, '#asw-engine-select must exist');
 assert.equal(engineSelect.getAttribute('aria-label'), 'Assistant engine');
 assert.deepEqual(
   engineSelect.children.map(o => ({ value: o.value, label: o.textContent })),
   [
-    { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
+    { value: 'auto', label: 'AI (Auto — Agy → Codex → Claude)' },
+    { value: 'agy', label: 'Agy' },
     { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
     { value: 'claude', label: 'Claude (read-only)' },
     { value: 'instant', label: 'Fast (No LLM, <20ms)' },
@@ -364,7 +373,7 @@ assert.deepEqual(
 assert.equal(inst.state.engine, 'auto');
 assert.equal(engineSelect.value, 'auto');
 
-for (const val of ['codex', 'claude', 'instant', 'auto']) {
+for (const val of ['agy', 'codex', 'claude', 'instant', 'auto']) {
   engineSelect.triggerChange(val);
   assert.equal(inst.state.engine, val, 'selecting ' + val + ' updates state.engine');
   assert.equal(storageMap.get('world.assistant.engine'), val, 'selecting ' + val + ' persists to localStorage');
@@ -1246,5 +1255,247 @@ const api = globalThis.WorldAssistantWorkbench;
 	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node assistant v2 drawer/capture/spotlight test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantAutoScrollStickyBottomAndDrawerAutoViewContextNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const src = fs.readFileSync(process.argv[1], 'utf8');
+assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src), false, 'must never use innerHTML/outerHTML/insertAdjacentHTML');
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.scrollTop = 0;
+    this.scrollHeight = 1000;
+    this.clientHeight = 400;
+    this.scrollToCalls = [];
+    this.attrs = {};
+    this.listeners = {};
+    this._textContent = '';
+  }
+  get innerHTML() { return ''; }
+  set innerHTML(_v) { throw new Error('innerHTML must never be written'); }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this.children.map(c => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  focus() {}
+  scrollTo(opts) {
+    this.scrollToCalls.push(opts);
+    if (opts && typeof opts.top === 'number') this.scrollTop = opts.top;
+  }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  dispatch(ev) {
+    for (const fn of this.listeners[ev] || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  click() { this.dispatch('click'); }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  append(...nodes) { for (const n of nodes) this.appendChild(n); }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) return this.findAll(c => c.id === sel.slice(1))[0] || null;
+    if (sel.startsWith('.')) return this.findAll(c => String(c.className).split(/\s+/).includes(sel.slice(1)))[0] || null;
+    return null;
+  }
+}
+
+require(process.argv[1]);
+const api = globalThis.WorldAssistantWorkbench;
+
+// Unit check for isThreadNearBottom (48px threshold)
+assert.equal(api.isThreadNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 600 }), true);
+assert.equal(api.isThreadNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 552 }), true);
+assert.equal(api.isThreadNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 551 }), false);
+assert.equal(api.isThreadNearBottom({ scrollHeight: 300, clientHeight: 400, scrollTop: 0 }), true);
+
+(async () => {
+  const body = new FakeNode('body');
+  const h1 = new FakeNode('h1'); h1.textContent = 'Heads Timeline';
+  body.append(h1);
+
+  const rafQueue = [];
+  const flushRAF = () => {
+    while (rafQueue.length > 0) {
+      const fn = rafQueue.shift();
+      fn();
+    }
+  };
+  const pendingFetches = [];
+  const sentBodies = [];
+
+  const doc = {
+    title: 'AILANG World — Surface',
+    body,
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+    getElementById: (id) => body.querySelector('#' + id),
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => (sel.includes('h1') ? [h1] : []),
+  };
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { href: 'http://localhost:7644/surface#heads', pathname: '/surface', search: '', hash: '#heads' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    addEventListener: () => {},
+    fetch: (url, opts) => {
+      if (url === '/surface/apps/assistant/run') {
+        sentBodies.push(JSON.parse(opts.body));
+        return new Promise((resolve) => pendingFetches.push(resolve));
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    },
+  };
+
+  const inst = api.initAssistantWorkbench(doc, win);
+  const drawerThread = inst.drawer.querySelector('.asw-thread');
+  const jumpBtn = inst.drawer.querySelector('#asw-drawer-jump-latest');
+  assert.ok(drawerThread && jumpBtn, 'drawer thread and jump-to-latest button exist');
+  assert.equal(jumpBtn.textContent, '↓ Jump to latest');
+  assert.equal(jumpBtn.hidden, true, 'jump button hidden initially');
+
+  // 1. Opening drawer auto-scrolls to bottom via rAF
+  drawerThread.scrollHeight = 1200;
+  drawerThread.scrollTop = 0;
+  inst.openDrawer();
+  flushRAF();
+  assert.equal(drawerThread.scrollTop, 1200, 'openDrawer scrolls thread to bottom');
+
+  // 2. Sending a prompt from floating drawer auto-attaches lightweight view_context & shows thinking indicator
+  const drawerInput = inst.drawer.querySelector('#asw-drawer-input');
+  const drawerSend = inst.drawer.querySelector('#asw-drawer-send');
+  drawerInput.value = 'What tab am I on?';
+  drawerSend.click();
+  flushRAF();
+
+  assert.equal(sentBodies.length, 1);
+  assert.ok(sentBodies[0].view_context, 'drawer send auto-attaches view_context without manual click');
+  assert.equal(sentBodies[0].view_context.pathname, '/surface');
+  assert.equal(sentBodies[0].view_context.hash, '#heads');
+  assert.equal(sentBodies[0].view_context.active_angle, 'heads');
+  assert.equal(sentBodies[0].screenshot_png_b64, undefined, 'does not auto-capture screenshot');
+  assert.ok(drawerThread.querySelector('.is-thinking'), 'thinking indicator rendered while running');
+
+  // 3. User scrolls up while reply is in flight -> Jump to latest appears and reply does NOT yank them down
+  drawerThread.scrollHeight = 1400;
+  drawerThread.scrollTop = 200;
+  drawerThread.dispatch('scroll');
+  assert.equal(jumpBtn.hidden, false, 'jump-to-latest button visible when scrolled up');
+
+  const resolve1 = pendingFetches.shift();
+  resolve1({
+    ok: true,
+    status: 200,
+    json: async () => ({ reply_markdown: 'You are on \x60#heads\x60.', engine_used: 'agy', actions: [] }),
+  });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  flushRAF();
+
+  assert.equal(drawerThread.scrollTop, 200, 'reply must not yank user back down when scrolled up');
+  assert.equal(jumpBtn.hidden, false, 'jump-to-latest button stays visible until clicked');
+
+  // 4. Clicking Jump to latest smoothly scrolls to bottom and hides the pill
+  drawerThread.scrollHeight = 1600;
+  jumpBtn.click();
+  flushRAF();
+  assert.equal(drawerThread.scrollTop, 1600, 'clicking jump-to-latest scrolls to bottom');
+  assert.equal(jumpBtn.hidden, true, 'jump-to-latest hidden after jumping to bottom');
+  assert.ok(drawerThread.scrollToCalls.some(c => c && c.behavior === 'smooth'), 'uses smooth scrolling');
+
+  // 5. Scrolling up again then sending a new message ALWAYS force-scrolls to bottom
+  drawerThread.scrollTop = 100;
+  drawerThread.dispatch('scroll');
+  assert.equal(jumpBtn.hidden, false);
+  drawerThread.scrollHeight = 1800;
+  drawerInput.value = 'Next question';
+  drawerSend.click();
+  flushRAF();
+  assert.equal(drawerThread.scrollTop, 1800, 'sending a new message force-scrolls to bottom');
+  assert.equal(jumpBtn.hidden, true, 'jump-to-latest hidden after force-scroll');
+
+  const resolve2 = pendingFetches.shift();
+  resolve2({
+    ok: true,
+    status: 200,
+    json: async () => ({ reply_markdown: 'Second reply.', engine_used: 'agy', actions: [] }),
+  });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  flushRAF();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node assistant auto-scroll & drawer auto view_context test failed: %v\n%s", err, out)
 	}
 }

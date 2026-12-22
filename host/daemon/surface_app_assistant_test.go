@@ -375,8 +375,8 @@ func TestSurfaceAssistantLLMRunnerSuccessAndFallback(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode reply: %v", err)
 	}
-	if resp.EngineUsed != "codex" || capturedEngine != "codex" {
-		t.Fatalf("engine_used=%q captured=%q, want codex", resp.EngineUsed, capturedEngine)
+	if resp.EngineUsed != "agy" || capturedEngine != "agy" {
+		t.Fatalf("engine_used=%q captured=%q, want agy", resp.EngineUsed, capturedEngine)
 	}
 	if resp.FallbackNote != "" {
 		t.Fatalf("unexpected fallback_note: %q", resp.FallbackNote)
@@ -534,18 +534,22 @@ func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) 
 		t.Fatalf("inputs/screenshot.png bytes mismatch: got %d bytes, want %d", len(gotPNG), len(pngBytes))
 	}
 
-	// 2. LLM prompt includes view_context + screenshot notice; codex args include -i <screenshotPath>.
-	var capturedPrompt string
-	d.assistantRunner = func(_ context.Context, _ string, prompt string) (string, error) {
+	// 2. LLM prompt includes view_context + screenshot notice; auto prefers codex first when screenshot attached.
+	var capturedPrompt, capturedAutoShotEngine string
+	d.assistantRunner = func(_ context.Context, engine string, prompt string) (string, error) {
+		capturedAutoShotEngine = engine
 		capturedPrompt = prompt
 		return "You are viewing `/surface/repos` filtered to `world-ui-polish`.", nil
 	}
-	reqPayload["engine"] = "codex"
+	reqPayload["engine"] = "auto"
 	reqBytes2, _ := json.Marshal(reqPayload)
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, newSameOriginAssistantRequest(t, string(reqBytes2)))
 	if rec2.Code != http.StatusOK {
-		t.Fatalf("codex status = %d, want 200: %s", rec2.Code, rec2.Body.String())
+		t.Fatalf("auto+screenshot status = %d, want 200: %s", rec2.Code, rec2.Body.String())
+	}
+	if capturedAutoShotEngine != "codex" {
+		t.Fatalf("auto with screenshot should try codex first, got %q", capturedAutoShotEngine)
 	}
 	for _, want := range []string{"Current Operator View Context:", "selected_preset=world-ui-polish", "Attached Viewport Screenshot:"} {
 		if !strings.Contains(capturedPrompt, want) {
@@ -553,7 +557,20 @@ func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) 
 		}
 	}
 
-	// Verify buildAssistantLLMArgs passes -i <path> for codex when screenshotPath is set, and omits for claude.
+	// Verify buildAssistantLLMArgs for agy, codex (-i <path>), and claude (-p <prompt> before --tools).
+	agyBin, agyArgs, err := buildAssistantLLMArgs("agy", "hello", "/tmp/shot.png")
+	if err != nil || agyBin != "agy" {
+		t.Fatalf("buildAssistantLLMArgs(agy) = %q, %v", agyBin, err)
+	}
+	wantAgyArgs := []string{"-p", "hello", "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}
+	if len(agyArgs) != len(wantAgyArgs) {
+		t.Fatalf("agy args = %v, want %v", agyArgs, wantAgyArgs)
+	}
+	for i := range wantAgyArgs {
+		if agyArgs[i] != wantAgyArgs[i] {
+			t.Fatalf("agy args[%d] = %q, want %q (all: %v)", i, agyArgs[i], wantAgyArgs[i], agyArgs)
+		}
+	}
 	bin, codexArgs, err := buildAssistantLLMArgs("codex", "hello", "/tmp/shot.png")
 	if err != nil || bin != "codex" {
 		t.Fatalf("buildAssistantLLMArgs(codex) = %q, %v", bin, err)
@@ -576,6 +593,24 @@ func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) 
 		if a == "-i" {
 			t.Fatalf("claude args should not include -i: %v", claudeArgs)
 		}
+	}
+	// Verify claude places prompt right after -p and NEVER after variadic --tools.
+	promptIdx, toolsIdx, pIdx := -1, -1, -1
+	for i, a := range claudeArgs {
+		switch a {
+		case "-p":
+			pIdx = i
+		case "hello":
+			promptIdx = i
+		case "--tools":
+			toolsIdx = i
+		}
+	}
+	if pIdx < 0 || promptIdx != pIdx+1 {
+		t.Fatalf("claude args must place prompt immediately after -p: %v", claudeArgs)
+	}
+	if toolsIdx < 0 || promptIdx > toolsIdx {
+		t.Fatalf("claude args must NOT place prompt after variadic --tools: %v", claudeArgs)
 	}
 
 	// 3. Validation refusals for bad view_context / screenshot_png_b64
@@ -629,5 +664,103 @@ func TestSurfaceAssistantWatchAndLearnActionCards(t *testing.T) {
 		if a.UITarget == nil || strings.TrimSpace(a.UITarget.Selector) == "" || strings.TrimSpace(a.UITarget.Route) == "" {
 			t.Fatalf("action %q (%s) missing ui_target route/selector: %+v", a.Label, a.Kind, a.UITarget)
 		}
+	}
+}
+
+func TestSurfaceAssistantConversationalInstantSummaryAndConciseFallback(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	h := d.Handler()
+
+	// 1. Conversational prompt in instant mode returns a short, calm summary without dumping full lists.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, `{"prompt":"Hey there, how does this work?","engine":"instant"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	for _, want := range []string{"**Daemon:**", "1 active episode", "1 paused schedule", "1 stale allowance", "1 recent UI error"} {
+		if !strings.Contains(resp.ReplyMarkdown, want) {
+			t.Fatalf("conversational instant reply missing %q:\n%s", want, resp.ReplyMarkdown)
+		}
+	}
+	for _, unwanted := range []string{"#### Schedules", "#### Open UI Notes", "#### Recent UI Errors", "#### Stale Standing Allowances", "Header spacing feels cramped"} {
+		if strings.Contains(resp.ReplyMarkdown, unwanted) {
+			t.Fatalf("conversational instant reply should not dump %q:\n%s", unwanted, resp.ReplyMarkdown)
+		}
+	}
+
+	// 2. Explicit status prompt still returns full detailed breakdown.
+	recFull := httptest.NewRecorder()
+	h.ServeHTTP(recFull, newSameOriginAssistantRequest(t, `{"prompt":"Give me a live status summary","engine":"instant"}`))
+	if recFull.Code != http.StatusOK {
+		t.Fatalf("full status = %d, want 200: %s", recFull.Code, recFull.Body.String())
+	}
+	var respFull surfaceAssistantReply
+	if err := json.Unmarshal(recFull.Body.Bytes(), &respFull); err != nil {
+		t.Fatalf("decode full reply: %v", err)
+	}
+	for _, want := range []string{"#### Schedules", "#### Stale Standing Allowances", "#### Open UI Notes", "#### Recent UI Errors"} {
+		if !strings.Contains(respFull.ReplyMarkdown, want) {
+			t.Fatalf("explicit status reply missing %q:\n%s", want, respFull.ReplyMarkdown)
+		}
+	}
+
+	// 3. Concise, actionable fallbackNote when agy/codex/claude fail.
+	d.assistantRunner = func(_ context.Context, engine, _ string) (string, error) {
+		if engine == "agy" {
+			return "", errors.New("agy binary not found on PATH")
+		}
+		if engine == "codex" {
+			return "", errors.New("exit status 1: ERROR: HTTP 401 token_expired: Your refresh token was revoked\nraw stack trace line 2")
+		}
+		return "", errors.New("context deadline exceeded")
+	}
+	recFB := httptest.NewRecorder()
+	h.ServeHTTP(recFB, newSameOriginAssistantRequest(t, `{"prompt":"Hello!","engine":"auto"}`))
+	if recFB.Code != http.StatusOK {
+		t.Fatalf("fallback status = %d, want 200: %s", recFB.Code, recFB.Body.String())
+	}
+	var respFB surfaceAssistantReply
+	if err := json.Unmarshal(recFB.Body.Bytes(), &respFB); err != nil {
+		t.Fatalf("decode fallback reply: %v", err)
+	}
+	if respFB.EngineUsed != "instant" {
+		t.Fatalf("engine_used = %q, want instant", respFB.EngineUsed)
+	}
+	if !strings.Contains(respFB.FallbackNote, "Agy CLI not found") {
+		t.Fatalf("fallback_note should normalize agy not found, got: %q", respFB.FallbackNote)
+	}
+	if !strings.Contains(respFB.FallbackNote, "Codex auth expired (run codex login)") {
+		t.Fatalf("fallback_note should normalize codex 401 to actionable message, got: %q", respFB.FallbackNote)
+	}
+	if !strings.Contains(respFB.FallbackNote, "Claude timed out") {
+		t.Fatalf("fallback_note should normalize claude timeout, got: %q", respFB.FallbackNote)
+	}
+	if strings.Contains(respFB.FallbackNote, "raw stack trace") {
+		t.Fatalf("fallback_note leaked raw stderr: %q", respFB.FallbackNote)
+	}
+
+	// 4. Direct engine="agy" selection succeeds via assistantRunner.
+	d.assistantRunner = func(_ context.Context, engine, _ string) (string, error) {
+		if engine != "agy" {
+			t.Fatalf("expected direct engine agy, got %q", engine)
+		}
+		return "OK from Agy.", nil
+	}
+	recAgy := httptest.NewRecorder()
+	h.ServeHTTP(recAgy, newSameOriginAssistantRequest(t, `{"prompt":"Reply with OK","engine":"agy"}`))
+	if recAgy.Code != http.StatusOK {
+		t.Fatalf("agy status = %d, want 200: %s", recAgy.Code, recAgy.Body.String())
+	}
+	var respAgy surfaceAssistantReply
+	if err := json.Unmarshal(recAgy.Body.Bytes(), &respAgy); err != nil {
+		t.Fatalf("decode agy reply: %v", err)
+	}
+	if respAgy.EngineUsed != "agy" || respAgy.ReplyMarkdown != "OK from Agy." {
+		t.Fatalf("unexpected agy response: engine=%q reply=%q", respAgy.EngineUsed, respAgy.ReplyMarkdown)
 	}
 }

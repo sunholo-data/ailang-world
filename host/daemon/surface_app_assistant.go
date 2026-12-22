@@ -240,9 +240,9 @@ func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistan
 		engine = "auto"
 	}
 	switch engine {
-	case "auto", "instant", "codex", "claude":
+	case "auto", "instant", "agy", "codex", "claude":
 	default:
-		return validatedAssistantRequest{}, errors.New(`engine must be one of "auto", "instant", "codex", or "claude"`)
+		return validatedAssistantRequest{}, errors.New(`engine must be one of "auto", "instant", "agy", "codex", or "claude"`)
 	}
 
 	if len(req.History) > maxAssistantHistoryTurns {
@@ -855,11 +855,66 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 
 	// Build concise, factual Markdown answer strictly from live snapshot.
 	var md strings.Builder
+	wantsFullStatus := promptMatchesAny(lower, "status", "health", "summary", "summarize", "overview", "warning", "attention")
+	wantsView := promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen")
+	wantsSchedules := wantsFullStatus || promptMatchesAny(lower, "schedule", "paused", "cron", "catch up", "catch-up", "trigger", "nightly")
+	wantsAllowances := wantsFullStatus || promptMatchesAny(lower, "allowance", "stale", "passkey", "grant", "renew")
+	wantsPresets := promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix")
+	wantsRepos := wantsFullStatus || promptMatchesAny(lower, "repo", "refused", "follow", "git")
+	wantsUINotes := wantsFullStatus || promptMatchesAny(lower, "ui note", "notes", "feedback")
+	wantsErrors := wantsFullStatus || promptMatchesAny(lower, "error", "fail", "telemetry", "bug", "broken", "issue")
+	wantsRuns := wantsFullStatus || promptMatchesAny(lower, "workbench", "docparse", "agentq", "run", "recent", "app")
+
+	isExplicitQuery := wantsFullStatus || wantsView || wantsSchedules || wantsAllowances || wantsPresets || wantsRepos || wantsUINotes || wantsErrors || wantsRuns
+
+	if !isExplicitQuery {
+		// Conversational prompt in instant/fallback mode: return a short, calm summary
+		// instead of dumping every full list.
+		md.WriteString("### AILANG World\n\n")
+		if len(snap.Daemon.ActiveEpisodes) > 0 {
+			md.WriteString(fmt.Sprintf("- **Daemon:** running · %d active episode(s) (`%s`, %d session(s)).\n",
+				len(snap.Daemon.ActiveEpisodes), strings.Join(snap.Daemon.ActiveEpisodes, "`, `"), snap.Daemon.ActiveSessions))
+		} else {
+			md.WriteString(fmt.Sprintf("- **Daemon:** running · 0 active episodes (%d exec profile(s) loaded).\n", snap.Daemon.ExecProfilesLoaded))
+		}
+		var flags []string
+		if summary.PausedSchedules > 0 {
+			flags = append(flags, fmt.Sprintf("%d paused schedule(s)", summary.PausedSchedules))
+		}
+		if summary.StaleAllowances > 0 {
+			flags = append(flags, fmt.Sprintf("%d stale allowance(s)", summary.StaleAllowances))
+		}
+		if summary.RefusedRepos > 0 {
+			flags = append(flags, fmt.Sprintf("%d repo issue(s)", summary.RefusedRepos))
+		}
+		if summary.RecentErrors > 0 {
+			flags = append(flags, fmt.Sprintf("%d recent UI error(s)", summary.RecentErrors))
+		}
+		if summary.OpenUINotes > 0 {
+			flags = append(flags, fmt.Sprintf("%d open UI note(s)", summary.OpenUINotes))
+		}
+		if len(flags) == 0 {
+			md.WriteString("- **Health:** All clear — no paused schedules, stale allowances, or recent UI errors.\n")
+		} else {
+			md.WriteString("- **Attention:** " + strings.Join(flags, ", ") + ".\n")
+		}
+		if viewCtx != nil {
+			if route := strings.TrimSpace(viewCtx.Pathname) + strings.TrimSpace(viewCtx.Hash); route != "" {
+				md.WriteString(fmt.Sprintf("- **Current view:** `%s`.\n", route))
+			}
+		}
+		md.WriteString("- Ask for **status**, **schedules**, **allowances**, **errors**, **UI notes**, or **recent runs** for full details.\n")
+		if len(actions) > 0 {
+			md.WriteString("\nUse the **Action Cards** below to act directly from the Surface.\n")
+		}
+		return md.String(), actions, summary
+	}
+
 	md.WriteString("### AILANG World Live Status\n\n")
 
 	if viewCtx != nil {
 		if vcSummary := formatAssistantViewContextSummary(viewCtx); vcSummary != "" {
-			if promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen") {
+			if wantsView {
 				md.WriteString("#### Current View\n")
 				route := strings.TrimSpace(viewCtx.Pathname) + strings.TrimSpace(viewCtx.Hash)
 				if route == "" {
@@ -924,7 +979,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	}
 
 	// Schedules
-	if len(snap.Schedules) > 0 {
+	if wantsSchedules && len(snap.Schedules) > 0 {
 		md.WriteString(fmt.Sprintf("\n#### Schedules (%d total, %d paused)\n", len(snap.Schedules), summary.PausedSchedules))
 		for _, s := range snap.Schedules {
 			state := "active"
@@ -951,17 +1006,19 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	}
 
 	// Stale allowances
-	if len(snap.Allowances.Stale) > 0 {
-		md.WriteString(fmt.Sprintf("\n#### Stale Standing Allowances (%d of %d active)\n", len(snap.Allowances.Stale), snap.Allowances.ActiveCount))
-		for _, al := range snap.Allowances.Stale {
-			md.WriteString(fmt.Sprintf("- **`%s`** (`%s`): %s — renew via Passkey on `/surface/repos`.\n", al.Preset, al.ID, al.StaleReason))
+	if wantsAllowances {
+		if len(snap.Allowances.Stale) > 0 {
+			md.WriteString(fmt.Sprintf("\n#### Stale Standing Allowances (%d of %d active)\n", len(snap.Allowances.Stale), snap.Allowances.ActiveCount))
+			for _, al := range snap.Allowances.Stale {
+				md.WriteString(fmt.Sprintf("- **`%s`** (`%s`): %s — renew via Passkey on `/surface/repos`.\n", al.Preset, al.ID, al.StaleReason))
+			}
+		} else {
+			md.WriteString(fmt.Sprintf("- **Standing allowances:** %d active, 0 stale.\n", snap.Allowances.ActiveCount))
 		}
-	} else {
-		md.WriteString(fmt.Sprintf("- **Standing allowances:** %d active, 0 stale.\n", snap.Allowances.ActiveCount))
 	}
 
 	// Installed presets
-	if len(snap.Presets) > 0 && (promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix") || len(snap.Presets) <= 6) {
+	if len(snap.Presets) > 0 && (wantsPresets || (wantsFullStatus && len(snap.Presets) <= 6)) {
 		md.WriteString(fmt.Sprintf("\n#### Installed Presets (%d)\n", len(snap.Presets)))
 		for _, p := range snap.Presets {
 			cov := "needs Passkey/allowance"
@@ -973,7 +1030,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	}
 
 	// Refused repos
-	if len(snap.Repos.Issues) > 0 {
+	if wantsRepos && len(snap.Repos.Issues) > 0 {
 		md.WriteString(fmt.Sprintf("\n#### Repo Follow Issues (%d of %d)\n", len(snap.Repos.Issues), snap.Repos.Total))
 		for _, r := range snap.Repos.Issues {
 			detail := r.State
@@ -988,7 +1045,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	}
 
 	// Open UI notes & recent errors
-	if snap.UIFeedback.OpenCount > 0 {
+	if wantsUINotes && snap.UIFeedback.OpenCount > 0 {
 		md.WriteString(fmt.Sprintf("\n#### Open UI Notes (%d)\n", snap.UIFeedback.OpenCount))
 		for _, n := range snap.UIFeedback.OpenNotes {
 			sel := ""
@@ -998,7 +1055,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 			md.WriteString(fmt.Sprintf("- `[%s]` %s%s\n", n.Sentiment, n.Comment, sel))
 		}
 	}
-	if snap.UITelemetry.RecentErrorCount > 0 {
+	if wantsErrors && snap.UITelemetry.RecentErrorCount > 0 {
 		md.WriteString(fmt.Sprintf("\n#### Recent UI Errors (%d)\n", snap.UITelemetry.RecentErrorCount))
 		for _, ev := range snap.UITelemetry.RecentErrors {
 			route := ""
@@ -1010,7 +1067,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	}
 
 	// Recent Docparse & AgentQ runs
-	if len(snap.RecentAppRuns) > 0 && (promptMatchesAny(lower, "docparse", "agentq", "run", "recent", "fail", "error", "app") || summary.PausedSchedules+summary.StaleAllowances == 0) {
+	if wantsRuns && len(snap.RecentAppRuns) > 0 {
 		md.WriteString(fmt.Sprintf("\n#### Recent Workbench Runs (%d)\n", len(snap.RecentAppRuns)))
 		for _, r := range snap.RecentAppRuns {
 			errPart := ""
@@ -1114,6 +1171,8 @@ func resolveAssistantBinary(name, pathEnv string, fallbackDirs []string) (string
 
 func buildAssistantLLMArgs(engine, fullPrompt, screenshotPath string) (binName string, args []string, err error) {
 	switch engine {
+	case "agy":
+		return "agy", []string{"-p", fullPrompt, "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}, nil
 	case "codex":
 		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"}
 		if strings.TrimSpace(screenshotPath) != "" {
@@ -1122,7 +1181,7 @@ func buildAssistantLLMArgs(engine, fullPrompt, screenshotPath string) (binName s
 		args = append(args, fullPrompt)
 		return "codex", args, nil
 	case "claude":
-		return "claude", []string{"-p", "--no-session-persistence", "--tools", "", fullPrompt}, nil
+		return "claude", []string{"-p", fullPrompt, "--no-session-persistence", "--tools", ""}, nil
 	default:
 		return "", nil, fmt.Errorf("unsupported assistant LLM engine %q", engine)
 	}
@@ -1162,6 +1221,44 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 	return reply, nil
 }
 
+func formatAssistantFallbackError(engine string, err error) string {
+	if err == nil {
+		return engine + ": empty response"
+	}
+	raw := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(raw)
+	label := engine
+	switch engine {
+	case "agy":
+		label = "Agy"
+	case "codex":
+		label = "Codex"
+	case "claude":
+		label = "Claude"
+	}
+	switch {
+	case strings.Contains(lower, "401") ||
+		strings.Contains(lower, "token_expired") ||
+		strings.Contains(lower, "refresh token was revoked") ||
+		strings.Contains(lower, "refresh_token_reused") ||
+		strings.Contains(lower, "not logged in") ||
+		strings.Contains(lower, "unauthorized") ||
+		strings.Contains(lower, "authentication failed"):
+		return fmt.Sprintf("%s auth expired (run %s login)", label, engine)
+	case strings.Contains(lower, "binary not found"):
+		return fmt.Sprintf("%s CLI not found", label)
+	case strings.Contains(lower, "deadline exceeded") || strings.Contains(lower, "timed out"):
+		return fmt.Sprintf("%s timed out", label)
+	case strings.Contains(lower, "was read as a value of --tools"):
+		return fmt.Sprintf("%s CLI rejected arguments", label)
+	}
+	// Strip noisy multiline stderr down to a concise first line.
+	if nl := strings.IndexAny(raw, "\r\n"); nl >= 0 {
+		raw = strings.TrimSpace(raw[:nl])
+	}
+	return fmt.Sprintf("%s: %s", engine, assistantTruncateRunes(raw, 100))
+}
+
 func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
 	if req.Engine == "instant" {
 		return deterministicMD, "instant", ""
@@ -1170,7 +1267,11 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 
 	engines := []string{req.Engine}
 	if req.Engine == "auto" {
-		engines = []string{"codex", "claude"}
+		if screenshotPath != "" {
+			engines = []string{"codex", "agy", "claude"}
+		} else {
+			engines = []string{"agy", "codex", "claude"}
+		}
 	}
 
 	var errs []string
@@ -1181,14 +1282,10 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 		if err == nil && strings.TrimSpace(out) != "" {
 			return strings.TrimSpace(out), eng, ""
 		}
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %s", eng, assistantTruncateRunes(err.Error(), 140)))
-		} else {
-			errs = append(errs, eng+": empty response")
-		}
+		errs = append(errs, formatAssistantFallbackError(eng, err))
 	}
 
-	return deterministicMD, "instant", "Fell back to instant live-state synthesis (" + strings.Join(errs, "; ") + ")"
+	return deterministicMD, "instant", "Using instant mode (" + strings.Join(errs, "; ") + ")"
 }
 
 func writeAssistantInputFile(inputsDir, name, mimeType string, data []byte) (AppRunArtifact, string, error) {
