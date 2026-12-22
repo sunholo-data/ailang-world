@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -126,6 +127,7 @@ func NewExecToolState(cfg ExecToolStateConfig) (*ExecToolState, error) {
 	if cfg.Node == "" {
 		cfg.Node = cfg.Sandbox.Node
 	}
+	cfg.Profiles = maps.Clone(cfg.Profiles)
 	s := &ExecToolState{tools: map[string]execAcceptedTool{}, probedNode: map[string]execToolIdentity{},
 		sandbox: cfg.Sandbox, profiles: cfg.Profiles, cfg: cfg,
 		forbidden: []namedRoot{{"an exec cache", filepath.Join(cfg.ProbeConfig.Paths.StateDir, "exec-cache")},
@@ -171,12 +173,26 @@ func (s *ExecToolState) RegisterProfile(p *ExecProfile) error {
 	if s == nil || p == nil {
 		return nil
 	}
+	finish, err := s.PrepareProfile(p)
+	if err != nil {
+		return err
+	}
+	finish(true)
+	return nil
+}
+
+// PrepareProfile resolves tools before reserving publication. The caller must
+// call finish exactly once, with false to discard or true to publish.
+func (s *ExecToolState) PrepareProfile(p *ExecProfile) (finish func(bool), err error) {
+	if s == nil || p == nil {
+		return nil, errors.New("exec tool state or profile missing")
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	entries := make(map[string]execAcceptedTool, len(p.Commands)+1)
 	for name, c := range p.Commands {
 		id, err := toolIdentity(c.Argv0, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		entries[execCommandKey(p.Project, name)] = execAcceptedTool{
 			configured: c.Argv0, name: c.Argv[0], project: p.Project, command: name,
@@ -187,7 +203,7 @@ func (s *ExecToolState) RegisterProfile(p *ExecProfile) error {
 		c := p.Probe
 		id, err := toolIdentity(c.Argv0, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		entries[execCommandKey(p.Project, "@probe")] = execAcceptedTool{
 			configured: c.Argv0, name: c.Argv[0], project: p.Project, command: "@probe",
@@ -195,26 +211,31 @@ func (s *ExecToolState) RegisterProfile(p *ExecProfile) error {
 		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
-		return errors.New("exec tool state closed")
+		s.mu.Unlock()
+		return nil, errors.New("exec tool state closed")
 	}
-	if s.cfg.Profiles == nil {
-		s.cfg.Profiles = map[string]*ExecProfile{}
-	}
-	s.cfg.Profiles[p.Project] = p
-	if s.profiles == nil {
-		s.profiles = map[string]*ExecProfile{}
-	}
-	s.profiles[p.Project] = p
-	for k, v := range entries {
-		s.tools[k] = v
-	}
-	if nodeTool, ok := s.tools["node"]; ok {
-		s.probedNode[p.Project] = nodeTool.identity
-	}
-	s.sandbox, s.profiles = s.snapshots(s.tools)
-	return nil
+	return func(commit bool) {
+		defer s.mu.Unlock()
+		if !commit {
+			return
+		}
+		if s.cfg.Profiles == nil {
+			s.cfg.Profiles = map[string]*ExecProfile{}
+		}
+		s.cfg.Profiles[p.Project] = p
+		if s.profiles == nil {
+			s.profiles = map[string]*ExecProfile{}
+		}
+		s.profiles[p.Project] = p
+		for k, v := range entries {
+			s.tools[k] = v
+		}
+		if nodeTool, ok := s.tools["node"]; ok {
+			s.probedNode[p.Project] = nodeTool.identity
+		}
+		s.sandbox, s.profiles = s.snapshots(s.tools)
+	}, nil
 }
 
 func (s *ExecToolState) snapshots(tools map[string]execAcceptedTool) (*ExecSandbox, map[string]*ExecProfile) {
@@ -630,7 +651,13 @@ func (s *ExecToolState) resolveOnce(ctx context.Context, project, repo string) (
 	if nodeChanged {
 		moved, movedKey = tools["node"].name, "node"
 	}
+	s.mu.RLock()
+	if s.sandbox != oldSB {
+		s.mu.RUnlock()
+		return interrupted("exec tool")
+	}
 	sb, profiles := s.snapshots(tools)
+	s.mu.RUnlock()
 	if nodeChanged {
 		libs, err := libnodeDigests(sb.Node)
 		if err != nil {
@@ -759,7 +786,7 @@ func (s *ExecToolState) resolveOnce(ctx context.Context, project, repo string) (
 		return interrupted(moved)
 	}
 	s.mu.Lock()
-	if s.closed || ctx.Err() != nil {
+	if s.closed || ctx.Err() != nil || s.sandbox != oldSB {
 		s.mu.Unlock()
 		return interrupted(moved)
 	}

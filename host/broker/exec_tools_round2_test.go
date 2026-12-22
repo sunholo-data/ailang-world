@@ -429,6 +429,15 @@ func TestExecToolRegisterProfileResolves(t *testing.T) {
 	delete(m.state.profiles, "proj")
 	delete(m.state.cfg.Profiles, "proj")
 	m.state.mu.Unlock()
+	finish, err := m.state.PrepareProfile(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	premature := m.state.profiles["proj"] != nil
+	finish(false)
+	if premature {
+		t.Fatal("profile published before finish")
+	}
 	if err := m.state.RegisterProfile(orig); err != nil {
 		t.Fatalf("RegisterProfile: %v", err)
 	}
