@@ -6,6 +6,7 @@
   'use strict';
 
   const ASSISTANT_RUN_URL = '/surface/apps/assistant/run';
+  const ASSISTANT_CLI_URL = '/surface/apps/assistant/cli';
   const ASSISTANT_RUNS_URL = '/surface/app-runs.json?app=assistant&limit=5';
   const SCHEDULES_URL = '/surface/schedules';
   const SCHEDULES_JSON_URL = '/surface/schedules.json';
@@ -51,7 +52,70 @@
     { id: 'stale-paused', label: 'Stale allowances & paused schedules', prompt: 'Are there any stale standing allowances or paused schedules I should fix?' },
     { id: 'ui-notes', label: 'Open UI notes & errors', prompt: 'Show open UI feedback notes and recent UI errors.' },
     { id: 'app-runs', label: 'Recent Docparse & AgentQ runs', prompt: 'Summarize recent Docparse and AgentQ workbench runs and any failures.' },
+    { id: 'build-app', label: '+ Build a new app', primary: true, prompt: 'Build a new World App — guide me through creating a new workbench using world/app-run/v1 and #apps, and prepare a confined episode to build it.' },
   ];
+
+  const A2UI_TONES = new Set(['ok', 'warn', 'error', 'neutral']);
+  const A2UI_CHECK_STATUSES = new Set(['done', 'pending', 'blocked', 'warn']);
+
+  function normalizeA2UICards(rawCards) {
+    if (!Array.isArray(rawCards)) return [];
+    const out = [];
+    for (const raw of rawCards) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (out.length >= 4) break;
+      const title = String(raw.title || '').trim();
+      const subtitle = String(raw.subtitle || '').trim();
+      const badge = String(raw.badge || '').trim();
+      const kpis = [];
+      if (Array.isArray(raw.kpis)) {
+        for (const k of raw.kpis) {
+          if (!k || typeof k !== 'object' || kpis.length >= 8) continue;
+          const label = String(k.label || '').trim();
+          const value = String(k.value !== undefined && k.value !== null ? k.value : '').trim();
+          if (!label && !value) continue;
+          const toneRaw = String(k.tone || 'neutral').trim().toLowerCase();
+          kpis.push({ label, value, tone: A2UI_TONES.has(toneRaw) ? toneRaw : 'neutral' });
+        }
+      }
+      const checklist = [];
+      if (Array.isArray(raw.checklist)) {
+        for (const item of raw.checklist) {
+          if (!item || typeof item !== 'object' || checklist.length >= 12) continue;
+          const label = String(item.label || '').trim();
+          if (!label) continue;
+          const statusRaw = String(item.status || 'pending').trim().toLowerCase();
+          checklist.push({
+            label,
+            status: A2UI_CHECK_STATUSES.has(statusRaw) ? statusRaw : 'pending',
+            detail: String(item.detail || '').trim(),
+          });
+        }
+      }
+      let table = null;
+      if (raw.table && typeof raw.table === 'object' && Array.isArray(raw.table.columns) && raw.table.columns.length > 0) {
+        const columns = raw.table.columns.slice(0, 8).map(c => String(c || '').trim());
+        const rows = [];
+        if (Array.isArray(raw.table.rows)) {
+          for (const r of raw.table.rows) {
+            if (!Array.isArray(r) || rows.length >= 25) continue;
+            rows.push(columns.map((_, idx) => String(idx < r.length && r[idx] !== undefined && r[idx] !== null ? r[idx] : '').trim()));
+          }
+        }
+        table = { columns, rows };
+      }
+      if (!title && kpis.length === 0 && checklist.length === 0 && !table) continue;
+      out.push({
+        title: title || 'World Overview',
+        subtitle,
+        badge,
+        kpis,
+        checklist,
+        table,
+      });
+    }
+    return out;
+  }
 
   function buildAssistantPayload(prompt, engine, history, attachment) {
     const cleanPrompt = String(prompt || '').trim();
@@ -201,6 +265,21 @@
       const line = lines[i].trim();
       if (!line) {
         flushList();
+        continue;
+      }
+
+      // Fenced code block (```lang ... ```)
+      if (line.startsWith('```')) {
+        flushList();
+        const lang = line.slice(3).trim();
+        const codeLines = [];
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() !== '```') {
+          codeLines.push(lines[j]);
+          j++;
+        }
+        blocks.push({ type: 'codeblock', lang, text: codeLines.join('\n') });
+        i = j < lines.length ? j : lines.length - 1;
         continue;
       }
 
@@ -739,6 +818,8 @@
       if (item.engine) turn.engine = String(item.engine);
       if (item.fallbackNote) turn.fallbackNote = String(item.fallbackNote);
       if (Array.isArray(item.actions) && item.actions.length > 0) turn.actions = item.actions;
+      const storedCards = normalizeA2UICards(item.a2uiCards || item.a2ui_cards);
+      if (storedCards.length > 0) turn.a2uiCards = storedCards;
       if (item.runId) turn.runId = String(item.runId);
       if (item.at) turn.at = String(item.at);
       if (item.hasViewContext) turn.hasViewContext = true;
@@ -773,6 +854,7 @@
           content: String(t.content !== undefined ? t.content : (t.text || '')),
           engine: t.engine || '',
           actions: Array.isArray(t.actions) ? t.actions : [],
+          a2uiCards: normalizeA2UICards(t.a2uiCards),
           fallbackNote: t.fallbackNote || '',
           runId: t.runId || '',
           at: t.at || '',
@@ -886,6 +968,10 @@
           table.append(tbody);
           wrap.append(table);
           container.append(wrap);
+        } else if (blk.type === 'codeblock') {
+          const pre = el('pre', 'asw-md-pre');
+          pre.append(el('code', 'asw-md-code', blk.text));
+          container.append(pre);
         } else if (blk.type === 'list') {
           const ul = el('ul', 'asw-md-list');
           for (const itemText of blk.items) {
@@ -900,6 +986,91 @@
           container.append(p);
         }
       }
+    };
+
+    const renderA2UICardsDOM = (container, rawCards) => {
+      const cards = normalizeA2UICards(rawCards);
+      if (cards.length === 0) return false;
+      const stack = el('div', 'asw-a2ui-stack');
+      const statusGlyph = (st) => {
+        if (st === 'done') return '✓';
+        if (st === 'blocked') return '✕';
+        if (st === 'warn') return '!';
+        return '○';
+      };
+      for (const card of cards) {
+        const cardEl = el('section', 'asw-a2ui-card');
+        cardEl.setAttribute('aria-label', card.title);
+
+        const head = el('div', 'asw-a2ui-head');
+        const titleGroup = el('div', 'asw-a2ui-title-group');
+        titleGroup.append(el('h4', 'asw-a2ui-title', card.title));
+        if (card.subtitle) {
+          titleGroup.append(el('p', 'asw-a2ui-subtitle', card.subtitle));
+        }
+        head.append(titleGroup);
+        if (card.badge) {
+          head.append(el('span', 'asw-a2ui-badge', card.badge));
+        }
+        cardEl.append(head);
+
+        if (card.kpis.length > 0) {
+          const kpiGrid = el('div', 'asw-a2ui-kpis');
+          for (const k of card.kpis) {
+            const tile = el('div', 'asw-a2ui-kpi is-' + k.tone);
+            tile.append(
+              el('div', 'asw-a2ui-kpi-value', k.value || '—'),
+              el('div', 'asw-a2ui-kpi-label', k.label)
+            );
+            kpiGrid.append(tile);
+          }
+          cardEl.append(kpiGrid);
+        }
+
+        if (card.checklist.length > 0) {
+          const ul = el('ul', 'asw-a2ui-checklist');
+          for (const item of card.checklist) {
+            const li = el('li', 'asw-a2ui-check-item is-' + item.status);
+            li.append(el('span', 'asw-a2ui-check-glyph is-' + item.status, statusGlyph(item.status)));
+            const body = el('div', 'asw-a2ui-check-body');
+            body.append(el('span', 'asw-a2ui-check-label', item.label));
+            if (item.detail) {
+              body.append(el('span', 'asw-a2ui-check-detail', item.detail));
+            }
+            li.append(body);
+            ul.append(li);
+          }
+          cardEl.append(ul);
+        }
+
+        if (card.table && card.table.columns.length > 0) {
+          const wrap = el('div', 'asw-table-wrap asw-a2ui-table-wrap');
+          const table = el('table', 'asw-table asw-a2ui-table');
+          const thead = el('thead');
+          const htr = el('tr');
+          for (const col of card.table.columns) {
+            htr.append(el('th', '', col));
+          }
+          thead.append(htr);
+          table.append(thead);
+
+          const tbody = el('tbody');
+          for (const row of card.table.rows) {
+            const tr = el('tr');
+            for (let c = 0; c < card.table.columns.length; c++) {
+              tr.append(el('td', '', c < row.length ? row[c] : ''));
+            }
+            tbody.append(tr);
+          }
+          table.append(tbody);
+          wrap.append(table);
+          cardEl.append(wrap);
+        }
+
+        stack.append(cardEl);
+      }
+      container.append(stack);
+      return true;
     };
 
     const views = [];
@@ -1308,6 +1479,56 @@
       }
     };
 
+    const executeCLIInspectAction = async (action, cardBtn, statusEl, extraHost) => {
+      cardBtn.disabled = true;
+      statusEl.textContent = 'Running…';
+      statusEl.className = 'asw-action-status';
+      extraHost.textContent = '';
+      extraHost.className = 'asw-action-extra is-full';
+      try {
+        const payload = { command: String(action.command || '').trim() };
+        if (action.arg) payload.arg = String(action.arg).trim();
+        const res = await win.fetch(ASSISTANT_CLI_URL, {
+          method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = (data && data.error && data.error.message) || data.reason || ('HTTP ' + res.status);
+          statusEl.textContent = 'Failed: ' + msg;
+          statusEl.className = 'asw-action-status is-err';
+          cardBtn.disabled = false;
+          return;
+        }
+        const result = (data && data.result) || {};
+        const ok = Boolean(result.ok);
+        const dur = typeof result.duration_ms === 'number' ? ' · ' + result.duration_ms + 'ms' : '';
+        statusEl.textContent = ok ? ('Done' + dur + ' ✓') : ('Exit error' + dur);
+        statusEl.className = ok ? 'asw-action-status is-ok' : 'asw-action-status is-err';
+
+        const details = el('details', 'asw-cli-output');
+        details.open = true;
+        details.setAttribute('open', '');
+        const summary = el('summary', 'asw-cli-summary');
+        summary.append(
+          el('span', 'asw-cli-cmd', result.display || ('ailang-worldd ' + payload.command)),
+          el('span', 'asw-cli-pill ' + (ok ? 'is-ok' : 'is-err'), ok ? 'ok' : 'error')
+        );
+        const outText = String(result.output || result.error || '(no output)');
+        const pre = el('pre', 'asw-cli-pre', outText);
+        details.append(summary, pre);
+        extraHost.append(details);
+        cardBtn.disabled = false;
+      } catch (err) {
+        statusEl.textContent = 'Failed: ' + (err && err.message ? err.message : 'network error');
+        statusEl.className = 'asw-action-status is-err';
+        cardBtn.disabled = false;
+      }
+    };
+
     const renderActionCard = (action) => {
       const card = el('div', 'asw-action-card');
       const info = el('div', 'asw-action-info');
@@ -1332,6 +1553,11 @@
         btn.type = 'button';
         btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost));
         controls.append(btn, statusEl, extraHost);
+      } else if (action.kind === 'cli_inspect') {
+        const btn = el('button', 'asw-action-btn', 'Run check');
+        btn.type = 'button';
+        btn.addEventListener('click', () => executeCLIInspectAction(action, btn, statusEl, extraHost));
+        controls.append(btn, statusEl);
       } else if (action.kind === 'open_url') {
         const href = safeActionHref(action.url);
         if (href) {
@@ -1369,6 +1595,9 @@
       }
 
       card.append(info, controls);
+      if (action.kind === 'cli_inspect') {
+        card.append(extraHost);
+      }
       return card;
     };
 
@@ -1408,6 +1637,10 @@
             renderMarkdownDOM(bodyEl, turn.content);
           }
           msg.append(bodyEl);
+
+          if (turn.role === 'assistant' && Array.isArray(turn.a2uiCards) && turn.a2uiCards.length > 0) {
+            renderA2UICardsDOM(msg, turn.a2uiCards);
+          }
 
           if (turn.fallbackNote) {
             msg.append(el('div', 'asw-fallback-note', turn.fallbackNote));
@@ -1617,6 +1850,7 @@
           engine: data.engine_used || 'instant',
           fallbackNote: data.fallback_note || '',
           actions: Array.isArray(data.actions) ? data.actions : [],
+          a2uiCards: normalizeA2UICards(data.a2ui_cards),
           runId: (data.run && data.run.id) || '',
           at: (data.run && data.run.created_at) || new Date().toISOString(),
         });
@@ -1740,7 +1974,7 @@
       chipsRow.setAttribute('role', 'group');
       chipsRow.setAttribute('aria-label', 'Quick prompts');
       for (const chip of QUICK_PROMPTS) {
-        const btn = el('button', 'asw-chip', chip.label);
+        const btn = el('button', chip.primary ? 'asw-chip is-primary' : 'asw-chip', chip.label);
         btn.type = 'button';
         btn.id = (isDrawer ? 'asw-drawer-chip-' : 'asw-chip-') + chip.id;
         btn.addEventListener('click', () => {
@@ -2166,6 +2400,7 @@
       clearChat,
       sendPrompt,
       renderMarkdownDOM,
+      renderA2UICardsDOM,
     };
   }
 
@@ -2180,6 +2415,7 @@
     safeHashTarget,
     parseInlineMarkdown,
     parseMarkdownBlocks,
+    normalizeA2UICards,
     summarizeHealthFromEndpoints,
     captureViewContext,
     captureViewportScreenshot,

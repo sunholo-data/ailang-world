@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -28,17 +29,29 @@ import (
 const (
 	// SurfaceAssistantReplySchema is the response schema for POST /surface/apps/assistant/run.
 	SurfaceAssistantReplySchema = "world/surface-assistant-reply/v1"
+	// SurfaceAssistantCLISchema is the response schema for POST /surface/apps/assistant/cli.
+	SurfaceAssistantCLISchema = "world/surface-assistant-cli/v1"
 
 	maxAssistantRequestBytes       = 3 * 1024 * 1024 // 3 MiB (prompt + view_context + optional 2 MiB base64 PNG)
+	maxAssistantCLIRequestBytes    = 8 * 1024        // 8 KiB
 	maxAssistantViewContextBytes   = 16 * 1024       // 16 KiB
 	maxAssistantScreenshotB64Bytes = 2 * 1024 * 1024 // 2 MiB base64 PNG
 	maxAssistantPromptRunes        = 4000
 	maxAssistantHistoryTurns       = 10
 	maxAssistantTurnRunes          = 4000
+	maxAssistantCLICommandsPerRun  = 3
+	maxAssistantCLIOutputBytes     = 16 * 1024 // 16 KiB bounded output
+	assistantCLITimeout            = 10 * time.Second
 	assistantLLMTimeout            = 60 * time.Second
 )
 
-var assistantPNGMagic = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+var (
+	assistantPNGMagic       = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+	assistantEpisodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	assistantWhyRefPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._/-]{0,127}$`)
+	assistantEpReportRe     = regexp.MustCompile(`(?i)\bepisode\s+report\s+([a-z0-9][a-z0-9-]{0,63})\b`)
+	assistantExplicitWhyRe  = regexp.MustCompile(`(?i)(?:ailang-worldd\s+|run\s+|^)why\s+([A-Za-z0-9][A-Za-z0-9:._/-]{1,127})(?:\s|$|[?.!,])`)
+)
 
 type assistantViewport struct {
 	W int `json:"w,omitempty"`
@@ -63,12 +76,61 @@ type assistantHistoryTurn struct {
 	Content string `json:"content"`
 }
 
+// AssistantCLICommand names one allowlisted read-only ailang-worldd inspection command.
+type AssistantCLICommand struct {
+	Command string `json:"command"`
+	Arg     string `json:"arg,omitempty"`
+}
+
+// AssistantCLIResult holds the bounded output of one allowlisted read-only CLI command.
+type AssistantCLIResult struct {
+	Command    string `json:"command"`
+	Arg        string `json:"arg,omitempty"`
+	Display    string `json:"display"`
+	OK         bool   `json:"ok"`
+	Output     string `json:"output"`
+	Truncated  bool   `json:"truncated,omitempty"`
+	Error      string `json:"error,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// AssistantA2UIKPI is one compact metric tile in an inline A2UI card.
+type AssistantA2UIKPI struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	Tone  string `json:"tone,omitempty"` // "ok" | "warn" | "error" | "neutral"
+}
+
+// AssistantA2UICheckItem is one checklist row in an inline A2UI card.
+type AssistantA2UICheckItem struct {
+	Label  string `json:"label"`
+	Status string `json:"status"` // "done" | "pending" | "blocked" | "warn"
+	Detail string `json:"detail,omitempty"`
+}
+
+// AssistantA2UITable is a compact structured table in an inline A2UI card.
+type AssistantA2UITable struct {
+	Columns []string   `json:"columns"`
+	Rows    [][]string `json:"rows"`
+}
+
+// AssistantA2UICard is a calm, DOM-only inline A2UI card (world/a2ui-view/v1).
+type AssistantA2UICard struct {
+	Title     string                   `json:"title"`
+	Subtitle  string                   `json:"subtitle,omitempty"`
+	Badge     string                   `json:"badge,omitempty"`
+	KPIs      []AssistantA2UIKPI       `json:"kpis,omitempty"`
+	Checklist []AssistantA2UICheckItem `json:"checklist,omitempty"`
+	Table     *AssistantA2UITable      `json:"table,omitempty"`
+}
+
 type surfaceAssistantRunRequest struct {
 	Prompt           string                 `json:"prompt"`
 	Engine           string                 `json:"engine,omitempty"`
 	History          []assistantHistoryTurn `json:"history,omitempty"`
 	ViewContext      json.RawMessage        `json:"view_context,omitempty"`
 	ScreenshotPNGB64 string                 `json:"screenshot_png_b64,omitempty"`
+	CLICommands      []AssistantCLICommand  `json:"cli_commands,omitempty"`
 }
 
 type validatedAssistantRequest struct {
@@ -78,6 +140,7 @@ type validatedAssistantRequest struct {
 	ViewContextRaw []byte
 	ViewContext    *assistantViewContext
 	ScreenshotPNG  []byte
+	CLICommands    []AssistantCLICommand
 }
 
 // AssistantUITarget describes a UI location to navigate to and spotlight for "Watch & Learn".
@@ -90,7 +153,7 @@ type AssistantUITarget struct {
 
 // AssistantAction describes one clickable, verified action card returned by the Assistant.
 type AssistantAction struct {
-	Kind        string             `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash"
+	Kind        string             `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash" | "cli_inspect"
 	Label       string             `json:"label"`
 	Description string             `json:"description,omitempty"`
 	HowTo       string             `json:"how_to,omitempty"`
@@ -100,6 +163,8 @@ type AssistantAction struct {
 	Task        string             `json:"task,omitempty"`
 	URL         string             `json:"url,omitempty"`
 	Hash        string             `json:"hash,omitempty"`
+	Command     string             `json:"command,omitempty"`
+	Arg         string             `json:"arg,omitempty"`
 }
 
 // AssistantHealthSummary carries compact counts for the Surface Assistant health strip.
@@ -220,7 +285,14 @@ type surfaceAssistantReply struct {
 	EngineUsed    string                 `json:"engine_used"`
 	FallbackNote  string                 `json:"fallback_note,omitempty"`
 	Actions       []AssistantAction      `json:"actions"`
+	A2UICards     []AssistantA2UICard    `json:"a2ui_cards,omitempty"`
+	CLIResults    []AssistantCLIResult   `json:"cli_results,omitempty"`
 	Summary       AssistantHealthSummary `json:"summary"`
+}
+
+type surfaceAssistantCLIReply struct {
+	Schema string             `json:"schema"`
+	Result AssistantCLIResult `json:"result"`
 }
 
 func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistantRequest, error) {
@@ -316,6 +388,19 @@ func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistan
 		screenshotPNG = decoded
 	}
 
+	var cliCommands []AssistantCLICommand
+	if len(req.CLICommands) > maxAssistantCLICommandsPerRun {
+		return validatedAssistantRequest{}, fmt.Errorf("cli_commands exceeds %d items", maxAssistantCLICommandsPerRun)
+	}
+	for i, c := range req.CLICommands {
+		cmdName := strings.ToLower(strings.TrimSpace(c.Command))
+		arg := strings.TrimSpace(c.Arg)
+		if _, _, err := buildAssistantCLIArgs(cmdName, arg); err != nil {
+			return validatedAssistantRequest{}, fmt.Errorf("cli_commands[%d]: %w", i, err)
+		}
+		cliCommands = append(cliCommands, AssistantCLICommand{Command: cmdName, Arg: arg})
+	}
+
 	return validatedAssistantRequest{
 		Prompt:         prompt,
 		Engine:         engine,
@@ -323,7 +408,395 @@ func validateAssistantRequest(req surfaceAssistantRunRequest) (validatedAssistan
 		ViewContextRaw: viewCtxRaw,
 		ViewContext:    viewCtx,
 		ScreenshotPNG:  screenshotPNG,
+		CLICommands:    cliCommands,
 	}, nil
+}
+
+// buildAssistantCLIArgs maps a strictly allowlisted read-only inspection command
+// into exact argv tokens for ailang-worldd (zero shell interpolation).
+func buildAssistantCLIArgs(command, arg string) (args []string, display string, err error) {
+	cmd := strings.ToLower(strings.TrimSpace(command))
+	cleanArg := strings.TrimSpace(arg)
+	switch cmd {
+	case "service_status":
+		if cleanArg != "" {
+			return nil, "", errors.New("service_status does not accept an argument")
+		}
+		return []string{"service", "status"}, "ailang-worldd service status", nil
+	case "allowance_list":
+		if cleanArg != "" {
+			return nil, "", errors.New("allowance_list does not accept an argument")
+		}
+		return []string{"allowance", "list"}, "ailang-worldd allowance list", nil
+	case "schedule_list":
+		if cleanArg != "" {
+			return nil, "", errors.New("schedule_list does not accept an argument")
+		}
+		return []string{"schedule", "list"}, "ailang-worldd schedule list", nil
+	case "app_list":
+		if cleanArg != "" {
+			return nil, "", errors.New("app_list does not accept an argument")
+		}
+		return []string{"app", "list"}, "ailang-worldd app list", nil
+	case "doctor":
+		if cleanArg != "" {
+			return nil, "", errors.New("doctor does not accept an argument")
+		}
+		return []string{"doctor"}, "ailang-worldd doctor", nil
+	case "episode_report":
+		if !assistantEpisodePattern.MatchString(cleanArg) {
+			return nil, "", errors.New("episode_report requires a valid episode_id matching ^[a-z0-9][a-z0-9-]{0,63}$")
+		}
+		return []string{"episode", "report", cleanArg}, "ailang-worldd episode report " + cleanArg, nil
+	case "why":
+		if cleanArg == "" || strings.HasPrefix(cleanArg, "-") || strings.Contains(cleanArg, "..") || !assistantWhyRefPattern.MatchString(cleanArg) {
+			return nil, "", errors.New("why requires a safe ref (alphanumeric, :, -, ., _, /; must not start with -)")
+		}
+		return []string{"why", cleanArg}, "ailang-worldd why " + cleanArg, nil
+	default:
+		return nil, "", fmt.Errorf("unsupported read-only CLI command %q", command)
+	}
+}
+
+func isLikelyWhyRef(ref string) bool {
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.Contains(ref, "..") || !assistantWhyRefPattern.MatchString(ref) {
+		return false
+	}
+	// Require a structured ref marker (digit, colon, dash, slash, underscore, or dot) so
+	// ordinary English questions like "why is..." never trigger the CLI why command.
+	return strings.ContainsAny(ref, "0123456789:-/_.")
+}
+
+func detectAssistantCLIIntents(prompt string) []AssistantCLICommand {
+	trimmed := strings.TrimSpace(prompt)
+	lower := strings.ToLower(trimmed)
+	var out []AssistantCLICommand
+	seen := map[string]struct{}{}
+	add := func(cmd, arg string) {
+		if len(out) >= maxAssistantCLICommandsPerRun {
+			return
+		}
+		key := cmd + "|" + arg
+		if _, ok := seen[key]; ok {
+			return
+		}
+		if _, _, err := buildAssistantCLIArgs(cmd, arg); err != nil {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, AssistantCLICommand{Command: cmd, Arg: arg})
+	}
+
+	if promptMatchesAny(lower, "run doctor", "world doctor", "ailang-worldd doctor") || lower == "doctor" {
+		add("doctor", "")
+	}
+	if promptMatchesAny(lower, "service status", "ailang-worldd service status") {
+		add("service_status", "")
+	}
+	if promptMatchesAny(lower, "allowance list", "list allowances", "ailang-worldd allowance list") {
+		add("allowance_list", "")
+	}
+	if promptMatchesAny(lower, "schedule list", "list schedules", "ailang-worldd schedule list") {
+		add("schedule_list", "")
+	}
+	if promptMatchesAny(lower, "app list", "list apps", "ailang-worldd app list") {
+		add("app_list", "")
+	}
+	if m := assistantEpReportRe.FindStringSubmatch(trimmed); len(m) == 2 {
+		add("episode_report", strings.ToLower(m[1]))
+	}
+	if m := assistantExplicitWhyRe.FindStringSubmatch(trimmed); len(m) == 2 {
+		ref := strings.TrimRight(m[1], ".,;:?!")
+		if isLikelyWhyRef(ref) {
+			add("why", ref)
+		}
+	}
+	return out
+}
+
+func mergeAssistantCLICommands(explicit, detected []AssistantCLICommand) []AssistantCLICommand {
+	if len(explicit) == 0 && len(detected) == 0 {
+		return nil
+	}
+	out := make([]AssistantCLICommand, 0, maxAssistantCLICommandsPerRun)
+	seen := map[string]struct{}{}
+	for _, list := range [][]AssistantCLICommand{explicit, detected} {
+		for _, c := range list {
+			if len(out) >= maxAssistantCLICommandsPerRun {
+				return out
+			}
+			key := c.Command + "|" + c.Arg
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func boundAssistantCLIOutput(raw string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(raw) <= maxBytes {
+		return raw, false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(raw[cut]) {
+		cut--
+	}
+	return strings.TrimRight(raw[:cut], "\r\n") + "\n... [truncated]", true
+}
+
+func assistantCLIArtifactName(cmd string, idx int) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(cmd) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	clean := b.String()
+	if clean == "" {
+		clean = fmt.Sprintf("cmd_%d", idx)
+	}
+	return "cli_" + clean + ".txt"
+}
+
+func (d *Daemon) runAssistantCLI(ctx context.Context, command, arg string) AssistantCLIResult {
+	started := time.Now()
+	cmdName := strings.ToLower(strings.TrimSpace(command))
+	cleanArg := strings.TrimSpace(arg)
+	args, display, err := buildAssistantCLIArgs(cmdName, cleanArg)
+	if err != nil {
+		return AssistantCLIResult{
+			Command:    cmdName,
+			Arg:        cleanArg,
+			Display:    display,
+			OK:         false,
+			Error:      err.Error(),
+			DurationMS: time.Since(started).Milliseconds(),
+		}
+	}
+
+	if d.assistantCLIRunner != nil {
+		cliCtx, cancel := context.WithTimeout(ctx, assistantCLITimeout)
+		out, runErr := d.assistantCLIRunner(cliCtx, args)
+		cancel()
+		bounded, truncated := boundAssistantCLIOutput(strings.TrimSpace(out), maxAssistantCLIOutputBytes)
+		res := AssistantCLIResult{
+			Command:    cmdName,
+			Arg:        cleanArg,
+			Display:    display,
+			OK:         runErr == nil,
+			Output:     bounded,
+			Truncated:  truncated,
+			DurationMS: time.Since(started).Milliseconds(),
+		}
+		if runErr != nil {
+			res.Error = assistantTruncateRunes(runErr.Error(), 240)
+		}
+		return res
+	}
+
+	bin, err := os.Executable()
+	if err != nil || strings.TrimSpace(bin) == "" {
+		return AssistantCLIResult{
+			Command:    cmdName,
+			Arg:        cleanArg,
+			Display:    display,
+			OK:         false,
+			Error:      "unable to resolve ailang-worldd executable",
+			DurationMS: time.Since(started).Milliseconds(),
+		}
+	}
+
+	stdout, stderr, runErr := toolprobe.OutputEnvBoundedTimeout(ctx, assistantCLITimeout, bin, "", os.Environ(), 64<<10, 16<<10, args...)
+	combined := strings.TrimSpace(string(stdout))
+	errText := strings.TrimSpace(string(stderr))
+	if combined == "" && errText != "" {
+		combined = errText
+	} else if runErr != nil && errText != "" && !strings.Contains(combined, errText) {
+		combined = combined + "\n" + errText
+	}
+	bounded, truncated := boundAssistantCLIOutput(combined, maxAssistantCLIOutputBytes)
+	res := AssistantCLIResult{
+		Command:    cmdName,
+		Arg:        cleanArg,
+		Display:    display,
+		OK:         runErr == nil,
+		Output:     bounded,
+		Truncated:  truncated,
+		DurationMS: time.Since(started).Milliseconds(),
+	}
+	if runErr != nil {
+		res.Error = assistantTruncateRunes(runErr.Error(), 240)
+	}
+	return res
+}
+
+func normalizeA2UITone(tone string) string {
+	switch strings.ToLower(strings.TrimSpace(tone)) {
+	case "ok", "warn", "error", "neutral":
+		return strings.ToLower(strings.TrimSpace(tone))
+	default:
+		return "neutral"
+	}
+}
+
+func normalizeA2UICheckStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "done", "pending", "blocked", "warn":
+		return strings.ToLower(strings.TrimSpace(status))
+	default:
+		return "pending"
+	}
+}
+
+func sanitizeAssistantA2UICard(raw AssistantA2UICard) (AssistantA2UICard, bool) {
+	card := AssistantA2UICard{
+		Title:    assistantTruncateRunes(strings.TrimSpace(raw.Title), 120),
+		Subtitle: assistantTruncateRunes(strings.TrimSpace(raw.Subtitle), 200),
+		Badge:    assistantTruncateRunes(strings.TrimSpace(raw.Badge), 40),
+	}
+	for _, k := range raw.KPIs {
+		if len(card.KPIs) >= 8 {
+			break
+		}
+		lbl := assistantTruncateRunes(strings.TrimSpace(k.Label), 64)
+		val := assistantTruncateRunes(strings.TrimSpace(k.Value), 64)
+		if lbl == "" && val == "" {
+			continue
+		}
+		card.KPIs = append(card.KPIs, AssistantA2UIKPI{
+			Label: lbl,
+			Value: val,
+			Tone:  normalizeA2UITone(k.Tone),
+		})
+	}
+	for _, item := range raw.Checklist {
+		if len(card.Checklist) >= 12 {
+			break
+		}
+		lbl := assistantTruncateRunes(strings.TrimSpace(item.Label), 140)
+		if lbl == "" {
+			continue
+		}
+		card.Checklist = append(card.Checklist, AssistantA2UICheckItem{
+			Label:  lbl,
+			Status: normalizeA2UICheckStatus(item.Status),
+			Detail: assistantTruncateRunes(strings.TrimSpace(item.Detail), 200),
+		})
+	}
+	if raw.Table != nil && len(raw.Table.Columns) > 0 {
+		cols := make([]string, 0, min(len(raw.Table.Columns), 8))
+		for _, c := range raw.Table.Columns {
+			if len(cols) >= 8 {
+				break
+			}
+			cols = append(cols, assistantTruncateRunes(strings.TrimSpace(c), 64))
+		}
+		rows := make([][]string, 0, min(len(raw.Table.Rows), 25))
+		for _, r := range raw.Table.Rows {
+			if len(rows) >= 25 {
+				break
+			}
+			row := make([]string, len(cols))
+			for i := range cols {
+				if i < len(r) {
+					row[i] = assistantTruncateRunes(strings.TrimSpace(r[i]), 160)
+				}
+			}
+			rows = append(rows, row)
+		}
+		card.Table = &AssistantA2UITable{Columns: cols, Rows: rows}
+	}
+	if card.Title == "" && len(card.KPIs) == 0 && len(card.Checklist) == 0 && card.Table == nil {
+		return AssistantA2UICard{}, false
+	}
+	if card.Title == "" {
+		card.Title = "World Overview"
+	}
+	return card, true
+}
+
+func parseAssistantA2UIBlock(rawJSON string) []AssistantA2UICard {
+	trimmed := strings.TrimSpace(rawJSON)
+	if trimmed == "" {
+		return nil
+	}
+	var rawCards []AssistantA2UICard
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &rawCards); err != nil {
+			return nil
+		}
+	} else {
+		var wrapper struct {
+			Cards []AssistantA2UICard `json:"cards"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &wrapper); err == nil && len(wrapper.Cards) > 0 {
+			rawCards = wrapper.Cards
+		} else {
+			var single AssistantA2UICard
+			if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+				return nil
+			}
+			rawCards = []AssistantA2UICard{single}
+		}
+	}
+	out := make([]AssistantA2UICard, 0, min(len(rawCards), 4))
+	for _, c := range rawCards {
+		if len(out) >= 4 {
+			break
+		}
+		if clean, ok := sanitizeAssistantA2UICard(c); ok {
+			out = append(out, clean)
+		}
+	}
+	return out
+}
+
+// extractAssistantA2UICards parses any ```world-a2ui ... ``` fenced JSON blocks
+// from an assistant reply and strips the raw fence blocks from the prose markdown.
+func extractAssistantA2UICards(markdown string) (string, []AssistantA2UICard) {
+	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
+	var kept []string
+	var cards []AssistantA2UICard
+
+	inBlock := false
+	var buf []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inBlock {
+			if strings.HasPrefix(strings.ToLower(trimmed), "```world-a2ui") {
+				inBlock = true
+				buf = buf[:0]
+				continue
+			}
+			kept = append(kept, line)
+		} else {
+			if trimmed == "```" {
+				inBlock = false
+				parsed := parseAssistantA2UIBlock(strings.Join(buf, "\n"))
+				for _, c := range parsed {
+					if len(cards) < 4 {
+						cards = append(cards, c)
+					}
+				}
+				continue
+			}
+			buf = append(buf, line)
+		}
+	}
+	if inBlock {
+		// Unclosed fence: keep original lines rather than silently dropping user prose.
+		kept = append(kept, "```world-a2ui")
+		kept = append(kept, buf...)
+	}
+
+	cleaned := strings.TrimSpace(strings.Join(kept, "\n"))
+	for strings.Contains(cleaned, "\n\n\n") {
+		cleaned = strings.ReplaceAll(cleaned, "\n\n\n", "\n\n")
+	}
+	return cleaned, cards
 }
 
 func formatAssistantViewContextSummary(vc *assistantViewContext) string {
@@ -656,14 +1129,52 @@ func promptMatchesAny(lowerPrompt string, keywords ...string) bool {
 	return false
 }
 
-func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx *assistantViewContext) (string, []AssistantAction, AssistantHealthSummary) {
+func pickWorldAppPreset(presets []assistantPresetSnapshot) (presetName string, allowanceActive bool) {
+	// Prefer an installed preset named "world" or "ailang-world", or targeting repo "ailang-world"
+	// (favoring one with an active standing allowance).
+	bestName := ""
+	bestActive := false
+	for _, p := range presets {
+		nameLower := strings.ToLower(strings.TrimSpace(p.Name))
+		repoLower := strings.ToLower(strings.TrimSpace(p.Repo))
+		isExact := nameLower == "world" || nameLower == "ailang-world"
+		isWorldRepo := repoLower == "ailang-world" || strings.HasSuffix(repoLower, "/ailang-world")
+		if !isExact && !isWorldRepo {
+			continue
+		}
+		if bestName == "" || (p.AllowanceActive && !bestActive) || (isExact && bestName != "world" && bestName != "ailang-world") {
+			bestName = p.Name
+			bestActive = p.AllowanceActive
+		}
+	}
+	if bestName == "" {
+		return "ailang-world", false
+	}
+	return bestName, bestActive
+}
+
+func buildNewWorldAppTaskBrief(userPrompt string) string {
+	clean := strings.TrimSpace(userPrompt)
+	return fmt.Sprintf(
+		"Build a new AILANG World App requested by the operator:\n\n"+
+			"Operator request: %s\n\n"+
+			"Follow the established World App architecture:\n"+
+			"1. Backend endpoint (`POST /surface/apps/<app>/run`) behind `approvalRoute`, persisting inputs/outputs/preview in `world/app-run/v1` (`host/daemon/surface_app_runs.go`).\n"+
+			"2. Register the app tile in the OS App Launcher (`/surface#apps` in `host/surfacepage/app/`) with a dedicated workbench view and `← All Apps` navigation.\n"+
+			"3. Follow `design_docs/planned/w-mcp-app-marketplace-and-browser-confinement.md`: strict CSP, 100%% DOM-only rendering (zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`), `credentials: 'omit'` + `cache: 'no-store'` on every `/surface/*` fetch, zero raw `os/exec` imports (`toolprobe` only), and zero bare `context.Background()`.\n"+
+			"4. Add Go unit tests and Node DOM/security regression tests, run the full local CI gates, and open a PR against `dev`.",
+		clean,
+	)
+}
+
+func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx *assistantViewContext, cliResults []AssistantCLIResult) (string, []AssistantAction, []AssistantA2UICard, AssistantHealthSummary) {
 	summary := summarizeAssistantHealth(snap)
 	lower := strings.ToLower(strings.TrimSpace(prompt))
 
 	actions := []AssistantAction{}
 	seenAction := map[string]struct{}{}
 	addAction := func(a AssistantAction) {
-		key := a.Kind + "|" + a.ScheduleID + "|" + a.Preset + "|" + a.URL + "|" + a.Hash + "|" + a.Label
+		key := a.Kind + "|" + a.ScheduleID + "|" + a.Preset + "|" + a.URL + "|" + a.Hash + "|" + a.Command + "|" + a.Arg + "|" + a.Label
 		if _, exists := seenAction[key]; exists {
 			return
 		}
@@ -853,8 +1364,86 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 		})
 	}
 
+	// 7. "Build a New World App" guided launcher
+	wantsBuildApp := promptMatchesAny(lower,
+		"build a new app",
+		"build a new world app",
+		"create a world app",
+		"create a new app",
+		"new world app",
+		"new workbench for",
+		"make an app for",
+		"build an app for",
+		"create an app for",
+		"build a workbench",
+	)
+	if wantsBuildApp {
+		targetPreset, hasAllowance := pickWorldAppPreset(snap.Presets)
+		desc := fmt.Sprintf("Stages a confined %s episode following world/app-run/v1 + #apps OS App Launcher + browser confinement", targetPreset)
+		var howTo string
+		var uiTarget *AssistantUITarget
+		if hasAllowance {
+			desc += " · Active standing allowance"
+			howTo = fmt.Sprintf("Top Bar → New episode → Select preset %q → Paste World App brief → Launch", targetPreset)
+			uiTarget = &AssistantUITarget{
+				Route:    "/surface",
+				Selector: "#compose-btn",
+				Label:    "New episode composer (" + targetPreset + ")",
+			}
+		} else {
+			desc += " · Passkey / standing allowance required"
+			howTo = fmt.Sprintf("Top Bar → Repos → Filter %q → Grant standing allowance → Launch episode", targetPreset)
+			uiTarget = &AssistantUITarget{
+				Route:    "/surface/repos?preset=" + url.QueryEscape(targetPreset),
+				Selector: fmt.Sprintf(`[data-preset=%q]`, targetPreset),
+				Label:    "Grant standing allowance for " + targetPreset,
+			}
+		}
+		addAction(AssistantAction{
+			Kind:        "episode_launch",
+			Label:       "Build a New World App (" + targetPreset + ")",
+			Description: desc,
+			HowTo:       howTo,
+			UITarget:    uiTarget,
+			Preset:      targetPreset,
+			Task:        buildNewWorldAppTaskBrief(prompt),
+		})
+	}
+
+	// 8. Read-only CLI inspect action cards when diagnostics/CLI checks are requested
+	wantsCLIInspect := promptMatchesAny(lower, "doctor", "diagnos", "cli ", "service status", "allowance list", "schedule list", "app list")
+	if wantsCLIInspect {
+		addAction(AssistantAction{
+			Kind:        "cli_inspect",
+			Label:       "Run ailang-worldd doctor",
+			Description: "Read-only daemon and environment health check (audited via toolprobe)",
+			HowTo:       "Assistant → Click Run check (or terminal: ailang-worldd doctor)",
+			UITarget: &AssistantUITarget{
+				Route:    "/surface",
+				Hash:     "#assistant",
+				Selector: "#assistant-workbench",
+				Label:    "Run read-only doctor check",
+			},
+			Command: "doctor",
+		})
+		addAction(AssistantAction{
+			Kind:        "cli_inspect",
+			Label:       "Run ailang-worldd service status",
+			Description: "Read-only service status inspection",
+			HowTo:       "Assistant → Click Run check (or terminal: ailang-worldd service status)",
+			UITarget: &AssistantUITarget{
+				Route:    "/surface",
+				Hash:     "#assistant",
+				Selector: "#assistant-workbench",
+				Label:    "Run read-only service status check",
+			},
+			Command: "service_status",
+		})
+	}
+
 	// Build concise, factual Markdown answer strictly from live snapshot.
 	var md strings.Builder
+	var a2uiCards []AssistantA2UICard
 	wantsFullStatus := promptMatchesAny(lower, "status", "health", "summary", "summarize", "overview", "warning", "attention")
 	wantsView := promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen")
 	wantsSchedules := wantsFullStatus || promptMatchesAny(lower, "schedule", "paused", "cron", "catch up", "catch-up", "trigger", "nightly")
@@ -865,7 +1454,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	wantsErrors := wantsFullStatus || promptMatchesAny(lower, "error", "fail", "telemetry", "bug", "broken", "issue")
 	wantsRuns := wantsFullStatus || promptMatchesAny(lower, "workbench", "docparse", "agentq", "run", "recent", "app")
 
-	isExplicitQuery := wantsFullStatus || wantsView || wantsSchedules || wantsAllowances || wantsPresets || wantsRepos || wantsUINotes || wantsErrors || wantsRuns
+	isExplicitQuery := wantsFullStatus || wantsView || wantsSchedules || wantsAllowances || wantsPresets || wantsRepos || wantsUINotes || wantsErrors || wantsRuns || wantsBuildApp || len(cliResults) > 0
 
 	if !isExplicitQuery {
 		// Conversational prompt in instant/fallback mode: return a short, calm summary
@@ -907,7 +1496,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 		if len(actions) > 0 {
 			md.WriteString("\nUse the **Action Cards** below to act directly from the Surface.\n")
 		}
-		return md.String(), actions, summary
+		return md.String(), actions, a2uiCards, summary
 	}
 
 	md.WriteString("### AILANG World Live Status\n\n")
@@ -1078,11 +1667,82 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 		}
 	}
 
+	// Guided "Build a New World App" section + Blueprint A2UI card
+	if wantsBuildApp {
+		md.WriteString("\n#### Build a New World App\n")
+		md.WriteString("- Ready to stage a confined `ailang-world` episode using the **`world/app-run/v1`** persistence pattern, **OS App Launcher (`#apps`)**, and **`w-mcp-app-marketplace-and-browser-confinement.md`** guardrails (strict CSP, zero `innerHTML`, `credentials: 'omit'`, `approvalRoute`).\n")
+		md.WriteString("- Click **Launch** on the pre-populated Action Card below to start the confined episode.\n")
+		a2uiCards = append(a2uiCards, AssistantA2UICard{
+			Title:    "New World App Blueprint",
+			Subtitle: "world/app-run/v1 + #apps OS App Launcher",
+			Badge:    "guided",
+			Checklist: []AssistantA2UICheckItem{
+				{Label: "Backend handler behind approvalRoute", Status: "pending", Detail: "POST /surface/apps/<app>/run persisting inputs & outputs in world/app-run/v1"},
+				{Label: "DOM-only workbench UI", Status: "pending", Detail: "Zero innerHTML, strict CSP, credentials: 'omit' & cache: 'no-store'"},
+				{Label: "Register tile in #apps OS Launcher", Status: "pending", Detail: "Dedicated screen + ← All Apps navigation"},
+				{Label: "Verify & open PR against dev", Status: "pending", Detail: "Go + Node DOM regression tests & local CI gates"},
+			},
+		})
+	}
+
+	// Read-only CLI inspection outputs (included directly in instant replies)
+	if len(cliResults) > 0 {
+		md.WriteString("\n#### Read-Only CLI Inspection\n")
+		for _, res := range cliResults {
+			statusLabel := "ok"
+			if !res.OK {
+				statusLabel = "error"
+			}
+			md.WriteString(fmt.Sprintf("\n**`%s`** (%s · %dms)\n\n", res.Display, statusLabel, res.DurationMS))
+			body := strings.TrimSpace(res.Output)
+			if body == "" && res.Error != "" {
+				body = res.Error
+			}
+			if body == "" {
+				body = "(no output)"
+			}
+			md.WriteString("```text\n")
+			md.WriteString(body)
+			md.WriteString("\n```\n")
+		}
+	}
+
+	// Compact Health A2UI card on explicit status queries
+	if wantsFullStatus {
+		epTone := "neutral"
+		if summary.ActiveEpisodes > 0 {
+			epTone = "ok"
+		}
+		pausedTone := "ok"
+		if summary.PausedSchedules > 0 {
+			pausedTone = "warn"
+		}
+		staleTone := "ok"
+		if summary.StaleAllowances > 0 {
+			staleTone = "warn"
+		}
+		errTone := "ok"
+		if summary.RecentErrors > 0 || summary.RefusedRepos > 0 {
+			errTone = "error"
+		}
+		a2uiCards = append(a2uiCards, AssistantA2UICard{
+			Title:    "World Live Health",
+			Subtitle: "Grounded in live daemon snapshot",
+			Badge:    "world/a2ui-view/v1",
+			KPIs: []AssistantA2UIKPI{
+				{Label: "Active episodes", Value: fmt.Sprintf("%d", summary.ActiveEpisodes), Tone: epTone},
+				{Label: "Paused schedules", Value: fmt.Sprintf("%d", summary.PausedSchedules), Tone: pausedTone},
+				{Label: "Stale allowances", Value: fmt.Sprintf("%d", summary.StaleAllowances), Tone: staleTone},
+				{Label: "UI errors / repos", Value: fmt.Sprintf("%d / %d", summary.RecentErrors, summary.RefusedRepos), Tone: errTone},
+			},
+		})
+	}
+
 	if len(actions) > 0 {
 		md.WriteString("\nUse the **Action Cards** below to act directly from the Surface.\n")
 	}
 
-	return md.String(), actions, summary
+	return md.String(), actions, a2uiCards, summary
 }
 
 func orDash(s string) string {
@@ -1092,14 +1752,15 @@ func orDash(s string) string {
 	return s
 }
 
-func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, hasScreenshot bool) string {
+func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, hasScreenshot bool) string {
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
 	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
-	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON and any attached view context below.\n")
+	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON, any read-only CLI inspection outputs, and any attached view context below.\n")
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
 	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
-	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n\n")
+	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n")
+	b.WriteString("Optional structured A2UI cards: when metrics, checklists, or comparison tables make an answer clearer than prose, you MAY emit a fenced ```world-a2ui JSON block matching `{\"title\":\"...\",\"subtitle\":\"...\",\"badge\":\"...\",\"kpis\":[{\"label\":\"...\",\"value\":\"...\",\"tone\":\"ok|warn|error|neutral\"}],\"checklist\":[{\"label\":\"...\",\"status\":\"done|pending|blocked|warn\",\"detail\":\"...\"}],\"table\":{\"columns\":[\"...\"],\"rows\":[[\"...\"]]}}`. The UI renders it inline as a calm card and strips the raw JSON fence.\n\n")
 	b.WriteString("Operator Primer (AILANG World):\n")
 	b.WriteString("- Authority model: Standing allowances are bound to preset SHA-256 + exec profile digest. Stale allowances are renewed via a WebAuthn Passkey ceremony on /surface/repos. Binary `ailang-worldd service upgrade --pause` stays terminal-attended.\n")
 	b.WriteString("- Schedules: Support `auto_merge_on_green_ci`, direct-merge fallback on green CI, circuit breaker pause on repeated failures, and safe `resume` / `run-now` actions via POST /surface/schedules.\n")
@@ -1109,6 +1770,24 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	b.WriteString("Live World Snapshot JSON:\n")
 	b.Write(snapJSON)
 	b.WriteString("\n")
+
+	if len(cliResults) > 0 {
+		b.WriteString("\nRead-Only World CLI Inspection Outputs:\n")
+		for _, res := range cliResults {
+			status := "ok"
+			if !res.OK {
+				status = "error"
+			}
+			b.WriteString(fmt.Sprintf("--- %s (%s, %dms) ---\n", res.Display, status, res.DurationMS))
+			if res.Output != "" {
+				b.WriteString(res.Output)
+				b.WriteString("\n")
+			}
+			if res.Error != "" {
+				b.WriteString("error: " + res.Error + "\n")
+			}
+		}
+	}
 
 	if vcSummary := formatAssistantViewContextSummary(req.ViewContext); vcSummary != "" {
 		b.WriteString("\nCurrent Operator View Context:\n")
@@ -1259,11 +1938,11 @@ func formatAssistantFallbackError(engine string, err error) string {
 	return fmt.Sprintf("%s: %s", engine, assistantTruncateRunes(raw, 100))
 }
 
-func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
+func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
 	if req.Engine == "instant" {
 		return deterministicMD, "instant", ""
 	}
-	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, screenshotPath != "")
+	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, cliResults, screenshotPath != "")
 
 	engines := []string{req.Engine}
 	if req.Engine == "auto" {
@@ -1446,8 +2125,37 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	}
 
 	snap := d.collectAssistantSnapshot(r.Context())
-	deterministicMD, actions, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext)
-	replyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, deterministicMD, screenshotPath)
+
+	cliCommands := mergeAssistantCLICommands(validated.CLICommands, detectAssistantCLIIntents(validated.Prompt))
+	var cliResults []AssistantCLIResult
+	var cliArtifacts []AppRunArtifact
+	for i, cmd := range cliCommands {
+		res := d.runAssistantCLI(r.Context(), cmd.Command, cmd.Arg)
+		cliResults = append(cliResults, res)
+		var outBuf strings.Builder
+		outBuf.WriteString("$ " + res.Display + "\n")
+		if res.Output != "" {
+			outBuf.WriteString(res.Output + "\n")
+		}
+		if res.Error != "" {
+			outBuf.WriteString("error: " + res.Error + "\n")
+		}
+		artName := assistantCLIArtifactName(res.Command, i)
+		cliArt, err := writeAssistantArtifact(outputsDir, runID, artName, []byte(outBuf.String()))
+		if err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		cliArtifacts = append(cliArtifacts, cliArt)
+	}
+
+	deterministicMD, actions, deterministicCards, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext, cliResults)
+	rawReplyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, cliResults, deterministicMD, screenshotPath)
+	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
+	a2uiCards := parsedCards
+	if len(a2uiCards) == 0 && len(deterministicCards) > 0 {
+		a2uiCards = deterministicCards
+	}
 	durationMS := time.Since(started).Milliseconds()
 
 	replyBytes := []byte(replyMD)
@@ -1472,6 +2180,10 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	runOutputs := make([]AppRunArtifact, 0, 2+len(cliArtifacts))
+	runOutputs = append(runOutputs, replyArt, snapArt)
+	runOutputs = append(runOutputs, cliArtifacts...)
+
 	rec := AppRunRecord{
 		Schema:          AppRunSchema,
 		ID:              runID,
@@ -1481,7 +2193,7 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		CreatedAt:       createdAt,
 		DurationMS:      durationMS,
 		Inputs:          runInputs,
-		Outputs:         []AppRunArtifact{replyArt, snapArt},
+		Outputs:         runOutputs,
 		PreviewMarkdown: boundedUTF8Preview(replyBytes, maxAppRunPreviewBytes),
 		PreviewJSON:     boundedUTF8Preview(snapBytes, maxAppRunPreviewBytes),
 	}
@@ -1501,6 +2213,73 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		EngineUsed:    engineUsed,
 		FallbackNote:  fallbackNote,
 		Actions:       actions,
+		A2UICards:     a2uiCards,
+		CLIResults:    cliResults,
 		Summary:       summary,
+	})
+}
+
+// handleSurfaceAssistantCLI serves POST /surface/apps/assistant/cli behind approvalRoute.
+// It executes strictly allowlisted read-only ailang-worldd inspection commands via toolprobe.
+func (d *Daemon) handleSurfaceAssistantCLI(w http.ResponseWriter, r *http.Request, origins []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	origin, fetch, media := r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Content-Type")
+	switch {
+	case len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0:
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "assistant cli does not accept cookies or authorization headers")
+		return
+	case len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", crossOriginReason(r.Header.Get("Origin")))
+		return
+	case len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", "Sec-Fetch-Site must be same-origin when sent")
+		return
+	}
+	if len(media) != 1 {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(media[0])
+	if err != nil || mediaType != "application/json" {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxAssistantCLIRequestBytes)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "request body exceeds 8 KiB limit")
+			return
+		}
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "failed to read request body")
+		return
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
+	var req AssistantCLICommand
+	if err := dec.Decode(&req); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON request: "+err.Error())
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "unexpected trailing JSON data")
+		return
+	}
+	if _, _, err := buildAssistantCLIArgs(req.Command, req.Arg); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
+		return
+	}
+
+	res := d.runAssistantCLI(r.Context(), req.Command, req.Arg)
+	writeApprovalJSON(w, http.StatusOK, surfaceAssistantCLIReply{
+		Schema: SurfaceAssistantCLISchema,
+		Result: res,
 	})
 }

@@ -764,3 +764,283 @@ func TestSurfaceAssistantConversationalInstantSummaryAndConciseFallback(t *testi
 		t.Fatalf("unexpected agy response: engine=%q reply=%q", respAgy.EngineUsed, respAgy.ReplyMarkdown)
 	}
 }
+
+func newSameOriginAssistantCLIRequest(t *testing.T, body string) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/assistant/cli", strings.NewReader(body))
+	req.Host = "localhost:7644"
+	req.Header.Set("Origin", "http://localhost:7644")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func TestSurfaceAssistantCLIAllowlistAndEndpoint(t *testing.T) {
+	// 1. Strict allowlist & argument validation (zero shell injection)
+	validCases := []struct {
+		cmd      string
+		arg      string
+		wantArgs []string
+	}{
+		{"service_status", "", []string{"service", "status"}},
+		{"allowance_list", "", []string{"allowance", "list"}},
+		{"schedule_list", "", []string{"schedule", "list"}},
+		{"app_list", "", []string{"app", "list"}},
+		{"doctor", "", []string{"doctor"}},
+		{"episode_report", "ep-live-123", []string{"episode", "report", "ep-live-123"}},
+		{"why", "ep-live-123", []string{"why", "ep-live-123"}},
+		{"why", "pr:42/check_1.ok", []string{"why", "pr:42/check_1.ok"}},
+	}
+	for _, tc := range validCases {
+		got, _, err := buildAssistantCLIArgs(tc.cmd, tc.arg)
+		if err != nil {
+			t.Fatalf("buildAssistantCLIArgs(%q, %q) unexpected err: %v", tc.cmd, tc.arg, err)
+		}
+		if strings.Join(got, " ") != strings.Join(tc.wantArgs, " ") {
+			t.Fatalf("buildAssistantCLIArgs(%q, %q) = %v, want %v", tc.cmd, tc.arg, got, tc.wantArgs)
+		}
+	}
+
+	invalidCases := []struct {
+		cmd string
+		arg string
+	}{
+		{"service_upgrade", ""},
+		{"bash", "-c id"},
+		{"doctor", "--verbose"},
+		{"service_status", "extra"},
+		{"episode_report", ""},
+		{"episode_report", "../etc/passwd"},
+		{"episode_report", "ep;rm -rf /"},
+		{"episode_report", "UPPERCASE"},
+		{"why", ""},
+		{"why", "--help"},
+		{"why", "-v"},
+		{"why", "foo..bar"},
+		{"why", "ep-1; id"},
+		{"why", "ep-1 $(whoami)"},
+	}
+	for _, tc := range invalidCases {
+		if _, _, err := buildAssistantCLIArgs(tc.cmd, tc.arg); err == nil {
+			t.Fatalf("buildAssistantCLIArgs(%q, %q) expected error, got nil", tc.cmd, tc.arg)
+		}
+	}
+
+	// 2. Endpoint security refusals & execution + 16 KiB output truncation
+	d := newAppRunsTestDaemon(t)
+	var capturedArgs []string
+	d.assistantCLIRunner = func(_ context.Context, args []string) (string, error) {
+		capturedArgs = append([]string(nil), args...)
+		return strings.Repeat("ok-line\n", 3000), nil // > 16 KiB
+	}
+	h := d.Handler()
+
+	// Refusals
+	for _, tc := range []struct {
+		name string
+		req  func() *http.Request
+		want int
+	}{
+		{"cookie", func() *http.Request {
+			r := newSameOriginAssistantCLIRequest(t, `{"command":"doctor"}`)
+			r.Header.Set("Cookie", "sid=1")
+			return r
+		}, http.StatusForbidden},
+		{"cross_origin", func() *http.Request {
+			r := newSameOriginAssistantCLIRequest(t, `{"command":"doctor"}`)
+			r.Header.Set("Origin", "https://evil.example")
+			return r
+		}, http.StatusForbidden},
+		{"disallowed_cmd", func() *http.Request {
+			return newSameOriginAssistantCLIRequest(t, `{"command":"service_upgrade"}`)
+		}, http.StatusBadRequest},
+		{"flag_injection_why", func() *http.Request {
+			return newSameOriginAssistantCLIRequest(t, `{"command":"why","arg":"--help"}`)
+		}, http.StatusBadRequest},
+		{"unknown_field", func() *http.Request {
+			return newSameOriginAssistantCLIRequest(t, `{"command":"doctor","shell":true}`)
+		}, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, tc.req())
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+
+	// Success + bounded 16 KiB truncation
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantCLIRequest(t, `{"command":"episode_report","arg":"ep-live-123"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var cliResp surfaceAssistantCLIReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &cliResp); err != nil {
+		t.Fatalf("decode cli reply: %v", err)
+	}
+	if cliResp.Schema != SurfaceAssistantCLISchema || !cliResp.Result.OK {
+		t.Fatalf("unexpected cli reply: %+v", cliResp)
+	}
+	if strings.Join(capturedArgs, " ") != "episode report ep-live-123" {
+		t.Fatalf("capturedArgs = %v", capturedArgs)
+	}
+	if !cliResp.Result.Truncated || !strings.HasSuffix(cliResp.Result.Output, "... [truncated]") {
+		t.Fatalf("expected truncated output, got truncated=%v len=%d", cliResp.Result.Truncated, len(cliResp.Result.Output))
+	}
+	if len(cliResp.Result.Output) > maxAssistantCLIOutputBytes+32 {
+		t.Fatalf("output exceeded 16 KiB bound: %d", len(cliResp.Result.Output))
+	}
+}
+
+func TestSurfaceAssistantCLIIntentEnrichmentAndPersistence(t *testing.T) {
+	// Conversational "why is..." must NOT trigger CLI why command.
+	if cmds := detectAssistantCLIIntents("Why is my schedule paused?"); len(cmds) != 0 {
+		t.Fatalf("conversational why question should not trigger CLI: %+v", cmds)
+	}
+	// Explicit CLI-style why ref DOES trigger.
+	if cmds := detectAssistantCLIIntents("ailang-worldd why ep-live-123"); len(cmds) != 1 || cmds[0].Command != "why" || cmds[0].Arg != "ep-live-123" {
+		t.Fatalf("explicit why ref not detected: %+v", cmds)
+	}
+
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	var ran [][]string
+	d.assistantCLIRunner = func(_ context.Context, args []string) (string, error) {
+		ran = append(ran, append([]string(nil), args...))
+		return "CLI_OK: " + strings.Join(args, " "), nil
+	}
+	h := d.Handler()
+
+	// 1. Instant mode with intent-driven doctor + episode report persists outputs/cli_*.txt and includes in reply
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, `{"prompt":"Please run doctor and episode report ep-live-assistant-test","engine":"instant"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if len(resp.CLIResults) != 2 {
+		t.Fatalf("expected 2 CLI results, got %+v", resp.CLIResults)
+	}
+	if !strings.Contains(resp.ReplyMarkdown, "CLI_OK: doctor") || !strings.Contains(resp.ReplyMarkdown, "CLI_OK: episode report ep-live-assistant-test") {
+		t.Fatalf("instant reply missing CLI output:\n%s", resp.ReplyMarkdown)
+	}
+	// Verify cli_doctor.txt & cli_episode_report.txt persisted in world/app-run/v1 outputs
+	outputNames := map[string]bool{}
+	for _, o := range resp.Run.Outputs {
+		outputNames[o.Name] = true
+	}
+	if !outputNames["cli_doctor.txt"] || !outputNames["cli_episode_report.txt"] {
+		t.Fatalf("expected cli_doctor.txt and cli_episode_report.txt in run outputs, got %+v", resp.Run.Outputs)
+	}
+	// Verify cli_inspect Action Cards present and have Watch & Learn how_to + ui_target
+	hasCLIAction := false
+	for _, a := range resp.Actions {
+		if a.Kind == "cli_inspect" && a.Command == "doctor" {
+			hasCLIAction = true
+			if a.HowTo == "" || a.UITarget == nil || a.UITarget.Selector == "" {
+				t.Fatalf("cli_inspect action missing how_to or ui_target: %+v", a)
+			}
+		}
+	}
+	if !hasCLIAction {
+		t.Fatalf("missing cli_inspect doctor action card: %+v", resp.Actions)
+	}
+
+	// 2. LLM prompt receives bounded CLI outputs & A2UI instructions
+	var capturedPrompt string
+	d.assistantRunner = func(_ context.Context, _ string, prompt string) (string, error) {
+		capturedPrompt = prompt
+		return "Doctor looks healthy.", nil
+	}
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, newSameOriginAssistantRequest(t, `{"prompt":"Check health","engine":"agy","cli_commands":[{"command":"service_status"}]}`))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec2.Code, rec2.Body.String())
+	}
+	for _, want := range []string{"Read-Only World CLI Inspection Outputs:", "CLI_OK: service status", "world-a2ui"} {
+		if !strings.Contains(capturedPrompt, want) {
+			t.Fatalf("LLM prompt missing %q", want)
+		}
+	}
+}
+
+func TestSurfaceAssistantA2UICardExtractionAndStripping(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	d.assistantRunner = func(_ context.Context, _ string, _ string) (string, error) {
+		return "Here is the live breakdown:\n\n```world-a2ui\n" +
+			`{"title":"Schedule Audit","subtitle":"Live snapshot","badge":"world/a2ui-view/v1","kpis":[{"label":"Paused","value":"1","tone":"warn"},{"label":"Active","value":"1","tone":"ok"}],"checklist":[{"label":"Resume world-ui-polish","status":"warn","detail":"circuit breaker tripped"}],"table":{"columns":["ID","State"],"rows":[["world-ui-polish","paused"],["docs-nightly","active"]]}}` +
+			"\n```\n\nLet me know if you want to resume it.", nil
+	}
+	h := d.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, `{"prompt":"Audit schedules","engine":"agy"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if strings.Contains(resp.ReplyMarkdown, "world-a2ui") || strings.Contains(resp.ReplyMarkdown, `"Schedule Audit"`) {
+		t.Fatalf("raw world-a2ui fence was not stripped from reply_markdown:\n%s", resp.ReplyMarkdown)
+	}
+	if !strings.Contains(resp.ReplyMarkdown, "Here is the live breakdown:") || !strings.Contains(resp.ReplyMarkdown, "Let me know if you want to resume it.") {
+		t.Fatalf("prose around world-a2ui fence was lost:\n%s", resp.ReplyMarkdown)
+	}
+	if len(resp.A2UICards) != 1 {
+		t.Fatalf("expected 1 parsed A2UI card, got %+v", resp.A2UICards)
+	}
+	card := resp.A2UICards[0]
+	if card.Title != "Schedule Audit" || len(card.KPIs) != 2 || len(card.Checklist) != 1 || card.Table == nil || len(card.Table.Rows) != 2 {
+		t.Fatalf("unexpected parsed A2UI card: %+v", card)
+	}
+}
+
+func TestSurfaceAssistantBuildNewWorldAppLauncher(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	seedAssistantLiveState(t, d)
+	h := d.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantRequest(t, `{"prompt":"Build a new world app for release notes","engine":"instant"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp surfaceAssistantReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+
+	var buildCard *AssistantAction
+	for i := range resp.Actions {
+		a := &resp.Actions[i]
+		if a.Kind == "episode_launch" && strings.Contains(a.Label, "Build a New World App") {
+			buildCard = a
+			break
+		}
+	}
+	if buildCard == nil {
+		t.Fatalf("missing Build a New World App episode_launch action card: %+v", resp.Actions)
+	}
+	if buildCard.Preset != "world-ui-polish" {
+		t.Fatalf("expected ailang-world repo preset world-ui-polish, got %q", buildCard.Preset)
+	}
+	for _, want := range []string{"world/app-run/v1", "#apps", "w-mcp-app-marketplace-and-browser-confinement.md", "release notes"} {
+		if !strings.Contains(buildCard.Task, want) {
+			t.Fatalf("build app task brief missing %q:\n%s", want, buildCard.Task)
+		}
+	}
+	if buildCard.HowTo == "" || buildCard.UITarget == nil || buildCard.UITarget.Selector == "" {
+		t.Fatalf("build app card missing Watch & Learn how_to/ui_target: %+v", buildCard)
+	}
+	if len(resp.A2UICards) == 0 || resp.A2UICards[0].Title != "New World App Blueprint" {
+		t.Fatalf("expected New World App Blueprint A2UI card, got %+v", resp.A2UICards)
+	}
+}

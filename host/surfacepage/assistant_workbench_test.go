@@ -36,6 +36,12 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-show-me-btn`,
 		`.asw-spotlight-target`,
 		`.asw-spotlight-tip`,
+		`.asw-a2ui-card`,
+		`.asw-a2ui-kpi`,
+		`.asw-a2ui-checklist`,
+		`.asw-cli-output`,
+		`.asw-cli-pre`,
+		`.asw-md-pre`,
 		`overflow-wrap: anywhere`,
 		`<a href="/surface/repos" id="repos-angle">Repos</a>`,
 	} {
@@ -47,6 +53,7 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 	for _, token := range []string{
 		`WorldAssistantWorkbench`,
 		`/surface/apps/assistant/run`,
+		`/surface/apps/assistant/cli`,
 		`/surface/app-runs.json?app=assistant&limit=5`,
 		`/surface/schedules`,
 		`/surface/episode-launch`,
@@ -77,6 +84,10 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`runSpotlight`,
 		`Capture view`,
 		`Show me`,
+		`normalizeA2UICards`,
+		`renderA2UICardsDOM`,
+		`+ Build a new app`,
+		`cli_inspect`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
 			t.Fatalf("AppScript missing assistant workbench symbol %q", token)
@@ -119,7 +130,8 @@ const api = globalThis.WorldAssistantWorkbench;
 assert.ok(api, 'WorldAssistantWorkbench must be registered on globalThis');
 
 // Quick prompts check
-assert.equal(api.QUICK_PROMPTS.length, 4);
+assert.equal(api.QUICK_PROMPTS.length, 5);
+assert.ok(api.QUICK_PROMPTS.some(q => q.label === '+ Build a new app'), 'expected + Build a new app quick prompt');
 
 // Payload builder validation
 assert.ok(api.buildAssistantPayload('', 'auto', []).error, 'empty prompt rejected');
@@ -1497,5 +1509,250 @@ assert.equal(api.isThreadNearBottom({ scrollHeight: 300, clientHeight: 400, scro
 	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node assistant auto-scroll & drawer auto view_context test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantV2SliceBCLIInspectA2UICardsAndBuildAppNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const src = fs.readFileSync(process.argv[1], 'utf8');
+assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src), false, 'must never use innerHTML/outerHTML/insertAdjacentHTML');
+
+const fetchMatches = [...src.matchAll(/win\.fetch\s*\(([\s\S]*?)\)\s*[,;)]/g)];
+assert.ok(fetchMatches.length >= 6, 'expected at least 6 win.fetch calls including /surface/apps/assistant/cli, got ' + fetchMatches.length);
+for (const m of fetchMatches) {
+  const callText = m[1];
+  assert.ok(/credentials\s*:\s*'omit'/.test(callText), 'fetch missing credentials: omit: ' + callText);
+  assert.ok(/cache\s*:\s*'no-store'/.test(callText), 'fetch missing cache: no-store: ' + callText);
+}
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    contains: (c) => set.has(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !set.has(c) : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.classList = makeClassList();
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.open = false;
+    this.value = '';
+    this.attrs = {};
+    this.listeners = {};
+    this._textContent = '';
+  }
+  get innerHTML() { return ''; }
+  set innerHTML(_v) { throw new Error('innerHTML must never be written'); }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this.children.map(c => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+    if (v === '') this.children = [];
+  }
+  get firstChild() { return this.children[0] || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(ev, fn) {
+    if (!this.listeners[ev]) this.listeners[ev] = [];
+    this.listeners[ev].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx < 0) this.children.push(child);
+    else this.children.splice(idx, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      child.parentNode = null;
+    }
+  }
+  append(...nodes) { for (const n of nodes) this.appendChild(n); }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) {
+    if (sel.startsWith('#')) return this.findAll(c => c.id === sel.slice(1))[0] || null;
+    if (sel.startsWith('.')) return this.findAll(c => String(c.className).split(/\s+/).includes(sel.slice(1)))[0] || null;
+    return null;
+  }
+}
+
+require(process.argv[1]);
+const api = globalThis.WorldAssistantWorkbench;
+
+(async () => {
+  const space = new FakeNode('section');
+  space.id = 'apps-space';
+  space.hidden = true;
+  const storageMap = new Map();
+  const fetches = [];
+
+  const doc = {
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = text; return n; },
+    getElementById: (id) => (id === 'apps-space' ? space : space.querySelector('#' + id)),
+  };
+  const win = {
+    location: { hash: '#assistant' },
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => { storageMap.set(k, String(v)); },
+      removeItem: (k) => { storageMap.delete(k); },
+    },
+    addEventListener: () => {},
+    fetch: async (url, opts) => {
+      fetches.push({ url, opts });
+      if (url === '/surface/apps/assistant/run') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply_markdown: 'Ready to build and inspect.\n\n\x60\x60\x60text\ndoctor ok\n\x60\x60\x60',
+            engine_used: 'instant',
+            a2ui_cards: [{
+              title: 'New World App Blueprint',
+              subtitle: 'world/app-run/v1 + #apps',
+              badge: 'guided',
+              kpis: [
+                { label: 'Active', value: '1', tone: 'ok' },
+                { label: 'Warnings', value: '0', tone: 'neutral' },
+              ],
+              checklist: [
+                { label: 'Backend endpoint', status: 'done', detail: 'approvalRoute' },
+                { label: 'DOM-only UI', status: 'pending', detail: 'Zero innerHTML' },
+              ],
+              table: {
+                columns: ['Layer', 'Contract'],
+                rows: [['Backend', 'world/app-run/v1'], ['Frontend', 'DOM-only']],
+              },
+            }],
+            actions: [{
+              kind: 'cli_inspect',
+              label: 'Run ailang-worldd doctor',
+              description: 'Read-only health check',
+              command: 'doctor',
+            }],
+          }),
+        };
+      }
+      if (url === '/surface/apps/assistant/cli') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            schema: 'world/surface-assistant-cli/v1',
+            result: {
+              command: 'doctor',
+              display: 'ailang-worldd doctor',
+              ok: true,
+              output: 'daemon: healthy\nprofiles: 3 loaded',
+              duration_ms: 42,
+            },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  };
+
+  const inst = api.initAssistantWorkbench(doc, win);
+
+  // 1. Click "+ Build a new app" quick-prompt chip
+  const buildChip = space.querySelector('#asw-chip-build-app');
+  assert.ok(buildChip && buildChip.textContent === '+ Build a new app', '+ Build a new app chip rendered');
+  buildChip.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  // Verify A2UI card rendered DOM-only (title, KPIs, checklist, table)
+  const a2uiCard = space.querySelector('.asw-a2ui-card');
+  assert.ok(a2uiCard, 'inline A2UI card rendered');
+  assert.equal(a2uiCard.querySelector('.asw-a2ui-title').textContent, 'New World App Blueprint');
+  assert.equal(a2uiCard.findAll(n => String(n.className).includes('asw-a2ui-kpi ')).length, 2);
+  assert.equal(a2uiCard.findAll(n => String(n.className).includes('asw-a2ui-check-item')).length, 2);
+  assert.equal(a2uiCard.findAll(n => n.tagName === 'TD').length, 4);
+
+  // Verify fenced code block rendered via <pre class="asw-md-pre">
+  const mdPre = space.querySelector('.asw-md-pre');
+  assert.ok(mdPre && mdPre.textContent.includes('doctor ok'), 'markdown code block rendered');
+
+  // Verify a2uiCards persisted in localStorage
+  const saved = JSON.parse(storageMap.get('world.assistant.messages.v1'));
+  assert.equal(saved[1].a2uiCards.length, 1);
+  assert.equal(saved[1].a2uiCards[0].title, 'New World App Blueprint');
+
+  // 2. Click "Run check" on cli_inspect Action Card -> POST /surface/apps/assistant/cli -> inline collapsible <details>
+  const runCheckBtn = space.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Run check')[0];
+  assert.ok(runCheckBtn, 'cli_inspect Run check button rendered');
+  runCheckBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  const cliCall = fetches.find(f => f.url === '/surface/apps/assistant/cli');
+  assert.ok(cliCall, 'POST /surface/apps/assistant/cli called');
+  assert.equal(cliCall.opts.credentials, 'omit');
+  assert.equal(cliCall.opts.cache, 'no-store');
+  assert.deepEqual(JSON.parse(cliCall.opts.body), { command: 'doctor' });
+
+  const cliDetails = space.querySelector('.asw-cli-output');
+  assert.ok(cliDetails && cliDetails.tagName === 'DETAILS' && cliDetails.open === true, 'collapsible details card rendered');
+  const cliPre = space.querySelector('.asw-cli-pre');
+  assert.ok(cliPre && cliPre.textContent.includes('daemon: healthy'), 'CLI output rendered in monospace pre');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node assistant v2 slice B test failed: %v\n%s", err, out)
 	}
 }
