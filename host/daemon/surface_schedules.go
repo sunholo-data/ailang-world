@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
@@ -159,6 +160,37 @@ func (d *Daemon) presetSHA256(preset string) string {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+func (d *Daemon) presetProfile(preset string) string {
+	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
+		return ""
+	}
+	abs, err := filepath.Abs(d.presetsDir)
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(abs, preset+".json")
+	rel, err := filepath.Rel(abs, path)
+	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		Profile string `json:"profile"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || !broker.ExecProjectOk(doc.Profile) {
+		return ""
+	}
+	return doc.Profile
+}
+
+func (d *Daemon) execProfileLeftOut(project string) bool {
+	_, excluded := d.workspace.healthProfiles()
+	return slices.ContainsFunc(excluded, func(x HealthExecExclusion) bool { return x.Project == project })
 }
 
 // schedulerLaunchGraceSeconds is the startup window after RecordStart during
@@ -653,6 +685,10 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		}
 		if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, rec.Spec.Preset, currentSHA, nowUnix); !ok {
 			d.recordScheduleBlock(ctx, rec, "allowance", class, nowUTC)
+			continue
+		}
+		if project := d.presetProfile(rec.Spec.Preset); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
+			d.recordScheduleBlock(ctx, rec, "exec_profile", project, nowUTC)
 			continue
 		}
 		episodeID, _, err := d.spawnScheduledEpisode(ctx, rec, nowUTC)

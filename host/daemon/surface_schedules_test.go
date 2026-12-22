@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
@@ -1182,5 +1183,155 @@ func TestSchedulerTickLogsRemovedDuringTick(t *testing.T) {
 	a.d.runSchedulerTick(ctx, due)
 	if *launched != 0 || log.String() != "" || len(a.d.schedulerLogReasons) != 0 {
 		t.Fatalf("removed during tick logged or retained reasons: %q %v", log.String(), a.d.schedulerLogReasons)
+	}
+}
+
+func profileTickRig(t *testing.T, d *Daemon) (time.Time, *int) {
+	t.Helper()
+	return profileTickPreset(t, d, strings.Replace(testLaunchPresetJSON, `"daemon": "service"`, `"daemon": "service", "profile":"proj"`, 1))
+}
+
+func profileTickPreset(t *testing.T, d *Daemon, raw string) (time.Time, *int) {
+	t.Helper()
+	d.presetsDir = t.TempDir()
+	writeFile(t, filepath.Join(d.presetsDir, "demo-preset.json"), raw)
+	sha := d.presetSHA256("demo-preset")
+	due := time.Unix(d.approveNow(), 0).UTC()
+	_, err := d.schedules.Upsert(approval.ScheduleSpec{ID: "s", Name: "Schedule", Preset: "demo-preset", PresetSHA256: sha, Task: "check", TriggerKind: "interval", EverySeconds: 600, CircuitBreaker: approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2}}, due.Add(-600*time.Second))
+	scheduleTestOK(t, err)
+	seedStandingAllowance(t, approvalRig{t: t, d: d}, "demo-preset", sha, 10, due.Unix()+7*86400)
+	if d.cfg.WorkspaceRoot == "" {
+		d.cfg.WorkspaceRoot = t.TempDir()
+	}
+	launches := new(int)
+	d.episodeLauncher = func(episodeLaunchExec) error { *launches++; return nil }
+	return due, launches
+}
+
+func pendingProfileForTick(d *Daemon, project string, deadline int64) *workspaceExec {
+	x := broker.ExecProfileExclusion{Project: project, Reason: "load failed"}
+	e := &workspaceExec{excluded: []broker.ExecProfileExclusion{x}, excludedWhy: map[string]string{project: x.Reason}, retryLoads: map[string]retryLoad{project: {x, deadline}}}
+	d.workspace = &workspaceTools{exec: e}
+	return e
+}
+
+func TestSchedulerTickBlocksOnExcludedExecProfile(t *testing.T) {
+	for _, mode := range []string{"load", "startup", "allowance"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newApprovalRig(t)
+			d := a.d
+			due, launches := profileTickRig(t, d)
+			log := &lockedLog{}
+			d.errLog = log
+			e := pendingProfileForTick(d, "proj", due.Unix()+100)
+			if mode == "startup" {
+				e.retryLoads = nil
+				e.outOfTimeProfiles = []*broker.ExecProfile{{Project: "proj"}}
+				e.outOfTimeDeadlineUnix = due.Unix() + 100
+			}
+			if mode == "allowance" {
+				a.write(func(ctx context.Context, c *store.Credentials) error {
+					_, err := c.RevokeAllowance(ctx, "demo-preset", due.Unix(), "tty", "test")
+					return err
+				})
+			}
+			ctx := boundedTestContext(t)
+			d.runSchedulerTick(ctx, due)
+			d.runSchedulerTick(ctx, due.Add(time.Second))
+			rec, _ := d.schedules.Get("s")
+			kind, detail := "exec_profile", "proj"
+			if mode == "allowance" {
+				kind, detail = "allowance", "AllowanceRequired"
+			}
+			if rec.Blocked != (schedule.BlockState{Kind: kind, Detail: detail, SinceUnix: due.Unix()}) || *launches != 0 || len(d.schedules.Runs("s")) != 0 || rec.Breaker.ConsecutiveFailures != 0 || strings.Count(log.String(), "not launched: "+kind+" "+detail) != 1 {
+				t.Fatalf("block=%+v launches=%d log=%s", rec.Blocked, *launches, log.String())
+			}
+			if mode == "allowance" {
+				return
+			}
+			e.excluded = nil
+			e.excludedWhy = nil
+			e.retryLoads = nil
+			e.outOfTimeProfiles = nil
+			e.byProject = map[string]*broker.ExecProfile{"proj": {Project: "proj"}}
+			d.runSchedulerTick(ctx, due.Add(2*time.Second))
+			rec, _ = d.schedules.Get("s")
+			if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
+				t.Fatal("promotion did not launch and clear block")
+			}
+		})
+	}
+}
+
+func assertProfileCounted(t *testing.T, d *Daemon, due time.Time, launches *int) {
+	t.Helper()
+	ctx := boundedTestContext(t)
+	d.runSchedulerTick(ctx, due)
+	rec, _ := d.schedules.Get("s")
+	if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
+		t.Fatalf("wanted counted launch, got %d block=%+v", *launches, rec.Blocked)
+	}
+	d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	rec, _ = d.schedules.Get("s")
+	if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 || *launches != 1 {
+		t.Fatal("failed during mint grace")
+	}
+	d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	rec, _ = d.schedules.Get("s")
+	if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || rec.Blocked != (schedule.BlockState{}) || *launches != 1 {
+		t.Fatal("pre-mint failure did not count")
+	}
+}
+
+func TestSchedulerTickDoesNotBlockOnNonRetryableExclusion(t *testing.T) {
+	for _, mode := range []string{"terminal", "pending-only", "off", "absent-dir", "unreadable", "malformed", "missing-profile", "path", "other", "loaded-only"} {
+		t.Run(mode, func(t *testing.T) {
+			d := newApprovalRig(t).d
+			raw := `{"profile":"proj"}`
+			if mode == "malformed" {
+				raw = `{"profile":`
+			}
+			if mode == "missing-profile" {
+				raw = `{}`
+			}
+			if mode == "path" {
+				raw = `{"profile":"/tmp/proj.json"}`
+			}
+			due, launches := profileTickPreset(t, d, raw)
+			e := pendingProfileForTick(d, "proj", due.Unix()+86400)
+			switch mode {
+			case "terminal":
+				e.retryLoads = nil
+			case "pending-only":
+				e.excluded = nil
+				e.excludedWhy = nil
+			case "off":
+				d.workspace = nil
+			case "absent-dir":
+				d.presetsDir = ""
+			case "unreadable":
+				p := filepath.Join(d.presetsDir, "demo-preset.json")
+				scheduleTestOK(t, os.Remove(p))
+				scheduleTestOK(t, os.Mkdir(p, 0700))
+			case "path":
+				pendingProfileForTick(d, "/tmp/proj.json", due.Unix()+86400)
+			case "other":
+				e.excluded[0].Project = "proj-long"
+			case "loaded-only":
+				e.excluded = nil
+				e.excludedWhy = nil
+				e.byProject = map[string]*broker.ExecProfile{"proj": {Project: "proj"}}
+			}
+			assertProfileCounted(t, d, due, launches)
+			if mode == "terminal" {
+				ctx := boundedTestContext(t)
+				d.runSchedulerTick(ctx, due.Add(600*time.Second))
+				d.runSchedulerTick(ctx, due.Add(615*time.Second))
+				rec, _ := d.schedules.Get("s")
+				if *launches != 2 || rec.Breaker.ConsecutiveFailures != 2 || !rec.Paused || !rec.Breaker.Paused {
+					t.Fatal("second pre-mint failure did not trip breaker")
+				}
+			}
+		})
 	}
 }
