@@ -2235,3 +2235,60 @@ func TestSchedulerFallbackPresetChain(t *testing.T) {
 		t.Fatalf("expected backup-one recorded after primary launch refusal, got %+v", runs2)
 	}
 }
+
+// launchedEpisode imports the launcher-proven raw JSON fixture, preserving
+// field absence and substituting only the fixture's placeholder values.
+func launchedEpisode(t *testing.T, d *Daemon, counted bool, now time.Time) {
+	t.Helper()
+	raw, err := os.ReadFile("../schedule/testdata/killed_launch.json")
+	scheduleTestOK(t, err)
+	raw = []byte(strings.NewReplacer(
+		"START", now.Add(-300*time.Second).Format(time.RFC3339),
+		"END", now.Add(-61*time.Second).Format(time.RFC3339),
+		"DIR/sessions/ep.transcript.jsonl", filepath.Join(t.TempDir(), reviewEpisode+".transcript.jsonl"),
+		"HOST", "/fixture/codex", "ARGV", "codex",
+	).Replace(string(raw)))
+	var row map[string]json.RawMessage
+	scheduleTestOK(t, json.Unmarshal(raw, &row))
+	if !counted {
+		delete(row, "launches_started")
+	}
+	row["schema"] = json.RawMessage(`"world/episode-start/v1"`)
+	row["episode"], _ = json.Marshal(reviewEpisode)
+	raw, err = json.Marshal(row)
+	scheduleTestOK(t, err)
+	d.credentialsPath = filepath.Join(t.TempDir(), store.CredentialsFileName)
+	mintScheduleSession(approvalRig{t: t, d: d}, now.Add(-600*time.Second), now.Add(time.Hour), successfulScheduleStart(reviewEpisode), false)
+	db, err := sql.Open("sqlite", d.credentialsPath)
+	scheduleTestOK(t, err)
+	defer db.Close()
+	res, err := db.ExecContext(boundedTestContext(t), "UPDATE episode_starts SET start_json=? WHERE episode=?", string(raw), reviewEpisode)
+	scheduleTestOK(t, err)
+	n, err := res.RowsAffected()
+	scheduleTestOK(t, err)
+	if n != 1 {
+		t.Fatalf("fixture wrote %d start rows", n)
+	}
+}
+
+func TestLaunchedEpisodeDecision(t *testing.T) {
+	for _, counted := range []bool{true, false} {
+		t.Run(fmt.Sprint(counted), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, now, _, _ := blockedTickRig(t)
+			launchedEpisode(t, a.d, counted, now)
+			last, release, why := a.d.probeEpisodeEnd(boundedTestContext(t), reviewEpisode, now)
+			if counted {
+				if last == nil || release == nil || why != "" || last.Exit != -1 || last.FinishReason != "signal" {
+					t.Fatalf("killed record did not prove end: %v %q", last, why)
+				}
+				release()
+			} else if last != nil || release != nil || why != "count_absent" {
+				t.Fatalf("uncounted record: %v %q", last, why)
+			}
+			lock, err := store.OpenOperatorEpisodeLock(a.d.credentialsPath, reviewEpisode)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, lock.Close())
+		})
+	}
+}

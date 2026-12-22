@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -246,6 +247,86 @@ func (d *Daemon) episodeSessionState(ctx context.Context, episodeID string, nowU
 	}
 	fin, err := d.readEpisodeFinish(readCtx, episodeID)
 	return false, everMinted, last, fin != nil, err
+}
+
+type earlyEndState struct {
+	openLock func(string, string) (*store.OperatorEpisodeLock, error)
+}
+
+// probeEpisodeEnd returns a proof and its release function only while both
+// the operator lock and the request admission guard are held.
+func (d *Daemon) probeEpisodeEnd(ctx context.Context, ep string, now time.Time) (last *store.EpisodeLaunch, release func(), why string) {
+	openLock := d.earlyEnd.openLock
+	if openLock == nil {
+		openLock = store.OpenOperatorEpisodeLock
+	}
+	lock, lockErr := openLock(d.credentialsPath, ep)
+	if errors.Is(lockErr, syscall.EWOULDBLOCK) {
+		return nil, nil, "lock_held"
+	}
+	if lockErr != nil {
+		return nil, nil, "lock_error"
+	}
+	defer func() {
+		if release == nil {
+			_ = lock.Close()
+		}
+	}()
+	deadline := d.readDeadline
+	if deadline <= 0 {
+		deadline = readDeadline
+	}
+	readCtx, cancel := context.WithTimeout(ctx, deadline)
+	defer cancel()
+	ro, readErr := store.OpenCredentialsReadOnlyContext(readCtx, d.credentialsPath)
+	if readErr != nil {
+		return nil, nil, "read_error"
+	}
+	defer ro.Close()
+	start, readErr := ro.EpisodeStart(readCtx, ep)
+	if readErr != nil {
+		return nil, nil, "read_error"
+	}
+	if start == nil || start.LaunchesStarted == 0 {
+		return nil, nil, "count_absent"
+	}
+	if start.LaunchesStarted < len(start.Launches) {
+		return nil, nil, "read_error"
+	}
+	if start.LaunchesStarted > len(start.Launches) {
+		return nil, nil, "count_ahead"
+	}
+	if len(start.Resumes) != 0 {
+		return nil, nil, "resumed"
+	}
+	last = &start.Launches[len(start.Launches)-1]
+	ended, err := time.Parse(time.RFC3339, last.EndedAt)
+	if err != nil || d.store == nil {
+		return nil, nil, "read_error"
+	}
+	fin, err := d.readEpisodeFinish(readCtx, ep)
+	if err != nil {
+		return nil, nil, "read_error"
+	}
+	if fin != nil {
+		return nil, nil, "finish_record_present"
+	}
+	if !filepath.IsAbs(last.Transcript) || filepath.Base(last.Transcript) != ep+".transcript.jsonl" {
+		return nil, nil, "read_error"
+	}
+	marker := filepath.Join(filepath.Dir(last.Transcript), ep+".launch.lock")
+	_, err = os.Lstat(marker)
+	if err == nil {
+		return nil, nil, "launch_lock_left"
+	}
+	if !errors.Is(err, os.ErrNotExist) || readCtx.Err() != nil {
+		return nil, nil, "read_error"
+	}
+	reopen, why := d.activity.closeQuietEpisode(ep, now, ended, start.LaunchesStarted, len(start.Launches))
+	if reopen == nil {
+		return nil, nil, why
+	}
+	return last, sync.OnceFunc(func() { reopen(); _ = lock.Close() }), ""
 }
 
 func (d *Daemon) checkStandingAllowanceForPreset(ctx context.Context, preset, presetSHA string, nowUnix int64) (status int, class, reason string, ok bool) {
