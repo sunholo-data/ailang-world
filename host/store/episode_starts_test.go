@@ -1,9 +1,11 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -126,5 +128,72 @@ func TestAppendEpisodeLaunchPreservesMintJSON(t *testing.T) {
 	defer ro.Close()
 	if err := ro.AppendEpisodeLaunch(ctx, "ep", entry); err == nil {
 		t.Fatal("read-only handle appended launch")
+	}
+}
+
+func TestBeginKeepsUnknownFields(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), CredentialsFileName)
+	c, err := OpenCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx := boundedTestContext(t)
+	for _, counts := range [][3]int{{0, 0, 1}, {0, 2, 3}, {1, 0, 2}, {1, 1, 2}, {2, 1, 3}, {1, 3, 4}} {
+		ep := fmt.Sprint(counts)
+		row := map[string]json.RawMessage{"future": json.RawMessage(`{"n":9007199254740993,"null":null}`)}
+		var launches []json.RawMessage
+		for i := 0; i < counts[1]; i++ {
+			launches = append(launches, json.RawMessage(`{"exit":7,"foreign":true}`))
+		}
+		row["launches"], _ = json.Marshal(launches)
+		if counts[0] != 0 {
+			row["launches_started"], _ = json.Marshal(counts[0])
+		}
+		original, _ := json.Marshal(row)
+		if _, err := c.db.ExecContext(ctx, "INSERT INTO episode_starts VALUES (?, ?)", ep, string(original)); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.BeginEpisodeLaunch(ctx, ep); err != nil {
+			t.Fatal(err)
+		}
+		read := func() map[string]json.RawMessage {
+			var raw string
+			if err := c.db.QueryRowContext(ctx, "SELECT start_json FROM episode_starts WHERE episode = ?", ep).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(raw), &got); err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		row["launches_started"], _ = json.Marshal(counts[2])
+		if got := read(); !reflect.DeepEqual(got, row) {
+			t.Fatalf("%v: count or foreign fields changed: %s", counts, got)
+		}
+		if err := c.AppendEpisodeLaunch(ctx, ep, EpisodeLaunch{}); err != nil {
+			t.Fatal(err)
+		}
+		entry, _ := json.Marshal(EpisodeLaunch{})
+		row["launches"], _ = json.Marshal(append(launches, entry))
+		if got := read(); !reflect.DeepEqual(got, row) {
+			t.Fatalf("append changed count or history: %s", got)
+		}
+	}
+	if err := c.BeginEpisodeLaunch(ctx, "absent"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing row: %v", err)
+	}
+	if err := c.BeginEpisodeLaunch(context.Background(), "absent"); err == nil {
+		t.Fatal("accepted missing deadline")
+	}
+	ro, err := OpenCredentialsReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if err := ro.BeginEpisodeLaunch(ctx, "absent"); err == nil || err.Error() != "store: begin launch requires the credentials writer lock" {
+		t.Fatalf("read-only: %v", err)
 	}
 }

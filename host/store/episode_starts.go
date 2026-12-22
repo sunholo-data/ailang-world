@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 )
 
 const episodeStartsSQL = `CREATE TABLE episode_starts (
@@ -36,6 +37,8 @@ type EpisodeStart struct {
 	Allowance     *StartAllowance `json:"allowance,omitempty"`
 	Resumes       []EpisodeResume `json:"resumes,omitempty"`
 	Launches      []EpisodeLaunch `json:"launches,omitempty"`
+
+	LaunchesStarted int `json:"launches_started,omitempty"`
 }
 
 // StartAllowance links an episode started via --from-allowance back to its
@@ -117,7 +120,55 @@ type EpisodeLaunch struct {
 	MCPConfigDeleted *bool    `json:"mcp_config_deleted,omitempty"`
 }
 
-// AppendEpisodeLaunch is the sole launch writer. OpenCredentials owns the
+// BeginEpisodeLaunch durably counts an attempt before entering the agent.
+func (c *Credentials) BeginEpisodeLaunch(ctx context.Context, episode string) error {
+	if err := requireDeadline(ctx); err != nil {
+		return err
+	}
+	if c.lock == nil {
+		return errors.New("store: begin launch requires the credentials writer lock")
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var data string
+	if err := tx.QueryRowContext(ctx, "SELECT start_json FROM episode_starts WHERE episode = ?", episode).Scan(&data); err != nil {
+		return err
+	}
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(data), &row); err != nil {
+		return err
+	}
+	var started int
+	var launches []json.RawMessage
+	if raw := row["launches_started"]; raw != nil {
+		if err := json.Unmarshal(raw, &started); err != nil {
+			return err
+		}
+	}
+	if raw := row["launches"]; raw != nil {
+		if err := json.Unmarshal(raw, &launches); err != nil {
+			return err
+		}
+	}
+	if row == nil || started < 0 || started == math.MaxInt {
+		return errors.New("store: invalid launch count")
+	}
+	// Mirrors episodeStartCount in sketches/scheduleoutcome.ail.
+	row["launches_started"], _ = json.Marshal(max(started, len(launches)) + 1)
+	encoded, err := json.Marshal(row)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE episode_starts SET start_json = ? WHERE episode = ?", string(encoded), episode); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AppendEpisodeLaunch records the completed launch. OpenCredentials owns the
 // credentials writer lock; no session route exposes this operation. Raw JSON
 // preserves every mint field's value, including fields unknown to this build.
 func (c *Credentials) AppendEpisodeLaunch(ctx context.Context, episode string, launch EpisodeLaunch) error {
