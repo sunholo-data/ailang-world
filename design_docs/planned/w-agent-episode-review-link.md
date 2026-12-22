@@ -1,7 +1,7 @@
 # Episode review link for confined agents
 
-- Status: PLANNED, iteration 598, r2. Charter 308(d), issue #905, clause 5.
-- Estimate: M1 164 (70 prod/docs + 94 test), M2 92 (42 + 50). Total 256 changed lines (r1: 271).
+- Status: PLANNED, iteration 598, r3. Charter 308(d), issue #905, clause 5.
+- Estimate: M1 about 190, M2 about 105 changed lines after r3's shared vectors (r2: 164 and 92). Cap 250 each.
 - Base: `6cec97de` (origin/dev), 2026-12-22, plus the r1 design commit [V1].
 
 ## Problem as measured
@@ -18,7 +18,7 @@ The existing `/surface#review/<encoded episode>` opens even without a matching n
 
 ## M1 — Publish and deliver the agent's own review link
 
-Add one daemon-only builder beside SessionSelf, `episodeReviewURL(origins, r, episode) (string, bool)`. Select the first configured origin in order whose hostname is not `localhost`. Otherwise derive a valid numeric port from `http.LocalAddrContextKey` using `net.SplitHostPort`, then from `r.Host` if no port was found. Use `http://localhost:<port>` and return local=true. If both lack a port, return empty/false. Ignore forwarded headers and enrolled origins. The daemon already validates and preserves configured origins [V9, V10]. Only this builder constructs review URLs. The live service has exactly one public origin [C9].
+Add one daemon-only builder beside SessionSelf, `episodeReviewURL(origins, r, episode) (string, bool)`. Select the first configured origin in order whose hostname is not `localhost`. Otherwise derive a valid numeric port from `http.LocalAddrContextKey` using `net.SplitHostPort`, then from `r.Host` if no port was found. Use `http://localhost:<port>` and return local=true. If both lack a port, return empty/false. Ignore forwarded headers and enrolled origins. The daemon already validates and preserves configured origins [V9, V10]. Only this builder constructs review URLs on the Go side. The browser's `reviewHashURL` (app.js:2785) remains the JS formatter, and both must satisfy `parseReviewHash(fragment) == episode`. Configured origins cannot be IP literals: `checkSurfaceOrigin` refuses them at startup [V23], so `ip-literal-origin` only verifies that the local link says localhost, not 127.0.0.1. The live service has exactly one public origin [C9].
 Append `/surface#review/` and `url.QueryEscape(episode)` with `+` replaced by `%20`. The browser decodes percent escapes and legacy colon/space IDs [V6, V8]. WebAuthn uses an rpId, which cannot be an IP address. `approval.ParseCeremonyOrigin` refuses IP literals. `surfaceOrigins` admits localhost on the request port [V23].
 Append `Review string` (`json:"review,omitempty"`) and `ReviewLocal bool` (`json:"review_local,omitempty"`) to SessionSelf. Populate from the authenticated episode including zero calls. Preserve all old field bytes, especially `addr` and `surface` [V2]. No new configuration.
 Use these exact strings in whoami text and all agent context. A supplied review gets `Review: <URL>` plus ` (opens on the World machine only; no public --surface-origin is configured)` when `review_local` is true. Absent, null or empty review gets `Review: unavailable (this daemon does not supply a review link)`. Treat null as empty. Only with a link, agent context adds `When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.`
@@ -67,6 +67,8 @@ The panel calls `episode report <ep> --json` once per confined row [V7]. Initial
 | Context instructs only with a link and discloses local scope | `ignore-review`, `jq-null`, `context-synthesised`, `local-unmarked`, `instruction-without-link`, `instruction-drops-marker`, `no-final-instruction` | `TestWorldContextAndStatusline`: exact review and instruction lines for public/local; exact single unavailable line, zero instruction and zero review URL for missing/null/empty. Failure/cache bytes preserved. |
 | All four recipients receive context | `skip-codex-context`, `skip-pi-context`, `skip-agy-context`, `skip-claude-context` | `TestHostsAwarenessOfflineBoundary`, `TestHostAwarenessHooks`: each recipient references the script, including Claude's exact command. |
 | Direct and trial consumers agree on supplied and degraded review | `headless-bare-link`, `trial-bare-link`, `launch-local-unmarked`, `trial-local-unmarked`, `launch-synthesised`, `trial-synthesised`, `launch-instruction-without-link`, `trial-instruction-without-link` | Go/Python shared vector exact bytes for supplied public/local, absent/null/empty review, null session and developer instruction. Each language must fail its own mutant. |
+| Go and browser codecs agree | `go-js-codec-drift`, `plus-as-space`, `approval-port-drift` | `TestEpisodeReviewURL` and the surfacepage node test over the shared vectors; `TestEpisodeReviewURLMatchesApprovalLocalPort`. |
+| Panel's no-calls match follows the CLI's words | `cli-diagnostic-reworded` | A Go test asserts the exact diagnostic from a shared testdata file, with a comment naming world-panel as its consumer; run.sh's fake reads the same file. |
 | Report additive fields and CLI/bar parity | `report-omits-review`, `report-omits-local`, `bar-omits-review`, `bar-omits-local` | `TestEpisodeReportRESTRoute` literal public/local fields and no-port omission. `TestVerbRouteReportIsTheCLIs` public JSON equality and literal URL. `TestSurfaceVerbOutcomes` local golden. |
 | Panel displays/opens selected supplied link; degraded states visibly distinct | `stale-row`, `open-bare`, `panel-local-unmarked`, `panel-synthesises-on-404`, `panel-synthesises-on-error`, `panel-old-daemon-synthesised`, `panel-no-reason`, `panel-404-as-error`, `panel-error-as-404`, `null-report`, `extra-report` | Test 20/21 exact selected URLs and local marker; j/o selects next row; plain row o returns bare. Each degraded case asserts bare Surface on frame and o, its exact reason and no `#review/` or null. Count one report per confined row per frame. Keep `f` and credential checks. |
 
@@ -78,6 +80,8 @@ Request-port and configured-origin selection, URL escaping and display flags are
 
 ## Conflict Surface
 
+Existing machinery: app.js `reviewHashURL`/`parseReviewHash` already encode and decode this address. It is not reused because the daemon cannot call JS and the origin prefix is daemon-only knowledge. Drift is prevented by a shared vector file `host/surfacepage/testdata/review-hash-vectors.json` (episode, expected fragment), consumed by `TestEpisodeReviewURL` in Go and by a node test that asserts `parseReviewHash` round-trips each Go fragment and that `reviewHashURL` decodes to the same episode. Vectors cover colon, space, plus, slash, percent and `!'()*` [V24, V25].
+In-package overlap: `surface_approve.go` :58-71 derives the ceremony origin from the connection local address plus enrolled origins [V9]. `episodeReviewURL` deliberately shares only the LocalAddrContextKey/SplitHostPort port step and excludes enrolled origins (enrollment must not change a review link). No refactor of the guard in this sprint. `TestEpisodeReviewURLMatchesApprovalLocalPort` asserts both code paths extract the same port from one rig request [V26].
 Controller reports open #1150, #1027 and #1028. Local PR-head diffs show #1150 app.js and assistant_workbench_test.go, #1027 mission/roadmap docs [V20]. The controller read #1028’s live list: verification evidence, Docusaurus config, fetch-media script, claims data and two index page files. No path under `website/docs/` [C8]. Avoid all three PRs' paths. Keep controller-reported unrelated `cmd/ailang-worldd/app.go`, `host/daemon/daemon.go`, `host/surfacepage/app.go` edits out of this sprint.
 
 ## Rollout, alternatives and deferrals
@@ -94,10 +98,10 @@ Deferred: unfollowed-repo evidence and finishing missing-node reviews. Revisit n
 | C1 controller | Controller measurement | Slice 2 landed, rows 243 S5/S6/V4 S9, `f45da2a9`, 295 M1/M2, #863. Episode card and review actions. |
 | C2 controller | Controller measurement | Slice 3 landed `7f726d1e`, Herdr f + row 21. |
 | C3 controller | Controller measurement | Bare surface in world-context and session self; no surface_url/SurfaceURL matches. See V2 control. |
-| C4 controller | Controller measurement | Existing hash address opens before/after model node exists. |
+| C4 controller | `node -e` calling `reviewViewHTML("no-such-episode-598",{})` from `host/surfacepage/app/app.js`, 2026-12-22 | Output contains `Episode not found`: the address renders without a model node. Boot reads the hash at :8776 and :8655 [V6]. |
 | C5 controller | Controller live check | Configured origin GET /surface 200. |
 | C6 controller | Controller measurement | Panel comment, surface line and o use bare URL. |
-| C7 controller | Controller live check | Unfollowed repo GET /surface/episode-live.json?episode=<ep> 404. |
+| C7 controller | `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:7644/surface/episode-live.json?episode=no-such-episode-598'`, control `/surface` | 404; control 200. An earlier read with a real episode of an unfollowed private repo (id withheld) also gave 404. |
 | C8 controller | `gh pr view 1028 --repo sunholo-data/ailang-world --json files --jq '.files[].path'` run by controller on 2026-12-22 | Listed `design_docs/verification/world-self-heal-ab-2026-12-16/*`, `website/docusaurus.config.js`, `website/scripts/fetch-media.sh`, `website/src/data/claims.js`, `website/src/pages/index.js`, `website/src/pages/index.module.css`. No path under `website/docs/`. Listed paths are positive controls. |
 | C9 controller | Running service command line read by controller on 2026-12-22 | Exactly one `--surface-origin`, `https://<host>.ts.net:8453`. Live origin is public. Order cannot matter there. |
 | V1 | `git rev-parse --short HEAD`, `git --no-optional-locks status --short`, `git log -2 --oneline` | r2 HEAD `6421222a`, parent `6cec97de`, empty status before edit. `rg -n '308.*905' design_docs/world-mission.md` finds charter :6643. |
@@ -123,3 +127,11 @@ Deferred: unfollowed-repo evidence and finishing missing-node reviews. Revisit n
 | V21 | r1 `AILANG_BIN="$HOME/.pinned-ailang/v1.0.0/ailang" WORLD_PKG_AILANG_BIN="$HOME/.pinned-ailang/v1.0.0/ailang" GOCACHE="$HOME/.cache/ailang-mission-go" go test ./cmd/ailang-worldd -run '^TestLaunchSharedVectors$' -count=1 -timeout=40s` | PASS, 3.647s. Baseline only. |
 | V22 | `nl -ba cmd/ailang-worldd/episode_launch_text_test.go`; `nl -ba cmd/ailang-worldd/hosts_hooks_test.go`; `rg -n 'func Test\|QUICKSTART' cmd/ailang-worldd/quickstart_finish_surface_test.go cmd/ailang-worldd/quickstart_verbs_test.go` (alternation) | Floor :77 empty context, hooks :45–49 exact command, section 19/20 tests :15 and :17. |
 | V23 | r2 `nl -ba host/daemon/surface_approve_guard.go`; `nl -ba host/approval/origin.go`; `nl -ba host/surfacepage/app/app.js` (8585–8607); `nl -ba host/approval/webauthn_parts_test.go` (173–201) | Guard :21–28 admits http://localhost at request port; :30–37 calls ParseCeremonyOrigin. Parser :16, :23–33 rejects IP literal, returns hostname at :44. JS :8599–8602 calls navigator.credentials.get with rpId. Origin test :176 accepts localhost:7644, :186 refuses 127.0.0.1:7644. |
+| V24 controller | `node -e` running `parseReviewHash` on the Go fragment for `a:b c+d/e%f!(g)*'`; Go `strings.ReplaceAll(url.QueryEscape(s),"+","%20")` run separately | Go gives `a%3Ab%20c%2Bd%2Fe%25f%21%28g%29%2A%27`; `parseReviewHash` returns the same episode (true). `reviewHashURL` leaves `!()*'` bare: different bytes, same decode. |
+| V25 controller | `sed -n 60,70p host/daemon/workspace.go` | ``episodeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)``. |
+| V26 controller | `grep -n LocalAddrContextKey -r host cmd --include=*.go` | One production read: `host/daemon/surface_approve.go:60`. The rest are tests, including the instrument at `surface_verb_why_test.go:120`. |
+
+## Quorum log
+
+- Round 1 (2026-12-22T15:00Z, author vendor benched): `oc-glm-5-4`, `oc-kimi-k3-1-pro`, `claude-fable-5-2` all reject. Answered by r2.
+- Round 2 (2026-12-22T15:11Z): glm pass, kimi pass, fable reject, none absent. Every objection carries its reviewer's own fix and none disputes the direction. r3 applies those fixes in the reviewers' words under the narrow-refinement carve-out; no third round.
