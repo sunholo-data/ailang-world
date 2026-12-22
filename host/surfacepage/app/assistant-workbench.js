@@ -27,12 +27,24 @@
   const SPOTLIGHT_RETRY_MAX_MS = 2000;
 
   const ENGINE_OPTIONS = [
-    { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
+    { value: 'auto', label: 'AI (Auto — Agy → Codex → Claude)' },
+    { value: 'agy', label: 'Agy' },
     { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
     { value: 'claude', label: 'Claude (read-only)' },
     { value: 'instant', label: 'Fast (No LLM, <20ms)' },
   ];
   const VALID_ENGINES = new Set(ENGINE_OPTIONS.map(o => o.value));
+  const NEAR_BOTTOM_PX = 48;
+
+  function isThreadNearBottom(threadEl, threshold) {
+    if (!threadEl) return true;
+    const limit = typeof threshold === 'number' ? threshold : NEAR_BOTTOM_PX;
+    const scrollHeight = Number(threadEl.scrollHeight || 0);
+    const clientHeight = Number(threadEl.clientHeight || 0);
+    const scrollTop = Number(threadEl.scrollTop || 0);
+    if (scrollHeight <= clientHeight) return true;
+    return (scrollHeight - clientHeight - scrollTop) <= limit;
+  }
 
   const QUICK_PROMPTS = [
     { id: 'status', label: 'Status & warnings', prompt: 'Give me a live status summary and any warnings across World.' },
@@ -50,8 +62,8 @@
       return { error: 'Prompt exceeds ' + MAX_PROMPT_LEN + ' characters.' };
     }
     const cleanEngine = String(engine || 'auto').trim().toLowerCase();
-    if (cleanEngine !== 'auto' && cleanEngine !== 'instant' && cleanEngine !== 'codex' && cleanEngine !== 'claude') {
-      return { error: 'Engine must be auto, instant, codex, or claude.' };
+    if (cleanEngine !== 'auto' && cleanEngine !== 'instant' && cleanEngine !== 'agy' && cleanEngine !== 'codex' && cleanEngine !== 'claude') {
+      return { error: 'Engine must be auto, instant, agy, codex, or claude.' };
     }
     const payload = {
       prompt: cleanPrompt,
@@ -90,6 +102,7 @@
 
   function formatEngineLabel(engine) {
     const e = String(engine || 'instant').trim().toLowerCase();
+    if (e === 'agy') return 'agy';
     if (e === 'codex') return 'codex';
     if (e === 'claude') return 'claude';
     return 'instant';
@@ -910,6 +923,36 @@
       syncFabVisibility();
     };
 
+    const syncJumpLatest = (view) => {
+      if (!view || !view.jumpLatestBtn) return;
+      const shouldShow = !view.stickToBottom && (state.turns.length > 0 || state.running);
+      view.jumpLatestBtn.hidden = !shouldShow;
+    };
+
+    const scrollThreadToBottom = (view, smooth) => {
+      if (!view || !view.thread) return;
+      const node = view.thread;
+      const apply = () => {
+        const maxScroll = Math.max(0, Number(node.scrollHeight || 0));
+        if (smooth && typeof node.scrollTo === 'function') {
+          try {
+            node.scrollTo({ top: maxScroll, behavior: 'smooth' });
+          } catch (_) {
+            node.scrollTop = maxScroll;
+          }
+        } else {
+          node.scrollTop = maxScroll;
+        }
+        view.stickToBottom = true;
+        syncJumpLatest(view);
+      };
+      if (typeof win.requestAnimationFrame === 'function') {
+        win.requestAnimationFrame(apply);
+      } else {
+        apply();
+      }
+    };
+
     const openDrawer = () => {
       if (state.dedicated || !drawerView || !drawerView.root) return;
       state.drawerOpen = true;
@@ -925,6 +968,7 @@
       if (!state.historyHydrated && state.turns.length === 0) {
         hydrateHistoryFromRuns();
       }
+      scrollThreadToBottom(drawerView, false);
       if (drawerView.input && typeof drawerView.input.focus === 'function') {
         drawerView.input.focus();
       }
@@ -1169,7 +1213,7 @@
             el('span', 'asw-health-label', p.label)
           );
           btn.addEventListener('click', () => {
-            sendPrompt(p.prompt);
+            sendPrompt(p.prompt, { source: v.mode });
           });
           v.healthStrip.append(btn);
         }
@@ -1328,16 +1372,20 @@
       return card;
     };
 
-    const renderThread = () => {
+    const renderThread = (opts) => {
+      const forceScroll = Boolean(opts && opts.forceScroll);
+      const smooth = Boolean(opts && opts.smooth);
       for (const v of views) {
         v.thread.textContent = '';
-        if (state.turns.length === 0) {
+        if (state.turns.length === 0 && !state.running) {
           const empty = el('div', 'asw-empty');
           empty.append(
             el('p', 'asw-empty-title', 'Ask about live World state or pick a quick prompt above.'),
             el('p', 'asw-empty-sub', 'Answers are grounded in live daemon state and paired with safe one-click Action Cards.')
           );
           v.thread.append(empty);
+          v.stickToBottom = true;
+          syncJumpLatest(v);
           continue;
         }
 
@@ -1374,6 +1422,24 @@
           }
 
           v.thread.append(msg);
+        }
+
+        if (state.running) {
+          const thinking = el('article', 'asw-turn is-assistant is-thinking');
+          thinking.setAttribute('aria-live', 'polite');
+          const meta = el('div', 'asw-turn-meta');
+          meta.append(el('span', 'asw-turn-role', 'World Assistant'));
+          thinking.append(meta);
+          const bodyEl = el('div', 'asw-turn-body asw-thinking-body');
+          bodyEl.append(el('span', 'asw-spinner'), el('span', 'asw-thinking-text', 'Thinking…'));
+          thinking.append(bodyEl);
+          v.thread.append(thinking);
+        }
+
+        if (forceScroll || v.stickToBottom) {
+          scrollThreadToBottom(v, smooth);
+        } else {
+          syncJumpLatest(v);
         }
       }
     };
@@ -1457,7 +1523,7 @@
       renderThread();
     };
 
-    const sendPrompt = async (promptText) => {
+    const sendPrompt = async (promptText, opts) => {
       const cleanPrompt = String(promptText || '').trim();
       if (!cleanPrompt) {
         state.error = 'Ask a question or click a quick-prompt chip.';
@@ -1477,9 +1543,14 @@
         return;
       }
 
-      const pendingAttach = (state.attachment.viewContext || state.attachment.screenshotB64)
+      const fromDrawer = Boolean((opts && opts.source === 'drawer') || state.drawerOpen);
+      let viewContext = state.attachment.viewContext;
+      if (!viewContext && fromDrawer) {
+        viewContext = captureViewContext(doc, win);
+      }
+      const pendingAttach = (viewContext || state.attachment.screenshotB64)
         ? {
-            viewContext: state.attachment.viewContext,
+            viewContext,
             screenshotB64: state.attachment.screenshotB64,
           }
         : null;
@@ -1511,8 +1582,9 @@
       }
       state.historyHydrated = true;
       writeStoredMessages(state.turns);
-      renderThread();
+      renderThread({ forceScroll: true, smooth: true });
 
+      let replyRendered = false;
       try {
         const res = await win.fetch(ASSISTANT_RUN_URL, {
           method: 'POST',
@@ -1552,17 +1624,22 @@
           state.turns = state.turns.slice(-MAX_PERSISTED_TURNS);
         }
         writeStoredMessages(state.turns);
-        renderThread();
+        state.running = false;
+        replyRendered = true;
+        renderThread({ forceScroll: false, smooth: true });
       } catch (err) {
         state.error = 'Assistant request failed: ' + (err && err.message ? err.message : 'network error');
         renderError();
       } finally {
         state.running = false;
         syncSendButton();
+        if (!replyRendered && state.queue.length === 0) {
+          renderThread({ forceScroll: false, smooth: false });
+        }
         if (state.queue.length > 0) {
           const nextPrompt = state.queue.shift();
           renderQueue();
-          void sendPrompt(nextPrompt);
+          void sendPrompt(nextPrompt, { source: state.drawerOpen ? 'drawer' : 'inline' });
         }
       }
     };
@@ -1667,16 +1744,23 @@
         btn.type = 'button';
         btn.id = (isDrawer ? 'asw-drawer-chip-' : 'asw-chip-') + chip.id;
         btn.addEventListener('click', () => {
-          sendPrompt(chip.prompt);
+          sendPrompt(chip.prompt, { source: mode });
         });
         chipsRow.append(btn);
       }
       root.append(chipsRow);
 
-      // Chat Thread
+      // Chat Thread + Floating "Jump to latest" Pill
+      const threadWrap = el('div', 'asw-thread-wrap');
       const thread = el('div', 'asw-thread');
       thread.setAttribute('aria-live', 'polite');
-      root.append(thread);
+      const jumpLatestBtn = el('button', 'asw-jump-latest', '↓ Jump to latest');
+      jumpLatestBtn.type = 'button';
+      jumpLatestBtn.id = isDrawer ? 'asw-drawer-jump-latest' : 'asw-jump-latest';
+      jumpLatestBtn.hidden = true;
+      jumpLatestBtn.setAttribute('aria-label', 'Jump to latest message');
+      threadWrap.append(thread, jumpLatestBtn);
+      root.append(threadWrap);
 
       // Error Banner
       const errorBox = el('div', 'asw-error');
@@ -1810,7 +1894,7 @@
         const text = input.value;
         if (!String(text || '').trim()) return;
         input.value = '';
-        sendPrompt(text);
+        sendPrompt(text, { source: mode });
       };
       sendBtn.addEventListener('click', handleSubmit);
       input.addEventListener('keydown', (ev) => {
@@ -1873,7 +1957,10 @@
         backAppsBtn,
         fullscreenBtn,
         healthStrip,
+        threadWrap,
         thread,
+        jumpLatestBtn,
+        stickToBottom: true,
         errorBox,
         queueBar,
         attachBar,
@@ -1884,6 +1971,15 @@
         micBtn,
         sendBtn,
       };
+      thread.addEventListener('scroll', () => {
+        view.stickToBottom = isThreadNearBottom(thread);
+        syncJumpLatest(view);
+      });
+      jumpLatestBtn.addEventListener('click', () => {
+        view.stickToBottom = true;
+        syncJumpLatest(view);
+        scrollThreadToBottom(view, true);
+      });
       views.push(view);
       return view;
     };
@@ -1948,6 +2044,9 @@
         closeDrawer();
       }
       syncDedicatedButtons();
+      if (dedicated) {
+        scrollThreadToBottom(inlineView, false);
+      }
     };
 
     if (backAppsBtn) {
@@ -2076,6 +2175,7 @@
     SPOTLIGHT_STORAGE_KEY,
     buildAssistantPayload,
     formatEngineLabel,
+    isThreadNearBottom,
     safeActionHref,
     safeHashTarget,
     parseInlineMarkdown,
