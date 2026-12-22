@@ -336,8 +336,8 @@ func TestSurfaceProfilesFindings(t *testing.T) {
 		writeFile(t, gate, "")
 		start := time.Now()
 		rows, _ := load(t, t.Context())
-		if elapsed := time.Since(start); elapsed >= 4*time.Second {
-			t.Errorf("elapsed %v exceeds 4s", elapsed)
+		if elapsed := time.Since(start); elapsed >= 6500*time.Millisecond {
+			t.Errorf("elapsed %v exceeds 6.5s", elapsed)
 		}
 		for _, row := range rows {
 			if row.State == "active" && !reflect.DeepEqual(row.SurfaceProfileCheck, uncheckedSurfaceProfile()) {

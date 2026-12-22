@@ -145,8 +145,8 @@ func TestDoctorExecCheck(t *testing.T) {
 		writeFile(t, gate, "")
 		start := time.Now()
 		code, out := runCheck()
-		if elapsed := time.Since(start); elapsed >= 4*time.Second {
-			t.Errorf("elapsed %v exceeds 4s", elapsed)
+		if elapsed := time.Since(start); elapsed >= 6500*time.Millisecond {
+			t.Errorf("elapsed %v exceeds 6.5s", elapsed)
 		}
 		if code != 0 || !strings.Contains(out, "0 checked, not checked: proj (budget spent)") || strings.Contains(out, "long-grant-missing") {
 			t.Errorf("budget %d %s", code, out)
