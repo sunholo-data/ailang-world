@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,8 +125,8 @@ func TestStoreMultiWindowUsageAndQuotas(t *testing.T) {
 	}
 
 	due, reason := st.EvaluateDue("q1", strings.Repeat("a", 64), false, base.Add(2*time.Hour))
-	if due || !strings.Contains(reason, "daily") {
-		t.Fatalf("expected daily quota refusal, got due=%v reason=%q", due, reason)
+	if due || !strings.Contains(reason.Text, "daily") {
+		t.Fatalf("expected daily quota refusal, got due=%v reason=%q", due, reason.Text)
 	}
 }
 
@@ -142,13 +143,13 @@ func TestStoreOverlapDriftAndCircuitBreaker(t *testing.T) {
 	dueAt := t0.Add(2 * time.Hour)
 
 	// Overlap blocks launch when previous episode is still live.
-	if due, reason := st.EvaluateDue("cb1", strings.Repeat("a", 64), true, dueAt); due || !strings.Contains(reason, "live") {
-		t.Fatalf("expected overlap refusal, got due=%v reason=%q", due, reason)
+	if due, reason := st.EvaluateDue("cb1", strings.Repeat("a", 64), true, dueAt); due || !strings.Contains(reason.Text, "live") {
+		t.Fatalf("expected overlap refusal, got due=%v reason=%q", due, reason.Text)
 	}
 
 	// Due when idle and matching SHA.
 	if due, reason := st.EvaluateDue("cb1", strings.Repeat("a", 64), false, dueAt); !due {
-		t.Fatalf("expected due, got reason=%q", reason)
+		t.Fatalf("expected due, got reason=%q", reason.Text)
 	}
 
 	// Two consecutive failures auto-pause via circuit breaker.
@@ -172,8 +173,8 @@ func TestStoreOverlapDriftAndCircuitBreaker(t *testing.T) {
 	}
 
 	// Preset digest drift auto-pauses when PauseOnDrift is true.
-	if due, reason := st.EvaluateDue("cb1", strings.Repeat("b", 64), false, dueAt.Add(5*time.Hour)); due || !strings.Contains(reason, "drift") {
-		t.Fatalf("expected drift auto-pause, got due=%v reason=%q", due, reason)
+	if due, reason := st.EvaluateDue("cb1", strings.Repeat("b", 64), false, dueAt.Add(5*time.Hour)); due || !strings.Contains(reason.Text, "drift") {
+		t.Fatalf("expected drift auto-pause, got due=%v reason=%q", due, reason.Text)
 	}
 	rec, _ = st.Get("cb1")
 	if !rec.Paused {
@@ -308,7 +309,7 @@ func TestStoreAwaitingReviewGuard(t *testing.T) {
 	dueAt := t0.Add(2 * time.Hour)
 	// Initially due (no awaiting review episode).
 	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt); !due {
-		t.Fatalf("expected due before awaiting review, got reason=%q", reason)
+		t.Fatalf("expected due before awaiting review, got reason=%q", reason.Text)
 	}
 
 	// Mark an episode as awaiting review -> persists and blocks EvaluateDue.
@@ -327,8 +328,8 @@ func TestStoreAwaitingReviewGuard(t *testing.T) {
 	if !ok || got.AwaitingReviewEpisode != "sched-ep-1" || !got.Spec.PauseUntilFinished {
 		t.Fatalf("reloaded awaiting review mismatch: %+v ok=%v", got, ok)
 	}
-	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt.Add(time.Hour)); due || !strings.Contains(reason, "awaiting review") {
-		t.Fatalf("expected awaiting-review refusal, got due=%v reason=%q", due, reason)
+	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt.Add(time.Hour)); due || !strings.Contains(reason.Text, "awaiting review") {
+		t.Fatalf("expected awaiting-review refusal, got due=%v reason=%q", due, reason.Text)
 	}
 
 	// Clearing via SetAwaitingReview("") allows EvaluateDue again.
@@ -336,7 +337,7 @@ func TestStoreAwaitingReviewGuard(t *testing.T) {
 		t.Fatalf("clear SetAwaitingReview: %v", err)
 	}
 	if due, reason := st.EvaluateDue("mission-loop", spec.PresetSHA256, false, dueAt.Add(time.Hour)); !due {
-		t.Fatalf("expected due after clearing awaiting review, got reason=%q", reason)
+		t.Fatalf("expected due after clearing awaiting review, got reason=%q", reason.Text)
 	}
 
 	// Operator resume (SetPaused false) also clears AwaitingReviewEpisode.
@@ -448,5 +449,134 @@ func TestStoreOpensFileWithoutBlockedField(t *testing.T) {
 	rec, ok := st.Get("s")
 	if !ok || rec.Spec.ID != "s" || rec.LastOutcome != "ok" || rec.Blocked != (BlockState{}) || len(st.Runs("s")) != 1 || st.Runs("s")[0].Outcome != "ok" {
 		t.Fatalf("legacy round trip: %+v", rec)
+	}
+}
+
+func TestStoreBlockLifecycle(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "schedules.json"))
+	requireStoreOK(t, err)
+	now := time.Unix(100, 0)
+	spec := testSpec("s")
+	_, err = st.Upsert(spec, now)
+	requireStoreOK(t, err)
+	for _, change := range []func() error{
+		func() error { _, err := st.Upsert(spec, now); return err },
+		func() error { _, err := st.SetPaused("s", true, "operator", now); return err },
+		func() error { _, err := st.SetPaused("s", false, "", now); return err },
+		func() error { _, err := st.SetAwaitingReview("s", "ep", now); return err },
+		func() error { _, err := st.SetAwaitingReview("s", "", now); return err },
+		func() error { return st.RecordStart("s", "ep", now) },
+		func() error { return st.RecordFinish("s", "ep", true, 0, "", now) },
+		func() error { return st.RecordFinish("s", "ep", false, 0, "failure", now) },
+	} {
+		_, err = st.SetBlocked("s", "quota", "daily", now)
+		requireStoreOK(t, err)
+		requireStoreOK(t, change())
+		reopened, err := Open(st.Path())
+		requireStoreOK(t, err)
+		if rec, ok := reopened.Get("s"); !ok || rec.Blocked != (BlockState{}) {
+			t.Fatalf("transition retained block: %+v", rec)
+		}
+	}
+	other, err := Open(st.Path())
+	requireStoreOK(t, err)
+	_, err = other.SetPaused("s", true, "other", now)
+	requireStoreOK(t, err)
+	_, err = st.SetBlocked("s", "quota", "daily", now)
+	requireStoreOK(t, err)
+	if rec, _ := other.Get("s"); !rec.Paused || rec.PauseReason != "other" || rec.Blocked.Kind != "quota" {
+		t.Fatalf("external pause lost: %+v", rec)
+	}
+	valid, err := os.ReadFile(st.Path())
+	requireStoreOK(t, err)
+	requireStoreOK(t, os.WriteFile(st.Path(), []byte("{"), 0600))
+	changed, err := st.SetBlocked("s", "overlap", "ep", now)
+	raw, readErr := os.ReadFile(st.Path())
+	requireStoreOK(t, readErr)
+	if changed || err == nil || string(raw) != "{" {
+		t.Fatalf("corrupt file overwritten or accepted: changed=%v err=%v", changed, err)
+	}
+	requireStoreOK(t, os.WriteFile(st.Path(), valid, 0600))
+	requireStoreOK(t, other.Remove("s"))
+	if changed, err := st.SetBlocked("s", "quota", "daily", now); changed || !errors.Is(err, ErrNotFound) || len(st.List()) != 0 {
+		t.Fatalf("removed schedule resurrected: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestStoreDueRefusals(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		name               string
+		mutate             func(*ScheduleRecord)
+		live, drift, quota bool
+		want               DueRefusal
+	}{
+		{"missing", nil, false, false, false, DueRefusal{Text: "schedule not found"}},
+		{"paused", func(r *ScheduleRecord) { r.Paused = true }, false, false, false, DueRefusal{Kind: "paused", Text: "paused"}},
+		{"pause reason", func(r *ScheduleRecord) { r.Paused = true; r.PauseReason = "operator" }, false, false, false, DueRefusal{Kind: "paused", Text: "paused: operator"}},
+		{"review", func(r *ScheduleRecord) { r.AwaitingReviewEpisode = "ep" }, true, false, false, DueRefusal{"awaiting_review", "ep", "awaiting review of episode ep"}},
+		{"overlap before drift", func(r *ScheduleRecord) { r.ActiveEpisode = "ep" }, true, true, false, DueRefusal{"overlap", "ep", "previous episode is still live"}},
+		{"breaker paused", func(r *ScheduleRecord) { r.Breaker.Paused = true }, false, false, false, DueRefusal{Kind: "paused", Text: "circuit breaker is paused"}},
+		{"drift", func(r *ScheduleRecord) {}, false, true, false, DueRefusal{Kind: "paused", Text: "preset digest drifted"}},
+		{"cooldown before limit and quota", func(r *ScheduleRecord) { r.Breaker.CooldownUntilUnix = 200; r.Breaker.ConsecutiveFailures = 2 }, false, false, true, DueRefusal{"cooldown", "200", "circuit breaker cooldown active (100s remaining)"}},
+		{"limit before quota", func(r *ScheduleRecord) { r.Breaker.ConsecutiveFailures = 2 }, false, false, true, DueRefusal{"breaker_limit", "2", "consecutive failure limit reached (2/2)"}},
+		{"daily", func(r *ScheduleRecord) {}, false, false, true, DueRefusal{"quota", "daily", "daily run quota reached (2/2)"}},
+		{"weekly", func(r *ScheduleRecord) {
+			r.Spec.Quotas.Daily = approval.QuotaWindow{}
+			r.Spec.Quotas.Weekly.MaxRuns = 2
+		}, false, false, true, DueRefusal{"quota", "weekly", "weekly run quota reached (2/2)"}},
+		{"monthly", func(r *ScheduleRecord) {
+			r.Spec.Quotas.Daily = approval.QuotaWindow{}
+			r.Spec.Quotas.Weekly = approval.QuotaWindow{}
+			r.Spec.Quotas.Monthly.MaxRuns = 2
+		}, false, false, true, DueRefusal{"quota", "monthly", "monthly run quota reached (2/2)"}},
+		{"event", func(r *ScheduleRecord) { r.Spec.TriggerKind = "event" }, false, false, false, DueRefusal{Kind: "event", Text: "event-triggered schedule requires an explicit trigger"}},
+		{"zero", func(r *ScheduleRecord) { r.NextRunAtUnix = 0 }, false, false, false, DueRefusal{Kind: "not_due", Text: "no next scheduled run"}},
+		{"future", func(r *ScheduleRecord) { r.NextRunAtUnix = 101 }, false, false, false, DueRefusal{Kind: "not_due", Text: "not yet due"}},
+		{"unknown", func(r *ScheduleRecord) { r.Spec.TriggerKind = "bad" }, false, false, false, DueRefusal{Text: `unsupported trigger kind "bad"`}},
+		{"due", func(r *ScheduleRecord) {}, false, false, false, DueRefusal{}},
+		{"invalid breaker", func(r *ScheduleRecord) {
+			r.Spec.CircuitBreaker.MaxConsecutiveFailures = -1
+			r.Breaker.CooldownUntilUnix = 200
+		}, false, false, false, DueRefusal{Text: fmt.Sprintf("%v: max_consecutive_failures is -1", approval.ErrBreakerInvalid)}},
+		{"invalid cooldown", func(r *ScheduleRecord) {
+			r.Spec.CircuitBreaker.CooldownSeconds = -1
+			r.Breaker.ConsecutiveFailures = 2
+		}, false, false, false, DueRefusal{Text: fmt.Sprintf("%v: cooldown_seconds is -1", approval.ErrBreakerInvalid)}},
+		{"invalid quota", func(r *ScheduleRecord) { r.Spec.Quotas.Daily.MaxRuns = -1 }, false, false, false, DueRefusal{Text: approval.QuotaWindow{MaxRuns: -1}.Validate("daily").Error()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := ""
+			if tc.name == "drift" {
+				path = filepath.Join(t.TempDir(), "schedules.json")
+			}
+			st, err := Open(path)
+			requireStoreOK(t, err)
+			rec := ScheduleRecord{Spec: testSpec("s"), NextRunAtUnix: 100, Blocked: BlockState{"quota", "daily", 50}}
+			if tc.mutate != nil {
+				tc.mutate(&rec)
+				st.data.Schedules["s"] = rec
+			}
+			if tc.quota {
+				st.data.Runs = []RunRecord{{ScheduleID: "s", StartedAtUnix: 100}, {ScheduleID: "s", StartedAtUnix: 100}}
+			}
+			requireStoreOK(t, st.saveLocked())
+			sha := rec.Spec.PresetSHA256
+			if tc.drift {
+				sha = "different"
+			}
+			due, ref := st.EvaluateDue("s", sha, tc.live, now)
+			if due != (tc.want == (DueRefusal{})) || ref != tc.want {
+				t.Fatalf("due=%v refusal=%+v want %+v", due, ref, tc.want)
+			}
+			if tc.name == "drift" {
+				reopened, err := Open(path)
+				requireStoreOK(t, err)
+				got, _ := reopened.Get("s")
+				if !got.Paused || got.Blocked != (BlockState{}) {
+					t.Fatalf("drift pause retained block: %+v", got)
+				}
+			}
+		})
 	}
 }

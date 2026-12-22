@@ -32,6 +32,8 @@ Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
   ailang-worldd schedule resume <id> [--schedules-file P] [--json]
   ailang-worldd schedule remove <id> [--schedules-file P] [--json]
   ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D]
+
+blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance)
 `
 
 func defaultSchedulesFile() string {
@@ -67,6 +69,7 @@ func runSchedule(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 }
 
 type scheduleCLIItem struct {
+	Blocked       schedule.BlockState          `json:"blocked,omitzero"`
 	Spec          approval.ScheduleSpec        `json:"spec"`
 	Paused        bool                         `json:"paused"`
 	PauseReason   string                       `json:"pause_reason,omitempty"`
@@ -80,6 +83,7 @@ type scheduleCLIItem struct {
 
 func makeScheduleCLIItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) scheduleCLIItem {
 	return scheduleCLIItem{
+		Blocked:       rec.Blocked,
 		Spec:          rec.Spec,
 		Paused:        rec.Paused,
 		PauseReason:   rec.PauseReason,
@@ -147,6 +151,9 @@ func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) in
 			it.Usage.DailyRuns, it.Spec.Quotas.Daily.MaxRuns,
 			it.Usage.WeeklyRuns, it.Spec.Quotas.Weekly.MaxRuns,
 			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns)
+		if it.Blocked.Kind != "" {
+			fmt.Fprintf(stdout, "  blocked since %s: %s %s\n", formatUnixOrNone(it.Blocked.SinceUnix), it.Blocked.Kind, it.Blocked.Detail)
+		}
 	}
 	return exitOK
 }

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -421,12 +422,17 @@ func (s *Store) usageLocked(scheduleID string, now time.Time) approval.QuotaUsag
 	return usage
 }
 
+// DueRefusal gives the stable kind and detail alongside the existing diagnostic.
+type DueRefusal struct {
+	Kind, Detail, Text string
+}
+
 // EvaluateDue checks whether schedule id is eligible and due to fire at now.
 // It checks: existence, pause state, overlap guard, preset digest drift,
 // circuit breaker, multi-window quotas, and trigger timing.
 //
 // If preset drift triggers PauseOnDrift, the schedule is auto-paused and persisted.
-func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool, now time.Time) (bool, string) {
+func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool, now time.Time) (bool, DueRefusal) {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
@@ -436,19 +442,19 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 
 	rec, ok := s.data.Schedules[id]
 	if !ok {
-		return false, "schedule not found"
+		return false, DueRefusal{Text: "schedule not found"}
 	}
 	if rec.Paused {
 		if rec.PauseReason != "" {
-			return false, "paused: " + rec.PauseReason
+			return false, DueRefusal{Kind: "paused", Text: "paused: " + rec.PauseReason}
 		}
-		return false, "paused"
+		return false, DueRefusal{Kind: "paused", Text: "paused"}
 	}
 	if rec.AwaitingReviewEpisode != "" {
-		return false, fmt.Sprintf("awaiting review of episode %s", rec.AwaitingReviewEpisode)
+		return false, DueRefusal{"awaiting_review", rec.AwaitingReviewEpisode, fmt.Sprintf("awaiting review of episode %s", rec.AwaitingReviewEpisode)}
 	}
 	if activeLive && rec.Spec.OverlapPolicy != "allow" {
-		return false, "previous episode is still live"
+		return false, DueRefusal{"overlap", rec.ActiveEpisode, "previous episode is still live"}
 	}
 	presetDrifted := rec.Spec.PresetSHA256 != "" && currentPresetSHA != "" && rec.Spec.PresetSHA256 != currentPresetSHA
 	if okBreaker, reason := approval.EvaluateCircuitBreaker(rec.Spec.CircuitBreaker, rec.Breaker, presetDrifted, nowUnix); !okBreaker {
@@ -463,25 +469,39 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 			s.data.Schedules[id] = rec
 			_ = s.saveLocked()
 		}
-		return false, reason
+		ref := DueRefusal{Text: reason}
+		if rec.Spec.CircuitBreaker.Validate() == nil {
+			switch {
+			case rec.Paused || rec.Breaker.Paused:
+				ref.Kind = "paused"
+			case rec.Breaker.CooldownUntilUnix > 0 && nowUnix < rec.Breaker.CooldownUntilUnix:
+				ref.Kind, ref.Detail = "cooldown", strconv.FormatInt(rec.Breaker.CooldownUntilUnix, 10)
+			case rec.Spec.CircuitBreaker.MaxConsecutiveFailures > 0 && rec.Breaker.ConsecutiveFailures >= rec.Spec.CircuitBreaker.MaxConsecutiveFailures:
+				ref.Kind, ref.Detail = "breaker_limit", strconv.Itoa(rec.Spec.CircuitBreaker.MaxConsecutiveFailures)
+			}
+		}
+		return false, ref
 	}
 	usage := s.usageLocked(id, nowUTC)
 	if q := approval.EvaluateQuota(rec.Spec.Quotas, usage); !q.Allowed {
-		return false, q.Reason
+		if q.Window == "" {
+			return false, DueRefusal{Text: q.Reason}
+		}
+		return false, DueRefusal{"quota", q.Window, q.Reason}
 	}
 	switch rec.Spec.TriggerKind {
 	case "event":
-		return false, "event-triggered schedule requires an explicit trigger"
+		return false, DueRefusal{Kind: "event", Text: "event-triggered schedule requires an explicit trigger"}
 	case "cron", "interval":
 		if rec.NextRunAtUnix == 0 {
-			return false, "no next scheduled run"
+			return false, DueRefusal{Kind: "not_due", Text: "no next scheduled run"}
 		}
 		if nowUnix < rec.NextRunAtUnix {
-			return false, "not yet due"
+			return false, DueRefusal{Kind: "not_due", Text: "not yet due"}
 		}
-		return true, ""
+		return true, DueRefusal{}
 	default:
-		return false, fmt.Sprintf("unsupported trigger kind %q", rec.Spec.TriggerKind)
+		return false, DueRefusal{Text: fmt.Sprintf("unsupported trigger kind %q", rec.Spec.TriggerKind)}
 	}
 }
 
