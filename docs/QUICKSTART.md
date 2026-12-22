@@ -206,6 +206,11 @@ grants, then run `ailang-worldd preset check my-project`. Renew stale allowances
 after editing a preset or profile, and restart World to load changed profiles.
 Path checks are advisory, against the local base tree only. Paths missing from
 both the checkout and base, and dynamic shell paths, may escape detection.
+Open `/surface/repos` for the active profiles' check badges. `review` names
+commands and presets needing attention, `ok` means the checked file has no
+findings, and `not-checked` means the check is incomplete or unavailable.
+A disk/loaded mismatch means the review is for the file on disk. Run
+`ailang-worldd doctor` for local path details and fixes.
 
 Settings live under `~/.ailang-world/hosts` (override with `hosts init --out-dir`
 and `doctor --hosts-dir`). Changed files refuse until `hosts init --replace`;
