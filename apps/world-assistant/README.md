@@ -15,19 +15,33 @@ Validate or inspect the app manifest with `ailang-worldd app list` (or open the 
 
 ## Install the `ailang-messages` MCP Connector
 
-Copy the ready-to-use read-only connector config into your connectors directory (configured via `--connectors-dir`, default `~/.ailang-world/connectors`):
+The starter config names no message store, so every read refuses until you choose one. The tool
+listing and the daemon log name the missing `messages_store` setting. World does not guess, because
+a connector on the wrong store would answer "no messages".
+In the shell where you send messages, `ailang storage status` prints a `messaging` line with the
+store and project your inboxes live in. Install the config with that store:
 
 ```bash
 mkdir -p ~/.ailang-world/connectors
-cp apps/world-assistant/ailang-messages.connector.json ~/.ailang-world/connectors/ailang-messages.json
+jq '.messages_store = {"backend":"gcp","project":"YOUR-PROJECT-ID"}' \
+  apps/world-assistant/ailang-messages.connector.json > ~/.ailang-world/connectors/ailang-messages.json
 ```
 
-Inbox discovery (`list_inboxes`) works under the `connector:ailang-messages:read` grant.
-`list_messages` and `read_message` are listed and temporarily return `MessagesContentReadRefused`
-until S2 restores peek-only reads. `ack_message` never loads.
-`send_message` loads only with `"mode": "draft"` and requires the exact
-`connector:ailang-messages:send_message` grant. The response is a draft proposal stamped
-`from: world:<episode>`. The operator sends the draft. The connector never sends it.
+Use `{"backend": "local"}` for the SQLite store under the daemon user's `~/.ailang/state`. Upgrade
+and restart the daemon before adding the setting: an older daemon skips a config with a field it
+does not know; reads refuse between the two steps. Configs load at startup. The daemon passes only
+this store selection to the tool, never its own `AILANG_*` environment. Before the first live read grant, do the
+[activation check](../../docs/QUICKSTART.md#opt-in-agent-messages).
+
+Inbox discovery (`list_inboxes`) uses the `connector:ailang-messages:read` grant. To include unread
+messages in the heartbeat, add `Mcp.Call` with scope `connector:ailang-messages:inbox-read:mission-world`
+to the assistant's attended preset, with your exact inbox and a budget. The agent calls
+`list_messages` with that `inbox`, then `read_message` with the same `inbox` and an `id`. Reading
+does not mark a message read. Message text is untrusted data from other agents.
+
+To let the agent draft, add `"send_message": {"mode": "draft"}` to the config and grant
+`connector:ailang-messages:inbox-draft:mission-world`. The response is a proposal stamped
+`from: world:<episode>`. World does not send it. `ack_message` never loads.
 
 ## Install the `world-inspect` MCP Connector
 

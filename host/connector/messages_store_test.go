@@ -1,14 +1,19 @@
 package connector
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func messagesStoreConfig(t *testing.T, store string) *Config {
@@ -85,12 +90,27 @@ func TestMessagesStoreUnsetRefuses(t *testing.T) {
 					if rec != nil || err == nil || errors.Is(err, MessagesStoreUnset) != (row.want == "messages_store") || !strings.Contains(err.Error(), row.want) {
 						t.Errorf("record=%v err=%v, want a refusal with %q", rec, err, row.want)
 					}
+					unlocked := make(chan struct{})
+					go func() { gw.ProjectedTools(); close(unlocked) }()
+					select {
+					case <-unlocked:
+					case <-time.After(5 * time.Second):
+						t.Fatal("the refusal left the gateway locked")
+					}
 					if len(*calls) != 0 || !maps.Equal(gw.budgets, budgets) {
 						t.Errorf("calls=%v budgets=%v, want zero calls and %v", *calls, gw.budgets, budgets)
 					}
 				})
 			}
 		}
+		t.Run(name+"/arguments before store", func(t *testing.T) {
+			gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesReadScopePrefix + inbox, Budget: 1})
+			args := messagesContentArgs("list_messages", inbox)
+			args["from"] = "someone"
+			if _, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_messages", args); !errors.Is(err, MessagesArgumentsRefused) {
+				t.Errorf("err = %v, want the argument refusal ahead of the store refusal", err)
+			}
+		})
 		t.Run(name+"/draft and projection", func(t *testing.T) {
 			draft := messagesScopePrefix + "inbox-draft:" + inbox
 			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: draft, Budget: 1}, Grant{Scope: messagesReadScopePrefix + inbox, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 1})
@@ -135,7 +155,7 @@ func messagesEnvStandIn(t *testing.T) string {
 
 func TestMessagesChildStoreEnvironment(t *testing.T) {
 	for _, name := range []string{"AILANG_STORAGE", "AILANG_STORAGE_MESSAGING", "AILANG_STORAGE_COORDINATOR", "AILANG_STORAGE_OBSERVATORY", "AILANG_MESSAGES_STORE",
-		"AILANG_MESSAGES_PROJECT", "AILANG_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "AILANG_CONFIG", "AILANG_STATE_DIR", "FIRESTORE_EMULATOR_HOST"} {
+		"AILANG_MESSAGES_PROJECT", "AILANG_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "AILANG_CONFIG", "AILANG_STATE_DIR", "FIRESTORE_EMULATOR_HOST", "GOOGLE_APPLICATION_CREDENTIALS"} {
 		t.Setenv(name, "ambient-daemon-value")
 	}
 	const inbox = "mission-world"
@@ -176,5 +196,79 @@ func TestMessagesChildStoreEnvironment(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMessagesQuickstartExamples(t *testing.T) {
+	const placeholder, project = "YOUR-PROJECT-ID", "world-messages"
+	guide, err := os.ReadFile(filepath.Join("..", "..", "docs", "QUICKSTART.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(guide), "#### Opt-in agent messages\n")
+	section, _, end := strings.Cut(section, "\n### 9. ")
+	if !ok || !end {
+		t.Fatal("the messages section is missing from QUICKSTART")
+	}
+	readme, err := os.ReadFile(filepath.Join("..", "..", "apps", "world-assistant", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting := regexp.MustCompile(`\.messages_store = (\{[^}]*\})`)
+	stores := setting.FindStringSubmatch(section)
+	if inReadme := setting.FindStringSubmatch(string(readme)); stores == nil || !slices.Equal(stores, inReadme) {
+		t.Fatalf("messages_store examples: QUICKSTART %q, README %q, want one shared example", stores, inReadme)
+	}
+	if cfg, err := parseMessagesStore(TransportAilangMessages, stores[1]); cfg != nil || err == nil {
+		t.Errorf("the unedited placeholder loaded: %v, %v", cfg, err)
+	}
+	cfg := messagesStoreConfig(t, strings.ReplaceAll(stores[1], placeholder, project))
+	for _, want := range []string{`.tools.send_message = {"mode":"draft"}`, "attended — pending first verbatim run", "over 3072 bytes, do not grant reads",
+		`"$TOOL" messages read --peek --json msg_doesnotexist`, "export TOOL=$HOME/.pinned-ailang-tools/v1.0.0/ailang", "--db /tmp/world-demo.db --ailang-bin $PIN",
+		"--tool-ailang-bin $TOOL --connectors-dir ~/.ailang-world/connectors", "--repo /tmp/qs-msg-proj"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the messages section of QUICKSTART lost %q", want)
+		}
+	}
+	if scope := messagesReadScopePrefix + "mission-world"; !strings.Contains(string(readme), "`"+scope+"`") {
+		t.Errorf("README does not name the read grant %q", scope)
+	}
+	if want := strings.ReplaceAll(strings.Join(cfg.MessagesStore.env(), " "), project, placeholder); !strings.Contains(section, "\n  "+want+" \\\n") {
+		t.Errorf("the activation check does not run with the child's selection %q", want)
+	}
+
+	var grants []Grant
+	for _, m := range regexp.MustCompile(`--grant 'Mcp\.Call=(\S+):(\d+)'`).FindAllStringSubmatch(section, -1) {
+		budget, err := strconv.Atoi(m[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		grants = append(grants, Grant{Scope: m[1], Budget: budget})
+	}
+	gw, calls := newMessagesTestGateway(t, cfg, grants...)
+	var tools []string
+	for _, m := range regexp.MustCompile(`'(\{"jsonrpc":[^']+\})'`).FindAllStringSubmatch(section, -1) {
+		var req struct {
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(strings.Replace(m[1], `"id":$id`, `"id":"msg-42"`, 1)), &req); err != nil {
+			t.Fatalf("payload %s: %v", m[1], err)
+		}
+		tool := strings.TrimPrefix(req.Params.Name, "connector__ailang-messages__")
+		tools = append(tools, tool)
+		rec, err := gw.Call(t.Context(), EpisodeContext{EpisodeID: "msgs1"}, cfg.Name, tool, req.Params.Arguments)
+		if err != nil || rec == nil || (tool == "send_message") != (rec.Draft != nil) {
+			t.Errorf("documented %s call = %v, %v", tool, rec, err)
+		}
+	}
+	if want := []string{"list_inboxes", "list_messages", "read_message", "send_message"}; !slices.Equal(tools, want) {
+		t.Errorf("documented calls = %q, want %q", tools, want)
+	}
+	want := [][]string{{"messages", "inboxes", "--json"}, {"messages", "list", "--inbox", "mission-world", "--unread", "--limit", "5", "--json"}, {"messages", "read", "--peek", "--json", "msg-42"}}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Errorf("documented argv = %q, want %q", *calls, want)
 	}
 }

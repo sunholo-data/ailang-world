@@ -132,7 +132,9 @@ tests [(("local", ""), true), (("local", "world-messages"), false), (("gcp", "")
 export func storeSettingOk(tool: string, configured: bool) -> bool ! {}
 ensures { result == (configured || toolClass(tool) != 0) }
 tests [(("list_inboxes", false), false), (("list_messages", false), false), (("read_message", false), false),
-  (("send_message", false), true), (("list_inboxes", true), true)]
+  (("send_message", false), true), (("list_inboxes", true), true),
+  -- True: an unknown tool opens no store. messagesRefusal already refuses it on classOk.
+  (("ack_message", false), true)]
 { configured || toolClass(tool) != 0 }
 
 -- The setting comes after the grant (an ungranted caller learns nothing about the config) and before

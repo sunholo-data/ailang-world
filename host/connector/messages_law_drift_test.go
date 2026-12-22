@@ -13,7 +13,7 @@ import (
 
 func TestMessagesLawDrift(t *testing.T) {
 	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "messagesauthority.ail"), "sketches/messagesauthority")
-	const wantRows = 120
+	const wantRows = 121
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"toolClass": func(t testing.TB, a []any) any { return int64(ToolClass(sketchtest.Str(t, a, 0))) },
 		"modeAdmitted": func(t testing.TB, a []any) any {

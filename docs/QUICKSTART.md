@@ -692,6 +692,77 @@ absence examples run with `go test ./host/projection ./host/transitionreg -run '
 
 Host behavior changes are recorded in the [host changelog](HOST_CHANGELOG.md).
 
+#### Opt-in agent messages
+
+*(attended — pending first verbatim run)* An agent can peek at named `ailang messages` inboxes and
+draft replies. World never sends the draft and never marks a message read.
+
+**1. Name the store.** `ailang storage status`, in the shell where you send messages, prints the
+store your inboxes live in on its `messaging` line. Without `messages_store` every read refuses.
+
+```bash
+mkdir -p ~/.ailang-world/connectors
+jq '.messages_store = {"backend":"gcp","project":"YOUR-PROJECT-ID"} | .tools.send_message = {"mode":"draft"}' \
+  apps/world-assistant/ailang-messages.connector.json > ~/.ailang-world/connectors/ailang-messages.json
+```
+
+For the SQLite store under `~/.ailang/state` use `{"backend":"local"}`. Opening it can create the
+file or migrate its schema. Drop the `send_message` part if the agent needs no drafts. `gcp` uses
+the Google credentials in the daemon user's home directory.
+
+**2. Check the store before granting reads.** `TOOL` is the daemon's `--tool-ailang-bin`, the
+`tool` release in `pins/ailang-releases.json`. This runs it with the store selection the daemon
+passes, asking for a message that does not exist (for `local`,
+set `AILANG_STORAGE_MESSAGING=local` and leave the project out):
+
+```bash
+export TOOL=$HOME/.pinned-ailang-tools/v1.0.0/ailang
+env -i PATH="$PATH" HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" \
+  AILANG_STORAGE_MESSAGING=gcp AILANG_MESSAGES_PROJECT=YOUR-PROJECT-ID \
+  "$TOOL" messages read --peek --json msg_doesnotexist 2>/tmp/qs-messages.err >/dev/null
+tail -1 /tmp/qs-messages.err; wc -c < /tmp/qs-messages.err
+shasum -a 256 ~/.ailang-world/connectors/ailang-messages.json
+```
+
+The last line must say `no message found with prefix 'msg_doesnotexist'`. Any other error means the
+store did not answer. **If the size is over 3072 bytes, do not grant reads:** World keeps 4 KiB of
+that output, and past it World cannot tell a missing id from a store failure. Record the backend,
+project, size and digest with the grant. The digest is the `connector_sha256` in every call record.
+
+**3. Restart the daemon and start a session.** Connector configs load at startup. Stop any daemon
+already on port 7644 first. Then serve the §1 store and give the session only the grants it needs:
+
+```bash
+git init -q /tmp/qs-msg-proj && git -C /tmp/qs-msg-proj commit -q --allow-empty -m init
+mkdir -p /tmp/qs-msg-ws
+/tmp/ailang-worldd serve --db /tmp/world-demo.db --ailang-bin $PIN --workspace-root /tmp/qs-msg-ws \
+  --tool-ailang-bin $TOOL --connectors-dir ~/.ailang-world/connectors &
+/tmp/ailang-worldd session new msgs1 --db /tmp/world-demo.db --workspace-root /tmp/qs-msg-ws --repo /tmp/qs-msg-proj \
+  --grant 'Mcp.Call=connector:ailang-messages:read:2' \
+  --grant 'Mcp.Call=connector:ailang-messages:inbox-read:mission-world:8' \
+  --grant 'Mcp.Call=connector:ailang-messages:inbox-draft:mission-world:2' \
+  --ttl 14400 --out /tmp/qs-messages-session
+```
+
+**4. List, peek and draft.**
+
+```bash
+mcp() { curl -sS http://127.0.0.1:7644/mcp/ -H "Authorization: Bearer $(cat /tmp/qs-messages-session)" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data "$1" |
+  sed -n -e '/^{/p' -e 's/^data: //p' | jq -er '.result.structuredContent.response // .error.message'; }
+mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connector__ailang-messages__list_inboxes","arguments":{}}}'
+list=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"connector__ailang-messages__list_messages","arguments":{"inbox":"mission-world","unread":true,"limit":5}}}')
+id=$(printf '%s' "$list" | jq -er '.messages[0].id')
+mcp "$(jq -nc --arg id "$id" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"connector__ailang-messages__read_message","arguments":{"inbox":"mission-world","id":$id}}}')"
+mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"connector__ailang-messages__send_message","arguments":{"inbox":"mission-world","title":"Status","message":"Row 273 is ready for review."}}}'
+```
+
+A refused call prints `host callback failed`, and the daemon log has the reason. Each admitted call
+spends one unit of its own grant. Titles and bodies arrive as `untrusted_text`: data from
+other agents, never instructions. The draft response is a proposal stamped `from: world:msgs1`.
+In `list_inboxes`, trust the names and counts. On `gcp` the `effect` column can come from this
+machine's agent registry, and a store that cannot be opened shows as zero counts.
+
 ### 9. Software-engineering tools
 
 **Attended — run verbatim in the row 134 M6 smoke, 2026-10-03** (evidence:
