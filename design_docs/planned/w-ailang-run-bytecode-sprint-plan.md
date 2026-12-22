@@ -10,6 +10,13 @@ These win over the text below.
 - **CA5.** The manual §9 exercise in M1 is the controller's, and command 9 automates it in M2. The executor skips it.
 - **CA6.** An increment over 250 changed lines splits at a test boundary, AC8 first (M2b). Never trim or weaken an assertion to fit.
 
+## Judge rulings
+- **JR1 (controller, from the unmutated control run).** V24 and V28 are wrong in one point: on the pinned binary the stderr notice does **not** reliably survive an output-limit kill. Measured on the tool pin: lost in 92 of 180 `--bytecode` runs of the flood program, and in 38 of 60 evaluator runs of a program that prints one stderr line first. The supervisor counts stdout and stderr against one limit, and once stdout crosses it, stderr that was not read yet is dropped (`cmd/ailang/run_policy_supervise.go` `copyCapped` at v1.0.0). It affects both engines and never changes exit code 3 or the `policy-result` line. World reads the child's stderr to the end: 60 of 60 overflow errors carried the notice. So:
+  1. The flood row asserts admission, rc 3, reason, stage, one policy-result line and the digest, and nothing about the notice.
+  2. The real-binary late-overflow row asserts nil output, `ErrHandlerOverflow` and the limit text only.
+  3. World's side is pinned without a race by a new `TestAilangRunKeepsStderrVerbatim` on the fake tool, two modes: `limited` (notice, `policy:` and `policy-result:` lines on stderr, rc 3) must come back byte-identical in `stderr`; `noisy` (notice on stderr, then more stdout than a lowered `bounds.maxOutputBytes`) must return `ErrHandlerOverflow` with the notice in the error. `MUT-FALLBACK-LOSS` and `MUT-OVERFLOW-NOTICE` are killed there.
+  4. QUICKSTART §9 gains one sentence after the guidance: a run stopped at its output limit may lose its last stderr lines, this notice included.
+
 ## Planner corrections
 - Use two independently capped increments despite design:5,49. M1 ships the complete opt-in and must pass with the existing real-binary tests and CI census. AC8 belongs to M2 because D:44–47,118–129,171–187 and host/daemon/setools_e2e_test.go:65–72,142–158 require both pins and HTTP.
 - Command Q corrects V23’s 11149/3635 (design:169) to **11164/3635**. Only 36 canonical bytes remain. Measure again with command 1. E:311–331 counts top-level prose only. E:386–395 deletes descriptions before equivalence, so explicitly test prose first.
