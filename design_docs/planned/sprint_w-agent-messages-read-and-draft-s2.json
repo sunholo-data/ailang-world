@@ -1518,7 +1518,7 @@
     },
     "E43": {
       "iteration": 593,
-      "binding": "pending its judge, which must run before the S2h1 executor",
+      "binding": "judge r1 FAIL 83 (B1, S2h3 only); replacement and NB1-NB6 applied; round 2 confirms",
       "supersedes": "the S2h section, its milestone and its fences",
       "decision": "D-WORLD-148 = A",
       "field": "messages_store {backend: local | gcp, project}; project required for gcp (6-30 of a-z 0-9 -, first a letter, no trailing -), refused for local; refused on every other transport; unset or null loads",
@@ -1536,7 +1536,16 @@
       "starter": "ships without the setting, so reads refuse until the operator chooses",
       "split": "S2h1 | S2h2 | S2h3; S2h1 and S2h2 land in one PR",
       "cap": "2,760 -> 3,220 (2,564 + 240 + 195 + 210 = 3,209, slack 11); 250 per checkpoint unchanged",
-      "judge_should_confirm": "refusing list_inboxes goes beyond the ruling wording (content reads)"
+      "list_inboxes_ruling": "ACCEPT (judge r1): it opens the same store, reports zero counts when the store does not open, and refusing fails closed",
+      "judge_r1": {
+        "lane": "agent sonnet (claude-sonnet-5-6)",
+        "commit": "b2392763",
+        "verdict": "FAIL",
+        "score": 83,
+        "blocking": [
+          "B1: QUICKSTART step 3 lacks --repo, --tool-ailang-bin and a store that exists by section 8"
+        ]
+      }
     }
   },
   "e33_resize": {
