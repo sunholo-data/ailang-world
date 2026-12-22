@@ -8,8 +8,8 @@ import (
 
 func TestScheduleOutcomeSketchDrift(t *testing.T) {
 	rows := sketchtest.Load(t, "../../design_docs/sketches/scheduleoutcome.ail", "sketches/scheduleoutcome")
-	if len(rows["episodeOutcome"]) != 6 || len(rows["deliveryAutoMergeAllowed"]) != 5 || len(rows["episodeStartCount"]) != 6 {
-		t.Fatal("want six outcome, five delivery and six count rows")
+	if len(rows["episodeOutcome"]) != 6 || len(rows["deliveryAutoMergeAllowed"]) != 5 || len(rows["episodeStartCount"]) != 6 || len(rows["episodeEndsEarly"]) != 8 {
+		t.Fatal("want six outcome, five delivery, six count and eight early end rows")
 	}
 	if n := sketchtest.Replay(t, rows, map[string]sketchtest.Mirror{
 		"episodeOutcome": func(tb testing.TB, a []any) any {
@@ -21,7 +21,10 @@ func TestScheduleOutcomeSketchDrift(t *testing.T) {
 		"episodeStartCount": func(tb testing.TB, a []any) any {
 			return int64(EpisodeStartCount(int(sketchtest.Int(tb, a, 0)), int(sketchtest.Int(tb, a, 1))))
 		},
-	}, 17); n != 17 {
-		t.Fatalf("want 17 rows, got %d", n)
+		"episodeEndsEarly": func(tb testing.TB, a []any) any {
+			return EpisodeEndsEarly(int(sketchtest.Int(tb, a, 0)), int(sketchtest.Int(tb, a, 1)), sketchtest.Bool(tb, a, 2), int(sketchtest.Int(tb, a, 3)))
+		},
+	}, 25); n != 25 {
+		t.Fatalf("want 25 rows, got %d", n)
 	}
 }

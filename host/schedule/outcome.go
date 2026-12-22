@@ -22,3 +22,8 @@ func EpisodeStartCount(started, recorded int) int {
 	}
 	return max(started, recorded) + 1
 }
+
+// EpisodeEndsEarly mirrors sketches/scheduleoutcome.ail's episodeEndsEarly.
+func EpisodeEndsEarly(started, recorded int, lastEnded bool, quietSeconds int) bool {
+	return started > 0 && started == recorded && lastEnded && quietSeconds >= 60
+}

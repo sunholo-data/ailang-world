@@ -177,6 +177,10 @@ func writeAPIError(w http.ResponseWriter, class, message string, status int) {
 // one-line protocol whose consumers read exactly one line, and iteration 28
 // measured extra announce lines deadlocking Run against an io.Pipe.
 func (d *Daemon) writeInternalError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errEpisodeFinishing) {
+		writeAPIError(w, "EpisodeFinishing", errEpisodeFinishing.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	fmt.Fprintf(d.errLog, "ailang-worldd: internal error: %s %s: %v\n", r.Method, r.URL.Path, err)
 	writeAPIError(w, "Internal", internalErrorMessage, http.StatusInternalServerError)
 }

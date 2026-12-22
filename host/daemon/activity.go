@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/authority"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 )
 
 const serviceLabel = "com.sunholo.ailang-world.worldd"
@@ -38,6 +40,7 @@ type activityTracker struct {
 	inFlightByEpisode map[string]int
 	episodes          map[activityKey]int64
 	commitUntil       map[string]time.Time
+	closed            map[string]bool
 }
 
 // Keep a recent call visible through one 15-second surface poll. This clock is
@@ -107,6 +110,10 @@ func (a *activityTracker) episodeActivity(now time.Time) (inFlight map[string]bo
 
 func (a *activityTracker) begin(episode string, expires, now int64) func() {
 	a.mu.Lock()
+	if a.closed[episode] {
+		a.mu.Unlock()
+		return nil
+	}
 	if a.episodes == nil {
 		a.episodes = make(map[activityKey]int64)
 	}
@@ -114,11 +121,12 @@ func (a *activityTracker) begin(episode string, expires, now int64) func() {
 		a.inFlightByEpisode = make(map[string]int)
 	}
 	for ep, last := range a.episodes {
-		if ep.expires < now || last < now-300 {
+		if last < now-300 {
 			delete(a.episodes, ep)
 		}
 	}
-	a.episodes[activityKey{episode, expires}] = now
+	key := activityKey{episode, expires}
+	a.episodes[key] = max(a.episodes[key], now)
 	a.inFlight++
 	a.inFlightByEpisode[episode]++
 	a.mu.Unlock()
@@ -178,16 +186,55 @@ type activityResolver struct {
 	activity *activityTracker
 }
 
+var errEpisodeFinishing = errors.New("episode is finishing, retry shortly")
+
 func (r activityResolver) ResolveContext(ctx context.Context, header string, now int64) (authority.ResolveOutcome, error) {
 	out, err := r.inner.ResolveContext(ctx, header, now)
-	if err == nil && out.Success != nil {
-		if state, ok := ctx.Value(activityRequestKey{}).(*activityRequest); ok {
-			state.mu.Lock()
+	if err != nil || out.Success == nil {
+		return out, err
+	}
+	if state, ok := ctx.Value(activityRequestKey{}).(*activityRequest); ok {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		if state.done == nil {
+			state.done = r.activity.begin(out.Success.EpisodeID, out.Success.ExpiresAt, now)
 			if state.done == nil {
-				state.done = r.activity.begin(out.Success.EpisodeID, out.Success.ExpiresAt, now)
+				return authority.ResolveOutcome{}, errEpisodeFinishing
 			}
-			state.mu.Unlock()
+			return out, nil
 		}
 	}
-	return out, err
+	r.activity.mu.Lock()
+	defer r.activity.mu.Unlock()
+	if r.activity.closed[out.Success.EpisodeID] {
+		return authority.ResolveOutcome{}, errEpisodeFinishing
+	}
+	return out, nil
+}
+
+// closeQuietEpisode atomically checks quiescence and excludes new requests.
+func (a *activityTracker) closeQuietEpisode(ep string, now, ended time.Time, started, recorded int) (func(), string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed[ep] || a.inFlightByEpisode[ep] > 0 {
+		return nil, "in_flight"
+	}
+	latest := ended
+	for key, last := range a.episodes {
+		if ts := time.Unix(last, 0); key.episode == ep && ts.After(latest) {
+			latest = ts
+		}
+	}
+	if !schedule.EpisodeEndsEarly(started, recorded, true, int(now.Sub(latest)/time.Second)) {
+		return nil, "not_quiet"
+	}
+	if a.closed == nil {
+		a.closed = make(map[string]bool)
+	}
+	a.closed[ep] = true
+	return sync.OnceFunc(func() {
+		a.mu.Lock()
+		delete(a.closed, ep)
+		a.mu.Unlock()
+	}), ""
 }
