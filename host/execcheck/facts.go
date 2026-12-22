@@ -30,6 +30,25 @@ func within(path, root string) bool {
 	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")
 }
 
+// DisplayPath shortens HOME spellings using the same containment as the scan.
+func DisplayPath(path, home string) string {
+	if !filepath.IsAbs(path) {
+		return path
+	}
+	real, _ := filepath.EvalSymlinks(home)
+	for _, root := range []string{home, real} {
+		if within(path, root) {
+			// Count components so case-folding cannot change the byte offset.
+			suffix := strings.Split(filepath.Clean(path), "/")[strings.Count(strings.TrimSuffix(filepath.Clean(root), "/"), "/")+1:]
+			if len(suffix) == 0 || suffix[0] == "" {
+				return "~"
+			}
+			return "~/" + strings.Join(suffix, "/")
+		}
+	}
+	return path
+}
+
 func withinAny(path string, roots []string) bool {
 	return slices.ContainsFunc(roots, func(root string) bool {
 		real, err := filepath.EvalSymlinks(root)

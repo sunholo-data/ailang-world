@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,8 +11,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/execcheck"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
 )
 
@@ -24,7 +27,25 @@ const (
 	SurfacePresetsSchema  = "world/surface-presets/v1"
 )
 
+type SurfaceProfileCheck struct {
+	Check       string           `json:"check"`
+	CheckLoaded bool             `json:"check_loaded"`
+	Findings    []surfaceFinding `json:"findings"`
+}
+type surfaceFinding struct {
+	Code     string   `json:"code"`
+	Commands []string `json:"commands"`
+	Presets  []string `json:"presets"`
+	Path     string   `json:"path"`
+}
+
+func uncheckedSurfaceProfile() *SurfaceProfileCheck {
+	return &SurfaceProfileCheck{Check: "not-checked", Findings: []surfaceFinding{}}
+}
+
 type surfaceProfileEntry struct {
+	*SurfaceProfileCheck
+	loadedDigest  string
 	Project       string   `json:"project"`
 	State         string   `json:"state"`
 	ProbeStatus   string   `json:"probe_status"`
@@ -62,6 +83,12 @@ type surfacePresetsResponse struct {
 }
 
 func (d *Daemon) readSurfaceProfiles() []surfaceProfileEntry {
+	rows, _ := d.surfaceProfiles(nil)
+	return rows
+}
+
+func (d *Daemon) surfaceProfiles(ctx context.Context) ([]surfaceProfileEntry, map[string]*broker.ExecProfile) {
+	parsedProfiles := map[string]*broker.ExecProfile{}
 	loaded, excluded := d.workspace.healthProfiles()
 	loadedByProj := make(map[string]HealthExecProfile, len(loaded))
 	for _, p := range loaded {
@@ -95,11 +122,30 @@ func (d *Daemon) readSurfaceProfiles() []surfaceProfileEntry {
 				}
 				row := surfaceProfileEntry{Project: project, State: state, ProbeStatus: "unloaded"}
 				if state == "active" {
-					if _, ok := loadedByProj[project]; ok {
+					if ctx != nil {
+						row.SurfaceProfileCheck = uncheckedSurfaceProfile()
+					}
+					if ex, ok := excludedByProj[project]; ctx != nil && ok {
+						row.ProbeStatus = "excluded"
+						row.ExcludeReason = ex.Reason
+					} else if lp, ok := loadedByProj[project]; ok {
+						row.loadedDigest = lp.Digest
 						row.ProbeStatus = "loaded"
 					} else if ex, ok := excludedByProj[project]; ok {
 						row.ProbeStatus = "excluded"
 						row.ExcludeReason = ex.Reason
+					}
+				}
+				if ctx != nil && ctx.Err() != nil {
+					rows = append(rows, row)
+					continue
+				}
+				if ctx != nil {
+					info, err := e.Info()
+					if err != nil || !info.Mode().IsRegular() {
+						row.Error = "not a regular profile file"
+						rows = append(rows, row)
+						continue
 					}
 				}
 				raw, err := os.ReadFile(filepath.Join(d.execProfilesDir, name))
@@ -108,6 +154,13 @@ func (d *Daemon) readSurfaceProfiles() []surfaceProfileEntry {
 				} else if parsed, err := broker.ParseExecProfile(raw); err != nil {
 					row.Error = err.Error()
 				} else {
+					if ctx != nil && state == "active" {
+						if parsed.Project != project {
+							row.Error = "project differs from filename"
+						} else if _, excluded := excludedByProj[project]; !excluded {
+							parsedProfiles[project] = parsed
+						}
+					}
 					row.Root = parsed.Root
 					row.Digest = parsed.Digest
 					for cmdName := range parsed.Commands {
@@ -124,12 +177,16 @@ func (d *Daemon) readSurfaceProfiles() []surfaceProfileEntry {
 		if seenActive[lp.Project] {
 			continue
 		}
-		rows = append(rows, surfaceProfileEntry{
+		row := surfaceProfileEntry{
 			Project:     lp.Project,
 			State:       "active",
 			ProbeStatus: "loaded",
 			Digest:      lp.Digest,
-		})
+		}
+		if ctx != nil {
+			row.SurfaceProfileCheck = uncheckedSurfaceProfile()
+		}
+		rows = append(rows, row)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Project != rows[j].Project {
@@ -137,7 +194,7 @@ func (d *Daemon) readSurfaceProfiles() []surfaceProfileEntry {
 		}
 		return rows[i].State < rows[j].State
 	})
-	return rows
+	return rows, parsedProfiles
 }
 
 func (d *Daemon) readSurfacePresets() []surfacePresetEntry {
@@ -210,10 +267,54 @@ func (d *Daemon) handleSurfaceProfiles(w http.ResponseWriter, r *http.Request, _
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
 		return
 	}
-	writeApprovalJSON(w, http.StatusOK, surfaceProfilesResponse{
-		Schema:   SurfaceProfilesSchema,
-		Profiles: d.readSurfaceProfiles(),
-	})
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	rows, profiles := d.surfaceProfiles(ctx)
+	home, _ := os.UserHomeDir()
+	in := execcheck.Inputs{Home: home, PresetsDir: d.presetsDir, WorkspaceRoot: d.cfg.WorkspaceRoot}
+	if d.cfg.DBPath != "" {
+		in.StateDir = filepath.Dir(d.cfg.DBPath)
+	}
+	if ws := d.workspace; ws != nil {
+		if ws.root != "" {
+			in.WorkspaceRoot = ws.root
+		}
+		if ws.stateDir != "" {
+			in.StateDir = ws.stateDir
+		}
+		if ws.exec != nil && ws.exec.operatorHome != "" {
+			in.Home = ws.exec.operatorHome
+		}
+	}
+	report := execcheck.Scan(ctx, profiles, in)
+	for i := range rows {
+		row := &rows[i]
+		if row.State != "active" {
+			continue
+		}
+		if _, ok := profiles[row.Project]; !ok {
+			continue
+		}
+		for _, f := range report.Findings {
+			if f.Project == row.Project {
+				row.Findings = append(row.Findings, surfaceFinding{Code: f.Code, Commands: f.Commands, Presets: f.Presets, Path: execcheck.DisplayPath(f.Path, in.Home)})
+			}
+		}
+		if len(row.Findings) > 0 {
+			row.Check = "review"
+		} else if _, unchecked := report.Unchecked[row.Project]; !unchecked {
+			row.Check = "ok"
+		}
+		row.CheckLoaded = row.Check != "not-checked" && row.Digest != "" && row.Digest == row.loadedDigest
+	}
+	if ctx.Err() != nil {
+		for i := range rows {
+			if rows[i].State == "active" {
+				rows[i].SurfaceProfileCheck = uncheckedSurfaceProfile()
+			}
+		}
+	}
+	writeApprovalJSON(w, http.StatusOK, surfaceProfilesResponse{Schema: SurfaceProfilesSchema, Profiles: rows})
 }
 
 // handleSurfacePresets serves GET /surface/presets.json behind approvalRoute.
