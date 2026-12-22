@@ -8,10 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 func TestDoctorExecCheck(t *testing.T) {
@@ -127,6 +131,36 @@ func TestDoctorExecCheck(t *testing.T) {
 		code, out := runCheck()
 		if code != 0 || !strings.Contains(out, `argv[0] ".venv/bin/python" is neither a bare name nor an absolute path`) || !strings.Contains(out, "0 checked, not checked: proj (invalid profile)") || strings.Contains(out, "long-grant-missing") {
 			t.Fatalf("refusal %d %s", code, out)
+		}
+	})
+	t.Run("budget", func(t *testing.T) {
+		writeProfile(`["sh","-c","exec scripts/run"]`)
+		bin := t.TempDir()
+		pidfile, gate := filepath.Join(bin, "pid"), filepath.Join(bin, "gate")
+		writeExe(t, filepath.Join(bin, "git"), "[ -e "+shellQuote(gate)+" ] || exit 0\necho $$ > "+shellQuote(pidfile)+"\nexec /bin/sleep 20\n")
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		if _, err := worktree.Output(t.Context(), "git", nil); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, gate, "")
+		start := time.Now()
+		code, out := runCheck()
+		if elapsed := time.Since(start); elapsed >= 4*time.Second {
+			t.Errorf("elapsed %v exceeds 4s", elapsed)
+		}
+		if code != 0 || !strings.Contains(out, "0 checked, not checked: proj (budget spent)") || strings.Contains(out, "long-grant-missing") {
+			t.Errorf("budget %d %s", code, out)
+		}
+		data, err := os.ReadFile(pidfile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil || pid <= 0 {
+			t.Fatal("invalid pid", err)
+		}
+		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+			t.Errorf("git still exists: %v", err)
 		}
 	})
 }
