@@ -186,12 +186,17 @@ func (g *Gateway) ProjectedTools() []ProjectedTool {
 			if !visible {
 				continue
 			}
+			description := messagesToolDescription(tn, spec, inboxes)
+			if messagesStoreUnset(cfg, tn) {
+				// The MCP surface replaces call errors with a generic one, so the listing names the setting.
+				description = MessagesStoreUnset.Error()
+			}
 			out = append(out, ProjectedTool{
 				FullName:    fmt.Sprintf("connector:%s:%s", name, tn),
 				Connector:   name,
 				Tool:        tn,
 				Mode:        spec.Mode,
-				Description: messagesToolDescription(tn, spec, inboxes),
+				Description: description,
 				PinArgs:     spec.PinArgs,
 			})
 		}
@@ -244,6 +249,10 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	if scope == "" && !named {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s/%s: not granted by session Mcp.Call scopes", connName, toolName)
+	}
+	if !named && messagesStoreUnset(cfg, toolName) {
+		g.mu.Unlock()
+		return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, MessagesStoreUnset)
 	}
 	if scope != "" && g.budgets[scope] <= 0 {
 		g.mu.Unlock()

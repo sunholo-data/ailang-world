@@ -206,6 +206,7 @@ func TestAilangMessagesPinArgsBudgetAndModeGating(t *testing.T) {
 		"schema": "world/connector/v1",
 		"name": "ailang-messages",
 		"transport": "ailang-messages",
+		"messages_store": {"backend": "local"},
 		"tools": {
 			"list_inboxes": {
 				"mode": "read",
@@ -278,9 +279,10 @@ func TestAilangMessagesSecretRedaction(t *testing.T) {
 	secretPath := writeSecretFile(t, secretDir, "msg.tok", secretVal, 0o600)
 
 	rawCfg, err := json.Marshal(map[string]any{
-		"schema":    SchemaV1,
-		"name":      "ailang-messages",
-		"transport": TransportAilangMessages,
+		"schema":         SchemaV1,
+		"name":           "ailang-messages",
+		"transport":      TransportAilangMessages,
+		"messages_store": map[string]any{"backend": "local"},
 		"secrets": map[string]any{
 			"AILANG_MSG_TOKEN": map[string]any{
 				"provider": SecretProviderFile0600,

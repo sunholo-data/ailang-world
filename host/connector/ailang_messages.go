@@ -25,6 +25,7 @@ var (
 	MessagesStoreUnavailable  = errors.New("ailang-messages store unavailable")
 	MessagesBinaryUnavailable = errors.New("ailang-messages archived tool unavailable")
 	MessagesOutputTooLarge    = errors.New("ailang-messages output too large")
+	MessagesStoreUnset        = errors.New(`ailang-messages store not named: the operator must set "messages_store" in the connector config`)
 )
 
 func messagesCallRefusal(tool, mode string) error {
@@ -122,9 +123,6 @@ func (s *MessagesStore) named() bool { return s != nil && MessagesStoreOk(s.Back
 // env is the whole store selection the child receives. The daemon's own AILANG_* variables never
 // reach it. AILANG_STORAGE stays unset because it would move the other stores too.
 func (s *MessagesStore) env() []string {
-	if s == nil {
-		return nil
-	}
 	env := []string{"AILANG_STORAGE_MESSAGING=" + s.Backend}
 	if s.Project != "" {
 		env = append(env, "AILANG_MESSAGES_PROJECT="+s.Project)
@@ -152,6 +150,9 @@ func runMessagesProbe(ctx context.Context, bin string, store *MessagesStore, arg
 // The direct list/read arms are internal seams. ParseConfig and Gateway.Call enforce authority.
 func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner, bin, toolName string, args map[string]any, secrets []ResolvedSecret) (string, error) {
 	if runner == nil {
+		if !cfg.MessagesStore.named() {
+			return "", MessagesStoreUnset
+		}
 		runner = defaultMessagesRunner(cfg.MessagesStore)
 	}
 

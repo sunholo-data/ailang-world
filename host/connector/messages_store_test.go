@@ -1,6 +1,9 @@
 package connector
 
 import (
+	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +56,72 @@ func TestMessagesStoreConfig(t *testing.T) {
 			t.Errorf("%s with messages_store = %v, %v, want a transport refusal", transport, cfg, err)
 		}
 	}
+}
+
+func TestMessagesStoreUnsetRefuses(t *testing.T) {
+	const inbox, other = "mission-world", messagesScopePrefix + "other"
+	invalid := messagesStoreConfig(t, "")
+	invalid.MessagesStore = &MessagesStore{Backend: "gcp"}
+	for name, cfg := range map[string]*Config{"unset": messagesStoreConfig(t, ""), "built without ParseConfig": invalid} {
+		for _, tc := range []struct{ tool, scope string }{
+			{"list_messages", messagesReadScopePrefix + inbox},
+			{"read_message", messagesReadScopePrefix + inbox},
+			{"list_inboxes", messagesScopePrefix + "read"},
+			{"list_inboxes", messagesScopePrefix + "list_inboxes"},
+		} {
+			for _, row := range []struct {
+				scope  string
+				budget int
+				want   string
+			}{{tc.scope, 2, "messages_store"}, {tc.scope, 0, "messages_store"}, {other, 2, "not granted"}} {
+				t.Run(fmt.Sprint(name, "/", tc.tool, "/", row.scope, "/", row.budget), func(t *testing.T) {
+					gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: row.scope, Budget: row.budget}, Grant{Scope: other, Budget: 3})
+					budgets := maps.Clone(gw.budgets)
+					var args map[string]any
+					if tc.tool != "list_inboxes" {
+						args = messagesContentArgs(tc.tool, inbox)
+					}
+					rec, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, tc.tool, args)
+					if rec != nil || err == nil || errors.Is(err, MessagesStoreUnset) != (row.want == "messages_store") || !strings.Contains(err.Error(), row.want) {
+						t.Errorf("record=%v err=%v, want a refusal with %q", rec, err, row.want)
+					}
+					if len(*calls) != 0 || !maps.Equal(gw.budgets, budgets) {
+						t.Errorf("calls=%v budgets=%v, want zero calls and %v", *calls, gw.budgets, budgets)
+					}
+				})
+			}
+		}
+		t.Run(name+"/draft and projection", func(t *testing.T) {
+			draft := messagesScopePrefix + "inbox-draft:" + inbox
+			gw, calls := newMessagesTestGateway(t, cfg, Grant{Scope: draft, Budget: 1}, Grant{Scope: messagesReadScopePrefix + inbox, Budget: 1}, Grant{Scope: messagesScopePrefix + "read", Budget: 1})
+			checkMessagesProjection(t, gw, "list_inboxes", "list_messages", "read_message", "send_message")
+			for _, tool := range gw.ProjectedTools() {
+				if strings.Contains(tool.Description, "messages_store") != (tool.Tool != "send_message") {
+					t.Errorf("%s description = %q, want the missing setting named on each read tool only", tool.Tool, tool.Description)
+				}
+			}
+			rec, err := gw.Call(t.Context(), EpisodeContext{EpisodeID: "ep-draft"}, cfg.Name, "send_message", map[string]any{"inbox": inbox, "message": "hi"})
+			if err != nil || rec == nil || rec.Draft == nil || len(*calls) != 0 || gw.budgets[draft] != 0 {
+				t.Errorf("draft record=%v err=%v calls=%v budgets=%v, want a proposal that never opens the store", rec, err, *calls, gw.budgets)
+			}
+		})
+		t.Run(name+"/default runner", func(t *testing.T) {
+			if out, err := callAilangMessages(t.Context(), cfg, nil, messagesEnvStandIn(t), "list_inboxes", nil, nil); out != "" || err != MessagesStoreUnset {
+				t.Errorf("out=%q err=%v, want no child without a named store", out, err)
+			}
+		})
+	}
+	t.Run("same tool names on another transport", func(t *testing.T) {
+		cfg, err := parseMessagesStore(TransportGHRead, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "read", Budget: 1})
+		_, err = gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+		if tools := gw.ProjectedTools(); len(tools) != 3 || tools[0].Description != "" || errors.Is(err, MessagesStoreUnset) {
+			t.Errorf("projected=%v err=%v, want no messages_store rule outside ailang-messages", tools, err)
+		}
+	})
 }
 
 func messagesEnvStandIn(t *testing.T) string {

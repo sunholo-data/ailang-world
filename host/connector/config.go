@@ -54,7 +54,7 @@ type Config struct {
 	Tools     map[string]ToolSpec   `json:"tools"`
 
 	// MessagesStore names the store the built-in ailang-messages connector opens
-	// (D-WORLD-148 = A).
+	// (D-WORLD-148 = A). Unset loads, and every tool that opens the store refuses.
 	MessagesStore *MessagesStore `json:"messages_store,omitempty"`
 
 	// Digest is the canonical "sha256:<hex>" of the raw config bytes as loaded.
