@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -487,10 +488,20 @@ func TestStoreBlockLifecycle(t *testing.T) {
 	if rec, _ := other.Get("s"); !rec.Paused || rec.PauseReason != "other" || rec.Blocked.Kind != "quota" {
 		t.Fatalf("external pause lost: %+v", rec)
 	}
+	// Force JSON encoding to fail after reload, and confirm the cached block rolls back.
+	old := st.data.Schedules["s"]
+	broken := old
+	broken.Spec.Quotas.Daily.MaxCostUSD = math.NaN()
+	st.data.Schedules["s"] = broken
+	changed, err := st.SetBlocked("s", "overlap", "ep", now)
+	if changed || err == nil || st.data.Schedules["s"].Blocked != old.Blocked {
+		t.Fatalf("failed save changed the cached block: changed=%v err=%v", changed, err)
+	}
+	st.data.Schedules["s"] = old
 	valid, err := os.ReadFile(st.Path())
 	requireStoreOK(t, err)
 	requireStoreOK(t, os.WriteFile(st.Path(), []byte("{"), 0600))
-	changed, err := st.SetBlocked("s", "overlap", "ep", now)
+	changed, err = st.SetBlocked("s", "overlap", "ep", now)
 	raw, readErr := os.ReadFile(st.Path())
 	requireStoreOK(t, readErr)
 	if changed || err == nil || string(raw) != "{" {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -512,7 +513,15 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
-	for _, rec := range d.schedules.List() {
+	records := d.schedules.List()
+	for key := range d.schedulerLogReasons {
+		if id, ok := strings.CutPrefix(key, "not evaluated "); ok && !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
+			return rec.Spec.ID == id
+		}) {
+			delete(d.schedulerLogReasons, key)
+		}
+	}
+	for _, rec := range records {
 		if ctx.Err() != nil {
 			return
 		}

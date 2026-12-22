@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -276,10 +277,37 @@ func TestSchedulerTickBehavior(t *testing.T) {
 	}
 	_ = wr.Close()
 
+	for _, id := range []string{"lowered-limit", "cooldown"} {
+		spec := makeSpec(id, 5)
+		if id == "cooldown" {
+			spec.CircuitBreaker.CooldownSeconds = 3600
+		}
+		_, err := a.d.schedules.Upsert(spec, base)
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, a.d.schedules.RecordStart(id, "ep-failed", base))
+		scheduleTestOK(t, a.d.schedules.RecordFinish(id, "ep-failed", false, 0, "failure", base))
+		if id == "lowered-limit" {
+			spec.CircuitBreaker.MaxConsecutiveFailures = 1
+			_, err = a.d.schedules.Upsert(spec, base)
+			scheduleTestOK(t, err)
+		}
+	}
+
 	// Run tick at dueAt: only due-ok should launch.
 	a.d.runSchedulerTick(boundedTestContext(t), dueAt)
 	if len(launched) != 1 {
 		t.Fatalf("launched = %d, want 1 (only due-ok); got %+v", len(launched), launched)
+	}
+	for id, want := range map[string]schedule.BlockState{
+		"quota-hit":     {Kind: "quota", Detail: "daily", SinceUnix: dueAt.Unix()},
+		"overlap-live":  {Kind: "overlap", Detail: "ep-live-1", SinceUnix: dueAt.Unix()},
+		"lowered-limit": {Kind: "breaker_limit", Detail: "1", SinceUnix: dueAt.Unix()},
+		"cooldown":      {Kind: "cooldown", Detail: fmt.Sprint(base.Unix() + 3600), SinceUnix: dueAt.Unix()},
+	} {
+		rec, _ := a.d.schedules.Get(id)
+		if rec.Blocked != want {
+			t.Fatalf("%s blocked=%+v want %+v", id, rec.Blocked, want)
+		}
 	}
 	recDue, _ := a.d.schedules.Get("due-ok")
 	if recDue.ActiveEpisode == "" || recDue.LastOutcome != schedule.OutcomeRunning {
@@ -923,5 +951,166 @@ func TestSchedulerTickClearsStaleBlock(t *testing.T) {
 		if rec.Blocked != (schedule.BlockState{}) || (kind == "cleaned" && rec.AwaitingReviewEpisode != "") {
 			t.Fatalf("%s: stale block/review: %+v", kind, rec)
 		}
+	}
+}
+
+func TestSchedulerTickLogsUnnamedRefusal(t *testing.T) {
+	for _, corrupt := range []bool{false, true} {
+		a, due, launched, log := blockedTickRig(t)
+		st := a.d.schedules
+		ctx := boundedTestContext(t)
+		rec, _ := st.Get("s")
+		rec.Spec.Quotas.Daily.MaxRuns = 1
+		_, err := st.Upsert(rec.Spec, due.Add(-600*time.Second))
+		scheduleTestOK(t, err)
+		if corrupt {
+			scheduleTestOK(t, st.RecordStart("s", "ep", due.Add(-600*time.Second)))
+			scheduleTestOK(t, st.RecordFinish("s", "ep", true, 0, "", due.Add(-600*time.Second)))
+		}
+		_, err = st.SetBlocked("s", "overlap", "old", due)
+		scheduleTestOK(t, err)
+		valid, err := os.ReadFile(st.Path())
+		scheduleTestOK(t, err)
+		invalid := bytes.Replace(valid, []byte(`"circuit_breaker": {}`), []byte(`"circuit_breaker": {"max_consecutive_failures": -1}`), 1)
+		message := "ailang-worldd: scheduler s not evaluated: " + fmt.Sprintf("%v: max_consecutive_failures is -1", approval.ErrBreakerInvalid)
+		if corrupt {
+			invalid = []byte("{")
+			message = "ailang-worldd: scheduler record block s failed:"
+		}
+		if bytes.Equal(valid, invalid) {
+			t.Fatal("invalid fixture unchanged")
+		}
+		scheduleTestOK(t, os.WriteFile(st.Path(), invalid, 0600))
+		for i := 0; i < 3; i++ {
+			a.d.runSchedulerTick(ctx, due.Add(time.Duration(i)*time.Second))
+		}
+		rec, _ = st.Get("s")
+		if strings.Count(log.String(), message) != 1 || *launched != 0 || (!corrupt && rec.Blocked != (schedule.BlockState{})) {
+			t.Fatalf("corrupt=%v block=%+v launches=%d log=%q", corrupt, rec.Blocked, *launched, log.String())
+		}
+		// Once the file is repaired, a distinct subsequent fault logs again.
+		scheduleTestOK(t, os.WriteFile(st.Path(), valid, 0600))
+		a.d.runSchedulerTick(ctx, due)
+		scheduleTestOK(t, os.WriteFile(st.Path(), invalid, 0600))
+		a.d.runSchedulerTick(ctx, due)
+		if strings.Count(log.String(), message) != 2 {
+			t.Fatalf("diagnostic did not re-arm: %q", log.String())
+		}
+		if !corrupt {
+			scheduleTestOK(t, st.Remove("s"))
+			a.d.runSchedulerTick(ctx, due)
+			if strings.Count(log.String(), message) != 2 {
+				t.Fatalf("removed schedule logged: %q", log.String())
+			}
+			scheduleTestOK(t, os.WriteFile(st.Path(), invalid, 0600))
+			a.d.runSchedulerTick(ctx, due)
+			if strings.Count(log.String(), message) != 3 {
+				t.Fatalf("recreated schedule diagnostic suppressed: %q", log.String())
+			}
+		}
+	}
+	a, due, launched, _ := blockedTickRig(t)
+	rec, _ := a.d.schedules.Get("s")
+	seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+	scheduleTestOK(t, os.WriteFile(a.d.schedules.Path(), []byte("{"), 0600))
+	a.d.runSchedulerTick(boundedTestContext(t), due)
+	if *launched != 1 {
+		t.Fatal("corrupt file prevented cached due launch")
+	}
+}
+
+func TestSchedulerTickRefusals(t *testing.T) {
+	for _, class := range []string{"AllowanceRequired", "AllowanceDrift", "AllowanceExhausted", "Internal"} {
+		a, due, launched, _ := blockedTickRig(t)
+		rec, _ := a.d.schedules.Get("s")
+		ctx := boundedTestContext(t)
+		switch class {
+		case "AllowanceDrift":
+			seedStandingAllowance(t, a, rec.Spec.Preset, strings.Repeat("a", 64), 1, due.Unix()+86400)
+		case "AllowanceExhausted":
+			id := seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 1, due.Unix()+86400)
+			wr, err := store.OpenCredentials(a.d.credentialsPath)
+			scheduleTestOK(t, err)
+			_, err = wr.MintSessionFromAllowance(ctx,
+				store.SessionRow{CredentialID: strings.Repeat("1", 64), EpisodeID: "ep-prior-draw", GrantsJSON: "[]", CreatedAt: due.Unix() - 10, ExpiresAt: due.Unix() + 3600},
+				store.EpisodeStart{Schema: "world/episode-start/v1", Episode: "ep-prior-draw", StartedAt: due.Format(time.RFC3339), Preset: store.StartPreset{Name: rec.Spec.Preset, SHA256: "sha256:" + rec.Spec.PresetSHA256, Bytes: "{}"}, Repo: "/tmp/demo-repo", Branch: "world/ep-prior-draw", Agent: "claude", TTLS: 3600},
+				store.AllowanceDrawRow{DrawID: "ad-0000000000000001", AllowanceID: id, EpisodeID: "ep-prior-draw", CredentialID: strings.Repeat("1", 64), DayKey: approval.AllowanceDayKey(due.Unix()), Repo: "/tmp/demo-repo", DrawnAt: due.Unix() - 10, TTLS: 3600}, 1)
+			scheduleTestOK(t, wr.Close())
+			scheduleTestOK(t, err)
+		case "Internal":
+			a.d.credentialsPath = filepath.Join(t.TempDir(), "missing.db")
+		}
+		a.d.runSchedulerTick(ctx, due)
+		got, _ := a.d.schedules.Get("s")
+		if *launched != 0 || len(a.d.schedules.Runs("s")) != 0 || got.Blocked != (schedule.BlockState{Kind: "allowance", Detail: class, SinceUnix: due.Unix()}) {
+			t.Fatalf("%s: launches=%d blocked=%+v", class, *launched, got.Blocked)
+		}
+	}
+}
+
+func TestSchedulerTickRunTransitions(t *testing.T) {
+	ctx := boundedTestContext(t)
+	(&Daemon{}).runSchedulerTick(ctx, time.Unix(100, 0))
+	for _, fail := range []bool{false, true} {
+		a, due, launched, _ := blockedTickRig(t)
+		st := a.d.schedules
+		rec, _ := st.Get("s")
+		seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+		_, err := st.SetBlocked("s", "quota", "daily", due)
+		scheduleTestOK(t, err)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		a.d.runSchedulerTick(cancelled, due)
+		rec, _ = st.Get("s")
+		if rec.Blocked.Kind != "quota" || *launched != 0 {
+			t.Fatal("cancelled tick changed schedule")
+		}
+		if fail {
+			a.d.episodeLauncher = func(episodeLaunchExec) error { *launched++; return fmt.Errorf("spawn failed") }
+		}
+		a.d.runSchedulerTick(ctx, due)
+		rec, _ = st.Get("s")
+		wantOutcome, wantFailures := schedule.OutcomeRunning, 0
+		if fail {
+			wantOutcome, wantFailures = schedule.OutcomeFailed, 1
+		}
+		if *launched != 1 || rec.Blocked != (schedule.BlockState{}) || rec.LastOutcome != wantOutcome || rec.Breaker.ConsecutiveFailures != wantFailures || strings.Contains(getSurfaceSchedules(a).Body.String(), `"blocked"`) {
+			t.Fatalf("spawn fail=%v: launches=%d record=%+v", fail, *launched, rec)
+		}
+	}
+	a, due, launched, _ := blockedTickRig(t)
+	st := a.d.schedules
+	rec, _ := st.Get("s")
+	_, err := st.SetBlocked("s", "quota", "daily", due)
+	scheduleTestOK(t, err)
+	body := []byte(`{"v":1,"action":"run-now","id":"s"}`)
+	requireRefusal(t, "manual refusal", postSurfaceSchedules(a, body), http.StatusForbidden, "AllowanceRequired")
+	if rec, _ = st.Get("s"); rec.Blocked.Kind != "quota" || *launched != 0 {
+		t.Fatalf("manual refusal mutated state: %+v", rec)
+	}
+	seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
+	if resp := postSurfaceSchedules(a, body); resp.Code != http.StatusAccepted {
+		t.Fatalf("run-now: %s", resp.Body.String())
+	}
+	if rec, _ = st.Get("s"); rec.Blocked != (schedule.BlockState{}) || *launched != 1 {
+		t.Fatalf("manual launch state: %+v", rec)
+	}
+
+	a, due, launched, _ = blockedTickRig(t)
+	st = a.d.schedules
+	rec, _ = st.Get("s")
+	rec.Spec.EverySeconds = 1
+	_, err = st.Upsert(rec.Spec, due)
+	scheduleTestOK(t, err)
+	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+	a.d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	rec, _ = st.Get("s")
+	if rec.Blocked != (schedule.BlockState{Kind: "overlap", Detail: reviewEpisode, SinceUnix: due.Unix() + 14}) || rec.Breaker.ConsecutiveFailures != 0 {
+		t.Fatalf("launch grace: %+v", rec)
+	}
+	a.d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	rec, _ = st.Get("s")
+	if rec.Blocked.Kind != "allowance" || rec.Blocked.Detail != "AllowanceRequired" || rec.Breaker.ConsecutiveFailures != 1 || *launched != 0 {
+		t.Fatalf("after grace: %+v", rec)
 	}
 }
