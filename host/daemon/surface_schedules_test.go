@@ -608,7 +608,7 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 		t.Fatal(err)
 	}
 
-	// Within the 15s startup grace window, 0 minted sessions must not prematurely fail.
+	// Within the 120s startup grace window, 0 minted sessions must not prematurely fail.
 	a.d.runSchedulerTick(ctx, base.Add(5*time.Second))
 	rec, _ := a.d.schedules.Get("broken-launch")
 	if rec.ActiveEpisode != ep1 || rec.LastOutcome != schedule.OutcomeRunning {
@@ -617,7 +617,7 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 
 	// After the grace window with still 0 minted sessions, reconcile as failed
 	// (never false-green ok), increment breaker failures, and present a warn Review Brief.
-	a.d.runSchedulerTick(ctx, base.Add(30*time.Second))
+	a.d.runSchedulerTick(ctx, base.Add(121*time.Second))
 	rec, _ = a.d.schedules.Get("broken-launch")
 	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeFailed {
 		t.Fatalf("expected failed outcome for zero-session launch, got %+v", rec)
@@ -642,11 +642,11 @@ func TestSchedulerTickZeroSessionLaunchMarkedFailedAndTripsBreaker(t *testing.T)
 
 	// Second zero-session crash trips the circuit breaker (MaxConsecutiveFailures=2).
 	const ep2 = "sched-20261208t150100z-22222222"
-	t2 := base.Add(time.Minute)
+	t2 := base.Add(180 * time.Second)
 	if err := a.d.schedules.RecordStart("broken-launch", ep2, t2); err != nil {
 		t.Fatal(err)
 	}
-	a.d.runSchedulerTick(ctx, t2.Add(30*time.Second))
+	a.d.runSchedulerTick(ctx, t2.Add(121*time.Second))
 	rec, _ = a.d.schedules.Get("broken-launch")
 	if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 2 {
 		t.Fatalf("expected 2 consecutive failures, got %+v", rec)
@@ -1107,12 +1107,12 @@ func TestSchedulerTickRunTransitions(t *testing.T) {
 	_, err = st.Upsert(rec.Spec, due)
 	scheduleTestOK(t, err)
 	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
-	a.d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	a.d.runSchedulerTick(ctx, due.Add(119*time.Second))
 	rec, _ = st.Get("s")
-	if rec.Blocked != (schedule.BlockState{Kind: "overlap", Detail: reviewEpisode, SinceUnix: due.Unix() + 14}) || rec.Breaker.ConsecutiveFailures != 0 {
+	if rec.Blocked != (schedule.BlockState{Kind: "overlap", Detail: reviewEpisode, SinceUnix: due.Unix() + 119}) || rec.Breaker.ConsecutiveFailures != 0 {
 		t.Fatalf("launch grace: %+v", rec)
 	}
-	a.d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	a.d.runSchedulerTick(ctx, due.Add(120*time.Second))
 	rec, _ = st.Get("s")
 	if rec.Blocked.Kind != "allowance" || rec.Blocked.Detail != "AllowanceRequired" || rec.Breaker.ConsecutiveFailures != 1 || *launched != 0 {
 		t.Fatalf("after grace: %+v", rec)
@@ -1274,12 +1274,12 @@ func assertProfileCounted(t *testing.T, d *Daemon, due time.Time, launches *int)
 	if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
 		t.Fatalf("wanted counted launch, got %d block=%+v", *launches, rec.Blocked)
 	}
-	d.runSchedulerTick(ctx, due.Add(14*time.Second))
+	d.runSchedulerTick(ctx, due.Add(119*time.Second))
 	rec, _ = d.schedules.Get("s")
 	if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 || *launches != 1 {
 		t.Fatal("failed during mint grace")
 	}
-	d.runSchedulerTick(ctx, due.Add(15*time.Second))
+	d.runSchedulerTick(ctx, due.Add(120*time.Second))
 	rec, _ = d.schedules.Get("s")
 	runs := d.schedules.Runs("s")
 	if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeFailed || rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || rec.Blocked != (schedule.BlockState{}) || *launches != 1 {
@@ -1330,7 +1330,7 @@ func TestSchedulerTickDoesNotBlockOnNonRetryableExclusion(t *testing.T) {
 			if mode == "terminal" {
 				ctx := boundedTestContext(t)
 				d.runSchedulerTick(ctx, due.Add(600*time.Second))
-				d.runSchedulerTick(ctx, due.Add(615*time.Second))
+				d.runSchedulerTick(ctx, due.Add(720*time.Second))
 				rec, _ := d.schedules.Get("s")
 				if *launches != 2 || rec.Breaker.ConsecutiveFailures != 2 || !rec.Paused || !rec.Breaker.Paused {
 					t.Fatal("second pre-mint failure did not trip breaker")
@@ -1429,12 +1429,12 @@ func TestSchedulerTickLaunchesPastDeadlineWithStalledRetry(t *testing.T) {
 			if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
 				t.Fatal("did not launch at inclusive cutoff")
 			}
-			tick(deadline + 14)
+			tick(deadline + 119)
 			rec, _ = d.schedules.Get("s")
 			if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 {
 				t.Fatal("failed in launch grace")
 			}
-			tick(deadline + 15)
+			tick(deadline + 120)
 			rec, _ = d.schedules.Get("s")
 			if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || *launches != 1 {
 				t.Fatal("late retry avoided counted failure")
@@ -1502,4 +1502,50 @@ func successfulScheduleStart(ep string) *store.EpisodeStart {
 	return &store.EpisodeStart{Schema: "world/episode-start/v1", Episode: ep, Launches: []store.EpisodeLaunch{
 		{EndedAt: "2026-12-22T00:00:00Z", Exit: 0, FinishReason: "exit"},
 	}}
+}
+
+func mintScheduleSession(a approvalRig, created, expires time.Time, start *store.EpisodeStart, revoke bool) {
+	a.write(func(ctx context.Context, c *store.Credentials) error {
+		id := strings.Repeat("a", 64)
+		if err := c.MintSessionWithStart(ctx, store.SessionRow{
+			CredentialID: id, EpisodeID: reviewEpisode, GrantsJSON: "[]",
+			CreatedAt: created.Unix(), ExpiresAt: expires.Unix(),
+		}, start); err != nil {
+			return err
+		}
+		if revoke {
+			return c.RevokeSession(ctx, id)
+		}
+		return nil
+	})
+}
+
+func TestTickWaitsForSlowMint(t *testing.T) {
+	for _, mint := range []bool{false, true} {
+		t.Run(fmt.Sprint(mint), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			a, due, launched, _ := blockedTickRig(t)
+			st := a.d.schedules
+			ctx := boundedTestContext(t)
+			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+			for _, offset := range []int{30, 119, 121} {
+				if mint && offset == 119 {
+					mintScheduleSession(a, due.Add(100*time.Second), due.Add(300*time.Second), nil, false)
+				}
+				a.d.runSchedulerTick(ctx, due.Add(time.Duration(offset)*time.Second))
+				rec, _ := st.Get("s")
+				runs := st.Runs("s")
+				if len(runs) != 1 || *launched != 0 {
+					t.Fatalf("runs=%+v launches=%d", runs, *launched)
+				}
+				if !mint && offset == 121 {
+					if rec.LastOutcome != "failed" || rec.ActiveEpisode != "" || rec.Breaker.ConsecutiveFailures != 1 || runs[0].Reason != "episode launch failed before session mint (check launch log)" {
+						t.Fatalf("missing mint after grace: %+v run=%+v", rec, runs[0])
+					}
+				} else if rec.LastOutcome != "running" || rec.ActiveEpisode != reviewEpisode || rec.Breaker.ConsecutiveFailures != 0 || runs[0].Outcome != "running" {
+					t.Fatalf("at %ds: %+v", offset, rec)
+				}
+			}
+		})
+	}
 }

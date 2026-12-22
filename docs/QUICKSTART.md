@@ -2859,3 +2859,4 @@ An overdue schedule may report awaiting_review, overlap, cooldown, quota, breake
 exec_profile means the preset names an exec profile left out at startup that is still being retried.
 A host path that did not resolve is retried every minute for up to 24 hours after startup; once it resolves the profile is probed once.
 If that probe fails, or the profile file was edited, restart serve to load it.
+Scheduled launches have a 120-second startup grace.

@@ -197,7 +197,7 @@ func (d *Daemon) execProfileLeftOut(project string) bool {
 // which a freshly spawned `ailang-worldd run` may not yet have minted its
 // session row in credentials.db. After this window, 0 minted sessions means the
 // launch crashed before minting and must be reconciled as failed.
-const schedulerLaunchGraceSeconds int64 = 15
+const schedulerLaunchGraceSeconds int64 = 120
 
 func (d *Daemon) isEpisodeLive(ctx context.Context, episodeID string, nowUnix int64) bool {
 	live, _ := d.episodeSessionState(ctx, episodeID, nowUnix)
