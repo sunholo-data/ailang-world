@@ -1095,6 +1095,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	d.srv.RegisterOnShutdown(func() { d.aguiStopOnce.Do(func() { close(d.aguiStop) }) })
 	d.startAutoGC(cfg.DBPath)
 	d.startOutOfTimeReprobe()
+	d.startExcludedLoadRetry()
 	return d, nil
 }
 
