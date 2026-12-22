@@ -3,6 +3,14 @@
 Implement `design_docs/planned/w-agent-episode-review-link.md` r3 (quorum lines 134–137), M1 then M2. Base `16d44f98db8934897213db42bbfb7b1ec96aaf12`. Use the paired `sprint_w-agent-episode-review-link.json` for literal commands by ID, full launch strings and file budgets. Paths below use D = `host/daemon`, C = `cmd/ailang-worldd`, N = `host/surfacepage`, H = `integrations/herdr/ailang-world`, W = `website/docs`, Y = `scripts/trial`. References use base lines.
 Keep formatting at the transport boundary (coding-standards.md:21–46, design:77–85). No authority, new configuration, endpoint, journal change, kernel or package work. Do not edit app.js, daemon.go, either app.go, PR overlap files or live state. Navigation may show “Episode not found” with report/return actions (N/app/app.js:2894–2906). Leave Finish and passkeys attended.
 
+## Result (iteration 598)
+
+Landed in PR #1182, merge `d1de1955`, in five commits of 171, 226, 103, 171 and 34 changed lines.
+
+- **Code judge:** PASS 90 on `a020a19e`, nothing blocking, 48 mutants of its own run (45 red, 2 equivalent, 1 real gap, since closed). PASS 93 on `0caef3a7`.
+- **Fix after the judge (JR1):** the link would have entered the digest a finish approval signs, so an upgrade or a new `--surface-origin` between approval and finish would have voided the approval. The digest now leaves the link out, with a test that fails without the fix and a control that changed evidence still changes the digest. The same commit tests that the panel leaves no temporary file.
+- **Known limit.** A report call that succeeds with unreadable output makes the panel say the daemon supplied no link. The bare Surface it then shows is still right.
+
 ## Controller amendments
 
 - **CA1.** M1 ships as two commits, each at most 250 changed lines and green alone. M1a = AC1 and AC2 (`session_self.go`, `surface_approve.go`, `session_self_test.go`, the vector file, `app_test.go`, and the `http-api.md` lines for session self). M1b = AC3 to AC6 with the other docs. Mutants go with the file they edit. Snapshots are `.snap/M1a`, `.snap/M1b`, `.snap/M2`. Never trim a test to fit: split further and say so.
