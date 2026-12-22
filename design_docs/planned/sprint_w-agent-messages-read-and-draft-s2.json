@@ -1518,7 +1518,7 @@
     },
     "E43": {
       "iteration": 593,
-      "binding": "judge r1 FAIL 83 (B1, S2h3 only); replacement and NB1-NB6 applied; round 2 confirms",
+      "binding": "binding: judge r1 FAIL 83, r2 PASS 90 with zero blocking; NB-A to NB-E applied",
       "supersedes": "the S2h section, its milestone and its fences",
       "decision": "D-WORLD-148 = A",
       "field": "messages_store {backend: local | gcp, project}; project required for gcp (6-30 of a-z 0-9 -, first a letter, no trailing -), refused for local; refused on every other transport; unset or null loads",
@@ -1545,6 +1545,13 @@
         "blocking": [
           "B1: QUICKSTART step 3 lacks --repo, --tool-ailang-bin and a store that exists by section 8"
         ]
+      },
+      "judge_r2": {
+        "lane": "agent sonnet (claude-sonnet-5-6)",
+        "commit": "6e75dc2a",
+        "verdict": "PASS",
+        "score": 90,
+        "blocking": []
       }
     }
   },

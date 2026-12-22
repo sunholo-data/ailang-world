@@ -746,7 +746,7 @@ S2g2b landed as one executor commit, `b6fe77d2`, on `e11c8e50` (`codex:gpt-6.2-s
 
 D-WORLD-148 is RESOLVED = A: the connector JSON names the messages store, the host passes exactly those selector variables to the child, and a connector without the setting refuses content reads with a typed error naming it. The S2h section above predates the ruling and never sized the setting. **E43 replaces it.** S2h runs as three checkpoints, S2h1, S2h2 and S2h3. Where E43 and older text disagree, E43 wins.
 
-Base `d21a17ae`, running total 2,564 of 2,760. Every size and result below comes from a scratch trial on that base unless it says "executor work". The trial's three diffs are in `~/.ailang/state/world-iter593/plan-scratch/` (`s2h1.patch` sha256 `55b2eb70…`, `s2h2.patch` `3e1ceb31…`, `s2h3.patch` `1db94b68…`). They are a reference, not a dependency: this section is enough without them.
+Base `d21a17ae`, running total 2,564 of 2,760. Every size and result below comes from a scratch trial on that base unless it says "executor work". The trial's three diffs are in `~/.ailang/state/world-iter593/plan-scratch/` (`s2h1.patch` sha256 `55b2eb70…`, `s2h2.patch` `3e1ceb31…`, `s2h3.patch` `1db94b68…`). They are a reference, not a dependency: this section is enough without them. They predate judge round 1; where a patch and this text differ, this text wins.
 
 ### Decisions
 
@@ -789,7 +789,7 @@ Base `d21a17ae`, running total 2,564 of 2,760. Every size and result below comes
 
 **6. Documentation.**
 - **README** (`apps/world-assistant/README.md`): why the starter refuses, `ailang storage status` to find your store, the `jq` install command, the upgrade order below, a link to the activation check, and the read and draft grants. The stale `MessagesContentReadRefused` text and the exact `send_message` grant go (E42(h) NB6).
-- **Heartbeat:** take inboxes from the `list_messages` tool description (E23, E42(g)), skip message content when the tools are not listed, and report a refusal as a refusal, never as "no messages". The task and its pinned clauses also carry: `If that description says the messages store is not named, report that, and never report it as no messages.` Without it an unset connector, which is the shipped default, names no inbox, so the agent makes no call and never sees a refusal (judge NB1).
+- **Heartbeat:** take inboxes from the `list_messages` tool description (E23, E42(g)), skip message content when the tools are not listed, and report a refusal as a refusal, never as "no messages". The task and its pinned clauses also carry: `If that description says the messages store is not named, report that, and never report it as no messages.` Without it an unset connector, which is the shipped default, names no inbox, so the agent makes no call and never sees a refusal (judge NB1). The pinned refusal clause becomes "If a call refuses, report the refusal and never report it as no messages", and the unset sentence is pinned whole, so dropping either one fails the test.
 - **QUICKSTART:** a new `#### Opt-in agent messages` at the end of §8, marked *(attended — pending first verbatim run)* (E24). Four steps: name the store; run the activation check; restart and mint named grants; list, peek and draft. It uses §8's own store, `/tmp/world-demo.db`, and step 3 is exactly:
   ```bash
   git init -q /tmp/qs-msg-proj && git -C /tmp/qs-msg-proj commit -q --allow-empty -m init
@@ -802,7 +802,7 @@ Base `d21a17ae`, running total 2,564 of 2,760. Every size and result below comes
     --grant 'Mcp.Call=connector:ailang-messages:inbox-draft:mission-world:2' \
     --ttl 14400 --out /tmp/qs-messages-session
   ```
-  The section says to stop any daemon already on port 7644 first, and that `TOOL` is the absolute path of the pinned tool binary. `TestMessagesQuickstartExamples` also requires `--tool-ailang-bin`, `--connectors-dir` and `--repo` in the section.
+  The section says to stop any daemon already on port 7644 first, and, before step 2, runs `export TOOL=$HOME/.pinned-ailang-tools/v1.0.0/ailang` (the manifest's `tool` role; §9's `v0.64.1` line is stale). `TestMessagesQuickstartExamples` also requires these exact substrings in the section: `--db /tmp/world-demo.db --ailang-bin $PIN`, `--tool-ailang-bin $TOOL --connectors-dir ~/.ailang-world/connectors` and `--repo /tmp/qs-msg-proj`.
 - **The activation check carries E16 and E42(f).** It runs the daemon's tool binary under `env -i` with exactly the child's selection, reads an id that does not exist, and measures stderr. Over 3,072 bytes: do not grant reads. The operator records backend, project, size and the config's sha256, which is the `connector_sha256` in every call record.
 - **E16's record as of today:** the installed service definition sets only `PATH`, and the installed `ailang-messages.json` has the three read tools and no store (V7). The child therefore opens local SQLite now, and will refuse once S2h2 is deployed.
 - **Upgrade order, for the operator:** upgrade and restart the daemon first, then add the setting. The current daemon rejects the unknown field and drops the whole connector (V8). Between the two steps reads refuse, which is safe.
@@ -965,7 +965,7 @@ Commands ran in the plan worktree at `d21a17ae`, in the trial clone, or read-onl
 
 `storeSettingOk(tool, configured)`, 5 rows: `list_inboxes`, `list_messages` and `read_message` with `false` give false; `send_message` with `false` and `list_inboxes` with `true` give true.
 
-`messagesRefusal(classOk, argsOk, inboxOk, granted, storeOk, budgetLeft, sizeOk)`, 15 rows. One all-true row with budget 1 gives 0. Seven rows fail one fact each and give 1 to 7 in argument order. Seven order rows: everything false with budget 0 gives 1; class and args false gives 1; args and inbox false gives 2; inbox and grant false gives 3; grant and store false gives 4; store false with budget 0 gives 5; budget 0 with size false gives 6.
+`messagesRefusal(classOk, argsOk, inboxOk, granted, storeOk, budgetLeft, sizeOk)`, 15 rows. One all-true row with budget 1 gives 0. Seven rows fail one fact each and give 1 to 7 in argument order. Seven order rows: everything false with budget 0 gives 1; class and args false gives 1; args and inbox false gives 2; inbox and grant false gives 3; grant and store false with budget 0 gives 4; store false with budget 0 gives 5; budget 0 with size false gives 6.
 
 ### Judge round 1 on E43 (iteration 593)
 
@@ -974,3 +974,5 @@ Agent `sonnet` (`claude-sonnet-5-6`), on `b2392763`: **FAIL 83**, one blocking (
 **`list_inboxes` ruling: ACCEPT.** D-WORLD-148's row itself says the wrong-store problem "already holds for S1's landed `list_inboxes`", v1.0.0 reports zero counts when the store does not open, opening a local store can write to it, and refusing is the direction that fails closed. The PR records it as a reading of "content reads".
 
 Routed: the `inboxes` defect is reported upstream as sunholo-data/ailang#2885, reproduced on the released binary in an isolated home. The generic `host callback failed` (V6) is row 159's subject and gets no new row.
+
+**Judge round 2** (Agent `sonnet`, `6e75dc2a`): **PASS 90, zero blocking.** It ran step 3 on throwaway stores and all three grants minted. Its five non-blocking notes (NB-A to NB-E) are applied above in its words.
