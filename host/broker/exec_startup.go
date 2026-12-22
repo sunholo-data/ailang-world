@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -108,9 +109,10 @@ const (
 
 // ExecStartupError is a startup refusal naming the flag (and its value).
 type ExecStartupError struct {
-	Flag  string
-	Value string
-	Err   error
+	Flag         string
+	Value        string
+	Err          error
+	EnvDependent bool
 }
 
 func (e *ExecStartupError) Error() string {
@@ -124,6 +126,25 @@ func (e *ExecStartupError) Unwrap() error { return e.Err }
 
 func startupErr(flag, value, format string, args ...any) error {
 	return &ExecStartupError{Flag: flag, Value: value, Err: fmt.Errorf(format, args...)}
+}
+
+func repairablePathCause(err error) bool {
+	return err == nil || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ENOTDIR) ||
+		errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.ELOOP)
+}
+
+func repairableHostPath(path string) bool {
+	_, err := os.Stat(path)
+	return repairablePathCause(err)
+}
+
+func profileStartupErr(file string, err error) error {
+	var pe *ExecProfileError
+	return &ExecStartupError{Flag: "--exec-profile", Value: file, Err: err, EnvDependent: errors.As(err, &pe) && pe.EnvDependent}
+}
+
+func hostPathStartupErr(file, path, format string, args ...any) error {
+	return &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf(format, args...), EnvDependent: repairableHostPath(path)}
 }
 
 // execStartupBudget bounds the node version check.
@@ -621,7 +642,7 @@ func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []na
 	}
 	p, err := ParseExecProfileWithLongMax(data, longMaxMS)
 	if err != nil {
-		return nil, &ExecStartupError{Flag: "--exec-profile", Value: file, Err: err}
+		return nil, profileStartupErr(file, err)
 	}
 	commands := []ExecProfileCommand{p.Probe}
 	for _, c := range p.Commands {
@@ -630,17 +651,18 @@ func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []na
 	for _, c := range commands {
 		real, err := filepath.EvalSymlinks(c.Argv0)
 		if err != nil {
-			return nil, startupErr("--exec-profile", file, "argv[0] %s: %v", c.Argv0, err)
+			return nil, hostPathStartupErr(file, c.Argv0, "argv[0] %s: %v", c.Argv0, err)
 		}
 		if _, _, err := resolveArgv0(real, nil); err != nil {
-			return nil, startupErr("--exec-profile", file, "argv[0] %s: %v", c.Argv0, err)
+			var pathErr *argvPathError
+			return nil, &ExecStartupError{Flag: "--exec-profile", Value: file, Err: fmt.Errorf("argv[0] %s: %v", c.Argv0, err), EnvDependent: errors.As(err, &pathErr) && repairableHostPath(c.Argv0)}
 		}
 		if err := checkExecChainPlacement("--exec-profile", file+" argv[0] "+c.Argv0, c.Argv0, forbidden); err != nil {
 			return nil, err
 		}
 	}
 	if err := CheckExecReadRoots(p.ReadRoots, h); err != nil {
-		return nil, &ExecStartupError{Flag: "--exec-profile", Value: file, Err: err}
+		return nil, profileStartupErr(file, err)
 	}
 	for _, name := range sortedKeys(p.Caches) {
 		seed := p.Caches[name].Seed
@@ -649,10 +671,10 @@ func loadExecProfileFileWithLongMax(file string, h ExecHostPaths, forbidden []na
 		}
 		real, err := filepath.EvalSymlinks(seed)
 		if err != nil {
-			return nil, startupErr("--exec-profile", file, "exec profile: caches.%s.seed: %q does not resolve: %v", name, seed, err)
+			return nil, hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q does not resolve: %v", name, seed, err)
 		}
 		if info, err := os.Stat(real); err != nil || !info.IsDir() {
-			return nil, startupErr("--exec-profile", file, "exec profile: caches.%s.seed: %q is not a directory", name, seed)
+			return nil, hostPathStartupErr(file, seed, "exec profile: caches.%s.seed: %q is not a directory", name, seed)
 		}
 		if err := checkPlacement("--exec-profile", file+" caches."+name+".seed", real, forbidden); err != nil {
 			return nil, err
@@ -714,7 +736,7 @@ func CheckExecReadRoots(roots []string, h ExecHostPaths) error {
 		}
 		real, err := filepath.EvalSymlinks(r)
 		if err != nil {
-			return profileErr("read_roots", "%q does not resolve: %v", r, err)
+			return &ExecProfileError{Field: "read_roots", Why: fmt.Sprintf("%q does not resolve: %v", r, err), EnvDependent: repairableHostPath(r)}
 		}
 		if err := readRootOk(r, real, h); err != nil {
 			return err
