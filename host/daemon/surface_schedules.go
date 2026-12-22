@@ -602,11 +602,25 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			} else if rec.LastOutcome == schedule.OutcomeRunning {
 				finishedEpisode := rec.ActiveEpisode
 				if everMinted {
-					_ = d.schedules.RecordFinish(rec.Spec.ID, finishedEpisode, true, 0, "episode completed", nowUTC)
-					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, schedule.OutcomeOK)
+					id := rec.Spec.ID
+					if err := d.schedules.RecordFinish(id, finishedEpisode, true, 0, "episode completed", nowUTC); err != nil {
+						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record finish %s failed: %v\n", id, err)
+						continue
+					}
+					var exists bool
+					rec, exists = d.schedules.Get(id)
+					if !exists {
+						d.forgetScheduleRefusals(id)
+						continue
+					}
+					if rec.LastOutcome != schedule.OutcomeOK || rec.ActiveEpisode != "" {
+						continue
+					}
+					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, rec.LastOutcome)
 
 					branchMode := effectiveBranchMode(rec.Spec)
 					deliveryMode := effectiveDeliveryMode(rec.Spec)
+					failedAuto := rec.LastOutcome == schedule.OutcomeFailed && deliveryMode == approval.DeliveryModeAutoMergeOnGreen
 					var deliveryRes schedulerDeliveryResult
 					var deliveryErr error
 					if branchMode == approval.BranchModeContinue || deliveryMode != approval.DeliveryModeWorktreeOnly {
@@ -626,7 +640,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					switch {
 					case deliveryRes.NeedsReview:
 						needsReview = true
-					case deliveryErr != nil && rec.Spec.PauseUntilFinished:
+					case deliveryErr != nil && (rec.Spec.PauseUntilFinished || failedAuto):
 						needsReview = true
 					case branchMode == approval.BranchModeContinue && deliveryErr == nil:
 						// Chained mission branch succeeded without downgrade: keep advancing overnight.

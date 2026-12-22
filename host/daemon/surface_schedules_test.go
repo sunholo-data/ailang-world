@@ -196,6 +196,7 @@ func TestSurfaceSchedulesPostGuardsAndCRUD(t *testing.T) {
 	}
 
 	// 6. Second run-now hits daily quota (max_runs=1) -> 403 QuotaExceeded.
+	scheduleTestOK(t, a.d.schedules.RecordFinish("hourly-check", stored.ActiveEpisode, true, 0, "episode completed", time.Unix(now, 0)))
 	recQuota := postSurfaceSchedules(a, []byte(`{"v":1,"action":"run-now","id":"hourly-check"}`))
 	requireRefusal(t, "run-now quota exceeded", recQuota, http.StatusForbidden, "QuotaExceeded")
 
@@ -323,13 +324,13 @@ func TestSchedulerTickBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wrDone.MintSession(boundedTestContext(t), store.SessionRow{
+	if err := wrDone.MintSessionWithStart(boundedTestContext(t), store.SessionRow{
 		CredentialID: strings.Repeat("3", 64),
 		EpisodeID:    recDue.ActiveEpisode,
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    dueAt.Unix(),
 		ExpiresAt:    dueAt.Add(5 * time.Minute).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart(recDue.ActiveEpisode)); err != nil {
 		_ = wrDone.Close()
 		t.Fatal(err)
 	}
@@ -383,13 +384,13 @@ func TestSchedulerTickAutoPresentsReviewBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wr.MintSession(ctx, store.SessionRow{
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
 		CredentialID: strings.Repeat("4", 64),
 		EpisodeID:    epID,
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    base.Unix(),
 		ExpiresAt:    base.Add(30 * time.Second).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart(epID)); err != nil {
 		_ = wr.Close()
 		t.Fatal(err)
 	}
@@ -486,13 +487,13 @@ func TestSchedulerTickAutoPresentFailSoftWhenStoreNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wrNil.MintSession(boundedTestContext(t), store.SessionRow{
+	if err := wrNil.MintSessionWithStart(boundedTestContext(t), store.SessionRow{
 		CredentialID: strings.Repeat("5", 64),
 		EpisodeID:    "sched-20261208t120500z-deadbeef",
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    base.Unix(),
 		ExpiresAt:    base.Add(30 * time.Second).Unix(),
-	}); err != nil {
+	}, successfulScheduleStart("sched-20261208t120500z-deadbeef")); err != nil {
 		_ = wrNil.Close()
 		t.Fatal(err)
 	}
@@ -677,13 +678,13 @@ func TestSchedulerTickPauseUntilFinished(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := wr.MintSession(ctx, store.SessionRow{
+		if err := wr.MintSessionWithStart(ctx, store.SessionRow{
 			CredentialID: strings.Repeat(credHexChar, 64),
 			EpisodeID:    epID,
 			GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 			CreatedAt:    createdAt.Unix(),
 			ExpiresAt:    expiresAt.Unix(),
-		}); err != nil {
+		}, successfulScheduleStart(epID)); err != nil {
 			_ = wr.Close()
 			t.Fatal(err)
 		}
@@ -1495,4 +1496,10 @@ func TestSchedulerTickDoesNotBlockOnByteDeterminedLoadError(t *testing.T) {
 			assertProfileCounted(t, d, due, launches)
 		})
 	}
+}
+
+func successfulScheduleStart(ep string) *store.EpisodeStart {
+	return &store.EpisodeStart{Schema: "world/episode-start/v1", Episode: ep, Launches: []store.EpisodeLaunch{
+		{EndedAt: "2026-12-22T00:00:00Z", Exit: 0, FinishReason: "exit"},
+	}}
 }
