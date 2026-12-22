@@ -559,11 +559,16 @@
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
       if (!space) return false;
+      const activeBar = doc.getElementById('apps-active-bar');
       const assistantEl = doc.getElementById('assistant-workbench');
       const agentqEl = doc.getElementById('agentq-workbench');
       const catalogSlot = doc.getElementById('apps-catalog-slot');
 
-      if (assistantEl && assistantEl.parentNode === space) {
+      if (activeBar && activeBar.parentNode === space) {
+        if (panel.parentNode !== space || activeBar.nextSibling !== panel) {
+          space.insertBefore(panel, activeBar.nextSibling);
+        }
+      } else if (assistantEl && assistantEl.parentNode === space) {
         if (panel.parentNode !== space || assistantEl.nextSibling !== panel) {
           space.insertBefore(panel, assistantEl.nextSibling);
         }
@@ -578,23 +583,28 @@
       } else if (panel.parentNode !== space) {
         space.appendChild(panel);
       }
-      if (!space.hidden && !state.historyLoaded) {
+      const isDocparseActive = Boolean(space.dataset && space.dataset.activeApp === 'docparse');
+      if (!space.hidden && isDocparseActive && !state.historyLoaded) {
         loadHistory();
       }
       return true;
     };
 
+    const selectRun = (run) => {
+      if (!run || typeof run !== 'object') return;
+      state.activeRun = run;
+      state.previewTab = pickDefaultPreviewTab(run);
+      state.error = '';
+      renderError();
+      renderResult();
+      renderHistory();
+    };
+
     const handleHash = () => {
       const hash = (win.location && win.location.hash) || '';
-      if (hash === '#docparse') {
-        const appsLink = doc.getElementById('apps-angle');
-        if (appsLink && typeof appsLink.click === 'function') {
-          appsLink.click();
-        }
+      if (hash === '#docparse' || hash === '#apps/docparse') {
         mountIntoAppsSpace();
-        if (typeof panel.scrollIntoView === 'function') {
-          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        if (!state.historyLoaded) loadHistory();
       }
     };
 
@@ -603,7 +613,7 @@
       const space = doc.getElementById('apps-space');
       if (space) {
         const obs = new win.MutationObserver(() => mountIntoAppsSpace());
-        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-active-app'] });
       }
     }
     if (typeof win.addEventListener === 'function') {
@@ -611,13 +621,18 @@
     }
     handleHash();
 
-    return {
+    const instance = {
       panel,
       state,
       mountIntoAppsSpace,
       loadHistory,
       executeRun,
+      selectRun,
     };
+    if (globalThis.WorldDocparseWorkbench) {
+      globalThis.WorldDocparseWorkbench._instance = instance;
+    }
+    return instance;
   }
 
   globalThis.WorldDocparseWorkbench = {

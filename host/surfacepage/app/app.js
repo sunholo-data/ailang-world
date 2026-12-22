@@ -535,6 +535,349 @@
     </div>`;
   }
 
+  // ---------- OS App Launcher Homescreen (#apps) ----------
+  const BUILTIN_OS_APPS = Object.freeze([
+    Object.freeze({
+      slug: 'assistant',
+      icon: 'λ',
+      title: 'World Assistant',
+      summary: 'Ask about episodes, schedules, allowances & launch work',
+      badge: 'OS Copilot',
+      badgeTone: 'copilot',
+      hash: '#assistant',
+      runAppKey: 'assistant',
+    }),
+    Object.freeze({
+      slug: 'docparse',
+      icon: '📄',
+      title: 'Docparse',
+      summary: 'Convert & parse PDFs, Office docs, CAD & images with structured outputs',
+      badge: 'Workbench',
+      badgeTone: 'workbench',
+      hash: '#apps/docparse',
+      runAppKey: 'docparse',
+    }),
+    Object.freeze({
+      slug: 'agentq',
+      icon: '⌕',
+      title: 'Agent Session Search',
+      summary: 'Query & analyze cross-host agent sessions via local DuckDB',
+      badge: 'Workbench',
+      badgeTone: 'workbench',
+      hash: '#apps/agentq',
+      runAppKey: 'agentq',
+    }),
+  ]);
+
+  function builtinAppBySlug(slug) {
+    const clean = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
+    if (!clean) return null;
+    return BUILTIN_OS_APPS.find(a => a.slug === clean) || null;
+  }
+
+  function parseDirectAppHash(hash) {
+    const fromApps = parseAppHash(hash);
+    if (fromApps) return fromApps;
+    const raw = typeof hash === 'string' ? hash.trim() : '';
+    if (raw === '#docparse') return 'docparse';
+    if (raw === '#agentq') return 'agentq';
+    return '';
+  }
+
+  function formatRecentRunTime(iso) {
+    const s = String(iso || '').trim();
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    return m ? `${m[1]} ${m[2]}Z` : s;
+  }
+
+  function safeSurfaceBlobURL(raw) {
+    const u = typeof raw === 'string' ? raw.trim() : '';
+    if (!u || !u.startsWith('/surface/app-runs/blob')) return '';
+    if (u.includes('download=1')) return u;
+    return u + (u.includes('?') ? '&download=1' : '?download=1');
+  }
+
+  function osLauncherModel(catalog, recentRuns) {
+    const catList = Array.isArray(catalog) ? catalog : [];
+    const rawRuns = Array.isArray(recentRuns) ? recentRuns.filter(r => r && typeof r === 'object') : [];
+    const builtinSlugs = new Set(BUILTIN_OS_APPS.map(a => a.slug));
+    const catalogTitleBySlug = new Map();
+    for (const c of catList) {
+      if (c && c.name) catalogTitleBySlug.set(c.name, c.title || c.name);
+    }
+
+    const runsByApp = new Map();
+    for (const r of rawRuns) {
+      const k = String(r.app || '').trim().toLowerCase();
+      if (!k) continue;
+      if (!runsByApp.has(k)) runsByApp.set(k, []);
+      runsByApp.get(k).push(r);
+    }
+
+    const builtins = BUILTIN_OS_APPS.map(b => {
+      const appRuns = runsByApp.get(b.runAppKey) || [];
+      return {
+        ...b,
+        recentRunCount: appRuns.length,
+        lastRunAt: appRuns[0]?.created_at || '',
+      };
+    });
+
+    const installed = catList
+      .filter(c => c && c.name && !builtinSlugs.has(String(c.name).toLowerCase()))
+      .map(c => {
+        const runs = Array.isArray(c.runs) ? c.runs : [];
+        const runningCount = runs.filter(r => r && r.live).length;
+        const badge = runningCount > 0
+          ? `Running · ${runningCount}`
+          : (c.state === 'published' || c.state === 'published-local-differs')
+            ? (c.launchable ? 'Published' : 'Preview')
+            : (c.state || 'Local');
+        const badgeTone = runningCount > 0
+          ? 'running'
+          : (c.state === 'published' || c.state === 'published-local-differs')
+            ? (c.launchable ? 'published' : 'preview')
+            : 'local';
+        return {
+          slug: c.name,
+          title: c.title || c.name,
+          summary: c.summary || '',
+          badge,
+          badgeTone,
+          runningCount,
+          runCount: runs.length,
+          lastRel: runs[0]?.rel || '',
+          version: c.version || 1,
+          agent: c.agent || '',
+          launchable: Boolean(c.launchable),
+          hash: appHashURL(c.name),
+        };
+      });
+
+    const recent = rawRuns.slice(0, 6).map(r => {
+      const appSlug = String(r.app || '').trim();
+      const builtin = builtinAppBySlug(appSlug);
+      const appTitle = builtin ? builtin.title : (catalogTitleBySlug.get(appSlug) || appSlug || 'App');
+      const targetHash = builtin ? builtin.hash : appHashURL(appSlug);
+      const inputName = (Array.isArray(r.inputs) && r.inputs[0] && r.inputs[0].name) ? String(r.inputs[0].name).trim() : '';
+      const actionText = r.action === 'convert' && r.target_format
+        ? `convert → ${r.target_format}`
+        : String(r.action || '').trim();
+      const summaryParts = [];
+      if (inputName) summaryParts.push(inputName);
+      if (actionText && actionText !== inputName) summaryParts.push(actionText);
+      const summary = summaryParts.join(' · ') || r.id || 'Run';
+      const firstOut = (Array.isArray(r.outputs) && r.outputs[0]) ? r.outputs[0] : null;
+      const downloadUrl = firstOut ? safeSurfaceBlobURL(firstOut.download_url) : '';
+      const downloadName = firstOut && firstOut.name ? String(firstOut.name) : '';
+      return {
+        id: String(r.id || ''),
+        app: appSlug,
+        appTitle,
+        targetHash,
+        status: r.status === 'ok' ? 'ok' : 'error',
+        summary,
+        timestamp: formatRecentRunTime(r.created_at),
+        downloadUrl,
+        downloadName,
+        raw: r,
+      };
+    });
+
+    return { builtins, installed, recentRuns: recent };
+  }
+
+  function createLauncherAppGlyphSVG(doc, size = 22) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = typeof doc.createElementNS === 'function'
+      ? doc.createElementNS(svgNS, 'svg')
+      : doc.createElement('svg');
+    svg.setAttribute('class', 'g app-glyph');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const rects = [
+      { x: '1', y: '1', opacity: '' },
+      { x: '9', y: '1', opacity: '0.55' },
+      { x: '1', y: '9', opacity: '0.55' },
+      { x: '9', y: '9', opacity: '' },
+    ];
+    for (const r of rects) {
+      const rect = typeof doc.createElementNS === 'function'
+        ? doc.createElementNS(svgNS, 'rect')
+        : doc.createElement('rect');
+      rect.setAttribute('x', r.x);
+      rect.setAttribute('y', r.y);
+      rect.setAttribute('width', '6');
+      rect.setAttribute('height', '6');
+      rect.setAttribute('rx', '1.6');
+      rect.setAttribute('fill', 'currentColor');
+      if (r.opacity) rect.setAttribute('opacity', r.opacity);
+      svg.appendChild(rect);
+    }
+    return svg;
+  }
+
+  function renderAppsLauncherDOM(slot, model, doc = typeof document !== 'undefined' ? document : null) {
+    if (!slot || !doc) return;
+    const el = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    };
+
+    const root = el('div', 'os-launcher');
+
+    // Header
+    const header = el('header', 'os-launcher-header');
+    const heading = el('div', 'os-launcher-heading');
+    heading.appendChild(el('h1', '', 'Applications'));
+    heading.appendChild(el('p', 'os-launcher-sub', 'Built-in tools & installed World apps'));
+    header.appendChild(heading);
+
+    if (model.installed.length > 0) {
+      const controls = el('div', 'os-launcher-controls');
+      const newBtn = el('button', 'apps-new-btn', '+ New app episode');
+      newBtn.type = 'button';
+      newBtn.setAttribute('data-apps-launch-new', '1');
+      controls.appendChild(newBtn);
+      header.appendChild(controls);
+    }
+    root.appendChild(header);
+
+    // OS App Launcher Grid
+    const grid = el('div', 'os-apps-grid');
+    grid.setAttribute('role', 'list');
+    grid.setAttribute('aria-label', 'Applications');
+
+    for (const appItem of model.builtins) {
+      const tile = el('button', 'os-app-tile is-builtin');
+      tile.type = 'button';
+      tile.setAttribute('role', 'listitem');
+      tile.setAttribute('data-launcher-app', appItem.slug);
+      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+
+      const top = el('div', 'os-app-tile-top');
+      const icon = el('span', `os-app-icon is-${appItem.badgeTone}`, appItem.icon);
+      icon.setAttribute('aria-hidden', 'true');
+      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
+      top.appendChild(icon);
+      top.appendChild(badge);
+
+      const title = el('span', 'os-app-title', appItem.title);
+      const summary = el('span', 'os-app-summary', appItem.summary);
+
+      const foot = el('div', 'os-app-tile-foot');
+      const metaText = appItem.recentRunCount > 0
+        ? `${appItem.recentRunCount} recent run${appItem.recentRunCount === 1 ? '' : 's'}`
+        : 'Ready';
+      foot.appendChild(el('span', 'os-app-meta', metaText));
+      const openHint = el('span', 'os-app-open', 'Open →');
+      openHint.setAttribute('aria-hidden', 'true');
+      foot.appendChild(openHint);
+
+      tile.appendChild(top);
+      tile.appendChild(title);
+      tile.appendChild(summary);
+      tile.appendChild(foot);
+      grid.appendChild(tile);
+    }
+
+    for (const appItem of model.installed) {
+      const tile = el('button', `os-app-tile is-installed${appItem.runningCount > 0 ? ' is-running' : ''}`);
+      tile.type = 'button';
+      tile.setAttribute('role', 'listitem');
+      tile.setAttribute('data-app-card', appItem.slug);
+      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+
+      const top = el('div', 'os-app-tile-top');
+      const icon = el('span', 'os-app-icon is-installed');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.appendChild(createLauncherAppGlyphSVG(doc, 20));
+      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
+      top.appendChild(icon);
+      top.appendChild(badge);
+
+      const title = el('span', 'os-app-title', appItem.title);
+      const summary = el('span', 'os-app-summary', appItem.summary || `${appItem.slug} · v${appItem.version}`);
+
+      const foot = el('div', 'os-app-tile-foot');
+      const runText = appItem.runCount > 0
+        ? `${appItem.runCount} run${appItem.runCount === 1 ? '' : 's'}${appItem.lastRel ? ' · ' + appItem.lastRel : ''}`
+        : `v${appItem.version}${appItem.agent ? ' · ' + appItem.agent : ''}`;
+      foot.appendChild(el('span', 'os-app-meta', runText));
+      const openHint = el('span', 'os-app-open', 'Open →');
+      openHint.setAttribute('aria-hidden', 'true');
+      foot.appendChild(openHint);
+
+      tile.appendChild(top);
+      tile.appendChild(title);
+      tile.appendChild(summary);
+      tile.appendChild(foot);
+      grid.appendChild(tile);
+    }
+
+    root.appendChild(grid);
+
+    if (model.installed.length === 0) {
+      const hint = el('p', 'os-launcher-footer-hint');
+      hint.appendChild(doc.createTextNode('No additional World Apps installed · '));
+      const reposLink = el('a', 'os-launcher-repos-link', 'Browse repositories →');
+      reposLink.setAttribute('href', '/surface/repos');
+      hint.appendChild(reposLink);
+      root.appendChild(hint);
+    }
+
+    // Recent App Runs shelf
+    const shelf = el('section', 'os-recent-runs');
+    shelf.setAttribute('aria-label', 'Recent app runs');
+    const shelfHead = el('div', 'os-recent-head');
+    shelfHead.appendChild(el('h2', 'os-recent-title', 'Recent App Runs'));
+    shelfHead.appendChild(el('span', 'os-recent-sub', 'Jump straight back to recent outputs'));
+    shelf.appendChild(shelfHead);
+
+    if (model.recentRuns.length === 0) {
+      shelf.appendChild(el('p', 'os-recent-empty', 'No recent app runs recorded yet.'));
+    } else {
+      const list = el('ul', 'os-recent-list');
+      for (const run of model.recentRuns) {
+        const li = el('li', 'os-recent-row');
+        const jumpBtn = el('button', 'os-recent-jump');
+        jumpBtn.type = 'button';
+        jumpBtn.setAttribute('data-recent-app', run.app);
+        jumpBtn.setAttribute('data-recent-run-id', run.id);
+
+        const dot = el('span', `os-recent-dot ${run.status === 'ok' ? 'is-ok' : 'is-error'}`);
+        dot.setAttribute('aria-hidden', 'true');
+        jumpBtn.appendChild(dot);
+        jumpBtn.appendChild(el('span', 'os-recent-app', run.appTitle));
+        jumpBtn.appendChild(el('span', 'os-recent-summary', run.summary));
+        jumpBtn.appendChild(el('span', 'os-recent-time mono', run.timestamp));
+        li.appendChild(jumpBtn);
+
+        if (run.downloadUrl) {
+          const dl = el('a', 'os-recent-download', run.downloadName ? `↓ ${run.downloadName}` : '↓ Output');
+          dl.setAttribute('href', run.downloadUrl);
+          if (run.downloadName) dl.setAttribute('download', run.downloadName);
+          li.appendChild(dl);
+        }
+        list.appendChild(li);
+      }
+      shelf.appendChild(list);
+    }
+    root.appendChild(shelf);
+
+    if (typeof slot.replaceChildren === 'function') {
+      slot.replaceChildren(root);
+    } else {
+      while (slot.firstChild) slot.removeChild(slot.firstChild);
+      slot.appendChild(root);
+    }
+  }
+
   // headAppsDockHTML renders the compact installed-apps dock shown inside Heads when filtered to Apps.
   function headAppsDockHTML(catalog) {
     const list = Array.isArray(catalog) ? catalog : [];
@@ -4229,6 +4572,9 @@
       loadPinnedProjects, savePinnedProjects, togglePinnedProject, loadHideScheduled, saveHideScheduled,
       isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState, isWorldAuditedState,
       summarizeProjects, filterProjectsAndModel, renderProjectFilterBar, syncProjectDisclosure,
+    },
+    osLauncher: {
+      BUILTIN_OS_APPS, builtinAppBySlug, parseDirectAppHash, formatRecentRunTime, safeSurfaceBlobURL, osLauncherModel, renderAppsLauncherDOM,
     } };
   if (typeof document === 'undefined') return;
 
@@ -4507,7 +4853,136 @@
       }
     }
   }
+  let RECENT_APP_RUNS = [], recentAppRunsLoadedAt = 0, recentAppRunsInFlight = false;
+  let activeBuiltinApp = '', activeBuiltinOpener = null;
   function currentAppsCatalog() { return appsCatalogOf(unfilteredModel || D, APPS); }
+  function ensureActiveAppBar(space, appDef) {
+    if (!space || !appDef) return null;
+    let bar = space.querySelector('#apps-active-bar');
+    if (!bar) {
+      bar = document.createElement('header');
+      bar.id = 'apps-active-bar';
+      bar.className = 'os-active-bar';
+      bar.setAttribute('aria-label', 'Active application');
+
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.id = 'apps-active-back';
+      backBtn.className = 'os-back-btn';
+      backBtn.setAttribute('data-apps-back', '1');
+      backBtn.title = 'Back to All Apps (Esc)';
+      backBtn.textContent = '← All Apps';
+
+      const idWrap = document.createElement('div');
+      idWrap.className = 'os-active-id';
+      const iconEl = document.createElement('span');
+      iconEl.className = 'os-active-icon';
+      iconEl.setAttribute('aria-hidden', 'true');
+      const titleEl = document.createElement('strong');
+      titleEl.className = 'os-active-title';
+      idWrap.appendChild(iconEl);
+      idWrap.appendChild(titleEl);
+
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'os-app-badge';
+
+      bar.appendChild(backBtn);
+      bar.appendChild(idWrap);
+      bar.appendChild(badgeEl);
+    }
+    const iconEl = bar.querySelector('.os-active-icon');
+    const titleEl = bar.querySelector('.os-active-title');
+    const badgeEl = bar.querySelector('.os-app-badge');
+    if (iconEl) iconEl.textContent = appDef.icon || '';
+    if (titleEl) titleEl.textContent = appDef.title || appDef.slug;
+    if (badgeEl) {
+      badgeEl.className = `os-app-badge is-${appDef.badgeTone || 'workbench'}`;
+      badgeEl.textContent = appDef.badge || 'Workbench';
+    }
+    const assistantEl = space.querySelector('#assistant-workbench');
+    if (assistantEl && assistantEl.parentNode === space) {
+      if (bar.parentNode !== space || assistantEl.nextSibling !== bar) {
+        space.insertBefore(bar, assistantEl.nextSibling);
+      }
+    } else if (bar.parentNode !== space || space.firstChild !== bar) {
+      space.insertBefore(bar, space.firstChild);
+    }
+    return bar;
+  }
+  function closeBuiltinApp({ restoreFocus = false } = {}) {
+    const opener = activeBuiltinOpener;
+    activeBuiltinApp = '';
+    activeBuiltinOpener = null;
+    const space = $('apps-space');
+    if (space) {
+      space.classList.remove('is-app-active');
+      if (space.dataset) delete space.dataset.activeApp;
+    }
+    if (restoreFocus && opener && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+  }
+  function openBuiltinApp(slug, { navigate = true, openerEl = null, selectRun = null } = {}) {
+    const appDef = builtinAppBySlug(slug);
+    if (!appDef) return false;
+    if (appDef.slug === 'assistant') {
+      openAppsView({ navigate, dedicatedAssistant: true });
+      return true;
+    }
+    if (appModeHost) closeAppPreview({ navigate: false });
+    if (reviewViewActive()) closeReviewView({ navigate: false });
+    openAppsView({ navigate: false, dedicatedAssistant: false, keepActiveApp: true });
+    activeBuiltinApp = appDef.slug;
+    activeBuiltinOpener = openerEl || document.activeElement;
+    const space = $('apps-space');
+    if (space) {
+      ensureActiveAppBar(space, appDef);
+      space.classList.remove('is-assistant-dedicated');
+      space.classList.add('is-app-active');
+      if (space.dataset) space.dataset.activeApp = appDef.slug;
+      space.hidden = false;
+      space.inert = false;
+      space.scrollTop = 0;
+    }
+    markAngle('apps');
+    if (navigate) cameraURL(appHashURL(appDef.slug), true);
+    if (appDef.slug === 'docparse') {
+      const inst = window.WorldDocparseWorkbench?._instance;
+      if (inst) {
+        if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
+        if (!inst.state?.historyLoaded && typeof inst.loadHistory === 'function') inst.loadHistory();
+      }
+    } else if (appDef.slug === 'agentq') {
+      const inst = window.WorldAgentQWorkbench?._instance;
+      if (inst) {
+        if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
+        if (!inst.state?.historyLoaded && typeof inst.loadHistory === 'function') inst.loadHistory();
+      }
+    }
+    return true;
+  }
+  async function loadRecentAppRuns(force = false) {
+    if (typeof fetch !== 'function' || recentAppRunsInFlight) return;
+    const now = Date.now();
+    if (!force && recentAppRunsLoadedAt > 0 && now - recentAppRunsLoadedAt < 5000) return;
+    recentAppRunsInFlight = true;
+    try {
+      const resp = await fetch('/surface/app-runs.json?limit=6', {
+        credentials: 'omit',
+        cache: 'no-store',
+      });
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => null);
+      if (data && Array.isArray(data.runs)) {
+        RECENT_APP_RUNS = data.runs;
+        recentAppRunsLoadedAt = Date.now();
+        if (appsViewActive()) renderAppsSpace();
+      }
+    } catch (_) {
+    } finally {
+      recentAppRunsInFlight = false;
+    }
+  }
   function renderAppsSpace() {
     const space = $('apps-space');
     if (!space) return;
@@ -4521,10 +4996,15 @@
       slot.className = 'apps-catalog-slot';
       space.appendChild(slot);
     }
-    const nextHTML = appsViewHTML(currentAppsCatalog(), appsFilter);
+    const model = osLauncherModel(currentAppsCatalog(), RECENT_APP_RUNS);
+    const nextHTML = JSON.stringify({
+      b: model.builtins.map(x => [x.slug, x.recentRunCount]),
+      i: model.installed.map(x => [x.slug, x.title, x.badge, x.runCount, x.lastRel, x.summary]),
+      r: model.recentRuns.map(x => [x.id, x.status, x.app, x.summary, x.timestamp, x.downloadUrl]),
+    });
     if (slot._lastHTML !== nextHTML) {
       slot._lastHTML = nextHTML;
-      slot.innerHTML = nextHTML;
+      renderAppsLauncherDOM(slot, model, document);
     }
   }
   function renderHeadAppsDock() {
@@ -4550,6 +5030,9 @@
   async function loadApps() {
     try { const r = await getJSON('/surface/apps.json'); APPS = r.ok && r.body && Array.isArray(r.body.apps) ? r.body.apps : []; } catch (_) { APPS = []; }
     syncAppsUI();
+    if (appsViewActive() && !activeBuiltinApp && !$('apps-space')?.classList.contains('is-assistant-dedicated') && !appModeHost) {
+      loadRecentAppRuns();
+    }
   }
   let unfilteredModel = null, lastProjectFilterResult = null;
   const projectFilterState = {
@@ -4915,10 +5398,11 @@
     stackFlight = $('front').animate(back ? [full,small] : [small,full], {duration:640, easing:'cubic-bezier(.34,.04,.21,1)'});
     return stackFlight;
   }
-  function openAppsView({navigate=true, keyboard=false, dedicatedAssistant=null} = {}) {
+  function openAppsView({navigate=true, keyboard=false, dedicatedAssistant=null, keepActiveApp=false} = {}) {
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     if (reviewViewActive()) closeReviewView({ navigate: false });
+    if (!keepActiveApp) closeBuiltinApp({ restoreFocus: false });
     hideAppPops();
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -4938,6 +5422,7 @@
     $('L1').inert = true;
     $('tip').hidden = true;
     const isAssistant = dedicatedAssistant === null ? (location.hash === '#assistant' && !navigate) : Boolean(dedicatedAssistant);
+    if (isAssistant) closeBuiltinApp({ restoreFocus: false });
     const space = $('apps-space');
     if (space) {
       const wasHidden = space.hidden;
@@ -4950,6 +5435,7 @@
     setView('apps');
     markAngle(isAssistant ? 'assistant' : 'apps');
     if (navigate) cameraURL(isAssistant ? '/surface#assistant' : '/surface#apps', true);
+    if (!isAssistant && !keepActiveApp) loadRecentAppRuns();
     fromHeads = false;
     fromApps = false;
     if (keyboard) $(isAssistant ? 'assistant-angle' : 'apps-angle')?.focus({preventScroll:true});
@@ -4959,6 +5445,7 @@
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     if (reviewViewActive()) closeReviewView({ navigate: false });
+    closeBuiltinApp({ restoreFocus: false });
     hideAppPops();
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
@@ -5857,6 +6344,15 @@
     host.querySelector('[data-ws-input-field]')?.focus({ preventScroll: true });
   }
   function openAppPreview(appName, openerEl, opts = {}) {
+    const builtin = builtinAppBySlug(appName);
+    if (builtin) {
+      if (builtin.slug === 'assistant') {
+        openAppsView({ navigate: opts.navigate !== false, dedicatedAssistant: true });
+      } else {
+        openBuiltinApp(builtin.slug, { navigate: opts.navigate !== false, openerEl });
+      }
+      return;
+    }
     const A2UI = window.WorldA2UI;
     const cat = (T && T.appsKey && LANES[T.appsKey]?.catalog) || [];
     const entry = cat.find(c => c.name === appName) || APPS.find(a => a && a.name === appName);
@@ -7633,11 +8129,15 @@
       setModel(r.model);
       st.focus = defaultFocus();
       renderTimeline(); renderCrumbs(); setView('timeline');
-      const appHash = parseAppHash(location.hash);
+      const appHash = parseDirectAppHash(location.hash);
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
       else if (location.hash === '#apps' || location.hash === '#assistant' || appHash) {
-        openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
-        if (appHash && !appModeHost) openAppPreview(appHash, null, {navigate:false});
+        if (appHash && builtinAppBySlug(appHash) && appHash !== 'assistant') {
+          openBuiltinApp(appHash, { navigate: false });
+        } else {
+          openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
+          if (appHash && !appModeHost) openAppPreview(appHash, null, {navigate:false});
+        }
       }
       if (!liveStarted) startLive();
       return;
@@ -7661,7 +8161,12 @@
     }
     st.d = depth;
     setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inApps ? 'apps' : 'timeline');
-    if (inApps) renderAppsSpace();
+    if (inApps) {
+      renderAppsSpace();
+      if (!activeBuiltinApp && !$('apps-space')?.classList.contains('is-assistant-dedicated') && !appModeHost) {
+        loadRecentAppRuns();
+      }
+    }
     $('addr').value = address;
     if (active && active.isConnected) active.focus({preventScroll: true});
     else {
@@ -8222,6 +8727,34 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const aback = e.target.closest('[data-apps-back]');
+    if (aback) {
+      e.stopPropagation();
+      const opener = activeBuiltinOpener;
+      openAppsView({ navigate: true, dedicatedAssistant: false });
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+      return;
+    }
+    const lapp = e.target.closest('[data-launcher-app]');
+    if (lapp) {
+      e.stopPropagation();
+      hideAppPops();
+      const slug = lapp.dataset.launcherApp || '';
+      if (slug === 'assistant') return openAppsView({ navigate: true, dedicatedAssistant: true });
+      return openBuiltinApp(slug, { navigate: true, openerEl: lapp });
+    }
+    const rrun = e.target.closest('[data-recent-run-id]');
+    if (rrun) {
+      e.stopPropagation();
+      hideAppPops();
+      const appSlug = rrun.dataset.recentApp || '';
+      const runId = rrun.dataset.recentRunId || '';
+      const matchedRun = RECENT_APP_RUNS.find(r => r && r.id === runId) || null;
+      if (appSlug === 'assistant') return openAppsView({ navigate: true, dedicatedAssistant: true });
+      if (builtinAppBySlug(appSlug)) return openBuiltinApp(appSlug, { navigate: true, openerEl: rrun, selectRun: matchedRun });
+      if (appSlug) return openAppPreview(appSlug, rrun);
+      return;
+    }
     const af = e.target.closest('[data-apps-filter]');
     if (af) { e.stopPropagation(); appsFilter = af.dataset.appsFilter || 'all'; renderAppsSpace(); return; }
     const aln = e.target.closest('[data-apps-launch-new]');
@@ -8651,35 +9184,49 @@
   });
   function syncLocationFromHistory() {
     const q = parseAppQuery(location.search);
-    const appName = parseAppHash(location.hash);
+    const appName = parseDirectAppHash(location.hash);
     const reviewEp = parseReviewHash(location.hash);
     if (q?.brane) {
       if (appModeHost) closeAppPreview({ navigate: false });
       if (reviewViewActive()) closeReviewView({ navigate: false });
+      closeBuiltinApp({ restoreFocus: false });
       const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab);
     } else if (reviewEp) {
+      closeBuiltinApp({ restoreFocus: false });
       if (!reviewViewActive() || reviewState.episodeId !== reviewEp) {
         openReviewView(reviewEp, { navigate: false });
       }
     } else if (appName) {
       if (reviewViewActive()) closeReviewView({ navigate: false });
-      if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
-      if (!appModeHost || appModeAppName !== appName) {
-        openAppPreview(appName, null, { navigate: false });
+      if (builtinAppBySlug(appName)) {
+        if (appName === 'assistant') {
+          openAppsView({ navigate: false, dedicatedAssistant: true });
+        } else if (activeBuiltinApp !== appName || !appsViewActive() || st.d === 1) {
+          openBuiltinApp(appName, { navigate: false });
+        }
+      } else {
+        closeBuiltinApp({ restoreFocus: false });
+        if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false });
+        if (!appModeHost || appModeAppName !== appName) {
+          openAppPreview(appName, null, { navigate: false });
+        }
       }
     } else if (location.hash === '#apps' || location.hash === '#assistant') {
       const isAssistant = location.hash === '#assistant';
       if (appModeHost) closeAppPreview({ navigate: false });
       if (reviewViewActive()) closeReviewView({ navigate: false });
+      closeBuiltinApp({ restoreFocus: false });
       if (!appsViewActive() || st.d === 1) openAppsView({ navigate: false, dedicatedAssistant: isAssistant });
       else {
         const space = $('apps-space');
         if (space) space.classList.toggle('is-assistant-dedicated', isAssistant);
         markAngle(isAssistant ? 'assistant' : 'apps');
+        if (!isAssistant) loadRecentAppRuns();
       }
     } else {
       if (appModeHost) closeAppPreview({ navigate: false });
       if (reviewViewActive()) closeReviewView({ navigate: false });
+      closeBuiltinApp({ restoreFocus: false });
       const activity = location.hash === '#activity' || location.hash === '#heads/activity';
       chooseAngle(location.hash === '#heads' || location.hash === '#heads/activity', {navigate:false, instant:activity});
       if (activity) focusActivity();
@@ -8712,7 +9259,7 @@
     if (k === '?') toggle('keys');
     else if (k === ',') toggle('look');
     else if (k === '/') $('addr').focus();
-    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (reviewViewActive()) closeReviewView({ navigate: true }); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
+    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (activeBuiltinApp) { const opener = activeBuiltinOpener; openAppsView({ navigate: true, dedicatedAssistant: false }); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); } else if (appsViewActive() && $('apps-space')?.classList.contains('is-assistant-dedicated')) { openAppsView({ navigate: true, dedicatedAssistant: false }); } else if (reviewViewActive()) closeReviewView({ navigate: true }); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
     else if (k === 'n' || k === 'N') {
       const a = document.querySelector('[data-needs] a');
       if (a) {
@@ -8772,7 +9319,7 @@
     applyLook();
     $('L1').inert = true;
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
-    const appHashName = parseAppHash(location.hash);
+    const appHashName = parseDirectAppHash(location.hash);
     const reviewHashEp = parseReviewHash(location.hash);
     const appsHash = location.hash === '#apps' || location.hash === '#assistant' || Boolean(appHashName);
     const activity = location.hash === '#activity' || location.hash === '#heads/activity';
@@ -8787,8 +9334,12 @@
     if (!q?.brane && reviewHashEp) {
       await openReviewView(reviewHashEp, { navigate: false });
     } else if (!q?.brane && appsHash) {
-      openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
-      if (appHashName) openAppPreview(appHashName, null, {navigate:false});
+      if (appHashName && builtinAppBySlug(appHashName) && appHashName !== 'assistant') {
+        openBuiltinApp(appHashName, { navigate: false });
+      } else {
+        openAppsView({navigate:false, dedicatedAssistant: location.hash === '#assistant'});
+        if (appHashName) openAppPreview(appHashName, null, {navigate:false});
+      }
     } else if (ok && !q?.brane && (heads || location.hash.startsWith('#draft='))) {
       chooseAngle(true, {navigate:false, instant:true});
       if (location.hash.startsWith('#draft=')) {
