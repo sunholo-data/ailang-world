@@ -197,3 +197,14 @@ go test -count=1 -timeout 60s -v -run '^TestDaemonCredentialWriterSites$' ./host
 Untouched before plan writes at 4a1a865b. `git --no-optional-locks status --short` showed only the two pre-existing untracked designs (320a and 320b). E 3022/412 lines. A reported 16/16 across 45 modules and “verify gate PASSED: 16 required identities verified, 42 named tests pass, 1201 se-tools named tests pass”. G ok 42.157s. S ok 0.575s/1.238s, 76 policy files, 101 exemptions, 0 problems. D 26 top-level PASS, ok 6.611s. B ok 0.458s, C ok 0.450s, N ok 0.781s, P ok 0.249s/0.444s. H 209/0/0. V, L and F silent exit 0. Q 51 output lines exit 0. No skips observed.
 
 R and U are controller-only because of temporary Git writes (R:40–62,70,564–598,699,956,1064). All socket-binding checks are UNINFORMATIVE UNDER SANDBOX. POST rigs use recorders (D/surface_approve_rig_test.go:111–124). No local baseline for new X/J/M/Z/U, mutants, full CI, live history, browser, remote PR behavior or rollout. No changes to the sibling.
+
+## Controller amendments (win over the text above)
+Plan judge (`sonnet`): PASS 83, no blocking finding. Its findings 1, 2 and 4 are applied here.
+
+- **CA1. Three milestones, each at most 300 changed lines, snapshots M1, M2a, M2b.** M2 as written does not fit. Never drop or merge a subcase to fit; if a milestone passes 300, stop and report.
+  - **M2a** = AC1, AC2, AC4, the review for readable auto-merge failures (the readable half of AC9's pre-finish `SetAwaitingReview`, `TestTickFailedDeliveryReview`, mutant `during`), their fixture moves, and the grace and outcome sentences in Q.
+  - **M2b** = AC3, AC8, AC9's unread half and the HTTP review gate, `reconcileAwaitingCIPR`'s failed-outcome rejection, `TestUnreadEpisodeBlocksContinueBranchUntilReview`, the nil-store fixture change, and the unread and run-now sentences in Q.
+- **CA2. Unread state in M2a stays exactly as today.** `episodeSessionState` gets its final signature in M2a, but the tick treats a session or start read error as today's "no session", and a finish read error (nil store included) as "no finish record", behind one clearly marked line that M2b replaces with the hold. `isEpisodeLive` and the run-now copy stay until M2b. The nil-store test is untouched in M2a.
+- **CA3. AC3's corrupt-start arm** mints with `MintSessionWithStart(..., successfulScheduleStart(ep))` and requires the damaging UPDATE to change exactly one row.
+- **CA4.** "a launch has no recorded end" means no launch entry in practice, since entries are appended only after the agent ends (episode_launch.go:650–656). Keep the synthetic unended row as a guard.
+- **CA5. R and U** use temporary Git repositories. If they fail in the sandbox, say so and leave them to the controller; do not skip or weaken them.

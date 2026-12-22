@@ -831,5 +831,6 @@
     "R and U are controller-only because of temporary Git writes (R:40–62,70,564–598,699,956,1064). All socket-binding checks are UNINFORMATIVE UNDER SANDBOX. POST rigs use recorders (D/surface_approve_rig_test.go:111–124). No local baseline for new X/J/M/Z/U, mutants, full CI, live history, browser, remote PR behavior or rollout. No changes to the sibling."
   ],
   "planned_changed_lines": 570,
-  "cap_changed_lines": 600
+  "cap_changed_lines": 600,
+  "controller_amendments": "Three milestones M1, M2a, M2b, each at most 300 changed lines; see 'Controller amendments' CA1 to CA5 in the sprint plan, which win over the M2 entry below."
 }
