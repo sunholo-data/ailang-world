@@ -656,6 +656,7 @@
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
       if (!space) return false;
+      const activeBar = doc.getElementById('apps-active-bar');
       const docparseEl = doc.getElementById('docparse-workbench');
       const assistantEl = doc.getElementById('assistant-workbench');
       const catalogSlot = doc.getElementById('apps-catalog-slot');
@@ -663,6 +664,10 @@
       if (docparseEl && docparseEl.parentNode === space) {
         if (panel.parentNode !== space || docparseEl.nextSibling !== panel) {
           space.insertBefore(panel, docparseEl.nextSibling);
+        }
+      } else if (activeBar && activeBar.parentNode === space) {
+        if (panel.parentNode !== space || activeBar.nextSibling !== panel) {
+          space.insertBefore(panel, activeBar.nextSibling);
         }
       } else if (assistantEl && assistantEl.parentNode === space) {
         if (panel.parentNode !== space || assistantEl.nextSibling !== panel) {
@@ -675,23 +680,28 @@
       } else if (panel.parentNode !== space) {
         space.appendChild(panel);
       }
-      if (!space.hidden && !state.historyLoaded) {
+      const isAgentqActive = Boolean(space.dataset && space.dataset.activeApp === 'agentq');
+      if (!space.hidden && isAgentqActive && !state.historyLoaded) {
         loadHistory();
       }
       return true;
     };
 
+    const selectRun = (run) => {
+      if (!run || typeof run !== 'object') return;
+      state.activeRun = run;
+      state.previewTab = pickDefaultTab(run);
+      state.error = '';
+      renderError();
+      renderResult();
+      renderHistory();
+    };
+
     const handleHash = () => {
       const hash = (win.location && win.location.hash) || '';
-      if (hash === '#agentq') {
-        const appsLink = doc.getElementById('apps-angle');
-        if (appsLink && typeof appsLink.click === 'function') {
-          appsLink.click();
-        }
+      if (hash === '#agentq' || hash === '#apps/agentq') {
         mountIntoAppsSpace();
-        if (typeof panel.scrollIntoView === 'function') {
-          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        if (!state.historyLoaded) loadHistory();
       }
     };
 
@@ -700,7 +710,7 @@
       const space = doc.getElementById('apps-space');
       if (space) {
         const obs = new win.MutationObserver(() => mountIntoAppsSpace());
-        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-active-app'] });
       }
     }
     if (typeof win.addEventListener === 'function') {
@@ -708,13 +718,18 @@
     }
     handleHash();
 
-    return {
+    const instance = {
       panel,
       state,
       mountIntoAppsSpace,
       loadHistory,
       executeRun,
+      selectRun,
     };
+    if (globalThis.WorldAgentQWorkbench) {
+      globalThis.WorldAgentQWorkbench._instance = instance;
+    }
+    return instance;
   }
 
   globalThis.WorldAgentQWorkbench = {
