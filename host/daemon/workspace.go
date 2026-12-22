@@ -414,7 +414,8 @@ func (d *Daemon) retryExcludedLoads() bool {
 		var p *broker.ExecProfile
 		var source string
 		var err error
-		if d.approveNow() < load.deadlineUnix {
+		expiredBeforeRead := d.approveNow() >= load.deadlineUnix
+		if !expiredBeforeRead {
 			p, source, err = e.retryOne(load.x, e.loadInputs, loaded)
 		}
 		e.mu.Lock()
@@ -428,7 +429,7 @@ func (d *Daemon) retryExcludedLoads() bool {
 		}
 		var message string
 		switch {
-		case d.approveNow() >= load.deadlineUnix:
+		case expiredBeforeRead || d.approveNow() >= load.deadlineUnix:
 			delete(e.retryLoads, project)
 			message = "load retry given up"
 		case e.byProject[project] != nil:

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -373,6 +374,43 @@ func TestReprobeShutdown(t *testing.T) {
 			if e.byProject["startup"] == nil || e.byProject["proj"] != nil || len(e.retryLoads) != 0 || len(e.outOfTimeProfiles) != 0 {
 				t.Fatal("shutdown published a late load or lost startup promotion")
 			}
+		})
+	}
+}
+
+func TestExcludedLoadRetryGivesUpAfterMaxPending(t *testing.T) {
+	for _, limit := range []time.Duration{24 * time.Hour, 17 * time.Second} {
+		t.Run(limit.String(), func(t *testing.T) {
+			old := excludedLoadRetryMaxPending
+			excludedLoadRetryMaxPending = limit
+			defer func() { excludedLoadRetryMaxPending = old }()
+			cfg, _, log := retryConfig(t)
+			var clock atomic.Int64
+			clock.Store(1000)
+			cfg.ApprovalClock = clock.Load
+			d := manualRetryDaemon(t, cfg)
+			e := d.workspace.exec
+			load := e.retryLoads["proj"]
+			deadline := 1000 + int64(limit/time.Second)
+			if load.deadlineUnix != deadline || load.x.StartupSHA256 == "" {
+				t.Fatal("wrong startup deadline")
+			}
+			calls := 0
+			orig := e.retryOne
+			e.retryOne = func(x broker.ExecProfileExclusion, in broker.ExecLoadInputs, loaded map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+				calls++
+				return orig(x, in, loaded)
+			}
+			clock.Store(deadline - 1)
+			if !d.retryExcludedLoads() || calls != 1 || e.retryLoads["proj"].deadlineUnix != deadline || !d.execProfileRetryPending("proj", clock.Load()) {
+				t.Fatal("retry expired or renewed early")
+			}
+			clock.Store(deadline)
+			if d.execProfileRetryPending("proj", clock.Load()) || d.retryExcludedLoads() || d.retryExcludedLoads() || calls != 1 || len(e.retryLoads) != 0 || len(e.excluded) != 1 || e.excludedWhy["proj"] != load.x.Reason || strings.Count(log.String(), "load retry given up") != 1 {
+				t.Fatal("retry did not expire exactly once without reading")
+			}
+			due, launches := profileTickRig(t, d)
+			assertProfileCounted(t, d, due, launches)
 		})
 	}
 }

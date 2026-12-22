@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1330,6 +1332,141 @@ func TestSchedulerTickDoesNotBlockOnNonRetryableExclusion(t *testing.T) {
 				rec, _ := d.schedules.Get("s")
 				if *launches != 2 || rec.Breaker.ConsecutiveFailures != 2 || !rec.Paused || !rec.Breaker.Paused {
 					t.Fatal("second pre-mint failure did not trip breaker")
+				}
+			}
+		})
+	}
+}
+
+func TestSchedulerTickLaunchesPastDeadlineWithStalledRetry(t *testing.T) {
+	for _, mode := range []string{"read", "probe", "startup", "short-load"} {
+		t.Run(mode, func(t *testing.T) {
+			oldMax := excludedLoadRetryMaxPending
+			if mode == "short-load" {
+				excludedLoadRetryMaxPending = 20 * time.Second
+			}
+			defer func() { excludedLoadRetryMaxPending = oldMax }()
+			cfg, root, _ := retryConfig(t)
+			var clock atomic.Int64
+			clock.Store(1000)
+			cfg.ApprovalClock = clock.Load
+			d := manualRetryDaemon(t, cfg)
+			e := d.workspace.exec
+			load := e.retryLoads["proj"]
+			deadline := load.deadlineUnix
+			e.outOfTimeDeadlineUnix = 1000 + int64(outOfTimePendingMax/time.Second)
+			scheduleTestOK(t, os.Mkdir(root, 0700))
+			if mode == "startup" {
+				p, source, err := broker.RetryExcluded(load.x, e.loadInputs, e.byProject)
+				scheduleTestOK(t, err)
+				if p == nil {
+					t.Fatal("startup profile fixture missing")
+				}
+				e.retryLoads = nil
+				e.outOfTimeProfiles = []*broker.ExecProfile{p}
+				e.outOfTimeSources = map[string]string{"proj": source}
+				deadline = e.outOfTimeDeadlineUnix
+			}
+			clock.Store(deadline - 1)
+			_, launches := profileTickRig(t, d)
+			entered, release, worker := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			orig := e.retryOne
+			if mode == "read" {
+				e.retryOne = func(x broker.ExecProfileExclusion, in broker.ExecLoadInputs, loaded map[string]*broker.ExecProfile) (*broker.ExecProfile, string, error) {
+					close(entered)
+					<-release
+					return orig(x, in, loaded)
+				}
+			}
+			probes := 0
+			e.probeEach = func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error) {
+				probes++
+				if mode != "read" {
+					close(entered)
+					<-release
+				}
+				return []error{nil}, nil
+			}
+			var tickDone chan struct{}
+			go func() {
+				defer close(worker)
+				if mode == "startup" {
+					e.reprobeMu.Lock()
+					defer e.reprobeMu.Unlock()
+					d.reprobeOutOfTimeProfiles()
+				} else {
+					d.retryExcludedLoads()
+				}
+			}()
+			defer func() {
+				unblock()
+				awaitRetry(t, worker)
+				if tickDone != nil {
+					awaitRetry(t, tickDone)
+				}
+			}()
+			awaitRetry(t, entered)
+			ctx := boundedTestContext(t)
+			tick := func(unix int64) {
+				clock.Store(unix)
+				done := make(chan struct{})
+				tickDone = done
+				go func() { defer close(done); d.runSchedulerTick(ctx, time.Unix(unix, 0)) }()
+				awaitRetry(t, done)
+				tickDone = nil
+			}
+			tick(deadline - 1)
+			rec, _ := d.schedules.Get("s")
+			if *launches != 0 || rec.Blocked != (schedule.BlockState{Kind: "exec_profile", Detail: "proj", SinceUnix: deadline - 1}) || len(d.schedules.Runs("s")) != 0 {
+				t.Fatal("did not wait before cutoff")
+			}
+			tick(deadline)
+			rec, _ = d.schedules.Get("s")
+			if *launches != 1 || rec.Blocked != (schedule.BlockState{}) || len(d.schedules.Runs("s")) != 1 {
+				t.Fatal("did not launch at inclusive cutoff")
+			}
+			tick(deadline + 14)
+			rec, _ = d.schedules.Get("s")
+			if rec.LastOutcome != schedule.OutcomeRunning || rec.Breaker.ConsecutiveFailures != 0 {
+				t.Fatal("failed in launch grace")
+			}
+			tick(deadline + 15)
+			rec, _ = d.schedules.Get("s")
+			if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || *launches != 1 {
+				t.Fatal("late retry avoided counted failure")
+			}
+			healthStop, healthDone := make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(healthDone)
+				for {
+					select {
+					case <-healthStop:
+						return
+					default:
+						d.workspace.healthProfiles()
+					}
+				}
+			}()
+			defer func() { close(healthStop); awaitRetry(t, healthDone) }()
+			unblock()
+			awaitRetry(t, worker)
+			loaded, excluded := d.workspace.healthProfiles()
+			if len(e.retryLoads) != 0 || len(e.outOfTimeProfiles) != 0 || len(e.outOfTimeSources) != 0 || d.execProfileRetryPending("proj", clock.Load()) {
+				t.Fatal("late retry left pending state")
+			}
+			if mode == "startup" {
+				if probes != 1 || len(loaded) != 1 || len(excluded) != 0 || e.toolState.Accepted()["sh"] == "" {
+					t.Fatal("late startup promotion lost")
+				}
+			} else {
+				wantProbes := 1
+				if mode == "read" {
+					wantProbes = 0
+				}
+				if probes != wantProbes || len(loaded) != 0 || len(excluded) != 1 || e.toolState.Accepted()["sh"] != "" {
+					t.Fatal("late load admitted or probed")
 				}
 			}
 		})
