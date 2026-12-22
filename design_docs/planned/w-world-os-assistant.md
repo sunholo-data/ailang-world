@@ -86,3 +86,30 @@ flowchart TD
 - **No bypass of World authority:** the Assistant never gets ambient shell, git push, or unapproved write access. Every mutation is either covered by an explicit standing allowance or confirmed via Passkey.
 - **Strict CSP & zero `innerHTML`:** all new Surface views and A2UI components stay 100% DOM-only with `credentials: 'omit'` on every `/surface/*` fetch.
 - **No silent UI failures:** all new endpoints sit behind `approvalRoute`, inheriting automatic 4xx/5xx refusal logging + client error beacons (`#871`).
+
+---
+
+## 6. Assistant v2 Spec (Mark, attended 2026-12-22)
+
+MVP (`W3-4`, PR #1142, #1143, #1147) shipped the dedicated `#assistant` workbench with live snapshot injection, 4-engine picker (`AI Auto / Codex / Claude / Fast`), GFM tables, follow-up message queueing, and clickable Action Cards. **Assistant v2** elevates it into the ambient, OS-wide operator copilot:
+
+### v2 Pillars
+1. **Persistent Floating Assistant Panel (`⌘J` / floating `λ Assistant` button):**
+   - Callable from **Timeline, Heads, Apps, and `/surface/repos`** as a sleek collapsible right-hand floating drawer so the operator never loses context or chat history while navigating World (with a 1-click expand to dedicated `#assistant` full-screen view).
+2. **Screen Context & Screenshot Capture Tool:**
+   - A **"Capture view"** button in the composer captures the operator's current route, active view/episode/selection metadata, and an optional viewport screenshot (`inputs/screenshot.png` stored in `world/app-run/v1`) and passes it to vision-capable models so the Assistant sees exactly what the human is looking at.
+3. **"Watch & Learn" UI Guidance & Spotlight:**
+   - Every Action Card includes a concise **"How to do this yourself"** UI path (e.g. `Top Bar → Repos → Filter "world" → Grant standing allowance`) plus a **"Show me"** button that navigates to and pulses/highlights the target UI control so the operator can watch and learn.
+4. **Allowlisted Read-Only World CLI Access + Full Prompt Persistence:**
+   - The Assistant can invoke a strict read-only allowlist of `ailang-worldd` inspection commands (`service status`, `allowance list`, `schedule list`, `episode report <ep>`, `why <ref>`, `doctor`, `app list`) through audited `toolprobe` execution — zero shell injection, zero arbitrary writes — while all state-changing operations remain Passkey/standing-allowance Action Cards.
+   - Persist full prompt text (`inputs/prompt.txt`) in `app-runs/assistant/<run-id>/` alongside `reply.md` and `snapshot.json`.
+5. **Inline A2UI Generation + "Build a New World App" Flow:**
+   - Assistant replies can emit structured **A2UI (`world/a2ui-view/v1`)** cards (tables, KPI strips, checklists, approval forms) rendered inline using the Surface's DOM-only A2UI renderer.
+   - Includes a dedicated **"Build a New World App"** Action Card that stages a confined `ailang-world` episode following the `world/app-run/v1` + `w-mcp-app-marketplace-and-browser-confinement.md` pattern to build, verify, and PR new World Apps on request.
+
+### Phased Delivery
+| Slice | Scope | Primary Files |
+|---|---|---|
+| **v2-A** | Persistent Floating Assistant Drawer (`⌘J`, works on `/surface` & `/surface/repos`) + **"Capture view"** screen/screenshot attachment + **"Watch & Learn"** UI path & spotlight pulse on Action Cards | `host/surfacepage/app/assistant-workbench.{js,css}`, `host/surfacepage/repos/index.html`, `host/daemon/surface_app_assistant.go` |
+| **v2-B** | Allowlisted read-only `ailang-worldd` CLI inspection tools + `inputs/prompt.txt` persistence + inline A2UI card rendering + **"Build a New World App"** guided launcher | `host/daemon/surface_app_assistant.go`, `host/surfacepage/app/assistant-workbench.js` |
+| **Follow-up (#1179)** | **OS App Launcher Homescreen (`/surface#apps`):** replace stacked app UIs with a clean OS grid of app tiles (`World Assistant`, `Docparse`, `AgentQ`, installed apps) where clicking a tile opens its dedicated full-screen app screen with `← All Apps` | `host/surfacepage/app/app.js`, `docparse-workbench.js`, `agentq-workbench.js`, `assistant-workbench.js` |
