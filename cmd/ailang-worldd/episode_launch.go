@@ -45,10 +45,12 @@ const episodeLaunchHelp = `usage: ailang-worldd episode launch <episode> --prese
 Interactive launch is the default and uses this terminal and hosts init launcher.
 Headless writes the stream and launch history
 beside the session, then prints the finish step. The session remains live.
+The report may include start.launches_started. A failed count write warns on first launch and requires a retry on relaunch.
 Example: ailang-worldd episode launch my-episode --preset my-repo --headless
 `
 
 var launchClient = newClient
+var appendLaunch = (*store.Credentials).AppendEpisodeLaunch
 
 func launchMode(p launchPreset, headless, interactive bool) (string, time.Duration, error) {
 	if headless && interactive {
@@ -493,8 +495,8 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 			return fail(errors.New("launch argv would carry the session token"))
 		}
 	}
-	// Check local history before starting; persistence uses the writer lock
-	// only after exit, so the daemon can continue reading while the agent runs.
+	// Check local history before starting; two short writes count and record
+	// the launch, leaving the writer free while the agent runs.
 	ro, err := store.OpenCredentialsReadOnly(credsPath)
 	if err != nil {
 		return fail(err)
@@ -581,6 +583,18 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	childEnv := launchChildEnv(os.Environ(), start.Agent, mode, token, dir)
 	redacted := redactLaunchArgv(argv, prompt, token)
 	argv[0] = host
+	beginCtx, beginCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	beginWriter, beginErr := store.OpenCredentialsWithWait(beginCtx, credsPath, credentialsLockWait(beginCtx))
+	if beginErr == nil {
+		beginErr = errors.Join(beginWriter.BeginEpisodeLaunch(beginCtx, ep), beginWriter.Close())
+	}
+	beginCancel()
+	if beginErr != nil {
+		if len(localStart.Launches) != 0 || localStart.LaunchesStarted != 0 {
+			return fail(presetRefusal("cannot record launch start", "a relaunch needs a durable start count", "retry episode launch when the credentials writer is free"))
+		}
+		fmt.Fprintln(stderr, "warning: cannot record launch start, continuing without early finish")
+	}
 	runCtx, runCancel := context.WithTimeout(context.Background(), wall+time.Minute)
 	defer runCancel()
 	startTime := time.Now()
@@ -647,13 +661,16 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		state, digest, keepErr = keepLaunchStream(outStage, transcript, token, n)
 		_, _, stderrErr = keepLaunchStream(errStage, errPath, token, n)
 	}
+	// Only a direct headless run kills its process group and reports a failure
+	// to do so. Every other mode leaves the agent's end unproven.
+	unproven := runErr != nil || useACP || mode == "interactive"
 	entry := store.EpisodeLaunch{Mode: mode, StartedAt: started, EndedAt: ended, Exit: result.ExitCode, FinishReason: result.Reason,
-		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason}
+		Transcript: transcript, TranscriptSHA256: digest, TranscriptState: state, Host: host, ArgvRedacted: redacted, MCPConfigDeleted: deleted, HostSessionID: sessionID, HostTranscript: source.path, TranscriptReason: source.reason, ExitUnproven: unproven}
 	storeCtx, storeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer storeCancel()
 	creds, recordErr := store.OpenCredentialsWithWait(storeCtx, credsPath, credentialsLockWait(storeCtx))
 	if recordErr == nil {
-		recordErr = creds.AppendEpisodeLaunch(storeCtx, ep, entry)
+		recordErr = appendLaunch(creds, storeCtx, ep, entry)
 		recordErr = errors.Join(recordErr, creds.Close())
 	}
 	lockErr := os.Remove(lock)

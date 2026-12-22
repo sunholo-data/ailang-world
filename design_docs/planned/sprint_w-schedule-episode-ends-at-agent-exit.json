@@ -1,0 +1,1251 @@
+{
+  "id": "w-schedule-episode-ends-at-agent-exit",
+  "sprint_id": "w-schedule-episode-ends-at-agent-exit",
+  "design_doc": "design_docs/planned/w-schedule-episode-ends-at-agent-exit.md",
+  "design_revision": "r10",
+  "queue_row": 320,
+  "queue_item": "320b",
+  "iteration": 600,
+  "phase": "sprint-plan",
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_plan": "design_docs/planned/w-schedule-episode-ends-at-agent-exit-sprint-plan.md",
+  "base_commit": "88027e40bdb42076dcb641e236c3bdbcebca0c37",
+  "status": "planned",
+  "design_milestones": {
+    "M1": [
+      "M1"
+    ],
+    "M2": [
+      "M2a",
+      "M2b"
+    ]
+  },
+  "cap_changed_lines_per_milestone": 300,
+  "environment": [
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\"",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" GOPATH=\"$HOME/go\" WORLD_EXEC_NODE=\"$(command -v node)\"",
+    "iso=$(mktemp -d \"$TMPDIR/plan600.XXXXXXXX\") || exit 1",
+    "export AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\" HOME=\"$iso\""
+  ],
+  "gates_binding_on_every_milestone": [
+    "Use a fresh subshell per leg from the worktree root. Run independent legs side by side. Read the pinned prompt and builtins before K, E counts lines only. Require green vet including test files, gate totals above, silent gofmt, named Go passes and no Go skips. Filter verbose logs locally. No Git writes, daemon actions or live credentials. Controller owns full CI.",
+    "All new tests have signature func Name(t *testing.T). For each row apply only that mutant, run `go test -count=1 -timeout 60s -v -run '^NAME$' ./PACKAGE` for the killing test's directory (65s for G), require the indicated assertion red, undo just the edit, rerun green. Never count compiler errors, timeouts or grep as kills. Rebalance only within each cap."
+  ],
+  "commands": {
+    "V": "go vet ./...",
+    "A": "./scripts/verify_ail.sh",
+    "G": "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+    "S": "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+    "D": "go test -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SchedulerMemoryAdmissionGate|SchedulerFallbackPresetChain|SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|Tick.*|RunNowWaitsForTheTickToFinish|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+    "C": "go test -count=1 -timeout 60s -v -run '^Test(LaunchAndStartHelp|CLICredentialWriterSites|LaunchInteractive.*|QuickstartSection22RunsVerbatim|OperatorLaunchServedCredentials|OperatorLaunchClaimDuringPreflight|LaunchHeadless.*|LaunchStreamTokenScrubAndNonzero|LaunchRefusalsStartNothing|RunACPEpisode.*|ScheduleCLI.*)$' ./cmd/ailang-worldd",
+    "L": "bash scripts/semantic_share.sh --check",
+    "N": "go test -count=1 -timeout 60s -v -run '^Test(ReposPageDOMBuilderAndRenderNode|AssistantWorkbenchHelpersAndFetchSecurityNode|ProjectFilterBehaviorAndDOM)$' ./host/surfacepage",
+    "P": "go test -count=1 -timeout 60s -v -run '^Test(MintStartedKeepsHistoryAndRollsBackTogether|ProductionContextRoots|MintSessionWithResumeAtomicAndPreservesJSON|CredentialsUpgradeToV[46]|OperatorEpisodeLock.*|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/store ./host/authority",
+    "Q": "set -eo pipefail; go build -o \"$iso/ailang-worldd\" ./cmd/ailang-worldd; export PATH=\"$iso:$PATH\"; sed -n '/^## Standing schedules$/,$p' docs/QUICKSTART.md | sed -n '/^```sh$/,/^```$/p' | sed '1d;$d' | bash -e | wc -l",
+    "F": "gofmt -l host/daemon/{activity,daemon,surface_schedules,surface_schedules_test}.go host/store/{context_roots_test,episode_starts,episode_starts_test}.go cmd/ailang-worldd/episode_launch{,_test}.go host/schedule/outcome{,_test}.go host/daemon/handlers.go cmd/ailang-worldd/cli_credential_writers_test.go",
+    "H": "bash scripts/semantic_share.sh",
+    "E": "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+    "X": "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+    "J": "go test -count=1 -timeout 60s -v -run '^Test(MCPResolverHostFailure|AgentCard_AbsentPrecheckSnapshotFailure|A2A_AbsentPrecheckSnapshotFailure)$' ./host/projection",
+    "M": "go test -count=1 -timeout 60s -v -run '^TestFailedDelivery(DraftsThePRBeforePush|DoesNotPushWhenDraftFails|CreatesDraftPR|OtherModes)$' ./host/daemon",
+    "R": "go test -race -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SurfaceSchedulesGetAndUsage)$' ./host/daemon",
+    "B": "go test -count=1 -timeout 60s -v -run '^Test(EpisodeStartReadProjectionsAndSessionRoutesCannotWrite|DaemonCredentialWriterSites|CredentialLookupExpiryIsNotADenial|EpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|EpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+    "Y": "gofmt -l host/daemon/activity_test.go",
+    "U": "go test -count=1 -timeout 60s -v -run '^Test(BeginKeepsUnknownFields|FirstLaunchStartsWhenBeginFails|RelaunchRefusesWhenBeginFails|LaunchCountAtEntry|LaunchLockCoversAppend|ScheduledLaunchKilled)$' ./host/store ./cmd/ailang-worldd",
+    "Z": "go test -race -count=1 -timeout 60s -v -run '^Test(ClosedEpisodeRefusesNewCalls|LaunchedEpisodeDecision)$' ./host/daemon",
+    "T": "go test -race -count=1 -timeout 60s -v -run '^Test(TickEndsEarlyAfterKilledAgent|TickEarlyCleanExitIsOk|EarlyFinishKeepsSessionRows|TickReadsStartRecordUnderLock|TickWaitsForRecentActivity|TickHoldsLockThroughDelivery|TickReportsDoubtReason|TickTreatsHeldLockAsLive|TickProbeReadErrorIsLive|TickWaitsWhenCountExceedsEntries|OldRecordWaitsForTTL|ResumedRecordWaitsForTTL|LeftoverLaunchLockWaits)$' ./host/daemon"
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "design_milestone": "M1",
+      "title": "Count CLI launch attempts before entry",
+      "status": "planned",
+      "files": 12,
+      "changed_files": [
+        "design_docs/sketches/scheduleoutcome.ail",
+        "host/schedule/outcome.go",
+        "host/schedule/outcome_test.go",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/store/episode_starts.go",
+        "host/store/episode_starts_test.go",
+        "cmd/ailang-worldd/episode_launch.go",
+        "cmd/ailang-worldd/episode_launch_test.go",
+        "cmd/ailang-worldd/cli_credential_writers_test.go",
+        "host/store/context_roots_test.go",
+        "docs/presets.md"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/scheduleoutcome.ail": {
+          "added": 9,
+          "deleted": 0,
+          "increment": 9
+        },
+        "host/schedule/outcome.go": {
+          "added": 9,
+          "deleted": 0,
+          "increment": 9
+        },
+        "host/schedule/outcome_test.go": {
+          "added": 9,
+          "deleted": 3,
+          "increment": 12
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "scripts/verify_ail.sh": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        },
+        "host/store/episode_starts.go": {
+          "added": 47,
+          "deleted": 1,
+          "increment": 48
+        },
+        "host/store/episode_starts_test.go": {
+          "added": 46,
+          "deleted": 0,
+          "increment": 46
+        },
+        "cmd/ailang-worldd/episode_launch.go": {
+          "added": 22,
+          "deleted": 2,
+          "increment": 24
+        },
+        "cmd/ailang-worldd/episode_launch_test.go": {
+          "added": 118,
+          "deleted": 1,
+          "increment": 119
+        },
+        "cmd/ailang-worldd/cli_credential_writers_test.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "host/store/context_roots_test.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "docs/presets.md": {
+          "added": 2,
+          "deleted": 0,
+          "increment": 2
+        }
+      },
+      "mutation_only_files": [],
+      "added": 267,
+      "deleted": 12,
+      "increment": 279,
+      "changed_lines_cumulative": 279,
+      "acceptance_criteria": [
+        {
+          "id": "L1",
+          "tests": [
+            "TestScheduleOutcomeSketchDrift",
+            "TestModuleManifestRejectsStrayModule",
+            "TestLawRatchetHoldsAtHEAD",
+            "TestModuleManifestEmptyAllowlistFailsLoudly",
+            "TestProductionContextRoots",
+            "TestCLICredentialWriterSites"
+          ],
+          "assertions": [
+            "**L1** Run E before editing. Append the first checked export below to K:20 in M1, the second in M2a. Preserve clause order and column-one tests. These are additions to the swept artifact, never a second module.",
+            "In each step extend I:5 laws, W:419 exact identities and W:893 rows by that export and its count. In Y:9–23 TestScheduleOutcomeSketchDrift extend per-law lengths, mirror map, minimum, exact total and diagnostic together. Replay sketchtest.Int converted to int, Bool at index 2 for the second law, int64 return for the first (host/sketchtest/sketchtest.go:108–145,165,375). M1 6/5/6 = 17 then M2a 6/5/6/8 = 25. Require all indexed names, no missing, unexpected or failing row (W:894–907).",
+            "2/1 wants 3",
+            "Keep I:44,71–73 scope and exemptions, with host/schedule outside the scope (host/lawratchet/lawratchet.go:190–214), W:197,500–514,929 and G:96–97,221,335–336,606 unchanged. Same file, 48 gate files, 46 modules, 16 world proofs, 42 world tests, 1201 se-tools tests. Require TestModuleManifestRejectsStrayModule pristine success then stray rejection, TestModuleManifestEmptyAllowlistFailsLoudly rejection and TestLawRatchetHoldsAtHEAD zero problems. Expect H bound 212 then 213, unbound and Go-only zero.",
+            "pristine missing proof"
+          ]
+        },
+        {
+          "id": "AC14",
+          "tests": [
+            "TestBeginKeepsUnknownFields"
+          ],
+          "assertions": [
+            "**AC14** S after :38 add blank line then `LaunchesStarted int` tagged `json:\"launches_started,omitempty\"` to avoid realigning the whole struct. Add `func (c *Credentials) BeginEpisodeLaunch(ctx context.Context, episode string) error` beside S:123. Require deadline then c.lock or `store: begin launch requires the credentials writer lock`. BeginTx, defer Rollback, SELECT exactly S:143, propagate errors including sql.ErrNoRows. Decode nonnil map[string]json.RawMessage and separately the two known keys into int and []json.RawMessage when present. Reject nil object, negative or math.MaxInt count with `store: invalid launch count`, propagate decoder errors. Marshal the increment into only that key, marshal map, UPDATE as S:169, commit. Preserve all append paths.",
+            "V TestBeginKeepsUnknownFields reuse V:85–118 raw setup. Loop over all six K input/output triples, seed omitted zero and compact foreign object including large integer plus unknown launch fields. Use row as the map variable. Check raw count and unchanged remaining values, append once and check unchanged count, previous entries and foreign bytes. Require absent row ErrNoRows, no-deadline rejection and read-only rejection with exact writer error.",
+            "foreign object must survive",
+            "0/2 must become 3",
+            "exact lock error",
+            "count survives append"
+          ]
+        },
+        {
+          "id": "AC12",
+          "tests": [
+            "TestFirstLaunchStartsWhenBeginFails"
+          ],
+          "assertions": [
+            "F use new `func launchFixtureAt(t *testing.T, agent, root string) *launchFixture` by factoring F:31–34, existing constructor passes t.TempDir(). For TestFirstLaunchStartsWhenBeginFails and TestScheduledLaunchKilled only, share `func scheduledFixture(t *testing.T) *launchFixture`. Use a fresh child directory created with os.Mkdir(0700) under WORLD_TEST_LAUNCH_PARENT if set, otherwise under t.TempDir(), basename `run`, agent codex. F:55–90,109–145 uses a real credentials DB and memory HTTP.",
+            "TestFirstLaunchStartsWhenBeginFails hold store.OpenCredentials(f.creds), set cliCredentialsLockWait=0 (restore via Cleanup). Call L:275 directly with headless true, interactive false, nil held, empty hostsDir, discarded stdout and `type launchStderr func([]byte) (int,error)` with forwarding `Write(p []byte) (int,error)`. Close holder synchronously on exact warning including newline, require only that warning, exitOK, started marker F:92–104, count 0, one ended entry. Reuse DB in M2a/b.",
+            "warning and entry"
+          ]
+        },
+        {
+          "id": "AC13",
+          "tests": [
+            "TestRelaunchRefusesWhenBeginFails"
+          ],
+          "assertions": [
+            "TestRelaunchRefusesWhenBeginFails use f.rewrite (F:160–176) separately for entry only and positive count only. Hold writer through f.run, same zero wait. Check exact three lines with why/next indentation and newline, exitUsage, no started marker and identical history.",
+            "entry alone refuses"
+          ]
+        },
+        {
+          "id": "AC20",
+          "tests": [
+            "TestLaunchCountAtEntry"
+          ],
+          "assertions": [
+            "**AC20** TestLaunchCountAtEntry run F:178 twice on separate relaunch fixtures with one previous entry and count 1. Use f.fake with a tiny script that runs the shell-quoted os.Executable() with `-test.run=^TestLaunchCountAtEntry$` and an inline WORLD_TEST_COUNT_DB assignment pointing to f.creds. In that child branch read-only EpisodeStart with presetTestContext and write sibling `observed` containing the count and entry length. Require `2/1` on disk after each run. Use plain headless and `--acp-cmd codex` (L:252–270,437–438, cli/episode_launch_acp.go:26–48,182–197). Expect ACP EOF failure after observation. Keep interactive coverage via C.",
+            "child sees 2/1"
+          ]
+        },
+        {
+          "id": "AC21",
+          "tests": [
+            "TestLaunchLockCoversAppend"
+          ],
+          "assertions": [
+            "**AC21** Add `var appendLaunch = (*store.Credentials).AppendEpisodeLaunch` by L:51 and call `appendLaunch(creds, storeCtx, ep, entry)` at L:656. TestLaunchLockCoversAppend install a synchronous wrapper of that signature `func(*store.Credentials, context.Context, string, store.EpisodeLaunch) error`, restore via Cleanup. Disable GC for this test as at F:195–198 and restore with Cleanup. While actual append waits at this boundary, independently OpenOperatorEpisodeLock(f.creds, \"ep\") expecting nil and syscall.EWOULDBLOCK, then delegate once. Assert one callback, successful run and reacquisition/Close afterwards. No parallel global overrides.",
+            "second take must contend"
+          ]
+        },
+        {
+          "id": "AC19",
+          "tests": [
+            "TestScheduledLaunchKilled"
+          ],
+          "assertions": [
+            "F use new `func launchFixtureAt(t *testing.T, agent, root string) *launchFixture` by factoring F:31–34, existing constructor passes t.TempDir(). For TestFirstLaunchStartsWhenBeginFails and TestScheduledLaunchKilled only, share `func scheduledFixture(t *testing.T) *launchFixture`. Use a fresh child directory created with os.Mkdir(0700) under WORLD_TEST_LAUNCH_PARENT if set, otherwise under t.TempDir(), basename `run`, agent codex. F:55–90,109–145 uses a real credentials DB and memory HTTP.",
+            "**AC19 writer** TestScheduledLaunchKilled uses scheduledFixture, f.fake with `kill -KILL $$`, f.run, require status 1, exactly 1/1, parseable RFC3339 end, absolute transcript, −1 and signal (host/agentrun/agentrun.go:236–260, L:611–612,650–668). Keep the DB in its parent's temporary directory for the reader.",
+            "RFC3339 required",
+            "1/1 required"
+          ]
+        }
+      ],
+      "tests": [
+        "TestScheduleOutcomeSketchDrift",
+        "TestModuleManifestRejectsStrayModule",
+        "TestLawRatchetHoldsAtHEAD",
+        "TestModuleManifestEmptyAllowlistFailsLoudly",
+        "TestProductionContextRoots",
+        "TestCLICredentialWriterSites",
+        "TestBeginKeepsUnknownFields",
+        "TestFirstLaunchStartsWhenBeginFails",
+        "TestRelaunchRefusesWhenBeginFails",
+        "TestLaunchCountAtEntry",
+        "TestLaunchLockCoversAppend",
+        "TestScheduledLaunchKilled"
+      ],
+      "mutants": [
+        {
+          "id": "count",
+          "criterion": "L1",
+          "file": "host/schedule/outcome.go",
+          "kind": "production",
+          "mutation": "return recorded+1 for nonnegative inputs",
+          "branch_group": "L1",
+          "kill_test": "TestScheduleOutcomeSketchDrift",
+          "assertion": "2/1 wants 3",
+          "test_file": "host/schedule/outcome_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduleOutcomeSketchDrift$' ./host/schedule"
+        },
+        {
+          "id": "proof",
+          "criterion": "L1",
+          "file": "design_docs/sketches/scheduleoutcome.ail",
+          "kind": "production",
+          "mutation": "delete only episodeStartCount ensures",
+          "branch_group": "L1",
+          "kill_test": "TestModuleManifestRejectsStrayModule",
+          "assertion": "pristine missing proof",
+          "test_file": "host/verifygate/module_manifest_gate_test.go",
+          "command": "go test -count=1 -timeout 65s -v -run '^TestModuleManifestRejectsStrayModule$' ./host/verifygate"
+        },
+        {
+          "id": "raw",
+          "criterion": "AC14",
+          "file": "host/store/episode_starts.go",
+          "kind": "production",
+          "mutation": "delete(row, \"future\") before encoding",
+          "branch_group": "AC14",
+          "kill_test": "TestBeginKeepsUnknownFields",
+          "assertion": "foreign object must survive",
+          "test_file": "host/store/episode_starts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestBeginKeepsUnknownFields$' ./host/store"
+        },
+        {
+          "id": "old",
+          "criterion": "AC14",
+          "file": "host/store/episode_starts.go",
+          "kind": "production",
+          "mutation": "use started+1 instead of max+1",
+          "branch_group": "AC14",
+          "kill_test": "TestBeginKeepsUnknownFields",
+          "assertion": "0/2 must become 3",
+          "test_file": "host/store/episode_starts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestBeginKeepsUnknownFields$' ./host/store"
+        },
+        {
+          "id": "readonly",
+          "criterion": "AC14",
+          "file": "host/store/episode_starts.go",
+          "kind": "production",
+          "mutation": "change Begin c.lock == nil to false",
+          "branch_group": "AC14",
+          "kill_test": "TestBeginKeepsUnknownFields",
+          "assertion": "exact lock error",
+          "test_file": "host/store/episode_starts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestBeginKeepsUnknownFields$' ./host/store"
+        },
+        {
+          "id": "append",
+          "criterion": "AC14",
+          "file": "host/store/episode_starts.go",
+          "kind": "production",
+          "mutation": "delete(row, \"launches_started\") before S:165",
+          "branch_group": "AC14",
+          "kill_test": "TestBeginKeepsUnknownFields",
+          "assertion": "count survives append",
+          "test_file": "host/store/episode_starts_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestBeginKeepsUnknownFields$' ./host/store"
+        },
+        {
+          "id": "first",
+          "criterion": "AC12",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "change relaunch predicate to true",
+          "branch_group": "AC12",
+          "kill_test": "TestFirstLaunchStartsWhenBeginFails",
+          "assertion": "warning and entry",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestFirstLaunchStartsWhenBeginFails$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "again",
+          "criterion": "AC13",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "replace OR between relaunch terms with AND",
+          "branch_group": "AC13",
+          "kill_test": "TestRelaunchRefusesWhenBeginFails",
+          "assertion": "entry alone refuses",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRelaunchRefusesWhenBeginFails$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "late",
+          "criterion": "AC20",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "move entire begin block to just after L:610",
+          "branch_group": "AC20",
+          "kill_test": "TestLaunchCountAtEntry",
+          "assertion": "child sees 2/1",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestLaunchCountAtEntry$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "unlock",
+          "criterion": "AC21",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "insert _ = effectLock.Close() immediately before appendLaunch",
+          "branch_group": "AC21",
+          "kill_test": "TestLaunchLockCoversAppend",
+          "assertion": "second take must contend",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestLaunchLockCoversAppend$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "stamp",
+          "criterion": "AC19",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "set EndedAt to empty string at L:650 and retain ended via _ = ended",
+          "branch_group": "AC19",
+          "kill_test": "TestScheduledLaunchKilled",
+          "assertion": "RFC3339 required",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduledLaunchKilled$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "countless",
+          "criterion": "AC19",
+          "file": "cmd/ailang-worldd/episode_launch.go",
+          "kind": "production",
+          "mutation": "replace beginWriter.BeginEpisodeLaunch(beginCtx, ep) with nil inside errors.Join",
+          "branch_group": "AC19",
+          "kill_test": "TestScheduledLaunchKilled",
+          "assertion": "1/1 required",
+          "test_file": "cmd/ailang-worldd/episode_launch_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduledLaunchKilled$' ./cmd/ailang-worldd"
+        }
+      ],
+      "verify_commands": [
+        "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+        "go vet ./...",
+        "./scripts/verify_ail.sh",
+        "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+        "bash scripts/semantic_share.sh --check",
+        "bash scripts/semantic_share.sh",
+        "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+        "go test -count=1 -timeout 60s -v -run '^Test(MintStartedKeepsHistoryAndRollsBackTogether|ProductionContextRoots|MintSessionWithResumeAtomicAndPreservesJSON|CredentialsUpgradeToV[46]|OperatorEpisodeLock.*|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/store ./host/authority",
+        "go test -count=1 -timeout 60s -v -run '^Test(LaunchAndStartHelp|CLICredentialWriterSites|LaunchInteractive.*|QuickstartSection22RunsVerbatim|OperatorLaunchServedCredentials|OperatorLaunchClaimDuringPreflight|LaunchHeadless.*|LaunchStreamTokenScrubAndNonzero|LaunchRefusalsStartNothing|RunACPEpisode.*|ScheduleCLI.*)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^Test(EpisodeStartReadProjectionsAndSessionRoutesCannotWrite|DaemonCredentialWriterSites|CredentialLookupExpiryIsNotADenial|EpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|EpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+        "gofmt -l host/daemon/{activity,daemon,surface_schedules,surface_schedules_test}.go host/store/{context_roots_test,episode_starts,episode_starts_test}.go cmd/ailang-worldd/episode_launch{,_test}.go host/schedule/outcome{,_test}.go host/daemon/handlers.go cmd/ailang-worldd/cli_credential_writers_test.go",
+        "go test -count=1 -timeout 60s -v -run '^Test(BeginKeepsUnknownFields|FirstLaunchStartsWhenBeginFails|RelaunchRefusesWhenBeginFails|LaunchCountAtEntry|LaunchLockCoversAppend|ScheduledLaunchKilled)$' ./host/store ./cmd/ailang-worldd"
+      ],
+      "controller_command_ids": [],
+      "instructions": [
+        "Use file keys, corrections and checked law text in design_docs/planned/w-schedule-episode-ends-at-agent-exit-sprint-plan.md.",
+        "**L1** Run E before editing. Append the first checked export below to K:20 in M1, the second in M2a. Preserve clause order and column-one tests. These are additions to the swept artifact, never a second module.",
+        "```ail",
+        "export func episodeStartCount(started: int, recorded: int) -> int ! {}",
+        "requires { started >= 0 && recorded >= 0 }",
+        "ensures { result == (if started > recorded then started + 1 else recorded + 1) }",
+        "tests [",
+        "  ((0, 0), 1), ((0, 2), 3), ((1, 0), 2),",
+        "  ((1, 1), 2), ((2, 1), 3), ((1, 3), 4)",
+        "]",
+        "{ if started > recorded then started + 1 else recorded + 1 }",
+        "export func episodeEndsEarly(started: int, recorded: int, lastEnded: bool, quietSeconds: int) -> bool ! {}",
+        "requires { started >= 0 && recorded >= 0 }",
+        "ensures { result == (started > 0 && started == recorded && lastEnded && quietSeconds >= 60) }",
+        "tests [",
+        "  ((1, 1, true, 59), false), ((1, 1, true, 60), true),",
+        "  ((2, 2, true, 61), true), ((0, 0, true, 60), false),",
+        "  ((2, 1, true, 60), false), ((1, 2, true, 60), false),",
+        "  ((1, 1, false, 60), false), ((1, 1, true, 0), false)",
+        "]",
+        "{ started > 0 && started == recorded && lastEnded && quietSeconds >= 60 }",
+        "```",
+        "In each step extend I:5 laws, W:419 exact identities and W:893 rows by that export and its count. In Y:9–23 TestScheduleOutcomeSketchDrift extend per-law lengths, mirror map, minimum, exact total and diagnostic together. Replay sketchtest.Int converted to int, Bool at index 2 for the second law, int64 return for the first (host/sketchtest/sketchtest.go:108–145,165,375). M1 6/5/6 = 17 then M2a 6/5/6/8 = 25. Require all indexed names, no missing, unexpected or failing row (W:894–907).",
+        "Keep I:44,71–73 scope and exemptions, with host/schedule outside the scope (host/lawratchet/lawratchet.go:190–214), W:197,500–514,929 and G:96–97,221,335–336,606 unchanged. Same file, 48 gate files, 46 modules, 16 world proofs, 42 world tests, 1201 se-tools tests. Require TestModuleManifestRejectsStrayModule pristine success then stray rejection, TestModuleManifestEmptyAllowlistFailsLoudly rejection and TestLawRatchetHoldsAtHEAD zero problems. Expect H bound 212 then 213, unbound and Go-only zero.",
+        "O after :16 add `func EpisodeStartCount(started, recorded int) int`. Return 0 for negatives outside contract, otherwise `max(started, recorded)+1`. Store mirrors that expression locally to avoid a dependency on schedule. Cite K there.",
+        "**AC14** S after :38 add blank line then `LaunchesStarted int` tagged `json:\"launches_started,omitempty\"` to avoid realigning the whole struct. Add `func (c *Credentials) BeginEpisodeLaunch(ctx context.Context, episode string) error` beside S:123. Require deadline then c.lock or `store: begin launch requires the credentials writer lock`. BeginTx, defer Rollback, SELECT exactly S:143, propagate errors including sql.ErrNoRows. Decode nonnil map[string]json.RawMessage and separately the two known keys into int and []json.RawMessage when present. Reject nil object, negative or math.MaxInt count with `store: invalid launch count`, propagate decoder errors. Marshal the increment into only that key, marshal map, UPDATE as S:169, commit. Preserve all append paths.",
+        "V TestBeginKeepsUnknownFields reuse V:85–118 raw setup. Loop over all six K input/output triples, seed omitted zero and compact foreign object including large integer plus unknown launch fields. Use row as the map variable. Check raw count and unchanged remaining values, append once and check unchanged count, previous entries and foreign bytes. Require absent row ErrNoRows, no-deadline rejection and read-only rejection with exact writer error.",
+        "**AC12/13** L replace :496–497 comment to mention two short writes. Between :583 and :584 inline a separate 3*time.Second WithTimeout(context.Background(), …), `beginWriter, beginErr := store.OpenCredentialsWithWait(beginCtx, credsPath, credentialsLockWait(beginCtx))`, on success use `beginErr = errors.Join(beginWriter.BeginEpisodeLaunch(beginCtx, ep), beginWriter.Close())`, cancel immediately. Preserve L:584–611 dispatch and :650–659 independent append. Actual wait reserves 500 ms (cli/session.go:171–184). C:41–53 TestCLICredentialWriterSites set launchEpisode to `OpenCredentialsWithWaitOpenCredentialsWithWait`. X:28 TestProductionContextRoots launchEpisode Background 3→4, logged totals 70/0/7→71/0/7 (X:245–253). Daemon writer sites unchanged (daemon/surface_approve_post_guard_test.go:158–170).",
+        "On error use only localStart from L:534 under O_EXCL L:518. If `len(localStart.Launches) != 0 || localStart.LaunchesStarted != 0` return `fail(presetRefusal(\"cannot record launch start\", \"a relaunch needs a durable start count\", \"retry episode launch when the credentials writer is free\"))` (exitUsage, L:280–287, cli/preset.go:127–129). Else Fprintln stderr `warning: cannot record launch start, continuing without early finish` and proceed. Add this line after L:47 and P:137. “The report may include start.launches_started. A failed count write warns on first launch and requires a retry on relaunch.” Keep TestLaunchAndStartHelp flags (F:488–503).",
+        "F use new `func launchFixtureAt(t *testing.T, agent, root string) *launchFixture` by factoring F:31–34, existing constructor passes t.TempDir(). For TestFirstLaunchStartsWhenBeginFails and TestScheduledLaunchKilled only, share `func scheduledFixture(t *testing.T) *launchFixture`. Use a fresh child directory created with os.Mkdir(0700) under WORLD_TEST_LAUNCH_PARENT if set, otherwise under t.TempDir(), basename `run`, agent codex. F:55–90,109–145 uses a real credentials DB and memory HTTP.",
+        "TestFirstLaunchStartsWhenBeginFails hold store.OpenCredentials(f.creds), set cliCredentialsLockWait=0 (restore via Cleanup). Call L:275 directly with headless true, interactive false, nil held, empty hostsDir, discarded stdout and `type launchStderr func([]byte) (int,error)` with forwarding `Write(p []byte) (int,error)`. Close holder synchronously on exact warning including newline, require only that warning, exitOK, started marker F:92–104, count 0, one ended entry. Reuse DB in M2a/b.",
+        "TestRelaunchRefusesWhenBeginFails use f.rewrite (F:160–176) separately for entry only and positive count only. Hold writer through f.run, same zero wait. Check exact three lines with why/next indentation and newline, exitUsage, no started marker and identical history.",
+        "**AC20** TestLaunchCountAtEntry run F:178 twice on separate relaunch fixtures with one previous entry and count 1. Use f.fake with a tiny script that runs the shell-quoted os.Executable() with `-test.run=^TestLaunchCountAtEntry$` and an inline WORLD_TEST_COUNT_DB assignment pointing to f.creds. In that child branch read-only EpisodeStart with presetTestContext and write sibling `observed` containing the count and entry length. Require `2/1` on disk after each run. Use plain headless and `--acp-cmd codex` (L:252–270,437–438, cli/episode_launch_acp.go:26–48,182–197). Expect ACP EOF failure after observation. Keep interactive coverage via C.",
+        "**AC21** Add `var appendLaunch = (*store.Credentials).AppendEpisodeLaunch` by L:51 and call `appendLaunch(creds, storeCtx, ep, entry)` at L:656. TestLaunchLockCoversAppend install a synchronous wrapper of that signature `func(*store.Credentials, context.Context, string, store.EpisodeLaunch) error`, restore via Cleanup. Disable GC for this test as at F:195–198 and restore with Cleanup. While actual append waits at this boundary, independently OpenOperatorEpisodeLock(f.creds, \"ep\") expecting nil and syscall.EWOULDBLOCK, then delegate once. Assert one callback, successful run and reacquisition/Close afterwards. No parallel global overrides.",
+        "**AC19 writer** TestScheduledLaunchKilled uses scheduledFixture, f.fake with `kill -KILL $$`, f.run, require status 1, exactly 1/1, parseable RFC3339 end, absolute transcript, −1 and signal (host/agentrun/agentrun.go:236–260, L:611–612,650–668). Keep the DB in its parent's temporary directory for the reader."
+      ]
+    },
+    {
+      "id": "M2a",
+      "design_milestone": "M2",
+      "title": "Guard admission and prove the end under lock, without a tick caller",
+      "status": "planned",
+      "files": 11,
+      "changed_files": [
+        "design_docs/sketches/scheduleoutcome.ail",
+        "host/schedule/outcome.go",
+        "host/schedule/outcome_test.go",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/daemon/activity.go",
+        "host/daemon/handlers.go",
+        "host/daemon/daemon.go",
+        "host/daemon/surface_schedules.go",
+        "host/daemon/activity_test.go",
+        "host/daemon/surface_schedules_test.go"
+      ],
+      "file_budgets": {
+        "design_docs/sketches/scheduleoutcome.ail": {
+          "added": 12,
+          "deleted": 0,
+          "increment": 12
+        },
+        "host/schedule/outcome.go": {
+          "added": 5,
+          "deleted": 0,
+          "increment": 5
+        },
+        "host/schedule/outcome_test.go": {
+          "added": 9,
+          "deleted": 3,
+          "increment": 12
+        },
+        "design_docs/semantic-laws.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "scripts/verify_ail.sh": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        },
+        "host/daemon/activity.go": {
+          "added": 56,
+          "deleted": 5,
+          "increment": 61
+        },
+        "host/daemon/handlers.go": {
+          "added": 4,
+          "deleted": 0,
+          "increment": 4
+        },
+        "host/daemon/daemon.go": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "host/daemon/surface_schedules.go": {
+          "added": 73,
+          "deleted": 0,
+          "increment": 73
+        },
+        "host/daemon/activity_test.go": {
+          "added": 59,
+          "deleted": 0,
+          "increment": 59
+        },
+        "host/daemon/surface_schedules_test.go": {
+          "added": 48,
+          "deleted": 0,
+          "increment": 48
+        }
+      },
+      "mutation_only_files": [],
+      "added": 270,
+      "deleted": 11,
+      "increment": 281,
+      "changed_lines_cumulative": 560,
+      "acceptance_criteria": [
+        {
+          "id": "AC9",
+          "tests": [
+            "TestScheduleOutcomeSketchDrift",
+            "TestModuleManifestRejectsStrayModule"
+          ],
+          "assertions": [
+            "**AC9** Apply second export and sweep above. O `func EpisodeEndsEarly(started, recorded int, lastEnded bool, quietSeconds int) bool` returns exactly K's conjunction, including 60. TestScheduleOutcomeSketchDrift checks both boundaries and both mismatch directions.",
+            "exactly 60 true",
+            "2/1 false",
+            "pristine missing proof"
+          ]
+        },
+        {
+          "id": "AC17",
+          "tests": [
+            "TestClosedEpisodeRefusesNewCalls"
+          ],
+          "assertions": [
+            "**AC17** A:35 add only `closed map[string]bool` under a.mu. At :110 before mutation, if closed unlock and return nil from begin. Prune :117 only by age and store max(previous, now) per key at :121 so out-of-order lookups cannot move the clock backwards. Leave begin's signature, once-only completion, episodeActivity and health filtering intact.",
+            "Z new TestClosedEpisodeRefusesNewCalls use daemon/home_service_test.go:55–88 homeResolver, tracked recorder and fixed seconds. Hold open handler on channels after success, require close fails in_flight. Drain, then +59 refuses and +60 closes. Immediately resolve while closed (fresh state, already-set callback and bare context), require sentinel, nil binding, unchanged counts/time, prior callback once. Check middleware response with D:1360 composition 503 EpisodeFinishing. Another episode still admits. Release, reclose, repeat first release and require still closed. Final release allows identical request, double resolve one flight, drains to zero. Include expired child key at −30 plus another episode begin, still not_quiet. Bound channel waits by test context. Use the same ID as homeResolver, a synthetic nonnil state.done to test repeated refusal, and begin/done for the independent episode. With the guard held, verify a second close returns in_flight without stealing ownership.",
+            "refused after close",
+            "repeat still refused",
+            "old release cannot reopen new guard",
+            "expired child still delays",
+            "503 required"
+          ]
+        },
+        {
+          "id": "AC19",
+          "tests": [
+            "TestLaunchedEpisodeDecision"
+          ],
+          "assertions": [
+            "U TestLaunchedEpisodeDecision use blockedTickRig U:840–852 per row and launchedEpisode for TestScheduledLaunchKilled and TestFirstLaunchStartsWhenBeginFails. Require probe returns −1/signal and releasable success for the former, `count_absent` for the latter. Release and reacquire. Retain both after wiring.",
+            "real killed record proves end"
+          ]
+        }
+      ],
+      "tests": [
+        "TestScheduleOutcomeSketchDrift",
+        "TestModuleManifestRejectsStrayModule",
+        "TestClosedEpisodeRefusesNewCalls",
+        "TestLaunchedEpisodeDecision"
+      ],
+      "mutants": [
+        {
+          "id": "edge",
+          "criterion": "AC9",
+          "file": "host/schedule/outcome.go",
+          "kind": "production",
+          "mutation": "change quietSeconds >= 60 to > 60",
+          "branch_group": "AC9",
+          "kill_test": "TestScheduleOutcomeSketchDrift",
+          "assertion": "exactly 60 true",
+          "test_file": "host/schedule/outcome_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduleOutcomeSketchDrift$' ./host/schedule"
+        },
+        {
+          "id": "equality",
+          "criterion": "AC9",
+          "file": "host/schedule/outcome.go",
+          "kind": "production",
+          "mutation": "replace started == recorded by started >= recorded",
+          "branch_group": "AC9",
+          "kill_test": "TestScheduleOutcomeSketchDrift",
+          "assertion": "2/1 false",
+          "test_file": "host/schedule/outcome_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestScheduleOutcomeSketchDrift$' ./host/schedule"
+        },
+        {
+          "id": "proof2",
+          "criterion": "AC9",
+          "file": "design_docs/sketches/scheduleoutcome.ail",
+          "kind": "production",
+          "mutation": "delete only episodeEndsEarly ensures",
+          "branch_group": "AC9",
+          "kill_test": "TestModuleManifestRejectsStrayModule",
+          "assertion": "pristine missing proof",
+          "test_file": "host/verifygate/module_manifest_gate_test.go",
+          "command": "go test -count=1 -timeout 65s -v -run '^TestModuleManifestRejectsStrayModule$' ./host/verifygate"
+        },
+        {
+          "id": "snapshot",
+          "criterion": "AC17",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "assign a.closed[ep] = false instead of true",
+          "branch_group": "AC17",
+          "kill_test": "TestClosedEpisodeRefusesNewCalls",
+          "assertion": "refused after close",
+          "test_file": "host/daemon/activity_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestClosedEpisodeRefusesNewCalls$' ./host/daemon"
+        },
+        {
+          "id": "repeat",
+          "criterion": "AC17",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "replace closed lookup on already-set done with false",
+          "branch_group": "AC17",
+          "kill_test": "TestClosedEpisodeRefusesNewCalls",
+          "assertion": "repeat still refused",
+          "test_file": "host/daemon/activity_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestClosedEpisodeRefusesNewCalls$' ./host/daemon"
+        },
+        {
+          "id": "release",
+          "criterion": "AC17",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "return plain deleting closure instead of sync.OnceFunc",
+          "branch_group": "AC17",
+          "kill_test": "TestClosedEpisodeRefusesNewCalls",
+          "assertion": "old release cannot reopen new guard",
+          "test_file": "host/daemon/activity_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestClosedEpisodeRefusesNewCalls$' ./host/daemon"
+        },
+        {
+          "id": "expired",
+          "criterion": "AC17",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "restore expiry pruning at A:117",
+          "branch_group": "AC17",
+          "kill_test": "TestClosedEpisodeRefusesNewCalls",
+          "assertion": "expired child still delays",
+          "test_file": "host/daemon/activity_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestClosedEpisodeRefusesNewCalls$' ./host/daemon"
+        },
+        {
+          "id": "class",
+          "criterion": "AC17",
+          "file": "host/daemon/handlers.go",
+          "kind": "production",
+          "mutation": "change EpisodeFinishing status to 500",
+          "branch_group": "AC17",
+          "kill_test": "TestClosedEpisodeRefusesNewCalls",
+          "assertion": "503 required",
+          "test_file": "host/daemon/activity_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestClosedEpisodeRefusesNewCalls$' ./host/daemon"
+        },
+        {
+          "id": "reader",
+          "criterion": "AC19",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "parse last.StartedAt + \"!\" instead of last.EndedAt",
+          "branch_group": "AC19",
+          "kill_test": "TestLaunchedEpisodeDecision",
+          "assertion": "real killed record proves end",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestLaunchedEpisodeDecision$' ./host/daemon"
+        }
+      ],
+      "verify_commands": [
+        "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+        "go vet ./...",
+        "./scripts/verify_ail.sh",
+        "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+        "bash scripts/semantic_share.sh --check",
+        "bash scripts/semantic_share.sh",
+        "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+        "go test -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SchedulerMemoryAdmissionGate|SchedulerFallbackPresetChain|SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|Tick.*|RunNowWaitsForTheTickToFinish|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(EpisodeStartReadProjectionsAndSessionRoutesCannotWrite|DaemonCredentialWriterSites|CredentialLookupExpiryIsNotADenial|EpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|EpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(MCPResolverHostFailure|AgentCard_AbsentPrecheckSnapshotFailure|A2A_AbsentPrecheckSnapshotFailure)$' ./host/projection",
+        "go test -race -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SurfaceSchedulesGetAndUsage)$' ./host/daemon",
+        "gofmt -l host/daemon/{activity,daemon,surface_schedules,surface_schedules_test}.go host/store/{context_roots_test,episode_starts,episode_starts_test}.go cmd/ailang-worldd/episode_launch{,_test}.go host/schedule/outcome{,_test}.go host/daemon/handlers.go cmd/ailang-worldd/cli_credential_writers_test.go",
+        "gofmt -l host/daemon/activity_test.go",
+        "go test -count=1 -timeout 60s -v -run '^Test(BeginKeepsUnknownFields|FirstLaunchStartsWhenBeginFails|RelaunchRefusesWhenBeginFails|LaunchCountAtEntry|LaunchLockCoversAppend|ScheduledLaunchKilled)$' ./host/store ./cmd/ailang-worldd",
+        "go test -race -count=1 -timeout 60s -v -run '^Test(ClosedEpisodeRefusesNewCalls|LaunchedEpisodeDecision)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(MintStartedKeepsHistoryAndRollsBackTogether|ProductionContextRoots|MintSessionWithResumeAtomicAndPreservesJSON|CredentialsUpgradeToV[46]|OperatorEpisodeLock.*|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/store ./host/authority",
+        "go test -count=1 -timeout 60s -v -run '^Test(LaunchAndStartHelp|CLICredentialWriterSites|LaunchInteractive.*|QuickstartSection22RunsVerbatim|OperatorLaunchServedCredentials|OperatorLaunchClaimDuringPreflight|LaunchHeadless.*|LaunchStreamTokenScrubAndNonzero|LaunchRefusalsStartNothing|RunACPEpisode.*|ScheduleCLI.*)$' ./cmd/ailang-worldd"
+      ],
+      "controller_command_ids": [],
+      "instructions": [
+        "Use file keys, corrections and checked law text in design_docs/planned/w-schedule-episode-ends-at-agent-exit-sprint-plan.md.",
+        "**AC9** Apply second export and sweep above. O `func EpisodeEndsEarly(started, recorded int, lastEnded bool, quietSeconds int) bool` returns exactly K's conjunction, including 60. TestScheduleOutcomeSketchDrift checks both boundaries and both mismatch directions.",
+        "**AC17** A:35 add only `closed map[string]bool` under a.mu. At :110 before mutation, if closed unlock and return nil from begin. Prune :117 only by age and store max(previous, now) per key at :121 so out-of-order lookups cannot move the clock backwards. Leave begin's signature, once-only completion, episodeActivity and health filtering intact.",
+        "In ResolveContext A:181 resolve inner first. Pass errors and non-success through (D:968,1072,1360). For success lock request state if present and defer unlock. When state exists and state.done is nil, assign begin's result, nil means refusal. Otherwise (including repeated resolution and no state) read closed[resolvedID] under a.mu without incrementing. Always refuse closed with `authority.ResolveOutcome{}, errEpisodeFinishing`, `var errEpisodeFinishing = errors.New(\"episode is finishing, retry shortly\")`. Never replace an existing callback. H:179 before internal logging map errors.Is(err, errEpisodeFinishing) to `writeAPIError(w, \"EpisodeFinishing\", errEpisodeFinishing.Error(), http.StatusServiceUnavailable)` and return. Preserve blob and protocol mappings above. No false denial or invented timeout.",
+        "Add `func (a *activityTracker) closeQuietEpisode(ep string, now, ended time.Time, started, recorded int) (func(), string)`. Lock once, defer unlock. Reject closed or positive inFlightByEpisode[ep] as `in_flight` (zero quiet, no proof). Find latest of ended and all a.episodes values for ep via time.Unix(last,0). Call schedule.EpisodeEndsEarly(started, recorded, true, int(now.Sub(latest)/time.Second)). False → `not_quiet` including future times. On true lazy-init closed, set ep before unlocking, return sync.OnceFunc deleting ep under a.mu and empty string. Failure always nil release. Only state.mu → a.mu, including A:165–170. Never call episodeActivity, snapshot, resolver, store, logging or release under a.mu.",
+        "Z new TestClosedEpisodeRefusesNewCalls use daemon/home_service_test.go:55–88 homeResolver, tracked recorder and fixed seconds. Hold open handler on channels after success, require close fails in_flight. Drain, then +59 refuses and +60 closes. Immediately resolve while closed (fresh state, already-set callback and bare context), require sentinel, nil binding, unchanged counts/time, prior callback once. Check middleware response with D:1360 composition 503 EpisodeFinishing. Another episode still admits. Release, reclose, repeat first release and require still closed. Final release allows identical request, double resolve one flight, drains to zero. Include expired child key at −30 plus another episode begin, still not_quiet. Bound channel waits by test context. Use the same ID as homeResolver, a synthetic nonnil state.done to test repeated refusal, and begin/done for the independent episode. With the guard held, verify a second close returns in_flight without stealing ownership.",
+        "**AC4/10 decision** D:464 add `schedulerOpenLock func(string,string) (*store.OperatorEpisodeLock,error)` nil by default for AC4. T add `func (d *Daemon) probeEpisodeEnd(ctx context.Context, ep string, now time.Time) (last *store.EpisodeLaunch, release func(), why string)`. No tick caller yet. Only success returns nonnil last/release and empty reason. Every doubt returns nil,nil,reason. Use separate lockErr and readErr variables. Use these checks in order.",
+        "1. Use schedulerOpenLock or store.OpenOperatorEpisodeLock(d.credentialsPath, ep). Map errors.Is syscall.EWOULDBLOCK to `lock_held`, other errors `lock_error` (store/operator_episode_lock.go:21–46). On acquisition immediately defer Close conditional on named release still nil. Set a child timeout with d.readDeadline or readDeadline default (T:214–219), defer cancel. Use store.OpenCredentialsReadOnlyContext once, defer Close, EpisodeStart once under flock. Any open/decode/SQL error → `read_error`.",
+        "2. Missing start or zero count → `count_absent`. Negative or positive below length → `read_error`, above → `count_ahead`. Require no Resumes including failed, else `resumed`. Take last of positive equal lengths. Parse EndedAt with time.RFC3339, invalid → `read_error`. Nil d.store or d.readEpisodeFinish error → `read_error`, nonnil finish → `finish_record_present`.",
+        "3. Require filepath.IsAbs(last.Transcript) and basename ep+\".transcript.jsonl\" (L:449,459,651), else `read_error`. `marker := filepath.Join(filepath.Dir(last.Transcript), ep+\".launch.lock\")`, then `_, err = os.Lstat(marker)` success including dangling link → `launch_lock_left`. Only errors.Is(err,os.ErrNotExist) proceeds, else `read_error`. Check read context still valid or return `read_error`. Call closeQuietEpisode with parsed end and both counts. Propagate reason. Success hands off `sync.OnceFunc(func(){ reopen(); _ = lock.Close() })` with the locked entry. No transaction or tracker mutex survives return.",
+        "**AC19 reader** U `func launchedEpisode(t *testing.T, d *Daemon, test string) time.Time` runs `go test -count=1 -timeout 30s -run ^NAME$ ../../cmd/ailang-worldd` by exec.CommandContext with 45s child of t.Context(), isolated WORLD_TEST_LAUNCH_PARENT=t.TempDir(), before any HOME override. Check exit, never echo child data. Set d.credentialsPath to parent's run/credentials.db, read ep `ep` via bounded RO, require one entry and return parsed EndedAt +61s. No exported tick, reserialization, fixture copying or live connection (F:31–90, T:710).",
+        "U TestLaunchedEpisodeDecision use blockedTickRig U:840–852 per row and launchedEpisode for TestScheduledLaunchKilled and TestFirstLaunchStartsWhenBeginFails. Require probe returns −1/signal and releasable success for the former, `count_absent` for the latter. Release and reacquire. Retain both after wiring."
+      ]
+    },
+    {
+      "id": "M2b",
+      "design_milestone": "M2",
+      "title": "Finish on the tick and expose the latest doubt",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "host/daemon/daemon.go",
+        "host/daemon/surface_schedules.go",
+        "host/daemon/surface_schedules_test.go",
+        "docs/QUICKSTART.md"
+      ],
+      "file_budgets": {
+        "host/daemon/daemon.go": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "host/daemon/surface_schedules.go": {
+          "added": 65,
+          "deleted": 16,
+          "increment": 81
+        },
+        "host/daemon/surface_schedules_test.go": {
+          "added": 201,
+          "deleted": 0,
+          "increment": 201
+        },
+        "docs/QUICKSTART.md": {
+          "added": 5,
+          "deleted": 1,
+          "increment": 6
+        }
+      },
+      "mutation_only_files": [
+        "host/daemon/activity.go"
+      ],
+      "added": 272,
+      "deleted": 17,
+      "increment": 289,
+      "changed_lines_cumulative": 849,
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestTickEndsEarlyAfterKilledAgent"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "failed ledger at due"
+          ]
+        },
+        {
+          "id": "AC2",
+          "tests": [
+            "TestTickEarlyCleanExitIsOk"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "ok required"
+          ]
+        },
+        {
+          "id": "AC3",
+          "tests": [
+            "TestTickTreatsHeldLockAsLive"
+          ],
+          "assertions": [
+            "TestTickTreatsHeldLockAsLive (AC3) retain independent store.OpenOperatorEpisodeLock through ticks, then Close. Test lock_error via directory at store.OperatorEpisodeLockPath(canonical,ep). TestTickWaitsWhenCountExceedsEntries (AC5) 2/1 count_ahead. TestOldRecordWaitsForTTL (AC6/12) omitted field and real uncounted DB count_absent. TestResumedRecordWaitsForTTL (AC7) one failed resume, resumed. For synthetic AC5/6/7 also tick at expiry, expect reconciliation without guard and reason gone. Disable new fire for these checks by pausing first (J:447–458).",
+            "running despite contention"
+          ]
+        },
+        {
+          "id": "AC4",
+          "tests": [
+            "TestTickReadsStartRecordUnderLock"
+          ],
+          "assertions": [
+            "TestTickReadsStartRecordUnderLock (AC4) seed old success. In schedulerOpenLock wrapper before real acquisition, simulate another holder taking real lock, use a.write Begin then Append a second ended −1/signal entry with same transcript, close writer and holder, return real acquisition. Require one wrapper call and failed second outcome. TestTickProbeReadErrorIsLive (AC10) corrupt exactly one start via U:1713–1723. Live list still succeeds (T:227–235), so under-lock decode fails. Require read_error, no block, no terminal outcome or delivery and successful reacquisition. Also cover nil finish store and a closed store (U:1724–1728).",
+            "second launch determines failure"
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "TestTickWaitsWhenCountExceedsEntries"
+          ],
+          "assertions": [
+            "TestTickTreatsHeldLockAsLive (AC3) retain independent store.OpenOperatorEpisodeLock through ticks, then Close. Test lock_error via directory at store.OperatorEpisodeLockPath(canonical,ep). TestTickWaitsWhenCountExceedsEntries (AC5) 2/1 count_ahead. TestOldRecordWaitsForTTL (AC6/12) omitted field and real uncounted DB count_absent. TestResumedRecordWaitsForTTL (AC7) one failed resume, resumed. For synthetic AC5/6/7 also tick at expiry, expect reconciliation without guard and reason gone. Disable new fire for these checks by pausing first (J:447–458).",
+            "2/1 stays live"
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "TestOldRecordWaitsForTTL"
+          ],
+          "assertions": [
+            "TestTickTreatsHeldLockAsLive (AC3) retain independent store.OpenOperatorEpisodeLock through ticks, then Close. Test lock_error via directory at store.OperatorEpisodeLockPath(canonical,ep). TestTickWaitsWhenCountExceedsEntries (AC5) 2/1 count_ahead. TestOldRecordWaitsForTTL (AC6/12) omitted field and real uncounted DB count_absent. TestResumedRecordWaitsForTTL (AC7) one failed resume, resumed. For synthetic AC5/6/7 also tick at expiry, expect reconciliation without guard and reason gone. Disable new fire for these checks by pausing first (J:447–458).",
+            "old row still running"
+          ]
+        },
+        {
+          "id": "AC7",
+          "tests": [
+            "TestResumedRecordWaitsForTTL"
+          ],
+          "assertions": [
+            "TestTickTreatsHeldLockAsLive (AC3) retain independent store.OpenOperatorEpisodeLock through ticks, then Close. Test lock_error via directory at store.OperatorEpisodeLockPath(canonical,ep). TestTickWaitsWhenCountExceedsEntries (AC5) 2/1 count_ahead. TestOldRecordWaitsForTTL (AC6/12) omitted field and real uncounted DB count_absent. TestResumedRecordWaitsForTTL (AC7) one failed resume, resumed. For synthetic AC5/6/7 also tick at expiry, expect reconciliation without guard and reason gone. Disable new fire for these checks by pausing first (J:447–458).",
+            "failed resume still waits"
+          ]
+        },
+        {
+          "id": "AC8",
+          "tests": [
+            "TestLeftoverLaunchLockWaits"
+          ],
+          "assertions": [
+            "TestLeftoverLaunchLockWaits (AC8) create sibling marker, launch_lock_left, remove and expect immediate finish. TestTickWaitsForRecentActivity (AC16) end −300, begin/done at −30 gives not_quiet, begin held since −90 gives in_flight, both keep the episode live. Drain and advance to 60 since latest or use no-call control, require success. Also test end −59 then −60, future end, finish_record_present via putFinish U:1545–1547, malformed date, relative transcript and count below length as read_error. AC18 uses every distinct code. For −59 test just one waiting tick.",
+            "live until removal"
+          ]
+        },
+        {
+          "id": "AC10",
+          "tests": [
+            "TestTickProbeReadErrorIsLive"
+          ],
+          "assertions": [
+            "TestTickReadsStartRecordUnderLock (AC4) seed old success. In schedulerOpenLock wrapper before real acquisition, simulate another holder taking real lock, use a.write Begin then Append a second ended −1/signal entry with same transcript, close writer and holder, return real acquisition. Require one wrapper call and failed second outcome. TestTickProbeReadErrorIsLive (AC10) corrupt exactly one start via U:1713–1723. Live list still succeeds (T:227–235), so under-lock decode fails. Require read_error, no block, no terminal outcome or delivery and successful reacquisition. Also cover nil finish store and a closed store (U:1724–1728).",
+            "corrupt row reports read_error",
+            "no finish"
+          ]
+        },
+        {
+          "id": "AC11",
+          "tests": [
+            "TestTickHoldsLockThroughDelivery"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "runner cannot retake",
+            "retake after delivery error"
+          ]
+        },
+        {
+          "id": "AC15",
+          "tests": [
+            "TestEarlyFinishKeepsSessionRows"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "session equality"
+          ]
+        },
+        {
+          "id": "AC16",
+          "tests": [
+            "TestTickWaitsForRecentActivity"
+          ],
+          "assertions": [
+            "TestLeftoverLaunchLockWaits (AC8) create sibling marker, launch_lock_left, remove and expect immediate finish. TestTickWaitsForRecentActivity (AC16) end −300, begin/done at −30 gives not_quiet, begin held since −90 gives in_flight, both keep the episode live. Drain and advance to 60 since latest or use no-call control, require success. Also test end −59 then −60, future end, finish_record_present via putFinish U:1545–1547, malformed date, relative transcript and count below length as read_error. AC18 uses every distinct code. For −59 test just one waiting tick.",
+            "30 seconds waits",
+            "old open request waits"
+          ]
+        },
+        {
+          "id": "AC17",
+          "tests": [
+            "TestTickHoldsLockThroughDelivery"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "begin must be refused"
+          ]
+        },
+        {
+          "id": "AC18",
+          "tests": [
+            "TestTickReportsDoubtReason"
+          ],
+          "assertions": [
+            "**AC18** T add `type earlyEndWait struct` with Episode string excluded from JSON, Reason string `reason` and SinceUnix int64 `since_unix`. D:466 add `schedulerWaits map[string]earlyEndWait` protected by schedulerMu. T:39 add `EarlyEndWait *earlyEndWait` tagged `json:\"early_end_wait,omitempty\"`. Make T:942 a method `func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem`. Qualify all calls T:987,1075,1099,1216. Copy map value under mutex, unlock before st.Usage, attach pointer to copy only for same active episode still running. Build a local item then return it.",
+            "TestTickReportsDoubtReason (AC18) drives the same doubt arms as the named wrappers via t.Run. For each tick at now,+1,+2 require unchanged running ledger/active, zero views/delivery/launch and empty block. Use `getSurfaceSchedules(a)` (U:36–37). Decode GET via U:75–99, check literal JSON keys, exact reason, stable first second and exactly one newline-terminated matching log. For nil/closed store restore before view reads. Start with end at now−55s, hold the lock for three ticks, drop it at +3, then tick at +5 to test lock_held → not_quiet → success on one episode, timestamp reset then omission. Exercise concurrent item builds during updates under -race and removed-ID pruning. Ensure next active never inherits a wait.",
+            "GET contains field",
+            "one line over three ticks",
+            "first timestamp stable",
+            "finish_record_present"
+          ]
+        },
+        {
+          "id": "AC19",
+          "tests": [
+            "TestTickEndsEarlyAfterKilledAgent"
+          ],
+          "assertions": [
+            "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+            "second run starts at due"
+          ]
+        }
+      ],
+      "tests": [
+        "TestTickEndsEarlyAfterKilledAgent",
+        "TestTickEarlyCleanExitIsOk",
+        "TestTickTreatsHeldLockAsLive",
+        "TestTickReadsStartRecordUnderLock",
+        "TestTickWaitsWhenCountExceedsEntries",
+        "TestOldRecordWaitsForTTL",
+        "TestResumedRecordWaitsForTTL",
+        "TestLeftoverLaunchLockWaits",
+        "TestTickProbeReadErrorIsLive",
+        "TestTickHoldsLockThroughDelivery",
+        "TestEarlyFinishKeepsSessionRows",
+        "TestTickWaitsForRecentActivity",
+        "TestTickReportsDoubtReason"
+      ],
+      "mutants": [
+        {
+          "id": "skip",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "add && false to live probe predicate",
+          "branch_group": "AC1",
+          "kill_test": "TestTickEndsEarlyAfterKilledAgent",
+          "assertion": "failed ledger at due",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickEndsEarlyAfterKilledAgent$' ./host/daemon"
+        },
+        {
+          "id": "clean",
+          "criterion": "AC2",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "insert entry.Exit = 1 immediately before live tuple assignment",
+          "branch_group": "AC2",
+          "kill_test": "TestTickEarlyCleanExitIsOk",
+          "assertion": "ok required",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickEarlyCleanExitIsOk$' ./host/daemon"
+        },
+        {
+          "id": "bypass",
+          "criterion": "AC3",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "pass ep+\"-other\" to flock opener",
+          "branch_group": "AC3",
+          "kill_test": "TestTickTreatsHeldLockAsLive",
+          "assertion": "running despite contention",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickTreatsHeldLockAsLive$' ./host/daemon"
+        },
+        {
+          "id": "stale",
+          "criterion": "AC4",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "move timeout/open/start read and checks above acquisition using separate readErr",
+          "branch_group": "AC4",
+          "kill_test": "TestTickReadsStartRecordUnderLock",
+          "assertion": "second launch determines failure",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReadsStartRecordUnderLock$' ./host/daemon"
+        },
+        {
+          "id": "ahead",
+          "criterion": "AC5",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "replace count_ahead return with start.LaunchesStarted = len(start.Launches)",
+          "branch_group": "AC5",
+          "kill_test": "TestTickWaitsWhenCountExceedsEntries",
+          "assertion": "2/1 stays live",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickWaitsWhenCountExceedsEntries$' ./host/daemon"
+        },
+        {
+          "id": "legacy",
+          "criterion": "AC6",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "before zero check set zero count on nonnil start to len(start.Launches)",
+          "branch_group": "AC6",
+          "kill_test": "TestOldRecordWaitsForTTL",
+          "assertion": "old row still running",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestOldRecordWaitsForTTL$' ./host/daemon"
+        },
+        {
+          "id": "resume",
+          "criterion": "AC7",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "replace len(start.Resumes) != 0 with false",
+          "branch_group": "AC7",
+          "kill_test": "TestResumedRecordWaitsForTTL",
+          "assertion": "failed resume still waits",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestResumedRecordWaitsForTTL$' ./host/daemon"
+        },
+        {
+          "id": "ignore",
+          "criterion": "AC8",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "replace Lstat assignment by err = os.ErrNotExist keeping marker expression via _ = marker",
+          "branch_group": "AC8",
+          "kill_test": "TestLeftoverLaunchLockWaits",
+          "assertion": "live until removal",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestLeftoverLaunchLockWaits$' ./host/daemon"
+        },
+        {
+          "id": "read",
+          "criterion": "AC10",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "return count_absent on EpisodeStart error",
+          "branch_group": "AC10",
+          "kill_test": "TestTickProbeReadErrorIsLive",
+          "assertion": "corrupt row reports read_error",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickProbeReadErrorIsLive$' ./host/daemon"
+        },
+        {
+          "id": "unsafe",
+          "criterion": "AC10",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "on EpisodeStart error return new(store.EpisodeLaunch), func(){}, \"\" instead of doubt",
+          "branch_group": "AC10",
+          "kill_test": "TestTickProbeReadErrorIsLive",
+          "assertion": "no finish",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickProbeReadErrorIsLive$' ./host/daemon"
+        },
+        {
+          "id": "short",
+          "criterion": "AC11",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "replace defer release() with release()",
+          "branch_group": "AC11",
+          "kill_test": "TestTickHoldsLockThroughDelivery",
+          "assertion": "runner cannot retake",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsLockThroughDelivery$' ./host/daemon"
+        },
+        {
+          "id": "long",
+          "criterion": "AC11",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "delete defer release()",
+          "branch_group": "AC11",
+          "kill_test": "TestTickHoldsLockThroughDelivery",
+          "assertion": "retake after delivery error",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsLockThroughDelivery$' ./host/daemon"
+        },
+        {
+          "id": "revoke",
+          "criterion": "AC15",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "before tuple assignment insert `w, _ := store.OpenCredentials(d.credentialsPath); _ = w.RevokeSession(ctx, strings.Repeat(\"a\",64)); _ = w.Close()`",
+          "branch_group": "AC15",
+          "kill_test": "TestEarlyFinishKeepsSessionRows",
+          "assertion": "session equality",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestEarlyFinishKeepsSessionRows$' ./host/daemon"
+        },
+        {
+          "id": "call",
+          "criterion": "AC16",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "set latest = ended immediately before law call",
+          "branch_group": "AC16",
+          "kill_test": "TestTickWaitsForRecentActivity",
+          "assertion": "30 seconds waits",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickWaitsForRecentActivity$' ./host/daemon"
+        },
+        {
+          "id": "flight",
+          "criterion": "AC16",
+          "file": "host/daemon/activity.go",
+          "kind": "production",
+          "mutation": "remove positive flight term from close check",
+          "branch_group": "AC16",
+          "kill_test": "TestTickWaitsForRecentActivity",
+          "assertion": "old open request waits",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickWaitsForRecentActivity$' ./host/daemon"
+        },
+        {
+          "id": "window",
+          "criterion": "AC17",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "call reopen() immediately before success return from probe",
+          "branch_group": "AC17",
+          "kill_test": "TestTickHoldsLockThroughDelivery",
+          "assertion": "begin must be refused",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickHoldsLockThroughDelivery$' ./host/daemon"
+        },
+        {
+          "id": "silent",
+          "criterion": "AC18",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "set EarlyEndWait to nil just before returning item",
+          "branch_group": "AC18",
+          "kill_test": "TestTickReportsDoubtReason",
+          "assertion": "GET contains field",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReportsDoubtReason$' ./host/daemon"
+        },
+        {
+          "id": "flood",
+          "criterion": "AC18",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "delete early end dedupe key before logging each nonempty reason",
+          "branch_group": "AC18",
+          "kill_test": "TestTickReportsDoubtReason",
+          "assertion": "one line over three ticks",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReportsDoubtReason$' ./host/daemon"
+        },
+        {
+          "id": "since",
+          "criterion": "AC18",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "replace unchanged-since preservation with SinceUnix = now",
+          "branch_group": "AC18",
+          "kill_test": "TestTickReportsDoubtReason",
+          "assertion": "first timestamp stable",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReportsDoubtReason$' ./host/daemon"
+        },
+        {
+          "id": "operator",
+          "criterion": "AC18",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "change finish presence check to fin != nil && false",
+          "branch_group": "AC18",
+          "kill_test": "TestTickReportsDoubtReason",
+          "assertion": "finish_record_present",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickReportsDoubtReason$' ./host/daemon"
+        },
+        {
+          "id": "fire",
+          "criterion": "AC19",
+          "file": "host/daemon/surface_schedules.go",
+          "kind": "production",
+          "mutation": "set activeLive = true immediately after early tuple assignment",
+          "branch_group": "AC19",
+          "kill_test": "TestTickEndsEarlyAfterKilledAgent",
+          "assertion": "second run starts at due",
+          "test_file": "host/daemon/surface_schedules_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestTickEndsEarlyAfterKilledAgent$' ./host/daemon"
+        }
+      ],
+      "verify_commands": [
+        "\"$AILANG_BIN\" prompt | wc -l; \"$AILANG_BIN\" builtins list | wc -l",
+        "go vet ./...",
+        "./scripts/verify_ail.sh",
+        "go test -count=1 -timeout 65s -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v ./host/schedule ./host/lawratchet",
+        "bash scripts/semantic_share.sh --check",
+        "bash scripts/semantic_share.sh",
+        "cd design_docs && \"$AILANG_BIN\" check sketches/scheduleoutcome.ail && \"$AILANG_BIN\" test sketches/scheduleoutcome.ail && \"$AILANG_BIN\" ai-check sketches/scheduleoutcome.ail",
+        "go test -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SchedulerMemoryAdmissionGate|SchedulerFallbackPresetChain|SchedulerTick[^A].*|SchedulerTickAutoPresent.*|SurfaceSchedules.*|BuildScheduledReviewBriefViewFilesCapAndCost|Delivery.*|Tick.*|RunNowWaitsForTheTickToFinish|ResolveGHBinaryAndEnrichedEnv|ClassifyPRChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(EpisodeStartReadProjectionsAndSessionRoutesCannotWrite|DaemonCredentialWriterSites|CredentialLookupExpiryIsNotADenial|EpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|EpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(MCPResolverHostFailure|AgentCard_AbsentPrecheckSnapshotFailure|A2A_AbsentPrecheckSnapshotFailure)$' ./host/projection",
+        "go test -race -count=1 -timeout 60s -v -run '^Test(HomeHealthActivity|SurfaceCallActivityExpiresIndependentlyOfCredential|SurfaceSchedulesGetAndUsage)$' ./host/daemon",
+        "gofmt -l host/daemon/{activity,daemon,surface_schedules,surface_schedules_test}.go host/store/{context_roots_test,episode_starts,episode_starts_test}.go cmd/ailang-worldd/episode_launch{,_test}.go host/schedule/outcome{,_test}.go host/daemon/handlers.go cmd/ailang-worldd/cli_credential_writers_test.go",
+        "gofmt -l host/daemon/activity_test.go",
+        "go test -count=1 -timeout 60s -v -run '^TestFailedDelivery(DraftsThePRBeforePush|DoesNotPushWhenDraftFails|CreatesDraftPR|OtherModes)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(ReposPageDOMBuilderAndRenderNode|AssistantWorkbenchHelpersAndFetchSecurityNode|ProjectFilterBehaviorAndDOM)$' ./host/surfacepage",
+        "set -eo pipefail; go build -o \"$iso/ailang-worldd\" ./cmd/ailang-worldd; export PATH=\"$iso:$PATH\"; sed -n '/^## Standing schedules$/,$p' docs/QUICKSTART.md | sed -n '/^```sh$/,/^```$/p' | sed '1d;$d' | bash -e | wc -l",
+        "go test -count=1 -timeout 60s -v -run '^Test(BeginKeepsUnknownFields|FirstLaunchStartsWhenBeginFails|RelaunchRefusesWhenBeginFails|LaunchCountAtEntry|LaunchLockCoversAppend|ScheduledLaunchKilled)$' ./host/store ./cmd/ailang-worldd",
+        "go test -race -count=1 -timeout 60s -v -run '^Test(ClosedEpisodeRefusesNewCalls|LaunchedEpisodeDecision)$' ./host/daemon",
+        "go test -race -count=1 -timeout 60s -v -run '^Test(TickEndsEarlyAfterKilledAgent|TickEarlyCleanExitIsOk|EarlyFinishKeepsSessionRows|TickReadsStartRecordUnderLock|TickWaitsForRecentActivity|TickHoldsLockThroughDelivery|TickReportsDoubtReason|TickTreatsHeldLockAsLive|TickProbeReadErrorIsLive|TickWaitsWhenCountExceedsEntries|OldRecordWaitsForTTL|ResumedRecordWaitsForTTL|LeftoverLaunchLockWaits)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^Test(MintStartedKeepsHistoryAndRollsBackTogether|ProductionContextRoots|MintSessionWithResumeAtomicAndPreservesJSON|CredentialsUpgradeToV[46]|OperatorEpisodeLock.*|EpisodeStartsUpgradeV2AndAtomicMint|AppendEpisodeLaunchPreservesMintJSON)$' ./host/store ./host/authority",
+        "go test -count=1 -timeout 60s -v -run '^Test(LaunchAndStartHelp|CLICredentialWriterSites|LaunchInteractive.*|QuickstartSection22RunsVerbatim|OperatorLaunchServedCredentials|OperatorLaunchClaimDuringPreflight|LaunchHeadless.*|LaunchStreamTokenScrubAndNonzero|LaunchRefusalsStartNothing|RunACPEpisode.*|ScheduleCLI.*)$' ./cmd/ailang-worldd"
+      ],
+      "controller_command_ids": [],
+      "instructions": [
+        "Use file keys, corrections and checked law text in design_docs/planned/w-schedule-episode-ends-at-agent-exit-sprint-plan.md.",
+        "**AC1/2/11/15** Keep T:710–730 plus cleanup below. Replace T:731 with `if rec.ActiveEpisode != \"\" && !func() bool {`. Within this closure only, T:735,739,780,785,791,794,797,844 become `return false`. After T:846 return true and replace :847 with `}() {` then `if ctx.Err() != nil { return }` and `continue` then close brace. Same indentation, no helper copying rec. The closure edit alone parsed through gofmt on an in-memory copy of T:731–847, no indentation churn. After T:742 immediately before the unchanged :743 chain insert",
+        "```go",
+        "if err == nil && live && rec.LastOutcome == schedule.OutcomeRunning {",
+        "    entry, release, why := d.probeEpisodeEnd(ctx, rec.ActiveEpisode, nowUTC)",
+        "    if release != nil {",
+        "        defer release()",
+        "        live, everMinted, last, operator = false, true, entry, false",
+        "    }",
+        "    d.noteEarlyEnd(rec.Spec.ID, rec.ActiveEpisode, why, nowUnix)",
+        "} else {",
+        "    d.noteEarlyEnd(rec.Spec.ID, \"\", \"\", nowUnix)",
+        "}",
+        "```",
+        "Pre-probe cancellation and unread exits own nothing. Doubt keeps live true. Proof skips T:743 and unminted grace at :745 and enters :748. Keep T:749–846 including review, RecordFinish, refreshed record, presentation and delivery. A single scoped defer covers every inner return and panic. True fall-through releases before T:849,862,877,892–922, including all later continues, fallback break and launch. T:711,726 return before acquisition. No loop-level defer, unlock list or outstanding descriptor across records.",
+        "**AC18** T add `type earlyEndWait struct` with Episode string excluded from JSON, Reason string `reason` and SinceUnix int64 `since_unix`. D:466 add `schedulerWaits map[string]earlyEndWait` protected by schedulerMu. T:39 add `EarlyEndWait *earlyEndWait` tagged `json:\"early_end_wait,omitempty\"`. Make T:942 a method `func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) surfaceScheduleItem`. Qualify all calls T:987,1075,1099,1216. Copy map value under mutex, unlock before st.Usage, attach pointer to copy only for same active episode still running. Build a local item then return it.",
+        "T `func (d *Daemon) noteEarlyEnd(id, ep, why string, now int64)` updates lazy map under schedulerMu, replacing timestamp only on episode or reason change. Empty why deletes. Unlock before `d.logScheduleRefusal(id, \"early end\", fmt.Sprintf(\"ailang-worldd: scheduler %s episode %s waiting: %s\", id, ep, why), ep+\"/\"+why)`. Empty uses two empty strings for message/key. One neutral line per change, including routine `lock_held` while launching and `not_quiet` during settling. Never log each tick or persist this field.",
+        "Clear on success, TTL, empty active and before T:733 unread exit, and in forgetScheduleRefusals T:554. In T:718–724 handle `early end ` prefix too, deleting removed schedules' waits with the same clear call. Trim `early end ` before the three nested trims at :719. Keep schedulerLogReasons scheduler-only (T:519–532). Never hold schedulerMu across I/O or activity methods.",
+        "Q:2862 replace `At session expiry` with `At reconciliation`. Add “The scheduler can finish after the launcher exits and the episode has been quiet for 60 seconds, usually by the next 30-second tick. Early finish leaves the session live until expiry. An old start record, a resume or uncertain evidence leaves the expiry path in place. Pausing stops new fires but does not stop delivery.” Document GET `/surface/schedules.json` optional `early_end_wait` with reason and since_unix, the ten codes above, and transient HTTP 503 EpisodeFinishing retry. Keep existing failure/review text.",
+        "**One U harness** `func earlyTickCase(t *testing.T, arm string)` with named one-line Test wrappers below. Use blockedTickRig, st.Get on its fixture ID, fresh branch, auto_draft_pr, PauseUntilFinished false, no cooldown or failure cap (host/approval/quota.go:215–234). Reuse U:1683–1698. Fixed now = rig due. For killed and uncounted arms use launchedEpisode and its DB/ep instead. Set approveNow, Upsert then RecordStart at now−600s for killed, now−400s otherwise (J:518–545). Seed allowance after switching DB (daemon/surface_episode_launch_test.go:45–89). Assert killed NextRunAtUnix == now before tick (J:529–545,655–663). Use isolated HOME for ticks.",
+        "Else mintScheduleSession once with reviewEpisode, expiry now+1h, successfulScheduleStart modified **before** mint, count 1, ended now−61, absolute transcript under t.TempDir(). Snapshot ListEpisodeSessions with fresh bounded handles. Count runner calls via B:217–221, return status `draft_pr` or forced error. Use boundedTestContext(t) for each tick. For early proof ticks require another OpenOperatorEpisodeLock same path/id fails with EWOULDBLOCK **inside runner**, guarded begin nil there, immediate independent take/Close and begin/done after tick. Check release before launch inside episodeLauncher too. Disable GC around the release assertions as at F:195–198 to catch leaked descriptors. Delay any activity positive controls until after decisions.",
+        "TestTickEndsEarlyAfterKilledAgent (AC1/19) uses actual killed row. Require Runs(id)[0] failed at now with `agent exit -1 (signal)`, one view, one delivery then exactly one different active and second running ledger row at now (J:239–250,597–629). TestTickEarlyCleanExitIsOk (AC2) before due requires `ok`, `episode completed`, breaker zero, active cleared, one view and delivery, no launch. TestEarlyFinishKeepsSessionRows (AC15) deep-equal nonempty rows before/after. TestTickHoldsLockThroughDelivery (AC11) success and error require both exclusions above and release even with `delivery_failed` (T:809–815).",
+        "TestTickReadsStartRecordUnderLock (AC4) seed old success. In schedulerOpenLock wrapper before real acquisition, simulate another holder taking real lock, use a.write Begin then Append a second ended −1/signal entry with same transcript, close writer and holder, return real acquisition. Require one wrapper call and failed second outcome. TestTickProbeReadErrorIsLive (AC10) corrupt exactly one start via U:1713–1723. Live list still succeeds (T:227–235), so under-lock decode fails. Require read_error, no block, no terminal outcome or delivery and successful reacquisition. Also cover nil finish store and a closed store (U:1724–1728).",
+        "TestTickReportsDoubtReason (AC18) drives the same doubt arms as the named wrappers via t.Run. For each tick at now,+1,+2 require unchanged running ledger/active, zero views/delivery/launch and empty block. Use `getSurfaceSchedules(a)` (U:36–37). Decode GET via U:75–99, check literal JSON keys, exact reason, stable first second and exactly one newline-terminated matching log. For nil/closed store restore before view reads. Start with end at now−55s, hold the lock for three ticks, drop it at +3, then tick at +5 to test lock_held → not_quiet → success on one episode, timestamp reset then omission. Exercise concurrent item builds during updates under -race and removed-ID pruning. Ensure next active never inherits a wait.",
+        "TestTickTreatsHeldLockAsLive (AC3) retain independent store.OpenOperatorEpisodeLock through ticks, then Close. Test lock_error via directory at store.OperatorEpisodeLockPath(canonical,ep). TestTickWaitsWhenCountExceedsEntries (AC5) 2/1 count_ahead. TestOldRecordWaitsForTTL (AC6/12) omitted field and real uncounted DB count_absent. TestResumedRecordWaitsForTTL (AC7) one failed resume, resumed. For synthetic AC5/6/7 also tick at expiry, expect reconciliation without guard and reason gone. Disable new fire for these checks by pausing first (J:447–458).",
+        "TestLeftoverLaunchLockWaits (AC8) create sibling marker, launch_lock_left, remove and expect immediate finish. TestTickWaitsForRecentActivity (AC16) end −300, begin/done at −30 gives not_quiet, begin held since −90 gives in_flight, both keep the episode live. Drain and advance to 60 since latest or use no-call control, require success. Also test end −59 then −60, future end, finish_record_present via putFinish U:1545–1547, malformed date, relative transcript and count below length as read_error. AC18 uses every distinct code. For −59 test just one waiting tick."
+      ]
+    }
+  ],
+  "baseline": [
+    "Untouched `git --no-optional-locks status --short` empty, `git log -2 --format=%h` 7145db12 then 88027e40. E 3022/412 lines. V, F, L silent exit 0. A 16/16 across 46, 11 named scheduleoutcome, 42 world, 1201 se-tools, PASSED. G 6 PASS 32.176s. S 21 PASS, 76 policy files, 101 exemptions, 0 problems. H 211/0/0. Q 51 lines. Top-level PASS counts D 36, C 22, P 11, B 5, N 3, J 3, M 4, R 3. No Go skips.",
+    "X base check clean, 13 passed, 2/2 verified. X with test --format json on isolated temporary copies of K plus the literal additions above gave clean checks, 17 named / 20 passed / 0 failed / 1 skipped / 3 verified, then 25 / 29 / 0 / 2 / 4. Only new requires property_1 rows skipped (out_of_contract). U, Y, Z, T are post-edit commands. No baseline for new tests, mutants, full CI, Git-writing fixtures (R:47–62,572–599, U:1870–1901) or deployment. Socket-binding results are UNINFORMATIVE UNDER SANDBOX."
+  ],
+  "planned_changed_lines": 849,
+  "cap_changed_lines": 900
+}

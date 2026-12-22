@@ -459,6 +459,7 @@ type Daemon struct {
 	agentqRunner            func(ctx context.Context, workdir string, args []string) ([]byte, error)
 	assistantRunner         func(ctx context.Context, engine, prompt string) (string, error)
 	assistantCLIRunner      func(ctx context.Context, args []string) (string, error)
+	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
 	freeMemoryMB            func(context.Context) (int64, error)
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
