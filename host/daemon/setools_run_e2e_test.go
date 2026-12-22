@@ -165,7 +165,7 @@ func (r *seRig) effectRequest(out map[string]any) (broker.EffectRecord, map[stri
 	return rec, nil
 }
 
-// TestSeToolsRunBenchmarkTasksEndToEnd is AC3.2: each of the four tasks
+// TestSeToolsRunBenchmarkTasksEndToEnd is AC3.2: each of the five tasks
 // commits, prints its expected stdout, names the right effect in its record,
 // and its request object holds the stdin, argv and caps.
 func TestSeToolsRunBenchmarkTasksEndToEnd(t *testing.T) {
@@ -176,7 +176,23 @@ func TestSeToolsRunBenchmarkTasksEndToEnd(t *testing.T) {
 	if got := r.toolsList(token); !reflect.DeepEqual(got, seDefaultToolNames) {
 		t.Fatalf("tools/list = %v, want exactly the %d tools %v", got, len(seDefaultToolNames), seDefaultToolNames)
 	}
-	for _, task := range benchTasks(t, mock.srv.URL) {
+	raw, err := os.ReadFile("../../docs/QUICKSTART.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(raw), "\n### 9.")
+	section, _, _ = strings.Cut(section, "\n### 10.")
+	_, example, found := strings.Cut(section, "Pass `")
+	encoded, _, closed := strings.Cut(example, "`")
+	var args map[string]any
+	if !ok || !found || !closed || json.Unmarshal([]byte(encoded), &args) != nil ||
+		len(args) != 2 || args["path"] != "benchmark/solution.ail" || args["bytecode"] != true {
+		t.Fatalf("Quickstart §9 bytecode example: %q, args=%v", example, args)
+	}
+	tasks := append(benchTasks(t, mock.srv.URL), benchTask{"bytecode",
+		map[string]string{"benchmark/solution.ail": strings.Replace(seHelloProgram, "module hello", "module benchmark/solution", 1)},
+		args, broker.EffectAilangRun, "hello from ailang-run\n", []string{"FS", "IO"}})
+	for _, task := range tasks {
 		for path, content := range task.files {
 			wire, _ := r.call(token, "ailang-write", map[string]any{"path": path, "content": content})
 			if out := wire.Result.StructuredContent; wire.Error != nil || out["ok"] != true {
@@ -204,6 +220,12 @@ func TestSeToolsRunBenchmarkTasksEndToEnd(t *testing.T) {
 		rec, req := r.effectRequest(out)
 		if rec.Effect != task.effect {
 			t.Fatalf("%s: record effect %s, want %s", task.id, rec.Effect, task.effect)
+		}
+		if value, present := req["bytecode"]; present != (task.id == "bytecode") || (task.id == "bytecode" && value != true) {
+			t.Fatalf("%s: request bytecode=%v present=%v", task.id, value, present)
+		}
+		if _, present := out["bytecode"]; present {
+			t.Fatalf("%s: unexpected bytecode result field", task.id)
 		}
 		for _, key := range []string{"stdin", "argv", "caps"} {
 			if want, ok := task.args[key]; ok {
