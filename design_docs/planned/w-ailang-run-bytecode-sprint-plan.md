@@ -13,7 +13,7 @@ These win over the text below.
 ## Judge rulings
 - **JR1 (controller, from the unmutated control run).** V24 and V28 are wrong in one point: on the pinned binary the stderr notice does **not** reliably survive an output-limit kill. How often depends on load. Quiet host (load 13): lost in 1 of 120 `--bytecode` runs of the flood program one at a time, 49 of 120 at six in parallel, and 13 of 60 evaluator runs of a program that prints one stderr line first. Busy host (load 25 to 45): 27 of 60 one at a time, 38 of 60 on the evaluator. The code judge measured 2 of 240 and 28 of 240 on its own. The supervisor counts stdout and stderr against one limit, and once stdout crosses it, stderr that was not read yet is dropped (`cmd/ailang/run_policy_supervise.go` `copyCapped` at v1.0.0). It affects both engines and never changes exit code 3 or the `policy-result` line. World reads the child's stderr to the end: 60 of 60 overflow errors carried the notice. So:
   1. The flood row asserts admission, rc 3, reason, stage, one policy-result line and the digest, and nothing about the notice.
-  2. The real-binary late-overflow row asserts nil output, `ErrHandlerOverflow` and the limit text only.
+  2. The real-binary late-overflow row asserts nil output, `ErrHandlerOverflow` and the limit text only. This is a precaution, not a measured loss: there World stops the run, and the notice was present in 60 of 60 runs here and 480 of 480 of the code judge's.
   3. World's side is pinned without a race by a new `TestAilangRunKeepsStderrVerbatim` on the fake tool, two modes: `limited` (notice, `policy:` and `policy-result:` lines on stderr, rc 3) must come back byte-identical in `stderr`; `noisy` (notice on stderr, then more stdout than a lowered `bounds.maxOutputBytes`) must return `ErrHandlerOverflow` with the notice in the error. `MUT-FALLBACK-LOSS` and `MUT-OVERFLOW-NOTICE` are killed there.
   4. QUICKSTART §9 gains one sentence after the guidance: a run stopped at its output limit may lose its last stderr lines, this notice included.
 
@@ -137,6 +137,15 @@ In E:30–54 add case ailang-run with patch(e,"inputSchema","bytecode",raw) usin
 |MUT-SKIP-ENV|Y Delete only the added Env census line.|`Assert real-binary tests executed` · missing Env log incorrectly accepted|
 |MUT-SKIP-VM|Y Delete only the added Bytecode census line.|`Assert real-binary tests executed` · missing VM log incorrectly accepted|
 |MUT-LIMIT-STAGE|H At H:846 replace result.Limit with raw JSON {"reason":"output_limit","stage":"compile"}.|`TestAilangRunBytecodeOnToolBinary` · flood stage must equal execute|
+
+## Result (iteration 596)
+
+M1, M2, M2b, JR1 and JR2 landed in PR #1175, merge `ff29064b`, at 208, 225, 26, 45 and 55 changed lines. M2b exists because M2 with AC8 came to 251 lines (CA6).
+
+- **Code judge:** FAIL 76 on `3b946a32`, with one blocking finding: the flood row asserted a notice that the binary can drop (JR1). After JR1 and JR2, PASS 93 with none blocking on `a0214151`. It found no way to widen access through `bytecode`.
+- **Mutants:** the executor ran 20; the controller ran the 13 that need sockets or git, through build overlays. All 33 end red, and so do the judge's three survivors since JR2. `MUT-FALLBACK-LOSS` and `MUT-OVERFLOW-NOTICE` count only as run against JR1's fake-tool test.
+- **Known limits.** An output-limit kill can lose the program's last stderr lines on either engine (sunholo-data/ailang#2890). A duplicate `bytecode` key resolves to the first value in the package and would to the last in Go; Go only ever receives the package's own payload.
+- On the VM, a function with its own `@limit` or `@min` also runs on the evaluator and prints a notice. Notices count against the output limit, so a run close to it can pass on the evaluator and be stopped on the VM.
 
 ## Commands and coverage
 Command IDs refer to the JSON `commands` object, separate from file keys. Run from the worktree root with bash or zsh. The function runs one ID per isolated directory. For example `world596leg C` runs the coordinator census.
