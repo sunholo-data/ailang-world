@@ -1380,7 +1380,7 @@ Node probes on `e8cad18e` confirmed Current as default and the surviving shared 
 - **Mutants:** the plan's, the amendments' and the fix round's are all red with their named tests. One judge mutant survives: not consuming the second character of `>>`; no valid script was found where it changes a finding.
 - **Local gates on the final head**: 17 of 17 legs rc 0 with no skips. On busy moments two untouched tests failed and passed alone: row 289's config fixture, and `host/surfacepage` `TestApprovePageScript` (10 of 10 alone).
 
-**Gate 3b.** PR run 51062161461 on `bf41956d`: 4 of 4. PR run 51065847642 on the final head `b42d4cd2`: attempt 1 red only on row 266's known flake (race job 157673616727), attempt 2 4 of 4 with race times 573.496 s and 501.295 s on AWS `us-west-2`. Dev CI on the merge, run 51072654973: 4 of 4 on attempt 1, race times 891.934 s and 845.913 s (`westus`). Limit 1500 s.
+**Gate 3b.** PR run 51062161461 on `bf41956d`: 4 of 4. PR run 51065847642 on the final head `b42d4cd2`: attempt 1 red only on row 266's known flake (race job 157673616727), attempt 2 4 of 4 with race times 573.496 s and 501.295 s on AWS `us-west-2`. Dev CI on the merge, run 51072654973: 4 of 4 on attempt 1, race times 891.934 s and 845.913 s (`westus`). Limit 1500 s. The record PR's first run, 51077609687, was red on a third instance of a `host/swarm` test race, in a docs-only diff; it is now row 323g.
 
 **Not live** on the repos page until an attended upgrade of the Studio service. `doctor` and `profile init` work from any new build. #906 stays open until then.
 
