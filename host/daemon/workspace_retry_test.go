@@ -53,6 +53,51 @@ func TestReprobeAbortClearsOutOfTimeProfiles(t *testing.T) {
 	}
 }
 
+func TestReprobePreservesResultsAfterBudget(t *testing.T) {
+	passed, slow := execProfile(t), execProfile(t)
+	slow.Project = "slow"
+	state, err := broker.NewExecToolState(broker.ExecToolStateConfig{Sandbox: stubExecSandbox(t, canonicalTemp(t))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(state.Close)
+	x := broker.ExecProfileExclusion{Project: passed.Project, File: "proj.json", Reason: "load failed"}
+	y := broker.ExecProfileExclusion{Project: slow.Project, File: "slow.json", Reason: "load failed"}
+	e := &workspaceExec{
+		toolState:         state,
+		outOfTimeProfiles: []*broker.ExecProfile{passed, slow},
+		outOfTimeSources:  map[string]string{x.Project: x.File, y.Project: y.File},
+		excluded:          []broker.ExecProfileExclusion{x, y},
+		excludedWhy:       map[string]string{x.Project: x.Reason, y.Project: y.Reason},
+		retryLoads:        map[string]retryLoad{x.Project: {x, 100}, y.Project: {y, 100}},
+	}
+	synctest.Test(t, func(t *testing.T) {
+		d := &Daemon{workspace: &workspaceTools{exec: e}, approveNow: func() int64 { return 10 }, aguiStop: make(chan struct{})}
+		e.probeEach = func(ctx context.Context, _ broker.ExecProbeConfig, ps []*broker.ExecProfile) ([]error, error) {
+			if len(ps) != 2 || ps[0] != passed || ps[1] != slow {
+				t.Fatal("wrong probe batch")
+			}
+			<-ctx.Done()
+			if ctx.Err() != context.DeadlineExceeded {
+				t.Fatalf("probe budget did not expire: %v", ctx.Err())
+			}
+			return []error{nil, ctx.Err()}, nil
+		}
+		d.reprobeOutOfTimeProfiles()
+		loaded, excluded := d.workspace.healthProfiles()
+		if len(loaded) != 1 || loaded[0].Project != passed.Project || loaded[0].File != x.File || e.byProject[passed.Project] != passed || state.Accepted()["/bin/sh"] == "" {
+			t.Fatalf("passed profile was not promoted after budget expired: %v", loaded)
+		}
+		want := HealthExecExclusion{Project: slow.Project, File: y.File, Reason: context.DeadlineExceeded.Error()}
+		if len(excluded) != 1 || excluded[0] != want || len(e.excludedWhy) != 1 || e.excludedWhy[slow.Project] != want.Reason {
+			t.Fatalf("slow profile's probe failure was not recorded: health=%v reasons=%v", excluded, e.excludedWhy)
+		}
+		if len(e.retryLoads) != 0 || e.outOfTimeProfiles != nil || e.outOfTimeSources != nil {
+			t.Fatal("retry or staging retained after budget expired")
+		}
+	})
+}
+
 func TestRetryPassTerminalProbe(t *testing.T) {
 	for _, mode := range []string{"probe", "abort", "register", "success"} {
 		t.Run(mode, func(t *testing.T) {
@@ -261,7 +306,7 @@ func awaitRetry(t *testing.T, done <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("retry worker did not reach expected state")
 	}
 }

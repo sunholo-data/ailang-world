@@ -538,7 +538,8 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 		return
 	}
 	for i, p := range pending {
-		if d.execRetryStopped() || ctx.Err() != nil {
+		// Keep per-profile results even when a sibling spent the probe budget.
+		if d.execRetryStopped() {
 			return
 		}
 		var finish func(bool)
@@ -549,7 +550,7 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 		e.mu.Lock()
 		load, retry := e.retryLoads[p.Project]
 		expired := retry && d.approveNow() >= load.deadlineUnix
-		stopped := d.execRetryStopped() || ctx.Err() != nil
+		stopped := d.execRetryStopped()
 		commit := !stopped && !expired && failure == nil
 		if finish != nil {
 			finish(commit)
