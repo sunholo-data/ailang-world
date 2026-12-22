@@ -198,6 +198,15 @@ failed dependency, with a named cause and a command or exact action to fix it.
 The quick pass reads daemon health, session expiry and launch digests. Its only
 subprocess is the host's `--version`, with only PATH and HOME and a 5 s timeout.
 
+After activating a profile and creating its preset, run `ailang-worldd doctor --json`.
+The full pass checks files on disk against local preset bases and grants. Warnings
+do not change the exit code. For long Go test and vet commands, review adding
+`{"effect":"Workspace.ExecLong","scope":"worktree","budget":50}` to the preset
+grants, then run `ailang-worldd preset check my-project`. Renew stale allowances
+after editing a preset or profile, and restart World to load changed profiles.
+Path checks are advisory, against the local base tree only. Paths missing from
+both the checkout and base, and dynamic shell paths, may escape detection.
+
 Settings live under `~/.ailang-world/hosts` (override with `hosts init --out-dir`
 and `doctor --hosts-dir`). Changed files refuse until `hosts init --replace`;
 unchanged files are left alone. Directories and launchers are 0700, configs 0600.
