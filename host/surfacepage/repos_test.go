@@ -121,14 +121,24 @@ class FakeElement extends FakeNode {
     this.style = {};
     this.href = '';
     this.type = '';
+    this.value = '';
+    this.hidden = false;
+    this.attrs = {};
     this._listeners = {};
+    this.scrolledIntoView = false;
   }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  scrollIntoView() { this.scrolledIntoView = true; }
   appendChild(child) {
     this.childNodes.push(child);
     return child;
   }
   addEventListener(ev, fn) {
     this._listeners[ev] = fn;
+  }
+  trigger(ev) {
+    if (this._listeners[ev]) this._listeners[ev]({ target: this });
   }
   get textContent() {
     return this.childNodes.map((c) => c.textContent).join('');
@@ -140,9 +150,11 @@ class FakeElement extends FakeNode {
 }
 
 const byId = new Map();
-for (const id of ['resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh']) {
-  byId.set(id, new FakeElement(id === 'refresh' ? 'button' : 'div'));
+for (const id of ['resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
+  const tag = id === 'refresh' ? 'button' : id === 'preset-filter' ? 'input' : id === 'preset-sort' ? 'select' : 'div';
+  byId.set(id, new FakeElement(tag));
 }
+byId.get('preset-sort').value = 'alpha';
 
 globalThis.Node = FakeNode;
 globalThis.document = {
@@ -252,19 +264,119 @@ api.renderProfiles([
 ]);
 const cards = byId.get('profiles').childNodes;
 assert.equal(cards.length,7);
-const pills = cards.map(c=>c.childNodes[0].childNodes[1].childNodes);
-assert.deepEqual(pills.map(p=>p.length),[3,3,3,2,3,3,3]);
-assert.equal(pills[0][2].className,'pill err');
-assert.equal(pills[1][2].className,'pill ok');
+// Profiles are sorted alphabetically A-Z by project name.
+const names = cards.map(c=>c.childNodes[0].childNodes[0].textContent);
+assert.deepEqual(names,['edited','error','excluded','ok','proposed','review','timeout']);
+const cardByName = new Map(cards.map((c,i)=>[names[i],c]));
+const pillsOf = (name) => cardByName.get(name).childNodes[0].childNodes[1].childNodes;
+assert.equal(pillsOf('review').length,3);
+assert.equal(pillsOf('review')[2].className,'pill err');
+assert.equal(pillsOf('review')[2].textContent,'review');
+assert.equal(pillsOf('ok')[2].className,'pill ok');
+assert.equal(pillsOf('ok')[2].textContent,'ok');
 const notice = ' · checked file on disk is not the loaded profile';
-assert.deepEqual(pills.map(p=>p[2]?.textContent),['review','ok','review'+notice,undefined,'not-checked','not-checked','not-checked']);
-const lines=cards[0].childNodes.filter(c=>c.className==='meta');
+assert.equal(pillsOf('edited')[2].textContent,'review'+notice);
+assert.equal(pillsOf('proposed').length,2);
+assert.equal(pillsOf('error')[2].textContent,'not-checked');
+assert.equal(pillsOf('excluded')[2].textContent,'not-checked');
+assert.equal(pillsOf('timeout')[2].textContent,'not-checked');
+const reviewCard = cardByName.get('review');
+const lines=reviewCard.childNodes.filter(c=>c.className==='meta');
 assert.equal(lines.length,3);
 assert.equal(lines[1].textContent,'long-grant-missing · commands: go-test, go-vet · presets: '+literal+', world');
 assert.equal(lines[2].textContent,'toolchain-outside-read-roots · commands: go-test · presets: world · ~/private-tool');
 function tags(n) { return [n.tagName,...(n.childNodes||[]).flatMap(tags)]; }
-assert.equal(tags(cards[0]).includes('IMG'),false);
-assert.ok(cards[4].textContent.includes('invalid argv'));
-assert.ok(cards[5].textContent.includes('Excluded: fixture refusal'));
+assert.equal(tags(reviewCard).includes('IMG'),false);
+assert.ok(cardByName.get('error').textContent.includes('invalid argv'));
+assert.ok(cardByName.get('excluded').textContent.includes('Excluded: fixture refusal'));
+`)
+}
+
+func TestReposPageSortFilterAndPresetDeepLink(t *testing.T) {
+	page := string(ReposPage)
+	for _, want := range []string{
+		`id="preset-filter"`,
+		`placeholder="Filter presets..."`,
+		`id="preset-sort"`,
+		`value="alpha"`,
+		`value="status"`,
+		`value="repo"`,
+		`id="preset-focus-banner"`,
+		`.card.is-highlighted`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("ReposPage missing %q", want)
+		}
+	}
+	if !strings.Contains(string(AppShell), `<a href="/surface/repos" id="repos-angle">Repos</a>`) {
+		t.Errorf("AppShell missing top-nav Repos link")
+	}
+
+	runReposDOM(t, `
+const presets = [
+  { name: 'zeta-docs', repo: 'sunholo-data/zeta', agent: 'claude', profile: 'docs', grants_count: 1 },
+  { name: 'alpha-core', repo: 'sunholo-data/world', agent: 'codex', profile: 'go-core', grants_count: 2 },
+  { name: 'mid-ui', repo: 'sunholo-data/alpha-ui', agent: 'agy', profile: 'web', grants_count: 3 },
+];
+const profiles = new Map([
+  ['docs', { project: 'docs', state: 'active', probe_status: 'loaded' }],
+  ['go-core', { project: 'go-core', state: 'active', probe_status: 'loaded' }],
+  ['web', { project: 'web', state: 'active', probe_status: 'loaded' }],
+]);
+const allowances = new Map([
+  ['zeta-docs', { allowance_id: 'al-stale', preset_name: 'zeta-docs', stale: true, stale_reason: 'digest changed', expires_at: 2000000000, draws_today: 0, max_per_day: 10, approved_by: 'mark' }],
+  ['mid-ui', { allowance_id: 'al-ok', preset_name: 'mid-ui', stale: false, expires_at: 2000000000, draws_today: 1, max_per_day: 10, approved_by: 'mark' }],
+]);
+
+const cardNames = () => byId.get('presets').childNodes.map((c) => c.childNodes[0].childNodes[0].textContent);
+
+// 1. Default sort is alphabetical A-Z.
+api.renderPresets(presets, profiles, allowances, null);
+assert.deepEqual(cardNames(), ['alpha-core', 'mid-ui', 'zeta-docs']);
+
+// 2. Sort by Stale & Active first.
+byId.get('preset-sort').value = 'status';
+byId.get('preset-sort').trigger('change');
+assert.deepEqual(cardNames(), ['zeta-docs', 'mid-ui', 'alpha-core']);
+
+// 3. Sort by repo.
+byId.get('preset-sort').value = 'repo';
+byId.get('preset-sort').trigger('change');
+assert.deepEqual(cardNames(), ['mid-ui', 'alpha-core', 'zeta-docs']);
+
+// 4. Instant filter by name, repo, agent, profile.
+byId.get('preset-sort').value = 'alpha';
+byId.get('preset-filter').value = 'codex';
+byId.get('preset-filter').trigger('input');
+assert.deepEqual(cardNames(), ['alpha-core']);
+
+byId.get('preset-filter').value = 'alpha-ui';
+byId.get('preset-filter').trigger('input');
+assert.deepEqual(cardNames(), ['mid-ui']);
+
+byId.get('preset-filter').value = 'docs';
+byId.get('preset-filter').trigger('input');
+assert.deepEqual(cardNames(), ['zeta-docs']);
+
+byId.get('preset-filter').value = 'no-such-preset';
+byId.get('preset-filter').trigger('input');
+assert.equal(byId.get('presets').childNodes.length, 1);
+assert.ok(byId.get('presets').textContent.includes('No presets match "no-such-preset"'));
+
+// 5. ?preset=<name> highlighting, scrollIntoView, and focus banner with Clear button.
+byId.get('preset-filter').value = '';
+api.renderPresets(presets, profiles, allowances, null, { focusedPreset: 'mid-ui' });
+const highlighted = byId.get('presets').childNodes.filter((c) => c.className.includes('is-highlighted'));
+assert.equal(highlighted.length, 1);
+assert.equal(highlighted[0].getAttribute('data-preset'), 'mid-ui');
+assert.equal(highlighted[0].scrolledIntoView, true);
+const banner = byId.get('preset-focus-banner');
+assert.equal(banner.hidden, false);
+assert.ok(banner.textContent.includes('Showing preset: mid-ui'));
+const clearBtn = banner.childNodes.find((n) => n.tagName === 'BUTTON');
+assert.ok(clearBtn, 'focus banner must include Clear button');
+clearBtn.trigger('click');
+assert.equal(banner.hidden, true);
+assert.equal(byId.get('presets').childNodes.filter((c) => c.className.includes('is-highlighted')).length, 0);
 `)
 }

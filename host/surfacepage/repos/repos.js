@@ -6,6 +6,108 @@
   const profilesEl = document.getElementById('profiles');
   const statusEl = document.getElementById('status');
   const refreshBtn = document.getElementById('refresh');
+  const presetFilterEl = document.getElementById('preset-filter');
+  const presetSortEl = document.getElementById('preset-sort');
+  const presetFocusBannerEl = document.getElementById('preset-focus-banner');
+
+  function cmpStr(a, b) {
+    return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base' });
+  }
+
+  function getFocusedPresetFromLocation() {
+    if (typeof location === 'undefined' || !location || typeof location.search !== 'string') {
+      return '';
+    }
+    try {
+      const v = new URLSearchParams(location.search).get('preset');
+      return v ? v.trim() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function sortPresets(presets, allowanceByPreset, sortMode) {
+    const mode = sortMode || 'alpha';
+    const list = Array.isArray(presets) ? presets.slice() : [];
+    const byPreset = allowanceByPreset instanceof Map ? allowanceByPreset : new Map();
+    const statusRank = (p) => {
+      const al = byPreset.get(p && p.name);
+      if (al && al.stale) return 0;
+      if (al) return 1;
+      return 2;
+    };
+    list.sort((a, b) => {
+      if (mode === 'status') {
+        const diff = statusRank(a) - statusRank(b);
+        if (diff !== 0) return diff;
+        return cmpStr(a && a.name, b && b.name);
+      }
+      if (mode === 'repo') {
+        const diff = cmpStr(a && a.repo, b && b.repo);
+        if (diff !== 0) return diff;
+        return cmpStr(a && a.name, b && b.name);
+      }
+      return cmpStr(a && a.name, b && b.name);
+    });
+    return list;
+  }
+
+  function filterPresets(presets, query) {
+    const list = Array.isArray(presets) ? presets : [];
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return list.slice();
+    return list.filter((p) => {
+      if (!p) return false;
+      const fields = [p.name, p.repo, p.agent, p.profile];
+      for (const f of fields) {
+        if (f && String(f).toLowerCase().includes(q)) return true;
+      }
+      return false;
+    });
+  }
+
+  function sortProfiles(profiles) {
+    const list = Array.isArray(profiles) ? profiles.slice() : [];
+    list.sort((a, b) => cmpStr(a && a.project, b && b.project));
+    return list;
+  }
+
+  let focusedPreset = getFocusedPresetFromLocation();
+  let hasScrolledToFocused = false;
+  let lastPresetsState = null;
+
+  function renderFocusBanner(name) {
+    if (!presetFocusBannerEl) return;
+    presetFocusBannerEl.textContent = '';
+    if (!name) {
+      presetFocusBannerEl.hidden = true;
+      return;
+    }
+    presetFocusBannerEl.hidden = false;
+    presetFocusBannerEl.appendChild(el('span', '', 'Showing preset: ' + name));
+    const clearBtn = el('button', 'preset-focus-clear', 'Clear');
+    clearBtn.type = 'button';
+    clearBtn.addEventListener('click', () => {
+      focusedPreset = '';
+      renderFocusBanner('');
+      if (typeof history !== 'undefined' && history && typeof history.replaceState === 'function' && typeof location !== 'undefined' && location) {
+        try {
+          const url = new URL(location.href);
+          url.searchParams.delete('preset');
+          history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } catch (_) {}
+      }
+      if (lastPresetsState) {
+        renderPresets(
+          lastPresetsState.presets,
+          lastPresetsState.profileByName,
+          lastPresetsState.allowanceByPreset,
+          lastPresetsState.passkeyGroup
+        );
+      }
+    });
+    presetFocusBannerEl.appendChild(clearBtn);
+  }
 
   function isDomNode(v) {
     if (!v || typeof v !== 'object') return false;
@@ -157,14 +259,39 @@
     }
   }
 
-  function renderPresets(presets, profileByName, allowanceByPreset, passkeyGroup) {
+  function renderPresets(presets, profileByName, allowanceByPreset, passkeyGroup, opts) {
+    const options = opts || {};
+    const filterQuery = options.filter !== undefined
+      ? String(options.filter)
+      : (presetFilterEl && typeof presetFilterEl.value === 'string' ? presetFilterEl.value : '');
+    const sortMode = options.sort !== undefined
+      ? String(options.sort)
+      : (presetSortEl && typeof presetSortEl.value === 'string' && presetSortEl.value ? presetSortEl.value : 'alpha');
+    const highlightName = options.focusedPreset !== undefined
+      ? String(options.focusedPreset || '').trim()
+      : focusedPreset;
+
+    lastPresetsState = { presets, profileByName, allowanceByPreset, passkeyGroup };
+    renderFocusBanner(highlightName);
+
     presetsEl.textContent = '';
     if (!presets.length) {
       presetsEl.appendChild(el('div', 'status', 'No presets configured. Run ailang-worldd preset init ...'));
       return;
     }
-    for (const p of presets) {
-      const card = el('div', 'card');
+    const visible = sortPresets(filterPresets(presets, filterQuery), allowanceByPreset, sortMode);
+    if (!visible.length) {
+      presetsEl.appendChild(el('div', 'status', 'No presets match "' + filterQuery.trim() + '".'));
+      return;
+    }
+    let highlightedCard = null;
+    for (const p of visible) {
+      const isMatch = Boolean(highlightName && p.name && p.name.toLowerCase() === highlightName.toLowerCase());
+      const card = el('div', isMatch ? 'card is-highlighted' : 'card');
+      if (p.name && typeof card.setAttribute === 'function') {
+        card.setAttribute('data-preset', p.name);
+      }
+      if (isMatch) highlightedCard = card;
       const top = el('div', 'row');
       top.appendChild(el('span', 'title', p.name));
       const pills = el('div', 'pills');
@@ -233,6 +360,12 @@
       }
       presetsEl.appendChild(card);
     }
+    if (highlightedCard && !hasScrolledToFocused) {
+      hasScrolledToFocused = true;
+      if (typeof highlightedCard.scrollIntoView === 'function') {
+        highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
   }
 
   function renderProfiles(profiles) {
@@ -241,7 +374,7 @@
       profilesEl.appendChild(el('div', 'status', 'No exec profiles configured. Run ailang-worldd profile init ...'));
       return;
     }
-    for (const pr of profiles) {
+    for (const pr of sortProfiles(profiles)) {
       const card = el('div', 'card');
       const top = el('div', 'row');
       top.appendChild(el('span', 'title', pr.project));
@@ -669,6 +802,10 @@
 
   globalThis.WorldReposPage = {
     el,
+    sortPresets,
+    filterPresets,
+    sortProfiles,
+    getFocusedPresetFromLocation,
     renderResources,
     renderDirectory,
     renderSchedules,
@@ -676,6 +813,18 @@
     renderProfiles,
   };
 
+  function rerenderLastPresets() {
+    if (!lastPresetsState) return;
+    renderPresets(
+      lastPresetsState.presets,
+      lastPresetsState.profileByName,
+      lastPresetsState.allowanceByPreset,
+      lastPresetsState.passkeyGroup
+    );
+  }
+
+  if (presetFilterEl) presetFilterEl.addEventListener('input', rerenderLastPresets);
+  if (presetSortEl) presetSortEl.addEventListener('change', rerenderLastPresets);
   if (refreshBtn) refreshBtn.addEventListener('click', load);
   if (typeof window !== 'undefined' && typeof fetch === 'function' && presetsEl && profilesEl) {
     load();

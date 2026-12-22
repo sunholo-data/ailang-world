@@ -193,6 +193,68 @@
     letter-spacing: 0.06em;
     color: var(--muted);
   }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .section-head h2 {
+    margin: 0;
+  }
+  .presets-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .filter-input,
+  .sort-select {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    padding: 6px 10px;
+    font: 500 12.5px/1.2 var(--font);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .filter-input {
+    min-width: 210px;
+  }
+  .filter-input::placeholder {
+    color: var(--faint);
+  }
+  .filter-input:focus,
+  .sort-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(47, 107, 90, 0.16);
+  }
+  .preset-focus-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 5px 8px 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-bd);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font: 600 12px/1.2 var(--font);
+  }
+  .preset-focus-banner[hidden] {
+    display: none;
+  }
+  .preset-focus-clear {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    border-color: var(--accent-bd);
+    color: var(--accent);
+    background: var(--panel);
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
@@ -207,6 +269,11 @@
     flex-direction: column;
     gap: 10px;
     box-shadow: var(--shadow-sm);
+  }
+  .card.is-highlighted {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(47, 107, 90, 0.2), var(--shadow-sm);
+    background: linear-gradient(180deg, var(--accent-bg) 0%, var(--panel) 52px);
   }
   .item {
     border-top: 1px solid var(--border);
@@ -357,7 +424,18 @@
     <div id="schedules" class="grid"></div>
   </section>
   <section>
-    <h2>Launch Presets &amp; Standing Allowances</h2>
+    <div class="section-head">
+      <h2>Launch Presets &amp; Standing Allowances</h2>
+      <div class="presets-toolbar" role="search" aria-label="Filter and sort presets">
+        <input id="preset-filter" class="filter-input" type="search" placeholder="Filter presets..." aria-label="Filter presets" autocomplete="off" spellcheck="false">
+        <select id="preset-sort" class="sort-select" aria-label="Sort presets">
+          <option value="alpha">A–Z</option>
+          <option value="status">Stale &amp; Active first</option>
+          <option value="repo">By repo</option>
+        </select>
+      </div>
+    </div>
+    <div id="preset-focus-banner" class="preset-focus-banner" hidden></div>
     <div id="presets" class="grid"></div>
   </section>
   <section>

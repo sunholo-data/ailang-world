@@ -5,6 +5,7 @@
   'use strict';
 
   const ASSISTANT_RUN_URL = '/surface/apps/assistant/run';
+  const ASSISTANT_RUNS_URL = '/surface/app-runs.json?app=assistant&limit=5';
   const SCHEDULES_URL = '/surface/schedules';
   const SCHEDULES_JSON_URL = '/surface/schedules.json';
   const ALLOWANCES_JSON_URL = '/surface/allowances.json';
@@ -12,8 +13,10 @@
   const EPISODE_LAUNCH_URL = '/surface/episode-launch';
 
   const MAX_HISTORY_TURNS = 10;
+  const MAX_PERSISTED_TURNS = 30;
   const MAX_PROMPT_LEN = 4000;
   const ENGINE_STORAGE_KEY = 'world.assistant.engine';
+  const MESSAGES_STORAGE_KEY = 'world.assistant.messages.v1';
   const ENGINE_OPTIONS = [
     { value: 'auto', label: 'AI (Auto — Codex → Claude)' },
     { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
@@ -259,6 +262,70 @@
       } catch (_) {}
     };
 
+    const normalizeStoredTurn = (item) => {
+      if (!item || (item.role !== 'user' && item.role !== 'assistant')) return null;
+      const text = String(item.content !== undefined ? item.content : (item.text !== undefined ? item.text : ''));
+      if (!text.trim() && !(Array.isArray(item.actions) && item.actions.length > 0)) return null;
+      const turn = {
+        role: item.role,
+        content: text,
+        text,
+      };
+      if (item.engine) turn.engine = String(item.engine);
+      if (item.fallbackNote) turn.fallbackNote = String(item.fallbackNote);
+      if (Array.isArray(item.actions) && item.actions.length > 0) turn.actions = item.actions;
+      if (item.runId) turn.runId = String(item.runId);
+      if (item.at) turn.at = String(item.at);
+      return turn;
+    };
+
+    const readStoredMessages = () => {
+      try {
+        if (!win.localStorage || typeof win.localStorage.getItem !== 'function') return [];
+        const raw = win.localStorage.getItem(MESSAGES_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        const out = [];
+        for (const item of parsed) {
+          const norm = normalizeStoredTurn(item);
+          if (norm) out.push(norm);
+        }
+        return out.slice(-MAX_PERSISTED_TURNS);
+      } catch (_) {
+        return [];
+      }
+    };
+
+    const writeStoredMessages = (turns) => {
+      try {
+        if (!win.localStorage || typeof win.localStorage.setItem !== 'function') return;
+        const capped = (Array.isArray(turns) ? turns : []).slice(-MAX_PERSISTED_TURNS).map(t => ({
+          role: t.role,
+          text: String(t.content !== undefined ? t.content : (t.text || '')),
+          content: String(t.content !== undefined ? t.content : (t.text || '')),
+          engine: t.engine || '',
+          actions: Array.isArray(t.actions) ? t.actions : [],
+          fallbackNote: t.fallbackNote || '',
+          runId: t.runId || '',
+          at: t.at || '',
+        }));
+        win.localStorage.setItem(MESSAGES_STORAGE_KEY, JSON.stringify(capped));
+      } catch (_) {}
+    };
+
+    const clearStoredMessages = () => {
+      try {
+        if (!win.localStorage) return;
+        if (typeof win.localStorage.removeItem === 'function') {
+          win.localStorage.removeItem(MESSAGES_STORAGE_KEY);
+        } else if (typeof win.localStorage.setItem === 'function') {
+          win.localStorage.setItem(MESSAGES_STORAGE_KEY, '[]');
+        }
+      } catch (_) {}
+    };
+
+    const initialTurns = readStoredMessages();
     const state = {
       engine: readStoredEngine(),
       dedicated: false,
@@ -266,13 +333,16 @@
       listening: false,
       error: '',
       healthLoaded: false,
+      historyHydrated: initialTurns.length > 0,
       health: {
         active_episodes: 0,
         paused_schedules: 0,
         stale_allowances: 0,
         open_ui_notes: 0,
       },
-      turns: [],
+      turns: initialTurns,
+      get messages() { return this.turns; },
+      set messages(v) { this.turns = Array.isArray(v) ? v : []; },
       queue: [],
     };
 
@@ -381,10 +451,14 @@
     fullscreenBtn.type = 'button';
     fullscreenBtn.id = 'asw-open-fullscreen';
 
+    const newChatBtn = el('button', 'asw-new-chat-btn', 'New chat');
+    newChatBtn.type = 'button';
+    newChatBtn.id = 'asw-new-chat';
+
     const refreshBtn = el('button', 'asw-refresh-btn', 'Refresh state');
     refreshBtn.type = 'button';
     refreshBtn.id = 'asw-refresh-health';
-    headerActions.append(backAppsBtn, fullscreenBtn, refreshBtn);
+    headerActions.append(backAppsBtn, fullscreenBtn, newChatBtn, refreshBtn);
     header.append(titleWrap, headerActions);
     panel.append(header);
 
@@ -670,13 +744,24 @@
         const errMsg = (data && data.error && data.error.message) || data.reason || ('HTTP ' + res.status);
         statusEl.textContent = errMsg;
         statusEl.className = 'asw-action-status is-err';
+        const isAllowanceErr = res.status === 403
+          || errClass === 'AllowanceRequired'
+          || errClass === 'AllowanceDrift'
+          || errClass === 'AllowanceExhausted'
+          || /\/surface\/repos|standing allowance/i.test(errMsg);
         if (approvalUrl) {
           const approveBtn = el('a', 'asw-passkey-link', 'Approve with Passkey');
           approveBtn.href = approvalUrl;
           extraHost.append(approveBtn);
-        } else if (errClass === 'AllowanceRequired' || errClass === 'AllowanceDrift' || errClass === 'AllowanceExhausted') {
-          const reposBtn = el('a', 'asw-passkey-link', 'Grant / Renew on /surface/repos');
-          reposBtn.href = '/surface/repos';
+        } else if (isAllowanceErr) {
+          const presetName = String((action && action.preset) || '').trim();
+          const label = presetName
+            ? 'Grant "' + presetName + '" allowance on /surface/repos →'
+            : 'Grant allowance on /surface/repos →';
+          const reposBtn = el('a', 'asw-action-link', label);
+          reposBtn.href = presetName
+            ? '/surface/repos?preset=' + encodeURIComponent(presetName)
+            : '/surface/repos';
           extraHost.append(reposBtn);
         }
         cardBtn.disabled = false;
@@ -799,6 +884,66 @@
       }
     };
 
+    const hydrateHistoryFromRuns = async () => {
+      if (state.historyHydrated || state.turns.length > 0) return;
+      state.historyHydrated = true;
+      try {
+        const res = await win.fetch(ASSISTANT_RUNS_URL, { credentials: 'omit', cache: 'no-store' });
+        if (!res || !res.ok) return;
+        const docData = await res.json().catch(() => null);
+        if (state.turns.length > 0) return;
+        const runs = Array.isArray(docData && docData.runs) ? docData.runs.slice(0, 5).reverse() : [];
+        if (runs.length === 0) return;
+        const hydrated = [];
+        for (const run of runs) {
+          if (!run) continue;
+          const promptText = Array.isArray(run.inputs) && run.inputs[0] && run.inputs[0].name
+            ? String(run.inputs[0].name).trim()
+            : '';
+          if (promptText) {
+            hydrated.push({
+              role: 'user',
+              content: promptText,
+              text: promptText,
+              runId: run.id || '',
+              at: run.created_at || '',
+            });
+          }
+          const replyText = String(run.preview_markdown || '').trim();
+          if (replyText) {
+            hydrated.push({
+              role: 'assistant',
+              content: replyText,
+              text: replyText,
+              engine: run.action || 'instant',
+              fallbackNote: '',
+              actions: [],
+              runId: run.id || '',
+              at: run.created_at || '',
+            });
+          }
+        }
+        if (hydrated.length > 0) {
+          state.turns = hydrated.slice(-MAX_PERSISTED_TURNS);
+          writeStoredMessages(state.turns);
+          renderThread();
+        }
+      } catch (_) {
+        // Best-effort hydration; ignore network errors.
+      }
+    };
+
+    const clearChat = () => {
+      state.turns = [];
+      state.queue = [];
+      state.error = '';
+      state.historyHydrated = true;
+      clearStoredMessages();
+      renderError();
+      renderQueue();
+      renderThread();
+    };
+
     const sendPrompt = async (promptText) => {
       const cleanPrompt = String(promptText || '').trim();
       if (!cleanPrompt) {
@@ -832,7 +977,17 @@
       state.running = true;
       syncSendButton();
 
-      state.turns.push({ role: 'user', content: built.payload.prompt });
+      state.turns.push({
+        role: 'user',
+        content: built.payload.prompt,
+        text: built.payload.prompt,
+        at: new Date().toISOString(),
+      });
+      if (state.turns.length > MAX_PERSISTED_TURNS) {
+        state.turns = state.turns.slice(-MAX_PERSISTED_TURNS);
+      }
+      state.historyHydrated = true;
+      writeStoredMessages(state.turns);
       renderThread();
 
       try {
@@ -859,13 +1014,21 @@
           };
           renderHealthStrip();
         }
+        const replyText = String(data.reply_markdown || '');
         state.turns.push({
           role: 'assistant',
-          content: String(data.reply_markdown || ''),
+          content: replyText,
+          text: replyText,
           engine: data.engine_used || 'instant',
           fallbackNote: data.fallback_note || '',
           actions: Array.isArray(data.actions) ? data.actions : [],
+          runId: (data.run && data.run.id) || '',
+          at: (data.run && data.run.created_at) || new Date().toISOString(),
         });
+        if (state.turns.length > MAX_PERSISTED_TURNS) {
+          state.turns = state.turns.slice(-MAX_PERSISTED_TURNS);
+        }
+        writeStoredMessages(state.turns);
         renderThread();
       } catch (err) {
         state.error = 'Assistant request failed: ' + (err && err.message ? err.message : 'network error');
@@ -889,6 +1052,7 @@
     };
 
     sendBtn.addEventListener('click', handleSubmit);
+    newChatBtn.addEventListener('click', clearChat);
     refreshBtn.addEventListener('click', () => loadHealth());
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -952,6 +1116,9 @@
       if (!space.hidden && !state.healthLoaded) {
         loadHealth();
       }
+      if (!space.hidden && !state.historyHydrated && state.turns.length === 0) {
+        hydrateHistoryFromRuns();
+      }
       return true;
     };
 
@@ -997,6 +1164,8 @@
       mountIntoAppsSpace,
       setDedicatedMode,
       loadHealth,
+      hydrateHistoryFromRuns,
+      clearChat,
       sendPrompt,
       renderMarkdownDOM,
     };
