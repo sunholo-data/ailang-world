@@ -1,0 +1,1566 @@
+{
+  "id": "w-agent-episode-review-link",
+  "sprint_id": "w-agent-episode-review-link",
+  "design_doc": "design_docs/planned/w-agent-episode-review-link.md",
+  "design_revision": "r3",
+  "queue_row": 308,
+  "queue_item": "308(d)",
+  "issue": 905,
+  "iteration": 598,
+  "phase": "sprint-plan",
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_plan": "design_docs/planned/w-agent-episode-review-link-sprint-plan.md",
+  "base_commit": "16d44f98db8934897213db42bbfb7b1ec96aaf12",
+  "status": "planned",
+  "design_milestones": {
+    "M1": [
+      "M1"
+    ],
+    "M2": [
+      "M2"
+    ]
+  },
+  "cap_changed_lines_per_milestone": 250,
+  "environment": [
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\"",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" GOPATH=\"$HOME/go\" WORLD_EXEC_NODE=\"$(command -v node)\" PYTHONDONTWRITEBYTECODE=1",
+    "iso=$(mktemp -d \"$TMPDIR/plan598.XXXXXXXX\") || exit 1",
+    "export AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\" HOME=\"$iso\""
+  ],
+  "gates_binding_on_every_milestone": [
+    "Use the environment below in a fresh subshell per leg, zsh or bash. Unset WORLD_UPDATE_VERB_GOLDEN in every fresh shell before starting. Run independent legs side by side, require named PASS with no skips, jq, Node and Python 3.11+. G writes only the golden, run it once in M2 before readers. Never leave WORLD_UPDATE_VERB_GOLDEN set. V covers test compilation. F must be silent. Controller owns full gates (CLAUDE.md:14–20).",
+    "For each row apply only the stated edit, run its kill_test, record that assertion and nonzero exit, reverse only the edit and rerun green. Build errors, wrong failures, skips, timeouts and static counts do not kill mutants. Keep fixtures and tests independent from production strings. Controller handles socket legs and their mutants on a capable runner. Hard limit 250 additions plus deletions including new files, tests, docs and formatting per milestone. No Git writes or attended actions."
+  ],
+  "commands": {
+    "D": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf|TestWhyHandlersReadNoMiddlewareState|TestEpisodeReportRESTRoute|TestSurfaceVerbOutcomes|TestSurfaceVerbIsReadOnly|TestSurfaceVerbRouteRegistered|TestSurfaceVerbBoundsAndErrors)$' ./host/daemon",
+    "C": "go test -count=1 -timeout 60s -v -run '^(TestWhoami|TestWorldContextAndStatusline|TestHostsAwarenessCallsTheInitBinary|TestHostsAwarenessOfflineBoundary|TestHostAwarenessHooks|TestHostsInitWritesEveryFile|TestLaunchSharedVectors|TestLaunchArgvFloorGoldens|TestQuickstartSection19MatchesTheBar|TestQuickstartSection20MatchesTheFinishFlag|TestQuickstartServiceSectionMatchesTheCLIHelp|TestEpisodeReportUsage|TestEpisodeReportTablePrintsEveryClass)$' ./cmd/ailang-worldd",
+    "N": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppVerbs|TestNeedsYouConfirmationEmbeddedNewline|TestNeedsYouConfirmationsNonArray|TestVerbDecidePrefixBoundary)$' ./host/surfacepage",
+    "O": "go test -count=1 -timeout 60s -v -run '^(TestOperatorOtherVerbParity)$' ./host/verbs",
+    "V": "go vet ./...",
+    "P": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_world_context_text_matches_hosts_init scripts.trial.test_trial.Argv.test_world_context_reaches_codex_and_claude scripts.trial.test_trial.Argv.test_floor_argv_is_unchanged",
+    "H": "sh integrations/herdr/ailang-world/test/run.sh",
+    "A": "go test -count=1 -timeout 60s -v -run '^(TestCeremonyOrigin)$' ./host/approval",
+    "B": "go test -count=1 -timeout 60s -v -run '^(TestApprovalGuards|TestApprovalRoutesRefuseForeignHost|TestEpisodeWritesSeeds|TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite|TestOperatorLinksProjection|TestSurfaceVerbWhyIsReadOnly)$' ./host/daemon",
+    "E": "go test -count=1 -timeout 60s -v -run '^(TestWhoamiServiceMessages|TestHostsInitUsesTheInstalledService|TestHostsInitStableAcrossUpgrade|TestFinishMarkdownCLIRefusalsLoopback|TestReportMarkdownAgentModelFallback)$' ./cmd/ailang-worldd",
+    "J": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppPure|TestSurfaceAppReviewPRAndEpisodeFiles|TestSurfaceAppReviewInlinePasskeyButton|TestOperatorOtherVerbParity)$' ./host/surfacepage",
+    "F": "gofmt -l host/daemon/{session_self,session_self_test,surface_approve,episode_report,episode_report_test,surface_verb,surface_verb_test,surface_verb_outcomes_test}.go cmd/ailang-worldd/{whoami,whoami_test,hosts_awareness,hosts_awareness_test,episode_launch_text,episode_launch_text_test,episode_report,episode_report_test,verb_report_e2e_test}.go host/surfacepage/app_test.go",
+    "S": "sh -n integrations/herdr/ailang-world/bin/world-panel && sh -n integrations/herdr/ailang-world/test/run.sh && /bin/bash --version | head -1",
+    "R": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|TestEpisodeReportCostAndRendering|TestEpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+    "Q": "go test -count=1 -timeout 60s -v -run '^(TestQuickstartAttendedStepsBoxMatchesSection9)$' ./cmd/ailang-worldd",
+    "I": "python3 -B -c 'import io,json,sys,unittest.mock as m\nsys.path.insert(0,\"scripts/trial\")\nimport trial\nv=json.load(open(\"scripts/trial/testdata/launch_vectors.json\"))\nfor c in v[\"contexts\"]:\n with m.patch(\"urllib.request.urlopen\",return_value=io.BytesIO(json.dumps(c[\"session_self\"]).encode())):\n  assert trial.world_context(c[\"addr\"],\"a\"*64)==c[\"expected\"],c[\"name\"]\nd=v[\"developer_instructions\"]\nassert d[\"context\"]==v[\"contexts\"][0][\"expected\"] and d[\"value\"]==json.dumps(d[\"context\"],ensure_ascii=True)\nprint(len(v[\"contexts\"]),\"offline contexts + developer OK\")'",
+    "X": "python3 -B - <<'PY'\nimport subprocess,json\nu=\"https://one.ts.net/surface#review/a%20b%2Bc\"\nm=\" (opens on the World machine only; no public --surface-origin is configured)\"\ni=\"When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\"\nfor spec in [{},{\"review\":None},{\"review\":\"\",\"review_local\":True}]+[dict(review=u,**k) for k in [{},{\"review_local\":True},{\"review_local\":False}]]:\n p=subprocess.run([\"/bin/sh\",\"-c\",\"data=$1\\n\"+\"printf '%s' \\\"$data\\\" | jq -r '\\n  (.review // \\\"\\\") as $u |\\n  if $u == \\\"\\\" then \\\"Review: unavailable (this daemon does not supply a review link)\\\"\\n  else (\\\"Review: \\\" + $u + (if .review_local == true then \\\" (opens on the World machine only; no public --surface-origin is configured)\\\" else \\\"\\\" end)),\\n       \\\"When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\\\"\\n  end'\",\"sh\",json.dumps(spec)],capture_output=True,check=True)\n assert not p.stderr and p.stdout.decode()==(\"Review: \"+u+(m if spec.get(\"review_local\") else \"\")+\"\\n\"+i+\"\\n\" if spec.get(\"review\") else \"Review: unavailable (this daemon does not supply a review link)\\n\")\nprint(\"6 context cases OK\")\nPY",
+    "Y": "/bin/sh <<'SH'\nset -eu\nWORLDD=fake_report\nWORLD_ADDR=unused\nfake_report() {\n  case \"$scenario\" in\n    absent) echo '{}' ;;\n    null) echo '{\"review\":null}' ;;\n    empty) echo '{\"review\":\"\",\"review_local\":true}' ;;\n    public) echo warning >&2; echo '{\"review\":\"https://one.ts.net/surface#review/ep20\"}' ;;\n    local) echo '{\"review\":\"http://localhost:7123/surface#review/ep21\",\"review_local\":true}' ;;\n    *) echo '{\"review\":\"bad\"}'; printf 'ailang-worldd episode report: episode %s has no committed calls\\n' \"$scenario\" >&2; return 1 ;;\n  esac\n}\nreport() {\n  REVIEW= LOCAL_MARK= REASON='review link unavailable: report failed'\n  _err=$(mktemp \"${TMPDIR:-/tmp}/world-report.XXXXXX\") || _err=/dev/null\n  if _rep=$(\"$WORLDD\" --addr \"$WORLD_ADDR\" episode report \"$1\" --json </dev/null 2>\"$_err\"); then\n    REVIEW=$(printf '%s' \"$_rep\" | jq -r '.review // \"\"' 2>/dev/null)\n    if [ -n \"$REVIEW\" ]; then\n      REASON=\n      if printf '%s' \"$_rep\" | jq -e '.review_local == true' >/dev/null 2>&1; then\n        LOCAL_MARK=' (opens on the World machine only; no public --surface-origin is configured)'\n      fi\n    else\n      REASON='review link unavailable: daemon supplied no link (it may be too old)'\n    fi\n  else\n    if printf 'ailang-worldd episode report: episode %s has no committed calls\\n' \"$1\" | cmp -s - \"$_err\"; then\n      REASON='review link unavailable: no recorded calls yet'\n    fi\n    _rep=\n  fi\n  [ \"$_err\" = /dev/null ] || rm -f \"$_err\"\n  [ -n \"$_rep\" ] || return 0\n}\nfor scenario in local public null absent empty ep20 other; do\n report ep20\n case $scenario in\n   public) test \"$REVIEW$LOCAL_MARK$REASON\" = 'https://one.ts.net/surface#review/ep20' ;;\n   local) test \"$REVIEW$LOCAL_MARK$REASON\" = 'http://localhost:7123/surface#review/ep21 (opens on the World machine only; no public --surface-origin is configured)' ;;\n   ep20) test \"$REVIEW$LOCAL_MARK$REASON\" = 'review link unavailable: no recorded calls yet' ;;\n   other) test \"$REVIEW$LOCAL_MARK$REASON\" = 'review link unavailable: report failed' ;;\n   *) test \"$REVIEW$LOCAL_MARK$REASON\" = 'review link unavailable: daemon supplied no link (it may be too old)' ;;\n esac\ndone\necho '7 panel cases OK'\nSH",
+    "K": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceIndexFetchReports)$' ./cmd/ailang-worldd",
+    "L": "go test -count=1 -timeout 60s -v -run '^(TestDaemonCredentialWriterSites|TestApprovePOSTNoSessionNoCookie)$' ./host/daemon",
+    "U": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL|TestEpisodeReviewURLMatchesApprovalLocalPort)$' ./host/daemon",
+    "M": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportPanelDiagnostic)$' ./cmd/ailang-worldd",
+    "W": "go test -count=1 -timeout 60s -v -run '^(TestVerbRouteReportIsTheCLIs|TestEpisodeReportJSONAndTableLoopback|TestEpisodeReportFollowReprintsOnChangeLoopback)$' ./cmd/ailang-worldd",
+    "Z": "go test -count=1 -timeout 60s -v -run '^(TestOperatorAdmissionHTTP|TestOperatorConfirmProjection)$' ./host/daemon",
+    "T": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors scripts.trial.test_trial.Argv.test_world_context_from_session_self_and_without_it",
+    "G": "WORLD_UPDATE_VERB_GOLDEN=1 go test -count=1 -timeout 60s -v -run '^TestSurfaceVerbOutcomes$' ./host/daemon"
+  },
+  "file_key": {
+    "d": "host/daemon/session_self.go",
+    "p": "host/daemon/surface_approve.go",
+    "t": "host/daemon/session_self_test.go",
+    "w": "cmd/ailang-worldd/whoami.go",
+    "u": "cmd/ailang-worldd/whoami_test.go",
+    "a": "cmd/ailang-worldd/hosts_awareness.go",
+    "b": "cmd/ailang-worldd/hosts_awareness_test.go",
+    "g": "cmd/ailang-worldd/episode_launch_text.go",
+    "l": "cmd/ailang-worldd/episode_launch_text_test.go",
+    "y": "scripts/trial/trial.py",
+    "z": "scripts/trial/test_trial.py",
+    "v": "scripts/trial/testdata/launch_vectors.json",
+    "h": "host/surfacepage/testdata/review-hash-vectors.json",
+    "n": "host/surfacepage/app_test.go",
+    "q": "docs/QUICKSTART.md",
+    "c": "website/docs/reference/cli.md",
+    "r": "website/docs/reference/http-api.md",
+    "i": "website/docs/guides/agents-through-world.md",
+    "e": "host/daemon/episode_report.go",
+    "f": "host/daemon/episode_report_test.go",
+    "s": "host/daemon/surface_verb.go",
+    "j": "host/daemon/surface_verb_test.go",
+    "o": "host/daemon/surface_verb_outcomes_test.go",
+    "k": "host/surfacepage/testdata/verb-route.golden.json",
+    "x": "cmd/ailang-worldd/verb_report_e2e_test.go",
+    "m": "cmd/ailang-worldd/episode_report.go",
+    "l2": "cmd/ailang-worldd/episode_report_test.go",
+    "d2": "cmd/ailang-worldd/testdata/episode-report-no-calls.txt",
+    "P": "integrations/herdr/ailang-world/bin/world-panel",
+    "T": "integrations/herdr/ailang-world/test/run.sh",
+    "R": "integrations/herdr/ailang-world/README.md",
+    "H": "cmd/ailang-worldd/hosts_hooks_test.go"
+  },
+  "planner_corrections": [
+    "Implement `design_docs/planned/w-agent-episode-review-link.md` r3 (quorum lines 134–137), M1 then M2. Base `16d44f98db8934897213db42bbfb7b1ec96aaf12`. Use the paired `sprint_w-agent-episode-review-link.json` for literal commands by ID, full launch strings and file budgets. Paths below use D = `host/daemon`, C = `cmd/ailang-worldd`, N = `host/surfacepage`, H = `integrations/herdr/ailang-world`, W = `website/docs`, Y = `scripts/trial`. References use base lines.",
+    "Keep formatting at the transport boundary (coding-standards.md:21–46, design:77–85). No authority, new configuration, endpoint, journal change, kernel or package work. Do not edit app.js, daemon.go, either app.go, PR overlap files or live state. Navigation may show “Episode not found” with report/return actions (N/app/app.js:2894–2906). Leave Finish and passkeys attended.",
+    "- A second production Value read in a free function leaves `TestWhyHandlersReadNoMiddlewareState` green. It scans receiver bodies for Value/activityRequestKey, requires a direct hit in approvalOrigins and forbids hits only in the seven why methods (D/surface_verb_why_test.go:118–160, D/surface_verb_why.go:35–45). Moving the entire read breaks its control. Share the address extraction below and leave the instrument intact. The separate `TestSurfaceVerbIsReadOnly` counts even field selectors on d. Add exactly cfg in M2 (D/surface_verb_test.go:163–180).",
+    "- A recorder supplies no connection. Path-only NewRequest uses example.com without port, absolute targets set Host (D/handlers_test.go:35–40, D/session_self_test.go:46–49, Go 1.26.6 src/net/http/httptest/{recorder.go:50–57,httptest.go:18–28,54,88}). NewServer binds ephemeral loopback TCP and Serve sets LocalAddrContextKey to the accepted connection's LocalAddr (*net.TCPAddr), as on World, including bind port 0 (httptest/server.go:69–71,106–110,341, net/http/server.go:1891, D/daemon.go:809–815,1094,1443–1473). No second HTTP or Unix listener (`rg 'net.Listen\\(|\\.Serve\\(' host/daemon cmd/ailang-worldd -g '!*test.go'` → D/daemon.go:1447,1473,1644 and C/service.go:764, a probe closed at :768). Unix taskbridge is a client (D/daemon.go:316–323,856–865). Approval rig explicitly sets 7644 (D/surface_approve_rig_test.go:111–119).",
+    "- Literal census, 23 hits, all keyed or empty (`rg -n '(SessionSelf|EpisodeReport)\\{' -g '*.go'`). Self at D/session_self.go:70, C/{episode_launch_interactive_r2_test.go:153,episode_finish_test.go:160,episode_launch_start_test.go:63,episode_launch_test.go:137,operator_launch_test.go:102}. Report at D/{episode_report.go:261,285,290,302,307,surface_schedules_test.go:533}, C/{episode_launch_start_test.go:61,episode_launch_test.go:116,episode_present_test.go:42,143,202,301,episode_report_test.go:87,operator_finish_card_test.go:55,operator_finish_route_test.go:53,operator_runner_process_test.go:140,policylaw_drift_test.go:96}. No positional edits.",
+    "- No closed top-level key decoder found. Self uses typed decode, maps or field selection (C/{whoami.go:81–86,episode_finish.go:251–253,episode_launch.go:407–420,operator_launch.go:123–134,episode_launch_text.go:39–51,hosts_awareness.go:102–108,265–276}, Y/trial.py:203–211). Reports use Unmarshal including the surface subset (C/{episode_report.go:102–121,surface_index.go:395–414}, host/surface/episodes.go:251–285). Finish's strict decoder guards a different POST (D/episode_finish.go:142–165). Operator finish discards raw bytes (C/operator_finish_runner.go:59, operator_finish_card.go:165). Connector returns text and trial records the file hash (host/connector/world_inspect.go:118–127,148–158, Y/trial.py:526–546).",
+    "- Self assertions select fields (D/{session_self_test.go:53–89,session_git_test.go:59–78,session_narrow_test.go:103–116,episode_start_test.go:54–95}, C/whoami_test.go:31–69). Report REST compares the entire decoded builder then a required subset (D/episode_report_test.go:308–325). Keep this exact no-port control. App, output, cost and writes assertions are selective (D/episode_report_outputs_test.go:22–41,174–192,292–316, episode_writes_test.go:41–45). Keep the separate hosts settings/TOML/MCP byte checks (C/hosts_test.go:41–65). Keep rig reports, model/index and empty-context argv fixtures (C/surface_index_test.go:167–198, N/app_test.go:141–147, C/episode_launch_text_test.go:65–80). Change only the two existing data files specified below.",
+    "- CLI trims then restores LF (C/episode_report.go:111–115,146–149). CLI/bar bytes are compared in C/verb_report_e2e_test.go:105–125, browser text in C/verb_bar_chrome_test.go:31–64. N/app/app.js:3497–3518 treats nested json as text. Both `TestOperatorOtherVerbParity` tests matter, host/verbs/operator_policy_test.go:165–203 checks grammar over golden keys and N/app_operator_test.go:49–62 checks synthetic actions. Neither compares report bytes. Operator routes check outcome or reportHref, never add fields there (D/surface_operator_test.go:353–367,480–498, surface_operator_confirm_test.go:635–643, N/operator/card.js:11–20).",
+    "- Zero calls can still give HTTP 200 via start, finish, cost or cache (D/episode_report.go:314–315,905–924, episode_start_test.go:22–65). Only classified NotFound produces the CLI diagnostic (C/episode_report.go:115–132). No-session launch text has no explanation (C/episode_launch_text.go:62–92, Y/testdata/launch_vectors.json:85–88). Direct and operator launch validate first (C/episode_launch.go:392–420, operator_launch.go:113–139). Keep those paths and existing no-session bytes. ACP passes prompt without contextText and skips staged agy rules (C/episode_launch.go:472–479,563–565,590–600). Do not alter ACP or claim it receives this block.",
+    "- CI runs trial discovery in go-verify (.github/workflows/ci.yml:117,460–462). No CI job runs H/test/run.sh (`rg 'herdr|test/run.sh' .github/workflows scripts/verify_go.sh` → no hits, `rg 'integrations/herdr|test/run.sh' scripts host cmd` → no runner). Run it explicitly."
+  ],
+  "shared_testdata": {
+    "host/surfacepage/testdata/review-hash-vectors.json": "[{\"episode\":\"ep-1\",\"fragment\":\"#review/ep-1\"},{\"episode\":\"a:b c+d/e%f!(g)*'\",\"fragment\":\"#review/a%3Ab%20c%2Bd%2Fe%25f%21%28g%29%2A%27\"}]\n",
+    "cmd/ailang-worldd/testdata/episode-report-no-calls.txt": "ailang-worldd episode report: episode ep20 has no committed calls\n"
+  },
+  "world_context_bytes": {
+    "prefix": "You are working inside AILANG World (confined).\nEpisode w223d · worktree /work/w223d · session 1h1m left · daemon http://127.0.0.1:47330\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nGrants left: \nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\n",
+    "suffix": "Offline boundary: confined episodes are offline and hold no GitHub or external API credentials (`gh`, `git push`, `curl`, and external APIs are unavailable by design). Do not invoke `gh` or network commands; if you need GitHub issue/PR context, ask the operator to provide it. Leave your changes in the worktree — the operator finishes the episode on the host (`episode finish`) to push the branch and open the PR.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.\n",
+    "public_insert": "Review: https://one.ts.net/surface#review/a%20b%2Bc\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\n",
+    "local_insert": "Review: http://localhost:7123/surface#review/w223d (opens on the World machine only; no public --surface-origin is configured)\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\n",
+    "unavailable_insert": "Review: unavailable (this daemon does not supply a review link)\n",
+    "status": "World · w223d · 1h1m · ok │ quota-input\n"
+  },
+  "world_context_shell": "printf '%s' \"$data\" | jq -r '\n  (.review // \"\") as $u |\n  if $u == \"\" then \"Review: unavailable (this daemon does not supply a review link)\"\n  else (\"Review: \" + $u + (if .review_local == true then \" (opens on the World machine only; no public --surface-origin is configured)\" else \"\" end)),\n       \"When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\"\n  end'",
+  "panel_report_shell": "  REVIEW= LOCAL_MARK= REASON='review link unavailable: report failed'\n  _err=$(mktemp \"${TMPDIR:-/tmp}/world-report.XXXXXX\") || _err=/dev/null\n  if _rep=$(\"$WORLDD\" --addr \"$WORLD_ADDR\" episode report \"$1\" --json </dev/null 2>\"$_err\"); then\n    REVIEW=$(printf '%s' \"$_rep\" | jq -r '.review // \"\"' 2>/dev/null)\n    if [ -n \"$REVIEW\" ]; then\n      REASON=\n      if printf '%s' \"$_rep\" | jq -e '.review_local == true' >/dev/null 2>&1; then\n        LOCAL_MARK=' (opens on the World machine only; no public --surface-origin is configured)'\n      fi\n    else\n      REASON='review link unavailable: daemon supplied no link (it may be too old)'\n    fi\n  else\n    if printf 'ailang-worldd episode report: episode %s has no committed calls\\n' \"$1\" | cmp -s - \"$_err\"; then\n      REASON='review link unavailable: no recorded calls yet'\n    fi\n    _rep=\n  fi\n  [ \"$_err\" = /dev/null ] || rm -f \"$_err\"\n  [ -n \"$_rep\" ] || return 0",
+  "context_failures": {
+    "11": "World context unavailable: session invalid or expired; ask the operator to mint a new session.\n",
+    "126|127": "World context unavailable: no ailang-worldd at %s; run hosts init --replace with the ailang-worldd you use.\n",
+    "other": "World context unavailable: daemon down; run ailang-worldd doctor and start World.\n",
+    "invalid": "World context unavailable: invalid response; run ailang-worldd doctor.\n"
+  },
+  "launch_vectors": {
+    "contexts": [
+      {
+        "name": "base-and-grants",
+        "session_self": {
+          "episode": "ep9",
+          "worktree": "/absolute/path/ws/ep9",
+          "secondsLeft": 3661,
+          "addr": "http://fixture",
+          "git": {
+            "base": "abcdef0123",
+            "base_date": "2026-10-28T09:00:00Z",
+            "base_subject": "base <&> 🚀",
+            "behind": 3,
+            "dirty": false
+          },
+          "grants": [
+            {
+              "effect": "Workspace.Write",
+              "left": 9,
+              "budget": 10
+            },
+            {
+              "effect": "Workspace.Read",
+              "left": 0,
+              "budget": 1000000
+            }
+          ],
+          "review": "https://one.ts.net:8453/surface#review/ep9"
+        },
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nEpisode ep9 · worktree /absolute/path/ws/ep9 · session 1h1m left · daemon http://fixture\nBase abcdef0 (2026-10-28T09:00:00Z, \"base <&> 🚀\") · dev is 3 commits ahead of it\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nGrants left: Workspace.Write 9/10, Workspace.Read 0/1000000\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: https://one.ts.net:8453/surface#review/ep9\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      },
+      {
+        "name": "dirty",
+        "session_self": {
+          "episode": "ep9",
+          "worktree": "/absolute/path/ws/ep9",
+          "secondsLeft": 3661,
+          "addr": "http://fixture",
+          "git": {
+            "base": "abcdef0123",
+            "base_date": "2026-10-28T09:00:00Z",
+            "base_subject": "base <&> 🚀",
+            "behind": 3,
+            "dirty": true
+          },
+          "grants": [
+            {
+              "effect": "Workspace.Write",
+              "left": 9,
+              "budget": 10
+            },
+            {
+              "effect": "Workspace.Read",
+              "left": 0,
+              "budget": 1000000
+            }
+          ],
+          "review": "http://localhost:7123/surface#review/ep9",
+          "review_local": true
+        },
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nEpisode ep9 · worktree /absolute/path/ws/ep9 · session 1h1m left · daemon http://fixture\nBase abcdef0 (2026-10-28T09:00:00Z, \"base <&> 🚀\") · dev is 3 commits ahead of it · worktree has uncommitted changes\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nGrants left: Workspace.Write 9/10, Workspace.Read 0/1000000\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: http://localhost:7123/surface#review/ep9 (opens on the World machine only; no public --surface-origin is configured)\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      },
+      {
+        "name": "git-error",
+        "session_self": {
+          "episode": "ep9",
+          "secondsLeft": 7200,
+          "git": {
+            "error": "local git metadata timed out (2s budget)"
+          }
+        },
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nEpisode ep9 · worktree ? · session 2h0m left · daemon http://127.0.0.1:7644\nBase unknown: local git metadata timed out (2s budget)\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: unavailable (this daemon does not supply a review link)\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      },
+      {
+        "name": "minimal-episode",
+        "session_self": {
+          "episode": "ep1",
+          "secondsLeft": 59,
+          "review": null
+        },
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nEpisode ep1 · worktree ? · session 0h0m left · daemon http://127.0.0.1:7644\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: unavailable (this daemon does not supply a review link)\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      },
+      {
+        "name": "empty-review",
+        "session_self": {
+          "episode": "ep1",
+          "secondsLeft": 59,
+          "review": "",
+          "review_local": true
+        },
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nEpisode ep1 · worktree ? · session 0h0m left · daemon http://127.0.0.1:7644\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: unavailable (this daemon does not supply a review link)\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      },
+      {
+        "name": "unauthorized",
+        "session_self": null,
+        "addr": "127.0.0.1:7644",
+        "expected": "You are working inside AILANG World (confined).\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World."
+      }
+    ],
+    "developer_instructions": {
+      "context": "You are working inside AILANG World (confined).\nEpisode ep9 · worktree /absolute/path/ws/ep9 · session 1h1m left · daemon http://fixture\nBase abcdef0 (2026-10-28T09:00:00Z, \"base <&> 🚀\") · dev is 3 commits ahead of it\nYour only file and shell access is World's MCP tools:\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\n  Merged history       -> world-history (requires Workspace.Read in scope history)\nGrants left: Workspace.Write 9/10, Workspace.Read 0/1000000\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  ·  explain an entry: ailang-worldd why <entry>\nReview: https://one.ts.net:8453/surface#review/ep9\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.",
+      "value": "\"You are working inside AILANG World (confined).\\nEpisode ep9 \\u00b7 worktree /absolute/path/ws/ep9 \\u00b7 session 1h1m left \\u00b7 daemon http://fixture\\nBase abcdef0 (2026-10-28T09:00:00Z, \\\"base <&> \\ud83d\\ude80\\\") \\u00b7 dev is 3 commits ahead of it\\nYour only file and shell access is World's MCP tools:\\n  read/edit/write files -> ailang-read / ailang-edit / ailang-write / ailang-delete (paths relative to the worktree)\\n  run commands         -> workspace-exec, the exec profile's commands only (list them with the tool)\\n  AILANG               -> ailang-check / ailang-verify / ailang-run / ailang-cli; docs -> builtins-search / examples-search\\n  World skills         -> skill-list / skill-read (requires Ailang.Discover in scope skills)\\n  Episode context      -> episode-status / workspace-diff / world-status (requires Workspace.Read in scope episode)\\n  Long runs            -> workspace-exec-start / workspace-exec-collect (requires Workspace.ExecLong)\\n  Merged history       -> world-history (requires Workspace.Read in scope history)\\nGrants left: Workspace.Write 9/10, Workspace.Read 0/1000000\\nEvery call is recorded. See it: http://127.0.0.1:7644/surface  \\u00b7  explain an entry: ailang-worldd why <entry>\\nReview: https://one.ts.net:8453/surface#review/ep9\\nWhen your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\\nYour host's own file and shell tools are switched off or read-only on purpose; World's tools above are how you read, write and run checks, and they are not governed by that sandbox.\\nOut of budget or need a new grant? Say so; the operator mints it. Don't try to work around World.\""
+    }
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Publish the session link and deliver agent context",
+      "status": "planned",
+      "design_milestone": "M1",
+      "files": 18,
+      "added": 225,
+      "deleted": 15,
+      "increment": 240,
+      "changed_lines_cumulative": 240,
+      "changed_files": [
+        "host/daemon/session_self.go",
+        "host/daemon/surface_approve.go",
+        "host/daemon/session_self_test.go",
+        "cmd/ailang-worldd/whoami.go",
+        "cmd/ailang-worldd/whoami_test.go",
+        "cmd/ailang-worldd/hosts_awareness.go",
+        "cmd/ailang-worldd/hosts_awareness_test.go",
+        "cmd/ailang-worldd/episode_launch_text.go",
+        "cmd/ailang-worldd/episode_launch_text_test.go",
+        "scripts/trial/trial.py",
+        "scripts/trial/test_trial.py",
+        "scripts/trial/testdata/launch_vectors.json",
+        "host/surfacepage/testdata/review-hash-vectors.json",
+        "host/surfacepage/app_test.go",
+        "docs/QUICKSTART.md",
+        "website/docs/reference/cli.md",
+        "website/docs/reference/http-api.md",
+        "website/docs/guides/agents-through-world.md"
+      ],
+      "file_budgets": {
+        "host/daemon/session_self.go": {
+          "added": 23,
+          "deleted": 0,
+          "increment": 23
+        },
+        "host/daemon/surface_approve.go": {
+          "added": 9,
+          "deleted": 4,
+          "increment": 13
+        },
+        "host/daemon/session_self_test.go": {
+          "added": 61,
+          "deleted": 0,
+          "increment": 61
+        },
+        "cmd/ailang-worldd/whoami.go": {
+          "added": 11,
+          "deleted": 1,
+          "increment": 12
+        },
+        "cmd/ailang-worldd/whoami_test.go": {
+          "added": 30,
+          "deleted": 0,
+          "increment": 30
+        },
+        "cmd/ailang-worldd/hosts_awareness.go": {
+          "added": 6,
+          "deleted": 0,
+          "increment": 6
+        },
+        "cmd/ailang-worldd/hosts_awareness_test.go": {
+          "added": 30,
+          "deleted": 2,
+          "increment": 32
+        },
+        "cmd/ailang-worldd/episode_launch_text.go": {
+          "added": 8,
+          "deleted": 0,
+          "increment": 8
+        },
+        "cmd/ailang-worldd/episode_launch_text_test.go": {
+          "added": 2,
+          "deleted": 1,
+          "increment": 3
+        },
+        "scripts/trial/trial.py": {
+          "added": 7,
+          "deleted": 0,
+          "increment": 7
+        },
+        "scripts/trial/test_trial.py": {
+          "added": 2,
+          "deleted": 0,
+          "increment": 2
+        },
+        "scripts/trial/testdata/launch_vectors.json": {
+          "added": 14,
+          "deleted": 6,
+          "increment": 20
+        },
+        "host/surfacepage/testdata/review-hash-vectors.json": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "host/surfacepage/app_test.go": {
+          "added": 6,
+          "deleted": 0,
+          "increment": 6
+        },
+        "docs/QUICKSTART.md": {
+          "added": 5,
+          "deleted": 0,
+          "increment": 5
+        },
+        "website/docs/reference/cli.md": {
+          "added": 3,
+          "deleted": 0,
+          "increment": 3
+        },
+        "website/docs/reference/http-api.md": {
+          "added": 3,
+          "deleted": 1,
+          "increment": 4
+        },
+        "website/docs/guides/agents-through-world.md": {
+          "added": 4,
+          "deleted": 0,
+          "increment": 4
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestEpisodeReviewURL",
+            "TestSurfaceAppPure",
+            "TestEpisodeReviewURLMatchesApprovalLocalPort",
+            "TestWhyHandlersReadNoMiddlewareState",
+            "TestCeremonyOrigin",
+            "TestApprovalRoutesRefuseForeignHost",
+            "TestApprovalGuards"
+          ],
+          "assertions": [
+            "AC1. In D/surface_approve.go:58–62 extract `func localPort(value any) string` taking the result of `r.Context().Value(http.LocalAddrContextKey)` at both sites. Return \"\" unless net.Addr, then return port from net.SplitHostPort(addr.String()) ignoring error as today. Keep approval's configured/enrolled handling, never read Host there. In D/session_self.go add `func episodeReviewURL(origins []string, r *http.Request, episode string) (string, bool)`. Compute `suffix := \"/surface#review/\" + strings.ReplaceAll(url.QueryEscape(episode), \"+\", \"%20\")`. In order use `host, err := approval.ParseCeremonyOrigin(origin)`, immediately return `origin + suffix, false` for nil error and host != \"localhost\" (D/daemon.go:804–807, host/approval/origin.go:23–44). Ignore enrolled and forwarded origins. Then try localPort, then net.SplitHostPort(r.Host) port only. For each accept `n, err := strconv.ParseUint(port, 10, 16)` with nil error and n > 0, return `\"http://localhost:\" + strconv.FormatUint(n, 10) + suffix, true`. Else return `\"\", false`. Preserve the configured spelling. No IP-origin fixture except the existing refusal (host/approval/webauthn_parts_test.go:173–191).\nNew D/session_self_test.go `TestEpisodeReviewURL(t *testing.T)` compares literal URL and flag for ep-1 (suffix `/surface#review/ep-1`) with [https://localhost:9000, https://one.ts.net:8453, https://two.ts.net], public alone without port on request, localhost only and nil config. Inject TCP 7644 vs Host bad.example:9999 plus Forwarded and X-Forwarded-Host, expect http://localhost:7644 locally and https://one.ts.net:8453 publicly, each with suffix. Cover Host alone [::1]:7123, invalid local 0 then Host, no port, nonnumeric, negative, zero and 65536 (empty/false), boundaries 1 and 65535. New `TestEpisodeReviewURLMatchesApprovalLocalPort(t *testing.T)` uses newApprovalRig and one injected request as above, require first a.d.approvalOrigins(t.Context(), r) member http://localhost:7644 and exact matching link/true. Also check no listener yields no approval loopback with Host alone.\nCreate `host/surfacepage/testdata/review-hash-vectors.json` as one line plus LF. In TestEpisodeReviewURL read ../surfacepage/testdata/review-hash-vectors.json and unmarshal []struct{ Episode, Fragment string }, require two rows and compare each public result to literal origin + \"/surface\" + Fragment and false. Add file to N/app_test.go:142–147 as review.json. In `TestSurfaceAppPure` at :1250 require two rows, parseReviewHash(fragment) and parseReviewHash(reviewHashURL(episode).slice(8)) both equal episode. Compare decoded identity because encodeURIComponent leaves punctuation bare (N/app/app.js:2774–2788).\n```json\n[{\"episode\":\"ep-1\",\"fragment\":\"#review/ep-1\"},{\"episode\":\"a:b c+d/e%f!(g)*'\",\"fragment\":\"#review/a%3Ab%20c%2Bd%2Fe%25f%21%28g%29%2A%27\"}]\n```"
+          ]
+        },
+        {
+          "id": "AC2",
+          "tests": [
+            "TestSessionSelf",
+            "TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite"
+          ],
+          "assertions": [
+            "AC2. Append `Review string` tagged `json:\"review,omitempty\"` and `ReviewLocal bool` tagged `json:\"review_local,omitempty\"` after Surface (D/session_self.go:28–39). After resolution and denial checks, report, spend, start and git reads, before :97 assign `body.Review, body.ReviewLocal = episodeReviewURL(d.cfg.SurfaceOrigins, r, b.EpisodeID)` outside known. In D/session_self_test.go `TestSessionSelf` keep :46–89 and assert raw addr http://127.0.0.1:47330 and surface with /surface, review http://localhost:47330/surface#review/mine and true. Repeat with same credential bound to fresh episode zero and public config, expect exact https://one.ts.net:8453/surface#review/zero, absent review_local and entries. Repeat with no config and portless Host, both keys absent by map membership. Require 200 and no credential or credential id throughout, no review on all four 401s. Never dump a credential on failure."
+          ]
+        },
+        {
+          "id": "AC3",
+          "tests": [
+            "TestWhoami",
+            "TestQuickstartServiceSectionMatchesTheCLIHelp",
+            "TestQuickstartSection19MatchesTheBar",
+            "TestQuickstartSection20MatchesTheFinishFlag",
+            "TestQuickstartAttendedStepsBoxMatchesSection9"
+          ],
+          "assertions": [
+            "AC3. C/whoami.go:18 append `Review links open the episode. JSON adds review and review_local when available.\\n`. Keep :42–86 typed JSON (omit empty review and false review_local), print one review line via fmt.Fprintln after :88 before Git. Use `const reviewMarker` for the leading-space parenthesis below and `const reviewUnavailable` for the full unavailable line, shared with launch. Empty wins, otherwise print `Review: ` + URL and append marker only on true. No instruction in whoami.\nC/whoami_test.go `TestWhoami` retain :16–72. Add table using selfTransport with episode mine, grants [], other old fields zero. Compare exact old encoded prefix through `\"addr\":\"\",\"surface\":\"\"` plus optional tail and `}\\n`, also full `World · mine\\nworktree: \\nsession: 0h0m left\\ndaemon: \\nsurface: \\n` then review line + LF. Cases public https://one.ts.net/surface#review/mine with flag missing and false (only review emitted), local http://localhost:7123/surface#review/mine with true (both emitted), missing/null/\"\" (neither emitted). Require code 0, empty stderr, no secret. Assert --help line and run Quickstart below.\nAC3 docs. In docs/QUICKSTART.md after :177 point to the §9 ep1 mint (:925–926) and server, then show `export WORLD_SESSION=$(cat /tmp/se-session)` as at :1026. With that session add fenced `ailang-worldd --addr http://127.0.0.1:7644 whoami`. In TestWhoami extract this unique line, require exact spelling and execute strings.Fields(line)[1:] via run against selfTransport with synthetic session and local response, verify Review bytes. Keep service section and §§0/9,19,20 intact (C/{quickstart_service_test.go:15–44,quickstart_attended_test.go:30–61,quickstart_verbs_test.go:15–55,quickstart_finish_surface_test.go:17–50}). Sync W/reference/cli.md:653–669 help and output, W/reference/http-api.md:238–250 both fields and omission, W/guides/agents-through-world.md:152–164,185–196 context and whoami. Use http://localhost:47330/surface#review/ep1 with marker, instruction only in context. Explain first public origin, local scope, unavailable, refresh, final message and missing evidence."
+          ]
+        },
+        {
+          "id": "AC4",
+          "tests": [
+            "TestWorldContextAndStatusline",
+            "TestHostsAwarenessCallsTheInitBinary"
+          ],
+          "assertions": [
+            "AC4. Insert literally after C/hosts_awareness.go:112 inside the raw sh string. Keep URL in jq as data. Each output line has one LF. Keep :92–105 early exits and :113 boundaries.\n```sh\nprintf '%s' \"$data\" | jq -r '\n  (.review // \"\") as $u |\n  if $u == \"\" then \"Review: unavailable (this daemon does not supply a review link)\"\n  else (\"Review: \" + $u + (if .review_local == true then \" (opens on the World machine only; no public --surface-origin is configured)\" else \"\" end)),\n       \"When your work is ready for review, end your final message with this link, including the marker if present, so the operator can finish it there.\"\n  end'\n```\nC/hosts_awareness_test.go `TestWorldContextAndStatusline` before :84 reuse :74–79 fake generation with w223d, grants [], git null. Compare whole block (JSON world_context_bytes prefix + insert + suffix) from C/hosts_awareness.go:106–113 with literal episode line as :61 ending ` left · daemon http://127.0.0.1:47330`, `Grants left: ` then LF, call line using init addr http://127.0.0.1:7644 (C/hosts_test.go:19–23,73), exact insert above then offline and budget lines. Cover URL https://one.ts.net/surface#review/a%20b%2Bc with false and missing flag, local http://localhost:7123/surface#review/w223d true, old CLI missing review, null and empty even with true. No invented link or instruction. Restore :35 fake with local URL/true before status checks. For exit 10/11/126/127 use the FAKE_CODE fake, use stdout {} with exit 0 for invalid response. Pin exact exit-11 output `World context unavailable: session invalid or expired; ask the operator to mint a new session.\\n`. Also assert the other failure lines verbatim (C/hosts_awareness.go:96–104, JSON context_failures). Check status `World · w223d · 1h1m · ok │ quota-input\\n`, cached on failure, one 0600 file, only episode,secondsLeft,cachedAt,health and no link or credential (C/hosts_awareness.go:116–151, test:91–109)."
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "TestHostsAwarenessOfflineBoundary",
+            "TestHostAwarenessHooks",
+            "TestHostsInitWritesEveryFile",
+            "TestHostsInitUsesTheInstalledService",
+            "TestHostsInitStableAcrossUpgrade"
+          ],
+          "assertions": [
+            "AC5. A regenerated script calling an older successful whoami sees missing fields, so show the unavailable line. Previously generated scripts need refresh (C/hosts_awareness.go:26–37,92–113, service_upgrade.go:60–85,338). Keep static rules and host wiring (C/hosts_awareness.go:68–73,159–170,201–206,230). `TestHostsAwarenessOfflineBoundary` requires world-context path on all four generated recipients, `TestHostAwarenessHooks` exact Claude command (C/hosts_awareness_test.go:160–210, hosts_hooks_test.go:45–49). `TestHostsAwarenessCallsTheInitBinary` pins missing CLI, `TestHostsInitWritesEveryFile` checks generated count, modes and digests (C/hosts_awareness_test.go:129–157, hosts_test.go:73–90). Regenerate only in scratch via hosts init (C/hosts.go:122–128)."
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "TestLaunchSharedVectors",
+            "Argv.test_launch_shared_vectors",
+            "TestLaunchArgvFloorGoldens",
+            "Argv.test_world_context_text_matches_hosts_init",
+            "Argv.test_world_context_reaches_codex_and_claude",
+            "Argv.test_world_context_from_session_self_and_without_it"
+          ],
+          "assertions": [
+            "AC6. After C/episode_launch_text.go:87 and Y/trial.py:222 before sandbox, only inside the same nonempty episode condition as the header, append the same insert (including LF). Go recheck `if ep, _ := me[\"episode\"].(string); ep != \"\"`, use `u, _ := me[\"review\"].(string)` and `me[\"review_local\"] == true`, never str on null. Python recheck `if isinstance(me, dict) and me.get(\"episode\"):` then use `u = me.get(\"review\") or \"\"` and `me.get(\"review_local\") is True`. Keep token check last, no trailing LF on budget line. Leave argv, staged agy rules and SHA computation unchanged (C/episode_launch.go:479,489,564, mcp_stdio.go:460–468, operator_launch.go:134–146, Y/trial.py:290–292).\nIn Y/testdata/launch_vectors.json insert immediately after `why <entry>\\n`. At :31 base-and-grants add session_self.review `https://one.ts.net:8453/surface#review/ep9` and Review line plus instruction. At :61 dirty add `http://localhost:7123/surface#review/ep9` and review_local true with marked line plus instruction. At :73 git-error leave missing, :82 minimal-episode add review null, clone minimal before unauthorized as empty-review with review \"\" and review_local true. All three get unavailable + LF only. Leave :88 unauthorized and :91–110 prompts byte-identical. Set :112 context to first expected and :113 value to `json.dumps(context, ensure_ascii=True)`. Copy exact values from JSON launch_vectors, preserving unrelated formatting. In C/episode_launch_text_test.go:40–56 and Y/test_trial.py:254–282 require six rows and developer context equals first expected. `TestLaunchSharedVectors` and `Argv.test_launch_shared_vectors` compare all bytes, prompts and encoding (Python replaces only fixture address). Keep `TestLaunchArgvFloorGoldens`, `Argv.test_world_context_text_matches_hosts_init` and `Argv.test_world_context_reaches_codex_and_claude`."
+          ]
+        }
+      ],
+      "tests": [
+        "TestEpisodeReviewURL",
+        "TestSurfaceAppPure",
+        "TestEpisodeReviewURLMatchesApprovalLocalPort",
+        "TestWhyHandlersReadNoMiddlewareState",
+        "TestCeremonyOrigin",
+        "TestApprovalRoutesRefuseForeignHost",
+        "TestApprovalGuards",
+        "TestSessionSelf",
+        "TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite",
+        "TestWhoami",
+        "TestQuickstartServiceSectionMatchesTheCLIHelp",
+        "TestQuickstartSection19MatchesTheBar",
+        "TestQuickstartSection20MatchesTheFinishFlag",
+        "TestQuickstartAttendedStepsBoxMatchesSection9",
+        "TestWorldContextAndStatusline",
+        "TestHostsAwarenessCallsTheInitBinary",
+        "TestHostsAwarenessOfflineBoundary",
+        "TestHostAwarenessHooks",
+        "TestHostsInitWritesEveryFile",
+        "TestHostsInitUsesTheInstalledService",
+        "TestHostsInitStableAcrossUpgrade",
+        "TestLaunchSharedVectors",
+        "Argv.test_launch_shared_vectors",
+        "TestLaunchArgvFloorGoldens",
+        "Argv.test_world_context_text_matches_hosts_init",
+        "Argv.test_world_context_reaches_codex_and_claude",
+        "Argv.test_world_context_from_session_self_and_without_it",
+        "TestEpisodeWritesSeeds",
+        "TestOperatorLinksProjection",
+        "TestSurfaceVerbWhyIsReadOnly",
+        "TestEpisodeReportUsage",
+        "TestEpisodeReportTablePrintsEveryClass",
+        "TestEpisodeReportRESTRoute",
+        "TestSurfaceVerbOutcomes",
+        "TestSurfaceVerbIsReadOnly",
+        "TestSurfaceVerbRouteRegistered",
+        "TestSurfaceVerbBoundsAndErrors",
+        "TestWhoamiServiceMessages",
+        "TestFinishMarkdownCLIRefusalsLoopback",
+        "TestReportMarkdownAgentModelFallback",
+        "TestSurfaceAppReviewPRAndEpisodeFiles",
+        "TestSurfaceAppReviewInlinePasskeyButton",
+        "TestOperatorOtherVerbParity",
+        "TestDaemonCredentialWriterSites",
+        "TestApprovePOSTNoSessionNoCookie"
+      ],
+      "mutants": [
+        {
+          "id": "first-origin-lost",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Range over origins[min(1,len(origins)):]",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "public alone",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "last-origin",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Iterate origins from len(origins)-1 down to 0",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "first of two",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "localhost-wins",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Replace host != \"localhost\" with host != \"\"",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "leading localhost",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "host-port-wins",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Reverse listener and Host candidate order",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "7644 vs 9999",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "forwarded-origin",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Return \"https://\" + X-Forwarded-Host + suffix,false before loop when header nonempty",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "ignore spoof",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "ip-literal-origin",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Replace local localhost with 127.0.0.1",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "localhost URL",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "no-port-invented",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Change final empty return to \"http://localhost:7644\"+suffix,true",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "no port",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "local-flag-lost",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Change local return bool to false",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "true",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "port-overflow",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "ParseUint bitSize 16 → 32",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "65536 rejected",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "raw-fragment",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Set suffix := \"/surface#review/\"+episode and remove unused imports",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "escaped row",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "go-js-codec-drift",
+          "criterion": "AC1",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Replace \"%20\" replacement with \"+\"",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURL",
+          "assertion": "space",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL)$' ./host/daemon"
+        },
+        {
+          "id": "plus-as-space",
+          "criterion": "AC1",
+          "file": "host/surfacepage/testdata/review-hash-vectors.json",
+          "kind": "fixture",
+          "mutation": "Change %2B in second fragment to %20",
+          "branch_group": "AC1",
+          "kill_test": "TestSurfaceAppPure",
+          "assertion": "decoded plus",
+          "test_file": "host/surfacepage/app_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppPure)$' ./host/surfacepage"
+        },
+        {
+          "id": "approval-port-drift",
+          "criterion": "AC1",
+          "file": "host/daemon/surface_approve.go",
+          "kind": "production",
+          "mutation": "Insert port = \"9999\" before surfaceOrigins call",
+          "branch_group": "AC1",
+          "kill_test": "TestEpisodeReviewURLMatchesApprovalLocalPort",
+          "assertion": "approval prefix",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURLMatchesApprovalLocalPort)$' ./host/daemon"
+        },
+        {
+          "id": "wrong-episode",
+          "criterion": "AC2",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Pass \"other\" instead of b.EpisodeID to URL builder",
+          "branch_group": "AC2",
+          "kill_test": "TestSessionSelf",
+          "assertion": "mine",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf)$' ./host/daemon"
+        },
+        {
+          "id": "no-calls-no-link",
+          "criterion": "AC2",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Wrap both assignments in if known",
+          "branch_group": "AC2",
+          "kill_test": "TestSessionSelf",
+          "assertion": "zero",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf)$' ./host/daemon"
+        },
+        {
+          "id": "token-query",
+          "criterion": "AC2",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "After assignment append \"?token=sentinel\" to body.Review",
+          "branch_group": "AC2",
+          "kill_test": "TestSessionSelf",
+          "assertion": "literal URL",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf)$' ./host/daemon"
+        },
+        {
+          "id": "approval-href",
+          "criterion": "AC2",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Change suffix prefix to \"/surface/approve/\"",
+          "branch_group": "AC2",
+          "kill_test": "TestSessionSelf",
+          "assertion": "review URL",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf)$' ./host/daemon"
+        },
+        {
+          "id": "rewrite-self-address",
+          "criterion": "AC2",
+          "file": "host/daemon/session_self.go",
+          "kind": "production",
+          "mutation": "Set addr := \"http://localhost:47330\"",
+          "branch_group": "AC2",
+          "kill_test": "TestSessionSelf",
+          "assertion": "raw addr",
+          "test_file": "host/daemon/session_self_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf)$' ./host/daemon"
+        },
+        {
+          "id": "json-drop-review",
+          "criterion": "AC3",
+          "file": "cmd/ailang-worldd/whoami.go",
+          "kind": "production",
+          "mutation": "Clear self.Review just before Encode",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "public JSON",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "json-drop-local",
+          "criterion": "AC3",
+          "file": "cmd/ailang-worldd/whoami.go",
+          "kind": "production",
+          "mutation": "Clear self.ReviewLocal just before Encode",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "local JSON",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "text-drop-review",
+          "criterion": "AC3",
+          "file": "cmd/ailang-worldd/whoami.go",
+          "kind": "production",
+          "mutation": "Change text prefix Review: to Link:",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "text bytes",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "whoami-local-unmarked",
+          "criterion": "AC3",
+          "file": "cmd/ailang-worldd/whoami.go",
+          "kind": "production",
+          "mutation": "Set self.ReviewLocal=false only in text arm",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "local suffix",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "old-daemon-synthesised",
+          "criterion": "AC3",
+          "file": "cmd/ailang-worldd/whoami.go",
+          "kind": "production",
+          "mutation": "Replace unavailable text with \"Review: \"+self.Surface in text branch",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "missing",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "guide-drift",
+          "criterion": "AC3",
+          "file": "docs/QUICKSTART.md",
+          "kind": "fixture",
+          "mutation": "Change new whoami command to whoami --bad",
+          "branch_group": "AC3",
+          "kill_test": "TestWhoami",
+          "assertion": "exact command",
+          "test_file": "cmd/ailang-worldd/whoami_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWhoami)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "ignore-review",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Read .missing instead of .review",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "public",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "jq-null",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Remove // \"\" from review binding",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "null",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "context-synthesised",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Use .addr instead of \"\" as jq fallback",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "old CLI",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "local-unmarked",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Replace .review_local == true with false",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "marked line",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "instruction-without-link",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Emit instruction after unavailable too",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "empty",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "instruction-drops-marker",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Delete \", including the marker if present,\"",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "instruction bytes",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "no-final-instruction",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Delete jq comma and instruction",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "public pair",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "cache-review",
+          "criterion": "AC4",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Add review:.review to :134 whitelist",
+          "branch_group": "AC4",
+          "kill_test": "TestWorldContextAndStatusline",
+          "assertion": "four keys",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestWorldContextAndStatusline)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "skip-codex-context",
+          "criterion": "AC5",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "At :161 replace shellQuote(context) with shellQuote(\"true\")",
+          "branch_group": "AC5",
+          "kill_test": "TestHostsAwarenessOfflineBoundary",
+          "assertion": "codex path",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestHostsAwarenessOfflineBoundary)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "skip-pi-context",
+          "criterion": "AC5",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Replace shellQuote(context) with shellQuote(\"true\") at :165",
+          "branch_group": "AC5",
+          "kill_test": "TestHostsAwarenessOfflineBoundary",
+          "assertion": "pi path",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestHostsAwarenessOfflineBoundary)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "skip-agy-context",
+          "criterion": "AC5",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "Replace shellQuote(context) with shellQuote(\"true\") at :230",
+          "branch_group": "AC5",
+          "kill_test": "TestHostsAwarenessOfflineBoundary",
+          "assertion": "agy path",
+          "test_file": "cmd/ailang-worldd/hosts_awareness_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestHostsAwarenessOfflineBoundary)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "skip-claude-context",
+          "criterion": "AC5",
+          "file": "cmd/ailang-worldd/hosts_awareness.go",
+          "kind": "production",
+          "mutation": "At :70 append \" --bad\" to shellQuote(context)",
+          "branch_group": "AC5",
+          "kill_test": "TestHostAwarenessHooks",
+          "assertion": "Claude command",
+          "test_file": "cmd/ailang-worldd/hosts_hooks_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestHostAwarenessHooks)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "headless-bare-link",
+          "criterion": "AC6",
+          "file": "cmd/ailang-worldd/episode_launch_text.go",
+          "kind": "production",
+          "mutation": "Overwrite nonempty u with base+\"/surface\"",
+          "branch_group": "AC6",
+          "kill_test": "TestLaunchSharedVectors",
+          "assertion": "base-and-grants",
+          "test_file": "cmd/ailang-worldd/episode_launch_text_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestLaunchSharedVectors)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "trial-bare-link",
+          "criterion": "AC6",
+          "file": "scripts/trial/trial.py",
+          "kind": "production",
+          "mutation": "Overwrite nonempty u with base+\"/surface\"",
+          "branch_group": "AC6",
+          "kill_test": "Argv.test_launch_shared_vectors",
+          "assertion": "base-and-grants",
+          "test_file": "scripts/trial/test_trial.py",
+          "command": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors"
+        },
+        {
+          "id": "launch-local-unmarked",
+          "criterion": "AC6",
+          "file": "cmd/ailang-worldd/episode_launch_text.go",
+          "kind": "production",
+          "mutation": "Replace me[\"review_local\"] == true by false",
+          "branch_group": "AC6",
+          "kill_test": "TestLaunchSharedVectors",
+          "assertion": "dirty",
+          "test_file": "cmd/ailang-worldd/episode_launch_text_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestLaunchSharedVectors)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "trial-local-unmarked",
+          "criterion": "AC6",
+          "file": "scripts/trial/trial.py",
+          "kind": "production",
+          "mutation": "Replace local condition with False",
+          "branch_group": "AC6",
+          "kill_test": "Argv.test_launch_shared_vectors",
+          "assertion": "dirty",
+          "test_file": "scripts/trial/test_trial.py",
+          "command": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors"
+        },
+        {
+          "id": "launch-synthesised",
+          "criterion": "AC6",
+          "file": "cmd/ailang-worldd/episode_launch_text.go",
+          "kind": "production",
+          "mutation": "After extraction set empty u to base+\"/surface\"",
+          "branch_group": "AC6",
+          "kill_test": "TestLaunchSharedVectors",
+          "assertion": "git-error",
+          "test_file": "cmd/ailang-worldd/episode_launch_text_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestLaunchSharedVectors)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "trial-synthesised",
+          "criterion": "AC6",
+          "file": "scripts/trial/trial.py",
+          "kind": "production",
+          "mutation": "Replace or \"\" with or base+\"/surface\"",
+          "branch_group": "AC6",
+          "kill_test": "Argv.test_launch_shared_vectors",
+          "assertion": "minimal",
+          "test_file": "scripts/trial/test_trial.py",
+          "command": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors"
+        },
+        {
+          "id": "launch-instruction-without-link",
+          "criterion": "AC6",
+          "file": "cmd/ailang-worldd/episode_launch_text.go",
+          "kind": "production",
+          "mutation": "Append instruction + LF to unavailable",
+          "branch_group": "AC6",
+          "kill_test": "TestLaunchSharedVectors",
+          "assertion": "empty-review",
+          "test_file": "cmd/ailang-worldd/episode_launch_text_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestLaunchSharedVectors)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "trial-instruction-without-link",
+          "criterion": "AC6",
+          "file": "scripts/trial/trial.py",
+          "kind": "production",
+          "mutation": "Append instruction + LF to unavailable",
+          "branch_group": "AC6",
+          "kill_test": "Argv.test_launch_shared_vectors",
+          "assertion": "empty-review",
+          "test_file": "scripts/trial/test_trial.py",
+          "command": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors"
+        },
+        {
+          "id": "launch-no-session",
+          "criterion": "AC6",
+          "file": "cmd/ailang-worldd/episode_launch_text.go",
+          "kind": "production",
+          "mutation": "Change only insert guard to ep != \"-\"",
+          "branch_group": "AC6",
+          "kill_test": "TestLaunchSharedVectors",
+          "assertion": "unauthorized",
+          "test_file": "cmd/ailang-worldd/episode_launch_text_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestLaunchSharedVectors)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "trial-no-session",
+          "criterion": "AC6",
+          "file": "scripts/trial/trial.py",
+          "kind": "production",
+          "mutation": "Before token check append unavailable on me is None",
+          "branch_group": "AC6",
+          "kill_test": "Argv.test_launch_shared_vectors",
+          "assertion": "unauthorized",
+          "test_file": "scripts/trial/test_trial.py",
+          "command": "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_launch_shared_vectors"
+        }
+      ],
+      "verify_commands": [
+        "go test -count=1 -timeout 60s -v -run '^(TestCeremonyOrigin)$' ./host/approval",
+        "go test -count=1 -timeout 60s -v -run '^(TestApprovalGuards|TestApprovalRoutesRefuseForeignHost|TestEpisodeWritesSeeds|TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite|TestOperatorLinksProjection|TestSurfaceVerbWhyIsReadOnly)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^(TestWhoami|TestWorldContextAndStatusline|TestHostsAwarenessCallsTheInitBinary|TestHostsAwarenessOfflineBoundary|TestHostAwarenessHooks|TestHostsInitWritesEveryFile|TestLaunchSharedVectors|TestLaunchArgvFloorGoldens|TestQuickstartSection19MatchesTheBar|TestQuickstartSection20MatchesTheFinishFlag|TestQuickstartServiceSectionMatchesTheCLIHelp|TestEpisodeReportUsage|TestEpisodeReportTablePrintsEveryClass)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf|TestWhyHandlersReadNoMiddlewareState|TestEpisodeReportRESTRoute|TestSurfaceVerbOutcomes|TestSurfaceVerbIsReadOnly|TestSurfaceVerbRouteRegistered|TestSurfaceVerbBoundsAndErrors)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^(TestWhoamiServiceMessages|TestHostsInitUsesTheInstalledService|TestHostsInitStableAcrossUpgrade|TestFinishMarkdownCLIRefusalsLoopback|TestReportMarkdownAgentModelFallback)$' ./cmd/ailang-worldd",
+        "gofmt -l host/daemon/{session_self,session_self_test,surface_approve,episode_report,episode_report_test,surface_verb,surface_verb_test,surface_verb_outcomes_test}.go cmd/ailang-worldd/{whoami,whoami_test,hosts_awareness,hosts_awareness_test,episode_launch_text,episode_launch_text_test,episode_report,episode_report_test,verb_report_e2e_test}.go host/surfacepage/app_test.go",
+        "python3 -B -c 'import io,json,sys,unittest.mock as m\nsys.path.insert(0,\"scripts/trial\")\nimport trial\nv=json.load(open(\"scripts/trial/testdata/launch_vectors.json\"))\nfor c in v[\"contexts\"]:\n with m.patch(\"urllib.request.urlopen\",return_value=io.BytesIO(json.dumps(c[\"session_self\"]).encode())):\n  assert trial.world_context(c[\"addr\"],\"a\"*64)==c[\"expected\"],c[\"name\"]\nd=v[\"developer_instructions\"]\nassert d[\"context\"]==v[\"contexts\"][0][\"expected\"] and d[\"value\"]==json.dumps(d[\"context\"],ensure_ascii=True)\nprint(len(v[\"contexts\"]),\"offline contexts + developer OK\")'",
+        "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppPure|TestSurfaceAppReviewPRAndEpisodeFiles|TestSurfaceAppReviewInlinePasskeyButton|TestOperatorOtherVerbParity)$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^(TestDaemonCredentialWriterSites|TestApprovePOSTNoSessionNoCookie)$' ./host/daemon",
+        "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_world_context_text_matches_hosts_init scripts.trial.test_trial.Argv.test_world_context_reaches_codex_and_claude scripts.trial.test_trial.Argv.test_floor_argv_is_unchanged",
+        "go test -count=1 -timeout 60s -v -run '^(TestQuickstartAttendedStepsBoxMatchesSection9)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL|TestEpisodeReviewURLMatchesApprovalLocalPort)$' ./host/daemon",
+        "go vet ./..."
+      ],
+      "controller_command_ids": [
+        "T"
+      ],
+      "instructions": [
+        "Implement AC1–6. Leave episode report and panel unchanged. Run U after adding tests. Compare launch_vectors exactly.",
+        "Use the head of the paired plan for path aliases and corrections. Each assertion block below follows its source order.",
+        "Use shared_testdata literally with final LF and the two shell blocks verbatim. Keep prompts, floor fixtures and no-session bytes unchanged."
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Report JSON and selected Herdr review link",
+      "status": "planned",
+      "design_milestone": "M2",
+      "files": 16,
+      "added": 181,
+      "deleted": 30,
+      "increment": 211,
+      "changed_lines_cumulative": 451,
+      "changed_files": [
+        "host/daemon/episode_report.go",
+        "host/daemon/episode_report_test.go",
+        "host/daemon/surface_verb.go",
+        "host/daemon/surface_verb_test.go",
+        "host/daemon/surface_verb_outcomes_test.go",
+        "host/surfacepage/testdata/verb-route.golden.json",
+        "cmd/ailang-worldd/verb_report_e2e_test.go",
+        "cmd/ailang-worldd/episode_report.go",
+        "cmd/ailang-worldd/episode_report_test.go",
+        "cmd/ailang-worldd/testdata/episode-report-no-calls.txt",
+        "integrations/herdr/ailang-world/bin/world-panel",
+        "integrations/herdr/ailang-world/test/run.sh",
+        "integrations/herdr/ailang-world/README.md",
+        "website/docs/reference/cli.md",
+        "website/docs/reference/http-api.md",
+        "website/docs/guides/agents-through-world.md"
+      ],
+      "file_budgets": {
+        "host/daemon/episode_report.go": {
+          "added": 3,
+          "deleted": 0,
+          "increment": 3
+        },
+        "host/daemon/episode_report_test.go": {
+          "added": 24,
+          "deleted": 0,
+          "increment": 24
+        },
+        "host/daemon/surface_verb.go": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "host/daemon/surface_verb_test.go": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "host/daemon/surface_verb_outcomes_test.go": {
+          "added": 2,
+          "deleted": 1,
+          "increment": 3
+        },
+        "host/surfacepage/testdata/verb-route.golden.json": {
+          "added": 1,
+          "deleted": 1,
+          "increment": 2
+        },
+        "cmd/ailang-worldd/verb_report_e2e_test.go": {
+          "added": 6,
+          "deleted": 1,
+          "increment": 7
+        },
+        "cmd/ailang-worldd/episode_report.go": {
+          "added": 2,
+          "deleted": 1,
+          "increment": 3
+        },
+        "cmd/ailang-worldd/episode_report_test.go": {
+          "added": 19,
+          "deleted": 1,
+          "increment": 20
+        },
+        "cmd/ailang-worldd/testdata/episode-report-no-calls.txt": {
+          "added": 1,
+          "deleted": 0,
+          "increment": 1
+        },
+        "integrations/herdr/ailang-world/bin/world-panel": {
+          "added": 38,
+          "deleted": 10,
+          "increment": 48
+        },
+        "integrations/herdr/ailang-world/test/run.sh": {
+          "added": 67,
+          "deleted": 5,
+          "increment": 72
+        },
+        "integrations/herdr/ailang-world/README.md": {
+          "added": 5,
+          "deleted": 4,
+          "increment": 9
+        },
+        "website/docs/reference/cli.md": {
+          "added": 4,
+          "deleted": 2,
+          "increment": 6
+        },
+        "website/docs/reference/http-api.md": {
+          "added": 4,
+          "deleted": 2,
+          "increment": 6
+        },
+        "website/docs/guides/agents-through-world.md": {
+          "added": 3,
+          "deleted": 1,
+          "increment": 4
+        }
+      },
+      "mutation_only_files": [],
+      "acceptance_criteria": [
+        {
+          "id": "AC7",
+          "tests": [
+            "TestEpisodeReportRESTRoute",
+            "TestVerbRouteReportIsTheCLIs",
+            "TestSurfaceVerbOutcomes",
+            "TestSurfaceVerbIsReadOnly",
+            "TestEpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs",
+            "TestSurfaceAppVerbs",
+            "TestNeedsYouConfirmationEmbeddedNewline",
+            "TestNeedsYouConfirmationsNonArray",
+            "TestVerbDecidePrefixBoundary",
+            "TestOperatorOtherVerbParity",
+            "TestOperatorLinksProjection",
+            "TestOperatorAdmissionHTTP",
+            "TestOperatorConfirmProjection",
+            "TestSurfaceIndexFetchReports"
+          ],
+          "assertions": [
+            "AC7. Append the M1 fields with identical tags after ExecCache in D/episode_report.go:78. In handleEpisodeReport leave validation → deadline → read → timeout → error → !found intact. Before :887 and only in D/surface_verb.go:109 case asJSON after admission, length, read, errors and !found, assign `rep.Review, rep.ReviewLocal = episodeReviewURL(d.cfg.SurfaceOrigins, r, episode)`. Keep world/episode-report/v1, builder, text and compact JSON+LF (D/episode_report.go:48,905–924, handlers.go:131–135, surface_verb.go:105–117). In D/surface_verb_test.go:179 add only `\"cfg\": true` to exact selector map, preserve import and route checks.\nD/episode_report_test.go `TestEpisodeReportRESTRoute` keep :302–342 including no-port DeepEqual. Add recorder GET ep-a with Host 127.0.0.1:7123 and nil config then public config. Require 200, exact http://localhost:7123/surface#review/ep-a and true or https://one.ts.net:8453/surface#review/ep-a and absent flag, delete just the two checked keys and DeepEqual to wantAny. Require omission by membership in original, reset config before other arms. In C/verb_report_e2e_test.go:86 set `SurfaceOrigins: []string{\"https://one.ts.net:8453\"}`. `TestVerbRouteReportIsTheCLIs` require literal public review tail for w1 and w2 and absent review_local, preserve byte equality, text and stderr. In D/surface_verb_outcomes_test.go:72 `TestSurfaceVerbOutcomes` pin inner suffix `,\"review\":\"http://localhost:7644/surface#review/w1\",\"review_local\":true}\\n`. Run G once, inspect N/testdata/verb-route.golden.json:11 only (nested json string for episode report w1 --json), then D without update. Replay `TestSurfaceAppVerbs`, all three pin tests and both operator parity controls (N/app_verb_test.go:29,99–104, N/app_pins_test.go:33,73,92,112)."
+          ]
+        },
+        {
+          "id": "AC8",
+          "tests": [
+            "TestEpisodeReportPanelDiagnostic",
+            "TestEpisodeReportUsage",
+            "TestEpisodeReportJSONAndTableLoopback"
+          ],
+          "assertions": [
+            "AC8. Create `cmd/ailang-worldd/testdata/episode-report-no-calls.txt` as exactly this line plus LF. In C/episode_report_test.go add `TestEpisodeReportPanelDiagnostic(t *testing.T)` with comment naming world-panel. Read testdata file, use memoryDaemon (C/episode_finish_test.go:29–37), require GET /v1/episodes/ep20/report and return 404 `{\"error\":{\"class\":\"NotFound\"}}`. Call reportOnce(t.Context(), c, reportOpts{episode:\"ep20\", json:true}, &out, &errw), assert exitUsage, zero stdout, exact file bytes on stderr. Repeat with HTTP 500 requiring same exit, empty stdout and distinct nonempty diagnostic. Add after C/episode_report.go:38 in help `                Includes review when available and review_local for local links.` and pin via `TestEpisodeReportUsage` (:71–84 of test). Correct :46 to `Exit 1 for a missing report (without --follow).`\n```text\nailang-worldd episode report: episode ep20 has no committed calls\n```"
+          ]
+        },
+        {
+          "id": "AC9",
+          "tests": [
+            "Herdr21Selection",
+            "Herdr21Open",
+            "Herdr21Degraded",
+            "Herdr20"
+          ],
+          "assertions": [
+            "AC9. H/bin/world-panel and H/test/run.sh are /bin/sh with set -u (:1–13 and :1–10). Stay POSIX including macOS Bash 3.2 (S), no arrays, process substitution, PIPESTATUS, readarray or pipefail. Replace panel :57–58 comment to describe supplied review and bare fallback, retain SURFACE. At start of frame() set `S_URL=$SURFACE S_MARK= S_REASON=`. In report() after CALLS=- and LOWEST=- replace :126 with this block. Capture stdout only on success, compare failure stderr with LF via cmp, discard both failure streams. If mktemp fails still call once and use generic failure on nonzero. Keep :127–132. Never feed an error stream to jq.\n```sh\n  REVIEW= LOCAL_MARK= REASON='review link unavailable: report failed'\n  _err=$(mktemp \"${TMPDIR:-/tmp}/world-report.XXXXXX\") || _err=/dev/null\n  if _rep=$(\"$WORLDD\" --addr \"$WORLD_ADDR\" episode report \"$1\" --json </dev/null 2>\"$_err\"); then\n    REVIEW=$(printf '%s' \"$_rep\" | jq -r '.review // \"\"' 2>/dev/null)\n    if [ -n \"$REVIEW\" ]; then\n      REASON=\n      if printf '%s' \"$_rep\" | jq -e '.review_local == true' >/dev/null 2>&1; then\n        LOCAL_MARK=' (opens on the World machine only; no public --surface-origin is configured)'\n      fi\n    else\n      REASON='review link unavailable: daemon supplied no link (it may be too old)'\n    fi\n  else\n    if printf 'ailang-worldd episode report: episode %s has no committed calls\\n' \"$1\" | cmp -s - \"$_err\"; then\n      REASON='review link unavailable: no recorded calls yet'\n    fi\n    _rep=\n  fi\n  [ \"$_err\" = /dev/null ] || rm -f \"$_err\"\n  [ -n \"$_rep\" ] || return 0\n```\nKeep :174 the only call, in the here-doc loop including exited rows. Immediately after it use\n```sh\n      if [ \"$_i\" -eq \"$SEL\" ]; then\n        S_URL=${REVIEW:-$SURFACE} S_MARK=$LOCAL_MARK S_REASON=$REASON\n      fi\n```\nAt :194 print `printf 'surface: %s%s\\n' \"$S_URL\" \"$S_MARK\"` and `[ -z \"$S_REASON\" ] || printf '%s\\n' \"$S_REASON\"`. Preserve plain/fallback and empty frame text. In open_url() :217–229 pass just `\"$S_URL\"` to open and xdg-open. Use `surface: $S_URL$S_MARK (not opened: no terminal)`, `Opened $S_URL$S_MARK` and `surface: $S_URL$S_MARK (no open or xdg-open here: open it in a browser)`. Change only `o open surface` to `o open review or surface` in :201 and H/test/run.sh:808. Keep f and every key binding (:245–265,294–319).\nH/test/run.sh:60–65,116–120 export `FAKE_NO_CALLS=\"$HERE/../../../../cmd/ailang-worldd/testdata/episode-report-no-calls.txt\"` before fake heredoc. Switch on `${FAKE_REPORT:-ok}`. Keep :118 counts/budgets by appending a %s member suffix before final brace. Pass the quoted suffix as the second printf value. Default ep20 public https://one.ts.net:8453/surface#review/ep20, ep21 local http://localhost:7123/surface#review/ep21 true. Emit stderr warning on success. Modes missing/null/empty omit review or set null/\"\" (include true on empty). For 404 and error emit misleading `{\"review\":\"https://two.ts.net/surface#review/wrong\",\"total_calls\":999}` on stdout, exit 1. Cat diagnostic file to stderr for 404 ep20, use same line with ep20 changed to other for error. Use generic failure for ep21 in the two failure modes. Treat wrong-episode stderr as report failed. Unset modes after cases.\n`Herdr20` (existing case 20 :778–815) pin exact public line, footer, one report per episode via worldd.log, two total, 42 calls and 9 Ailang.Check despite warning. `Herdr21Selection` (:818–851) use panel_keys 'o\\nj\\no\\nj\\no\\nj\\no\\nq\\n' and compare ordered surface lines including no-terminal suffix. Eight frames (initial plus seven non-q), each episode eight reports, sixteen total. Frame URLs public twice, marked local twice, then no confined line. Four o results public, marked local, bare, bare. Bare is http://127.0.0.1:47330/surface. Keep revoke, why, f ep20, no token in output/argv/state. Check empty selection o bare with empty temporary ledgers after other checks.\n`Herdr21Degraded` for each exported mode missing/null/empty/404/error use panel_keys 'o\\nq\\n'. Compare all surface/reason lines exactly to bare, corresponding literal reason from block, bare with no-terminal suffix, bare, same reason. Check two frames, four calls (two each), failure counters stay dashes, successful old counters retained, no #review/, null, 999, diagnostic, warning or token in output. Use check/same with unique case labels, no secrets in diff (H/test/run.sh:35–45). `Herdr21Open` in case 21 must check both fake openers as detailed in JSON. Give the check labels these literal Herdr names.\nAC7–9 docs. Update H/README.md:117–126 and W/guides/agents-through-world.md:140–143 for selected link, o, local marker, f and three reasons. In W/reference/http-api.md:205–225 append local ep1 pair as in self, explain omission and correct 404. Sync W/reference/cli.md:729–755 to report help including --markdown. Use H/README.md:125 and docs/QUICKSTART.md:1064–1066 as runnable examples, test via Herdr20/21 and TestVerbRouteReportIsTheCLIs with scratch address. No live upgrade.\nHerdr21Open in H/test/run.sh, with fake workspace still selected before clearing ledgers. In the case's scratch dir write the actual open_url definition via sed -n '/^open_url() {$/,/^}/p' \"$BIN/world-panel\" into an isolated test script. Define say() { printf '%s\\n' \"$1\"; } there, set mode=tty, SURFACE to bare, S_URL to ep21 local and S_MARK to the literal leading-space marker. Use an absolute /bin/sh and a PATH containing only a temporary stub directory. Provide executable uname (echo Darwin or Linux per case), open and xdg-open (both #!/bin/sh with printf '%s\\n' \"${0##*/}\" \"$#\" \"$1\" >\"$LOG\"). Run open_url then wait for the background job in that shell. For each require zero status and compare LOG to the correct program, 1, raw local URL on three lines, and stdout to Opened followed by one space, local URL and marker plus LF. Run with only uname in a fresh stub directory to test printed no-opener fallback too. Do not start a browser."
+          ]
+        }
+      ],
+      "tests": [
+        "TestEpisodeReportRESTRoute",
+        "TestVerbRouteReportIsTheCLIs",
+        "TestSurfaceVerbOutcomes",
+        "TestSurfaceVerbIsReadOnly",
+        "TestEpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs",
+        "TestSurfaceAppVerbs",
+        "TestNeedsYouConfirmationEmbeddedNewline",
+        "TestNeedsYouConfirmationsNonArray",
+        "TestVerbDecidePrefixBoundary",
+        "TestOperatorOtherVerbParity",
+        "TestOperatorLinksProjection",
+        "TestOperatorAdmissionHTTP",
+        "TestOperatorConfirmProjection",
+        "TestSurfaceIndexFetchReports",
+        "TestEpisodeReportPanelDiagnostic",
+        "TestEpisodeReportUsage",
+        "TestEpisodeReportJSONAndTableLoopback",
+        "Herdr21Selection",
+        "Herdr21Open",
+        "Herdr21Degraded",
+        "Herdr20",
+        "TestCeremonyOrigin",
+        "TestApprovalGuards",
+        "TestApprovalRoutesRefuseForeignHost",
+        "TestEpisodeWritesSeeds",
+        "TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite",
+        "TestSurfaceVerbWhyIsReadOnly",
+        "TestWhoami",
+        "TestWorldContextAndStatusline",
+        "TestHostsAwarenessCallsTheInitBinary",
+        "TestHostsAwarenessOfflineBoundary",
+        "TestHostAwarenessHooks",
+        "TestHostsInitWritesEveryFile",
+        "TestLaunchSharedVectors",
+        "TestLaunchArgvFloorGoldens",
+        "TestQuickstartSection19MatchesTheBar",
+        "TestQuickstartSection20MatchesTheFinishFlag",
+        "TestQuickstartServiceSectionMatchesTheCLIHelp",
+        "TestEpisodeReportTablePrintsEveryClass",
+        "TestSessionSelf",
+        "TestWhyHandlersReadNoMiddlewareState",
+        "TestSurfaceVerbRouteRegistered",
+        "TestSurfaceVerbBoundsAndErrors",
+        "TestWhoamiServiceMessages",
+        "TestHostsInitUsesTheInstalledService",
+        "TestHostsInitStableAcrossUpgrade",
+        "TestFinishMarkdownCLIRefusalsLoopback",
+        "TestReportMarkdownAgentModelFallback",
+        "TestSurfaceAppPure",
+        "TestSurfaceAppReviewPRAndEpisodeFiles",
+        "TestSurfaceAppReviewInlinePasskeyButton",
+        "TestDaemonCredentialWriterSites",
+        "TestApprovePOSTNoSessionNoCookie",
+        "TestQuickstartAttendedStepsBoxMatchesSection9",
+        "TestEpisodeReportCostAndRendering",
+        "TestEpisodeReportAppAndOutputsWithChecks",
+        "TestEpisodeReviewURL",
+        "TestEpisodeReviewURLMatchesApprovalLocalPort",
+        "TestEpisodeReportFollowReprintsOnChangeLoopback"
+      ],
+      "mutants": [
+        {
+          "id": "report-omits-review",
+          "criterion": "AC7",
+          "file": "host/daemon/episode_report.go",
+          "kind": "production",
+          "mutation": "Set rep.Review=\"\" before writeJSON",
+          "branch_group": "AC7",
+          "kill_test": "TestEpisodeReportRESTRoute",
+          "assertion": "public field",
+          "test_file": "host/daemon/episode_report_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportRESTRoute)$' ./host/daemon"
+        },
+        {
+          "id": "report-omits-local",
+          "criterion": "AC7",
+          "file": "host/daemon/episode_report.go",
+          "kind": "production",
+          "mutation": "Set rep.ReviewLocal=false before writeJSON",
+          "branch_group": "AC7",
+          "kill_test": "TestEpisodeReportRESTRoute",
+          "assertion": "local true",
+          "test_file": "host/daemon/episode_report_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportRESTRoute)$' ./host/daemon"
+        },
+        {
+          "id": "bar-omits-review",
+          "criterion": "AC7",
+          "file": "host/daemon/surface_verb.go",
+          "kind": "production",
+          "mutation": "Set rep.Review=\"\" before Encode",
+          "branch_group": "AC7",
+          "kill_test": "TestVerbRouteReportIsTheCLIs",
+          "assertion": "public equality",
+          "test_file": "cmd/ailang-worldd/verb_report_e2e_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestVerbRouteReportIsTheCLIs)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "bar-omits-local",
+          "criterion": "AC7",
+          "file": "host/daemon/surface_verb.go",
+          "kind": "production",
+          "mutation": "Set rep.ReviewLocal=false before Encode",
+          "branch_group": "AC7",
+          "kill_test": "TestSurfaceVerbOutcomes",
+          "assertion": "inner tail",
+          "test_file": "host/daemon/surface_verb_outcomes_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceVerbOutcomes)$' ./host/daemon"
+        },
+        {
+          "id": "selector-drift",
+          "criterion": "AC7",
+          "file": "host/daemon/surface_verb.go",
+          "kind": "production",
+          "mutation": "Insert _ = d.workspace in asJSON",
+          "branch_group": "AC7",
+          "kill_test": "TestSurfaceVerbIsReadOnly",
+          "assertion": "exact selector set",
+          "test_file": "host/daemon/surface_verb_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestSurfaceVerbIsReadOnly)$' ./host/daemon"
+        },
+        {
+          "id": "cli-diagnostic-reworded",
+          "criterion": "AC8",
+          "file": "cmd/ailang-worldd/episode_report.go",
+          "kind": "production",
+          "mutation": "Replace \"has no committed calls\" by \"has no calls\" at :127",
+          "branch_group": "AC8",
+          "kill_test": "TestEpisodeReportPanelDiagnostic",
+          "assertion": "stderr bytes",
+          "test_file": "cmd/ailang-worldd/episode_report_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportPanelDiagnostic)$' ./cmd/ailang-worldd"
+        },
+        {
+          "id": "stale-row",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Change selected copy condition to _i equals 1",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Selection",
+          "assertion": "j then o",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "open-bare",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Use $SURFACE in no-terminal say",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Selection",
+          "assertion": "public o",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "opener-marked",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Pass \"$S_URL$S_MARK\" to open",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Open",
+          "assertion": "single raw argv",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-local-unmarked",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Set S_MARK= on selected copy",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Selection",
+          "assertion": "local o",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-synthesises-on-404",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Set REVIEW=$SURFACE#review/$1 inside cmp match",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "404 bare",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-synthesises-on-error",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Set REVIEW=$SURFACE#review/$1 in added cmp else",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "error bare",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-old-daemon-synthesised",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Set REVIEW=$SURFACE#review/$1 in no-link branch",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "missing bare",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-no-reason",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Clear S_REASON on selected copy",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "reason line",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-404-as-error",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Replace no recorded calls yet with report failed",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "404 reason",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "panel-error-as-404",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Initialize REASON to \"review link unavailable: no recorded calls yet\"",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "error reason",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "null-report",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Replace jq .review // \"\" by .review",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "null bare",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "extra-report",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Repeat report \"$ep\" at :174",
+          "branch_group": "AC9",
+          "kill_test": "Herdr20",
+          "assertion": "two calls",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "mixed-streams",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Replace 2>\"$_err\" with 2>&1",
+          "branch_group": "AC9",
+          "kill_test": "Herdr20",
+          "assertion": "warning spoils public link",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        },
+        {
+          "id": "failed-stdout",
+          "criterion": "AC9",
+          "file": "integrations/herdr/ailang-world/bin/world-panel",
+          "kind": "production",
+          "mutation": "Delete _rep= in failure arm",
+          "branch_group": "AC9",
+          "kill_test": "Herdr21Degraded",
+          "assertion": "999 rejected",
+          "test_file": "integrations/herdr/ailang-world/test/run.sh",
+          "command": "sh integrations/herdr/ailang-world/test/run.sh"
+        }
+      ],
+      "verify_commands": [
+        "go test -count=1 -timeout 60s -v -run '^(TestCeremonyOrigin)$' ./host/approval",
+        "go test -count=1 -timeout 60s -v -run '^(TestApprovalGuards|TestApprovalRoutesRefuseForeignHost|TestEpisodeWritesSeeds|TestEpisodeStartReadProjectionsAndSessionRoutesCannotWrite|TestOperatorLinksProjection|TestSurfaceVerbWhyIsReadOnly)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^(TestWhoami|TestWorldContextAndStatusline|TestHostsAwarenessCallsTheInitBinary|TestHostsAwarenessOfflineBoundary|TestHostAwarenessHooks|TestHostsInitWritesEveryFile|TestLaunchSharedVectors|TestLaunchArgvFloorGoldens|TestQuickstartSection19MatchesTheBar|TestQuickstartSection20MatchesTheFinishFlag|TestQuickstartServiceSectionMatchesTheCLIHelp|TestEpisodeReportUsage|TestEpisodeReportTablePrintsEveryClass)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestSessionSelf|TestWhyHandlersReadNoMiddlewareState|TestEpisodeReportRESTRoute|TestSurfaceVerbOutcomes|TestSurfaceVerbIsReadOnly|TestSurfaceVerbRouteRegistered|TestSurfaceVerbBoundsAndErrors)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^(TestWhoamiServiceMessages|TestHostsInitUsesTheInstalledService|TestHostsInitStableAcrossUpgrade|TestFinishMarkdownCLIRefusalsLoopback|TestReportMarkdownAgentModelFallback)$' ./cmd/ailang-worldd",
+        "gofmt -l host/daemon/{session_self,session_self_test,surface_approve,episode_report,episode_report_test,surface_verb,surface_verb_test,surface_verb_outcomes_test}.go cmd/ailang-worldd/{whoami,whoami_test,hosts_awareness,hosts_awareness_test,episode_launch_text,episode_launch_text_test,episode_report,episode_report_test,verb_report_e2e_test}.go host/surfacepage/app_test.go",
+        "sh integrations/herdr/ailang-world/test/run.sh",
+        "python3 -B -c 'import io,json,sys,unittest.mock as m\nsys.path.insert(0,\"scripts/trial\")\nimport trial\nv=json.load(open(\"scripts/trial/testdata/launch_vectors.json\"))\nfor c in v[\"contexts\"]:\n with m.patch(\"urllib.request.urlopen\",return_value=io.BytesIO(json.dumps(c[\"session_self\"]).encode())):\n  assert trial.world_context(c[\"addr\"],\"a\"*64)==c[\"expected\"],c[\"name\"]\nd=v[\"developer_instructions\"]\nassert d[\"context\"]==v[\"contexts\"][0][\"expected\"] and d[\"value\"]==json.dumps(d[\"context\"],ensure_ascii=True)\nprint(len(v[\"contexts\"]),\"offline contexts + developer OK\")'",
+        "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppPure|TestSurfaceAppReviewPRAndEpisodeFiles|TestSurfaceAppReviewInlinePasskeyButton|TestOperatorOtherVerbParity)$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^(TestSurfaceIndexFetchReports)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestDaemonCredentialWriterSites|TestApprovePOSTNoSessionNoCookie)$' ./host/daemon",
+        "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportPanelDiagnostic)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestSurfaceAppVerbs|TestNeedsYouConfirmationEmbeddedNewline|TestNeedsYouConfirmationsNonArray|TestVerbDecidePrefixBoundary)$' ./host/surfacepage",
+        "go test -count=1 -timeout 60s -v -run '^(TestOperatorOtherVerbParity)$' ./host/verbs",
+        "python3 -B -m unittest -v scripts.trial.test_trial.Argv.test_world_context_text_matches_hosts_init scripts.trial.test_trial.Argv.test_world_context_reaches_codex_and_claude scripts.trial.test_trial.Argv.test_floor_argv_is_unchanged",
+        "go test -count=1 -timeout 60s -v -run '^(TestQuickstartAttendedStepsBoxMatchesSection9)$' ./cmd/ailang-worldd",
+        "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReportSchemaV1AndNonAppOmitsAppAndOutputs|TestEpisodeReportCostAndRendering|TestEpisodeReportAppAndOutputsWithChecks)$' ./host/daemon",
+        "sh -n integrations/herdr/ailang-world/bin/world-panel && sh -n integrations/herdr/ailang-world/test/run.sh && /bin/bash --version | head -1",
+        "go test -count=1 -timeout 60s -v -run '^(TestEpisodeReviewURL|TestEpisodeReviewURLMatchesApprovalLocalPort)$' ./host/daemon",
+        "go vet ./..."
+      ],
+      "controller_command_ids": [
+        "T",
+        "W",
+        "Z"
+      ],
+      "instructions": [
+        "Implement AC7–9 on green M1. Run G once after projection and before verifying. Re-run all M1 checks including controller T.",
+        "Use the head of the paired plan for path aliases and corrections. Each assertion block below follows its source order.",
+        "Use shared_testdata literally with final LF and the two shell blocks verbatim. Keep all CLI and bar comparison controls and use stubbed openers."
+      ]
+    }
+  ],
+  "baseline": [
+    "Untouched 16d44f98, git --no-optional-locks status --short → empty. With the JSON environment and fresh isolation per leg, Go ok seconds A 0.271, B 0.568, C 6.996, D 1.372, E 0.802, J 0.623, K 0.356, L 0.404, N 1.013, O 0.302, Q 0.544, R 0.395. V and F silent exit 0. S exit 0, Bash 3.2.57. H printed 283 passed, 0 failed. P printed Ran 3 tests, OK with ResourceWarning at Y/test_trial.py:287. I printed 5 offline contexts + developer OK. Proposed snippets only, X printed 6 context cases OK and Y printed 7 panel cases OK. Isolated selectors on base also printed PASS for TestWhoami, TestHostAwarenessHooks, TestSurfaceVerbOutcomes, TestSurfaceAppPure, TestWorldContextAndStatusline, TestLaunchSharedVectors, TestSurfaceVerbIsReadOnly, TestSessionSelf, TestHostsAwarenessOfflineBoundary and TestEpisodeReportRESTRoute (commands in mutants).",
+    "UNINFORMATIVE UNDER SANDBOX, excluded T, W, Z (Y/test_trial.py:268,306, C/verb_report_e2e_test.go:90, C/episode_report_test.go:192,219, D/surface_operator_test.go:59–63), any socket, Chrome or sandbox-exec leg. No baseline for new U/M or update G. No Git-writing fixtures (D/session_git_test.go:20–46). Implementation, mutations, full CI, attended browser and rollout remain unverified."
+  ],
+  "planned_changed_lines": 451,
+  "cap_changed_lines": 500
+}
