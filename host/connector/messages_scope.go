@@ -22,6 +22,10 @@ func namedMessagesPrefix(cfg *Config, tool, mode string) string {
 	return "connector:" + cfg.Name + ":" + kind + ":"
 }
 
+func messagesStoreUnset(cfg *Config, tool string) bool {
+	return cfg.Transport == TransportAilangMessages && !StoreSettingOk(tool, cfg.MessagesStore.named())
+}
+
 func (g *Gateway) toolProjectedLocked(name, tool, mode string) (bool, []string) {
 	if prefix := namedMessagesPrefix(g.connectors[name], tool, mode); prefix != "" {
 		var inboxes []string
@@ -82,7 +86,7 @@ func (g *Gateway) authorizeMessagesCall(cfg *Config, tool, mode string, args map
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	scope, granted := g.scopeForCall(cfg, tool, mode, args)
-	switch MessagesRefusal(true, argsErr == nil, inboxErr == nil, granted, g.budgets[scope], sizeErr == nil) {
+	switch MessagesRefusal(true, argsErr == nil, inboxErr == nil, granted, !messagesStoreUnset(cfg, tool), g.budgets[scope], sizeErr == nil) {
 	case 0:
 		g.budgets[scope]--
 		return nil
@@ -93,8 +97,10 @@ func (g *Gateway) authorizeMessagesCall(cfg *Config, tool, mode string, args map
 	case 4:
 		return fmt.Errorf("not granted by session Mcp.Call scopes: %w", MessagesScopeRefused)
 	case 5:
-		return fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+		return MessagesStoreUnset
 	case 6:
+		return fmt.Errorf("%w (%s)", ErrBudgetExhausted, scope)
+	case 7:
 		return sizeErr
 	default:
 		return MessagesWriteRefused

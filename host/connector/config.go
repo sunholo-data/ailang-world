@@ -53,8 +53,18 @@ type Config struct {
 	Secrets   map[string]SecretSpec `json:"secrets,omitempty"`
 	Tools     map[string]ToolSpec   `json:"tools"`
 
+	// MessagesStore names the store the built-in ailang-messages connector opens
+	// (D-WORLD-148 = A). Unset loads, and every tool that opens the store refuses.
+	MessagesStore *MessagesStore `json:"messages_store,omitempty"`
+
 	// Digest is the canonical "sha256:<hex>" of the raw config bytes as loaded.
 	Digest string `json:"-"`
+}
+
+// MessagesStore selects the ailang messages backend: "local", or "gcp" with a project.
+type MessagesStore struct {
+	Backend string `json:"backend"`
+	Project string `json:"project,omitempty"`
 }
 
 // SecretSpec declares one host-side secret injected into the connector process
@@ -138,6 +148,12 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 	default:
 		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP)
+	}
+	if cfg.MessagesStore != nil && cfg.Transport != TransportAilangMessages {
+		return nil, fmt.Errorf("messages_store is only valid with transport %q", TransportAilangMessages)
+	}
+	if cfg.MessagesStore != nil && !cfg.MessagesStore.named() {
+		return nil, fmt.Errorf(`messages_store backend %q project %q: want backend "local" with no project, or backend "gcp" with a Google Cloud project id`, cfg.MessagesStore.Backend, cfg.MessagesStore.Project)
 	}
 	if cfg.TimeoutMS < 0 || cfg.TimeoutMS > 60000 {
 		return nil, fmt.Errorf("timeout_ms %d outside 0..60000", cfg.TimeoutMS)

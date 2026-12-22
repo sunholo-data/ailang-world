@@ -1,6 +1,6 @@
 module sketches/messagesauthority
 
-import std/string (length as strLength, startsWith, contains)
+import std/string (length as strLength, startsWith, endsWith, contains, chars, charCode)
 
 -- Row 273 Phase 3 under D-WORLD-142 = A: read named inboxes, draft outbound,
 -- no confined write to the shared ailang messages store.
@@ -95,21 +95,68 @@ ensures { result >= 1 && result <= 50 && (n < 1 || n > 50 || result == n) && (n 
 tests [(0, 20), (1, 1), (50, 50), (51, 50), (-3, 20)]
 { if n < 1 then 20 else if n > 50 then 50 else n }
 
-export func messagesRefusal(classOk: bool, argsOk: bool, inboxOk: bool, granted: bool, budgetLeft: int, sizeOk: bool) -> int ! {}
-ensures { result >= 0 && result <= 6 && (result == 0) == (classOk && argsOk && inboxOk && granted && budgetLeft > 0 && sizeOk) }
-tests [((true, true, true, true, 1, true), 0), ((false, true, true, true, 1, true), 1),
-  ((true, false, true, true, 1, true), 2), ((true, true, false, true, 1, true), 3),
-  ((true, true, true, false, 1, true), 4), ((true, true, true, true, 0, true), 5),
-  ((true, true, true, true, 1, false), 6), ((false, false, false, false, 0, false), 1),
-  ((false, false, true, true, 1, true), 1), ((true, false, false, true, 1, true), 2),
-  ((true, true, false, false, 1, true), 3), ((true, true, true, false, 0, true), 4),
-  ((true, true, true, true, 0, false), 5)]
+func projectTail(cs: [string]) -> bool ! {} {
+  match cs {
+    [] => true,
+    c :: rest => {
+      let n = charCode(c);
+      ((n >= 97 && n <= 122) || (n >= 48 && n <= 57) || n == 45) && projectTail(rest)
+    }
+  }
+}
+
+-- The messages store a connector names (D-WORLD-148 = A): local with no project, or gcp with a
+-- Google Cloud project id (6..30 of a-z, 0-9 and inner hyphens, first a letter).
+-- The recursion is proved to depth 3, so the contract claims only what that reaches: the local arm and
+-- the length floor. The rows carry the backend names, the ceiling and the alphabet.
+export func messagesStoreOk(backend: string, project: string) -> bool ! {}
+ensures { (backend != "local" || result == (project == "")) && (backend == "local" || not result || strLength(project) >= 6) }
+tests [(("local", ""), true), (("local", "world-messages"), false), (("gcp", ""), false), (("gcp", "world-messages"), true),
+  (("", ""), false), (("hybrid", "world-messages"), false), (("GCP", "world-messages"), false), (("local ", ""), false),
+  (("gcp", "abcde"), false), (("gcp", "abcdef"), true), (("gcp", "abcdefghijklmnopqrstuvwxyz0123"), true),
+  (("gcp", "abcdefghijklmnopqrstuvwxyz01234"), false), (("gcp", "1world-messages"), false), (("gcp", "-world-messages"), false),
+  (("gcp", "world-messages-"), false), (("gcp", "World-messages"), false), (("gcp", "world-Messages"), false),
+  (("gcp", "world_messages"), false), (("gcp", "world.messages"), false), (("gcp", "world messages"), false),
+  (("gcp", "world:messages"), false), (("gcp", "world/messages"), false), (("gcp", "wörld-messages"), false),
+  (("gcp", "world{messages"), false), (("gcp", "world`messages"), false)]
+{
+  if backend == "local" then project == ""
+  else backend == "gcp" && strLength(project) >= 6 && strLength(project) <= 30 && not endsWith(project, "-")
+    && match chars(project) {
+      [] => false,
+      c :: rest => charCode(c) >= 97 && charCode(c) <= 122 && projectTail(rest)
+    }
+}
+
+-- A tool that opens the store needs a named store. A draft never opens it.
+export func storeSettingOk(tool: string, configured: bool) -> bool ! {}
+ensures { result == (configured || toolClass(tool) != 0) }
+tests [(("list_inboxes", false), false), (("list_messages", false), false), (("read_message", false), false),
+  (("send_message", false), true), (("list_inboxes", true), true),
+  -- True: an unknown tool opens no store. messagesRefusal already refuses it on classOk.
+  (("ack_message", false), true)]
+{ configured || toolClass(tool) != 0 }
+
+-- The setting comes after the grant (an ungranted caller learns nothing about the config) and before
+-- the budget (an operator's missing setting spends nothing).
+export func messagesRefusal(classOk: bool, argsOk: bool, inboxOk: bool, granted: bool, storeOk: bool, budgetLeft: int, sizeOk: bool) -> int ! {}
+ensures { result >= 0 && result <= 7
+  && (result == 0) == (classOk && argsOk && inboxOk && granted && storeOk && budgetLeft > 0 && sizeOk) }
+tests [((true, true, true, true, true, 1, true), 0), ((false, true, true, true, true, 1, true), 1),
+  ((true, false, true, true, true, 1, true), 2), ((true, true, false, true, true, 1, true), 3),
+  ((true, true, true, false, true, 1, true), 4), ((true, true, true, true, false, 1, true), 5),
+  ((true, true, true, true, true, 0, true), 6), ((true, true, true, true, true, 1, false), 7),
+  ((false, false, false, false, false, 0, false), 1),
+  ((false, false, true, true, true, 1, true), 1), ((true, false, false, true, true, 1, true), 2),
+  ((true, true, false, false, true, 1, true), 3), ((true, true, true, false, false, 0, true), 4),
+  ((true, true, true, true, false, 0, true), 5), ((true, true, true, true, true, 0, false), 6)]
 {
   if not classOk then 1
   else if not argsOk then 2
   else if not inboxOk then 3
   else if not granted then 4
-  else if budgetLeft <= 0 then 5
-  else if not sizeOk then 6
+  else if not storeOk then 5
+  else if budgetLeft <= 0 then 6
+  else if not sizeOk then 7
   else 0
 }
