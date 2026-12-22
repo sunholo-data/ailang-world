@@ -208,3 +208,4 @@ Plan judge (`sonnet`): PASS 83, no blocking finding. Its findings 1, 2 and 4 are
 - **CA3. AC3's corrupt-start arm** mints with `MintSessionWithStart(..., successfulScheduleStart(ep))` and requires the damaging UPDATE to change exactly one row.
 - **CA4.** "a launch has no recorded end" means no launch entry in practice, since entries are appended only after the agent ends (episode_launch.go:650–656). Keep the synthetic unended row as a guard.
 - **CA5. R and U** use temporary Git repositories. If they fail in the sandbox, say so and leave them to the controller; do not skip or weaken them.
+- **CA6. M1 is accepted and lands as two commits.** The executor stopped at 337 lines, as told, with every planned subcase kept. The laws with their gate wiring (107) and the delivery guard with its fixtures (230) are separate milestones M1a and M1b. M2a and M2b start from that tree.
