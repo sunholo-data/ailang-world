@@ -1,6 +1,9 @@
 package execcheck
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // splitScript decodes words and marks unquoted control tokens with NUL.
 func splitScript(s string) ([]string, bool) {
@@ -60,4 +63,138 @@ func splitScript(s string) ([]string, bool) {
 	}
 	flush()
 	return tokens, true
+}
+
+type word struct {
+	path   string
+	linked bool
+}
+
+func staticWord(s string) bool {
+	return s != "" && !strings.HasPrefix(s, "-") && !strings.ContainsAny(s, "$*?~=:`")
+}
+
+func relativeWord(cwd, s string) string {
+	if cwd == "" || !staticWord(s) || filepath.IsAbs(s) {
+		return ""
+	}
+	p := filepath.Join(cwd, s)
+	if p == ".." || strings.HasPrefix(p, "../") {
+		return ""
+	}
+	return p
+}
+
+// words decodes only explicit paths. A dynamic directory makes subsequent
+// relative paths unknown, but absolute paths are still independent of cwd.
+func words(root string, argv []string) ([]word, bool) {
+	var out []word
+	if len(argv) == 0 {
+		return out, true
+	}
+	if strings.Contains(argv[0], "/") {
+		out = append(out, word{path: argv[0]})
+	}
+	cwd := filepath.Clean(root)
+	complete := true
+	var stack, links []string
+	emit := func(s string) {
+		if !strings.Contains(s, "/") || !staticWord(s) {
+			return
+		}
+		if filepath.IsAbs(s) {
+			out = append(out, word{path: s})
+			return
+		}
+		if p := relativeWord(cwd, s); p != "" {
+			linked := false
+			for _, link := range links {
+				if p == link || strings.HasPrefix(p, link+"/") {
+					linked = true
+					break
+				}
+			}
+			out = append(out, word{p, linked})
+		}
+	}
+	shell := filepath.Base(argv[0])
+	if len(argv) < 3 || (shell != "sh" && shell != "bash") || argv[1] != "-c" {
+		for _, s := range argv[1:] {
+			emit(s)
+		}
+		return out, true
+	}
+	tokens, ok := splitScript(argv[2])
+	if !ok {
+		return out, false
+	}
+	simple := func(args []string) {
+		if len(args) == 0 {
+			return
+		}
+		switch args[0] {
+		case "[", "test":
+			return
+		case "cd":
+			if len(args) != 2 {
+				cwd = ""
+			} else {
+				cwd = relativeWord(cwd, args[1])
+			}
+			if cwd == "" {
+				complete = false
+			}
+			return
+		case "ln":
+			if target, name, ok := symbolicLink(args[1:]); ok {
+				emit(target)
+				if p := relativeWord(cwd, name); p != "" {
+					links = append(links, p)
+				}
+				return
+			}
+		}
+		for _, s := range args {
+			emit(s)
+		}
+	}
+	start := 0
+	for i, token := range tokens {
+		if !strings.HasPrefix(token, "\x00") {
+			continue
+		}
+		simple(tokens[start:i])
+		start = i + 1
+		switch token {
+		case "\x00(":
+			stack = append(stack, cwd)
+		case "\x00)":
+			if len(stack) == 0 {
+				return out, false
+			}
+			cwd = stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+		}
+	}
+	simple(tokens[start:])
+	return out, complete && len(stack) == 0
+}
+
+func symbolicLink(args []string) (string, string, bool) {
+	symbolic := false
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		option := args[0]
+		if option == "--" {
+			args = args[1:]
+			break
+		}
+		if option == "--symbolic" || (!strings.HasPrefix(option, "--") && strings.Contains(option, "s")) {
+			symbolic = true
+		}
+		args = args[1:]
+	}
+	if !symbolic || len(args) != 2 || !filepath.IsAbs(args[0]) || !staticWord(args[0]) || !staticWord(args[1]) {
+		return "", "", false
+	}
+	return args[0], args[1], true
 }

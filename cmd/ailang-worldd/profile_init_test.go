@@ -620,14 +620,17 @@ func TestProfileInitNodeLink(t *testing.T) {
 	writeFile(t, filepath.Join(deps, "vitest", "vitest.mjs"), "fixture")
 	init := func(t *testing.T, root string) (initProposal, string) {
 		t.Helper()
-		p, notes, err := proposeProfile(context.Background(), root, "node-fixture")
-		if err != nil {
+		dir := t.TempDir()
+		code, out, errs := runProfileInitCLI("--repo", root, "--project", "node-fixture", "--profiles-dir", dir)
+		if code != exitOK {
+			t.Fatalf("init exit %d: %s", code, errs)
+		}
+		raw, _ := readParsed(t, filepath.Join(dir, "node-fixture.proposed.json"))
+		var p initProposal
+		if err := json.Unmarshal(raw, &p); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := proposalBytes(p); err != nil {
-			t.Fatal(err)
-		}
-		return p, strings.Join(notes, "\n")
+		return p, out
 	}
 	p, notes := init(t, repo)
 	prefix := "[ -e node_modules ] || ln -s '" + home + `/O'\''Brien lab/node_modules' node_modules; exec node `

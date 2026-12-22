@@ -2,12 +2,16 @@ package execcheck
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
 func TestWords(t *testing.T) {
 	t.Run("unclosed", func(t *testing.T) {
 		for _, script := range []string{"exec x/y 'unclosed", `exec x/y "unclosed`, "exec x/y # comment", "cat <<EOF\nx/y\nEOF"} {
+			if paths, complete := words(".", []string{"sh", "-c", script}); complete || len(paths) != 0 {
+				t.Errorf("paths %v complete=%v", paths, complete)
+			}
 			if got, complete := splitScript(script); complete || len(got) != 0 {
 				t.Errorf("script %q: %v complete=%v", script, got, complete)
 			}
@@ -19,5 +23,35 @@ func TestWords(t *testing.T) {
 		if got, complete := splitScript(script); !complete || !reflect.DeepEqual(got, want) {
 			t.Errorf("tokens %q complete=%v, want %q", got, complete, want)
 		}
+	})
+	check := func(t *testing.T, root string, argv []string, want []word, complete bool) {
+		t.Helper()
+		got, ok := words(root, argv)
+		if ok != complete || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: words %+v complete=%v, want %+v complete=%v", argv, got, ok, want, complete)
+		}
+	}
+	t.Run("subshell", func(t *testing.T) {
+		check(t, "backend", []string{"sh", "-c", "(cd sub && exec a/b); c/d"}, []word{{"backend/sub/a/b", false}, {"backend/c/d", false}}, true)
+	})
+	t.Run("dynamic-cd", func(t *testing.T) {
+		for _, script := range []string{`cd "$DIR"; exec a/b; /bin/x`, "cd ../../outside; a/b; /bin/x"} {
+			check(t, "backend", []string{"sh", "-c", script}, []word{{"/bin/x", false}}, false)
+		}
+	})
+	t.Run("quoted", func(t *testing.T) {
+		check(t, ".", []string{"sh", "-c", `exec '/abs/O'\''Brien lab/.venv/bin/python' -m pytest -q -p no:cacheprovider "$@"`, "pytest"}, []word{{"/abs/O'Brien lab/.venv/bin/python", false}}, true)
+		check(t, ".", []string{"sh", "-c", `exec '/abs/O'\''Brien lab/.venv/bin/ruff' check "$@"`, "ruff"}, []word{{"/abs/O'Brien lab/.venv/bin/ruff", false}}, true)
+		for _, tool := range []struct{ name, tail string }{{"vitest", "node_modules/vitest/vitest.mjs run"}, {"jest", "node_modules/jest/bin/jest.js"}} {
+			script := `[ -e node_modules ] || ln -s '/abs/O'\''Brien lab/node_modules' node_modules; exec node ` + tool.tail + ` "$@"`
+			entry := strings.Fields(tool.tail)[0]
+			check(t, ".", []string{"sh", "-c", script, tool.name}, []word{{"/abs/O'Brien lab/node_modules", false}, {entry, true}}, true)
+		}
+		for _, option := range []string{"-sfn", "--symbolic", "-nfs"} {
+			check(t, "backend", []string{"bash", "-c", `test -e ignored/path; [ -e also/ignored ] || ln ` + option + ` "/abs/node modules" node_modules; node node_modules node_modules/a node_modules2/a | exec 'x y/z' 'a;b/c' "$DIR/q" -x/y ../ok/file ../../escape ~/x a/b? a/* a:b/c a=b/c`, "dummy", "ignore/after"},
+				[]word{{"/abs/node modules", false}, {"backend/node_modules/a", true}, {"backend/node_modules2/a", false}, {"backend/x y/z", false}, {"backend/a;b/c", false}, {"ok/file", false}}, true)
+		}
+		check(t, "backend", []string{"/abs/command:literal", "a/b", "space here/file", "-x/y", "$x/y", "../../escape"}, []word{{"/abs/command:literal", false}, {"backend/a/b", false}, {"backend/space here/file", false}}, true)
+		check(t, ".", []string{"node", "node_modules/a"}, []word{{"node_modules/a", false}}, true)
 	})
 }
