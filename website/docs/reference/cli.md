@@ -59,7 +59,7 @@ Usage:
                     [--preset se-tools] [--grant EFFECT=SCOPE:BUDGET]... [--budget 50]
                     [--db <path>] [--credentials-db <path>] [--workspace-root <dir>]
                     [--sessions-dir <dir>] [--exec-profiles-dir <dir>] [--addr 127.0.0.1:47330]
-  ailang-worldd [--addr <url>] episode report <episode> [--json] [--follow] [--interval 2s] [--addr <url>]
+  ailang-worldd [--addr <url>] episode report <episode> [--json | --markdown] [--follow] [--interval 2s] [--addr <url>]
   ailang-worldd profile init --repo <dir> --project <name> [--out <file>] [--profiles-dir <dir>]
   ailang-worldd surface-index --repo <dir> --charter <file> --out <file> [--rev dev] [--limit 200]
                     [--rig <dir> --addr <url> [--project ailang-world]]
@@ -741,8 +741,10 @@ refusals (the effect was allowed and ran, but the handler answered ok:false),
 the files read (successful ailang-read calls; --json lists them), the first
 and last entries and their times.
 
+  --markdown    render a scrubbed PR body (cannot combine with --json or --follow)
   --json        print the route's JSON (one object; with --follow one compact
                 line per change)
+                Includes review when available and review_local for local links.
   --follow      re-print when the episode changes, until Ctrl-C; the store
                 head is polled every --interval and the report is fetched
                 only when it moved. A daemon restart is retried with backoff
@@ -750,7 +752,7 @@ and last entries and their times.
   --addr <url>  the daemon (default: the global --addr, http://127.0.0.1:7644);
                 a bare host:port is accepted
 
-Exit 1 when the episode has no committed call (without --follow).
+Exit 1 for a missing report (without --follow).
 ```
 
 Row 198. The route is

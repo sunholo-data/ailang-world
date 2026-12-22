@@ -36,6 +36,7 @@ and last entries and their times.
   --markdown    render a scrubbed PR body (cannot combine with --json or --follow)
   --json        print the route's JSON (one object; with --follow one compact
                 line per change)
+                Includes review when available and review_local for local links.
   --follow      re-print when the episode changes, until Ctrl-C; the store
                 head is polled every --interval and the report is fetched
                 only when it moved. A daemon restart is retried with backoff
@@ -43,7 +44,7 @@ and last entries and their times.
   --addr <url>  the daemon (default: the global --addr, ` + daemon.DefaultAddr + `);
                 a bare host:port is accepted
 
-Exit 1 when the episode has no committed call (without --follow).
+Exit 1 for a missing report (without --follow).
 `
 
 func runEpisodeReport(globalAddr string, args []string, stdout, stderr io.Writer) int {

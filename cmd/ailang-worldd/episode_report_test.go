@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -77,8 +78,34 @@ func TestEpisodeReportUsage(t *testing.T) {
 	}
 	for _, argv := range [][]string{{"episode", "report", "--help"}, {"help", "episode", "report"}} {
 		var out, errw bytes.Buffer
-		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "episode report <episode>") {
+		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "episode report <episode>") ||
+			!strings.Contains(out.String(), "Includes review when available and review_local for local links.") || !strings.Contains(out.String(), "Exit 1 for a missing report (without --follow).") {
 			t.Errorf("%v: exit %d, out %q", argv, code, out.String())
+		}
+	}
+}
+
+// TestEpisodeReportPanelDiagnostic pins the stderr bytes that world-panel classifies.
+func TestEpisodeReportPanelDiagnostic(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	want, err := os.ReadFile("testdata/episode-report-no-calls.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{404, 500} {
+		c := memoryDaemon(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.URL.Path != "/v1/episodes/ep20/report" {
+				t.Fatal("incorrect report request")
+			}
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"error":{"class":"NotFound"}}`)
+		})
+		var out, errw bytes.Buffer
+		if code := reportOnce(t.Context(), c, reportOpts{episode: "ep20", json: true}, &out, &errw); code != exitUsage || out.Len() != 0 {
+			t.Fatal("report failure exit or stdout differs")
+		}
+		if status == 404 && !bytes.Equal(errw.Bytes(), want) || status == 500 && (errw.Len() == 0 || bytes.Equal(errw.Bytes(), want)) {
+			t.Errorf("status %d: unexpected diagnostic %q", status, errw.String())
 		}
 	}
 }

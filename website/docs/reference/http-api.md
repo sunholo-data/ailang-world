@@ -214,15 +214,15 @@ name (row 198); `ailang-worldd episode report <episode> --json` prints this body
                   "first":[{"entry":15,"tool":"ailang-read","reason":"missing required argument \"path\""}]},
  "handler_refusals":{"count":0,"by_tool":{},"first":[]},
  "first_at":"2026-10-19T09:00:00Z","last_at":"2026-10-19T09:31:12Z",
- "calls_by_surface":{"mcp":27},"uncommitted_intents":0,"notes":{"…":"…"}}
+ "calls_by_surface":{"mcp":27},"uncommitted_intents":0,"notes":{"…":"…"},
+ "review":"http://localhost:47330/surface#review/ep1","review_local":true}
 ```
 
 `decision` is `allowed`, `failed` or `denied:<denial>`. A plan refusal named no effect and
 answered `ok:false`; a handler refusal's effect was allowed and ran, but its result is
 `ok:false`. `budgets` has one row per (effect, scope) with an effect record: `left` is the latest
 `budgetAfter`, `used` the cost of the allowed records. Times are the coordinator's logical clock
-(UTC). An episode with no committed call is `404 NotFound`. Unauthenticated like the other GET
-routes (residual R1, row 199).
+(UTC). An episode with no report data returns `404 NotFound`; start, finish, cost or cache data can exist before a committed call. The review fields follow the session-self omission and local-scope rules below. Unauthenticated like the other GET routes (residual R1, row 199).
 
 ## `GET /v1/session/self`
 

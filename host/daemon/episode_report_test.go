@@ -300,6 +300,7 @@ func TestEpisodeReportKeepsInterleavedEpisodesApart(t *testing.T) {
 }
 
 func TestEpisodeReportRESTRoute(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	s := seedTwoEpisodes(t)
 	rec := requestRecorder(t, s.d, http.MethodGet, "/v1/episodes/ep-a/report", nil)
 	if rec.Code != http.StatusOK {
@@ -323,6 +324,41 @@ func TestEpisodeReportRESTRoute(t *testing.T) {
 			t.Errorf("REST body lacks %q", key)
 		}
 	}
+	for _, key := range []string{"review", "review_local"} {
+		if _, ok := got.(map[string]any)[key]; ok {
+			t.Fatalf("no-port response contains %s", key)
+		}
+	}
+	for _, tc := range []struct {
+		origin, link string
+		local        bool
+	}{
+		{"", "http://localhost:7123/surface#review/ep-a", true},
+		{"https://one.ts.net:8453", "https://one.ts.net:8453/surface#review/ep-a", false},
+	} {
+		s.d.cfg.SurfaceOrigins = nil
+		if tc.origin != "" {
+			s.d.cfg.SurfaceOrigins = []string{tc.origin}
+		}
+		rec := requestRecorder(t, s.d, http.MethodGet, "http://127.0.0.1:7123/v1/episodes/ep-a/report", nil)
+		var fields map[string]any
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &fields) != nil {
+			t.Fatal("report response invalid", rec.Code)
+		}
+		if fields["review"] != tc.link {
+			t.Errorf("review: got %v want %s", fields["review"], tc.link)
+		}
+		flag, present := fields["review_local"]
+		if (tc.local && flag != true) || (!tc.local && present) {
+			t.Errorf("review_local: got %v present %t for %s", flag, present, tc.link)
+		}
+		delete(fields, "review")
+		delete(fields, "review_local")
+		if !reflect.DeepEqual(fields, wantAny) {
+			t.Fatal("report old fields differ")
+		}
+	}
+	s.d.cfg.SurfaceOrigins = nil
 	// A colon in the episode is one path segment, escaped or not.
 	if rec := requestRecorder(t, s.d, http.MethodGet, "/v1/episodes/ep-a%3Ax/report", nil); rec.Code != http.StatusOK {
 		t.Errorf("ep-a:x: status %d body=%s", rec.Code, rec.Body)

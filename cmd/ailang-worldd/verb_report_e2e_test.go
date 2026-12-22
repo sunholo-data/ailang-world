@@ -80,10 +80,11 @@ func seedReportCalls(t *testing.T, db string, calls [][5]string) {
 }
 
 func TestVerbRouteReportIsTheCLIs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	db := filepath.Join(t.TempDir(), "world.db")
 	seedReportCalls(t, db, [][5]string{{"w1", "1", "ailang-read", broker.EffectWorkspaceRead, "ok"}, {"w2", "1", "workspace-exec", broker.EffectWorkspaceExec, "the handler <b>refused</b>"},
 		{"w1", "2", "ailang-read", "", ""}, {"w2", "2", "ailang-read", broker.EffectWorkspaceRead, "ok"}})
-	d, err := daemon.New(boundedTestContext(t), daemon.Config{DBPath: db, BindHost: daemon.DefaultBindHost, ErrorLog: io.Discard})
+	d, err := daemon.New(boundedTestContext(t), daemon.Config{DBPath: db, BindHost: daemon.DefaultBindHost, ErrorLog: io.Discard, SurfaceOrigins: []string{"https://one.ts.net:8453"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,9 +112,12 @@ func TestVerbRouteReportIsTheCLIs(t *testing.T) {
 		if a := route("episode report " + c.episode); a["text"] != stdout || a["json"] != nil || a["stderr"] != nil {
 			t.Errorf("%s: the route's text differs from the CLI's:\nroute %q\n  cli %q", c.episode, a["text"], stdout)
 		}
-		code, stdout, _ = runCLI(t, srv.URL, "episode", "report", c.episode, "--json")
+		code, stdout, stderr = runCLI(t, srv.URL, "episode", "report", c.episode, "--json")
 		if code != exitOK || !strings.HasPrefix(stdout, `{"schema":"`+daemon.EpisodeReportV1+`","episode":"`+c.episode+`"`) {
 			t.Fatalf("CLI %s --json: exit %d %q", c.episode, code, stdout)
+		}
+		if !strings.HasSuffix(stdout, `,"review":"https://one.ts.net:8453/surface#review/`+c.episode+`"}`+"\n") || strings.Contains(stdout, `"review_local"`) || stderr != "" {
+			t.Fatalf("%s public review tail or stderr differs", c.episode)
 		}
 		if a := route("episode report --json " + c.episode); a["json"] != stdout || a["text"] != nil {
 			t.Errorf("%s --json: the route's json differs from the CLI's:\nroute %q\n  cli %q", c.episode, a["json"], stdout)

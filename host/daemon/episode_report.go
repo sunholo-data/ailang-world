@@ -75,7 +75,9 @@ type EpisodeReport struct {
 	// ExecCache (row 257) is the bound exec handler's seed state, one entry
 	// per seeded cache. It is LIVE daemon state, not store state: empty after
 	// a daemon restart until the episode's next bind.
-	ExecCache []ReportExecCache `json:"exec_cache,omitempty"`
+	ExecCache   []ReportExecCache `json:"exec_cache,omitempty"`
+	Review      string            `json:"review,omitempty"`
+	ReviewLocal bool              `json:"review_local,omitempty"`
 }
 
 // ReportApp identifies the published app an episode was launched from (row 274 M3).
@@ -884,6 +886,7 @@ func (d *Daemon) handleEpisodeReport(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, "NotFound", "episode "+episode+" has no committed calls", http.StatusNotFound)
 		return
 	}
+	rep.Review, rep.ReviewLocal = episodeReviewURL(d.cfg.SurfaceOrigins, r, episode)
 	writeJSON(w, http.StatusOK, rep)
 }
 
