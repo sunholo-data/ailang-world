@@ -2330,10 +2330,37 @@ func earlyTickCase(t *testing.T, arm string) *earlyTickRig {
 	r.start.LaunchesStarted = 1
 	r.start.Launches[0].EndedAt = now.Add(-61 * time.Second).Format(time.RFC3339)
 	r.start.Launches[0].Transcript = filepath.Join(t.TempDir(), reviewEpisode+".transcript.jsonl")
-	if arm == "killed" {
+	switch arm {
+	case "count_ahead":
+		r.start.LaunchesStarted = 2
+	case "count_absent":
+		r.start.LaunchesStarted = 0
+	case "resumed":
+		r.start.Resumes = []store.EpisodeResume{{Failed: true}}
+	case "count_below":
+		r.start.Launches = append(r.start.Launches, r.start.Launches[0])
+	case "malformed_end":
+		r.start.Launches[0].EndedAt = "bad timestamp"
+	case "relative_transcript":
+		r.start.Launches[0].Transcript = reviewEpisode + ".transcript.jsonl"
+	case "wrong_basename":
+		r.start.Launches[0].Transcript = filepath.Join(t.TempDir(), "other.transcript.jsonl")
+	case "future_end":
+		r.start.Launches[0].EndedAt = now.Add(time.Second).Format(time.RFC3339)
+	case "boundary":
+		r.start.Launches[0].EndedAt = now.Add(-59 * time.Second).Format(time.RFC3339)
+	case "transition":
+		r.start.Launches[0].EndedAt = now.Add(-55 * time.Second).Format(time.RFC3339)
+	case "recent_call", "in_flight":
+		r.start.Launches[0].EndedAt = now.Add(-300 * time.Second).Format(time.RFC3339)
+	}
+	switch arm {
+	case "killed":
 		startAt = now.Add(-600 * time.Second)
 		launchedEpisode(t, d, true, now)
-	} else {
+	case "uncounted":
+		launchedEpisode(t, d, false, now)
+	default:
 		mintScheduleSession(a, startAt, now.Add(time.Hour), r.start, false)
 	}
 	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, startAt))
@@ -2484,5 +2511,170 @@ func TestTickReadsStartRecordUnderLock(t *testing.T) {
 	r.assertFinished(r.now, "failed", "agent exit -1 (signal)", false)
 	if calls != 1 {
 		t.Fatalf("lock opener called %d times", calls)
+	}
+}
+
+func (r *earlyTickRig) assertWaiting() {
+	r.t.Helper()
+	t, d := r.t, r.a.d
+	rec, _ := d.schedules.Get("s")
+	runs := d.schedules.Runs("s")
+	if len(runs) != 1 || runs[0].Outcome != "running" || runs[0].FinishedAtUnix != 0 || rec.ActiveEpisode != reviewEpisode || rec.LastOutcome != "running" || rec.Blocked != (schedule.BlockState{}) || r.deliveries != 0 || *r.launched != 0 {
+		t.Fatalf("doubt must stay live: record=%+v runs=%+v deliveries=%d launches=%d", rec, runs, r.deliveries, *r.launched)
+	}
+	views, err := d.readEpisodeViews(boundedTestContext(t), reviewEpisode)
+	scheduleTestOK(t, err)
+	if len(views) != 0 || !reflect.DeepEqual(r.before, r.sessions()) {
+		t.Fatal("doubt changed views or session rows")
+	}
+}
+
+// earlyDoubtCase exercises the tick and the reason returned by the probe.
+// The observer can also check the public surface over repeated observations.
+func earlyDoubtCase(t *testing.T, arm string, observe func(*earlyTickRig, string, time.Time)) {
+	t.Helper()
+	r := earlyTickCase(t, arm)
+	d, st, now := r.a.d, r.a.d.schedules, r.now
+	world := d.store
+	defer func() { d.store = world }()
+	why := arm
+	clear := func() {}
+	switch arm {
+	case "lock_held", "transition":
+		lock, err := store.OpenOperatorEpisodeLock(d.credentialsPath, reviewEpisode)
+		scheduleTestOK(t, err)
+		defer lock.Close()
+		clear = func() { scheduleTestOK(t, lock.Close()) }
+		why = "lock_held"
+	case "lock_error":
+		canonical, err := store.CanonicalPath(d.credentialsPath)
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, os.Mkdir(store.OperatorEpisodeLockPath(canonical, reviewEpisode), 0700))
+	case "launch_lock_left":
+		marker := filepath.Join(filepath.Dir(r.start.Launches[0].Transcript), reviewEpisode+".launch.lock")
+		scheduleTestOK(t, os.Symlink("missing", marker))
+		clear = func() { scheduleTestOK(t, os.Remove(marker)) }
+	case "recent_call":
+		d.activity.begin(reviewEpisode, now.Unix()+3600, now.Unix()-30)()
+		why = "not_quiet"
+	case "in_flight":
+		clear = d.activity.begin(reviewEpisode, now.Unix()+3600, now.Unix()-90)
+		defer clear()
+	case "finish_record_present":
+		putFinish(t, d, EpisodeFinish{Episode: reviewEpisode, Outcome: "done"}, "operator:episode-finish")
+	case "uncounted":
+		why = "count_absent"
+	case "corrupt_start":
+		db, err := sql.Open("sqlite", d.credentialsPath)
+		scheduleTestOK(t, err)
+		res, err := db.ExecContext(boundedTestContext(t), "UPDATE episode_starts SET start_json='{' WHERE episode=?", reviewEpisode)
+		scheduleTestOK(t, err)
+		n, err := res.RowsAffected()
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, db.Close())
+		if n != 1 {
+			t.Fatalf("corrupted %d start rows, want 1", n)
+		}
+		why = "read_error"
+	case "nil_store":
+		d.store = nil
+		why = "read_error"
+	case "closed_store":
+		closed, err := store.Open(filepath.Join(t.TempDir(), "closed.db"))
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, closed.Close())
+		d.store = closed
+		why = "read_error"
+	case "count_below", "malformed_end", "relative_transcript", "wrong_basename":
+		why = "read_error"
+	case "boundary", "future_end":
+		why = "not_quiet"
+	}
+	before := st.Runs("s")
+	wait := func(at time.Time, reason string) {
+		t.Helper()
+		r.tick(at)
+		faultStore := d.store
+		d.store = world
+		r.assertWaiting()
+		if !reflect.DeepEqual(before, st.Runs("s")) {
+			t.Fatal("doubt changed running ledger")
+		}
+		if observe != nil {
+			observe(r, reason, at)
+		}
+		d.store = faultStore
+		last, release, got := d.probeEpisodeEnd(boundedTestContext(t), reviewEpisode, at)
+		if release != nil {
+			release()
+		}
+		if last != nil || release != nil || got != reason {
+			t.Fatalf("doubt %s: probe reason %q, want %q", arm, got, reason)
+		}
+		if reason != "lock_held" && reason != "lock_error" {
+			lock, err := store.OpenOperatorEpisodeLock(d.credentialsPath, reviewEpisode)
+			scheduleTestOK(t, err)
+			scheduleTestOK(t, lock.Close())
+		}
+	}
+	ticks := 3
+	if arm == "boundary" {
+		ticks = 1
+	}
+	for i := 0; i < ticks; i++ {
+		wait(now.Add(time.Duration(i)*time.Second), why)
+	}
+	clear()
+	d.store = world
+	var finishAt time.Time
+	switch arm {
+	case "count_ahead", "count_absent", "resumed":
+		_, err := st.SetPaused("s", true, "TTL fallback", now)
+		scheduleTestOK(t, err)
+		r.guarded = false
+		finishAt = now.Add(time.Hour)
+	case "launch_lock_left", "in_flight":
+		finishAt = now.Add(3 * time.Second)
+	case "recent_call":
+		finishAt = now.Add(30 * time.Second)
+	case "boundary":
+		finishAt = now.Add(time.Second)
+	case "transition":
+		wait(now.Add(3*time.Second), "not_quiet")
+		finishAt = now.Add(5 * time.Second)
+	}
+	if !finishAt.IsZero() {
+		r.tick(finishAt)
+		r.assertFinished(finishAt, "ok", "episode completed", false)
+		if observe != nil {
+			observe(r, "", finishAt)
+		}
+	}
+}
+
+func TestTickTreatsHeldLockAsLive(t *testing.T) {
+	for _, arm := range []string{"lock_held", "lock_error", "transition"} {
+		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
+	}
+}
+func TestTickWaitsWhenCountExceedsEntries(t *testing.T) { earlyDoubtCase(t, "count_ahead", nil) }
+func TestResumedRecordWaitsForTTL(t *testing.T)         { earlyDoubtCase(t, "resumed", nil) }
+func TestLeftoverLaunchLockWaits(t *testing.T)          { earlyDoubtCase(t, "launch_lock_left", nil) }
+
+func TestOldRecordWaitsForTTL(t *testing.T) {
+	for _, arm := range []string{"count_absent", "uncounted"} {
+		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
+	}
+}
+
+func TestTickProbeReadErrorIsLive(t *testing.T) {
+	for _, arm := range []string{"corrupt_start", "nil_store", "closed_store", "count_below", "malformed_end", "relative_transcript", "wrong_basename"} {
+		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
+	}
+}
+
+func TestTickWaitsForRecentActivity(t *testing.T) {
+	for _, arm := range []string{"recent_call", "in_flight", "boundary", "future_end"} {
+		t.Run(arm, func(t *testing.T) { earlyDoubtCase(t, arm, nil) })
 	}
 }
