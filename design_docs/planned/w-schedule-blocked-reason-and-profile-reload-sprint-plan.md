@@ -21,6 +21,13 @@ These win over the older text below, in the increment sections and in the sprint
 - **JR6 (M1b): the AC17 mutants act at the call site**: skip the `recordScheduleBlock` call at the paused refusal, and at the not-due refusal. Removing one condition inside the helper is not the mutant.
 - **JR7 (M4): the AC11 "accept path" arm** must put the path string in both the exclusion list and the pending set, or the mutant is equivalent.
 
+Round 2: PASS 84, no blocking finding. Its small points, applied:
+
+- **JR8 (M1b): one map entry per schedule and line type.** Drop the "not evaluated" entry when `EvaluateDue` next names a result or answers due. Drop the "record block failed" entry only when `SetBlocked` next returns no error. Test arm in `TestSchedulerTickLogsUnnamedRefusal`: a corrupt file with a cached, quota-refused schedule, three ticks, one "record block failed" line. Mutant: drop the entry whenever the schedule evaluates.
+- **JR9 (M1a): the load error.** `reloadIfChangedLocked` returns its load error; existing callers ignore it as today; `SetBlocked` uses it. An in-memory store (empty path) has none.
+- **JR10 (M1b): the map is a field on `Daemon`** in `host/daemon/daemon.go`, which joins M1b's files. The D and R patterns gain `Logs`. Expect M1b to split in two (CA2): the store's refusals first, then the tick and views.
+- **JR11: fixtures.** The corrupt bytes differ in size from the loaded file and the block kind passed is a changed one. The invalid policy is written into the file by hand, since `Upsert` validates.
+
 ## Commands and untouched baseline
 
 From root in zsh or bash, fresh isolation per leg. Run C on every increment and the letters beside its heading. Require clean gofmt on touched Go files.
