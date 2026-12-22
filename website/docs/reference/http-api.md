@@ -238,7 +238,8 @@ curl -s -H "Authorization: Bearer $WORLD_SESSION" http://127.0.0.1:47330/v1/sess
 {"episode":"ep1","worktree":"<workspace-root>/ep1","expiresAt":1793000000,"secondsLeft":6120,
  "grants":[{"effect":"Workspace.Read","scope":"worktree","budget":50,"used":2,"left":48}],
  "entries":{"first":12,"last":40},
- "addr":"http://127.0.0.1:47330","surface":"http://127.0.0.1:47330/surface"}
+ "addr":"http://127.0.0.1:47330","surface":"http://127.0.0.1:47330/surface",
+ "review":"http://localhost:47330/surface#review/ep1","review_local":true}
 ```
 
 - `expiresAt` is Unix seconds; `secondsLeft` is never below 0.
@@ -248,6 +249,7 @@ curl -s -H "Authorization: Bearer $WORLD_SESSION" http://127.0.0.1:47330/v1/sess
   committed call yet.
 - `worktree` is `<workspace-root>/<episode>`, or empty when `serve` has no `--workspace-root`.
 - `addr` is `http://` plus the request's `Host`; `surface` is `addr` plus `/surface`.
+- `review` opens the episode, including before its first call, using the first configured public Surface origin or a local port. Both review fields are omitted if no link can be supplied; `review_local` is present and true only for links on the World machine.
 
 Every session denial is `401`, malformed headers included (other routes answer a malformed
 header with `400`). The body is the REST error envelope:

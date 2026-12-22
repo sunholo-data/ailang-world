@@ -2,10 +2,15 @@ package daemon
 
 // Session self is a host transport projection, not a new authority or package.
 import (
+	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -36,11 +41,32 @@ type SessionSelf struct {
 	Entries     *SessionEntries `json:"entries,omitempty"`
 	Addr        string          `json:"addr"`
 	Surface     string          `json:"surface"`
+	Review      string          `json:"review,omitempty"`
+	ReviewLocal bool            `json:"review_local,omitempty"`
 }
 
 type SessionEntries struct {
 	First int64 `json:"first"`
 	Last  int64 `json:"last"`
+}
+
+// episodeReviewURL is the one Go builder of an episode's review address; no client makes one up. The
+// flag is true when the link opens only on this machine. That link says localhost, never 127.0.0.1:
+// a passkey's rpId cannot be an IP address.
+func episodeReviewURL(origins []string, r *http.Request, episode string) (string, bool) {
+	suffix := "/surface#review/" + strings.ReplaceAll(url.QueryEscape(episode), "+", "%20")
+	for _, origin := range origins {
+		if host, err := approval.ParseCeremonyOrigin(origin); err == nil && host != "localhost" {
+			return origin + suffix, false
+		}
+	}
+	_, hostPort, _ := net.SplitHostPort(r.Host)
+	for _, port := range []string{localPort(r.Context().Value(http.LocalAddrContextKey)), hostPort} {
+		if n, err := strconv.ParseUint(port, 10, 16); err == nil && n > 0 {
+			return "http://localhost:" + strconv.FormatUint(n, 10) + suffix, true
+		}
+	}
+	return "", false
 }
 
 func (d *Daemon) handleSessionSelf(w http.ResponseWriter, r *http.Request) {
@@ -94,5 +120,6 @@ func (d *Daemon) handleSessionSelf(w http.ResponseWriter, r *http.Request) {
 		body.Start = &SessionStart{Base: start.Base, Branch: start.Branch, Preset: start.Preset.Name, Agent: start.Agent, Model: start.Model}
 	}
 	body.Git = readSessionGit(ctx, body.Worktree, "git")
+	body.Review, body.ReviewLocal = episodeReviewURL(d.cfg.SurfaceOrigins, r, b.EpisodeID)
 	writeJSON(w, http.StatusOK, body)
 }
