@@ -14,6 +14,15 @@ Run A V FA C S L G U N each time plus the checkpoint IDs. Outside each time H FL
 ```sh
 python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commands"][sys.argv[2]])' design_docs/planned/sprint_w-exec-profile-worktree-check.json ID | zsh -eo pipefail
 ```
+## Result (iteration 597)
+
+Landed in PR #1177, merge `4f117cab`. Nineteen implementation commits, each at most 250 changed lines (largest 250). The design guessed about 1,015 lines; the code came to about 3,000 with tests and the judge's fixes.
+
+- **Code judge:** three rounds. r1 FAIL 76 on `bf41956d`: `./` was reported as missing. r2 FAIL 80 on `da309051`: a redirect after `ln -s` cancelled the link. r3 PASS 88 on `b42d4cd2`, none blocking. It planted hostile git config, hooks, FIFOs and link loops, and nothing ran and nothing was written.
+- **Mutants:** the plan's, the amendments' and the fix round's are all red with their named tests. One judge mutant survives: not consuming the second character of `>>`; no valid script was found where it changes a finding.
+- **Controller fixes** after the plan: CR1, scripts with compound syntax are not judged. CR2, a symbolic link counts under its implied name and whatever its target. CR3 and CR4, tests with a blocked fake git warm it up first and leave room for a slow machine.
+- **Known limits.** A path missing from both the base tree and the checkout, a covered path that does not exist, and a path built from a variable are not reported. The local base can lag the remote.
+
 ## Controller amendments (after plan judge round 1, FAIL 68; round 2 PASS 82, its three fixes included)
 These win over every section below and over the sprint JSON.
 - **CA1, batched ls-tree.** Git 2.54.0 prints `tools/gen` for `-- tools/gen`, but only the children for `-- tools/gen tools/gen/run.sh`. The command is `git --no-lazy-fetch --literal-pathspecs -C <repo> ls-tree -t -z --name-only refs/heads/<base> -- <paths>`. `-t` also prints parents nobody asked for; exact match ignores them. `TestFactsTree/dir-and-child` asks for `scripts`, `scripts/run` and `scripts/absent` in one call and requires both tracked entries in the tree. Mutant TREE-T: drop `-t`, killed there. M5a's argv assertion includes `-t`.

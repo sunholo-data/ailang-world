@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 597 | 2026-12-22 | Row 308(c) LANDED in PR #1177 (issue #906): World says which profile commands cannot work in a fresh worktree [PRODUCT] |
 | 596 | 2026-12-22 | Row 308(b) LANDED in PR #1175 (issue #926): `ailang-run` can run a program on the bytecode VM [PRODUCT] |
 | 595 | 2026-12-22 | Row 308(a) M2 to M4 LANDED in PR #1172 (issue #996): an exec profile left out at startup comes back without a restart [PRODUCT] |
 | 594 | 2026-12-22 | Row 308(a) M1 LANDED in PR #1170 (issue #996): a due schedule that does not launch says why [PRODUCT] |
