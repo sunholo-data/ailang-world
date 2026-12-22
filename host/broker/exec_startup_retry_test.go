@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ func retryJSON(t *testing.T, bin string, edit func(map[string]any)) []byte {
 }
 
 func TestLoadErrorClassDecidesRetry(t *testing.T) {
+	testPostParsePathClasses(t)
 	dir, bin, h, forbidden := dirFixture(t)
 	file := filepath.Join(dir, "proj.json")
 	writeDirProfile(t, dir, "good.json", "good", bin)
@@ -42,6 +44,10 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 	mustMkdir(t, locked)
 	retryOK(t, os.Chmod(locked, 0000))
 	t.Cleanup(func() { retryOK(t, os.Chmod(locked, 0700)) })
+	placed := filepath.Join(h.WorkspaceRoot, "tool")
+	retryOK(t, os.WriteFile(placed, []byte("tool"), 0700))
+	hashDenied := filepath.Join(dir, "hash-denied")
+	retryOK(t, os.WriteFile(hashDenied, []byte("tool"), 0100))
 	workspaceLink := filepath.Join(dir, "workspace-link")
 	retryOK(t, os.Symlink(h.WorkspaceRoot, workspaceLink))
 	command := func(m map[string]any, argv string) {
@@ -66,8 +72,12 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 		{"slash", func(m map[string]any) { command(m, "a/b") }, false, true},
 		{"equals", func(m map[string]any) { command(m, equal) }, false, true},
 		{"missing-equals", func(m map[string]any) { command(m, equal+"missing") }, false, true},
+		{"argv-chain-placement", func(m map[string]any) { command(m, placed) }, false, false},
+		{"hash-denied", func(m map[string]any) { command(m, hashDenied) }, true, true},
 		{"missing-command", func(m map[string]any) { command(m, missing) }, true, true},
 		{"missing-bare", func(m map[string]any) { command(m, "world-no-such-tool") }, true, true},
+		{"illegal-path-only", func(m map[string]any) { command(m, "world-no-such-tool"); m["path"] = []string{equal} }, false, true},
+		{"legal-path-alternative", func(m map[string]any) { command(m, "world-no-such-tool"); m["path"] = []string{equal, dir} }, true, true},
 		{"missing-probe", func(m map[string]any) { m["probe"] = []string{missing} }, true, true},
 		{"loop-root", root(loop), true, true},
 		{"overlong-root", root(filepath.Join(dir, strings.Repeat("x", 300))), false, true},
@@ -99,6 +109,13 @@ func TestLoadErrorClassDecidesRetry(t *testing.T) {
 		t.Fatalf("malformed JSON: %v", err)
 	}
 	assertRetryClassDigest(t, dir, h, forbidden, false)
+	retryOK(t, os.WriteFile(file, retryJSON(t, bin, nil), 0000))
+	retryOK(t, os.Chmod(file, 0000))
+	if p, err := loadExecProfileFile(file, h, forbidden); p != nil || !errors.As(err, &startup) || startup.EnvDependent {
+		t.Fatalf("unreadable file: %v %v", p, err)
+	}
+	assertRetryClassDigest(t, dir, h, forbidden, false)
+	retryOK(t, os.Chmod(file, 0600))
 	retryOK(t, os.WriteFile(file, retryJSON(t, bin, nil), 0600))
 	if p, err := loadExecProfileFile(file, h, forbidden); err != nil || p == nil {
 		t.Fatalf("valid control: %v", err)
@@ -143,6 +160,13 @@ func TestRetryExcludedAdmitsOnlyStartupBytes(t *testing.T) {
 			t.Fatalf("retry = %v %q %v, want %q", p, source, err, want)
 		}
 	}
+	var startup *ExecStartupError
+	if p, source, err := RetryExcluded(x, in, st.Profiles); p != nil || source != "" || !errors.As(err, &startup) || !startup.EnvDependent {
+		t.Fatalf("unrepaired retry: %v %q %v", p, source, err)
+	}
+	retryOK(t, os.Symlink(h.WorkspaceRoot, missing))
+	reject(x, in, st.Profiles, "read_roots", false)
+	retryOK(t, os.Remove(missing))
 	mustMkdir(t, missing)
 	p, source, err := RetryExcluded(x, in, st.Profiles)
 	if err != nil || p == nil || p.Project != "proj" || source != file || p.Digest != "sha256:"+x.StartupSHA256 {
@@ -164,4 +188,111 @@ func TestRetryExcludedAdmitsOnlyStartupBytes(t *testing.T) {
 	retryOK(t, os.WriteFile(forbiddenFile, data, 0600))
 	retryOK(t, os.Symlink(forbiddenFile, file))
 	reject(x, in, st.Profiles, "inside the workspace root", false)
+}
+
+func TestRetryExcludedSkipsWrongStemAndUnreadable(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	writeDirProfile(t, dir, "good.json", "good", bin)
+	writeDirProfile(t, dir, "wrong.json", "other", bin)
+	writeDirProfile(t, dir, "dup.json", "dup", bin)
+	writeDirProfile(t, dir, "new.proposed.json", "new", bin)
+	missing := filepath.Join(dir, "missing")
+	broken := func(name, project string) string {
+		file := filepath.Join(dir, name+".json")
+		retryOK(t, os.WriteFile(file, retryJSON(t, bin, func(m map[string]any) { m["project"] = project; m["read_roots"] = []string{missing} }), 0600))
+		return file
+	}
+	flagged := broken("broken-dup", "broken-dup")
+	broken("eligible", "eligible")
+	broken("foo", "bar")
+	retryOK(t, os.Symlink(missing, filepath.Join(dir, "dangling.json")))
+	unreadable := writeDirProfile(t, dir, "unreadable.json", "unreadable", bin)
+	retryOK(t, os.Chmod(unreadable, 0000))
+	t.Cleanup(func() { retryOK(t, os.Chmod(unreadable, 0600)) })
+	st := &ExecStartup{Profiles: map[string]*ExecProfile{"dup": {Project: "dup"}, "broken-dup": {Project: "broken-dup"}}, Sources: map[string]string{"dup": "/flagged", "broken-dup": "/flagged"}}
+	_, err := loadExecProfilesDir(dir, h, forbidden, st, nil)
+	retryOK(t, err)
+	want := map[string]bool{"wrong": false, "dup": false, "broken-dup": false, "dangling": false, "unreadable": false, "eligible": true, "foo": true}
+	if len(st.Excluded) != len(want) || st.Profiles["good"] == nil || st.Profiles["new"] != nil {
+		t.Fatalf("startup exclusions: %+v", st.Excluded)
+	}
+	for _, x := range st.Excluded {
+		env, ok := want[x.Project]
+		if !ok || (x.StartupSHA256 != "") != env {
+			t.Fatalf("unexpected digest: %+v", x)
+		}
+		if x.Project == "foo" {
+			mustMkdir(t, missing)
+			p, source, err := RetryExcluded(x, ExecLoadInputs{Paths: h, forbidden: forbidden}, st.Profiles)
+			if p != nil || source != "" || err == nil || !strings.Contains(err.Error(), "not its file name") {
+				t.Fatalf("repaired mismatch: %v %q %v", p, source, err)
+			}
+			retryOK(t, os.Remove(missing))
+		}
+	}
+	cfg := ExecStartupConfig{Paths: h, ProfilesDir: dir, SandboxDir: ExecSandboxOuterContainer, EphemeralContainer: true}
+	ctx := context.Background()
+	outer, err := StartExec(ctx, cfg)
+	retryOK(t, err)
+	if outer.Profiles["good"] == nil || len(outer.Excluded) == 0 || outer.LoadInputs.Paths != h || outer.LoadInputs.LongMaxTimeoutMS != ExecLongMaxTimeoutMS || len(outer.LoadInputs.forbidden) != 3 || outer.LoadInputs.sources["good"] != outer.Sources["good"] {
+		t.Fatal("outer control missing")
+	}
+	outer.Sources["good"] = "changed"
+	if outer.LoadInputs.sources["good"] == "changed" {
+		t.Fatal("startup source snapshot aliased")
+	}
+	for _, x := range outer.Excluded {
+		if x.StartupSHA256 != "" {
+			t.Fatalf("outer digest: %+v", x)
+		}
+	}
+	// A probe failure never retains the load digest, even for an out-of-time probe.
+	good := st.Profiles["good"]
+	retryOK(t, st.applyProbe([]*ExecProfile{good}, 0, []error{&ExecProbeError{Project: "good", Failed: []ExecProbeArmFailure{{Arm: ExecProbeArmToolchain, Why: "deadline", spent: true}}}}))
+	if last := st.Excluded[len(st.Excluded)-1]; last.StartupSHA256 != "" || !last.OutOfTime {
+		t.Fatal("probe failure retained digest")
+	}
+	cfg.ProfileFiles = []string{flagged}
+	if st, err := StartExec(ctx, cfg); st != nil || err == nil {
+		t.Fatalf("flagged broken profile admitted: %v %v", st, err)
+	}
+}
+
+func testPostParsePathClasses(t *testing.T) {
+	dir, bin, h, forbidden := dirFixture(t)
+	file := filepath.Join(dir, "proj.json")
+	loop := filepath.Join(dir, "loop")
+	retryOK(t, os.Symlink(loop, loop))
+	nonexec := filepath.Join(dir, "nonexec")
+	retryOK(t, os.WriteFile(nonexec, []byte("file"), 0600))
+	placed := filepath.Join(h.WorkspaceRoot, "tool")
+	retryOK(t, os.WriteFile(placed, []byte("tool"), 0700))
+	equal := filepath.Join(dir, "x=y")
+	retryOK(t, os.WriteFile(equal, []byte("tool"), 0700))
+	equalLink := filepath.Join(dir, "equals-link")
+	retryOK(t, os.Symlink(equal, equalLink))
+	in := ExecLoadInputs{Paths: h, forbidden: forbidden}
+	raw := retryJSON(t, bin, nil)
+	for _, tc := range []struct {
+		name, path string
+		env        bool
+	}{
+		{"argv-loop", loop, true},
+		{"argv-nonexec", nonexec, true},
+		{"argv-invalid", filepath.Join(dir, "x\x00"), false},
+		{"argv-overlong", filepath.Join(dir, strings.Repeat("x", 300)), false},
+		{"argv-placement", placed, false},
+		{"argv-resolved-equals", equalLink, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := ParseExecProfile(raw)
+			retryOK(t, err)
+			retryOK(t, checkExecProfilePaths(file, p, in))
+			p.Probe.Argv0 = tc.path
+			var startup *ExecStartupError
+			if err := checkExecProfilePaths(file, p, in); !errors.As(err, &startup) || startup.EnvDependent != tc.env {
+				t.Fatalf("post-parse %s: %v, want env=%v", tc.name, err, tc.env)
+			}
+		})
+	}
 }

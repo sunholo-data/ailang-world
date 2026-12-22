@@ -177,6 +177,7 @@ type workspaceExec struct {
 	excludedWhy       map[string]string
 	outOfTimeProfiles []*broker.ExecProfile
 	outOfTimeSources  map[string]string
+	probeEach         func(context.Context, broker.ExecProbeConfig, []*broker.ExecProfile) ([]error, error)
 	probeConfig       broker.ExecProbeConfig
 	sandbox           *broker.ExecSandbox
 	outerContainer    bool
@@ -305,7 +306,7 @@ func (w *workspaceTools) configureExec(ctx context.Context, cfg Config) error {
 	}
 	w.exec = &workspaceExec{long: long, toolState: st.Tools, profile: st.Only, byProject: st.Profiles, episodeProject: st.EpisodeProjects,
 		sources: st.Sources, excluded: st.Excluded, excludedWhy: map[string]string{},
-		outOfTimeProfiles: st.OutOfTimeProfiles, outOfTimeSources: st.OutOfTimeSources, probeConfig: st.ProbeConfig,
+		outOfTimeProfiles: st.OutOfTimeProfiles, outOfTimeSources: st.OutOfTimeSources, probeConfig: st.ProbeConfig, probeEach: broker.ProbeExecProfilesEach,
 		sandbox: st.Sandbox, outerContainer: st.OuterContainer, maxOutputBytes: st.MaxOutputBytes, operatorHome: st.OperatorHome}
 	w.exec.tools = captureExecTools(w.exec)
 	// Row 189 M2: a left-out directory profile does not stop the daemon; it
@@ -368,8 +369,12 @@ func (d *Daemon) reprobeOutOfTimeProfiles() {
 		case <-ctx.Done():
 		}
 	}()
-	errs, err := broker.ProbeExecProfilesEach(ctx, cfg, pending)
+	errs, err := e.probeEach(ctx, cfg, pending)
 	if err != nil {
+		e.mu.Lock()
+		e.outOfTimeProfiles = nil
+		e.outOfTimeSources = nil
+		e.mu.Unlock()
 		if d.errLog != nil {
 			fmt.Fprintf(d.errLog, "ailang-worldd: background exec re-probe aborted: %v\n", err)
 		}
