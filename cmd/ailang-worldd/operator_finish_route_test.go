@@ -879,6 +879,31 @@ func (p finishRechecks) catalogue(t *testing.T) {
 			t.Fatal("finish catalogue needed the credentials writer or changed state")
 		}
 	})
+	t.Run("report-digest/review-link", func(t *testing.T) {
+		report := *p.report
+		t.Cleanup(func() { *p.report = report })
+		digest := func() string {
+			in, err := f.env.finishInputs(ctx, f.c, f.src, f.db, p.start.Episode, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return in.manifest.Report
+		}
+		signed := digest()
+		for _, link := range []struct {
+			url   string
+			local bool
+		}{{"http://localhost:7644/surface#review/w1", true}, {"https://one.ts.net:8453/surface#review/w1", false}} {
+			p.report.Review, p.report.ReviewLocal = link.url, link.local
+			if digest() != signed {
+				t.Fatalf("a review link changed the digest an approval signs: %s", link.url)
+			}
+		}
+		p.report.TotalCalls++
+		if digest() == signed {
+			t.Fatal("control: changed evidence kept the digest")
+		}
+	})
 	t.Run("catalogue/approval-size", func(t *testing.T) {
 		report := *p.report
 		t.Cleanup(func() {

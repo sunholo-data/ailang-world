@@ -892,7 +892,12 @@ for FAKE_REPORT in missing null empty 404 error; do
     error) reason='review link unavailable: report failed'; counts='-  -' ;;
     *) reason='review link unavailable: daemon supplied no link (it may be too old)'; counts='42  9 Ailang\.Check' ;;
   esac
+  mkdir -p "$T/tmp"
+  _tmpdir=${TMPDIR:-/tmp}
+  export TMPDIR="$T/tmp"
   panel_keys 'o\nq\n'
+  export TMPDIR="$_tmpdir"
+  check "Herdr21Degraded $FAKE_REPORT leaves no temporary file" [ -z "$(ls "$T/tmp")" ]
   printf '%s\n' "surface: $bare" "$reason" "surface: $bare$not_open" "surface: $bare" "$reason" >"$T/want"
   grep -E '^(surface:|review link unavailable:)' "$T/out" >"$T/surfaces"
   check "Herdr21Degraded $FAKE_REPORT exits 0" [ "$CODE" -eq 0 ]
