@@ -6,14 +6,18 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -2290,5 +2294,195 @@ func TestLaunchedEpisodeDecision(t *testing.T) {
 			scheduleTestOK(t, err)
 			scheduleTestOK(t, lock.Close())
 		})
+	}
+}
+
+type earlyTickRig struct {
+	t          *testing.T
+	a          approvalRig
+	now        time.Time
+	launched   *int
+	log        *lockedLog
+	start      *store.EpisodeStart
+	before     []store.SessionRow
+	deliveries int
+	guarded    bool
+	fail       bool
+}
+
+func earlyTickCase(t *testing.T, arm string) *earlyTickRig {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	gc := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(gc) })
+	a, now, launched, log := blockedTickRig(t)
+	r := &earlyTickRig{t: t, a: a, now: now, launched: launched, log: log, guarded: true, fail: arm == "delivery error"}
+	d, st := a.d, a.d.schedules
+	d.approveNow = func() int64 { return now.Unix() }
+	rec, _ := st.Get("s")
+	rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeFresh, approval.DeliveryModeAutoDraftPR
+	rec.Spec.PauseUntilFinished = false
+	rec.Spec.CircuitBreaker = approval.CircuitBreakerPolicy{}
+	_, err := st.Upsert(rec.Spec, now)
+	scheduleTestOK(t, err)
+	startAt := now.Add(-400 * time.Second)
+	r.start = successfulScheduleStart(reviewEpisode)
+	r.start.LaunchesStarted = 1
+	r.start.Launches[0].EndedAt = now.Add(-61 * time.Second).Format(time.RFC3339)
+	r.start.Launches[0].Transcript = filepath.Join(t.TempDir(), reviewEpisode+".transcript.jsonl")
+	if arm == "killed" {
+		startAt = now.Add(-600 * time.Second)
+		launchedEpisode(t, d, true, now)
+	} else {
+		mintScheduleSession(a, startAt, now.Add(time.Hour), r.start, false)
+	}
+	scheduleTestOK(t, st.RecordStart("s", reviewEpisode, startAt))
+	rec, _ = st.Get("s")
+	if arm == "killed" && rec.NextRunAtUnix != now.Unix() {
+		t.Fatalf("next fire %d want %d", rec.NextRunAtUnix, now.Unix())
+	}
+	seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, now.Unix()+86400)
+	r.before = r.sessions()
+	if len(r.before) == 0 {
+		t.Fatal("no session rows")
+	}
+	d.episodeLauncher = func(episodeLaunchExec) error {
+		r.assertReleased(now)
+		*launched++
+		return nil
+	}
+	d.schedulerDeliveryRunner = func(_ context.Context, _ schedule.ScheduleRecord, ep string, at time.Time) (schedulerDeliveryResult, error) {
+		r.deliveries++
+		if ep != reviewEpisode {
+			t.Fatalf("delivery for %s", ep)
+		}
+		if r.guarded {
+			if lock, err := store.OpenOperatorEpisodeLock(d.credentialsPath, ep); lock != nil || !errors.Is(err, syscall.EWOULDBLOCK) {
+				t.Fatalf("delivery must hold episode lock: %v", err)
+			}
+			if done := d.activity.begin(ep, at.Unix()+3600, at.Unix()); done != nil {
+				done()
+				t.Fatal("delivery must refuse activity admission")
+			}
+		}
+		if r.fail {
+			return schedulerDeliveryResult{}, errors.New("forced delivery error")
+		}
+		return schedulerDeliveryResult{Status: "draft_pr"}, nil
+	}
+	return r
+}
+
+func (r *earlyTickRig) sessions() []store.SessionRow {
+	r.t.Helper()
+	ctx := boundedTestContext(r.t)
+	ro, err := store.OpenCredentialsReadOnlyContext(ctx, r.a.d.credentialsPath)
+	scheduleTestOK(r.t, err)
+	defer ro.Close()
+	rows, err := ro.ListEpisodeSessions(ctx, reviewEpisode)
+	scheduleTestOK(r.t, err)
+	return rows
+}
+
+func (r *earlyTickRig) tick(at time.Time) {
+	r.a.d.approveNow = func() int64 { return at.Unix() }
+	r.a.d.runSchedulerTick(boundedTestContext(r.t), at)
+}
+
+func (r *earlyTickRig) assertReleased(at time.Time) {
+	r.t.Helper()
+	d := r.a.d
+	lock, err := store.OpenOperatorEpisodeLock(d.credentialsPath, reviewEpisode)
+	scheduleTestOK(r.t, err)
+	scheduleTestOK(r.t, lock.Close())
+	done := d.activity.begin(reviewEpisode, at.Unix()+3600, at.Unix())
+	if done == nil {
+		r.t.Fatal("activity guard leaked")
+	}
+	done()
+}
+
+func (r *earlyTickRig) assertFinished(at time.Time, outcome, reason string, next bool) {
+	r.t.Helper()
+	t, d := r.t, r.a.d
+	rec, _ := d.schedules.Get("s")
+	runs := d.schedules.Runs("s")
+	if len(runs) == 0 || runs[0].Outcome != outcome || runs[0].Reason != reason || runs[0].FinishedAtUnix != at.Unix() {
+		t.Fatalf("finish ledger: %+v, want %s %s at %d", runs, outcome, reason, at.Unix())
+	}
+	status := "draft_pr"
+	if r.fail {
+		status = "delivery_failed"
+	}
+	if r.deliveries != 1 || rec.LastDeliveryStatus != status {
+		t.Fatalf("deliveries=%d, status=%s want %s", r.deliveries, rec.LastDeliveryStatus, status)
+	}
+	if next {
+		if len(runs) != 2 || runs[1].Outcome != "running" || runs[1].StartedAtUnix != at.Unix() || rec.ActiveEpisode == "" || rec.ActiveEpisode == reviewEpisode || rec.ActiveEpisode != runs[1].EpisodeID || *r.launched != 1 {
+			t.Fatalf("next fire: %+v, active=%s launched=%d", runs, rec.ActiveEpisode, *r.launched)
+		}
+	} else if len(runs) != 1 || rec.ActiveEpisode != "" || rec.LastOutcome != outcome || *r.launched != 0 {
+		t.Fatalf("unexpected next run: %+v, active=%s launched=%d", runs, rec.ActiveEpisode, *r.launched)
+	}
+	if outcome == "ok" && rec.Breaker.ConsecutiveFailures != 0 {
+		t.Fatal("clean exit tripped breaker")
+	}
+	views, err := d.readEpisodeViews(boundedTestContext(t), reviewEpisode)
+	scheduleTestOK(t, err)
+	if len(views) != 1 {
+		t.Fatalf("views=%d want 1", len(views))
+	}
+	if got := r.sessions(); !reflect.DeepEqual(got, r.before) {
+		t.Fatal("early finish changed session rows")
+	}
+	r.assertReleased(at)
+}
+
+func TestTickEndsEarlyAfterKilledAgent(t *testing.T) {
+	r := earlyTickCase(t, "killed")
+	r.tick(r.now)
+	r.assertFinished(r.now, "failed", "agent exit -1 (signal)", true)
+}
+
+func TestTickEarlyCleanExitIsOk(t *testing.T) {
+	r := earlyTickCase(t, "clean")
+	r.tick(r.now)
+	r.assertFinished(r.now, "ok", "episode completed", false)
+}
+
+func TestEarlyFinishKeepsSessionRows(t *testing.T) { TestTickEarlyCleanExitIsOk(t) }
+
+func TestTickHoldsLockThroughDelivery(t *testing.T) {
+	for _, arm := range []string{"clean", "delivery error"} {
+		t.Run(arm, func(t *testing.T) {
+			r := earlyTickCase(t, arm)
+			r.tick(r.now)
+			r.assertFinished(r.now, "ok", "episode completed", false)
+		})
+	}
+}
+
+func TestTickReadsStartRecordUnderLock(t *testing.T) {
+	r := earlyTickCase(t, "clean")
+	calls := 0
+	r.a.d.earlyEnd.openLock = func(path, ep string) (*store.OperatorEpisodeLock, error) {
+		calls++
+		holder, err := store.OpenOperatorEpisodeLock(path, ep)
+		scheduleTestOK(t, err)
+		r.a.write(func(ctx context.Context, c *store.Credentials) error {
+			if err := c.BeginEpisodeLaunch(ctx, ep); err != nil {
+				return err
+			}
+			last := r.start.Launches[0]
+			last.Exit, last.FinishReason = -1, "signal"
+			return c.AppendEpisodeLaunch(ctx, ep, last)
+		})
+		scheduleTestOK(t, holder.Close())
+		return store.OpenOperatorEpisodeLock(path, ep)
+	}
+	r.tick(r.now)
+	r.assertFinished(r.now, "failed", "agent exit -1 (signal)", false)
+	if calls != 1 {
+		t.Fatalf("lock opener called %d times", calls)
 	}
 }

@@ -809,18 +809,25 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		}
 		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
-		if rec.ActiveEpisode != "" {
+		if rec.ActiveEpisode != "" && !func() bool {
 			live, everMinted, last, operator, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
 			if err != nil && rec.LastOutcome == schedule.OutcomeRunning {
 				if ctx.Err() != nil {
-					return
+					return false
 				}
 				if nowUnix < rec.LastRunAtUnix+schedulerUnreadLimitSeconds {
 					d.logScheduleRefusal(rec.Spec.ID, "episode unread", fmt.Sprintf("ailang-worldd: scheduler %s episode %s unread; retrying", rec.Spec.ID, rec.ActiveEpisode), rec.ActiveEpisode)
-					continue
+					return false
 				}
 			}
 			d.logScheduleRefusal(rec.Spec.ID, "episode unread", "", "")
+			if err == nil && live && rec.LastOutcome == schedule.OutcomeRunning {
+				entry, release, _ := d.probeEpisodeEnd(ctx, rec.ActiveEpisode, nowUTC)
+				if release != nil {
+					defer release()
+					live, everMinted, last, operator = false, true, entry, false
+				}
+			}
 			if err == nil && live {
 				activeLive = true
 			} else if err == nil && !operator && !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
@@ -858,24 +865,24 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && (err != nil || readableFailedAuto) {
 					if _, err := d.schedules.SetAwaitingReview(id, finishedEpisode, nowUTC); err != nil {
 						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler review %s failed: %v\n", id, err)
-						continue
+						return false
 					}
 				}
 				if err := d.schedules.RecordFinish(id, finishedEpisode, outcome == schedule.OutcomeOK, 0, reason, nowUTC); err != nil {
 					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record finish %s failed: %v\n", id, err)
-					continue
+					return false
 				}
 				var exists bool
 				rec, exists = d.schedules.Get(id)
 				if !exists {
 					d.forgetScheduleRefusals(id)
-					continue
+					return false
 				}
 				if rec.LastOutcome != outcome || rec.ActiveEpisode != "" {
-					continue
+					return false
 				}
 				if err != nil {
-					continue
+					return false
 				}
 				if !operator {
 					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, rec.LastOutcome)
@@ -922,9 +929,15 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				rec, exists = d.schedules.Get(id)
 				if !exists {
 					d.forgetScheduleRefusals(id)
-					continue
+					return false
 				}
 			}
+			return true
+		}() {
+			if ctx.Err() != nil {
+				return
+			}
+			continue
 		}
 
 		if rec.AwaitingReviewEpisode != "" {
