@@ -731,7 +731,7 @@ is no pi launch line, so for `pi-world` mint with `--agent codex`.
 ### `episode report`
 
 ```text
-usage: ailang-worldd [--addr <url>] episode report <episode> [--json] [--follow] [--interval 2s] [--addr <url>]
+usage: ailang-worldd [--addr <url>] episode report <episode> [--json | --markdown] [--follow] [--interval 2s] [--addr <url>]
 
 Summarises one episode from World's own store, in one request
 (GET /v1/episodes/<episode>/report): total calls, calls by tool, effect

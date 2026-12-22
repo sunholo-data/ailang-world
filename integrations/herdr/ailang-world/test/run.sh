@@ -57,6 +57,7 @@ case "${1-} ${2-}" in
 esac
 exit 0
 EOF
+export FAKE_NO_CALLS="$HERE/../../../../cmd/ailang-worldd/testdata/episode-report-no-calls.txt"
 cat >"$TMP/fake/ailang-worldd" <<'EOF'
 #!/bin/sh
 # Fake ailang-worldd: doctor answers from FAKE_DAEMON_* (no --session) or
@@ -115,7 +116,26 @@ case ${1-} in
     ;;
   episode)
     if [ "${2-}" = report ]; then
-      printf '{"episode":"%s","entries":[1810,1820],"total_calls":42,"calls_by_tool":{"ailang-read":30,"ailang-write":12},"budgets":[{"effect":"Workspace.Read","scope":"worktree","minted":200,"used":30,"left":170},{"effect":"Ailang.Check","scope":"worktree","minted":100,"used":91,"left":9},{"effect":"Workspace.Write","scope":"worktree","minted":200,"used":12,"left":188}],"plan_refusals":{"count":0},"handler_refusals":{"count":0}}\n' "$3"
+      case ${FAKE_REPORT:-ok} in
+        missing) suffix= ;;
+        null) suffix=',"review":null' ;;
+        empty) suffix=',"review":"","review_local":true' ;;
+        404|error)
+          printf '%s\n' '{"review":"https://two.ts.net/surface#review/wrong","total_calls":999}'
+          case "$3:${FAKE_REPORT}" in
+            ep20:404) cat "$FAKE_NO_CALLS" >&2 ;;
+            ep20:error) sed 's/ep20/other/' "$FAKE_NO_CALLS" >&2 ;;
+            *) printf '%s\n' 'report failed' >&2 ;;
+          esac
+          exit 1 ;;
+        *) case "$3" in
+             ep20) suffix=',"review":"https://one.ts.net:8453/surface#review/ep20"' ;;
+             ep21) suffix=',"review":"http://localhost:7123/surface#review/ep21","review_local":true' ;;
+             *) suffix= ;;
+           esac ;;
+      esac
+      printf '%s\n' 'report warning' >&2
+      printf '{"episode":"%s","entries":[1810,1820],"total_calls":42,"calls_by_tool":{"ailang-read":30,"ailang-write":12},"budgets":[{"effect":"Workspace.Read","scope":"worktree","minted":200,"used":30,"left":170},{"effect":"Ailang.Check","scope":"worktree","minted":100,"used":91,"left":9},{"effect":"Workspace.Write","scope":"worktree","minted":200,"used":12,"left":188}],"plan_refusals":{"count":0},"handler_refusals":{"count":0}%s}\n' "$3" "$suffix"
       exit 0
     fi
     if [ "${2-}" = finish ]; then
@@ -156,7 +176,7 @@ setup() {
   # Never herdr's real config: every case has its own (absent until a case writes it).
   export HERDR_CONFIG_FILE="$T/herdr/config.toml"
   export FAKE_HERDR_LOG="$T/herdr.log" FAKE_WORLDD_LOG="$T/worldd.log" FAKE_TOKEN="tok-SECRET-$1-0123456789abcdef" FAKE_PRESET_SESSIONS="$T/sessions"
-  unset FAKE_DAEMON_CODE FAKE_DAEMON_JSON FAKE_SESS_CODE FAKE_SESS_JSON FAKE_MINT_STDIN FAKE_MINT_CODE FAKE_EXPIRED_EP FAKE_ALLOWANCES_JSON FAKE_PRESETS_TSV
+  unset FAKE_REPORT FAKE_DAEMON_CODE FAKE_DAEMON_JSON FAKE_SESS_CODE FAKE_SESS_JSON FAKE_MINT_STDIN FAKE_MINT_CODE FAKE_EXPIRED_EP FAKE_ALLOWANCES_JSON FAKE_PRESETS_TSV
   unset HERDR_PLUGIN_EVENT_JSON WORLD_WATCH_ONCE WORLD_WATCH_INTERVAL WORLD_KEYS
   # The tests may run inside herdr: its invoking context must not leak in.
   unset HERDR_PANE_ID HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PLUGIN_CONTEXT_JSON HERDR_PLUGIN_ACTION_ID
@@ -804,8 +824,12 @@ refute "20 no pane of another repo" has "$T/out" "epx"
 check "20 the selected episode's last entries" has "$T/out" "ep20: last entries (provenance --episode ep20)"
 check "20 ... the provenance line" has "$T/out" "  World-Provenance: store=/x/world.db episode=ep20 entries=1810-1820"
 check "20 ... and the last entry's index" has "$T/out" "  last entry: #1820 (w, then 1820, prints its why chain)"
-check "20 the surface link" grep -qx 'surface: http://127.0.0.1:47330/surface' "$T/out"
-check "20 the footer names the keys" has "$T/out" "j/k select · n new World agent · l new plain agent · o open surface · w why <entry> · f finish · r revoke session · q quit"
+check "Herdr20 the public review link" grep -qx 'surface: https://one.ts.net:8453/surface#review/ep20' "$T/out"
+check "Herdr20 one report ep20" [ "$(count "$T/worldd.log" "episode report ep20 --json")" -eq 1 ]
+check "Herdr20 one report ep21" [ "$(count "$T/worldd.log" "episode report ep21 --json")" -eq 1 ]
+check "Herdr20 two reports total" [ "$(count "$T/worldd.log" "episode report ")" -eq 2 ]
+refute "Herdr20 warning discarded" grep -qF 'report warning' "$T/out" "$T/err"
+check "20 the footer names the keys" has "$T/out" "j/k select · n new World agent · l new plain agent · o open review or surface · w why <entry> · f finish · r revoke session · q quit"
 check "20 doctor checks each World pane's session by path" has "$T/worldd.log" "--session $T/sessions/ep20.session --host claude --hosts-dir $T/hosts"
 check "20 the calls come from episode report --json" has "$T/worldd.log" "--addr http://127.0.0.1:47330 episode report ep20 --json"
 refute "20 the token is in no output, argv or state" grep -rqF -- "$FAKE_TOKEN" "$T/out" "$T/err" "$T/herdr.log" "$T/worldd.log" "$T/state"
@@ -842,12 +866,87 @@ check "21 w prints why for the entry asked" has "$T/out" "entry 1820: fake why c
 check "21 ... from ailang-worldd why" grep -qx -- "--addr http://127.0.0.1:47330 why 1820" "$T/worldd.log"
 panel_keys 'w\nlast\nq\n'
 refute "21 w refuses a non-number" has "$T/worldd.log" " why "
-panel_keys 'o\nq\n'
-check "21 o prints the surface URL" has "$T/out" "surface: http://127.0.0.1:47330/surface (not opened: no terminal)"
+public='https://one.ts.net:8453/surface#review/ep20'
+local='http://localhost:7123/surface#review/ep21'
+marker=' (opens on the World machine only; no public --surface-origin is configured)'
+bare='http://127.0.0.1:47330/surface'
+not_open=' (not opened: no terminal)'
+panel_keys 'o\nj\no\nj\no\nj\no\nq\n'
+printf 'surface: %s\n' "$public" "$public$not_open" "$public" "$local$marker" "$local$marker$not_open" "$local$marker" "$bare$not_open" "$bare$not_open" >"$T/want"
+grep '^surface:' "$T/out" >"$T/surfaces"
+check "Herdr21Selection exits 0" [ "$CODE" -eq 0 ]
+check "Herdr21Selection ordered selected and opened URLs" cmp -s "$T/want" "$T/surfaces"
+check "Herdr21Selection eight frames" [ "$(count "$T/out" "j/k select")" -eq 8 ]
+check "Herdr21Selection eight reports ep20" [ "$(count "$T/worldd.log" "episode report ep20 --json")" -eq 8 ]
+check "Herdr21Selection eight reports ep21" [ "$(count "$T/worldd.log" "episode report ep21 --json")" -eq 8 ]
+check "Herdr21Selection sixteen reports total" [ "$(count "$T/worldd.log" "episode report ")" -eq 16 ]
+refute "Herdr21Selection no token" grep -rqF -- "$FAKE_TOKEN" "$T/out" "$T/err" "$T/herdr.log" "$T/worldd.log" "$T/state"
 panel_keys 'f\nq\n'
 check "21 f runs episode finish on the selected confined episode" grep -qx -- "episode finish ep20" "$T/worldd.log"
 check "21 f prints finish output" has "$T/out" "finished ep20"
 refute "21 the token is in no output or argv" grep -rqF -- "$FAKE_TOKEN" "$T/out" "$T/err" "$T/herdr.log" "$T/worldd.log"
+for FAKE_REPORT in missing null empty 404 error; do
+  export FAKE_REPORT
+  case $FAKE_REPORT in
+    404) reason='review link unavailable: no recorded calls yet'; counts='-  -' ;;
+    error) reason='review link unavailable: report failed'; counts='-  -' ;;
+    *) reason='review link unavailable: daemon supplied no link (it may be too old)'; counts='42  9 Ailang\.Check' ;;
+  esac
+  panel_keys 'o\nq\n'
+  printf '%s\n' "surface: $bare" "$reason" "surface: $bare$not_open" "surface: $bare" "$reason" >"$T/want"
+  grep -E '^(surface:|review link unavailable:)' "$T/out" >"$T/surfaces"
+  check "Herdr21Degraded $FAKE_REPORT exits 0" [ "$CODE" -eq 0 ]
+  check "Herdr21Degraded $FAKE_REPORT exact URLs/reasons" cmp -s "$T/want" "$T/surfaces"
+  check "Herdr21Degraded $FAKE_REPORT two frames" [ "$(count "$T/out" "j/k select")" -eq 2 ]
+  check "Herdr21Degraded $FAKE_REPORT reports ep20" [ "$(count "$T/worldd.log" "episode report ep20 --json")" -eq 2 ]
+  check "Herdr21Degraded $FAKE_REPORT reports ep21" [ "$(count "$T/worldd.log" "episode report ep21 --json")" -eq 2 ]
+  check "Herdr21Degraded $FAKE_REPORT total reports" [ "$(count "$T/worldd.log" "episode report ")" -eq 4 ]
+  check "Herdr21Degraded $FAKE_REPORT counters ep20" [ "$(grep -cE "^> p-20 +ep20 +claude +confined +ok +2h10m left +$counts$" "$T/out")" -eq 2 ]
+  check "Herdr21Degraded $FAKE_REPORT counters ep21" [ "$(grep -cE "^  p-21 +ep21 +codex +confined +expired +expired +$counts$" "$T/out")" -eq 2 ]
+  refute "Herdr21Degraded $FAKE_REPORT no failed output" grep -qE '#review/|null|999|has no committed calls|report warning|ailang-worldd episode report:|^report failed$' "$T/out" "$T/err"
+  refute "Herdr21Degraded $FAKE_REPORT no token" grep -rqF -- "$FAKE_TOKEN" "$T/out" "$T/err" "$T/herdr.log" "$T/worldd.log" "$T/state"
+done
+unset FAKE_REPORT
+# Exercise the actual opener function without a terminal, browser or real PATH.
+mkdir -p "$T/openers" "$T/no-openers"
+printf '#!/bin/sh\nprintf "%%s\\n" "$SYS"\n' >"$T/openers/uname"
+cp "$T/openers/uname" "$T/no-openers/uname"
+for opener in open xdg-open; do
+  cat >"$T/openers/$opener" <<'EOF'
+#!/bin/sh
+printf '%s\n' "${0##*/}" "$#" "$1" >"$LOG"
+EOF
+done
+chmod 755 "$T/openers/"* "$T/no-openers/uname"
+cat >"$T/open-url" <<'EOF'
+say() { printf '%s\n' "$1"; }
+mode=tty
+SURFACE=$BARE S_URL=$LOCAL S_MARK=$MARKER
+EOF
+sed -n '/^open_url() {$/,/^}/p' "$BIN/world-panel" >>"$T/open-url"
+printf 'open_url\nwait\n' >>"$T/open-url"
+export LOG="$T/open-log" BARE="$bare" LOCAL="$local" MARKER="$marker"
+for SYS in Darwin Linux; do
+  export SYS
+  PATH="$T/openers" /bin/sh "$T/open-url" >"$T/open-out"
+  check "Herdr21Open $SYS status" [ "$?" -eq 0 ]
+  if [ "$SYS" = Darwin ]; then opener=open; else opener=xdg-open; fi
+  printf '%s\n' "$opener" 1 "$local" >"$T/want"
+  check "Herdr21Open $SYS raw argv" cmp -s "$T/want" "$LOG"
+  printf 'Opened %s%s\n' "$local" "$marker" >"$T/want"
+  check "Herdr21Open $SYS marked stdout" cmp -s "$T/want" "$T/open-out"
+done
+PATH="$T/no-openers" /bin/sh "$T/open-url" >"$T/open-out"
+check "Herdr21Open no opener status" [ "$?" -eq 0 ]
+printf 'surface: %s%s (no open or xdg-open here: open it in a browser)\n' "$local" "$marker" >"$T/want"
+check "Herdr21Open no opener fallback" cmp -s "$T/want" "$T/open-out"
+unset LOG BARE LOCAL MARKER SYS
+: >"$T/state/panes.jsonl"
+: >"$T/state/arms.jsonl"
+panel_keys 'o\nq\n'
+check "Herdr21Selection empty rows exits 0" [ "$CODE" -eq 0 ]
+check "Herdr21Selection empty rows bare o" grep -Fqx "surface: $bare$not_open" "$T/out"
+check "Herdr21Selection empty rows no reports" [ "$(count "$T/worldd.log" "episode report ")" -eq 0 ]
 unset FAKE_EXPIRED_EP
 
 # ---------------------------------------------------------------- 22. world-open uses herdr's invoking context

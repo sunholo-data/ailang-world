@@ -54,8 +54,7 @@ case $WORLD_ADDR in
   http://* | https://*) base=$WORLD_ADDR ;;
   *) base=http://$WORLD_ADDR ;;
 esac
-# A surface place is /surface?brane=<lane key>&at=<state id>. A brane is a
-# charter row's lane, not an episode, so an episode's link is the surface itself.
+# Use the selected report's supplied review link, with bare Surface as fallback.
 SURFACE=${base%/}/surface
 
 SEL=1
@@ -119,11 +118,30 @@ $_line
 EOF
 }
 
-# report EP: CALLS and LOWEST from episode report --json.
+# report EP: counters and the supplied review link, marker and reason from episode report --json.
 report() {
   CALLS=-
   LOWEST=-
-  _rep=$("$WORLDD" --addr "$WORLD_ADDR" episode report "$1" --json </dev/null 2>/dev/null) || return 0
+  REVIEW= LOCAL_MARK= REASON='review link unavailable: report failed'
+  _err=$(mktemp "${TMPDIR:-/tmp}/world-report.XXXXXX") || _err=/dev/null
+  if _rep=$("$WORLDD" --addr "$WORLD_ADDR" episode report "$1" --json </dev/null 2>"$_err"); then
+    REVIEW=$(printf '%s' "$_rep" | jq -r '.review // ""' 2>/dev/null)
+    if [ -n "$REVIEW" ]; then
+      REASON=
+      if printf '%s' "$_rep" | jq -e '.review_local == true' >/dev/null 2>&1; then
+        LOCAL_MARK=' (opens on the World machine only; no public --surface-origin is configured)'
+      fi
+    else
+      REASON='review link unavailable: daemon supplied no link (it may be too old)'
+    fi
+  else
+    if printf 'ailang-worldd episode report: episode %s has no committed calls\n' "$1" | cmp -s - "$_err"; then
+      REASON='review link unavailable: no recorded calls yet'
+    fi
+    _rep=
+  fi
+  [ "$_err" = /dev/null ] || rm -f "$_err"
+  [ -n "$_rep" ] || return 0
   CALLS=$(printf '%s' "$_rep" | jq -r '.total_calls // "-" | tostring' 2>/dev/null)
   LOWEST=$(printf '%s' "$_rep" | jq -r '(.budgets // []) | if length == 0 then "-"
     else (min_by(.left) | "\(.left) \(.effect)") end' 2>/dev/null)
@@ -134,6 +152,7 @@ report() {
 FMT='%s %-10s %-14s %-7s %-9s %-11s %-12s %6s  %s\n'
 
 frame() {
+  S_URL=$SURFACE S_MARK= S_REASON=
   ROWS=$(rows)
   NROWS=$(printf '%s\n' "$ROWS" | sed '/^$/d' | wc -l | tr -d ' ')
   [ "$SEL" -le "$NROWS" ] || SEL=$NROWS
@@ -172,6 +191,9 @@ frame() {
         world_check_pane "$ep" "$host"
       fi
       report "$ep"
+      if [ "$_i" -eq "$SEL" ]; then
+        S_URL=${REVIEW:-$SURFACE} S_MARK=$LOCAL_MARK S_REASON=$REASON
+      fi
       # shellcheck disable=SC2059
       printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" "$PANE_STATE" "$PANE_LEFT" "$CALLS" "$LOWEST"
     else
@@ -191,14 +213,15 @@ EOF
         _last=$(printf '%s' "$l" | sed -n 's/.* entries=[0-9][0-9]*-\([0-9][0-9]*\).*/\1/p')
         [ -z "$_last" ] || printf '  last entry: #%s (w, then %s, prints its why chain)\n' "$_last" "$_last"
       done
-      printf 'surface: %s\n' "$SURFACE"
+      printf 'surface: %s%s\n' "$S_URL" "$S_MARK"
+      [ -z "$S_REASON" ] || printf '%s\n' "$S_REASON"
     else
       printf '%s pane %s: not confined, so World has no entries for it.\n' "$S_LEVEL" "$S_PANE"
     fi
   fi
   [ -z "$MSG" ] || printf '%s\n' "$MSG"
   MSG=
-  printf 'j/k select · n new World agent · l new plain agent · o open surface · w why <entry> · f finish · r revoke session · q quit\n'
+  printf 'j/k select · n new World agent · l new plain agent · o open review or surface · w why <entry> · f finish · r revoke session · q quit\n'
 }
 
 # say TEXT: in the panel, on the next frame; in --keys mode, now.
@@ -216,15 +239,15 @@ ask_line() {
 
 open_url() {
   if [ "$mode" != tty ]; then
-    say "surface: $SURFACE (not opened: no terminal)"
+    say "surface: $S_URL$S_MARK (not opened: no terminal)"
   elif [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
-    open "$SURFACE" >/dev/null 2>&1 </dev/null
-    say "Opened $SURFACE"
+    open "$S_URL" >/dev/null 2>&1 </dev/null
+    say "Opened $S_URL$S_MARK"
   elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$SURFACE" >/dev/null 2>&1 </dev/null &
-    say "Opened $SURFACE"
+    xdg-open "$S_URL" >/dev/null 2>&1 </dev/null &
+    say "Opened $S_URL$S_MARK"
   else
-    say "surface: $SURFACE (no open or xdg-open here: open it in a browser)"
+    say "surface: $S_URL$S_MARK (no open or xdg-open here: open it in a browser)"
   fi
 }
 

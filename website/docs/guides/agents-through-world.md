@@ -139,8 +139,8 @@ session under 60 minutes, or a failed check, sends one notification per change.
 
 **The World panel** opens in a split pane. It lists this workspace's World, plain and fallback
 panes with their state, time left, calls and lowest budget left, and the selected pane's recent
-entries. Keys: `n` New World agent, `l` New plain agent, `o` open the surface, `w` explain an
-entry (`ailang-worldd why`), `r` revoke the selected session (asks `y`), `q` quit.
+entries and supplied review link. Local links carry the World-machine-only marker. If there are no recorded calls yet, the report fails, or the daemon supplies no link (it may be too old), the panel explains the reason and uses bare Surface.
+Keys: `n` New World agent, `l` New plain agent, `o` open the selected review or bare Surface, `w` explain an entry (`ailang-worldd why`), `f` finish the selected episode (attended), `r` revoke the selected session (asks `y`), `q` quit.
 
 **The fallback.** When a check fails, the popup shows what failed and the fix, then offers
 `[f]` show the fix again, `[p]` open a plain pane instead, or `[q]` quit. A plain pane opened

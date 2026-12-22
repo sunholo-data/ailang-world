@@ -116,11 +116,10 @@ It redraws every 5 s and on each key:
   `episode report --json`);
 - **the selected row:** the last lines of `provenance --episode <ep>`. Today that is the
   `World-Provenance` trailer with the episode's entry range, so the panel names the last
-  entry index. Also the surface link: `$WORLD_ADDR/surface` (a surface place is a brane,
-  which is a charter row's lane, not an episode);
+  entry index and the daemon-supplied review link. Local links carry the World-machine-only marker. Without a review link the panel uses bare Surface and explains whether there are no recorded calls yet, the report failed, or the daemon supplied no link (it may be too old);
 - **the keys:** `j`/`k` or the arrows select; `n` New World agent; `l` New plain agent; `o` opens
-  the surface (`open` or `xdg-open`) and prints the URL; `w` asks for an entry index and pages
-  `ailang-worldd why <n>` with `less -R`; `r` asks `y`, then revokes the selected episode's
+  the selected review or bare Surface (`open` or `xdg-open`) and prints the URL; `w` asks for an entry index and pages
+  `ailang-worldd why <n>` with `less -R`; `f` runs the selected episode's attended Finish; `r` asks `y`, then revokes the selected episode's
   session (`session revoke --db … --episode <ep>`); `q` quits.
 
 `bin/world-panel --once` prints one frame. `--keys` reads keys one per line from stdin.
