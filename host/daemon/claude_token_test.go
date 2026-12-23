@@ -35,6 +35,7 @@ func TestParseClaudeToken(t *testing.T) {
 		{key + "'a b'", "", "malformed"}, {key + "'a", "", "malformed"}, {key + "'a' tail", "", "malformed"},
 		{key + " a", "", "malformed"}, {key + "old\n" + key + "new", "new", "file"},
 		{key + "old\n" + key + "$bad", "", "malformed"}, {key + "old\n" + key, "", "absent"},
+		{key + "a\r\n", "", "malformed"}, {"export" + key + "a", "", "absent"},
 		{key + "old\n" + key + "''", "", "absent"}, {key + "old\n" + key + "\"\"", "", "absent"},
 	} {
 		if v, s := parseClaudeToken([]byte(tc.raw)); v != tc.value || s != tc.state {
@@ -54,6 +55,7 @@ func TestClaudeTokenFileRules(t *testing.T) {
 		{"missing", 0, 0, 0, false, "absent"}, {"readonly", 0400, 0, 0, false, "file"},
 		{"private", 0600, 0, 0, false, "file"}, {"linked", 0600, 0, 0, true, "file"},
 		{"limit", 0600, 65536, 0, false, "file"}, {"group", 0640, 0, 0, false, "insecure"},
+		{"writable", 0620, 0, 0, false, "insecure"}, {"other-writable", 0602, 0, 0, false, "insecure"},
 		{"linked-public", 0644, 0, 0, true, "insecure"}, {"owner", 0600, 0, 1, false, "insecure"},
 		{"directory", 0, 0, 0, false, "unreadable"}, {"fifo", 0, 0, 0, false, "unreadable"},
 		{"oversize", 0600, 65537, 0, false, "unreadable"},
