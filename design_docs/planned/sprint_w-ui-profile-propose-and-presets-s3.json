@@ -1,0 +1,1222 @@
+{
+  "id": "w-ui-profile-propose-and-presets-s3",
+  "sprint_id": "w-ui-profile-propose-and-presets-s3",
+  "design_doc": "design_docs/planned/w-ui-profile-propose-and-presets.md",
+  "design_revision": "r2",
+  "queue_row": 269,
+  "queue_item": "269",
+  "iteration": 603,
+  "phase": "sprint-plan",
+  "sprint": "S3",
+  "sprint_number": 3,
+  "sprint_plan": "design_docs/planned/w-ui-profile-propose-and-presets-s3-sprint-plan.md",
+  "base_commit": "d6c5b1c537e8dde82bb7e883549a8c4ac98c4889",
+  "status": "planned",
+  "cap_changed_lines_per_milestone": 300,
+  "cap_changed_lines_per_part": 1000,
+  "test_estimate_factor": 1.7,
+  "estimated_changed_lines": 4934,
+  "environment": [
+    "set -eo pipefail",
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\" GOPATH=\"$HOME/go\"",
+    "mkdir -p .scratch-plan",
+    "iso=$(mktemp -d \"$PWD/.scratch-plan/check.XXXXXXXX\")",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\""
+  ],
+  "gates_binding_on_every_milestone": [
+    "Land in order. One iteration and PR per part. Count additions plus deletions including tests, excluding verified pure moves. Expand B through E at their implementation bases.",
+    "Require named green tests without skips. Apply mutants individually and restore each before proceeding. No live targets, nested go test, short fixed sleeps or git writes. Socket refusal is UNINFORMATIVE.",
+    "Leave production disabled through E3. Never enable presets or activation."
+  ],
+  "commands": {
+    "before": "go test -count=1 -timeout 300s -json -run '^TestOnboardingRequest$' ./host/daemon > \"$iso/before\"",
+    "after": "go test -count=1 -timeout 300s -json -run '^TestOnboardingRequest$' ./host/daemon > \"$iso/after\"",
+    "compare": "for side in before after; do jq -se 'all(.[]; .Action!=\"skip\" and .Action!=\"fail\")' \"$iso/$side\"; jq -r 'select(.Action==\"pass\" and .Test!=null)|.Test' \"$iso/$side\" | LC_ALL=C sort > \"$iso/$side.names\"; done\ngrep -Fx TestOnboardingRequest/confirmBody \"$iso/before.names\"\ngrep -Fx TestOnboardingRequest/allowanceOut \"$iso/before.names\"\ndiff -u \"$iso/before.names\" \"$iso/after.names\"",
+    "race": "go test -race -count=2 -timeout 180s -json -run '^TestOnboardingRequest$/^(confirmLost|confirmDouble)$' ./host/daemon > \"$iso/race\"\njq -se '[.[]|select(.Test and .Action==\"pass\")|.Test]|sort==([\"TestOnboardingRequest\",\"TestOnboardingRequest/confirmLost\",\"TestOnboardingRequest/confirmDouble\"] as $pass | $pass+$pass | sort)' \"$iso/race\"",
+    "readiness": "go test -count=1 -v -run '^TestOnboardingClaim$/^(runner|combined|reconnect)$' ./host/store",
+    "law": "\"$AILANG_BIN\" prompt\n\"$AILANG_BIN\" builtins list\n(cd design_docs && \"$AILANG_BIN\" ai-check -timeout 5s sketches/onboarding.ail > \"$iso/proof\" && \"$AILANG_BIN\" test --format json sketches/onboarding.ail > \"$iso/tests\")\nbash scripts/semantic_share.sh --check\ngo test -count=1 -v -run '^TestLawRatchet' ./host/lawratchet\n./scripts/verify_ail.sh",
+    "store": "go test -count=1 -timeout 180s -v -run '^Test(Onboarding.*|CredentialsMethodsRequireADeadline|Production(ContextRoots|GoSurface)|NoNewDeadlineFreeStoreReads|Store(SurfaceTakesContext|DeadlineGuardDynamic))$' ./host/store",
+    "fence": "go vet ./host/store ./host/daemon\ngo test -race -count=2 -timeout 180s -v -run '^TestOnboarding(Reserve|Stage|Observation)$' ./host/store\ngo test -count=1 -v -run '^TestOnboarding(Proof|Judge)$' ./host/approval ./host/authority\ngo test -count=1 -v -run '^Test(PristineControlRefusesANonIdenticalRoot|ModuleManifest.*|FloorRaiseInventoryNamesEveryCoupledFile|SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate)$' ./host/verifygate\ngo test -count=1 -v -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$' ./host/broker",
+    "sentinels": "# After A3, with the two modified manifest lines kept in place\nsed -n '348,496p' scripts/verify_ail.sh > \"$iso/check.py\"\nsed -n '835,851p' scripts/verify_ail.sh > \"$iso/examples.py\"\nmod=design_docs/sketches/onboarding.ail\npython3 \"$iso/check.py\" \"$mod\" \"$iso/proof\"\npython3 \"$iso/examples.py\" \"$iso/tests\"\nfor name in onboardingInstallRefusal onboardingReceiptMatches; do\n  sed \"/^for fn in sorted(required):/i\\\\\nby_fn.pop('$name', None)\n\" \"$iso/check.py\" > \"$iso/m.py\"\n  if python3 \"$iso/m.py\" \"$mod\" \"$iso/proof\" 2>\"$iso/err\"; then exit 1; fi\n  grep -F \"$name) MISSING\" \"$iso/err\"\n  n=7\n  if [ \"$name\" = onboardingReceiptMatches ]; then n=6; fi\n  for ((i=1;i<=n;i++)); do\n    key=\"${name}_test_$i\"\n    sed \"/^unexpected =/i\\\\\npassed.discard('$key')\n\" \"$iso/examples.py\" > \"$iso/m.py\"\n    if python3 \"$iso/m.py\" \"$iso/tests\" 2>\"$iso/err\"; then exit 1; fi\n    grep -F \"missing/failing ['$key']\" \"$iso/err\"\n  done\ndone",
+    "format": "test -z \"$(gofmt -l host/daemon/surface_onboarding_{actions,confirm}_test.go host/store/onboarding_*.go host/store/credentials_test.go)\""
+  },
+  "parts": [
+    {
+      "id": "S3a",
+      "title": "Reservation and receipt transactions",
+      "status": "planned",
+      "depth": "prescriptive",
+      "depends_on": [],
+      "estimated_changed_lines": 975,
+      "tests_and_gates": 614,
+      "gates": [
+        "O04",
+        "O05",
+        "O12"
+      ],
+      "obligations": [
+        "a",
+        "d",
+        "e"
+      ],
+      "milestones": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions_test.go",
+        "host/daemon/surface_onboarding_confirm_test.go",
+        "host/store/onboarding_claim_test.go",
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/store/onboarding_install.go",
+        "host/store/onboarding_install_drift_test.go",
+        "host/store/onboarding_reserve.go",
+        "host/store/onboarding_reserve_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go",
+        "host/store/onboarding_stage.go",
+        "host/store/onboarding_stage_test.go",
+        "host/store/onboarding_observe.go",
+        "host/store/onboarding_observe_test.go"
+      ],
+      "required_tests": [
+        "TestOnboardingRequest",
+        "TestOnboardingRequest/confirmBody",
+        "TestOnboardingRequest/allowanceOut",
+        "TestOnboardingRequest/confirmLost",
+        "TestOnboardingRequest/confirmDouble",
+        "TestOnboardingClaim/combined",
+        "TestOnboardingClaim/runner",
+        "TestOnboardingClaim/reconnect",
+        "TestOnboardingInstallLaws",
+        "TestLawRatchetHoldsAtHEAD",
+        "TestModuleManifestEmptyAllowlistFailsLoudly",
+        "TestOnboardingReserve",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingStage",
+        "TestOnboardingObservation"
+      ],
+      "mutants": [
+        "A1.1",
+        "A2.1",
+        "A2.2",
+        "A3.1",
+        "A3.2",
+        "A3.3",
+        "A3.4",
+        "A3.5",
+        "A3.6",
+        "A4.1",
+        "A4.2",
+        "A4.3",
+        "A4.4",
+        "A4.5",
+        "A4.6",
+        "A4.7",
+        "A4.8",
+        "A5.1",
+        "A5.2",
+        "A5.3",
+        "A5.4",
+        "A5.5",
+        "A6.1",
+        "A6.2",
+        "A6.3",
+        "A6.4",
+        "A6.5"
+      ]
+    },
+    {
+      "id": "S3b",
+      "title": "Attended policy and FD walk",
+      "status": "planned",
+      "depth": "contract",
+      "depends_on": [
+        "S3a"
+      ],
+      "estimated_changed_lines": 991,
+      "tests_and_gates": 507,
+      "gates": [
+        "O06",
+        "O12"
+      ],
+      "obligations": [],
+      "milestones": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "cmd/ailang-worldd/onboarding_path.go",
+        "cmd/ailang-worldd/onboarding_path_test.go",
+        "cmd/ailang-worldd/onboarding_facts.go",
+        "cmd/ailang-worldd/onboarding_facts_test.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/onboarding_policy.go",
+        "cmd/ailang-worldd/onboarding_policy_test.go",
+        "cmd/ailang-worldd/service.go",
+        "cmd/ailang-worldd/onboarding_install.go",
+        "cmd/ailang-worldd/onboarding_install_test.go"
+      ],
+      "required_tests": [
+        "TestOnboardingPathLaws",
+        "TestOnboardingPaths/walk",
+        "TestOnboardingPaths/facts",
+        "TestProfilePreview",
+        "TestProfilePreviewLaws",
+        "TestProfileInitGoRepo",
+        "TestOnboardingPaths/policy",
+        "TestOperatorServicePair",
+        "TestOnboardingFixtureInstall"
+      ],
+      "mutants": [
+        "B1.1",
+        "B1.2",
+        "B2.1",
+        "B3.1",
+        "B4.1"
+      ]
+    },
+    {
+      "id": "S3c",
+      "title": "Safe private draft",
+      "status": "planned",
+      "depth": "contract",
+      "depends_on": [
+        "S3b"
+      ],
+      "estimated_changed_lines": 982,
+      "tests_and_gates": 547,
+      "gates": [
+        "O02",
+        "O04",
+        "O06",
+        "O07",
+        "O12"
+      ],
+      "obligations": [
+        "a"
+      ],
+      "milestones": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ],
+      "changed_files": [
+        "cmd/ailang-worldd/operator_catalogue.go",
+        "cmd/ailang-worldd/onboarding_runner_test.go",
+        "host/store/onboarding_runner.go",
+        "host/store/onboarding_claim_test.go",
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/store/onboarding_runner_drift_test.go",
+        "host/store/onboarding_work.go",
+        "host/store/onboarding_work_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go",
+        "host/store/onboarding_failed.go",
+        "host/store/onboarding_expire.go",
+        "host/store/onboarding_claimed_cancel.go",
+        "cmd/ailang-worldd/onboarding_draft.go",
+        "cmd/ailang-worldd/onboarding_draft_test.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_init.go",
+        "cmd/ailang-worldd/onboarding_turn.go",
+        "cmd/ailang-worldd/onboarding_turn_test.go"
+      ],
+      "required_tests": [
+        "TestOnboardingClaim/catalogue",
+        "TestOnboardingCatalogue",
+        "TestOnboardingClaim/combined",
+        "TestOnboardingReadinessLaws",
+        "TestOperatorRunnerUnavailable",
+        "TestOperatorCatalogueAdmission",
+        "TestOnboardingWork",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingDraft",
+        "TestProfilePreview",
+        "TestProfileInitGoRepo",
+        "TestOnboardingDraftTurn"
+      ],
+      "mutants": [
+        "C1.1",
+        "C1.2",
+        "C1.3",
+        "C2.1",
+        "C3.1",
+        "C3.2",
+        "C4.1"
+      ]
+    },
+    {
+      "id": "S3d",
+      "title": "Exclusive publication and recovery",
+      "status": "planned",
+      "depth": "contract",
+      "depends_on": [
+        "S3c"
+      ],
+      "estimated_changed_lines": 990,
+      "tests_and_gates": 577,
+      "gates": [
+        "O03",
+        "O04",
+        "O05",
+        "O06",
+        "O07"
+      ],
+      "obligations": [
+        "b"
+      ],
+      "milestones": [
+        "D1",
+        "D2",
+        "D3",
+        "D4"
+      ],
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_publish.go",
+        "cmd/ailang-worldd/onboarding_publish_test.go",
+        "cmd/ailang-worldd/onboarding_file.go",
+        "cmd/ailang-worldd/onboarding_file_test.go",
+        "cmd/ailang-worldd/onboarding_recovery.go",
+        "cmd/ailang-worldd/onboarding_recovery_test.go",
+        "host/store/onboarding_effect_read.go",
+        "host/store/credentials_test.go",
+        "cmd/ailang-worldd/operator_runner.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/onboarding_loop_test.go",
+        "cmd/ailang-worldd/operator_deadline_test.go"
+      ],
+      "required_tests": [
+        "TestOnboardingProposal/recheck",
+        "TestOnboardingProposal/files",
+        "TestOnboardingRecovery",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingProposal/once",
+        "TestOperatorProductionDeadlines",
+        "TestOperatorServiceCancelConfirmation"
+      ],
+      "mutants": [
+        "D1.1",
+        "D1.2",
+        "D2.1",
+        "D2.2",
+        "D3.1",
+        "D4.1"
+      ]
+    },
+    {
+      "id": "S3e",
+      "title": "Repos, receipts and attended enablement",
+      "status": "planned",
+      "depth": "contract",
+      "depends_on": [
+        "S3d"
+      ],
+      "estimated_changed_lines": 996,
+      "tests_and_gates": 544,
+      "gates": [
+        "O02",
+        "O03",
+        "O04",
+        "O06",
+        "O07"
+      ],
+      "obligations": [
+        "c",
+        "f",
+        "g"
+      ],
+      "milestones": [
+        "E1",
+        "E2",
+        "E3",
+        "E4"
+      ],
+      "changed_files": [
+        "host/store/onboarding_receipt.go",
+        "host/store/credentials_test.go",
+        "host/daemon/surface_onboarding.go",
+        "host/daemon/surface_onboarding_test.go",
+        "docs/QUICKSTART.md",
+        "host/daemon/surface_onboarding_quickstart_test.go",
+        "host/surfacepage/repos/index.html",
+        "host/surfacepage/repos/repos.js",
+        "host/surfacepage/repos_test.go",
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_card_test.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/operator_runner.go",
+        "cmd/ailang-worldd/main.go",
+        "host/daemon/daemon.go",
+        "cmd/ailang-worldd/onboarding_quickstart_test.go",
+        "host/daemon/surface_onboarding_enabled_test.go",
+        "cmd/ailang-worldd/operator_service_test.go"
+      ],
+      "required_tests": [
+        "TestOnboardingReceiptJoin",
+        "TestSurfaceProfilesFindings",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingReadQuickstart",
+        "TestOnboardingInertRow",
+        "TestReposPageProfileFindings",
+        "TestReposPageDOMBuilderAndRenderNode",
+        "TestOnboardingCard",
+        "TestOnboardingCardScript",
+        "TestOnboardingRequest",
+        "TestOperatorCardAssets",
+        "TestOperatorConfirmHTTP",
+        "TestSurfaceAllowancesLifecycleWithPasskey",
+        "TestOnboardingEnabled",
+        "TestOnboardingQuickstart",
+        "TestOnboardingRequest/off",
+        "TestOnboardingProposal",
+        "TestOperatorServiceWriteScope",
+        "TestHomeServiceSeamOnly",
+        "TestHomeServiceUninstallAndWriteSet",
+        "TestQuickstartAttendedStepsBoxMatchesSection9",
+        "TestOnboardingRequest/confirmOff"
+      ],
+      "mutants": [
+        "E1.1",
+        "E1.2",
+        "E2.1",
+        "E2.2",
+        "E3.1",
+        "E3.2",
+        "E4.1",
+        "E4.2"
+      ]
+    }
+  ],
+  "milestones": [
+    {
+      "id": "A1",
+      "part": "S3a",
+      "title": "Separate the confirmation children",
+      "status": "planned",
+      "files": 2,
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions_test.go",
+        "host/daemon/surface_onboarding_confirm_test.go"
+      ],
+      "estimated_changed_lines": 44,
+      "implementation_and_docs": 0,
+      "tests_and_gates": 44,
+      "excluded_moved_lines": 1071,
+      "required_tests": [
+        "TestOnboardingRequest",
+        "TestOnboardingRequest/confirmBody",
+        "TestOnboardingRequest/allowanceOut",
+        "TestOnboardingRequest/confirmLost",
+        "TestOnboardingRequest/confirmDouble"
+      ],
+      "mutants": [
+        {
+          "edit": "delete runOnboardingConfirmChildren(t, pp, pc, hdr) from the parent",
+          "killer": "TestOnboardingRequest/confirmBody",
+          "assertion": "required pass missing from comparison",
+          "id": "A1.1"
+        }
+      ]
+    },
+    {
+      "id": "A2",
+      "part": "S3a",
+      "title": "Combine readiness faults at claim",
+      "status": "planned",
+      "files": 1,
+      "changed_files": [
+        "host/store/onboarding_claim_test.go"
+      ],
+      "estimated_changed_lines": 66,
+      "implementation_and_docs": 0,
+      "tests_and_gates": 66,
+      "required_tests": [
+        "TestOnboardingClaim/combined",
+        "TestOnboardingClaim/runner",
+        "TestOnboardingClaim/reconnect"
+      ],
+      "mutants": [
+        {
+          "edit": "insert if err == nil && h.Protocol == 2 && h.SeenAt == now-10 { return nil } before the owner guard in onboardingRunner",
+          "killer": "TestOnboardingClaim/combined",
+          "assertion": "stale protocol 2 claims",
+          "id": "A2.1"
+        },
+        {
+          "edit": "change return ErrOperatorRunner to return nil only in the sql.ErrNoRows arm of onboardingRunner",
+          "killer": "TestOnboardingClaim/combined",
+          "assertion": "missing heartbeat claims",
+          "id": "A2.2"
+        }
+      ]
+    },
+    {
+      "id": "A3",
+      "part": "S3a",
+      "title": "Prove install and observation decisions",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/store/onboarding_install.go",
+        "host/store/onboarding_install_drift_test.go"
+      ],
+      "estimated_changed_lines": 140,
+      "implementation_and_docs": 57,
+      "tests_and_gates": 83,
+      "required_tests": [
+        "TestOnboardingInstallLaws",
+        "TestLawRatchetHoldsAtHEAD",
+        "TestModuleManifestEmptyAllowlistFailsLoudly"
+      ],
+      "mutants": [
+        {
+          "edit": "change now >= expiry to now > expiry in the Go mirror",
+          "killer": "TestOnboardingInstallLaws",
+          "assertion": "equality loses expired",
+          "id": "A3.1"
+        },
+        {
+          "edit": "remove && inode from the Go receipt mirror",
+          "killer": "TestOnboardingInstallLaws",
+          "assertion": "wrong inode passes",
+          "id": "A3.2"
+        },
+        {
+          "edit": "replace each new ensures block separately with ensures { true }",
+          "killer": "TestOnboardingInstallLaws",
+          "assertion": "contract digest mismatch",
+          "id": "A3.3"
+        },
+        {
+          "edit": "rename either new sketch function with a Z suffix, one at a time",
+          "killer": "TestOnboardingInstallLaws",
+          "assertion": "missing law",
+          "id": "A3.4"
+        },
+        {
+          "edit": "drop the final inline row and preceding comma from either law separately",
+          "killer": "TestOnboardingInstallLaws",
+          "assertion": "row count",
+          "id": "A3.5"
+        },
+        {
+          "edit": "remove each new verified result or named test from the gate input separately",
+          "killer": "scripts/verify_ail.sh",
+          "assertion": "missing identity in Leg 1 or 2j",
+          "id": "A3.6"
+        }
+      ]
+    },
+    {
+      "id": "A4",
+      "part": "S3a",
+      "title": "Reserve exactly one publication",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "host/store/onboarding_reserve.go",
+        "host/store/onboarding_reserve_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go"
+      ],
+      "estimated_changed_lines": 275,
+      "implementation_and_docs": 120,
+      "tests_and_gates": 155,
+      "required_tests": [
+        "TestOnboardingReserve",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline"
+      ],
+      "mutants": [
+        {
+          "edit": "delete AND owner_generation = ? and its bound value from the running UPDATE",
+          "killer": "TestOnboardingReserve/owner",
+          "assertion": "superseding heartbeat claims old work",
+          "id": "A4.1"
+        },
+        {
+          "edit": "insert proofOK = true directly before onboardingInstallRefusal",
+          "killer": "TestOnboardingReserve/proof",
+          "assertion": "nil proof accepted",
+          "id": "A4.2"
+        },
+        {
+          "edit": "insert fileHash = cas.Digest immediately before the INSERT",
+          "killer": "TestOnboardingReserve/once",
+          "assertion": "wrong raw digest",
+          "id": "A4.3"
+        },
+        {
+          "edit": "change effectCount == 0 to effectCount >= 0",
+          "killer": "TestOnboardingReserve/foreign",
+          "assertion": "second identity for one action",
+          "id": "A4.4"
+        },
+        {
+          "edit": "change generation = generation + 1 to generation = generation + 2 in the running UPDATE",
+          "killer": "TestOnboardingTransitionLaw/sites",
+          "assertion": "unlisted writer",
+          "id": "A4.5"
+        },
+        {
+          "edit": "replace return err with return tx.Commit() on the failed effect INSERT",
+          "killer": "TestOnboardingReserve/abort",
+          "assertion": "running without reservation",
+          "id": "A4.6"
+        },
+        {
+          "edit": "replace now with now-1 only in the call to onboardingInstallRefusal",
+          "killer": "TestOnboardingReserve/guards",
+          "assertion": "expiry equality becomes CAS conflict",
+          "id": "A4.7"
+        },
+        {
+          "edit": "delete the proof.ApprovedBy() versus stored signer comparison",
+          "killer": "TestOnboardingReserve/proof",
+          "assertion": "foreign signer accepted",
+          "id": "A4.8"
+        }
+      ]
+    },
+    {
+      "id": "A5",
+      "part": "S3a",
+      "title": "Pin the staging inode and retain uncertainty",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "host/store/onboarding_stage.go",
+        "host/store/onboarding_stage_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go"
+      ],
+      "estimated_changed_lines": 200,
+      "implementation_and_docs": 85,
+      "tests_and_gates": 115,
+      "required_tests": [
+        "TestOnboardingStage",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline"
+      ],
+      "mutants": [
+        {
+          "edit": "remove AND staging_ino IS NULL from the stage UPDATE",
+          "killer": "TestOnboardingStage/once",
+          "assertion": "staging inode overwritten",
+          "id": "A5.1"
+        },
+        {
+          "edit": "delete the staging call to onboardingRunner and its error branch",
+          "killer": "TestOnboardingStage/stale",
+          "assertion": "stale heartbeat writes",
+          "id": "A5.2"
+        },
+        {
+          "edit": "remove AND generation = ? and its argument from the uncertain UPDATE",
+          "killer": "TestOnboardingStage/uncertain",
+          "assertion": "stale CAS succeeds",
+          "id": "A5.3"
+        },
+        {
+          "edit": "replace ino == 0 with false in StageOnboarding",
+          "killer": "TestOnboardingStage/once",
+          "assertion": "zero pin accepted",
+          "id": "A5.4"
+        },
+        {
+          "edit": "delete both owner predicates and their arguments from the uncertain UPDATE",
+          "killer": "TestOnboardingStage/uncertain",
+          "assertion": "foreign owner marks uncertain",
+          "id": "A5.5"
+        }
+      ]
+    },
+    {
+      "id": "A6",
+      "part": "S3a",
+      "title": "Commit a proven observation and receipt",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "host/store/onboarding_observe.go",
+        "host/store/onboarding_observe_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go"
+      ],
+      "estimated_changed_lines": 250,
+      "implementation_and_docs": 99,
+      "tests_and_gates": 151,
+      "required_tests": [
+        "TestOnboardingObservation",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline"
+      ],
+      "mutants": [
+        {
+          "edit": "insert inode = true before onboardingReceiptMatches",
+          "killer": "TestOnboardingObservation/inode",
+          "assertion": "identical bytes at another inode succeed",
+          "id": "A6.1"
+        },
+        {
+          "edit": "insert exact = true before onboardingReceiptMatches",
+          "killer": "TestOnboardingObservation/bytes",
+          "assertion": "different LF bytes succeed",
+          "id": "A6.2"
+        },
+        {
+          "edit": "replace count with min(count,1) at the mirror call",
+          "killer": "TestOnboardingObservation/multiple",
+          "assertion": "ambiguous reservation succeeds",
+          "id": "A6.3"
+        },
+        {
+          "edit": "replace return err with return tx.Commit() on the failed succeeded UPDATE",
+          "killer": "TestOnboardingObservation/abort",
+          "assertion": "observed phase leaks",
+          "id": "A6.4"
+        },
+        {
+          "edit": "replace the observation UPDATE's installed_ino argument with \"1\"",
+          "killer": "TestOnboardingObservation/success",
+          "assertion": "wrong installed inode after reopen",
+          "id": "A6.5"
+        }
+      ]
+    },
+    {
+      "id": "B1",
+      "part": "S3b",
+      "title": "Prove path admission and implement the component walk",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "cmd/ailang-worldd/onboarding_path.go",
+        "cmd/ailang-worldd/onboarding_path_test.go"
+      ],
+      "estimated_changed_lines": 281,
+      "implementation_and_docs": 146,
+      "tests_and_gates": 135,
+      "required_tests": [
+        "TestOnboardingPathLaws",
+        "TestOnboardingPaths/walk"
+      ],
+      "mutants": [
+        {
+          "edit": "delete the path law or change only Go refusal precedence",
+          "killer": "TestOnboardingPathLaws",
+          "id": "B1.1"
+        },
+        {
+          "edit": "use string prefix, clean input, fold names or follow a component separately",
+          "killer": "TestOnboardingPaths/walk",
+          "id": "B1.2"
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "part": "S3b",
+      "title": "Collect bounded marker and Go tool facts",
+      "status": "planned",
+      "files": 3,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_facts.go",
+        "cmd/ailang-worldd/onboarding_facts_test.go",
+        "cmd/ailang-worldd/profile_preview.go"
+      ],
+      "estimated_changed_lines": 250,
+      "implementation_and_docs": 110,
+      "tests_and_gates": 140,
+      "required_tests": [
+        "TestOnboardingPaths/facts",
+        "TestProfilePreview",
+        "TestProfilePreviewLaws",
+        "TestProfileInitGoRepo"
+      ],
+      "mutants": [
+        {
+          "edit": "follow go.mod, omit a cap, accept a linked worktree or skip each tool pin separately",
+          "killer": "TestOnboardingPaths/facts",
+          "id": "B2.1"
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "part": "S3b",
+      "title": "Validate policy, destinations and installed identities",
+      "status": "planned",
+      "files": 3,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_policy.go",
+        "cmd/ailang-worldd/onboarding_policy_test.go",
+        "cmd/ailang-worldd/service.go"
+      ],
+      "estimated_changed_lines": 280,
+      "implementation_and_docs": 150,
+      "tests_and_gates": 130,
+      "required_tests": [
+        "TestOnboardingPaths/policy",
+        "TestOperatorServicePair"
+      ],
+      "mutants": [
+        {
+          "edit": "allow empty roots, writable parent, destination overlap, alias or changed identity separately",
+          "killer": "TestOnboardingPaths/policy",
+          "id": "B3.1"
+        }
+      ]
+    },
+    {
+      "id": "B4",
+      "part": "S3b",
+      "title": "Exercise atomic policy installation on a fixture",
+      "status": "planned",
+      "files": 2,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_install.go",
+        "cmd/ailang-worldd/onboarding_install_test.go"
+      ],
+      "estimated_changed_lines": 180,
+      "implementation_and_docs": 78,
+      "tests_and_gates": 102,
+      "required_tests": [
+        "TestOnboardingFixtureInstall"
+      ],
+      "mutants": [
+        {
+          "edit": "write 0644 or trust a supplied destination",
+          "killer": "TestOnboardingFixtureInstall",
+          "id": "B4.1"
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "part": "S3c",
+      "title": "Advertise profile readiness without losing episode readiness",
+      "status": "planned",
+      "files": 8,
+      "changed_files": [
+        "cmd/ailang-worldd/operator_catalogue.go",
+        "cmd/ailang-worldd/onboarding_runner_test.go",
+        "host/store/onboarding_runner.go",
+        "host/store/onboarding_claim_test.go",
+        "design_docs/sketches/onboarding.ail",
+        "design_docs/semantic-laws.json",
+        "scripts/verify_ail.sh",
+        "host/store/onboarding_runner_drift_test.go"
+      ],
+      "estimated_changed_lines": 220,
+      "implementation_and_docs": 87,
+      "tests_and_gates": 133,
+      "required_tests": [
+        "TestOnboardingClaim/catalogue",
+        "TestOnboardingCatalogue",
+        "TestOnboardingClaim/combined",
+        "TestOnboardingReadinessLaws",
+        "TestOperatorRunnerUnavailable",
+        "TestOperatorCatalogueAdmission"
+      ],
+      "mutants": [
+        {
+          "edit": "accept both without an explicit profile capability",
+          "killer": "TestOnboardingClaim/catalogue",
+          "id": "C1.1"
+        },
+        {
+          "edit": "displace the finish review",
+          "killer": "TestOnboardingCatalogue",
+          "id": "C1.2"
+        },
+        {
+          "edit": "drop an explicit capability predicate or a required name",
+          "killer": "TestOnboardingReadinessLaws",
+          "id": "C1.3"
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "part": "S3c",
+      "title": "Select work and close pre-reservation actions",
+      "status": "planned",
+      "files": 7,
+      "changed_files": [
+        "host/store/onboarding_work.go",
+        "host/store/onboarding_work_test.go",
+        "host/store/onboarding_transition_drift_test.go",
+        "host/store/credentials_test.go",
+        "host/store/onboarding_failed.go",
+        "host/store/onboarding_expire.go",
+        "host/store/onboarding_claimed_cancel.go"
+      ],
+      "estimated_changed_lines": 278,
+      "implementation_and_docs": 128,
+      "tests_and_gates": 150,
+      "required_tests": [
+        "TestOnboardingWork",
+        "TestOnboardingTransitionLaw",
+        "TestCredentialsMethodsRequireADeadline"
+      ],
+      "mutants": [
+        {
+          "edit": "include preset-create or drop the generation check on failure",
+          "killer": "TestOnboardingWork",
+          "id": "C2.1"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "part": "S3c",
+      "title": "Build and revalidate the frozen profile",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_draft.go",
+        "cmd/ailang-worldd/onboarding_draft_test.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_init.go"
+      ],
+      "estimated_changed_lines": 284,
+      "implementation_and_docs": 139,
+      "tests_and_gates": 145,
+      "required_tests": [
+        "TestOnboardingDraft",
+        "TestProfilePreview",
+        "TestProfileInitGoRepo"
+      ],
+      "mutants": [
+        {
+          "edit": "skip project, marker, tool, name or health equality separately",
+          "killer": "TestOnboardingDraft",
+          "id": "C3.1"
+        },
+        {
+          "edit": "invoke a detector or trim LF",
+          "killer": "TestOnboardingDraft",
+          "id": "C3.2"
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "part": "S3c",
+      "title": "Run one private draft turn",
+      "status": "planned",
+      "files": 2,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_turn.go",
+        "cmd/ailang-worldd/onboarding_turn_test.go"
+      ],
+      "estimated_changed_lines": 200,
+      "implementation_and_docs": 81,
+      "tests_and_gates": 119,
+      "required_tests": [
+        "TestOnboardingDraftTurn"
+      ],
+      "mutants": [
+        {
+          "edit": "freeze stale input or create a stage before confirmation",
+          "killer": "TestOnboardingDraftTurn",
+          "id": "C4.1"
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "part": "S3d",
+      "title": "Guard each effect and connect reservation",
+      "status": "planned",
+      "files": 2,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_publish.go",
+        "cmd/ailang-worldd/onboarding_publish_test.go"
+      ],
+      "estimated_changed_lines": 264,
+      "implementation_and_docs": 117,
+      "tests_and_gates": 147,
+      "required_tests": [
+        "TestOnboardingProposal/recheck"
+      ],
+      "mutants": [
+        {
+          "edit": "skip RecheckOnboardingAction at one boundary per run",
+          "killer": "TestOnboardingProposal/recheck",
+          "id": "D1.1"
+        },
+        {
+          "edit": "ignore a changed service or owner",
+          "killer": "TestOnboardingProposal/recheck",
+          "id": "D1.2"
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "part": "S3d",
+      "title": "Stage and publish without replacement",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_file.go",
+        "cmd/ailang-worldd/onboarding_file_test.go",
+        "cmd/ailang-worldd/onboarding_publish.go",
+        "cmd/ailang-worldd/onboarding_publish_test.go"
+      ],
+      "estimated_changed_lines": 266,
+      "implementation_and_docs": 104,
+      "tests_and_gates": 162,
+      "required_tests": [
+        "TestOnboardingProposal/files"
+      ],
+      "mutants": [
+        {
+          "edit": "replace Linkat with Renameat or omit a sync or mode check separately",
+          "killer": "TestOnboardingProposal/files",
+          "id": "D2.1"
+        },
+        {
+          "edit": "rebuild bytes or publish the active name",
+          "killer": "TestOnboardingProposal/files",
+          "id": "D2.2"
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "part": "S3d",
+      "title": "Recover from durable observations only",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_recovery.go",
+        "cmd/ailang-worldd/onboarding_recovery_test.go",
+        "host/store/onboarding_effect_read.go",
+        "host/store/credentials_test.go"
+      ],
+      "estimated_changed_lines": 264,
+      "implementation_and_docs": 108,
+      "tests_and_gates": 156,
+      "required_tests": [
+        "TestOnboardingRecovery",
+        "TestCredentialsMethodsRequireADeadline"
+      ],
+      "mutants": [
+        {
+          "edit": "redispatch after timeout, adopt hash alone or infer failure from silence separately",
+          "killer": "TestOnboardingRecovery",
+          "id": "D3.1"
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "part": "S3d",
+      "title": "Integrate the turn and cancellation behind a closed switch",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "cmd/ailang-worldd/operator_runner.go",
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/onboarding_loop_test.go",
+        "cmd/ailang-worldd/operator_deadline_test.go",
+        "cmd/ailang-worldd/onboarding_publish_test.go"
+      ],
+      "estimated_changed_lines": 196,
+      "implementation_and_docs": 84,
+      "tests_and_gates": 112,
+      "required_tests": [
+        "TestOnboardingProposal/once",
+        "TestOperatorProductionDeadlines",
+        "TestOperatorServiceCancelConfirmation"
+      ],
+      "mutants": [
+        {
+          "edit": "dispatch twice on reconnect or use an episode lock",
+          "killer": "TestOnboardingProposal/once",
+          "id": "D4.1"
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "part": "S3e",
+      "title": "Join receipts to scanned proposals",
+      "status": "planned",
+      "files": 6,
+      "changed_files": [
+        "host/store/onboarding_receipt.go",
+        "host/store/credentials_test.go",
+        "host/daemon/surface_onboarding.go",
+        "host/daemon/surface_onboarding_test.go",
+        "docs/QUICKSTART.md",
+        "host/daemon/surface_onboarding_quickstart_test.go"
+      ],
+      "estimated_changed_lines": 246,
+      "implementation_and_docs": 115,
+      "tests_and_gates": 131,
+      "required_tests": [
+        "TestOnboardingReceiptJoin",
+        "TestSurfaceProfilesFindings",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingReadQuickstart"
+      ],
+      "mutants": [
+        {
+          "edit": "inner join or ignore destination, inode, digest or successful phase separately",
+          "killer": "TestOnboardingReceiptJoin",
+          "id": "E1.1"
+        },
+        {
+          "edit": "change the documented profile request path",
+          "killer": "TestOnboardingReadQuickstart",
+          "id": "E1.2"
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "part": "S3e",
+      "title": "Render inert rows and prepare the Repos form",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "host/surfacepage/repos/index.html",
+        "host/surfacepage/repos/repos.js",
+        "host/surfacepage/repos_test.go",
+        "docs/QUICKSTART.md",
+        "host/daemon/surface_onboarding_quickstart_test.go"
+      ],
+      "estimated_changed_lines": 197,
+      "implementation_and_docs": 88,
+      "tests_and_gates": 109,
+      "required_tests": [
+        "TestOnboardingInertRow",
+        "TestReposPageProfileFindings",
+        "TestReposPageDOMBuilderAndRenderNode",
+        "TestOnboardingReadQuickstart"
+      ],
+      "mutants": [
+        {
+          "edit": "remove the terminal marker or render activation as a button, link or prefill",
+          "killer": "TestOnboardingInertRow",
+          "id": "E2.1"
+        },
+        {
+          "edit": "change the documented profile request path",
+          "killer": "TestOnboardingReadQuickstart",
+          "id": "E2.2"
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "part": "S3e",
+      "title": "Add the separate passkey ceremony",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "host/daemon/surface_onboarding_actions.go",
+        "host/daemon/surface_onboarding_card_test.go",
+        "host/surfacepage/repos/repos.js",
+        "host/surfacepage/repos_test.go"
+      ],
+      "estimated_changed_lines": 278,
+      "implementation_and_docs": 130,
+      "tests_and_gates": 148,
+      "required_tests": [
+        "TestOnboardingCard",
+        "TestOnboardingCardScript",
+        "TestOnboardingRequest",
+        "TestOperatorCardAssets",
+        "TestOperatorConfirmHTTP",
+        "TestSurfaceAllowancesLifecycleWithPasskey"
+      ],
+      "mutants": [
+        {
+          "edit": "use innerHTML on each untrusted field separately or reuse the allowance prompt",
+          "killer": "TestOnboardingCardScript",
+          "id": "E3.1"
+        },
+        {
+          "edit": "expose a ceremony on preset-create",
+          "killer": "TestOnboardingCard",
+          "id": "E3.2"
+        }
+      ]
+    },
+    {
+      "id": "E4",
+      "part": "S3e",
+      "title": "Enable only attended profiles and execute the quickstart",
+      "status": "planned",
+      "files": 11,
+      "changed_files": [
+        "cmd/ailang-worldd/operator_service.go",
+        "cmd/ailang-worldd/operator_runner.go",
+        "cmd/ailang-worldd/main.go",
+        "host/daemon/daemon.go",
+        "host/daemon/surface_onboarding_actions.go",
+        "cmd/ailang-worldd/onboarding_quickstart_test.go",
+        "host/daemon/surface_onboarding_enabled_test.go",
+        "docs/QUICKSTART.md",
+        "host/surfacepage/repos/repos.js",
+        "host/surfacepage/repos/index.html",
+        "cmd/ailang-worldd/operator_service_test.go"
+      ],
+      "estimated_changed_lines": 275,
+      "implementation_and_docs": 119,
+      "tests_and_gates": 156,
+      "required_tests": [
+        "TestOnboardingEnabled",
+        "TestOnboardingQuickstart",
+        "TestOnboardingRequest/off",
+        "TestOnboardingProposal",
+        "TestOperatorServiceWriteScope",
+        "TestHomeServiceSeamOnly",
+        "TestHomeServiceUninstallAndWriteSet",
+        "TestQuickstartAttendedStepsBoxMatchesSection9",
+        "TestOnboardingRequest/confirmOff"
+      ],
+      "mutants": [
+        {
+          "edit": "default-enable a destination or accept a browser config edit",
+          "killer": "TestOnboardingEnabled",
+          "id": "E4.1"
+        },
+        {
+          "edit": "break the documented payload or drop authentication",
+          "killer": "TestOnboardingQuickstart",
+          "id": "E4.2"
+        }
+      ]
+    }
+  ],
+  "controller_amendments": "See \"Controller amendments\" in the sprint plan; they win over older text here."
+}
