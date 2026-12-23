@@ -28,6 +28,14 @@ Go owns FD operations, SQLite, host identity, crypto and HTTP because they need 
 | f · S7 and DOM safety | E1–E2 TestOnboardingReadQuickstart, E3 TestOnboardingCardScript and E4 TestOnboardingQuickstart |
 | g · opt-in only | E4 TestOnboardingEnabled plus TestOnboardingRequest/off and confirmOff |
 
+## S3a result
+
+Landed iteration 603 in PR #1202 (merge `b332c78b`): 960 of 1,000 lines plus A1's move. Milestones A1 to A6 as planned (44, 48, 120, 282, 205, 171), then a 90-line test file, `host/store/onboarding_evidence_test.go`, for the gaps the code judge found (PASS 94). For the replans:
+
+- **D1** keeps the revocation recheck. The storage methods do not repeat it.
+- **C2** must expire `claimed` actions durably. Until then a clock that steps back can make an expired claim reservable again.
+- The phase check in the effect evidence is equivalent under the schema's CHECK, so no test can kill its removal.
+
 ## Controller amendments
 
 Iteration 603, after the plan judge's PASS 84 (no blocking finding). These win over older text below.
