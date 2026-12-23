@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agreement  # noqa: E402
 
-SHA = '9d9788f1b1f88be993ccac998fdc180f71268e340758cf56b42ea9a5d352ccba'
+SHA = 'd4b70359609b5bafbbc5e67ca4d2d6659b5d87b3e8a7afddfab67f777511b3c4'
 NEED = {'pipeline', 'cli_args', 'api_call_json'}
 
 
