@@ -275,6 +275,7 @@ Iteration 604, after the plan judge's PASS 84 (no blocking finding). These win o
 5. **B2, trust of the tool files.** For VERSION, bin/go and bin/gofmt each: a group-writable mode, an other-writable mode and a foreign UID are refused at capture.
 6. **B2, spelling.** The folded-rival decision for .git, go.mod and the competing markers is one small function over a list of names, tested on synthetic lists on every platform. A case-only rename during a read is refused by the scan after the read.
 7. **B3, B4, for S3b2.** Say plainly that an unconfined process with the operator's UID can write a self-consistent policy, and that design §4 trusts the runner directory. Device numbers may change after a macOS restart: that gives `stale`, and the operator installs again. A crash between link and unlink leaves two links and a policy that is refused: write down the manual cleanup. The rule "on any unknown, disable" binds live use, which stays with Mark. It does not bind the fixture.
+8. **S3b1 lands as two PRs.** B1 came to 714 changed lines, most of them tests, against an estimate of 263, so the whole part would pass the 1,000-line cap. First PR: B1L and B1. Second PR, stacked on it: B2G and B2.
 
 ### S3b1 · B1L · 165 lines · O12 and directory names
 
