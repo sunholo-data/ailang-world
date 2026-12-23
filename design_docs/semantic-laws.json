@@ -35,7 +35,8 @@
     {"source": "design_docs/sketches/onboarding.ail", "laws": ["previewSizeOk", "goPreviewRefusal"], "test": "cmd/ailang-worldd/profile_preview_test.go", "func": "TestProfilePreviewLaws", "go": "cmd/ailang-worldd/profile_preview.go"},
     {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingActionRefusal"], "test": "host/store/onboarding_derive_drift_test.go", "func": "TestOnboardingDerivationLaws", "go": "host/approval/onboarding_law.go"},
     {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingTransitionAllowed"], "test": "host/store/onboarding_transition_drift_test.go", "func": "TestOnboardingTransitionLaw", "how": "replays each sketch pair for both kinds against the embedded SQLite BEFORE UPDATE OF state trigger"},
-    {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingQueueDecision", "onboardingExpired"], "test": "host/store/onboarding_queue_drift_test.go", "func": "TestOnboardingQueueLaws", "go": "host/store/onboarding_queue.go"}
+    {"source": "design_docs/sketches/onboarding.ail", "laws": ["onboardingQueueDecision", "onboardingExpired"], "test": "host/store/onboarding_queue_drift_test.go", "func": "TestOnboardingQueueLaws", "go": "host/store/onboarding_queue.go"},
+    {"source":"design_docs/sketches/onboarding.ail","laws":["onboardingInstallRefusal","onboardingReceiptMatches"],"test":"host/store/onboarding_install_drift_test.go","func":"TestOnboardingInstallLaws","go":"host/store/onboarding_install.go"}
   ],
   "unbound": [
   ],
