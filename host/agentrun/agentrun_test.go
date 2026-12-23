@@ -379,3 +379,28 @@ func TestStartDetachedEnrichesPathAndScrubsRegistryVars(t *testing.T) {
 		t.Fatalf("detached env leaked registry credential:\n%s", out)
 	}
 }
+
+func TestStartDetachedExtraEnv(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-parent")
+	var extra []string
+	extra = append(extra, "CLAUDE_CODE_OAUTH_TOKEN=fake-child")
+	script := `test "$CLAUDE_CODE_OAUTH_TOKEN" = fake-child || exit 1
+`
+	for _, name := range childenv.RegistryVariables {
+		t.Setenv(name, "fake-registry")
+		extra = append(extra, name+"=fake-extra")
+		script += "test \"${" + name + "+x}\" = '' || exit 1\n"
+	}
+	logFile := testOutputFile(t, t.TempDir())
+	cmd, err := StartDetached("/bin/sh", []string{"-c", script + "printf success"}, logFile, extra...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal("child did not see scrubbed extra environment")
+	}
+	raw, err := os.ReadFile(logFile.Name())
+	if err != nil || string(raw) != "success" || os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") != "fake-parent" {
+		t.Fatal("child or parent environment mismatch")
+	}
+}

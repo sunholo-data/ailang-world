@@ -152,44 +152,51 @@ func (d *Daemon) stopScheduler() {
 	}
 }
 
-func (d *Daemon) presetSHA256(preset string) string {
+func (d *Daemon) readSchedulePreset(preset string) ([]byte, string) {
 	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
-		return ""
+		return nil, ""
 	}
 	absPresetsDir, err := filepath.Abs(d.presetsDir)
 	if err != nil {
-		return ""
+		return nil, ""
 	}
 	presetPath := filepath.Join(absPresetsDir, preset+".json")
 	rel, err := filepath.Rel(absPresetsDir, presetPath)
 	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
-		return ""
+		return nil, ""
 	}
 	raw, err := os.ReadFile(presetPath)
 	if err != nil {
-		return ""
+		return nil, ""
 	}
 	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+	return raw, hex.EncodeToString(sum[:])
 }
 
-func (d *Daemon) presetProfile(preset string) string {
-	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
+func (d *Daemon) presetSHA256(preset string) string {
+	_, sha := d.readSchedulePreset(preset)
+	return sha
+}
+
+func presetAgent(override string, raw []byte, sha string) string {
+	if agent := strings.TrimSpace(override); agent != "" {
+		return agent
+	}
+	// Guard callers against mismatched bytes and digest. The launcher checks later file changes.
+	sum := sha256.Sum256(raw)
+	if raw == nil || hex.EncodeToString(sum[:]) != sha {
 		return ""
 	}
-	abs, err := filepath.Abs(d.presetsDir)
-	if err != nil {
+	var doc struct {
+		Agent string `json:"agent"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || !appLaunchAgentOk(doc.Agent) {
 		return ""
 	}
-	path := filepath.Join(abs, preset+".json")
-	rel, err := filepath.Rel(abs, path)
-	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
+	return doc.Agent
+}
+
+func presetProfile(raw []byte) string {
 	var doc struct {
 		Profile string `json:"profile"`
 	}
@@ -401,10 +408,15 @@ func scheduleTargetsSurfaceUI(spec approval.ScheduleSpec) bool {
 }
 
 func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, now time.Time) (episodeID, taskPath string, err error) {
-	return d.spawnScheduledEpisodeWithPreset(ctx, rec, rec.Spec.Preset, now)
+	raw, sha := d.readSchedulePreset(rec.Spec.Preset)
+	env, err := d.launchEnv(presetAgent(rec.Spec.Agent, raw, sha))
+	if err != nil {
+		return "", "", err
+	}
+	return d.spawnScheduledEpisodeWithPreset(ctx, rec, rec.Spec.Preset, now, env)
 }
 
-func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time) (episodeID, taskPath string, err error) {
+func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time, env []string) (episodeID, taskPath string, err error) {
 	spec := rec.Spec
 	preset := strings.TrimSpace(presetOverride)
 	if preset == "" {
@@ -504,6 +516,7 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 	if err := launcher(episodeLaunchExec{
 		Binary:   bin,
 		Args:     args,
+		Env:      env,
 		LogPath:  logPath,
 		TaskFile: taskPath,
 		Preset:   preset,
@@ -842,7 +855,6 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
 		if rec.ActiveEpisode == "" {
 			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
@@ -995,6 +1007,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 		}
 
+		primaryRaw, currentSHA := d.readSchedulePreset(rec.Spec.Preset)
 		due, ref := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
 		if due || ref.Kind != "" {
 			d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "", "")
@@ -1026,9 +1039,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			lastLaunchErr     error
 		)
 		for i, cand := range candidates {
-			candSHA := currentSHA
+			raw, candSHA := primaryRaw, currentSHA
 			if i > 0 {
-				candSHA = d.presetSHA256(cand)
+				raw, candSHA = d.readSchedulePreset(cand)
 			}
 			if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix); !ok {
 				if singleBlockKind == "" {
@@ -1037,14 +1050,22 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
 				continue
 			}
-			if project := d.presetProfile(cand); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
+			if project := presetProfile(raw); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
 				if singleBlockKind == "" {
 					singleBlockKind, singleBlockDetail = "exec_profile", project
 				}
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: exec_profile(%s)", cand, project))
 				continue
 			}
-			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC)
+			env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+			if tokenErr != nil {
+				if singleBlockKind == "" {
+					singleBlockKind, singleBlockDetail = "claude_token", tokenErr.Error()
+				}
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, tokenErr.Error()))
+				continue
+			}
+			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC, env)
 			if err != nil {
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, err)
 				lastLaunchErr = err
@@ -1067,7 +1088,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
 			} else {
 				combined := strings.Join(skipReasons, "; ")
-				if d.recordScheduleBlock(ctx, rec, "allowance", combined, nowUTC) {
+				kind := "allowance"
+				if singleBlockKind == "claude_token" {
+					kind = "claude_token"
+				}
+				if d.recordScheduleBlock(ctx, rec, kind, combined, nowUTC) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, "all presets unavailable: "+combined, nowUTC)
 				}
 			}
@@ -1311,22 +1336,35 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		candidates := schedulePresetCandidates(rec.Spec)
 		var (
 			selectedPreset string
+			selectedEnv    []string
+			firstToken     string
 			lastStatus     int
 			lastClass      string
 			lastReason     string
 			skipReasons    []string
 		)
 		for _, cand := range candidates {
-			candSHA := d.presetSHA256(cand)
+			raw, candSHA := d.readSchedulePreset(cand)
 			status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix)
 			if allowed {
-				selectedPreset = cand
-				break
+				env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+				if tokenErr == nil {
+					selectedPreset, selectedEnv = cand, env
+					break
+				}
+				status, class, reason = http.StatusConflict, "ClaudeTokenUnavailable", tokenErr.Error()
+				if len(skipReasons) == 0 {
+					firstToken = reason
+				}
 			}
 			lastStatus, lastClass, lastReason = status, class, reason
 			skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
 		}
 		if selectedPreset == "" {
+			if firstToken != "" {
+				writeApprovalRefusal(w, http.StatusConflict, "ClaudeTokenUnavailable", firstToken)
+				return
+			}
 			if len(rec.Spec.FallbackPresets) == 0 {
 				if lastStatus == http.StatusInternalServerError {
 					d.approvalInternal(w, r, errors.New(lastReason))
@@ -1339,7 +1377,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now)
+		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now, selectedEnv)
 		if err != nil {
 			d.approvalInternal(w, r, err)
 			return

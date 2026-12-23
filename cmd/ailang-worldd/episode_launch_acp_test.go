@@ -575,3 +575,47 @@ func TestPresetLaunchProtocolValidation(t *testing.T) {
 		t.Fatal("expected acpLaunchOptions.active to be true for protocol=acp preset")
 	}
 }
+
+func TestRunACPEpisodeChildSeesToken(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"claude", "codex", "agy"} {
+		t.Run(agent, func(t *testing.T) {
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-acp-token")
+			t.Setenv("AILANG_REGISTRY_API_KEY", "fake-registry")
+			t.Setenv("AILANG_REGISTRY", "fake-origin")
+			root := t.TempDir()
+			obs, wantFile := filepath.Join(root, "observed"), filepath.Join(root, "expected")
+			if err := os.WriteFile(wantFile, []byte("fake-acp-token\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			script := `umask 077
+read -r expected < "$2"
+match=false; present=false; registry=false; origin=false
+[ "$CLAUDE_CODE_OAUTH_TOKEN" = "$expected" ] && match=true
+[ "${CLAUDE_CODE_OAUTH_TOKEN+x}" = x ] && present=true
+[ "${AILANG_REGISTRY_API_KEY+x}" = x ] && registry=true
+[ "${AILANG_REGISTRY+x}" = x ] && origin=true
+printf '%s %s %s %s' "$match" "$present" "$registry" "$origin" > "$1"
+shift 2
+exec "$@"`
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			var transcript, stderr bytes.Buffer
+			res, proc, err := runACPEpisode(ctx, "/bin/sh", []string{"-c", script, "fixture", obs, wantFile, self, "-test.run=^TestHelperACPSubprocess$", "--", "acp-helper"}, acpRunConfig{Agent: agent, Cwd: root, Prompt: "check", TranscriptWriter: &transcript}, &stderr)
+			if err != nil || res.StopReason != "end_turn" || proc.ExitCode != 0 || proc.Reason != "exit" {
+				t.Fatal("ACP helper failed")
+			}
+			raw, err := os.ReadFile(obs)
+			want := "false false false false"
+			if agent == "claude" {
+				want = "true true false false"
+			}
+			if err != nil || string(raw) != want || os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") != "fake-acp-token" || os.Getenv("AILANG_REGISTRY_API_KEY") != "fake-registry" || os.Getenv("AILANG_REGISTRY") != "fake-origin" {
+				t.Fatal("ACP child or parent environment mismatch")
+			}
+		})
+	}
+}

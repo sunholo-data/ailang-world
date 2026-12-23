@@ -45,6 +45,7 @@ type surfaceEpisodeLaunchResponse struct {
 type episodeLaunchExec struct {
 	Binary   string
 	Args     []string
+	Env      []string
 	LogPath  string
 	TaskFile string
 	Preset   string
@@ -55,7 +56,7 @@ func defaultEpisodeLauncher(req episodeLaunchExec) error {
 	if err != nil {
 		return fmt.Errorf("open launch log %s: %w", req.LogPath, err)
 	}
-	cmd, err := agentrun.StartDetached(req.Binary, req.Args, logFile)
+	cmd, err := agentrun.StartDetached(req.Binary, req.Args, logFile, req.Env...)
 	if err != nil {
 		_ = logFile.Close()
 		return fmt.Errorf("start episode launcher: %w", err)
@@ -266,6 +267,12 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	env, tokenErr := d.launchEnv(presetAgent(agent, presetRaw, presetSHA256))
+	if tokenErr != nil {
+		writeApprovalRefusal(w, http.StatusConflict, "ClaudeTokenUnavailable", tokenErr.Error())
+		return
+	}
+
 	worldDir := filepath.Dir(filepath.Clean(d.cfg.DBPath))
 	sessionsDir := filepath.Join(worldDir, "sessions")
 	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
@@ -336,6 +343,7 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 	if err := launcher(episodeLaunchExec{
 		Binary:   bin,
 		Args:     args,
+		Env:      env,
 		LogPath:  logPath,
 		TaskFile: taskPath,
 		Preset:   preset,

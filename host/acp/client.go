@@ -29,6 +29,7 @@ type PermissionPolicy func(ctx context.Context, req RequestPermissionParams) Req
 
 // Options configures an ACP Client.
 type Options struct {
+	OmitEnv []string
 	// ClientInfo identifies this client in initialize. Defaults to ailang-world.
 	ClientInfo *Implementation
 
@@ -123,7 +124,7 @@ func StartStdio(bin string, args []string, stderr io.Writer, opts Options) (*Cli
 		return nil, nil, fmt.Errorf("acp: create stdout pipe: %w", err)
 	}
 
-	cmd, err := agentrun.StartWorkerStdio(bin, args, stdinR, stdoutW, stderr, nil)
+	cmd, err := agentrun.StartWorkerStdio(bin, args, stdinR, stdoutW, stderr, nil, opts.OmitEnv...)
 	if err != nil {
 		_ = stdinR.Close()
 		_ = stdinW.Close()

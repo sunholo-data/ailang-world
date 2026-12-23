@@ -16,3 +16,15 @@ tests [
   (("quota", "daily", "quota", "weekly"), true), (("quota", "daily", "", ""), true)
 ]
 { prevKind != nextKind || prevDetail != nextDetail }
+
+export func agentLaunchAdmitted(agent: string, tokenState: string) -> bool ! {}
+requires { true }
+ensures { result == (agent == "codex" || agent == "agy" || tokenState == "env" || tokenState == "file") }
+tests [
+  (("codex", "unread"), true), (("agy", "absent"), true),
+  (("claude", "env"), true), (("claude", "file"), true),
+  (("claude", "absent"), false), (("claude", "malformed"), false),
+  (("", "unread"), false), (("", "file"), true),
+  (("other", "insecure"), false), (("claude", "unreadable"), false)
+]
+{ agent == "codex" || agent == "agy" || tokenState == "env" || tokenState == "file" }

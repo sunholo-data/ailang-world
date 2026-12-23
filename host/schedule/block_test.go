@@ -11,6 +11,11 @@ import (
 
 func TestScheduleBlockSketchDrift(t *testing.T) {
 	rows := sketchtest.Load(t, "../../design_docs/sketches/scheduleblock.ail", "sketches/scheduleblock")
+	for name, want := range map[string]int{"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 10} {
+		if len(rows[name]) != want {
+			t.Fatalf("%s: want %d rows, got %d", name, want, len(rows[name]))
+		}
+	}
 	if n := sketchtest.Replay(t, rows, map[string]sketchtest.Mirror{
 		"scheduleOverdue": func(tb testing.TB, a []any) any {
 			return ScheduleOverdue(sketchtest.Int(tb, a, 0), sketchtest.Int(tb, a, 1))
@@ -18,8 +23,11 @@ func TestScheduleBlockSketchDrift(t *testing.T) {
 		"blockChanged": func(tb testing.TB, a []any) any {
 			return BlockChanged(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1), sketchtest.Str(tb, a, 2), sketchtest.Str(tb, a, 3))
 		},
-	}, 10); n != 10 {
-		t.Fatalf("want 10 rows, got %d", n)
+		"agentLaunchAdmitted": func(tb testing.TB, a []any) any {
+			return AgentLaunchAdmitted(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1))
+		},
+	}, 20); n != 20 {
+		t.Fatalf("want 20 rows, got %d", n)
 	}
 }
 

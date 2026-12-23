@@ -2854,7 +2854,9 @@ ailang-worldd schedule add --file apps/world-assistant/heartbeat.schedule.json -
 ailang-worldd schedule list --schedules-file "$dir/schedules.json"
 ailang-worldd schedule list --schedules-file "$dir/schedules.json" --json
 ```
-An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance or exec_profile. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
+An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile or claude_token. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
+
+claude_token means the daemon needs CLAUDE_CODE_OAUTH_TOKEN. Run claude setup-token and save the export in ~/.config/ailang/secrets.env with mode 600.
 
 exec_profile means the preset names an exec profile left out at startup that is still being retried.
 A host path that did not resolve is retried every minute for up to 24 hours after startup; once it resolves the profile is probed once.

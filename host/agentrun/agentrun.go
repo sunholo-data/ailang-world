@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,9 +29,12 @@ func StartWorker(path string, args []string, stdin io.Reader, stderr io.Writer, 
 // StartWorkerStdio starts a worker in its own process group with a scrubbed
 // environment and explicit stdin, stdout, and stderr streams. The caller owns
 // supervision and must call Wait on the returned command.
-func StartWorkerStdio(path string, args []string, stdin io.Reader, stdout, stderr io.Writer, files []*os.File) (*exec.Cmd, error) {
+func StartWorkerStdio(path string, args []string, stdin io.Reader, stdout, stderr io.Writer, files []*os.File, omitEnv ...string) (*exec.Cmd, error) {
 	cmd := exec.Command(path, args...)
 	cmd.Env = childenv.Scrubbed(os.Environ())
+	for _, key := range omitEnv {
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool { return strings.HasPrefix(kv, key+"=") })
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.ExtraFiles = files
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -48,9 +52,9 @@ func StartWorkerStdio(path string, args []string, stdin io.Reader, stdout, stder
 // (/usr/bin:/bin:/usr/sbin:/sbin), StartDetached appends standard user and
 // Homebrew bin directories so headless agent CLIs (codex, claude, agy, ailang)
 // remain discoverable without mutating the daemon's own environment.
-func StartDetached(path string, args []string, logFile *os.File) (*exec.Cmd, error) {
+func StartDetached(path string, args []string, logFile *os.File, extraEnv ...string) (*exec.Cmd, error) {
 	cmd := exec.Command(path, args...)
-	cmd.Env = childenv.Scrubbed(enrichDetachedPath(os.Environ()))
+	cmd.Env = append(childenv.Scrubbed(enrichDetachedPath(os.Environ())), childenv.Scrubbed(extraEnv)...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Stdin = nil
