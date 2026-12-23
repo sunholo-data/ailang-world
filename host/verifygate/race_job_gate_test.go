@@ -48,7 +48,7 @@ func TestRaceLegRunsInItsOwnJob(t *testing.T) {
 	}
 }
 
-const raceLegCall = `run_race_leg "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"`
+const raceLegCall = `run_race_leg_with_cost "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"`
 
 func ciRaceJobReader(t *testing.T) func(string) string {
 	t.Helper()
@@ -123,7 +123,7 @@ func TestRaceBoundsAreOrdered(t *testing.T) {
 	if strings.Count(gate, "race_gcflags") != 3 || strings.Count(gate, "-gcflags=") != 2 {
 		t.Error("race flags must have exactly two exclusions and two consumers")
 	}
-	call := one(gate, `(?m)^run_race_leg "\$VERIFY_GO_RACE_TIMEOUT_S" .*$`)[0]
+	call := one(gate, `(?m)^run_race_leg_with_cost "\$VERIFY_GO_RACE_TIMEOUT_S" .*$`)[0]
 	if call != raceLegCall {
 		t.Errorf("race call must include -race and use the package bound with no -short, -run, -skip or -failfast=false: %s", call)
 	}

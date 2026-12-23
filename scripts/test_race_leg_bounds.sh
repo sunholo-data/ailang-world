@@ -4,11 +4,12 @@ set -euo pipefail
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/race-leg.XXXXXX")
 cleanup_probe() {
   local pid
+  if [ -s "$tmp/detached" ]; then kill -KILL "$(cat "$tmp/detached")" 2>/dev/null || :; fi
   if [ -s "$tmp/group.pid" ]; then
     pid=$(cat "$tmp/group.pid")
     kill -KILL -- "-$pid" 2>/dev/null || true
   fi
-  rm -f "$tmp/group.pid" "$tmp/gc.pid" "$tmp/ready"
+  rm -f "$tmp/group.pid" "$tmp/gc.pid" "$tmp/ready" "$tmp/detached"
 }
 cleanup() {
   cleanup_probe
@@ -222,4 +223,96 @@ done
 bad=0
 for pid in "${pids[@]}"; do wait "$pid" || bad=1; done
 [ "$bad" = 0 ] || exit 1
-echo 'PASS R1–R7, R11–R12'
+python3 scripts/test_race_cost.py
+cost=(bash scripts/verify_go.sh --race-cost-wrapper-check)
+pids=()
+(
+tmp="$tmp/stream"; mkdir -p "$tmp/scripts"
+trap cleanup EXIT
+export TMPDIR="$tmp"
+cp scripts/verify_go.sh "$tmp/scripts/verify_go.sh"
+arm='R8 stream'
+line=$'ok  \tgithub.com/sunholo-data/ailang-world/host/daemon\t1.000s'
+watchdog 18 "${cost[@]}" 12 python3 -c '
+import os, sys, time
+print(sys.argv[1], flush=True)
+print("stderr-line", file=sys.stderr, flush=True)
+sys.stdout.buffer.write(b"\xe2")
+sys.stdout.buffer.flush()
+while not os.path.exists(sys.argv[2]):
+    time.sleep(.02)
+sys.stdout.buffer.write(b"\x82\xac\n"+b"x"*262144+b"\nLAST\n")
+sys.exit(3)' "$line" "$tmp/release" >"$tmp/out" 2>"$tmp/err" &
+reader=$!
+rc=0
+for ((i=0; i<250; i++)); do
+  if grep -Fxq "$line" "$tmp/out"; then touch "$tmp/release"; break; fi
+  sleep .02
+done
+wait "$reader" || rc=$?
+[ "$rc" = 3 ] && [ -f "$tmp/release" ] && grep -Fxq '€' "$tmp/out" && grep -Fxq stderr-line "$tmp/out" &&
+  grep -Eq '^race-cost nproc ([1-9][0-9]*|unavailable)$' "$tmp/out" &&
+  awk '/^LAST$/{n++} /^race-cost host\/daemon ok 1.000s 0.1% of 1500s$/{if(n==1) good++} END{exit !(good==1 && n==1)}' "$tmp/out" || fail 'stream, tail or rc'
+ok
+echo 'raise SystemExit(7)' >"$tmp/scripts/race_cost.py"
+for code in 0 3; do
+  arm="R8 parser $code"
+  run watchdog 10 bash "$tmp/scripts/verify_go.sh" --race-cost-wrapper-check 5 sh -c "exit $code"
+  [ "$rc" = "$code" ] && grep -Fq '::warning::race-cost parser failed' "$tmp/out" || fail 'parser changed rc'
+  ok
+done
+) &
+pids+=("$!")
+(
+tmp="$tmp/fallback"; mkdir -p "$tmp/bin"
+trap cleanup EXIT
+arm='R13 no capture'
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/mktemp"
+chmod +x "$tmp/bin/mktemp"
+run watchdog 10 env PATH="$tmp/bin:$PATH" "${cost[@]}" 5 sh -c 'echo "WARNING: DATA RACE"; exit 3'
+[ "$rc" = 3 ] && grep -Fxq 'WARNING: DATA RACE' "$tmp/out" &&
+  grep -Fxq '::warning::race-cost capture unavailable' "$tmp/out" &&
+  [ "$(grep -c ' missing unavailable$' "$tmp/out")" = 4 ] || fail 'lost fallback'
+ok
+) &
+pids+=("$!")
+for arm in R10 R9; do
+  (
+  tmp="$tmp/$arm"; mkdir "$tmp"
+  trap cleanup EXIT
+  export RACE_PROBE_DIR="$tmp" TMPDIR="$tmp"
+  cat >"$tmp/ps" <<'STUB'
+#!/bin/bash
+for log in "$RACE_PROBE_DIR"/race-cost.*; do
+  [ -f "$log" ] && echo KILLTAIL >>"$log"
+done
+STUB
+chmod +x "$tmp/ps"
+  for attempt in 1 2; do
+  run watchdog 13 env TMPDIR="$tmp" PATH="$tmp:$PATH" "${cost[@]}" 2 python3 -c '
+import os, subprocess, sys, time
+if sys.argv[1]=="R10":
+    p=subprocess.Popen(["sleep","600"], start_new_session=True)
+    with open(os.environ["RACE_PROBE_DIR"]+"/detached", "w") as f:
+        print(p.pid, file=f)
+print("ready", flush=True)
+time.sleep(300)' "$arm"
+  grep -Fxq ready "$tmp/out" && break
+  [ "$rc" = 124 ] && grep -Fq 'FATAL: -race leg timed out after 2s' "$tmp/err" || fail 'retry status or diagnostic'
+  cleanup_probe
+  done
+  [ "$rc" = 124 ] && [ "$SECONDS" -le 9 ] && grep -Fxq ready "$tmp/out" && grep -Fq 'FATAL: -race leg timed out after 2s' "$tmp/err" &&
+    [ "$(grep -c ' missing unavailable$' "$tmp/out")" = 4 ] || fail 'timeout, missing or wall'
+  if [ "$arm" = R10 ]; then
+    kill -0 "$(cat "$tmp/detached")" || fail 'no detached writer'
+  else
+    grep -Fxq KILLTAIL "$tmp/out" || fail 'lost timeout tail'
+  fi
+  ok
+  ) &
+  pids+=("$!")
+done
+bad=0
+for pid in "${pids[@]}"; do wait "$pid" || bad=1; done
+[ "$bad" = 0 ] || exit 1
+echo 'PASS R1–R13'

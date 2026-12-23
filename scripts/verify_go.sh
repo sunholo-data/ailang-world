@@ -183,15 +183,51 @@ check_race_bounds() {
   fi
 }
 
+race_log=
 run_race_leg() {
-  python3 - "$@" <<'PYTHON'
-import os, signal, subprocess, sys
+  python3 - "$race_log" "$@" <<'PYTHON'
+import os, signal, subprocess, sys, time
 from contextlib import suppress
 
-bound = int(sys.argv[1])
-p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+path, bound = sys.argv[1], int(sys.argv[2])
+sink = None
+if path:
+    try:
+        reader = open(path, "rb")
+        sink = open(path, "wb")
+    except OSError:
+        print("::warning::race-cost capture unavailable", flush=True)
+        path = ""
+def copy_new():
+    try:
+        end = os.fstat(reader.fileno()).st_size
+        while reader.tell() < end:
+            data = reader.read(min(65536, end - reader.tell()))
+            if not data:
+                break
+            sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    except OSError:
+        with suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+        raise
+
+p = subprocess.Popen(sys.argv[3:], start_new_session=True, stdout=sink, stderr=sink)
+deadline = time.monotonic() + bound
 try:
-    sys.exit(p.wait(timeout=bound))
+    if not path:
+        sys.exit(p.wait(timeout=bound))
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(p.args, bound)
+        try:
+            rc = p.wait(timeout=min(0.1, left))
+            break
+        except subprocess.TimeoutExpired:
+            copy_new()
+    copy_new()
+    sys.exit(rc)
 except subprocess.TimeoutExpired:
     try:
         try:
@@ -210,9 +246,32 @@ except subprocess.TimeoutExpired:
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"verify_go.sh: could not list race leg processes: {exc}", file=sys.stderr)
     print(f"verify_go.sh: FATAL: -race leg timed out after {bound}s", file=sys.stderr)
+    if path:
+        with suppress(subprocess.TimeoutExpired):
+            p.wait(timeout=2)
+        copy_new()
     sys.exit(124)
 PYTHON
 }
+run_race_leg_with_cost() {
+  local race_log rc=0 cores
+  cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo unavailable)
+  echo "race-cost nproc $cores"
+  race_log=$(mktemp "${TMPDIR:-/tmp}/race-cost.XXXXXX") || {
+    race_log=
+    echo "::warning::race-cost capture unavailable"
+  }
+  run_race_leg "$@" || rc=$?
+  python3 scripts/race_cost.py "$race_log" "$VERIFY_GO_RACE_PKG_TIMEOUT_S" || echo "::warning::race-cost parser failed"
+  if [ -n "$race_log" ]; then rm -f "$race_log" || :; fi
+  return "$rc"
+}
+
+if [ "${1:-}" = "--race-cost-wrapper-check" ]; then
+  shift
+  run_race_leg_with_cost "$@"
+  exit $?
+fi
 
 if [ "${1:-}" = "--evidence-manifest-check" ]; then
   if [ "$#" -ne 3 ]; then
@@ -452,7 +511,7 @@ if [ "$VERIFY_GO_LEGS" != plain ]; then
 bash scripts/test_race_leg_bounds.sh
 echo "── go test ./... -count=1 -race -timeout ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s (leg bound ${VERIFY_GO_RACE_TIMEOUT_S}s)"
 go version
-run_race_leg "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"
+run_race_leg_with_cost "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"
 check_race_scope
 fi
 
