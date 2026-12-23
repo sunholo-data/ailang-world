@@ -24,6 +24,7 @@ const SchemaV1 = "world/connector/v1"
 const (
 	TransportStdio          = "stdio"
 	TransportGHRead         = "gh-read"
+	TransportGHTriage       = "gh-triage"
 	TransportAilangMessages = "ailang-messages"
 	TransportWorldInspect   = "world-inspect"
 	TransportDocparse       = "docparse"
@@ -56,6 +57,14 @@ type Config struct {
 	// MessagesStore names the store the built-in ailang-messages connector opens
 	// (D-WORLD-148 = A). Unset loads, and every tool that opens the store refuses.
 	MessagesStore *MessagesStore `json:"messages_store,omitempty"`
+
+	// Repo optionally configures a default/pinned "owner/name" repository for
+	// built-in gh-triage connectors.
+	Repo string `json:"repo,omitempty"`
+
+	// AllowedRepos optionally restricts a built-in gh-triage connector to an
+	// explicit allowlist of "owner/name" repositories.
+	AllowedRepos []string `json:"allowed_repos,omitempty"`
 
 	// Digest is the canonical "sha256:<hex>" of the raw config bytes as loaded.
 	Digest string `json:"-"`
@@ -136,6 +145,8 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 	case TransportGHRead:
 		// Built-in gh-backed read-only GitHub fallback (D-CONN-2 = A).
+	case TransportGHTriage:
+		// Built-in gh-backed narrowly-scoped issue labeling connector.
 	case TransportAilangMessages:
 		// Built-in ailang-messages connector (W3-4).
 	case TransportWorldInspect:
@@ -147,10 +158,30 @@ func ParseConfig(raw []byte) (*Config, error) {
 			return nil, fmt.Errorf("http connector: %w", err)
 		}
 	default:
-		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP)
+		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportGHTriage, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP)
 	}
 	if cfg.MessagesStore != nil && cfg.Transport != TransportAilangMessages {
 		return nil, fmt.Errorf("messages_store is only valid with transport %q", TransportAilangMessages)
+	}
+	if (cfg.Repo != "" || len(cfg.AllowedRepos) > 0) && cfg.Transport != TransportGHTriage {
+		return nil, fmt.Errorf("repo/allowed_repos is only valid with transport %q", TransportGHTriage)
+	}
+	if cfg.Repo != "" && !isValidGHRepo(cfg.Repo) {
+		return nil, fmt.Errorf("invalid repo %q (want owner/name)", cfg.Repo)
+	}
+	if len(cfg.AllowedRepos) > 0 {
+		foundDefault := cfg.Repo == ""
+		for _, r := range cfg.AllowedRepos {
+			if !isValidGHRepo(r) {
+				return nil, fmt.Errorf("invalid allowed_repos entry %q (want owner/name)", r)
+			}
+			if r == cfg.Repo {
+				foundDefault = true
+			}
+		}
+		if !foundDefault {
+			return nil, fmt.Errorf("repo %q is not in allowed_repos", cfg.Repo)
+		}
 	}
 	if cfg.MessagesStore != nil && !cfg.MessagesStore.named() {
 		return nil, fmt.Errorf(`messages_store backend %q project %q: want backend "local" with no project, or backend "gcp" with a Google Cloud project id`, cfg.MessagesStore.Backend, cfg.MessagesStore.Project)
@@ -188,6 +219,14 @@ func ParseConfig(raw []byte) (*Config, error) {
 		}
 		if cfg.Transport == TransportGHRead && tool.Mode != ModeRead {
 			return nil, fmt.Errorf("gh-read tool %q must have mode %q", toolName, ModeRead)
+		}
+		if cfg.Transport == TransportGHTriage {
+			if toolName != ghTriageToolLabelIssue {
+				return nil, fmt.Errorf("gh-triage only supports tool %q, got %q", ghTriageToolLabelIssue, toolName)
+			}
+			if tool.Mode != ModeWrite {
+				return nil, fmt.Errorf("gh-triage tool %q must have mode %q", toolName, ModeWrite)
+			}
 		}
 		if cfg.Transport == TransportAilangMessages && !ModeAdmitted(toolName, tool.Mode) {
 			return nil, fmt.Errorf("tool %q in mode %q: %w", toolName, tool.Mode, MessagesWriteRefused)

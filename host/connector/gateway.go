@@ -19,7 +19,7 @@ import (
 const TruthClaimed = "CLAIMED"
 
 // Grant authorizes Mcp.Call invocations against one scope (either
-// "connector:<name>:read" or "connector:<name>:<tool>") up to Budget calls.
+// "connector:<name>:read", "connector:<name>:write", or "connector:<name>:<tool>") up to Budget calls.
 type Grant struct {
 	Scope  string
 	Budget int
@@ -215,6 +215,12 @@ func (g *Gateway) matchingScopeLocked(connName, toolName, mode string) string {
 			return readScope
 		}
 	}
+	if mode == ModeWrite {
+		writeScope := fmt.Sprintf("connector:%s:write", connName)
+		if _, ok := g.budgets[writeScope]; ok {
+			return writeScope
+		}
+	}
 	return ""
 }
 
@@ -335,6 +341,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
 	case TransportGHRead:
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
+	case TransportGHTriage:
+		resp, err = callGHTriage(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
 	case TransportAilangMessages:
 		resp, err = callAilangMessages(ctx, cfg, messagesRunner, messagesBinary, toolName, effectiveArgs, secrets)
 	case TransportWorldInspect:
