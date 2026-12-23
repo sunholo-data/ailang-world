@@ -152,44 +152,51 @@ func (d *Daemon) stopScheduler() {
 	}
 }
 
-func (d *Daemon) presetSHA256(preset string) string {
+func (d *Daemon) readSchedulePreset(preset string) ([]byte, string) {
 	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
-		return ""
+		return nil, ""
 	}
 	absPresetsDir, err := filepath.Abs(d.presetsDir)
 	if err != nil {
-		return ""
+		return nil, ""
 	}
 	presetPath := filepath.Join(absPresetsDir, preset+".json")
 	rel, err := filepath.Rel(absPresetsDir, presetPath)
 	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
-		return ""
+		return nil, ""
 	}
 	raw, err := os.ReadFile(presetPath)
 	if err != nil {
-		return ""
+		return nil, ""
 	}
 	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+	return raw, hex.EncodeToString(sum[:])
 }
 
-func (d *Daemon) presetProfile(preset string) string {
-	if d.presetsDir == "" || !isValidLaunchPresetName(preset) {
+func (d *Daemon) presetSHA256(preset string) string {
+	_, sha := d.readSchedulePreset(preset)
+	return sha
+}
+
+func presetAgent(override string, raw []byte, sha string) string {
+	if agent := strings.TrimSpace(override); agent != "" {
+		return agent
+	}
+	// Guard callers against mismatched bytes and digest. The launcher checks later file changes.
+	sum := sha256.Sum256(raw)
+	if raw == nil || hex.EncodeToString(sum[:]) != sha {
 		return ""
 	}
-	abs, err := filepath.Abs(d.presetsDir)
-	if err != nil {
+	var doc struct {
+		Agent string `json:"agent"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || !appLaunchAgentOk(doc.Agent) {
 		return ""
 	}
-	path := filepath.Join(abs, preset+".json")
-	rel, err := filepath.Rel(abs, path)
-	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
+	return doc.Agent
+}
+
+func presetProfile(raw []byte) string {
 	var doc struct {
 		Profile string `json:"profile"`
 	}
@@ -842,7 +849,6 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		currentSHA := d.presetSHA256(rec.Spec.Preset)
 		activeLive := false
 		if rec.ActiveEpisode == "" {
 			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
@@ -995,6 +1001,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 		}
 
+		primaryRaw, currentSHA := d.readSchedulePreset(rec.Spec.Preset)
 		due, ref := d.schedules.EvaluateDue(rec.Spec.ID, currentSHA, activeLive, nowUTC)
 		if due || ref.Kind != "" {
 			d.logScheduleRefusal(rec.Spec.ID, "not evaluated", "", "")
@@ -1026,9 +1033,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			lastLaunchErr     error
 		)
 		for i, cand := range candidates {
-			candSHA := currentSHA
+			raw, candSHA := primaryRaw, currentSHA
 			if i > 0 {
-				candSHA = d.presetSHA256(cand)
+				raw, candSHA = d.readSchedulePreset(cand)
 			}
 			if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix); !ok {
 				if singleBlockKind == "" {
@@ -1037,7 +1044,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
 				continue
 			}
-			if project := d.presetProfile(cand); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
+			if project := presetProfile(raw); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
 				if singleBlockKind == "" {
 					singleBlockKind, singleBlockDetail = "exec_profile", project
 				}

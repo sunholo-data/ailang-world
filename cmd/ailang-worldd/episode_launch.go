@@ -607,6 +607,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 		worktreeDir := filepath.Join(p.WorkspaceRoot, ep)
 		mcpServers := []acp.MCPServerConfig{worldMCPServerConfig(hostsWorlddPath(), p.Addr, token)}
 		acpRes, acpProcRes, acpErr := runACPEpisode(sigCtx, host, acpArgs, acpRunConfig{
+			Agent:            start.Agent,
 			Cwd:              worktreeDir,
 			MCPServers:       mcpServers,
 			Prompt:           prompt,

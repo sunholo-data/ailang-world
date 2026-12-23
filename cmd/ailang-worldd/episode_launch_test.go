@@ -801,3 +801,29 @@ func TestScheduledLaunchKilled(t *testing.T) {
 		t.Fatalf("fixture drift: %v", observed)
 	}
 }
+
+func TestACPLaunchKeepsClaudeToken(t *testing.T) {
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			f := newLaunchFixture(t, agent)
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-launch-token")
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			obs := filepath.Join(f.root, "token-presence")
+			f.fake(agent, `if [ "${CLAUDE_CODE_OAUTH_TOKEN+x}" = x ]; then printf present; else printf absent; fi > `+shellQuote(obs)+"\nexec "+shellQuote(exe)+" -test.run=^TestHelperACPSubprocess$ -- acp-helper\n")
+			if code, _, _ := f.run("--acp-cmd", agent); code != exitOK {
+				t.Fatalf("launch exit %d", code)
+			}
+			raw, err := os.ReadFile(obs)
+			want := "absent"
+			if agent == "claude" {
+				want = "present"
+			}
+			if err != nil || string(raw) != want {
+				t.Fatal("launcher did not pass effective agent")
+			}
+		})
+	}
+}

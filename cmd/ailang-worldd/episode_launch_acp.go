@@ -90,6 +90,7 @@ func worldMCPServerConfig(selfBinary, addr, token string) acp.MCPServerConfig {
 }
 
 type acpRunConfig struct {
+	Agent            string
 	Cwd              string
 	MCPServers       []acp.MCPServerConfig
 	Prompt           string
@@ -184,7 +185,12 @@ func runACPEpisode(ctx context.Context, bin string, args []string, cfg acpRunCon
 	if cfg.TranscriptWriter != nil {
 		tw = &syncWriter{w: cfg.TranscriptWriter}
 	}
+	var omit []string
+	if cfg.Agent != "claude" {
+		omit = []string{"CLAUDE_CODE_OAUTH_TOKEN"}
+	}
 	client, cmd, err := acp.StartStdio(bin, args, stderr, acp.Options{
+		OmitEnv:          omit,
 		TranscriptWriter: tw,
 		PermissionPolicy: acp.WorldOnlyPermissionPolicy,
 		Now:              cfg.Now,

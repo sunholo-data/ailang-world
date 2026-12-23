@@ -2843,3 +2843,36 @@ func TestTickReportsDoubtReason(t *testing.T) {
 		requireOmitted()
 	})
 }
+
+func TestUnreadablePresetNeedsToken(t *testing.T) {
+	d := Daemon{presetsDir: t.TempDir(), claudeTokenLookup: func() (string, string) { return "", "absent" }}
+	p := filepath.Join(d.presetsDir, "p.json")
+	writeFile(t, p, "{\"agent\":\"codex\",\"profile\":\"proj\"}\n")
+	raw, sha := d.readSchedulePreset("p")
+	writeFile(t, p, `{"agent":"agy","profile":"other"}`)
+	changed, _ := d.readSchedulePreset("p")
+	for _, tc := range []struct {
+		raw []byte
+		sha string
+	}{
+		{changed, sha}, {nil, ""}, {[]byte("{"), ""}, {[]byte("{}"), ""}, {[]byte(`{"agent":123}`), ""},
+	} {
+		if tc.raw != nil && tc.sha == "" {
+			writeFile(t, p, string(tc.raw))
+			_, tc.sha = d.readSchedulePreset("p")
+		}
+		agent := presetAgent("", tc.raw, tc.sha)
+		env, err := d.launchEnv(agent)
+		if agent != "" || env != nil || err == nil || err.Error() != absentClaudeRemedy+" (the preset's agent could not be read)" {
+			t.Fatal("unknown preset must require token")
+		}
+	}
+	d.claudeTokenLookup = func() (string, string) { t.Fatal("known codex must not read"); return "", "" }
+	agent := presetAgent("", raw, sha)
+	if agent != "codex" || presetProfile(raw) != "proj" {
+		t.Fatal("preset snapshot changed")
+	}
+	if env, err := d.launchEnv(agent); env != nil || err != nil {
+		t.Fatal("known codex refused")
+	}
+}

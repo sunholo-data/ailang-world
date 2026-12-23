@@ -45,6 +45,7 @@ type surfaceEpisodeLaunchResponse struct {
 type episodeLaunchExec struct {
 	Binary   string
 	Args     []string
+	Env      []string
 	LogPath  string
 	TaskFile string
 	Preset   string
@@ -55,7 +56,7 @@ func defaultEpisodeLauncher(req episodeLaunchExec) error {
 	if err != nil {
 		return fmt.Errorf("open launch log %s: %w", req.LogPath, err)
 	}
-	cmd, err := agentrun.StartDetached(req.Binary, req.Args, logFile)
+	cmd, err := agentrun.StartDetached(req.Binary, req.Args, logFile, req.Env...)
 	if err != nil {
 		_ = logFile.Close()
 		return fmt.Errorf("start episode launcher: %w", err)
