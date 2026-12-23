@@ -28,6 +28,19 @@ Go owns FD operations, SQLite, host identity, crypto and HTTP because they need 
 | f · S7 and DOM safety | E1–E2 TestOnboardingReadQuickstart, E3 TestOnboardingCardScript and E4 TestOnboardingQuickstart |
 | g · opt-in only | E4 TestOnboardingEnabled plus TestOnboardingRequest/off and confirmOff |
 
+## Controller amendments
+
+Iteration 603, after the plan judge's PASS 84 (no blocking finding). These win over older text below.
+
+1. **S3a, two more witnesses.** A4.8: delete the `proof.ApprovedBy()` versus stored signer comparison. `TestOnboardingReserve/proof` needs an arm where a proof that binds the same action, challenge and expiry carries another signer's name. A5.5: delete both owner predicates and their arguments from the uncertain UPDATE. `TestOnboardingStage/uncertain` needs an arm with a foreign owner and an otherwise exact CAS. Also run each owner predicate alone.
+2. **S3c · C2 clears the owner.** Leaving `claimed` for `failed`, `expired` or `cancelled` sets `owner` and `owner_generation` to NULL and sets `terminal_at`, in the same UPDATE. The CHECKs in host/store/onboarding_schema.sql refuse the write otherwise.
+3. **S3c · C1 catalogue.** Publish `_onboarding` when the policy is valid even if there are no preset entries. The oversize fallback to `{}` carries no `_onboarding`, so it stays closed.
+4. **S3c · C3 stores no failure reason.** With no migration a refused draft shows only `failed`, and the reason is in the runner log. Accepted. The card must say where to look.
+5. **S3d owns the stuck action.** Anything that fails after reservation stays `uncertain` and holds its target name. The S3d replan must name the attended way out that design §2.2 calls reconciliation, and what it may assert. A command that releases or resolves an `uncertain` action is a new attended power, so its shape goes to Mark before it is built.
+6. **S3e is split.** E4 is too large for 275 lines. S3e keeps E1–E3 and E4a, the attended policy install, replace and uninstall. A new part S3f takes E4b: loop hook, live validation, browser enablement, the draft and poll page, and the quickstart. Nothing is enabled in production before S3f. The replans set the counts.
+7. **New verb.** The attended policy command (open question 1) is a default taken by the loop. Tell Mark in the digest. The first live run belongs to Mark.
+8. **Fence.** Add `go build ./...` to the S3a fence command. The controller runs it.
+
 ## Planner corrections
 
 - **Storage.** v14 already has action bindings, immutable review, confirmation time and owner fields, plus reserved/observed phase, path, staging and installed inode and raw digest (host/store/credentials.go:63, host/store/onboarding_schema.sql:2–43,58–81). Use the envelope for §3.3 service, project, effective root, checkout and tools (host/approval/onboarding_action.go:80–102). No migration. Only effect identity is unique, and observed phase alone proves no inode (host/store/onboarding_schema.sql:70–81). Enforce one effect per action transactionally and reject ambiguous evidence.

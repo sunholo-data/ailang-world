@@ -120,10 +120,12 @@
         "A4.5",
         "A4.6",
         "A4.7",
+        "A4.8",
         "A5.1",
         "A5.2",
         "A5.3",
         "A5.4",
+        "A5.5",
         "A6.1",
         "A6.2",
         "A6.3",
@@ -587,6 +589,12 @@
           "killer": "TestOnboardingReserve/guards",
           "assertion": "expiry equality becomes CAS conflict",
           "id": "A4.7"
+        },
+        {
+          "edit": "delete the proof.ApprovedBy() versus stored signer comparison",
+          "killer": "TestOnboardingReserve/proof",
+          "assertion": "foreign signer accepted",
+          "id": "A4.8"
         }
       ]
     },
@@ -634,6 +642,12 @@
           "killer": "TestOnboardingStage/once",
           "assertion": "zero pin accepted",
           "id": "A5.4"
+        },
+        {
+          "edit": "delete both owner predicates and their arguments from the uncertain UPDATE",
+          "killer": "TestOnboardingStage/uncertain",
+          "assertion": "foreign owner marks uncertain",
+          "id": "A5.5"
         }
       ]
     },
@@ -1203,5 +1217,6 @@
         }
       ]
     }
-  ]
+  ],
+  "controller_amendments": "See \"Controller amendments\" in the sprint plan; they win over older text here."
 }
