@@ -191,7 +191,15 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 			WHERE id = ? AND state = 'confirmed' AND generation = ? AND digest = ? AND confirmed_at <= ? AND expires_at > ?`), "claimed", 12, []string{"confirmed"}},
 		{"onboarding_cancel.go", normalize(`UPDATE onboarding_actions SET state = 'cancelled', terminal_at = ?, generation = generation + 1
 			WHERE id = ? AND state IN ('draft','requested','confirmed') AND generation = ? AND created_at <= ? AND expires_at > ?`), "cancelled", 9, []string{"confirmed", "draft", "requested"}},
+		{"onboarding_reserve.go", normalize(`UPDATE onboarding_actions SET state = 'running', generation = generation + 1
+			WHERE id = ? AND state = 'claimed' AND generation = ? AND digest = ? AND owner = ? AND owner_generation = ?
+			AND confirmed_at <= ? AND expires_at > ?`), "running", 69, []string{"claimed"}},
 	}
+	effects := map[string]string{
+		"onboarding_reserve.go": normalize(`INSERT INTO onboarding_effects
+			(identity, action_id, phase, reserved_at, path, digest) VALUES (?, ?, 'reserved', ?, ?, ?)`),
+	}
+	effectCounts := map[string]int{}
 	db := rawDB(t, filepath.Join(t.TempDir(), "keys.db"))
 	if _, err := db.Exec(onboardingSchemaSQL); err != nil {
 		t.Fatal(err)
@@ -201,6 +209,7 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 		t.Fatalf("embedded onboarding_actions primary key = %q, want id alone: %v", pk, err)
 	}
 	dml := regexp.MustCompile(`\b(?:insert(?: or \w+)? into|upsert(?: into)?|update(?: or \w+)?|replace(?: into)?|delete from) (?:\w+\.)?["` + "`" + `\[]?onboarding_actions\b`)
+	effectDML := regexp.MustCompile(strings.ReplaceAll(dml.String(), "onboarding_actions", "onboarding_effects"))
 	insert := regexp.MustCompile(`^INSERT INTO onboarding_actions \(([^)]+)\) VALUES \(([^)]+)\) RETURNING `)
 	setState := regexp.MustCompile(`^UPDATE onboarding_actions SET state = '([^']+)'`)
 	// Restrict WHERE to AND-connected comparisons and a state IN list, excluding OR.
@@ -208,6 +217,13 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 	counts := make([]int, len(expected))
 	check := func(pos token.Position, sql string) {
 		sql = normalize(sql)
+		if effectDML.MatchString(strings.ToLower(sql)) {
+			if sql != effects[pos.Filename] {
+				t.Errorf("%s: unexpected onboarding effect writer: %s", pos, sql)
+			}
+			effectCounts[pos.Filename]++
+			return
+		}
 		if !dml.MatchString(strings.ToLower(sql)) {
 			return
 		}
@@ -325,6 +341,11 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 			}
 			return true
 		})
+	}
+	for file := range effects {
+		if effectCounts[file] != 1 {
+			t.Errorf("%s: expected exactly one effect writer, found %d", file, effectCounts[file])
+		}
 	}
 	for i, want := range expected {
 		if counts[i] != 1 {
