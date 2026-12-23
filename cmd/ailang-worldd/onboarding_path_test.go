@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,6 +140,7 @@ func testObNames(t *testing.T) {
 }
 
 func testObWalk(t *testing.T) {
+	t.Run("dir", testObDir)
 	long := "/" + strings.Repeat(strings.Repeat("a", 255)+"/", 15) + strings.Repeat("b", 255)
 	for _, tc := range []struct {
 		path string
@@ -167,6 +169,8 @@ func obClosed(t *testing.T, fd int) {
 }
 
 func testObRace(t *testing.T) {
+	t.Run("anchor", testObAnchor)
+	t.Run("descent", testObDescent)
 	for _, variant := range []string{"normal", "flags", "link", "substitute", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
 		t.Run(variant, func(t *testing.T) {
 			f := obFixture(t)
@@ -276,6 +280,162 @@ func testObRace(t *testing.T) {
 				obClosed(t, childFD)
 			}
 			obMust(t, unix.Fstat(parent, &st))
+		})
+	}
+}
+
+func obMakeDir(t *testing.T, path string) {
+	t.Helper()
+	obMust(t, os.MkdirAll(path, 0700))
+}
+
+func obDirPin(t *testing.T, f obFS, path string) obDir {
+	t.Helper()
+	held, err := f.dir(path)
+	obMust(t, err)
+	obMust(t, held.File.Close())
+	return held.Dir
+}
+
+func testObDir(t *testing.T) {
+	f := obFixture(t)
+	repo := filepath.Join(f.At, "Repo")
+	leaf := filepath.Join(repo, "middle", "leaf")
+	obMakeDir(t, leaf)
+	obMust(t, os.Symlink(leaf, filepath.Join(repo, "in")))
+	obMust(t, os.Symlink(f.At, filepath.Join(repo, "out")))
+	obMust(t, os.WriteFile(filepath.Join(repo, "file"), nil, 0600))
+	obMust(t, unix.Mkfifo(filepath.Join(repo, "fifo"), 0600))
+	for _, tc := range []struct{ path, want string }{
+		{f.At + "/../" + filepath.Base(f.At), "shape"},
+		{f.At + "Sibling", "outside"},
+		{f.At + "/repo", "unsafe"},
+		{repo + "/in", "unsafe"},
+		{repo + "/out", "unsafe"},
+		{repo + "/file", "unsafe"},
+		{repo + "/fifo", "unsafe"},
+	} {
+		got, err := f.dir(tc.path)
+		if err == nil || err.Error() != tc.want || got.File != nil || got.Dir.Path != "" || got.Dir.Chain != nil {
+			t.Fatalf("dir %q: %+v %v, want zero and %s", tc.path, got, err, tc.want)
+		}
+	}
+	for _, mode := range []os.FileMode{0720, 0702} {
+		obMust(t, os.Chmod(repo, mode))
+		if held, err := f.dir(leaf); err == nil || err.Error() != "unsafe" || held.File != nil {
+			t.Fatalf("unsafe parent %o accepted: %v", mode, err)
+		}
+	}
+	obMust(t, os.Chmod(repo, 0700))
+	for _, path := range []string{f.At, leaf} {
+		held, err := f.dir(path)
+		obMust(t, err)
+		var want []obID
+		for p := path; ; p = filepath.Dir(p) {
+			var st unix.Stat_t
+			obMust(t, unix.Lstat(p, &st))
+			want = append([]obID{obIdentity(st)}, want...)
+			if p == f.At {
+				break
+			}
+		}
+		var st unix.Stat_t
+		obMust(t, unix.Fstat(int(held.File.Fd()), &st))
+		if held.Dir.Path != path || !slices.Equal(held.Dir.Chain, want) || obIdentity(st) != want[len(want)-1] || held.File.Fd() == f.Base.Fd() {
+			t.Fatalf("directory pin %+v, want %s %+v", held.Dir, path, want)
+		}
+		obMust(t, held.File.Close())
+		obMust(t, unix.Fstat(int(f.Base.Fd()), &st))
+	}
+}
+
+func testObDescent(t *testing.T) {
+	f := obFixture(t)
+	leaf := f.At + "/Repo/middle/leaf"
+	obMakeDir(t, leaf)
+	for _, path := range []string{filepath.Dir(leaf), leaf} {
+		held, err := f.dir(path)
+		obMust(t, err)
+		var alive unix.Stat_t
+		obMust(t, unix.Fstat(int(held.File.Fd()), &alive))
+		obMust(t, held.File.Close())
+	}
+	// A failed descent must close its last owned directory, while leaving the anchor open.
+	fd := -1
+	f.Open = func(parent int, name string, flags int, mode uint32) (int, error) {
+		if name == "leaf" {
+			return -1, unix.EIO
+		}
+		child, err := unix.Openat(parent, name, flags, mode)
+		if name == "middle" {
+			fd = child
+		}
+		return child, err
+	}
+	if held, err := f.dir(leaf); err == nil || err.Error() != "unsafe" || held.File != nil || fd < 0 {
+		t.Fatalf("failed descent: %+v %v, last FD %d", held, err, fd)
+	}
+	obClosed(t, fd)
+	var st unix.Stat_t
+	obMust(t, unix.Fstat(int(f.Base.Fd()), &st))
+}
+
+func testObAnchor(t *testing.T) {
+	f := obFixture(t)
+	slash, err := os.Open("/")
+	obMust(t, err)
+	atSlash := f
+	atSlash.At, atSlash.Base = "/", slash
+	held, err := atSlash.dir("/")
+	obMust(t, err)
+	if held.Dir.Path != "/" || len(held.Dir.Chain) != 1 || held.File.Fd() == slash.Fd() {
+		t.Fatal("absolute root anchor not independently held")
+	}
+	obMust(t, held.File.Close())
+	obMust(t, slash.Close())
+	obMakeDir(t, f.At+"/Other")
+	for _, variant := range []string{"stat-error", "unsafe-mode", "zero-inode", "wrong-owner", "dot-substitute", "anchor-pin"} {
+		t.Run(variant, func(t *testing.T) {
+			probe := f
+			baseFD := int(f.Base.Fd())
+			probe.Stat = func(fd int, st *unix.Stat_t) error {
+				err := unix.Fstat(fd, st)
+				if fd == baseFD {
+					switch variant {
+					case "stat-error":
+						return unix.EIO
+					case "anchor-pin":
+						st.Mode ^= 0100
+					case "unsafe-mode":
+						st.Mode |= 0002
+					case "zero-inode":
+						st.Ino = 0
+					case "wrong-owner":
+						st.Uid = uint32(f.UID + 1)
+					}
+				}
+				return err
+			}
+			opened := -1
+			probe.Open = func(fd int, name string, flags int, mode uint32) (int, error) {
+				if variant == "dot-substitute" {
+					name = "Other"
+				} else if variant != "anchor-pin" {
+					t.Fatal("untrusted anchor attempted open")
+				}
+				var err error
+				opened, err = unix.Openat(fd, name, flags, mode)
+				return opened, err
+			}
+			got, err := probe.dir(f.At)
+			if err == nil || err.Error() != "unsafe" || got.File != nil || got.Dir.Chain != nil {
+				t.Fatalf("anchor %s accepted: %+v %v", variant, got, err)
+			}
+			if opened >= 0 {
+				obClosed(t, opened)
+			}
+			var stat unix.Stat_t
+			obMust(t, unix.Fstat(baseFD, &stat))
 		})
 	}
 }

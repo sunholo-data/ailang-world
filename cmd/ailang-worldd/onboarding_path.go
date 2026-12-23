@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -151,4 +153,63 @@ func (f obFS) step(parent int, name string) (*os.File, obID, error) {
 		return nil, obID{}, errors.New("unsafe")
 	}
 	return child, before, nil
+}
+
+func obPrefix(root, path []string) bool {
+	return len(root) <= len(path) && slices.Equal(root, path[:len(root)])
+}
+
+func (f obFS) anchorParts() ([]string, bool) {
+	if f.At == "/" {
+		return nil, true
+	}
+	return obParts(f.At)
+}
+
+func (f obFS) walk(parent *os.File, suffix []string, chain []obID, path string) (obHeld, error) {
+	chain = slices.Clone(chain)
+	held := parent
+	if len(suffix) == 0 {
+		suffix = []string{"."}
+	}
+	for _, name := range suffix {
+		next, id, err := f.step(int(held.Fd()), name)
+		runtime.KeepAlive(held)
+		if held != parent {
+			held.Close()
+		}
+		if err != nil {
+			return obHeld{}, err
+		}
+		if name == "." {
+			if id != chain[len(chain)-1] {
+				next.Close()
+				return obHeld{}, errors.New("unsafe")
+			}
+		} else {
+			chain = append(chain, id)
+		}
+		held = next
+	}
+	return obHeld{held, obDir{path, chain}}, nil
+}
+
+func (f obFS) dir(path string) (obHeld, error) {
+	parts, shape := obParts(path)
+	if path == "/" && f.At == "/" {
+		shape = true
+	}
+	anchor, ok := f.anchorParts()
+	if !shape || !ok {
+		return obHeld{}, errors.New("shape")
+	}
+	if !obPrefix(anchor, parts) {
+		return obHeld{}, errors.New("outside")
+	}
+	var st unix.Stat_t
+	defer runtime.KeepAlive(f.Base)
+	if err := f.Stat(int(f.Base.Fd()), &st); err != nil || !f.trustedDir(obIdentity(st)) {
+		return obHeld{}, errors.New("unsafe")
+	}
+	return f.walk(f.Base, parts[len(anchor):], []obID{obIdentity(st)}, path)
 }
