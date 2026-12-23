@@ -84,6 +84,7 @@ type scheduleCLIItem struct {
 	LastOutcome   string                       `json:"last_outcome,omitempty"`
 	NextRunAtUnix int64                        `json:"next_run_at_unix,omitempty"`
 	Usage         approval.QuotaUsage          `json:"usage"`
+	Autonomy      schedule.AutonomySummary     `json:"autonomy"`
 }
 
 func makeScheduleCLIItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) scheduleCLIItem {
@@ -98,6 +99,7 @@ func makeScheduleCLIItem(st *schedule.Store, rec schedule.ScheduleRecord, now ti
 		LastOutcome:   rec.LastOutcome,
 		NextRunAtUnix: rec.NextRunAtUnix,
 		Usage:         st.Usage(rec.Spec.ID, now),
+		Autonomy:      st.AutonomySummary(rec.Spec.ID, now, schedule.DefaultAutonomyWindowDays),
 	}
 }
 
@@ -151,11 +153,22 @@ func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) in
 		case approval.TriggerEvent:
 			trigger = "event:" + it.Spec.EventSource
 		}
-		fmt.Fprintf(stdout, "%-20s %-16s %-8s %-18s today=%d/%d week=%d/%d month=%d/%d\n",
+		harmSuffix := ""
+		if it.Autonomy.TotalRuns() > 0 {
+			harmSuffix = fmt.Sprintf(" harm(%dd)=H0:%d/H1:%d/H2:%d/H3:%d streak=%d",
+				it.Autonomy.WindowDays,
+				it.Autonomy.CountH0, it.Autonomy.CountH1, it.Autonomy.CountH2, it.Autonomy.CountH3,
+				it.Autonomy.CleanStreakH0)
+			if it.Autonomy.Hint != "" {
+				harmSuffix += " [" + it.Autonomy.Hint + "]"
+			}
+		}
+		fmt.Fprintf(stdout, "%-20s %-16s %-8s %-18s today=%d/%d week=%d/%d month=%d/%d%s\n",
 			it.Spec.ID, it.Spec.Preset, state, trigger,
 			it.Usage.DailyRuns, it.Spec.Quotas.Daily.MaxRuns,
 			it.Usage.WeeklyRuns, it.Spec.Quotas.Weekly.MaxRuns,
-			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns)
+			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns,
+			harmSuffix)
 		if len(it.Spec.FallbackPresets) > 0 {
 			fmt.Fprintf(stdout, "  fallbacks: %s\n", strings.Join(it.Spec.FallbackPresets, ", "))
 		}

@@ -708,3 +708,144 @@ func TestStoreRecordQuotaFailover(t *testing.T) {
 		t.Fatalf("usage after fallback start = %+v, want DailyRuns=1", usage)
 	}
 }
+
+func TestHarmGradeComputeAndRecord(t *testing.T) {
+	cases := []struct {
+		name           string
+		outcome        string
+		deliveryStatus string
+		reason         string
+		breakerTripped bool
+		wantGrade      string
+		wantSubstr     string
+	}{
+		{"h0_ok", OutcomeOK, "merged", "episode completed", false, HarmH0, "clean run"},
+		{"h0_skip", OutcomeSkipped, "", "admission", false, HarmH0, "clean skip"},
+		{"h1_failed", OutcomeFailed, "", "exit 1", false, HarmH1, "contained episode failure"},
+		{"h2_downgraded", OutcomeOK, "downgraded_to_draft", "guardrail", false, HarmH2, "downgraded_to_draft"},
+		{"h2_failed", OutcomeOK, "failed", "push error", false, HarmH2, "failed"},
+		{"h2_delivery_failed", OutcomeOK, "delivery_failed", "push error", false, HarmH2, "delivery_failed"},
+		{"h3_breaker", OutcomeFailed, "downgraded_to_draft", "crash", true, HarmH3, "circuit breaker tripped"},
+		{"running_empty", OutcomeRunning, "", "", false, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g, r := ComputeHarmGrade(tc.outcome, tc.deliveryStatus, tc.reason, tc.breakerTripped)
+			if g != tc.wantGrade || !strings.Contains(r, tc.wantSubstr) {
+				t.Fatalf("ComputeHarmGrade = (%q, %q), want (%q, contains %q)", g, r, tc.wantGrade, tc.wantSubstr)
+			}
+		})
+	}
+
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	requireStoreOK(t, err)
+	t0 := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	spec := testSpec("harm-rec")
+	spec.CircuitBreaker.MaxConsecutiveFailures = 2
+	_, err = st.Upsert(spec, t0)
+	requireStoreOK(t, err)
+
+	// Clean run -> H0 automatically, then upgraded to H2 via RecordHarmGrade.
+	requireStoreOK(t, st.RecordStart("harm-rec", "ep-1", t0))
+	requireStoreOK(t, st.RecordFinish("harm-rec", "ep-1", true, 0.2, "ok", t0.Add(time.Minute)))
+	runs := st.Runs("harm-rec")
+	if len(runs) != 1 || runs[0].HarmGrade != HarmH0 {
+		t.Fatalf("expected H0 after clean finish, got %+v", runs)
+	}
+	g2, r2 := ComputeHarmGrade(OutcomeOK, "downgraded_to_draft", "", false)
+	requireStoreOK(t, st.RecordHarmGrade("harm-rec", "ep-1", g2, r2))
+
+	// Skip -> H0 automatically.
+	requireStoreOK(t, st.RecordSkip("harm-rec", "low memory", t0.Add(2*time.Minute)))
+
+	// Failure 1 -> H1, Failure 2 (trips breaker) -> H3.
+	requireStoreOK(t, st.RecordStart("harm-rec", "ep-2", t0.Add(3*time.Minute)))
+	requireStoreOK(t, st.RecordFinish("harm-rec", "ep-2", false, 0.1, "err1", t0.Add(4*time.Minute)))
+	requireStoreOK(t, st.RecordStart("harm-rec", "ep-3", t0.Add(5*time.Minute)))
+	requireStoreOK(t, st.RecordFinish("harm-rec", "ep-3", false, 0.1, "err2", t0.Add(6*time.Minute)))
+
+	reopened, err := Open(path)
+	requireStoreOK(t, err)
+	got := reopened.Runs("harm-rec")
+	if len(got) != 4 {
+		t.Fatalf("runs len = %d, want 4", len(got))
+	}
+	wantGrades := []string{HarmH2, HarmH0, HarmH1, HarmH3}
+	for i, w := range wantGrades {
+		if got[i].HarmGrade != w {
+			t.Fatalf("run[%d].HarmGrade = %q, want %q (run=%+v)", i, got[i].HarmGrade, w, got[i])
+		}
+	}
+}
+
+func TestHarmAutonomySummary(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "schedules.json"))
+	requireStoreOK(t, err)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	// 1. promote_ready: auto_draft_pr with 10 consecutive H0 runs, 0 H2, 0 H3.
+	spec := testSpec("promo")
+	spec.DeliveryMode = approval.DeliveryModeAutoDraftPR
+	_, err = st.Upsert(spec, now.Add(-15*24*time.Hour))
+	requireStoreOK(t, err)
+
+	// Out-of-window H3 run (40 days ago) must not affect 30d window.
+	old := now.Add(-40 * 24 * time.Hour)
+	requireStoreOK(t, st.RecordStart("promo", "ep-old", old))
+	requireStoreOK(t, st.RecordFinish("promo", "ep-old", false, 0, "old", old.Add(time.Minute)))
+	requireStoreOK(t, st.RecordHarmGrade("promo", "ep-old", HarmH3, "old breaker"))
+
+	for i := 0; i < 9; i++ {
+		ts := now.Add(-time.Duration(10-i) * time.Hour)
+		ep := fmt.Sprintf("ep-%d", i)
+		requireStoreOK(t, st.RecordStart("promo", ep, ts))
+		requireStoreOK(t, st.RecordFinish("promo", ep, true, 0.1, "ok", ts.Add(time.Minute)))
+	}
+	sum9 := st.AutonomySummary("promo", now, 30)
+	if sum9.CleanStreakH0 != 9 || sum9.CountH0 != 9 || sum9.CountH3 != 0 || sum9.Hint != "" {
+		t.Fatalf("at 9 clean runs: %+v", sum9)
+	}
+
+	// 10th clean run + an in-flight running episode -> promote_ready.
+	requireStoreOK(t, st.RecordStart("promo", "ep-9", now.Add(-30*time.Minute)))
+	requireStoreOK(t, st.RecordFinish("promo", "ep-9", true, 0.1, "ok", now.Add(-29*time.Minute)))
+	requireStoreOK(t, st.RecordStart("promo", "ep-running", now.Add(-5*time.Minute)))
+
+	sum10 := st.AutonomySummary("promo", now, 30)
+	if sum10.Preset != spec.Preset || sum10.ActionType != approval.DeliveryModeAutoDraftPR ||
+		sum10.CleanStreakH0 != 10 || sum10.CountH0 != 10 || sum10.Hint != "promote_ready" {
+		t.Fatalf("at 10 clean runs: %+v", sum10)
+	}
+
+	// 2. demote_watch on 2x H2.
+	specH2 := testSpec("watch-h2")
+	specH2.DeliveryMode = approval.DeliveryModeAutoMergeOnGreen
+	_, err = st.Upsert(specH2, now.Add(-24*time.Hour))
+	requireStoreOK(t, err)
+	for i := 0; i < 2; i++ {
+		ep := fmt.Sprintf("ep-h2-%d", i)
+		ts := now.Add(-time.Duration(5-i) * time.Hour)
+		requireStoreOK(t, st.RecordStart("watch-h2", ep, ts))
+		requireStoreOK(t, st.RecordFinish("watch-h2", ep, true, 0.1, "ok", ts.Add(time.Minute)))
+		requireStoreOK(t, st.RecordHarmGrade("watch-h2", ep, HarmH2, "delivery review friction (downgraded_to_draft)"))
+	}
+	requireStoreOK(t, st.RecordStart("watch-h2", "ep-ok-after", now.Add(-time.Hour)))
+	requireStoreOK(t, st.RecordFinish("watch-h2", "ep-ok-after", true, 0.1, "ok", now.Add(-59*time.Minute)))
+	sumH2 := st.AutonomySummary("watch-h2", now, 30)
+	if sumH2.CountH2 != 2 || sumH2.CountH0 != 1 || sumH2.CleanStreakH0 != 1 || sumH2.Hint != "demote_watch" {
+		t.Fatalf("2x H2 summary: %+v", sumH2)
+	}
+
+	// 3. demote_watch on 1x H3.
+	specH3 := testSpec("watch-h3")
+	specH3.CircuitBreaker.MaxConsecutiveFailures = 1
+	_, err = st.Upsert(specH3, now.Add(-24*time.Hour))
+	requireStoreOK(t, err)
+	requireStoreOK(t, st.RecordStart("watch-h3", "ep-h3", now.Add(-time.Hour)))
+	requireStoreOK(t, st.RecordFinish("watch-h3", "ep-h3", false, 0.1, "boom", now.Add(-59*time.Minute)))
+	sumH3 := st.AutonomySummary("watch-h3", now, 30)
+	if sumH3.ActionType != approval.DeliveryModeWorktreeOnly || sumH3.CountH3 != 1 || sumH3.CleanStreakH0 != 0 || sumH3.Hint != "demote_watch" {
+		t.Fatalf("1x H3 summary: %+v", sumH3)
+	}
+}

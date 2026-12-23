@@ -61,6 +61,7 @@ type surfaceScheduleItem struct {
 	LastPRURL             string                       `json:"last_pr_url,omitempty"`
 	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
 	Usage                 approval.QuotaUsage          `json:"usage"`
+	Autonomy              schedule.AutonomySummary     `json:"autonomy"`
 }
 
 type surfaceSchedulesResponse struct {
@@ -1165,8 +1166,12 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 						if deliveryErr != nil {
 							fmt.Fprintf(d.errLog, "ailang-worldd: scheduler delivery %s (%s) failed: %v\n", rec.Spec.ID, finishedEpisode, deliveryErr)
 							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, "delivery_failed", deliveryRes.PRNumber, deliveryRes.PRURL, deliveryErr.Error(), nowUTC)
+							grade, harmReason := schedule.ComputeHarmGrade(rec.LastOutcome, "failed", deliveryErr.Error(), rec.Breaker.Paused)
+							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						} else if deliveryRes.Status != "" {
 							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, deliveryRes.Status, deliveryRes.PRNumber, deliveryRes.PRURL, deliveryRes.Note, nowUTC)
+							grade, harmReason := schedule.ComputeHarmGrade(rec.LastOutcome, deliveryRes.Status, deliveryRes.Note, rec.Breaker.Paused)
+							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						}
 						if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
 							rec = updated
@@ -1340,6 +1345,7 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 		LastPRURL:             rec.LastPRURL,
 		LastDeliveryNote:      rec.LastDeliveryNote,
 		Usage:                 st.Usage(rec.Spec.ID, now),
+		Autonomy:              st.AutonomySummary(rec.Spec.ID, now, schedule.DefaultAutonomyWindowDays),
 	}
 	if found && rec.LastOutcome == schedule.OutcomeRunning && rec.ActiveEpisode != "" && wait.Episode == rec.ActiveEpisode {
 		item.EarlyEndWait = &wait

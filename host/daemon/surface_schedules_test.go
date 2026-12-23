@@ -3495,3 +3495,51 @@ func TestMidRunQuotaFailoverBoundedChainAndPrimaryRecovery(t *testing.T) {
 		t.Fatalf("next scheduled fire did not recover to primary preset: %+v", *calls)
 	}
 }
+
+func TestHarmGradeDeliveryDowngradeAndCleanMergeAndSurfaceJSON(t *testing.T) {
+	cases := []struct {
+		name           string
+		deliveryStatus string
+		wantGrade      string
+		wantH0         int
+		wantH2         int
+		wantStreak     int
+	}{
+		{"downgraded_to_draft_records_H2", "downgraded_to_draft", schedule.HarmH2, 0, 1, 0},
+		{"clean_merge_records_H0", "merged", schedule.HarmH0, 1, 0, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := earlyTickCase(t, "clean")
+			d := r.a.d
+			d.schedulerDeliveryRunner = func(_ context.Context, _ schedule.ScheduleRecord, _ string, _ time.Time) (schedulerDeliveryResult, error) {
+				r.deliveries++
+				return schedulerDeliveryResult{Status: tc.deliveryStatus, Note: "test delivery"}, nil
+			}
+			r.tick(r.now)
+
+			runs := d.schedules.Runs("s")
+			if len(runs) != 1 || runs[0].HarmGrade != tc.wantGrade {
+				t.Fatalf("runs = %+v, want HarmGrade=%q", runs, tc.wantGrade)
+			}
+
+			rec := getSurfaceSchedules(r.a)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /surface/schedules.json status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			var payload surfaceSchedulesResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode schedules.json: %v", err)
+			}
+			if len(payload.Schedules) != 1 {
+				t.Fatalf("expected 1 schedule, got %d", len(payload.Schedules))
+			}
+			aut := payload.Schedules[0].Autonomy
+			if aut.WindowDays != schedule.DefaultAutonomyWindowDays ||
+				aut.CountH0 != tc.wantH0 || aut.CountH2 != tc.wantH2 || aut.CleanStreakH0 != tc.wantStreak ||
+				aut.ActionType != approval.DeliveryModeAutoDraftPR {
+				t.Fatalf("unexpected autonomy summary in /surface/schedules.json: %+v", aut)
+			}
+		})
+	}
+}
