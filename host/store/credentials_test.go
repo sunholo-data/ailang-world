@@ -337,6 +337,8 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	_, errs["ReadOperatorHeartbeat"] = ReadOperatorHeartbeat(ctx, "")
 	_, errs["ReadOperatorEpisodeOwner"] = ReadOperatorEpisodeOwner(ctx, c.display, "ep")
 	_, errs["EpisodeHasUnresolvedOperatorSteps"] = EpisodeHasUnresolvedOperatorSteps(ctx, c.display, "ep")
+	errs["StageOnboarding"] = c.StageOnboarding(ctx, OperatorCAS{}, OperatorOwner{}, 0, 1000)
+	errs["UncertainOnboarding"] = c.UncertainOnboarding(ctx, OperatorCAS{}, OperatorOwner{})
 	errs["ReserveOnboarding"] = c.ReserveOnboarding(ctx, OperatorCAS{}, OperatorOwner{}, nil, 1000)
 	for name, err := range errs {
 		if !errors.Is(err, ErrNoDeadline) {

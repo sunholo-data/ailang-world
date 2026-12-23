@@ -194,10 +194,14 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 		{"onboarding_reserve.go", normalize(`UPDATE onboarding_actions SET state = 'running', generation = generation + 1
 			WHERE id = ? AND state = 'claimed' AND generation = ? AND digest = ? AND owner = ? AND owner_generation = ?
 			AND confirmed_at <= ? AND expires_at > ?`), "running", 69, []string{"claimed"}},
+		{"onboarding_stage.go", normalize(`UPDATE onboarding_actions SET state = 'uncertain', generation = generation + 1
+			WHERE id = ? AND state = 'running' AND generation = ? AND digest = ? AND owner = ? AND owner_generation = ?`), "uncertain", 93, []string{"running"}},
 	}
 	effects := map[string]string{
 		"onboarding_reserve.go": normalize(`INSERT INTO onboarding_effects
 			(identity, action_id, phase, reserved_at, path, digest) VALUES (?, ?, 'reserved', ?, ?, ?)`),
+		"onboarding_stage.go": normalize(`UPDATE onboarding_effects SET staging_ino = ?
+			WHERE action_id = ? AND identity = ? AND phase = 'reserved' AND staging_ino IS NULL`),
 	}
 	effectCounts := map[string]int{}
 	db := rawDB(t, filepath.Join(t.TempDir(), "keys.db"))
