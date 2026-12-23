@@ -785,7 +785,7 @@ func checkRunEnv(t *testing.T, bytecode bool) {
 				arg, _ := json.Marshal(target)
 				res := f.exec(t, map[string]any{"path": "wr.ail", "caps": env, "args_json": string(arg)})
 				if res.ExitCode != 1 || !res.Admitted || !strings.Contains(res.Stderr, "E_FS_PROTECTED") || strings.Contains(res.Stdout, "wrote") ||
-					strings.Contains(res.Stderr, "⚠ bytecode:") != bytecode {
+					strings.Contains(res.Stderr, "vm: EFFECT_CALL:") != bytecode {
 					t.Fatalf("Env-variant write %s = %+v, want rc 1 E_FS_PROTECTED", target, res)
 				}
 				f.assertProtectedUnchanged(t)
@@ -808,7 +808,7 @@ func checkRunEnv(t *testing.T, bytecode bool) {
 					arg, _ := json.Marshal(target)
 					res := f.exec(t, map[string]any{"path": "wr.ail", "caps": []string{"FS", "IO", "Net"}, "args_json": string(arg)})
 					if !res.Admitted || res.ExitCode != 1 || !strings.Contains(res.Stderr, "E_FS_PROTECTED") ||
-						strings.Contains(res.Stderr, "⚠ bytecode:") != bytecode {
+						strings.Contains(res.Stderr, "vm: EFFECT_CALL:") != bytecode {
 						t.Fatalf("Net-variant write %s = %+v, want E_FS_PROTECTED", target, res)
 					}
 				}
@@ -876,8 +876,12 @@ export func main() -> () ! {IO, FS} {
 		t.Fatalf("recursion = %+v, want rc 1 %s without %s", res, want, other)
 	}
 	res = f.exec(t, map[string]any{"path": "limit.ail"})
+	wantBudgetPrefix := "Error: execution failed: "
+	if bytecode {
+		wantBudgetPrefix = "Error: vm: EFFECT_CALL: "
+	}
 	if !res.Admitted || res.ExitCode != 1 || res.Stdout != "first\n" ||
-		!strings.Contains(res.Stderr, "Error: execution failed: effect 'IO' budget exhausted: semantic limit=1, used=1 (physical: 1)") {
+		!strings.Contains(res.Stderr, wantBudgetPrefix+"effect 'IO' budget exhausted: semantic limit=1, used=1 (physical: 1)") {
 		t.Fatalf("source budget = %+v", res)
 	}
 	res = f.exec(t, map[string]any{"path": "wr.ail", "args_json": `".git/config"`})
@@ -893,16 +897,13 @@ export func main() -> () ! {IO, FS} {
 	if !bytecode {
 		return
 	}
-	assertNotice := func(res runResult, names ...string) {
+	// Since AILANG v1.5.0, std/fs.readFile and std/fs.writeFile execute
+	// natively via VM EFFECT_CALL (no evaluator bridge fallback), so stderr
+	// starts cleanly with the policy header and emits no `⚠ bytecode:` notice.
+	assertNoBridgeNotice := func(res runResult) {
 		t.Helper()
-		before, _, found := strings.Cut(res.Stderr, policyLinePrefix)
-		if !found || !strings.HasPrefix(res.Stderr, "⚠ bytecode:") {
-			t.Fatalf("missing leading bridge notice: %q", res.Stderr)
-		}
-		for _, name := range names {
-			if !strings.Contains(before, name) {
-				t.Fatalf("notice for %s missing before policy: %q", name, res.Stderr)
-			}
+		if !strings.HasPrefix(res.Stderr, policyLinePrefix) || strings.Contains(res.Stderr, "⚠ bytecode:") {
+			t.Fatalf("unexpected bytecode bridge notice in stderr: %q", res.Stderr)
 		}
 	}
 	res = f.exec(t, map[string]any{"path": "bridge.ail"})
@@ -912,7 +913,7 @@ export func main() -> () ! {IO, FS} {
 	if got := string(mustRead(t, filepath.Join(r.root, "copy.txt"))); got != "hello from ep1\n" {
 		t.Fatalf("bridge copy = %q", got)
 	}
-	assertNotice(res, "std/fs.readFile", "std/fs.writeFile")
+	assertNoBridgeNotice(res)
 
 	policy := string(mustRead(t, r.policyPath))
 	limited := strings.Replace(policy, "[budgets]", "max_output_bytes = 2048\n[budgets]", 1)
@@ -938,7 +939,7 @@ export func main() -> () ! {IO, FS} {
 	if !res.Admitted || res.ExitCode != 0 || res.Stdout != strings.Repeat("x", 300000)+"\nhello from ep1\n\n" {
 		t.Fatalf("late output: admitted=%v rc=%d stdout bytes=%d stderr=%q", res.Admitted, res.ExitCode, len(res.Stdout), res.Stderr)
 	}
-	assertNotice(res, "std/fs.readFile")
+	assertNoBridgeNotice(res)
 	r.h.bounds.maxOutputBytes = 65536
 	out, err := r.h.Execute(boundedTestContext(t), EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1},
 		f.runBody(t, map[string]any{"path": "late.ail"}))

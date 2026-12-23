@@ -275,8 +275,8 @@ func TestWorkbenchGradeCompilerVersionDerivationsAgree(t *testing.T) {
 			t.Fatalf("run pinned --version: %v", err)
 		}
 		got := proofCompilerVersionLine(string(out))
-		if got != "AILANG v1.0.0" || producerVersionLine(string(out)) != got {
-			t.Fatalf("pinned binary: daemon-side %q, producer-side %q, want both %q", got, producerVersionLine(string(out)), "AILANG v1.0.0")
+		if got != "AILANG v1.5.0" || producerVersionLine(string(out)) != got {
+			t.Fatalf("pinned binary: daemon-side %q, producer-side %q, want both %q", got, producerVersionLine(string(out)), "AILANG v1.5.0")
 		}
 	})
 }
