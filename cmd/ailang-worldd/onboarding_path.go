@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -26,11 +28,13 @@ func onboardingPathRefusal(shape, inside bool, depth int, walked, current bool) 
 }
 
 type obFS struct {
-	Base *os.File
-	At   string
-	UID  uint64
-	Open operatorOpenat
-	Hit  func(string, int) error
+	Base  *os.File
+	At    string
+	UID   uint64
+	Open  operatorOpenat
+	Hit   func(string, int) error
+	Stat  func(int, *unix.Stat_t) error
+	Entry func(int, string, *unix.Stat_t, int) error
 }
 
 const obDirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
@@ -57,4 +61,94 @@ func exactEntry(names []string, name string) bool {
 		}
 	}
 	return false
+}
+
+type obID struct {
+	Dev  uint64 `json:"dev"`
+	Ino  uint64 `json:"ino"`
+	UID  uint64 `json:"uid"`
+	Mode uint64 `json:"mode"`
+}
+
+type obDir struct {
+	Path  string `json:"path"`
+	Chain []obID `json:"chain"`
+}
+
+type obHeld struct {
+	File *os.File
+	Dir  obDir
+}
+
+func obParts(path string) ([]string, bool) {
+	if len(path) < 2 || len(path) > 4096 || path[0] != '/' || !utf8.ValidString(path) {
+		return nil, false
+	}
+	for i := range len(path) {
+		if path[i] < 32 || path[i] == 127 {
+			return nil, false
+		}
+	}
+	parts := strings.Split(path[1:], "/")
+	if len(parts) > 128 {
+		return nil, false
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || len(part) > 255 {
+			return nil, false
+		}
+	}
+	return parts, true
+}
+
+func obIdentity(st unix.Stat_t) obID {
+	id := operatorFileStat(st)
+	return obID{id.Dev, id.Inode, id.UID, id.Mode}
+}
+
+func (f obFS) trustedDir(id obID) bool {
+	return id.Ino != 0 && id.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		id.Mode&0022 == 0 && (id.UID == f.UID || id.UID == 0)
+}
+
+func (f obFS) entryID(parent int, name string) (obID, error) {
+	if name != "." {
+		names, err := f.names(parent)
+		if err != nil || !exactEntry(names, name) {
+			return obID{}, errors.New("unsafe")
+		}
+	}
+	var st unix.Stat_t
+	if err := f.Entry(parent, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return obID{}, errors.New("unsafe")
+	}
+	id := obIdentity(st)
+	if !f.trustedDir(id) {
+		return obID{}, errors.New("unsafe")
+	}
+	return id, nil
+}
+
+func (f obFS) step(parent int, name string) (*os.File, obID, error) {
+	before, err := f.entryID(parent, name)
+	if err != nil {
+		return nil, obID{}, err
+	}
+	if err := f.Hit("before-open", parent); err != nil {
+		return nil, obID{}, errors.New("unsafe")
+	}
+	fd, err := f.Open(parent, name, obDirFlags, 0)
+	if err != nil {
+		return nil, obID{}, errors.New("unsafe")
+	}
+	child := os.NewFile(uintptr(fd), name)
+	var st unix.Stat_t
+	statErr := f.Stat(fd, &st)
+	hitErr := f.Hit("after-stat", fd)
+	after, err := f.entryID(parent, name)
+	if statErr != nil || hitErr != nil || err != nil || obIdentity(st) != before || after != before {
+		child.Close()
+		return nil, obID{}, errors.New("unsafe")
+	}
+	return child, before, nil
 }

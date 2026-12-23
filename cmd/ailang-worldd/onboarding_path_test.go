@@ -61,11 +61,13 @@ func obFixture(t *testing.T) obFS {
 	base, err := os.Open(at)
 	obMust(t, err)
 	t.Cleanup(func() { obMust(t, base.Close()) })
-	return obFS{Base: base, At: at, UID: uint64(os.Geteuid()), Open: unix.Openat, Hit: func(string, int) error { return nil }}
+	return obFS{Base: base, At: at, UID: uint64(os.Geteuid()), Open: unix.Openat, Stat: unix.Fstat, Entry: unix.Fstatat, Hit: func(string, int) error { return nil }}
 }
 
 func TestOnboardingPaths(t *testing.T) {
 	t.Run("names", testObNames)
+	t.Run("walk", testObWalk)
+	t.Run("race", testObRace)
 }
 
 func testObNames(t *testing.T) {
@@ -134,4 +136,146 @@ func testObNames(t *testing.T) {
 		t.Fatalf("failed scan descriptor still open: %v", err)
 	}
 	obMust(t, unix.Fstat(parent, &stat))
+}
+
+func testObWalk(t *testing.T) {
+	long := "/" + strings.Repeat(strings.Repeat("a", 255)+"/", 15) + strings.Repeat("b", 255)
+	for _, tc := range []struct {
+		path string
+		ok   bool
+	}{
+		{"/a", true}, {"/a/b", true}, {"/" + strings.Repeat("é", 127) + "a", true},
+		{"", false}, {"/", false}, {"a", false}, {"//a", false}, {"/a/", false}, {"/a//b", false}, {"/a/.", false}, {"/a/../b", false},
+		{"/a\x00", false}, {"/a\x01", false}, {"/a\x1f", false}, {"/a\x7f", false}, {"/\xff", false},
+		{"/" + strings.Repeat("a", 255), true}, {"/" + strings.Repeat("a", 256), false},
+		{strings.Repeat("/a", 128), true}, {strings.Repeat("/a", 129), false},
+		{long, true}, {long + "a", false}, {long[:len(long)-1] + "/a", false},
+	} {
+		parts, ok := obParts(tc.path)
+		if ok != tc.ok || ok && "/"+strings.Join(parts, "/") != tc.path || !ok && parts != nil {
+			t.Fatalf("raw syntax boundary len=%d path suffix %q: %v, want %v", len(tc.path), filepath.Base(tc.path), ok, tc.ok)
+		}
+	}
+}
+
+func obClosed(t *testing.T, fd int) {
+	t.Helper()
+	var s unix.Stat_t
+	if err := unix.Fstat(fd, &s); err != unix.EBADF {
+		t.Fatalf("owned descriptor %d remains open: %v", fd, err)
+	}
+}
+
+func testObRace(t *testing.T) {
+	for _, variant := range []string{"normal", "flags", "link", "substitute", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
+		t.Run(variant, func(t *testing.T) {
+			f := obFixture(t)
+			parent := int(f.Base.Fd())
+			repo := filepath.Join(f.At, "Repo")
+			other := filepath.Join(f.At, "Other")
+			obMust(t, os.Mkdir(repo, 0700))
+			obMust(t, os.Mkdir(other, 0700))
+			var st unix.Stat_t
+			obMust(t, unix.Lstat(repo, &st))
+			want := obIdentity(st)
+			if variant == "link" {
+				obMust(t, os.Remove(repo))
+				obMust(t, os.Symlink(other, repo))
+			}
+			childFD, opens := -1, 0
+			f.Open = func(fd int, name string, flags int, mode uint32) (int, error) {
+				if name == "." {
+					return unix.Openat(fd, name, flags, mode)
+				}
+				opens++
+				if fd != parent || name != "Repo" || flags != unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW || mode != 0 {
+					t.Fatalf("child Openat parent/name/flags: %d %q %#x %o", fd, name, flags, mode)
+				}
+				if variant == "substitute" {
+					name = "Other"
+				}
+				var err error
+				childFD, err = unix.Openat(fd, name, flags, mode)
+				return childFD, err
+			}
+			f.Hit = func(op string, fd int) error {
+				switch {
+				case variant == "late" && op == "after-stat":
+					obMust(t, os.Rename(repo, repo+".old"))
+					obMust(t, os.Mkdir(repo, 0700))
+				case variant == "rename-parent" && op == "before-open":
+					moved := f.At + ".moved"
+					obMust(t, os.Rename(f.At, moved))
+					t.Cleanup(func() { obMust(t, os.RemoveAll(f.At)); obMust(t, os.Rename(moved, f.At)) })
+					obMust(t, os.Mkdir(f.At, 0700))
+					obMust(t, os.Mkdir(repo, 0700))
+				case variant == "post-spelling" && op == "after-stat":
+					obMust(t, os.Rename(repo, repo+".old"))
+				case variant == "before-error" && op == "before-open", variant == "after-error" && op == "after-stat":
+					return unix.EIO
+				}
+				return nil
+			}
+			entries := 0
+			f.Entry = func(fd int, name string, s *unix.Stat_t, flags int) error {
+				entries++
+				if fd != parent || name != "Repo" || flags != unix.AT_SYMLINK_NOFOLLOW {
+					t.Fatal("entry lookup lost parent/name/no-follow")
+				}
+				if variant == "pre-error" && entries == 1 || variant == "post-error" && entries == 2 {
+					return unix.EIO
+				}
+				err := unix.Fstatat(fd, name, s, flags)
+				switch variant {
+				case "link":
+					s.Mode &^= 0022
+				case "post-spelling":
+					if entries == 2 {
+						*s = st
+						return nil
+					}
+				case "mode":
+					s.Mode |= 0020
+				case "inode":
+					s.Ino = 0
+				case "owner":
+					s.Uid = uint32(f.UID + 1)
+				}
+				return err
+			}
+			f.Stat = func(fd int, s *unix.Stat_t) error {
+				if variant == "stat-error" {
+					return unix.EIO
+				}
+				return unix.Fstat(fd, s)
+			}
+			name := "Repo"
+			if variant == "pre-spelling" {
+				name = "repo"
+			}
+			child, id, err := f.step(parent, name)
+			if variant == "normal" || variant == "flags" || variant == "rename-parent" {
+				obMust(t, err)
+				if child == nil || id != want || entries != 2 || opens != 1 {
+					t.Fatalf("step evidence %+v, want %+v (%d lookups/%d opens)", id, want, entries, opens)
+				}
+				obMust(t, unix.Fstat(int(child.Fd()), &st))
+				obMust(t, child.Close())
+			} else {
+				if err == nil || err.Error() != "unsafe" || child != nil || id != (obID{}) {
+					t.Fatalf("unsafe step accepted: %v %+v", err, id)
+				}
+				switch variant {
+				case "link", "before-error", "pre-error", "pre-spelling", "mode", "inode", "owner":
+					if opens != 0 {
+						t.Fatal("unsafe entry attempted child open")
+					}
+				}
+			}
+			if childFD >= 0 {
+				obClosed(t, childFD)
+			}
+			obMust(t, unix.Fstat(parent, &st))
+		})
+	}
 }
