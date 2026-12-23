@@ -831,6 +831,210 @@ func schedulePresetCandidates(spec approval.ScheduleSpec) []string {
 	return cands
 }
 
+const providerQuotaLogTailBytes int64 = 8 * 1024 // 8 KiB
+
+var providerQuotaSignals = []string{
+	"rate limit",
+	"rate_limit",
+	"too many requests",
+	"quota exceeded",
+	"insufficient_quota",
+	"overloaded",
+	"resource_exhausted",
+	"token_expired",
+	"refresh token was revoked",
+	"401 unauthorized",
+	"usage limit",
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func containsHTTP429(lower string) bool {
+	for offset := 0; offset < len(lower); {
+		rel := strings.Index(lower[offset:], "429")
+		if rel < 0 {
+			return false
+		}
+		idx := offset + rel
+		offset = idx + 3
+
+		if idx > 0 && (isASCIIAlnum(lower[idx-1]) || lower[idx-1] == '.') {
+			continue
+		}
+		if idx+3 < len(lower) && isASCIIAlnum(lower[idx+3]) {
+			continue
+		}
+		if idx > 0 && lower[idx-1] == ':' {
+			prefix := lower[:idx]
+			if !strings.HasSuffix(prefix, `"code":`) &&
+				!strings.HasSuffix(prefix, `"status":`) &&
+				!strings.HasSuffix(prefix, `"status_code":`) &&
+				!strings.HasSuffix(prefix, `"error":`) &&
+				!strings.HasSuffix(prefix, "code:") &&
+				!strings.HasSuffix(prefix, "status:") &&
+				!strings.HasSuffix(prefix, "error:") &&
+				!strings.HasSuffix(prefix, "http:") {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func containsProviderQuotaSignal(text string) bool {
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	for _, sig := range providerQuotaSignals {
+		if strings.Contains(lower, sig) {
+			return true
+		}
+	}
+	return containsHTTP429(lower)
+}
+
+// isProviderQuotaFailure reports whether a failed episode's exit status,
+// finish reason, or bounded log tail indicates a provider quota, rate-limit,
+// overload, or auth-expiry error rather than a normal task/test/build failure.
+func isProviderQuotaFailure(exitCode int, finishReason, logTail string) bool {
+	if exitCode == 0 && strings.EqualFold(strings.TrimSpace(finishReason), "exit") {
+		return false
+	}
+	if int64(len(logTail)) > providerQuotaLogTailBytes {
+		logTail = logTail[int64(len(logTail))-providerQuotaLogTailBytes:]
+	}
+	return containsProviderQuotaSignal(finishReason) || containsProviderQuotaSignal(logTail)
+}
+
+func readFileTail(path string, maxBytes int64) string {
+	if strings.TrimSpace(path) == "" || maxBytes <= 0 {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	size := info.Size()
+	if size == 0 {
+		return ""
+	}
+	start := int64(0)
+	if size > maxBytes {
+		start = size - maxBytes
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return ""
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, maxBytes))
+	if err != nil {
+		return ""
+	}
+	return string(buf)
+}
+
+func (d *Daemon) episodeFailureLogPaths(episodeID, preset string, last *store.EpisodeLaunch) []string {
+	var paths []string
+	if strings.TrimSpace(d.cfg.DBPath) != "" && isValidLaunchPresetName(preset) && strings.HasPrefix(episodeID, "sched-") {
+		rest := strings.TrimPrefix(episodeID, "sched-")
+		if ts, randHex, ok := strings.Cut(rest, "-"); ok && ts != "" && randHex != "" {
+			logName := fmt.Sprintf("sched-%s-%s-%s.log", preset, strings.ToUpper(ts), randHex)
+			if filepath.IsLocal(logName) && filepath.Base(logName) == logName {
+				launchDir := filepath.Join(filepath.Dir(filepath.Clean(d.cfg.DBPath)), "launch")
+				paths = append(paths, filepath.Join(launchDir, logName))
+			}
+		}
+	}
+	if last != nil && filepath.IsAbs(last.Transcript) && filepath.Base(last.Transcript) == episodeID+".transcript.jsonl" {
+		paths = append(paths, last.Transcript)
+	}
+	return paths
+}
+
+func (d *Daemon) isEpisodeProviderQuotaFailure(episodeID, preset string, last *store.EpisodeLaunch) bool {
+	exitCode := -1
+	finishReason := ""
+	if last != nil {
+		exitCode = last.Exit
+		finishReason = last.FinishReason
+	}
+	if isProviderQuotaFailure(exitCode, finishReason, "") {
+		return true
+	}
+	for _, p := range d.episodeFailureLogPaths(episodeID, preset, last) {
+		if tail := readFileTail(p, providerQuotaLogTailBytes); tail != "" && isProviderQuotaFailure(exitCode, finishReason, tail) {
+			return true
+		}
+	}
+	return false
+}
+
+func scheduleRunPresetUsed(runs []schedule.RunRecord, episodeID, fallbackPreset string) string {
+	for i := len(runs) - 1; i >= 0; i-- {
+		if runs[i].EpisodeID == episodeID {
+			if p := strings.TrimSpace(runs[i].PresetUsed); p != "" {
+				return p
+			}
+			break
+		}
+	}
+	return strings.TrimSpace(fallbackPreset)
+}
+
+func remainingFallbackPresets(spec approval.ScheduleSpec, usedPreset string) []string {
+	candidates := schedulePresetCandidates(spec)
+	idx := slices.Index(candidates, usedPreset)
+	if idx < 0 || idx+1 >= len(candidates) {
+		return nil
+	}
+	return candidates[idx+1:]
+}
+
+func (d *Daemon) tryMidRunQuotaFailover(ctx context.Context, rec schedule.ScheduleRecord, finishedEpisode, usedPreset, finishReason string, nowUTC time.Time) bool {
+	remaining := remainingFallbackPresets(rec.Spec, usedPreset)
+	if len(remaining) == 0 {
+		return false
+	}
+	nowUnix := nowUTC.Unix()
+	for _, cand := range remaining {
+		raw, candSHA := d.readSchedulePreset(cand)
+		if _, _, _, ok := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix); !ok {
+			continue
+		}
+		if project := presetProfile(raw); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
+			continue
+		}
+		env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+		if tokenErr != nil {
+			continue
+		}
+		newEpisodeID, _, spawnErr := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC, env)
+		if spawnErr != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler mid-run failover launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, spawnErr)
+			continue
+		}
+		failoverReason := fmt.Sprintf("mid-run quota failover %s -> %s: %s", usedPreset, cand, finishReason)
+		if err := d.schedules.RecordQuotaFailover(rec.Spec.ID, finishedEpisode, failoverReason, nowUTC); err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record quota failover %s failed: %v\n", rec.Spec.ID, err)
+			return true
+		}
+		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s mid-run quota failover %s -> %s\n", rec.Spec.ID, usedPreset, cand)
+		if err := d.schedules.RecordStartWithPreset(rec.Spec.ID, newEpisodeID, cand, nowUTC); err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record start %s failed: %v\n", rec.Spec.ID, err)
+		}
+		return true
+	}
+	return false
+}
+
 // runSchedulerTick reconciles finished scheduled episodes and launches any due
 // schedules whose standing allowance, quotas, and circuit breaker permit execution.
 func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
@@ -913,6 +1117,14 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 							outcome, reason = schedule.OutcomeOK, "finished by operator"
 						} else {
 							reason += " (finished by operator)"
+						}
+					}
+				}
+				if err == nil && !operator && outcome == schedule.OutcomeFailed && len(rec.Spec.FallbackPresets) > 0 {
+					usedPreset := scheduleRunPresetUsed(d.schedules.Runs(id), finishedEpisode, rec.Spec.Preset)
+					if d.isEpisodeProviderQuotaFailure(finishedEpisode, usedPreset, last) {
+						if d.tryMidRunQuotaFailover(ctx, rec, finishedEpisode, usedPreset, reason, nowUTC) {
+							return false
 						}
 					}
 				}
