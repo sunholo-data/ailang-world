@@ -474,6 +474,54 @@ func TestOnboardingClaim(t *testing.T) {
 			}
 		})
 	})
+	t.Run("combined", func(t *testing.T) {
+		cases, accepted := 0, 0
+		for _, kind := range []string{pp, pc} {
+			for _, ready := range []string{kind, "none"} {
+				for _, age := range []int64{-1, 0, 9, 10} {
+					for _, compat := range []struct {
+						name string
+						edit []string
+					}{
+						{"normal", nil},
+						{"protocol2", []string{"UPDATE operator_runner_state SET protocol = 2"}},
+						{"wrongBuild", []string{"UPDATE operator_runner_state SET build = 'other'"}},
+						{"bothWrong", []string{"UPDATE operator_runner_state SET protocol = 2, build = 'other'"}},
+					} {
+						for _, present := range []bool{true, false} {
+							name := fmt.Sprintf("%s/ready=%s/age=%d/%s/present=%t", kind, ready, age, compat.name, present)
+							t.Run(name, func(t *testing.T) {
+								cases++
+								k := newConfirmCase(t, kind)
+								k.confirm(t)
+								o := k.beat(t, 1011)
+								k.exec(t, fmt.Sprintf("UPDATE operator_runner_state SET readiness = '%s', seen_at = %d", ready, 1011-age))
+								k.exec(t, compat.edit...)
+								if !present {
+									k.exec(t, "DELETE FROM operator_runner_state")
+								}
+								want := ErrOperatorRunner
+								if present && ready == kind && compat.name == "normal" && (age == 0 || age == 9) {
+									want = nil
+								}
+								k.claim(t, want, k.cas(), o, 1011)
+								if want == nil {
+									got, _, _ := k.stored(t, 1011)
+									if got.State != "claimed" || got.Owner.String != o.Nonce || got.OwnerGeneration.Int64 != o.Generation || got.Generation != 3 {
+										t.Fatalf("claim did not persist owner and state: %+v", got)
+									}
+									accepted++
+								}
+							})
+						}
+					}
+				}
+			}
+		}
+		if cases != 128 || accepted != 4 {
+			t.Fatalf("combined cases=%d accepted=%d, want 128 and 4", cases, accepted)
+		}
+	})
 	t.Run("claim", func(t *testing.T) {
 		for _, kind := range []string{pp, pc} {
 			t.Run(kind, func(t *testing.T) {
