@@ -175,7 +175,7 @@ func obClosed(t *testing.T, fd int) {
 func testObRace(t *testing.T) {
 	t.Run("anchor", testObAnchor)
 	t.Run("descent", testObDescent)
-	for _, variant := range []string{"normal", "flags", "link", "substitute", "chmod", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
+	for _, variant := range []string{"normal", "flags", "link", "substitute", "chmod", "late-chmod", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
 		t.Run(variant, func(t *testing.T) {
 			f := obFixture(t)
 			parent := int(f.Base.Fd())
@@ -212,6 +212,8 @@ func testObRace(t *testing.T) {
 					obMust(t, os.Chmod(repo, 0500))
 				case variant == "chmod" && op == "after-stat":
 					obMust(t, os.Chmod(repo, 0700))
+				case variant == "late-chmod" && op == "after-stat":
+					obMust(t, os.Chmod(repo, 0500))
 				case variant == "late" && op == "after-stat":
 					obMust(t, os.Rename(repo, repo+".old"))
 					obMust(t, os.Mkdir(repo, 0700))
@@ -316,6 +318,7 @@ func testObDir(t *testing.T) {
 	obMust(t, unix.Mkfifo(filepath.Join(repo, "fifo"), 0600))
 	for _, tc := range []struct{ path, want string }{
 		{f.At + "/../" + filepath.Base(f.At), "shape"},
+		{"/", "shape"},
 		{f.At + "Sibling", "outside"},
 		{f.At + "/repo", "unsafe"},
 		{repo + "/in", "unsafe"},

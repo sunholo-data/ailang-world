@@ -221,9 +221,9 @@ func (f obFS) dir(path string) (obHeld, error) {
 	return f.walk(f.Base, parts[len(anchor):], []obID{obIdentity(st)}, path)
 }
 
-// checkout returns the held root and leaf with the leaf's identities below the root.
-// A directory above the root renamed after its own step is not noticed here: callers
-// compare a second checkout before they act.
+// checkout returns the held root and leaf with the identities from the root to the leaf.
+// A directory renamed after its own step is not noticed here: callers compare a second
+// checkout before they act.
 func (f obFS) checkout(root obDir, path string, prior []approval.OnboardingFileID) (obHeld, obHeld, []approval.OnboardingFileID, error) {
 	rootParts, rootOK := obParts(root.Path)
 	parts, pathOK := obParts(path)
