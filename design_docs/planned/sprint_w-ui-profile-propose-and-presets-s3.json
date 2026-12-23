@@ -44,7 +44,7 @@
     {
       "id": "S3a",
       "title": "Reservation and receipt transactions",
-      "status": "planned",
+      "status": "landed",
       "depth": "prescriptive",
       "depends_on": [],
       "estimated_changed_lines": 975,
@@ -409,7 +409,7 @@
       "id": "A1",
       "part": "S3a",
       "title": "Separate the confirmation children",
-      "status": "planned",
+      "status": "landed",
       "files": 2,
       "changed_files": [
         "host/daemon/surface_onboarding_actions_test.go",
@@ -439,7 +439,7 @@
       "id": "A2",
       "part": "S3a",
       "title": "Combine readiness faults at claim",
-      "status": "planned",
+      "status": "landed",
       "files": 1,
       "changed_files": [
         "host/store/onboarding_claim_test.go"
@@ -471,7 +471,7 @@
       "id": "A3",
       "part": "S3a",
       "title": "Prove install and observation decisions",
-      "status": "planned",
+      "status": "landed",
       "files": 5,
       "changed_files": [
         "design_docs/sketches/onboarding.ail",
@@ -531,7 +531,7 @@
       "id": "A4",
       "part": "S3a",
       "title": "Reserve exactly one publication",
-      "status": "planned",
+      "status": "landed",
       "files": 4,
       "changed_files": [
         "host/store/onboarding_reserve.go",
@@ -602,7 +602,7 @@
       "id": "A5",
       "part": "S3a",
       "title": "Pin the staging inode and retain uncertainty",
-      "status": "planned",
+      "status": "landed",
       "files": 4,
       "changed_files": [
         "host/store/onboarding_stage.go",
@@ -655,7 +655,7 @@
       "id": "A6",
       "part": "S3a",
       "title": "Commit a proven observation and receipt",
-      "status": "planned",
+      "status": "landed",
       "files": 4,
       "changed_files": [
         "host/store/onboarding_observe.go",

@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 603 | 2026-12-23 | Row 269: S3 sprint plan and part S3a LANDED (#1202), one publication per approved profile proposal; flakes 200 and 297 cured (#1201) [PRODUCT] |
 | 602 | 2026-12-23 | Row 323e LANDED in PR #1199: the race gate stops instrumenting SQLite's translated C, and its two slowest packages take less than half the time [HA... |
 | 601 | 2026-12-23 | Row 321 LANDED in PR #1197: every claude the daemon starts carries the shared setup-token or is refused by name [PRODUCT] |
 | 600 | 2026-12-23 | Row 320b LANDED in PR #1195: a scheduled episode can end soon after its agent exits; flaky row 265 cured in #1194 [PRODUCT] |
