@@ -1,13 +1,16 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -300,5 +303,73 @@ func TestSurfaceEpisodeLaunchHappyPath(t *testing.T) {
 	launchDir := filepath.Join(worldDir, "launch")
 	if filepath.Dir(captured.LogPath) != launchDir {
 		t.Fatalf("log path dir = %q, want %q", filepath.Dir(captured.LogPath), launchDir)
+	}
+}
+
+func TestEpisodeLaunchClaudeTokenAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		name, agent, override, class string
+		status                       int
+	}{
+		{"absent", "claude", "", "ClaudeTokenUnavailable", 409},
+		{"override", "codex", "claude", "ClaudeTokenUnavailable", 409},
+		{"missing", "claude", "", "NotFound", 404},
+		{"malformed", "claude", "", "BadRequest", 400},
+		{"drift", "claude", "", "AllowanceDrift", 403},
+		{"exhausted", "claude", "", "AllowanceExhausted", 403},
+		{"non-Claude", "claude", "agy", "", 202},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, _, calls := tokenSchedule(t, tc.agent, "", "")
+			p := filepath.Join(a.d.presetsDir, "demo-preset.json")
+			if tc.status != 409 {
+				a.d.claudeTokenLookup = func() (string, string) { t.Fatal("lookup before prior refusal or for non-Claude"); return "", "" }
+			}
+			switch tc.name {
+			case "missing":
+				scheduleTestOK(t, os.Remove(p))
+			case "malformed":
+				writeFile(t, p, "{")
+			case "drift":
+				writeFile(t, p, testLaunchPresetJSON+"\n")
+			case "exhausted":
+				now := a.d.approveNow()
+				a.write(func(ctx context.Context, c *store.Credentials) error {
+					for i := 0; i < 5; i++ {
+						id := fmt.Sprintf("prior-%d", i)
+						cred := strings.Repeat(fmt.Sprint(i+1), 64)
+						sha := a.d.presetSHA256("demo-preset")
+						_, err := c.MintSessionFromAllowance(ctx, store.SessionRow{CredentialID: cred, EpisodeID: id, GrantsJSON: `[{"effect":"Workspace.Read","scope":"worktree","budget":100}]`, CreatedAt: now - 10, ExpiresAt: now + 3600}, store.EpisodeStart{Schema: "world/episode-start/v1", Episode: id, StartedAt: "2026-12-07T18:00:00Z", Preset: store.StartPreset{Name: "demo-preset", Path: p, SHA256: "sha256:" + sha, Bytes: "{}"}, Repo: "/tmp/demo-repo", Branch: "world/" + id, Agent: "claude", TTLS: 3600}, store.AllowanceDrawRow{DrawID: fmt.Sprintf("ad-%016d", i), AllowanceID: primaryTokenAllowance, EpisodeID: id, CredentialID: cred, DayKey: approval.AllowanceDayKey(now), Repo: "/tmp/demo-repo", DrawnAt: now - 10, TTLS: 3600}, 5)
+						if err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			}
+			body, _ := json.Marshal(map[string]string{"preset": "demo-preset", "task": "check", "agent": tc.override})
+			r := postEpisodeLaunch(a, body)
+			if tc.status == 202 {
+				if r.Code != 202 || len(*calls) != 1 || (*calls)[0].Env != nil {
+					t.Fatal("non-Claude override did not launch")
+				}
+				return
+			}
+			ref := requireRefusal(t, tc.name, r, tc.status, tc.class)
+			if tc.name != "exhausted" {
+				assertTokenRefused(t, a, calls)
+			} else if len(*calls) != 0 {
+				t.Fatal("exhausted allowance launched")
+			}
+			if tc.status == 409 {
+				if ref.Reason != absentClaudeRemedy {
+					t.Fatal("wrong remedy")
+				}
+				a.d.claudeTokenLookup = fixtureClaudeToken
+				if r = postEpisodeLaunch(a, body); r.Code != 202 || len(*calls) != 1 || !reflect.DeepEqual((*calls)[0].Env, []string{claudeTokenKey + "=fake-token.fixture"}) {
+					t.Fatal("usable retry did not launch")
+				}
+			}
+		})
 	}
 }

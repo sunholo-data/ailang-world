@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -3132,5 +3134,106 @@ func TestRunNowClaudeTokenAbsent(t *testing.T) {
 				t.Fatal("run-now fallback mismatch")
 			}
 		})
+	}
+}
+
+func TestClaudeTokenNeverAppears(t *testing.T) {
+	for _, surface := range []string{"tick", "run-now", "episode"} {
+		for _, usable := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/%t", surface, usable), func(t *testing.T) {
+				a, due, log, calls := tokenSchedule(t, "claude", "", "")
+				root := t.TempDir()
+				t.Setenv("HOME", root)
+				t.Setenv(claudeTokenKey, "")
+				canary := "fake-canary-" + rand.Text()
+				path := filepath.Join(root, ".config/ailang/secrets.env")
+				scheduleTestOK(t, os.MkdirAll(filepath.Dir(path), 0700))
+				value := canary
+				if !usable {
+					value += "$"
+				}
+				scheduleTestOK(t, os.WriteFile(path, []byte(claudeTokenKey+"="+value), 0600))
+				expected := filepath.Join(root, "expected")
+				scheduleTestOK(t, os.WriteFile(expected, []byte(canary+"\n"), 0600))
+				a.d.claudeTokenLookup = lookupClaudeToken
+				a.d.episodeLauncher = func(req episodeLaunchExec) error {
+					*calls = append(*calls, req)
+					req.Binary = "/bin/sh"
+					req.Args = []string{"-c", `read -r expected < "$1"; if [ "$CLAUDE_CODE_OAUTH_TOKEN" = "$expected" ]; then printf success; else printf failure; fi`, "fixture", expected}
+					return defaultEpisodeLauncher(req)
+				}
+				var r *httptest.ResponseRecorder
+				switch surface {
+				case "tick":
+					a.d.runSchedulerTick(boundedTestContext(t), due)
+				case "run-now":
+					r = postSurfaceSchedules(a, []byte(tokenRunNow))
+				case "episode":
+					r = postEpisodeLaunch(a, []byte(`{"preset":"demo-preset","task":"check"}`))
+				}
+				contains := func(s string) bool { return strings.Contains(s, canary) }
+				check := func(s string) {
+					t.Helper()
+					if contains(s) {
+						t.Fatal("token leaked")
+					}
+				}
+				check(log.String())
+				if r != nil {
+					check(r.Body.String())
+					var doc struct {
+						Reason string `json:"reason"`
+					}
+					scheduleTestOK(t, json.Unmarshal(r.Body.Bytes(), &doc))
+					check(doc.Reason)
+				}
+				check(getSurfaceSchedules(a).Body.String())
+				raw, err := os.ReadFile(a.d.schedules.Path())
+				scheduleTestOK(t, err)
+				check(string(raw))
+				if !usable {
+					assertTokenRefused(t, a, calls)
+					want := strings.Replace(absentClaudeRemedy, "is absent", "is malformed", 1)
+					if r != nil {
+						if ref := requireRefusal(t, surface, r, 409, "ClaudeTokenUnavailable"); ref.Reason != want {
+							t.Fatal("incorrect malformed remedy")
+						}
+					} else {
+						rec, _ := a.d.schedules.Get("s")
+						if rec.Blocked.Kind != "claude_token" || rec.Blocked.Detail != want {
+							t.Fatal("incorrect malformed block")
+						}
+					}
+					return
+				}
+				if r != nil && r.Code != 202 {
+					t.Fatal("usable POST refused")
+				}
+				if len(*calls) != 1 {
+					t.Fatal("usable token did not launch")
+				}
+				req := (*calls)[0]
+				if !contains(strings.Join(req.Env, "\n")) {
+					t.Fatal("canary control missing")
+				}
+				check(strings.Join(req.Args, "\n"))
+				task, err := os.ReadFile(req.TaskFile)
+				scheduleTestOK(t, err)
+				check(string(task))
+				deadline := time.Now().Add(2 * time.Second)
+				for {
+					raw, err := os.ReadFile(req.LogPath)
+					scheduleTestOK(t, err)
+					check(string(raw))
+					if string(raw) == "success" {
+						break
+					}
+					if string(raw) == "failure" || time.Now().After(deadline) {
+						t.Fatal("child did not see token")
+					}
+					runtime.Gosched()
+				}
+			})
+		}
 	}
 }
