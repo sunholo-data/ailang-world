@@ -856,6 +856,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			return
 		}
 		activeLive := false
+		justSetAwaitingReview := false
 		if rec.ActiveEpisode == "" {
 			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
 		}
@@ -978,6 +979,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 						if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, finishedEpisode, nowUTC); err == nil {
 							rec = updated
 						}
+						justSetAwaitingReview = true
 					}
 				}
 				rec, exists = d.schedules.Get(id)
@@ -999,8 +1001,13 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
 					rec = updated
 				}
-			} else if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
-				rec = updated
+			} else if !justSetAwaitingReview {
+				if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
+					rec = updated
+				} else {
+					d.recordScheduleBlock(ctx, rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
+					continue
+				}
 			} else {
 				d.recordScheduleBlock(ctx, rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
 				continue
