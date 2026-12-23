@@ -73,6 +73,8 @@ type Gateway struct {
 	docparseRunner DocparseRunner
 	docparseBridge DocparseBridge
 	docparseCache  *docparseCache
+	chromeRunner   ChromeRunner
+	chromeHTTP     ChromeHTTP
 	httpTransport  http.RoundTripper
 }
 
@@ -152,6 +154,20 @@ func (g *Gateway) SetDocparseBridge(b DocparseBridge) {
 	g.docparseBridge = b
 }
 
+// SetChromeRunner overrides the headless Chromium executor for chrome connectors (for unit tests).
+func (g *Gateway) SetChromeRunner(r ChromeRunner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.chromeRunner = r
+}
+
+// SetChromeHTTP overrides the HTTP executor for chrome download/act calls (for unit tests).
+func (g *Gateway) SetChromeHTTP(h ChromeHTTP) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.chromeHTTP = h
+}
+
 // SetHTTPTransport overrides the http.RoundTripper used by `transport: "http"`
 // connectors (for unit tests without loopback TCP).
 func (g *Gateway) SetHTTPTransport(rt http.RoundTripper) {
@@ -182,14 +198,23 @@ func (g *Gateway) ProjectedTools() []ProjectedTool {
 		sort.Strings(toolNames)
 		for _, tn := range toolNames {
 			spec := cfg.Tools[tn]
-			visible, inboxes := g.toolProjectedLocked(name, tn, spec.Mode)
-			if !visible {
-				continue
-			}
-			description := messagesToolDescription(tn, spec, inboxes)
-			if messagesStoreUnset(cfg, tn) {
-				// The MCP surface replaces call errors with a generic one, so the listing names the setting.
-				description = MessagesStoreUnset.Error()
+			var description string
+			if cfg.Transport == TransportChrome {
+				visible, domains := g.chromeToolProjectedLocked(cfg, tn, spec.Mode)
+				if !visible {
+					continue
+				}
+				description = chromeToolDescription(spec.Mode, spec, domains)
+			} else {
+				visible, inboxes := g.toolProjectedLocked(name, tn, spec.Mode)
+				if !visible {
+					continue
+				}
+				description = messagesToolDescription(tn, spec, inboxes)
+				if messagesStoreUnset(cfg, tn) {
+					// The MCP surface replaces call errors with a generic one, so the listing names the setting.
+					description = MessagesStoreUnset.Error()
+				}
 			}
 			out = append(out, ProjectedTool{
 				FullName:    fmt.Sprintf("connector:%s:%s", name, tn),
@@ -242,15 +267,16 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		return nil, fmt.Errorf("connector %s: tool %q is not allowlisted", connName, toolName)
 	}
 	named := cfg.Transport == TransportAilangMessages && namedMessagesPrefix(cfg, toolName, spec.Mode) != ""
+	chromeScoped := cfg.Transport == TransportChrome
 	var scope string
-	if !named {
+	if !named && !chromeScoped {
 		scope = g.matchingScopeLocked(connName, toolName, spec.Mode)
 	}
-	if scope == "" && !named {
+	if scope == "" && !named && !chromeScoped {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s/%s: not granted by session Mcp.Call scopes", connName, toolName)
 	}
-	if !named && messagesStoreUnset(cfg, toolName) {
+	if !named && !chromeScoped && messagesStoreUnset(cfg, toolName) {
 		g.mu.Unlock()
 		return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, MessagesStoreUnset)
 	}
@@ -265,6 +291,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	docparseRunner := g.docparseRunner
 	docparseBridge := g.docparseBridge
 	docparseCache := g.docparseCache
+	chromeRunner := g.chromeRunner
+	chromeHTTP := g.chromeHTTP
 	httpTransport := g.httpTransport
 	g.mu.Unlock()
 
@@ -280,6 +308,13 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 			effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
 		}
 	}
+	var chromeAllowedGlobs []string
+	if chromeScoped {
+		chromeAllowedGlobs, err = g.authorizeChromeCall(cfg, toolName, spec.Mode, effectiveArgs)
+		if err != nil {
+			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
+		}
+	}
 
 	reqJSON, err := json.Marshal(effectiveArgs)
 	if err != nil {
@@ -289,7 +324,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	reqHash := "sha256:" + hex.EncodeToString(reqSum[:])
 
 	// Debit budget fail-closed before dispatching upstream.
-	if !named {
+	if !named && !chromeScoped {
 		g.mu.Lock()
 		if g.budgets[scope] <= 0 {
 			g.mu.Unlock()
@@ -341,6 +376,8 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		resp, err = callWorldInspect(ctx, cfg, epCtx, inspectRunner, inspectHTTP, toolName, effectiveArgs, secrets)
 	case TransportDocparse:
 		resp, err = callDocparse(ctx, cfg, epCtx, docparseRunner, docparseBridge, docparseCache, toolName, effectiveArgs, secrets)
+	case TransportChrome:
+		resp, err = callChrome(ctx, cfg, epCtx, chromeRunner, chromeHTTP, chromeAllowedGlobs, toolName, effectiveArgs, secrets)
 	case TransportHTTP:
 		resp, err = callHTTPMCP(ctx, cfg, httpTransport, toolName, effectiveArgs, secrets)
 	default:

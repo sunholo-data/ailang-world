@@ -1,0 +1,24 @@
+{
+  "schema": "world/connector/v1",
+  "name": "chrome",
+  "transport": "chrome",
+  "timeout_ms": 25000,
+  "tools": {
+    "screenshot": {
+      "mode": "read",
+      "description": "Capture a headless Chromium screenshot using a zero-state ephemeral profile and domain allowlist (MCP tool: connector__chrome__screenshot; grant scope: connector:chrome:browse:<domain-glob>), saving into world/app-run/v1 and optional worktree out_path for workspace-read-image."
+    },
+    "dump_dom": {
+      "mode": "read",
+      "description": "Dump bounded rendered DOM HTML of an allowlisted URL using a zero-state ephemeral Chromium profile (MCP tool: connector__chrome__dump_dom; grant scope: connector:chrome:browse:<domain-glob>), recording dom.html in world/app-run/v1."
+    },
+    "download": {
+      "mode": "write",
+      "description": "Download an artifact from an allowlisted URL with per-hop redirect and SSRF validation into world/app-run/v1 and optional worktree out_path (MCP tool: connector__chrome__download; grant scope: connector:chrome:act:<domain-glob> or connector:chrome:act + browse allowlist)."
+    },
+    "act": {
+      "mode": "draft",
+      "description": "Propose a browser write/form action on an allowlisted URL for Passkey #review/<id> approval (MCP tool: connector__chrome__act; grant scope: connector:chrome:act:<domain-glob> or connector:chrome:act + browse allowlist)."
+    }
+  }
+}

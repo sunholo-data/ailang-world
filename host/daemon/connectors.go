@@ -23,14 +23,17 @@ const EffectMcpCall = "Mcp.Call"
 // daemonConnectors loads pinned world/connector/v1 configs from ConnectorsDir
 // at daemon startup and implements projection.ConnectorProvider per session.
 type daemonConnectors struct {
-	configs   []*connector.Config
-	workspace *workspaceTools
-	errLog    io.Writer
+	configs    []*connector.Config
+	workspace  *workspaceTools
+	appRunsDir string
+	errLog     io.Writer
 
-	mu       sync.Mutex
-	gateways map[string]*connector.Gateway
-	epCtxs   map[string]connector.EpisodeContext
-	ghRunner connector.GHRunner // test override
+	mu           sync.Mutex
+	gateways     map[string]*connector.Gateway
+	epCtxs       map[string]connector.EpisodeContext
+	ghRunner     connector.GHRunner     // test override
+	chromeRunner connector.ChromeRunner // test override
+	chromeHTTP   connector.ChromeHTTP   // test override
 }
 
 func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daemonConnectors {
@@ -89,6 +92,24 @@ func (dc *daemonConnectors) setGHRunner(r connector.GHRunner) {
 	}
 }
 
+func (dc *daemonConnectors) setChromeRunner(r connector.ChromeRunner) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	dc.chromeRunner = r
+	for _, gw := range dc.gateways {
+		gw.SetChromeRunner(r)
+	}
+}
+
+func (dc *daemonConnectors) setChromeHTTP(h connector.ChromeHTTP) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	dc.chromeHTTP = h
+	for _, gw := range dc.gateways {
+		gw.SetChromeHTTP(h)
+	}
+}
+
 func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *connector.Gateway {
 	if dc == nil || binding == nil || len(dc.configs) == 0 {
 		return nil
@@ -118,6 +139,12 @@ func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *conne
 	if dc.ghRunner != nil {
 		gw.SetGHRunner(dc.ghRunner)
 	}
+	if dc.chromeRunner != nil {
+		gw.SetChromeRunner(dc.chromeRunner)
+	}
+	if dc.chromeHTTP != nil {
+		gw.SetChromeHTTP(dc.chromeHTTP)
+	}
 	if dc.workspace != nil && dc.workspace.bin != "" {
 		if bin, err := filepath.Abs(dc.workspace.bin); err == nil {
 			gw.SetMessagesBinary(bin)
@@ -130,15 +157,22 @@ func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *conne
 func (dc *daemonConnectors) episodeContext(ctx context.Context, episodeID string) connector.EpisodeContext {
 	dc.mu.Lock()
 	if cached, ok := dc.epCtxs[episodeID]; ok {
+		if cached.AppRunsDir == "" && dc.appRunsDir != "" {
+			cached.AppRunsDir = dc.appRunsDir
+		}
 		dc.mu.Unlock()
 		return cached
 	}
 	dc.mu.Unlock()
 
-	ep := connector.EpisodeContext{EpisodeID: episodeID}
+	ep := connector.EpisodeContext{
+		EpisodeID:  episodeID,
+		AppRunsDir: dc.appRunsDir,
+	}
 	if dc.workspace != nil {
 		if root, ok := dc.workspace.episodeRoot(episodeID); ok {
 			ep.RepoRoot = root
+			ep.Worktree = root
 			if gitBin, err := exec.LookPath("git"); err == nil {
 				if out, err := worktree.Output(ctx, gitBin, []string{"-C", root, "remote", "get-url", "origin"}); err == nil {
 					ep.RepoOwner, ep.RepoName = parseGitRemoteOwnerRepo(strings.TrimSpace(out))
@@ -167,8 +201,75 @@ func (dc *daemonConnectors) Call(ctx context.Context, binding *authority.Session
 	if gw == nil {
 		return nil, fmt.Errorf("connector %s/%s: not authorized for this session", connName, toolName)
 	}
+	if dc.isChromeConnector(connName) && hasNonEmptyOutPath(args) && !bindingHasWorkspaceWrite(binding) {
+		return nil, fmt.Errorf("connector %s/%s: argument \"out_path\" requires a Workspace.Write grant (omit out_path to capture into world/app-run/v1 only)", connName, toolName)
+	}
 	epCtx := dc.episodeContext(ctx, binding.EpisodeID)
+	if pkgDir := narrowBindingPackageDir(binding); pkgDir != "" {
+		epCtx.PackageDir = pkgDir
+	}
 	return gw.Call(ctx, epCtx, connName, toolName, args)
+}
+
+func (dc *daemonConnectors) isChromeConnector(connName string) bool {
+	if dc == nil {
+		return false
+	}
+	for _, cfg := range dc.configs {
+		if cfg != nil && cfg.Name == connName {
+			return cfg.Transport == connector.TransportChrome
+		}
+	}
+	return false
+}
+
+func hasNonEmptyOutPath(args map[string]any) bool {
+	if args == nil {
+		return false
+	}
+	raw, ok := args["out_path"]
+	if !ok || raw == nil {
+		return false
+	}
+	s, ok := raw.(string)
+	return !ok || strings.TrimSpace(s) != ""
+}
+
+func bindingHasWorkspaceWrite(binding *authority.SessionBinding) bool {
+	if binding == nil {
+		return false
+	}
+	for _, cap := range binding.Caps {
+		if cap.Effect == "Workspace.Write" && cap.Budget > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// narrowBindingPackageDir returns the worktree-relative package directory when
+// a session's Workspace.Write capabilities are narrowed strictly to one
+// `package:<dir>` scope (Row 291) with no unrestricted `worktree` write grant.
+func narrowBindingPackageDir(binding *authority.SessionBinding) string {
+	if binding == nil {
+		return ""
+	}
+	var pkgDir string
+	for _, cap := range binding.Caps {
+		if cap.Effect != "Workspace.Write" || cap.Budget <= 0 {
+			continue
+		}
+		if cap.Scope == "worktree" {
+			return ""
+		}
+		if dir, ok := strings.CutPrefix(cap.Scope, "package:"); ok && dir != "" {
+			if pkgDir != "" && pkgDir != dir {
+				return ""
+			}
+			pkgDir = dir
+		}
+	}
+	return pkgDir
 }
 
 // parseGitRemoteOwnerRepo extracts (owner, repo) from common HTTPS or SCP-style

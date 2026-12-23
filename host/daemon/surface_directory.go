@@ -192,6 +192,10 @@ func safeConnectorCommandSummary(cfg *connector.Config) string {
 		return "ailang messages"
 	case connector.TransportWorldInspect:
 		return "world-inspect"
+	case connector.TransportDocparse:
+		return "docparse"
+	case connector.TransportChrome:
+		return "chrome"
 	default:
 		return cfg.Transport
 	}

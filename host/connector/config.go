@@ -28,6 +28,7 @@ const (
 	TransportWorldInspect   = "world-inspect"
 	TransportDocparse       = "docparse"
 	TransportHTTP           = "http"
+	TransportChrome         = "chrome"
 )
 
 // Tool modes supported by world/connector/v1.
@@ -93,6 +94,10 @@ type EpisodeContext struct {
 	// docparse convert) to outputs strictly inside this worktree-relative
 	// package directory (Row 291 / M3 package:<dir> workers).
 	PackageDir string
+	// AppRunsDir optionally points to <worldDir>/app-runs so connectors (such as
+	// TransportChrome in Row 323 M3) persist content-addressed world/app-run/v1
+	// artifacts inspectable on /surface and /surface/app-runs/blob.
+	AppRunsDir string
 }
 
 // LoadConfig reads, validates, and hashes a world/connector/v1 file.
@@ -142,12 +147,14 @@ func ParseConfig(raw []byte) (*Config, error) {
 		// Built-in read-only world-inspect + loopback screenshot connector (W3-5).
 	case TransportDocparse:
 		// Built-in offline worktree-confined docparse connector.
+	case TransportChrome:
+		// Built-in ephemeral-profile domain-allowlisted headless Chromium connector (Row 323 M3).
 	case TransportHTTP:
 		if _, err := validateHTTPConnectorURL(cfg.URL); err != nil {
 			return nil, fmt.Errorf("http connector: %w", err)
 		}
 	default:
-		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP)
+		return nil, fmt.Errorf("unsupported transport %q (want %q, %q, %q, %q, %q, %q, or %q)", cfg.Transport, TransportStdio, TransportGHRead, TransportAilangMessages, TransportWorldInspect, TransportDocparse, TransportHTTP, TransportChrome)
 	}
 	if cfg.MessagesStore != nil && cfg.Transport != TransportAilangMessages {
 		return nil, fmt.Errorf("messages_store is only valid with transport %q", TransportAilangMessages)
@@ -205,6 +212,20 @@ func ParseConfig(raw []byte) (*Config, error) {
 				if tool.Mode != ModeWrite && tool.Mode != ModeDraft {
 					return nil, fmt.Errorf("docparse tool %q must have mode %q or %q", toolName, ModeWrite, ModeDraft)
 				}
+			}
+		}
+		if cfg.Transport == TransportChrome {
+			switch toolName {
+			case "screenshot", "dump_dom":
+				if tool.Mode != ModeRead {
+					return nil, fmt.Errorf("chrome tool %q must have mode %q", toolName, ModeRead)
+				}
+			case "download", "act":
+				if tool.Mode != ModeWrite && tool.Mode != ModeDraft {
+					return nil, fmt.Errorf("chrome tool %q must have mode %q or %q", toolName, ModeWrite, ModeDraft)
+				}
+			default:
+				return nil, fmt.Errorf("unsupported chrome tool %q (want \"screenshot\", \"dump_dom\", \"download\", or \"act\")", toolName)
 			}
 		}
 	}
