@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 602 | 2026-12-23 | Row 323e LANDED in PR #1199: the race gate stops instrumenting SQLite's translated C, and its two slowest packages take less than half the time [HA... |
 | 601 | 2026-12-23 | Row 321 LANDED in PR #1197: every claude the daemon starts carries the shared setup-token or is refused by name [PRODUCT] |
 | 600 | 2026-12-23 | Row 320b LANDED in PR #1195: a scheduled episode can end soon after its agent exits; flaky row 265 cured in #1194 [PRODUCT] |
 | 599 | 2026-12-22 | Row 320a LANDED in PR #1189: scheduled episodes finish honestly and failed work never merges itself [PRODUCT] |

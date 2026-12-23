@@ -145,6 +145,10 @@ W +63/−6, P +36, Y +40, R +70/−1, J +2/−2. **220/250** (+211/−9). Run al
 - `git log -2 --format=%H` (shortened) ec5c13c6 over 2081b479. Go 1.26.6 darwin/arm64. B → 1500/1900/3500, D → libc, sqlite/lib and sqlite, L (base expects C absent in all modes) → credentials_binding_test.go only ×3, K → ok 1.539s [no tests to run]. F/V silent rc 0. G 15 PASS 4.218s, U 4 PASS 10.492s, T 5 PASS 1.590s (71/0/7, 67 roots, 519 files), A ok 4.521s (1438 files, 60 starts, zero violations), N 3 PASS, P 5 PASS (76 policy files, 101 exemptions, zero problems), H 214/0/0 and 248416 Go test lines.
 - R → R1–5 ok, R6 rc 124 and reaped but ps denied, suite rc 1 at 10.357s, R7 unreached. Isolated Bash 3.2 rehearsal with proposed blocks, timing new arms only via `time ( … )` after R5, omitting R6/7. S1 4.609s, combined 10.213s, all new arms green (initial sequential subset with R1–5 took 15.649s). No full-suite timing, Bash 5, installed C, real scope, mutation campaign or CI certification here.
 
+## Result (iteration 602)
+
+LANDED in #1199, merge `1cc0e5e7`: S1, S2 and a small follow-up commit after the code judge (PASS 91). The follow-up lets a child that has already exited count as exited at the deadline, and adds the arms R14, R12 `green` and R12 `listrc` for three mutants that had survived. Scope control on CI: 4.7 s of its 90 s on an Azure runner (run 51251141143, job 158310574225). The steps before the leg took 63 s of 120 s.
+
 ## Controller amendments
 Plan judge (Sonnet) PASS 90, no blocking finding. These win over older text.
 - E1 (S1, R12). Add one stub that prints a valid single report with the right stack plus a `--- FAIL:` line and rc 1; it must be refused. Its mutant is removing the `^panic:|^--- FAIL:|…` guard.
