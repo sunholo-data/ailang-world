@@ -53,3 +53,7 @@ Opt out for a session with `AILANG_AUTOPUSH=0`; arms in
 Ported from the ailang repo 2026-09-02, where commits had stranded on local `dev` for days
 (25 of them) because nothing in the attended workflow pushed. This repo is a SEPARATE
 GitHub repo, so it does not inherit that fix through `dev` — the copy here is its own.
+
+## AILANG-First Rule
+- Implement new pure policy logic, grading/autonomy evaluators, A2UI view builders, and World Apps in **AILANG** first, keeping Go in `host/` and `cmd/` strictly as the thin OS/I/O boundary.
+- If a genuine AILANG limitation prevents implementing a component in AILANG (e.g. bytecode VM gap, startup latency, missing stdlib/builtin, Z3 verify gap), document the reason and file an issue on `sunholo-data/ailang` (with `from:ailang-world`) instead of silently falling back to Go.
