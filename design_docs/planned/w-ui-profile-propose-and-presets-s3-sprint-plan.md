@@ -264,6 +264,18 @@ test -z "$(gofmt -l host/daemon/surface_onboarding_{actions,confirm}_test.go hos
 Iteration 604 at `1c0f77b9`. Split after B2. S3b1 delivers read-only evidence in 903 lines including 408 for tests and gates. S3b2 delivers fixture policy in 907 including 422 for tests. Reserve 97 and 93 lines respectively. Use separate PRs. In JSON, S3b groups both deliveries so the existing S3c dependency still requires both. Apply the 1,000-line limit to each delivery. The B estimates here supersede the summary above. Count both sides of edits after gofmt. In file pairs below `name N/M` means name.go and name_test.go under cmd/ailang-worldd, in changed lines. Land each smaller milestone green in order.
 Only tests may initiate onboarding. Add no main or init hook, flag, handler, environment switch, catalogue entry, daemon call, child, DB writer or new dependency. Use a disposable HOME. Keep the existing CLI and parser callers on their original behaviour. Leave production disconnected through S3e. Go owns FD operations, parsing, hashing and local configuration because they require host access. Put the decision over their results in the sketch. No kernel changes.
 
+### S3b controller amendments
+
+Iteration 604, after the plan judge's PASS 84 (no blocking finding). These win over the text below.
+
+1. **B1, three more witnesses.** (a) Compare the whole obID at all three observations: a chmod between the first Fstatat and Fstat must be refused in /race. (b) The spelling scan after the open counts: a case-only rename during Open must be refused, on a synthetic list where the volume cannot show it. (c) A root-owned (UID 0) checkout root and a root-owned checkout leaf are each refused, through the Stat and Entry seams.
+2. **B1, what the walk does not promise.** A rename of an ancestor after the walk passed it still returns held handles. The later reopen and compare catches it. Say so in the comment on checkout.
+3. **B1L, defaults.** One constructor fills Open, Stat, Entry, Read and Hit with the real calls. A struct literal with a nil seam must not be reachable.
+4. **B2G, two builder rows.** A tool directory holding a colon or an equals sign, and a Go selection different from the captured one, each refuse with `unrepresentable`.
+5. **B2, trust of the tool files.** For VERSION, bin/go and bin/gofmt each: a group-writable mode, an other-writable mode and a foreign UID are refused at capture.
+6. **B2, spelling.** The folded-rival decision for .git, go.mod and the competing markers is one small function over a list of names, tested on synthetic lists on every platform. A case-only rename during a read is refused by the scan after the read.
+7. **B3, B4, for S3b2.** Say plainly that an unconfined process with the operator's UID can write a self-consistent policy, and that design §4 trusts the runner directory. Device numbers may change after a macOS restart: that gives `stale`, and the operator installs again. A crash between link and unlink leaves two links and a policy that is refused: write down the manual cleanup. The rule "on any unknown, disable" binds live use, which stays with Mark. It does not bind the fixture.
+
 ### S3b1 · B1L · 165 lines · O12 and directory names
 
 - Append these 19 lines including the separator to design_docs/sketches/onboarding.ail. Allocate onboarding_path 59/80, design_docs/semantic-laws.json 3 and scripts/verify_ail.sh 4.
