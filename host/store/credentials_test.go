@@ -14,6 +14,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
 )
 
 // canonicalCredentialsV1DDL is review-visible policy, hardcoded like
@@ -339,6 +341,7 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	_, errs["EpisodeHasUnresolvedOperatorSteps"] = EpisodeHasUnresolvedOperatorSteps(ctx, c.display, "ep")
 	errs["StageOnboarding"] = c.StageOnboarding(ctx, OperatorCAS{}, OperatorOwner{}, 0, 1000)
 	errs["UncertainOnboarding"] = c.UncertainOnboarding(ctx, OperatorCAS{}, OperatorOwner{})
+	errs["ObserveOnboarding"] = c.ObserveOnboarding(ctx, OperatorCAS{}, OperatorOwner{}, approval.OnboardingFileID{}, nil, 1000)
 	errs["ReserveOnboarding"] = c.ReserveOnboarding(ctx, OperatorCAS{}, OperatorOwner{}, nil, 1000)
 	for name, err := range errs {
 		if !errors.Is(err, ErrNoDeadline) {
