@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"golang.org/x/sys/unix"
 )
 
@@ -212,4 +213,63 @@ func (f obFS) dir(path string) (obHeld, error) {
 		return obHeld{}, errors.New("unsafe")
 	}
 	return f.walk(f.Base, parts[len(anchor):], []obID{obIdentity(st)}, path)
+}
+
+func (f obFS) checkout(root obDir, path string, prior []approval.OnboardingFileID) (obHeld, obHeld, []approval.OnboardingFileID, error) {
+	rootParts, rootOK := obParts(root.Path)
+	parts, pathOK := obParts(path)
+	anchor, anchorOK := f.anchorParts()
+	shape := rootOK && pathOK && anchorOK
+	inside := shape && obPrefix(anchor, rootParts) && obPrefix(rootParts, parts)
+	depth := 0
+	if inside {
+		depth = len(parts) - len(rootParts) + 1
+	}
+	refuse := func(walked, current bool) (obHeld, obHeld, []approval.OnboardingFileID, error) {
+		return obHeld{}, obHeld{}, nil, errors.New(onboardingPathRefusal(shape, inside, depth, walked, current))
+	}
+	if !shape || !inside || depth < 1 || depth > 64 {
+		return refuse(false, false)
+	}
+	base, err := f.dir(root.Path)
+	if err != nil {
+		return refuse(false, false)
+	}
+	keepBase := false
+	defer func() {
+		if !keepBase {
+			base.File.Close()
+		}
+	}()
+	last := base.Dir.Chain[len(base.Dir.Chain)-1]
+	if last.UID != f.UID {
+		return refuse(false, false)
+	}
+	first := approval.OnboardingFileID{Dev: last.Dev, Ino: last.Ino}
+	if !slices.Equal(root.Chain, base.Dir.Chain) || prior != nil && (len(prior) == 0 || prior[0] != first) {
+		return refuse(true, false)
+	}
+	leaf, err := f.walk(base.File, parts[len(rootParts):], base.Dir.Chain, path)
+	if err != nil {
+		return refuse(false, false)
+	}
+	keepLeaf := false
+	defer func() {
+		if !keepLeaf {
+			leaf.File.Close()
+		}
+	}()
+	if leaf.Dir.Chain[len(leaf.Dir.Chain)-1].UID != f.UID {
+		return refuse(false, false)
+	}
+	ids := make([]approval.OnboardingFileID, 0, depth)
+	for _, id := range leaf.Dir.Chain[len(base.Dir.Chain)-1:] {
+		ids = append(ids, approval.OnboardingFileID{Dev: id.Dev, Ino: id.Ino})
+	}
+	current := prior == nil || slices.Equal(prior, ids)
+	if verdict := onboardingPathRefusal(shape, inside, depth, true, current); verdict != "" {
+		return obHeld{}, obHeld{}, nil, errors.New(verdict)
+	}
+	keepBase, keepLeaf = true, true
+	return base, leaf, ids, nil
 }

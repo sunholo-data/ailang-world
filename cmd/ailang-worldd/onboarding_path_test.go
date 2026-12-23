@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
 	"golang.org/x/sys/unix"
 )
@@ -69,6 +70,7 @@ func TestOnboardingPaths(t *testing.T) {
 	t.Run("names", testObNames)
 	t.Run("walk", testObWalk)
 	t.Run("race", testObRace)
+	t.Run("pins", testObPins)
 }
 
 func testObNames(t *testing.T) {
@@ -141,6 +143,8 @@ func testObNames(t *testing.T) {
 
 func testObWalk(t *testing.T) {
 	t.Run("dir", testObDir)
+	t.Run("checkout", testObCheckout)
+	t.Run("owner", testObCheckoutOwner)
 	long := "/" + strings.Repeat(strings.Repeat("a", 255)+"/", 15) + strings.Repeat("b", 255)
 	for _, tc := range []struct {
 		path string
@@ -437,5 +441,184 @@ func testObAnchor(t *testing.T) {
 			var stat unix.Stat_t
 			obMust(t, unix.Fstat(baseFD, &stat))
 		})
+	}
+}
+
+func obCheck(t *testing.T, f obFS, root obDir, path string, prior []approval.OnboardingFileID, want string) []approval.OnboardingFileID {
+	t.Helper()
+	open := f.Open
+	opened := map[int]bool{}
+	f.Open = func(parent int, name string, flags int, mode uint32) (int, error) {
+		fd, err := open(parent, name, flags, mode)
+		if err == nil {
+			opened[fd] = true
+		}
+		return fd, err
+	}
+	defer func() {
+		for fd := range opened {
+			obClosed(t, fd)
+		}
+		var stat unix.Stat_t
+		obMust(t, unix.Fstat(int(f.Base.Fd()), &stat))
+	}()
+	base, leaf, ids, err := f.checkout(root, path, prior)
+	if want != "" {
+		if err == nil || err.Error() != want || base.File != nil || leaf.File != nil || ids != nil || base.Dir.Path != "" || leaf.Dir.Path != "" || base.Dir.Chain != nil || leaf.Dir.Chain != nil {
+			t.Fatalf("checkout %q: %v, want %s and zero outputs", path, err, want)
+		}
+		return nil
+	}
+	obMust(t, err)
+	defer base.File.Close()
+	defer leaf.File.Close()
+	if base.File == nil || leaf.File == nil || base.File.Fd() == leaf.File.Fd() || base.File.Fd() == f.Base.Fd() || leaf.File.Fd() == f.Base.Fd() || base.Dir.Path != root.Path || leaf.Dir.Path != path || !slices.Equal(base.Dir.Chain, root.Chain) {
+		t.Fatalf("checkout handle or display mismatch: %+v %+v", base, leaf)
+	}
+	var st unix.Stat_t
+	obMust(t, unix.Fstat(int(base.File.Fd()), &st))
+	if obIdentity(st) != root.Chain[len(root.Chain)-1] {
+		t.Fatalf("root handle identity mismatch: %+v", obIdentity(st))
+	}
+	obMust(t, unix.Fstat(int(leaf.File.Fd()), &st))
+	if len(ids) == 0 || ids[len(ids)-1] != (approval.OnboardingFileID{Dev: uint64(st.Dev), Ino: st.Ino}) {
+		t.Fatalf("checkout leaf ID mismatch: %+v", ids)
+	}
+	var expected []approval.OnboardingFileID
+	for p := path; ; p = filepath.Dir(p) {
+		obMust(t, unix.Lstat(p, &st))
+		expected = append([]approval.OnboardingFileID{{Dev: uint64(st.Dev), Ino: st.Ino}}, expected...)
+		if p == root.Path {
+			break
+		}
+	}
+	if !slices.Equal(ids, expected) {
+		t.Fatalf("checkout IDs %+v want %+v", ids, expected)
+	}
+	return ids
+}
+
+func testObCheckout(t *testing.T) {
+	f := obFixture(t)
+	repo := filepath.Join(f.At, "Repo")
+	obMakeDir(t, repo)
+	root := obDirPin(t, f, repo)
+	leaf := repo + strings.Repeat("/x", 63)
+	obMakeDir(t, leaf+"/x")
+	for _, p := range []string{repo, leaf} {
+		ids := obCheck(t, f, root, p, nil, "")
+		obCheck(t, f, root, p, ids, "")
+	}
+	refuse := f
+	refuse.Open = func(int, string, int, uint32) (int, error) {
+		t.Fatal("syntax, containment or depth performed an open")
+		return -1, unix.EIO
+	}
+	for _, tc := range []struct{ path, want string }{
+		{repo + "/x/..", "shape"}, {repo + "Sibling", "outside"}, {f.At + "/repo", "outside"}, {leaf + "/x", "depth"},
+	} {
+		obCheck(t, refuse, root, tc.path, nil, tc.want)
+	}
+	bad := root
+	bad.Path = f.At + "Sibling"
+	obCheck(t, refuse, bad, bad.Path, nil, "outside")
+	bad.Path = repo + "/."
+	obCheck(t, refuse, bad, repo, nil, "shape")
+}
+
+func testObPins(t *testing.T) {
+	f := obFixture(t)
+	rootPath := filepath.Join(f.At, "ancestor", "Repo")
+	leaf := filepath.Join(rootPath, "middle", "leaf")
+	obMakeDir(t, leaf)
+	root := obDirPin(t, f, rootPath)
+	prior := obCheck(t, f, root, leaf, nil, "")
+	guard := f
+	guard.Open = func(parent int, name string, flags int, mode uint32) (int, error) {
+		if name == "middle" {
+			t.Fatal("descended after root pin mismatch")
+		}
+		return unix.Openat(parent, name, flags, mode)
+	}
+	for i := range root.Chain {
+		for _, field := range []string{"dev", "ino", "uid", "mode"} {
+			damaged := obDir{root.Path, slices.Clone(root.Chain)}
+			id := &damaged.Chain[i]
+			switch field {
+			case "dev":
+				id.Dev++
+			case "ino":
+				id.Ino++
+			case "uid":
+				id.UID++
+			case "mode":
+				id.Mode ^= 0100
+			}
+			obCheck(t, guard, damaged, leaf, prior, "identity")
+		}
+	}
+	obCheck(t, guard, obDir{root.Path, nil}, leaf, prior, "identity")
+	obCheck(t, guard, obDir{root.Path, root.Chain[1:]}, leaf, prior, "identity")
+	obCheck(t, guard, obDir{root.Path, append(slices.Clone(root.Chain), root.Chain[0])}, leaf, prior, "identity")
+	rootOrder := slices.Clone(root.Chain)
+	rootOrder[0], rootOrder[1] = rootOrder[1], rootOrder[0]
+	obCheck(t, guard, obDir{root.Path, rootOrder}, leaf, prior, "identity")
+	obCheck(t, guard, root, leaf, []approval.OnboardingFileID{}, "identity")
+	for i := range prior {
+		for _, dev := range []bool{false, true} {
+			bad := slices.Clone(prior)
+			if dev {
+				bad[i].Dev++
+			} else {
+				bad[i].Ino++
+			}
+			if i == 0 {
+				obCheck(t, guard, root, leaf, bad, "identity")
+			} else {
+				obCheck(t, f, root, leaf, bad, "identity")
+			}
+		}
+	}
+	obCheck(t, f, root, leaf, prior[:len(prior)-1], "identity")
+	obCheck(t, f, root, leaf, append(slices.Clone(prior), prior[0]), "identity")
+	reordered := slices.Clone(prior)
+	reordered[1], reordered[2] = reordered[2], reordered[1]
+	obCheck(t, f, root, leaf, reordered, "identity")
+	for p := leaf; p != f.At; p = filepath.Dir(p) {
+		old := p + ".old"
+		obMust(t, os.Rename(p, old))
+		obMakeDir(t, leaf)
+		obCheck(t, f, root, leaf, prior, "identity")
+		obMust(t, os.RemoveAll(p))
+		obMust(t, os.Rename(old, p))
+	}
+}
+
+func testObCheckoutOwner(t *testing.T) {
+	f := obFixture(t)
+	f.UID = 4242
+	rootPath := f.At + "/Repo"
+	leaf := rootPath + "/leaf"
+	obMakeDir(t, leaf)
+	var st unix.Stat_t
+	obMust(t, unix.Lstat(rootPath, &st))
+	rootIno := st.Ino
+	obMust(t, unix.Lstat(leaf, &st))
+	leafIno := st.Ino
+	for _, target := range []uint64{rootIno, leafIno} {
+		fix := func(st *unix.Stat_t) {
+			st.Uid = uint32(f.UID)
+			if st.Ino == target {
+				st.Uid = 0
+			}
+		}
+		f.Stat = func(fd int, st *unix.Stat_t) error { err := unix.Fstat(fd, st); fix(st); return err }
+		f.Entry = func(fd int, name string, st *unix.Stat_t, flags int) error {
+			err := unix.Fstatat(fd, name, st, flags)
+			fix(st)
+			return err
+		}
+		root := obDirPin(t, f, rootPath)
+		obCheck(t, f, root, leaf, nil, "unsafe")
 	}
 }
