@@ -103,7 +103,7 @@ SQLite/libc upgrades may rename an import path, leaving a compiler pattern with 
 | V9f | controller, local 16 cores, load 19: `go test -race <flags> -c ./host/store` with an empty GOCACHE after `go build ./...`; then the same with `-tags world_race_control` | cold 27 s; warm with the tag 2 s. |
 | V9g | controller, darwin/arm64: the two tagged control tests through the AC3 mutants, `halt_on_error=1`; rc and report count for Local / Blob | pristine 1,1 / 1,1 (6 of 6 runs, bindBlob in every Blob stack). `all=-race=false`: 0,0 / 0,0. Driver also excluded: 1,1 / 0,0. host/store also excluded: 0,0 / 0,0. Each mutant is refused. |
 | V9e | controller: draft PR #1199 S1, CI wall time of `check_race_scope` after the green leg, on a warm build cache; record run/job ID and total | **PENDING CONTROLLER** — must succeed within shared 90 s bound; compare against 100 s available beyond L and the 600 s step margin. |
-| M8 | controller: green arm-b slow-class race job and AWS reading after S1/S2, run/job IDs, runner details and complete terminal summaries | **PENDING CONTROLLER** — require both readings and charter exit with unchanged ordinary test set and limits. |
+| M8 | controller: same run, attempt 2, race job 158285323768, AWS `us-west-2`, arm b flags only | green, 4 of 4 jobs. verifygate 322.793, broker 271.983, daemon 266.582, worldd 220.385, marketingcheck 123.613 (ok), coordinator 98.486, store 44.652. The AWS trigger readings were daemon 655.073 and worldd 536.442: both are now under the 400 s line. `go test ./... -race -list .` in both arms: 3,516 names in 53 packages, identical. A green slow-class job is still wanted. |
 
 ## Quorum log
 
