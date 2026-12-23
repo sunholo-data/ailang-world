@@ -1210,6 +1210,7 @@ func profileTickRig(t *testing.T, d *Daemon) (time.Time, *int) {
 
 func profileTickPreset(t *testing.T, d *Daemon, raw string) (time.Time, *int) {
 	t.Helper()
+	d.claudeTokenLookup = fixtureClaudeToken
 	d.presetsDir = t.TempDir()
 	writeFile(t, filepath.Join(d.presetsDir, "demo-preset.json"), raw)
 	sha := d.presetSHA256("demo-preset")

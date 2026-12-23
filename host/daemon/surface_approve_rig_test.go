@@ -43,6 +43,7 @@ func newApprovalRig(t *testing.T) approvalRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
+	d.claudeTokenLookup = fixtureClaudeToken
 	d.approveNow = func() int64 { return apT0 }
 	return approvalRig{t: t, d: d}
 }

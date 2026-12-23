@@ -461,6 +461,7 @@ type Daemon struct {
 	assistantCLIRunner      func(ctx context.Context, args []string) (string, error)
 	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
+	claudeTokenLookup       func() (string, string)
 	freeMemoryMB            func(context.Context) (int64, error)
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
