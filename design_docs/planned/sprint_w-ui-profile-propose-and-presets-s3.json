@@ -135,22 +135,218 @@
     },
     {
       "id": "S3b",
-      "title": "Attended policy and FD walk",
+      "title": "Checkout evidence and fixture-only onboarding policy",
+      "iteration": 604,
+      "base_commit": "1c0f77b919a2a91d6b0dc2f7b21cbc4c6555c0ce",
       "status": "planned",
-      "depth": "contract",
+      "depth": "prescriptive",
       "depends_on": [
         "S3a"
       ],
-      "estimated_changed_lines": 991,
-      "tests_and_gates": 507,
       "gates": [
         "O06",
         "O12"
       ],
       "obligations": [],
+      "split": "Aggregate only. Apply the 1000-line cap per delivery, one PR each. S3c depends on both. No production wiring.",
+      "deliveries": [
+        {
+          "id": "S3b1",
+          "depends_on": [
+            "S3a"
+          ],
+          "reserve": 97,
+          "estimated_changed_lines": 903,
+          "tests_and_gates": 408,
+          "milestones": [
+            "B1L",
+            "B1",
+            "B2G",
+            "B2"
+          ],
+          "changed_files": [
+            "design_docs/sketches/onboarding.ail",
+            "design_docs/semantic-laws.json",
+            "scripts/verify_ail.sh",
+            "cmd/ailang-worldd/onboarding_path.go",
+            "cmd/ailang-worldd/onboarding_path_test.go",
+            "cmd/ailang-worldd/profile_preview.go",
+            "cmd/ailang-worldd/profile_init.go",
+            "host/broker/exec_profile.go",
+            "cmd/ailang-worldd/onboarding_builder.go",
+            "cmd/ailang-worldd/onboarding_builder_test.go",
+            "cmd/ailang-worldd/onboarding_facts.go",
+            "cmd/ailang-worldd/onboarding_facts_test.go"
+          ],
+          "required_tests": [
+            "TestOnboardingPathLaws",
+            "TestOnboardingPaths/names",
+            "TestOnboardingPaths/walk",
+            "TestOnboardingPaths/pins",
+            "TestOnboardingPaths/race",
+            "TestOnboardingPaths/builder",
+            "TestOnboardingPaths/parser",
+            "TestOnboardingPaths/dryRun",
+            "TestProfilePreview",
+            "TestProfilePreviewLaws",
+            "TestProfileInitGoRepo",
+            "TestProfileInitAilangAndLifecycle",
+            "TestProfileInitWritesNothingWhenACommandIsNotInItsToolchain",
+            "TestProfileInitShapesMatchTheMeasuredProfiles",
+            "TestParseExecProfileDesignExample",
+            "TestParseExecProfileRefusals",
+            "TestParseExecProfileProbe",
+            "TestExecProfileLongTimeout",
+            "TestOnboardingPaths/facts",
+            "TestOnboardingPaths/bounds",
+            "TestOnboardingPaths/tools",
+            "TestOnboardingPaths/readback"
+          ],
+          "mutants": [
+            "B1L.1",
+            "B1L.2",
+            "B1L.3",
+            "B1L.4",
+            "B1L.5",
+            "B1L.6",
+            "B1L.7",
+            "B1L.8",
+            "B1L.9",
+            "B1.1",
+            "B1.2",
+            "B1.3",
+            "B1.4",
+            "B1.5",
+            "B1.6",
+            "B1.7",
+            "B1.8",
+            "B1.9",
+            "B1.10",
+            "B1.11",
+            "B1.12",
+            "B1.13",
+            "B1.14",
+            "B1.15",
+            "B2G.1",
+            "B2G.2",
+            "B2G.3",
+            "B2G.4",
+            "B2G.5",
+            "B2G.6",
+            "B2G.7",
+            "B2.1",
+            "B2.2",
+            "B2.3",
+            "B2.4",
+            "B2.5",
+            "B2.6",
+            "B2.7",
+            "B2.8",
+            "B2.9",
+            "B2.10",
+            "B2.11",
+            "B2.12",
+            "B2.13",
+            "B2.14",
+            "B2.15",
+            "B2.16",
+            "B2.17",
+            "B2.18"
+          ]
+        },
+        {
+          "id": "S3b2",
+          "depends_on": [
+            "S3b1"
+          ],
+          "reserve": 93,
+          "estimated_changed_lines": 907,
+          "tests_and_gates": 422,
+          "milestones": [
+            "B3S",
+            "B3D",
+            "B3",
+            "B4"
+          ],
+          "changed_files": [
+            "cmd/ailang-worldd/service.go",
+            "cmd/ailang-worldd/onboarding_service.go",
+            "cmd/ailang-worldd/onboarding_service_test.go",
+            "cmd/ailang-worldd/onboarding_path_test.go",
+            "cmd/ailang-worldd/onboarding_policy.go",
+            "cmd/ailang-worldd/onboarding_policy_test.go",
+            "cmd/ailang-worldd/onboarding_install.go",
+            "cmd/ailang-worldd/onboarding_install_test.go"
+          ],
+          "required_tests": [
+            "TestOnboardingPaths/service",
+            "TestHomeServiceInstallAndPlist",
+            "TestHomeServiceEditedNonLoopbackRefused",
+            "TestOperatorServicePair",
+            "TestOperatorServiceConfig",
+            "TestServeExecFlagsReachTheDaemonConfig",
+            "TestOnboardingPaths/codec",
+            "TestOnboardingPaths/policy",
+            "TestOnboardingPaths/stored",
+            "TestOnboardingFixtureInstall/once",
+            "TestOnboardingFixtureInstall/damage",
+            "TestOnboardingFixtureInstall/faults",
+            "TestOnboardingFixtureInstall/off",
+            "TestOperatorServiceWriteScope",
+            "TestHomeServiceSeamOnly",
+            "TestHomeServiceUninstallAndWriteSet",
+            "TestOnboardingRequest/json",
+            "TestOnboardingRequest/input",
+            "TestOnboardingRequest/kind",
+            "TestOnboardingRequest/off",
+            "TestOnboardingRequest/confirmOff",
+            "TestVerbTableMatchesTheCLISwitch"
+          ],
+          "mutants": [
+            "B3S.1",
+            "B3S.2",
+            "B3S.3",
+            "B3S.4",
+            "B3S.5",
+            "B3S.6",
+            "B3S.7",
+            "B3S.8",
+            "B3D.1",
+            "B3D.2",
+            "B3D.3",
+            "B3D.4",
+            "B3D.5",
+            "B3.1",
+            "B3.2",
+            "B3.3",
+            "B3.4",
+            "B3.5",
+            "B3.6",
+            "B3.7",
+            "B3.8",
+            "B3.9",
+            "B4.1",
+            "B4.2",
+            "B4.3",
+            "B4.4",
+            "B4.5",
+            "B4.6",
+            "B4.7",
+            "B4.8",
+            "B4.9",
+            "B4.10",
+            "B4.11"
+          ]
+        }
+      ],
+      "tests_and_gates": 830,
       "milestones": [
+        "B1L",
         "B1",
+        "B2G",
         "B2",
+        "B3S",
+        "B3D",
         "B3",
         "B4"
       ],
@@ -160,33 +356,188 @@
         "scripts/verify_ail.sh",
         "cmd/ailang-worldd/onboarding_path.go",
         "cmd/ailang-worldd/onboarding_path_test.go",
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_init.go",
+        "host/broker/exec_profile.go",
+        "cmd/ailang-worldd/onboarding_builder.go",
+        "cmd/ailang-worldd/onboarding_builder_test.go",
         "cmd/ailang-worldd/onboarding_facts.go",
         "cmd/ailang-worldd/onboarding_facts_test.go",
-        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/service.go",
+        "cmd/ailang-worldd/onboarding_service.go",
+        "cmd/ailang-worldd/onboarding_service_test.go",
         "cmd/ailang-worldd/onboarding_policy.go",
         "cmd/ailang-worldd/onboarding_policy_test.go",
-        "cmd/ailang-worldd/service.go",
         "cmd/ailang-worldd/onboarding_install.go",
         "cmd/ailang-worldd/onboarding_install_test.go"
       ],
       "required_tests": [
         "TestOnboardingPathLaws",
+        "TestOnboardingPaths/names",
         "TestOnboardingPaths/walk",
-        "TestOnboardingPaths/facts",
+        "TestOnboardingPaths/pins",
+        "TestOnboardingPaths/race",
+        "TestOnboardingPaths/builder",
+        "TestOnboardingPaths/parser",
+        "TestOnboardingPaths/dryRun",
         "TestProfilePreview",
         "TestProfilePreviewLaws",
         "TestProfileInitGoRepo",
-        "TestOnboardingPaths/policy",
+        "TestProfileInitAilangAndLifecycle",
+        "TestProfileInitWritesNothingWhenACommandIsNotInItsToolchain",
+        "TestProfileInitShapesMatchTheMeasuredProfiles",
+        "TestParseExecProfileDesignExample",
+        "TestParseExecProfileRefusals",
+        "TestParseExecProfileProbe",
+        "TestExecProfileLongTimeout",
+        "TestOnboardingPaths/facts",
+        "TestOnboardingPaths/bounds",
+        "TestOnboardingPaths/tools",
+        "TestOnboardingPaths/readback",
+        "TestOnboardingPaths/service",
+        "TestHomeServiceInstallAndPlist",
+        "TestHomeServiceEditedNonLoopbackRefused",
         "TestOperatorServicePair",
-        "TestOnboardingFixtureInstall"
+        "TestOperatorServiceConfig",
+        "TestServeExecFlagsReachTheDaemonConfig",
+        "TestOnboardingPaths/codec",
+        "TestOnboardingPaths/policy",
+        "TestOnboardingPaths/stored",
+        "TestOnboardingFixtureInstall/once",
+        "TestOnboardingFixtureInstall/damage",
+        "TestOnboardingFixtureInstall/faults",
+        "TestOnboardingFixtureInstall/off",
+        "TestOperatorServiceWriteScope",
+        "TestHomeServiceSeamOnly",
+        "TestHomeServiceUninstallAndWriteSet",
+        "TestOnboardingRequest/json",
+        "TestOnboardingRequest/input",
+        "TestOnboardingRequest/kind",
+        "TestOnboardingRequest/off",
+        "TestOnboardingRequest/confirmOff",
+        "TestVerbTableMatchesTheCLISwitch"
       ],
       "mutants": [
+        "B1L.1",
+        "B1L.2",
+        "B1L.3",
+        "B1L.4",
+        "B1L.5",
+        "B1L.6",
+        "B1L.7",
+        "B1L.8",
+        "B1L.9",
         "B1.1",
         "B1.2",
+        "B1.3",
+        "B1.4",
+        "B1.5",
+        "B1.6",
+        "B1.7",
+        "B1.8",
+        "B1.9",
+        "B1.10",
+        "B1.11",
+        "B1.12",
+        "B1.13",
+        "B1.14",
+        "B1.15",
+        "B2G.1",
+        "B2G.2",
+        "B2G.3",
+        "B2G.4",
+        "B2G.5",
+        "B2G.6",
+        "B2G.7",
         "B2.1",
+        "B2.2",
+        "B2.3",
+        "B2.4",
+        "B2.5",
+        "B2.6",
+        "B2.7",
+        "B2.8",
+        "B2.9",
+        "B2.10",
+        "B2.11",
+        "B2.12",
+        "B2.13",
+        "B2.14",
+        "B2.15",
+        "B2.16",
+        "B2.17",
+        "B2.18",
+        "B3S.1",
+        "B3S.2",
+        "B3S.3",
+        "B3S.4",
+        "B3S.5",
+        "B3S.6",
+        "B3S.7",
+        "B3S.8",
+        "B3D.1",
+        "B3D.2",
+        "B3D.3",
+        "B3D.4",
+        "B3D.5",
         "B3.1",
-        "B4.1"
-      ]
+        "B3.2",
+        "B3.3",
+        "B3.4",
+        "B3.5",
+        "B3.6",
+        "B3.7",
+        "B3.8",
+        "B3.9",
+        "B4.1",
+        "B4.2",
+        "B4.3",
+        "B4.4",
+        "B4.5",
+        "B4.6",
+        "B4.7",
+        "B4.8",
+        "B4.9",
+        "B4.10",
+        "B4.11"
+      ],
+      "kind": "split",
+      "combined_estimated_changed_lines": 1810,
+      "required_inventory_tests": [
+        "TestProductionContextRoots",
+        "TestProductionGoSurface",
+        "TestNoNewDeadlineFreeStoreReads",
+        "TestStoreSurfaceTakesContext",
+        "TestStoreDeadlineGuardDynamic",
+        "TestCredentialsMethodsRequireADeadline",
+        "TestOnboardingInstallLaws",
+        "TestDaemonCredentialWriterSites",
+        "TestDaemonConstructorCallerInventory",
+        "TestDaemonReadDeadline",
+        "TestLawRatchetHoldsAtHEAD",
+        "TestFloorRaiseInventoryNamesEveryCoupledFile",
+        "TestSubprocessSinkGate",
+        "TestNoParallelWriteForkPackagesOutsideVerifygate",
+        "TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential",
+        "TestDecideApprovalCallerCensus",
+        "TestRegistryDispatchBindingBoundary",
+        "TestPackageMintCallerCensus",
+        "TestVerbTableMatchesTheCLISwitch",
+        "TestVerifygateTestWritesAreForkLocked",
+        "TestOperatorActionLifecycleLaw",
+        "TestCheckExecReadRoots",
+        "TestOnboardingTransitionLaw",
+        "TestPristineControlRefusesANonIdenticalRoot",
+        "TestModuleManifestRejectsStrayModule",
+        "TestModuleManifestRejectsDeletedModule",
+        "TestModuleManifestRejectsCaseVariantExtension",
+        "TestModuleManifestEmptyEnumerationFailsLoudly",
+        "TestModuleManifestEmptyAllowlistFailsLoudly",
+        "TestCLICredentialWriterSites",
+        "TestOperatorProductionDeadlines"
+      ],
+      "sentinels": "# After B1L, with the two modified manifest lines kept in place\nsed -n '348,496p' scripts/verify_ail.sh > \"$iso/check.py\"\nsed -n '835,851p' scripts/verify_ail.sh > \"$iso/examples.py\"\nmod=design_docs/sketches/onboarding.ail\npython3 \"$iso/check.py\" \"$mod\" \"$iso/proof\"\npython3 \"$iso/examples.py\" \"$iso/tests\"\nfor name in onboardingPathRefusal; do\n  sed \"/^for fn in sorted(required):/i\\\\\nby_fn.pop('$name', None)\n\" \"$iso/check.py\" > \"$iso/m.py\"\n  if python3 \"$iso/m.py\" \"$mod\" \"$iso/proof\" 2>\"$iso/err\"; then exit 1; fi\n  grep -F \"$name) MISSING\" \"$iso/err\"\n  n=8\n  for ((i=1;i<=n;i++)); do\n    key=\"${name}_test_$i\"\n    sed \"/^unexpected =/i\\\\\npassed.discard('$key')\n\" \"$iso/examples.py\" > \"$iso/m.py\"\n    if python3 \"$iso/m.py\" \"$iso/tests\" 2>\"$iso/err\"; then exit 1; fi\n    grep -F \"missing/failing ['$key']\" \"$iso/err\"\n  done\ndone",
+      "controller_amendments": "See \"S3b controller amendments\" in the sprint plan; they win."
     },
     {
       "id": "S3c",
@@ -705,9 +1056,10 @@
       ]
     },
     {
-      "id": "B1",
+      "id": "B1L",
       "part": "S3b",
-      "title": "Prove path admission and implement the component walk",
+      "delivery": "S3b1",
+      "title": "Prove path decisions and read directory names",
       "status": "planned",
       "files": 5,
       "changed_files": [
@@ -717,101 +1069,733 @@
         "cmd/ailang-worldd/onboarding_path.go",
         "cmd/ailang-worldd/onboarding_path_test.go"
       ],
-      "estimated_changed_lines": 281,
-      "implementation_and_docs": 146,
-      "tests_and_gates": 135,
+      "lines_by_file": {
+        "design_docs/sketches/onboarding.ail": 19,
+        "design_docs/semantic-laws.json": 3,
+        "scripts/verify_ail.sh": 4,
+        "cmd/ailang-worldd/onboarding_path.go": 59,
+        "cmd/ailang-worldd/onboarding_path_test.go": 80
+      },
+      "estimated_changed_lines": 165,
+      "implementation_and_docs": 78,
+      "tests_and_gates": 87,
       "required_tests": [
         "TestOnboardingPathLaws",
-        "TestOnboardingPaths/walk"
+        "TestOnboardingPaths/names"
       ],
       "mutants": [
         {
-          "edit": "delete the path law or change only Go refusal precedence",
+          "id": "B1L.1",
+          "edit": "Replace ensures with ensures { true }",
           "killer": "TestOnboardingPathLaws",
-          "id": "B1.1"
+          "failure": "contract SHA differs"
         },
         {
-          "edit": "use string prefix, clean input, fold names or follow a component separately",
+          "id": "B1L.2",
+          "edit": "Rename sketch law with suffix Z",
+          "killer": "TestOnboardingPathLaws",
+          "failure": "Pick misses law"
+        },
+        {
+          "id": "B1L.3",
+          "edit": "Drop final row and preceding comma",
+          "killer": "TestOnboardingPathLaws",
+          "failure": "seven rows"
+        },
+        {
+          "id": "B1L.4",
+          "edit": "Swap outside and depth branches in Go",
+          "killer": "TestOnboardingPathLaws",
+          "failure": "zero outside gives depth"
+        },
+        {
+          "id": "B1L.5",
+          "edit": "Change depth > 64 to >= 64 or depth < 1 to < 0",
+          "killer": "TestOnboardingPathLaws",
+          "failure": "64 or zero misclassified"
+        },
+        {
+          "id": "B1L.6",
+          "edit": "Delete required proof result then each named test result separately",
+          "killer": "scripts/verify_ail.sh (sentinels)",
+          "failure": "missing identity by name"
+        },
+        {
+          "id": "B1L.7",
+          "edit": "Read 8192 instead of 8193 entries",
+          "killer": "TestOnboardingPaths/names",
+          "failure": "overflow accepted"
+        },
+        {
+          "id": "B1L.8",
+          "edit": "Replace Openat of dot with unix.Dup(parent)",
+          "killer": "TestOnboardingPaths/names",
+          "failure": "no fresh dot open recorded"
+        },
+        {
+          "id": "B1L.9",
+          "edit": "Use EqualFold in exactEntry",
+          "killer": "TestOnboardingPaths/names",
+          "failure": "synthetic alias matches"
+        }
+      ]
+    },
+    {
+      "id": "B1",
+      "part": "S3b",
+      "delivery": "S3b1",
+      "title": "Hold and recheck the complete directory chain",
+      "status": "planned",
+      "files": 2,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_path.go",
+        "cmd/ailang-worldd/onboarding_path_test.go"
+      ],
+      "lines_by_file": {
+        "cmd/ailang-worldd/onboarding_path.go": 143,
+        "cmd/ailang-worldd/onboarding_path_test.go": 120
+      },
+      "estimated_changed_lines": 263,
+      "implementation_and_docs": 143,
+      "tests_and_gates": 120,
+      "required_tests": [
+        "TestOnboardingPaths/walk",
+        "TestOnboardingPaths/pins",
+        "TestOnboardingPaths/race"
+      ],
+      "mutants": [
+        {
+          "id": "B1.1",
+          "edit": "Change 4096 to 4095 or 4097, 128 to 127 or 129, 255 to 254 or 256",
           "killer": "TestOnboardingPaths/walk",
-          "id": "B1.2"
+          "failure": "raw syntax boundary flips before I/O"
+        },
+        {
+          "id": "B1.2",
+          "edit": "Compare with strings.HasPrefix(path,root.Path)",
+          "killer": "TestOnboardingPaths/walk",
+          "failure": "prefix sibling loses outside"
+        },
+        {
+          "id": "B1.3",
+          "edit": "Clean candidate before validation",
+          "killer": "TestOnboardingPaths/walk",
+          "failure": "dirty real leaf passes"
+        },
+        {
+          "id": "B1.4",
+          "edit": "Clear O_DIRECTORY, O_CLOEXEC or O_NOFOLLOW at child open",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "recorded flags differ"
+        },
+        {
+          "id": "B1.5",
+          "edit": "Allow S_IFLNK through pre-open type check",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "attempted open on link"
+        },
+        {
+          "id": "B1.6",
+          "edit": "Use pre stat in place of child Fstat",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "brief FD substitution missed"
+        },
+        {
+          "id": "B1.7",
+          "edit": "Use child stat in place of final Fstatat",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "late replacement accepted"
+        },
+        {
+          "id": "B1.8",
+          "edit": "Open joined absolute path instead of Openat",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "renamed parent misdirects walk"
+        },
+        {
+          "id": "B1.9",
+          "edit": "Close next FD instead of previous",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "returned leaf EBADF"
+        },
+        {
+          "id": "B1.10",
+          "edit": "Omit last owned intermediate Close on failed descent",
+          "killer": "TestOnboardingPaths/race",
+          "failure": "last owned FD still open"
+        },
+        {
+          "id": "B1.11",
+          "edit": "Allow 0020 or 0002 in mask",
+          "killer": "TestOnboardingPaths/walk",
+          "failure": "unsafe parent passes"
+        },
+        {
+          "id": "B1.12",
+          "edit": "Delete root chain equality",
+          "killer": "TestOnboardingPaths/pins",
+          "failure": "changed ancestor passes"
+        },
+        {
+          "id": "B1.13",
+          "edit": "Compare only leaf of prior",
+          "killer": "TestOnboardingPaths/pins",
+          "failure": "changed middle passes"
+        },
+        {
+          "id": "B1.14",
+          "edit": "Ignore Dev or Ino at one index",
+          "killer": "TestOnboardingPaths/pins",
+          "failure": "single damaged pair passes"
+        },
+        {
+          "id": "B1.15",
+          "edit": "Drop prior length check and compare common prefix",
+          "killer": "TestOnboardingPaths/pins",
+          "failure": "truncated evidence passes"
+        }
+      ]
+    },
+    {
+      "id": "B2G",
+      "part": "S3b",
+      "delivery": "S3b1",
+      "title": "Separate terminal and descriptor-backed proposal inputs",
+      "status": "planned",
+      "files": 6,
+      "changed_files": [
+        "cmd/ailang-worldd/profile_preview.go",
+        "cmd/ailang-worldd/profile_init.go",
+        "host/broker/exec_profile.go",
+        "cmd/ailang-worldd/onboarding_builder.go",
+        "cmd/ailang-worldd/onboarding_builder_test.go",
+        "cmd/ailang-worldd/onboarding_path_test.go"
+      ],
+      "lines_by_file": {
+        "cmd/ailang-worldd/profile_preview.go": 28,
+        "cmd/ailang-worldd/profile_init.go": 19,
+        "host/broker/exec_profile.go": 25,
+        "cmd/ailang-worldd/onboarding_builder.go": 38,
+        "cmd/ailang-worldd/onboarding_builder_test.go": 72,
+        "cmd/ailang-worldd/onboarding_path_test.go": 1
+      },
+      "estimated_changed_lines": 183,
+      "implementation_and_docs": 110,
+      "tests_and_gates": 73,
+      "required_tests": [
+        "TestOnboardingPaths/builder",
+        "TestOnboardingPaths/parser",
+        "TestOnboardingPaths/dryRun",
+        "TestProfilePreview",
+        "TestProfilePreviewLaws",
+        "TestProfileInitGoRepo",
+        "TestProfileInitAilangAndLifecycle",
+        "TestProfileInitWritesNothingWhenACommandIsNotInItsToolchain",
+        "TestProfileInitShapesMatchTheMeasuredProfiles",
+        "TestParseExecProfileDesignExample",
+        "TestParseExecProfileRefusals",
+        "TestParseExecProfileProbe",
+        "TestExecProfileLongTimeout"
+      ],
+      "mutants": [
+        {
+          "id": "B2G.1",
+          "edit": "Call terminalGoBytes from obBuilder",
+          "killer": "TestOnboardingPaths/builder",
+          "failure": "detached tools fail"
+        },
+        {
+          "id": "B2G.2",
+          "edit": "Before marshal, drop -short, -count=1, long timeout, /bin, any env key or read root, set GOCACHE.Seed to /x or probe[1] to env",
+          "killer": "TestOnboardingPaths/builder",
+          "failure": "literal template differs"
+        },
+        {
+          "id": "B2G.3",
+          "edit": "Resolve probe or commands with resolveArgv0 instead of resolve",
+          "killer": "TestOnboardingPaths/parser",
+          "failure": "missing callback on absent disk tools"
+        },
+        {
+          "id": "B2G.4",
+          "edit": "Return nil instead of the parse error in ValidateExecProfileBytes, keeping err used",
+          "killer": "TestOnboardingPaths/parser",
+          "failure": "invalid bytes pass"
+        },
+        {
+          "id": "B2G.5",
+          "edit": "Strip final LF in previewGoBytes",
+          "killer": "TestOnboardingPaths/builder",
+          "failure": "init byte mismatch"
+        },
+        {
+          "id": "B2G.6",
+          "edit": "Add fs.Bool(\"dry-run\",false,\"\") in runProfileInit",
+          "killer": "TestOnboardingPaths/dryRun",
+          "failure": "wrong stderr"
+        },
+        {
+          "id": "B2G.7",
+          "edit": "Change len(data) > previewReadCap to >=",
+          "killer": "TestOnboardingPaths/builder",
+          "failure": "65536 rejected"
         }
       ]
     },
     {
       "id": "B2",
       "part": "S3b",
-      "title": "Collect bounded marker and Go tool facts",
+      "delivery": "S3b1",
+      "title": "Recheck bounded markers, read roots and binaries",
       "status": "planned",
       "files": 3,
       "changed_files": [
         "cmd/ailang-worldd/onboarding_facts.go",
         "cmd/ailang-worldd/onboarding_facts_test.go",
-        "cmd/ailang-worldd/profile_preview.go"
+        "cmd/ailang-worldd/onboarding_path_test.go"
       ],
-      "estimated_changed_lines": 250,
-      "implementation_and_docs": 110,
-      "tests_and_gates": 140,
+      "lines_by_file": {
+        "cmd/ailang-worldd/onboarding_facts.go": 164,
+        "cmd/ailang-worldd/onboarding_facts_test.go": 127,
+        "cmd/ailang-worldd/onboarding_path_test.go": 1
+      },
+      "estimated_changed_lines": 292,
+      "implementation_and_docs": 164,
+      "tests_and_gates": 128,
       "required_tests": [
         "TestOnboardingPaths/facts",
-        "TestProfilePreview",
-        "TestProfilePreviewLaws",
-        "TestProfileInitGoRepo"
+        "TestOnboardingPaths/bounds",
+        "TestOnboardingPaths/tools",
+        "TestOnboardingPaths/readback"
       ],
       "mutants": [
         {
-          "edit": "follow go.mod, omit a cap, accept a linked worktree or skip each tool pin separately",
+          "id": "B2.1",
+          "edit": "Change n <= limit to n < limit for each read",
+          "killer": "TestOnboardingPaths/bounds",
+          "failure": "exact limit refused"
+        },
+        {
+          "id": "B2.2",
+          "edit": "Raise go.mod, VERSION, go or gofmt cap by one",
+          "killer": "TestOnboardingPaths/bounds",
+          "failure": "one extra byte passes"
+        },
+        {
+          "id": "B2.3",
+          "edit": "Replace limit+1 by limit in reader",
+          "killer": "TestOnboardingPaths/bounds",
+          "failure": "injected excess hidden"
+        },
+        {
+          "id": "B2.4",
+          "edit": "Clear O_NONBLOCK or O_NOFOLLOW for files",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "flag spy fails before syscall"
+        },
+        {
+          "id": "B2.5",
+          "edit": "Skip entry type guard for go.mod or VERSION",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "Open called on a link"
+        },
+        {
+          "id": "B2.6",
+          "edit": "Drop single-link requirement on go.mod",
           "killer": "TestOnboardingPaths/facts",
-          "id": "B2.1"
+          "failure": "hardlinked marker accepted"
+        },
+        {
+          "id": "B2.7",
+          "edit": "Use Fstatat instead of initial Fstat",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "substituted open not caught before read"
+        },
+        {
+          "id": "B2.8",
+          "edit": "Reuse initial stat for final Fstat",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "post-read FD change missed"
+        },
+        {
+          "id": "B2.9",
+          "edit": "Drop final Fstatat",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "renamed marker passes"
+        },
+        {
+          "id": "B2.10",
+          "edit": "Read marker via joined display path",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "decoy hash"
+        },
+        {
+          "id": "B2.11",
+          "edit": "Accept regular .git",
+          "killer": "TestOnboardingPaths/facts",
+          "failure": "gitfile passes"
+        },
+        {
+          "id": "B2.12",
+          "edit": "Delete one competing marker name",
+          "killer": "TestOnboardingPaths/facts",
+          "failure": "mixed repo passes"
+        },
+        {
+          "id": "B2.13",
+          "edit": "Treat EIO as ENOENT on competitor",
+          "killer": "TestOnboardingPaths/facts",
+          "failure": "unknown accepted"
+        },
+        {
+          "id": "B2.14",
+          "edit": "Skip version.Compare higher-go refusal",
+          "killer": "TestOnboardingPaths/facts",
+          "failure": "newer module passes"
+        },
+        {
+          "id": "B2.15",
+          "edit": "Open go or gofmt in bin without O_NOFOLLOW",
+          "killer": "TestOnboardingPaths/readback",
+          "failure": "tool flag spy fails"
+        },
+        {
+          "id": "B2.16",
+          "edit": "Remove executable bit check on go then gofmt",
+          "killer": "TestOnboardingPaths/tools",
+          "failure": "non-executable tool passes"
+        },
+        {
+          "id": "B2.17",
+          "edit": "Overwrite one fresh ID scalar or SHA with its wanted value before equality",
+          "killer": "TestOnboardingPaths/tools",
+          "failure": "single corrupt pin passes"
+        },
+        {
+          "id": "B2.18",
+          "edit": "Hash only version for Toolchain",
+          "killer": "TestOnboardingPaths/tools",
+          "failure": "independent catalogue tag differs"
+        }
+      ]
+    },
+    {
+      "id": "B3S",
+      "part": "S3b",
+      "delivery": "S3b2",
+      "title": "Recover installed paths and service identity",
+      "status": "planned",
+      "files": 4,
+      "changed_files": [
+        "cmd/ailang-worldd/service.go",
+        "cmd/ailang-worldd/onboarding_service.go",
+        "cmd/ailang-worldd/onboarding_service_test.go",
+        "cmd/ailang-worldd/onboarding_path_test.go"
+      ],
+      "lines_by_file": {
+        "cmd/ailang-worldd/service.go": 35,
+        "cmd/ailang-worldd/onboarding_service.go": 132,
+        "cmd/ailang-worldd/onboarding_service_test.go": 105,
+        "cmd/ailang-worldd/onboarding_path_test.go": 1
+      },
+      "estimated_changed_lines": 273,
+      "implementation_and_docs": 167,
+      "tests_and_gates": 106,
+      "required_tests": [
+        "TestOnboardingPaths/service",
+        "TestHomeServiceInstallAndPlist",
+        "TestHomeServiceEditedNonLoopbackRefused",
+        "TestOperatorServicePair",
+        "TestOperatorServiceConfig",
+        "TestServeExecFlagsReachTheDaemonConfig"
+      ],
+      "mutants": [
+        {
+          "id": "B3S.1",
+          "edit": "Raise each of the five installed read limits by one",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "wrong limit observed by reader spy"
+        },
+        {
+          "id": "B3S.2",
+          "edit": "Read PlistText instead of installed plist",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "drift passes"
+        },
+        {
+          "id": "B3S.3",
+          "edit": "Trust record digest instead of hashing binary",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "altered binary passes"
+        },
+        {
+          "id": "B3S.4",
+          "edit": "Skip runnerPlist byte comparison",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "edited runner plist passes"
+        },
+        {
+          "id": "B3S.5",
+          "edit": "Skip domain check or equality of one fixed argv value to its record field",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "individually rebound mismatch passes"
+        },
+        {
+          "id": "B3S.6",
+          "edit": "Omit re-render equality",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "extra ProgramArguments array passes"
+        },
+        {
+          "id": "B3S.7",
+          "edit": "Use default regardless of explicit profiles flag",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "wrong destination"
+        },
+        {
+          "id": "B3S.8",
+          "edit": "Accept last duplicate path flag",
+          "killer": "TestOnboardingPaths/service",
+          "failure": "ambiguous value passes"
+        }
+      ]
+    },
+    {
+      "id": "B3D",
+      "part": "S3b",
+      "delivery": "S3b2",
+      "title": "Specify and decode the policy bytes",
+      "status": "planned",
+      "files": 3,
+      "changed_files": [
+        "cmd/ailang-worldd/onboarding_policy.go",
+        "cmd/ailang-worldd/onboarding_policy_test.go",
+        "cmd/ailang-worldd/onboarding_path_test.go"
+      ],
+      "lines_by_file": {
+        "cmd/ailang-worldd/onboarding_policy.go": 78,
+        "cmd/ailang-worldd/onboarding_policy_test.go": 87,
+        "cmd/ailang-worldd/onboarding_path_test.go": 1
+      },
+      "estimated_changed_lines": 166,
+      "implementation_and_docs": 78,
+      "tests_and_gates": 88,
+      "required_tests": [
+        "TestOnboardingPaths/codec"
+      ],
+      "mutants": [
+        {
+          "id": "B3D.1",
+          "edit": "Delete canonical byte equality",
+          "killer": "TestOnboardingPaths/codec",
+          "failure": "duplicate nested key passes"
+        },
+        {
+          "id": "B3D.2",
+          "edit": "Delete decoded control check",
+          "killer": "TestOnboardingPaths/codec",
+          "failure": "escaped NUL passes"
+        },
+        {
+          "id": "B3D.3",
+          "edit": "Change obLimit to 65535 or 65537",
+          "killer": "TestOnboardingPaths/codec",
+          "failure": "boundary flips"
+        },
+        {
+          "id": "B3D.4",
+          "edit": "Drop version, root count, extra maximum or chain length check",
+          "killer": "TestOnboardingPaths/codec",
+          "failure": "invalid shape admitted"
+        },
+        {
+          "id": "B3D.5",
+          "edit": "Replace strict name ordering by nondecreasing",
+          "killer": "TestOnboardingPaths/codec",
+          "failure": "duplicate accepted"
         }
       ]
     },
     {
       "id": "B3",
       "part": "S3b",
-      "title": "Validate policy, destinations and installed identities",
+      "delivery": "S3b2",
+      "title": "Capture placement and reload all pins",
       "status": "planned",
       "files": 3,
       "changed_files": [
         "cmd/ailang-worldd/onboarding_policy.go",
         "cmd/ailang-worldd/onboarding_policy_test.go",
-        "cmd/ailang-worldd/service.go"
+        "cmd/ailang-worldd/onboarding_path_test.go"
       ],
-      "estimated_changed_lines": 280,
-      "implementation_and_docs": 150,
-      "tests_and_gates": 130,
+      "lines_by_file": {
+        "cmd/ailang-worldd/onboarding_policy.go": 104,
+        "cmd/ailang-worldd/onboarding_policy_test.go": 82,
+        "cmd/ailang-worldd/onboarding_path_test.go": 1
+      },
+      "estimated_changed_lines": 187,
+      "implementation_and_docs": 104,
+      "tests_and_gates": 83,
       "required_tests": [
         "TestOnboardingPaths/policy",
-        "TestOperatorServicePair"
+        "TestOnboardingPaths/stored"
       ],
       "mutants": [
         {
-          "edit": "allow empty roots, writable parent, destination overlap, alias or changed identity separately",
+          "id": "B3.1",
+          "edit": "Skip profiles vs each root, workspace, state, extra or tool. Skip presets vs profiles",
           "killer": "TestOnboardingPaths/policy",
-          "id": "B3.1"
+          "failure": "unsafe pair admitted"
+        },
+        {
+          "id": "B3.2",
+          "edit": "Drop reverse containment",
+          "killer": "TestOnboardingPaths/policy",
+          "failure": "destination contains workspace"
+        },
+        {
+          "id": "B3.3",
+          "edit": "Drop folded or physical overlap check",
+          "killer": "TestOnboardingPaths/policy",
+          "failure": "case or simulated mount alias accepted"
+        },
+        {
+          "id": "B3.4",
+          "edit": "Treat nil Extra result as complete",
+          "killer": "TestOnboardingPaths/policy",
+          "failure": "unknown area admitted"
+        },
+        {
+          "id": "B3.5",
+          "edit": "Allow UID 0 on either destination leaf",
+          "killer": "TestOnboardingPaths/policy",
+          "failure": "foreign leaf accepted"
+        },
+        {
+          "id": "B3.6",
+          "edit": "Copy one validly shaped stored ID, hash or installed field over fresh before equality",
+          "killer": "TestOnboardingPaths/stored",
+          "failure": "corruption survives reload"
+        },
+        {
+          "id": "B3.7",
+          "edit": "Compare service hashes but copy old Files over fresh Files",
+          "killer": "TestOnboardingPaths/stored",
+          "failure": "same-byte reinstall survives"
+        },
+        {
+          "id": "B3.8",
+          "edit": "Skip prior comparison",
+          "killer": "TestOnboardingPaths/stored",
+          "failure": "old action survives replacement"
+        },
+        {
+          "id": "B3.9",
+          "edit": "Skip file mode or UID check",
+          "killer": "TestOnboardingPaths/policy",
+          "failure": "unsafe policy read"
         }
       ]
     },
     {
       "id": "B4",
       "part": "S3b",
-      "title": "Exercise atomic policy installation on a fixture",
+      "delivery": "S3b2",
+      "title": "Install or replace policy in isolation",
       "status": "planned",
       "files": 2,
       "changed_files": [
         "cmd/ailang-worldd/onboarding_install.go",
         "cmd/ailang-worldd/onboarding_install_test.go"
       ],
-      "estimated_changed_lines": 180,
-      "implementation_and_docs": 78,
-      "tests_and_gates": 102,
+      "lines_by_file": {
+        "cmd/ailang-worldd/onboarding_install.go": 136,
+        "cmd/ailang-worldd/onboarding_install_test.go": 145
+      },
+      "estimated_changed_lines": 281,
+      "implementation_and_docs": 136,
+      "tests_and_gates": 145,
       "required_tests": [
-        "TestOnboardingFixtureInstall"
+        "TestOnboardingFixtureInstall/once",
+        "TestOnboardingFixtureInstall/damage",
+        "TestOnboardingFixtureInstall/faults",
+        "TestOnboardingFixtureInstall/off",
+        "TestOperatorServiceWriteScope",
+        "TestHomeServiceSeamOnly",
+        "TestHomeServiceUninstallAndWriteSet",
+        "TestOnboardingRequest/json",
+        "TestOnboardingRequest/input",
+        "TestOnboardingRequest/kind",
+        "TestOnboardingRequest/off",
+        "TestOnboardingRequest/confirmOff",
+        "TestVerbTableMatchesTheCLISwitch"
       ],
       "mutants": [
         {
-          "edit": "write 0644 or trust a supplied destination",
-          "killer": "TestOnboardingFixtureInstall",
-          "id": "B4.1"
+          "id": "B4.1",
+          "edit": "Set creation mode and Fchmod to 0644",
+          "killer": "TestOnboardingFixtureInstall/once",
+          "failure": "clean install refused or wrong mode"
+        },
+        {
+          "id": "B4.2",
+          "edit": "Replace Linkat with Renameat for create",
+          "killer": "TestOnboardingFixtureInstall/once",
+          "failure": "late rival overwritten"
+        },
+        {
+          "id": "B4.3",
+          "edit": "Check target by path instead of held FD",
+          "killer": "TestOnboardingFixtureInstall/damage",
+          "failure": "parent decoy consulted"
+        },
+        {
+          "id": "B4.4",
+          "edit": "Delete second target inode or old tag comparison",
+          "killer": "TestOnboardingFixtureInstall/damage",
+          "failure": "identical replacement or changed bytes overwritten"
+        },
+        {
+          "id": "B4.5",
+          "edit": "Reuse first capture instead of last",
+          "killer": "TestOnboardingFixtureInstall/damage",
+          "failure": "late pin change accepted"
+        },
+        {
+          "id": "B4.6",
+          "edit": "Delete final stage byte or inode equality",
+          "killer": "TestOnboardingFixtureInstall/damage",
+          "failure": "corrupt or foreign stage reaches publish"
+        },
+        {
+          "id": "B4.7",
+          "edit": "Unlink stage without checking its identity",
+          "killer": "TestOnboardingFixtureInstall/damage",
+          "failure": "substitute removed"
+        },
+        {
+          "id": "B4.8",
+          "edit": "Remove the entire file-sync or dir-sync effect call",
+          "killer": "TestOnboardingFixtureInstall/faults",
+          "failure": "missing ordered operation"
+        },
+        {
+          "id": "B4.9",
+          "edit": "Return nil after post-publication sync failure",
+          "killer": "TestOnboardingFixtureInstall/faults",
+          "failure": "lost uncertainty"
+        },
+        {
+          "id": "B4.10",
+          "edit": "Close parent instead of stage",
+          "killer": "TestOnboardingFixtureInstall/faults",
+          "failure": "leaked stage FD"
+        },
+        {
+          "id": "B4.11",
+          "edit": "Insert _ = (obHost{}).load in runnerTick",
+          "killer": "TestOnboardingFixtureInstall/off",
+          "failure": "unexpected production reference"
         }
       ]
     },

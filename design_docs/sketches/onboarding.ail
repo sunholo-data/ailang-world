@@ -319,3 +319,22 @@ ensures { result == (count == 1 && bound && inode && exact) }
 tests [((1,true,true,true), true), ((0,true,true,true), false), ((2,true,true,true), false),
   ((1,false,true,true), false), ((1,true,false,true), false), ((1,true,true,false), false)]
 { count == 1 && bound && inode && exact }
+
+export func onboardingPathRefusal(shape: bool, inside: bool, depth: int,
+  walked: bool, current: bool) -> string ! {}
+requires { depth >= 0 }
+ensures { ((result == "shape") == (not shape))
+  && ((result == "outside") == (shape && not inside))
+  && ((result == "depth") == (shape && inside && (depth < 1 || depth > 64)))
+  && ((result == "unsafe") == (shape && inside && depth >= 1 && depth <= 64 && not walked))
+  && ((result == "identity") == (shape && inside && depth >= 1 && depth <= 64 && walked && not current))
+  && ((result == "") == (shape && inside && depth >= 1 && depth <= 64 && walked && current)) }
+tests [((false,false,0,false,false), "shape"), ((true,false,0,false,false), "outside"),
+  ((true,true,0,false,false), "depth"), ((true,true,65,false,false), "depth"),
+  ((true,true,1,false,false), "unsafe"), ((true,true,64,true,false), "identity"),
+  ((true,true,1,true,true), ""), ((true,true,64,true,true), "")]
+{
+  if not shape then "shape" else if not inside then "outside"
+  else if depth < 1 || depth > 64 then "depth" else if not walked then "unsafe"
+  else if not current then "identity" else ""
+}
