@@ -9,75 +9,6 @@ Append-only. One entry per outer-loop iteration. Newest at the bottom.
 > the thing to grep before picking work, so the loop never repeats itself — is in
 > `world-mission-index.md`.
 
-## 579 — 2026-12-20 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e sprint plan LANDED (PR #1136): the onboarding confirm route and the HTTP cross-kind arms in S2e1–S2e4 (606 of 950) plus S2e′ · S2e5–S2e8 (666 of 950), inert in production behind the nil `onboardingDirs`; S2e1 trialled at 85, 11/11 mutants; planner `codex:gpt-6.3-astra`; judge Agent `sonnet` r1 PASS 92, 0 blocking, 11/11 S2e1 mutants re-killed on the real `httptest` server; amendment E1 [PRODUCT]
-
-**Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a now has its S2e plan, the last S2 sub-sprint: the guarded `POST /surface/onboarding-actions/<id>/confirm`, still inert in production. The plan also covers the O04 confirm transport (a double confirm, a lost reply, one counter use), the O03 crossings in both directions (onboarding against V4 start and finish, mint and the allowance grant), and E10's four card witnesses. S2e1 is executor-ready.
-
-**Pick.** Row 269 S2e planner run. It was 578's **Next**, P1 in Mark's holiday reorder, and first in the 2026-12-15 directive order (row 269 → row 273 S2h → 308 → 300). S2d′ closed at 578.
-
-- **Clause map:** 1.0 clauses 1–7 MET (charter STATUS; release `v1.0.0-rc.1`). None is UNMET, so no critical-path row competes.
-- **Ledger:** 0 OPEN (`mission_decisions.sh --open` printed nothing).
-- **Gate 0:**
-  - Stamped first. `gh` = `sunholo-voight-kampff`. Billing CLEAN. Kill switch (`mission-world.disabled`) absent.
-  - Directives: #1002 holds 1 allowlisted directive, already processed (id `IC_kwDOThhN288AAAABzJjpCg`); 0 are new.
-  - Step 6a: rc 0, 0 crash notices and 0 transcript notices since the watermark (single-watermark DEGRADED read, as at 543–578; the one transcript notice on #845 is outside the window).
-  - Inbox: `mission-world` had no unread message.
-  - Skill: SKILL.md and 12 of 13 resource files in the resolved symlink equal the driver's `origin/dev`. `gate-3-route.md` differs because the main ailang checkout is 93 behind. The pin worktree's copy (`$MISSION_DRIVER_ROOT`) equals `origin/dev` on all 14 files, and it is the copy that was followed.
-  - Not a rotation week (#1002, week of 2026-12-14; a Sunday fire).
-- **Gate 1:** origin/dev was `7eaadcf2` (#1135, 578's record). Its CI was in progress at Gate 1 (the S2d6b merge `a4df58c5` before it was 4/4 green). Local `dev` is 73 behind with unrelated attended edits (section9 / MCP workbench), so state was read from origin and all work ran in slots. Open PRs from the account: #1134 (`world/mission/world-ui-polish`, a Codex UI-polish run: no slot in this clone and outside this loop's branch naming, so not attributed here and left alone), #1028 and #1027 (attended website branches). None touches `design_docs/planned/`.
-- **Orphan traces:** none. No `iter579` or `s2e` branch existed (`git log origin/dev --grep S2e` shows only row 273's S2e and the S2 plan's outline), and every slot held 578's merged or detached state with 0 tracked-dirty files.
-- **Quorum-at-pick:** not due. The design r2 has a quorum artifact (`mc_quorum_gate2` rc 0 at 569), and this fire wrote a sprint plan, not a design.
-
-**Routing evidence:**
-- **Bases.** Gate 1 base `7eaadcf25aef069de44982ad912a26def3193cdf`@2026-12-20T14:14:54Z, re-measured at Gate 3 (`snap`, 14:16:03Z) and the same. Plan slot `plan-1` detached at it, then branch `sprint/world-iter579-row269-s2e-plan`; judge slot `judge-1` at the plan commit `84720221`. Gate 3b targets: PR head `f248d9dfe08b00ee408f1380998062de744300bd`, then merge `0b84e4d2`. Gate 4 base: `0b84e4d2f5ea65a85c98622731728b2f07611c55`@2026-12-20T15:08:41Z (`mission-base.sh record gate4`; our merge).
-- **Resolver (driver pin):**
-  - planner: `derive-planner-lane.sh design_docs/planned/w-ui-profile-propose-and-presets.md` → `codex:gpt-6.3-astra declared:planner-lane-default-pin`; `resolve-role-spawn.sh planner …` → `recipe codex:gpt-6.3-astra declared:planner-lane-default-pin`. `MISSION_OVER_RATION` and `MISSION_ROUTING_NOTE` were empty.
-  - evaluator: `resolve-role-spawn.sh evaluator --generator planner` → `agent-tool sonnet declared:alias-pin`.
-  - No designer (design r2 is landed) and no executor (plan-only fire) was due.
-- **Planner:** `codex:gpt-6.3-astra` through the codex lane recipe, parameterized for the planner (`mission_scoped_run.sh codex-role -- codex exec … --sandbox workspace-write --add-dir` GOCACHE, GOMODCACHE and `world-iter579/plan-scratch`, `-C` the plan slot, stdin `/dev/null`). Probe rc 0 (`ok`). Directive `world-iter579/ctl-scratch/planner-directive.md` (12,495 B, delivery asserted ≥ 200 B), cap 1,800 s. Result: **rc 0, 1,273 s, not capped**, final message `STATUS: DONE`; it changed exactly the three planned paths. Its sandbox denies loopback binds, so its S2e1 trial ran on a recorder-patched rig and is labelled PATCHED-RIG.
-- **Evaluator:** Anthropic `sonnet` through the Agent tool (`subagent_type general-purpose`, `model sonnet`, foreground, prompt opening `MISSION-ROLE: evaluator`), as the resolver and the operator's standing request both specify. Slot `judge-1` at `84720221`, outside any sandbox. Directive `world-iter579/ctl-scratch/judge-directive-r1.md`, with no candidate finding from the controller. 37 tool calls, 241 s. Report `world-iter579/judge-scratch/REPORT-r1.md`; the slot was clean afterwards.
-- **Judge independence:** cross-vendor. The planner was OpenAI; the judge was Anthropic Sonnet; the controller is Anthropic Opus (a different model from the judge).
-- **Token use:**
-  - controller `claude-opus-5-5`: not reported;
-  - planner `codex:gpt-6.3-astra`: 264,010 (codex `tokens used`, printed `264.010`);
-  - evaluator `sonnet` (Agent tool): 131,192 (subagent usage).
-- **Metered:** $0 of the $5 budget (codex and Agent-tool Sonnet are subscription lanes).
-- **Operator's standing request.** It asks for the Agent tool for each role exactly as the routing table specifies. The resolver answered `agent-tool sonnet` for the evaluator, so the judge ran through the Agent tool. It answered `recipe codex:gpt-6.3-astra` for the planner, and the routing table runs a `provider:model` lane through its own recipe, not the Agent tool, so the planner ran through the codex recipe. No designer or executor was due. Every role spawned; nothing fell back.
-
-**What landed (PR #1136; commits `84720221` plan r1 and `f248d9df` judge r1 + E1; merge `0b84e4d2`):**
-- **`w-ui-profile-propose-and-presets-s2e-sprint-plan.md` + `sprint_w-ui-profile-propose-and-presets-s2e.json` (new), and one sentence in the S2 plan's S2e outline.**
-- **Allocation:** S2e1 115 (the confirm body decoder + E10's card witnesses), S2e2 155 (frozen review and passkey fixture), S2e3 197 (the confirm POST, the only big production checkpoint, + the inert round trip), S2e4 139 (O02 guard order) → S2e 606 of 950 (788 stressed); S2e′ · S2e5 173 (proof refusals, binding, fresh clock), S2e6 155 (O04 confirm transport and exact replay), S2e7 176 (O03 V4 start and finish), S2e8 162 (O03 mint and allowance grant) → 666 of 950 (913 stressed). Pre-declared a/b splits for S2e3, S2e5 and S2e7.
-- **Measured cost (planner, re-run by the judge):** first-parent numstat of the nine S2d-family merges excluding `design_docs/`: production 326 → 347 (**1.06×**), tests 661 → 905 (**1.37×**), lower than S2c's 1.74×.
-- **Plan decisions:** only `POST /<id>/confirm` is added, inside the existing wrapper; it reuses `readOperatorPOST` with the 20 KiB approve-body cap and V4's guard order; after the guards and decode, a nil `onboardingDirs` gives 503 `OnboardingDisabled` before `humanMu`, any lookup or any writer; the read-only preflight calls `authority.JudgeOnboardingAction`, and the store's `ConfirmOnboarding` independently verifies, consumes the passkey and CASes in one transaction (no counter advance or second CAS in HTTP); evidence assertions are observations (sha256 and row counts), never seeded writes; the crossings hold whether or not row 303 lands; no QUICKSTART text (row 273 S2h has not landed; the routes are off in production; the rebase rule carries to S3).
-- **Premises found false (planner):** the S2 outline's ≈820 is too low; S2d's measured test ratio differs from S2c's 1.74×; the allowance grant's judging moved to `surface_allowances.go:526`; V4 start and finish share one handler; origin construction can open credentials before the disabled check; only `unavailable` carries a projection reason; `ConfirmOnboarding` takes raw assertion bytes; the runner's inherited name-count floor and private authority rename probe need adjustment.
-- **Trial (planner, scratch, PATCHED-RIG):** S2e1 at 85 (14 production, 71 test); 11/11 mutants compiled and killed on the named children with applied diffs logged; the request family ×10 under `-race`.
-
-**Judge r1 (Agent `sonnet`): PASS 92, 0 blocking** (fidelity 23, premises 19, executability 22, budget 14, safety 14).
-- Premises: 197 of 197 quoted `path:line` citations matched at `7eaadcf2`. It re-measured the `1aa6badc` stats, the `daemon.go` numstat and the nine merge ids, re-ran the cost command and re-added every total (stress 1,701; largest per-checkpoint stress 241 < 250).
-- **On the real `httptest` server:** `s2e1.patch` applies to the base; `TestOnboardingRequest` passes with 30 tests; all 11 S2e1 mutants (B1–B7, T5–T8) were killed on their named children at the plan's lines, each with its diff printed. S2e2–S2e8 were judged by reading.
-- Non-blocking: (1) X1–X8 are one shared W6 edit; (2) no handler mutant for the first-use projected-expiry 409 or draft/cancelled 409 beyond J10; (3) `cardReason` hand-builds the card struct; (4) `decodeOnboardingConfirm` is unused in production between S2e1 and S2e3; (5) runner edits 2–4 are prose; (6) B6 edits `host/surfacepage/approve_model.go` in scratch; (7) it did not re-run the plan's G-override rc claim.
-- **Controller reproduction** (fresh extract of `7eaadcf2` + `s2e1.patch`, real server, `world-iter579/ctl-scratch/repro.sh`): the three new children green; **T6** (the status anchor's href → `/x`, line 270) and **T8** (`{{.Status.Target}}` removed from the title, line 265) each red `cardFields` with the diff printed; file restored by sha256, children green again. Note (4) measured: World CI has no `unused`/lint gate (`grep -E 'go vet|golangci|staticcheck|unused'` over `.github/` and `scripts/verify_go.sh` = 0, control `go build` = 3), and `go vet ./host/daemon` is rc 0 on the trial tree.
-- **Amendment E1** (in the plan and `.controller_amendments[]`): (a) S2e7/S2e8 add one arm-specific mutant per receiving route beyond the shared W6 edit; (b) S2e5 adds handler mutants for the first-use projected-expiry 409 Expired and for draft/cancelled admitted as requested (409 Conflict); (c) S2e3 factors the card builder into one private helper and rebinds `cardReason` to it; (d) the unused decoder between S2e1 and S2e3 is accepted; (e) the controller writes runner edits 2–4 as diffs with positive and negative controls, and re-runs the G-override claim, before S2e3 routes; (f) B6's `approve_model.go` edit is scratch-only and restored byte-identical; (g) E10(c) and E10(d) carry.
-
-**Controller checks:** both artifacts present, `jq -e .` on the JSON, 0 `MILESTONE_ID`/`auto-parse failed` placeholders, the plan names the design doc; the slot changed only the three planned paths; the JSON edit for E1 changed only its last line; closing-keyword scan 0 on both commit messages and the PR body (control 1); secret scan clean (`verdict=clean`, `hits=0`, `control=ok`) on the branch patch, the messages and the PR body.
-
-**Gate 3b:** PR #1136 head `f248d9df`: 4/4 green at attempt 1 (run 50639312978); merged with `--match-head-commit` as `0b84e4d2`. Dev CI on the merge `0b84e4d2`: 4/4 green at attempt 1 (run 50641752835, `push`). Docs-only change.
-
-**Ruled out:**
-- That the unused `decodeOnboardingConfirm` between S2e1 and S2e3 would red CI: World CI has no `unused` or lint gate, and `go vet` is clean on the trial tree.
-- That the planner's PATCHED-RIG trial overstated the S2e1 kills: the judge re-killed all 11 on the real server, and the controller re-killed T6 and T8 there.
-- That E1's findings needed a round-2 planner. None is blocking, none changes the design, and each has a concrete fix applied at routing time.
-
-**Retro:**
-- **A codex planner finished a full plan with a trial inside the 30-minute cap** (1,273 s, against the 2,004 s an opus planner took at 569). The directive's "write both files by minute 15, then trial" ordering meant a cap would still have left a complete plan.
-- **The planner sandbox needs the scratch directory as an `--add-dir`.** The gate-3 planner recipe lists only the Go caches; a directive that puts trials in `~/.ailang/state/<iter>/plan-scratch` must grant it, or the trial cannot write. Instance 1; noted for the fleet if it recurs.
-
-**Carried:**
-- #1002 still holds only the one processed allowlisted directive (`IC_kwDOThhN288AAAABzJjpCg`), 0 new; the `mission-world` inbox had no unread message; origin/dev was our merge `0b84e4d2` when the record slot was cut.
-- From 578: the row 297 instance (PR #1133 attempt 1) and the row 254/258 instance (attempt 2) are recorded there. Mark's ranking of the flake rows is still owed (dashboard "Attended").
-
-**Next:** row 269 **S2e1** (the confirm body decoder and E10's card witnesses, 115 planned, test-heavy; re-estimate at the measured 1.37× test ratio before routing). Executor per `resolve-role-spawn.sh executor`; a codex executor verifies on a recorder-patched copy (E7(d)) and the controller re-runs every socket gate and a sample of kills on the real server. The runner needs a `named-s2e1` leg with a base negative control (fails at the base for `confirmBody`, `cardFields`, `cardReason` only). Then S2e2–S2e4, then S2e′; E1(e)'s runner diffs are due before S2e3. Then row 273 S2h → 308 (#996 first) → 300 per the directive order. Keep-markers: `world-iter579` (S2e plan trials, `s2e1.patch`), `world-iter578` (runner, `named-s2d6b`) and `world-iter569`.
-
 ## 580 — 2026-12-20 — row 269 `w-ui-profile-propose-and-presets` Phase 2a S2e · S2e1 LANDED (PR #1138): the private confirm-body decoder `decodeOnboardingConfirm` (key set closed by `approval.DecodeOperatorObject`, then `surfacepage.ParseApproveBody`, then an object assertion of at most 16 KiB kept byte-for-byte) and three `TestOnboardingRequest` children (`confirmBody`, `cardFields`, `cardReason`) closing S2d amendment E10's T5–T8; 126 lines, **S2e at 126 of 950**; executor `codex:gpt-6.2-sol` (PATCHED-RIG, 15/15 mutants); judge Agent `sonnet` r1 PASS 91, 0 blocking, 24 mutants on the real `httptest` server; the controller re-killed T6 and B3 → amendment E2 [PRODUCT]
 
 **Progress**: 1.0 clauses 1–7 are MET, so the goal is unmoved. Row 269 Phase 2a's last sub-sprint, S2e, has its first checkpoint: the body grammar the confirm POST will use, and the card's server-built fields pinned (the gap the S2d6b judge found). Production stays inert: nothing calls the decoder until S2e3.
@@ -1253,3 +1184,67 @@ Node probes on `e8cad18e` confirmed Current as default and the surviving shared 
 **Retro.** Second instance of one gap: a claim about every launcher was checked against one of them. In 599 it was "no failed run looks like a clean exit"; here it was "a recorded end means the agent is gone". Both times the independent code judge found it, not the design, the quorum or the plan. Proposed for the shared skill, which World cannot edit: a design that relies on such a claim lists every writer of the record and checks each one. The controller also committed the whole working tree as the first milestone by mistake, saw it in the line count before any push, and rebuilt the commits from the snapshots. Harness share 0/20.
 
 **Next**: Row 321 (`w-daemon-claude-agents-carry-the-token`). Then row 269's S3 and row 273's S3, each of which needs its own sprint plan. Row 323e moves to the front if its trigger is met. Attended operation stays parked.
+
+## 601 — 2026-12-23 — Row 321 LANDED in PR #1197: every claude the daemon starts carries the shared setup-token or is refused by name [PRODUCT]
+
+**Progress**: All seven 1.0 clauses are met, goal unmoved. A scheduled claude can no longer fall back to the refreshable login, which one agent's refresh can invalidate for all the others.
+
+**Pick.** 600's Next: row 321.
+
+**Clause map** under D-WORLD-80 and D-WORLD-81 at `v1.0.0-rc.1`.
+
+- 1 deterministic replay — MET
+- 2 local daemon — MET
+- 3 explicit authority — MET
+- 4 resident floor — MET
+- 5 provenance — MET
+- 6 protocol boundary — MET
+- 7 controlled self-modification — MET
+
+**Preflight**
+
+- Kill switch armed, billing tripwire clean, GitHub bot verified. No unprocessed directive on #1149 or #1002 (read again before the merge and before this record: #1149 none, #1002 one, already processed; the `mission-world` inbox was empty). The decision ledger had 134 valid rows, 0 open.
+- The self-notice reader listed only the crash notices for 582 and 583, both already credited.
+- Open PRs not from this iteration: #1150, #1027 and #1028. The main checkout holds unrelated Section 9 and MCP workbench edits. It was never stashed, reset or pulled.
+- Dev CI on `ef418c18` (600's record merge), run 51204223969: red on attempt 1 in the race job (row 266's test) and the host job (row 254's `shell-exit`); 4 of 4 green on attempt 2.
+
+**Measured before the design** (names and exit codes only, no value printed)
+
+- The service's LaunchAgent sets only `PATH`. The secrets file is mode 0600 with one export line, and it holds the same token as the shell.
+- `claude -p` with an empty HOME and the token: rc 0, and no login file is created. Without the token: rc 1, "Not logged in". Real HOME with an invalid token: rc 1, a 401, and the login file unchanged, so claude does not fall back once a token is set.
+- An ACP child sees the token its parent has, so codex and agy workers would have inherited it.
+- No live schedule uses a claude preset today, so nothing is broken now.
+
+**Routing evidence**
+
+- Gate 1 `ef418c18863ef80d1e10881dd206fcd9d5926ac5@2026-12-23T00:53:41Z`. Gate 4 base=`3587867f7ef19305116c6de362f554cfb62493db@2026-12-23T03:04:39Z`.
+- Controller `claude:claude-opus-5-6` (tok: not reported). It wrote design r3.
+- Designer `claude:claude-opus-5-6`, next in rotation, two runs: r1 28,339 output tok, 237 s; r2 7,445 output tok, 71 s.
+- Quorum: r1 rejected 3 of 3, r2 rejected 3 of 3 on three new narrow points; gemini-4-neon was unreachable both times. The reviewers' own fixes were applied as written in r3 under the narrow-refinement carve-out.
+- Planner `codex:gpt-6.3-astra`, `declared:planner-lane-default-pin`: 222,845 tok.
+- Plan judge `agent-tool sonnet`: r1 FAIL 78 with one blocking finding, 142,454 tok, 775 s, 30 tools; r2 on the amended plan PASS 88, 157,121 tok (running total), 32 tools.
+- Executor `codex:gpt-6.2-sol`: 174,728 tok, about 13 minutes.
+- Code judge `agent-tool sonnet declared:alias-pin`: PASS 92, 147,248 tok, 691 s, 27 tools.
+- judge-independence: the judges share no model with designer, planner, executor or controller. **metered=$0.4601** (two quorum rounds).
+
+**Results and verification**
+
+- **What it does.** Before a launch the daemon looks for the token in its own environment, then in `~/.config/ailang/secrets.env`, read fresh each time. It passes it only through the child's environment. With no usable token the launch is refused before any task file, process, session, allowance draw or breaker count exists.
+- **Where.** The scheduler tick, `run-now`, the episode-launch route and the assistant. A schedule shows the block kind `claude_token`, tries its fallback presets and recovers by itself. The two HTTP routes answer 409 `ClaudeTokenUnavailable`.
+- **Codex and agy never look.** An unreadable preset counts as claude. ACP workers other than claude no longer inherit the token.
+- **Law.** `agentLaunchAdmitted`, verified on the pinned v1.0.0 and replayed against the Go code. 214 laws bound.
+- **Code judge:** PASS 92 on `7322b418`, no blocking finding. It found three untested cases: a token file that others can write, CRLF line endings, and `export` joined to the name. The code already handled them; the controller added the tests in `3332b065`, and each catches its mutant.
+- **Mutants:** 35 planned, all caught. The judge ran 14 more of its own: 10 caught, one equivalent, and three survivors that the added tests now catch.
+- **Local gates**: on `7322b418` every leg was rc 0 with no skips except two that went red at load averages of 20 to 26: the `host/surfacepage` page-script tests (new row 323i) and row 289's config fixture. The page tests passed on a rerun. Row 289's test failed the same way on the base at that load and passed once the machine was quiet. The whole of `host/daemon` (683 s) and `cmd/ailang-worldd` (778 s) passed. The last commit adds test rows only; the remote suite ran on it.
+
+**Gate 3b.** PR #1197 head `3332b065`, run 51224002075: 4 of 4 green on attempt 1. Merged as `3587867f`, the same tree. Dev run 51227264683 on the merge: attempt 1 had three jobs green and the race job red before any test ran, because the download of the pinned AILANG v1.0.0 release answered HTTP 504 (job 158231627011, AWS `us-east-1`; first recorded instance). Attempt 2: 4 of 4 green. Race times on attempt 2 (job 158242407220, Azure `westus`): `host/daemon` 962.3 s, the longest so far, `cmd/ailang-worldd` 862.4 s, `host/broker` 439.7 s, against the 1500 s limit.
+
+**Not live** until an attended service upgrade. The attended check left for Mark: one real scheduled claude run, with the SHA-256 of the login file and of the keychain secret equal before and after.
+
+**Known limits.** The operator runner is a separate LaunchAgent and is not covered; filed as row 323h, and not installed here. An expired token is not detected before the launch; claude then fails with a 401.
+
+**Carried.** #905, #906, #926 and #996 stay open until live. Row 266 still needs a scope grant, and its test turned dev red once more. New hygiene row 323i: the `host/surfacepage` page-script tests, red under load in at least four recorded local runs. 600's note on `overlap: allow` stands.
+
+**Retro.** The controller's executor brief said "do not edit the design, plan or JSON", meaning the sprint JSON. The executor also left out the law binding in `design_docs/semantic-laws.json` that the plan asked for. The share check caught it while the first commit was being built. A brief must name the exact file. What helped: each milestone was reviewed, tested and committed from its snapshot while the executor was still working, so the commits were ready when it finished. The plan judge's one blocking finding was real: with the launcher line missing, every claude ACP episode would have lost its token with all planned tests green. Harness share 0/20.
+
+**Next**: Row 323e (`w-race-package-cost-cure`). Its trigger is met: on this PR's AWS race job (run 51224002075, job 158220679513, `us-east-1`) `host/daemon` took 655.1 s against the 650 s line, and `cmd/ailang-worldd` 536.4 s against 585 s. Then row 269's S3 and row 273's S3, each of which needs its own sprint plan. Attended operation stays parked.
