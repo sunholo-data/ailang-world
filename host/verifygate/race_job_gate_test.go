@@ -48,7 +48,7 @@ func TestRaceLegRunsInItsOwnJob(t *testing.T) {
 	}
 }
 
-const raceLegCall = `run_race_leg "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s"`
+const raceLegCall = `run_race_leg_with_cost "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"`
 
 func ciRaceJobReader(t *testing.T) func(string) string {
 	t.Helper()
@@ -106,7 +106,24 @@ func TestRaceBoundsAreOrdered(t *testing.T) {
 	step := one(race, `(?m)^      - [^\n]+\n(?:^ {8}[^\n]*\n)*?^        run: \./scripts/verify_go\.sh$`)[0]
 	j := seconds(step, `(?m)^        timeout-minutes: (\d+)$`)
 	ciLeg := seconds(step, `(?m)^          VERIFY_GO_RACE_TIMEOUT_S: "(\d+)"$`)
-	call := one(gate, `(?m)^run_race_leg "\$VERIFY_GO_RACE_TIMEOUT_S" .*$`)[0]
+	s := seconds(gate, `(?m)^VERIFY_GO_RACE_SCOPE_TIMEOUT_S=(\d+)$`)
+	if s != 90 || j != 70 || l != 3500 || p != 1500 || a != 1900 {
+		t.Errorf("race bounds changed: P=%d A=%d L=%d S=%d J=%d", p, a, l, s, j)
+	}
+	for _, line := range []string{
+		`readonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)`,
+		`  run_race_leg "$VERIFY_GO_RACE_SCOPE_TIMEOUT_S" /bin/bash -c '`,
+		`    shift`,
+		`    for test in TestWorldRaceControlLocal TestWorldRaceControlBlob; do`,
+		`      GORACE="halt_on_error=1 exitcode=66" go test ./host/store -race -count=1 -tags world_race_control -timeout 30s "$@" -run "^${test}$" >"$out" 2>&1 || rc=$?`,
+		`  ' scope "$scope_dir" "${race_gcflags[@]}" || rc=$?`,
+	} {
+		one(gate, "(?m)^"+regexp.QuoteMeta(line)+"$")
+	}
+	if strings.Count(gate, "race_gcflags") != 3 || strings.Count(gate, "-gcflags=") != 2 {
+		t.Error("race flags must have exactly two exclusions and two consumers")
+	}
+	call := one(gate, `(?m)^run_race_leg_with_cost "\$VERIFY_GO_RACE_TIMEOUT_S" .*$`)[0]
 	if call != raceLegCall {
 		t.Errorf("race call must include -race and use the package bound with no -short, -run, -skip or -failfast=false: %s", call)
 	}
@@ -128,8 +145,8 @@ func TestRaceBoundsAreOrdered(t *testing.T) {
 	if l < p+backupKillS+a || ciLeg < p+backupKillS+a {
 		t.Errorf("leg bounds (default %ds, CI %ds) must be at least package %ds + backup %ds + start allowance %ds", l, ciLeg, p, backupKillS, a)
 	}
-	if j*60 < ciLeg+stepMarginS || stepMarginS < 5*preLegMaxS {
-		t.Errorf("step %dmin must cover leg %ds + %ds, and the margin must cover 5 × %ds", j, ciLeg, stepMarginS, preLegMaxS)
+	if j*60 < ciLeg+s+stepMarginS+10 || stepMarginS < 5*preLegMaxS {
+		t.Errorf("step %dmin must cover leg %ds + scope %ds + margin %ds + 10s, with margin at least 5 × %ds", j, ciLeg, s, stepMarginS, preLegMaxS)
 	}
 }
 

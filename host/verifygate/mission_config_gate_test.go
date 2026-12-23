@@ -483,6 +483,10 @@ func requireVerifyGoProductSequence(t *testing.T, label, src string, repaired bo
 			raceArmsCall,
 			`echo "── go test ./... -count=1 -race -timeout ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s (leg bound ${VERIFY_GO_RACE_TIMEOUT_S}s)"`,
 			raceLegCall,
+			"check_race_scope",
+		}
+		if !strings.Contains(src, "\n"+raceLegCall+"\ncheck_race_scope\nfi\n") {
+			t.Error("scope must immediately follow the full race call")
 		}
 		for _, needle := range []string{`    print(f"verify_go.sh: FATAL: -race leg timed out after {bound}s", file=sys.stderr)`, `    sys.exit(124)`} {
 			if n := strings.Count(src, needle); n != 1 {
@@ -522,7 +526,7 @@ func requireVerifyGoProductSequence(t *testing.T, label, src string, repaired bo
 	position := -1
 	for _, needle := range needles {
 		exactLine := needle == `go build ./...` || needle == `go test ./... -count=1` ||
-			(repaired && (needle == `check_mission_config` || needle == `check_race_bounds || exit $?` || needle == raceArmsCall))
+			(repaired && (needle == `check_mission_config` || needle == `check_race_bounds || exit $?` || needle == raceArmsCall || needle == "check_race_scope"))
 		count := strings.Count(src, needle)
 		next := strings.Index(src, needle)
 		if exactLine {

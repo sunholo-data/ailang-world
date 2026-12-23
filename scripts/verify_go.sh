@@ -164,11 +164,18 @@ VERIFY_GO_RACE_PKG_TIMEOUT_S=1500
 VERIFY_GO_RACE_START_ALLOWANCE_S=1900
 VERIFY_GO_RACE_TIMEOUT_S="${VERIFY_GO_RACE_TIMEOUT_S:-3500}"
 
+VERIFY_GO_RACE_SCOPE_TIMEOUT_S=90
+readonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)
+
 check_race_bounds() {
   local min
   case "$VERIFY_GO_RACE_TIMEOUT_S" in
     ''|*[!0-9]*) echo "verify_go.sh: FATAL: VERIFY_GO_RACE_TIMEOUT_S must be a positive integer" >&2; return 2 ;;
   esac
+  if ! [ "$VERIFY_GO_RACE_TIMEOUT_S" -le "$((70*60 - VERIFY_GO_RACE_SCOPE_TIMEOUT_S - 600 - 10))" ]; then
+    echo "verify_go.sh: FATAL: leg + scope + 600s + 10s exceeds 4200s" >&2
+    return 2
+  fi
   min=$((VERIFY_GO_RACE_PKG_TIMEOUT_S + 60 + VERIFY_GO_RACE_START_ALLOWANCE_S))
   if [ "$VERIFY_GO_RACE_TIMEOUT_S" -lt "$min" ]; then
     echo "verify_go.sh: FATAL: leg bound ${VERIFY_GO_RACE_TIMEOUT_S}s must be at least per-package ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s + 60s backup kill + start allowance ${VERIFY_GO_RACE_START_ALLOWANCE_S}s (${min}s)" >&2
@@ -176,15 +183,51 @@ check_race_bounds() {
   fi
 }
 
+race_log=
 run_race_leg() {
-  python3 - "$@" <<'PYTHON'
-import os, signal, subprocess, sys
+  python3 - "$race_log" "$@" <<'PYTHON'
+import os, signal, subprocess, sys, time
 from contextlib import suppress
 
-bound = int(sys.argv[1])
-p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+path, bound = sys.argv[1], int(sys.argv[2])
+sink = None
+if path:
+    try:
+        reader = open(path, "rb")
+        sink = open(path, "wb")
+    except OSError:
+        print("::warning::race-cost capture unavailable", flush=True)
+        path = ""
+def copy_new():
+    try:
+        end = os.fstat(reader.fileno()).st_size
+        while reader.tell() < end:
+            data = reader.read(min(65536, end - reader.tell()))
+            if not data:
+                break
+            sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    except OSError:
+        with suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+        raise
+
+p = subprocess.Popen(sys.argv[3:], start_new_session=True, stdout=sink, stderr=sink)
+deadline = time.monotonic() + bound
 try:
-    sys.exit(p.wait(timeout=bound))
+    if not path:
+        sys.exit(p.wait(timeout=bound))
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(p.args, bound)
+        try:
+            rc = p.wait(timeout=min(0.1, left))
+            break
+        except subprocess.TimeoutExpired:
+            copy_new()
+    copy_new()
+    sys.exit(rc)
 except subprocess.TimeoutExpired:
     try:
         try:
@@ -203,9 +246,32 @@ except subprocess.TimeoutExpired:
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"verify_go.sh: could not list race leg processes: {exc}", file=sys.stderr)
     print(f"verify_go.sh: FATAL: -race leg timed out after {bound}s", file=sys.stderr)
+    if path:
+        with suppress(subprocess.TimeoutExpired):
+            p.wait(timeout=2)
+        copy_new()
     sys.exit(124)
 PYTHON
 }
+run_race_leg_with_cost() {
+  local race_log rc=0 cores
+  cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo unavailable)
+  echo "race-cost nproc $cores"
+  race_log=$(mktemp "${TMPDIR:-/tmp}/race-cost.XXXXXX") || {
+    race_log=
+    echo "::warning::race-cost capture unavailable"
+  }
+  run_race_leg "$@" || rc=$?
+  python3 scripts/race_cost.py "$race_log" "$VERIFY_GO_RACE_PKG_TIMEOUT_S" || echo "::warning::race-cost parser failed"
+  if [ -n "$race_log" ]; then rm -f "$race_log" || :; fi
+  return "$rc"
+}
+
+if [ "${1:-}" = "--race-cost-wrapper-check" ]; then
+  shift
+  run_race_leg_with_cost "$@"
+  exit $?
+fi
 
 if [ "${1:-}" = "--evidence-manifest-check" ]; then
   if [ "$#" -ne 3 ]; then
@@ -227,7 +293,7 @@ fi
 
 if [ "${1:-}" = "--race-bounds-check" ]; then
   check_race_bounds || exit $?
-  echo "race bounds: per-package ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s, start allowance ${VERIFY_GO_RACE_START_ALLOWANCE_S}s, leg ${VERIFY_GO_RACE_TIMEOUT_S}s"
+  echo "race bounds: per-package ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s, start allowance ${VERIFY_GO_RACE_START_ALLOWANCE_S}s, leg ${VERIFY_GO_RACE_TIMEOUT_S}s, scope ${VERIFY_GO_RACE_SCOPE_TIMEOUT_S}s"
   exit 0
 fi
 
@@ -235,6 +301,47 @@ if [ "${1:-}" = "--race-leg-wrapper-check" ]; then
   shift
   run_race_leg "$@"
   exit $?
+fi
+
+check_race_scope() {
+  local scope_dir rc=0 f
+  scope_dir=$(mktemp -d "${TMPDIR:-/tmp}/race-scope.XXXXXX") || return 1
+  run_race_leg "$VERIFY_GO_RACE_SCOPE_TIMEOUT_S" /bin/bash -c '
+    set -euo pipefail
+    d=$1
+    shift
+    rc=0
+    go list -deps -race modernc.org/sqlite >"$d/list.out" 2>"$d/list.err" || rc=$?
+    echo "$rc" >"$d/list.rc"
+    [ "$rc" = 0 ] || exit "$rc"
+    for dep in modernc.org/sqlite/lib modernc.org/libc; do
+      grep -Fx "$dep" "$d/list.out" || { echo "missing dependency: $dep" >&2; exit 1; }
+    done
+    for test in TestWorldRaceControlLocal TestWorldRaceControlBlob; do
+      out="$d/$test.out"
+      rc=0
+      GORACE="halt_on_error=1 exitcode=66" go test ./host/store -race -count=1 -tags world_race_control -timeout 30s "$@" -run "^${test}$" >"$out" 2>&1 || rc=$?
+      echo "$rc" >"$d/$test.rc"
+      [ "$rc" != 124 ] || exit 124
+      [ "$rc" = 1 ] && [ "$(grep -Fxc "WARNING: DATA RACE" "$out")" = 1 ] &&
+        grep -Fq "/host/store.$test" "$out" || { echo "invalid race report: $test" >&2; exit 1; }
+      if grep -Eq "^panic:|^--- FAIL:|\[build failed\]|\[no tests to run\]" "$out"; then exit 1; fi
+      if [ "$test" = TestWorldRaceControlBlob ]; then
+        grep -Fq "modernc.org/sqlite.(*conn).bindBlob" "$out" || exit 1
+      fi
+    done
+  ' scope "$scope_dir" "${race_gcflags[@]}" || rc=$?
+  for f in list.err TestWorldRaceControlLocal.out TestWorldRaceControlBlob.out; do
+    if [ -f "$scope_dir/$f" ]; then cat "$scope_dir/$f" || { [ "$rc" != 0 ] || rc=1; }; fi
+  done
+  rm -rf "$scope_dir" || { [ "$rc" != 0 ] || rc=1; }
+  if [ "$rc" = 124 ]; then echo "verify_go.sh: FATAL: race scope timed out" >&2; fi
+  return "$rc"
+}
+if [ "${1:-}" = "--race-scope-check" ]; then
+  [ "$#" = 1 ] || exit 2
+  check_race_scope || exit $?
+  exit 0
 fi
 
 if [ "$#" -gt 0 ]; then
@@ -404,7 +511,8 @@ if [ "$VERIFY_GO_LEGS" != plain ]; then
 bash scripts/test_race_leg_bounds.sh
 echo "── go test ./... -count=1 -race -timeout ${VERIFY_GO_RACE_PKG_TIMEOUT_S}s (leg bound ${VERIFY_GO_RACE_TIMEOUT_S}s)"
 go version
-run_race_leg "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s"
+run_race_leg_with_cost "$VERIFY_GO_RACE_TIMEOUT_S" go test ./... -count=1 -race -timeout "${VERIFY_GO_RACE_PKG_TIMEOUT_S}s" "${race_gcflags[@]}"
+check_race_scope
 fi
 
 echo "✓ go gate PASSED ($VERIFY_GO_LEGS): build clean; legs run pass with pinned AILANG_BIN ($ver)"
