@@ -434,7 +434,9 @@ func TestWorktreeSnapshotRefusesAConfiguredFilter(t *testing.T) {
 	marker := filepath.Join(canonicalTempDir(t), "filter-ran")
 	fixtureGit(t, root, "config", "filter.evil.clean", "sh -c ': > "+marker+"; cat'")
 	mustWrite(t, filepath.Join(root, ".gitattributes"), "* filter=evil\n")
-	mustWrite(t, filepath.Join(root, "a.txt"), "dirty for the control\n")
+	// Same size as gitRepo's "alpha\n": git calls a file with a new size modified without reading it,
+	// so only a same-size edit makes every `git status` run the clean filter.
+	mustWrite(t, filepath.Join(root, "a.txt"), "ALPHA\n")
 	fixtureGit(t, root, "status", "--porcelain")
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("control: plain git status did not run the clean filter (%v); the arm below would prove nothing", err)
@@ -442,7 +444,7 @@ func TestWorktreeSnapshotRefusesAConfiguredFilter(t *testing.T) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, filepath.Join(root, "a.txt"), "dirty again, so status must clean it\n")
+	mustWrite(t, filepath.Join(root, "a.txt"), "aLPHA\n") // same size again, so the arm's status must clean it
 	d := deltaAround(t, root, func() { mustWrite(t, filepath.Join(root, "b.txt"), "changed") })
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("the snapshot ran the configured clean filter")

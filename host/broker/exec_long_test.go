@@ -762,9 +762,16 @@ func driveExecLongHostNode(t *testing.T, probe string) {
 	t.Helper()
 	f := newExecLongFixture(t, nil, ExecLongManagerConfig{})
 	tree := fakeSrtTree(t, "0.0.0-test", "// stub cli\n")
+	// Start identifies the live node before it opens the gate, so the node must
+	// hold until then, as the real one does. A probe that exits first is a zombie.
+	node := filepath.Join(t.TempDir(), "gated-probe")
+	body := "#!/bin/sh\nIFS= read -r g || exit 125\nexec " + shellQuote(probe) + "\n"
+	if err := os.WriteFile(node, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	sb, err := ArchiveExecSandbox(ExecSandboxConfig{
 		NodeModules: tree,
-		Node:        probe,
+		Node:        node,
 		StateDir:    f.state,
 		Pin:         fakePin(t, tree),
 	})
