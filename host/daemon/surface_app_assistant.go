@@ -1878,6 +1878,14 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 		return "", err
 	}
 
+	if engine == "claude" {
+		extra, tokenErr := d.launchEnv(engine)
+		if tokenErr != nil {
+			return "", tokenErr
+		}
+		env = append(env, extra...)
+	}
+
 	bin, err := resolveAssistantBinary(binName, os.Getenv("PATH"), fallback)
 	if err != nil {
 		return "", err
@@ -1903,6 +1911,10 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 func formatAssistantFallbackError(engine string, err error) string {
 	if err == nil {
 		return engine + ": empty response"
+	}
+	var tokenErr *claudeTokenError
+	if errors.As(err, &tokenErr) {
+		return tokenErr.Error()
 	}
 	raw := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(raw)

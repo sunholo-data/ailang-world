@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1042,5 +1043,89 @@ func TestSurfaceAssistantBuildNewWorldAppLauncher(t *testing.T) {
 	}
 	if len(resp.A2UICards) == 0 || resp.A2UICards[0].Title != "New World App Blueprint" {
 		t.Fatalf("expected New World App Blueprint A2UI card, got %+v", resp.A2UICards)
+	}
+}
+
+func TestAssistantClaudeToken(t *testing.T) {
+	for _, tc := range []struct {
+		name, engine, screen, success, order, used string
+		absent                                     bool
+	}{
+		{"claude", "claude", "", "claude", "claude:no\n", "claude", false},
+		{"absent", "claude", "", "", "", "instant", true},
+		{"codex", "codex", "", "codex", "codex:no\n", "codex", false},
+		{"agy", "agy", "", "agy", "agy:no\n", "agy", false},
+		{"auto", "auto", "", "claude", "agy:no\ncodex:no\nclaude:no\n", "claude", false},
+		{"screenshot", "auto", "fixture.png", "claude", "codex:yes\nagy:no\nclaude:no\n", "claude", false},
+		{"auto-absent", "auto", "", "", "agy:no\ncodex:no\n", "instant", true},
+		{"screenshot-absent", "auto", "fixture.png", "", "codex:yes\nagy:no\n", "instant", true},
+		{"first-agy", "auto", "", "agy", "agy:no\n", "agy", false},
+		{"first-codex", "auto", "fixture.png", "codex", "codex:yes\n", "codex", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newAppRunsTestDaemon(t)
+			root := t.TempDir()
+			t.Setenv("HOME", root)
+			t.Setenv("PATH", root)
+			t.Setenv(claudeTokenKey, "")
+			t.Setenv("FIXTURE_LOG", filepath.Join(root, "observed"))
+			t.Setenv("FIXTURE_SUCCESS", tc.success)
+			for _, engine := range []string{"claude", "codex", "agy"} {
+				script := `#!/bin/sh
+engine=${0##*/}
+image=no
+for arg in "$@"; do [ "$arg" = "-i" ] && image=yes; done
+printf '%s:%s\n' "$engine" "$image" >> "$FIXTURE_LOG"
+if [ "$engine" = claude ]; then
+    [ "$CLAUDE_CODE_OAUTH_TOKEN" = fake-token.fixture ] || exit 1
+else
+    [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 1
+fi
+[ "$engine" = "$FIXTURE_SUCCESS" ] || exit 1
+printf success
+`
+				scheduleTestOK(t, os.WriteFile(filepath.Join(root, engine), []byte(script), 0700))
+			}
+			lookups := 0
+			d.claudeTokenLookup = func() (string, string) {
+				lookups++
+				if !strings.HasPrefix(tc.used, "claude") && !tc.absent {
+					t.Fatal("unexpected lookup")
+				}
+				if tc.absent {
+					return "", "absent"
+				}
+				return fixtureClaudeToken()
+			}
+			if tc.name == "claude" {
+				t.Setenv(claudeTokenKey, "fake-inherited")
+			}
+			reply, used, note := d.runAssistantEngine(boundedTestContext(t), validatedAssistantRequest{Engine: tc.engine, Prompt: "check"}, AssistantSnapshot{}, nil, nil, "instant fixture", tc.screen)
+			raw, err := os.ReadFile(os.Getenv("FIXTURE_LOG"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(raw) != tc.order || used != tc.used {
+				t.Fatal("assistant engine sequence mismatch")
+			}
+			if tc.absent {
+				if reply != "instant fixture" || !strings.HasSuffix(note, absentClaudeRemedy+")") || lookups != 1 {
+					t.Fatal("complete fallback remedy required")
+				}
+			} else {
+				wantLookups := 0
+				if tc.used == "claude" {
+					wantLookups = 1
+				}
+				if reply != "success" || note != "" || lookups != wantLookups {
+					t.Fatal("assistant child or lookup mismatch")
+				}
+			}
+		})
+	}
+	err := fmt.Errorf("wrapped: %w", &claudeTokenError{state: "insecure"})
+	want := strings.Replace(absentClaudeRemedy, "is absent", "is insecure", 1) + "; chmod 600 ~/.config/ailang/secrets.env"
+	if formatAssistantFallbackError("claude", err) != want {
+		t.Fatal("wrapped remedy truncated")
 	}
 }
