@@ -19,3 +19,7 @@ When a World command needs a person to answer `Proceed? [y/N]` and Herdr is avai
 5. Watch the pane for success, cancellation, or rollback. After an upgrade, check `ailang-worldd service status --json` with the installed binary, compare the running digest with the candidate, and open the live surface.
 
 If Herdr is unavailable, give the operator the exact command to run in their terminal and verify the outcome afterward.
+
+## AILANG-First Rule
+- Implement new pure policy logic, grading/autonomy evaluators, A2UI view builders, and World Apps in **AILANG** first, keeping Go in `host/` and `cmd/` strictly as the thin OS/I/O boundary.
+- If a genuine AILANG limitation prevents implementing a component in AILANG (e.g. bytecode VM gap, startup latency, missing stdlib/builtin, Z3 verify gap), document the reason and file an issue on `sunholo-data/ailang` (with `from:ailang-world`) instead of silently falling back to Go.
