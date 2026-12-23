@@ -196,6 +196,15 @@ go test -race -count=1 -timeout 60s -v -run '^Test(TickEndsEarlyAfterKilledAgent
 Untouched `git --no-optional-locks status --short` empty, `git log -2 --format=%h` 7145db12 then 88027e40. E 3022/412 lines. V, F, L silent exit 0. A 16/16 across 46, 11 named scheduleoutcome, 42 world, 1201 se-tools, PASSED. G 6 PASS 32.176s. S 21 PASS, 76 policy files, 101 exemptions, 0 problems. H 211/0/0. Q 51 lines. Top-level PASS counts D 36, C 22, P 11, B 5, N 3, J 3, M 4, R 3. No Go skips.
 X base check clean, 13 passed, 2/2 verified. X with test --format json on isolated temporary copies of K plus the literal additions above gave clean checks, 17 named / 20 passed / 0 failed / 1 skipped / 3 verified, then 25 / 29 / 0 / 2 / 4. Only new requires property_1 rows skipped (out_of_contract). U, Y, Z, T are post-edit commands. No baseline for new tests, mutants, full CI, Git-writing fixtures (R:47–62,572–599, U:1870–1901) or deployment. Socket-binding results are UNINFORMATIVE UNDER SANDBOX.
 
+## Result (iteration 600)
+
+Landed in PR #1195, merge `90172e77`, in nine code commits of 156, 206, 216, 139, 225, 196, 215, 56 and 46 changed lines (the last includes one line of plan text).
+
+- **Code judge:** PASS 91 on `0c990851`, PASS 92 on `9bda4d8f`, PASS 94 on the merged head `fcf1092b`; no blocking finding in any round. Its notes led to two fixes. A recorded end did not prove that the agent's processes were gone: a failed cleanup, every ACP launch and every interactive launch could leave some alive. The launch entry now carries `exit_unproven` in those cases, and the episode waits. So only direct headless launches end early.
+- **Splits.** M1 came to 353 lines, so it is M1a (count and law) and M1b (launcher). M2a and M2b were split the same way, and JR3's M2c was used.
+- **Extension of the design.** Reason `exit_unproven` and ruling JR7: only direct headless launches end early.
+- **Known gap.** No test requires a timed-out direct headless run to stay unmarked. The behaviour is correct today.
+
 ## Controller amendments
 These win over the text above.
 - **CA1 · no nested `go test`.** `launchedEpisode` must not run `go test` on another package. In the race job that is a cold, non-race build of `cmd/ailang-worldd` on two cores, under a 45-second limit, so it would fail at random. Link writer and reader with one committed fixture instead: `host/schedule/testdata/killed_launch.json`, a start record holding `launches_started` and one launch entry as the launcher writes it, with placeholder strings for the start time, end time, duration and directory. `TestScheduledLaunchKilled` (cmd/ailang-worldd) runs the real launcher, checks its own values, replaces exactly those four with the placeholders and requires JSON equality with the fixture, keys included. The daemon's `launchedEpisode` reads the same file, fills the placeholders, mints the row and gives it that raw JSON. The uncounted arm uses the same fixture with `launches_started` deleted, and `TestFirstLaunchStartsWhenBeginFails` proves that the launcher leaves it absent. Drop `WORLD_TEST_LAUNCH_PARENT`. Both AC19 writer mutants must still die in `TestScheduledLaunchKilled`.

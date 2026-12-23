@@ -12,6 +12,7 @@ confidently and wrongly is worse than none.
 
 | # | date | what happened |
 |---|---|---|
+| 600 | 2026-12-23 | Row 320b LANDED in PR #1195: a scheduled episode can end soon after its agent exits; flaky row 265 cured in #1194 [PRODUCT] |
 | 599 | 2026-12-22 | Row 320a LANDED in PR #1189: scheduled episodes finish honestly and failed work never merges itself [PRODUCT] |
 | 598 | 2026-12-22 | Row 308(d) LANDED in PR #1182 (issue #905): each agent gets its own review link [PRODUCT] |
 | 597 | 2026-12-22 | Row 308(c) LANDED in PR #1177 (issue #906): World says which profile commands cannot work in a fresh worktree [PRODUCT] |
