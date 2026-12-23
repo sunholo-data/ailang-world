@@ -650,3 +650,61 @@ func TestStoreRecordStartWithPresetAndRecordSkip(t *testing.T) {
 		t.Fatalf("RecordStartWithPreset retained block: %+v", got.Blocked)
 	}
 }
+
+func TestStoreRecordQuotaFailover(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	requireStoreOK(t, err)
+	now := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+
+	spec := testSpec("mission-quota")
+	spec.Preset = "world-agy"
+	spec.FallbackPresets = []string{"world-codex", "world-claude"}
+	spec.CircuitBreaker = approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2}
+	_, err = st.Upsert(spec, now)
+	requireStoreOK(t, err)
+
+	startAt := now.Add(time.Hour)
+	requireStoreOK(t, st.RecordStartWithPreset("mission-quota", "ep-q-1", "world-agy", startAt))
+
+	failoverAt := startAt.Add(2 * time.Minute)
+	requireStoreOK(t, st.RecordQuotaFailover("mission-quota", "ep-q-1", "mid-run quota failover world-agy -> world-codex", failoverAt))
+
+	afterFailover, ok := st.Get("mission-quota")
+	if !ok {
+		t.Fatal("schedule missing after RecordQuotaFailover")
+	}
+	if afterFailover.ActiveEpisode != "" {
+		t.Fatalf("ActiveEpisode = %q, want empty", afterFailover.ActiveEpisode)
+	}
+	if afterFailover.LastOutcome != OutcomeSkipped {
+		t.Fatalf("LastOutcome = %q, want %q", afterFailover.LastOutcome, OutcomeSkipped)
+	}
+	if afterFailover.Breaker.ConsecutiveFailures != 0 || afterFailover.Paused || afterFailover.Breaker.Paused {
+		t.Fatalf("RecordQuotaFailover tripped circuit breaker: %+v", afterFailover)
+	}
+	if afterFailover.AwaitingReviewEpisode != "" {
+		t.Fatalf("RecordQuotaFailover set AwaitingReviewEpisode=%q", afterFailover.AwaitingReviewEpisode)
+	}
+	if usage := st.Usage("mission-quota", failoverAt); usage.DailyRuns != 0 {
+		t.Fatalf("quota-failover skipped run counted toward usage: %+v", usage)
+	}
+
+	requireStoreOK(t, st.RecordStartWithPreset("mission-quota", "ep-q-2", "world-codex", failoverAt))
+
+	reopened, err := Open(path)
+	requireStoreOK(t, err)
+	runs := reopened.Runs("mission-quota")
+	if len(runs) != 2 {
+		t.Fatalf("runs len = %d, want 2", len(runs))
+	}
+	if runs[0].EpisodeID != "ep-q-1" || runs[0].PresetUsed != "world-agy" || runs[0].Outcome != OutcomeSkipped || runs[0].FinishedAtUnix != failoverAt.Unix() {
+		t.Fatalf("unexpected failover run[0]: %+v", runs[0])
+	}
+	if runs[1].EpisodeID != "ep-q-2" || runs[1].PresetUsed != "world-codex" || runs[1].Outcome != OutcomeRunning {
+		t.Fatalf("unexpected fallback run[1]: %+v", runs[1])
+	}
+	if usage := reopened.Usage("mission-quota", failoverAt); usage.DailyRuns != 1 {
+		t.Fatalf("usage after fallback start = %+v, want DailyRuns=1", usage)
+	}
+}

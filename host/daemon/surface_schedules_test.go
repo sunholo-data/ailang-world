@@ -3236,3 +3236,262 @@ func TestClaudeTokenNeverAppears(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderQuotaFailureDetection(t *testing.T) {
+	paddedQuotaTail := strings.Repeat("ok line\n", 2048) + "Error: HTTP 429 Too Many Requests\n"
+	staleQuotaHead := "Error: HTTP 429 Too Many Requests\n" + strings.Repeat("normal output line\n", 1024)
+
+	cases := []struct {
+		name         string
+		exitCode     int
+		finishReason string
+		logTail      string
+		want         bool
+	}{
+		{name: "http-429", exitCode: 1, finishReason: "exit", logTail: "API error: HTTP 429 Too Many Requests", want: true},
+		{name: "json-code-429", exitCode: 1, finishReason: "exit", logTail: `{"error":{"code":429,"message":"slow down"}}`, want: true},
+		{name: "rate-limit-space", exitCode: 1, finishReason: "exit", logTail: "Error: rate limit reached for model", want: true},
+		{name: "rate-limit-underscore", exitCode: 1, finishReason: "exit", logTail: `{"type":"rate_limit_error"}`, want: true},
+		{name: "quota-exceeded", exitCode: 1, finishReason: "exit", logTail: "Billing error: Quota Exceeded for project", want: true},
+		{name: "insufficient-quota", exitCode: 1, finishReason: "exit", logTail: "code: insufficient_quota", want: true},
+		{name: "overloaded", exitCode: 1, finishReason: "exit", logTail: "Anthropic API is temporarily Overloaded", want: true},
+		{name: "resource-exhausted", exitCode: 1, finishReason: "exit", logTail: "rpc error: code = RESOURCE_EXHAUSTED", want: true},
+		{name: "token-expired", exitCode: 1, finishReason: "exit", logTail: "oauth error: token_expired", want: true},
+		{name: "refresh-token-revoked", exitCode: 1, finishReason: "exit", logTail: "Refresh token was revoked by user", want: true},
+		{name: "401-unauthorized", exitCode: 1, finishReason: "exit", logTail: "401 Unauthorized: invalid credentials", want: true},
+		{name: "usage-limit", exitCode: 1, finishReason: "exit", logTail: "You have hit your usage limit", want: true},
+		{name: "finish-reason-signal", exitCode: 1, finishReason: "rate_limit", logTail: "", want: true},
+		{name: "signal-within-8k-tail", exitCode: 1, finishReason: "exit", logTail: paddedQuotaTail, want: true},
+		{name: "signal-outside-8k-tail", exitCode: 1, finishReason: "exit", logTail: staleQuotaHead, want: false},
+		{name: "normal-test-failure-line-429", exitCode: 1, finishReason: "exit", logTail: "--- FAIL: TestFoo (0.02s)\n    foo_test.go:429: expected 1, got 2\nFAIL\n", want: false},
+		{name: "compile-error-line-429", exitCode: 1, finishReason: "exit", logTail: "host/daemon/surface_schedules.go:429:12: undefined: bar\n", want: false},
+		{name: "duration-429ms", exitCode: 1, finishReason: "exit", logTail: "FAIL pkg/foo (0.429s) elapsed=429ms\n", want: false},
+		{name: "git-error", exitCode: 1, finishReason: "exit", logTail: "error: failed to push some refs to origin\n", want: false},
+		{name: "guardrail-violation", exitCode: 1, finishReason: "exit", logTail: "guardrail violation: path outside allowed_paths\n", want: false},
+		{name: "empty-log-exit-1", exitCode: 1, finishReason: "exit", logTail: "", want: false},
+		{name: "ok-exit-ignores-log", exitCode: 0, finishReason: "exit", logTail: "implemented HTTP 429 rate limit test", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isProviderQuotaFailure(tc.exitCode, tc.finishReason, tc.logTail); got != tc.want {
+				t.Fatalf("isProviderQuotaFailure(%d, %q, ...) = %v, want %v", tc.exitCode, tc.finishReason, got, tc.want)
+			}
+		})
+	}
+}
+
+func setupMidRunFailoverRig(t *testing.T, fallbacks []string, grantPresets []string) (approvalRig, time.Time, *lockedLog, *[]episodeLaunchExec) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	a := newApprovalRig(t)
+	d := a.d
+	d.presetsDir = t.TempDir()
+	d.cfg.WorkspaceRoot = t.TempDir()
+	log := &lockedLog{}
+	d.errLog = log
+	d.claudeTokenLookup = fixtureClaudeToken
+
+	allPresets := append([]string{"primary"}, fallbacks...)
+	shas := make(map[string]string, len(allPresets))
+	for _, name := range allPresets {
+		raw := `{"schema":"world/preset/v1","name":"` + name + `","daemon":"service","agent":"codex"}`
+		writeFile(t, filepath.Join(d.presetsDir, name+".json"), raw)
+		shas[name] = d.presetSHA256(name)
+	}
+	due := time.Unix(d.approveNow(), 0).UTC()
+	for i, name := range grantPresets {
+		seedStandingAllowanceWithID(t, a, fmt.Sprintf("sa-%016x", i+1), name, shas[name], 10, due.Unix()+7*86400)
+	}
+	_, err := d.schedules.Upsert(approval.ScheduleSpec{
+		ID:                 "mission-failover",
+		Name:               "Mission Failover",
+		Preset:             "primary",
+		PresetSHA256:       shas["primary"],
+		FallbackPresets:    fallbacks,
+		Task:               "advance mission",
+		TriggerKind:        "interval",
+		EverySeconds:       600,
+		BranchMode:         approval.BranchModeContinue,
+		DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+		PauseUntilFinished: true,
+		CircuitBreaker:     approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2},
+	}, due.Add(-600*time.Second))
+	scheduleTestOK(t, err)
+
+	calls := new([]episodeLaunchExec)
+	d.episodeLauncher = func(req episodeLaunchExec) error {
+		*calls = append(*calls, req)
+		return nil
+	}
+	return a, due, log, calls
+}
+
+func mintEndedEpisodeWithExit(t *testing.T, a approvalRig, ep string, created, expires time.Time, exitCode int, finishReason, logPath, logContent string) {
+	t.Helper()
+	if logPath != "" && logContent != "" {
+		writeFile(t, logPath, logContent)
+	}
+	start := &store.EpisodeStart{
+		Schema:  "world/episode-start/v1",
+		Episode: ep,
+		Launches: []store.EpisodeLaunch{
+			{EndedAt: expires.UTC().Format(time.RFC3339), Exit: exitCode, FinishReason: finishReason},
+		},
+	}
+	a.write(func(ctx context.Context, c *store.Credentials) error {
+		var rawID [32]byte
+		_, _ = rand.Read(rawID[:])
+		return c.MintSessionWithStart(ctx, store.SessionRow{
+			CredentialID: hex.EncodeToString(rawID[:]),
+			EpisodeID:    ep,
+			GrantsJSON:   "[]",
+			CreatedAt:    created.Unix(),
+			ExpiresAt:    expires.Unix(),
+		}, start)
+	})
+}
+
+func TestMidRunQuotaFailoverToFallbackPreset(t *testing.T) {
+	a, due, log, calls := setupMidRunFailoverRig(t, []string{"fallback-1", "fallback-2"}, []string{"primary", "fallback-1", "fallback-2"})
+	d := a.d
+	ctx := boundedTestContext(t)
+
+	// Tick 1: launches primary.
+	d.runSchedulerTick(ctx, due)
+	if len(*calls) != 1 || (*calls)[0].Preset != "primary" {
+		t.Fatalf("expected primary launch, got %+v", *calls)
+	}
+	rec, _ := d.schedules.Get("mission-failover")
+	ep1 := rec.ActiveEpisode
+	if ep1 == "" {
+		t.Fatal("expected ActiveEpisode after primary launch")
+	}
+
+	// Primary hits mid-run HTTP 429 quota error.
+	mintEndedEpisodeWithExit(t, a, ep1, due, due.Add(30*time.Second), 1, "exit", (*calls)[0].LogPath, "API Error: HTTP 429 Too Many Requests\n")
+
+	// Tick 2: detects quota failure and automatically fails over to fallback-1.
+	d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	if len(*calls) != 2 || (*calls)[1].Preset != "fallback-1" {
+		t.Fatalf("expected failover to fallback-1, got calls=%+v", *calls)
+	}
+	rec, _ = d.schedules.Get("mission-failover")
+	if rec.Breaker.ConsecutiveFailures != 0 || rec.Paused || rec.Breaker.Paused {
+		t.Fatalf("mid-run quota failover tripped circuit breaker: %+v", rec)
+	}
+	if rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("mid-run quota failover set AwaitingReviewEpisode=%q", rec.AwaitingReviewEpisode)
+	}
+	if rec.ActiveEpisode == "" || rec.ActiveEpisode == ep1 {
+		t.Fatalf("expected new ActiveEpisode after failover, got %q (prev %q)", rec.ActiveEpisode, ep1)
+	}
+	if !strings.Contains(log.String(), "ailang-worldd: scheduler mission-failover mid-run quota failover primary -> fallback-1") {
+		t.Fatalf("missing failover log line, got:\n%s", log.String())
+	}
+	runs := d.schedules.Runs("mission-failover")
+	if len(runs) != 2 {
+		t.Fatalf("runs len = %d, want 2: %+v", len(runs), runs)
+	}
+	if runs[0].EpisodeID != ep1 || runs[0].PresetUsed != "primary" || runs[0].Outcome != schedule.OutcomeSkipped {
+		t.Fatalf("unexpected skipped primary run: %+v", runs[0])
+	}
+	if runs[1].EpisodeID != rec.ActiveEpisode || runs[1].PresetUsed != "fallback-1" || runs[1].Outcome != schedule.OutcomeRunning {
+		t.Fatalf("unexpected fallback run: %+v", runs[1])
+	}
+	if usage := d.schedules.Usage("mission-failover", due.Add(60*time.Second)); usage.DailyRuns != 1 {
+		t.Fatalf("expected 1 daily run (skipped failover ignored), got %+v", usage)
+	}
+}
+
+func TestMidRunQuotaFailoverSkipsUnauthorizedFallback(t *testing.T) {
+	// Only primary and fallback-2 have valid standing allowances; fallback-1 lacks one.
+	a, due, log, calls := setupMidRunFailoverRig(t, []string{"fallback-1", "fallback-2"}, []string{"primary", "fallback-2"})
+	d := a.d
+	ctx := boundedTestContext(t)
+
+	d.runSchedulerTick(ctx, due)
+	rec, _ := d.schedules.Get("mission-failover")
+	ep1 := rec.ActiveEpisode
+
+	mintEndedEpisodeWithExit(t, a, ep1, due, due.Add(30*time.Second), 1, "exit", (*calls)[0].LogPath, "oauth error: token_expired\n")
+
+	d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	if len(*calls) != 2 || (*calls)[1].Preset != "fallback-2" {
+		t.Fatalf("expected failover to skip unauthorized fallback-1 and launch fallback-2, got %+v", *calls)
+	}
+	if !strings.Contains(log.String(), "mid-run quota failover primary -> fallback-2") {
+		t.Fatalf("missing failover log line for fallback-2:\n%s", log.String())
+	}
+	rec, _ = d.schedules.Get("mission-failover")
+	if rec.Breaker.ConsecutiveFailures != 0 || rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("unexpected breaker/review state: %+v", rec)
+	}
+}
+
+func TestMidRunNonQuotaFailureDoesNotFailOver(t *testing.T) {
+	a, due, _, calls := setupMidRunFailoverRig(t, []string{"fallback-1"}, []string{"primary", "fallback-1"})
+	d := a.d
+	ctx := boundedTestContext(t)
+
+	d.runSchedulerTick(ctx, due)
+	rec, _ := d.schedules.Get("mission-failover")
+	ep1 := rec.ActiveEpisode
+
+	// Normal test failure (not a provider quota error).
+	mintEndedEpisodeWithExit(t, a, ep1, due, due.Add(30*time.Second), 1, "exit", (*calls)[0].LogPath, "--- FAIL: TestBuild (0.12s)\n    build_test.go:429: exit status 1\nFAIL\n")
+
+	d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	if len(*calls) != 1 {
+		t.Fatalf("non-quota failure must not fail over, got %d launches", len(*calls))
+	}
+	rec, _ = d.schedules.Get("mission-failover")
+	if rec.Breaker.ConsecutiveFailures != 1 || rec.LastOutcome != schedule.OutcomeFailed || rec.ActiveEpisode != "" {
+		t.Fatalf("non-quota failure did not record normal failure: %+v", rec)
+	}
+}
+
+func TestMidRunQuotaFailoverBoundedChainAndPrimaryRecovery(t *testing.T) {
+	a, due, _, calls := setupMidRunFailoverRig(t, []string{"fallback-1"}, []string{"primary", "fallback-1"})
+	d := a.d
+	ctx := boundedTestContext(t)
+
+	// Avoid BranchModeContinue/AutoMergeOnGreen awaiting-review hold so we can verify primary recovery on next tick.
+	rec, _ := d.schedules.Get("mission-failover")
+	rec.Spec.BranchMode = approval.BranchModeFresh
+	rec.Spec.DeliveryMode = approval.DeliveryModeWorktreeOnly
+	rec.Spec.PauseUntilFinished = false
+	_, err := d.schedules.Upsert(rec.Spec, due.Add(-600*time.Second))
+	scheduleTestOK(t, err)
+
+	// Tick 1: primary launches.
+	d.runSchedulerTick(ctx, due)
+	rec, _ = d.schedules.Get("mission-failover")
+	ep1 := rec.ActiveEpisode
+
+	// Primary hits quota -> fails over to fallback-1.
+	mintEndedEpisodeWithExit(t, a, ep1, due, due.Add(30*time.Second), 1, "exit", (*calls)[0].LogPath, "RESOURCE_EXHAUSTED: quota exceeded\n")
+	d.runSchedulerTick(ctx, due.Add(60*time.Second))
+	if len(*calls) != 2 || (*calls)[1].Preset != "fallback-1" {
+		t.Fatalf("expected failover to fallback-1, got %+v", *calls)
+	}
+	rec, _ = d.schedules.Get("mission-failover")
+	ep2 := rec.ActiveEpisode
+
+	// Last fallback preset ALSO hits quota -> stops cleanly without looping.
+	mintEndedEpisodeWithExit(t, a, ep2, due.Add(60*time.Second), due.Add(90*time.Second), 1, "exit", (*calls)[1].LogPath, "Error: HTTP 429 rate limit exceeded\n")
+	d.runSchedulerTick(ctx, due.Add(120*time.Second))
+	if len(*calls) != 2 {
+		t.Fatalf("bounded chain looped past last fallback preset: %d launches", len(*calls))
+	}
+	rec, _ = d.schedules.Get("mission-failover")
+	if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 {
+		t.Fatalf("expected clean terminal failure after exhausting fallback chain: %+v", rec)
+	}
+
+	// Next scheduled fire (after interval elapses): starts from primary preset again.
+	nextFire := time.Unix(rec.NextRunAtUnix, 0).UTC()
+	d.runSchedulerTick(ctx, nextFire)
+	if len(*calls) != 3 || (*calls)[2].Preset != "primary" {
+		t.Fatalf("next scheduled fire did not recover to primary preset: %+v", *calls)
+	}
+}

@@ -576,6 +576,56 @@ func (s *Store) RecordSkip(scheduleID, reason string, now time.Time) error {
 	return s.saveLocked()
 }
 
+// RecordQuotaFailover finishes a running episode as OutcomeSkipped when a
+// mid-run provider quota/rate-limit/auth failure triggers automatic failover to
+// a fallback preset. It clears ActiveEpisode and Blocked, preserves PresetUsed
+// on the skipped run record, and NEVER increments circuit-breaker consecutive
+// failures, pauses the schedule, sets AwaitingReviewEpisode, or counts toward
+// rolling quota usage.
+func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now time.Time) error {
+	nowUTC := now.UTC()
+	nowUnix := nowUTC.Unix()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
+	rec, ok := s.data.Schedules[scheduleID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	if rec.ActiveEpisode == episodeID || episodeID == "" {
+		rec.ActiveEpisode = ""
+	}
+	rec.Blocked = BlockState{}
+	rec.LastOutcome = OutcomeSkipped
+	rec.UpdatedAtUnix = nowUnix
+	s.data.Schedules[scheduleID] = rec
+
+	updated := false
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := &s.data.Runs[i]
+		if r.ScheduleID == scheduleID && (episodeID == "" || r.EpisodeID == episodeID) && r.Outcome == OutcomeRunning {
+			r.FinishedAtUnix = nowUnix
+			r.Outcome = OutcomeSkipped
+			r.Reason = reason
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		s.data.Runs = append(s.data.Runs, RunRecord{
+			ScheduleID:     scheduleID,
+			EpisodeID:      episodeID,
+			StartedAtUnix:  nowUnix,
+			FinishedAtUnix: nowUnix,
+			Outcome:        OutcomeSkipped,
+			Reason:         reason,
+		})
+	}
+	s.pruneRunsLocked()
+	return s.saveLocked()
+}
+
 // RecordFinish records completion of a scheduled episode, updates cost and
 // circuit-breaker state (auto-pausing if max consecutive failures is reached),
 // and persists atomically.
