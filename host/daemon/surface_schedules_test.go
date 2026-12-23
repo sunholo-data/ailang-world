@@ -3077,3 +3077,60 @@ func TestCodexLaunchNeverReadsToken(t *testing.T) {
 		t.Fatal("missing preset must be unknown")
 	}
 }
+
+func TestRunNowClaudeTokenAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		name, agent, override, fallback, revoke, class, reason, preset string
+		usable                                                         bool
+		status                                                         int
+	}{
+		{"single", "claude", "", "", "", "ClaudeTokenUnavailable", absentClaudeRemedy, "", false, 409},
+		{"token-first", "claude", "", "claude", "backup", "ClaudeTokenUnavailable", absentClaudeRemedy, "", false, 409},
+		{"both-token", "claude", "claude", "codex", "", "ClaudeTokenUnavailable", absentClaudeRemedy, "", false, 409},
+		{"allowance-first", "claude", "", "claude", "demo-preset", "AllowanceRequired", "all presets unavailable: demo-preset: AllowanceRequired; backup: ClaudeTokenUnavailable", "", false, 403},
+		{"fallback", "claude", "", "codex", "", "", "", "backup", false, 202},
+		{"recovered", "claude", "", "claude", "demo-preset", "", "", "backup", true, 202},
+		{"profile", "claude/profile", "", "", "", "ClaudeTokenUnavailable", absentClaudeRemedy, "", false, 409},
+		{"memory", "claude", "", "", "", "AdmissionRefused", "admission: free memory 1MB < 2048MB", "", false, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, due, _, calls := tokenSchedule(t, tc.agent, tc.override, tc.fallback)
+			if tc.revoke != "" {
+				revokeTokenAllowance(t, a, tc.revoke)
+			}
+			if tc.usable {
+				a.d.claudeTokenLookup = fixtureClaudeToken
+			}
+			if tc.name == "profile" {
+				pendingProfileForTick(a.d, "proj", due.Unix()+100)
+			}
+			if tc.name == "memory" {
+				rec, _ := a.d.schedules.Get("s")
+				rec.Spec.MinFreeMemoryMB = 2048
+				_, err := a.d.schedules.Upsert(rec.Spec, due.Add(-600*time.Second))
+				scheduleTestOK(t, err)
+				a.d.freeMemoryMB = func(context.Context) (int64, error) { return 1, nil }
+				a.d.claudeTokenLookup = func() (string, string) { t.Fatal("memory must decide first"); return "", "" }
+			}
+			r := postSurfaceSchedules(a, []byte(tokenRunNow))
+			if tc.status != 202 {
+				if refusal := requireRefusal(t, tc.name, r, tc.status, tc.class); refusal.Reason != tc.reason {
+					t.Fatal("wrong refusal reason")
+				}
+				assertTokenRefused(t, a, calls)
+				rec, _ := a.d.schedules.Get("s")
+				if rec.Blocked != (schedule.BlockState{}) {
+					t.Fatal("run-now wrote block")
+				}
+				return
+			}
+			var want []string
+			if tc.usable {
+				want = []string{claudeTokenKey + "=fake-token.fixture"}
+			}
+			if r.Code != 202 || len(*calls) != 1 || (*calls)[0].Preset != tc.preset || !reflect.DeepEqual((*calls)[0].Env, want) || !strings.Contains(r.Body.String(), `"preset_used":"`+tc.preset+`"`) {
+				t.Fatal("run-now fallback mismatch")
+			}
+		})
+	}
+}
