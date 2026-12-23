@@ -91,6 +91,12 @@ jobs:
           mkdir -p "$HOME/.pinned-ailang"
           tar -xzf pinned.tar.gz -C "$HOME/.pinned-ailang" ailang
           chmod +x "$HOME/.pinned-ailang/ailang"
+          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
+          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
+          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
+          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
+          tar -xzf pinned-ops.tar.gz -C "$HOME/.pinned-ailang" ailang-ops
+          chmod +x "$HOME/.pinned-ailang/ailang-ops"
           # NO PIPE. `cmd --version | grep -q` under `set -o pipefail` is a RACE:
           # `grep -q` exits on its first match while `--version` still has 6 of its
           # 7 lines to write, so the writer takes SIGPIPE and the pipeline reports
@@ -189,6 +195,12 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf pinned.tar.gz -C "$HOME/.local/bin" ailang
           chmod +x "$HOME/.local/bin/ailang"
+          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
+          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
+          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
+          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
+          tar -xzf pinned-ops.tar.gz -C "$HOME/.local/bin" ailang-ops
+          chmod +x "$HOME/.local/bin/ailang-ops"
           # Assert the pinned version loudly so a tag drift is a red step here,
           # not a silent goldens mismatch downstream.
           # Same no-pipe form as the world-package install above. This site has
@@ -443,6 +455,12 @@ jobs:
           tar -xzf tool.tar.gz -C "$dir" ailang
           chmod +x "$dir/ailang"
           echo "6db424358b5fcbd5320706c6b3cd2541f59f837aed01a7d333f117ab36242fa2  $dir/ailang" | sha256sum -c -
+          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang (required by `ailang policy-tool`).
+          curl -fsSL -o tool-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
+          curl -fsSL -o tool.SHA256SUMS "$base/SHA256SUMS"
+          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' tool.SHA256SUMS)  tool-ops.tar.gz" | sha256sum -c -
+          tar -xzf tool-ops.tar.gz -C "$dir" ailang-ops
+          chmod +x "$dir/ailang-ops"
           # no pipe (see the SIGPIPE note on the world-package install above)
           tool_ver="$("$dir/ailang" --version)"
           echo "$tool_ver"
@@ -517,6 +535,12 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf pinned.tar.gz -C "$HOME/.local/bin" ailang
           chmod +x "$HOME/.local/bin/ailang"
+          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
+          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
+          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
+          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
+          tar -xzf pinned-ops.tar.gz -C "$HOME/.local/bin" ailang-ops
+          chmod +x "$HOME/.local/bin/ailang-ops"
           # Assert the pinned version loudly so a tag drift is a red step here,
           # not a silent goldens mismatch downstream.
           # Same no-pipe form as the world-package install above. This site has
