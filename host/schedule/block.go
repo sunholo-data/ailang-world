@@ -16,3 +16,8 @@ func ScheduleOverdue(nextRunAtUnix, nowUnix int64) bool {
 func BlockChanged(prevKind, prevDetail, nextKind, nextDetail string) bool {
 	return prevKind != nextKind || prevDetail != nextDetail
 }
+
+// AgentLaunchAdmitted mirrors sketches/scheduleblock.agentLaunchAdmitted.
+func AgentLaunchAdmitted(agent, tokenState string) bool {
+	return agent == "codex" || agent == "agy" || tokenState == "env" || tokenState == "file"
+}

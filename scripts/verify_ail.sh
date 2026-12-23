@@ -415,7 +415,7 @@ REQUIRED_VERIFIED = {
     # (journal.go), bound by cmd/ailang-worldd/policylaw_drift_test.go and
     # host/store/policylaw_drift_test.go. graderName, sessionGrantsText, outcomeRule and
     # effectInvocationShape carry no contract (string and list builders) and are gated by Leg 2h.
-    "design_docs/sketches/scheduleblock.ail": {"scheduleOverdue", "blockChanged"},
+    "design_docs/sketches/scheduleblock.ail": {"scheduleOverdue", "blockChanged", "agentLaunchAdmitted"},
     "design_docs/sketches/scheduleoutcome.ail": {"episodeOutcome", "deliveryAutoMergeAllowed", "episodeStartCount", "episodeEndsEarly"},
     "design_docs/sketches/policylaw.ail": {
         "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
@@ -862,7 +862,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"scheduleOverdue": 5, "blockChanged": 5}
+rows = {"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 10}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
