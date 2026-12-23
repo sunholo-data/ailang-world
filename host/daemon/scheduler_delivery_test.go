@@ -1198,8 +1198,8 @@ func TestSchedulerTickAutoClearsAwaitingCIPROnMerge(t *testing.T) {
 		if rec.AwaitingReviewEpisode != "" {
 			t.Fatalf("CLOSED PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
 		}
-		if rec.LastDeliveryStatus != "awaiting_ci" {
-			t.Fatalf("CLOSED PR should not be marked merged, got %q", rec.LastDeliveryStatus)
+		if rec.LastDeliveryStatus != "closed" {
+			t.Fatalf("CLOSED PR LastDeliveryStatus = %q, want closed", rec.LastDeliveryStatus)
 		}
 		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
 			t.Fatalf("expected stale local branch %s to be deleted after close", missionBranch)
@@ -1258,6 +1258,199 @@ func TestSchedulerTickAutoClearsAwaitingCIPROnMerge(t *testing.T) {
 		}
 		if slices.Contains((*launched)[0].Args, "--branch") {
 			t.Fatalf("expected fresh launch without --branch after direct merge, got args %v", (*launched)[0].Args)
+		}
+	})
+}
+
+func TestReconcileAwaitingReviewSelfHealsDraftPRs(t *testing.T) {
+	setupDraftAwaiting := func(t *testing.T, deliveryMode, deliveryStatus string) (approvalRig, string, string, string, *[]episodeLaunchExec) {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "demo-preset",
+			"repo": repoDir,
+			"base": "main",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(presetBytes)
+		presetSHA := hex.EncodeToString(sum[:])
+
+		wsRoot := filepath.Join(t.TempDir(), "workspaces")
+		if err := os.MkdirAll(wsRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.d.cfg.WorkspaceRoot = wsRoot
+		a.d.workspace.root = wsRoot
+
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+		var launched []episodeLaunchExec
+		a.d.episodeLauncher = func(req episodeLaunchExec) error {
+			launched = append(launched, req)
+			return nil
+		}
+
+		const schedID = "draft-self-heal"
+		const missionBranch = "world/mission/" + schedID
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", missionBranch}); err != nil {
+			t.Fatalf("git branch %s: %v", missionBranch, err)
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:             approval.ScheduleSchema,
+			ID:                 schedID,
+			Name:               "Draft Self Heal",
+			Preset:             "demo-preset",
+			PresetSHA256:       presetSHA,
+			Task:               "Fix issue",
+			TriggerKind:        approval.TriggerInterval,
+			EverySeconds:       600,
+			AllowAutonomous:    true,
+			PauseUntilFinished: true,
+			BranchMode:         approval.BranchModeContinue,
+			DeliveryMode:       deliveryMode,
+			Quotas:             approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatalf("Upsert: %v", err)
+		}
+
+		ep1 := "sched-20261209t090000z-eeee5555"
+		wt1 := filepath.Join(wsRoot, ep1)
+		if err := os.MkdirAll(wt1, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStart(schedID, ep1, base); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordFinish(schedID, ep1, true, 0, "episode completed", base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordDelivery(schedID, strings.Repeat("e", 40), deliveryStatus, 27, "https://github.com/sunholo-data/ailang-world/pull/27", "draft PR #27", base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.d.schedules.SetAwaitingReview(schedID, ep1, base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return a, repoDir, schedID, ep1, &launched
+	}
+
+	t.Run("downgraded-to-draft-merged-clears-and-updates-status", func(t *testing.T) {
+		a, repoDir, schedID, _, launched := setupDraftAwaiting(t, approval.DeliveryModeAutoMergeOnGreen, "downgraded_to_draft")
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"MERGED"}`})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("MERGED downgraded_to_draft PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("MERGED downgraded_to_draft PR LastDeliveryStatus = %q, want merged", rec.LastDeliveryStatus)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after merge", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after merge, got %d launches", len(*launched))
+		}
+		if slices.Contains((*launched)[0].Args, "--branch") {
+			t.Fatalf("expected fresh launch without --branch after merge, got args %v", (*launched)[0].Args)
+		}
+	})
+
+	t.Run("downgraded-to-draft-closed-clears-and-updates-status", func(t *testing.T) {
+		a, repoDir, schedID, _, launched := setupDraftAwaiting(t, approval.DeliveryModeAutoMergeOnGreen, "downgraded_to_draft")
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"CLOSED"}`})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("CLOSED downgraded_to_draft PR must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "closed" {
+			t.Fatalf("CLOSED downgraded_to_draft PR LastDeliveryStatus = %q, want closed", rec.LastDeliveryStatus)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after close", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after close, got %d launches", len(*launched))
+		}
+		if slices.Contains((*launched)[0].Args, "--branch") {
+			t.Fatalf("expected fresh launch without --branch after close, got args %v", (*launched)[0].Args)
+		}
+	})
+
+	t.Run("downgraded-to-draft-open-stays-awaiting-and-never-auto-merges", func(t *testing.T) {
+		a, repoDir, schedID, ep1, launched := setupDraftAwaiting(t, approval.DeliveryModeAutoMergeOnGreen, "downgraded_to_draft")
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		// Even with green CI checks and DeliveryModeAutoMergeOnGreen, an OPEN downgraded_to_draft PR must NOT auto-merge.
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			checksJSON:  `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+		})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != ep1 {
+			t.Fatalf("OPEN downgraded_to_draft PR must remain awaiting review, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "downgraded_to_draft" {
+			t.Fatalf("OPEN downgraded_to_draft PR LastDeliveryStatus = %q, want downgraded_to_draft", rec.LastDeliveryStatus)
+		}
+		if len(*launched) != 0 {
+			t.Fatalf("OPEN downgraded_to_draft PR must not launch, got %d launches", len(*launched))
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err != nil {
+			t.Fatalf("expected local branch %s to be preserved while PR is OPEN: %v", missionBranch, err)
+		}
+		rawLog, _ := os.ReadFile(logPath)
+		if strings.Contains(string(rawLog), "pr merge") {
+			t.Fatalf("OPEN downgraded_to_draft PR must never invoke pr merge, log:\n%s", string(rawLog))
+		}
+	})
+
+	t.Run("draft-pr-merged-clears-awaiting-review", func(t *testing.T) {
+		a, repoDir, schedID, _, launched := setupDraftAwaiting(t, approval.DeliveryModeAutoDraftPR, "draft_pr")
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		missionBranch := "world/mission/" + schedID
+
+		installFakeGH(t, fakeGHConfig{prStateJSON: `{"state":"MERGED"}`})
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+		rec, _ := a.d.schedules.Get(schedID)
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("MERGED draft_pr must clear AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("MERGED draft_pr LastDeliveryStatus = %q, want merged", rec.LastDeliveryStatus)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+			t.Fatalf("expected stale local branch %s to be deleted after merge", missionBranch)
+		}
+		if len(*launched) != 1 {
+			t.Fatalf("expected next iteration to launch after merge, got %d launches", len(*launched))
 		}
 	})
 }
